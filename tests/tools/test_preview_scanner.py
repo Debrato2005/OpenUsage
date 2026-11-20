@@ -1,5 +1,6 @@
 """Check that preview scanner acceptance refuses bytes outside the pin."""
 
+import json
 from pathlib import Path
 import platform
 import subprocess
@@ -17,7 +18,10 @@ class PreviewScannerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             candidate = Path(temporary) / 'scanner'
             marker = Path(temporary) / 'launched'
-            candidate.write_text(f'#!/bin/sh\ntouch "{marker}"\n')
+            linux_pin = ROOT / 'crates/openusage-locallogs/sources/ccusage-20.0.48-linux-x86_64.json'
+            with candidate.open('wb') as scanner:
+                scanner.write(f'#!/bin/sh\n: > "{marker}"\nexit 0\n'.encode())
+                scanner.truncate(json.loads(linux_pin.read_text())['executableBytes'])
             candidate.chmod(0o700)
             result = subprocess.run([
                 sys.executable, str(ROOT / 'tests/tools/preview_scanner.py'),

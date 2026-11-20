@@ -227,6 +227,7 @@ L-7e3 adds the release references. The [preview archive check](reviews/2026-11-1
 L-6c1 passed the hosted [preview CLI process checks](reviews/2026-11-19-preview-cli-process.md) on Windows x64 and both Mac architectures.
 L-6c2 passed the hosted [desktop Rust checks](reviews/2026-11-19-preview-desktop-compile.md) on the same three targets.
 L-6c3 passed [preview sidecar staging](acceptance-traceability.md#evidence-log) on Linux and on all three preview runners.
+L-6c4 passed [direct scanner checks](acceptance-traceability.md#evidence-log) with synthetic logs on the same runners. Windows Codex account operations still need native process supervision and profile isolation.
 The current [Linux package check](reviews/2026-11-19-linux-package-acceptance.md) passed offline npm installation, packaged app startup, and Debian archive inspection.
 Preview builds, companion qualification, release measurements, real-account comparisons, and publication remain open.
 S-04 remains open. The owner requires complete evidence for historical readings. Recovery and release acceptance remain open. See [SC-031](srs-clarifications.md#sc-031-evidence-for-historical-readings).
