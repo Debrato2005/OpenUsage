@@ -12,7 +12,6 @@ const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY);
 const seeder = resolve(process.env.OPENUSAGE_NATIVE_HISTORY_FIXTURE);
 const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE);
-const password = 'OpenUsage synthetic quota history workspace 2026';
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
 const evidence = { requirement: 'NATIVE-QUOTA-HISTORY-EXPORT-001', result: 'failed', scope: 'Actual native WebKitGTK history browsing in a temporary SQLCipher/WAL workspace. Two GUI synthetic sign-ins each automatically save one reading. A test-only Rust helper adds21valid snapshots through production Storage::accept_quota while the application is closed, enabling real20/2paging without bypassing provider cooldowns. Native profile isolation, cursor refusal, exact zero/missing values, read-only bytes, archived history and genuine restart are covered. Whole-history CSV/JSON export covers all22snapshots beyond the visible20, default aliases, explicit optional local identifiers, selected-profile isolation, private files and archived restart. No production-provider or other-platform claim.', screenshots: [], readOnly: [], exports: [], closes: 0 };
 let fixture, driver, sequence = 0;
@@ -20,10 +19,6 @@ const profiles = [];
 async function call(command, args) { const response = await driver.invoke(command, args); assert.equal(response.ok, true, `${command}: ${JSON.stringify(response)}`); return response.value; }
 async function open(setup = false) {
   driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`)); await driver.start();
-  await waitFor(() => driver.execute('return Boolean(document.querySelector("#workspace-passphrase")&&!document.querySelector("#workspace-passphrase").disabled);'), 'enabled workspace password field');
-  await driver.type('#workspace-passphrase', password);
-  if (setup) await driver.type('#workspace-confirmation', password);
-  await driver.click('.unlock-form button[type=submit]');
   await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'ready encrypted workspace');
 }
 async function close() {
@@ -38,7 +33,7 @@ async function close() {
 }
 async function liveHashes() {
   const result = {};
-  for (const path of [fixture.database, `${fixture.database}-wal`, join(dirname(fixture.database), 'database-key.v1')]) {
+  for (const path of [fixture.database, `${fixture.database}-wal`, join(dirname(fixture.database), 'database-key.file.v1')]) {
     try { result[path] = await hash(path); } catch (error) { if (error.code !== 'ENOENT') throw error; result[path] = null; }
   }
   return result;
@@ -145,7 +140,7 @@ try {
   }
   const otherBefore = await call('load_profile_quota', { profileId: profiles[1].id });
   await close();
-  evidence.seed = JSON.parse(execFileSync(seeder, [fixture.root, profiles[0].id], { input: JSON.stringify({ passphrase: password }), encoding: 'utf8', timeout: 30000, env: { PATH: '/usr/bin:/bin' } }));
+  evidence.seed = JSON.parse(execFileSync(seeder, [fixture.root, profiles[0].id], { input: JSON.stringify({}), encoding: 'utf8', timeout: 30000, env: { PATH: '/usr/bin:/bin' } }));
   await open(); const before = await liveHashes();
   const firstPage = await call('load_profile_quota_history', { profileId: profiles[0].id, beforeRunId: null });
   assert.equal(firstPage.entries.length, 20); assert.ok(firstPage.nextBeforeRunId);

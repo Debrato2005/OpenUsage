@@ -15,7 +15,6 @@ const { CODEX_SENTINEL, createFixture, stopGroup } = await import(pathToFileURL(
 const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY ?? join(repository, 'target/debug/openusage-desktop'));
 const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE ?? join(repository, '.recovery/evidence/reference-visual'));
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
-const passphrase = 'OpenUsage synthetic reference visual workspace 2026';
 const fixtures = {
   quota: { file: 'synthetic-quota-provider.py', digest: 'ffceb4436e3ddbaf93548e36aa057232fc62bbda7138e00f90f250480d17e25c' },
   activity: { file: 'synthetic-activity-provider.py', digest: '91e780f49518a25ffa75963b2856f5951c5fe6f4d1e1c9040b41a4231d0750ae' },
@@ -35,7 +34,7 @@ async function load(profile, kind) {
 }
 async function liveHashes() {
   const result = {};
-  for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.v1')]) result[path] = await hash(path);
+  for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.file.v1')]) result[path] = await hash(path);
   return result;
 }
 async function create(label) {
@@ -190,8 +189,6 @@ try {
   fixture = await createFixture('reference-ui'); fixture.environment.HOME = join(fixture.root, 'synthetic-home'); await mkdir(fixture.environment.HOME, { mode: 0o700 }); workspace = dirname(fixture.database);
   for (const value of Object.values(fixtures)) { value.path = join(fixture.root, value.file); await copyFile(join(harness, 'fixtures', value.file), value.path); await chmod(value.path, 0o700); assert.equal(await hash(value.path), value.digest); }
   driver = new NativeDriver(application, fixture.environment, join(output, 'driver.log')); await driver.start();
-  await waitFor(async () => driver.execute('return ["#workspace-passphrase","#workspace-confirmation"].every(selector=>{const node=document.querySelector(selector);return Boolean(node&&!node.disabled&&node.getClientRects().length);});'), 'fresh synthetic fallback setup');
-  await driver.type('#workspace-passphrase', passphrase); await driver.type('#workspace-confirmation', passphrase); await driver.click('.unlock-form button[type=submit]');
   await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'native encrypted workspace ready');
   const quota = await create('Synthetic quota account'), activity = await create('Synthetic activity account'), background = await create('Synthetic background account');
   evidence.profiles = [quota, activity, background]; await closeCreation();

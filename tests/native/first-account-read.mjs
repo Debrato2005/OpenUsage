@@ -15,7 +15,6 @@ const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY);
 const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE ?? join('/tmp', `openusage-first-account-read-${randomUUID()}`));
 const providerPath = 'crates/openusage-codex/tests/fixtures/synthetic-collection-provider.py';
 const providerSha = '53a853b737ceca311649e9f1d9ebd1341154a5f782efd8e915f7f834c819a6dc';
-const passphrase = 'OpenUsage synthetic initial account reading 2026';
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
 const evidence = {
   requirement: 'NATIVE-FIRST-ACCOUNT-READ-001', result: 'failed', startedAt: new Date().toISOString(),
@@ -39,12 +38,12 @@ async function observations(profile) {
 }
 async function liveHashes() {
   const result = {};
-  for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.v1')]) {
+  for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.file.v1')]) {
     try { result[path] = await hash(path); }
     catch (error) { if (error.code !== 'ENOENT') throw error; result[path] = null; }
   }
   assert.ok(result[fixture.database]);
-  assert.ok(result[join(workspace, 'database-key.v1')]);
+  assert.ok(result[join(workspace, 'database-key.file.v1')]);
   return result;
 }
 function validatePair(value, profile) {
@@ -78,10 +77,6 @@ function withoutFreshness(value) {
 async function open(setup = false) {
   driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`));
   await driver.start();
-  await waitFor(() => driver.execute('const input=document.querySelector("#workspace-passphrase"),confirmation=document.querySelector("#workspace-confirmation");return Boolean(input&&!input.disabled&&(!arguments[0]||confirmation&&!confirmation.disabled));', [setup]), 'enabled private workspace fields');
-  await driver.type('#workspace-passphrase', passphrase);
-  if (setup) await driver.type('#workspace-confirmation', passphrase);
-  await driver.click('.unlock-form button[type=submit]');
   await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'unlocked native workspace');
   assert.equal((await call('bootstrap')).schemaVersion, EXPECTED_SCHEMA_VERSION);
 }
@@ -191,7 +186,7 @@ try {
   await open(true); await approveFixture();
   const first = await addAccount('Account A');
   await capture('first-account-auto-read-saved.png', `[data-collection-profile="${first.profile.id}"]`);
-  const keySha = await hash(join(workspace, 'database-key.v1'));
+  const keySha = await hash(join(workspace, 'database-key.file.v1'));
   const second = await addAccount('Account B');
   assert.notEqual(first.profile.id, second.profile.id);
   assert.notEqual(first.saved.quota.bindingId, second.saved.quota.bindingId);
@@ -199,7 +194,7 @@ try {
   assert.deepEqual(await observations(first.profile), first.observations, 'Account B must not execute in Account A managed home.');
   assert.notEqual(evidence.profiles[0].runtimeHome, evidence.profiles[1].runtimeHome);
   assert.deepEqual((await readdir(join(workspace, 'profiles'))).sort(), profiles.map(profile => profile.id).sort());
-  assert.equal(await hash(join(workspace, 'database-key.v1')), keySha);
+  assert.equal(await hash(join(workspace, 'database-key.file.v1')), keySha);
   await driver.openAccount(second.profile.id);
   await waitFor(() => driver.execute('return document.querySelector("[data-overview-lifetime]")?.getAttribute("data-exact-value")==="9007199254740993";'), 'Overview loads Account B automatic reading');
   await overviewRows('Fresh');
@@ -223,7 +218,7 @@ try {
   for (const record of evidence.profiles) for (const child of record.starts) await reaped(child);
   await open();
   const restartedHashes = await liveHashes();
-  assert.equal(await hash(join(workspace, 'database-key.v1')), keySha);
+  assert.equal(await hash(join(workspace, 'database-key.file.v1')), keySha);
   for (const value of [first, second]) {
     const saved = await cached(value.profile); validatePair(saved, value.profile);
     assert.equal(saved.quota.freshness, 'unknown'); assert.equal(saved.activity.freshness, 'unknown');
@@ -286,7 +281,7 @@ try {
   await reaped(failedStart);
   afterReconnectMonitoring = await call('load_monitoring');
   assert.equal(afterReconnectMonitoring.state, 'stopped'); assert.ok(afterReconnectMonitoring.profiles.every(profile => !profile.eligible&&!profile.readingActive));
-  assert.equal(await hash(join(workspace, 'database-key.v1')), keySha);
+  assert.equal(await hash(join(workspace, 'database-key.file.v1')), keySha);
   assert.equal((await call('list_profiles')).profiles.find(profile => profile.id === second.profile.id).connectionState, 'authentication_required');
   await waitFor(() => driver.execute('return document.querySelector(arguments[0])?.textContent.trim()==="Not connected";', [`[data-profile-id="${second.profile.id}"] .profile-connection-state`]), 'signed-out failure updates the durable and visible account status');
   for (const profile of profiles) {

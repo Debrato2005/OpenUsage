@@ -14,7 +14,6 @@ assert.ok(process.env.OPENUSAGE_NATIVE_BINARY, 'An explicit frozen native-test a
 const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY);
 const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE ?? join(tmpdir(), `openusage-daily-chart-${randomUUID()}`));
 const fixtureDigest = '91e780f49518a25ffa75963b2856f5951c5fe6f4d1e1c9040b41a4231d0750ae';
-const password = 'OpenUsage synthetic daily chart workspace 2026';
 // The Overview daily bar chart became the token heatmap on October 21, 2026. Saved daily totals now open from Usage in the detail panel.
 const detailsSelector = '[data-workspace-view=usage] [data-activity-details-open]';
 const chartSelector = detailsSelector;
@@ -35,12 +34,12 @@ async function observations() {
 }
 async function liveHashes() {
   const result = {};
-  for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.v1')]) {
+  for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.file.v1')]) {
     try { result[path] = await hash(path); }
     catch (error) { if (error.code !== 'ENOENT') throw error; result[path] = null; }
   }
   assert.ok(result[fixture.database]);
-  assert.ok(result[join(workspace, 'database-key.v1')]);
+  assert.ok(result[join(workspace, 'database-key.file.v1')]);
   return result;
 }
 async function load() {
@@ -51,10 +50,6 @@ async function load() {
 async function open(setup = false) {
   driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`));
   await driver.start();
-  await waitFor(() => driver.execute('const field=document.querySelector("#workspace-passphrase"),confirmation=document.querySelector("#workspace-confirmation");return Boolean(field&&!field.disabled&&(!arguments[0]||confirmation&&!confirmation.disabled));', [setup]), 'enabled workspace fields');
-  await driver.type('#workspace-passphrase', password);
-  if (setup) await driver.type('#workspace-confirmation', password);
-  await driver.click('.unlock-form button[type=submit]');
   await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'unlocked synthetic workspace');
 }
 async function desktopPid() {

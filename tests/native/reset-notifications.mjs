@@ -20,10 +20,6 @@ const call = async (command, args) => { const response = await driver.invoke(com
 const submissions = async () => { try { return (await readFile(join(fixture.dirs.control, 'notification-submissions.jsonl'), 'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse); } catch (error) { if (error.code === 'ENOENT') return []; throw error; } };
 async function open(setup = false) {
   driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`)); await driver.start();
-  await waitFor(() => driver.execute('const n=document.querySelector("#workspace-passphrase");return n&&!n.disabled;'), 'enabled workspace password');
-  await driver.type('#workspace-passphrase', password); if (setup) await driver.type('#workspace-confirmation', password);
-  await driver.request('POST', `/session/${driver.session}/actions`, { actions: [{ type: 'key', id: 'unlock', actions: [{ type: 'keyDown', value: '\uE007' }, { type: 'keyUp', value: '\uE007' }] }] });
-  await driver.request('DELETE', `/session/${driver.session}/actions`);
   await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'ready workspace');
   assert.equal((await call('bootstrap')).schemaVersion, EXPECTED_SCHEMA_VERSION);
 }
@@ -41,14 +37,14 @@ async function close() {
 }
 async function notificationRows(label) {
   const verifier = process.env.OPENUSAGE_LOGIN_VERIFIER; assert.ok(verifier);
-  const keyPath = join(dirname(fixture.database), 'database-key.v1');
+  const keyPath = join(dirname(fixture.database), 'database-key.file.v1');
   const before = { database: await hash(fixture.database), key: await hash(keyPath) };
   let walHash = null; try { walHash = await hash(`${fixture.database}-wal`); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   const temporary = join(fixture.root, `notification-oracle-${randomUUID()}`); await mkdir(temporary, { mode: 0o700 });
   try {
     const copy = join(temporary, 'database.db'); await copyFile(fixture.database, copy); await chmod(copy, 0o600);
     if (walHash !== null) { await copyFile(`${fixture.database}-wal`, `${copy}-wal`); await chmod(`${copy}-wal`, 0o600); }
-    const result = JSON.parse(execFileSync(verifier, ['database', copy, keyPath, '--profile-state'], { input: JSON.stringify({ passphrase: password }), encoding: 'utf8', timeout: 30000, env: fixture.environment, maxBuffer: 4 * 1024 * 1024 }));
+    const result = JSON.parse(execFileSync(verifier, ['database', copy, keyPath, '--profile-state'], { input: JSON.stringify({}), encoding: 'utf8', timeout: 30000, env: fixture.environment, maxBuffer: 4 * 1024 * 1024 }));
     assert.equal(result.schemaVersion, EXPECTED_SCHEMA_VERSION); assert.equal(result.verified, true); assert.equal(result.readOnly, true); assert.equal(result.plaintextDiskStaging, false);
     assert.equal(Object.keys(result.state.tables).length, EXPECTED_TABLE_COUNT);
     assert.equal(await hash(fixture.database), before.database); assert.equal(await hash(keyPath), before.key);
@@ -79,7 +75,7 @@ async function seedThreshold(profile, mode, retainedReset) {
       priorResetUnix: retainedReset?.priorResetUnix ?? Math.floor(now / 1000) - 60,
       nextResetUnix: retainedReset?.nextResetUnix ?? Math.floor(now / 1000) + 18000,
     };
-    const result = JSON.parse(execFileSync(seeder, [fixture.root, profile.id, mode], { input: JSON.stringify({ passphrase: password, notificationTimes: times }), encoding: 'utf8', timeout: 30000, env: { PATH: '/usr/bin:/bin' } }));
+    const result = JSON.parse(execFileSync(seeder, [fixture.root, profile.id, mode], { input: JSON.stringify({ notificationTimes: times }), encoding: 'utf8', timeout: 30000, env: { PATH: '/usr/bin:/bin' } }));
     assert.equal(result.synthetic, true); assert.equal(result.explicitNativeTestLiveContext, true); assert.equal(result.schemaVersion, EXPECTED_SCHEMA_VERSION);
     return { result, priorResetUnix: times.priorResetUnix, nextResetUnix: times.nextResetUnix };
   } finally { await rm(marker); }
@@ -154,7 +150,7 @@ try {
     await delay(11000);
     history = await call('load_alert_history'); assert.equal(history.events.filter(event => event.deliveryState === 'queued').length, 5); assert.deepEqual(await submissions(), []);
     const archive = await call('create_backup', { password: backupPassword }), archivePath = join(archive.directory, archive.fileName), archiveHash = await hash(archivePath);
-    const keyPath = join(dirname(fixture.database), 'database-key.v1'), keyHash = await hash(keyPath);
+    const keyPath = join(dirname(fixture.database), 'database-key.file.v1'), keyHash = await hash(keyPath);
     await preferences(); await driver.click('#reset-notifications-quiet'); await save();
     await waitFor(async () => (await call('load_alert_history')).events.filter(event => event.deliveryState === 'submitted').length === 5, 'five actual desktop service acknowledgements', 80000);
     history = await call('load_alert_history');

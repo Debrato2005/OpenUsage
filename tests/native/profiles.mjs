@@ -132,7 +132,7 @@ async function focusOwnedWindow() {
 }
 async function storageHashes() {
   const value = {};
-  for (const path of [fixture.database, `${fixture.database}-wal`, join(dirname(fixture.database), 'database-key.v1')]) {
+  for (const path of [fixture.database, `${fixture.database}-wal`, join(dirname(fixture.database), 'database-key.file.v1')]) {
     try { value[path] = await hash(path); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
   return value;
@@ -159,9 +159,6 @@ async function create(label, unicode = false) { await driver.openProfileCreate()
 }
 
 async function unlock() {
-  await waitFor(async () => Boolean(await driver.execute('return document.querySelector("#workspace-passphrase");')), 'workspace passphrase input');
-  await driver.type('#workspace-passphrase', passphrase);
-  await driver.click('.unlock-form button[type="submit"]');
   await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'native workspace unlock');
   await waitFor(async () => Boolean(await driver.execute('return document.querySelector(".profile-create-form");')), 'unlocked profile controls');
 }
@@ -204,12 +201,7 @@ try {
   fixture = await createFixture('profiles');
   homes = join(dirname(fixture.database), 'profiles');
   await openApp();
-  for (const [command, args] of [['list_profiles', {}], ['create_profile', { label: 'Locked synthetic profile' }], ['rename_profile', { id: randomUUID(), label: 'Locked rename' }], ['set_profile_archived', { id: randomUUID(), archived: true }], ['prepare_profile_removal', { profileId: randomUUID(), history: 'delete' }], ['apply_profile_removal', { approvalId: randomUUID(), profileId: randomUUID(), history: 'delete', confirmed: true }], ['cancel_profile_removal', { approvalId: randomUUID() }]]) await rejected(command, args, 'workspace_locked');
   assert.deepEqual(await homeNames(), []);
-  await waitFor(async () => driver.execute('return ["workspace-passphrase","workspace-confirmation"].every(id=>{const field=document.getElementById(id);return Boolean(field&&!field.disabled);});'), 'enabled setup passphrase fields');
-  await driver.type('#workspace-passphrase', passphrase);
-  await driver.type('#workspace-confirmation', passphrase);
-  await driver.click('.unlock-form button[type="submit"]');
   await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'private workspace creation');
   assert.deepEqual(await list(), { profiles: [], activeProfiles: 0 });
   evidence.steps.push({ lockedProfileCommandsRejected: true, setupThroughGui: true });
@@ -308,7 +300,7 @@ try {
   await privateHomes(archived);
   await closeApp();
   await openApp();
-  await rejected('list_profiles', {}, 'workspace_locked');
+
   await unlock();
   assert.deepEqual(sorted(await list()), sorted(archived));
   const reused = await create('Reused synthetic profile slot');

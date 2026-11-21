@@ -12,8 +12,7 @@ const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY);
 const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE);
 const sdk = resolve(process.env.OPENUSAGE_SECRET_SERVICE_SDK);
-const password = 'OpenUsage synthetic fallback transition 2026';
-const evidence = { result: 'failed', scope: 'Default native Linux application, fresh synthetic records and a real private Secret Service. A fallback workspace is deleted after the OS store becomes available. Fresh setup must need no app password. No provider sign-in, existing credential home or real account deletion.' };
+const evidence = { result: 'failed', scope: 'Default native Linux application, fresh synthetic records and a real private Secret Service. A key file workspace is deleted after the OS store becomes available. Fresh setup must use the OS store. No provider sign-in, existing credential home or real account deletion.' };
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
 let fixture, driver, sequence = 0;
 const call = async (command, args) => { const response = await driver.invoke(command, args); assert.equal(response.ok, true, command); return response.value; };
@@ -43,14 +42,11 @@ process.once('exit', () => { driver?.kill('SIGKILL'); fixture?.daemon?.kill('SIG
 try {
   evidence.applicationSha256 = await hash(application);
   fixture = await createFixture('deletion-key-store-recovery');
-  fixture.environment.HOME = join(fixture.root, 'synthetic-home'); await mkdir(fixture.environment.HOME, { mode: 0o700 });
+  fixture.environment.HOME = join(fixture.root, 'synthetic-home'); fixture.environment.OPENUSAGE_PRIVATE_KEYRING_FIXTURE = fixture.root; await mkdir(fixture.environment.HOME, { mode: 0o700 });
   await open();
-  assert.equal((await call('bootstrap')).keyProtection, 'passphrase_required');
-  await waitFor(() => driver.execute('return Boolean(document.querySelector("#workspace-confirmation")&&!document.querySelector("#workspace-confirmation").disabled);'), 'fallback setup');
-  await driver.type('#workspace-passphrase', password); await driver.type('#workspace-confirmation', password);
-  await driver.click('.unlock-form button[type=submit]');
-  await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'fallback ready');
-  assert.equal((await call('bootstrap')).keyProtection, 'passphrase');
+  assert.equal((await call('bootstrap')).keyProtection, 'key_file');
+  await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'key file workspace ready without input');
+  assert.equal((await call('bootstrap')).keyProtection, 'key_file');
   await driver.navigate('overview'); await driver.click('[data-overview-add-account]');
   await waitFor(async () => (await call('list_profiles')).profiles.length === 1, 'synthetic account record');
   await driver.navigate('settings');
@@ -63,8 +59,8 @@ try {
   await waitFor(() => driver.execute('return !document.querySelector("[data-local-data-deletion-submit]").disabled;'), 'confirmed deletion');
   await driver.click('[data-local-data-deletion-submit]');
   await waitFor(async () => (await call('bootstrap')).storage === 'setup_required', 'deleted workspace');
+  await assert.rejects(stat(join(dirname(fixture.database), 'database-key.file.v1')), { code: 'ENOENT' });
   const fresh = await call('bootstrap'); assert.equal(fresh.keyProtection, 'os_store'); assert.equal(fresh.storageIssue, null);
-  await waitFor(() => driver.execute('return !document.querySelector("#workspace-passphrase")&&Boolean(document.querySelector(".startup-content .primary-button"));'), 'password-free fresh onboarding');
   assert.equal(unrelated('lookup').trim(), 'Synthetic unrelated key');
   await driver.click('.startup-content .primary-button');
   await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'new OS-protected workspace');
@@ -78,7 +74,11 @@ try {
   assert.equal(await hash(application), evidence.applicationSha256);
   evidence.steps = { fallbackSetup: true, syntheticProfileDeleted: true, osStoreBecameAvailable: true, explicitGuiConsent: true, freshOnboardingWithoutAppPassword: true, unrelatedKeyPreserved: true, newOsProtectedSetup: true, genuineRestartWithoutAppPassword: true, noSavedProfiles: true, encryptedPrivateDatabase: true };
   await close(); evidence.result = 'passed';
-} catch (error) { evidence.error = error.stack ?? String(error); process.exitCode = 1; }
+} catch (error) {
+  evidence.error = error.stack ?? String(error); process.exitCode = 1;
+  try { evidence.workspaceFiles = (await import('node:fs')).readdirSync(dirname(fixture.database)); } catch {}
+  try { evidence.failureView = await driver?.execute('return {alerts:[...document.querySelectorAll("[role=alert]")].map(n=>n.textContent.trim()),dialogOpen:Boolean(document.querySelector("[data-local-data-deletion-dialog]")?.open),heading:document.querySelector("h1")?.textContent};'); } catch {}
+}
 finally {
   try {
     try { if (driver) await driver.stop(); }

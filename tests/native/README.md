@@ -86,7 +86,7 @@ built `openusage-native-activity-verifier`. Set
 above when needed.
 
 Run `xvfb-run -a node tests/native/pi-qualification.mjs` with a 240-second deadline.
-The journey creates private logs and a password workspace. It checks copies,
+The journey creates private logs and a key file workspace. It checks copies,
 exact growth, unavailable details, the pinned zone, and scanner provenance.
 Malformed input and a wrong binary digest must preserve saved data. Withdrawal
 must prevent a later source change from entering storage. The independent
@@ -128,7 +128,7 @@ Set `OPENUSAGE_LOGIN_VERIFIER` to the built activity verifier. Set
 variables above when needed.
 
 Run `xvfb-run -a node tests/native/codex-qualification.mjs` with a 360-second
-deadline. The journey uses a private home, bus, and password workspace. It checks
+deadline. The journey uses a private home, bus, and key file workspace. It checks
 measured zero, copied files, the full fork, missing attribution, the pinned zone,
 and scanner provenance. It also checks refused input, withdrawal, wrong digests,
 and genuine reopen. Independent SQLCipher reads check exact saved records.
@@ -200,7 +200,7 @@ The test creates a private D-Bus session and synthetic XDG directories.
 It starts only the GNOME secrets component and unlocks its temporary keyring with a synthetic passphrase.
 It leaves `HOME` unchanged and never queries the user's Secret Service.
 
-`NATIVE-STORAGE-001` checks workspace creation, saved appearance, application and keyring restarts, passphrase fallback, wrong-passphrase preservation, and missing-key recovery.
+`NATIVE-STORAGE-001` checks workspace creation with no input, saved appearance, application and keyring restarts, the private key file without a keyring, damaged-key recovery, and missing-key recovery (SC-032).
 It also checks the native database, active WAL, wrapped-key file, private file modes, and rejection by unkeyed SQLite.
 It does not establish power-loss recovery, live provider capability, or release qualification.
 
@@ -261,7 +261,7 @@ Set `OPENUSAGE_VISUAL_FONT="DM Sans"`, then run `node tests/native/visual.mjs` w
 The test also needs the private Secret Service tools from the persistence test.
 Use a `native-test` binary and set `OPENUSAGE_NATIVE_SOURCE_ROOT` when it comes from another checkout.
 
-`NATIVE-VISUAL-001` saves light and dark native images for setup, passphrase fallback, ready, recovery, and backup states.
+`NATIVE-VISUAL-001` saves light and dark native images for the ready, key file, recovery, and backup states.
 It checks the loaded font, keyboard focus outline, horizontal overflow, and unavailable provider metrics.
 The form checks require the correct error focus, field association, and semantic error color.
 The native window must supply the recorded 1280×850 and 360×800 viewports.
@@ -349,7 +349,7 @@ clocks, and responses unchanged. Preserve a failed run before a corrected input.
 ## Native backup inspection
 
 Run `node tests/native/backup-inspection.mjs` with the same private display, driver, binary, and source settings.
-This test uses passphrase fallback and starts no Secret Service.
+This test uses a key file workspace and starts no Secret Service.
 Build the standalone package above first, then set `OPENUSAGE_BACKUP_FIXTURE_GENERATOR` to its `target/debug/openusage-native-backup-fixtures` binary.
 
 `NATIVE-BACKUP-CONTENT-001` extends the archive checks in `NATIVE-BACKUP-INSPECTION-001`.
@@ -489,7 +489,7 @@ Normal close separately sends `WM_DELETE_WINDOW`, then waits for the application
 Run `node tests/native/local-log-consent.mjs` with the private display and drivers above. Set `OPENUSAGE_LOGIN_VERIFIER` to the activity verifier.
 
 `NATIVE-LOCAL-LOG-CONSENT-001` copies synthetic Claude Code logs from `crates/openusage-locallogs/tests/fixtures/home/.claude` and Codex logs from `crates/openusage-locallogs/tests/fixtures/codex` into a private home, and names it with `OPENUSAGE_NATIVE_LOG_HOME`. A native-test build reads only that variable for detection, never the real home. `OPENUSAGE_NATIVE_CCUSAGE` names the provisioned pinned `ccusage`, and both the journey and the app check its digest.
-The journey moves the copied Claude Code log days to the two days before today in UTC, so that the 30-day Overview includes them. The welcome screen must list both tools, selected. The journey unselects Codex with the keyboard and creates a password workspace. The app must grant only Claude Code and scan only its folder. With no account, Overview must show the This device section with the exact Claude Code total and no Codex card (AT-91). The saved local usage must hold the two Claude Code sessions with their project, start and end times, and no reasoning count, and the three Claude Code hours (SC-021). The verifier then checks the saved sources and the exact daily totals.
+The journey moves the copied Claude Code log days to the two days before today in UTC, so that the 30-day Overview includes them. Only Claude Code logs exist at first launch. Launch must create a key file workspace and grant Claude Code with no screen (SC-032). The app must scan only its folder. Codex logs appear later and must stay off until Settings grants them. With no account, Overview must show the This device section with the exact Claude Code total and no Codex card (AT-91). The saved local usage must hold the two Claude Code sessions with their project, start and end times, and no reasoning count, and the three Claude Code hours (SC-021). The verifier then checks the saved sources and the exact daily totals.
 A restart must ask no second consent, and a second scan must give the same totals. The synthetic logs must stay unchanged. This journey reads no real logs and does not establish other platforms.
 
 After the original consent, persistence, and root-isolation checks, the journey grants Codex through Settings.
@@ -549,7 +549,7 @@ the locked workspace after private key-store shutdown.
 
 Run `node tests/native/share-images.mjs` with the private display and drivers above.
 
-`NATIVE-SHARE-IMAGES-001` creates a password workspace with synthetic Claude Code and Codex logs in a private home, and scans them with the real pinned `ccusage`. It opens Share from This device on Overview. A preview must save nothing. Save PNG and Save SVG must each write one file in the private Downloads/OpenUsage folder. The PNG must be 2400 by 1260 pixels, and the SVG must hold the exact total and no path, project name or password text.
+`NATIVE-SHARE-IMAGES-001` creates a key file workspace with synthetic Claude Code and Codex logs in a private home, and scans them with the real pinned `ccusage`. It opens Share from This device on Overview. A preview must save nothing. Save PNG and Save SVG must each write one file in the private Downloads/OpenUsage folder. The PNG must be 2400 by 1260 pixels, and the SVG must hold the exact total and no path, project name or password text.
 
 The native share journey also selects one saved folder and checks its exact total. Unknown and undated scopes must fail. The selected image must contain no folder path or project name.
 

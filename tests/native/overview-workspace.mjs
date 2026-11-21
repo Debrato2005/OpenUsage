@@ -12,14 +12,13 @@ import { NativeDriver, waitFor } from './webdriver.mjs';
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY);
 const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE);
-const passphrase = 'OpenUsage synthetic overview workspace 2026';
 const evidence = { requirement: 'NATIVE-TOKEN-HEATMAP-001', result: 'failed', scope: 'Native WebKitGTK with synthetic saved readings: selected-account daily/weekly/cumulative calendar heatmaps, exact zero versus missing, partial coverage, individual selection and refused unverified combined activity, read-only bytes and no provider requests from history controls; three primary views, contextual account actions, both reported quota windows, selected background refresh, true-black colors, themes, responsive layout, actual WebKit zoom and genuine restart. Not real OAuth, verified combined-account activity, Windows/macOS or release qualification.', views: [], screenshots: [] };
 let driver, fixture, sequence = 0;
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
 async function call(command, args) { const reply = await driver.invoke(command, args); assert.equal(reply.ok, true, `${command}: ${JSON.stringify(reply)}`); return reply.value; }
 async function liveHashes() {
   const result = {};
-  for (const path of [fixture.database, `${fixture.database}-wal`, join(dirname(fixture.database), 'database-key.v1')]) {
+  for (const path of [fixture.database, `${fixture.database}-wal`, join(dirname(fixture.database), 'database-key.file.v1')]) {
     try { result[path] = await hash(path); } catch (error) { if (error.code !== 'ENOENT') throw error; result[path] = null; }
   }
   return result;
@@ -45,10 +44,6 @@ async function key(value) {
 async function open(setup = false) {
   driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`));
   await driver.start();
-  await waitFor(() => driver.execute('return Boolean(document.querySelector("#workspace-passphrase")&&!document.querySelector("#workspace-passphrase").disabled);'), 'unlock fields');
-  await driver.type('#workspace-passphrase', passphrase);
-  if (setup) await driver.type('#workspace-confirmation', passphrase);
-  await key('\uE007');
   await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'ready workspace');
 }
 async function close() {

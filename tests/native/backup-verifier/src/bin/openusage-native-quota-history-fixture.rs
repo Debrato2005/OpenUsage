@@ -1,7 +1,7 @@
 //! Seeds bounded synthetic history through the production storage API in an owned native-test workspace.
 #[path = "../evidence_fixture.rs"]
 mod evidence_fixture;
-use openusage_storage::{QuotaReading, Storage, keywrap::unwrap_key};
+use openusage_storage::{QuotaReading, Storage};
 use serde_json::Value;
 use std::{
     env, fs,
@@ -39,12 +39,13 @@ fn main() {
     io::stdin().take(4097).read_to_string(&mut input).unwrap();
     assert!(input.len() <= 4096);
     let mut request: Value = serde_json::from_str(&input).unwrap();
-    let password = match request.get_mut("passphrase").unwrap().take() {
-        Value::String(value) => Zeroizing::new(value),
-        _ => panic!("Invalid synthetic passphrase."),
-    };
-    let envelope = Zeroizing::new(fs::read(workspace.join("database-key.v1")).unwrap());
-    let key = unwrap_key(&envelope, password.as_bytes()).unwrap();
+    assert!(
+        request.get("passphrase").is_none(),
+        "A key file workspace takes no passphrase."
+    );
+    let envelope = Zeroizing::new(fs::read(workspace.join("database-key.file.v1")).unwrap());
+    let key =
+        Zeroizing::new(<[u8; 32]>::try_from(&envelope[..]).expect("Invalid synthetic key file."));
     let mut storage = Storage::open(&workspace.join("openusage.db"), &key).unwrap();
     let profile = args[2].to_str().unwrap();
     let saved = storage.current_quota(profile).unwrap().unwrap();

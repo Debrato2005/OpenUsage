@@ -3,7 +3,7 @@
 mod evidence_fixture;
 use openusage_storage::{
     ActivitySourceKind, CURRENT_SCHEMA_VERSION, ProfileBinding, ProfileBindingInput,
-    ProfileIdentityEvidence, QuotaLimit, QuotaReading, QuotaWindow, Storage, keywrap::unwrap_key,
+    ProfileIdentityEvidence, QuotaLimit, QuotaReading, QuotaWindow, Storage,
 };
 use serde_json::{Value, json};
 use std::{
@@ -327,16 +327,13 @@ fn main() {
             .expect("Missing controlled synthetic times.")
             .clone()
     });
-    let password = match request
-        .get_mut("passphrase")
-        .expect("Missing synthetic password.")
-        .take()
-    {
-        Value::String(value) => Zeroizing::new(value),
-        _ => panic!("Invalid synthetic password."),
-    };
-    let envelope = Zeroizing::new(private_file(&workspace.join("database-key.v1")));
-    let key = unwrap_key(&envelope, password.as_bytes()).expect("Cannot unlock the synthetic key.");
+    assert!(
+        request.get("passphrase").is_none(),
+        "A key file workspace takes no passphrase."
+    );
+    let envelope = Zeroizing::new(private_file(&workspace.join("database-key.file.v1")));
+    let key =
+        Zeroizing::new(<[u8; 32]>::try_from(&envelope[..]).expect("Invalid synthetic key file."));
     let database = workspace.join("openusage.db");
     let metadata = fs::symlink_metadata(&database).unwrap();
     assert!(

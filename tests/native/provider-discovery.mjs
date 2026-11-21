@@ -29,7 +29,7 @@ async function unchanged() {
     await assert.rejects(lstat(join(directory, name)), { code: 'ENOENT' });
   }
 }
-async function databaseHashes() { const result = {}; for (const path of [fixture.database, `${fixture.database}-wal`, join(dirname(fixture.database), 'database-key.v1')]) try { result[path] = await digest(path); } catch (error) { if (error.code !== 'ENOENT') throw error; } return result; }
+async function databaseHashes() { const result = {}; for (const path of [fixture.database, `${fixture.database}-wal`, join(dirname(fixture.database), 'database-key.file.v1')]) try { result[path] = await digest(path); } catch (error) { if (error.code !== 'ENOENT') throw error; } return result; }
 async function discover(expected) {
   const before = await databaseHashes();
   const result = await driver.invoke('discover_provider_executables'); assert.equal(result.ok, true);
@@ -91,10 +91,9 @@ try {
   fixture.environment.PATH = [...excluded, safe, alias, second, npmBin, '/usr/bin', '/bin'].join(':');
   evidence.syntheticRoots = { home, codexHome: customAlias, protectedDefault, protectedCustom: fixture.dirs.codex, managed, managedAlias }; evidence.discoveryPath = fixture.environment.PATH;
   driver = new NativeDriver(application, fixture.environment, join(output, 'driver.log')); await driver.start();
-  assert.deepEqual(await driver.invoke('discover_provider_executables'), { ok: false, error: 'workspace_locked' });
+
   evidence.fixedStandardLocations = { scope: 'The product also checks its fixed system installation locations. Exact candidate assertions fail visibly if another host has an additional Codex executable there.', expectedAdditionalExecutables: 0 };
-  await waitFor(async () => await driver.execute('return Boolean(document.querySelector("#workspace-passphrase")&&!document.querySelector("#workspace-passphrase").disabled);'), 'fresh workspace form');
-  const password = 'OpenUsage synthetic discovery workspace 2026'; await driver.type('#workspace-passphrase', password); await driver.type('#workspace-confirmation', password); await driver.click('.unlock-form button[type=submit]');
+  const password = 'OpenUsage synthetic discovery workspace 2026';
   await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'encrypted discovery workspace');
   await driver.navigate('settings');
   await waitFor(async () => await driver.execute('return Boolean(document.querySelector("[data-provider-settings]"));'), 'provider settings'); await driver.click('[data-provider-settings]');

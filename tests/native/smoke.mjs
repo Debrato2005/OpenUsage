@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { access, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { createServer } from 'node:net';
 import { arch, platform, release, tmpdir } from 'node:os';
@@ -9,16 +9,18 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { CODEX_SENTINEL, createFixture, stopGroup } from './private-fixture.mjs';
+import { EXPECTED_SCHEMA_VERSION } from './schema.mjs';
 
 // Native Linux WebDriver test. No renderer mocks or provider account access.
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const sourceRepository = resolve(process.env.OPENUSAGE_NATIVE_SOURCE_ROOT ?? repository);
 const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY ?? join(repository, 'target/debug/openusage-desktop'));
 const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE ?? join(tmpdir(), `openusage-native-evidence-${randomUUID()}`));
+// Launch needs no input: without a key store the app saves its key in a private file (SC-032).
 const expectedBootstrap = {
-  storage: 'setup_required', theme: 'system', schemaVersion: null,
-  activeProfiles: null, monitoring: 'stopped', provider: 'not_configured',
-  keyProtection: 'passphrase_required', storageIssue: 'key_store_unavailable',
+  storage: 'ready', theme: 'system', schemaVersion: EXPECTED_SCHEMA_VERSION,
+  activeProfiles: 0, monitoring: 'stopped', provider: 'not_configured',
+  keyProtection: 'key_file', storageIssue: null,
 };
 const evidence = {
   requirement: 'NATIVE-SMOKE-001',
@@ -26,7 +28,7 @@ const evidence = {
   platform: { os: platform(), release: release(), architecture: arch() },
   nodeVersion: process.versions.node,
   fixtureType: 'Native Tauri binary with empty application directories and synthetic CODEX_HOME',
-  expectedResult: { bootstrap: expectedBootstrap, unknownCommandRejected: true, invalidArgumentsRejected: true, metricsBeforeSetup: 'none shown', keyboardPrivacy: true },
+  expectedResult: { bootstrap: expectedBootstrap, unknownCommandRejected: true, invalidArgumentsRejected: true, emptyWorkspaceShowsNoReading: true, privateKeyFile: true },
   result: 'failed',
   steps: [],
 };
@@ -123,15 +125,22 @@ try {
     assert.equal(typeof session, 'string', 'The native driver must create a real session.');
     evidence.capabilities = created.capabilities;
     await request('POST', `/session/${session}/timeouts`, { script: 15000, pageLoad: 30000, implicit: 0 });
-    await waitUntil(async () => Boolean(await execute('return window.__TAURI__?.core?.invoke && document.querySelector("#startup-heading");')), 'Tauri bridge and startup view');
-    const bootstrap = await request('POST', `/session/${session}/execute/async`, {
+    await waitUntil(async () => Boolean(await execute('return Boolean(window.__TAURI__?.core?.invoke);')), 'Tauri bridge');
+    const nativeBootstrap = () => request('POST', `/session/${session}/execute/async`, {
       script: 'const done = arguments[arguments.length - 1]; window.__TAURI__.core.invoke("bootstrap").then(value => done({ok:true,value}), error => done({ok:false,error:String(error)}));',
       args: [],
     });
-    assert.equal(bootstrap.ok, true, `Native bootstrap failed: ${bootstrap.error}`);
+    let bootstrap;
+    await waitUntil(async () => { bootstrap = await nativeBootstrap(); return bootstrap.ok && bootstrap.value.storage === 'ready'; }, 'workspace created without input');
     assert.deepEqual(bootstrap.value, expectedBootstrap);
     evidence.actualBootstrap = bootstrap.value;
-    evidence.steps.push('Real native bootstrap returned the expected setup state.');
+    evidence.steps.push('Real native bootstrap reached a ready workspace with no input.');
+    const workspace = join(isolated.data, 'app.openusage.desktop/workspace');
+    const key = await stat(join(workspace, 'database-key.file.v1'));
+    assert.equal(key.size, 32);
+    assert.equal(key.mode & 0o777, 0o600);
+    assert.equal((await readFile(join(workspace, 'openusage.db'))).subarray(0, 16).toString('latin1') === 'SQLite format 3\0', false);
+    evidence.steps.push('The database key is a private 32-byte file, and the database stays encrypted.');
     const denied = await request('POST', `/session/${session}/execute/async`, {
       script: 'const done = arguments[arguments.length - 1]; window.__TAURI__.core.invoke("openusage_unregistered_native_smoke").then(() => done(false), () => done(true));',
       args: [],
@@ -144,32 +153,16 @@ try {
     });
     assert.deepEqual(invalidArguments, { rejected: true, error: 'invalid_arguments' });
     evidence.steps.push('Native bootstrap rejected an unexpected argument with invalid_arguments.');
-    await waitUntil(async () => (await execute('return document.querySelector("#startup-heading")?.textContent;')) === 'Welcome to OpenUsage', 'setup guidance after native bootstrap');
-    // Before setup the app shows no readings and no workspace header, so nothing can look like a number.
-    const view = await execute('return {heading:document.querySelector("#startup-heading").textContent, form:Boolean(document.querySelector(".unlock-form #workspace-passphrase")), headerHidden:document.querySelector(".workspace-header").hidden, readings:document.querySelectorAll("[data-workspace-view=overview],[data-workspace-view=usage],.metric,[role=meter]").length, privacyExpanded:document.querySelector("[aria-controls=privacy-details]").getAttribute("aria-expanded")};');
-    assert.equal(view.form, true);
-    assert.equal(view.headerHidden, true);
-    assert.equal(view.readings, 0);
-    assert.equal(view.privacyExpanded, 'false');
+    await waitUntil(async () => Boolean(await execute('return Boolean(document.querySelector(".page-heading h1"));')), 'ready workspace view');
+    // An empty workspace shows no reading, so nothing can look like a number.
+    const view = await execute('return {heading:document.querySelector(".page-heading h1")?.textContent, startup:Boolean(document.querySelector("#startup-heading")), passwordFields:document.querySelectorAll("input[type=password]").length, meters:document.querySelectorAll("[role=meter]").length};');
+    assert.deepEqual(view, { heading: 'Overview', startup: false, passwordFields: 0, meters: 0 });
     evidence.actualView = view;
-    evidence.steps.push('Native startup showed setup only, with no readings or monitoring status.');
-    await execute('document.querySelector(".onboarding-header .brand").focus(); return true;');
-    // Brand, App password, Confirm app password, Create private workspace, Privacy details.
-    await request('POST', `/session/${session}/actions`, { actions: [{ type: 'key', id: 'native-keyboard', actions: Array.from({ length: 4 }, () => [
-      { type: 'keyDown', value: '\uE004' }, { type: 'keyUp', value: '\uE004' },
-    ]).flat() }] });
-    assert.equal(await execute('return document.activeElement?.getAttribute("aria-controls");'), 'privacy-details');
-    await request('POST', `/session/${session}/actions`, { actions: [{ type: 'key', id: 'native-keyboard', actions: [
-      { type: 'keyDown', value: '\uE007' }, { type: 'keyUp', value: '\uE007' },
-    ] }] });
-    await waitUntil(async () => (await execute('return document.querySelector("[aria-controls=privacy-details]")?.getAttribute("aria-expanded");')) === 'true', 'keyboard access to privacy details');
-    assert.equal(await execute('return document.querySelector("#privacy-heading")?.textContent;'), 'Privacy and local storage');
-    evidence.steps.push('Tab navigation and Enter opened privacy details in the native webview.');
+    evidence.steps.push('Native launch opened Overview with no setup screen, no password field and no reading.');
     await request('POST', `/session/${session}/execute/async`, {
       script: 'const done = arguments[arguments.length - 1]; document.fonts.ready.then(() => requestAnimationFrame(() => requestAnimationFrame(() => done(true))));',
       args: [],
     });
-    assert.equal(await execute('return document.querySelector("#startup-heading")?.textContent;'), 'Welcome to OpenUsage');
     const screenshot = await request('GET', `/session/${session}/screenshot`);
     await writeFile(join(output, 'startup.png'), Buffer.from(screenshot, 'base64'), { mode: 0o600 });
     evidence.screenshot = 'startup.png';

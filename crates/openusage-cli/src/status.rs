@@ -3,7 +3,7 @@
 
 use crate::local_status;
 use crate::{CliError, Env, SCHEMA_VERSION, grouped, known_options};
-use openusage_keys::VaultError;
+use openusage_keys::{DatabaseKey, VaultError};
 use openusage_storage::{ProfileConnectionState, QuotaWindow, ReadingAudit, Storage, StorageError};
 use serde::Serialize;
 
@@ -95,7 +95,8 @@ fn connection(state: ProfileConnectionState) -> &'static str {
     }
 }
 
-/// Opens the saved workspace read-only. A password workspace is Locked: the CLI never prompts.
+/// Opens the saved workspace read-only. An old password workspace is Locked: the CLI never prompts.
+/// A workspace set up without an OS key store keeps its key in a private file (SC-032).
 pub(crate) fn open(env: &Env) -> Result<Storage, CliError> {
     let directory = env.workspace.as_deref().ok_or_else(|| CliError {
         code: "no_workspace",
@@ -120,7 +121,10 @@ pub(crate) fn open(env: &Env) -> Result<Storage, CliError> {
             "This workspace uses an app password, so the CLI cannot open it without a prompt.",
         ));
     }
+    let key_file = directory.join("database-key.file.v1");
     let key = match (env.key)() {
+        _ if key_file.exists() => read_key_file(&key_file)
+            .ok_or_else(|| locked("OpenUsage could not read the workspace key file."))?,
         Ok(Some(key)) => key,
         Ok(None) | Err(VaultError::InvalidKey) => {
             return Err(locked("The workspace key is not in the system key store."));
@@ -137,6 +141,19 @@ pub(crate) fn open(env: &Env) -> Result<Storage, CliError> {
         },
         _ => locked("OpenUsage could not open the saved data."),
     })
+}
+
+fn read_key_file(path: &std::path::Path) -> Option<DatabaseKey> {
+    if !std::fs::symlink_metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let bytes = zeroize::Zeroizing::new(std::fs::read(path).ok()?);
+    if bytes.len() != 32 {
+        return None;
+    }
+    let mut key = zeroize::Zeroizing::new([0_u8; 32]);
+    key.copy_from_slice(&bytes);
+    Some(key)
 }
 
 fn utc(unix: i64) -> Option<String> {
@@ -920,7 +937,21 @@ mod tests {
             statusline(&[], &env(&workspace, Ok(Some(KEY)))).unwrap(),
             "Claude Code legacy 1 1.2M today (UTC)\n"
         );
-        // A password workspace is Locked, because the CLI never prompts.
+        // A key file workspace opens without the OS key store. A damaged key file is Locked.
+        std::fs::write(workspace.join("database-key.file.v1"), KEY).unwrap();
+        assert_eq!(
+            statusline(&[], &env(&workspace, Err(VaultError::Unavailable))).unwrap(),
+            "Claude Code legacy 1 1.2M today (UTC)\n"
+        );
+        std::fs::write(workspace.join("database-key.file.v1"), "synthetic").unwrap();
+        assert_eq!(
+            statusline(&[], &env(&workspace, Ok(Some(KEY))))
+                .unwrap_err()
+                .exit,
+            7
+        );
+        std::fs::remove_file(workspace.join("database-key.file.v1")).unwrap();
+        // An old password workspace is Locked, because the CLI never prompts.
         std::fs::write(workspace.join("database-key.v1"), "synthetic").unwrap();
         assert_eq!(
             statusline(&[], &env(&workspace, Ok(Some(KEY))))

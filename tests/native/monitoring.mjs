@@ -64,14 +64,14 @@ function corroboratePair(before, after, profile, reading) {
   for (const name of ['collection_runs', 'reading_evidence', 'reading_evidence_legacy', 'activity_summaries', 'activity_day_history', 'quota_snapshots', 'quota_limits', 'credit_snapshots', 'quota_reset_assessments', 'alert_events']) for (const row of before.tables[name]) assert.ok(after.tables[name].some(current => JSON.stringify(current) === JSON.stringify(row)), `Immutable ${name} history must remain unchanged.`);
   for (const name of ['reset_alert_preferences', 'reset_alert_overrides', 'reset_notification_outbox', 'reset_notification_receipts']) assert.deepEqual(after.tables[name], before.tables[name], `Synthetic provider reads must not change ${name} or queue desktop effects.`);
 }
-async function liveHashes() { const result = {}; for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.v1')]) try { result[path] = await hash(path); } catch (error) { if (error.code !== 'ENOENT') throw error; } return result; }
+async function liveHashes() { const result = {}; for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.file.v1')]) try { result[path] = await hash(path); } catch (error) { if (error.code !== 'ENOENT') throw error; } return result; }
 async function oracle(label) {
   const original = await liveHashes(), copy = join(fixture.root, `encrypted-monitoring-oracle-${randomUUID()}`);
   await mkdir(copy, { mode: 0o700 });
   try {
     const database = join(copy, 'monitoring.db'); await copyFile(fixture.database, database); await chmod(database, 0o600);
     try { await copyFile(`${fixture.database}-wal`, `${database}-wal`); await chmod(`${database}-wal`, 0o600); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-    const report = JSON.parse(await runLoginVerifier(verifier, verifierDigest, ['database', database, join(workspace, 'database-key.v1'), '--profile-state'], { input: JSON.stringify({ passphrase }), env: fixture.environment, encoding: 'utf8', timeout: 60000, maxBuffer: 16 * 1024 * 1024 }));
+    const report = JSON.parse(await runLoginVerifier(verifier, verifierDigest, ['database', database, join(workspace, 'database-key.file.v1'), '--profile-state'], { input: JSON.stringify({}), env: fixture.environment, encoding: 'utf8', timeout: 60000, maxBuffer: 16 * 1024 * 1024 }));
     for (const key of ['verified', 'readOnly', 'encryptedPagesAuthenticated', 'originalProtectedKeyUsed', 'inputUnchanged', 'keyEnvelopeUnchanged', 'walRecordsUnchanged']) assert.equal(report[key], true, key);
     assert.equal(report.schemaVersion, EXPECTED_SCHEMA_VERSION); assert.equal(report.plaintextDiskStaging, false); assert.equal(Object.keys(report.state.tables).length, EXPECTED_TABLE_COUNT);
     assert.deepEqual(await liveHashes(), original);
@@ -81,8 +81,6 @@ async function oracle(label) {
 }
 async function open(setup = false) {
   driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`)); await driver.start();
-  await waitFor(async () => driver.execute('const input=document.querySelector("#workspace-passphrase");return Boolean(input&&!input.disabled&&(!arguments[0]||document.querySelector("#workspace-confirmation")));', [setup]), 'native unlock fields');
-  await driver.type('#workspace-passphrase', passphrase); if (setup) await driver.type('#workspace-confirmation', passphrase); await driver.click('.unlock-form button[type=submit]');
   await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'unlocked monitoring workspace'); assert.equal((await call('bootstrap')).schemaVersion, EXPECTED_SCHEMA_VERSION);
 }
 async function ownedPid() { const queue = [driver.child.pid]; for (let count = 0; queue.length && count < 64; count++) { const pid = queue.shift(); try { if (await readlink(`/proc/${pid}/exe`) === application) return pid; queue.push(...(await readFile(`/proc/${pid}/task/${pid}/children`, 'utf8')).trim().split(/\s+/).filter(Boolean).map(Number)); } catch (error) { if (error.code !== 'ENOENT') throw error; } } assert.fail('No owned frozen desktop process.'); }
@@ -257,7 +255,7 @@ async function removeWhileMonitoring(first, other, earlierReceipt, initialKeyHas
   assert.deepEqual(await oracle('restart retains monitored-profile deletion'), afterDelete);
   assert.equal((await call('load_monitoring')).profiles.some(row => row.profileId === first.id), false);
   assert.deepEqual(await retainedHomes(), homesBefore);
-  assert.equal(await hash(join(workspace, 'database-key.v1')), initialKeyHash);
+  assert.equal(await hash(join(workspace, 'database-key.file.v1')), initialKeyHash);
   assert.equal(await hash(join(fixture.dirs.codex, 'synthetic-fixture.txt')), initialSentinelHash);
   assert.equal(await hash(application), evidence.application.sha256); assert.equal(await hash(verifier), verifierDigest); assert.equal(await hash(executable), providerSha);
   evidence.steps.push({ actualGuiStartAndDeleteHistory: true, initialScheduledWorkerPending: true, exactOwnedChildAndGroupReaped: true, selectedMonitoringGrantRevoked: true, otherProfileGrantAndAllRecordsPreserved: true, earlierManualReceiptRefused: true, hiddenScheduledRequestReplayed: false, deletedProfileStartAndRefreshRefused: true, completeFortyTwoTableDeletionComparison: true, onlyOwnedRuntimeExcludedFromBeforeSnapshot: true, runtimeCwdMode: runtimeMetadata.mode & 0o777, privateOwnedCanonicalManagedParent: true, privateOwnedRuntimeEnvironmentDirectories: true, retainedHomesHaveNoLinks: true, retainedHomeAndFileOwnershipAndIdentityPreserved: true, ownedRuntimeRemovedAfterCancellation: true, stablePrivateHomesAndProviderMarkersPreserved: true, protectedKeyPreserved: true, genuineRestartRetainsDeletion: true, scheduledIntervalExercised: false });
@@ -355,7 +353,7 @@ async function exportSavedReadings(first, other, initialKeyHash, initialSentinel
   assert.equal(order.length, 2); assert.ok(order.every(row => row.checked === 'true')); assert.equal(await driver.execute('return document.querySelector("#reading-export-format").textContent.trim();'), 'CSV'); assert.equal(await driver.execute('return document.querySelector("#reading-export-identifiers").getAttribute("aria-checked");'), 'false'); await unchecked(); assert.deepEqual(await files(), []);
   await capture('readings-export-unchecked-consent.png', '[data-reading-export]');
   const before = await oracle('before read-only CSV and JSON export'), bytesBefore = await liveHashes(), homesBefore = await homes(), startsBefore = [await appStarts(first), await appStarts(other)];
-  const forbidden = [reading.quota.bindingId, reading.quota.collectionRunId, reading.activity.collectionRunId, passphrase, fixture.root, home(first), home(other), 'database-key.v1', 'CODEX_HOME', 'synthetic-monitored-login-completed', 'SYNTH-1234', 'synthetic-monitored-attempt'];
+  const forbidden = [reading.quota.bindingId, reading.quota.collectionRunId, reading.activity.collectionRunId, passphrase, fixture.root, home(first), home(other), 'database-key.file.v1', 'CODEX_HOME', 'synthetic-monitored-login-completed', 'SYNTH-1234', 'synthetic-monitored-attempt'];
   evidence.exports = [];
   async function save(format, count, identifiers, label) {
     await unchecked(); const previous = await files();
@@ -405,7 +403,7 @@ async function exportSavedReadings(first, other, initialKeyHash, initialSentinel
   assert.deepEqual(await driver.invoke('export_saved_readings', { ...valid, profileIds: [other.id] }), { ok: false, error: 'invalid_export_selection' }); assert.deepEqual(await files(), completedFiles); assert.deepEqual(await liveHashes(), archivedBytes);
   await closeNormally(); await open(); pair(await saved(first), first); assert.deepEqual(await oracle('genuine restart retains every saved column after export'), archived); assert.deepEqual(await homes(), homesBefore);
   await options(); await unchecked(); assert.equal(await driver.execute('return document.querySelector("#reading-export-identifiers").getAttribute("aria-checked");'), 'false'); assert.deepEqual(await files(), completedFiles); for (const item of evidence.exports) assert.equal(await hash(join(directory, item.fileName)), item.sha256);
-  assert.deepEqual(await readdir(fixture.dirs.codex), ['synthetic-fixture.txt']); assert.equal(await hash(join(fixture.dirs.codex, 'synthetic-fixture.txt')), initialSentinelHash); assert.equal(await hash(join(workspace, 'database-key.v1')), initialKeyHash); assert.equal(await hash(application), evidence.application.sha256); assert.equal(await hash(executable), providerSha);
+  assert.deepEqual(await readdir(fixture.dirs.codex), ['synthetic-fixture.txt']); assert.equal(await hash(join(fixture.dirs.codex, 'synthetic-fixture.txt')), initialSentinelHash); assert.equal(await hash(join(workspace, 'database-key.file.v1')), initialKeyHash); assert.equal(await hash(application), evidence.application.sha256); assert.equal(await hash(executable), providerSha);
   await capture('readings-export-restart-private-defaults.png', '[data-reading-export]');
   evidence.steps.push({ actualGuiFiles: 3, defaultCsvOmitsIdentifiers: true, selectedJsonPreservesExactNumericStringsAndNulls: true, knownFormulaPrefixCsvRefusedWithoutOutput: true, csvQuotingPreservesSourceText: true, explicitUncheckedConsentRequired: true, invalidSelectionsCreateNoFiles: true, latestReadingsOnlyNoAggregation: true, allSchemaTablesAndLiveDatabaseWalKeyUnchangedByEachExportGroup: true, explicitGuiRenamesComparedSeparately: true, genuineRestartWithoutProviderApproval: true, privateSyntheticHomesUnchanged: true });
   await closeNormally();
@@ -471,7 +469,7 @@ async function restoreWhilePending(profile) {
   await waitFor(async () => driver.execute('return Boolean(document.querySelector(".backup-panel > .backup-receipt strong"));'), 'authenticated GUI backup');
   const fileName = await driver.execute('return document.querySelector(".backup-panel > .backup-receipt strong").textContent;');
   const original = await oracle('archive source A after GUI authenticated export');
-  const originalHome = home(profile), homeBefore = await stat(originalHome), keyHash = await hash(join(workspace, 'database-key.v1'));
+  const originalHome = home(profile), homeBefore = await stat(originalHome), keyHash = await hash(join(workspace, 'database-key.file.v1'));
   const markerHash = await hash(join(home(profile), 'synthetic-monitored-login-completed'));
   const other = (await call('list_profiles')).profiles.find(item => item.id !== profile.id); assert.ok(other);
   await call('rename_profile', { id: other.id, label: 'Synthetic records before restore' }); await driver.setAppearance('dark');
@@ -515,7 +513,7 @@ async function restoreWhilePending(profile) {
   const restarted = await status(profile); assert.equal(restarted.state, 'stopped'); assert.equal(restarted.eligible, false); assert.equal(restarted.readingActive, false);
   assert.deepEqual((await oracle('genuine restart preserves recovered state B and no pending half')).tables, undone.tables);
   assert.equal(home(profile), originalHome); const homeAfter = await stat(originalHome); assert.equal(homeAfter.ino, homeBefore.ino); assert.equal(homeAfter.dev, homeBefore.dev);
-  assert.equal(await hash(join(workspace, 'database-key.v1')), keyHash); assert.equal(await hash(join(home(profile), 'synthetic-monitored-login-completed')), markerHash);
+  assert.equal(await hash(join(workspace, 'database-key.file.v1')), keyHash); assert.equal(await hash(join(home(profile), 'synthetic-monitored-login-completed')), markerHash);
   assert.equal(restored.tables.settings[0].theme, 'light'); assert.equal(undone.tables.settings[0].theme, 'dark');
   evidence.steps.push({ cancelledAndMissingTokensPreserveGrantAndPendingRead: true, selectedCheckpointUnchanged: true, archiveCreatedFreshEmptyPrivateHomes: true, undoRestoredExactSavedHomeMappings: true, originalHomeInodeAndProtectedKeyAndSyntheticMarkerPreserved: true, genuineRestartDoesNotRestoreEligibility: true, nativeExportAndRestoreAndUndoWithExplicitConsent: true });
   await closeNormally();
@@ -549,7 +547,7 @@ try {
   if (profileRemoval) { fixture.environment.HOME = join(fixture.root, 'synthetic-user-home'); await mkdir(fixture.environment.HOME, { mode: 0o700 }); }
   await copyFile(join(repository, providerPath), executable); await chmod(executable, 0o700); assert.equal(await hash(executable), providerSha); evidence.syntheticProviderSha256 = providerSha;
   const sentinel = await hash(join(fixture.dirs.codex, 'synthetic-fixture.txt')); assert.equal(await readFile(join(fixture.dirs.codex, 'synthetic-fixture.txt'), 'utf8'), CODEX_SENTINEL);
-  await open(true); const protectedKeyHash = await hash(join(workspace, 'database-key.v1'));
+  await open(true); const protectedKeyHash = await hash(join(workspace, 'database-key.file.v1'));
   for (const [command, args] of [['load_monitoring', { unexpected: true }], ['start_profile_monitoring', { profileId: randomUUID(), approvalId: randomUUID(), confirmed: true }], ['pause_profile_monitoring', { profileId: randomUUID(), unexpected: true }]]) assert.deepEqual(await driver.invoke(command, args), { ok: false, error: 'invalid_arguments' });
   const first = await create('Synthetic monitored profile'), other = await create('Synthetic expired sign-in');
   await configure(first, 'success', false); await approve(first); const earlierReceipt = await seed(first);
@@ -658,7 +656,7 @@ try {
   let exitChild; await waitFor(async () => { exitChild = (await appStarts(first))[exitOffset]; return Boolean(exitChild && (await observations(first)).some(row => row.pid === exitChild.pid && row.kind === 'activity-pending')); }, 'owned pending scheduled child before normal exit');
   await closeNormally(); await reaped(exitChild); assert.deepEqual(await oracle('normal exit joins scheduler without accepting pending half'), beforeExit);
   assert.deepEqual(await readdir(fixture.dirs.codex), ['synthetic-fixture.txt']); assert.equal(await hash(join(fixture.dirs.codex, 'synthetic-fixture.txt')), sentinel);
-  assert.equal(await hash(join(workspace, 'database-key.v1')), protectedKeyHash);
+  assert.equal(await hash(join(workspace, 'database-key.file.v1')), protectedKeyHash);
   assert.equal(await hash(application), evidence.application.sha256); assert.equal(await hash(executable), providerSha);
   evidence.steps.push({ completedLoginRequiredDespiteMetricBindingAndPersistedConnected: true, providerOwnedSyntheticMarkerDoesNotGrantEligibilityAfterRestart: true, invalidAuthenticationPausesOnlySelectedProfile: true, exactScheduledPauseReaped: true, normalExitReapedWorkerChild: true, encryptedDatabaseKeyUnchangedByMonitoring: true });
   evidence.result = 'passed';

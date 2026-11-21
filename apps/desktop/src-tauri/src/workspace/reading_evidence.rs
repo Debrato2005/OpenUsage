@@ -179,7 +179,6 @@ mod tests {
     use openusage_storage::{
         ActivitySummaryValues, ProfileBinding, ProfileBindingInput, ProfileIdentityEvidence,
     };
-    use zeroize::Zeroizing;
 
     struct UnusedVault;
     impl KeyVault for UnusedVault {
@@ -212,12 +211,7 @@ mod tests {
             Some(CommandError::WorkspaceLocked)
         );
         workspace
-            .setup(
-                Err::<&UnusedVault, _>(VaultError::Unavailable),
-                Some(Zeroizing::new(
-                    "OpenUsage synthetic evidence password 2026".into(),
-                )),
-            )
+            .setup(Err::<&UnusedVault, _>(VaultError::Unavailable))
             .unwrap();
         let profile = workspace
             .create_profile("Synthetic evidence owner")

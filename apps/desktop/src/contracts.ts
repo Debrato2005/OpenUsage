@@ -34,7 +34,7 @@ export interface MonitoringStatus {
 
 export type Theme = 'system' | 'light' | 'dark';
 export type StorageState = 'setup_required' | 'locked' | 'ready' | 'recovery_required';
-export type KeyProtection = 'os_store' | 'passphrase' | 'passphrase_required' | 'unavailable';
+export type KeyProtection = 'os_store' | 'key_file' | 'unavailable';
 export type StorageIssue = 'key_store_unavailable' | 'missing_key' | 'missing_database' | 'invalid_key' | 'storage_unavailable' | 'workspace_in_use' | 'local_deletion_incomplete';
 export interface Bootstrap {
   storage: StorageState;
@@ -690,8 +690,7 @@ interface Commands {
   delete_all_local_data: { args: { confirmed: true }; result: Bootstrap };
   sign_out_profile: { args: { profileId: string; approvalId: string; confirmed: true }; result: ProfileView };
   bootstrap: { args: undefined; result: Bootstrap };
-  setup_workspace: { args: { passphrase: string | null }; result: Bootstrap };
-  unlock_workspace: { args: { passphrase: string }; result: Bootstrap };
+  setup_workspace: { args: Record<string, never>; result: Bootstrap };
   load_time_zone: { args: undefined; result: { timeZone: string } };
   set_time_zone: { args: { timeZone: string }; result: { timeZone: string } };
   set_theme: { args: { theme: Theme }; result: Bootstrap };
@@ -1581,7 +1580,7 @@ function isBootstrap(value: unknown): value is Bootstrap {
     && (v.activeProfiles === null || (Number.isSafeInteger(v.activeProfiles) && Number(v.activeProfiles) >= 0 && Number(v.activeProfiles) <= 10))
     && isMonitoringState(v.monitoring) && v.provider === 'not_configured'
     && typeof v.keyProtection === 'string'
-    && ['os_store', 'passphrase', 'passphrase_required', 'unavailable'].includes(v.keyProtection)
+    && ['os_store', 'key_file', 'unavailable'].includes(v.keyProtection)
     && (v.storageIssue === null || (typeof v.storageIssue === 'string'
       && ['key_store_unavailable', 'missing_key', 'missing_database', 'invalid_key', 'storage_unavailable', 'workspace_in_use', 'local_deletion_incomplete'].includes(v.storageIssue)))
     && (v.storage !== 'ready' || (v.activeProfiles !== null && v.schemaVersion !== null));

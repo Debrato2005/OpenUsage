@@ -13,7 +13,6 @@ const repository = resolve(process.env.OPENUSAGE_NATIVE_SOURCE_ROOT ?? join(harn
 const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY ?? join(repository, 'target/debug/openusage-desktop'));
 const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE ?? join(tmpdir(), `openusage-refresh-cooldown-${randomUUID()}`));
 const fixtureDigest = 'ffceb4436e3ddbaf93548e36aa057232fc62bbda7138e00f90f250480d17e25c';
-const password = 'OpenUsage synthetic refresh workspace 2026';
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
 const elapsed = start => Number(process.hrtime.bigint() - start) / 1e6;
 const readSelector = id => `[data-quota-read="${id}"]`;
@@ -33,7 +32,7 @@ async function observations() {
 }
 async function liveHashes() {
   const value = {};
-  for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.v1')]) value[path] = await hash(path);
+  for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.file.v1')]) value[path] = await hash(path);
   return value;
 }
 async function profiles() {
@@ -133,15 +132,13 @@ try {
   workspace = dirname(fixture.database); executable = join(fixture.root, 'synthetic-quota-provider.py'); executionLog = join(fixture.root, 'synthetic-quota-observations.jsonl');
   await copyFile(join(harness, 'fixtures/synthetic-quota-provider.py'), executable); await chmod(executable, 0o700); assert.equal(await hash(executable), fixtureDigest);
   driver = new NativeDriver(application, fixture.environment, join(output, 'driver.log')); await driver.start();
-  await waitFor(async () => driver.execute('return ["#workspace-passphrase","#workspace-confirmation"].every(selector=>{const node=document.querySelector(selector);return Boolean(node&&!node.disabled);});'), 'fresh fallback setup');
-  await driver.type('#workspace-passphrase', password); await driver.type('#workspace-confirmation', password); await driver.click('.unlock-form button[type=submit]');
   await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'private encrypted workspace');
   const first = await create('Refresh cooldown fixture'), other = await create('Independent refresh fixture');
   await approve(first);
   await driver.setAppearance('light');
   await waitFor(async () => driver.execute('return document.documentElement.dataset.theme==="light"&&!document.querySelector("#theme").disabled;'), 'light appearance');
   assert.equal(await status(first, 'before first refresh'), 0); assert.equal(await status(other, 'unused profile'), 0);
-  const protectedKey = await hash(join(workspace, 'database-key.v1'));
+  const protectedKey = await hash(join(workspace, 'database-key.file.v1'));
   const firstStart = process.hrtime.bigint(), initial = await guiRead(first), initialView = await quotaView(first);
   assert.ok(initialView); assert.equal(initialView.time, initial.observedAtUtc);
   assert.deepEqual(initialView.meters.slice(0, 2), [{ value: '75', label: 'Five-hour: 75% remaining (derived)' }, { value: '0', label: 'Seven-day: 0% remaining (derived)' }]);
@@ -179,7 +176,7 @@ try {
   const replacement = await guiRead(first); assert.notEqual(replacement.collectionRunId, initial.collectionRunId);
   await blocked(first, 'new cooldown after the permitted GUI refresh');
   evidence.steps.push({ realElapsedMilliseconds: elapsedMilliseconds, statusReachedZero: latestStatus === 0, noExecutionOrStorageWriteWhileWaiting: true, permittedGuiRefreshSavedNewRun: true, nextImmediateQuotaAndActivityRefused: true });
-  assert.equal(await hash(join(workspace, 'database-key.v1')), protectedKey);
+  assert.equal(await hash(join(workspace, 'database-key.file.v1')), protectedKey);
   assert.equal(await readFile(join(fixture.dirs.codex, 'synthetic-fixture.txt'), 'utf8'), CODEX_SENTINEL); assert.deepEqual(await readdir(fixture.dirs.codex), ['synthetic-fixture.txt']);
   evidence.observations = await observations();
   for (const row of evidence.observations.filter(row => row.kind === 'start')) { assert.ok([first.id, other.id].some(id => row.environment.CODEX_HOME === join(workspace, 'profiles', id))); assert.deepEqual(row.unexpectedEnvironmentKeys, []); await reaped(row); await assert.rejects(lstat(dirname(row.environment.HOME)), { code: 'ENOENT' }); }

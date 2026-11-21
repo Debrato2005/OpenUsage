@@ -725,7 +725,7 @@ mod tests {
             Err(CommandError::WorkspaceLocked)
         );
         let vault = MemoryVault::default();
-        workspace.setup(Ok(&vault), None).unwrap();
+        workspace.setup(Ok(&vault)).unwrap();
         let first = view(&mut workspace, &detected, idle.clone()).unwrap();
         assert!(first.consent_required);
         assert_eq!(

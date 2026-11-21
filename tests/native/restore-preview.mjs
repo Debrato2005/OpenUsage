@@ -14,7 +14,6 @@ const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY ?? join(reposito
 const verifier = resolve(process.env.OPENUSAGE_CHECKPOINT_VERIFIER ?? join(harness, 'backup-verifier/target/debug/openusage-native-checkpoint-verifier'));
 const generator = resolve(process.env.OPENUSAGE_BACKUP_FIXTURE_GENERATOR ?? join(harness, 'backup-verifier/target/debug/openusage-native-backup-fixtures'));
 const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE ?? join(tmpdir(), `openusage-restore-preview-evidence-${randomUUID()}`));
-const passphrase = 'OpenUsage synthetic preview workspace 2026';
 const password = 'OpenUsage synthetic preview archive 2026';
 const hash = async (path) => createHash('sha256').update(await readFile(path)).digest('hex');
 const expectedSchemaVersion = EXPECTED_SCHEMA_VERSION;
@@ -33,7 +32,7 @@ catch (error) {
 } }
 async function unchanged(expected) { assert.deepEqual(await state(), expected); for (const [path, digest] of markers)
     assert.equal(await hash(path), digest); assert.equal(await readFile(join(fixture.dirs.codex, 'synthetic-fixture.txt'), 'utf8'), CODEX_SENTINEL); }
-async function liveHashes() { const result = {}; for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.v1')]) {
+async function liveHashes() { const result = {}; for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.file.v1')]) {
     try {
         result[path] = await hash(path);
     }
@@ -46,10 +45,10 @@ async function rejected(command, args, error) { assert.deepEqual(await driver.in
 async function theme(value) { await driver.setAppearance(value); await waitFor(async () => await driver.execute('return !document.querySelector("#theme").disabled&&document.documentElement.dataset.theme===arguments[0];', [value]), 'appearance saved'); }
 async function create(label) { await driver.openProfileCreate(); await driver.type('#profile-label', label); await driver.click('.profile-create-form button[type=submit]'); await waitFor(async () => await driver.execute('const input=document.querySelector("#profile-label");return !input.disabled&&input.value==="";'), 'profile form ready'); return (await state()).profiles.find(profile => profile.label === label); }
 async function open() { driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`)); await driver.start(); }
-async function unlock() { await waitFor(async()=>await driver.execute('const field=document.querySelector("#workspace-passphrase");return Boolean(field&&!field.disabled);'),'enabled workspace passphrase field'); await driver.type('#workspace-passphrase', passphrase); await driver.click('.unlock-form button[type=submit]'); await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'workspace unlocked'); assert.equal((await driver.invoke('bootstrap')).value.schemaVersion, expectedSchemaVersion); }
+async function unlock() { await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'workspace unlocked'); assert.equal((await driver.invoke('bootstrap')).value.schemaVersion, expectedSchemaVersion); }
 async function inspect() { await driver.navigate('settings'); await click('Inspect a backup'); await waitFor(async () => Boolean(await driver.execute('return document.querySelector("#backup-file")&&!document.querySelector("#backup-file").disabled;')), 'inspection catalog ready'); await driver.selectVisibleOption('#backup-file', fileName); await driver.type('#backup-inspection-password', password); await driver.click('.backup-inspection-form button[type=submit]'); await waitFor(async () => Boolean(await driver.execute('return document.querySelector(".backup-inspection-receipt");')), 'authenticated inspection'); }
 async function prepareGui() { await click('Preview restore'); await waitFor(async () => Boolean(await driver.execute('return document.querySelector("#restore-preview-password");')), 'preview password form'); await driver.type('#restore-preview-password', password); await driver.click('.restore-preview-form button[type=submit]'); await waitFor(async () => Boolean(await driver.execute('return document.querySelector(".restore-preview");')), 'checkpoint-backed restore preview', 30000); await waitFor(async () => Boolean(await driver.execute('return document.activeElement?.matches(".restore-preview");')), 'preview focus'); await waitFor(async()=>await driver.execute('const checkbox=document.querySelector("#restore-confirmed");return checkbox?.matches("button[role=checkbox]")&&!checkbox.disabled;'),'enabled unchecked restore confirmation'); assert.deepEqual(await driver.execute('const checkbox=document.querySelector("#restore-confirmed"),submit=document.querySelector(".restore-confirmation-form button[type=submit]");return{tag:checkbox.tagName,role:checkbox.getAttribute("role"),checked:checkbox.getAttribute("aria-checked"),applyDisabled:submit.disabled};'),{tag:'BUTTON',role:'checkbox',checked:'false',applyDisabled:true}); const ids = await driver.execute('const preview=document.querySelector(".restore-preview");return{previewId:preview.dataset.previewId,checkpointId:preview.dataset.checkpointId};'); assert.match(ids.previewId, /^[0-9a-f-]{36}$/); assert.match(ids.checkpointId, /^[0-9a-f-]{36}$/); return ids; }
-async function verifyCheckpoint(id, expected) { const path = join(checkpointDirectory, `${id}.sqlite`); const metadata = await lstat(path); assert.equal(metadata.mode & 0o777, 0o600); assert.equal((await lstat(checkpointDirectory)).mode & 0o777, 0o700); const before = await hash(path); const result = JSON.parse(execFileSync(verifier, [path, join(workspace, 'database-key.v1')], { input: JSON.stringify({ passphrase, expected, expectedSchemaVersion }), encoding: 'utf8', env: fixture.environment, cwd: fixture.root, timeout: 30000, maxBuffer: 1024 * 1024 })); assert.equal(result.verified, true); assert.equal(result.readOnly, true); assert.equal(result.selectedSemanticFieldsMatched, true); assert.equal(result.schemaVersion, expectedSchemaVersion); assert.equal(await hash(path), before); await copyFile(path, join(output, `${id}.sqlite`)); await chmod(join(output, `${id}.sqlite`), 0o600); evidence.checkpoints.push({ id, sha256: before, fileBytes: String(metadata.size), verification: result }); }
+async function verifyCheckpoint(id, expected) { const path = join(checkpointDirectory, `${id}.sqlite`); const metadata = await lstat(path); assert.equal(metadata.mode & 0o777, 0o600); assert.equal((await lstat(checkpointDirectory)).mode & 0o777, 0o700); const before = await hash(path); const result = JSON.parse(execFileSync(verifier, [path, join(workspace, 'database-key.file.v1')], { input: JSON.stringify({ expected, expectedSchemaVersion }), encoding: 'utf8', env: fixture.environment, cwd: fixture.root, timeout: 30000, maxBuffer: 1024 * 1024 })); assert.equal(result.verified, true); assert.equal(result.readOnly, true); assert.equal(result.selectedSemanticFieldsMatched, true); assert.equal(result.schemaVersion, expectedSchemaVersion); assert.equal(await hash(path), before); await copyFile(path, join(output, `${id}.sqlite`)); await chmod(join(output, `${id}.sqlite`), 0o600); evidence.checkpoints.push({ id, sha256: before, fileBytes: String(metadata.size), verification: result }); }
 async function capture(name, appearance, scale = 1, width = 360, height = 800) {
     for (let attempt = 0; attempt < 3; attempt++) {
         const view = await driver.execute('return{width:innerWidth,height:innerHeight};');
@@ -132,13 +131,10 @@ try {
     workspace = dirname(fixture.database);
     checkpointDirectory = join(workspace, 'restore-checkpoints');
     await open();
-    await rejected('prepare_restore_preview', { fileName: 'openusage-backup-0000000000000000.oubackup', password }, 'workspace_locked');
+
     for (const command of ['prepare_restore_preview', 'cancel_restore_preview'])
         await rejected(command, [], 'invalid_arguments');
     await rejected('cancel_restore_preview', { previewId: '../unsafe' }, 'invalid_arguments');
-    await waitFor(async()=>await driver.execute('const field=document.querySelector("#workspace-passphrase");return Boolean(field&&!field.disabled);'),'enabled workspace passphrase field'); await driver.type('#workspace-passphrase', passphrase);
-    await driver.type('#workspace-confirmation', passphrase);
-    await driver.click('.unlock-form button[type=submit]');
     await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'workspace created'); assert.equal((await driver.invoke('bootstrap')).value.schemaVersion, expectedSchemaVersion);
     await theme('light');
     const first = await create('Preview original first'), second = await create('Preview original second');
@@ -170,7 +166,7 @@ try {
         await writeFile(path, 'Explicit synthetic home marker. Never restore provider credentials.\n', { mode: 0o600, flag: 'wx' });
         markers.set(path, await hash(path));
     }
-    const keyHash = await hash(join(workspace, 'database-key.v1'));
+    const keyHash = await hash(join(workspace, 'database-key.file.v1'));
     const before = await liveHashes();
     await inspect();
     assert.deepEqual(await checkpoints(), []);
@@ -214,7 +210,7 @@ try {
     assert.deepEqual(await driver.invoke('cancel_restore_preview', { previewId: dark.previewId }), { ok: true, value: { cancelled: false } });
     await unchanged(stateB);
     assert.deepEqual(await liveHashes(), before);
-    assert.equal(await hash(join(workspace, 'database-key.v1')), keyHash);
+    assert.equal(await hash(join(workspace, 'database-key.file.v1')), keyHash);
     await theme('light');
     const lightState = await state();
     const light = await prepareGui();
@@ -268,7 +264,7 @@ try {
     await unchanged(stateB);
     assert.deepEqual(await driver.invoke('cancel_restore_preview', { previewId: exitPreview.previewId }), { ok: true, value: { cancelled: false } });
     await verifyCheckpoint(exitPreview.checkpointId, stateB);
-    assert.equal(await hash(join(workspace, 'database-key.v1')), keyHash);
+    assert.equal(await hash(join(workspace, 'database-key.file.v1')), keyHash);
     assert.equal(await hash(archive), archiveHash);
     for (const name of ['restore-staging', 'backup-inspection']) {
         try {

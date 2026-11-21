@@ -35,7 +35,7 @@ async function open(page: Page, scenario: Scenario = standard) {
     const rejected = scenario.rejectQuota ?? [], mismatched = scenario.mismatchQuota ?? [];
     const calls: string[] = [];
     Object.assign(window, { designCalls: calls });
-    const boot = () => ({ storage: 'ready', theme: 'light', schemaVersion: 9, activeProfiles: profiles.length, monitoring: 'stopped', provider: 'not_configured', keyProtection: 'passphrase', storageIssue: null });
+    const boot = () => ({ storage: 'ready', theme: 'light', schemaVersion: 9, activeProfiles: profiles.length, monitoring: 'stopped', provider: 'not_configured', keyProtection: 'key_file', storageIssue: null });
     window.__TAURI__ = { core: { invoke: async <T>(command: string, args: Record<string, unknown> = {}) => {
       calls.push(command);
       const id = String(args.profileId);

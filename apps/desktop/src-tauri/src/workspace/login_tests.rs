@@ -47,7 +47,7 @@ impl Fixture {
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
         let mut workspace = Workspace::new(temporary.path().join("workspace")).unwrap();
         let vault = MemoryVault::default();
-        workspace.setup(Ok(&vault), None).unwrap();
+        workspace.setup(Ok(&vault)).unwrap();
         workspace.create_profile("First synthetic profile").unwrap();
         let profiles = workspace
             .create_profile("Second synthetic profile")

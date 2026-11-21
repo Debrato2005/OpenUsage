@@ -9,7 +9,7 @@ The [threat model](threat-model.md) owns threats, controls, and open gaps. [Trac
 | Data or action | Current boundary | Canonical reference |
 |---|---|---|
 | Provider sign-in | Separate managed homes for profiles. Rust owns sessions and child processes. Browser sign-in remains blocked | [Codex contract](../crates/openusage-codex/README.md), [status](implementation-status.md#blocked) |
-| Database and keys | SQLCipher with WAL. The OS credential store holds the database key, with a protected passphrase fallback | [Data contracts](data-contracts.md), [keys contract](../crates/openusage-keys/README.md) |
+| Database and keys | SQLCipher with WAL. The OS credential store holds the database key. Without one, a private key file next to the database holds it (SC-032) | [Data contracts](data-contracts.md), [keys contract](../crates/openusage-keys/README.md) |
 | Local log access | Detection checks known folders. The desktop uses saved consent from Settings. `openusage report` asks on each run or accepts `--yes` and saves nothing | [Local logs contract](../crates/openusage-locallogs/README.md), [CLI reference](../crates/openusage-cli/README.md#commands) |
 | Retained local usage | Counts, dates, tools, models, estimates, session identifiers/times, and Claude Code project folders. No prompts, responses, code, or tool output | [Local records](data-contracts.md#local-usage-and-subscriptions) |
 | Reading evidence | Versioned redacted hashes, checks, and observation context. Historical gaps remain explicit | [Evidence contract](data-contracts.md#reading-evidence) |

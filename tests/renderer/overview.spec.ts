@@ -116,7 +116,7 @@ async function open(page: Page, options: { empty?: boolean; deferFirst?: boolean
         return heatmap as T;
       }
       if (command === 'load_monitoring') return { state: 'stopped', readingRevision: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', profiles: [] } as T;
-      if (command === 'bootstrap') return { storage: 'ready', theme, schemaVersion: 4, activeProfiles: fixture.profiles.filter(profile => !profile.archived).length, monitoring: 'stopped', provider: 'not_configured', keyProtection: 'passphrase', storageIssue: null } as T;
+      if (command === 'bootstrap') return { storage: 'ready', theme, schemaVersion: 4, activeProfiles: fixture.profiles.filter(profile => !profile.archived).length, monitoring: 'stopped', provider: 'not_configured', keyProtection: 'key_file', storageIssue: null } as T;
       if (command === 'list_profiles') return { activeProfiles: fixture.profiles.filter(profile => !profile.archived).length, profiles: fixture.profiles } as T;
       if (['prepare_profile_removal', 'apply_profile_removal', 'cancel_profile_removal'].includes(command)) {
         fixture.removalCalls.push({ command, args: structuredClone(args) });
@@ -147,7 +147,7 @@ async function open(page: Page, options: { empty?: boolean; deferFirst?: boolean
         fixture.profiles.find(profile => profile.id === args.id)!.archived = args.archived === true;
         return { activeProfiles: fixture.profiles.filter(profile => !profile.archived).length, profiles: fixture.profiles } as T;
       }
-      if (command === 'set_theme') { theme = String(args.theme); return { storage: 'ready', theme, schemaVersion: 4, activeProfiles: fixture.profiles.filter(profile => !profile.archived).length, monitoring: 'stopped', provider: 'not_configured', keyProtection: 'passphrase', storageIssue: null } as T; }
+      if (command === 'set_theme') { theme = String(args.theme); return { storage: 'ready', theme, schemaVersion: 4, activeProfiles: fixture.profiles.filter(profile => !profile.archived).length, monitoring: 'stopped', provider: 'not_configured', keyProtection: 'key_file', storageIssue: null } as T; }
       if (command === 'load_profile_refresh_status') return { profileId: args.profileId, retryAfterSeconds: 0 } as T;
       if (command === 'load_profile_activity' || command === 'load_profile_quota') {
         const id = String(args.profileId), kind = command === 'load_profile_activity' ? 'activity' : 'quota';

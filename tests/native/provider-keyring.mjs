@@ -12,7 +12,6 @@ const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY);
 const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE);
 const sdk = resolve(process.env.OPENUSAGE_SECRET_SERVICE_SDK);
-const password = 'OpenUsage synthetic protected provider workspace 2026';
 const marker = '.openusage-credentials-v1', markerText = 'openusage-provider-keyring-direct-v1\n';
 const sha = value => createHash('sha256').update(value).digest('hex');
 const hash = async path => sha(await readFile(path));
@@ -32,9 +31,7 @@ function present(home, expected) {
 }
 async function open(setup = false) {
   driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`)); await driver.start();
-  await waitFor(() => driver.execute('const a=document.querySelector("#workspace-passphrase"),b=document.querySelector("#workspace-confirmation");return Boolean(a&&!a.disabled&&(!arguments[0]||b&&!b.disabled));', [setup]), 'private workspace password fields');
-  await driver.type('#workspace-passphrase', password); if (setup) await driver.type('#workspace-confirmation', password);
-  await activate('.unlock-form button[type=submit]'); await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'ready workspace');
+  await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'ready workspace');
 }
 async function close() {
   const queue = [driver.child.pid]; let owned;
@@ -98,12 +95,12 @@ try {
     if (info.isDirectory()) for (const entry of await readdir(path)) await inventory(join(path, entry), `${relative}/${entry}`);
   }
   await inventory(workspace);
-  const before = await call('list_profiles'), wrappedBefore = await hash(join(workspace, 'database-key.v1'));
+  const before = await call('list_profiles'), wrappedBefore = await hash(join(workspace, 'database-key.file.v1'));
   await stopSecretService(fixture);
   assert.deepEqual(await driver.invoke('check_profile_connection', { profileId: first.id }), { ok: false, error: 'provider_credential_store_unavailable' }); assert.deepEqual(await call('list_profiles'), before);
   evidence.phase = 'unavailable-store-deletion';
   assert.deepEqual(await driver.invoke('delete_all_local_data', { confirmed: true }), { ok: false, error: 'provider_credential_store_unavailable' });
-  assert.equal((await call('bootstrap')).storageIssue, 'local_deletion_incomplete'); assert.equal(await hash(join(workspace, 'database-key.v1')), wrappedBefore);
+  assert.equal((await call('bootstrap')).storageIssue, 'local_deletion_incomplete'); assert.equal(await hash(join(workspace, 'database-key.file.v1')), wrappedBefore);
   for (const path of [home(first), home(second), orphan]) assert.equal(await readFile(join(path, marker), 'utf8'), markerText);
   await close(); await startSecretService(fixture); present(home(second), secondValue); present(orphan, orphanValue); present(unrelatedHome, unrelatedValue);
   evidence.phase = 'cleanup-restart';

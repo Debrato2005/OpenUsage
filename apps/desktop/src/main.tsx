@@ -8,8 +8,8 @@ import { Field, FieldLabel } from './components/ui/field';
 import { Select, SelectTrigger, SelectValue, SelectPopup, SelectItem } from './components/ui/select';
 import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { DesktopUnavailable, invoke, type BackupReceipt, type Bootstrap, type LocalLogTool, type Theme, type ProviderExecutableApproval, type ProfileRecord } from './contracts';
-import { LocalLogChoice, LocalLogConsentDialog, LocalLogSettings, orderedTools, useLocalLogs } from './local-logs';
+import { DesktopUnavailable, invoke, type BackupReceipt, type Bootstrap, type Theme, type ProviderExecutableApproval, type ProfileRecord } from './contracts';
+import { LocalLogConsentDialog, LocalLogSettings, orderedTools, useLocalLogs } from './local-logs';
 import { ProfileManager } from './profiles';
 import { BackupInspection } from './backup-inspection';
 import { DataExport } from './data-export';
@@ -84,9 +84,6 @@ function App() {
   const [themeFocusPending, setThemeFocusPending] = useState(false);
   const themeControl = useRef<HTMLButtonElement>(null);
   const [operationError, setOperationError] = useState<string | null>(null);
-  const [workspaceErrorField, setWorkspaceErrorField] = useState<'workspace-passphrase' | 'workspace-confirmation' | null>(null);
-  const [passphrase, setPassphrase] = useState('');
-  const [confirmation, setConfirmation] = useState('');
   const [backupAction, setBackupAction] = useState<'create' | 'inspect' | 'recover' | null>(null);
   const [backupRecords, setBackupRecords] = useState(false);
   const [backupPassword, setBackupPassword] = useState('');
@@ -146,7 +143,7 @@ function App() {
     setAccountAction(null); setAccountPanelOpen(false); setAccountPanelProfile(null); setUsageProfile(null);
     setRefreshingProfiles([]); setRefreshWaitSeconds({}); manualRefreshes.current.clear(); setAccountMessage(null);
     setBackupAction(null); setBackupReceipt(null); setBackupRecords(false); setBackupError(null);
-    setBackupPassword(''); setBackupConfirmation(''); setPassphrase(''); setConfirmation('');
+    setBackupPassword(''); setBackupConfirmation('');
     setOperationError(null); setPrivacy(false); setView('overview');
   }, []);
 
@@ -177,9 +174,6 @@ function App() {
   }, [busy, themeFocusPending]);
   useEffect(() => { if (backupReceipt) backupToggle.current?.focus(); }, [backupReceipt]);
   useEffect(() => {
-    if (!busy && operationError && workspaceErrorField) document.getElementById(workspaceErrorField)?.focus();
-  }, [busy, operationError, workspaceErrorField]);
-  useEffect(() => {
     if (!busy && backupError && backupErrorField) document.getElementById(backupErrorField)?.focus();
   }, [busy, backupError, backupErrorField]);
 
@@ -189,46 +183,43 @@ function App() {
   const monitoring = useMonitoring(ready, profileRevision, readingsChanged);
   const recovery = data?.storage === 'recovery_required';
   const deletionPending = recovery && data?.storageIssue === 'local_deletion_incomplete';
-  const needsPassphrase = data?.keyProtection === 'passphrase_required'
-    || (data?.storage === 'locked' && data.keyProtection === 'passphrase');
-  // First launch lists the detected tools, all selected, on the one welcome screen (OU-LOG-001).
-  const [welcomeLogs] = useLocalLogs(startup.kind === 'desktop' && data?.storage === 'setup_required');
-  const welcomeTools = welcomeLogs ? orderedTools(welcomeLogs.tools.filter(t => t.detected).map(t => t.tool)) : [];
-  const [welcomeChoice, setWelcomeChoice] = useState<LocalLogTool[] | null>(null);
-  const welcomeSelected = welcomeChoice ?? welcomeTools;
   const [readyLogs, setReadyLogs] = useLocalLogs(ready, view);
-  const setupWorkspace = (passphrase: string | null) => invoke('setup_workspace', { passphrase }).then(async created => {
-    if (welcomeTools.length && created.storage === 'ready') await invoke('save_local_log_consent', { tools: welcomeSelected }).catch(() => undefined);
-    return created;
-  });
+  const setupWorkspace = () => invoke('setup_workspace', {});
+  // Launch needs no input: OpenUsage creates its workspace at once (SC-032).
+  // After local data deletion in the same session, the button waits for the user.
+  const setupAttempt = useRef(-1);
+  useEffect(() => {
+    if (startup.kind !== 'desktop' || setupAttempt.current === attempt) return;
+    setupAttempt.current = attempt;
+    if (startup.data.storage === 'setup_required') void updateWorkspace(setupWorkspace);
+  }, [startup, attempt]);
+  // Detected tools are read by default, and Settings turns a tool off (SC-032, OU-LOG-002).
+  // The Local logs dialog appears only when this save fails.
+  const [consentFailed, setConsentFailed] = useState(false);
+  const consentSaving = useRef(false);
+  useEffect(() => {
+    if (!ready || !readyLogs?.consentRequired || consentFailed || consentSaving.current) return;
+    consentSaving.current = true;
+    void invoke('save_local_log_consent', { tools: orderedTools(readyLogs.tools.filter(t => t.detected).map(t => t.tool)) })
+      .then(setReadyLogs).catch(() => setConsentFailed(true)).finally(() => { consentSaving.current = false; });
+  }, [ready, readyLogs, consentFailed, setReadyLogs]);
 
   async function updateWorkspace(operation: () => Promise<Bootstrap>) {
     setBusy(true);
     setOperationError(null);
-    setWorkspaceErrorField(null);
     try {
       const updated = await operation();
       setStartup({ kind: 'desktop', data: updated });
       setTheme(updated.theme);
     } catch (error: unknown) {
       const messages: Record<string, string> = {
-        invalid_passphrase: 'That app password did not unlock your data. Try again.',
-        passphrase_too_short: 'Use an app password with at least 12 characters.',
-        passphrase_too_long: 'Use a shorter app password.',
-        passphrase_required: 'Set an app password to protect your saved account data.',
         workspace_in_use: 'OpenUsage already uses this workspace in another window. Close that window, then try again.',
         workspace_locked: 'Unlock your workspace before you save changes.',
         already_initialized: 'This workspace already exists. Check its current state before you continue.',
-        os_store_required: 'Use your system key store to open this workspace.',
       };
       setOperationError(typeof error === 'string' && messages[error]
         ? messages[error] : 'OpenUsage could not complete this change. Keep your workspace files, then try again.');
-      if (typeof error === 'string' && ['invalid_passphrase', 'passphrase_too_short', 'passphrase_too_long', 'passphrase_required'].includes(error)) {
-        setWorkspaceErrorField('workspace-passphrase');
-      }
     } finally {
-      setPassphrase('');
-      setConfirmation('');
       setBusy(false);
     }
   }
@@ -337,39 +328,18 @@ function App() {
         {scaleError && <p role="alert" className="operation-error">Display size could not be saved. Try again.</p>}
         {!ready && <section className="startup-panel" data-storage={data?.storage ?? startup.kind} aria-labelledby="startup-heading" aria-busy={startup.kind === 'loading' || busy}>
           <div className="startup-content"><h1 id="startup-heading" role="status">{message}</h1>
-            {(startup.kind === 'unavailable' || startup.kind === 'failed' || recovery || (needsPassphrase && data?.storage === 'setup_required')) && <p>{startup.kind === 'unavailable' ? 'This browser view cannot access encrypted storage or connect an account. Open the desktop application to continue.'
+            {(startup.kind === 'unavailable' || startup.kind === 'failed' || recovery) && <p>{startup.kind === 'unavailable' ? 'This browser view cannot access encrypted storage or connect an account. Open the desktop application to continue.'
               : startup.kind === 'failed' ? 'Restart the desktop application, then try again. Your existing database stays unchanged.'
-              : recovery ? recoveryMessage
-              : 'Your desktop key store is unavailable. An app password protects saved account data.'}</p>}
-            {data?.storage === 'setup_required' && welcomeTools.length > 0 && <LocalLogChoice tools={welcomeTools} selected={welcomeSelected} onChange={setWelcomeChoice} disabled={busy} />}
+              : recoveryMessage}</p>}
             {(startup.kind === 'failed' || startup.kind === 'unavailable') && <Button className="primary-button" onClick={() => { setStartup({ kind: 'loading' }); setAttempt(n => n + 1); }}>Check desktop connection</Button>}
-            {startup.kind === 'desktop' && data?.storage === 'setup_required' && !needsPassphrase && <Button className="primary-button" disabled={busy} onClick={() => { void updateWorkspace(() => setupWorkspace(null)); }}>{busy ? 'Creating workspace…' : 'Create private workspace'}</Button>}
-            {startup.kind === 'desktop' && !recovery && needsPassphrase && <form className="unlock-form" onSubmit={event => {
-              event.preventDefault();
-              if (data?.storage === 'setup_required' && passphrase !== confirmation) {
-                setOperationError('The passwords do not match.');
-                setWorkspaceErrorField('workspace-confirmation');
-                return;
-              }
-              void updateWorkspace(() => data?.storage === 'locked'
-                ? invoke('unlock_workspace', { passphrase })
-                : setupWorkspace(passphrase));
-            }}>
-              <p id="passphrase-help">{data?.storage === 'locked'
-                ? 'Enter the app password you chose for this device.'
-                : 'Use at least 12 characters. You will need this password when you reopen OpenUsage.'}</p>
-              <Field><FieldLabel htmlFor="workspace-passphrase">App password</FieldLabel>
-              <Input nativeInput id="workspace-passphrase" name="workspace-passphrase" type="password" autoComplete={data?.storage === 'locked' ? 'current-password' : 'new-password'} required maxLength={1024} aria-invalid={!!operationError && workspaceErrorField === 'workspace-passphrase'} aria-describedby={`passphrase-help${operationError && workspaceErrorField === 'workspace-passphrase' ? ' workspace-error' : ''}`} disabled={busy} value={passphrase} onChange={event => { setPassphrase(event.target.value); setOperationError(null); }} /></Field>
-              {data?.storage === 'setup_required' && <Field><FieldLabel htmlFor="workspace-confirmation">Confirm app password</FieldLabel><Input nativeInput id="workspace-confirmation" name="workspace-confirmation" type="password" autoComplete="new-password" required maxLength={1024} aria-invalid={!!operationError && workspaceErrorField === 'workspace-confirmation'} aria-describedby={operationError && workspaceErrorField === 'workspace-confirmation' ? 'workspace-error' : undefined} disabled={busy} value={confirmation} onChange={event => { setConfirmation(event.target.value); setOperationError(null); }} /></Field>}
-              <Button className="primary-button" type="submit" disabled={busy}>{busy ? 'Opening workspace…' : data?.storage === 'locked' ? 'Unlock workspace' : 'Create private workspace'}</Button>
-            </form>}
-            {data?.storage === 'locked' && !needsPassphrase && <p className="development-note">Unlock your system key store, then check the workspace again.</p>}
-            {(recovery || (data?.storage === 'locked' && !needsPassphrase)) && <Button className="primary-button" disabled={busy} onClick={() => { setOperationError(null); setStartup({ kind: 'loading' }); setAttempt(n => n + 1); }}>Check workspace</Button>}
+            {startup.kind === 'desktop' && data?.storage === 'setup_required' && <Button className="primary-button" disabled={busy} onClick={() => { void updateWorkspace(setupWorkspace); }}>{busy ? 'Creating workspace…' : 'Create private workspace'}</Button>}
+            {data?.storage === 'locked' && <p className="development-note">Unlock your system key store, then check the workspace again.</p>}
+            {(recovery || data?.storage === 'locked') && <Button className="primary-button" disabled={busy} onClick={() => { setOperationError(null); setStartup({ kind: 'loading' }); setAttempt(n => n + 1); }}>Check workspace</Button>}
             {operationError && <p id="workspace-error" className="operation-error" role="alert">{operationError}</p>}
           </div>
         </section>}
         {ready && operationError && <p id="workspace-error" className="operation-error" role="alert">{operationError}</p>}
-        {ready && readyLogs?.consentRequired && <LocalLogConsentDialog view={readyLogs} busy={busy} onSaved={setReadyLogs} />}
+        {ready && readyLogs?.consentRequired && consentFailed && <LocalLogConsentDialog view={readyLogs} busy={busy} onSaved={setReadyLogs} />}
         {deletionPending && <LocalDataDeletion key="pending" pending busy={busy} setBusy={setBusy} onChanged={applyLocalDataState} />}
         {!ready && privacyControls}
         {ready && <section data-workspace-view="overview" hidden={view !== 'overview'} inert={view !== 'overview'} aria-label="Overview"><Overview key={profileRevision} notices={overviewNotices} active={view === 'overview'} profiles={profiles} revision={readingRevision} onAccounts={() => { setAccountPanelProfile(null); setAccountPanelOpen(true); }} onAccountAction={requestAccountAction} connections={readyLogs?.connections ?? []} busy={busy} refreshingProfileIds={refreshingProfiles} refreshWaitSeconds={refreshWaitSeconds} expectedProfiles={data?.activeProfiles ?? 0} onDeviceUsage={() => { setUsageDevice(n => n + 1); navigate('usage'); }} /></section>}

@@ -32,7 +32,6 @@
     "allow-start-profile-monitoring",
     "allow-pause-profile-monitoring",
     "allow-setup-workspace",
-    "allow-unlock-workspace",
     "allow-set-theme",
     "allow-load-time-zone",
     "allow-set-time-zone",

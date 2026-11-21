@@ -17,7 +17,7 @@ const password = 'OpenUsage synthetic share workspace 2026';
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
 const evidence = {
   requirement: 'NATIVE-SHARE-IMAGES-001', result: 'failed', startedAt: new Date().toISOString(),
-  scope: 'Actual Linux Tauri native-test build, a private SQLCipher 4 password workspace, synthetic Claude Code and Codex logs in a private home, and the real pinned ccusage 20.0.48. No network check, no real logs and no account.',
+  scope: 'Actual Linux Tauri native-test build, a private SQLCipher 4 key file workspace, synthetic Claude Code and Codex logs in a private home, and the real pinned ccusage 20.0.48. No network check, no real logs and no account.',
   expectedResult: ['Share shows a preview and saves nothing before an explicit save.', 'The PNG is a PNG at twice the image size.', 'The SVG holds the exact total and no path, project name or account label.'],
   steps: [], files: [],
 };
@@ -65,8 +65,6 @@ try {
   Object.assign(fixture.environment, { OPENUSAGE_NATIVE_LOG_HOME: logs, OPENUSAGE_NATIVE_CCUSAGE: ccusage, TZ: 'UTC' });
 
   driver = new NativeDriver(application, fixture.environment, join(output, 'driver.log')); await driver.start();
-  await waitFor(() => driver.execute('return document.querySelectorAll(".local-log-choice .local-log-tool").length===2&&Boolean(document.querySelector("#workspace-confirmation"));'), 'password setup with the consent list');
-  await driver.type('#workspace-passphrase', password); await driver.type('#workspace-confirmation', password); await key('');
   await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'ready share workspace');
   await waitFor(async () => (await call('load_local_logs')).scan.lastScanAtUtc !== null, 'the first local log scan', 90000);
   await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-local-overview] [data-share-open]"));'), 'the This device section', 30000);

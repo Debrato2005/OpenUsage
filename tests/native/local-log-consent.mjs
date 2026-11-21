@@ -10,20 +10,19 @@ import { createFixture, stopGroup } from './private-fixture.mjs';
 import { NativeDriver, waitFor } from './webdriver.mjs';
 import { loginVerifierDigest, runLoginVerifier } from './login-verifier.mjs';
 
-// First launch with synthetic Claude Code and Codex logs in a private home: one consent list on the
-// welcome screen, then a real scan by the pinned ccusage binary of the chosen tool only (OU-LOG-001).
+// First launch with synthetic Claude Code logs in a private home: no consent screen, and a real scan by the
+// pinned ccusage binary of every detected tool (SC-032). Codex logs appear later and stay off until Settings grants them.
 for (const name of ['OPENUSAGE_NATIVE_BINARY', 'OPENUSAGE_NATIVE_EVIDENCE', 'OPENUSAGE_LOGIN_VERIFIER']) assert.ok(process.env[name], name);
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY), output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE), verifier = resolve(process.env.OPENUSAGE_LOGIN_VERIFIER);
 const ccusage = join(repository, 'apps/desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu');
 const ccusageDigest = '55a3fd41b29727672bef1242311758d1605a07765781d7a80a41d1b485d29ed1';
 const verifierDigest = loginVerifierDigest();
-const password = 'OpenUsage synthetic local log workspace 2026';
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
 const evidence = {
   requirement: 'NATIVE-LOCAL-LOG-CONSENT-001', result: 'failed', startedAt: new Date().toISOString(),
-  scope: 'Actual Linux Tauri native-test build, a private SQLCipher 4 password workspace, synthetic Claude Code and Codex logs in a private home, and the real pinned ccusage 20.0.48. The first provider profile uses an approved synthetic executable and stays signed out. No real logs or provider account.',
-  expectedResult: ['The welcome screen lists both detected tools, selected.', 'Only the chosen tool is granted and scanned.', 'With no account, Overview shows the saved Claude Code total (AT-91).', 'Adding the first signed-out provider profile preserves local totals, estimates, and their detail panel (OU-UI-028 partial).', 'The scan saves each Claude Code session with its project and times (SC-021).', 'A restart asks no second consent and a second scan gives the same totals.', 'The synthetic logs stay unchanged.'],
+  scope: 'Actual Linux Tauri native-test build, a private SQLCipher 4 key file workspace, synthetic Claude Code and Codex logs in a private home, and the real pinned ccusage 20.0.48. The first provider profile uses an approved synthetic executable and stays signed out. No real logs or provider account.',
+  expectedResult: ['Launch shows no consent screen and grants every detected tool.', 'Only the detected tool is scanned. A tool detected later stays off until Settings grants it.', 'With no account, Overview shows the saved Claude Code total (AT-91).', 'Adding the first signed-out provider profile preserves local totals, estimates, and their detail panel (OU-UI-028 partial).', 'The scan saves each Claude Code session with its project and times (SC-021).', 'A restart asks no second consent and a second scan gives the same totals.', 'The synthetic logs stay unchanged.'],
   steps: [], oracles: [],
 };
 let fixture, driver, sequence = 0;
@@ -37,31 +36,17 @@ async function activate(selector, value = '') {
   assert.equal(await driver.execute('const n=document.querySelector(arguments[0]);n.scrollIntoView({block:"nearest",inline:"nearest"});n.focus({preventScroll:true});return document.activeElement===n;', [selector]), true);
   await key(value);
 }
-const choices = () => driver.execute('return [...document.querySelectorAll(".local-log-choice .local-log-tool")].map(l=>({name:l.textContent.trim(),checked:l.querySelector("[role=checkbox]")?.getAttribute("aria-checked")}));');
-async function open(setup) {
+async function open() {
   driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`)); await driver.start();
-  await waitFor(() => driver.execute('const a=document.querySelector("#workspace-passphrase"),b=document.querySelector("#workspace-confirmation");return Boolean(a&&!a.disabled&&(!arguments[0]||b&&!b.disabled));', [setup]), 'native password fields');
-  if (setup) {
-    await waitFor(async () => (await choices()).length === 2, 'the consent list');
-    assert.deepEqual(await choices(), [{ name: 'Claude Code', checked: 'true' }, { name: 'Codex', checked: 'true' }]);
-    assert.equal((await call('load_local_logs')).connections, undefined, 'Detection before consent offers no connection.');
-    evidence.steps.push('The welcome screen listed Claude Code and Codex, both selected.');
-    await activate('#local-log-codex', '');
-    await waitFor(async () => (await choices())[1]?.checked === 'false', 'Codex unselected');
-    evidence.steps.push('The keyboard unselected Codex.');
-  } else {
-    assert.equal(await driver.execute('return document.querySelectorAll(".local-log-choice").length;'), 0);
-  }
-  await driver.type('#workspace-passphrase', password); if (setup) await driver.type('#workspace-confirmation', password);
-  await key('');
   await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'ready local log workspace');
   assert.equal((await call('bootstrap')).schemaVersion, EXPECTED_SCHEMA_VERSION);
+  assert.equal(await driver.execute('return document.querySelector(".startup-panel")===null&&document.querySelector(".local-log-dialog")===null;'), true, 'Launch shows no setup or consent screen.');
 }
 async function scanned(after) {
   let view;
   await waitFor(async () => { view = await call('load_local_logs'); return view.scan.state === 'idle' && view.scan.lastScanAtUtc !== null && view.scan.lastScanAtUtc > after; }, 'a finished local log scan', 90000);
   assert.equal(view.consentRequired, false);
-  assert.deepEqual(view.tools, [{ tool: 'claude', detected: true, granted: true }, { tool: 'codex', detected: true, granted: false }]);
+  assert.deepEqual(view.tools, [{ tool: 'claude', detected: true, granted: true }]);
   assert.equal(await driver.execute('return document.querySelector(".local-log-dialog")===null;'), true, 'A saved choice asks no second consent.');
   return view;
 }
@@ -82,7 +67,7 @@ async function oracle(label) {
   try {
     const database = join(temporary, 'database.db'); await copyFile(fixture.database, database); await chmod(database, 0o600);
     try { await copyFile(`${fixture.database}-wal`, `${database}-wal`); await chmod(`${database}-wal`, 0o600); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-    const report = JSON.parse(await runLoginVerifier(verifier, verifierDigest, ['database', database, join(dirname(fixture.database), 'database-key.v1'), '--profile-state'], { input: JSON.stringify({ passphrase: password }), encoding: 'utf8', env: fixture.environment, timeout: 30000, maxBuffer: 8 * 1024 * 1024 }));
+    const report = JSON.parse(await runLoginVerifier(verifier, verifierDigest, ['database', database, join(dirname(fixture.database), 'database-key.file.v1'), '--profile-state'], { input: JSON.stringify({}), encoding: 'utf8', env: fixture.environment, timeout: 30000, maxBuffer: 8 * 1024 * 1024 }));
     assert.equal(report.verified, true); assert.equal(Number(report.schemaVersion), EXPECTED_SCHEMA_VERSION);
     const tables = report.state.tables;
     const sources = tables.log_sources.map(s => ({ tool: s.tool, consent: s.consent, zone: s.time_zone }));
@@ -107,7 +92,6 @@ try {
   await mkdir(fixture.environment.HOME, { mode: 0o700 });
   const logs = join(fixture.root, 'logs home café');
   await cp(join(repository, 'crates/openusage-locallogs/tests/fixtures/home/.claude'), join(logs, '.claude'), { recursive: true });
-  await cp(join(repository, 'crates/openusage-locallogs/tests/fixtures/codex'), join(logs, '.codex'), { recursive: true });
   // The Overview shows the last 30 days, so the synthetic Claude Code days move to the two days before today (UTC).
   const shifted = offset => { const d = new Date(); d.setUTCDate(d.getUTCDate() - offset); return d.toISOString().slice(0, 10); };
   const [older, newer] = [shifted(2), shifted(1)];
@@ -127,8 +111,9 @@ try {
   const logsBefore = await treeHashes(logs);
   Object.assign(fixture.environment, { OPENUSAGE_NATIVE_LOG_HOME: logs, OPENUSAGE_NATIVE_CCUSAGE: ccusage });
 
-  await open(true);
+  await open();
   const first = await scanned('');
+  evidence.steps.push('Launch created the workspace and granted Claude Code with no screen.');
   evidence.steps.push(`The first scan finished at ${first.scan.lastScanAtUtc}.`);
   // First launch reaches local history with no sign-in (OU-UI-025, AT-91).
   await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-local-overview] [data-local-tool=claude]"));'), 'the This device section on Overview', 30000);
@@ -181,7 +166,7 @@ try {
   evidence.steps.push('The hourly view held three Claude Code hours with 12,500, 2,300 and 150 tokens.');
   await close();
   const saved = await oracle('after first launch');
-  assert.deepEqual(saved.sources.map(s => [s.tool, s.consent]).sort(), [['claude', 'granted'], ['codex', 'withdrawn']]);
+  assert.deepEqual(saved.sources.map(s => [s.tool, s.consent]).sort(), [['claude', 'granted']]);
   assert.ok(saved.sources.find(s => s.tool === 'claude').zone, 'The first scan pins the zone.');
   assert.deepEqual(saved.days.map(d => [d.date, d.tool, d.model, d.total]), [
     [older, 'claude', 'claude-sonnet-4-5-20250929', '12500'],
@@ -193,7 +178,7 @@ try {
   assert.ok(saved.days.every(d => d.coverage === 'complete' && d.scanner === '20.0.48'));
   assert.equal(saved.differences, 0);
 
-  await open(false);
+  await open();
   const second = await scanned(first.scan.lastScanAtUtc);
   evidence.steps.push(`A restart asked no consent, and the second scan finished at ${second.scan.lastScanAtUtc}.`);
   await close();
@@ -208,7 +193,7 @@ try {
   await cp(retained, unselected, { recursive: true });
   const unselectedBefore = await treeHashes(unselected);
   await symlink(unselected, selected, 'dir');
-  await open(false);
+  await open();
   await waitFor(async () => (await call('load_local_logs')).scan.state === 'failed', 'the replaced root to fail safely', 30000);
   assert.equal((await call('bootstrap')).storage, 'ready');
   assert.deepEqual(await driver.execute('return [...document.querySelectorAll("[data-local-overview] [data-local-tool-total]")].map(n=>n.getAttribute("aria-label"));'), ['Claude Code: 14,950 tokens']);
@@ -220,8 +205,12 @@ try {
   evidence.steps.push('A saved root replaced with a link to an unselected folder failed. The workspace stayed ready, the saved usage stayed unchanged, and both synthetic folders stayed unchanged.');
 
   // Connection suggestions use saved consent, not a tool or model as account identity.
+  // Codex logs appear after the first launch, so Codex stays off until Settings grants it.
   await rm(selected); await rename(retained, selected);
-  await open(false);
+  await cp(join(repository, 'crates/openusage-locallogs/tests/fixtures/codex'), join(logs, '.codex'), { recursive: true });
+  const logsWithCodex = await treeHashes(logs);
+  await open();
+  assert.deepEqual((await call('load_local_logs')).tools, [{ tool: 'claude', detected: true, granted: true }, { tool: 'codex', detected: true, granted: false }]);
   assert.equal((await call('load_local_logs')).connections, undefined);
   await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-local-overview] [data-local-tool-total]"));'), 'retained local usage');
   await driver.click('[data-local-overview] [data-local-tool-total]');
@@ -250,8 +239,8 @@ try {
   await waitFor(() => driver.execute('return document.querySelectorAll("[data-connection-suggestion]").length===0;'), 'withdrawn Overview suggestion');
   assert.deepEqual(await call('list_profiles'), profilesBeforeSuggestion);
   await close();
-  assert.deepEqual(await treeHashes(logs), logsBefore);
-  evidence.steps.push('Claude Code quota connection stayed Unsupported. Granting detected Codex offered one Connect OpenAI action. It opened the unselected account manager without changing profiles or signing in. Withdrawing consent removed it. Synthetic logs stayed unchanged.');
+  assert.deepEqual(await treeHashes(logs), logsWithCodex);
+  evidence.steps.push('Claude Code quota connection stayed Unsupported. Codex logs detected after launch stayed off. Granting detected Codex offered one Connect OpenAI action. It opened the unselected account manager without changing profiles or signing in. Withdrawing consent removed it. Synthetic logs stayed unchanged.');
   assert.equal(await hash(application), evidence.applicationSha256);
   evidence.result = 'passed';
 } catch (error) { evidence.error = error.stack ?? String(error); process.exitCode = 1; }

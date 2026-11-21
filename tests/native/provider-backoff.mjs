@@ -14,7 +14,6 @@ const repository = resolve(process.env.OPENUSAGE_NATIVE_SOURCE_ROOT ?? join(harn
 const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY ?? join(repository, 'target/debug/openusage-desktop'));
 const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE ?? join(tmpdir(), `openusage-provider-backoff-${randomUUID()}`));
 const fixtureDigest = 'ffceb4436e3ddbaf93548e36aa057232fc62bbda7138e00f90f250480d17e25c';
-const password = 'OpenUsage synthetic provider backoff workspace 2026';
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
 const elapsed = start => Number(process.hrtime.bigint() - start) / 1e6;
 const readSelector = id => `[data-quota-read="${id}"]`;
@@ -34,7 +33,7 @@ async function observations() {
 }
 async function liveHashes() {
   const value = {};
-  for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.v1')]) value[path] = await hash(path);
+  for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.file.v1')]) value[path] = await hash(path);
   return value;
 }
 async function config(profile, mode) {
@@ -122,7 +121,7 @@ async function fail(profile, label, minimum, maximum) {
   const seconds = await status(profile, `${label}: retry delay`);
   assert.ok(seconds >= minimum - 1 && seconds <= maximum, `Retry delay ${seconds}s must match jittered range ${minimum}..${maximum}s, allowing one elapsed second.`);
   // The app counts each transient failure toward its third-failure alert, so the database changes; the key and saved readings do not.
-  const keyPath = join(workspace, 'database-key.v1'); assert.equal((await liveHashes())[keyPath], before[keyPath]);
+  const keyPath = join(workspace, 'database-key.file.v1'); assert.equal((await liveHashes())[keyPath], before[keyPath]);
   assert.deepEqual(retained(await saved(profile)), retained(previous)); assert.deepEqual(await quotaView(profile), view);
   evidence.failures.push({ label, profileId: profile.id, pid: child.pid, processGroup: child.processGroup, controlledOwnedGroupSignal: 'SIGKILL', selectedHomeQuotaRequestObserved: true, exactPrivateFixtureCommandChecked: true, actualProviderEof: true, observedRetryAfterSeconds: seconds, expectedJitterRangeSeconds: [minimum, maximum], manualCooldownCanRaiseBaseDelay: minimum === 24, protectedKeyAndReadingsUnchanged: true, failureCounted: true, savedValuesAndTimeUnchanged: true });
   return { failedAt, minimum, maximum, label };
@@ -165,13 +164,11 @@ try {
   workspace = dirname(fixture.database); executable = join(fixture.root, 'synthetic-quota-provider.py'); executionLog = join(fixture.root, 'synthetic-quota-observations.jsonl');
   await copyFile(join(harness, 'fixtures/synthetic-quota-provider.py'), executable); await chmod(executable, 0o700); assert.equal(await hash(executable), fixtureDigest);
   driver = new NativeDriver(application, fixture.environment, join(output, 'driver.log')); await driver.start();
-  await waitFor(async () => driver.execute('return ["#workspace-passphrase","#workspace-confirmation"].every(selector=>{const node=document.querySelector(selector);return Boolean(node&&!node.disabled);});'), 'fresh fallback setup');
-  await driver.type('#workspace-passphrase', password); await driver.type('#workspace-confirmation', password); await driver.click('.unlock-form button[type=submit]');
   await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'private encrypted workspace');
   const first = await create('Provider backoff fixture'), other = await create('Independent backoff fixture');
   await approve(first); await driver.setAppearance('light');
   await waitFor(async () => driver.execute('return document.documentElement.dataset.theme==="light"&&!document.querySelector("#theme").disabled;'), 'light appearance');
-  const protectedKey = await hash(join(workspace, 'database-key.v1')), initial = await guiRead(first), initialView = await quotaView(first);
+  const protectedKey = await hash(join(workspace, 'database-key.file.v1')), initial = await guiRead(first), initialView = await quotaView(first);
   assert.deepEqual(initialView.meters.slice(0, 2), [{ value: '75', label: 'Five-hour: 75% remaining (derived)' }, { value: '0', label: 'Seven-day: 0% remaining (derived)' }]);
   assert.ok(await status(first, 'successful seed manual cooldown') <= 30);
   await waitReady(first, 'real manual cooldown after the saved seed');
@@ -197,7 +194,7 @@ try {
   await fail(first, 'first failure after successful recovery', 24, 36);
   await blocked(first, 'success reset the failure streak to base retry'); await capture('backoff-reset-base-light-desktop.png', first);
   assert.deepEqual(retained(await saved(first)), retained(recovered));
-  assert.equal(await hash(join(workspace, 'database-key.v1')), protectedKey);
+  assert.equal(await hash(join(workspace, 'database-key.file.v1')), protectedKey);
   assert.equal(await readFile(join(fixture.dirs.codex, 'synthetic-fixture.txt'), 'utf8'), CODEX_SENTINEL); assert.deepEqual(await readdir(fixture.dirs.codex), ['synthetic-fixture.txt']);
   evidence.observations = await observations();
   for (const row of evidence.observations.filter(row => row.kind === 'start')) { assert.ok([first.id, other.id].some(id => row.environment.CODEX_HOME === join(workspace, 'profiles', id))); assert.deepEqual(row.unexpectedEnvironmentKeys, []); await reaped(row); await assert.rejects(lstat(dirname(row.environment.HOME)), { code: 'ENOENT' }); }

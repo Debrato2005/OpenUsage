@@ -19,11 +19,11 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-011 | Baseline 3.0 replaces baseline 2.0 | Adopted |
 | SC-012 | Unknown freshness in summary marks | Unresolved; existing state preserved |
 | SC-013 | Rich dashboard under Section 2.3 | Resolved; owner amended OU-DES-003, OU-DES-005 and OU-DES-008 |
-| SC-014 | OAuth in place of the app password | Proposed; owner decision open |
+| SC-014 | OAuth in place of the app password | Superseded by SC-032 |
 | SC-015 | All accounts as Overview's opening view | In force |
 | SC-016 | Leaderboard and platforms in the first release | Adopted in SRS Section 0.6 |
 | SC-017 | Local usage store | In force; two SRS gaps wait for the owner |
-| SC-018 | One consent screen for local logs | In force |
+| SC-018 | One consent screen for local logs | Superseded by SC-032 |
 | SC-019 | Local log totals in CLI JSON | In force |
 | SC-020 | A read-only CLI and the WAL index | In force |
 | SC-021 | Sessions, projects, hours and reasoning from the pinned `ccusage` | In force, amended at L-1g2; quota movement waits for OQ-1 |
@@ -37,6 +37,23 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-029 | Local deletion and public enrollment | Implemented and accepted within synthetic Linux scope |
 | SC-030 | Explicit public departure after credential loss | Implemented within synthetic Linux scope |
 | SC-031 | Evidence for historical readings | Owner requires complete evidence. Release acceptance remains open |
+| SC-032 | No app password and no first-launch screen | Owner decision; SRS amendment open |
+
+## SC-032: no app password and no first-launch screen
+
+Recorded November 21, 2026. Owner decision the same day. The SRS stays unchanged until the owner amends it.
+
+The owner decided that OpenUsage has no app password and no setup step. The first launch shows data at once, as `ccusage` does.
+
+- Without an OS key store, setup saves the random database key in a private file next to the database. The file is `database-key.file.v1` with mode 0600. This replaces the passphrase fallback in OU-CRYPT-007 to OU-CRYPT-009. With an OS key store, nothing changes (OU-CRYPT-003 to OU-CRYPT-006).
+- The app creates the workspace at first launch without input.
+- The app reads every detected tool by default. Settings turns a tool off (OU-LOG-002). This replaces the consent screen in OU-LOG-001, AT-72 and owner decision 9, and supersedes SC-018.
+- The CLI opens a key file workspace without a prompt.
+- A workspace from an older build with a password key (`database-key.v1`) no longer opens. No release shipped one. The owner moved the only known copy aside.
+
+The owner accepted two risks on a system without a key store. Any program that runs as the user can read the database. A copy of the workspace folder includes the key. Backups exclude key files and keep their own password (OU-BACKUP-002). Account sign-in stays separate from database protection, so this decision also supersedes SC-014.
+
+The SRS amendment covers OU-CRYPT-007 to OU-CRYPT-009, OU-LOG-001, OU-LOG-020, OU-NFR-020, AT-72, AT-97, the local log row of the source table and the first-launch use case.
 
 ## SC-031: evidence for historical readings
 

@@ -41,7 +41,7 @@ async function oracle(label) {
     const database = join(directory, 'workspace.db'); await copyFile(fixture.database, database); await chmod(database, 0o600);
     try { await copyFile(`${fixture.database}-wal`, `${database}-wal`); await chmod(`${database}-wal`, 0o600); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     const report = JSON.parse(await runLoginVerifier(process.env.OPENUSAGE_LOGIN_VERIFIER, loginVerifierDigest(),
-      ['database', database, join(workspace, 'database-key.v1'), '--profile-state'], { input: JSON.stringify({ passphrase: password }), env: fixture.environment, encoding: 'utf8', timeout: 60000, maxBuffer: 16 * 1024 * 1024 }));
+      ['database', database, join(workspace, 'database-key.file.v1'), '--profile-state'], { input: JSON.stringify({}), env: fixture.environment, encoding: 'utf8', timeout: 60000, maxBuffer: 16 * 1024 * 1024 }));
     for (const key of ['verified', 'readOnly', 'encryptedPagesAuthenticated', 'originalProtectedKeyUsed', 'inputUnchanged', 'keyEnvelopeUnchanged', 'walRecordsUnchanged']) assert.equal(report[key], true, key);
     assert.equal(report.schemaVersion, EXPECTED_SCHEMA_VERSION); assert.equal(Object.keys(report.state.tables).length, EXPECTED_TABLE_COUNT);
     evidence.oracles.push({ label, schemaVersion: report.schemaVersion, tables: Object.fromEntries(Object.entries(report.state.tables).map(([name, value]) => [name, { rows: value.length, sha256: createHash('sha256').update(JSON.stringify(value)).digest('hex') }])), readOnly: true, encryptedCopy: true });
@@ -76,8 +76,6 @@ try {
   await writeFile(join(logs, '.claude/synthetic-scanner-mode'), 'seed', { mode: 0o600 });
   for (const [kind, name] of [['daily', 'daily-by-agent'], ['session', 'session'], ['blocks', 'blocks']]) await copyFile(join(repository, `crates/openusage-locallogs/tests/fixtures/ccusage-20.0.48-${name}-claude.json`), join(logs, `.claude/synthetic-scanner-${kind}.json`));
   driver = new NativeDriver(application, fixture.environment, join(output, 'driver.log')); await driver.start();
-  await waitFor(() => driver.execute('return ["#workspace-passphrase","#workspace-confirmation"].every(selector=>{const n=document.querySelector(selector);return Boolean(n&&!n.disabled);});'), 'private password setup');
-  await driver.type('#workspace-passphrase', password); await driver.type('#workspace-confirmation', password); await driver.click('.unlock-form button[type=submit]');
   await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'private workspace ready');
   await call('save_local_log_consent', { tools: ['claude'] });
   if (production) {
@@ -115,13 +113,13 @@ try {
     const events = await scannerEvents(), owned = events.findLast(row => row.kind === 'start' && row.mode === 'slow'), holder = events.find(row => row.kind === 'pipe-held');
     assert.ok(owned && holder && alive(owned.pid) && alive(holder.holderPid) && alive(sentinel.pid));
     const before = await oracle('pending scanner and scheduled provider before Quit');
-    const keyHash = await hash(join(workspace, 'database-key.v1'));
+    const keyHash = await hash(join(workspace, 'database-key.file.v1'));
     await driver.screenshot(join(output, 'before-quit.png'));
     await closeNormally();
     assert.equal(alive(owned.pid), false); assert.equal(alive(provider.pid), false);
     for (const [kind, pid] of [['external keeper', keeper.pid], ['inherited FD holder', holder.holderPid], ['unrelated sentinel', sentinel.pid]]) assert.equal(alive(pid), true, `${kind} must survive app Quit`);
     const after = await oracle('after Quit'); assert.deepEqual(after, before, 'Quit must preserve every accepted table and publish no pending report.');
-    assert.equal(await hash(join(workspace, 'database-key.v1')), keyHash);
+    assert.equal(await hash(join(workspace, 'database-key.file.v1')), keyHash);
     evidence.steps.push({ ownedScannerReaped: true, ownedScheduledProviderReaped: true, externalKeeperSurvived: true, inheritedFdHolderSurvived: true, unrelatedSentinelSurvived: true, allFortyTwoTablesUnchanged: true, protectedKeyUnchanged: true, providerAndScannerWereConcurrent: true });
   }
   assert.equal(await hash(application), evidence.applicationSha256);

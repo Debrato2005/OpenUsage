@@ -12,7 +12,6 @@ import { loginVerifierDigest, runLoginVerifier } from './login-verifier.mjs';
 for (const name of ['OPENUSAGE_NATIVE_BINARY', 'OPENUSAGE_NATIVE_ACTIVITY_HISTORY_FIXTURE', 'OPENUSAGE_NATIVE_EVIDENCE', 'OPENUSAGE_LOGIN_VERIFIER']) assert.ok(process.env[name], name);
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY), seeder = resolve(process.env.OPENUSAGE_NATIVE_ACTIVITY_HISTORY_FIXTURE), output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE), verifier = resolve(process.env.OPENUSAGE_LOGIN_VERIFIER);
-const password = 'OpenUsage synthetic activity history workspace 2026';
 const providerDigest = '53a853b737ceca311649e9f1d9ebd1341154a5f782efd8e915f7f834c819a6dc';
 const verifierDigest = loginVerifierDigest();
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
@@ -23,14 +22,6 @@ const call = async (command, args) => { const response = await driver.invoke(com
 const metrics = value => { const copy = structuredClone(value); if (copy) delete copy.freshness; return copy; };
 async function open(setup = false) {
   driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`)); await driver.start();
-  await waitFor(() => driver.execute('const a=document.querySelector("#workspace-passphrase"),b=document.querySelector("#workspace-confirmation");return Boolean(a&&!a.disabled&&(!arguments[0]||b&&!b.disabled));', [setup]), 'native password fields');
-  if (setup) {
-    const names = await exportNames();
-    assert.deepEqual(await driver.invoke('export_activity_history', { profileId: '11111111-1111-4111-8111-111111111111', format: 'json', includeIdentifiers: false, confirmed: true }), { ok: false, error: 'workspace_locked' });
-    assert.deepEqual(await exportNames(), names); evidence.lockedRefusedWithoutFiles = true;
-  }
-  await driver.type('#workspace-passphrase', password); if (setup) await driver.type('#workspace-confirmation', password);
-  await driver.click('.unlock-form button[type=submit]');
   await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'ready activity history workspace');
   assert.equal((await call('bootstrap')).schemaVersion, EXPECTED_SCHEMA_VERSION);
 }
@@ -48,7 +39,7 @@ async function close() {
 }
 async function liveHashes() {
   const result = {};
-  for (const path of [fixture.database, `${fixture.database}-wal`, join(dirname(fixture.database), 'database-key.v1')]) {
+  for (const path of [fixture.database, `${fixture.database}-wal`, join(dirname(fixture.database), 'database-key.file.v1')]) {
     try { result[path] = await hash(path); } catch (error) { if (error.code !== 'ENOENT') throw error; result[path] = null; }
   }
   return result;
@@ -59,7 +50,7 @@ async function oracle(label) {
   try {
     const database = join(temporary, 'database.db'); await copyFile(fixture.database, database); await chmod(database, 0o600);
     if (before[`${fixture.database}-wal`] !== null) { await copyFile(`${fixture.database}-wal`, `${database}-wal`); await chmod(`${database}-wal`, 0o600); }
-    const report = JSON.parse(await runLoginVerifier(verifier, verifierDigest, ['database', database, join(dirname(fixture.database), 'database-key.v1'), '--profile-state'], { input: JSON.stringify({ passphrase: password }), encoding: 'utf8', env: fixture.environment, timeout: 30000, maxBuffer: 8 * 1024 * 1024 }));
+    const report = JSON.parse(await runLoginVerifier(verifier, verifierDigest, ['database', database, join(dirname(fixture.database), 'database-key.file.v1'), '--profile-state'], { input: JSON.stringify({}), encoding: 'utf8', env: fixture.environment, timeout: 30000, maxBuffer: 8 * 1024 * 1024 }));
     for (const field of ['verified', 'readOnly', 'inputUnchanged', 'keyEnvelopeUnchanged', 'walRecordsUnchanged']) assert.equal(report[field], true, field);
     assert.equal(report.schemaVersion, EXPECTED_SCHEMA_VERSION); assert.equal(report.plaintextDiskStaging, false); assert.equal(Object.keys(report.state.tables).length, EXPECTED_TABLE_COUNT);
     assert.deepEqual(await liveHashes(), before);
@@ -210,7 +201,7 @@ try {
   const initialQuota = await call('load_profile_quota', { profileId: profiles[0].id });
   await close();
   await writeFile(join(fixture.dirs.control, 'activity-history-fixture.json'), JSON.stringify({ purpose: 'openusage-native-activity-history-v1', profileId: profiles[0].id, initialRunId: initial.collectionRunId }), { mode: 0o600, flag: 'wx' });
-  evidence.seed = JSON.parse(execFileSync(seeder, [fixture.root, profiles[0].id], { input: JSON.stringify({ passphrase: password }), encoding: 'utf8', timeout: 30000, env: { PATH: '/usr/bin:/bin' } }));
+  evidence.seed = JSON.parse(execFileSync(seeder, [fixture.root, profiles[0].id], { input: JSON.stringify({}), encoding: 'utf8', timeout: 30000, env: { PATH: '/usr/bin:/bin' } }));
   assert.equal(evidence.seed.syntheticAcceptedSnapshotsAdded, 21); assert.equal(evidence.seed.sourceKind, 'test_fixture');
   await open();
   const before = await liveHashes(), tables = await oracle('all retained source observations before export');

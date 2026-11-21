@@ -43,7 +43,7 @@ async function openSyntheticProfile(page: Page, newAccount = false) {
         case 'load_monitoring': value = { state: 'stopped', readingRevision: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', profiles: [] }; break;
         case 'bootstrap':
           value = { storage: 'ready', theme: 'light', schemaVersion: 1, activeProfiles: newAccount ? 0 : 1,
-            monitoring: 'stopped', provider: 'not_configured', keyProtection: 'passphrase', storageIssue: null };
+            monitoring: 'stopped', provider: 'not_configured', keyProtection: 'key_file', storageIssue: null };
           break;
         case 'load_profile_activity': value = null; break;
         case 'load_profile_refresh_status': value = { profileId, retryAfterSeconds: 0 }; break;

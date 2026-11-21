@@ -157,7 +157,7 @@ mod tests {
             workspace.load_profile_quota_history("11111111-1111-4111-8111-111111111111", None),
             Err(CommandError::WorkspaceLocked)
         ));
-        workspace.setup(Ok(&TestVault::default()), None).unwrap();
+        workspace.setup(Ok(&TestVault::default())).unwrap();
         let first = workspace
             .create_profile("Synthetic first")
             .unwrap()

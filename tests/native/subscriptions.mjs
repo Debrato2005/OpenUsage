@@ -12,7 +12,6 @@ import { NativeDriver, waitFor } from './webdriver.mjs';
 for (const name of ['OPENUSAGE_NATIVE_BINARY','OPENUSAGE_NATIVE_EVIDENCE','OPENUSAGE_ACTIVITY_VERIFIER']) assert.ok(process.env[name],name);
 const repository=resolve(dirname(fileURLToPath(import.meta.url)),'../..');
 const application=resolve(process.env.OPENUSAGE_NATIVE_BINARY), output=resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE), verifier=resolve(process.env.OPENUSAGE_ACTIVITY_VERIFIER);
-const passphrase='OpenUsage synthetic subscription workspace 2026';
 const backupPassword='OpenUsage synthetic subscription archive 2026';
 const evidence={requirement:'NATIVE-SUBSCRIPTIONS-001',result:'failed',scope:'Actual production Linux Tauri application with private unauthenticated synthetic account profiles. GUI create/edit/archive/delete, exact integer money, account isolation, genuine restart and native typed-IPC encrypted backup/restore/Undo. Independent read-only 34-table SQLCipher and authenticated archive verification. No real provider session or Windows/macOS qualification.',oracles:[],closes:[]};
 let fixture,driver,sequence=0;
@@ -40,11 +39,7 @@ async function saveRecord(profileId,plan,price,editId){
 }
 async function open(setup=false){
   driver=new NativeDriver(application,fixture.environment,join(output,`driver-${++sequence}.log`));await driver.start();
-  await waitFor(()=>driver.execute('return Boolean(document.querySelector("#workspace-passphrase")&&!document.querySelector("#workspace-passphrase").disabled);'),'workspace password');
-  assert.equal((await driver.invoke('list_subscriptions',{profileId:randomUUID(),afterId:null})).error,'workspace_locked');
-  await driver.type('#workspace-passphrase',passphrase);
-  if(setup)await driver.type('#workspace-confirmation',passphrase);
-  await key('\uE007');await waitFor(async()=>(await call('bootstrap')).storage==='ready','ready encrypted workspace');
+  await waitFor(async()=>(await call('bootstrap')).storage==='ready','ready encrypted workspace');
   assert.equal((await call('bootstrap')).schemaVersion,EXPECTED_SCHEMA_VERSION);
 }
 async function close(){
@@ -58,13 +53,13 @@ async function close(){
   await waitFor(async()=>{try{await readlink(`/proc/${owned}/exe`);return false;}catch(error){if(error.code==='ENOENT')return true;throw error;}},'genuine native exit');
   driver.session=undefined;await driver.stop();driver=undefined;
 }
-async function liveHashes(){const values={};for(const path of[fixture.database,`${fixture.database}-wal`,join(dirname(fixture.database),'database-key.v1')]){try{values[path]=await hash(path);}catch(error){if(error.code!=='ENOENT')throw error;values[path]=null;}}return values;}
+async function liveHashes(){const values={};for(const path of[fixture.database,`${fixture.database}-wal`,join(dirname(fixture.database),'database-key.file.v1')]){try{values[path]=await hash(path);}catch(error){if(error.code!=='ENOENT')throw error;values[path]=null;}}return values;}
 async function oracle(label,archive){
   const before=await liveHashes(),temporary=join(fixture.root,`oracle-${randomUUID()}`);await mkdir(temporary,{mode:0o700});
   try{
     const input=join(temporary,archive?'archive.oubackup':'database.db');await copyFile(archive??fixture.database,input);await chmod(input,0o600);
     if(!archive&&before[`${fixture.database}-wal`]){await copyFile(`${fixture.database}-wal`,`${input}-wal`);await chmod(`${input}-wal`,0o600);}
-    const raw=execFileSync(verifier,[archive?'backup':'database',input,join(dirname(fixture.database),'database-key.v1'),'--profile-state'],{input:JSON.stringify({passphrase,backupPassword,expectedSchemaVersion:EXPECTED_SCHEMA_VERSION}),env:fixture.environment,encoding:'utf8',timeout:30000,maxBuffer:8*1024**2});
+    const raw=execFileSync(verifier,[archive?'backup':'database',input,join(dirname(fixture.database),'database-key.file.v1'),'--profile-state'],{input:JSON.stringify({backupPassword,expectedSchemaVersion:EXPECTED_SCHEMA_VERSION}),env:fixture.environment,encoding:'utf8',timeout:30000,maxBuffer:8*1024**2});
     const report=JSON.parse(execFileSync('/usr/bin/python3',['-c','import json,sys; print(json.dumps(json.load(sys.stdin,parse_int=str)))'],{input:raw,encoding:'utf8',timeout:10000,maxBuffer:8*1024**2}));
     assert.equal(report.verified,true);assert.equal(report.schemaVersion,String(EXPECTED_SCHEMA_VERSION));assert.equal(report.plaintextDiskStaging,false);assert.equal(report.inputUnchanged,true);assert.equal(Object.keys(report.state.tables).length,EXPECTED_TABLE_COUNT);
     assert.deepEqual(await liveHashes(),before);

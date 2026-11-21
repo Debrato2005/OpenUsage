@@ -26,7 +26,6 @@ fn main() {
             "start_profile_monitoring",
             "pause_profile_monitoring",
             "setup_workspace",
-            "unlock_workspace",
             "set_theme",
             "load_time_zone",
             "set_time_zone",

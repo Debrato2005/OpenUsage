@@ -24,12 +24,8 @@ try {
   await mkdir(fixture.environment.HOME, { mode: 0o700 });
   driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`));
   await driver.start();
-  await waitFor(() => driver.execute('return Boolean(document.querySelector("#workspace-passphrase")&&!document.querySelector("#workspace-passphrase").disabled);'), 'private workspace setup');
   const password = 'OpenUsage synthetic countdown workspace 2026';
-  assert.equal((await driver.invoke('load_time_zone')).error, 'workspace_locked');
-  await driver.type('#workspace-passphrase', password);
-  await driver.type('#workspace-confirmation', password);
-  await driver.click('.unlock-form button[type=submit]');
+
   await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'ready workspace');
   for (const label of ['Countdown account A', 'Countdown account B']) {
     await driver.openProfileCreate();
@@ -101,8 +97,6 @@ try {
   await waitFor(async () => { try { await readlink(`/proc/${owned}/exe`); return false; } catch (error) { if (error.code === 'ENOENT') return true; throw error; } }, 'genuine native exit');
   driver.session = undefined; await driver.stop();
   driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`)); await driver.start();
-  await waitFor(() => driver.execute('return Boolean(document.querySelector("#workspace-passphrase")&&!document.querySelector("#workspace-passphrase").disabled);'), 'restart unlock');
-  await driver.type('#workspace-passphrase', password); await driver.click('.unlock-form button[type=submit]');
   await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'restart ready');
   assert.equal((await driver.invoke('load_time_zone')).value.timeZone, 'Asia/Kolkata');
   assert.deepEqual((await driver.invoke('load_profile_quota', { profileId: a.id })).value.limits, quota.limits);

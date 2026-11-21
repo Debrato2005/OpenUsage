@@ -42,12 +42,6 @@ async function navigate(view) {
 }
 async function open(setup = false) {
   driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`)); await driver.start();
-  await waitFor(() => driver.execute('const a=document.querySelector("#workspace-passphrase"),b=document.querySelector("#workspace-confirmation");return Boolean(a&&!a.disabled&&(!arguments[0]||b&&!b.disabled));', [setup]), 'native password fields');
-  const before = await exportNames();
-  assert.deepEqual(await driver.invoke('export_application_data', { confirmed: true }), { ok: false, error: 'workspace_locked' });
-  assert.deepEqual(await exportNames(), before);
-  await driver.type('#workspace-passphrase', password); if (setup) await driver.type('#workspace-confirmation', password);
-  assert.equal(await driver.execute('return document.activeElement.value.length;'), password.length); await key('\uE007');
   await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'ready application export workspace');
   assert.equal((await call('bootstrap')).schemaVersion, EXPECTED_SCHEMA_VERSION);
 }
@@ -65,7 +59,7 @@ async function close() {
 }
 async function liveHashes() {
   const result = {};
-  for (const path of [fixture.database, `${fixture.database}-wal`, join(dirname(fixture.database), 'database-key.v1')]) {
+  for (const path of [fixture.database, `${fixture.database}-wal`, join(dirname(fixture.database), 'database-key.file.v1')]) {
     try { result[path] = await hash(path); } catch (error) { if (error.code !== 'ENOENT') throw error; result[path] = null; }
   }
   return result;
@@ -75,7 +69,7 @@ async function oracle(label) {
   try {
     const database = join(temporary, 'database.db'); await copyFile(fixture.database, database); await chmod(database, 0o600);
     if (before[`${fixture.database}-wal`] !== null) { await copyFile(`${fixture.database}-wal`, `${database}-wal`); await chmod(`${database}-wal`, 0o600); }
-    const raw = await runLoginVerifier(verifier, verifierDigest, ['database', database, join(dirname(fixture.database), 'database-key.v1'), '--profile-state'], { input: JSON.stringify({ passphrase: password }), encoding: 'utf8', env: fixture.environment, timeout: 30000, maxBuffer: 8 * 1024 * 1024 });
+    const raw = await runLoginVerifier(verifier, verifierDigest, ['database', database, join(dirname(fixture.database), 'database-key.file.v1'), '--profile-state'], { input: JSON.stringify({}), encoding: 'utf8', env: fixture.environment, timeout: 30000, maxBuffer: 8 * 1024 * 1024 });
     // Preserve every SQLite INTEGER token before JavaScript could round an i64.
     const report = JSON.parse(execFileSync('/usr/bin/python3', ['-c', 'import json,sys; print(json.dumps(json.load(sys.stdin,parse_int=str),separators=(",",":")))'], { input: raw, encoding: 'utf8', timeout: 10000, maxBuffer: 8 * 1024 * 1024, env: { PATH: '/usr/bin:/bin' } }));
     for (const field of ['verified', 'readOnly', 'inputUnchanged', 'keyEnvelopeUnchanged', 'walRecordsUnchanged']) assert.equal(report[field], true);
@@ -112,7 +106,7 @@ async function readExport(fileName, expected, receipt) {
     assert.deepEqual(Object.keys(receipt).sort(), ['fileName', 'directory', 'format', 'schemaVersion', 'tableCount', 'recordCount', 'byteCount', 'exportedAt'].sort());
     assert.equal(receipt.fileName, fileName); assert.equal(receipt.directory, exportDirectory()); assert.equal(receipt.format, 'json'); assert.equal(receipt.schemaVersion, EXPECTED_SCHEMA_VERSION); assert.equal(receipt.tableCount, EXPECTED_TABLE_COUNT); assert.equal(receipt.recordCount, recordCount); assert.equal(receipt.byteCount, String(Buffer.byteLength(text))); assert.equal(receipt.exportedAt, payload.exportedAt);
   }
-  for (const forbidden of [password, secretSentinel, fixture.root, 'database-key.v1', CODEX_SENTINEL.trim()]) assert.equal(text.includes(forbidden), false, 'Provider files, keys and machine paths must stay outside the export.');
+  for (const forbidden of [password, secretSentinel, fixture.root, 'database-key.file.v1', CODEX_SENTINEL.trim()]) assert.equal(text.includes(forbidden), false, 'Provider files, keys and machine paths must stay outside the export.');
   assert.equal((await exportNames()).some(name => name.endsWith('.pending')), false);
   evidence.exports.push({ fileName, tableCount: EXPECTED_TABLE_COUNT, recordCount, byteCount: String(Buffer.byteLength(text)), sha256: await hash(path), privatePlaintextFile: true });
   return tables;
@@ -172,7 +166,7 @@ try {
   }
   const initial = await call('load_profile_activity', { profileId: profiles[0].id }); await close();
   await writeFile(join(fixture.dirs.control, 'activity-history-fixture.json'), JSON.stringify({ purpose: 'openusage-native-activity-history-v1', profileId: profiles[0].id, initialRunId: initial.collectionRunId }), { mode: 0o600, flag: 'wx' });
-  evidence.seed = JSON.parse(execFileSync(seeder, [fixture.root, profiles[0].id], { input: JSON.stringify({ passphrase: password }), encoding: 'utf8', timeout: 30000, env: { PATH: '/usr/bin:/bin' } })); assert.equal(evidence.seed.syntheticAcceptedSnapshotsAdded, 21);
+  evidence.seed = JSON.parse(execFileSync(seeder, [fixture.root, profiles[0].id], { input: JSON.stringify({}), encoding: 'utf8', timeout: 30000, env: { PATH: '/usr/bin:/bin' } })); assert.equal(evidence.seed.syntheticAcceptedSnapshotsAdded, 21);
   await open(); await archive(profiles[0]);
   const before = await liveHashes(), source = await oracle('archived profiles and all saved application fields'), sessionsBefore = await sessions();
   assert.equal(source.activity_summaries.filter(row => row.profile_id === profiles[0].id).length, 22); assert.equal(source.profiles.find(row => row.id === profiles[0].id).archived, '1');

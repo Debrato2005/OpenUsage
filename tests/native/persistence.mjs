@@ -23,7 +23,7 @@ const evidence = {
   requirement: 'NATIVE-STORAGE-001', startedAt: new Date().toISOString(), result: 'failed',
   scope: 'Native Tauri application with real isolated GNOME Secret Service and synthetic local data. No provider or release-platform qualification.',
   platform: { os: platform(), release: release(), architecture: arch() },
-  expectedResult: ['OS-protected SQLCipher workspace survives application and daemon restart.', 'Fallback requires the passphrase after restart and preserves data after a wrong passphrase.', 'Missing key or database shows recovery without reset.'],
+  expectedResult: ['OS-protected SQLCipher workspace survives application and daemon restart.', 'Without a key store, a private key file opens the workspace after restart with no input (SC-032).', 'A damaged key file shows recovery without reset.', 'Missing key or database shows recovery without reset.'],
   steps: [], screenshots: [],
 };
 let fixture;
@@ -111,10 +111,10 @@ async function encryptedFiles(protection) {
   assert.equal(await mode(fixture.database), 0o600);
   assert.equal(await mode(`${fixture.database}-wal`), 0o600);
   await run('python3', ['-c', 'import sqlite3,sys\ntry:\n c=sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True); c.execute("SELECT count(*) FROM sqlite_schema").fetchone()\nexcept sqlite3.DatabaseError:\n sys.exit(0)\nsys.exit(1)', fixture.database], { timeout: 5000 });
-  if (protection === 'passphrase') {
-    const wrapped = join(dirname(fixture.database), 'database-key.v1');
-    assert.equal((await stat(wrapped)).size, 112);
-    assert.equal(await mode(wrapped), 0o600);
+  if (protection === 'key_file') {
+    const keyFile = join(dirname(fixture.database), 'database-key.file.v1');
+    assert.equal((await stat(keyFile)).size, 32);
+    assert.equal(await mode(keyFile), 0o600);
   }
   evidence.steps.push({ encryptedDatabaseAndWal: true, unkeyedSqliteRejected: true, privateModes: true, protection });
 }
@@ -138,19 +138,18 @@ try {
   }
   fixture = await createFixture('os-store');
   await startSecretService(fixture);
+  // Launch creates the workspace with no input (SC-032).
   await openApp();
-  await state({ storage: 'setup_required', keyProtection: 'os_store', activeProfiles: null });
+  await ready('system', 'os_store');
   for (const [command, args] of [
-    ['setup_workspace', {}], ['setup_workspace', { passphrase: null, unexpected: true }],
-    ['unlock_workspace', { passphrase: [] }], ['set_theme', { theme: 'ultraviolet' }],
+    ['setup_workspace', { passphrase: null }], ['setup_workspace', { unexpected: true }], ['set_theme', { theme: 'ultraviolet' }],
   ]) {
     assert.deepEqual(await driver.invoke(command, args), { ok: false, error: 'invalid_arguments' });
   }
-  await assert.rejects(stat(fixture.database), { code: 'ENOENT' });
-  assert.equal(await keyEntryExists(testService), false);
-  evidence.steps.push({ malformedNativeCommandsRejectedBeforeDatabaseOrKeyCreation: true });
-  await driver.click('.startup-content .primary-button');
-  await ready('system', 'os_store');
+  assert.deepEqual(await driver.invoke('setup_workspace', {}), { ok: false, error: 'already_initialized' });
+  assert.equal((await driver.invoke('unlock_workspace', { passphrase: 'synthetic' })).ok, false);
+  await assert.rejects(stat(join(dirname(fixture.database), 'database-key.file.v1')), { code: 'ENOENT' });
+  evidence.steps.push({ malformedOrRemovedCommandsRejected: true, noKeyFileWithOsStore: true });
   assert.equal(await keyEntryExists(testService), true, 'The native-test feature must use its test credential namespace.');
   assert.equal(await keyEntryExists('app.openusage.desktop'), false, 'The private test must not use the production credential namespace.');
   await darkTheme();
@@ -193,35 +192,32 @@ try {
   await screenshot('os-missing-key-recovery.png');
   await disposeFixture();
 
-  fixture = await createFixture('passphrase');
+  fixture = await createFixture('key-file');
   await openApp();
-  await state({ storage: 'setup_required', keyProtection: 'passphrase_required', storageIssue: 'key_store_unavailable' });
-  const passphrase = 'OpenUsage synthetic passphrase 2026';
-  await driver.type('#workspace-passphrase', passphrase);
-  await driver.type('#workspace-confirmation', passphrase);
-  await driver.click('.unlock-form button[type="submit"]');
-  await ready('system', 'passphrase');
+  await ready('system', 'key_file');
   await darkTheme();
-  await ready('dark', 'passphrase');
-  await encryptedFiles('passphrase');
+  await ready('dark', 'key_file');
+  await encryptedFiles('key_file');
   await closeApp();
-  const lockedHash = await hash(fixture.database);
-  const wrappedPath = join(dirname(fixture.database), 'database-key.v1');
-  const wrappedHash = await hash(wrappedPath);
+  const keyPath = join(dirname(fixture.database), 'database-key.file.v1');
+  const keyHash = await hash(keyPath);
   await openApp();
-  await state({ storage: 'locked', keyProtection: 'passphrase' });
-  await heading('Welcome back');
-  await driver.type('#workspace-passphrase', 'Wrong synthetic passphrase');
-  await driver.click('.unlock-form button[type="submit"]');
-  await waitFor(async () => Boolean(await driver.execute('return document.querySelector("[role=alert]")?.textContent.includes("did not unlock your data");')), 'wrong passphrase guidance');
-  await state({ storage: 'locked', keyProtection: 'passphrase' });
-  assert.equal(await hash(fixture.database), lockedHash);
-  assert.equal(await hash(wrappedPath), wrappedHash);
-  assert.equal(await driver.execute('return document.querySelector("#workspace-passphrase").value;'), '');
-  await driver.type('#workspace-passphrase', passphrase);
-  await driver.click('.unlock-form button[type="submit"]');
-  await ready('dark', 'passphrase');
-  await screenshot('passphrase-unlocked-dark.png');
+  await ready('dark', 'key_file');
+  assert.equal(await driver.execute('return document.querySelectorAll("input[type=password]").length;'), 0);
+  assert.equal(await hash(keyPath), keyHash);
+  await screenshot('key-file-restarted-dark.png');
+  await closeApp();
+  const savedKey = await readFile(keyPath);
+  const keyFileHash = await hash(fixture.database);
+  await writeFile(keyPath, savedKey.subarray(0, 31), { mode: 0o600 });
+  await openApp();
+  await state({ storage: 'recovery_required', storageIssue: 'invalid_key' });
+  await heading('Your local data needs recovery');
+  assert.equal(await hash(fixture.database), keyFileHash);
+  await closeApp();
+  await writeFile(keyPath, savedKey, { mode: 0o600 });
+  await openApp();
+  await ready('dark', 'key_file');
   await disposeFixture();
   evidence.result = 'passed';
 } catch (error) {

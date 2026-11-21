@@ -93,9 +93,6 @@ try {
   Object.assign(fixture.environment, { OPENUSAGE_NATIVE_LOG_HOME: logs, OPENUSAGE_NATIVE_CCUSAGE: ccusage });
 
   driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`)); await driver.start();
-  await waitFor(() => driver.execute('const b=[...document.querySelectorAll("button")].find(n=>n.textContent.trim()==="Create private workspace");return Boolean(b&&!b.disabled&&document.querySelectorAll(".local-log-choice .local-log-tool").length===2);'), 'key-store setup with the consent list');
-  assert.equal(await driver.execute('const b=[...document.querySelectorAll("button")].find(n=>n.textContent.trim()==="Create private workspace");b.focus();return document.activeElement===b;'), true);
-  await key('');
   await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'ready key-store workspace');
   assert.equal((await call('bootstrap')).keyProtection, 'os_store');
   await waitFor(async () => (await call('load_local_logs')).scan.lastScanAtUtc !== null, 'the first local log scan', 90000);

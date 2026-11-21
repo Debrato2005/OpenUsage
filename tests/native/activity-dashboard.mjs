@@ -20,12 +20,8 @@ try {
   await mkdir(fixture.environment.HOME, { mode: 0o700 });
   driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`));
   await driver.start();
-  await waitFor(() => driver.execute('return Boolean(document.querySelector("#workspace-passphrase")&&!document.querySelector("#workspace-passphrase").disabled);'), 'private workspace setup');
   const password = 'OpenUsage synthetic countdown workspace 2026';
-  assert.equal((await driver.invoke('load_time_zone')).error, 'workspace_locked');
-  await driver.type('#workspace-passphrase', password);
-  await driver.type('#workspace-confirmation', password);
-  await driver.click('.unlock-form button[type=submit]');
+
   await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'ready workspace');
   for (const label of ['Countdown account A', 'Countdown account B']) {
     await driver.openProfileCreate();
@@ -61,7 +57,7 @@ try {
   const beforeA=await stateOf(a.id),beforeB=await stateOf(b.id);
   const end=new Date().toISOString().slice(0,10),start=new Date(Date.parse(end)-89*86400000).toISOString().slice(0,10);
   const args={profileIds:[a.id,b.id],view:'profile_sum',mode:'daily',startDate:start,endDate:end};
-  const files=[fixture.database,fixture.database+'-wal',join(workspace,'database-key.v1')];
+  const files=[fixture.database,fixture.database+'-wal',join(workspace,'database-key.file.v1')];
   const hashes=async()=>Promise.all(files.map(async path=>createHash('sha256').update(await readFile(path)).digest('hex')));
   const beforeFiles=await hashes();
   const request=async overrides=>{const r=await driver.invoke('load_activity_dashboard',{...args,...overrides});assert.equal(r.ok,true,JSON.stringify(r));return r.value;};
@@ -109,8 +105,6 @@ try {
   await waitFor(async()=>{try{await readlink(`/proc/${owned}/exe`);return false;}catch(error){if(error.code==='ENOENT')return true;throw error;}},'genuine native exit');
   driver.session=undefined;await driver.stop();
   driver=new NativeDriver(application,fixture.environment,join(output,`driver-${++sequence}.log`));await driver.start();
-  await waitFor(()=>driver.execute('return Boolean(document.querySelector("#workspace-passphrase")&&!document.querySelector("#workspace-passphrase").disabled);'),'reopened unlock form ready');
-  await driver.type('#workspace-passphrase',password);await driver.click('.unlock-form button[type=submit]');
   await waitFor(async()=>(await driver.invoke('bootstrap')).value?.storage==='ready','reopened encrypted workspace');
   assert.deepEqual(await stateOf(a.id),beforeA);assert.deepEqual(await stateOf(b.id),beforeB);
   assert.equal((await request({})).totalTokens,daily.totalTokens);

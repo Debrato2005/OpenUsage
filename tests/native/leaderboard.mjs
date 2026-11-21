@@ -334,7 +334,7 @@ try {
   const deletion = await driver.invoke('delete_all_local_data', { confirmed: true }); assert.equal(deletion.ok, true, JSON.stringify(deletion)); assert.equal(deletion.value.storage, 'setup_required');
   assert.deepEqual(await readRank(), { ok: false, error: 'workspace_locked' });
   assert.equal(requests.length, beforeDelete);
-  const setup = await driver.invoke('setup_workspace', { passphrase: null }); assert.equal(setup.ok, true, JSON.stringify(setup));
+  const setup = await driver.invoke('setup_workspace', {}); assert.equal(setup.ok, true, JSON.stringify(setup));
   assert.equal((await driver.invoke('save_local_log_consent', { tools: [] })).ok, true);
   const fresh = await view(); assert.equal(fresh.enrollment, 'not_joined'); assert.equal(fresh.login, null); assert.equal(fresh.operation, null); assert.equal(await readlink(`/proc/${appPid}/exe`), application);
   evidence.checks.push('Local deletion followed by fresh setup in the same Rust process clears the cached login, receipt, and credential without public departure.');

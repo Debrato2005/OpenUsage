@@ -15,7 +15,6 @@ const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY ?? join(reposito
 const generator = resolve(process.env.OPENUSAGE_BACKUP_FIXTURE_GENERATOR ?? join(harness, 'backup-verifier/target/debug/openusage-native-backup-fixtures'));
 const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE ?? join(tmpdir(), `openusage-backup-inspection-evidence-${randomUUID()}`));
 const password = 'OpenUsage synthetic inspection password 2026';
-const passphrase = 'OpenUsage synthetic inspection workspace 2026';
 const missingName = 'openusage-backup-0000000000000000.oubackup';
 const expectedSchemaVersion = EXPECTED_SCHEMA_VERSION;
 const evidence = {
@@ -53,7 +52,7 @@ async function list() {
 
 async function workspaceHashes() {
   const result = {};
-  for (const path of [fixture.database, `${fixture.database}-wal`, join(dirname(fixture.database), 'database-key.v1')]) result[path] = await hash(path);
+  for (const path of [fixture.database, `${fixture.database}-wal`, join(dirname(fixture.database), 'database-key.file.v1')]) result[path] = await hash(path);
   return result;
 }
 
@@ -226,16 +225,12 @@ try {
   fixture = await createFixture('backup-inspection');
   driver = new NativeDriver(application, fixture.environment, join(output, 'driver.log'));
   await driver.start();
-  await waitFor(async () => Boolean(await driver.execute('return document.querySelector("#workspace-passphrase");')), 'fallback setup form');
-  await rejected('list_backups', {}, 'workspace_locked');
-  await rejected('inspect_backup', { fileName: missingName, password }, 'workspace_locked');
+
+
   for (const command of ['list_backups', 'inspect_backup']) await rejected(command, [], 'invalid_arguments');
   await rejected('list_backups', { unexpected: true }, 'invalid_arguments');
   for (const args of [{ fileName: '../unsafe.oubackup', password }, { fileName: missingName, password: [] }, { fileName: missingName, password, directory: '../unsafe' }]) await rejected('inspect_backup', args, 'invalid_arguments');
   assert.deepEqual(await readdir(fixture.dirs.downloads), []);
-  await driver.type('#workspace-passphrase', passphrase);
-  await driver.type('#workspace-confirmation', passphrase);
-  await driver.click('.unlock-form button[type="submit"]');
   await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'private workspace setup');
   assert.deepEqual(await list(), { backups: [], truncated: false });
   await rejected('inspect_backup', { fileName: missingName, password: 'x' }, 'backup_not_found');

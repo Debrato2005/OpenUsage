@@ -12,7 +12,6 @@ const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 for (const name of ['OPENUSAGE_NATIVE_BINARY', 'OPENUSAGE_NATIVE_ALERT_FIXTURE', 'OPENUSAGE_LOGIN_VERIFIER', 'OPENUSAGE_NATIVE_EVIDENCE']) assert.ok(process.env[name], `Set ${name}.`);
 const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY), seeder = resolve(process.env.OPENUSAGE_NATIVE_ALERT_FIXTURE), verifier = resolve(process.env.OPENUSAGE_LOGIN_VERIFIER);
 const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE);
-const passphrase = 'OpenUsage synthetic alert history workspace 2026';
 const backupPassword = 'OpenUsage synthetic alert history backup 2026';
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
 const evidence = { requirement: 'NATIVE-ALERT-HISTORY-001', result: 'failed', startedAt: new Date().toISOString(), scope: 'Actual native GUI-created synthetic profiles in a private SQLCipher4/WAL application-schema7 workspace. An owned closed-app test helper uses production Storage::accept_quota to seed controlled reset proof and follow-ups; no provider execution or clock bypass. Read-only alert listing, explicit Settings disclosure, exact-profile Usage navigation, genuine restart and follow-up dedupe, archive visibility, and complete alert table fields in authenticated archive/checkpoint copies and actual typed-IPC archive restore/Undo are checked. The native path uses synthetic quota records, not a live provider or desktop notification delivery. Archive restore and Undo use explicit confirmed=true typed native IPC; GUI confirmation is qualified by the separate restore journey. No desktop delivery, crash durability or cross-platform acceptance.', screenshots: [], refusals: [], readOnly: [], oracles: [], closes: [] };
@@ -20,7 +19,7 @@ let fixture, driver, sequence = 0, workspace, selected, event;
 async function call(command, args) { const response = await driver.invoke(command, args); assert.equal(response.ok, true, `${command}: ${JSON.stringify(response)}`); return response.value; }
 async function liveHashes() {
   const result = {};
-  for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.v1')]) {
+  for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.file.v1')]) {
     try { result[path] = await hash(path); } catch (error) { if (error.code !== 'ENOENT') throw error; result[path] = null; }
   }
   return result;
@@ -33,11 +32,7 @@ async function refused(args, expected) {
 }
 async function open(setup = false) {
   driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`)); await driver.start();
-  await waitFor(() => driver.execute('const field=document.querySelector("#workspace-passphrase");return Boolean(field&&!field.disabled);'), 'enabled synthetic workspace password');
-  await refused({}, 'workspace_locked');
-  await driver.type('#workspace-passphrase', passphrase);
-  if (setup) await driver.type('#workspace-confirmation', passphrase);
-  await driver.click('.unlock-form button[type=submit]');
+
   await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'ready synthetic workspace');
   assert.equal((await call('bootstrap')).schemaVersion, EXPECTED_SCHEMA_VERSION);
 }
@@ -63,7 +58,7 @@ async function createProfile(label) {
 }
 function seed(mode) {
   assert.equal(driver, undefined, 'Seeding requires the exact owned app and driver to be closed.');
-  return JSON.parse(execFileSync(seeder, [fixture.root, selected.id, mode], { input: JSON.stringify({ passphrase }), encoding: 'utf8', timeout: 30000, maxBuffer: 1024 * 1024, env: { PATH: '/usr/bin:/bin' } }));
+  return JSON.parse(execFileSync(seeder, [fixture.root, selected.id, mode], { input: JSON.stringify({}), encoding: 'utf8', timeout: 30000, maxBuffer: 1024 * 1024, env: { PATH: '/usr/bin:/bin' } }));
 }
 async function history(label) {
   const before = await liveHashes();
@@ -83,7 +78,7 @@ async function oracle(mode, input, label, full = false) {
       source = join(copy, 'database.db'); await copyFile(input, source); await chmod(source, 0o600);
       try { await copyFile(`${input}-wal`, `${source}-wal`); await chmod(`${source}-wal`, 0o600); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     }
-    const report = JSON.parse(execFileSync(verifier, [mode, source, join(workspace, 'database-key.v1'), ...(full ? ['--profile-state'] : [])], { input: JSON.stringify({ passphrase, backupPassword }), encoding: 'utf8', timeout: 60000, maxBuffer: 16 * 1024 * 1024, env: fixture.environment }));
+    const report = JSON.parse(execFileSync(verifier, [mode, source, join(workspace, 'database-key.file.v1'), ...(full ? ['--profile-state'] : [])], { input: JSON.stringify({ backupPassword }), encoding: 'utf8', timeout: 60000, maxBuffer: 16 * 1024 * 1024, env: fixture.environment }));
     for (const field of ['verified', 'readOnly', 'inputUnchanged', 'keyEnvelopeUnchanged', 'walRecordsUnchanged']) assert.equal(report[field], true, field);
     assert.equal(report.schemaVersion, EXPECTED_SCHEMA_VERSION); assert.equal(report.plaintextDiskStaging, false);
     assert.equal(Object.keys(report.state.tables).length, full ? 34 : 31);
@@ -143,14 +138,14 @@ try {
   const undoSource = join(workspace, 'restore-checkpoints', `${restorePreview.checkpoint.id}.sqlite`);
   assert.deepEqual(await oracle('checkpoint', undoSource, 'archived-state checkpoint before actual archive restore'), originalAlertRows);
   const archiveHash = await hash(archivePath), checkpointHash = await hash(undoSource);
-  const protectedKeyHash = await hash(join(workspace, 'database-key.v1'));
+  const protectedKeyHash = await hash(join(workspace, 'database-key.file.v1'));
   const restored = await call('apply_restore', { previewId: restorePreview.previewId, confirmed: true });
   assert.equal(restored.applied, true); assert.equal(restored.monitoring, 'stopped'); assert.equal(restored.authenticationRequired, true);
   assert.equal(restored.checkpoint.id, restorePreview.checkpoint.id);
   assert.equal((await call('list_profiles')).profiles.find(profile => profile.id === selected.id).archived, false);
   assert.deepEqual(await history('actual authenticated archive application'), expected);
   assert.deepEqual(await oracle('database', fixture.database, 'every alert column after actual archive restore', true), originalAlertRows);
-  assert.equal(await hash(join(workspace, 'database-key.v1')), protectedKeyHash);
+  assert.equal(await hash(join(workspace, 'database-key.file.v1')), protectedKeyHash);
   const undoPreview = await call('prepare_checkpoint_restore_preview', { checkpointId: restored.checkpoint.id });
   assert.equal(undoPreview.checkpointId, restored.checkpoint.id); assert.equal(undoPreview.restoreAvailable, true);
   const undone = await call('apply_restore', { previewId: undoPreview.previewId, confirmed: true });
@@ -159,7 +154,7 @@ try {
   assert.deepEqual(await history('actual pre-restore checkpoint application'), expected);
   assert.deepEqual(await oracle('database', fixture.database, 'every alert column after actual checkpoint Undo', true), originalAlertRows);
   assert.equal(await hash(archivePath), archiveHash); assert.equal(await hash(undoSource), checkpointHash);
-  assert.equal(await hash(join(workspace, 'database-key.v1')), protectedKeyHash);
+  assert.equal(await hash(join(workspace, 'database-key.file.v1')), protectedKeyHash);
   await close(); await open();
   assert.deepEqual(await history('actual restore and Undo survive genuine restart'), expected);
   assert.deepEqual(await oracle('database', fixture.database, 'every alert column after restore Undo and restart', true), originalAlertRows);

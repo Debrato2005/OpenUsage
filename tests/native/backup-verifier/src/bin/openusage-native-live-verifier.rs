@@ -1,4 +1,3 @@
-use openusage_storage::keywrap::unwrap_key;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 use std::{
@@ -35,16 +34,12 @@ fn main() {
         .and_then(Value::as_u64)
         .and_then(|version| u32::try_from(version).ok())
         .expect("Missing or invalid expected schema version.");
-    let passphrase = match request
-        .get_mut("passphrase")
-        .expect("Missing synthetic passphrase.")
-        .take()
-    {
-        Value::String(value) => Zeroizing::new(value),
-        _ => panic!("Invalid synthetic passphrase."),
-    };
-    let key = unwrap_key(&envelope, passphrase.as_bytes())
-        .expect("Cannot unlock the synthetic key envelope.");
+    assert!(
+        request.get("passphrase").is_none(),
+        "A key file workspace takes no passphrase."
+    );
+    let key =
+        Zeroizing::new(<[u8; 32]>::try_from(&envelope[..]).expect("Invalid synthetic key file."));
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
         | OpenFlags::SQLITE_OPEN_NO_MUTEX
         | OpenFlags::SQLITE_OPEN_NOFOLLOW;

@@ -17,7 +17,6 @@ const project=basename(dirname(moduleRepository))==='.recovery'?dirname(dirname(
 assert.ok(process.env.OPENUSAGE_NATIVE_OFFICIAL_BINARY&&isAbsolute(process.env.OPENUSAGE_NATIVE_OFFICIAL_BINARY),'Set OPENUSAGE_NATIVE_OFFICIAL_BINARY to an explicitly selected official binary inside this repository.');
 const official=resolve(process.env.OPENUSAGE_NATIVE_OFFICIAL_BINARY);
 const expected='399ff69c431c066e40de318fba45c2b07f45a76b19939d247ee4828fc70c4215';
-const password='OpenUsage synthetic onboarding check 2026';
 const inlineAccount=process.env.OPENUSAGE_NATIVE_INLINE_ACCOUNT==='1';
 const evidence={requirement:'NATIVE-ONBOARDING-DISCOVERY-001',result:'failed',scope:'Production native GUI, fresh synthetic workspace, explicit installed executable metadata, approved official source and fresh signed-out connection. No real credentials, device authorization request, authenticated collection, or OS key-store availability claim.',screenshots:[],startedAt:new Date().toISOString()};
 let fixture,driver;
@@ -40,11 +39,9 @@ try{
  fixture=await createFixture('onboarding-discovery');
  const discoveryAlias=await prepareDiscoveryAlias(fixture);
  driver=new NativeDriver(application,fixture.environment,join(output,'driver.log'));await driver.start();
- await waitFor(()=>driver.execute('return Boolean(document.querySelector("#workspace-passphrase")&&!document.querySelector("#workspace-passphrase").disabled);'),'explicit fallback setup');
  const shell=await driver.execute('return {onboarding:document.querySelector(".app-shell.onboarding-shell")!==null,visibleNav:[...document.querySelectorAll("nav[aria-label=Main] a")].filter(n=>n.getClientRects().length).length,visibleLocked:[...document.querySelectorAll(".metric-grid")].some(n=>n.getClientRects().length),visibleMonitoring:[...document.querySelectorAll(".status-pill")].some(n=>n.getClientRects().length)};');
  assert.deepEqual(shell,{onboarding:true,visibleNav:0,visibleLocked:false,visibleMonitoring:false});
  await capture('setup-focused-light.png');
- await driver.type('#workspace-passphrase',password);await driver.type('#workspace-confirmation',password);await driver.click('.unlock-form button[type=submit]');
  await waitFor(async()=>(await driver.invoke('bootstrap')).value?.storage==='ready','private SQLCipher workspace');
  assert.equal((await call('bootstrap')).schemaVersion,EXPECTED_SCHEMA_VERSION);
  if(inlineAccount){await driver.navigate('accounts');await driver.click('[data-account-connect]');}

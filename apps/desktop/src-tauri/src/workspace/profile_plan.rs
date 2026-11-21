@@ -67,7 +67,7 @@ mod tests {
     fn profile_plan_isolated_by_current_profile_binding_and_missing_stays_null() {
         let root = tempfile::tempdir().unwrap();
         let mut workspace = Workspace::new(root.path().join("workspace")).unwrap();
-        workspace.setup(Ok(&TestVault::default()), None).unwrap();
+        workspace.setup(Ok(&TestVault::default())).unwrap();
         workspace.create_profile("Synthetic first").unwrap();
         let profiles = workspace
             .create_profile("Synthetic second")

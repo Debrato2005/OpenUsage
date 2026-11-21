@@ -59,7 +59,7 @@ async function open(page: Page, reconnect = false) {
         case 'pause_profile_monitoring':
           Object.assign(fixture.monitoring.profiles[0]!, { state: 'paused', readingActive: false, nextReadInSeconds: null });
           fixture.monitoring.state = fixture.monitoring.profiles.some(value => value.state === 'running') ? 'running' : 'paused'; result = structuredClone(fixture.monitoring); break;
-        case 'bootstrap': result = { storage: 'ready', theme: 'light', schemaVersion: 4, activeProfiles: 1, monitoring: 'stopped', provider: 'not_configured', keyProtection: 'passphrase', storageIssue: null }; break;
+        case 'bootstrap': result = { storage: 'ready', theme: 'light', schemaVersion: 4, activeProfiles: 1, monitoring: 'stopped', provider: 'not_configured', keyProtection: 'key_file', storageIssue: null }; break;
         case 'list_profiles': result = { activeProfiles: 1, profiles: [{ id: profileId, label: 'Synthetic collection profile', environment: 'native', archived: false, connectionState: fixture.connectionState ?? 'connected' }] }; break;
         case 'load_profile_refresh_status': result = { profileId, retryAfterSeconds: fixture.refreshSeconds }; break;
         case 'load_profile_quota': if (fixture.failLoads) throw 'provider_quota_load_failed'; result = structuredClone(fixture.quota); break;

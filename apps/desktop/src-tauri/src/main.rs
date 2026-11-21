@@ -71,16 +71,7 @@ impl<'de> Deserialize<'de> for Passphrase {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SetupArgs {
-    #[serde(deserialize_with = "optional_passphrase")]
-    passphrase: Option<Passphrase>,
-}
-
-fn optional_passphrase<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<Passphrase>, D::Error> {
-    Option::deserialize(deserializer)
-}
+struct SetupArgs {}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -100,12 +91,6 @@ struct SignOutArgs {
 #[serde(deny_unknown_fields)]
 struct ExportApplicationArgs {
     confirmed: bool,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct UnlockArgs {
-    passphrase: Passphrase,
 }
 
 #[derive(Deserialize)]
@@ -349,8 +334,7 @@ enum ThemeChoice {
 
 enum Operation {
     Bootstrap,
-    Setup(Option<Zeroizing<String>>),
-    Unlock(Zeroizing<String>),
+    Setup,
     SetTheme(Theme),
 }
 
@@ -527,11 +511,10 @@ async fn run_workspace(
                 let vault = OsVault::new();
                 Ok(workspace.bootstrap(vault.as_ref().map_err(|error| *error)))
             }
-            Operation::Setup(passphrase) => {
+            Operation::Setup => {
                 let vault = OsVault::new();
-                workspace.setup(vault.as_ref().map_err(|error| *error), passphrase)
+                workspace.setup(vault.as_ref().map_err(|error| *error))
             }
-            Operation::Unlock(passphrase) => workspace.unlock(passphrase),
             Operation::SetTheme(theme) => workspace.set_theme(theme),
         };
         if let Ok(bootstrap) = &result
@@ -611,32 +594,8 @@ async fn setup_workspace(
     app: AppHandle,
     service: State<'_, WorkspaceService>,
 ) -> Result<Bootstrap, CommandError> {
-    let args: SetupArgs = arguments(&request)?;
-    if let Some(passphrase) = &args.passphrase {
-        workspace::validate_passphrase(&passphrase.0)?;
-    }
-    run_workspace(
-        app,
-        Arc::clone(&service.0),
-        Operation::Setup(args.passphrase.map(|passphrase| passphrase.0)),
-    )
-    .await
-}
-
-#[tauri::command]
-async fn unlock_workspace(
-    request: tauri::ipc::Request<'_>,
-    app: AppHandle,
-    service: State<'_, WorkspaceService>,
-) -> Result<Bootstrap, CommandError> {
-    let args: UnlockArgs = arguments(&request)?;
-    workspace::validate_unlock_passphrase(&args.passphrase.0)?;
-    run_workspace(
-        app,
-        Arc::clone(&service.0),
-        Operation::Unlock(args.passphrase.0),
-    )
-    .await
+    let _: SetupArgs = arguments(&request)?;
+    run_workspace(app, Arc::clone(&service.0), Operation::Setup).await
 }
 
 #[tauri::command]
@@ -2187,7 +2146,6 @@ fn main() {
             set_display_scale,
             load_profile_plan,
             setup_workspace,
-            unlock_workspace,
             set_theme,
             time_zone::load_time_zone,
             time_zone::set_time_zone,
@@ -2291,7 +2249,7 @@ mod tests {
         DeleteLocalDataArgs, DisplayScaleArgs, ExportApplicationArgs, ExportHistoryArgs,
         InspectBackupArgs, InspectProviderArgs, ListProfilesArgs, LoginAttemptArgs,
         ProfileCheckArgs, ProfileHistoryArgs, ProfilePlanArgs, ProfileReadArgs, RenameProfileArgs,
-        SetupArgs, SignOutArgs, ThemeArgs, UnlockArgs, is_bundled_url,
+        SetupArgs, SignOutArgs, ThemeArgs, is_bundled_url,
     };
 
     #[test]
@@ -2603,19 +2561,13 @@ mod tests {
         ] {
             assert!(serde_json::from_str::<BackupArgs>(invalid).is_err());
         }
-        for invalid in [
-            r#"{}"#,
-            r#"{"passphrase":[],"path":"/external"}"#,
-            r#"{"passphrase":"synthetic secret","path":"/external"}"#,
-        ] {
-            assert!(serde_json::from_str::<SetupArgs>(invalid).is_err());
-        }
+        assert!(serde_json::from_str::<SetupArgs>(r#"{}"#).is_ok());
         for invalid in [
             r#"{"passphrase":null}"#,
-            r#"{"passphrase":42}"#,
-            r#"{"passphrase":"synthetic secret","extra":true}"#,
+            r#"{"passphrase":"synthetic secret"}"#,
+            r#"{"path":"/external"}"#,
         ] {
-            assert!(serde_json::from_str::<UnlockArgs>(invalid).is_err());
+            assert!(serde_json::from_str::<SetupArgs>(invalid).is_err());
         }
         for invalid in [
             r#"{"theme":["dark"]}"#,

@@ -2,7 +2,7 @@
 
 # Implementation status
 
-Updated: November 19, 2026. This page holds the current state only. [History](implementation-history.md) holds past work, and [traceability](acceptance-traceability.md) holds exact evidence.
+Updated: November 21, 2026. This page holds the current state only. [History](implementation-history.md) holds past work, and [traceability](acceptance-traceability.md) holds exact evidence.
 
 OpenUsage is in development against [SRS baseline 3.1](SRS.md), authorized on November 13, 2026. There is no release. [Not built](#not-built) lists what is missing, and [Current assignment](#current-assignment) gives the launch state. The new website and private-sync requirements do not establish implemented support.
 
@@ -12,7 +12,7 @@ The app runs on Linux only. Results below use synthetic data unless they say oth
 
 | Area | State |
 |---|---|
-| Storage | SQLCipher 4 with WAL at schema 14, with OS key store and passphrase fallback |
+| Storage | SQLCipher 4 with WAL at schema 14. The OS key store holds the key, or a private key file when no key store exists (SC-032) |
 | Accounts | Up to 10 Codex profiles, device-code sign-in, sign-out, Archive History, and Delete History |
 | Quotas | Reported windows, reset countdowns, conservative reset confirmation, and history |
 | Token activity | Provider daily buckets, heatmaps, and Individual and Profile sum views |
@@ -58,7 +58,6 @@ New in baseline 3.0:
 - Source adapters (5A), complete audit support (5B), and duplicates (5D).
 - Customizable dashboard, Start at login, and graphs: OU-UI-026, OU-UI-027, OU-MON-017.
 - The other 16 tools that the pinned `ccusage` reads (L-1f, AT-65), and session quota movement (L-1g4, OU-LOG-018).
-- Moving a password workspace's key to the OS key store (S-03c).
 
 Kept from baseline 2.0:
 
@@ -159,7 +158,7 @@ Kept from baseline 2.0:
 
 - Local logs (5C), L-1c, November 8, 2026: the desktop app detects the Claude Code and Codex folders by existence only, saves the consent per tool, and scans each granted folder after start, after consent and every 10 minutes. Each run gets an empty private `HOME` and only the folder variable of its tool, so `ccusage` cannot see a tool that the user did not choose. Runs happen outside the workspace lock, and a failed run keeps the saved totals. `load_local_logs` and `save_local_log_consent` are the IPC commands. The other 16 tools that `ccusage` reads are not scanned yet.
 
-- Local logs (5C), L-1d, November 8, 2026: the welcome screen lists the detected tools, all selected, and its one action creates the workspace and saves the choice. A workspace with no saved choice shows one Local logs dialog after unlock. Settings, Privacy and data, changes the choice and shows a failed scan. Privacy details state that the bundled `ccusage` is not sandboxed.
+- Local logs (5C), L-1d, November 8, 2026, changed November 21 by SC-032: launch creates the workspace and grants every detected tool with no screen. The Local logs dialog appears only when that automatic save fails. Settings, Privacy and data, changes the choice and shows a failed scan. Privacy details state that the bundled `ccusage` is not sandboxed.
 
 - Local logs (5C), L-1e, November 8, 2026: Usage has one source control, Provider or This device (OU-LOG-016). This device shows the saved totals for 7, 30 or 90 days or a year, grouped by day, week or month: a card for each tool, stacked bars and a model table. Each total opens the detail panel with the token types, the estimate at public API prices, the source, the day zone, and any saved difference (OU-LOG-011). Overview shows the last 30 days in a This device section, also with no account, so first launch reaches local history with no sign-in (OU-UI-025). Rust sums the exact counts. The L-1g1 entry covers the rest of OU-LOG-017.
 
@@ -185,6 +184,8 @@ Kept from baseline 2.0:
 - Sleep and wake, packaging, and the full reference performance gate remain unmeasured. Local Linux measurements are in the [performance report](performance-report.md).
 
 ## Failing or stale tests
+
+- No app password, November 21, 2026 (SC-032): Rust, CLI, verifier and all 548 renderer checks pass, and six native journeys pass, listed in [traceability](acceptance-traceability.md#evidence-log). The 56 native journeys that used the password now expect a key file workspace and an automatic first launch. Only the native results listed there are verified. The other rewritten journeys did not run.
 
 - Matte noir, November 15, 2026: the current source passes all 490 Chromium and WebKit renderer cases through the project runtime. All 32 focused local-usage cases pass after screenshots disable color transitions. Visual checks cover light and dark themes at 720 pixels. The native consent and persistence journeys pass on the current Linux build. Other native journeys retain their own recorded scopes.
 

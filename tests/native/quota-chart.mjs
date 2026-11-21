@@ -8,7 +8,6 @@ import { NativeDriver, waitFor } from './webdriver.mjs';
 const repository = resolve(process.env.OPENUSAGE_NATIVE_SOURCE_ROOT);
 const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE);
 const binary = resolve(process.env.OPENUSAGE_NATIVE_BINARY);
-const password = 'OpenUsage synthetic quota chart check 2026';
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
 const result = { requirement: 'NATIVE-QUOTA-DOUGHNUT-001', result: 'failed', scope: 'Synthetic native quota collection and exact selected-window chart; no real OAuth, account totals, or production-provider metrics.', screenshots: [] };
 let fixture, driver;
@@ -21,8 +20,6 @@ try {
   await copyFile(join(repository, 'tests/native/fixtures/synthetic-quota-provider.py'), executable); await chmod(executable, 0o700);
   result.fixtureSha256 = await hash(executable);
   driver = new NativeDriver(binary, fixture.environment, join(output, 'driver.log')); await driver.start();
-  await waitFor(() => driver.execute('return Boolean(document.querySelector("#workspace-passphrase")&&!document.querySelector("#workspace-passphrase").disabled);'), 'fresh setup');
-  await driver.type('#workspace-passphrase', password); await driver.type('#workspace-confirmation', password); await driver.click('.unlock-form button[type=submit]');
   await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'SQLCipher workspace');
   await driver.openProfileCreate(); await driver.type('#profile-label', 'Synthetic quota chart'); await driver.click('.profile-create-form button[type=submit]');
   let profile; await waitFor(async () => { profile = (await driver.invoke('list_profiles')).value?.profiles[0]; return Boolean(profile); }, 'GUI-created account');
@@ -35,7 +32,7 @@ try {
   let saved; await waitFor(async () => { saved = (await driver.invoke('load_profile_quota', { profileId: profile.id })).value; return Boolean(saved); }, 'saved exact quotas');
   const window = saved.limits[0].primary; assert.equal(window.derivedRemainingPercent, 75); assert.equal(window.usedPercent, 25);
   const workspace = dirname(fixture.database);
-  const hashes = async () => Object.fromEntries(await Promise.all([fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.v1')].map(async path => [path, await hash(path)])));
+  const hashes = async () => Object.fromEntries(await Promise.all([fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.file.v1')].map(async path => [path, await hash(path)])));
   result.views = [];
   for (const theme of ['light', 'dark']) {
     await driver.setAppearance(theme); const before = await hashes();

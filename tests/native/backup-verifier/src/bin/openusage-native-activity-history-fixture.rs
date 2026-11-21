@@ -3,7 +3,7 @@
 mod evidence_fixture;
 use openusage_storage::{
     ActivityDayValue, ActivityReading, ActivitySourceKind, ActivitySummaryValues,
-    CURRENT_SCHEMA_VERSION, ProfileBinding, ProfileBindingInput, Storage, keywrap::unwrap_key,
+    CURRENT_SCHEMA_VERSION, ProfileBinding, ProfileBindingInput, Storage,
 };
 use serde_json::{Value, json};
 use std::{
@@ -118,13 +118,14 @@ fn main() {
     io::stdin().take(4097).read_to_string(&mut input).unwrap();
     assert!(input.len() <= 4096);
     let mut request: Value = serde_json::from_str(&input).unwrap();
-    assert!(request.as_object().is_some_and(|value| value.len() == 1));
-    let password = match request.get_mut("passphrase").unwrap().take() {
-        Value::String(value) => Zeroizing::new(value),
-        _ => panic!("Invalid synthetic password."),
-    };
-    let envelope = Zeroizing::new(private_bytes(&workspace.join("database-key.v1")));
-    let key = unwrap_key(&envelope, password.as_bytes()).unwrap();
+    assert!(request.as_object().is_some_and(|value| value.is_empty()));
+    assert!(
+        request.get("passphrase").is_none(),
+        "A key file workspace takes no passphrase."
+    );
+    let envelope = Zeroizing::new(private_bytes(&workspace.join("database-key.file.v1")));
+    let key =
+        Zeroizing::new(<[u8; 32]>::try_from(&envelope[..]).expect("Invalid synthetic key file."));
     let database = workspace.join("openusage.db");
     drop(regular(&database));
     for suffix in ["-wal", "-shm"] {

@@ -1,6 +1,5 @@
 //! Test-only, read-only oracle for synthetic activity and quota records.
 //! Never opens Storage, migrates an input, or writes plaintext database bytes to disk.
-use openusage_storage::keywrap::unwrap_key;
 use rusqlite::{Connection, OpenFlags, types::ValueRef};
 use serde_json::{Map, Value, json};
 use std::{
@@ -259,16 +258,12 @@ fn main() {
         .unwrap();
     let mut request: Value =
         serde_json::from_slice(&input).expect("Invalid synthetic oracle request.");
-    let passphrase = match request
-        .get_mut("passphrase")
-        .expect("Missing synthetic passphrase.")
-        .take()
-    {
-        Value::String(value) => Zeroizing::new(value),
-        _ => panic!("Invalid synthetic passphrase."),
-    };
-    let key = unwrap_key(&envelope, passphrase.as_bytes())
-        .expect("Cannot unlock synthetic protected key.");
+    assert!(
+        request.get("passphrase").is_none(),
+        "A key file workspace takes no passphrase."
+    );
+    let key =
+        Zeroizing::new(<[u8; 32]>::try_from(&envelope[..]).expect("Invalid synthetic key file."));
     let mut payload = Zeroizing::new(Vec::new());
     let connection = if mode == "backup" {
         let password = match request

@@ -19,7 +19,7 @@ const MANAGED_FILES: [&str; 4] = [
     DATABASE_FILE,
     "openusage.db-wal",
     "openusage.db-shm",
-    WRAPPED_KEY_FILE,
+    KEY_FILE,
 ];
 
 pub(super) fn pending(directory: &Path) -> bool {
@@ -37,14 +37,14 @@ struct Intent {
     mode: Mode,
     os_key_fingerprint: Option<String>,
     database_identity: [u64; 2],
-    wrapped_identity: Option<[u64; 2]>,
+    key_file_identity: Option<[u64; 2]>,
 }
 
 #[cfg(unix)]
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Mode {
-    Passphrase,
+    KeyFile,
     OsStore,
 }
 
@@ -53,11 +53,11 @@ impl Intent {
     fn valid(&self) -> bool {
         self.version == 1
             && match self.mode {
-                Mode::Passphrase => {
-                    self.os_key_fingerprint.is_none() && self.wrapped_identity.is_some()
+                Mode::KeyFile => {
+                    self.os_key_fingerprint.is_none() && self.key_file_identity.is_some()
                 }
                 Mode::OsStore => {
-                    self.wrapped_identity.is_none()
+                    self.key_file_identity.is_none()
                         && self.os_key_fingerprint.as_ref().is_some_and(|value| {
                             value.len() == 64
                                 && value
@@ -122,17 +122,17 @@ impl Workspace {
         }
         inspect_root(&root)?;
         let database = optional_held(&self.directory.join(DATABASE_FILE), false)?;
-        let wrapped = optional_held(&self.directory.join(WRAPPED_KEY_FILE), false)?;
+        let key_file = optional_held(&self.directory.join(KEY_FILE), false)?;
         let (intent, existing_marker, key) = if resuming {
             let marker = Held::open(&self.directory.join(MARKER), false)?;
             let intent = read_intent(&marker)?;
-            check_original(&intent, database.as_ref(), wrapped.as_ref())?;
+            check_original(&intent, database.as_ref(), key_file.as_ref())?;
             let key = resume_key(&intent, vault)?;
             (intent, Some(marker), key)
         } else {
             let database = database.as_ref().ok_or(CommandError::LocalDeletionUnsafe)?;
             let (mode, key) = match self.protection {
-                KeyProtection::OsStore if wrapped.is_none() => {
+                KeyProtection::OsStore if key_file.is_none() => {
                     let key = vault
                         .map_err(|_| CommandError::KeyStoreUnavailable)?
                         .load()
@@ -146,7 +146,7 @@ impl Workspace {
                     database.check()?;
                     (Mode::OsStore, Some(key))
                 }
-                KeyProtection::Passphrase if wrapped.is_some() => (Mode::Passphrase, None),
+                KeyProtection::KeyFile if key_file.is_some() => (Mode::KeyFile, None),
                 _ => return Err(CommandError::LocalDeletionUnsafe),
             };
             let intent = Intent {
@@ -154,7 +154,7 @@ impl Workspace {
                 mode,
                 os_key_fingerprint: key.as_ref().map(|key| fingerprint(key)),
                 database_identity: database.identity,
-                wrapped_identity: wrapped.as_ref().map(|file| file.identity),
+                key_file_identity: key_file.as_ref().map(|file| file.identity),
             };
             (intent, None, key)
         };
@@ -245,7 +245,7 @@ fn resume_key(
     vault: Result<&impl KeyVault, VaultError>,
 ) -> Result<Option<crate::keyvault::DatabaseKey>, CommandError> {
     match intent.mode {
-        Mode::Passphrase => Ok(None),
+        Mode::KeyFile => Ok(None),
         Mode::OsStore => {
             let key = vault
                 .map_err(|_| CommandError::KeyStoreUnavailable)?
@@ -307,10 +307,10 @@ fn write_intent(root: &Held, intent: &Intent) -> Result<Held, CommandError> {
 fn check_original(
     intent: &Intent,
     database: Option<&Held>,
-    wrapped: Option<&Held>,
+    key_file: Option<&Held>,
 ) -> Result<(), CommandError> {
     if database.is_some_and(|file| file.identity != intent.database_identity)
-        || wrapped.is_some_and(|file| Some(file.identity) != intent.wrapped_identity)
+        || key_file.is_some_and(|file| Some(file.identity) != intent.key_file_identity)
     {
         return Err(CommandError::LocalDeletionUnsafe);
     }
@@ -322,7 +322,7 @@ fn check_original_paths(root: &Path, intent: &Intent) -> Result<(), CommandError
     check_original(
         intent,
         optional_held(&root.join(DATABASE_FILE), false)?.as_ref(),
-        optional_held(&root.join(WRAPPED_KEY_FILE), false)?.as_ref(),
+        optional_held(&root.join(KEY_FILE), false)?.as_ref(),
     )
 }
 
@@ -566,21 +566,17 @@ mod tests {
     fn fallback_intent(root: &Path) -> Intent {
         Intent {
             version: 1,
-            mode: Mode::Passphrase,
+            mode: Mode::KeyFile,
             os_key_fingerprint: None,
             database_identity: identity(&fs::metadata(root.join(DATABASE_FILE)).unwrap()),
-            wrapped_identity: Some(identity(
-                &fs::metadata(root.join(WRAPPED_KEY_FILE)).unwrap(),
-            )),
+            key_file_identity: Some(identity(&fs::metadata(root.join(KEY_FILE)).unwrap())),
         }
     }
     fn fallback_setup(workspace: &mut Workspace, vault: &Vault) {
-        workspace
-            .setup(
-                Ok(vault),
-                Some(Zeroizing::new("synthetic deletion passphrase".into())),
-            )
-            .unwrap();
+        assert_eq!(
+            workspace.setup(Ok(vault)).unwrap().key_protection,
+            KeyProtection::KeyFile
+        );
     }
 
     #[test]
@@ -591,7 +587,7 @@ mod tests {
         fs::write(&outside, b"retained external export").unwrap();
         let vault = Vault::new();
         let mut workspace = Workspace::new(directory.clone()).unwrap();
-        workspace.setup(Ok(&vault), None).unwrap();
+        workspace.setup(Ok(&vault)).unwrap();
         let profile = workspace
             .create_profile("Synthetic account")
             .unwrap()
@@ -630,7 +626,7 @@ mod tests {
         );
         assert_eq!(fs::read(&outside).unwrap(), b"retained external export");
         assert!(!pending(&directory));
-        workspace.setup(Ok(&vault), None).unwrap();
+        workspace.setup(Ok(&vault)).unwrap();
         assert!(workspace.list_profiles().unwrap().profiles.is_empty());
     }
 
@@ -651,7 +647,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(vault.removals.get(), 0);
-        assert!(!directory.join(WRAPPED_KEY_FILE).exists());
+        assert!(!directory.join(KEY_FILE).exists());
         assert_eq!(fs::read_dir(directory).unwrap().count(), 1);
     }
 
@@ -661,7 +657,7 @@ mod tests {
         let directory = temp.path().join("workspace");
         let vault = Vault::new();
         let mut workspace = Workspace::new(directory.clone()).unwrap();
-        workspace.setup(Ok(&vault), None).unwrap();
+        workspace.setup(Ok(&vault)).unwrap();
         workspace
             .create_profile("Synthetic retained account")
             .unwrap();
@@ -719,7 +715,7 @@ mod tests {
         let held = Cell::new(false);
         {
             let mut workspace = Workspace::new(directory.clone()).unwrap();
-            workspace.setup(Ok(&vault), None).unwrap();
+            workspace.setup(Ok(&vault)).unwrap();
             workspace
                 .create_profile("Synthetic retained account")
                 .unwrap();
@@ -769,7 +765,7 @@ mod tests {
         let vault = Vault::new();
         {
             let mut workspace = Workspace::new(directory.clone()).unwrap();
-            workspace.setup(Ok(&vault), None).unwrap();
+            workspace.setup(Ok(&vault)).unwrap();
             workspace
                 .create_profile("Synthetic partial cleanup")
                 .unwrap();
@@ -787,12 +783,8 @@ mod tests {
                 workspace.bootstrap(Ok(&vault)).storage_issue,
                 Some(StorageIssue::LocalDeletionIncomplete)
             );
-            assert!(workspace.setup(Ok(&vault), None).is_err());
-            assert!(
-                workspace
-                    .unlock(Zeroizing::new("synthetic unused password".into()))
-                    .is_err()
-            );
+            assert!(workspace.setup(Ok(&vault)).is_err());
+            assert!(workspace.storage.is_none());
         }
         let mut workspace = Workspace::new(directory.clone()).unwrap();
         assert_eq!(
@@ -821,7 +813,7 @@ mod tests {
         let directory = temp.path().join("workspace");
         let vault = Vault::new();
         let mut workspace = Workspace::new(directory.clone()).unwrap();
-        workspace.setup(Ok(&vault), None).unwrap();
+        workspace.setup(Ok(&vault)).unwrap();
         workspace.create_profile("Synthetic key mismatch").unwrap();
         let expected = **vault.key.borrow().as_ref().unwrap();
         let unrelated = [expected[0].wrapping_add(1); 32];
@@ -876,13 +868,13 @@ mod tests {
         assert_eq!(fresh.storage_issue, None);
         assert_eq!(vault.removals.get(), 0);
         assert_eq!(
-            workspace.setup(Ok(&vault), None).unwrap().storage,
+            workspace.setup(Ok(&vault)).unwrap().storage,
             StorageState::Ready
         );
     }
 
     #[test]
-    fn pending_restart_blocks_unlock_and_resumes_only_after_confirmation() {
+    fn pending_restart_blocks_opening_and_resumes_only_after_confirmation() {
         let temp = tempfile::tempdir().unwrap();
         let directory = temp.path().join("workspace");
         let vault = Vault::new();
@@ -899,11 +891,7 @@ mod tests {
             workspace.bootstrap(Ok(&vault)).storage_issue,
             Some(StorageIssue::LocalDeletionIncomplete)
         );
-        assert!(
-            workspace
-                .unlock(Zeroizing::new("synthetic deletion passphrase".into()))
-                .is_err()
-        );
+        assert!(workspace.storage.is_none());
         assert!(
             workspace
                 .delete_all_local_data(Ok(&vault), false, no_enrollment)
@@ -951,7 +939,7 @@ mod tests {
         let directory = temp.path().join("workspace");
         let vault = Vault::new();
         let mut workspace = Workspace::new(directory.clone()).unwrap();
-        workspace.setup(Ok(&vault), None).unwrap();
+        workspace.setup(Ok(&vault)).unwrap();
         private_file(&directory.join("unknown"), b"do not delete");
         assert!(
             workspace
@@ -1000,7 +988,7 @@ mod tests {
         let directory = temp.path().join("workspace");
         let vault = Vault::new();
         let mut workspace = Workspace::new(directory.clone()).unwrap();
-        workspace.setup(Ok(&vault), None).unwrap();
+        workspace.setup(Ok(&vault)).unwrap();
         private_file(&directory.join(MARKER), b"invalid");
         assert!(pending(&directory));
         assert!(

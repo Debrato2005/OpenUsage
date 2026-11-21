@@ -19,7 +19,6 @@ const verifier = resolve(process.env.OPENUSAGE_LOGIN_VERIFIER);
 const verifierDigest = process.env.OPENUSAGE_LOGIN_VERIFIER_SHA256;
 assert.match(verifierDigest, /^[0-9a-f]{64}$/);
 const pin = JSON.parse(await readFile(join(repository, 'tests/tools/fixtures/pi-producer/pin.json'), 'utf8'));
-const password = 'OpenUsage synthetic Pi workspace 2026';
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
 const time = new Date().toISOString();
 const day = time.slice(0, 10);
@@ -44,21 +43,13 @@ async function key(value) {
   await driver.request('POST', `/session/${driver.session}/actions`, { actions: [{ type: 'key', id: 'pi-keyboard', actions: [{ type: 'keyDown', value }, { type: 'keyUp', value }] }] });
   await driver.request('DELETE', `/session/${driver.session}/actions`);
 }
-const choices = () => driver.execute('return [...document.querySelectorAll(".local-log-choice .local-log-tool")].map(n=>n.textContent.trim());');
 async function open(setup) {
   driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`));
   await driver.start();
-  await waitFor(() => driver.execute('const a=document.querySelector("#workspace-passphrase"),b=document.querySelector("#workspace-confirmation");return Boolean(a&&!a.disabled&&(!arguments[0]||b&&!b.disabled));', [setup]), 'password fields');
-  if (setup) {
-    assert.deepEqual((await call('load_local_logs')).tools, disabled ? [] : [{ tool: 'pi', detected: true, granted: false }]);
-    if (!disabled) await waitFor(async () => (await choices()).length === 1, 'Pi consent choice');
-    assert.deepEqual(await choices(), disabled ? [] : ['Pi']);
-  }
-  else assert.equal(await driver.execute('return document.querySelectorAll(".local-log-choice").length;'), 0);
-  await driver.type('#workspace-passphrase', password);
-  if (setup) await driver.type('#workspace-confirmation', password);
-  await key('');
   await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'ready workspace');
+  // Launch grants every detected tool with no screen (SC-032).
+  if (setup) await waitFor(async () => JSON.stringify((await call('load_local_logs')).tools) === JSON.stringify(disabled ? [] : [{ tool: 'pi', detected: true, granted: true }]), 'Pi granted at launch');
+  assert.equal(await driver.execute('return document.querySelector(".local-log-dialog")===null;'), true);
 }
 async function close() {
   const pending = [driver.child.pid];
@@ -113,8 +104,8 @@ async function oracle(label) {
     await chmod(database, 0o600);
     try { await copyFile(`${fixture.database}-wal`, `${database}-wal`); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
-    const raw = execFileSync(verifier, ['database', database, join(dirname(fixture.database), 'database-key.v1'), '--profile-state'], {
-      input: JSON.stringify({ passphrase: password }), encoding: 'utf8', env: fixture.environment, timeout: 30000, maxBuffer: 8 * 1024 * 1024,
+    const raw = execFileSync(verifier, ['database', database, join(dirname(fixture.database), 'database-key.file.v1'), '--profile-state'], {
+      input: JSON.stringify({}), encoding: 'utf8', env: fixture.environment, timeout: 30000, maxBuffer: 8 * 1024 * 1024,
     });
     const result = JSON.parse(raw);
     assert.equal(result.verified, true);

@@ -43,22 +43,15 @@ try {
     Object.assign(fixture.environment, { OPENUSAGE_NATIVE_LOG_HOME: logs, OPENUSAGE_NATIVE_CCUSAGE: scanner });
     driver = new NativeDriver(application, fixture.environment, join(output, `driver-${index}.log`));
     await driver.start();
-    await waitFor(() => driver.execute('return document.querySelectorAll(".local-log-choice .local-log-tool").length===1;'), 'Claude Code consent');
-    assert.deepEqual(await driver.execute('return [...document.querySelectorAll(".local-log-choice .local-log-tool")].map(n=>n.textContent.trim());'), ['Claude Code']);
-    await driver.type('#workspace-passphrase', 'OpenUsage synthetic performance 2026');
-    await driver.type('#workspace-confirmation', 'OpenUsage synthetic performance 2026');
+    // Launch grants every detected tool with no screen (SC-032), so the time runs from page start.
+    // performance.now() counts from navigation start. A total already shown gives an upper bound.
     await driver.execute(`
-      window.__historyTiming={start:performance.now(),end:null};
-      const observer=new MutationObserver(()=>{
-        const total=document.querySelector('[data-local-overview] [data-local-tool=claude] [data-local-tool-total]');
-        if(total?.getAttribute('data-local-tool-total')===arguments[0]&&total.getClientRects().length){
-          observer.disconnect();
-          requestAnimationFrame(()=>requestAnimationFrame(()=>window.__historyTiming.end=performance.now()));
-        }
-      });
-      observer.observe(document.body,{subtree:true,childList:true,attributes:true});
+      window.__historyTiming={start:0,end:null};
+      const shown=()=>{const total=document.querySelector('[data-local-overview] [data-local-tool=claude] [data-local-tool-total]');return total?.getAttribute('data-local-tool-total')===arguments[0]&&total.getClientRects().length;};
+      if(shown()) window.__historyTiming.end=performance.now();
+      else{const observer=new MutationObserver(()=>{if(shown()){observer.disconnect();requestAnimationFrame(()=>requestAnimationFrame(()=>window.__historyTiming.end=performance.now()));}});
+        observer.observe(document.body,{subtree:true,childList:true,attributes:true});}
     `, [String(source.tokens)]);
-    await driver.request('POST', `/session/${driver.session}/actions`, { actions: [{ type: 'key', id: 'consent', actions: [{ type: 'keyDown', value: '\uE007' }, { type: 'keyUp', value: '\uE007' }] }] });
     await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'ready workspace', 30000);
     assert.equal((await call('bootstrap')).schemaVersion, EXPECTED_SCHEMA_VERSION);
     await waitFor(() => driver.execute('return window.__historyTiming.end!==null;'), 'visible saved history', 90000);
@@ -70,7 +63,7 @@ try {
     assert.ok(report.sessions.every(session => session.totalTokens === String(source.sessionTokens)));
     assert.deepEqual(generate('hashes', logs), source.hashes);
     evidence.samples.push({ seconds, bytes: source.bytes, files: source.files, records: source.records, tokens: source.tokens });
-    console.log(`Native consent sample ${index + 1}: ${seconds.toFixed(3)} seconds`);
+    console.log(`Native launch sample ${index + 1}: ${seconds.toFixed(3)} seconds`);
     assert.ok(seconds <= 60, `First history took ${seconds} seconds`);
     await driver.stop(); driver = undefined;
     stopGroup(fixture.bus, 'SIGKILL');

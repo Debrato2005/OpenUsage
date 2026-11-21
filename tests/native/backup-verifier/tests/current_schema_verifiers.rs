@@ -1,6 +1,6 @@
 #![cfg(unix)]
 
-use openusage_storage::{CURRENT_SCHEMA_VERSION, Storage, Theme, keywrap::wrap_key};
+use openusage_storage::{CURRENT_SCHEMA_VERSION, Storage, Theme};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -89,19 +89,16 @@ fn current_schema_is_explicit_and_mismatch_refusal_preserves_the_synthetic_works
     fs::DirBuilder::new().mode(0o700).create(&root.0).unwrap();
     let live = root.0.join("live.db");
     let checkpoint = root.0.join("checkpoint.db");
-    let envelope = root.0.join("database-key.v1");
+    let envelope = root.0.join("database-key.file.v1");
     let key = [0x58; 32];
-    let passphrase = "OpenUsage synthetic verifier schema passphrase";
-    let mut wrapped = fs::OpenOptions::new()
+    let mut key_file = fs::OpenOptions::new()
         .create_new(true)
         .write(true)
         .mode(0o600)
         .open(&envelope)
         .unwrap();
-    wrapped
-        .write_all(&wrap_key(&key, passphrase.as_bytes()).unwrap())
-        .unwrap();
-    drop(wrapped);
+    key_file.write_all(&key).unwrap();
+    drop(key_file);
     let id = "00000001-0000-4000-8000-000000000000";
     let home = root.0.join("profiles").join(id);
     fs::DirBuilder::new()
@@ -156,7 +153,6 @@ fn current_schema_is_explicit_and_mismatch_refusal_preserves_the_synthetic_works
             .is_empty()
     );
     let request = json!({
-        "passphrase": passphrase,
         "expectedSchemaVersion": CURRENT_SCHEMA_VERSION,
         "expected": {"theme":"dark", "accounts":"0", "profiles":[{
             "id":id, "label":"Synthetic current-schema profile", "archived":false,

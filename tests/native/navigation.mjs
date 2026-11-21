@@ -10,21 +10,15 @@ import { NativeDriver, waitFor } from './webdriver.mjs';
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 assert.ok(process.env.OPENUSAGE_NATIVE_BINARY && process.env.OPENUSAGE_NATIVE_EVIDENCE);
 const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY), output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE);
-const password = 'OpenUsage synthetic navigation workspace 2026';
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
 const evidence = { requirement: 'NATIVE-TOP-NAVIGATION-001', result: 'failed', scope: 'Production-configuration Linux Tauri app, private SQLCipher4/WAL workspace and GUI-created synthetic profiles. Real navigation, keyboard actions, responsive layout, themes, saved native zoom and genuine close/reopen. No provider session, token metrics, OS notifications or other-platform acceptance.', layouts: [], screenshots: [], closes: [] };
 let fixture, driver, sequence = 0;
 async function call(command, args) { const response = await driver.invoke(command, args); assert.equal(response.ok, true, command); return response.value; }
 async function open(setup = false) {
   driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`)); await driver.start();
-  await waitFor(() => driver.execute('return Boolean(document.querySelector("#workspace-passphrase")&&!document.querySelector("#workspace-passphrase").disabled);'), 'workspace password');
-  await driver.type('#workspace-passphrase', password);
-  if (setup) await driver.type('#workspace-confirmation', password);
-  await driver.execute('window.__navUnlock={clicks:0,submits:0};document.querySelector(".unlock-form").addEventListener("submit",()=>window.__navUnlock.submits++);document.querySelector(".unlock-form button[type=submit]").addEventListener("click",()=>window.__navUnlock.clicks++);return true;');
-  await key('\uE007');
   try { await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'ready workspace'); }
   catch (error) {
-    evidence.unlockFailure = await driver.execute('const form=document.querySelector(".unlock-form"),input=document.querySelector("#workspace-passphrase"),button=form?.querySelector("button[type=submit]");return {trace:window.__navUnlock,heading:document.getElementById("startup-heading")?.textContent,error:document.getElementById("workspace-error")?.textContent,inputLength:input?.value.length,valid:form?.checkValidity(),buttonDisabled:button?.disabled,focus:document.activeElement?.tagName,viewport:{width:innerWidth,height:innerHeight},storage:document.querySelector("[data-storage]")?.dataset.storage};');
+    evidence.startupFailure = await driver.execute('return {heading:document.getElementById("startup-heading")?.textContent,error:document.getElementById("workspace-error")?.textContent,storage:document.querySelector("[data-storage]")?.dataset.storage};');
     throw error;
   }
 }

@@ -15,7 +15,6 @@ const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY), output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE);
 const enrollmentFixture = resolve(process.env.OPENUSAGE_BOARD_ERASURE_TEST_BINARY);
 const boardAccount = 'leaderboard-device-session-v1';
-const passphrase = 'OpenUsage synthetic local deletion workspace 2026';
 const backupPassword = 'OpenUsage synthetic retained backup 2026';
 const providerDigest = '53a853b737ceca311649e9f1d9ebd1341154a5f782efd8e915f7f834c819a6dc';
 const service = 'app.openusage.desktop.native-test', account = 'primary-database-key-v1';
@@ -73,35 +72,9 @@ async function navigate(view) {
   await waitFor(() => driver.execute('const link=document.querySelector(arguments[0]),section=document.querySelector(`[data-workspace-view="${arguments[1]}"]`);return link?.getAttribute("aria-current")==="page"&&Boolean(section&&!section.hidden&&section.getClientRects().length);', [selector, view]), `keyboard navigation to ${view}`);
 }
 
+// Launch creates the workspace with no input (SC-032).
 async function setup(protection) {
-  assert.equal((await call('bootstrap')).storage, 'setup_required');
-  if (protection === 'passphrase') {
-    await waitFor(() => driver.execute('return Boolean(document.querySelector("#workspace-confirmation")&&!document.querySelector("#workspace-confirmation").disabled);'), 'setup password confirmation');
-    await driver.type('#workspace-passphrase', passphrase); await driver.type('#workspace-confirmation', passphrase);
-    assert.deepEqual(await driver.execute('return ["workspace-passphrase","workspace-confirmation"].map(id=>{const node=document.getElementById(id);return{length:node.value.length,valid:node.validity.valid,disabled:node.disabled};});'), Array.from({ length: 2 }, () => ({ length: passphrase.length, valid: true, disabled: false })));
-    assert.equal(await driver.execute('return document.activeElement?.id;'), 'workspace-confirmation');
-    await nativeKey('\uE007');
-  } else await nativeActivate('.startup-content .primary-button');
   await ready(protection);
-}
-async function unlock() {
-  await waitFor(() => driver.execute('return Boolean(document.querySelector("#workspace-passphrase")&&!document.querySelector("#workspace-passphrase").disabled);'), 'unlock field');
-  await driver.execute('window.__localDeletionUnlock={buttonClicks:0,submits:0,invalid:0,clicks:[]};document.addEventListener("click",event=>{const trace=window.__localDeletionUnlock,node=event.target;trace.clicks.push({tag:node.tagName,id:node.id,x:event.clientX,y:event.clientY});if(trace.clicks.length>8)trace.clicks.shift();if(node.closest(".unlock-form button[type=submit]"))trace.buttonClicks++;},true);document.addEventListener("submit",event=>{if(event.target.matches(".unlock-form"))window.__localDeletionUnlock.submits++;},true);document.addEventListener("invalid",event=>{if(event.target.closest(".unlock-form"))window.__localDeletionUnlock.invalid++;},true);return true;');
-  await driver.type('#workspace-passphrase', passphrase);
-  const before = await unlockDiagnostic('before-mouse-click');
-  assert.equal(before.dom.inputLength, passphrase.length); assert.equal(before.dom.inputValid, true); assert.equal(before.dom.inputDisabled, false); assert.equal(before.dom.submitDisabled, false);
-  await driver.click('.unlock-form button[type=submit]'); await delay(500);
-  const clicked = await unlockDiagnostic('after-mouse-click');
-  if (clicked.dom.trace.submits === 0 && clicked.bootstrap.storage === 'locked') {
-    // Retain the missed mouse submission evidence before the existing native keyboard path.
-    assert.equal(clicked.dom.inputLength, passphrase.length); assert.equal(clicked.dom.inputValid, true); assert.equal(clicked.dom.submitDisabled, false); assert.equal(clicked.dom.trace.invalid, 0);
-    await driver.type('#workspace-passphrase', passphrase);
-    const keyboard = await unlockDiagnostic('before-native-enter');
-    assert.equal(keyboard.dom.inputLength, passphrase.length); assert.equal(keyboard.dom.focus.id, 'workspace-passphrase');
-    await nativeKey('\uE007');
-    record.unlockMouseAutomation = { observedMouseSubmitEvents: 0, recovery: 'real_native_keyboard_enter', scope: 'WebDriver mouse click did not submit the valid enabled form at persisted native zoom; this does not establish that an actual user mouse fails.' };
-  }
-  await ready('passphrase'); await unlockDiagnostic('unlock-ready');
 }
 async function unlockDiagnostic(phase) {
   const bootstrap = await driver.invoke('bootstrap');
@@ -112,7 +85,7 @@ async function unlockDiagnostic(phase) {
 }
 async function liveHashes() {
   const result = {};
-  for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace(), 'database-key.v1')]) {
+  for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace(), 'database-key.file.v1')]) {
     try { result[path] = await hash(path); } catch (error) { if (error.code !== 'ENOENT') throw error; result[path] = null; }
   }
   return result;
@@ -181,7 +154,7 @@ async function confirmGui() {
   await waitFor(async () => (await call('bootstrap')).storage === 'setup_required', 'native deletion complete', 30000);
 }
 async function deleted(lock, expected) {
-  for (const name of ['openusage.db', 'openusage.db-wal', 'openusage.db-shm', 'database-key.v1', 'profiles', 'restore-checkpoints', 'restore-staging', 'backup-inspection', '.local-deletion.v1']) await absent(join(workspace(), name));
+  for (const name of ['openusage.db', 'openusage.db-wal', 'openusage.db-shm', 'database-key.file.v1', 'profiles', 'restore-checkpoints', 'restore-staging', 'backup-inspection', '.local-deletion.v1']) await absent(join(workspace(), name));
   const current = await lstat(join(workspace(), '.instance.lock'));
   assert.equal(current.ino, lock.ino); assert.equal(current.dev, lock.dev); assert.equal(current.isSymbolicLink(), false);
   assert.deepEqual((await readdir(workspace())).sort(), ['.instance.lock']);
@@ -231,7 +204,7 @@ await mkdir(output, { recursive: true, mode: 0o700 });
 process.once('exit', () => { guardHolder?.kill('SIGKILL'); driver?.kill('SIGKILL'); fixture?.daemon?.kill('SIGKILL'); stopGroup(fixture?.bus, 'SIGKILL'); });
 try {
   evidence.applicationSha256 = await hash(application);
-  for (const protection of ['passphrase', 'os_store']) {
+  for (const protection of ['key_file', 'os_store']) {
     record = { protection }; evidence.fixtures.push(record);
     fixture = await createFixture(`local-deletion-${protection}`); fixture.environment.HOME = join(fixture.root, 'synthetic-home'); fixture.environment.OPENUSAGE_PRIVATE_KEYRING_FIXTURE = fixture.root; await mkdir(fixture.environment.HOME, { mode: 0o700 });
     if (protection === 'os_store') {
@@ -240,18 +213,17 @@ try {
       assert.equal(searchEntry(service, account), false); assert.equal(searchEntry('app.openusage.desktop', account), false);
     }
     await open();
-    await rejected('delete_all_local_data', { confirmed: true }, 'workspace_locked');
     for (const args of [{}, { confirmed: false }, { confirmed: 'yes' }, { confirmed: true, unexpected: true }]) await rejected('delete_all_local_data', args, 'invalid_arguments');
     await setup(protection);
-    if (protection === 'passphrase') await savedSyntheticReading();
+    if (protection === 'key_file') await savedSyntheticReading();
     await addProfile();
-    assert.equal((await call('list_profiles')).profiles.length, protection === 'passphrase' ? 2 : 1);
+    assert.equal((await call('list_profiles')).profiles.length, protection === 'key_file' ? 2 : 1);
     await call('set_display_scale', { percent: 125 });
     const orphan = join(workspace(), 'profiles', randomUUID()); await mkdir(orphan, { mode: 0o700 }); await writeFile(join(orphan, 'synthetic-orphan-session.txt'), 'Synthetic old restore home; remove on confirmed deletion.\n', { mode: 0o600 });
     const expected = await retainedFiles(), lock = await lstat(join(workspace(), '.instance.lock'));
     assert.ok((await lstat(`${fixture.database}-wal`)).size > 32); assert.equal((await readFile(fixture.database)).includes(Buffer.from('SQLite format 3\0')), false);
-    if (protection === 'passphrase') assert.ok((await lstat(join(workspace(), 'database-key.v1'))).size > 0);
-    else { await absent(join(workspace(), 'database-key.v1')); assert.equal(searchEntry(service, account), true); }
+    if (protection === 'key_file') assert.equal((await lstat(join(workspace(), 'database-key.file.v1'))).size, 32);
+    else { await absent(join(workspace(), 'database-key.file.v1')); assert.equal(searchEntry(service, account), true); }
     const beforeUnsafe = await liveHashes(), unknown = join(workspace(), 'synthetic-unknown-preserve.txt');
     await writeFile(unknown, 'Unknown private data must not be deleted.\n', { mode: 0o600 });
     await rejected('delete_all_local_data', { confirmed: true }, 'local_deletion_unsafe');
@@ -261,47 +233,45 @@ try {
     await rejected('delete_all_local_data', { confirmed: true }, 'local_deletion_unsafe');
     assert.deepEqual(await liveHashes(), beforeUnsafe); await absent(marker()); await preserved(expected); await unlink(escape);
     record.unsafeRefusal = { unknownRootAndSymlinkRefusedBeforeIntent: true, databaseWalKeyAndExternalFilesUnchanged: true };
-    if (protection === 'passphrase') {
+    if (protection === 'key_file') {
       const beforeUnavailable = await liveHashes();
       await rejected('delete_all_local_data', { confirmed: true }, 'key_store_unavailable');
       assert.deepEqual(await liveHashes(), beforeUnavailable); await absent(marker());
       record.unavailableEnrollmentStore = { noFalseAbsence: true, refusedBeforeIntent: true, savedDataPreserved: true };
       await startSecretService(fixture);
     }
-    enrollment(protection === 'passphrase' ? 'active' : 'pending');
+    enrollment(protection === 'key_file' ? 'active' : 'pending');
     assert.equal(searchEntry(service, boardAccount), true);
     await competingEnrollment();
 
-    if (protection === 'passphrase') {
-      await close(); await open(); assert.equal((await call('bootstrap')).storage, 'locked');
-      const locked = await liveHashes(); await rejected('delete_all_local_data', { confirmed: true }, 'workspace_locked'); assert.deepEqual(await liveHashes(), locked);
-      await unlock(); await close();
-      const database = await lstat(fixture.database), wrapped = await lstat(join(workspace(), 'database-key.v1'));
-      for (const value of [database.dev, database.ino, wrapped.dev, wrapped.ino]) assert.equal(Number.isSafeInteger(value), true, 'The fixture must preserve exact filesystem identities.');
-      await writeFile(marker(), JSON.stringify({ version: 1, mode: 'passphrase', os_key_fingerprint: null, database_identity: [database.dev, database.ino], wrapped_identity: [wrapped.dev, wrapped.ino] }) + '\n', { mode: 0o600, flag: 'wx' });
+    if (protection === 'key_file') {
+      await close();
+      const database = await lstat(fixture.database), keyFile = await lstat(join(workspace(), 'database-key.file.v1'));
+      for (const value of [database.dev, database.ino, keyFile.dev, keyFile.ino]) assert.equal(Number.isSafeInteger(value), true, 'The fixture must preserve exact filesystem identities.');
+      await writeFile(marker(), JSON.stringify({ version: 1, mode: 'key_file', os_key_fingerprint: null, database_identity: [database.dev, database.ino], key_file_identity: [keyFile.dev, keyFile.ino] }) + '\n', { mode: 0o600, flag: 'wx' });
       const pending = await liveHashes(), pendingMarker = await hash(marker()); await open();
       const state = await call('bootstrap'); assert.equal(state.storage, 'recovery_required'); assert.equal(state.storageIssue, 'local_deletion_incomplete');
-      for (const [command, args] of [['setup_workspace', { passphrase }], ['unlock_workspace', { passphrase }]]) await rejected(command, args, 'local_deletion_failed');
+      await rejected('setup_workspace', {}, 'local_deletion_failed');
       await rejected('delete_all_local_data', { confirmed: false }, 'invalid_arguments');
       assert.deepEqual(await liveHashes(), pending); assert.equal(await hash(marker()), pendingMarker); await preserved(expected);
-      record.pendingRestart = { syntheticIntentSeedAfterGenuineClose: true, recoveryRequired: true, noAutomaticDeletion: true, setupAndUnlockRefused: true, renewedConsentRequired: true };
+      record.pendingRestart = { syntheticIntentSeedAfterGenuineClose: true, recoveryRequired: true, noAutomaticDeletion: true, setupRefused: true, renewedConsentRequired: true };
     } else await navigate('settings');
     await confirmGui(); await deleted(lock, expected);
     enrollment('absent');
-    record.leaderboardErasure = { state: protection === 'passphrase' ? 'active' : 'pending', localCredentialRemoved: true, publicDepartureBoundary: 'Source review confirms no network API in the local eraser. Runtime network tracing was not collected.' };
+    record.leaderboardErasure = { state: protection === 'key_file' ? 'active' : 'pending', localCredentialRemoved: true, publicDepartureBoundary: 'Source review confirms no network API in the local eraser. Runtime network tracing was not collected.' };
     if (protection === 'os_store') {
       assert.equal(searchEntry(service, account), false); assert.equal(searchEntry('app.openusage.desktop', account), false);
       unrelatedEntryUnchanged('app.openusage.synthetic-unrelated', account); unrelatedEntryUnchanged(service, 'synthetic-unrelated-account');
       record.osStore = { realPrivateSecretService: true, exactApplicationEntryRemoved: true, otherServiceAndUsernameEntriesUnchanged: true, productionNamespaceUntouched: true };
     }
-    if (protection === 'passphrase') await stopSecretService(fixture);
+    if (protection === 'key_file') await stopSecretService(fixture);
+    // After deletion, a genuine restart starts fresh like a first launch (SC-032).
     await close(); await open();
-    assert.equal((await call('bootstrap')).storage, 'setup_required'); await rejected('list_profiles', {}, 'workspace_locked'); await preserved(expected);
+    await setup(protection); assert.deepEqual((await call('list_profiles')).profiles, []); await preserved(expected);
     assert.equal((await call('get_display_scale')).percent, 125);
-    await setup(protection); assert.deepEqual((await call('list_profiles')).profiles, []);
     assert.equal((await call('bootstrap')).provider, 'not_configured');
-    record.restartAndRecreate = { genuineRestartSetupRequired: true, noSavedProfiles: true, newSetupSucceeded: true, calibrationPercent: 125 };
-    if (protection === 'passphrase') {
+    record.restartAndRecreate = { genuineRestartCreatesFreshWorkspace: true, noSavedProfiles: true, calibrationPercent: 125 };
+    if (protection === 'key_file') {
       await addProfile(); await navigate('settings');
       await startSecretService(fixture);
       await absent(marker()); await confirmGui(); await deleted(lock, expected); enrollment('absent');

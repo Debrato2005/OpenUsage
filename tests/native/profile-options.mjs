@@ -14,7 +14,6 @@ const harness = dirname(fileURLToPath(import.meta.url));
 const repository = resolve(process.env.OPENUSAGE_NATIVE_SOURCE_ROOT ?? join(harness, '../..'));
 const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY ?? join(repository, 'target/debug/openusage-desktop'));
 const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE ?? join(tmpdir(), `openusage-profile-options-${randomUUID()}`));
-const password = 'OpenUsage synthetic management workspace 2026';
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
 const providers = [
   { name: 'check', file: 'synthetic-provider.py', config: 'synthetic-provider-config.json', log: 'synthetic-execution-observations.jsonl', digest: '91c56f02d6d020bcb9a29c69c00bb108c306f169849971b5c42dbcd085398080', mode: 'hang', stage: 'account-read-pending', cancel: 'data-provider-cancel', result: '.provider-diagnostic', message: 'Connection check cancelled.' },
@@ -31,7 +30,7 @@ async function observations(provider) {
 }
 async function liveHashes() {
   const value = {};
-  for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.v1')]) {
+  for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.file.v1')]) {
     try { value[path] = await hash(path); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
   return value;
@@ -185,8 +184,6 @@ try {
   for (const path of ['profile-options.mjs', 'private-fixture.mjs', 'webdriver.mjs', 'x11-close.py', 'x11-reverse-tab.py', ...providers.map(value => 'fixtures/' + value.file)]) evidence.harnessHashes[path] = await hash(join(harness, path));
   fixture = await createFixture('profile-options'); workspace = dirname(fixture.database);
   driver = new NativeDriver(application, fixture.environment, join(output, 'driver.log')); await driver.start();
-  await waitFor(async () => driver.execute('return ["workspace-passphrase","workspace-confirmation"].every(id=>{const node=document.getElementById(id);return Boolean(node&&!node.disabled);});'), 'enabled setup fields');
-  await driver.type('#workspace-passphrase', password); await driver.type('#workspace-confirmation', password); await driver.click('.unlock-form button[type=submit]');
   await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'synthetic workspace setup');
   profile = await create('Selected synthetic management profile'); other = await create('Other synthetic management profile');
   await focusWindow();

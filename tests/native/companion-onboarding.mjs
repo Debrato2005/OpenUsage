@@ -15,7 +15,6 @@ const expectedCompanion = '399ff69c431c066e40de318fba45c2b07f45a76b19939d247ee48
 const corrupt = process.env.OPENUSAGE_NATIVE_COMPANION_CORRUPT === '1';
 const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE ?? join('/tmp', `openusage-companion-onboarding-${randomUUID()}`));
 const harness = dirname(fileURLToPath(import.meta.url));
-const password = 'OpenUsage synthetic bundled companion workspace 2026';
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
 const evidence = {
   requirement: 'NATIVE-COMPANION-ONBOARDING-001', result: 'failed', startedAt: new Date().toISOString(),
@@ -53,10 +52,6 @@ async function open(setup = false) {
   driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`));
   driver.logs = []; driver.logs.push = () => 0;
   await driver.start();
-  await waitFor(() => driver.execute('const input=document.querySelector("#workspace-passphrase"),confirmation=document.querySelector("#workspace-confirmation");return Boolean(input&&!input.disabled&&(!arguments[0]||confirmation&&!confirmation.disabled));', [setup]), 'private workspace setup/unlock');
-  await driver.type('#workspace-passphrase', password);
-  if (setup) await driver.type('#workspace-confirmation', password);
-  await driver.click('.unlock-form button[type=submit]');
   await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'unlocked private workspace');
   assert.equal((await call('bootstrap')).schemaVersion, EXPECTED_SCHEMA_VERSION);
 }
@@ -170,7 +165,7 @@ try {
     assert.match(await driver.execute('return document.querySelector(arguments[0]).textContent;', [`[data-provider-profile="${first.id}"].provider-diagnostic`]), /Sign-in required.*no authorized account.*Codex 0\.163\.0/s);
     await noMetrics(first);
     const firstHome = join(workspace, 'profiles', first.id), before = await homeFiles(firstHome);
-    const keyHash = await hash(join(workspace, 'database-key.v1'));
+    const keyHash = await hash(join(workspace, 'database-key.file.v1'));
     await capture('companion-official-signed-out.png');
     const second = await add('Account B');
     assert.notEqual(second.id, first.id);
@@ -180,7 +175,7 @@ try {
     assert.notEqual(`${firstMetadata.dev}:${firstMetadata.ino}`, `${secondMetadata.dev}:${secondMetadata.ino}`);
     assert.equal(firstMetadata.mode & 0o777, 0o700); assert.equal(secondMetadata.mode & 0o777, 0o700);
     assert.deepEqual(await homeFiles(firstHome), before);
-    assert.equal(await hash(join(workspace, 'database-key.v1')), keyHash);
+    assert.equal(await hash(join(workspace, 'database-key.file.v1')), keyHash);
     const reused = await call('prepare_provider_connection'); approval(reused);
     assert.equal(reused.approvalId, prepared.approvalId, 'Adding another account must preserve the existing provider context.');
     await assertNormalFlow(); await noMetrics(first); await noMetrics(second);
@@ -191,7 +186,7 @@ try {
     await open();
     assert.deepEqual(await profiles(), originals);
     assert.deepEqual(await Promise.all(originals.map(row => homeFiles(join(workspace, 'profiles', row.id)))), homes);
-    assert.equal(await hash(join(workspace, 'database-key.v1')), keyHash);
+    assert.equal(await hash(join(workspace, 'database-key.file.v1')), keyHash);
     assert.deepEqual(await driver.invoke('check_profile_connection', { profileId: first.id }), { ok: false, error: 'provider_executable_not_approved' });
     await noMetrics(first); await noMetrics(second);
     const monitoring = await call('load_monitoring'); assert.equal(monitoring.state, 'stopped');

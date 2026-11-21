@@ -1,4 +1,4 @@
-use crate::keyvault::{KeyVault, VaultError};
+use crate::keyvault::{DatabaseKey, KeyVault, VaultError};
 use crate::provider::{self, ProviderCoordinator};
 use crate::restore::{self, Cancelled, RestoreCache, RestorePreview};
 use openusage_storage::{
@@ -44,7 +44,8 @@ pub(crate) use reading_evidence::ProfileReadingEvidence;
 pub(crate) use reset_notifications::{NotificationPreferences, ResetNotificationPreferences};
 
 const DATABASE_FILE: &str = "openusage.db";
-const WRAPPED_KEY_FILE: &str = "database-key.v1";
+/// The database key when no OS key store was available at setup. Only this user can read it (SC-032).
+const KEY_FILE: &str = "database-key.file.v1";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -59,8 +60,7 @@ pub enum StorageState {
 #[serde(rename_all = "snake_case")]
 pub enum KeyProtection {
     OsStore,
-    Passphrase,
-    PassphraseRequired,
+    KeyFile,
     Unavailable,
 }
 
@@ -97,7 +97,6 @@ pub enum CommandError {
     InvalidPassphrase,
     PassphraseTooShort,
     PassphraseTooLong,
-    OsStoreRequired,
     WorkspaceLocked,
     BackupUnavailable,
     ExportUnavailable,
@@ -325,49 +324,49 @@ impl Workspace {
             Ok(exists) => exists,
             Err(_) => return self.recovery(StorageIssue::StorageUnavailable),
         };
-        let wrapped_exists = match regular_file_exists(&self.directory.join(WRAPPED_KEY_FILE)) {
+        let key_file_exists = match regular_file_exists(&self.directory.join(KEY_FILE)) {
             Ok(exists) => exists,
             Err(_) => return self.recovery(StorageIssue::StorageUnavailable),
         };
-        if wrapped_exists {
-            self.protection = KeyProtection::Passphrase;
-            if fs::metadata(self.directory.join(WRAPPED_KEY_FILE))
-                .map(|metadata| metadata.len())
-                .ok()
-                != Some(keywrap::WRAPPED_KEY_SIZE as u64)
-            {
-                return self.recovery(StorageIssue::InvalidKey);
+        let key = if key_file_exists {
+            self.protection = KeyProtection::KeyFile;
+            if !database_exists {
+                return self.recovery(StorageIssue::MissingDatabase);
             }
-            return if database_exists {
-                Bootstrap::unavailable(StorageState::Locked, self.protection, None)
-            } else {
-                self.recovery(StorageIssue::MissingDatabase)
-            };
-        }
-        self.protection = KeyProtection::OsStore;
-        let key = match vault.and_then(|vault| vault.load()) {
-            Ok(Some(key)) if database_exists => key,
-            Ok(Some(_)) => return self.recovery(StorageIssue::MissingDatabase),
-            Ok(None) if database_exists => return self.recovery(StorageIssue::MissingKey),
-            Ok(None) => {
-                return Bootstrap::unavailable(StorageState::SetupRequired, self.protection, None);
+            match read_key_file(&self.directory.join(KEY_FILE)) {
+                Ok(key) => key,
+                Err(_) => return self.recovery(StorageIssue::InvalidKey),
             }
-            Err(VaultError::InvalidKey) => return self.recovery(StorageIssue::InvalidKey),
-            Err(VaultError::Unavailable) => {
-                self.protection = if database_exists {
-                    KeyProtection::OsStore
-                } else {
-                    KeyProtection::PassphraseRequired
-                };
-                return Bootstrap::unavailable(
-                    if database_exists {
-                        StorageState::Locked
-                    } else {
-                        StorageState::SetupRequired
-                    },
-                    self.protection,
-                    Some(StorageIssue::KeyStoreUnavailable),
-                );
+        } else {
+            self.protection = KeyProtection::OsStore;
+            match vault.and_then(|vault| vault.load()) {
+                Ok(Some(key)) if database_exists => key,
+                Ok(Some(_)) => return self.recovery(StorageIssue::MissingDatabase),
+                Ok(None) if database_exists => return self.recovery(StorageIssue::MissingKey),
+                Ok(None) => {
+                    return Bootstrap::unavailable(
+                        StorageState::SetupRequired,
+                        self.protection,
+                        None,
+                    );
+                }
+                Err(VaultError::InvalidKey) => return self.recovery(StorageIssue::InvalidKey),
+                Err(VaultError::Unavailable) if database_exists => {
+                    return Bootstrap::unavailable(
+                        StorageState::Locked,
+                        self.protection,
+                        Some(StorageIssue::KeyStoreUnavailable),
+                    );
+                }
+                // Setup saves the key in a private file instead (SC-032).
+                Err(VaultError::Unavailable) => {
+                    self.protection = KeyProtection::KeyFile;
+                    return Bootstrap::unavailable(
+                        StorageState::SetupRequired,
+                        self.protection,
+                        Some(StorageIssue::KeyStoreUnavailable),
+                    );
+                }
             }
         };
         match Storage::open(&database, &key) {
@@ -383,17 +382,13 @@ impl Workspace {
     pub fn setup(
         &mut self,
         vault: Result<&impl KeyVault, VaultError>,
-        passphrase: Option<Zeroizing<String>>,
     ) -> Result<Bootstrap, CommandError> {
         if self.local_deletion_pending || local_deletion::pending(&self.directory) {
             return Err(CommandError::LocalDeletionFailed);
         }
-        if let Some(passphrase) = &passphrase {
-            validate_passphrase(passphrase)?;
-        }
         if self.storage.is_some()
             || regular_file_exists(&self.directory.join(DATABASE_FILE))?
-            || regular_file_exists(&self.directory.join(WRAPPED_KEY_FILE))?
+            || regular_file_exists(&self.directory.join(KEY_FILE))?
         {
             return Err(CommandError::AlreadyInitialized);
         }
@@ -409,86 +404,35 @@ impl Workspace {
             Ok(None) => false,
         };
         let key = keywrap::generate_database_key().map_err(|_| CommandError::StorageUnavailable)?;
-        if let Some(passphrase) = passphrase {
-            if !os_store_unavailable {
-                return Err(CommandError::OsStoreRequired);
+        let protected = match vault {
+            Ok(vault) if !os_store_unavailable && vault.protect(&key).is_ok() => {
+                let checked = vault
+                    .load()
+                    .map_err(|_| CommandError::StorageUnavailable)?
+                    .ok_or(CommandError::StorageUnavailable)?;
+                if *checked != *key {
+                    return Err(CommandError::StorageUnavailable);
+                }
+                true
             }
-            let wrapped = keywrap::wrap_key(&key, passphrase.as_bytes())
-                .map_err(|_| CommandError::StorageUnavailable)?;
-            let mut file = secure_open(&self.directory.join(WRAPPED_KEY_FILE), true, true)?;
-            file.write_all(&wrapped)
+            _ => false,
+        };
+        if protected {
+            self.protection = KeyProtection::OsStore;
+        } else {
+            let mut file = secure_open(&self.directory.join(KEY_FILE), true, true)?;
+            file.write_all(&key[..])
                 .and_then(|()| file.sync_all())
                 .map_err(|_| CommandError::StorageUnavailable)?;
             #[cfg(unix)]
             File::open(&self.directory)
                 .and_then(|directory| directory.sync_all())
                 .map_err(|_| CommandError::StorageUnavailable)?;
-            self.protection = KeyProtection::Passphrase;
-        } else {
-            let vault = match vault {
-                Ok(vault) => vault,
-                Err(_) => return Ok(self.passphrase_required()),
-            };
-            if vault.protect(&key).is_err() {
-                return Ok(self.passphrase_required());
-            }
-            let checked = vault
-                .load()
-                .map_err(|_| CommandError::StorageUnavailable)?
-                .ok_or(CommandError::StorageUnavailable)?;
-            if *checked != *key {
-                return Err(CommandError::StorageUnavailable);
-            }
-            self.protection = KeyProtection::OsStore;
+            self.protection = KeyProtection::KeyFile;
         }
         let storage = Storage::create(&self.directory.join(DATABASE_FILE), &key)
             .map_err(|_| CommandError::StorageUnavailable)?;
         self.storage = Some(storage);
-        Ok(self.ready())
-    }
-
-    pub fn unlock(&mut self, passphrase: Zeroizing<String>) -> Result<Bootstrap, CommandError> {
-        if self.local_deletion_pending || local_deletion::pending(&self.directory) {
-            return Err(CommandError::LocalDeletionFailed);
-        }
-        validate_unlock_passphrase(&passphrase)?;
-        if self.storage.is_some() {
-            return Ok(self.ready());
-        }
-        if !regular_file_exists(&self.directory.join(DATABASE_FILE))?
-            || !regular_file_exists(&self.directory.join(WRAPPED_KEY_FILE))?
-        {
-            return Err(CommandError::WorkspaceLocked);
-        }
-        let mut file = secure_open(&self.directory.join(WRAPPED_KEY_FILE), false, false)?;
-        if file
-            .metadata()
-            .map_err(|_| CommandError::StorageUnavailable)?
-            .len()
-            != keywrap::WRAPPED_KEY_SIZE as u64
-        {
-            return Ok(self.recovery(StorageIssue::InvalidKey));
-        }
-        let mut wrapped = [0_u8; keywrap::WRAPPED_KEY_SIZE];
-        file.read_exact(&mut wrapped)
-            .map_err(|_| CommandError::StorageUnavailable)?;
-        let key = match keywrap::unwrap_key(&wrapped, passphrase.as_bytes()) {
-            Ok(key) => key,
-            Err(
-                keywrap::KeywrapError::InvalidEnvelope | keywrap::KeywrapError::UnsupportedFormat,
-            ) => return Ok(self.recovery(StorageIssue::InvalidKey)),
-            Err(_) => return Err(CommandError::InvalidPassphrase),
-        };
-        self.protection = KeyProtection::Passphrase;
-        self.storage = Some(
-            match Storage::open(&self.directory.join(DATABASE_FILE), &key) {
-                Ok(storage) => storage,
-                Err(StorageError::UnlockFailed) => {
-                    return Ok(self.recovery(StorageIssue::InvalidKey));
-                }
-                Err(_) => return Ok(self.recovery(StorageIssue::StorageUnavailable)),
-            },
-        );
         Ok(self.ready())
     }
 
@@ -1334,14 +1278,6 @@ impl Workspace {
     fn recovery(&self, issue: StorageIssue) -> Bootstrap {
         Bootstrap::unavailable(StorageState::RecoveryRequired, self.protection, Some(issue))
     }
-
-    fn passphrase_required(&self) -> Bootstrap {
-        Bootstrap::unavailable(
-            StorageState::SetupRequired,
-            KeyProtection::PassphraseRequired,
-            Some(StorageIssue::KeyStoreUnavailable),
-        )
-    }
 }
 
 impl Drop for Workspace {
@@ -1398,6 +1334,22 @@ pub fn validate_unlock_passphrase(passphrase: &str) -> Result<(), CommandError> 
         return Err(CommandError::PassphraseTooLong);
     }
     Ok(())
+}
+
+fn read_key_file(path: &Path) -> Result<DatabaseKey, CommandError> {
+    let mut file = secure_open(path, false, false)?;
+    if file
+        .metadata()
+        .map_err(|_| CommandError::StorageUnavailable)?
+        .len()
+        != 32
+    {
+        return Err(CommandError::StorageUnavailable);
+    }
+    let mut key = Zeroizing::new([0_u8; 32]);
+    file.read_exact(&mut key[..])
+        .map_err(|_| CommandError::StorageUnavailable)?;
+    Ok(key)
 }
 
 fn regular_file_exists(path: &Path) -> Result<bool, CommandError> {
@@ -1642,7 +1594,7 @@ mod tests {
         assert!(!directory.join("restore-staging").exists());
         assert!(!directory.join("restore-checkpoints").exists());
         assert_eq!(
-            workspace.setup(Ok(&vault), None).unwrap().storage,
+            workspace.setup(Ok(&vault)).unwrap().storage,
             StorageState::Ready
         );
         assert_eq!(
@@ -1681,7 +1633,7 @@ mod tests {
         let source = temporary.path().join("Downloads/OpenUsage");
         let vault = FakeVault::new(&directory, true);
         let mut workspace = Workspace::new(directory.clone()).unwrap();
-        workspace.setup(Ok(&vault), None).unwrap();
+        workspace.setup(Ok(&vault)).unwrap();
         let profiles = workspace
             .create_profile("Synthetic current profile")
             .unwrap();
@@ -1759,7 +1711,7 @@ mod tests {
         let directory = temporary.path().join("workspace");
         let vault = FakeVault::new(&directory, true);
         let mut workspace = Workspace::new(directory.clone()).unwrap();
-        workspace.setup(Ok(&vault), None).unwrap();
+        workspace.setup(Ok(&vault)).unwrap();
         drop(workspace);
         let saved_key = vault.key.borrow_mut().take().unwrap();
         let before = fs::read(&vault.database).unwrap();
@@ -1772,7 +1724,7 @@ mod tests {
         );
         assert_eq!(state.storage_issue, Some(StorageIssue::MissingKey));
         assert!(matches!(
-            restarted.setup(Ok(&vault), None),
+            restarted.setup(Ok(&vault)),
             Err(CommandError::AlreadyInitialized)
         ));
         assert_eq!(fs::read(&vault.database).unwrap(), before);
@@ -1787,62 +1739,57 @@ mod tests {
             Some(StorageIssue::MissingDatabase)
         );
         assert!(matches!(
-            missing.setup(Ok(&protected), None),
+            missing.setup(Ok(&protected)),
             Err(CommandError::AlreadyInitialized)
         ));
         assert!(!protected.database.exists());
     }
 
     #[test]
-    fn passphrase_fallback_preserves_encryption_and_requires_unlock_after_restart() {
+    fn key_file_fallback_preserves_encryption_and_opens_after_restart() {
         let temporary = tempfile::tempdir().unwrap();
         let directory = temporary.path().join("workspace");
         let vault = FakeVault::new(&directory, false);
         let mut workspace = Workspace::new(directory.clone()).unwrap();
         let unavailable = workspace.bootstrap(Ok(&vault));
         assert_eq!(unavailable.storage, StorageState::SetupRequired);
-        assert_eq!(
-            unavailable.key_protection,
-            KeyProtection::PassphraseRequired
-        );
-        assert_eq!(
-            workspace.setup(Ok(&vault), None).unwrap().key_protection,
-            KeyProtection::PassphraseRequired
-        );
-        assert!(!vault.database.exists());
-        let passphrase = "synthetic passphrase for private tests";
-        assert_eq!(
-            workspace
-                .setup(Ok(&vault), Some(Zeroizing::new(passphrase.into())))
-                .unwrap()
-                .storage,
-            StorageState::Ready
-        );
+        assert_eq!(unavailable.key_protection, KeyProtection::KeyFile);
+        let ready = workspace.setup(Ok(&vault)).unwrap();
+        assert_eq!(ready.storage, StorageState::Ready);
+        assert_eq!(ready.key_protection, KeyProtection::KeyFile);
         workspace.set_theme(Theme::Light).unwrap();
         drop(workspace);
-        let wrapped_path = directory.join(WRAPPED_KEY_FILE);
-        let wrapped = fs::read(&wrapped_path).unwrap();
+        let key_path = directory.join(KEY_FILE);
+        let key = fs::read(&key_path).unwrap();
         let database = fs::read(&vault.database).unwrap();
-        assert_eq!(wrapped.len(), keywrap::WRAPPED_KEY_SIZE);
+        assert_eq!(key.len(), 32);
+        assert!(vault.key.borrow().is_none());
         assert!(!database.starts_with(b"SQLite format 3\0"));
-        assert!(
-            !wrapped
-                .windows(passphrase.len())
-                .any(|part| part == passphrase.as_bytes())
-        );
-        let mut restarted = Workspace::new(directory).unwrap();
-        let locked = restarted.bootstrap(Ok(&vault));
-        assert_eq!(locked.storage, StorageState::Locked);
-        assert_eq!(locked.key_protection, KeyProtection::Passphrase);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(&key_path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        let mut restarted = Workspace::new(directory.clone()).unwrap();
+        let reopened = restarted.bootstrap(Ok(&vault));
+        assert_eq!(reopened.storage, StorageState::Ready);
+        assert_eq!(reopened.key_protection, KeyProtection::KeyFile);
+        assert_eq!(reopened.theme, "light");
         assert!(matches!(
-            restarted.unlock(Zeroizing::new("x".into())),
-            Err(CommandError::InvalidPassphrase)
+            restarted.setup(Ok(&vault)),
+            Err(CommandError::AlreadyInitialized)
         ));
-        assert_eq!(fs::read(&wrapped_path).unwrap(), wrapped);
+        drop(restarted);
+
+        fs::write(&key_path, [0_u8; 31]).unwrap();
+        let mut damaged = Workspace::new(directory).unwrap();
+        let state = damaged.bootstrap(Ok(&vault));
+        assert_eq!(state.storage, StorageState::RecoveryRequired);
+        assert_eq!(state.storage_issue, Some(StorageIssue::InvalidKey));
         assert_eq!(fs::read(&vault.database).unwrap(), database);
-        let ready = restarted.unlock(Zeroizing::new(passphrase.into())).unwrap();
-        assert_eq!(ready.storage, StorageState::Ready);
-        assert_eq!(ready.theme, "light");
     }
 
     #[test]
@@ -1892,7 +1839,7 @@ mod tests {
                 Workspace::new(link),
                 Err(CommandError::StorageUnavailable)
             ));
-            symlink(&external, directory.join(WRAPPED_KEY_FILE)).unwrap();
+            symlink(&external, directory.join(KEY_FILE)).unwrap();
             let vault = FakeVault::new(&directory, false);
             let mut workspace = Workspace::new(directory).unwrap();
             assert_eq!(
@@ -1903,15 +1850,13 @@ mod tests {
     }
 
     #[test]
-    fn authenticated_passphrase_with_a_newer_database_schema_returns_recovery() {
+    fn key_file_with_a_newer_database_schema_returns_recovery() {
         let temporary = tempfile::tempdir().unwrap();
         let directory = temporary.path().join("workspace");
         let mut workspace = Workspace::new(directory.clone()).unwrap();
         let key = [0x2a_u8; 32];
-        let passphrase = "x";
-        let wrapped = keywrap::wrap_key(&key, passphrase.as_bytes()).unwrap();
-        let mut file = secure_open(&directory.join(WRAPPED_KEY_FILE), true, true).unwrap();
-        file.write_all(&wrapped).unwrap();
+        let mut file = secure_open(&directory.join(KEY_FILE), true, true).unwrap();
+        file.write_all(&key).unwrap();
         file.sync_all().unwrap();
         drop(file);
         let database = directory.join(DATABASE_FILE);
@@ -1924,48 +1869,37 @@ mod tests {
         connection.pragma_update(None, "user_version", 99).unwrap();
         drop(connection);
         let before = fs::read(&database).unwrap();
-        let state = workspace.unlock(Zeroizing::new(passphrase.into())).unwrap();
+        let vault = FakeVault::new(&directory, false);
+        let state = workspace.bootstrap(Ok(&vault));
         assert_eq!(state.storage, StorageState::RecoveryRequired);
         assert_eq!(state.storage_issue, Some(StorageIssue::StorageUnavailable));
         assert_eq!(fs::read(&database).unwrap(), before);
-        assert_eq!(fs::read(directory.join(WRAPPED_KEY_FILE)).unwrap(), wrapped);
+        assert_eq!(fs::read(directory.join(KEY_FILE)).unwrap(), key);
     }
 
     #[test]
-    fn available_os_store_prevents_unnecessary_fallback_and_short_setup_passphrases_fail() {
+    fn available_os_store_is_used_instead_of_a_key_file() {
         let temporary = tempfile::tempdir().unwrap();
         let directory = temporary.path().join("workspace");
         let vault = FakeVault::new(&directory, true);
         let mut workspace = Workspace::new(directory.clone()).unwrap();
-        assert!(matches!(
-            workspace.setup(
-                Ok(&vault),
-                Some(Zeroizing::new("synthetic long passphrase".into()))
-            ),
-            Err(CommandError::OsStoreRequired)
-        ));
-        vault.available.set(false);
-        assert!(matches!(
-            workspace.setup(Ok(&vault), Some(Zeroizing::new("short".into()))),
-            Err(CommandError::PassphraseTooShort)
-        ));
-        assert!(!vault.database.exists());
-        assert!(!directory.join(WRAPPED_KEY_FILE).exists());
-        assert!(vault.key.borrow().is_none());
+        let setup = workspace.bootstrap(Ok(&vault));
+        assert_eq!(setup.storage, StorageState::SetupRequired);
+        assert_eq!(setup.key_protection, KeyProtection::OsStore);
         assert_eq!(
-            workspace.bootstrap(Ok(&vault)).key_protection,
-            KeyProtection::PassphraseRequired
+            workspace.setup(Ok(&vault)).unwrap().key_protection,
+            KeyProtection::OsStore
         );
-        vault.available.set(true);
-        assert!(matches!(
-            workspace.setup(
-                Ok(&vault),
-                Some(Zeroizing::new("synthetic long passphrase".into()))
-            ),
-            Err(CommandError::OsStoreRequired)
-        ));
-        assert!(!vault.database.exists());
-        assert!(!directory.join(WRAPPED_KEY_FILE).exists());
+        assert!(vault.key.borrow().is_some());
+        assert!(!directory.join(KEY_FILE).exists());
+        drop(workspace);
+        vault.available.set(false);
+        let mut locked = Workspace::new(directory.clone()).unwrap();
+        let state = locked.bootstrap(Ok(&vault));
+        assert_eq!(state.storage, StorageState::Locked);
+        assert_eq!(state.key_protection, KeyProtection::OsStore);
+        assert_eq!(state.storage_issue, Some(StorageIssue::KeyStoreUnavailable));
+        assert!(!directory.join(KEY_FILE).exists());
     }
 
     #[test]
@@ -1983,7 +1917,7 @@ mod tests {
             Err(CommandError::WorkspaceLocked)
         );
         assert!(!directory.join("profiles").exists());
-        workspace.setup(Ok(&vault), None).unwrap();
+        workspace.setup(Ok(&vault)).unwrap();
         let created = workspace
             .create_profile(" \u{2003} Synthetic profile\u{a0} ")
             .unwrap();
@@ -2077,7 +2011,7 @@ mod tests {
         let directory = temporary.path().join("workspace");
         let vault = FakeVault::new(&directory, true);
         let mut workspace = Workspace::new(directory.clone()).unwrap();
-        workspace.setup(Ok(&vault), None).unwrap();
+        workspace.setup(Ok(&vault)).unwrap();
         for invalid in ["", " \u{2003} ", "bad\nlabel", "bad\0label"] {
             assert_eq!(
                 workspace.create_profile(invalid),
@@ -2152,7 +2086,7 @@ mod tests {
         let directory = temporary.path().join("workspace");
         let vault = FakeVault::new(&directory, true);
         let mut workspace = Workspace::new(directory.clone()).unwrap();
-        workspace.setup(Ok(&vault), None).unwrap();
+        workspace.setup(Ok(&vault)).unwrap();
         let original = workspace
             .create_profile("Existing synthetic profile")
             .unwrap();

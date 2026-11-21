@@ -46,7 +46,7 @@ impl Fixture {
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
         let mut workspace = Workspace::new(temporary.path().join("workspace")).unwrap();
         let vault = MemoryVault::default();
-        workspace.setup(Ok(&vault), None).unwrap();
+        workspace.setup(Ok(&vault)).unwrap();
         for n in 1..=2 {
             workspace
                 .create_profile(&format!("Synthetic collection {n}"))

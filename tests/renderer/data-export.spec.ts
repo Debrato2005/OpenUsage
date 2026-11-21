@@ -24,7 +24,7 @@ async function open(page: Page, empty = false) {
       if (command === 'load_time_zone') return { timeZone: 'UTC' } as T;
       let value: unknown;
       switch (command) {
-        case 'bootstrap': value = { storage: 'ready', theme: 'light', schemaVersion: 4, activeProfiles: empty ? 0 : 2, monitoring: 'stopped', provider: 'not_configured', keyProtection: 'passphrase', storageIssue: null }; break;
+        case 'bootstrap': value = { storage: 'ready', theme: 'light', schemaVersion: 4, activeProfiles: empty ? 0 : 2, monitoring: 'stopped', provider: 'not_configured', keyProtection: 'key_file', storageIssue: null }; break;
         case 'list_profiles': value = { profiles, activeProfiles: empty ? 0 : 2 }; break;
         case 'load_monitoring': value = { state: 'stopped', readingRevision: ids[0], profiles: [] }; break;
         case 'load_profile_refresh_status': value = { profileId: args.profileId, retryAfterSeconds: 0 }; break;

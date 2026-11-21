@@ -116,12 +116,8 @@ try {
   await mkdir(fixture.environment.HOME, { mode: 0o700 });
   driver = new NativeDriver(application, fixture.environment, join(output, 'driver.log'));
   await driver.start();
-  await waitFor(() => driver.execute('return Boolean(document.querySelector("#workspace-passphrase")&&!document.querySelector("#workspace-passphrase").disabled);'), 'private setup');
   const password = 'OpenUsage synthetic summary details 2026';
-  assert.deepEqual(await driver.invoke('load_profile_reading_evidence', { profileId: '11111111-1111-4111-8111-111111111111', runId: '33333333-3333-4333-8333-333333333333', method: 'activity' }), { ok: false, error: 'workspace_locked' });
-  await driver.type('#workspace-passphrase', password);
-  await driver.type('#workspace-confirmation', password);
-  await driver.click('.unlock-form button[type=submit]');
+
   await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'ready workspace');
   const profiles = [];
   for (let index = 0; index < 3; index++) {
@@ -154,7 +150,7 @@ try {
   assert.ok(activityBefore, 'The synthetic collection must save activity before disclosure checks.');
   const providerLog = join(home, 'synthetic-collection-observations.jsonl');
   const providerBefore = await hash(providerLog);
-  const keyBefore = await hash(join(dirname(fixture.database), 'database-key.v1'));
+  const keyBefore = await hash(join(dirname(fixture.database), 'database-key.file.v1'));
   const records = {};
   for (const [method, reading] of [['activity', activityBefore], ['quota', before]]) {
     const target = { profileId: profiles[0].id, runId: reading.collectionRunId, method };
@@ -246,7 +242,7 @@ try {
   assert.deepEqual(after, before);
   assert.deepEqual(await call('load_profile_activity', { profileId: profiles[0].id }), activityBefore);
   assert.equal(await hash(providerLog), providerBefore);
-  assert.equal(await hash(join(dirname(fixture.database), 'database-key.v1')), keyBefore);
+  assert.equal(await hash(join(dirname(fixture.database), 'database-key.file.v1')), keyBefore);
   assert.equal(await hash(application), evidence.applicationSha256);
   for (const [path, digest] of Object.entries(evidence.sourceHashes)) assert.equal(await hash(join(repository, path)), digest, `Source drift: ${path}`);
   evidence.checks = { missingUnavailable: true, connectedProfilesOnly: true, keyboardDisclosure: true, singleOpenPanel: true, provenance: true, focusPreserved: true, noProviderRequests: true, savedQuotaUnchanged: true, savedActivityUnchanged: true, protectedKeyUnchanged: true, textScaleRestored: true, headingGeometry: true };

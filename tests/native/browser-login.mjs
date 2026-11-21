@@ -14,7 +14,6 @@ const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY ?? join(reposito
 const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE ?? join(tmpdir(), `openusage-browser-login-${randomUUID()}`));
 const expectedUrl = 'https://auth.openai.com/codex/device';
 const fixtureDigest = '25476e3759cbdc1cc74bcd9e46f4a01d1d85ea8ccc34425ddb45a38df27b9859';
-const password = 'OpenUsage synthetic browser workspace 2026';
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
 const evidence = { requirement: 'NATIVE-DEVICE-BROWSER-001', result: 'failed', startedAt: new Date().toISOString(), scope: 'Actual native device-login browser request through the narrow Rust command and a private XDG synthetic HTTPS handler. No real browser, external network, OAuth, provider credentials, configured browser profile, 900-second timeout or cross-platform acceptance.', cases: [], screenshots: [] };
 let fixture, driver, workspace, executable, bin, launcher, browserLog, executionLog, selected, other, ownedPid;
@@ -23,7 +22,7 @@ const cancel = () => `[data-login-cancel="${selected.id}"]`;
 async function records(path) { try { return (await readFile(path, 'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse); } catch (error) { if (error.code === 'ENOENT') return []; throw error; } }
 async function hashes() {
   const result = {};
-  for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.v1')]) try { result[path] = await hash(path); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.file.v1')]) try { result[path] = await hash(path); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   return result;
 }
 async function create(label) { await driver.openProfileCreate();
@@ -95,8 +94,8 @@ try {
   await writeFile(join(fixture.root, 'synthetic-login-provider-config.json'), JSON.stringify({ defaultMode: 'pending', modesByHome: {} }) + '\n', { mode: 0o600 });
   driver = new NativeDriver(application, fixture.environment, join(output, 'driver.log')); await driver.start(); await focusWindow();
   const genericOpener = await driver.invoke('plugin:opener|open_url', { url: expectedUrl }); assert.equal(genericOpener.ok, false); assert.deepEqual(await records(browserLog), []); evidence.genericOpenerCommandRefused = true;
-  await rejected({ profileId: randomUUID(), attemptId: randomUUID() }, 'workspace_locked');
-  await driver.type('#workspace-passphrase', password); await driver.type('#workspace-confirmation', password); await driver.click('.unlock-form button[type=submit]'); await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'synthetic workspace setup');
+
+  await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'synthetic workspace setup');
   selected = await create('Selected synthetic browser profile'); other = await create('Other synthetic browser profile');
   // Observe only public attempt/approval UUIDs; all actions still use real IPC.
   evidence.apiObserver = await driver.execute('const original=window.__TAURI__.core,invokeDescriptor=Object.getOwnPropertyDescriptor(original,"invoke"),parentDescriptor=Object.getOwnPropertyDescriptor(window.__TAURI__,"core");window.__browserOriginalCore=original;window.__browserObservedAttempt=null;window.__browserObservedApproval=null;window.__browserInvokeObserver=function(...args){const pending=Reflect.apply(original.invoke,original,args);if(args[0]==="begin_profile_login")pending.then(value=>{window.__browserObservedAttempt={profileId:value.profileId,attemptId:value.attemptId};},()=>{});if(args[0]==="approve_provider_executable")pending.then(value=>{window.__browserObservedApproval=value.approvalId;},()=>{});return pending;};const forwarding={...original,invoke:window.__browserInvokeObserver};window.__TAURI__.core=forwarding;return {originalCoreFrozen:Object.isFrozen(original),invokeWritable:invokeDescriptor.writable,parentWritable:parentDescriptor.writable,namespaceReplaced:window.__TAURI__.core===forwarding&&window.__TAURI__.core!==original,observerInstalled:window.__TAURI__.core.invoke===window.__browserInvokeObserver,otherExportsPreserved:Object.keys(original).every(key=>key==="invoke"||forwarding[key]===original[key])};');

@@ -32,9 +32,6 @@ async function observations(profile) { try { return (await readFile(join(home(pr
 async function submissions() { try { return (await readFile(join(fixture.dirs.control, 'notification-submissions.jsonl'), 'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse); } catch (error) { if (error.code === 'ENOENT') return []; throw error; } }
 async function open(setup = false) {
   driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`)); await driver.start();
-  await waitFor(() => driver.execute('const a=document.querySelector("#workspace-passphrase"),b=document.querySelector("#workspace-confirmation");return Boolean(a&&!a.disabled&&(!arguments[0]||b&&!b.disabled));', [setup]), 'native password fields');
-  await driver.type('#workspace-passphrase', passphrase); if (setup) await driver.type('#workspace-confirmation', passphrase);
-  await driver.click('.unlock-form button[type=submit]');
   await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'unlocked operational alert workspace');
   assert.equal((await call('bootstrap')).schemaVersion, EXPECTED_SCHEMA_VERSION);
 }
@@ -74,14 +71,14 @@ const verifier = resolve(process.env.OPENUSAGE_LOGIN_VERIFIER ?? join(repository
 const verifierDigest = 'a2e4a64707081a9943f3c04f8237c2b16bea673e974e96393d6a8a7d9357f975';
 async function oracle(label) {
   assert.equal(await hash(verifier), verifierDigest);
-  const key = join(workspace, 'database-key.v1');
+  const key = join(workspace, 'database-key.file.v1');
   const before = { database: await hash(fixture.database), key: await hash(key) };
   let wal = null; try { wal = await hash(`${fixture.database}-wal`); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   const directory = join(fixture.root, `readonly-oracle-${randomUUID()}`); await mkdir(directory, { mode: 0o700 });
   try {
     const database = join(directory, 'database.db'); await copyFile(fixture.database, database); await chmod(database, 0o600);
     if (wal !== null) { await copyFile(`${fixture.database}-wal`, `${database}-wal`); await chmod(`${database}-wal`, 0o600); }
-    const result = JSON.parse(execFileSync(verifier, ['database', database, key, '--profile-state'], { input: JSON.stringify({ passphrase }), encoding: 'utf8', timeout: 30000, env: fixture.environment, maxBuffer: 4 * 1024 * 1024 }));
+    const result = JSON.parse(execFileSync(verifier, ['database', database, key, '--profile-state'], { input: JSON.stringify({}), encoding: 'utf8', timeout: 30000, env: fixture.environment, maxBuffer: 4 * 1024 * 1024 }));
     assert.equal(result.schemaVersion, EXPECTED_SCHEMA_VERSION); assert.equal(result.verified, true); assert.equal(result.readOnly, true); assert.equal(result.plaintextDiskStaging, false);
     assert.equal(Object.keys(result.state.tables).length, EXPECTED_TABLE_COUNT);
     assert.equal(await hash(fixture.database), before.database); assert.equal(await hash(key), before.key);
@@ -192,7 +189,7 @@ try {
   await delay(11000); assert.deepEqual(await submissions(), []); assert.equal(operational(await history()).every(event => event.deliveryState === 'queued'), true);
   const queuedRecords = await oracle('queued-failure-evidence'); assert.equal(queuedRecords.operational_alert_events.length, 2);
   const archive = await call('create_backup', { password: backupPassword }), archivePath = join(archive.directory, archive.fileName), archiveHash = await hash(archivePath);
-  const protectedKey = join(workspace, 'database-key.v1'), keyHash = await hash(protectedKey);
+  const protectedKey = join(workspace, 'database-key.file.v1'), keyHash = await hash(protectedKey);
   await preferences(); await driver.click('#reset-notifications-quiet'); await savePreferences();
   await waitFor(async () => operational(await history()).filter(event => event.deliveryState === 'submitted').length === 2, 'two actual private desktop acknowledgements', 45000);
   const submittedRecords = await oracle('acknowledged-failure-evidence');

@@ -19,7 +19,6 @@ const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE ?? join('/tmp', `op
 const coreFixture = 'crates/openusage-codex/tests/fixtures/synthetic-collection-provider.py';
 const fixtureDigest = '53a853b737ceca311649e9f1d9ebd1341154a5f782efd8e915f7f834c819a6dc';
 const verifierDigest = loginVerifierDigest();
-const passphrase = 'OpenUsage synthetic combined collection workspace 2026';
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
 const evidence = { requirement: 'NATIVE-COMBINED-COLLECTION-001', result: 'failed', startedAt: new Date().toISOString(), scope: 'Synthetic native combined collection and profile removal with private SQLCipher data. Actual GUI consent, selected-process cancellation, restart, and comparisons of all tables. No real-provider or other-platform acceptance.', steps: [], cases: [], screenshots: [], oracles: [], closes: [] };
 let fixture, driver, workspace, executable, approvalId, sequence = 0;
@@ -36,7 +35,7 @@ async function mode(profile, value) { const path = join(home(profile), 'syntheti
 async function rows(profile) { try { return (await readFile(join(home(profile), 'synthetic-collection-observations.jsonl'), 'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse); } catch (error) { if (error.code === 'ENOENT') return []; throw error; } }
 async function stage(profile, kind, offset = 0) { let found; await waitFor(async () => { found = (await rows(profile)).slice(offset).find(row => row.kind === kind); return Boolean(found); }, `owned collection ${kind}`); return found; }
 async function reaped(row) { await waitFor(() => { try { process.kill(row.pid, 0); return false; } catch (error) { if (error.code === 'ESRCH') return true; throw error; } }, 'owned collection process reaped'); assert.throws(() => process.kill(-row.processGroup, 0), error => error.code === 'ESRCH'); }
-async function liveHashes() { const result = {}; for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.v1')]) try { result[path] = await hash(path); } catch (error) { if (error.code !== 'ENOENT') throw error; } return result; }
+async function liveHashes() { const result = {}; for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.file.v1')]) try { result[path] = await hash(path); } catch (error) { if (error.code !== 'ENOENT') throw error; } return result; }
 async function oracle(label) {
   const before = await liveHashes(), copy = join(fixture.root, `encrypted-collection-oracle-${randomUUID()}`);
   await mkdir(copy, { mode: 0o700 });
@@ -44,7 +43,7 @@ async function oracle(label) {
     const database = join(copy, 'collection.db');
     await copyFile(fixture.database, database); await chmod(database, 0o600);
     try { await copyFile(`${fixture.database}-wal`, `${database}-wal`); await chmod(`${database}-wal`, 0o600); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-    const report = JSON.parse(await runLoginVerifier(verifier, verifierDigest, ['database', database, join(workspace, 'database-key.v1'), '--profile-state'], { input: JSON.stringify({ passphrase }), env: fixture.environment, encoding: 'utf8', timeout: 60000, maxBuffer: 16 * 1024 * 1024 }));
+    const report = JSON.parse(await runLoginVerifier(verifier, verifierDigest, ['database', database, join(workspace, 'database-key.file.v1'), '--profile-state'], { input: JSON.stringify({}), env: fixture.environment, encoding: 'utf8', timeout: 60000, maxBuffer: 16 * 1024 * 1024 }));
     for (const key of ['verified', 'readOnly', 'encryptedPagesAuthenticated', 'originalProtectedKeyUsed', 'inputUnchanged', 'keyEnvelopeUnchanged', 'walRecordsUnchanged']) assert.equal(report[key], true, key);
     // This oracle reports the actual schema; this caller requires the current schema.
     assert.equal(report.schemaVersion, EXPECTED_SCHEMA_VERSION); assert.equal(report.plaintextDiskStaging, false); assert.equal(report.state.monitoring, 'stopped'); assert.equal(Object.keys(report.state.tables).length, EXPECTED_TABLE_COUNT);
@@ -114,8 +113,6 @@ function onlyCapabilityChanged(before, after, profile, capability) {
 }
 async function open(setup = false) {
   driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`)); await driver.start();
-  await waitFor(async () => driver.execute('const a=document.querySelector("#workspace-passphrase"),b=document.querySelector("#workspace-confirmation");return Boolean(a&&!a.disabled&&(!arguments[0]||b&&!b.disabled));', [setup]), 'native unlock fields');
-  await driver.type('#workspace-passphrase', passphrase); if (setup) await driver.type('#workspace-confirmation', passphrase); await driver.click('.unlock-form button[type=submit]');
   await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'unlocked collection workspace');
   assert.equal((await call('bootstrap')).schemaVersion, EXPECTED_SCHEMA_VERSION);
 }

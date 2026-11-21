@@ -70,7 +70,7 @@ Adopted November 7, 2026 (SRS Section 0.6, SC-016). The owner wants a working pr
 
 | Slice | Goal | Existing slices it covers | State |
 |---|---|---|---|
-| L-0 | First run without an app password: keychain by default | S-03c | New workspaces already use the keychain without a prompt (`workspace.rs` setup); moving an existing password workspace follows the launch |
+| L-0 | First run without an app password: keychain by default | S-03c | Done. SC-032 removed the app password: without a keychain, a private key file holds the key, and launch needs no input |
 | L-1 | Local logs with no sign-in: the pinned official `ccusage` binary, a Rust runner, the local usage store, consent, and This device views | S-09, S-10, S-11, part of S-05 | L-1a to L-1e and L-1g1 to L-1g3 done. L-1f is next. L-1g4 waits for the owner. See the [checklist](#build-checklist) |
 | L-2 | CLI with `openusage status`, `statusline` and `report` | S-14 | Done |
 | L-3 | Sharing: Wrapped summary, heatmap PNG and SVG, a README badge, and personal records | S-19 | Done |
@@ -95,7 +95,7 @@ Updated November 15, 2026. Each completed item has one local commit and scoped e
 **L-0 First run**
 
 - [x] New workspaces use the OS key store with no app password.
-- [ ] Move an existing password workspace to the key store. This follows the launch.
+- [x] Without a key store, a private key file holds the key, and launch creates the workspace with no input (SC-032). An old password workspace no longer opens, so no move is needed.
 
 **L-1 Local logs**
 
@@ -106,7 +106,7 @@ Updated November 15, 2026. Each completed item has one local commit and scoped e
 - [x] L-1a: pin, provision, run and parse `ccusage` (OU-LOG-005 to OU-LOG-007).
 - [x] L-1b: store totals and differences at schema 10 (OU-LOG-003, OU-LOG-010 to OU-LOG-013).
 - [x] L-1c: scan service. Detect known folders by existence only, keep each run to the consented tools, scan after consent and then on a schedule, one run at a time, and keep a failure inside local logs (OU-LOG-001, OU-LOG-006, OU-LOG-008, OU-DUP-008, OU-NFR-021; AT-70 to AT-72).
-- [x] L-1d: the first-launch consent screen and the Settings selection (OU-LOG-001, OU-LOG-002; part of AT-72).
+- [x] L-1d: the first-launch consent screen and the Settings selection (OU-LOG-001, OU-LOG-002; part of AT-72). Since SC-032, launch grants every detected tool with no screen.
 - [x] L-1e: the This device scope in Usage, with 7, 30 and 90 days or a year, grouped by day, week or month, a breakdown by token type and model, and the difference in the detail panel, so first launch reaches local history with no sign-in (OU-LOG-011, OU-LOG-016, OU-LOG-017, OU-UI-025; AT-91, AT-93).
 - [ ] L-1f: the other 16 tools that the pinned `ccusage` reads, with detection, isolated runs, strict parsing, and synthetic fixtures (AT-65). The [source review](reviews/2026-11-08-l1f-source-research.md) locates the exact pinned source through read-only web requests. Source inspection needs no archive download. The review also identifies count, cost, session, and folder-isolation gaps that must pass the listed acceptance criteria before this item is complete.
 - [x] L-1f0: require calculated API-price estimates for every report (OU-LOG-006, OU-LOG-013, OU-LOG-014). Stored charges no longer break a scan or replace its estimate. The pinned-binary regression, full Rust checks, and native consent journey passed with synthetic logs. The [tool comparison](reviews/2026-11-08-usage-tracking-strategy.md) explains this choice. The other 16 tools still need L-1f.

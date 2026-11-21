@@ -14,7 +14,6 @@ const repository = resolve(process.env.OPENUSAGE_NATIVE_SOURCE_ROOT ?? join(dirn
 const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY ?? join(repository, 'target/debug/openusage-desktop'));
 const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE ?? join(tmpdir(), `openusage-visual-evidence-${randomUUID()}`));
 const expectedFont = process.env.OPENUSAGE_VISUAL_FONT;
-const passphrase = 'OpenUsage synthetic visual passphrase 2026';
 const evidence = {
   requirement: 'NATIVE-VISUAL-001', startedAt: new Date().toISOString(), result: 'failed',
   scope: 'Actual native WebKit rendering with synthetic local data and a private Secret Service. Text enlargement uses test-side CSS font sizes. It is not operating-system zoom, provider acceptance, or release qualification.',
@@ -259,9 +258,7 @@ try {
   fixture = await createFixture('visual-os');
   await startSecretService(fixture);
   await openApp();
-  await bootstrap('setup_required', 'os_store');
-  await captureState('setup-os', '.startup-panel');
-  await driver.click('.startup-content .primary-button');
+  // Launch creates the workspace with no input (SC-032).
   await heading('Overview');
   await bootstrap('ready', 'os_store');
   await driver.navigate('settings');
@@ -299,31 +296,13 @@ try {
 
   fixture = await createFixture('visual-fallback');
   await openApp();
-  await bootstrap('setup_required', 'passphrase_required');
-  await captureState('setup-fallback', '.unlock-form', true);
-  await driver.type('#workspace-passphrase', passphrase);
-  await driver.type('#workspace-confirmation', 'A different synthetic workspace passphrase');
-  await driver.click('.unlock-form button[type="submit"]');
-  await validation('workspace-confirmation', 'workspace-passphrase', 'workspace-error', 'workspace-passphrase-mismatch');
-  await replaceValue('#workspace-passphrase', 'é'.repeat(600));
-  await replaceValue('#workspace-confirmation', 'é'.repeat(600));
-  assert.equal(await driver.execute('return document.querySelector("#workspace-passphrase").value.length;'), 600, 'The native Unicode text must reach the field.');
-  await driver.click('.unlock-form button[type="submit"]');
-  await validation('workspace-passphrase', 'workspace-confirmation', 'workspace-error', 'workspace-server-passphrase-validation');
-  assert.match(evidence.validationChecks.at(-1).message, /shorter app password/);
-  await driver.type('#workspace-passphrase', passphrase);
-  await driver.type('#workspace-confirmation', passphrase);
-  await driver.click('.unlock-form button[type="submit"]');
   await heading('Overview');
-  await bootstrap('ready', 'passphrase');
+  await bootstrap('ready', 'key_file');
   await closeApp();
   await openApp();
-  await bootstrap('locked', 'passphrase');
-  await heading('Welcome back');
-  await captureState('locked-fallback', '.unlock-form');
-  await driver.type('#workspace-passphrase', passphrase);
-  await driver.click('.unlock-form button[type="submit"]');
   await heading('Overview');
+  await bootstrap('ready', 'key_file');
+  assert.equal(await driver.execute('return document.querySelectorAll("input[type=password]").length;'), 0);
   await driver.navigate('settings');
   await captureState('ready-fallback', '.time-settings');
   await disposeFixture();

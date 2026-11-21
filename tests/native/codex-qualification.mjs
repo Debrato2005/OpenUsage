@@ -67,16 +67,10 @@ async function key(value) {
 async function open(setup) {
   driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`));
   await driver.start();
-  await waitFor(() => driver.execute('const a=document.querySelector("#workspace-passphrase"),b=document.querySelector("#workspace-confirmation");return Boolean(a&&!a.disabled&&(!arguments[0]||b&&!b.disabled));', [setup]), 'password fields');
-  if (setup) {
-    assert.deepEqual((await call('load_local_logs')).tools, [{ tool: 'codex', detected: true, granted: false }]);
-    await waitFor(() => driver.execute('return document.querySelectorAll(".local-log-choice .local-log-tool").length===1;'), 'Codex consent choice');
-    assert.deepEqual(await driver.execute('return [...document.querySelectorAll(".local-log-choice .local-log-tool")].map(n=>n.textContent.trim());'), ['Codex']);
-  } else assert.equal(await driver.execute('return document.querySelectorAll(".local-log-choice").length;'), 0);
-  await driver.type('#workspace-passphrase', password);
-  if (setup) await driver.type('#workspace-confirmation', password);
-  await key('\uE007');
   await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'ready workspace');
+  // Launch grants every detected tool with no screen (SC-032).
+  if (setup) await waitFor(async () => JSON.stringify((await call('load_local_logs')).tools) === JSON.stringify([{ tool: 'codex', detected: true, granted: true }]), 'Codex granted at launch');
+  assert.equal(await driver.execute('return document.querySelector(".local-log-dialog")===null;'), true);
   assert.equal((await call('bootstrap')).schemaVersion, EXPECTED_SCHEMA_VERSION);
 }
 async function close() {
@@ -165,8 +159,8 @@ async function oracle(label, mode = 'database', path = fixture.database) {
       try { await copyFile(`${path}-wal`, `${input}-wal`); await chmod(`${input}-wal`, 0o600); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }
     }
-    const raw = await runLoginVerifier(verifier, verifierDigest, [mode, input, join(dirname(fixture.database), 'database-key.v1'), '--profile-state'], {
-      input: JSON.stringify({ passphrase: password, backupPassword }), encoding: 'utf8', env: fixture.environment, timeout: 30000, maxBuffer: 8 * 1024 * 1024,
+    const raw = await runLoginVerifier(verifier, verifierDigest, [mode, input, join(dirname(fixture.database), 'database-key.file.v1'), '--profile-state'], {
+      input: JSON.stringify({ backupPassword }), encoding: 'utf8', env: fixture.environment, timeout: 30000, maxBuffer: 8 * 1024 * 1024,
     });
     const report = JSON.parse(execFileSync('/usr/bin/python3', ['-c', 'import json,sys;print(json.dumps(json.load(sys.stdin,parse_int=str)))'], {
       input: raw, encoding: 'utf8', timeout: 10000, maxBuffer: 8 * 1024 * 1024, env: fixture.environment,

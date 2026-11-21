@@ -14,7 +14,6 @@ const repository = resolve(process.env.OPENUSAGE_NATIVE_SOURCE_ROOT ?? join(harn
 const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY ?? join(repository, 'target/debug/openusage-desktop'));
 const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE ?? join(tmpdir(), `openusage-login-timeout-${randomUUID()}`));
 const fixtureDigest = '25476e3759cbdc1cc74bcd9e46f4a01d1d85ea8ccc34425ddb45a38df27b9859';
-const password = 'OpenUsage synthetic native timeout workspace 2026';
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
 const monotonic = () => Number(process.hrtime.bigint()) / 1e9;
 const evidence = { requirement: 'NATIVE-DEVICE-LOGIN-TIMEOUT-001', result: 'failed', startedAt: new Date().toISOString(), scope: 'Actual 900-second native application wait limit with the existing reviewed synthetic pending-login provider. No real OAuth, browser opening, network operation, existing credential home, provider-code expiry, verified identity, accepted history, monitoring, release-performance or cross-platform qualification.', screenshots: [], views: [], heartbeats: [] };
@@ -30,7 +29,7 @@ async function observations() {
 }
 async function liveHashes() {
   const result = {};
-  for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.v1')]) {
+  for (const path of [fixture.database, `${fixture.database}-wal`, join(workspace, 'database-key.file.v1')]) {
     try { result[path] = await hash(path); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
   return result;
@@ -123,8 +122,6 @@ try {
   await copyFile(join(harness, 'fixtures/synthetic-login-provider.py'), executable); await chmod(executable, 0o700); assert.equal(await hash(executable), fixtureDigest);
   await writeFile(join(fixture.root, 'synthetic-login-provider-config.json'), JSON.stringify({ defaultMode: 'pending' }) + '\n', { mode: 0o600 });
   driver = new NativeDriver(application, fixture.environment, join(output, 'driver.log')); await driver.start();
-  await waitFor(async () => driver.execute('return ["#workspace-passphrase","#workspace-confirmation"].every(selector=>{const field=document.querySelector(selector);return Boolean(field&&!field.disabled);});'), 'enabled setup fields');
-  await driver.type('#workspace-passphrase', password); await driver.type('#workspace-confirmation', password); await driver.click('.unlock-form button[type=submit]');
   first = await create('Synthetic timeout profile'); other = await create('Other preserved profile'); archived = await create('Archived preserved profile');
   await driver.openProfileOptions(archived.id); await driver.archiveProfile(archived.id); await waitFor(async () => (await profiles()).find(profile => profile.id === archived.id)?.archived, 'archived preserved profile');
   const home = join(workspace, 'profiles', first.id), otherHome = join(workspace, 'profiles', other.id), archivedHome = join(workspace, 'profiles', archived.id);

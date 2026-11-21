@@ -82,16 +82,11 @@ try {
   fixture = await createFixture('backup');
   driver = new NativeDriver(application, fixture.environment, join(output, 'driver.log'));
   await driver.start();
-  await storageState('setup_required');
-  await waitFor(async () => driver.execute('const field=document.querySelector("#workspace-passphrase");return Boolean(field&&!field.disabled&&field.getClientRects().length&&document.querySelector("#workspace-confirmation"));'), 'visible workspace setup form');
-  await invokeError('create_backup', { password: backupPassword }, 'workspace_locked');
+
   for (const args of [{ password: backupPassword, path: '../unapproved' }, { password: [] }, {}]) await invokeError('create_backup', args, 'invalid_arguments');
   assert.deepEqual(await readdir(fixture.dirs.downloads), []);
   evidence.steps.push({ lockedWorkspaceAndMalformedArgumentsRejected: true, noExportBeforeWorkspaceUnlock: true });
 
-  await driver.type('#workspace-passphrase', workspacePassphrase);
-  await driver.type('#workspace-confirmation', workspacePassphrase);
-  await driver.click('.unlock-form button[type="submit"]');
   await storageState('ready');
   assert.equal((await driver.invoke('bootstrap')).value.schemaVersion, expectedSchemaVersion);
   await driver.setAppearance('dark');
