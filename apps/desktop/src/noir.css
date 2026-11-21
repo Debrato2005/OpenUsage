@@ -53,15 +53,15 @@ body::after { content: ''; position: fixed; inset: -50%; z-index: 40; pointer-ev
 /* Account tints for charts: a validated categorical order for each theme (dataviz checker, adjacent pairs).
    --pastel is the matte card behind the account: dusty on parchment, dark and muted at night. */
 [data-tint='0'] { --tint: #9a6c22; --pastel: #e3d3b4; } [data-tint='1'] { --tint: #2f66a3; --pastel: #cfd8e2; }
-[data-tint='2'] { --tint: #a8482a; --pastel: #e6c9c0; } [data-tint='3'] { --tint: #6457b8; --pastel: #d8d2e6; }
+[data-tint='2'] { --tint: #b85a22; --pastel: #e6c9c0; } [data-tint='3'] { --tint: #6457b8; --pastel: #d8d2e6; }
 [data-tint='4'] { --tint: #76761c; --pastel: #dcdcc4; } [data-tint='5'] { --tint: #9a4672; --pastel: #e4ccd8; }
 :root[data-theme='dark'] [data-tint='0'] { --tint: #b8893f; --pastel: #3a2f20; } :root[data-theme='dark'] [data-tint='1'] { --tint: #4d86c4; --pastel: #1f2935; }
-:root[data-theme='dark'] [data-tint='2'] { --tint: #c0603f; --pastel: #3d1d1e; } :root[data-theme='dark'] [data-tint='3'] { --tint: #8478d0; --pastel: #2a2740; }
+:root[data-theme='dark'] [data-tint='2'] { --tint: #cc6a3a; --pastel: #3d1d1e; } :root[data-theme='dark'] [data-tint='3'] { --tint: #8478d0; --pastel: #2a2740; }
 :root[data-theme='dark'] [data-tint='4'] { --tint: #9a9a3a; --pastel: #2d2e22; } :root[data-theme='dark'] [data-tint='5'] { --tint: #b0688a; --pastel: #382130; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='0'] { --tint: #b8893f; --pastel: #3a2f20; }
   :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='1'] { --tint: #4d86c4; --pastel: #1f2935; }
-  :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='2'] { --tint: #c0603f; --pastel: #3d1d1e; }
+  :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='2'] { --tint: #cc6a3a; --pastel: #3d1d1e; }
   :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='3'] { --tint: #8478d0; --pastel: #2a2740; }
   :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='4'] { --tint: #9a9a3a; --pastel: #2d2e22; }
   :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='5'] { --tint: #b0688a; --pastel: #382130; }

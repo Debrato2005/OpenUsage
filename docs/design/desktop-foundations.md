@@ -23,7 +23,8 @@ On November 13, 2026 the owner asked for the S-03d layout in a gritty, dark, mat
 - **Dark** is near-black (`#0b0b0c`) with bone text (`#ece6da`). **Light** is parchment (`#e8e2d6`) with ink text. Light, Dark and System stay available (OU-UI-007).
 - **Matte.** Surfaces are solid. There is no glass, blur, glow, shine or gradient fill. Film grain and a soft vignette give the grit and never take pointer events. Forced colours remove both.
 - **Account cards** keep the stacked colour-block shape. At night each card is a dark muted colour (umber, steel, oxblood, dusk, olive ash, plum) with bone ink. On parchment the cards are dusty pastels with near-black ink.
-- **Chart tints** are six muted hues. Dark: `#b8893f`, `#4d86c4`, `#c0603f`, `#8478d0`, `#9a9a3a`, `#b0688a`. Light: `#9a6c22`, `#2f66a3`, `#a8482a`, `#6457b8`, `#76761c`, `#9a4672`. Both pass every dataviz check against their surfaces.
+- **Chart tints** are six muted hues. Dark: `#b8893f`, `#4d86c4`, `#cc6a3a`, `#8478d0`, `#9a9a3a`, `#b0688a`. Light: `#9a6c22`, `#2f66a3`, `#b85a22`, `#6457b8`, `#76761c`, `#9a4672`. Adjacent pairs pass every dataviz check against their surfaces.
+- **Tool colors** follow the brands: Claude Code uses the orange slot and Codex uses the blue slot (November 21, 2026). `crates/openusage-locallogs/sources/tools.json` assigns each tool its slot.
 - **Colour** carries identity or state only. Red marks a low quota and amber marks a warning. Green is not used. The heatmap uses one ramp: ink on parchment and bone at night.
 
 ## Overview and the detail panel

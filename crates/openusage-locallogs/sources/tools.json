@@ -2,7 +2,7 @@
   "claude": {
     "name": "Claude Code",
     "order": 0,
-    "tint": 1,
+    "tint": 2,
     "enabled": true,
     "folderVariable": "CLAUDE_CONFIG_DIR",
     "roots": [
@@ -26,7 +26,7 @@
     "name": "Codex",
     "providerConnection": "codex",
     "order": 1,
-    "tint": 2,
+    "tint": 1,
     "enabled": true,
     "folderVariable": "CODEX_HOME",
     "roots": [
