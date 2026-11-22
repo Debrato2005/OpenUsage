@@ -11,10 +11,7 @@ export async function closeDetail(page: Page) {
 // Selects one account in the Overview chips; its card is marked selected and the charts follow it.
 export async function openAccount(page: Page, profileId: string) {
   await closeDetail(page);
-  // The chips live in Account activity, which shows only when an account has saved activity.
-  // Without it, the only account is already the selected one.
-  const chip = page.locator(`[data-overview-hero] [data-activity-account="${profileId}"]`);
-  if (await chip.count()) await chip.click();
+  await page.locator(`[data-overview-hero] [data-activity-account="${profileId}"]`).click();
   await expect(page.locator(`[data-overview-account-card="${profileId}"][data-selected]`)).toBeVisible();
 }
 

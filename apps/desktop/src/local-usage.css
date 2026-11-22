@@ -57,3 +57,40 @@
 @media (prefers-reduced-motion: reduce) {
   .viz-grow { animation: none; }
 }
+
+/* Daily chart toolbar: tool chips that turn a tool off and on, and the Tokens or Share values. */
+.local-bars { container-type: inline-size; }
+.local-bars-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; min-width: 0; }
+.local-chip { white-space: nowrap; display: inline-flex; align-items: center; gap: .375rem; min-height: 1.75rem; height: 1.75rem; padding: 0 .5rem; border: 1px solid var(--control-border); border-radius: 0; background: transparent; color: var(--text-strong); font: inherit; font-size: .8125rem; cursor: pointer; }
+.local-chip i { width: .625rem; height: .625rem; border-radius: 3px; background: var(--tint); }
+.local-chip[aria-pressed='false'] { color: var(--muted); border-style: dashed; }
+.local-chip[aria-pressed='false'] i { background: transparent; box-shadow: inset 0 0 0 1.5px var(--tint); }
+.local-chip:disabled { cursor: default; }
+.local-chip:hover:not(:disabled) { background: var(--hover); }
+.local-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* Ranked legend: to the right of a wide chart, below a narrow one. */
+.local-bars-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem 1.5rem; align-items: start; }
+@container (min-width: 820px) { .local-bars-body { grid-template-columns: minmax(0, 1fr) 15rem; } }
+.local-rank { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; font-size: .8125rem; }
+.local-rank li { display: grid; grid-template-columns: 1.25rem minmax(max-content, 1fr) auto; align-items: center; gap: .5rem; min-height: 2.25rem; padding: .25rem 0; border-top: 1px solid var(--line); }
+.local-rank li:first-child { border-top: 0; }
+.local-rank li[data-off] { color: var(--muted); }
+.local-rank-index { color: var(--muted); font-variant-numeric: tabular-nums; }
+.local-rank-name { display: inline-flex; align-items: center; gap: .375rem; min-width: 0; color: var(--text-strong); overflow-wrap: anywhere; }
+.local-rank-name i { width: .625rem; height: .625rem; flex: none; border-radius: 3px; background: var(--tint); }
+.local-rank li[data-off] .local-rank-name i { background: transparent; box-shadow: inset 0 0 0 1.5px var(--tint); }
+.local-rank .local-chip { justify-self: start; max-width: 100%; }
+.local-rank-value { display: inline-flex; align-items: baseline; min-height: 0; gap: .5rem; padding: .125rem .25rem; border: 0; border-radius: .25rem; background: none; color: var(--text-strong); font: inherit; cursor: pointer; }
+.local-rank-value b { font-weight: 600; }
+.local-rank-value span { min-width: 3.25rem; color: var(--muted); text-align: end; }
+.local-rank-value:hover { background: var(--hover); }
+.local-rank-value:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.local-report { display: grid; gap: 1rem; min-width: 0; }
+
+/* Card ink on Usage follows the theme like the Overview cards. These are the noir.css values. */
+.local-usage { --ink: #141414; --ink-2: rgb(20 20 20 / .64); --warn-ink: #7a4500; }
+:root[data-theme='dark'] .local-usage { --ink: #ece6da; --ink-2: rgb(236 230 218 / .74); --warn-ink: #e8b45a; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']):not([data-theme='dark']) .local-usage { --ink: #ece6da; --ink-2: rgb(236 230 218 / .74); --warn-ink: #e8b45a; }
+}

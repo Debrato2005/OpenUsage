@@ -21,7 +21,14 @@ import { allTools, localLogToolNames, localLogToolTints, providerConnectionFor, 
 import type { LocalUsageDays } from './contracts';
 import { ShareButton } from './share';
 import { StatStrip } from './overview-strip';
-import { UsageMix } from './usage-mix';
+import { ReportBar } from './report/report-bar';
+import { DotNumber } from './report/dot-number';
+import { UnitMatrix } from './report/unit-matrix';
+import { TokenTypes } from './report/token-types';
+import { Rhythm } from './report/rhythm';
+import { YearHeatmap } from './report/year-heatmap';
+import { Monthly } from './report/monthly';
+import { UsageTables } from './report/usage-tables';
 import { HighlightProvider, Segmented, TipRow, TipTitle, TooltipProvider, useTooltip } from './viz';
 
 type Props = { profiles: ProfileRecord[]; revision: number; onAccounts: () => void; onAccountAction?: (action: AccountAction) => void; connections?: LocalLogsView['connections']; busy?: boolean; active?: boolean; refreshingProfileIds?: string[]; refreshWaitSeconds?: Record<string, number>; expectedProfiles?: number; notices?: ReactNode; onDeviceUsage?: () => void };
@@ -212,13 +219,12 @@ function AccountCard({ profile, slot, outOfScope, reading, plan, busy, active, r
       <QuotaWindow value={limit.primary} role="Primary window" observedAtUtc={quota!.observedAtUtc} /><QuotaWindow value={limit.secondary} role="Secondary window" observedAtUtc={quota!.observedAtUtc} />
     </div> : !(pending && !quota) && <div className="overview-quota-empty"><h4>{needsSignIn ? 'Connect to view usage' : quota ? 'No quota windows reported' : 'No saved quota yet'}</h4></div>}
     {reading?.quotaFailed && <p className="overview-error">Saved quotas could not be loaded. Try Refresh.</p>}
-    {/* With no saved activity reading, the card shows no activity stats. A null field inside a reading still shows Not available. */}
-    {(activity || pending || reading?.activityFailed) && <div className="overview-stats" role="group" aria-label={`${profile.label} activity summary`}>
+    <div className="overview-stats" role="group" aria-label={`${profile.label} activity summary`}>
       {stat('lifetime', 'Lifetime', pending && !activity ? 'Loading…' : <CompactCount value={summary?.lifetimeTokens ?? null} />, countDetails(summary?.lifetimeTokens), { 'data-overview-lifetime': '', 'data-exact-value': summary?.lifetimeTokens ?? undefined })}
       {stat('peak', 'Peak day', <CompactCount value={summary?.peakDailyTokens ?? null} />, countDetails(summary?.peakDailyTokens), { 'data-exact-value': summary?.peakDailyTokens ?? undefined })}
       {stat('streak', 'Streak', streak(summary?.currentStreakDays), <><dt>Current streak</dt><dd>{streak(summary?.currentStreakDays)}</dd><dt>Longest streak</dt><dd>{streak(summary?.longestStreakDays)}</dd>{provenance}</>)}
       {stat('task', 'Longest task', taskDuration(summary?.longestRunningTurnSec), <><dt>Longest task</dt><dd>{taskDuration(summary?.longestRunningTurnSec)}</dd>{provenance}</>)}
-    </div>}
+    </div>
     {reading?.activityFailed && <p className="overview-error" role="alert">Saved activity could not be loaded. Try Refresh.</p>}
     <footer className="overview-card-foot">
       <Button variant={needsSignIn ? 'default' : 'ghost'} className={needsSignIn ? 'overview-card-signin' : 'overview-card-action'} disabled={busy || refreshing || (!needsSignIn && wait > 0)} aria-busy={refreshing} data-overview-refresh={needsSignIn ? undefined : profile.id} onClick={() => act({ kind: needsSignIn ? 'signin' : 'refresh', profileId: profile.id })}>{!needsSignIn && <RefreshIcon />}{refreshing ? 'Refreshing…' : needsSignIn ? profile.connectionState === 'unauthorized' ? 'Reconnect' : 'Sign in' : wait > 0 ? `Refresh in ${wait}s` : 'Refresh'}</Button>
@@ -231,6 +237,11 @@ function AccountCard({ profile, slot, outOfScope, reading, plan, busy, active, r
 // Colour means tool: an account card takes the tint of the tool that its provider connection gates.
 const accountTool = allTools.find(tool => providerConnectionFor(tool) === 'codex') ?? null;
 const accountSlot = accountTool ? localLogToolTints[accountTool] : 0;
+const twoDigits = (index: number) => String(index + 1).padStart(2, '0');
+// A small Folio eyebrow above a report heading: the section number and its name.
+function Eyebrow({ number, name, id }: { number: string; name: string; id?: string | undefined }) {
+  return <p id={id} className="report-eyebrow" aria-hidden="true"><span>{number}</span> — {name}</p>;
+}
 const dayBefore = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
 
 export function Overview(props: Props) {
@@ -305,11 +316,24 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   const tool = toolChoice && savedTools.includes(toolChoice) ? toolChoice : null;
   const usedView = localView && scopeView(localView, tool);
   const showUsed = !!localView && !(localView.available && localView.tools.length === 0 && localView.scopes.length < 2);
-  const hasActivity = activeProfiles.some(profile => readings[profile.id]?.activity);
+  const usedTotal = usedView?.available && usedView.tools.length > 0 ? usedView.tools.reduce((sum, t) => sum + BigInt(t.totalTokens), 0n) : null;
+  const showSummary = activeProfiles.length > 0 || (!!localView?.available && localView.tools.length > 0);
+  const showReport = showUsed && !!usedView?.available;
+  // The report numbers only the sections that show, in the order of the spec table.
+  const sections = ([
+    showSummary && ['report-summary', 'Summary'], activeProfiles.length > 0 && ['report-limits', 'Limits'], showUsed && usedView && ['report-daily', 'Daily'],
+    showReport && ['report-token-types', 'Token types'], showReport && ['report-rhythm', 'Rhythm'], showReport && ['report-year', 'Year'],
+    showReport && ['report-months', 'Months'], showReport && ['report-models', 'Models'], activeProfiles.length > 0 && ['report-activity', 'Account activity'],
+  ].filter(Boolean) as [string, string][]).map(([id, name]) => ({ id, name }));
+  const at = (id: string) => twoDigits(sections.findIndex(section => section.id === id));
+  const eyebrow = (id: string, labelId?: string) => <Eyebrow id={labelId} number={at(id)} name={sections.find(section => section.id === id)?.name ?? ''} />;
+  const reportSection = (id: string, heading: string, children: ReactNode) => <section id={id} className="report-section" aria-labelledby={`${id}-heading`} data-report-section={id}>
+    {eyebrow(id)}<div className="overview-section-heading"><h2 id={`${id}-heading`}>{heading}</h2></div>{children}
+  </section>;
   const rangeName = period.periodDays === 365 ? 'Last year' : `Last ${period.periodDays} days`;
   return <section className="overview-dashboard" aria-label="Usage overview" data-overview data-overview-profile={profileId ?? undefined} aria-busy={pending}>
     {notices}
-    <header className="overview-header" data-overview-header>
+    <ReportBar sections={sections}>
       <div className="overview-header-scope">
         <Segmented label="Period" value={period.periodDays} options={periods} onChange={days => period.setPeriodDays(days)} />
         {savedTools.length > 0 && <Segmented label="Tool" value={tool ?? 'all'} options={[['all', 'All tools'], ...savedTools.map(t => [t, <><i data-tint={localLogToolTints[t]} aria-hidden="true" />{localLogToolNames[t]}</>] as const)]} onChange={value => setToolChoice(value === 'all' ? null : value)} />}
@@ -319,13 +343,20 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
         {localView?.available && localView.tools.length > 0 && <ShareButton />}
         <LeaderboardRankAccess disabled={busy || !active} />
       </div>
-    </header>
-    {(activeProfiles.length > 0 || (localView?.available && localView.tools.length > 0)) && <StatStrip view={usedView} previous={previousView && scopeView(previousView, tool)} periodName={periodName} profiles={activeProfiles} quotas={loadedQuotas} />}
+    </ReportBar>
+    {showSummary && <section id="report-summary" className="report-section report-summary" aria-labelledby="report-summary-heading" data-report-section="report-summary" data-report-hero={showReport || undefined}>
+      <h2 id="report-summary-heading" className="report-eyebrow"><span>{at('report-summary')}</span> — Summary</h2>
+      <div className="report-hero">
+        {showReport && <div className="report-hero-dot"><DotNumber value={usedTotal} view={usedView} label={`tokens in the last ${periodName}`} /></div>}
+        {showReport && usedView && <div className="report-hero-matrix"><UnitMatrix view={usedView} /></div>}
+        <div className="report-hero-strip"><StatStrip view={usedView} previous={previousView && scopeView(previousView, tool)} periodName={periodName} profiles={activeProfiles} quotas={loadedQuotas} /></div>
+      </div>
+    </section>}
     {activeProfiles.length === 0 ? expectedProfiles > 0 ? <p className="overview-meta overview-loading" role="status">Loading accounts…</p> : <section className="overview-welcome" aria-labelledby="overview-welcome-heading" data-overview-welcome>
       <span className="overview-welcome-mark" aria-hidden="true"><GaugeIcon /></span>
       <div className="overview-quota-empty"><h2 id="overview-welcome-heading">No accounts</h2><Button disabled={busy} onClick={accountAction} data-overview-add-account data-connection-suggestion={suggestion?.connection}>{suggestion ? <ArrowIcon /> : <PlusIcon />}{connectionLabel ?? 'Add OpenAI account'}</Button></div>
-    </section> : <section className="overview-accounts" aria-labelledby="overview-accounts-heading" data-overview-accounts-table>
-      <div className="overview-section-heading"><h2 id="overview-accounts-heading">Left on your accounts</h2>
+    </section> : <section id="report-limits" className="overview-accounts report-section" aria-labelledby="overview-accounts-heading" data-overview-accounts-table data-report-section="report-limits">
+      {eyebrow('report-limits')}<div className="overview-section-heading"><h2 id="overview-accounts-heading">Left on your accounts</h2>
         <span className="overview-legend" aria-hidden="true"><span><i className="overview-legend-fill" />Left</span><span><i className="overview-legend-tick" />Even pace</span></span>
         {activeProfiles.length > 2 && <div className="overview-accounts-tools" role="search" aria-label="Find accounts">
           <label className="overview-search"><SearchIcon /><span className="sr-only">Search accounts</span><input type="search" placeholder="Search accounts" autoComplete="off" value={query} onChange={event => setQuery(event.target.value)} /></label>
@@ -336,10 +367,19 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
         <AccountCard profile={profile} slot={accountSlot} outOfScope={tool !== null && tool !== accountTool} reading={readings[profile.id]} plan={planFor(profile.id)} busy={busy} active={active} refreshing={refreshingProfileIds.includes(profile.id)} wait={refreshWaitSeconds[profile.id] ?? 0} selected={scope === profile.id} act={act} />
       </div>)}</div> : <div className="overview-no-match"><p role="status">No accounts match.</p><Button variant="outline" onClick={() => { setQuery(''); setAccountFilter('all'); }}>Clear filters</Button></div>}
     </section>}
-    {showUsed && usedView && <LocalUsed view={usedView} range={rangeName} onOpen={onDeviceUsage} />}
-    {showUsed && usedView?.available && usedView.dated && <UsageMix view={usedView} />}
-    {hasActivity && <section className="overview-activity" aria-labelledby="overview-activity-heading" data-overview-account-activity>
-      <div className="overview-section-heading"><h2 id="overview-activity-heading">Account activity</h2></div>
+    {showUsed && usedView && <section id="report-daily" className="report-section" aria-labelledby="report-daily-eyebrow" data-report-section="report-daily">
+      {/* The eyebrow names this section, so only LocalUsed carries the name Used on this device. */}
+      {eyebrow('report-daily', 'report-daily-eyebrow')}<LocalUsed view={usedView} range={rangeName} onOpen={onDeviceUsage} />
+    </section>}
+    {showReport && usedView && <>
+      {reportSection('report-token-types', 'Tokens by type', <TokenTypes view={usedView} />)}
+      {reportSection('report-rhythm', 'Tokens by weekday', <Rhythm view={usedView} active={active} days={localDays} tool={tool} />)}
+      {reportSection('report-year', 'The last year', <YearHeatmap active={active} tool={tool} />)}
+      {reportSection('report-months', 'Tokens per month', <Monthly active={active} tool={tool} />)}
+      {reportSection('report-models', 'Models, projects and sessions', <UsageTables view={usedView} />)}
+    </>}
+    {activeProfiles.length > 0 && <section id="report-activity" className="overview-activity report-section" aria-labelledby="overview-activity-heading" data-overview-account-activity data-report-section="report-activity">
+      {eyebrow('report-activity')}<div className="overview-section-heading"><h2 id="overview-activity-heading">Account activity</h2></div>
       <section className="overview-hero" aria-labelledby="overview-hero-heading" data-overview-hero>
         <div className="overview-hero-controls">
           <div className="overview-chips" role="group" aria-label="Accounts shown" data-activity-scope={period.view}>

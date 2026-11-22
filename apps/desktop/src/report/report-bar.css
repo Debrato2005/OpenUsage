@@ -1,0 +1,28 @@
+/* Report bar: Folio's top bar in matte noir. A solid strip with one hairline, no blur and no shadow. */
+.report-bar { position: sticky; top: 0; z-index: 15; display: grid; grid-template-columns: minmax(8rem, auto) minmax(0, 1fr) auto; grid-template-areas: 'current pager controls'; align-items: center; gap: .625rem 1.25rem;
+  margin-inline: -.25rem; padding: .625rem .25rem; border-bottom: 1px solid var(--line); background: var(--bg); }
+.report-bar-current { grid-area: current; display: flex; align-items: baseline; gap: .5rem; min-width: 0; margin: 0; color: var(--text-strong); font-family: var(--font-display); font-size: .9375rem; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; }
+.report-bar-number { color: var(--muted); font-variant-numeric: tabular-nums; }
+.report-pager { grid-area: pager; min-width: 0; }
+.report-pager ol { display: flex; flex-wrap: wrap; justify-content: center; gap: .25rem; margin: 0; padding: 0; list-style: none; }
+.report-pager-number { display: inline-grid; place-items: center; width: 2rem; height: 2rem; min-height: 0; padding: 0; border: 1px solid transparent; border-radius: 50%; background: transparent; color: var(--muted); font: 600 .75rem/1 var(--font-ui); font-variant-numeric: tabular-nums; cursor: pointer; }
+.report-pager-number:hover { border-color: var(--line); color: var(--text-strong); }
+.report-pager-number:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+/* The current section is a filled circle: bone on noir, ink on parchment. */
+.report-pager-number[aria-current='true'] { border-color: var(--text-strong); background: var(--text-strong); color: var(--bg); }
+.report-bar-controls { grid-area: controls; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .625rem; min-width: 0; }
+.report-bar-controls > * { min-width: 0; }
+
+/* Narrower pages put the controls first and the section line under them. */
+@container (max-width: 1100px) {
+  .report-bar { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'controls controls' 'current pager'; }
+  .report-bar-controls { justify-content: space-between; }
+  .report-pager ol { justify-content: flex-start; }
+}
+@container (max-width: 760px) {
+  .report-bar { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'controls' 'pager'; }
+  .report-bar-current { display: none; }
+}
+@container (max-width: 400px) {
+  .report-pager-number { width: 1.875rem; height: 1.875rem; }
+}

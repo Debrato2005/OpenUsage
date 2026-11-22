@@ -52,6 +52,25 @@
 .overview-header .leaderboard-actions { margin: 0; }
 .overview-header .overview-fixture-label { margin-right: .25rem; }
 
+/* Report: numbered sections under the sticky report bar. A jump lands each heading just under the bar. */
+.report-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-width: 0; scroll-margin-top: calc(var(--report-bar-height, 4.5rem) + .75rem); }
+.report-section + .report-section { padding-top: 1.5rem; border-top: 1px solid var(--line); }
+.report-eyebrow { margin: 0; color: var(--muted); font-family: var(--font-ui); font-size: .75rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.report-eyebrow > span { color: var(--text-strong); font-variant-numeric: tabular-nums; }
+h2.report-eyebrow { font-size: .75rem; letter-spacing: .08em; }
+.report-section > .overview-section-heading { margin-bottom: 0; }
+.report-section :is(h2, h3)[tabindex='-1']:focus { outline: none; }
+.report-section :is(h2, h3)[tabindex='-1']:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+/* Folio hero: the dot number left and the unit matrix right, then the eight stat cells at full width. */
+.report-hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem 2rem; min-width: 0; }
+.report-summary[data-report-hero] .report-hero { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); grid-template-areas: 'dot matrix' 'strip strip'; align-items: start; }
+.report-hero-dot { grid-area: dot; }
+.report-hero-matrix { grid-area: matrix; }
+.report-hero-strip { grid-area: strip; min-width: 0; }
+.report-hero-dot, .report-hero-matrix { display: grid; align-content: start; gap: 1.25rem; min-width: 0; container-type: inline-size; }
+.report-hero-matrix:empty { display: none; }
+.report-summary[data-report-hero] .report-hero:has(> .report-hero-matrix:empty) { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'dot' 'strip'; }
+
 /* Stat strip: four cells with hairline dividers. */
 .overview-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-block: 1px solid var(--line); }
 .overview-strip-cell { min-width: 0; border-left: 1px solid var(--line); }
@@ -232,6 +251,7 @@
 .overview-donut-values > div + div i { background: var(--line); }
 
 @container (max-width: 880px) {
+  .report-summary[data-report-hero] .report-hero { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'dot' 'matrix' 'strip'; }
   .overview-glance { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .overview-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .overview-strip-cell:nth-child(odd) { border-left: 0; }

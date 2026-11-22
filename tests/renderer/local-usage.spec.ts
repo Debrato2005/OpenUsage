@@ -52,6 +52,8 @@ async function open(page: Page, usage: Usage | Record<string, unknown>, scopes: 
 }
 const usageCalls = (page: Page) => page.evaluate(() => (window as unknown as FixtureWindow).usageCalls);
 const device = (page: Page) => page.locator('[data-local-usage]');
+// Models, Projects and Sessions share one section with a segmented control.
+const table = (page: Page, name: 'Models' | 'Projects' | 'Sessions') => device(page).getByRole('group', { name: 'Table', exact: true }).getByRole('button', { name, exact: true }).click();
 
 test('unsupported quota connection stays explicit in local token details', async ({ page }) => {
   await open(page, localUsage());
@@ -259,14 +261,17 @@ test('personal records open the detail panel with exact values', async ({ page }
 test('projects and sessions show exact counts, and a count that a tool does not report stays missing', async ({ page }) => {
   await open(page, localUsage());
   await navigate(page, 'usage');
+  await table(page, 'Projects');
   const projects = device(page).getByRole('region', { name: 'Projects', exact: true });
   await expect(projects.getByRole('row')).toHaveCount(3);
-  await expect(projects.getByRole('row', { name: /-home-dev-alpha/ })).toHaveText('-home-dev-alphaClaude Code13,400,000');
+  // The share column follows the exact count.
+  await expect(projects.getByRole('row', { name: /-home-dev-alpha/ })).toHaveText('-home-dev-alphaClaude Code13,400,000100.0%');
+  await table(page, 'Sessions');
   const sessions = device(page).getByRole('region', { name: 'Sessions', exact: true });
   await expect(sessions.getByRole('row')).toHaveCount(4);
   // Times show in the pinned zone. Codex has no project or start, and Claude Code has no reasoning count.
-  await expect(sessions.locator('[data-local-session="codex"]')).toHaveText('Nov 8, 9:30 AMCodexNot availableNot available1,250,00048,000');
-  await expect(sessions.locator('[data-local-session="claude"]').first()).toHaveText('Nov 7, 5:15 PMClaude Code-home-dev-alphaNov 7, 3:00 PM3,400,000Not available');
+  await expect(sessions.locator('[data-local-session="codex"]')).toHaveText('Nov 8, 9:30 AMCodexNot availableNot available1,250,00026.9%48,000$2.10');
+  await expect(sessions.locator('[data-local-session="claude"]').first()).toHaveText('Nov 7, 5:15 PMClaude Code-home-dev-alphaNov 7, 3:00 PM3,400,00073.1%Not available$5.12');
   expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
 });
 
@@ -315,9 +320,10 @@ test('undated totals and missing details stay outside date charts and share imag
   await expect(device(page).locator('[data-local-bars], [data-local-records], [data-share-open]')).toHaveCount(0);
   await expect(device(page).getByRole('group', { name: 'Dates', exact: true })).toHaveCount(0);
   await expect(device(page).getByRole('group', { name: 'Grouping', exact: true })).toHaveCount(0);
+  await expect(device(page).getByRole('row', { name: /^m / })).toContainText('Not availableNot available');
+  await table(page, 'Sessions');
   await expect(device(page).locator('[data-local-sessions] time')).toHaveCount(0);
   await expect(device(page).locator('[data-local-session]')).toContainText('Not available');
-  await expect(device(page).getByRole('row', { name: /^m / })).toContainText('Not availableNot available');
   await device(page).locator('[data-local-tool-total]').click();
   await expect(page.locator('[data-detail-panel][open]')).toContainText('InputNot available');
   await expect(page.locator('[data-detail-panel][open]')).toContainText('Total173');

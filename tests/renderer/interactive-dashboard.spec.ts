@@ -76,17 +76,21 @@ test('choosing one tool sets Tokens used to that tool\'s exact total', async ({ 
   await expect(page.locator(`[data-overview-account-card="${id}"]`)).toHaveAttribute('data-out-of-scope', 'true');
 });
 
-test('the waffle regroups by project and still counts 100 squares', async ({ page }) => {
+// The unit matrix replaced the model and project waffle. Each square keeps its identity when the matrix regroups.
+test('the unit matrix regroups by project and keeps every square', async ({ page }) => {
   await open(page);
-  const mix = page.locator('[data-usage-mix]');
-  await expect(mix.locator('[data-mix-square]')).toHaveCount(100);
-  await expect(mix.locator('[data-usage-mix-group="model:codex:gpt-5-codex"]')).toBeVisible();
-  await mix.getByRole('group', { name: 'Group by', exact: true }).getByRole('button', { name: 'Projects', exact: true }).click();
-  await expect(mix).toHaveAttribute('data-usage-mix', 'projects');
-  await expect(mix.locator('[data-usage-mix-group="model:codex:gpt-5-codex"]')).toHaveCount(0);
-  await expect(mix.locator('[data-usage-mix-group="project:claude:-home-dev-alpha"]')).toBeVisible();
-  await expect(mix.locator('[data-usage-mix-group="project:claude:"]')).toContainText('Claude Code, no project');
-  await expect(mix.locator('[data-mix-square]')).toHaveCount(100);
+  const matrix = page.locator('[data-unit-matrix]');
+  const squares = matrix.locator('[data-unit-square]');
+  await expect(squares.first()).toBeAttached();
+  const count = await squares.count();
+  await matrix.getByRole('group', { name: 'Group by', exact: true }).getByRole('button', { name: 'Model', exact: true }).click();
+  await expect(matrix.locator('[data-unit-group="model:codex:gpt-5-codex"]')).toBeVisible();
+  await matrix.getByRole('group', { name: 'Group by', exact: true }).getByRole('button', { name: 'Project', exact: true }).click();
+  await expect(matrix).toHaveAttribute('data-unit-matrix', 'project');
+  await expect(matrix.locator('[data-unit-group="model:codex:gpt-5-codex"]')).toHaveCount(0);
+  await expect(matrix.locator('[data-unit-group="project:claude:-home-dev-alpha"]')).toBeVisible();
+  await expect(matrix.locator('[data-unit-group="project:claude:"]')).toContainText('Claude Code, no project');
+  await expect(squares).toHaveCount(count);
 });
 
 test('with reduced motion the stat strip shows the final value at once', async ({ page }) => {
@@ -112,8 +116,10 @@ test('the account card and its avatar use the tint of the Codex tool', async ({ 
 for (const theme of ['light', 'dark'] as const) {
   test(`the new Overview has no accessibility violations in ${theme} theme`, async ({ page }) => {
     await open(page, theme);
-    await expect(page.locator('[data-usage-mix]')).toBeVisible();
+    await expect(page.locator('[data-unit-matrix]')).toBeVisible();
     await expect(strip(page, 'left')).toContainText('75%');
+    // Axe checks the settled colours, so the unit matrix labels finish their fade first.
+    await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => null))));
     expect((await new AxeBuilder({ page }).include('[data-overview]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
   });
 }
@@ -121,7 +127,7 @@ for (const theme of ['light', 'dark'] as const) {
 test('the new Overview has no horizontal page scroll at 360 pixels', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await open(page);
-  await expect(page.locator('[data-usage-mix]')).toBeVisible();
+  await expect(page.locator('[data-unit-matrix]')).toBeVisible();
   const overflow = await page.evaluate(() => [...document.querySelectorAll('[data-overview] *')].filter(node => node.getBoundingClientRect().right > innerWidth + 1 && !node.parentElement!.closest('.sr-only')).map(node => `${node.tagName}.${node.className}`).slice(0, 10));
   expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1), JSON.stringify(overflow)).toBe(true);
 });

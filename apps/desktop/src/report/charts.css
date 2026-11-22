@@ -1,0 +1,73 @@
+/* Report charts: weekday rhythm, hour map, year calendar, monthly bars and the usage tables. Matte: hairlines and solid fills. */
+.charts-chart { display: grid; gap: .75rem; min-width: 0; padding: 1.25rem 1.375rem; border: 1px solid var(--line); border-radius: 1.25rem; background: var(--surface); }
+.charts-chart-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; min-width: 0; }
+.charts-chart-head h3 { margin: 0; font-family: var(--font-display); font-size: 1.125rem; font-weight: 600; letter-spacing: -.02em; }
+.charts-chart-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; color: var(--muted); font-size: .8125rem; }
+.charts-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.charts-rhythm { display: grid; gap: 1rem; min-width: 0; }
+
+/* One ramp: ink on parchment, bone at night. These are the heatmap colours of noir.css. */
+.charts-ramp { --ramp-zero: #ddd5c6; --ramp-missing: #b3a994; --ramp-1: #bfb5a2; --ramp-2: #8e8576; --ramp-3: #5c554b; --ramp-5: #1d1b18; }
+:root[data-theme='dark'] .charts-ramp { --ramp-zero: #1c1c1e; --ramp-missing: #4a4740; --ramp-1: #3b3832; --ramp-2: #6e695e; --ramp-3: #a7a092; --ramp-5: #ece6da; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .charts-ramp { --ramp-zero: #1c1c1e; --ramp-missing: #4a4740; --ramp-1: #3b3832; --ramp-2: #6e695e; --ramp-3: #a7a092; --ramp-5: #ece6da; }
+}
+.charts-ramp { --ramp-4: color-mix(in srgb, var(--ramp-3), var(--ramp-5)); }
+.charts-year-cell { display: block; width: 100%; min-width: 0; min-height: 0; height: auto; aspect-ratio: 1; padding: 0; border: 0; border-radius: 2px; background: var(--ramp-zero); cursor: pointer; transition: opacity 160ms ease; }
+.charts-year-cell[data-level='1'], .charts-ramp-key i[data-level='1'] { background: var(--ramp-1); }
+.charts-year-cell[data-level='2'], .charts-ramp-key i[data-level='2'] { background: var(--ramp-2); }
+.charts-year-cell[data-level='3'], .charts-ramp-key i[data-level='3'] { background: var(--ramp-3); }
+.charts-year-cell[data-level='4'], .charts-ramp-key i[data-level='4'] { background: var(--ramp-4); }
+.charts-year-cell[data-level='5'], .charts-ramp-key i[data-level='5'] { background: var(--ramp-5); }
+.charts-ramp-key i[data-level='0'] { background: var(--ramp-zero); }
+/* No saved usage is an outline, never a level 0 fill. */
+.charts-year-cell[data-level='none'], .charts-ramp-key i[data-level='none'] { background: transparent; box-shadow: inset 0 0 0 1px var(--ramp-missing); }
+.charts-year-cell[data-outside] { background: transparent; cursor: default; }
+.charts-year-cell:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; position: relative; z-index: 1; }
+.charts-year-cell:hover:not([data-outside]) { outline: 1px solid var(--text-strong); outline-offset: 1px; }
+.charts-ramp-key { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); font-size: .75rem; }
+.charts-ramp-key i { width: .75rem; height: .75rem; border-radius: 2px; }
+.charts-ramp-key span:first-child { margin-right: .25rem; } .charts-ramp-key span:last-child { margin-left: .25rem; }
+
+/* Year calendar: 53 week columns and 7 weekday rows. */
+.charts-year-frame { display: grid; grid-template-columns: 2rem minmax(0, 1fr); grid-template-rows: auto auto; gap: .25rem .375rem; min-width: 0; }
+.charts-year-months { grid-column: 2; display: grid; grid-template-columns: repeat(53, minmax(0, 1fr)); gap: 3px; color: var(--muted); font-size: .6875rem; }
+.charts-year-months span { white-space: nowrap; overflow: hidden; }
+.charts-year-days { grid-column: 1; display: grid; grid-template-rows: repeat(7, minmax(0, 1fr)); gap: 3px; color: var(--muted); font-size: .6875rem; }
+.charts-year-days span { display: flex; align-items: center; }
+.charts-year-grid { grid-column: 2; display: grid; grid-template-columns: repeat(53, minmax(0, 1fr)); grid-template-rows: repeat(7, auto); grid-auto-flow: column; gap: 3px; min-width: 0; }
+.charts-threshold { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .5rem; color: var(--muted); font-size: .8125rem; }
+.charts-threshold input { width: 9rem; accent-color: var(--text-strong); }
+.charts-threshold output { min-width: 6.5rem; color: var(--text-strong); font-weight: 600; }
+.charts-summary { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: 0; }
+.charts-summary .detail-link { padding: .125rem .25rem; border: 0; border-radius: .25rem; background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.charts-summary .detail-link:hover { background: var(--hover); }
+.charts-summary b { color: var(--text-strong); font-weight: 600; }
+
+/* Hour map: 7 weekday rows and 24 local hours. */
+.charts-hours-frame { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr); gap: 3px .375rem; min-width: 0; }
+.charts-hours-axis, .charts-hours-cells { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 3px; }
+.charts-hours-axis { color: var(--muted); font-size: .6875rem; }
+.charts-hours-axis span { white-space: nowrap; overflow: visible; }
+.charts-hours-row { display: contents; }
+.charts-hours-day { display: flex; align-items: center; color: var(--muted); font-size: .6875rem; }
+.charts-hours .charts-year-cell { aspect-ratio: auto; height: 1.125rem; }
+@media (pointer: coarse) { .charts-year-cell { min-height: 0; } }
+
+/* Usage tables: sortable headers, an inline bar in the tool tint and a share column. */
+.charts-tables { display: grid; gap: .875rem; }
+.charts-table-region { min-width: 0; overflow-x: auto; }
+.charts-tables thead th { padding: 0 .75rem .25rem 0; }
+.charts-tables th[data-numeric], .charts-tables td[data-numeric] { text-align: end; }
+.charts-sort { display: inline-flex; align-items: center; gap: .25rem; padding: .25rem 0; border: 0; background: none; color: var(--muted); font: inherit; font-weight: 500; cursor: pointer; }
+.charts-sort:hover { color: var(--text-strong); }
+.charts-sort:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.charts-tables th[aria-sort] .charts-sort { color: var(--text-strong); }
+.charts-sort span { min-width: .625rem; }
+.charts-table-tool { display: inline-flex; align-items: center; gap: .375rem; white-space: nowrap; }
+.charts-table-tool i { width: .5rem; height: .5rem; border-radius: 2px; background: var(--tint); }
+.charts-table-tokens { display: inline-flex; align-items: center; justify-content: flex-end; gap: .625rem; white-space: nowrap; }
+.charts-table-bar { display: block; width: 5rem; height: .5rem; background: var(--hover); }
+.charts-table-bar i { display: block; height: 100%; min-width: 1px; background: var(--tint); }
+.charts-tables tbody tr:hover { background: var(--hover); }
+@media (prefers-reduced-motion: reduce) { .charts-year-cell { transition: none; } }

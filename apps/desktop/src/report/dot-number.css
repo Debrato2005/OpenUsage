@@ -1,0 +1,14 @@
+/* The hero number as a dot matrix. Lit pixels take the tool tint, unlit pixels are a faint outline. */
+.dot-number { display: grid; gap: .625rem; min-width: 0; }
+.dot-number-button { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: start; cursor: pointer; }
+.dot-number-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+.dot-number-svg { display: block; width: 100%; height: auto; }
+.dot-number-off { fill: none; stroke: var(--line); stroke-width: 1; stroke-opacity: .45; }
+.dot-number-on { fill: var(--text-strong); animation: dot-number-in 360ms ease backwards; }
+.dot-number-on[data-tint] { fill: var(--tint); }
+.dot-number-label { margin: 0; color: var(--muted); font-size: .875rem; }
+.dot-number-missing { margin: 0; color: var(--muted); font-size: 1rem; font-weight: 500; }
+@keyframes dot-number-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .dot-number-on { animation: none; }
+}

@@ -1,0 +1,22 @@
+/* Folio unit matrix: absolutely placed squares that fly between groupings in a wave. */
+.unit-matrix { display: grid; gap: .875rem; min-width: 0; }
+.unit-matrix-head { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
+.unit-matrix-field { position: relative; min-width: 0; transition: height 650ms cubic-bezier(.2, .7, .2, 1); }
+.unit-matrix-squares { position: absolute; inset: 0; }
+.unit-matrix-square { position: absolute; top: 0; left: 0; width: 11px; height: 11px; border-radius: 2px; background: var(--tint);
+  transition: transform 650ms cubic-bezier(.2, .7, .2, 1), opacity 160ms ease; will-change: transform; }
+/* Other keeps the outline style in the tint of each square's tool. */
+.unit-matrix-square[data-other] { box-sizing: border-box; border: 1.5px solid var(--tint); background: transparent; }
+.unit-matrix-label { position: absolute; top: 0; left: 0; z-index: 1; display: flex; align-items: center; gap: .375rem; height: 1.25rem; padding: 0; border: 0; background: none;
+  color: var(--text-strong); font: inherit; font-size: .75rem; font-weight: 600; white-space: nowrap; cursor: pointer; animation: unit-matrix-label 320ms ease 300ms backwards; transition: opacity 160ms ease; }
+.unit-matrix-label bdi { overflow: hidden; text-overflow: ellipsis; }
+.unit-matrix-label span { flex: none; color: var(--muted); font-weight: 500; }
+.unit-matrix-label i { flex: none; width: .5rem; height: .5rem; border-radius: 2px; background: var(--tint); }
+.unit-matrix-label:hover bdi { text-decoration: underline; text-underline-offset: 3px; }
+.unit-matrix-label:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.unit-matrix-caption { margin: 0; padding-top: .625rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .75rem; }
+@keyframes unit-matrix-label { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@media (prefers-reduced-motion: reduce) {
+  .unit-matrix-field, .unit-matrix-square { transition: none; transition-delay: 0ms !important; }
+  .unit-matrix-label { animation: none; }
+}

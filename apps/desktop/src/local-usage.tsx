@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Button } from './components/ui/button';
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from './components/ui/select';
 import { invoke, type LocalSavedScope, type LocalToolTotals, type LocalUsageDays, type LocalUsagePeriod, type LocalUsageRange, type LocalUsageView } from './contracts';
@@ -8,7 +8,11 @@ import { localLogToolNames } from './local-logs';
 import { ShareButton } from './share';
 import './local-usage.css';
 import { localLogToolTints as toolTint, providerConnectionFor, providerConnectionNames, type LocalLogTool } from './local-tools';
-import { ChartPatterns, HighlightProvider, TipRow, TipTitle, TooltipProvider, hatch, matches, percentText, svgId, useHighlight, useTooltip } from './viz';
+import { ChartPatterns, HighlightProvider, Segmented, TipRow, TipTitle, TooltipProvider, hatch, matches, percentText, svgId, useHighlight, useTooltip } from './viz';
+import { Monthly } from './report/monthly';
+import { Rhythm } from './report/rhythm';
+import { UsageTables } from './report/usage-tables';
+import { YearHeatmap } from './report/year-heatmap';
 
 const exact = new Intl.NumberFormat('en-US');
 const count = (value: string | null) => value === null ? 'Not available' : exact.format(BigInt(value));
@@ -99,8 +103,8 @@ function slots(view: LocalUsageView, period: LocalUsagePeriod) {
   return result;
 }
 
-function useWidth(fallback: number) {
-  const ref = useRef<HTMLElement>(null);
+export function useWidth<T extends HTMLElement = HTMLElement>(fallback: number) {
+  const ref = useRef<T>(null);
   const [width, setWidth] = useState(fallback);
   useEffect(() => {
     const node = ref.current;
@@ -143,9 +147,9 @@ export function scopeView(view: LocalUsageView, tool: LocalLogTool | null): Loca
     hours: own(view.hours), hourTools: view.hourTools.filter(t => t === tool), ...(view.activeDays === null ? {} : dailyRecords(buckets)) };
 }
 
-// On Overview the share bar above names each tool, so the chart there has no legend.
+// On Overview the share bar above names each tool, so the chart there has no chips above it. The ranked legend holds them instead.
 export function LocalBars({ view, period, legend = true }: { view: LocalUsageView; period: LocalUsagePeriod; legend?: boolean }) {
-  const [frame, measured] = useWidth(960);
+  const [frame, measured] = useWidth<HTMLDivElement>(960);
   const tip = useTooltip();
   const open = useOpenDetail();
   const { focus, setFocus } = useHighlight();
@@ -153,25 +157,36 @@ export function LocalBars({ view, period, legend = true }: { view: LocalUsageVie
   const hits = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<number | null>(null);
   const [cursor, setCursor] = useState<number | null>(null);
+  const [off, setOff] = useState<LocalLogTool[]>([]);
+  const [mode, setMode] = useState<'tokens' | 'share'>('tokens');
+  const share = mode === 'share';
   const hourly = period === 'hour';
-  const tools = view.tools.map(t => t.tool).filter(tool => !hourly || view.hourTools.includes(tool));
+  const all = view.tools.map(t => t.tool).filter(tool => !hourly || view.hourTools.includes(tool));
+  // At least one tool stays on. A tool that a new view drops cannot leave the chart empty.
+  const tools = all.some(tool => !off.includes(tool)) ? all.filter(tool => !off.includes(tool)) : all;
+  const toggle = (tool: LocalLogTool) => setOff(now => now.includes(tool) ? now.filter(t => t !== tool) : tools.length > 1 && tools.includes(tool) ? [...now, tool] : now);
   const missing = hourly ? view.tools.map(t => t.tool).filter(tool => !view.hourTools.includes(tool)) : [];
   const totals = hourly
     ? new Map(view.hours.map(h => [`${h.startUtc}:${h.tool}`, BigInt(h.totalTokens)]))
     : new Map(view.buckets.map(b => [`${b.startDate}:${b.tool}`, BigInt(b.totalTokens)]));
   const local = (utc: string, options: Intl.DateTimeFormatOptions) => new Date(utc).toLocaleString('en-US', { timeZone: view.timeZone, ...options });
   const when = (start: string) => hourly ? local(start, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : start;
-  const columns = (hourly ? hourSlots(view) : slots(view, period)).map(start => {
+  const starts = hourly ? hourSlots(view) : slots(view, period);
+  const columns = starts.map(start => {
     const parts = tools.map(tool => ({ tool, tokens: totals.get(`${start}:${tool}`) ?? null }));
     return { start, parts, total: parts.reduce((sum, p) => sum + (p.tokens ?? 0n), 0n), saved: parts.some(p => p.tokens !== null) };
   });
+  const ranked = all.map(tool => ({ tool, tokens: starts.reduce((sum, start) => sum + (totals.get(`${start}:${tool}`) ?? 0n), 0n) })).sort((a, b) => a.tokens > b.tokens ? -1 : a.tokens < b.tokens ? 1 : 0);
+  const grand = ranked.reduce((sum, r) => sum + r.tokens, 0n);
   const max = columns.reduce((m, c) => c.total > m ? c.total : m, 0n);
   let unit = 1n; while (unit * 10n <= max / 4n + 1n) unit *= 10n;
   const step = [1n, 2n, 5n, 10n].map(m => m * unit).find(s => s * 4n >= max) ?? unit * 10n;
   const top = step * 4n, ticks = [0n, step, step * 2n, step * 3n, top];
   const width = Math.max(280, measured), height = width < 520 ? 210 : 250, left = 44, bottom = 26, plotTop = 22, plot = height - bottom - plotTop;
   const slot = (width - left - 4) / Math.max(1, columns.length), bar = Math.max(1.5, Math.min(26, slot - (slot > 6 ? 3 : 1)));
-  const y = (value: bigint) => height - bottom - (top > 0n ? Number(value * 100_000n / top) / 100_000 : 0) * plot;
+  // Geometry only. In Share mode each column is its own 100%.
+  const yOf = (value: bigint, whole: bigint) => height - bottom - (whole > 0n ? Number(value * 100_000n / whole) / 100_000 : 0) * plot;
+  const y = (value: bigint) => yOf(value, top);
   const labelEvery = Math.max(1, Math.ceil(64 / slot));
   // A long hourly range labels the first hour of each local day with its date.
   const dayOf = (utc: string) => new Date(utc).toLocaleDateString('en-CA', { timeZone: view.timeZone });
@@ -187,9 +202,10 @@ export function LocalBars({ view, period, legend = true }: { view: LocalUsageVie
   const long = (start: string) => hourly ? local(start, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
     : period === 'day' ? day(start).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
     : period === 'week' ? `Week of ${monthDay(start)}` : monthName(start);
+  const value = (tokens: bigint | null, whole: bigint) => tokens === null ? 'Not available' : share ? `${exact.format(tokens)} · ${percentText(tokens, whole)}` : exact.format(tokens);
   const tipFor = (column: (typeof columns)[number]) => <>
     <TipTitle>{long(column.start)}{column.start === today && ', so far'}</TipTitle>
-    {column.parts.map(p => <TipRow key={p.tool} tint={toolTint[p.tool]} name={localLogToolNames[p.tool]} value={p.tokens === null ? 'Not available' : exact.format(p.tokens)} />)}
+    {column.parts.map(p => <TipRow key={p.tool} tint={toolTint[p.tool]} name={localLogToolNames[p.tool]} value={value(p.tokens, column.total)} />)}
     <TipRow strong name="Total" value={column.saved ? exact.format(column.total) : 'Not available'} />
   </>;
   const shown = hover ?? cursor;
@@ -202,51 +218,72 @@ export function LocalBars({ view, period, legend = true }: { view: LocalUsageVie
     focusColumn(Math.max(0, Math.min(columns.length - 1, next)));
   };
   const details = (column: (typeof columns)[number]) => open({ label: `${long(column.start)} details`, title: long(column.start), content: <dl className="detail-rows">
-    {column.parts.map(p => <span className="detail-row-pair" key={p.tool}><dt>{localLogToolNames[p.tool]}</dt><dd>{p.tokens === null ? 'Not available' : exact.format(p.tokens)}</dd></span>)}
+    {column.parts.map(p => <span className="detail-row-pair" key={p.tool}><dt>{localLogToolNames[p.tool]}</dt><dd>{p.tokens === null ? 'Not available' : `${exact.format(p.tokens)}, ${percentText(p.tokens, column.total)}`}</dd></span>)}
     <dt>Total</dt><dd>{column.saved ? exact.format(column.total) : 'Not available'}</dd>
     {column.start === today && <><dt>Day</dt><dd>Today, not complete</dd></>}
     <dt>Source</dt><dd>Local logs on this device, read by ccusage {view.scannerVersions.join(', ') || 'Not available'}</dd>
     <dt>Time zone</dt><dd>{view.timeZone}</dd>
   </dl> });
+  const rankDetails = (tool: LocalLogTool, tokens: bigint) => open({ label: `${localLogToolNames[tool]} in this chart`, title: `${localLogToolNames[tool]} tokens`, content: <dl className="detail-rows">
+    <dt>Tokens</dt><dd>{exact.format(tokens)}</dd><dt>Share</dt><dd>{percentText(tokens, grand)} of {exact.format(grand)}</dd>
+    <dt>Dates</dt><dd>{view.startDate} to {view.endDate}, {hourly ? 'hours' : 'days'} in {view.timeZone}</dd>
+    <dt>Source</dt><dd>Local logs on this device, read by ccusage {view.scannerVersions.join(', ') || 'Not available'}</dd>
+  </dl> });
   const roving = cursor ?? columns.length - 1;
-  return <figure className="overview-chart local-bars" ref={frame} data-local-bars={period}>
-    {legend && <ul className="overview-key" aria-label="Tools">{tools.map(tool => <li key={tool} className="viz-dimmable" data-dim={matches(focus, `tool:${tool}`) ? undefined : ''} onMouseEnter={() => setFocus(`tool:${tool}`)} onMouseLeave={() => setFocus(null)}><i data-tint={toolTint[tool]} aria-hidden="true" />{localLogToolNames[tool]}</li>)}
-      {missing.map(tool => <li key={tool} data-local-no-hours={tool}><i data-tint={toolTint[tool]} aria-hidden="true" />{localLogToolNames[tool]}<Mark>Not available</Mark></li>)}</ul>}
-    <div className="viz-plot">
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Tokens per ${name} by tool, ${view.startDate} to ${view.endDate}`}>
-        <ChartPatterns id={patterns} />
-        {ticks.map(tick => <g key={String(tick)}><line x1={left} x2={width - 4} y1={y(tick)} y2={y(tick)} className="overview-grid" /><text x={left - 10} y={y(tick) + 4} textAnchor="end" className="overview-axis">{tick === 0n ? '0' : compactCount(tick)}</text></g>)}
-        {shown !== null && columns[shown] && <g className="viz-crosshair"><rect x={left + shown * slot} y={plotTop} width={slot} height={plot} />{columns[shown]!.saved && <line x1={left} x2={width - 4} y1={y(columns[shown]!.total)} y2={y(columns[shown]!.total)} />}</g>}
-        <g key={`${view.startDate}:${view.endDate}:${period}`}>
-          {columns.map((column, index) => {
-            const x = left + index * slot + (slot - bar) / 2;
-            let base = 0n;
-            return <g key={column.start} className="viz-grow"><title>{column.saved ? `${when(column.start)}: ${exact.format(column.total)} tokens` : `${when(column.start)}: no saved usage`}</title>
-              {column.parts.map(({ tool, tokens }) => {
-                if (!tokens) return null;
-                const y0 = y(base), y1 = y(base + tokens);
-                base += tokens;
-                return <rect key={tool} x={x} y={y1} width={bar} height={Math.max(1, y0 - y1 - (y0 - y1 > 3 ? 1.5 : 0))} rx={Math.min(3, bar / 2)} data-tint={toolTint[tool]}
-                  className={`overview-segment viz-dimmable${column.start === today ? ' viz-today' : ''}`} style={column.start === today ? { fill: hatch(patterns, toolTint[tool]) } : undefined} data-dim={matches(focus, `tool:${tool}`) ? undefined : ''} />;
-              })}
-            </g>;
-          })}
-        </g>
-        {average !== null && <g className="viz-average"><line x1={left} x2={width - 4} y1={y(average)} y2={y(average)} /><text x={width - 4} y={y(average) - 5} textAnchor="end" className="overview-axis viz-knockout">Avg {compactCount(average)}</text></g>}
-        {peak !== null && <text x={Math.min(width - 4, Math.max(left, left + peak * slot + slot / 2))} y={y(columns[peak]!.total) - 6} textAnchor="middle" className="overview-axis overview-axis-strong viz-knockout" data-local-peak>{compactCount(columns[peak]!.total)}</text>}
-        {columns.map((column, index) => labelled(index) && <text key={`label:${column.start}`} x={left + index * slot} y={height - 6} className="overview-axis">{label(column.start)}</text>)}
-      </svg>
-      <div className="viz-hits" ref={hits} role="group" aria-label={`Tokens per ${name}`} onKeyDown={keys} onMouseLeave={() => { setHover(null); tip.hide(); }}>
-        {columns.map((column, index) => <button key={column.start} type="button" tabIndex={index === roving ? 0 : -1} data-local-column={column.start}
-          aria-label={column.saved ? `${long(column.start)}: ${exact.format(column.total)} tokens` : `${long(column.start)}: no saved usage`} aria-haspopup="dialog"
-          style={{ left: left + index * slot, width: slot, top: plotTop, height: plot }}
-          onMouseMove={event => { setHover(index); tip.show(tipFor(column), { x: event.clientX, y: event.clientY }); }}
-          onFocus={event => { setCursor(index); tip.show(tipFor(column), event.currentTarget.getBoundingClientRect()); }}
-          onBlur={() => { setCursor(null); tip.hide(); }} onClick={() => details(column)} />)}
-      </div>
+  const light = (tool: LocalLogTool) => ({ onMouseEnter: () => setFocus(`tool:${tool}`), onMouseLeave: () => setFocus(null) });
+  const dim = (tool: LocalLogTool) => matches(focus, `tool:${tool}`) ? undefined : '';
+  const chip = (tool: LocalLogTool, children: ReactNode) => <button type="button" className="local-chip" data-tint={toolTint[tool]} data-local-chip={tool} aria-pressed={tools.includes(tool)}
+    disabled={tools.length === 1 && tools.includes(tool)} onClick={() => toggle(tool)}>{children}</button>;
+  return <figure className="overview-chart local-bars" data-local-bars={period} data-local-mode={mode}>
+    <div className="local-bars-toolbar">
+      {legend ? <ul className="overview-key" aria-label="Tools">{all.map(tool => <li key={tool} className="viz-dimmable" data-dim={dim(tool)} {...light(tool)}>{chip(tool, <><i aria-hidden="true" />{localLogToolNames[tool]}</>)}</li>)}
+        {missing.map(tool => <li key={tool} data-local-no-hours={tool}><i data-tint={toolTint[tool]} aria-hidden="true" />{localLogToolNames[tool]}<Mark>Not available</Mark></li>)}</ul> : <span />}
+      <Segmented label="Values" value={mode} options={[['tokens', 'Tokens'], ['share', 'Share']]} onChange={setMode} data-local-values="" />
     </div>
-    <table className="sr-only"><caption>Tokens per {name}</caption><thead><tr><th scope="col">Start</th>{tools.map(tool => <th key={tool} scope="col">{localLogToolNames[tool]}</th>)}</tr></thead>
-      <tbody>{columns.filter(c => c.parts.some(p => p.tokens !== null)).map(c => <tr key={c.start}><th scope="row">{when(c.start)}</th>{c.parts.map(p => <td key={p.tool}>{p.tokens === null ? 'Not available' : exact.format(p.tokens)}</td>)}</tr>)}</tbody></table>
+    <div className="local-bars-body">
+      <div className="viz-plot" ref={frame}>
+        <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Tokens per ${name} by tool, ${view.startDate} to ${view.endDate}`}>
+          <ChartPatterns id={patterns} />
+          {ticks.map((tick, index) => <g key={String(tick)}><line x1={left} x2={width - 4} y1={y(tick)} y2={y(tick)} className="overview-grid" /><text x={left - 10} y={y(tick) + 4} textAnchor="end" className="overview-axis">{share ? `${index * 25}%` : tick === 0n ? '0' : compactCount(tick)}</text></g>)}
+          {shown !== null && columns[shown] && <g className="viz-crosshair"><rect x={left + shown * slot} y={plotTop} width={slot} height={plot} />{columns[shown]!.saved && <line x1={left} x2={width - 4} y1={share ? plotTop : y(columns[shown]!.total)} y2={share ? plotTop : y(columns[shown]!.total)} />}</g>}
+          <g key={`${view.startDate}:${view.endDate}:${period}:${mode}`}>
+            {columns.map((column, index) => {
+              const x = left + index * slot + (slot - bar) / 2;
+              const whole = share ? column.total : top;
+              let base = 0n;
+              return <g key={column.start} className="viz-grow" data-local-stack={column.start}><title>{column.saved ? `${when(column.start)}: ${exact.format(column.total)} tokens` : `${when(column.start)}: no saved usage`}</title>
+                {column.parts.map(({ tool, tokens }) => {
+                  if (!tokens) return null;
+                  const y0 = yOf(base, whole), y1 = yOf(base + tokens, whole);
+                  base += tokens;
+                  return <rect key={tool} x={x} y={y1} width={bar} height={Math.max(1, y0 - y1 - (y0 - y1 > 3 ? 1.5 : 0))} rx={Math.min(3, bar / 2)} data-tint={toolTint[tool]}
+                    className={`overview-segment viz-dimmable${column.start === today ? ' viz-today' : ''}`} style={column.start === today ? { fill: hatch(patterns, toolTint[tool]) } : undefined} data-dim={dim(tool)} />;
+                })}
+              </g>;
+            })}
+          </g>
+          {!share && average !== null && <g className="viz-average"><line x1={left} x2={width - 4} y1={y(average)} y2={y(average)} /><text x={width - 4} y={y(average) - 5} textAnchor="end" className="overview-axis viz-knockout">Avg {compactCount(average)}</text></g>}
+          {!share && peak !== null && <text x={Math.min(width - 4, Math.max(left, left + peak * slot + slot / 2))} y={y(columns[peak]!.total) - 6} textAnchor="middle" className="overview-axis overview-axis-strong viz-knockout" data-local-peak>{compactCount(columns[peak]!.total)}</text>}
+          {columns.map((column, index) => labelled(index) && <text key={`label:${column.start}`} x={left + index * slot} y={height - 6} className="overview-axis">{label(column.start)}</text>)}
+        </svg>
+        <div className="viz-hits" ref={hits} role="group" aria-label={`Tokens per ${name}`} onKeyDown={keys} onMouseLeave={() => { setHover(null); tip.hide(); }}>
+          {columns.map((column, index) => <button key={column.start} type="button" tabIndex={index === roving ? 0 : -1} data-local-column={column.start}
+            aria-label={column.saved ? `${long(column.start)}: ${exact.format(column.total)} tokens` : `${long(column.start)}: no saved usage`} aria-haspopup="dialog"
+            style={{ left: left + index * slot, width: slot, top: plotTop, height: plot }}
+            onMouseMove={event => { setHover(index); tip.show(tipFor(column), { x: event.clientX, y: event.clientY }); }}
+            onFocus={event => { setCursor(index); tip.show(tipFor(column), event.currentTarget.getBoundingClientRect()); }}
+            onBlur={() => { setCursor(null); tip.hide(); }} onClick={() => details(column)} />)}
+        </div>
+      </div>
+      <ol className="local-rank" aria-label="Tools by tokens" data-local-rank>{ranked.map((r, index) => <li key={r.tool} className="viz-dimmable" data-tint={toolTint[r.tool]} data-off={tools.includes(r.tool) ? undefined : ''} data-dim={dim(r.tool)} data-local-rank-tool={r.tool} {...light(r.tool)}>
+        <span className="local-rank-index">{index + 1}</span>
+        {legend ? <span className="local-rank-name"><i aria-hidden="true" />{localLogToolNames[r.tool]}</span> : chip(r.tool, <><i aria-hidden="true" />{localLogToolNames[r.tool]}</>)}
+        <button type="button" className="local-rank-value" aria-haspopup="dialog" aria-label={`${localLogToolNames[r.tool]}: ${exact.format(r.tokens)} tokens, ${percentText(r.tokens, grand)}`} onClick={() => rankDetails(r.tool, r.tokens)}>
+          <b>{compactCount(r.tokens)}</b><span>{percentText(r.tokens, grand)}</span></button>
+      </li>)}</ol>
+    </div>
+    <div className="sr-only"><table><caption>Tokens per {name}</caption><thead><tr><th scope="col">Start</th>{tools.map(tool => <th key={tool} scope="col">{localLogToolNames[tool]}</th>)}</tr></thead>
+      <tbody>{columns.filter(c => c.parts.some(p => p.tokens !== null)).map(c => <tr key={c.start}><th scope="row">{when(c.start)}</th>{c.parts.map(p => <td key={p.tool}>{p.tokens === null ? 'Not available' : exact.format(p.tokens)}</td>)}</tr>)}</tbody></table></div>
   </figure>;
 }
 
@@ -289,36 +326,6 @@ function Records({ view }: { view: LocalUsageView }) {
       <span>Longest streak</span><strong>{view.longestStreakDays} days</strong></DetailLink>
     <DetailLink className="local-record" label={busiest ? `Busiest day: ${busiest.date}, ${exact.format(BigInt(busiest.totalTokens))} tokens` : 'Busiest day: Not available'} details={<dl className="detail-rows"><dt>Busiest day</dt><dd>{busiest ? `${busiest.date}, ${exact.format(BigInt(busiest.totalTokens))} tokens` : 'Not available'}</dd>{where}</dl>}>
       <span>Busiest day</span><strong>{busiest ? monthDay(busiest.date) : 'Not available'}</strong>{busiest && <small>{compactCount(BigInt(busiest.totalTokens))} tokens</small>}</DetailLink>
-  </section>;
-}
-
-function Models({ view }: { view: LocalUsageView }) {
-  return <section className="local-models" aria-labelledby="local-models-heading">
-    <h3 id="local-models-heading">Models</h3>
-    <table><thead><tr><th scope="col">Model</th><th scope="col">Tool</th><th scope="col">Tokens</th><th scope="col">Estimated value</th></tr></thead>
-      <tbody>{view.models.map(m => <tr key={`${m.tool}:${m.model}`}><th scope="row"><bdi>{m.model}</bdi></th><td>{localLogToolNames[m.tool]}</td><td>{count(m.totalTokens)}</td><td>{m.estimatedValueUsdMicros === null ? 'Not available' : dollars(m.estimatedValueUsdMicros)}</td></tr>)}</tbody></table>
-  </section>;
-}
-
-function Projects({ view }: { view: LocalUsageView }) {
-  if (view.projects.length === 0) return null;
-  return <section className="local-models" aria-labelledby="local-projects-heading" data-local-projects>
-    <h3 id="local-projects-heading">Projects</h3>
-    <table><thead><tr><th scope="col">Project</th><th scope="col">Tool</th><th scope="col">Sessions</th><th scope="col">Tokens</th></tr></thead>
-      <tbody>{view.projects.map(p => <tr key={`${p.tool}:${p.project}`}><th scope="row"><bdi>{p.project}</bdi></th><td>{localLogToolNames[p.tool]}</td><td>{p.sessions}</td><td>{exact.format(BigInt(p.totalTokens))}</td></tr>)}</tbody></table>
-  </section>;
-}
-
-/** Sessions that ended in the range, newest first. A tool that reports no start or reasoning shows it as missing (SC-021). */
-function Sessions({ view }: { view: LocalUsageView }) {
-  if (view.sessions.length === 0) return null;
-  const when = (utc: string) => new Date(utc).toLocaleString('en-US', { timeZone: view.timeZone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  return <section className="local-models" aria-labelledby="local-sessions-heading" data-local-sessions>
-    <h3 id="local-sessions-heading">Sessions</h3>
-    <table><thead><tr><th scope="col">Ended</th><th scope="col">Tool</th><th scope="col">Project</th><th scope="col">Started</th><th scope="col">Tokens</th><th scope="col">Reasoning</th></tr></thead>
-      <tbody>{view.sessions.map((s, index) => <tr key={`${s.tool}:${s.key}:${index}`} data-local-session={s.tool}><th scope="row">{s.endUtc === null ? 'Not available' : <time dateTime={s.endUtc}>{when(s.endUtc)}</time>}</th><td>{localLogToolNames[s.tool]}</td>
-        <td>{s.project === null ? 'Not available' : <bdi>{s.project}</bdi>}</td><td>{s.startUtc === null ? 'Not available' : <time dateTime={s.startUtc}>{when(s.startUtc)}</time>}</td>
-        <td>{exact.format(BigInt(s.totalTokens))}</td><td>{s.reasoningTokens === null ? 'Not available' : exact.format(BigInt(s.reasoningTokens))}</td></tr>)}</tbody></table>
   </section>;
 }
 
@@ -369,7 +376,19 @@ function DevicePanel({ active }: { active: boolean }) {
   // Hours cover at most 7 days. A longer range falls back to days (SC-021).
   const hourlyAllowed = !!range && ('days' in range ? range.days === 7 : (day(range.until).getTime() - day(range.since).getTime()) / 86_400_000 < 7);
   const shown = period === 'hour' && !hourlyAllowed ? 'day' : period;
+  // The report charts read days. A grouping other than days asks for them first, so the shown grouping is the last request.
+  const combined = scope === 'combined';
+  const daily = useLocalUsage(active && combined && shown !== 'day', range, 'day').view;
   const { view, failed } = useLocalUsage(active, range, shown, scope);
+  const loaded = shown === 'day' ? view : daily;
+  // The report stays mounted while a range loads, so its own year and hour requests do not repeat.
+  const [report, setReport] = useState<LocalUsageView | null>(null);
+  useEffect(() => {
+    if (!combined) setReport(null);
+    else if (loaded) setReport(loaded.available && loaded.dated && loaded.tools.length > 0 ? loaded : null);
+  }, [combined, loaded]);
+  // A custom range has no hourly rhythm.
+  const rhythmDays: LocalUsageDays = days === 'custom' ? 365 : days;
   const openCustom = () => { if (view && !custom.start) setCustom({ start: view.startDate, end: view.endDate }); setDays('custom'); };
   return <section className="local-usage" aria-label="This device" data-local-usage>
     <div className="overview-hero-controls">
@@ -388,10 +407,13 @@ function DevicePanel({ active }: { active: boolean }) {
     {!view ? !failed && <p className="overview-dim" role="status">Loading…</p> : !view.available ? <UnavailableHistory view={view} /> : view.tools.length === 0 && view.sessions.length === 0 ? <div className="empty-state"><h3>{view.dated ? 'No saved local usage for these dates' : 'No saved undated usage'}</h3></div> : <>
       <div className="local-tool-grid">{view.tools.map(totals => <ToolCard key={totals.tool} totals={totals} view={view} />)}</div>
       {view.dated && <><Records view={view} /><div className="overview-days"><LocalBars view={view} period={shown} /></div></>}
-      <Models view={view} />
-      <Projects view={view} />
-      <Sessions view={view} />
     </>}
+    {combined && !failed && report && <div className="local-report" data-local-report>
+      <Rhythm view={report} active={active} days={rhythmDays} tool={null} />
+      <YearHeatmap active={active} tool={null} />
+      <Monthly active={active} tool={null} />
+    </div>}
+    {view && view.available && (view.tools.length > 0 || view.sessions.length > 0) && <UsageTables view={view} />}
   </section>;
 }
 

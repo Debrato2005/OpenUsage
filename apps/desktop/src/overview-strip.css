@@ -1,0 +1,5 @@
+/* The eight stat cells sit in a 4 by 2 hairline grid. The overview.css container query turns it into 2 columns. */
+.overview-strip[data-cells='8'] .overview-strip-cell:nth-child(4n + 1) { border-left: 0; }
+.overview-strip[data-cells='8'] .overview-strip-cell:nth-child(4n + 1) > button { padding-left: 0; }
+.overview-strip[data-cells='8'] .overview-strip-cell:nth-child(n + 5) { border-top: 1px solid var(--line); }
+.overview-strip-text { display: block; max-width: 100%; font-size: 1.375rem; line-height: 1.15; letter-spacing: -.01em; overflow-wrap: anywhere; }

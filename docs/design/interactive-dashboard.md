@@ -26,30 +26,44 @@ One name for one thing:
 
 ## Interaction grammar
 
-The same four gestures work on every chart. Nothing else is interactive.
+The same gestures work on every chart.
 
 1. **Hover or focus** a mark, a legend row or a tool card. That entity lights up in every chart on the page, and the other entities dim. One tooltip shows the exact value.
 2. **Click a number** to open its detail panel (OU-DES-007).
-3. **Segmented controls** set the scope: the period (7 days, 30 days, 90 days, 1 year), the tool (All tools or one tool), and the grouping (Models or Projects).
-4. **Arrow keys** move the focus across the columns of a chart. The tooltip follows the focus.
+3. **Segmented controls** set the scope: the period (7 days, 30 days, 90 days, 1 year), the tool (All tools or one tool), and the grouping.
+4. **Legend chips** turn a series off and on. At least one series stays on.
+5. **Arrow keys** move the focus across the columns of a chart. The tooltip follows the focus.
+6. **J and K** move to the next and the previous report section. The report bar shows the current section.
 
-Motion makes a change easy to follow. Big numbers count to their new value in 450 ms. Bars grow from the baseline when the period changes. Waffle squares change colour in a ripple. With reduced motion, the final state shows at once. There is no glow, blur, gradient or scroll reveal.
+Motion makes a change easy to follow. Big numbers count to their new value in 450 ms. Bars grow from the baseline. When the grouping changes, the squares of the unit matrix fly to their new group in a wave. Waffle squares change colour in a ripple. With reduced motion, the final state shows at once. There is no glow, blur or gradient.
 
 The tooltip is a copy of data that the page already gives in a detail panel, an accessible name or a screen-reader table. It is never the only place for a value.
 
-## Overview, top to bottom
+## Overview as a report
 
-1. **Header.** The page title, the period control, the tool control and Share. These controls set the scope for the full page.
-2. **Stat strip.** Four cells with hairline dividers, as in Folio: Tokens used, Estimated value, Active days, and Least left now. Each cell shows a big number, its name and one context line, such as the change against the period before or the account and window. With no account, the fourth cell shows Busiest day. Each cell opens its detail panel.
-3. **Left.** One card per account, in the colour of its tool. Each window shows the percent left, the reset countdown and a meter with the even-pace tick. A tooltip on the meter gives left, used, even pace and the reset time. When the tool control excludes the tool that an account gates, its card dims.
-4. **Used.** The tool cards act as the legend. A share bar with leader labels shows the part of each tool. Below it, the daily chart stacks tokens by tool. A crosshair column, a tooltip, a dashed average line and a label on the peak day make the chart easy to read. Today shows hatched because the day is not complete.
-5. **Where it went.** A 10 by 10 waffle. One square is 1% of the tokens in scope. The Models and Projects controls regroup the squares. A big number gives the share of the group under the pointer, or of the largest group. Each model or project uses the colour of its tool and a fill pattern: solid, then hatched. Small groups join Other, which shows as an outline. Tokens with no project show as their own group.
-6. **Account activity.** The account chips, the provider totals, the tokens per day by account, the week rhythm, the period comparison and the year heatmap. This section shows only when an account has saved activity, because the stat strip and Left already answer the account questions. Its charts still use the account slot colours. Phase 2 moves them to neutral ink steps, so that a hue always means a tool.
+On November 23, 2026 the owner rejected the first build as too simple and asked for the depth of Folio, tokenmaxxing.sh and Awwwards sites. The Overview is now a numbered report. A sticky report bar holds the section pager, the period control and the tool control. Nothing that the page showed before goes away.
+
+| No. | Section | Content | Reference |
+|---|---|---|---|
+| 01 | Summary | A giant dot-matrix number of tokens, coloured by tool share. Eight stat cells: Tokens used, Estimated value, Top model, Active days, Longest streak, Busiest day, Cache reads and Least left now. A unit matrix of tokens that regroups by All, Tool, Model, Project and Weekday. | Folio hero, tokenmaxxing profile, Awwwards dot numerals |
+| 02 | Limits | The account cards with all their stats, and the comparison of every window. | Folio 100% bars |
+| 03 | Daily | Tool cards, the share bar and the daily chart. Legend chips turn a tool off. Tokens and Share modes. A ranked legend with percentages. | tokenmaxxing daily bars |
+| 04 | Token types | A 10 by 10 waffle of input, output, cache write, cache read and reasoning tokens, for all tools or one tool. Colour is the tool, the fill pattern is the type. | Folio waffle |
+| 05 | Rhythm | Average tokens per weekday, stacked by tool. For 7 days, a weekday by hour heatmap. | tokenmaxxing most active time |
+| 06 | Year | A 365-day calendar heatmap with a threshold slider. | tokenmaxxing heatmap, Folio heatmap slider |
+| 07 | Months | Tokens per month for 12 months, stacked by tool, with a total on each column. | tokenmaxxing monthly bars |
+| 08 | Models | Sortable Models, Projects and Sessions tables with inline bars and shares. | Folio sortable table |
+| 09 | Account activity | The provider totals, the account chips and the account charts, as before. | |
+
+**Unit matrix.** One square is a fixed number of tokens: 1, 2 or 5 times a power of ten, so that there are at most 400 squares. Each tool gets its squares once. Each grouping then shares the squares of a tool among the groups of that tool, so a square keeps its identity and can fly to its new place. A label above each group gives its name, its tokens and its share.
+
+Usage, This device, reuses sections 03 to 08 with its own date range.
 
 ## Phases
 
 | Phase | Scope | State |
 |---|---|---|
-| 1 | Interaction kit, the Overview order above, the interactive daily chart (it is also on Usage, This device), the waffle and the share bar | Built on November 23, 2026 |
-| 2 | Usage: drill-down from a waffle group, sortable sessions with bars, an hour and weekday rhythm for 7 days | Planned |
+| 1 | Interaction kit, header controls, stat strip, interactive daily chart, share bar and waffle | Built on November 23, 2026 |
+| 1b | The report: sections 01 to 09 above, and the same sections on Usage, This device | Built on November 23, 2026 |
+| 2 | Usage, Provider: the account explorer with the same kit | Planned |
 | 3 | Settings and dialogs: the same segmented controls and hairline sections, keyboard shortcuts | Planned |

@@ -301,9 +301,24 @@ test('missing account activity stays unavailable while quota details retain quot
   const savedQuota: SavedProfileQuota = { ...quota(first), freshness: 'fresh', availableResetCredits: '3' };
   await open(page, { activities: { [first]: null }, quotas: { [first]: savedQuota } });
   await choose(page, 'Zero fixture');
-  // With no saved activity reading, the card has no activity stats, so no activity source or time can show.
-  await expect(selectedCard(page).locator('.overview-stats')).toHaveCount(0);
-  for (const id of ['lifetime', 'peak', 'streak', 'task']) await expect(selectedCard(page).locator(`[data-overview-stat="${id}"]`)).toHaveCount(0);
+  for (const [id, name] of [['lifetime', 'Lifetime'], ['peak', 'Peak day'], ['streak', 'Streak'], ['task', 'Longest task']]) {
+    await selectedCard(page).locator(`[data-overview-stat="${id}"]`).click();
+    const detail = page.getByRole('dialog', { name: `${name} details`, exact: true });
+    const row = (label: string) => detail.locator('dt').filter({ hasText: new RegExp(`^${label}$`) }).locator('+ dd');
+    await expect(row('Source')).toHaveText('Not available');
+    await expect(row('Observed')).toHaveText('Not available');
+    await expect(row('Freshness')).toHaveText('Freshness unknown');
+    await expect(row('Scope')).toHaveText('Account activity; application scope unknown');
+    await expect(row('Coverage')).toHaveText('Unknown');
+    await expect(row('Identity')).toHaveText('Not available');
+    await expect(detail.locator('time')).toHaveCount(0);
+    await expect(detail).not.toContainText('0.163.0');
+    await expect(detail).not.toContainText('Provisional');
+    for (const label of id === 'streak' ? ['Current streak', 'Longest streak'] : [id === 'task' ? 'Longest task' : 'Exact value']) {
+      await expect(row(label)).toHaveText('Not available');
+    }
+    await closeDetail(page);
+  }
   for (const resetCredits of [false, true]) {
     if (resetCredits) await selectedCard(page).getByRole('button', { name: '3 reset credits', exact: true }).click();
     else await openReadingDetails(page);
@@ -367,12 +382,8 @@ test('reset countdowns stay account-specific and missing timestamps stay unavail
 
 test('renderer Overview keeps missing values unavailable and navigates through real Accounts controls', async ({ page }) => {
   await open(page, { empty: true });
-  // With no saved activity, Account activity and its chips stay hidden, and the first account stays selected.
-  await expect(dashboard(page).locator('[data-overview-account-activity]')).toHaveCount(0);
-  await expect(selectedCard(page)).toHaveAttribute('data-overview-account-card', first);
-  // With no saved activity reading, the card shows no activity stats instead of four Not available values.
-  await expect(selectedCard(page).locator('.overview-stats')).toHaveCount(0);
-  await expect(selectedCard(page).locator('[data-overview-lifetime]')).toHaveCount(0);
+  await choose(page, 'Zero fixture');
+  await expect(selectedCard(page).locator('[data-overview-lifetime]')).toHaveText('Not available');
   await expect(selectedCard(page).getByRole('meter')).toHaveCount(0);
   await expect(dashboard(page).locator('[data-overview-quota-chart]')).toHaveCount(0);
   await navigate(page, 'accounts');
