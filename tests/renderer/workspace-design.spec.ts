@@ -29,7 +29,10 @@ const standard: Scenario = {
   },
 };
 
-async function open(page: Page, scenario: Scenario = standard) {
+async function open(page: Page, given: Scenario = standard) {
+  // Account activity, with its summary and chips, shows only when an account has saved activity.
+  // Unless a test chooses otherwise, the first account has it.
+  const scenario = { activity: given.profiles?.[0] ? activity(given.profiles[0].id) : null, ...given };
   await page.addInitScript(({ scenario, ids }) => {
     const profiles = scenario.profiles ?? [];
     const rejected = scenario.rejectQuota ?? [], mismatched = scenario.mismatchQuota ?? [];

@@ -15,9 +15,14 @@ import { ActivityDetails, OverviewGlance, ReadingDetails, age } from './overview
 import { ResetCountdown } from './reset-countdown';
 import { useDateFormat } from './time-display';
 import { ArrowIcon, ClockIcon, GaugeIcon, MoreIcon, PlusIcon, RefreshIcon, SearchIcon } from './icons';
-import { LocalOverview } from './local-usage';
+import { LocalUsed, scopeView, useLocalUsage } from './local-usage';
 import { LeaderboardRankAccess } from './leaderboard';
-import { providerConnectionNames } from './local-tools';
+import { allTools, localLogToolNames, localLogToolTints, providerConnectionFor, providerConnectionNames, type LocalLogTool } from './local-tools';
+import type { LocalUsageDays } from './contracts';
+import { ShareButton } from './share';
+import { StatStrip } from './overview-strip';
+import { UsageMix } from './usage-mix';
+import { HighlightProvider, Segmented, TipRow, TipTitle, TooltipProvider, useTooltip } from './viz';
 
 type Props = { profiles: ProfileRecord[]; revision: number; onAccounts: () => void; onAccountAction?: (action: AccountAction) => void; connections?: LocalLogsView['connections']; busy?: boolean; active?: boolean; refreshingProfileIds?: string[]; refreshWaitSeconds?: Record<string, number>; expectedProfiles?: number; notices?: ReactNode; onDeviceUsage?: () => void };
 type Reading = { activity: SavedProfileActivity | null; quota: SavedProfileQuota | null; activityFailed: boolean; quotaFailed: boolean; loading: boolean };
@@ -55,13 +60,16 @@ function pace(value: SavedQuotaWindow, observedAtUtc: string) {
 
 function QuotaWindow({ value, role, observedAtUtc }: { value: SavedQuotaWindow | null; role: string; observedAtUtc: string }) {
   const dates = useDateFormat();
+  const tip = useTooltip();
   if (!value) return null;
   const reset = value.resetsAtUnix === null ? null : new Date(value.resetsAtUnix * 1000);
   const resetState = { expected: null, due: 'Reset due; awaiting confirmation', unconfirmed: 'Reset status not confirmed', confirmed: 'Reset confirmed' }[value.resetState];
   const steady = pace(value, observedAtUtc);
   const left = value.derivedRemainingPercent;
+  const tipContent = <><TipTitle>{value.label}</TipTitle><TipRow name="Left" value={`${left}%`} /><TipRow name="Used" value={`${value.usedPercent}%`} />
+    {steady && <TipRow name="Even pace" value={`${steady.elapsed}% used`} />}<TipRow name="Resets" value={reset ? dates.format(reset) : 'Not available'} /></>;
   return <div className="overview-quota-window" data-overview-window={role} data-attention={attention(left)}>
-    <Meter min={0} max={100} value={left} aria-label={`${value.label}: ${left}% remaining (derived)`} aria-valuetext={`${left}% remaining (derived)${steady ? `; ${steady.word.toLowerCase()}` : ''}`}>
+    <Meter min={0} max={100} value={left} onMouseMove={event => tip.show(tipContent, { x: event.clientX, y: event.clientY })} onMouseLeave={tip.hide} aria-label={`${value.label}: ${left}% remaining (derived)`} aria-valuetext={`${left}% remaining (derived)${steady ? `; ${steady.word.toLowerCase()}` : ''}`}>
       <div className="overview-meter-heading">
         <strong className="overview-window-left">{left}<span className="overview-dim">%</span></strong>
         <MeterLabel>{value.label} left</MeterLabel>
@@ -149,9 +157,9 @@ function useAccountReadings(ids: string, revision: number, refresh: number, acti
   return { readings, plans };
 }
 
-type CardProps = { profile: ProfileRecord; slot: number; reading: Reading | undefined; plan: string; busy: boolean; active: boolean; refreshing: boolean; wait: number; selected: boolean; act: (action: AccountAction) => void };
+type CardProps = { profile: ProfileRecord; slot: number; outOfScope: boolean; reading: Reading | undefined; plan: string; busy: boolean; active: boolean; refreshing: boolean; wait: number; selected: boolean; act: (action: AccountAction) => void };
 // One pastel card per account: its windows first, then what it has done.
-function AccountCard({ profile, slot, reading, plan, busy, active, refreshing, wait, selected, act }: CardProps) {
+function AccountCard({ profile, slot, outOfScope, reading, plan, busy, active, refreshing, wait, selected, act }: CardProps) {
   const openDetail = useOpenDetail();
   const headingId = useId();
   const [limitId, setLimitId] = useState<string | null>(null);
@@ -177,7 +185,7 @@ function AccountCard({ profile, slot, reading, plan, busy, active, refreshing, w
     {quota ? <ReadingDetails quota={quota} /> : <><dt>Observed</dt><dd>Not available</dd></>}
   </>;
   const state = needsSignIn || profile.connectionState !== 'connected' ? 'away' : lowest && lowQuota(lowest) ? 'low' : undefined;
-  return <article className="overview-card" data-overview-account={profile.id} data-overview-account-card={profile.id} data-tint={slot} data-state={state} data-selected={selected || undefined} data-attention={lowest ? attention(lowest.derivedRemainingPercent) : undefined} aria-labelledby={headingId} aria-busy={pending}>
+  return <article className="overview-card" data-overview-account={profile.id} data-overview-account-card={profile.id} data-tint={slot} data-state={state} data-selected={selected || undefined} data-out-of-scope={outOfScope || undefined} data-attention={lowest ? attention(lowest.derivedRemainingPercent) : undefined} aria-labelledby={headingId} aria-busy={pending}>
     <header className="overview-card-head">
       <Avatar label={profile.label} slot={slot} />
       <div className="overview-card-name">
@@ -204,12 +212,13 @@ function AccountCard({ profile, slot, reading, plan, busy, active, refreshing, w
       <QuotaWindow value={limit.primary} role="Primary window" observedAtUtc={quota!.observedAtUtc} /><QuotaWindow value={limit.secondary} role="Secondary window" observedAtUtc={quota!.observedAtUtc} />
     </div> : !(pending && !quota) && <div className="overview-quota-empty"><h4>{needsSignIn ? 'Connect to view usage' : quota ? 'No quota windows reported' : 'No saved quota yet'}</h4></div>}
     {reading?.quotaFailed && <p className="overview-error">Saved quotas could not be loaded. Try Refresh.</p>}
-    <div className="overview-stats" role="group" aria-label={`${profile.label} activity summary`}>
+    {/* With no saved activity reading, the card shows no activity stats. A null field inside a reading still shows Not available. */}
+    {(activity || pending || reading?.activityFailed) && <div className="overview-stats" role="group" aria-label={`${profile.label} activity summary`}>
       {stat('lifetime', 'Lifetime', pending && !activity ? 'Loading…' : <CompactCount value={summary?.lifetimeTokens ?? null} />, countDetails(summary?.lifetimeTokens), { 'data-overview-lifetime': '', 'data-exact-value': summary?.lifetimeTokens ?? undefined })}
       {stat('peak', 'Peak day', <CompactCount value={summary?.peakDailyTokens ?? null} />, countDetails(summary?.peakDailyTokens), { 'data-exact-value': summary?.peakDailyTokens ?? undefined })}
       {stat('streak', 'Streak', streak(summary?.currentStreakDays), <><dt>Current streak</dt><dd>{streak(summary?.currentStreakDays)}</dd><dt>Longest streak</dt><dd>{streak(summary?.longestStreakDays)}</dd>{provenance}</>)}
       {stat('task', 'Longest task', taskDuration(summary?.longestRunningTurnSec), <><dt>Longest task</dt><dd>{taskDuration(summary?.longestRunningTurnSec)}</dd>{provenance}</>)}
-    </div>
+    </div>}
     {reading?.activityFailed && <p className="overview-error" role="alert">Saved activity could not be loaded. Try Refresh.</p>}
     <footer className="overview-card-foot">
       <Button variant={needsSignIn ? 'default' : 'ghost'} className={needsSignIn ? 'overview-card-signin' : 'overview-card-action'} disabled={busy || refreshing || (!needsSignIn && wait > 0)} aria-busy={refreshing} data-overview-refresh={needsSignIn ? undefined : profile.id} onClick={() => act({ kind: needsSignIn ? 'signin' : 'refresh', profileId: profile.id })}>{!needsSignIn && <RefreshIcon />}{refreshing ? 'Refreshing…' : needsSignIn ? profile.connectionState === 'unauthorized' ? 'Reconnect' : 'Sign in' : wait > 0 ? `Refresh in ${wait}s` : 'Refresh'}</Button>
@@ -219,7 +228,16 @@ function AccountCard({ profile, slot, reading, plan, busy, active, refreshing, w
   </article>;
 }
 
-export function Overview({ profiles, revision, onAccounts, onAccountAction, connections = [], busy = false, active = true, refreshingProfileIds = [], refreshWaitSeconds = {}, expectedProfiles = 0, notices, onDeviceUsage = () => {} }: Props) {
+// Colour means tool: an account card takes the tint of the tool that its provider connection gates.
+const accountTool = allTools.find(tool => providerConnectionFor(tool) === 'codex') ?? null;
+const accountSlot = accountTool ? localLogToolTints[accountTool] : 0;
+const dayBefore = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
+
+export function Overview(props: Props) {
+  return <TooltipProvider><HighlightProvider><Dashboard {...props} /></HighlightProvider></TooltipProvider>;
+}
+
+function Dashboard({ profiles, revision, onAccounts, onAccountAction, connections = [], busy = false, active = true, refreshingProfileIds = [], refreshWaitSeconds = {}, expectedProfiles = 0, notices, onDeviceUsage = () => {} }: Props) {
   const activeProfiles = profiles.filter(profile => !profile.archived);
   const ids = activeProfiles.map(profile => profile.id).join(',');
   // A colour follows the account, so archiving another account never repaints it.
@@ -277,38 +295,37 @@ export function Overview({ profiles, revision, onAccounts, onAccountAction, conn
   const change = total !== null && before !== null && BigInt(before) > 0n ? (BigInt(total) - BigInt(before)) * 100n / BigInt(before) : null;
   const periodName = period.periodDays === 365 ? 'year' : `${period.periodDays} days`;
   const yearDashboard: typeof year = { ...year, setSelection: next => { period.setSelection(next); year.setSelection(next); } };
+  // One period drives the local Used data and the provider activity. The tool control scopes every Used number.
+  const localDays = ([7, 30, 90, 365].includes(period.periodDays) ? period.periodDays : 30) as LocalUsageDays;
+  const { view: localView } = useLocalUsage(active, { days: localDays }, 'day', 'combined', true);
+  const previousRange = localView?.dated ? { since: dayBefore(localView.startDate, localDays), until: dayBefore(localView.startDate, 1) } : null;
+  const { view: previousView } = useLocalUsage(active, previousRange, 'day', 'combined', true);
+  const [toolChoice, setToolChoice] = useState<LocalLogTool | null>(null);
+  const savedTools = localView?.available ? localView.tools.map(t => t.tool) : [];
+  const tool = toolChoice && savedTools.includes(toolChoice) ? toolChoice : null;
+  const usedView = localView && scopeView(localView, tool);
+  const showUsed = !!localView && !(localView.available && localView.tools.length === 0 && localView.scopes.length < 2);
+  const hasActivity = activeProfiles.some(profile => readings[profile.id]?.activity);
+  const rangeName = period.periodDays === 365 ? 'Last year' : `Last ${period.periodDays} days`;
   return <section className="overview-dashboard" aria-label="Usage overview" data-overview data-overview-profile={profileId ?? undefined} aria-busy={pending}>
     {notices}
-    {synthetic && <p className="overview-fixture-label">Synthetic test data</p>}
-    <LeaderboardRankAccess disabled={busy || !active} />
-    <LocalOverview active={active} onOpen={onDeviceUsage} />
+    <header className="overview-header" data-overview-header>
+      <div className="overview-header-scope">
+        <Segmented label="Period" value={period.periodDays} options={periods} onChange={days => period.setPeriodDays(days)} />
+        {savedTools.length > 0 && <Segmented label="Tool" value={tool ?? 'all'} options={[['all', 'All tools'], ...savedTools.map(t => [t, <><i data-tint={localLogToolTints[t]} aria-hidden="true" />{localLogToolNames[t]}</>] as const)]} onChange={value => setToolChoice(value === 'all' ? null : value)} />}
+      </div>
+      <div className="overview-header-actions">
+        {synthetic && <p className="overview-fixture-label">Synthetic test data</p>}
+        {localView?.available && localView.tools.length > 0 && <ShareButton />}
+        <LeaderboardRankAccess disabled={busy || !active} />
+      </div>
+    </header>
+    {(activeProfiles.length > 0 || (localView?.available && localView.tools.length > 0)) && <StatStrip view={usedView} previous={previousView && scopeView(previousView, tool)} periodName={periodName} profiles={activeProfiles} quotas={loadedQuotas} />}
     {activeProfiles.length === 0 ? expectedProfiles > 0 ? <p className="overview-meta overview-loading" role="status">Loading accounts…</p> : <section className="overview-welcome" aria-labelledby="overview-welcome-heading" data-overview-welcome>
       <span className="overview-welcome-mark" aria-hidden="true"><GaugeIcon /></span>
       <div className="overview-quota-empty"><h2 id="overview-welcome-heading">No accounts</h2><Button disabled={busy} onClick={accountAction} data-overview-add-account data-connection-suggestion={suggestion?.connection}>{suggestion ? <ArrowIcon /> : <PlusIcon />}{connectionLabel ?? 'Add OpenAI account'}</Button></div>
-    </section> : null}
-    {activeProfiles.length > 0 && <>
-    <section className="overview-hero" aria-labelledby="overview-hero-heading" data-overview-hero>
-      <div className="overview-hero-controls">
-        <div className="overview-chips" role="group" aria-label="Accounts shown" data-activity-scope={period.view}>
-          {activeProfiles.length > 1 && <Button variant="ghost" aria-pressed={period.view === 'profile_sum'} onClick={() => choose('profile_sum')}>All accounts</Button>}
-          {activeProfiles.map(profile => <Button key={profile.id} variant="ghost" data-activity-account={profile.id} aria-pressed={period.view === 'individual' && profile.id === profileId} onClick={() => choose('individual', profile.id)}><i data-tint={slots[profile.id] ?? 0} aria-hidden="true" /><bdi>{profile.label}</bdi></Button>)}
-          {activeProfiles.length > 1 && <Button variant="ghost" aria-pressed={period.view === 'verified'} onClick={() => choose('verified')}>Verified only</Button>}
-        </div>
-        <div className="overview-chips overview-periods" role="group" aria-label="Period">
-          {periods.map(([days, label]) => <Button key={days} variant="ghost" aria-pressed={period.periodDays === days} onClick={() => period.setPeriodDays(days)}>{label}</Button>)}
-        </div>
-      </div>
-      <h2 id="overview-hero-heading" className="overview-hero-label">Tokens in the last {periodName}{period.view === 'profile_sum' && <Mark>Unverified</Mark>}</h2>
-      <div className="overview-hero-row">
-        <button type="button" className="overview-hero-value" aria-haspopup="dialog" data-overview-hero-total data-exact-value={total ?? undefined} onClick={() => openDetail({ label: 'Tokens details', title: `Tokens in the last ${periodName}`, content: <dl className="detail-rows"><dt>Exact value</dt><dd><ExactCount value={total} /></dd><dt>Period</dt><dd>{period.range.start} – {period.range.end}</dd><dt>Profile-days reported</dt><dd>{period.data ? `${period.data.knownContributions} of ${period.data.expectedContributions}` : 'Not available'}</dd><dt>Previous period</dt><dd><ExactCount value={before} /></dd><dt>Accounts</dt><dd>{period.view === 'profile_sum' ? 'Sum of chosen accounts, not verified as distinct' : period.view === 'verified' ? 'Verified distinct accounts' : selected?.label ?? 'Not available'}</dd></dl> })}>
-          {period.loading && !period.data ? <span className="overview-dim">Loading…</span> : total === null ? <span className="overview-hero-empty">Not available</span> : <BigNumber value={BigInt(total)} />}
-        </button>
-        {change !== null && <span className="overview-change" data-direction={change > 0n ? 'up' : change < 0n ? 'down' : 'flat'}>{change > 0n ? '↑' : change < 0n ? '↓' : '→'} {String(change < 0n ? -change : change)}% {change < 0n ? 'less' : 'more'} than the {periodName} before</span>}
-      </div>
-    </section>
-    <OverviewGlance profiles={activeProfiles} quotas={loadedQuotas} activity={loadedActivity} period={period.data} periodDays={period.periodDays} scope={scope} plans={activeProfiles.map(profile => planFor(profile.id)).filter(plan => plan !== 'Not available')} />
-    <section className="overview-accounts" aria-labelledby="overview-accounts-heading" data-overview-accounts-table>
-      <div className="overview-section-heading"><h2 id="overview-accounts-heading">Limits</h2>
+    </section> : <section className="overview-accounts" aria-labelledby="overview-accounts-heading" data-overview-accounts-table>
+      <div className="overview-section-heading"><h2 id="overview-accounts-heading">Left on your accounts</h2>
         <span className="overview-legend" aria-hidden="true"><span><i className="overview-legend-fill" />Left</span><span><i className="overview-legend-tick" />Even pace</span></span>
         {activeProfiles.length > 2 && <div className="overview-accounts-tools" role="search" aria-label="Find accounts">
           <label className="overview-search"><SearchIcon /><span className="sr-only">Search accounts</span><input type="search" placeholder="Search accounts" autoComplete="off" value={query} onChange={event => setQuery(event.target.value)} /></label>
@@ -316,20 +333,41 @@ export function Overview({ profiles, revision, onAccounts, onAccountAction, conn
         </div>}
         <Button type="button" variant="outline" disabled={busy || !suggestion && activeProfiles.length >= 10} onClick={accountAction} data-overview-add-account data-connection-suggestion={suggestion?.connection}>{suggestion ? <ArrowIcon /> : <PlusIcon />}{connectionLabel ?? 'Add account'}</Button></div>
       {shownProfiles.length > 0 ? <div className="overview-account-grid" role="list" aria-label="Account readings">{shownProfiles.map(profile => <div role="listitem" key={profile.id} className="overview-account-item">
-        <AccountCard profile={profile} slot={slots[profile.id] ?? 0} reading={readings[profile.id]} plan={planFor(profile.id)} busy={busy} active={active} refreshing={refreshingProfileIds.includes(profile.id)} wait={refreshWaitSeconds[profile.id] ?? 0} selected={scope === profile.id} act={act} />
+        <AccountCard profile={profile} slot={accountSlot} outOfScope={tool !== null && tool !== accountTool} reading={readings[profile.id]} plan={planFor(profile.id)} busy={busy} active={active} refreshing={refreshingProfileIds.includes(profile.id)} wait={refreshWaitSeconds[profile.id] ?? 0} selected={scope === profile.id} act={act} />
       </div>)}</div> : <div className="overview-no-match"><p role="status">No accounts match.</p><Button variant="outline" onClick={() => { setQuery(''); setAccountFilter('all'); }}>Clear filters</Button></div>}
-    </section>
-    <section className="overview-days" aria-labelledby="overview-days-heading" data-share={period.view !== 'individual' && !!period.data?.members.length || undefined}>
-      <div className="overview-section-heading"><h2 id="overview-days-heading">Tokens per day</h2></div>
-      <div className="overview-days-body">
-        <TokensPerDay accounts={activeProfiles.filter(profile => seriesIds.includes(profile.id)).map(profile => ({ profile, slot: slots[profile.id] ?? 0 }))} series={series} period={period.data} />
-        <ShareDonut data={period.data} slots={slots} view={period.view} />
-      </div>
-    </section>
-    <div className="overview-duo"><WeekRhythm period={period.data} /><PeriodCompare period={period.data} previous={previous} days={period.periodDays} /></div>
-    <section className="overview-activity-panel" aria-label="Token activity" data-overview-activity>
-      <ActivityPanel profiles={activeProfiles} profileId={active ? profileId : null} revision={revision} dashboard={yearDashboard} />
-    </section>
-    </>}
+    </section>}
+    {showUsed && usedView && <LocalUsed view={usedView} range={rangeName} onOpen={onDeviceUsage} />}
+    {showUsed && usedView?.available && usedView.dated && <UsageMix view={usedView} />}
+    {hasActivity && <section className="overview-activity" aria-labelledby="overview-activity-heading" data-overview-account-activity>
+      <div className="overview-section-heading"><h2 id="overview-activity-heading">Account activity</h2></div>
+      <section className="overview-hero" aria-labelledby="overview-hero-heading" data-overview-hero>
+        <div className="overview-hero-controls">
+          <div className="overview-chips" role="group" aria-label="Accounts shown" data-activity-scope={period.view}>
+            {activeProfiles.length > 1 && <Button variant="ghost" aria-pressed={period.view === 'profile_sum'} onClick={() => choose('profile_sum')}>All accounts</Button>}
+            {activeProfiles.map(profile => <Button key={profile.id} variant="ghost" data-activity-account={profile.id} aria-pressed={period.view === 'individual' && profile.id === profileId} onClick={() => choose('individual', profile.id)}><i data-tint={slots[profile.id] ?? 0} aria-hidden="true" /><bdi>{profile.label}</bdi></Button>)}
+            {activeProfiles.length > 1 && <Button variant="ghost" aria-pressed={period.view === 'verified'} onClick={() => choose('verified')}>Verified only</Button>}
+          </div>
+        </div>
+        <h3 id="overview-hero-heading" className="overview-hero-label">Tokens in the last {periodName}{period.view === 'profile_sum' && <Mark>Unverified</Mark>}</h3>
+        <div className="overview-hero-row">
+          <button type="button" className="overview-hero-value" aria-haspopup="dialog" data-overview-hero-total data-exact-value={total ?? undefined} onClick={() => openDetail({ label: 'Tokens details', title: `Tokens in the last ${periodName}`, content: <dl className="detail-rows"><dt>Exact value</dt><dd><ExactCount value={total} /></dd><dt>Period</dt><dd>{period.range.start} – {period.range.end}</dd><dt>Profile-days reported</dt><dd>{period.data ? `${period.data.knownContributions} of ${period.data.expectedContributions}` : 'Not available'}</dd><dt>Previous period</dt><dd><ExactCount value={before} /></dd><dt>Accounts</dt><dd>{period.view === 'profile_sum' ? 'Sum of chosen accounts, not verified as distinct' : period.view === 'verified' ? 'Verified distinct accounts' : selected?.label ?? 'Not available'}</dd></dl> })}>
+            {period.loading && !period.data ? <span className="overview-dim">Loading…</span> : total === null ? <span className="overview-hero-empty">Not available</span> : <BigNumber value={BigInt(total)} />}
+          </button>
+          {change !== null && <span className="overview-change" data-direction={change > 0n ? 'up' : change < 0n ? 'down' : 'flat'}>{change > 0n ? '↑' : change < 0n ? '↓' : '→'} {String(change < 0n ? -change : change)}% {change < 0n ? 'less' : 'more'} than the {periodName} before</span>}
+        </div>
+      </section>
+      <OverviewGlance profiles={activeProfiles} quotas={loadedQuotas} activity={loadedActivity} period={period.data} periodDays={period.periodDays} scope={scope} plans={activeProfiles.map(profile => planFor(profile.id)).filter(plan => plan !== 'Not available')} />
+      <section className="overview-days" aria-labelledby="overview-days-heading" data-share={period.view !== 'individual' && !!period.data?.members.length || undefined}>
+        <div className="overview-section-heading"><h3 id="overview-days-heading">Tokens per day</h3></div>
+        <div className="overview-days-body">
+          <TokensPerDay accounts={activeProfiles.filter(profile => seriesIds.includes(profile.id)).map(profile => ({ profile, slot: slots[profile.id] ?? 0 }))} series={series} period={period.data} />
+          <ShareDonut data={period.data} slots={slots} view={period.view} />
+        </div>
+      </section>
+      <div className="overview-duo"><WeekRhythm period={period.data} /><PeriodCompare period={period.data} previous={previous} days={period.periodDays} /></div>
+      <section className="overview-activity-panel" aria-label="Token activity" data-overview-activity>
+        <ActivityPanel profiles={activeProfiles} profileId={active ? profileId : null} revision={revision} dashboard={yearDashboard} />
+      </section>
+    </section>}
   </section>;
 }

@@ -21,6 +21,7 @@ One fact has one home. Change it there, and link to it from anywhere else.
 | Why was a requirement read this way? | [SRS clarifications](srs-clarifications.md) |
 | Why was a service built this way? | [Decisions](decisions/) |
 | How should it look? | [Design foundations](design/desktop-foundations.md) |
+| What does each chart mean, and how does it respond? | [Interactive dashboard](design/interactive-dashboard.md) |
 | How do I build and contribute? | [Contributing](../CONTRIBUTING.md) |
 | How do I verify a change? | [Engineering workflow](engineering-workflow.md) |
 | How do native journeys run? | [Native tests](../tests/native/README.md) |
@@ -64,6 +65,7 @@ Update docs in the same change as the work.
 | What a usage source reports and what it supports | [Provider capabilities](provider-capabilities.md) |
 | A redacted live-provider comparison | [Provider evidence](provider-evidence.md) |
 | A visual rule | [Design foundations](design/desktop-foundations.md) |
+| The ontology, an interaction or the dashboard phase plan | [Interactive dashboard](design/interactive-dashboard.md) |
 | A build or test command | [Contributing](../CONTRIBUTING.md) or [workflow](engineering-workflow.md) |
 | Where the app keeps data, or how a user installs or removes it | [Install](install.md) |
 | A threat, a control or a trust boundary | [Threat model](threat-model.md) |

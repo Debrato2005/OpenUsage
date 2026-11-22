@@ -46,6 +46,34 @@
 .overview-change { margin-bottom: .875rem; padding: .3125rem .75rem; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: .8125rem; font-weight: 600; }
 .overview-change[data-direction='up'] { background: var(--accent-soft); color: var(--accent); }
 
+/* Header: the scope for the full page. */
+.overview-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem; min-width: 0; }
+.overview-header-scope, .overview-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .625rem; min-width: 0; }
+.overview-header .leaderboard-actions { margin: 0; }
+.overview-header .overview-fixture-label { margin-right: .25rem; }
+
+/* Stat strip: four cells with hairline dividers. */
+.overview-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-block: 1px solid var(--line); }
+.overview-strip-cell { min-width: 0; border-left: 1px solid var(--line); }
+.overview-strip-cell:first-child { border-left: 0; }
+.overview-strip-cell > button { display: flex; flex-direction: column; align-items: start; gap: .375rem; width: 100%; height: 100%; padding: 1.125rem 1.25rem 1.25rem; border: 0; border-radius: 0; background: transparent; color: var(--text-strong); font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.overview-strip-cell:first-child > button { padding-left: 0; }
+.overview-strip-cell > button:hover { background: var(--hover); }
+.overview-strip-cell > button:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
+.overview-strip-name { display: flex; flex-wrap: wrap; align-items: center; gap: .125rem .5rem; color: var(--muted); font-size: .8125rem; font-weight: 500; }
+.overview-strip-name .mark { white-space: nowrap; }
+.overview-strip-value { max-width: 100%; font-family: var(--font-display); font-size: 2.75rem; font-weight: 600; line-height: 1; letter-spacing: -.03em; }
+.overview-strip-value > bdi:only-child:not([title]) { color: var(--muted); font-family: var(--font-ui); font-size: 1rem; font-weight: 500; letter-spacing: 0; }
+.overview-strip-context { color: var(--muted); font-size: .8125rem; }
+.overview-strip-context .quota-reset-countdown { display: inline; }
+.overview-strip-low { padding: 0 .375rem; border: 1px solid var(--error); border-radius: 2px; color: var(--error); font-size: .6875rem; font-weight: 700; line-height: 1.125rem; }
+.overview-strip-cell[data-attention='low'] .overview-strip-value { color: var(--error); }
+.overview-strip-cell[data-attention='warn'] .overview-strip-value { color: var(--warning); }
+.overview-card[data-out-of-scope] { opacity: .45; transition: opacity 160ms ease; }
+.overview-activity { display: grid; gap: 1.5rem; min-width: 0; padding-top: 1.5rem; border-top: 1px solid var(--line); }
+.overview-activity > .overview-section-heading { margin-bottom: 0; }
+.overview-days .overview-section-heading h3 { margin: 0 auto 0 0; font-family: var(--font-display); font-size: 1.125rem; font-weight: 600; letter-spacing: -.02em; }
+
 /* Eight answers in a hairline grid. */
 .overview-glance { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; margin: 0; overflow: hidden; background: var(--line); border: 1px solid var(--line); border-radius: 1.25rem; }
 .overview-glance > div { min-width: 0; background: var(--surface); }
@@ -205,6 +233,10 @@
 
 @container (max-width: 880px) {
   .overview-glance { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .overview-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .overview-strip-cell:nth-child(odd) { border-left: 0; }
+  .overview-strip-cell:nth-child(odd) > button { padding-left: 0; }
+  .overview-strip-cell:nth-child(n + 3) { border-top: 1px solid var(--line); }
   .overview-days[data-share] .overview-days-body { grid-template-columns: minmax(0, 1fr); }
   .overview-share { padding: 1.25rem 0 0; border-left: 0; border-top: 1px solid var(--line); }
   .overview-duo { grid-template-columns: minmax(0, 1fr); }
@@ -220,5 +252,11 @@
 }
 @container (max-width: 400px) {
   .overview-glance-trigger { padding: .875rem 1rem 1rem; }
+  .overview-strip-cell > button { padding: .875rem .75rem 1rem; }
+  .overview-strip-value { font-size: 2rem; }
   .overview-glance-value { font-size: 1.75rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overview-card[data-out-of-scope] { transition: none; }
 }

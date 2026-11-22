@@ -54,7 +54,7 @@ const dialog = (page: Page) => page.getByRole('dialog', { name: 'Share', exact: 
 
 test('Share previews each image, removes the branding on request, and saves SVG and PNG only on an explicit action', async ({ page }) => {
   await open(page);
-  await page.locator('[data-local-overview] [data-share-open]').click();
+  await page.locator('[data-overview-header] [data-share-open]').click();
   await expect(dialog(page).getByRole('img', { name: 'Synthetic wrapped image', exact: true })).toBeVisible();
   // StrictMode runs effects twice in development, so every load, not the count, is checked.
   expect(new Set((await calls(page)).map(c => JSON.stringify(c)))).toEqual(new Set([JSON.stringify({ command: 'load_share_image', args: { kind: 'wrapped', branding: true } })]));
@@ -78,7 +78,7 @@ test('Share previews each image, removes the branding on request, and saves SVG 
 
 test('an image with script or links is refused and shows an error, not a preview', async ({ page }) => {
   await open(page, '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630"><script>alert(1)</script></svg>');
-  await page.locator('[data-local-overview] [data-share-open]').click();
+  await page.locator('[data-overview-header] [data-share-open]').click();
   await expect(dialog(page).getByRole('alert')).toHaveText('OpenUsage could not make this image. Try again.');
   await expect(dialog(page).getByRole('img')).toHaveCount(0);
   await expect(dialog(page).getByRole('button', { name: 'Save PNG', exact: true })).toBeDisabled();
@@ -86,7 +86,7 @@ test('an image with script or links is refused and shows an error, not a preview
 
 test('the README badge is SVG only and saves with its own name', async ({ page }) => {
   await open(page);
-  await page.locator('[data-local-overview] [data-share-open]').click();
+  await page.locator('[data-overview-header] [data-share-open]').click();
   await dialog(page).getByRole('button', { name: 'Badge', exact: true }).click();
   await expect(dialog(page).getByRole('img', { name: 'Synthetic badge image', exact: true })).toBeVisible();
   await expect(dialog(page).getByRole('button', { name: 'Save PNG', exact: true })).toHaveCount(0);
@@ -97,7 +97,7 @@ test('the README badge is SVG only and saves with its own name', async ({ page }
 
 test('Wrapped selects period receipts, shows exact details, and saves the selected range only on request', async ({ page }) => {
   await open(page);
-  await page.locator('[data-local-overview] [data-share-open]').click();
+  await page.locator('[data-overview-header] [data-share-open]').click();
   await dialog(page).getByRole('combobox', { name: 'Period', exact: true }).selectOption('7d');
   await expect(dialog(page).getByRole('img')).toBeVisible();
   await dialog(page).getByText('Details', { exact: true }).click();
@@ -130,7 +130,7 @@ for (const missing of [true, false]) {
     await open(page, undefined, missing
       ? { totalTokens: null, estimatedValueUsdMicros: null, estimatedValueDisplay: null, activeDays: null, savedDays: 0, missingDays: 7, logsGone: false }
       : { totalTokens: '0', estimatedValueUsdMicros: '0', estimatedValueDisplay: '$0.00', estimateComplete: true, activeDays: 0, savedDays: 1, missingDays: 6, logsGone: false });
-    await page.locator('[data-local-overview] [data-share-open]').click();
+    await page.locator('[data-overview-header] [data-share-open]').click();
     await dialog(page).getByRole('combobox', { name: 'Period', exact: true }).selectOption('7d');
     await dialog(page).getByText('Details', { exact: true }).click();
     const details = dialog(page).locator('[data-share-details]');
@@ -143,7 +143,7 @@ for (const missing of [true, false]) {
 
 test('malformed receipt details refuse the preview and saving', async ({ page }) => {
   await open(page, undefined, { totalTokens: 9007199254740992 });
-  await page.locator('[data-local-overview] [data-share-open]').click();
+  await page.locator('[data-overview-header] [data-share-open]').click();
   await expect(dialog(page).getByRole('alert')).toHaveText('OpenUsage could not make this image. Try again.');
   await expect(dialog(page).getByRole('img')).toHaveCount(0);
   await expect(dialog(page).getByRole('button', { name: 'Save SVG', exact: true })).toBeDisabled();
@@ -152,7 +152,7 @@ test('malformed receipt details refuse the preview and saving', async ({ page })
 test('period receipt controls and details fit a narrow window', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await open(page);
-  await page.locator('[data-local-overview] [data-share-open]').click();
+  await page.locator('[data-overview-header] [data-share-open]').click();
   await dialog(page).getByRole('combobox', { name: 'Period', exact: true }).selectOption('month');
   await dialog(page).getByText('Details', { exact: true }).click();
   await expect(dialog(page).locator('[data-share-details]')).toContainText('Stored scanner estimates at public API prices');

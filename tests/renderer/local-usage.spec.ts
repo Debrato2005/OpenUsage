@@ -64,7 +64,7 @@ test('rank failure preserves available capacity and local value on Overview', as
   await open(page, localUsage(), {}, { account: true, providerAvailable: true });
   const overview = page.locator('[data-local-overview]');
   const localValue = overview.locator('[data-local-tool="claude"] .local-tool-context');
-  const capacity = page.locator('[data-overview-summary="quota"] .overview-glance-value');
+  const capacity = page.locator('[data-overview-strip="left"] .overview-strip-value');
   await expect(localValue).toBeVisible();
   await expect(localValue).toHaveText('Estimated $184.32Incomplete');
   await expect(capacity).toBeVisible();
@@ -98,7 +98,7 @@ test('adding the first account keeps saved local value while provider and later 
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-overview-account="22222222-2222-4222-8222-222222222222"]')).toContainText('Offline');
   await expect(overview.locator('[data-local-tool="claude"] .local-tool-context')).toHaveText('Estimated $184.32Incomplete');
-  await expect(page.locator('[data-overview-summary="quota"]')).toContainText('Not available');
+  await expect(page.locator('[data-overview-strip="left"]')).toContainText('Not available');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('first-account-local-value.png'), fullPage: true, animations: 'disabled' });
   await overview.locator('[data-local-tool="claude"] [data-local-tool-total]').click();
@@ -117,7 +117,7 @@ test('empty local history keeps provider capacity available without a local zero
   await page.setViewportSize({ width: 720, height: 900 });
   const empty = { ...localUsage(), tools: [], models: [], buckets: [], differences: [], sessions: [], projects: [], activeDays: 0, longestStreakDays: 0, busiestDay: null };
   await open(page, empty, {}, { account: true, providerAvailable: true });
-  await expect(page.locator('[data-overview-summary="quota"]')).toContainText('75%');
+  await expect(page.locator('[data-overview-strip="left"]')).toContainText('75%');
   await expect(page.locator('[data-local-overview]')).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('empty-local-provider-capacity.png'), fullPage: true, animations: 'disabled' });
   await navigate(page, 'usage');
@@ -129,7 +129,7 @@ test('empty local history keeps provider capacity available without a local zero
 test('a local read failure keeps provider capacity and its detail panel available', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 720, height: 900 });
   await open(page, localUsage(), {}, { account: true, providerAvailable: true, failLocal: true, theme: 'dark' });
-  const capacity = page.locator('[data-overview-summary="quota"]');
+  const capacity = page.locator('[data-overview-strip="left"]');
   await expect(capacity).toContainText('75%');
   await expect(page.locator('[data-local-overview]')).toHaveCount(0);
   await capacity.getByRole('button').click();
@@ -147,7 +147,7 @@ test('a local read failure keeps provider capacity and its detail panel availabl
 test('first launch with logs and no account shows This device on Overview and opens it in Usage', async ({ page }) => {
   const usage = localUsage();
   await open(page, usage);
-  const section = page.getByRole('region', { name: 'This device', exact: true });
+  const section = page.getByRole('region', { name: 'Used on this device', exact: true });
   await expect(section).toBeVisible();
   await expect(section.getByText('Last 30 days', { exact: true })).toBeVisible();
   const claude = section.locator('[data-local-tool="claude"]');
@@ -196,7 +196,8 @@ test('the hourly view covers 7 days, shows local hours, and marks a tool with no
   const chart = device(page).locator('[data-local-bars="hour"]');
   await expect(chart.getByRole('img')).toHaveAttribute('aria-label', 'Tokens per hour by tool, 2026-11-02 to 2026-11-08');
   // 168 hours that start at :30 local time in Asia/Kolkata, and one with saved usage.
-  await expect(chart.locator('svg > g')).toHaveCount(5 + 168);
+  await expect(chart.locator('svg g.viz-grow')).toHaveCount(168);
+  await expect(chart.locator('[data-local-column]')).toHaveCount(168);
   await expect(chart.locator('table tbody tr')).toHaveText(['Nov 7, 9:30 AM125,000']);
   await expect(chart.locator('[data-local-no-hours="codex"]')).toHaveText('CodexNot available');
   expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
