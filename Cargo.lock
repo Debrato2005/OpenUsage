@@ -2929,11 +2929,13 @@ dependencies = [
  "getrandom 0.4.3",
  "jiff",
  "libc",
+ "openssl",
  "openusage-locallogs",
  "rusqlite",
  "serde",
  "serde_json",
  "tempfile",
+ "url",
  "uuid",
  "zeroize",
 ]

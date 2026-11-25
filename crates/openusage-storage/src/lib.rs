@@ -31,6 +31,9 @@ pub use local_usage_read::{
     LocalUsageRead, LocalUsageWindow,
 };
 mod currency_scales;
+pub mod private_sync;
+#[cfg(test)]
+mod private_sync_tests;
 mod profile_removal;
 mod profiles;
 pub use profile_removal::{

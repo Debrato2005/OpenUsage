@@ -1,6 +1,6 @@
 # Private web sync architecture
 
-November 26, 2026. Proposed for owner approval under L-8a and OU-SYNC-015. [SRS Sections 14B and 14C](../SRS.md#14b-private-sync) · [Build checklist](../implementation-slices.md#build-checklist)
+November 26, 2026. The owner authorized autonomous construction after review of L-8a. This record sets the design under OU-SYNC-015. [SRS Sections 14B and 14C](../SRS.md#14b-private-sync) · [Build checklist](../implementation-slices.md#build-checklist)
 
 ## Hosts and access
 
@@ -55,4 +55,4 @@ Anyone can read the website and service source. A copied database holds cipherte
 
 A shared key would save storage but require a new key transfer to everyone after one browser revocation. Per-link keys cost more storage and uploads, with limits set by the client caps. A polled mailbox would add recurring desktop requests and would need to guard against pickup after sleep or reconnect. The live relay sends only to the current connection.
 
-Before construction, the owner approves this record. Before launch, run the L-8 acceptance cases. Include revoked-link races, replay after resume, source value parity, and inspection of service storage and traffic with synthetic data. Verify hosted OAuth, D1 cleanup, and the access boundary between the two deployments. The existing local leaderboard tests do not establish private sync acceptance.
+Before launch, run the L-8 acceptance cases. Include revoked-link races, replay after resume, source value parity, and inspection of service storage and traffic with synthetic data. Verify hosted OAuth, D1 cleanup, and the access boundary between the two deployments. The existing local leaderboard tests do not establish private sync acceptance. [Snapshot contract](../data-contracts.md#private-sync-snapshot)

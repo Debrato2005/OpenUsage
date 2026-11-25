@@ -1,6 +1,6 @@
 # Data contracts
 
-Updated: November 19, 2026. The [evidence record](reviews/2026-11-16-durable-reading-evidence.md) covers the schema-14 change. This document describes
+Updated: November 26, 2026. The [evidence record](reviews/2026-11-16-durable-reading-evidence.md) covers the schema-14 change. This document describes
 implemented records and interfaces. [SRS Sections 12 and 17](SRS.md#17-data-contracts-and-numeric-rules)
 remain normative. Planned fields stay explicit below. This document adds no API,
 migration, adapter support, or acceptance result.
@@ -13,6 +13,7 @@ migration, adapter support, or acceptance result.
 | Rust to renderer | [Commands, result types, and validators](../apps/desktop/src/contracts.ts) | Typed commands and results. No single version covers every command |
 | CLI JSON | [CLI output contract](../crates/openusage-cli/README.md#output) | `schemaVersion: 2` |
 | Shared leaderboard upload | [Shared projection](#shared-leaderboard-upload) and [CLI preview contract](../crates/openusage-cli/README.md#offline-leaderboard-preview) | Exact prospective `/v1/sync` body. It is not wrapped in CLI schema 2 |
+| Private sync snapshot | [Snapshot contract](#private-sync-snapshot) and [native Rust writer](../crates/openusage-storage/src/private_sync.rs) | Snapshot and envelope version 1 |
 | Leaderboard HTTP transport | [Client types](../crates/openusage-board/src/protocol.rs) and [service API](../services/leaderboard/README.md#api) | V1 numeric wire values. Approved uploads retain their exact bytes. Rank counts reject values above the safe integer limit. Missing estimates remain null |
 | Leaderboard credential vault, added November 15 | [Vault contract](../crates/openusage-keys/README.md#leaderboard-credential-storage) and [enrollment format](../crates/openusage-board/README.md#enrollment-credential-format) | Pending and active version 1 records inside the opaque OS slot. The [session contract](../crates/openusage-board/README.md#serialized-enrollment) owns recovery and origin binding |
 | Fresh departure and local forgetting | [Recovery contract](../crates/openusage-cli/README.md#departure-recovery-and-local-forgetting) and [service API](../services/leaderboard/README.md#api) | Fresh departure requires an explicit nullable token witness. CLI schema 2 reports confirmed remote state separately from local credential state. Login and device ID are not ownership proof |
@@ -358,13 +359,29 @@ an Incomplete mark when only part of saved usage has an estimate. Provider
 identifiers, paths, project names, and account labels do not enter images.
 The [typed renderer contract](../apps/desktop/src/contracts.ts) owns validation.
 
-## Planned contract fields and acceptance
+## Private sync snapshot
 
-Baseline 3.1 adds private snapshot requirements in SRS Sections 14B and 14C.
-Private wire format, service, and storage migration remain planned.
-The future snapshot must preserve exact values, nulls, scope, source times,
-and revision order. It must not reuse the public leaderboard schema for
-provider readings or copy the local database to a cloud service.
+The native writer projects selected saved quota, activity, subscription terms, and local usage into UTF-8 JSON. It accepts a capture time, display zone, and nonzero revision. The JSON contains a separate observation time for each reading that has one. It preserves pinned log zones, the selected date range, unplaced periods, and retained coverage. Grouped and legacy scopes stay separate. Exact counts, estimates, durations, prices in minor units, and revisions use decimal strings. Unknown values stay `null`. Percentages, schema numbers, and currency scales use bounded JSON numbers. [Projection](../crates/openusage-storage/src/private_sync/projection.rs)
+
+The native caller supplies random sync IDs and explicitly selected aliases. The projection checks account ownership against local IDs without including those IDs in the snapshot. It omits local labels, folders, session records, project names, and evidence identifiers. Quota limits use ordinals within a snapshot. Provider free text and user-entered subscription labels stay local. A model with a path or address separator has a null label. The calling workflow must check consent for every source in a grouped scan and read the approved inputs together before projection.
+
+The binary envelope begins with these fields in order. Integers use unsigned big-endian bytes. UUIDs use their 16 network-order bytes.
+
+| Field | Bytes |
+|---|---:|
+| Version `1` | 1 |
+| Desktop ID, browser ID, link ID | 48 |
+| Key generation | 8 |
+| Snapshot revision | 8 |
+| Random nonce | 12 |
+| Ciphertext | Variable |
+| Authentication tag | 16 |
+
+The context prefix contains the ASCII text `openusage/private-sync/snapshot/v1` and one zero byte. Append the canonical HTTPS origin length as two bytes, then the origin as UTF-8. For HKDF-SHA-256, use the link root as input and the link ID as salt. The `info` bytes are the context prefix plus the first 57 packet bytes, through key generation. AES-256-GCM authenticates the context prefix plus all 77 header bytes. Ciphertext and tag together are the input to Web Crypto decryption. [Rust envelope and test vector](../crates/openusage-storage/src/private_sync.rs)
+
+The envelope cap is 512 KiB. The sealer refuses a seal index at or above 2²⁰. The link workflow must reserve each index across restarts and rotate before it reaches that bound. The queue must retry with the same ciphertext. This writer has no upload route or renderer command. Link, queue, service, and dashboard acceptance remain open. [Private sync decision](decisions/2026-11-26-private-web-sync.md)
+
+## Planned contract fields and acceptance
 
 The [response evidence producer](../crates/openusage-codex/README.md#response-evidence-producer) supplies metadata to Rust callers.
 The desktop and storage retain that metadata under the contract above.
