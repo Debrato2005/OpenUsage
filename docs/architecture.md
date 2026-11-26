@@ -61,6 +61,7 @@ The [open historical conflict](srs-clarifications.md#sc-031-evidence-for-histori
 | `crates/openusage-cli/` | The `openusage` command, with no webview dependency |
 | `crates/openusage-keys/` | Separate OS credential slots and Linux enrollment coordination |
 | `crates/openusage-board/` | Bounded public transport, origin-bound enrollment, and departure sessions |
+| `crates/openusage-sync/` | Native private HTTPS client, browser link fragments, and sealed snapshot uploads |
 | `website/leaderboard/` | The opt-in leaderboard Worker and its D1 schema |
 | `website/private-sync/` | Private sync Worker, account credentials, and each user's encrypted snapshots |
 | `packaging/` | The npm launcher, its README, and third-party notices for the packages |

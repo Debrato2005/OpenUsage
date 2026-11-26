@@ -2976,6 +2976,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "openusage-sync"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "openusage-storage",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
 name = "option-ext"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -114,6 +114,27 @@ pub struct DeviceSnapshotKey {
     key: Zeroizing<[u8; 32]>,
 }
 
+/// A packet created by the native sealer for exactly one desktop and revision.
+pub struct SealedSnapshot {
+    device_id: Uuid,
+    revision: u64,
+    bytes: Vec<u8>,
+}
+
+impl SealedSnapshot {
+    pub fn device_id(&self) -> Uuid {
+        self.device_id
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
 impl DeviceSnapshotKey {
     pub fn new(device_id: Uuid, epoch: u64, key: &[u8; 32]) -> Result<Self, SnapshotError> {
         if !sync_id(device_id) || epoch == 0 {
@@ -123,6 +144,26 @@ impl DeviceSnapshotKey {
             device_id,
             epoch,
             key: Zeroizing::new(*key),
+        })
+    }
+
+    pub fn device_id(&self) -> Uuid {
+        self.device_id
+    }
+
+    /// Use the key only to make a browser link on the desktop.
+    pub fn browser_link_key(&self) -> (u64, &[u8; 32]) {
+        (self.epoch, &self.key)
+    }
+
+    pub fn seal_for_upload(
+        &self,
+        snapshot: &PrivateSnapshot,
+    ) -> Result<SealedSnapshot, SnapshotError> {
+        Ok(SealedSnapshot {
+            device_id: self.device_id,
+            revision: snapshot.revision,
+            bytes: self.seal(snapshot)?,
         })
     }
 
