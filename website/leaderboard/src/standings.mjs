@@ -1,16 +1,7 @@
+import { escape, estimatedValue, number, publicPage } from './public-page.mjs';
+
 export const PERIODS = { '7d': '7 days', '30d': '30 days', all: 'All time' };
 export const METRICS = { tokens: 'Tokens', value: 'Estimated value' };
-
-const escape = text => String(text).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
-const number = new Intl.NumberFormat('en-US');
-
-function estimatedValue(micros) {
-  if (micros === null) return 'Not available';
-  const digits = String(micros).padStart(7, '0');
-  const whole = number.format(BigInt(digits.slice(0, -6)));
-  const fraction = digits.slice(-6).replace(/0+$/, '').padEnd(2, '0');
-  return `$${whole}.${fraction}`;
-}
 
 function filters(label, options, selected, href) {
   const links = Object.entries(options).map(([value, text]) =>
@@ -27,15 +18,11 @@ export function standingsPage(title, entries, period, metric) {
   const results = rows
     ? `<table aria-label="Rankings"><colgroup><col class="rank-column"><col><col class="value-column"></colgroup><thead><tr><th scope="col">Rank</th><th scope="col">GitHub login</th><th scope="col" class="value">${METRICS[metric]}</th></tr></thead><tbody>${rows}</tbody></table>`
     : '<p class="empty">No entries in this period.</p>';
-  return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpenUsage leaderboard, ${escape(title)}</title><link rel="stylesheet" href="/leaderboard.css"></head>
-<body><main><header><p class="brand">OpenUsage</p><h1>Leaderboard <span>${escape(title)}</span></h1></header>
-<div class="filters">
+  return publicPage('OpenUsage leaderboard', 'Leaderboard', title, '/leaderboard.css', `<div class="filters">
 ${filters('Period', PERIODS, period, value => url(value, metric))}
 ${filters('Rank by', METRICS, metric, value => url(period, value))}
 </div>
-<div class="results">${results}</div></main></body></html>`;
+<div class="results">${results}</div>`);
 }
 
 export const STANDINGS_CSS = `

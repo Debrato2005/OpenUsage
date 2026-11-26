@@ -6,11 +6,14 @@ import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import worker, { DAY_CEILING, TITLE, handle, validRows } from '../src/worker.mjs';
 
+const baseSchema = readFileSync(new URL('../migrations/0001_init.sql', import.meta.url), 'utf8');
+const profileMigration = readFileSync(new URL('../migrations/0002_public_profiles.sql', import.meta.url), 'utf8');
+
 /** The part of the D1 binding that the Worker uses: prepare, bind, first, all, run and batch. */
 function d1({ beforeRun, afterRun, beforeRead, beforeBatch, afterBatch } = {}) {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
-  db.exec(readFileSync(new URL('../migrations/0001_init.sql', import.meta.url), 'utf8'));
+  db.exec(baseSchema + '\n' + profileMigration);
   const execute = (sql, params) => {
     const before = db.prepare('SELECT total_changes() AS n').get().n;
     const results = db.prepare(sql).all(...params);
@@ -1130,4 +1133,128 @@ test('public standings distinguish an empty period and refuse invalid selectors'
   assert.equal(style.status, 200);
   assert.match(style.headers.get('content-type'), /^text\/css/);
   assert.equal(style.headers.get('x-content-type-options'), 'nosniff');
+});
+
+const publish = (e, token, enabled) => handle(post('/v1/profile', { public: enabled }, token), e, deps, NOW);
+const viewProfile = (e, login = 'alpha') => handle(get(`/u/${login}`), e, deps, NOW);
+
+test('the profile migration keeps existing accounts private', async () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec(baseSchema);
+    db.prepare("INSERT INTO users (github_id, login, created_at) VALUES (101, 'alpha', ?1)").run(NOW.toISOString());
+    db.exec(profileMigration);
+    const row = db.prepare('SELECT login, profile_public FROM users WHERE github_id = 101').get();
+    assert.equal(row.login, 'alpha');
+    assert.equal(row.profile_public, 0);
+  } finally { db.close(); }
+});
+
+test('public profile consent is separate from joining, syncing and leaving', async () => {
+  const e = env();
+  const alpha = (await join(e, 'gho_synthetic_token_alpha_0001')).body.token;
+  assert.equal((await viewProfile(e)).status, 404);
+  assert.equal((await sync(e, alpha, [row('2026-11-08', 5010)])).status, 200);
+  assert.equal((await viewProfile(e)).status, 404);
+  assert.deepEqual((await board(e)).body.entries.map(entry => entry.login), ['alpha']);
+
+  for (const token of [undefined, 'f'.repeat(64), `ou1.101.${'a'.repeat(43)}`]) {
+    assert.equal((await publish(e, token, true)).status, 401);
+  }
+  for (const input of [{}, { public: 'true' }, { public: true, login: 'beta' }]) {
+    assert.equal((await handle(post('/v1/profile', input, alpha), e, deps, NOW)).status, 400);
+  }
+  assert.equal((await viewProfile(e)).status, 404);
+  for (const enabled of [true, true, false, false, true]) {
+    const response = await publish(e, alpha, enabled);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { public: enabled });
+    const profile = await viewProfile(e, 'ALPHA');
+    assert.equal(profile.status, enabled ? 200 : 404);
+    assert.equal(profile.headers.get('cache-control'), 'no-store');
+    assert.equal(profile.headers.get('set-cookie'), null);
+    assert.deepEqual((await board(e)).body.entries.map(entry => entry.login), ['alpha']);
+  }
+  const other = (await join(e, 'gho_synthetic_token_beta_00001')).body.token;
+  assert.equal((await publish(e, other, false)).status, 200);
+  assert.equal((await viewProfile(e)).status, 200);
+  assert.equal((await viewProfile(e, 'beta')).status, 404);
+  assert.equal((await handle(post('/v1/leave', {}, alpha), e, deps, NOW)).status, 200);
+  assert.equal((await viewProfile(e)).status, 404);
+  assert.equal((await join(e, 'gho_synthetic_token_alpha_0001')).status, 200);
+  assert.equal((await viewProfile(e)).status, 404);
+});
+
+test('public profiles show 400 UTC days of eligible totals grouped by tool', async () => {
+  const e = env();
+  const alpha = (await join(e, 'gho_synthetic_token_alpha_0001')).body.token;
+  const second = (await join(e, 'gho_synthetic_token_alpha_0001', SECOND)).body.token;
+  const beta = (await join(e, 'gho_synthetic_token_beta_00001')).body.token;
+  const dayBefore = days => new Date(NOW.getTime() - days * 86_400_000).toISOString().slice(0, 10);
+  assert.equal((await sync(e, alpha, [
+    row(dayBefore(0), 1200, { model: 'first-hidden-model', estimatedValueMicros: null }),
+    row(dayBefore(0), 200, { model: 'second-hidden-model', estimatedValueMicros: 100_000 }),
+    row(dayBefore(0), 99, { tool: 'codex', estimatedValueMicros: 0 }),
+    row(dayBefore(1), DAY_CEILING + 1),
+    row(dayBefore(399), 31, { estimatedValueMicros: 1_234_567 }),
+    row(dayBefore(400), 30),
+  ])).status, 200);
+  assert.equal((await sync(e, second, [row(dayBefore(0), 300)], SECOND)).status, 200);
+  assert.equal((await sync(e, beta, [row(dayBefore(0), 76543)])).status, 200);
+  assert.equal((await publish(e, alpha, true)).status, 200);
+  const response = await viewProfile(e);
+  const html = await response.text();
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-security-policy'), /default-src 'none'/);
+  assert.match(html, /@alpha.*Self-reported/s);
+  assert.match(html, /Claude Code<\/th><td class="value">1,700<\/td><td class="value">Not available<\/td>/);
+  assert.match(html, /Codex<\/th><td class="value">99<\/td><td class="value">\$0\.00<\/td>/);
+  assert.match(html, /\$1\.234567/);
+  assert.match(html, new RegExp(dayBefore(399)));
+  for (const privateValue of [dayBefore(1), dayBefore(400), 'first-hidden-model', 'second-hidden-model', DEVICE, SECOND, '76,543', 'beta', '<script']) {
+    assert.ok(!html.includes(privateValue), privateValue);
+  }
+  e.DB.raw.exec("UPDATE users SET hidden = 1 WHERE login = 'alpha'");
+  assert.equal((await viewProfile(e)).status, 404);
+});
+
+test('public profile consent refuses a token rotated before the write', async () => {
+  let rotate = false;
+  let replacement;
+  const e = env({ beforeRun: async sql => {
+    if (rotate && sql.includes('SET profile_public')) {
+      rotate = false;
+      replacement = (await join(e, 'gho_synthetic_token_alpha_0001')).body.token;
+    }
+  } });
+  const alpha = (await join(e, 'gho_synthetic_token_alpha_0001')).body.token;
+  rotate = true;
+  assert.equal((await publish(e, alpha, true)).status, 401);
+  assert.equal((await viewProfile(e)).status, 404);
+  assert.equal((await publish(e, replacement, true)).status, 200);
+  assert.match(await (await viewProfile(e)).text(), /No usage in the last 400 days\./);
+
+  await join(e, 'gho_synthetic_token_beta_00001');
+  e.DB.raw.exec("UPDATE users SET login = 'Alpha' WHERE github_id = 202");
+  assert.equal((await viewProfile(e)).status, 404);
+  assert.equal((await viewProfile(e, 'alpha%2Fbeta')).status, 404);
+});
+
+test('a public profile read starting after opt-out cannot return old rows', async () => {
+  let optOut = false;
+  let alpha;
+  const e = env({ beforeRead: async sql => {
+    if (optOut && sql.includes('JOIN days d')) {
+      optOut = false;
+      assert.equal((await publish(e, alpha, false)).status, 200);
+    }
+  } });
+  alpha = (await join(e, 'gho_synthetic_token_alpha_0001')).body.token;
+  assert.equal((await sync(e, alpha, [row('2026-11-08', 5010)])).status, 200);
+  assert.equal((await publish(e, alpha, true)).status, 200);
+  optOut = true;
+  const response = await viewProfile(e);
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), { error: 'not_found' });
+  assert.equal(optOut, false);
 });

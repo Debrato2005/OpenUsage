@@ -2,6 +2,7 @@
 // OU-BOARD-003 permits, from local log totals, and it ranks values that it cannot prove.
 // See docs/decisions/2026-11-07-leaderboard-service.md for every rule in this file.
 import { METRICS, PERIODS, STANDINGS_CSS, standingsPage } from './standings.mjs';
+import { PROFILE_CSS, PROFILE_DAYS, profilePage } from './profile.mjs';
 
 export const TITLE = 'Self-reported';
 export const TOOLS = ['claude', 'codex', 'opencode', 'amp', 'droid', 'codebuff', 'hermes', 'pi', 'goose', 'kilo', 'copilot', 'gemini', 'antigravity', 'kimi', 'qwen', 'openclaw', 'grok', 'zcode'];
@@ -254,7 +255,8 @@ function rankingQuery(metric) {
    )`;
 }
 
-const sinceDay = (period, now) => period === 'all' ? '0000-00-00' : day(new Date(now.getTime() - (period === '7d' ? 6 : 29) * 86_400_000));
+const firstDay = (days, now) => day(new Date(now.getTime() - (days - 1) * 86_400_000));
+const sinceDay = (period, now) => period === 'all' ? '0000-00-00' : firstDay(period === '7d' ? 7 : 30, now);
 const RANK_COLUMNS = 'CAST(rank AS TEXT) AS rank, login, CAST(tokens AS TEXT) AS tokens, CAST(value AS TEXT) AS value';
 
 // SQLite keeps integer sums exact. Read text before conversion so D1 cannot round an unsafe sum.
@@ -296,17 +298,39 @@ function rankSelectors(searchParams) {
   return { period, metric };
 }
 
-async function page(env, period, metric, now) {
-  const entries = await ranks(env.DB, period, metric, now);
-  return new Response(standingsPage(TITLE, entries, period, metric), {
-    headers: {
-      'content-type': 'text/html; charset=utf-8',
-      'content-security-policy': "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-      'x-content-type-options': 'nosniff',
-      'referrer-policy': 'no-referrer',
-      'cache-control': 'no-store',
-    },
+async function setProfile(request, env) {
+  const hash = await tokenHash(request);
+  await device(hash, env.DB);
+  const input = await body(request);
+  if (!exactKeys(input, ['public']) || typeof input.public !== 'boolean') refuse(400, 'invalid_request');
+  const result = await env.DB.prepare(
+    'UPDATE users SET profile_public = ?1 WHERE id = (SELECT user_id FROM devices WHERE token_hash = ?2)',
+  ).bind(Number(input.public), hash).run();
+  if (!changedOne(result)) refuse(401, 'not_joined');
+  return json(200, { public: input.public });
+}
+
+async function readProfile(env, login, now) {
+  // Consent, moderation and the public aggregates come from the same database snapshot.
+  const { results } = await env.DB.prepare(`WITH matching AS (
+      SELECT id, login, profile_public, hidden FROM users WHERE login = ?1 COLLATE NOCASE LIMIT 2
+    ), published AS (
+      SELECT id, login FROM matching WHERE profile_public = 1 AND hidden = 0 AND (SELECT count(*) FROM matching) = 1
+    ), daily AS (
+      SELECT d.date, d.tool, CAST(sum(d.total_tokens) AS TEXT) AS tokens,
+        CASE WHEN count(d.estimated_value_micros) = count(*) THEN CAST(sum(d.estimated_value_micros) AS TEXT) ELSE NULL END AS value
+      FROM published u JOIN days d ON d.user_id = u.id
+      WHERE d.date BETWEEN ?2 AND ?3
+        AND NOT EXISTS (SELECT 1 FROM flags f WHERE f.user_id = d.user_id AND f.date = d.date AND f.cleared = 0)
+      GROUP BY d.date, d.tool
+    ) SELECT u.login, d.date, d.tool, d.tokens, d.value FROM published u LEFT JOIN daily d ON TRUE ORDER BY d.date DESC, d.tool`)
+    .bind(login, firstDay(PROFILE_DAYS, now), day(now)).all();
+  if (results.length === 0) refuse(404, 'not_found');
+  const entries = results.filter(row => row.date !== null).map(row => {
+    if (!TOOLS.includes(row.tool)) refuse(500, 'unavailable');
+    return { date: row.date, tool: row.tool, tokens: exactNumber(row.tokens), value: row.value === null ? null : exactNumber(row.value) };
   });
+  return profilePage(TITLE, results[0].login, entries);
 }
 
 export async function fetchGitHubUser(token) {
@@ -326,14 +350,19 @@ export async function handle(request, env, deps = { fetchGitHubUser }, now = new
     if (route === 'POST /v1/sync') return await sync(request, env, now);
     if (route === 'POST /v1/leave') return await leave(request, env);
     if (route === 'POST /v1/leave/github') return await leaveGitHub(request, env, deps, now);
-    if (route === 'GET /leaderboard.css') {
-      return new Response(STANDINGS_CSS, { headers: { 'content-type': 'text/css; charset=utf-8', 'x-content-type-options': 'nosniff' } });
+    if (route === 'POST /v1/profile') return await setProfile(request, env);
+    if (route === 'GET /leaderboard.css' || route === 'GET /u/profile.css') {
+      const css = pathname === '/leaderboard.css' ? STANDINGS_CSS : PROFILE_CSS;
+      return new Response(css, { headers: { 'content-type': 'text/css; charset=utf-8', 'x-content-type-options': 'nosniff' } });
     }
+    const profile = /^\/u\/([^/]+)$/.exec(pathname)?.[1];
+    if (request.method === 'GET' && profile && LOGIN.test(profile)) return await readProfile(env, profile, now);
     if (route === 'GET /v1/leaderboard' || route === 'GET /v1/me/rank' || route === 'GET /' || route === 'GET /leaderboard') {
       const { period, metric } = rankSelectors(searchParams);
       if (route === 'GET /v1/me/rank') return await ownRank(request, env, period, metric, now);
-      if (route === 'GET /v1/leaderboard') return json(200, { title: TITLE, period, metric, entries: await ranks(env.DB, period, metric, now) });
-      return await page(env, period, metric, now);
+      const entries = await ranks(env.DB, period, metric, now);
+      if (route === 'GET /v1/leaderboard') return json(200, { title: TITLE, period, metric, entries });
+      return standingsPage(TITLE, entries, period, metric);
     }
     return json(404, { error: 'not_found' });
   } catch (error) {

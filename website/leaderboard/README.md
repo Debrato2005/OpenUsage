@@ -12,8 +12,10 @@ The opt-in OpenUsage leaderboard (SRS Section 14A), as one Cloudflare Worker and
 | `POST /v1/leave/github` with `{"githubToken"}` and an optional service bearer | Uses fresh GitHub authorization to delete the account without another enrollment |
 | `GET /v1/leaderboard?period=7d\|30d\|all&metric=tokens\|value` | The top 100, titled Self-reported (OU-BOARD-007, OU-BOARD-008) |
 | `GET /v1/me/rank?period=7d\|30d\|all&metric=tokens\|value` with `Authorization: Bearer <token>` | The joined user's rank across all eligible participants, including positions beyond 100 |
+| `POST /v1/profile` with `Authorization: Bearer <token>` and `{"public":true}` or `{"public":false}` | Sets the account's public profile preference and returns `{"public":<boolean>}` |
 | `GET /leaderboard` or `GET /` | Public standings with the same period and metric as the JSON API |
 | `GET /leaderboard.css` | The stylesheet for the public standings |
+| `GET /u/<login>` | The profile's public daily aggregates, or `404` |
 
 The public page uses the same ranking query as the API. It offers 7 days, 30 days, and all time for both metrics. Browser reads need no sign-in. The page loads one stylesheet from its own origin and runs no scripts. The shared domain still needs routes for the page and stylesheet.
 
@@ -42,6 +44,14 @@ SQLite computes integer sums and returns their decimal text before the Worker co
 Rust clients must convert counts and estimated values to decimal strings before the frontend boundary (OU-NUM-004). Website adapters must do the same before frontend calculation.
 
 The service checks the device token before the aggregate query, then checks it again within the snapshot query. Leaving or token rotation before that snapshot returns `401 not_joined`. Rank reads preserve the existing hourly counters for joins and syncs.
+
+## Public profiles
+
+The profile uses the authenticated device's account. Joining and syncing leave it private. A device can change the setting without uploading any rows. A device token must still be valid when SQLite writes the setting.
+
+The public page shows tokens and estimated value by UTC date and tool across devices. It includes today and the previous 399 dates. A missing estimate stays unavailable. The page excludes flagged dates and hidden accounts. If more than one stored account matches the login, the response is `404`.
+
+New and existing accounts start with profiles off. Opting out removes the page without deleting leaderboard totals. The page uses no cache, scripts, or external assets. Its stylesheet is at `/u/profile.css`.
 
 ## Limits
 
