@@ -1,10 +1,14 @@
 const DESKTOP_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
-const MAX_PACKET_BYTES = 1024 * 1024;
+export const MAX_PACKET_BYTES = 1024 * 1024;
 const PACKET_OVERHEAD = 22 + 12 + 16;
 const PADDING_BYTES = 4096;
 const MAX_EPOCH = (1n << 64n) - 1n;
 const MAX_DESKTOPS = 5;
+const MAX_BROWSERS = 10;
+const LINKS_PER_HOUR = 10;
+const HOUR_MS = 3_600_000;
+const LINK_TTL_MS = 600_000;
 const MIN_UPLOAD_INTERVAL_MS = 20_000;
 const MAX_DAILY_UPLOADS = 2000;
 const DAY_MS = 86_400_000;
@@ -20,9 +24,8 @@ function packetMetadata(packet) {
   return epoch > 0n && revision > 0n ? { epoch: epoch.toString(), revision } : null;
 }
 
-function validCredential(id, hash) {
-  return typeof id === 'string' && DESKTOP_ID.test(id) && typeof hash === 'string' && SHA256.test(hash);
-}
+export const validClientId = id => typeof id === 'string' && DESKTOP_ID.test(id);
+const validHash = hash => typeof hash === 'string' && SHA256.test(hash);
 
 // Each instance uses the SQLite storage of one user's Durable Object.
 // Only the Worker can enroll a desktop after it verifies that user's GitHub identity.
@@ -47,11 +50,30 @@ export class SnapshotStore {
         received_at_ms INTEGER NOT NULL,
         packet BLOB NOT NULL
       ) STRICT`);
+      this.#sql.exec(`CREATE TABLE IF NOT EXISTS browsers (
+        id TEXT PRIMARY KEY NOT NULL,
+        credential_hash TEXT UNIQUE NOT NULL
+      ) STRICT`);
+      this.#sql.exec(`CREATE TABLE IF NOT EXISTS browser_desktops (
+        browser_id TEXT NOT NULL REFERENCES browsers(id) ON DELETE CASCADE,
+        desktop_id TEXT NOT NULL REFERENCES desktops(id) ON DELETE CASCADE,
+        PRIMARY KEY (browser_id, desktop_id)
+      ) STRICT`);
+      this.#sql.exec(`CREATE TABLE IF NOT EXISTS link_offers (
+        code_hash TEXT PRIMARY KEY NOT NULL,
+        desktop_id TEXT NOT NULL REFERENCES desktops(id) ON DELETE CASCADE,
+        key_epoch TEXT NOT NULL,
+        expires_at_ms INTEGER NOT NULL
+      ) STRICT`);
+      this.#sql.exec(`CREATE TABLE IF NOT EXISTS link_limits (
+        hour INTEGER PRIMARY KEY,
+        count INTEGER NOT NULL
+      ) STRICT`);
     });
   }
 
   registerDesktop(id, hash) {
-    if (!validCredential(id, hash)) return false;
+    if (!validClientId(id) || !validHash(hash)) return false;
     return this.#storage.transactionSync(() => Boolean(this.#first(`
       INSERT INTO desktops (id, credential_hash)
       SELECT ?, ? WHERE (SELECT COUNT(*) FROM desktops) < ?
@@ -61,7 +83,7 @@ export class SnapshotStore {
   acceptSnapshot(id, hash, packet, receivedAtMs) {
     const metadata = packetMetadata(packet);
     if (!metadata || !Number.isSafeInteger(receivedAtMs) || receivedAtMs < 0) return { status: 'invalid_snapshot' };
-    if (!validCredential(id, hash)) return { status: 'not_authorized' };
+    if (!validClientId(id) || !validHash(hash)) return { status: 'not_authorized' };
     return this.#storage.transactionSync(() => {
       const device = this.#desktop(id, hash);
       if (!device) return { status: 'not_authorized' };
@@ -91,27 +113,148 @@ export class SnapshotStore {
   }
 
   advanceEpoch(id, hash) {
-    if (!validCredential(id, hash)) return null;
     return this.#storage.transactionSync(() => {
       const device = this.#desktop(id, hash);
-      if (!device || BigInt(device.key_epoch) === MAX_EPOCH) return null;
-      const epoch = (BigInt(device.key_epoch) + 1n).toString();
-      this.#sql.exec('UPDATE desktops SET key_epoch = ? WHERE id = ?', epoch, id);
-      return epoch;
+      return device ? this.#advanceEpoch(id, device.key_epoch) : null;
     });
   }
 
   revokeDesktop(id, hash) {
-    if (!validCredential(id, hash)) return false;
+    if (!validClientId(id)) return false;
     return this.#storage.transactionSync(() => {
-      if (!this.#desktop(id, hash)) return false;
-      this.#sql.exec('DELETE FROM snapshots WHERE desktop_id = ?', id);
-      this.#sql.exec('DELETE FROM desktops WHERE id = ?', id);
+      if (!this.hasDesktop(hash) || !this.#first('SELECT 1 FROM desktops WHERE id = ?', id)) return false;
+      this.#removeDesktop(id);
+      this.#removeUnlinkedBrowsers();
       return true;
     });
   }
 
+  hasDesktop(hash) {
+    return validHash(hash) && Boolean(this.#first('SELECT 1 FROM desktops WHERE credential_hash = ?', hash));
+  }
+
+  listDesktops(hash) {
+    if (!this.hasDesktop(hash)) return null;
+    return [...this.#sql.exec('SELECT id AS desktopId, key_epoch AS keyEpoch FROM desktops ORDER BY id')];
+  }
+
+  desktopState(id, hash) {
+    const device = this.#desktop(id, hash);
+    if (!device) return null;
+    const browsers = [...this.#sql.exec(`SELECT browser_id AS browserId FROM browser_desktops
+      WHERE desktop_id = ? ORDER BY browser_id`, id)];
+    return { keyEpoch: device.key_epoch, browsers };
+  }
+
+  issueLink(id, hash, keyEpoch, codeHash, now) {
+    return this.#storage.transactionSync(() => {
+      const device = this.#desktop(id, hash);
+      if (!device) return { status: 'not_authorized' };
+      if (device.key_epoch !== keyEpoch) return { status: 'wrong_epoch' };
+      const hour = Math.floor(now / HOUR_MS);
+      this.#sql.exec('DELETE FROM link_limits WHERE hour < ?', hour);
+      const allowance = this.#first(`INSERT INTO link_limits (hour, count) VALUES (?, 1)
+        ON CONFLICT (hour) DO UPDATE SET count = count + 1 WHERE count < ? RETURNING count`, hour, LINKS_PER_HOUR);
+      if (!allowance) return { status: 'rate_limited' };
+      this.#sql.exec('DELETE FROM link_offers WHERE expires_at_ms <= ?', now);
+      const expiresAtMs = now + LINK_TTL_MS;
+      this.#sql.exec('INSERT INTO link_offers VALUES (?, ?, ?, ?)', codeHash, id, keyEpoch, expiresAtMs);
+      return { status: 'issued', expiresAtMs };
+    });
+  }
+
+  redeemLink(codeHash, newId, newHash, previousHash, now) {
+    return this.#storage.transactionSync(() => {
+      const offer = this.#first(`SELECT o.desktop_id, o.key_epoch FROM link_offers o
+        JOIN desktops d ON d.id = o.desktop_id AND d.key_epoch = o.key_epoch
+        WHERE o.code_hash = ? AND o.expires_at_ms > ?`, codeHash, now);
+      if (!offer) return { status: 'not_authorized' };
+      const existing = this.#browser(previousHash);
+      const browserId = existing?.id ?? newId;
+      if (!existing) {
+        const created = this.#first(`INSERT INTO browsers (id, credential_hash)
+          SELECT ?, ? WHERE (SELECT COUNT(*) FROM browsers) < ? RETURNING id`, newId, newHash, MAX_BROWSERS);
+        if (!created) return { status: 'too_many_browsers' };
+      }
+      this.#sql.exec('INSERT INTO browser_desktops VALUES (?, ?) ON CONFLICT DO NOTHING', browserId, offer.desktop_id);
+      this.#sql.exec('DELETE FROM link_offers WHERE code_hash = ?', codeHash);
+      return { status: 'linked', browserId, desktopId: offer.desktop_id, keyEpoch: offer.key_epoch, reused: Boolean(existing) };
+    });
+  }
+
+  browserState(hash) {
+    const browser = this.#browser(hash);
+    if (!browser) return null;
+    const desktops = [...this.#sql.exec(`SELECT d.id AS desktopId, d.key_epoch AS keyEpoch,
+      s.revision, s.received_at_ms AS receivedAtMs FROM browser_desktops bd
+      JOIN desktops d ON d.id = bd.desktop_id LEFT JOIN snapshots s ON s.desktop_id = d.id
+      WHERE bd.browser_id = ? ORDER BY d.id`, browser.id)];
+    return { browserId: browser.id, desktops };
+  }
+
+  browserSnapshot(id, hash) {
+    const row = this.#first(`SELECT s.packet FROM browsers b JOIN browser_desktops bd ON bd.browser_id = b.id
+      LEFT JOIN snapshots s ON s.desktop_id = bd.desktop_id
+      WHERE b.credential_hash = ? AND bd.desktop_id = ?`, hash, id);
+    if (!row) return { status: 'not_authorized' };
+    return row.packet ? { status: 'saved', packet: row.packet } : { status: 'not_found' };
+  }
+
+  revokeBrowser(hash) {
+    return this.#storage.transactionSync(() => {
+      const browser = this.#browser(hash);
+      if (!browser) return false;
+      this.#removeBrowser(browser.id);
+      return true;
+    });
+  }
+
+  revokeBrowserFromDesktop(id, hash, browserId) {
+    return this.#storage.transactionSync(() => {
+      if (!this.#desktop(id, hash) || !this.#first(
+        'SELECT 1 FROM browser_desktops WHERE browser_id = ? AND desktop_id = ?', browserId, id,
+      )) return false;
+      this.#removeBrowser(browserId);
+      return true;
+    });
+  }
+
+  #advanceEpoch(id, current) {
+    if (BigInt(current) === MAX_EPOCH) return null;
+    const next = (BigInt(current) + 1n).toString();
+    this.#sql.exec('UPDATE desktops SET key_epoch = ? WHERE id = ?', next, id);
+    this.#sql.exec('DELETE FROM link_offers WHERE desktop_id = ?', id);
+    return next;
+  }
+
+  #removeBrowser(id) {
+    const desktops = [...this.#sql.exec(`SELECT d.id, d.key_epoch FROM browser_desktops bd
+      JOIN desktops d ON d.id = bd.desktop_id WHERE bd.browser_id = ?`, id)];
+    this.#sql.exec('DELETE FROM browser_desktops WHERE browser_id = ?', id);
+    this.#sql.exec('DELETE FROM browsers WHERE id = ?', id);
+    for (const desktop of desktops) {
+      if (!this.#advanceEpoch(desktop.id, desktop.key_epoch)) this.#removeDesktop(desktop.id);
+    }
+    this.#removeUnlinkedBrowsers();
+  }
+
+  #removeDesktop(id) {
+    this.#sql.exec('DELETE FROM snapshots WHERE desktop_id = ?', id);
+    this.#sql.exec('DELETE FROM link_offers WHERE desktop_id = ?', id);
+    this.#sql.exec('DELETE FROM browser_desktops WHERE desktop_id = ?', id);
+    this.#sql.exec('DELETE FROM desktops WHERE id = ?', id);
+  }
+
+  #removeUnlinkedBrowsers() {
+    this.#sql.exec('DELETE FROM browsers WHERE NOT EXISTS (SELECT 1 FROM browser_desktops WHERE browser_id = browsers.id)');
+  }
+
+  #browser(hash) {
+    return validHash(hash) ? this.#first('SELECT id FROM browsers WHERE credential_hash = ?', hash) : undefined;
+  }
+
   #desktop(id, hash) {
+    if (!validClientId(id) || !validHash(hash)) return undefined;
     return this.#first('SELECT key_epoch, upload_day, daily_uploads FROM desktops WHERE id = ? AND credential_hash = ?', id, hash);
   }
 

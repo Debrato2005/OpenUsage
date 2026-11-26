@@ -62,6 +62,7 @@ The [open historical conflict](srs-clarifications.md#sc-031-evidence-for-histori
 | `crates/openusage-keys/` | Separate OS credential slots and Linux enrollment coordination |
 | `crates/openusage-board/` | Bounded public transport, origin-bound enrollment, and departure sessions |
 | `services/leaderboard/` | The opt-in leaderboard Worker and its D1 schema |
+| `services/web/` | Private sync Worker, account credentials, and each user's encrypted snapshots |
 | `packaging/` | The npm launcher, its README, and third-party notices for the packages |
 | `tests/contract/` | IPC contract checks |
 | `tests/renderer/` | Playwright in Chromium and WebKit with synthetic IPC |

@@ -1,0 +1,236 @@
+import assert from 'node:assert/strict';
+import { createCipheriv, createHash, randomBytes } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
+import test from 'node:test';
+import { handle, Workspace } from '../src/worker.mjs';
+import { sqliteFixture } from './support/sqlite.mjs';
+
+const ORIGIN = 'https://workspace.invalid';
+const NOW = Date.UTC(2026, 10, 26);
+const GITHUB = 'gho_' + 'a'.repeat(36);
+const SECOND = 'gho_' + 'b'.repeat(36);
+const DENIED = 'gho_' + 'c'.repeat(36);
+const SYNTHETIC_ROOT = Buffer.alloc(32, 7);
+
+function fixture(t, githubHeaders) {
+  const accounts = new Map();
+  const calls = [];
+  const env = {
+    WEB_ORIGIN: ORIGIN,
+    PRIVATE_LINK_LIMIT: { limit: async () => ({ success: true }) },
+    PRIVATE_WORKSPACES: {
+      getByName(name) {
+        if (!accounts.has(name)) {
+          const { db, state } = sqliteFixture(t);
+          accounts.set(name, { db, workspace: new Workspace(state) });
+        }
+        return accounts.get(name).workspace;
+      },
+    },
+  };
+  const fetchGitHub = async (url, init) => {
+    const token = new Headers(init.headers).get('authorization');
+    calls.push({ url, token, redirect: init.redirect });
+    if (token === `Bearer ${GITHUB}`) return Response.json({ id: 101, login: 'fixture-one' }, { headers: githubHeaders });
+    if (token === `Bearer ${SECOND}`) return Response.json({ id: 202, login: 'fixture-two' });
+    return new Response(null, { status: 401 });
+  };
+
+  function request(path, { method = 'GET', json, packet, token, cookie, origin, headers = {}, url = ORIGIN, now = NOW } = {}) {
+    const send = new Headers(headers);
+    if (token) send.set('authorization', `Bearer ${token}`);
+    if (cookie) send.set('cookie', cookie);
+    if (origin) send.set('origin', origin);
+    if (json !== undefined) send.set('content-type', 'application/json');
+    if (packet) send.set('content-type', 'application/octet-stream');
+    return handle(new Request(url + path, { method, headers: send, body: json === undefined ? packet : JSON.stringify(json) }), env, fetchGitHub, now);
+  }
+
+  async function enroll(githubToken = GITHUB) {
+    const response = await request('/api/desktops', { method: 'POST', json: { githubToken } });
+    assert.equal(response.status, 201);
+    return response.json();
+  }
+
+  async function offer(desktop, keyEpoch = '1', now = NOW) {
+    const response = await request('/api/links', {
+      method: 'POST', token: desktop.token, json: { desktopId: desktop.desktopId, keyEpoch }, now,
+    });
+    assert.equal(response.status, 201);
+    return response.json();
+  }
+
+  async function redeem(code, opts = {}) {
+    return request('/api/browsers', { method: 'POST', origin: ORIGIN, json: { code }, ...opts });
+  }
+
+  async function link(desktop, cookie) {
+    const response = await redeem((await offer(desktop)).code, { cookie });
+    assert.equal(response.status, 201);
+    return { ...await response.json(), cookie: response.headers.get('set-cookie').split(';')[0] };
+  }
+
+  return { accounts, calls, env, request, enroll, offer, redeem, link };
+}
+
+function packet(desktopId, revision = 1n, epoch = 1n) {
+  const header = Buffer.from('4f55534e010000000000000001000000000000000101', 'hex');
+  header.writeBigUInt64BE(epoch, 5);
+  header.writeBigUInt64BE(revision, 13);
+  const nonce = randomBytes(12);
+  const body = Buffer.alloc(4096);
+  const gzip = gzipSync(Buffer.from('{"syntheticTokens":"9007199254740993"}'));
+  body.writeUInt32BE(gzip.length);
+  gzip.copy(body, 4);
+  const cipher = createCipheriv('aes-256-gcm', SYNTHETIC_ROOT, nonce);
+  cipher.setAAD(Buffer.concat([header, Buffer.from(desktopId.replaceAll('-', ''), 'hex')]));
+  return Buffer.concat([header, nonce, cipher.update(body), cipher.final(), cipher.getAuthTag()]);
+}
+
+const path = desktop => `/api/desktops/${desktop.desktopId}`;
+
+test('desktop enrollment verifies GitHub identity and persists only its service credential hash', async t => {
+  const { accounts, calls, env, request, enroll } = fixture(t);
+  const desktop = await enroll();
+  assert.match(desktop.desktopId, /^[0-9a-f-]{36}$/);
+  assert.match(desktop.token, /^ou1\.101\.[A-Za-z0-9_-]{43}$/);
+  assert.equal(desktop.keyEpoch, '1');
+  assert.deepEqual(calls, [{ url: 'https://api.github.com/user', token: `Bearer ${GITHUB}`, redirect: 'error' }]);
+  const { db } = accounts.get('101');
+  assert.equal(db.prepare('SELECT credential_hash FROM desktops').get().credential_hash, createHash('sha256').update(desktop.token).digest('hex'));
+  assert.equal((await request('/api/desktops', { method: 'POST', json: { githubToken: DENIED } })).status, 401);
+  assert.equal(accounts.size, 1);
+  assert.equal((await request('/api/desktops', { method: 'POST', json: { githubToken: desktop.token } })).status, 400);
+  env.PRIVATE_LINK_LIMIT.limit = async () => ({ success: false });
+  assert.equal((await request('/api/desktops', { method: 'POST', json: { githubToken: GITHUB } })).status, 429);
+  assert.equal(calls.length, 2);
+});
+
+test('GitHub identity accepts a decoded response whose wire length describes compressed bytes', async t => {
+  const { enroll } = fixture(t, { 'content-encoding': 'gzip', 'content-length': '31' });
+  assert.match((await enroll()).token, /^ou1\.101\./);
+});
+
+test('snapshot upload is scoped to the desktop and ciphertext is readable only through a linked browser', async t => {
+  const { request, enroll, link } = fixture(t);
+  const desktop = await enroll(), sibling = await enroll(), other = await enroll(SECOND);
+  const browser = await link(desktop);
+  const browserSecret = browser.cookie.split('=')[1];
+  const bytes = packet(desktop.desktopId, (1n << 64n) - 1n);
+  const upload = { method: 'PUT', packet: bytes };
+  const endpoint = path(desktop) + '/snapshot';
+  for (const credentials of [{ token: other.token }, { token: sibling.token }, { token: browserSecret },
+    { cookie: browser.cookie }, { token: desktop.token.replace('.101.', '.202.') }]) {
+    assert.equal((await request(endpoint, { ...upload, ...credentials })).status, 401);
+  }
+  const accepted = await request(endpoint, { ...upload, token: desktop.token });
+  assert.equal(accepted.status, 200);
+  const receipt = await accepted.json();
+  assert.deepEqual(receipt, { revision: '18446744073709551615', receivedAtMs: NOW });
+  assert.deepEqual(await (await request(endpoint, { ...upload, token: desktop.token, now: NOW + 1 })).json(), receipt);
+  assert.equal((await request(endpoint, { ...upload, token: desktop.token, packet: packet(desktop.desktopId, 1n) })).status, 409);
+  assert.equal((await request(endpoint, { token: desktop.token })).status, 401);
+  assert.equal((await request(endpoint, { cookie: `__Host-ou_browser=${desktop.token}` })).status, 401);
+  assert.equal((await request(path(other) + '/snapshot', { cookie: browser.cookie })).status, 401);
+  const read = await request(endpoint, { cookie: browser.cookie });
+  assert.equal(read.headers.get('cache-control'), 'no-store');
+  assert.equal(read.headers.get('content-type'), 'application/octet-stream');
+  assert.deepEqual(Buffer.from(await read.arrayBuffer()), bytes);
+  assert.equal((await request(endpoint, { ...upload, token: desktop.token, packet: Buffer.alloc(1_048_577) })).status, 413);
+});
+
+test('browser enrollment consumes one short-lived code and accepts no key or cross-origin write', async t => {
+  const { accounts, request, enroll, offer, redeem } = fixture(t);
+  const desktop = await enroll();
+  const { code } = await offer(desktop);
+  const db = accounts.get('101').db;
+  assert.equal(db.prepare('SELECT code_hash FROM link_offers').get().code_hash, createHash('sha256').update(code).digest('hex'));
+  assert.equal((await redeem(code, { origin: 'https://another.invalid' })).status, 403);
+  assert.equal((await redeem(code, { json: { code, key: 'synthetic-key-must-stay-local' } })).status, 400);
+  const [first, second] = await Promise.all([redeem(code), redeem(code)]);
+  assert.deepEqual([first.status, second.status].sort(), [201, 401]);
+  const response = first.status === 201 ? first : second;
+  const cookie = response.headers.get('set-cookie');
+  assert.match(cookie, /^__Host-ou_browser=ou1\.101\./);
+  assert.match(cookie, /; Path=\/; Secure; HttpOnly; SameSite=Strict/);
+  assert.equal((await response.json()).token, undefined);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM link_offers').get().count, 0);
+  const hash = createHash('sha256').update(cookie.split(';')[0].split('=')[1]).digest('hex');
+  assert.equal(db.prepare('SELECT credential_hash FROM browsers').get().credential_hash, hash);
+  const expired = await offer(desktop);
+  assert.equal((await redeem(expired.code, { now: NOW + 600_000 })).status, 401);
+  assert.equal((await request('/api/browsers/session', { cookie: cookie.split(';')[0] })).status, 200);
+});
+
+test('desktop links share one hourly allowance and browser enrollment has its own capacity', async t => {
+  const { request, enroll, offer, redeem } = fixture(t);
+  const desktop = await enroll(), other = await enroll();
+  for (let i = 0; i < 10; i++) {
+    const issued = await offer(i % 2 === 0 ? desktop : other);
+    assert.equal((await redeem(issued.code)).status, 201);
+  }
+  const body = { desktopId: desktop.desktopId, keyEpoch: '1' };
+  assert.equal((await request('/api/links', { method: 'POST', token: desktop.token, json: body })).status, 429);
+  const nextHour = NOW + 3_600_000;
+  const ready = await offer(desktop, '1', nextHour);
+  assert.equal((await redeem(ready.code, { now: nextHour })).status, 409);
+});
+
+test('one browser can link separate desktops and revocation advances each affected key epoch', async t => {
+  const { request, enroll, link, offer, redeem } = fixture(t);
+  const desktop = await enroll(), other = await enroll();
+  const browser = await link(desktop);
+  const combined = await link(other, browser.cookie);
+  assert.equal(combined.browserId, browser.browserId);
+  const previous = await offer(other);
+  const ids = await (await request('/api/browsers/session', { cookie: combined.cookie })).json();
+  assert.deepEqual(new Set(ids.desktops.map(row => row.desktopId)), new Set([desktop.desktopId, other.desktopId]));
+  assert.equal((await request('/api/browsers/session', { method: 'DELETE', cookie: combined.cookie, origin: 'https://else.invalid' })).status, 403);
+  const revoked = await request(path(desktop) + `/browsers/${browser.browserId}`, { method: 'DELETE', token: desktop.token });
+  assert.equal(revoked.status, 204);
+  assert.equal((await request('/api/browsers/session', { cookie: combined.cookie })).status, 401);
+  assert.equal((await redeem(previous.code)).status, 401);
+  for (const device of [desktop, other]) {
+    const info = await request(path(device) + '/state', { token: device.token });
+    assert.equal((await info.json()).keyEpoch, '2');
+    const upload = { method: 'PUT', token: device.token };
+    assert.equal((await request(path(device) + '/snapshot', { ...upload, packet: packet(device.desktopId) })).status, 409);
+    assert.equal((await request(path(device) + '/snapshot', { ...upload, packet: packet(device.desktopId, 1n, 2n) })).status, 200);
+  }
+});
+
+test('desktop and private account deletion revoke saved access while another account keeps its data', async t => {
+  const { accounts, request, enroll, link } = fixture(t);
+  const desktop = await enroll(), lost = await enroll(), other = await enroll(SECOND);
+  const browser = await link(desktop), lostBrowser = await link(lost);
+  const listing = await (await request('/api/desktops', { token: desktop.token })).json();
+  assert.deepEqual(new Set(listing.desktops.map(row => row.desktopId)), new Set([desktop.desktopId, lost.desktopId]));
+  for (const device of [desktop, lost, other]) {
+    assert.equal((await request(path(device) + '/snapshot', { method: 'PUT', packet: packet(device.desktopId), token: device.token })).status, 200);
+  }
+  assert.equal((await request(path(lost), { method: 'DELETE', token: desktop.token })).status, 204);
+  assert.equal((await request(path(lost) + '/snapshot', { cookie: lostBrowser.cookie })).status, 401);
+  assert.equal((await request('/api/account', { method: 'DELETE', cookie: browser.cookie })).status, 401);
+  assert.equal((await request('/api/account', { method: 'DELETE', token: desktop.token })).status, 204);
+  assert.equal((await request('/api/browsers/session', { cookie: browser.cookie })).status, 401);
+  assert.equal((await request(path(desktop) + '/state', { token: desktop.token })).status, 401);
+  assert.equal(accounts.get('202').db.prepare('SELECT count(*) AS count FROM snapshots').get().count, 1);
+  const replacement = await enroll();
+  assert.notEqual(replacement.token, desktop.token);
+});
+
+test('missing config, public routes, and wrong origins leave the private namespace untouched', async t => {
+  const { accounts, env, request } = fixture(t);
+  const join = { method: 'POST', json: { githubToken: GITHUB } };
+  assert.equal((await request('/v1/join', join)).status, 404);
+  assert.equal((await request('/api/desktops', { ...join, url: 'http://workspace.invalid' })).status, 404);
+  env.WEB_ORIGIN = '';
+  assert.equal((await request('/api/desktops', join)).status, 503);
+  assert.equal(accounts.size, 0);
+});
+
+test('unproven account identifiers allocate no persistent tables', async t => {
+  const { accounts, request } = fixture(t);
+  assert.equal((await request('/api/desktops', { token: 'ou1.303.' + 'a'.repeat(43) })).status, 401);
+  assert.deepEqual(accounts.get('303').db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all(), []);
+});

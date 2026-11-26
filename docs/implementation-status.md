@@ -219,6 +219,8 @@ track packages and tested versions.
 
 ## Current assignment
 
+The private web workspace has a local snapshot writer and Worker API through L-8c. The service authenticates desktops, links browsers, relays ciphertext, and removes private data. Desktop linking, the dashboard, live Refresh, and hosted acceptance remain open. [Private sync service](../services/web/README.md)
+
 The owner resumed autonomous implementation on November 15, 2026. Work continues through verified local commits and periodic pushes. Each push checks the GitHub login and includes only the reviewed branch. No release, deployment, or pull request is authorized. The latest instruction replaces the November 13 stop condition. Baseline 3.1 product scope stays unchanged.
 
 S-04e2 covers saved audit metadata in CLI quota status.

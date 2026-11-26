@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { gzipSync } from 'node:zlib';
 import test from 'node:test';
 import { SnapshotStore } from '../src/snapshots.mjs';
+import { sqliteFixture } from './support/sqlite.mjs';
 
 const NOW = Date.UTC(2026, 10, 26);
 const DEVICE = '12345678-1234-4abc-9def-000000000001';
@@ -15,27 +15,8 @@ const ROOT = Buffer.alloc(32, 7);
 const VECTOR = JSON.parse(readFileSync(new URL('./fixtures/snapshot-v1.json', import.meta.url), 'utf8'));
 
 function fixture(t) {
-  const db = new DatabaseSync(':memory:');
-  t.after(() => db.close());
-  const storage = {
-    sql: {
-      // Cloudflare accepts ArrayBuffer for BLOBs. The Node binding expects a view.
-      exec: (statement, ...bindings) => db.prepare(statement).all(...bindings.map(value =>
-        value instanceof ArrayBuffer ? new Uint8Array(value) : value)),
-    },
-    transactionSync(callback) {
-      db.exec('BEGIN');
-      try {
-        const result = callback();
-        db.exec('COMMIT');
-        return result;
-      } catch (error) {
-        db.exec('ROLLBACK');
-        throw error;
-      }
-    },
-  };
-  return { db, store: new SnapshotStore(storage) };
+  const { db, state } = sqliteFixture(t);
+  return { db, store: new SnapshotStore(state.storage) };
 }
 
 function packet({ epoch = 1n, revision = 2n, sample = 'synthetic reading', nonce = randomBytes(12),
@@ -104,7 +85,7 @@ test('verifies device credential and epoch during every write and revocation', t
   assert.equal(store.advanceEpoch(DEVICE, AUTH), '2');
   assert.equal(store.acceptSnapshot(DEVICE, AUTH, packet({ revision: 3n }), NOW + 20_000).status, 'wrong_epoch');
   assert.equal(store.acceptSnapshot(DEVICE, AUTH, packet({ epoch: 2n, revision: 3n }), NOW + 20_000).status, 'stored');
-  assert.equal(store.revokeDesktop(DEVICE, OTHER_AUTH), false);
+  assert.equal(store.revokeDesktop(DEVICE, createHash('sha256').update('foreign account').digest('hex')), false);
   assert.equal(store.revokeDesktop(DEVICE, AUTH), true);
   assert.equal(store.acceptSnapshot(DEVICE, AUTH, packet({ epoch: 2n, revision: 4n }), NOW + 40_000).status, 'not_authorized');
   assert.equal(db.prepare('SELECT count(*) AS count FROM snapshots').get().count, 0);

@@ -1,0 +1,22 @@
+name = "openusage-web"
+main = "src/index.mjs"
+compatibility_date = "2026-08-06"
+
+[vars]
+WEB_ORIGIN = ""
+
+[[durable_objects.bindings]]
+name = "PRIVATE_WORKSPACES"
+class_name = "PrivateWorkspace"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PrivateWorkspace"]
+
+[[ratelimits]]
+name = "PRIVATE_LINK_LIMIT"
+namespace_id = "1002"
+simple = { limit = 10, period = 60 }
+
+[observability]
+enabled = false

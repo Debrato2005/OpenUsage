@@ -1,9 +1,36 @@
-# Private snapshot store
+# Private web sync service
 
-`SnapshotStore` uses one user's SQLite Durable Object storage. The future Worker must verify the GitHub user before it routes to that user's object and enrolls a desktop. The snapshot store receives the desktop ID, credential hash, packet, and server receive time. [Snapshot protocol](../../docs/data-contracts.md#private-sync-snapshot) · [SQLite Durable Object storage](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)
+The Worker verifies desktop enrollment with GitHub's authenticated-user endpoint. It routes the numeric GitHub ID to one SQLite Durable Object. It discards the GitHub token and login after that check. The object keeps the SHA-256 hashes of desktop tokens, browser tokens, and unused link codes. The public leaderboard has its own service and storage. [GitHub authenticated user](https://docs.github.com/en/rest/users/users#get-the-authenticated-user) · [SQLite Durable Object storage](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)
+
+## API
+
+The API works at the exact configured HTTPS `WEB_ORIGIN`. Desktop calls use `Authorization: Bearer <desktop token>`. Browser calls use `__Host-ou_browser`, a host-only Secure, HttpOnly, SameSite=Strict cookie with a 400-day maximum age. Browser writes require the exact origin. Responses use `Cache-Control: no-store`.
+
+| Request | Access and result |
+|---|---|
+| `POST /api/desktops` with `githubToken` | GitHub OAuth app token. Returns a desktop ID, token, and key epoch. |
+| `GET /api/desktops` | A desktop lists enrolled desktop IDs and key epochs for its account. |
+| `GET /api/desktops/<id>/state` | The named desktop reads its current key epoch and linked browser IDs. |
+| `POST /api/links` with `desktopId` and `keyEpoch` | The named desktop receives a one-time `code` and `expiresAtMs`. |
+| `POST /api/browsers` with `code` | Redeems a code and sets the browser cookie. Returns `browserId`, `desktopId`, and `keyEpoch`. |
+| `GET /api/browsers/session` | The browser lists its linked desktops, epochs, and accepted snapshot revisions and receive times. |
+| `PUT /api/desktops/<id>/snapshot` | The named desktop sends `application/octet-stream`. Returns `revision` and `receivedAtMs`. |
+| `GET /api/desktops/<id>/snapshot` | A browser linked to that desktop receives the unchanged encrypted packet. |
+| `DELETE /api/desktops/<id>/browsers/<browserId>` | A desktop revokes a browser linked to it. |
+| `DELETE /api/browsers/session` | A browser revokes its own session and clears its cookie. |
+| `DELETE /api/desktops/<id>` | An enrolled desktop revokes a desktop in its account and removes its snapshot. |
+| `DELETE /api/account` | An enrolled desktop deletes private storage for its account and revokes its credentials. |
+
+A browser can redeem another code for the same account with its existing cookie. This adds one desktop to its access. Revoking that browser removes the credential and advances the required epoch for each desktop it could read. Earlier link codes for those desktops expire at once. The desktop linking workflow creates the new keys. Account deletion uses `deleteAll()` on the account's object. Hosted backup expiry remains a launch check. [Storage deletion](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#deleteall)
+
+## Snapshot admission and limits
 
 One transaction checks the desktop credential and key epoch, compares the revision, and saves the packet and counter. An exact retry returns the first receipt. An older revision or different bytes at the same revision fail. The store keeps one packet for each desktop. It stores the revision as decimal text and compares it with `BigInt`.
 
-The store admits five desktops per user. New snapshots from a desktop must be at least 20 seconds apart. The desktop can save up to 2,000 per UTC day. Exact retries do not spend this allowance. Advancing the epoch refuses further uploads under the old epoch. Desktop revocation removes its credential and packet in one transaction.
+The store admits five desktops and ten browsers per account. It issues ten codes per UTC hour. A code expires after ten minutes or one redemption. The edge limiter shares ten attempts per minute across desktop and browser enrollment for each IP address. The SQLite store does not keep IP addresses.
 
-Run `node --test 'services/web/test/*.test.mjs'` from the project root. The tests use synthetic ciphertext and SQLite. The Worker, browser credentials, account deletion, and hosted acceptance remain open.
+New snapshots from a desktop must be at least 20 seconds apart. The desktop can save up to 2,000 per UTC day. Exact retries do not spend this allowance. [Snapshot protocol](../../docs/data-contracts.md#private-sync-snapshot)
+
+## Verification and hosting
+
+Run `node --test 'services/web/test/*.test.mjs'` from the project root. The tests use synthetic ciphertext, a GitHub stub, and SQLite. The configuration uses the `2026-08-06` compatibility date from the local `workerd` check. It leaves `WEB_ORIGIN` unset until the owner selects an HTTPS origin. Website assets, live Refresh, and hosted acceptance remain open. [Acceptance record](../../docs/acceptance-traceability.md#evidence-log)
