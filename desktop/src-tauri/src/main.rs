@@ -19,7 +19,7 @@ mod share;
 mod shutdown;
 mod subscriptions;
 #[cfg(all(test, unix))]
-#[path = "../../../../crates/openusage-codex/src/test_executable.rs"]
+#[path = "../../../crates/openusage-codex/src/test_executable.rs"]
 mod test_executable;
 mod time_zone;
 mod window_chrome;

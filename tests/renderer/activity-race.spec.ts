@@ -1,6 +1,6 @@
 import { navigate, openAccount, openReadingDetails, openReadings, openOptions } from './navigation';
 import { expect, test, type Page } from '@playwright/test';
-import type { ProfileActivitySavedRead, ProfileQuotaSavedRead, SavedProfileActivity } from '../../apps/desktop/src/contracts';
+import type { ProfileActivitySavedRead, ProfileQuotaSavedRead, SavedProfileActivity } from '../../desktop/src/contracts';
 
 // Renderer-only synthetic IPC; SQLCipher, provider ownership and COMMIT are native acceptance scope.
 type Deferred = { resolve: (value: unknown) => void; reject: (error: string) => void };

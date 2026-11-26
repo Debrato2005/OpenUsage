@@ -15,7 +15,7 @@ import { NativeDriver, waitFor } from './webdriver.mjs';
 for (const name of ['OPENUSAGE_NATIVE_BINARY', 'OPENUSAGE_NATIVE_EVIDENCE', 'OPENUSAGE_NATIVE_CLI']) assert.ok(process.env[name], name);
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY), output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE), cli = resolve(process.env.OPENUSAGE_NATIVE_CLI);
-const ccusage = join(repository, 'apps/desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu');
+const ccusage = join(repository, 'desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu');
 const run = promisify(execFile);
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
 const evidence = {

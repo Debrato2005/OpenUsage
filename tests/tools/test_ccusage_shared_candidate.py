@@ -251,7 +251,7 @@ class SharedCandidateTests(unittest.TestCase):
         if not selected:
             raise unittest.SkipTest('Set OPENUSAGE_SHARED_CANDIDATE to run the pinned comparison.')
         cls.candidate = Path(selected).resolve(strict=True)
-        cls.reference = ROOT / 'apps/desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu'
+        cls.reference = ROOT / 'desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu'
         cls.production_pin = json.loads(PIN.read_text())
         cls.candidate_pin = json.loads(CANDIDATE_PIN.read_text())
         for binary, expected in ((cls.reference, cls.production_pin['executableSha256']),

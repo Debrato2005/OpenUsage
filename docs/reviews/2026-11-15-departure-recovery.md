@@ -33,7 +33,7 @@ Fresh departure has a separate allowance and cannot restore the join allowance.
 An hourly scheduled handler removes old counters without waiting for traffic.
 Successful timely scheduling limits counter retention to less than three hours.
 Hosted schedule behavior remains unverified.
-The [service contract](../../services/leaderboard/README.md) links the official D1 and schedule sources read for these decisions.
+The [service contract](../../website/leaderboard/README.md) links the official D1 and schedule sources read for these decisions.
 
 ## Executed evidence
 

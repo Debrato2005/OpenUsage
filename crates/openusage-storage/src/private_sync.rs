@@ -256,7 +256,7 @@ mod tests {
     #[test]
     fn rust_envelope_matches_the_service_vector() {
         let vector: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../services/web/test/fixtures/snapshot-v1.json"
+            "../../../website/private-sync/test/fixtures/snapshot-v1.json"
         ))
         .unwrap();
         let decode = |name| {

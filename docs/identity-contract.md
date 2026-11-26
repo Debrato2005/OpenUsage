@@ -65,20 +65,20 @@ invalidate the read, even when their descriptive fields match.
 
 ## Binding and reassociation
 
-The [native coordinator](../apps/desktop/src-tauri/src/provider.rs) retains
+The [native coordinator](../desktop/src-tauri/src/provider.rs) retains
 executable approval, generation, request ownership, and physical-home checks.
 These checks protect the selected local operation. They do not certify a
 provider account or metric scope.
 
-The [collection writer](../apps/desktop/src-tauri/src/workspace/collection_storage.rs)
+The [collection writer](../desktop/src-tauri/src/workspace/collection_storage.rs)
 compares new evidence with the saved binding and description. The first accepted
 reading can create a binding. Changed email, plan, or home requires a separate
 review before a replacement binding. This conservative rule can request review
 for a plan change without claiming that the account changed.
 
-[Association review](../apps/desktop/src-tauri/src/workspace/activity_storage.rs)
+[Association review](../desktop/src-tauri/src/workspace/activity_storage.rs)
 shows the previous and current email and plan, plus whether the home changed.
-The [review fence](../apps/desktop/src-tauri/src/provider/activity.rs) expires
+The [review fence](../desktop/src-tauri/src/provider/activity.rs) expires
 after 300 seconds. It binds approval to the operation, generation, physical
 home, and reviewed description. The native command also checks the exact old
 binding and explicit consent. A subsequent read must match the reviewed
@@ -103,9 +103,9 @@ Neither operation proves identity or cancels a provider subscription.
 
 The current official collector supplies provisional identity and unknown
 application scope. Verified combined totals therefore remain Not available.
-The [combined heatmap](../apps/desktop/src-tauri/src/workspace/activity_storage/heatmap.rs)
+The [combined heatmap](../desktop/src-tauri/src/workspace/activity_storage/heatmap.rs)
 returns no included profiles and gives exclusion reasons. The
-[dashboard projection](../apps/desktop/src-tauri/src/workspace/activity_storage/heatmap/aggregation.rs)
+[dashboard projection](../desktop/src-tauri/src/workspace/activity_storage/heatmap/aggregation.rs)
 also requires both identity and scope proof for its verified view.
 Its live inputs supply neither proof.
 

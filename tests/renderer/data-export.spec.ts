@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { navigate } from './navigation';
-import type { ReadingExportReceipt } from '../../apps/desktop/src/contracts';
+import type { ReadingExportReceipt } from '../../desktop/src/contracts';
 
 // Synthetic renderer IPC only. Rust/native tests own snapshot contents and file publication.
 const first = '11111111-1111-4111-8111-111111111111';

@@ -56,7 +56,7 @@ if not archive.exists():
 if archive.is_symlink() or archive.stat().st_size != manifest['archive']['bytes'] or digest(archive) != manifest['archive']['sha256']:
     raise SystemExit('The cached official archive does not match the reviewed pin.')
 
-directory = ROOT / 'apps/desktop/src-tauri/binaries'
+directory = ROOT / 'desktop/src-tauri/binaries'
 if directory.is_symlink():
     raise SystemExit('The companion build directory must not be a symbolic link.')
 directory.mkdir(exist_ok=True)

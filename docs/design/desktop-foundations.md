@@ -18,7 +18,7 @@ The sections below are dated records. Where they describe explanatory text or re
 
 ## Matte noir — November 13, 2026
 
-On November 13, 2026 the owner asked for the S-03d layout in a gritty, dark, matte noir style, with no gloss and no green. A glass version with a city backdrop and blur motion was rejected the same day. `apps/desktop/src/noir.css` loads after every other sheet and owns these values. Layout, type, data and accessible names stay as S-03d describes.
+On November 13, 2026 the owner asked for the S-03d layout in a gritty, dark, matte noir style, with no gloss and no green. A glass version with a city backdrop and blur motion was rejected the same day. `desktop/src/noir.css` loads after every other sheet and owns these values. Layout, type, data and accessible names stay as S-03d describes.
 
 - **Dark** is near-black (`#0b0b0c`) with bone text (`#ece6da`). **Light** is parchment (`#e8e2d6`) with ink text. Light, Dark and System stay available (OU-UI-007).
 - **Matte.** Surfaces are solid. There is no glass, blur, glow, shine or gradient fill. Film grain and a soft vignette give the grit and never take pointer events. Forced colours remove both.
@@ -117,15 +117,15 @@ The UI/UX search did not return an exact desktop account workflow. Its landing-p
 
 ## Font provenance
 
-Large numbers use Bricolage Grotesque, added November 6, 2026 for the Overview hero, answers and cards. DM Sans stays the interface face, and exact counts in the detail panel keep DM Sans tabular digits. The file comes unchanged from the [google/fonts repository](https://github.com/google/fonts/tree/main/ofl/bricolagegrotesque); its Git blob `9a4ca271ff84357bb8f8830ce71b85ea3571f731` matched the downloaded file. Original path: `ofl/bricolagegrotesque/BricolageGrotesque[opsz,wdth,wght].ttf`. Bundled path: `apps/desktop/public/fonts/BricolageGrotesque-Variable.ttf` (408,496 bytes). SHA-256: `413e7357809ddd12fd80a96a8a396de0e401638d4acd3cb3e37532f0472ac682`. License: SIL Open Font License 1.1, at `apps/desktop/public/fonts/Bricolage-Grotesque-OFL.txt` (blob `a397658a5c4ab27c349964553b7caca61a4346f6`).
+Large numbers use Bricolage Grotesque, added November 6, 2026 for the Overview hero, answers and cards. DM Sans stays the interface face, and exact counts in the detail panel keep DM Sans tabular digits. The file comes unchanged from the [google/fonts repository](https://github.com/google/fonts/tree/main/ofl/bricolagegrotesque); its Git blob `9a4ca271ff84357bb8f8830ce71b85ea3571f731` matched the downloaded file. Original path: `ofl/bricolagegrotesque/BricolageGrotesque[opsz,wdth,wght].ttf`. Bundled path: `desktop/public/fonts/BricolageGrotesque-Variable.ttf` (408,496 bytes). SHA-256: `413e7357809ddd12fd80a96a8a396de0e401638d4acd3cb3e37532f0472ac682`. License: SIL Open Font License 1.1, at `desktop/public/fonts/Bricolage-Grotesque-OFL.txt` (blob `a397658a5c4ab27c349964553b7caca61a4346f6`).
 
 The font comes from the [official DM Fonts repository](https://github.com/googlefonts/dm-fonts/tree/4412393b7d2de9fe7a92064c2dce9b5af5d7fd26/Sans), revision `4412393b7d2de9fe7a92064c2dce9b5af5d7fd26`. OpenUsage bundles the original variable TTF unchanged. It supports normal weights from 100 to 1000. The interface uses 400, 500, and 600. The adjacent `DM-Sans-OFL.txt` retains its full copyright and SIL Open Font License 1.1.
 
 This change adds no font dependency. Previous evidence retains the font choice tested at that time.
 
-Original path: `Sans/fonts/variable/DMSans[opsz,wght].ttf`. Bundled path: `apps/desktop/public/fonts/DMSans-Variable.ttf` (252,888 bytes). SHA-256: `a023f465d2f26d8f56c6e3cac6aece08b7a66eb75b4d75eeef9df838c53c81f6`.
+Original path: `Sans/fonts/variable/DMSans[opsz,wght].ttf`. Bundled path: `desktop/public/fonts/DMSans-Variable.ttf` (252,888 bytes). SHA-256: `a023f465d2f26d8f56c6e3cac6aece08b7a66eb75b4d75eeef9df838c53c81f6`.
 
-License path: `apps/desktop/public/fonts/DM-Sans-OFL.txt` (4,482 bytes). SHA-256: `9af36190332437f5ecd09974de43c1f7c77a310a996cdd8ceb25628b458840e1`.
+License path: `desktop/public/fonts/DM-Sans-OFL.txt` (4,482 bytes). SHA-256: `9af36190332437f5ecd09974de43c1f7c77a310a996cdd8ceb25628b458840e1`.
 
 The rebuilt native app passed 24 reviewed visual captures with DM Sans. Visible exact totals stay on one scrollable line at narrow widths. The renderer also verifies keyboard scrolling at normal and doubled text size. Monitoring remains a separate acceptance boundary. See `../evidence/native-dm-sans/`.
 

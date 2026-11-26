@@ -335,7 +335,7 @@ failed the old guards. Hosted D1 and deployment remain unverified.
 Latest scoped result, November 12, 2026. Leaderboard aggregates now keep an
 estimate unavailable when any included row lacks it. Token totals and measured
 zero stay intact. Eight service tests passed with synthetic SQLite and a GitHub
-stub. The [service contract](../services/leaderboard/README.md#api) defines the result.
+stub. The [service contract](../website/leaderboard/README.md#api) defines the result.
 Hosted D1 and deployment remain unverified.
 
 ## L-1f11af result before R-3
@@ -802,7 +802,7 @@ The explicit test build sent five acknowledged notifications to a private D-Bus 
 
 These checks do not qualify live-provider sessions, OS visibility, click routing, other platforms or power-loss durability. Provider polling is unchanged. The ten-second worker reads only the local queue.
 
-Linux requires an actual service acknowledgement before recording submission. The [Freedesktop protocol](https://specifications.freedesktop.org/notification/latest/protocol.html) supplies that reply; [Tauri’s plugin implementation](https://raw.githubusercontent.com/tauri-apps/plugins-workspace/v2/plugins/notification/src/desktop.rs) returns before its OS send finishes. Windows/macOS use the same maintained native component as that plugin, with a bounded worker, and remain unqualified. The unchanged 486-package notice baseline plus the [24-package supplement](../apps/desktop/public/licenses/notification-dependencies.json) covers all 510 locked registry packages with exact original text hashes. This is notice preparation, not native release qualification.
+Linux requires an actual service acknowledgement before recording submission. The [Freedesktop protocol](https://specifications.freedesktop.org/notification/latest/protocol.html) supplies that reply; [Tauri’s plugin implementation](https://raw.githubusercontent.com/tauri-apps/plugins-workspace/v2/plugins/notification/src/desktop.rs) returns before its OS send finishes. Windows/macOS use the same maintained native component as that plugin, with a bounded worker, and remain unqualified. The unchanged 486-package notice baseline plus the [24-package supplement](../desktop/public/licenses/notification-dependencies.json) covers all 510 locked registry packages with exact original text hashes. This is notice preparation, not native release qualification.
 
 Overview, Usage and Settings now use a compact top navigation. The dashboard uses the full window width, with appearance and display scale in the header and privacy details in Settings. Build/type checks, 45 IPC contracts and all 268 renderer cases passed, including keyboard navigation, both themes and enlarged text. The current production-configuration Linux app passed the focused native navigation journey: four window widths from 360 to 1280 pixels, real keyboard actions, both themes, unchanged synthetic profiles and saved 125% native scaling after a genuine close/reopen. The rendered light, dark and narrow views were inspected. No provider requests or existing credential-home reads were used. This changes presentation only; Rust and storage behavior are unchanged.
 

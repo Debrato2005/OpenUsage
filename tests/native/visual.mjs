@@ -253,7 +253,7 @@ try {
   evidence.expectedFont = expectedFont;
   evidence.sourceDirtyPaths = execFileSync('git', ['status', '--porcelain'], { cwd: repository, encoding: 'utf8' }).trim().split('\n').filter(Boolean);
   evidence.sourceHashes = {};
-  for (const path of ['Cargo.lock', 'apps/desktop/src-tauri/tauri.conf.json', 'apps/desktop/src-tauri/src/main.rs', 'apps/desktop/src-tauri/src/workspace.rs', 'apps/desktop/src/main.tsx', 'apps/desktop/src/styles.css', 'apps/desktop/src/contracts.ts', 'apps/desktop/public/fonts/DMSans-Variable.ttf', 'apps/desktop/public/fonts/DM-Sans-OFL.txt']) evidence.sourceHashes[path] = await hash(join(repository, path));
+  for (const path of ['Cargo.lock', 'desktop/src-tauri/tauri.conf.json', 'desktop/src-tauri/src/main.rs', 'desktop/src-tauri/src/workspace.rs', 'desktop/src/main.tsx', 'desktop/src/styles.css', 'desktop/src/contracts.ts', 'desktop/public/fonts/DMSans-Variable.ttf', 'desktop/public/fonts/DM-Sans-OFL.txt']) evidence.sourceHashes[path] = await hash(join(repository, path));
 
   fixture = await createFixture('visual-os');
   await startSecretService(fixture);

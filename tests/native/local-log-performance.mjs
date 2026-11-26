@@ -13,7 +13,7 @@ for (const name of ['OPENUSAGE_NATIVE_BINARY', 'OPENUSAGE_NATIVE_EVIDENCE']) ass
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY);
 const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE);
-const scanner = join(repository, 'apps/desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu');
+const scanner = join(repository, 'desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu');
 assert.equal(availableParallelism(), 4, 'Run the benchmark with four CPU affinity slots.');
 const pin = JSON.parse(await readFile(join(repository, 'crates/openusage-locallogs/sources/ccusage-20.0.48-linux-x86_64.json'), 'utf8'));
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');

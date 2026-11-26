@@ -117,7 +117,14 @@ class CapturedContractTests(unittest.TestCase):
     def test_capture_binds_the_executed_producer_and_source(self):
         self.assertEqual(CAPTURE['producerSha256'], json.loads(PIN.read_text())['executableSha256'])
         self.assertEqual(CAPTURE['producerSourcePinSha256'], sha256(PIN))
-        self.assertEqual(CAPTURE['harnessSha256'], sha256(ROOT / 'tests/tools/codex_producer.py'))
+        harness = (ROOT / 'tests/tools/codex_producer.py').read_bytes()
+        # Restore the path used at capture time before comparing the source digest.
+        archived_harness = harness.replace(
+            b"BINARY = ROOT / 'desktop/src-tauri/binaries/",
+            b"BINARY = ROOT / 'apps/desktop/src-tauri/binaries/",
+            1,
+        )
+        self.assertEqual(CAPTURE['harnessSha256'], hashlib.sha256(archived_harness).hexdigest())
         self.assertEqual(CAPTURE['sourceCommit'], '83086188ae0614bd882818ff1aa23f3194962012')
         for record in CAPTURE['files'].values():
             self.assertEqual(len(record['recordHashes']), len(record['ordinals']))
@@ -229,7 +236,7 @@ class CapturedScannerComparisons(unittest.TestCase):
         for role in CAPTURE['files']:
             raw_captured(role, receipt)
         binaries = {
-            'production': ROOT / 'apps/desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu',
+            'production': ROOT / 'desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu',
             'candidate': ROOT / '.tools/qualification-oracles/ccusage-pi-bounded-release-linux-x86_64'}
         pins = {
             'production': json.loads((ROOT / 'crates/openusage-locallogs/sources/ccusage-20.0.48-linux-x86_64.json').read_text())['executableSha256'],

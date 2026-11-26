@@ -222,7 +222,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
-        version = json.loads((ROOT / "apps/desktop/src-tauri/tauri.conf.json").read_text())["version"]
+        version = json.loads((ROOT / "desktop/src-tauri/tauri.conf.json").read_text())["version"]
         modules = ROOT / "node_modules"
         if not modules.is_dir():
             raise SbomError("node_modules is missing. Install the frontend dependencies first")

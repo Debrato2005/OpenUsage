@@ -17,7 +17,7 @@ pub(super) fn scanner() -> Option<PinnedScanner> {
     }
     let pin: Pin = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../tests/tools/fixtures/pi-producer/pin.json"
+        "/../../tests/tools/fixtures/pi-producer/pin.json"
     )))
     .ok()?;
     Some(PinnedScanner {

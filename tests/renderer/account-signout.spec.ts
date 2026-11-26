@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import type { ProfileMonitoringStatus, ProfileRecord, ProfileView } from '../../apps/desktop/src/contracts';
+import type { ProfileMonitoringStatus, ProfileRecord, ProfileView } from '../../desktop/src/contracts';
 import { navigate, openOptions } from './navigation';
 
 // Synthetic renderer IPC only. Native tests own logout, credential isolation and retained storage.

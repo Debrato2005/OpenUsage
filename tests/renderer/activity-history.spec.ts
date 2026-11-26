@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import type { ActivityHistoryEntry, ActivityHistoryPage, ReadingExportReceipt } from '../../apps/desktop/src/contracts';
+import type { ActivityHistoryEntry, ActivityHistoryPage, ReadingExportReceipt } from '../../desktop/src/contracts';
 import { closeDetail, navigate } from './navigation';
 
 // Synthetic renderer IPC only. These checks do not establish native persistence or provider support.

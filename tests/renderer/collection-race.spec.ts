@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { closeDetail, navigate, openAccount, openReadingDetails, openReadings, selectedCard } from './navigation';
-import type { MonitoringStatus, ProfileCollectionOutcome, SavedProfileActivity, SavedProfileQuota } from '../../apps/desktop/src/contracts';
+import type { MonitoringStatus, ProfileCollectionOutcome, SavedProfileActivity, SavedProfileQuota } from '../../desktop/src/contracts';
 
 // Synthetic renderer IPC only. Atomic storage and owned provider execution require native acceptance.
 const profileId = '11111111-1111-4111-8111-111111111111';

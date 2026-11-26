@@ -1,6 +1,6 @@
 import { navigate, openAccount, openReadingDetails, openReadings, openOptions } from './navigation';
 import { expect, test, type Page } from '@playwright/test';
-import type { ProfileQuotaSavedRead } from '../../apps/desktop/src/contracts';
+import type { ProfileQuotaSavedRead } from '../../desktop/src/contracts';
 
 // Renderer-only synthetic IPC. No native process, credential home, network login, or storage.
 type Deferred = { resolve: (value: unknown) => void; reject: (error: string) => void };

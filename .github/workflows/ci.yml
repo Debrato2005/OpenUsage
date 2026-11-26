@@ -113,7 +113,7 @@ jobs:
       - name: Test leaderboard service
         run: bun run test:leaderboard
       - name: Test private sync service
-        run: node --test 'services/web/test/*.test.mjs'
+        run: node --test 'website/private-sync/test/*.test.mjs'
       - name: Check Rust format
         run: cargo fmt --all --check
       - name: Lint Rust

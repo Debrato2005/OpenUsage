@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import type { NotificationPreferences } from '../../apps/desktop/src/contracts';
+import type { NotificationPreferences } from '../../desktop/src/contracts';
 import { navigate } from './navigation';
 
 // Synthetic renderer IPC. Rust/native tests own persistence, permission and OS delivery.

@@ -17,7 +17,7 @@ import time
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 PIN = ROOT / 'crates/openusage-codex/provider-sources/codex-0.163.0-linux-x86_64.json'
-BINARY = ROOT / 'apps/desktop/src-tauri/binaries/openusage-codex-x86_64-unknown-linux-gnu'
+BINARY = ROOT / 'desktop/src-tauri/binaries/openusage-codex-x86_64-unknown-linux-gnu'
 USAGE = {'input_tokens': 4000, 'input_tokens_details': {'cached_tokens': 1000},
          'output_tokens': 600, 'output_tokens_details': {'reasoning_tokens': 200},
          'total_tokens': 4600}

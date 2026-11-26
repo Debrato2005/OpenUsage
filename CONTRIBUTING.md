@@ -25,7 +25,7 @@ Prepare the reviewed archive, then enable the companion configuration:
 bun run build
 bun run prepare:companion --offline
 bun run prepare:ccusage --offline
-TAURI_CONFIG="$(cat apps/desktop/src-tauri/tauri.companion.conf.json)" \
+TAURI_CONFIG="$(cat desktop/src-tauri/tauri.companion.conf.json)" \
   CARGO_BUILD_JOBS=1 cargo rustc --locked --offline \
   -p openusage-desktop --bin openusage-desktop -- -C link-arg=-Wl,--threads=1
 ```
@@ -36,10 +36,10 @@ The Tauri override stages `openusage-codex` beside the application and copies LI
 
 ### Linux package
 
-After `bun run build`, `prepare:companion` and `prepare:ccusage`, build the Debian package from `apps/desktop` with the pinned Tauri CLI:
+After `bun run build`, `prepare:companion` and `prepare:ccusage`, build the Debian package from `desktop` with the pinned Tauri CLI:
 
 ```sh
-cd apps/desktop
+cd desktop
 tauri build --bundles deb --config src-tauri/tauri.companion.conf.json \
   --config '{"build":{"beforeBuildCommand":""}}' -- --locked
 ```
@@ -60,8 +60,8 @@ python3 scripts/sbom.py --out /absolute/openusage.cdx.json
 python3 scripts/package-npm.py --out /absolute/empty/folder \
   --sbom /absolute/openusage.cdx.json \
   --cli target/release/openusage --desktop target/release/openusage-desktop \
-  --ccusage apps/desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu \
-  --codex apps/desktop/src-tauri/binaries/openusage-codex-x86_64-unknown-linux-gnu
+  --ccusage desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu \
+  --codex desktop/src-tauri/binaries/openusage-codex-x86_64-unknown-linux-gnu
 ```
 
 Use your shared Cargo target in place of `target` when you set one. The script checks both pinned binaries against their source records, then writes two packages: `openusage`, which holds only a launcher, and `@openusage/linux-x64`, which holds the CLI, the desktop app, `ccusage`, the Codex companion and their notices. Neither package has an install script, and nothing downloads at install time or at run time (OU-DIST-003). It packs both with `npm pack`, copies the SBOM beside them, and writes `SHA256SUMS`.

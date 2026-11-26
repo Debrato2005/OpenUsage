@@ -19,7 +19,7 @@ Stored credentials do not prove that the service still accepts them. Revoked
 GitHub tokens cannot regain validity. The service exchanges the GitHub token
 for a device credential, so the saved envelope needs no GitHub refresh
 credential. [GitHub expiration and revocation documentation](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/token-expiration-and-revocation)
-and the [service API](../../services/leaderboard/README.md#api).
+and the [service API](../../website/leaderboard/README.md#api).
 
 Both official pages were retrieved through local-research on November 15.
 The complete extracted text was read. The first page used two consecutive

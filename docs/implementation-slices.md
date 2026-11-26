@@ -200,7 +200,7 @@ Updated November 15, 2026. Each completed item has one local commit and scoped e
 
 **L-4 Leaderboard service**
 
-- [x] L-4a: the Worker in `services/leaderboard/` with join, sync, leave and public ranks, strict schemas and limits, tested against SQLite with no network (OU-BOARD-003, OU-BOARD-004, OU-BOARD-007 to OU-BOARD-011).
+- [x] L-4a: the Worker in `website/leaderboard/` with join, sync, leave and public ranks, strict schemas and limits, tested against SQLite with no network (OU-BOARD-003, OU-BOARD-004, OU-BOARD-007 to OU-BOARD-011).
 - [x] L-4b: the moderation policy beside the source.
 - [x] L-4c: authenticated own-rank service access beyond the top 100. Shared eligibility, deterministic order, nulls, snapshot context, and revocation pass 33 local Worker integration tests (OU-BOARD-013/014; service part of AT-95). Hosted acceptance and client views remain open.
 
@@ -854,7 +854,7 @@ Every screen meets Section 2.3. Later slices reuse its one mark and one detail p
 
 - **Requirements:** OU-DES-003 to OU-DES-008.
 - **Tests:** AT-85.
-- **Build:** Inventory the visible text in `apps/desktop/src/`. Remove taglines, helper text, and secondary labels, and keep what OU-DES-008 protects. Add one mark component and one detail panel, and open the panel from every number. Show only facts the app already has.
+- **Build:** Inventory the visible text in `desktop/src/`. Remove taglines, helper text, and secondary labels, and keep what OU-DES-008 protects. Add one mark component and one detail panel, and open the panel from every number. Show only facts the app already has.
 - **Subagents:** One Luna agent per renderer spec updates its text assertions. The specs hold 432 of them. Change only text removed on purpose, and never weaken a check on a missing, stale, or error state.
 - **Stop:** AT-85 is recorded for every screen, the renderer suite passes in both engines, and contract checks pass. Native journeys wait for S-02.
 
@@ -1139,7 +1139,7 @@ Run AT-38 and AT-80 on a real Windows PC and Mac, including OU-DIST-007. Claim t
 ### S-21 Leaderboard service
 
 - **Requirements:** OU-BOARD-003, OU-BOARD-004, OU-BOARD-006 to OU-BOARD-011.
-- **Build:** Add `services/leaderboard/`.
+- **Build:** Add `website/leaderboard/`.
 - **Stop:** It passes with synthetic data locally. The owner chooses hosting and deploys it.
 
 ### S-22 Leaderboard client

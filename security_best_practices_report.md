@@ -12,7 +12,7 @@ The root [Cargo patch](Cargo.toml#L8) now selects the local source for every gli
 
 The source archive SHA-256 matches the former lockfile checksum. Comparison covered all 121 archive files. Only the iterator differs. [Patch provenance](vendor/glib-0.18.5/OPENUSAGE-PATCH.md) records the archive, upstream revision, fixed-file hash and removal condition.
 
-The [regression](apps/desktop/src-tauri/tests/glib_variant.rs#L8) covers all affected iterator entry points, Unicode, empty values, exhaustion, mixed directions and type refusal. The test profile compiles glib at optimization level 2. An isolated Linux probe with the same test aborted against the original source, then passed against the fixed source. Full application and native acceptance remain separate gates.
+The [regression](desktop/src-tauri/tests/glib_variant.rs#L8) covers all affected iterator entry points, Unicode, empty values, exhaustion, mixed directions and type refusal. The test profile compiles glib at optimization level 2. An isolated Linux probe with the same test aborted against the original source, then passed against the fixed source. Full application and native acceptance remain separate gates.
 
 ## 2. Publication and secret boundaries
 

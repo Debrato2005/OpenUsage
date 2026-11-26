@@ -76,7 +76,7 @@ try {
   evidence.verifier = { path: verifier, sha256: await hash(verifier) };
   evidence.sourceDirtyPaths = execFileSync('git', ['status', '--porcelain'], { cwd: repository, encoding: 'utf8' }).trim().split('\n').filter(Boolean);
   evidence.sourceHashes = {};
-  for (const path of ['Cargo.lock', 'apps/desktop/src-tauri/src/main.rs', 'apps/desktop/src-tauri/src/workspace.rs', 'apps/desktop/src-tauri/src/keyvault.rs', 'apps/desktop/src-tauri/src/backup.rs', 'apps/desktop/src/main.tsx', 'apps/desktop/src/contracts.ts', 'crates/openusage-storage/src/lib.rs', 'crates/openusage-import/src/lib.rs']) evidence.sourceHashes[path] = await hash(join(repository, path));
+  for (const path of ['Cargo.lock', 'desktop/src-tauri/src/main.rs', 'desktop/src-tauri/src/workspace.rs', 'desktop/src-tauri/src/keyvault.rs', 'desktop/src-tauri/src/backup.rs', 'desktop/src/main.tsx', 'desktop/src/contracts.ts', 'crates/openusage-storage/src/lib.rs', 'crates/openusage-import/src/lib.rs']) evidence.sourceHashes[path] = await hash(join(repository, path));
   evidence.harnessHashes = {};
   for (const path of ['tests/native/backup.mjs', 'tests/native/private-fixture.mjs', 'tests/native/webdriver.mjs', 'tests/native/backup-verifier/src/main.rs', 'tests/native/backup-verifier/Cargo.toml', 'tests/native/backup-verifier/Cargo.lock']) evidence.harnessHashes[path] = await hash(join(repository, path));
   fixture = await createFixture('backup');

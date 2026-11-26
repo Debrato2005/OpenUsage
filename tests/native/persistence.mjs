@@ -133,7 +133,7 @@ try {
   evidence.application = { path: application, sha256: await hash(application), commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim() };
   evidence.sourceDirtyPaths = execFileSync('git', ['status', '--porcelain'], { cwd: repository, encoding: 'utf8' }).trim().split('\n').filter(Boolean);
   evidence.sourceHashes = {};
-  for (const path of ['Cargo.toml', 'Cargo.lock', 'apps/desktop/src-tauri/Cargo.toml', 'apps/desktop/src-tauri/tauri.conf.json', 'apps/desktop/src-tauri/build.rs', 'apps/desktop/src-tauri/src/main.rs', 'apps/desktop/src-tauri/src/workspace.rs', 'apps/desktop/src-tauri/src/keyvault.rs', 'apps/desktop/src/contracts.ts', 'apps/desktop/src/main.tsx', 'crates/openusage-storage/src/lib.rs', 'crates/openusage-storage/src/keywrap.rs', 'crates/openusage-storage/src/schema.sql']) {
+  for (const path of ['Cargo.toml', 'Cargo.lock', 'desktop/src-tauri/Cargo.toml', 'desktop/src-tauri/tauri.conf.json', 'desktop/src-tauri/build.rs', 'desktop/src-tauri/src/main.rs', 'desktop/src-tauri/src/workspace.rs', 'desktop/src-tauri/src/keyvault.rs', 'desktop/src/contracts.ts', 'desktop/src/main.tsx', 'crates/openusage-storage/src/lib.rs', 'crates/openusage-storage/src/keywrap.rs', 'crates/openusage-storage/src/schema.sql']) {
     try { evidence.sourceHashes[path] = await hash(join(repository, path)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
   fixture = await createFixture('os-store');

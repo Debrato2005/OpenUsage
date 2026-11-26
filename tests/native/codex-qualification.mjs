@@ -234,7 +234,7 @@ try {
   await writeFile(canary, lines(records('canary', 999999)), { mode: 0o600 });
   Object.assign(fixture.environment, { HOME: home, OPENUSAGE_NATIVE_LOG_HOME: logs, OPENUSAGE_NATIVE_CODEX_SCANNER: candidate });
   if (ordinary) {
-    const production = join(repository, 'apps/desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu');
+    const production = join(repository, 'desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu');
     assert.equal(await hash(production), pin.productionSha256);
     fixture.environment.OPENUSAGE_NATIVE_CCUSAGE = production;
     await cp(join(repository, 'crates/openusage-locallogs/tests/fixtures/codex'), selected, { recursive: true });

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import type { LeaderboardRank, LeaderboardView } from '../../apps/desktop/src/contracts';
+import type { LeaderboardRank, LeaderboardView } from '../../desktop/src/contracts';
 import { navigate } from './navigation';
 
 type Call = { command: string; args: Record<string, unknown> };

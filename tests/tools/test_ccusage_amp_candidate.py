@@ -22,7 +22,7 @@ class AmpCandidateTests(FormatComparisons, unittest.TestCase):
         digest = hashlib.sha256(cls.binary.read_bytes()).hexdigest()
         if digest != os.environ.get('OPENUSAGE_CCUSAGE_CANDIDATE_SHA256'):
             raise ValueError('The candidate must match OPENUSAGE_CCUSAGE_CANDIDATE_SHA256.')
-        cls.reference = ROOT / 'apps/desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu'
+        cls.reference = ROOT / 'desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu'
         pin = json.loads(PIN.read_text())
         if hashlib.sha256(cls.reference.read_bytes()).hexdigest() != pin['executableSha256']:
             raise ValueError('The reference binary must match the production pin.')

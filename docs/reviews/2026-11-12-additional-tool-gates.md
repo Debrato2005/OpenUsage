@@ -48,12 +48,12 @@ or revive the stronger publication requirement.
 
 ## Native boundary to build
 
-The [desktop worker](../../apps/desktop/src-tauri/src/local_logs.rs) still uses
+The [desktop worker](../../desktop/src-tauri/src/local_logs.rs) still uses
 the production binary descriptor. Detection, consent, and scan planning apply
 the normal enabled-tool gate. The [grouped runner](../../crates/openusage-locallogs/src/grouped.rs)
 exposes a Pi qualification entry point behind a feature. The app does not call it.
 
-The [save path](../../apps/desktop/src-tauri/src/workspace/local_logs.rs) currently
+The [save path](../../desktop/src-tauri/src/workspace/local_logs.rs) currently
 records the production version constant for grouped scans. A candidate journey
 must retain the actual pinned candidate version. It must not record a candidate
 scan as production `20.0.48`.

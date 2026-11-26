@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { DesktopUnavailable, invoke } from '../../apps/desktop/src/contracts.ts';
+import { DesktopUnavailable, invoke } from '../../desktop/src/contracts.ts';
 import scannerVersions from './scanner-versions.json' with { type: 'json' };
 import toolCatalog from '../../crates/openusage-locallogs/sources/tools.json' with { type: 'json' };
 

@@ -527,7 +527,7 @@ mod tests {
                 total_tokens: total,
                 estimated_value_micros: None,
             };
-            let sessions = locallogs::parse_sessions("codex", include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../crates/openusage-locallogs/tests/fixtures/ccusage-20.0.48-session-codex.json"))).unwrap();
+            let sessions = locallogs::parse_sessions("codex", include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/openusage-locallogs/tests/fixtures/ccusage-20.0.48-session-codex.json"))).unwrap();
             workspace
                 .save_complete_log_reports(&source, zone, NOW, &[row.clone()], &sessions, None)
                 .unwrap();
@@ -571,7 +571,7 @@ mod tests {
         assert_eq!(group.zone.as_deref(), Some("Asia/Kolkata"));
         let fixtures: serde_json::Value = serde_json::from_slice(include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../../crates/openusage-locallogs/tests/fixtures/codex-snapshot-candidate.json"
+            "/../../crates/openusage-locallogs/tests/fixtures/codex-snapshot-candidate.json"
         )))
         .unwrap();
         let report = locallogs::parse_codex_snapshot(

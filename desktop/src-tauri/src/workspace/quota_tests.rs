@@ -43,7 +43,7 @@ impl Fixture {
         let executable = temporary.path().join("synthetic-quota-provider.py");
         crate::test_executable::write(
             &executable,
-            include_bytes!("../../../../../tests/native/fixtures/synthetic-quota-provider.py"),
+            include_bytes!("../../../../tests/native/fixtures/synthetic-quota-provider.py"),
         )
         .unwrap();
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();

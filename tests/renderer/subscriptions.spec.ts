@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import type { Bootstrap, ProfileRecord, SubscriptionInput, SubscriptionRecord, SubscriptionsView } from '../../apps/desktop/src/contracts';
+import type { Bootstrap, ProfileRecord, SubscriptionInput, SubscriptionRecord, SubscriptionsView } from '../../desktop/src/contracts';
 import { navigate } from './navigation';
 
 // Synthetic renderer IPC only. Rust and native journeys own storage and exact currency validation.

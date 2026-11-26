@@ -104,7 +104,7 @@ Kept from baseline 2.0:
 
 - Period receipts (L-3c), November 13, 2026: Wrapped offers seven days, thirty days, and the current calendar month. Rust owns date selection and exact totals. The native share journey passes with synthetic logs and encrypted storage on Linux. Both renderer engines, full workspace tests, and Clippy pass within the combined checks. Annual Heatmap and Badge behavior remains. Real histories, other platforms, public profiles, and subscription comparisons remain open.
 
-- Own rank (L-4c), November 13, 2026: the [service API](../services/leaderboard/README.md#api) returns authenticated ranks beyond the public top 100. Thirty-three Worker integration tests pass against synthetic SQLite and a GitHub stub. Shared ordering, missing estimates, revocation, date bounds, and safe integer limits pass. Hosted D1, deployment, and client views remain unverified.
+- Own rank (L-4c), November 13, 2026: the [service API](../website/leaderboard/README.md#api) returns authenticated ranks beyond the public top 100. Thirty-three Worker integration tests pass against synthetic SQLite and a GitHub stub. Shared ordering, missing estimates, revocation, date bounds, and safe integer limits pass. Hosted D1, deployment, and client views remain unverified.
 
 - Profile removal, S-08a2, November 12, 2026: the
   [app record](reviews/2026-11-12-profile-removal-app.md) owns synthetic Linux scope.
@@ -142,7 +142,7 @@ Kept from baseline 2.0:
 
 - Distribution (16A), L-6a, November 8, 2026: the production Tauri config now bundles `ccusage` beside the Codex companion, with both notices and package metadata. The Debian package puts the app, the companion and `ccusage` in `/usr/bin` and depends on `libwebkit2gtk-4.1-0` and `libgtk-3-0`. It was built and inspected on Linux but not installed, because this host has no `dpkg`. No RPM or AppImage is built.
 
-- Leaderboard (14A), L-4a, November 8, 2026: the Cloudflare Worker and D1 schema in `services/leaderboard` join with GitHub, sync strict rows, leave, and rank over 7 days, 30 days and all time under the title Self-reported. Its [moderation policy](../services/leaderboard/MODERATION.md) sits beside the source (L-4b). The service is not deployed, `wrangler.toml` has not run with wrangler, and no client calls it yet.
+- Leaderboard (14A), L-4a, November 8, 2026: the Cloudflare Worker and D1 schema in `website/leaderboard` join with GitHub, sync strict rows, leave, and rank over 7 days, 30 days and all time under the title Self-reported. Its [moderation policy](../website/leaderboard/MODERATION.md) sits beside the source (L-4b). The service is not deployed, `wrangler.toml` has not run with wrangler, and no client calls it yet.
 
 - Sharing (8A), L-3a, November 8, 2026: Share on This device previews a Wrapped card and a year heatmap from saved local totals, and saves each as PNG or SVG in Downloads/OpenUsage only on an explicit save. Rust builds the SVG with escaped text and checks the PNG. The images show no email, account label, project, path or device name, a day with no saved usage is an outline, the estimate says Estimated, and the OpenUsage name and address can be removed.
 
@@ -219,7 +219,7 @@ track packages and tested versions.
 
 ## Current assignment
 
-The private web workspace has a local snapshot writer and Worker API through L-8c. The service authenticates desktops, links browsers, relays ciphertext, and removes private data. Desktop linking, the dashboard, live Refresh, and hosted acceptance remain open. [Private sync service](../services/web/README.md)
+The private web workspace has a local snapshot writer and Worker API through L-8c. The service authenticates desktops, links browsers, relays ciphertext, and removes private data. Desktop linking, the dashboard, live Refresh, and hosted acceptance remain open. [Private sync service](../website/private-sync/README.md)
 
 The owner resumed autonomous implementation on November 15, 2026. Work continues through verified local commits and periodic pushes. Each push checks the GitHub login and includes only the reviewed branch. No release, deployment, or pull request is authorized. The latest instruction replaces the November 13 stop condition. Baseline 3.1 product scope stays unchanged.
 

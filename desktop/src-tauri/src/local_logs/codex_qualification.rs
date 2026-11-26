@@ -18,7 +18,7 @@ fn scanner_at(binary: Option<PathBuf>) -> Option<PinnedScanner> {
     let binary = binary.filter(|path| path.is_absolute())?;
     let pin: Pin = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../tests/tools/fixtures/codex-snapshot-candidate/pin.json"
+        "/../../tests/tools/fixtures/codex-snapshot-candidate/pin.json"
     )))
     .ok()?;
     Some(PinnedScanner {

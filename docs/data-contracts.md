@@ -10,16 +10,16 @@ migration, adapter support, or acceptance result.
 | Boundary | Canonical definition | Current version or result |
 |---|---|---|
 | Encrypted application records | [Storage migrations](../crates/openusage-storage/src/lib.rs) and `schema.sql` through `schema_v14.sql` beside it | Database schema 14, SQLCipher with WAL |
-| Rust to renderer | [Commands, result types, and validators](../apps/desktop/src/contracts.ts) | Typed commands and results. No single version covers every command |
+| Rust to renderer | [Commands, result types, and validators](../desktop/src/contracts.ts) | Typed commands and results. No single version covers every command |
 | CLI JSON | [CLI output contract](../crates/openusage-cli/README.md#output) | `schemaVersion: 2` |
 | Shared leaderboard upload | [Shared projection](#shared-leaderboard-upload) and [CLI preview contract](../crates/openusage-cli/README.md#offline-leaderboard-preview) | Exact prospective `/v1/sync` body. It is not wrapped in CLI schema 2 |
 | Private sync snapshot | [Snapshot contract](#private-sync-snapshot) and [native Rust writer](../crates/openusage-storage/src/private_sync.rs) | Snapshot and envelope version 1 |
-| Leaderboard HTTP transport | [Client types](../crates/openusage-board/src/protocol.rs) and [service API](../services/leaderboard/README.md#api) | V1 numeric wire values. Approved uploads retain their exact bytes. Rank counts reject values above the safe integer limit. Missing estimates remain null |
+| Leaderboard HTTP transport | [Client types](../crates/openusage-board/src/protocol.rs) and [service API](../website/leaderboard/README.md#api) | V1 numeric wire values. Approved uploads retain their exact bytes. Rank counts reject values above the safe integer limit. Missing estimates remain null |
 | Leaderboard credential vault, added November 15 | [Vault contract](../crates/openusage-keys/README.md#leaderboard-credential-storage) and [enrollment format](../crates/openusage-board/README.md#enrollment-credential-format) | Pending and active version 1 records inside the opaque OS slot. The [session contract](../crates/openusage-board/README.md#serialized-enrollment) owns recovery and origin binding |
-| Fresh departure and local forgetting | [Recovery contract](../crates/openusage-cli/README.md#departure-recovery-and-local-forgetting) and [service API](../services/leaderboard/README.md#api) | Fresh departure requires an explicit nullable token witness. CLI schema 2 reports confirmed remote state separately from local credential state. Login and device ID are not ownership proof |
+| Fresh departure and local forgetting | [Recovery contract](../crates/openusage-cli/README.md#departure-recovery-and-local-forgetting) and [service API](../website/leaderboard/README.md#api) | Fresh departure requires an explicit nullable token witness. CLI schema 2 reports confirmed remote state separately from local credential state. Login and device ID are not ownership proof |
 | Complete local enrollment erasure | [Vault erasure contract](../crates/openusage-keys/README.md#complete-local-credential-erasure) | The existing local-deletion intent stays version 1. It contains no leaderboard token or payload. A failed erasure retains the intent for explicit resume |
 | Complete application export | [Writer](../crates/openusage-storage/src/application_export.rs) | `format: openusage.application-records`, `formatVersion: 1`, `schemaVersion: 14` |
-| Selected reading exports | [Record columns](../crates/openusage-storage/src/readings_export.rs) and [file writer](../apps/desktop/src-tauri/src/readings_export.rs) | JSON uses `schemaVersion: 2`. Latest, quota-history, and activity-history selections stay distinct |
+| Selected reading exports | [Record columns](../crates/openusage-storage/src/readings_export.rs) and [file writer](../desktop/src-tauri/src/readings_export.rs) | JSON uses `schemaVersion: 2`. Latest, quota-history, and activity-history selections stay distinct |
 | Encrypted backup | [Archive codec](../crates/openusage-import/src/lib.rs) and [backup validation](../crates/openusage-storage/src/backup_validation.rs) | Archive format 1, with a separate database schema version |
 
 A database schema number does not version CLI JSON or an export format.
@@ -346,7 +346,7 @@ never become application database records or renderer responses.
 
 ## Local share images
 
-The [share commands](../apps/desktop/src-tauri/src/share.rs) accept an optional
+The [share commands](../desktop/src-tauri/src/share.rs) accept an optional
 `range`: `year`, `7d`, `30d`, or `month`. Omission preserves the 365-day view.
 Only Wrapped accepts shorter ranges. Rust selects dates in the saved source
 zone before it reads and aggregates history. A calendar month means its first
@@ -357,7 +357,7 @@ dates, zone, saved/missing day counts, and estimate coverage. No-data returns
 null values, not measured zero. The image retains the Estimated label and
 an Incomplete mark when only part of saved usage has an estimate. Provider
 identifiers, paths, project names, and account labels do not enter images.
-The [typed renderer contract](../apps/desktop/src/contracts.ts) owns validation.
+The [typed renderer contract](../desktop/src/contracts.ts) owns validation.
 
 ## Private sync snapshot
 
@@ -378,9 +378,9 @@ The binary envelope uses these fields in order. Integers use unsigned big-endian
 | Ciphertext | Variable |
 | Authentication tag | 16 |
 
-The desktop encrypts with its 256-bit key for the current epoch. The additional authenticated data is the first 22 header bytes followed by the 16 network-order bytes of the desktop UUID. The next 12 bytes are the random nonce. Give the ciphertext and tag together to Web Crypto. [Rust envelope](../crates/openusage-storage/src/private_sync.rs) · [Shared test vector](../services/web/test/fixtures/snapshot-v1.json)
+The desktop encrypts with its 256-bit key for the current epoch. The additional authenticated data is the first 22 header bytes followed by the 16 network-order bytes of the desktop UUID. The next 12 bytes are the random nonce. Give the ciphertext and tag together to Web Crypto. [Rust envelope](../crates/openusage-storage/src/private_sync.rs) · [Shared test vector](../website/private-sync/test/fixtures/snapshot-v1.json)
 
-Before encryption, the writer places the gzip member length in four bytes, appends the member, and pads with zeros to a multiple of 4 KiB. The packet cap is 1 MiB. The writer caps decoded JSON at 4 MiB. The browser must verify the tag before it reads the length or decompresses. It must enforce the same decoded size cap. The queue must reuse the sealed bytes on retry. [Snapshot store](../services/web/README.md) · [Architecture clarification](srs-clarifications.md#sc-034-private-sync-architecture)
+Before encryption, the writer places the gzip member length in four bytes, appends the member, and pads with zeros to a multiple of 4 KiB. The packet cap is 1 MiB. The writer caps decoded JSON at 4 MiB. The browser must verify the tag before it reads the length or decompresses. It must enforce the same decoded size cap. The queue must reuse the sealed bytes on retry. [Snapshot store](../website/private-sync/README.md) · [Architecture clarification](srs-clarifications.md#sc-034-private-sync-architecture)
 
 ## Planned contract fields and acceptance
 

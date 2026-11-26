@@ -16,7 +16,7 @@ The [daily parser](../../crates/openusage-locallogs/src/report.rs) returns only 
 
 [Schema 10](../../crates/openusage-storage/src/schema_v10.sql) keys saved days and differences by source, date, and model. The writer keeps each model's higher total independently. [Schema 11](../../crates/openusage-storage/src/schema_v11.sql) requires session end time and all four buckets. Its reader filters sessions by that end time. Nullable fields alone will not solve these aggregation and range problems.
 
-The [desktop reducer](../../apps/desktop/src-tauri/src/local_usage.rs), [share reducer](../../apps/desktop/src-tauri/src/share.rs), and [CLI status](../../crates/openusage-cli/src/status.rs) all sum model rows. They must switch to the authoritative period records. Otherwise a retained model row can inflate a new tool total.
+The [desktop reducer](../../desktop/src-tauri/src/local_usage.rs), [share reducer](../../desktop/src-tauri/src/share.rs), and [CLI status](../../crates/openusage-cli/src/status.rs) all sum model rows. They must switch to the authoritative period records. Otherwise a retained model row can inflate a new tool total.
 
 ## Date policy for the sixteen tools
 
@@ -51,7 +51,7 @@ OpenCode needs this authority choice: its unbounded session report can include a
 
 ## Consent roots and copied usage
 
-The [scan worker](../../apps/desktop/src-tauri/src/local_logs.rs) runs each folder separately. The [workspace mapper](../../apps/desktop/src-tauri/src/workspace/local_logs.rs) saves each result under that folder's source ID. The reducer then sums sources. This loses any duplicate suppression that needs all roots in one scanner call. The storage API accepts several IDs, but rejects two sources for the same tool. Its plural argument does not support a same-tool batch.
+The [scan worker](../../desktop/src-tauri/src/local_logs.rs) runs each folder separately. The [workspace mapper](../../desktop/src-tauri/src/workspace/local_logs.rs) saves each result under that folder's source ID. The reducer then sums sources. This loses any duplicate suppression that needs all roots in one scanner call. The storage API accepts several IDs, but rejects two sources for the same tool. Its plural argument does not support a same-tool batch.
 
 Use one stable accounting scope per tool, with a separate membership record for its consented roots. Pass all available, granted roots together when that adapter supports it. Save the result once against the scope. Never save one combined result against every member. Root IDs still own consent, resolved paths, scan evidence, and withdrawal history. Do not infer accounts from that grouping. [SRS duplicate rules](../SRS.md#5d-duplicates)
 
@@ -102,7 +102,7 @@ Do not invent an `unknown-model` row to balance totals. Do not store a fake date
 
 Compare new and saved totals at the parent period. A lower result keeps the entire accepted parent and child snapshot and records one difference. An equal or higher result replaces the active detail set atomically. A lower model value in that replacement is a new attribution within the accepted total. Do not preserve independent model maxima as the current breakdown. Retain existing difference history. This policy applies OU-LOG-011 to the authoritative period total.
 
-Parse all required outputs before a database transaction. Commit a period and its model details together. A failed optional session view must not make an accepted daily report look complete for sessions. Retain separate capability or outcome state for each view. The [current scan service](../../apps/desktop/src-tauri/src/local_logs.rs) saves daily data before parsing sessions, so its outcome model needs review.
+Parse all required outputs before a database transaction. Commit a period and its model details together. A failed optional session view must not make an accepted daily report look complete for sessions. Retain separate capability or outcome state for each view. The [current scan service](../../desktop/src-tauri/src/local_logs.rs) saves daily data before parsing sessions, so its outcome model needs review.
 
 The next migration is schema 13 in the inspected tree. Backfill each old source/day total with checked Rust sums of its model records. Mark its basis `legacy_model_sum`, because the old schema retained no independent upstream total. Preserve saved values, pinned zones, scanner evidence, differences, session IDs, and project privacy. Apply the legacy-overlap limit above before merging source scopes. Do not claim that a migration reconstructs an upstream observation. The [migration runner](../../crates/openusage-storage/src/lib.rs) already supports a Rust data hook inside its transaction.
 
@@ -120,10 +120,10 @@ Session activity times are first and last retained usage, not proof that a sessi
 |---|---|
 | [Local-log parser](../../crates/openusage-locallogs/src/report.rs), [sessions](../../crates/openusage-locallogs/src/session.rs), [runner](../../crates/openusage-locallogs/src/runner.rs), [catalog](../../crates/openusage-locallogs/sources/tools.json) | Return parent totals, nullable details, and declared scope. Select one qualified report authority and root mode. Keep process, path, hash, and output limits. |
 | [Storage](../../crates/openusage-storage/src/local_logs.rs), [migrations](../../crates/openusage-storage/src/lib.rs) | Add parent totals and model children. Preserve coherent snapshots, legacy differences, exact counts, consent, and pinned zones. |
-| [Workspace mapping](../../apps/desktop/src-tauri/src/workspace/local_logs.rs), [desktop totals](../../apps/desktop/src-tauri/src/local_usage.rs) | Sum parents. Propagate nulls. Query dated and unplaced sessions separately. Bound both result sets. |
-| [IPC contracts](../../apps/desktop/src/contracts.ts), [usage UI](../../apps/desktop/src/local-usage.tsx) | Update exact-key validators and null handling. Keep decimal strings. Do not call `BigInt` or date formatters on null. |
+| [Workspace mapping](../../desktop/src-tauri/src/workspace/local_logs.rs), [desktop totals](../../desktop/src-tauri/src/local_usage.rs) | Sum parents. Propagate nulls. Query dated and unplaced sessions separately. Bound both result sets. |
+| [IPC contracts](../../desktop/src/contracts.ts), [usage UI](../../desktop/src/local-usage.tsx) | Update exact-key validators and null handling. Keep decimal strings. Do not call `BigInt` or date formatters on null. |
 | [CLI report](../../crates/openusage-cli/src/report.rs), [status](../../crates/openusage-cli/src/status.rs), [schema version](../../crates/openusage-cli/src/main.rs) | Use authoritative totals and explicit unplaced scope. Version changed JSON contracts. A date-filtered report must not relabel unplaced totals as that range. |
-| [Share](../../apps/desktop/src-tauri/src/share.rs) | Use dated parent totals for dated images. Preserve the existing rule that share reads no sessions or projects. |
+| [Share](../../desktop/src-tauri/src/share.rs) | Use dated parent totals for dated images. Preserve the existing rule that share reads no sessions or projects. |
 | [Backup validation](../../crates/openusage-storage/src/backup_validation.rs), [restore](../../crates/openusage-storage/src/restore_apply.rs), [exports](../../crates/openusage-storage/src/application_export.rs) | Cover new records, old-schema normalization, nulls, reference checks, and hostile backup inputs. |
 
 Before acceptance, execute pinned fixtures for all sixteen tools. Include missing times, fallback times, cumulative sessions crossing midnight, extra totals across two models, missing prices, unknown shapes, and repeat scans. Test lower totals and changed model attribution. Verify that unplaced totals never enter a dated sum. Add copied roots, conflicting copies, root withdrawal, and deleted-root history under AT-65. A successful single-root fixture does not qualify grouped accounting.

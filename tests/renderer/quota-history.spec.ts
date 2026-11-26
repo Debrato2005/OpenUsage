@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import type { ReadingExportReceipt, QuotaHistoryEntry } from '../../apps/desktop/src/contracts';
+import type { ReadingExportReceipt, QuotaHistoryEntry } from '../../desktop/src/contracts';
 import { closeDetail, navigate } from './navigation';
 
 // Synthetic renderer IPC. Native SQLCipher pagination and restart are verified separately.

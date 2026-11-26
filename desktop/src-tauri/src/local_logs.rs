@@ -115,7 +115,7 @@ impl Scanner {
             let binary = PathBuf::from(binary);
             let digest = locallogs::sha256_hex(include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
-                "/../../../tests/native/fixtures/synthetic-scanner.py"
+                "/../../tests/native/fixtures/synthetic-scanner.py"
             )));
             if !binary.is_absolute()
                 || !std::fs::read(&binary)
@@ -628,15 +628,15 @@ mod tests {
 
     const CLAUDE_REPORT: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../crates/openusage-locallogs/tests/fixtures/ccusage-20.0.48-daily-by-agent-claude.json"
+        "/../../crates/openusage-locallogs/tests/fixtures/ccusage-20.0.48-daily-by-agent-claude.json"
     );
     const CLAUDE_SESSIONS: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../crates/openusage-locallogs/tests/fixtures/ccusage-20.0.48-session-claude.json"
+        "/../../crates/openusage-locallogs/tests/fixtures/ccusage-20.0.48-session-claude.json"
     );
     const CLAUDE_BLOCKS: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../crates/openusage-locallogs/tests/fixtures/ccusage-20.0.48-blocks-claude.json"
+        "/../../crates/openusage-locallogs/tests/fixtures/ccusage-20.0.48-blocks-claude.json"
     );
 
     fn scanner(dir: &Path, name: &str, body: &str) -> Scanner {
@@ -899,7 +899,7 @@ mod tests {
         assert!(!marker.exists());
         let fixtures: serde_json::Value = serde_json::from_slice(include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../../crates/openusage-locallogs/tests/fixtures/codex-snapshot-candidate.json"
+            "/../../crates/openusage-locallogs/tests/fixtures/codex-snapshot-candidate.json"
         )))
         .unwrap();
         let snapshot = bin.join("codex-snapshot");

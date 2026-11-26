@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import type { ProfileRecord, ProfileRemovalPreview, SavedProfileActivity, SavedProfileQuota, SavedProfileHeatmap, ReadingEvidenceTarget, ProfileReadingEvidence } from '../../apps/desktop/src/contracts';
+import type { ProfileRecord, ProfileRemovalPreview, SavedProfileActivity, SavedProfileQuota, SavedProfileHeatmap, ReadingEvidenceTarget, ProfileReadingEvidence } from '../../desktop/src/contracts';
 import { closeDetail, navigate, openOptions, openReadingDetails, openReadings, selectedCard } from './navigation';
 
 // Synthetic renderer fixtures. Native provider processes and encrypted storage are separate acceptance checks.

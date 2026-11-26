@@ -4,7 +4,7 @@
 join, sync, leave, and the user's own rank. The
 [HTTP client decision](../../docs/decisions/2026-11-13-leaderboard-http-client.md)
 owns the transport policy. The
-[service contract](../../services/leaderboard/README.md) owns the v1 API.
+[service contract](../../website/leaderboard/README.md) owns the v1 API.
 
 ## Configuration
 

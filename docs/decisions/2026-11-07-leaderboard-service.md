@@ -4,7 +4,7 @@ Recorded November 7, 2026. Status: approved. The owner asked for the leaderboard
 
 ## Decision
 
-The Leaderboard Service is a Cloudflare Worker with one Cloudflare D1 database. Its source lives in `services/leaderboard/` in this repository. The owner deploys it to the owner's Cloudflare account. The desktop app and CLI work fully without it (OU-BOARD-011).
+The Leaderboard Service is a Cloudflare Worker with one Cloudflare D1 database. Its source lives in `website/leaderboard/` in this repository. The owner deploys it to the owner's Cloudflare account. The desktop app and CLI work fully without it (OU-BOARD-011).
 
 Cloudflare was chosen over the alternatives because it has no server to patch, a free tier that covers launch traffic, built-in rate limiting at the edge, and a small attack surface. Supabase would add PostgreSQL, which the SRS decision boundary bars. A GitHub-only design, with pull requests or gists as submissions, cannot enforce replacement, limits or removal on leaving. A self-hosted server adds patching, TLS and backups to the owner's work.
 
@@ -44,7 +44,7 @@ Requests are limited to 64 KiB and 400 rows. Unknown fields, wrong types, totals
 
 1. Create a Cloudflare account and a D1 database.
 2. Register a GitHub OAuth App with device flow enabled, and put its public client ID in the client build configuration.
-3. Deploy with `wrangler deploy` from `services/leaderboard/`.
+3. Deploy with `wrangler deploy` from `website/leaderboard/`.
 4. Publish the moderation policy beside the service source.
 
 Until then, the client's Join control stays unavailable, and `openusage board sync --dry-run` still prints the exact upload (OU-BOARD-005).

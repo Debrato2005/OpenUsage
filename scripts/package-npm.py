@@ -98,7 +98,7 @@ def assemble(args: argparse.Namespace) -> dict:
     for key, path in (("ccusage", args.ccusage), ("codex", args.codex)):
         if sha256(path) != pins[key]:
             raise PackageError(f"{key} does not match its pinned digest, so it is not packed")
-    version = args.version or json.loads((ROOT / "apps/desktop/src-tauri/tauri.conf.json").read_text())["version"]
+    version = args.version or json.loads((ROOT / "desktop/src-tauri/tauri.conf.json").read_text())["version"]
     out = args.out
     if out.exists() and any(out.iterdir()):
         raise PackageError(f"{out} is not empty")
@@ -117,8 +117,8 @@ def assemble(args: argparse.Namespace) -> dict:
         os.chmod(destination, 0o755)
     for source, destination in (
         (ROOT / "LICENSE", platform / "LICENSE"),
-        (ROOT / "apps/desktop/src-tauri/companion/licenses/LICENSE", platform / "licenses/codex/LICENSE"),
-        (ROOT / "apps/desktop/src-tauri/companion/licenses/NOTICE", platform / "licenses/codex/NOTICE"),
+        (ROOT / "desktop/src-tauri/companion/licenses/LICENSE", platform / "licenses/codex/LICENSE"),
+        (ROOT / "desktop/src-tauri/companion/licenses/NOTICE", platform / "licenses/codex/NOTICE"),
         (ROOT / "packaging/licenses/ccusage/LICENSE", platform / "licenses/ccusage/LICENSE"),
     ):
         destination.parent.mkdir(parents=True, exist_ok=True)

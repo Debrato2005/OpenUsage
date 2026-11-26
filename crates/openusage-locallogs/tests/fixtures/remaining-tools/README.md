@@ -7,7 +7,7 @@ These synthetic inputs record the Linux x86_64 contracts of the pinned `ccusage`
 Run the comparisons with the provisioned binary:
 
 ```sh
-OPENUSAGE_CCUSAGE_BIN="$PWD/apps/desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu" \
+OPENUSAGE_CCUSAGE_BIN="$PWD/desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu" \
   python3 -m unittest discover -s tests/tools -p test_ccusage_formats.py -v
 ```
 

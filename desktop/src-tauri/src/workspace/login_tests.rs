@@ -41,7 +41,7 @@ impl Fixture {
         let executable = temporary.path().join("synthetic-login-provider.py");
         crate::test_executable::write(
             &executable,
-            include_bytes!("../../../../../tests/native/fixtures/synthetic-login-provider.py"),
+            include_bytes!("../../../../tests/native/fixtures/synthetic-login-provider.py"),
         )
         .unwrap();
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();

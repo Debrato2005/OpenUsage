@@ -14,7 +14,7 @@ The [threat model](threat-model.md) owns threats, controls, and open gaps. [Trac
 | Retained local usage | Counts, dates, tools, models, estimates, session identifiers/times, and Claude Code project folders. No prompts, responses, code, or tool output | [Local records](data-contracts.md#local-usage-and-subscriptions) |
 | Reading evidence | Versioned redacted hashes, checks, and observation context. Historical gaps remain explicit | [Evidence contract](data-contracts.md#reading-evidence) |
 | Export and backup | Explicit user actions. Selected exports control identifying fields. Backups use authenticated encryption | [Export contract](data-contracts.md#exports-backups-and-privacy), [backup codec](../crates/openusage-import/src/lib.rs) |
-| Sharing and leaderboard | Share images omit account and project identifiers. Public participation uses explicit enrollment and approved upload content | [Share contract](data-contracts.md#local-share-images), [service contract](../services/leaderboard/README.md) |
+| Sharing and leaderboard | Share images omit account and project identifiers. Public participation uses explicit enrollment and approved upload content | [Share contract](data-contracts.md#local-share-images), [service contract](../website/leaderboard/README.md) |
 
 Provider credential storage remains incomplete. The database key store does not establish complete provider renewal, revocation, or OS session storage.
 [Implementation status](implementation-status.md) lists these remaining gates.
@@ -22,8 +22,8 @@ Provider credential storage remains incomplete. The database key store does not 
 ## Renderer and process boundary
 
 Rust owns secrets, persistence, exact arithmetic, provider processes, and scanner processes.
-The renderer receives narrow typed results through [registered commands](../apps/desktop/src-tauri/capabilities/main-window.json).
-The [content security policy](../apps/desktop/src-tauri/tauri.conf.json) blocks remote scripts and remote page content.
+The renderer receives narrow typed results through [registered commands](../desktop/src-tauri/capabilities/main-window.json).
+The [content security policy](../desktop/src-tauri/tauri.conf.json) blocks remote scripts and remote page content.
 Neither provider pages nor log text become commands or rendered markup.
 
 The bundled `ccusage` runs with your user rights and is not sandboxed.

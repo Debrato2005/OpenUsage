@@ -64,7 +64,7 @@ class PiSnapshotCandidateTests(filesystem.PiFilesystemCandidateTests):
         cls.binary = Path(selected).resolve(strict=True)
         if hashlib.sha256(cls.binary.read_bytes()).hexdigest() != os.environ.get('OPENUSAGE_CCUSAGE_PI_SNAPSHOT_CANDIDATE_SHA256'):
             raise ValueError('Snapshot candidate digest does not match the explicit expected SHA-256.')
-        cls.reference = ROOT / 'apps/desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu'
+        cls.reference = ROOT / 'desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu'
         if hashlib.sha256(cls.reference.read_bytes()).hexdigest() != json.loads(PIN.read_text())['executableSha256']:
             raise ValueError('The reference does not match the production pin.')
         cls.inputs = json.loads((FIXTURES / 'inputs.json').read_text())

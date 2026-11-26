@@ -9,15 +9,15 @@
     "node": "22.23.2"
   },
   "scripts": {
-    "dev": "vite --config apps/desktop/vite.config.ts",
+    "dev": "vite --config desktop/vite.config.ts",
     "dev:native": "bun run build && cargo run -p openusage-desktop",
-    "build": "tsc --noEmit && vite build --config apps/desktop/vite.config.ts",
+    "build": "tsc --noEmit && vite build --config desktop/vite.config.ts",
     "build:native": "bun run build && cargo build --release -p openusage-desktop",
     "prepare:companion": "python3 scripts/provision-companion.py",
     "prepare:ccusage": "python3 scripts/provision-ccusage.py",
     "typecheck": "tsc --noEmit",
     "test:contract": "node tests/contract/bootstrap.test.mjs",
-    "test:leaderboard": "node --test services/leaderboard/test/worker.test.mjs",
+    "test:leaderboard": "node --test website/leaderboard/test/worker.test.mjs",
     "test:renderer": "playwright test",
     "test:native": "node tests/native/smoke.mjs",
     "test:native:storage": "node tests/native/persistence.mjs",

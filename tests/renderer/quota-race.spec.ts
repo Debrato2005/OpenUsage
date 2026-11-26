@@ -1,7 +1,7 @@
 import { navigate, openReadings, openOptions } from './navigation';
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import type { ProfileQuotaSavedRead, SavedProfileQuota } from '../../apps/desktop/src/contracts';
+import type { ProfileQuotaSavedRead, SavedProfileQuota } from '../../desktop/src/contracts';
 
 // Renderer-only synthetic IPC; SQLCipher, provider ownership and COMMIT are native acceptance scope.
 type Deferred = { resolve: (value: unknown) => void; reject: (error: string) => void };

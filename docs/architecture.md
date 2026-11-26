@@ -52,8 +52,8 @@ The [open historical conflict](srs-clarifications.md#sc-031-evidence-for-histori
 
 | Path | Owns |
 |---|---|
-| `apps/desktop/src/` | React UI with three pages: Overview, Usage, Settings |
-| `apps/desktop/src-tauri/src/` | Typed commands, monitoring, local log consent and scans, share images, notifications, key handling, provider control, export, backup, restore |
+| `desktop/src/` | React UI with three pages: Overview, Usage, Settings |
+| `desktop/src-tauri/src/` | Typed commands, monitoring, local log consent and scans, share images, notifications, key handling, provider control, export, backup, restore |
 | `crates/openusage-codex/` | Codex protocol, response parsing and evidence projections, approved executable checks, owned child processes |
 | `crates/openusage-storage/` | SQLCipher 4 with WAL, migrations, a read-only open for the CLI, quota, activity, alerts, subscriptions, local log totals, sessions and hours, exports |
 | `crates/openusage-import/` | Encrypted backup archive format |
@@ -61,8 +61,8 @@ The [open historical conflict](srs-clarifications.md#sc-031-evidence-for-histori
 | `crates/openusage-cli/` | The `openusage` command, with no webview dependency |
 | `crates/openusage-keys/` | Separate OS credential slots and Linux enrollment coordination |
 | `crates/openusage-board/` | Bounded public transport, origin-bound enrollment, and departure sessions |
-| `services/leaderboard/` | The opt-in leaderboard Worker and its D1 schema |
-| `services/web/` | Private sync Worker, account credentials, and each user's encrypted snapshots |
+| `website/leaderboard/` | The opt-in leaderboard Worker and its D1 schema |
+| `website/private-sync/` | Private sync Worker, account credentials, and each user's encrypted snapshots |
 | `packaging/` | The npm launcher, its README, and third-party notices for the packages |
 | `tests/contract/` | IPC contract checks |
 | `tests/renderer/` | Playwright in Chromium and WebKit with synthetic IPC |
@@ -251,8 +251,8 @@ The read does not replace the last enrollment receipt or persist a rank snapshot
 ## Boundaries
 
 - **Leaderboard credentials:** the [separate vault](../crates/openusage-keys/README.md#leaderboard-credential-storage) preserves the database key slot. The [session coordinator](../crates/openusage-board/README.md#serialized-enrollment) owns pending and active records, origin binding, expected-value replacement, and the shared Linux guard. CLI and Settings callers keep that guard across each complete operation.
-- **Departure recovery:** the [shared departure session](../crates/openusage-board/src/departure.rs) holds the shared guard while fresh GitHub authorization removes public data. The service's numeric identity and exact token witness control separate remote and local effects. Explicit local forgetting constructs no HTTP client. The [service contract](../services/leaderboard/README.md#api) owns transactional checks and scheduled rate-counter cleanup.
-- **Local enrollment erasure:** the [desktop coordinator](../apps/desktop/src-tauri/src/leaderboard_credentials.rs) owns the guard through local deletion. The existing durable intent precedes erasure of the selected slot. It has no HTTP client or public departure path. Linux requires a usable credential store even for password workspaces. Other-platform enrollment remains unqualified.
+- **Departure recovery:** the [shared departure session](../crates/openusage-board/src/departure.rs) holds the shared guard while fresh GitHub authorization removes public data. The service's numeric identity and exact token witness control separate remote and local effects. Explicit local forgetting constructs no HTTP client. The [service contract](../website/leaderboard/README.md#api) owns transactional checks and scheduled rate-counter cleanup.
+- **Local enrollment erasure:** the [desktop coordinator](../desktop/src-tauri/src/leaderboard_credentials.rs) owns the guard through local deletion. The existing durable intent precedes erasure of the selected slot. It has no HTTP client or public departure path. Linux requires a usable credential store even for password workspaces. Other-platform enrollment remains unqualified.
 - **Secrets:** provider sessions, credentials, and the database key stay in Rust, provider-managed homes, or the OS credential store. They never reach React.
 - **Processes:** the Rust supervisor owns every child process. At most two collections run at once.
 - **Numbers:** Rust does exact arithmetic. Token counts cross IPC as decimal strings. A missing value stays missing.

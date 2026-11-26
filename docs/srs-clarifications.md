@@ -265,7 +265,7 @@ Resolution:
 
 The main view cannot claim a combined historical total without proof of overlap and common day boundaries. SC-022 governs missing measurements. This reading extends the same rule to legacy history. No real database or logs were inspected.
 
-Source basis: [schema 10](../crates/openusage-storage/src/schema_v10.sql), [saved maxima and zones](../crates/openusage-storage/src/local_logs.rs), and the [per-source scanner](../apps/desktop/src-tauri/src/local_logs.rs). Source review establishes this rationale. [Acceptance traceability](acceptance-traceability.md) records the synthetic migration checks.
+Source basis: [schema 10](../crates/openusage-storage/src/schema_v10.sql), [saved maxima and zones](../crates/openusage-storage/src/local_logs.rs), and the [per-source scanner](../desktop/src-tauri/src/local_logs.rs). Source review establishes this rationale. [Acceptance traceability](acceptance-traceability.md) records the synthetic migration checks.
 
 Comparison evidence: [ccusage Codex guidance](https://ccusage.com/guide/codex/) explains gaps after local log removal. [CodexBar request identities](https://github.com/steipete/CodexBar/blob/7447bc77c2497323d9c41e40164ce705533493c8/Sources/CodexBarCore/Vendored/CostUsage/CostUsageScanner%2BRequestIdentity.swift) suppress duplicate requests from event evidence. Its [release notes](https://github.com/steipete/CodexBar/releases) preserve a valid cache when roots cannot be read. These examples support keeping history and stating gaps. They give no proof that a merge of legacy sums is correct.
 

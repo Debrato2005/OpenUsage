@@ -80,7 +80,7 @@ The owner does these steps (checklist item G-L):
 
 ## Tests
 
-`node --test services/leaderboard/test/worker.test.mjs` runs the Worker against SQLite through a small D1 stand-in, with GitHub as a stub and no network.
+`node --test website/leaderboard/test/worker.test.mjs` runs the Worker against SQLite through a small D1 stand-in, with GitHub as a stub and no network.
 
 The tests control concurrent writes to check hourly limits and the device cap. They also check token rotation, hour changes, and database errors.
 The tests check exact byte limits, split UTF-8, early cancellation, stream errors, and cancellation errors for joins and authenticated syncs.

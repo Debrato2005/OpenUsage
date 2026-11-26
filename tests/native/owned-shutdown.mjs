@@ -68,7 +68,7 @@ try {
   }
   evidence.sourceCommit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim();
   evidence.sourceHashes = {};
-  for (const path of ['crates/openusage-locallogs/src/runner.rs', 'crates/openusage-locallogs/src/grouped.rs', 'crates/openusage-locallogs/src/lib.rs', 'apps/desktop/src-tauri/src/local_logs.rs', 'apps/desktop/src-tauri/src/monitoring.rs', 'apps/desktop/src-tauri/src/shutdown.rs', 'apps/desktop/src-tauri/src/main.rs', 'tests/native/owned-shutdown.mjs', 'tests/native/fixtures/synthetic-scanner.py', 'Cargo.lock']) evidence.sourceHashes[path] = await hash(join(repository, path));
+  for (const path of ['crates/openusage-locallogs/src/runner.rs', 'crates/openusage-locallogs/src/grouped.rs', 'crates/openusage-locallogs/src/lib.rs', 'desktop/src-tauri/src/local_logs.rs', 'desktop/src-tauri/src/monitoring.rs', 'desktop/src-tauri/src/shutdown.rs', 'desktop/src-tauri/src/main.rs', 'tests/native/owned-shutdown.mjs', 'tests/native/fixtures/synthetic-scanner.py', 'Cargo.lock']) evidence.sourceHashes[path] = await hash(join(repository, path));
   fixture = await createFixture('owned-shutdown'); workspace = dirname(fixture.database);
   logs = join(fixture.root, 'home'); await cp(join(repository, 'crates/openusage-locallogs/tests/fixtures/home'), logs, { recursive: true });
   scanner = join(fixture.root, 'synthetic-scanner'); await copyFile(join(harness, 'fixtures/synthetic-scanner.py'), scanner); await chmod(scanner, 0o700);

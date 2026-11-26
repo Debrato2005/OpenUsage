@@ -244,7 +244,7 @@ class ClaudeJsonCandidateTests(unittest.TestCase):
                 self.assertEqual(file_hashes(root), before)
 
     def test_legacy_matrix_preserves_reports_except_corrected_claude_whitespace(self):
-        reference = ROOT / 'apps/desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu'
+        reference = ROOT / 'desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu'
         reference_hash = json.loads(PIN.read_text())['executableSha256']
         self.assertEqual(hashlib.sha256(reference.read_bytes()).hexdigest(), reference_hash)
         candidate_hash = hashlib.sha256(self.binary.read_bytes()).hexdigest()

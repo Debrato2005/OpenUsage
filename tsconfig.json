@@ -16,5 +16,5 @@
     "skipLibCheck": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["apps/desktop/src", "apps/desktop/vite.config.ts", "tests/renderer", "playwright.config.ts"]
+  "include": ["desktop/src", "desktop/vite.config.ts", "tests/renderer", "playwright.config.ts"]
 }

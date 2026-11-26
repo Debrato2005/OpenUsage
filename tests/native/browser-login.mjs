@@ -70,8 +70,8 @@ try {
   assert.equal(process.env.OPENUSAGE_NATIVE_PRIVATE_XVFB, '1', 'Run only in an isolated owned native Xvfb session.');
   evidence.application = { path: application, sha256: await hash(application) }; evidence.sourceCommit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim();
   evidence.sourceHashes = {};
-  const sources = execFileSync('rg', ['--files', 'apps/desktop/src', 'apps/desktop/src-tauri/src', 'apps/desktop/src-tauri/permissions', 'crates/openusage-codex/src', 'crates/openusage-storage/src'], { cwd: repository, encoding: 'utf8' }).trim().split('\n');
-  for (const path of [...sources, 'Cargo.lock', 'apps/desktop/src-tauri/Cargo.toml', 'apps/desktop/src-tauri/build.rs', 'apps/desktop/src-tauri/capabilities/main-window.json', 'apps/desktop/src-tauri/tauri.conf.json']) evidence.sourceHashes[path] = await hash(join(repository, path));
+  const sources = execFileSync('rg', ['--files', 'desktop/src', 'desktop/src-tauri/src', 'desktop/src-tauri/permissions', 'crates/openusage-codex/src', 'crates/openusage-storage/src'], { cwd: repository, encoding: 'utf8' }).trim().split('\n');
+  for (const path of [...sources, 'Cargo.lock', 'desktop/src-tauri/Cargo.toml', 'desktop/src-tauri/build.rs', 'desktop/src-tauri/capabilities/main-window.json', 'desktop/src-tauri/tauri.conf.json']) evidence.sourceHashes[path] = await hash(join(repository, path));
   evidence.harnessHashes = {};
   for (const path of ['browser-login.mjs', 'fixtures/synthetic-login-provider.py', 'private-fixture.mjs', 'webdriver.mjs', 'x11-close.py']) evidence.harnessHashes[path] = await hash(join(harness, path));
   fixture = await createFixture('browser-login'); workspace = dirname(fixture.database); bin = join(fixture.root, 'browser-bin'); launcher = join(bin, 'xdg-open'); browserLog = join(fixture.root, 'synthetic-browser-observations.jsonl'); executionLog = join(fixture.root, 'synthetic-login-observations.jsonl');

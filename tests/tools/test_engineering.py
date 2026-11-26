@@ -58,10 +58,10 @@ class EngineeringTests(unittest.TestCase):
         self.assertIn(['cargo', 'fmt', '--all', '--check'], [c['argv'] for c in rust['commands']])
         locks = engineering.plan(['bun.lock'])
         self.assertIn('dependency_policy', [c['id'] for c in locks['commands']])
-        renderer = engineering.plan(['apps/desktop/src/main.tsx'], ['tests/renderer/overview.spec.ts'])
+        renderer = engineering.plan(['desktop/src/main.tsx'], ['tests/renderer/overview.spec.ts'])
         self.assertIn('renderer_targeted', [c['id'] for c in renderer['commands']])
         self.assertNotIn('renderer_milestone', [c['id'] for c in renderer['commands']])
-        full = engineering.plan(['apps/desktop/src/main.tsx'], milestone=True)
+        full = engineering.plan(['desktop/src/main.tsx'], milestone=True)
         self.assertEqual([c['id'] for c in full['commands']], ['whitespace', 'renderer_milestone'])
 
     def test_real_git_includes_staged_unstaged_untracked_deleted_and_base_changes(self):
@@ -110,11 +110,11 @@ class EngineeringTests(unittest.TestCase):
     def test_leaderboard_code_schema_tests_and_config_select_service_tests(self):
         for changed in ('src/worker.mjs', 'test/worker.test.mjs', 'migrations/0001_init.sql', 'wrangler.toml'):
             with self.subTest(changed=changed):
-                result = engineering.plan([f'services/leaderboard/{changed}'])
+                result = engineering.plan([f'website/leaderboard/{changed}'])
                 self.assertEqual([c['id'] for c in result['commands']], ['whitespace', 'leaderboard_tests'])
                 self.assertEqual(result['commands'][1]['argv'], ['bun', 'run', 'test:leaderboard'])
                 self.assertTrue(any('hosted D1' in gate for gate in result['manualGates']))
-        docs = engineering.plan(['services/leaderboard/README.md'])
+        docs = engineering.plan(['website/leaderboard/README.md'])
         self.assertEqual([c['id'] for c in docs['commands']], ['whitespace'])
         self.assertEqual(docs['manualGates'], [])
 
@@ -127,9 +127,9 @@ class EngineeringTests(unittest.TestCase):
     def test_web_snapshot_code_and_fixtures_select_service_tests(self):
         for changed in ('src/snapshots.mjs', 'test/snapshots.test.mjs', 'test/fixtures/snapshot-v1.json'):
             with self.subTest(changed=changed):
-                result = engineering.plan([f'services/web/{changed}'])
+                result = engineering.plan([f'website/private-sync/{changed}'])
                 self.assertEqual([c['id'] for c in result['commands']], ['whitespace', 'web_service_tests'])
-                self.assertEqual(result['commands'][1]['argv'], ['node', '--test', 'services/web/test/*.test.mjs'])
+                self.assertEqual(result['commands'][1]['argv'], ['node', '--test', 'website/private-sync/test/*.test.mjs'])
                 self.assertTrue(any('hosted' in gate.lower() for gate in result['manualGates']))
                 self.assertNotIn('Unclassified changes require an explicit verification decision', result['manualGates'])
 
@@ -327,7 +327,7 @@ class EngineeringTests(unittest.TestCase):
     def test_missing_renderer_selection_and_tracked_private_files_fail_before_execution(self):
         git = self.repository()
         args = type('Args', (), {'base': None, 'staged': False, 'renderer_test': [], 'milestone': False, 'run': True, 'timeout': 10})()
-        renderer = self.root / 'apps/desktop/src'
+        renderer = self.root / 'desktop/src'
         renderer.mkdir(parents=True)
         (renderer / 'main.tsx').write_text('// Synthetic source')
         with patch.object(engineering, 'execute') as call, self.assertRaises(ValueError):

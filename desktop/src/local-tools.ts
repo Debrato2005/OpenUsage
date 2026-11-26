@@ -1,4 +1,4 @@
-import catalog from '../../../crates/openusage-locallogs/sources/tools.json' with { type: 'json' };
+import catalog from '../../crates/openusage-locallogs/sources/tools.json' with { type: 'json' };
 
 export type LocalLogTool = keyof typeof catalog;
 export type ProviderConnection = 'codex';

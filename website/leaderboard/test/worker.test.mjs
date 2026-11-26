@@ -1,5 +1,5 @@
 // Runs the Worker against SQLite through a small D1 stand-in. No network: GitHub is a stub.
-// Run with: node --test services/leaderboard/test/
+// Run with: node --test website/leaderboard/test/
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';

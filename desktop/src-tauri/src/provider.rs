@@ -64,7 +64,7 @@ fn reviewed_source(digest: &[u8; 32]) -> SourceProof {
     let digest = hex(digest);
     if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         let official: Result<OfficialSource, _> = serde_json::from_str(include_str!(
-            "../../../../crates/openusage-codex/provider-sources/codex-0.163.0-linux-x86_64.json"
+            "../../../crates/openusage-codex/provider-sources/codex-0.163.0-linux-x86_64.json"
         ));
         if let Ok(source) = official
             && source.schema_version == 1
@@ -1190,7 +1190,7 @@ pub(crate) mod tests {
                 .join("synthetic-execution-observations.jsonl");
             crate::test_executable::write(
                 &executable,
-                include_bytes!("../../../../tests/native/fixtures/synthetic-provider.py"),
+                include_bytes!("../../../tests/native/fixtures/synthetic-provider.py"),
             )
             .unwrap();
             fs::write(
@@ -1329,7 +1329,7 @@ pub(crate) mod tests {
         crate::test_executable::write(
             &fixture.executable,
             include_bytes!(
-                "../../../../crates/openusage-codex/tests/fixtures/synthetic-collection-provider.py"
+                "../../../crates/openusage-codex/tests/fixtures/synthetic-collection-provider.py"
             ),
         )
         .unwrap();
@@ -2359,7 +2359,7 @@ pub(crate) mod tests {
         assert!(!fixture.executed.exists());
         crate::test_executable::write(
             &fixture.executable,
-            include_bytes!("../../../../tests/native/fixtures/synthetic-provider.py"),
+            include_bytes!("../../../tests/native/fixtures/synthetic-provider.py"),
         )
         .unwrap();
         let approval = fixture.approve();

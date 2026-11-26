@@ -36,7 +36,7 @@ impl Fixture {
         let temporary = tempfile::tempdir().unwrap();
         let executable = temporary.path().join("synthetic-collection-provider.py");
         let bytes = include_bytes!(
-            "../../../../../crates/openusage-codex/tests/fixtures/synthetic-collection-provider.py"
+            "../../../../crates/openusage-codex/tests/fixtures/synthetic-collection-provider.py"
         );
         assert_eq!(
             format!("{:x}", Sha256::digest(bytes)),

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import type { Bootstrap } from '../../apps/desktop/src/contracts';
+import type { Bootstrap } from '../../desktop/src/contracts';
 import { navigate } from './navigation';
 
 // Synthetic renderer IPC only. Native tests must establish filesystem/key-store deletion and recovery.

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import type { SavedAlertHistory } from '../../apps/desktop/src/contracts';
+import type { SavedAlertHistory } from '../../desktop/src/contracts';
 import { navigate } from './navigation';
 
 // Synthetic renderer IPC only. Native tests own persistence and reset evidence.

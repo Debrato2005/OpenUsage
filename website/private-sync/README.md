@@ -33,4 +33,4 @@ New snapshots from a desktop must be at least 20 seconds apart. The desktop can 
 
 ## Verification and hosting
 
-Run `node --test 'services/web/test/*.test.mjs'` from the project root. The tests use synthetic ciphertext, a GitHub stub, and SQLite. The configuration uses the `2026-08-06` compatibility date from the local `workerd` check. It leaves `WEB_ORIGIN` unset until the owner selects an HTTPS origin. Website assets, live Refresh, and hosted acceptance remain open. [Acceptance record](../../docs/acceptance-traceability.md#evidence-log)
+Run `node --test 'website/private-sync/test/*.test.mjs'` from the project root. The tests use synthetic ciphertext, a GitHub stub, and SQLite. The configuration uses the `2026-08-06` compatibility date from the local `workerd` check. It leaves `WEB_ORIGIN` unset until the owner selects an HTTPS origin. Website assets, live Refresh, and hosted acceptance remain open. [Acceptance record](../../docs/acceptance-traceability.md#evidence-log)

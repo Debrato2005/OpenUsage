@@ -6,7 +6,7 @@ Updated: October 18, 2026. The user selected coss/ui for all OpenUsage component
 
 Reviewed repository: [cosscom/ui](https://github.com/cosscom/ui), revision `a597c6306a1c60e9f11e22e38bdf4a15f624b0f2`. Component source comes from `apps/ui/registry/default/ui/`. The upstream [licensing statement](https://github.com/cosscom/ui/blob/a597c6306a1c60e9f11e22e38bdf4a15f624b0f2/LICENSING.md) assigns MIT to `apps/ui/`. Its package manifest also declares MIT. No code from the repository's AGPL directories was copied.
 
-The distribution retains the upstream MIT notice in `apps/desktop/public/licenses/coss-ui-MIT.txt`. Upstream has no separate notice in `apps/ui/`. The retained notice comes from its original MIT component directory, `apps/origin/LICENSE.md`. Source hashes and the reviewed licensing files accompany the verification evidence.
+The distribution retains the upstream MIT notice in `desktop/public/licenses/coss-ui-MIT.txt`. Upstream has no separate notice in `apps/ui/`. The retained notice comes from its original MIT component directory, `apps/origin/LICENSE.md`. Source hashes and the reviewed licensing files accompany the verification evidence.
 
 The adapters use Base UI 1.9.0, class-variance-authority 0.7.1, clsx 2.1.1, and tailwind-merge 3.4.0. Installation disabled lifecycle scripts. No registry CLI, generator, hook, service, or remote stylesheet runs in the application.
 
