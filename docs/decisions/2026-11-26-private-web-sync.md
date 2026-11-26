@@ -1,6 +1,6 @@
 # Private web sync architecture
 
-November 26, 2026. The owner authorized autonomous construction after review of L-8a. This record sets the design under OU-SYNC-015. [SRS Sections 14B and 14C](../SRS.md#14b-private-sync) · [Build checklist](../implementation-slices.md#build-checklist)
+November 26, 2026. Superseded by the later owner-approved design. This record retains the earlier proposal. [Architecture clarification](../srs-clarifications.md#sc-034-private-sync-architecture)
 
 ## Hosts and access
 

@@ -137,6 +137,9 @@ def plan(paths, renderer_tests=(), milestone=False):
     if any(p.startswith('services/leaderboard/') and not p.endswith('.md') for p in paths):
         commands.append({'id': 'leaderboard_tests', 'argv': ['bun', 'run', 'test:leaderboard']})
         gates.append('Leaderboard tests use a local D1 stand-in; hosted D1 and deployment remain separate')
+    if any(p.startswith('services/web/') and not p.endswith('.md') for p in paths):
+        commands.append({'id': 'web_service_tests', 'argv': ['node', '--test', 'services/web/test/*.test.mjs']})
+        gates.append('Private sync tests use local SQLite; hosted Durable Objects and deployment remain separate')
     shared_renderer = any(p in ('package.json', 'bun.lock', 'bunfig.toml', 'playwright.config.ts', 'tsconfig.json') for p in paths)
     renderer = shared_renderer or any(p.startswith(('apps/desktop/src/', 'tests/renderer/', 'tests/contract/')) for p in paths)
     selected = sorted(set(renderer_tests or [p for p in paths if re.fullmatch(r'tests/renderer/[\w-]+\.spec\.ts', p)]))
@@ -171,7 +174,7 @@ def plan(paths, renderer_tests=(), milestone=False):
         gates.append('Hosted CI execution remains separate from local checks')
     if any(p.startswith('scripts/') and p not in ('scripts/engineering.py', 'scripts/storage.py', 'scripts/git-safety.mjs') for p in paths):
         gates.append('Other tool changes require their own relevant behavioral checks')
-    known = ('.github/', 'docs/', 'scripts/', 'tests/', 'apps/desktop/', 'services/leaderboard/', *PACKAGES)
+    known = ('.github/', 'docs/', 'scripts/', 'tests/', 'apps/desktop/', 'services/leaderboard/', 'services/web/', *PACKAGES)
     unknown = [p for p in paths if not p.startswith(known) and not p.endswith('.md') and p not in
                ('.gitignore', 'Cargo.toml', 'Cargo.lock', 'package.json', 'bun.lock', 'bunfig.toml', 'tsconfig.json', 'playwright.config.ts')]
     if unknown:

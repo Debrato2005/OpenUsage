@@ -31,6 +31,8 @@ class EngineeringTests(unittest.TestCase):
         (self.root / 'AGENTS.md').write_text('Synthetic workspace')
 
     def repository(self):
+        self.enterContext(patch.dict(os.environ))
+        os.environ.pop('GIT_INDEX_FILE', None)
         def git(*args):
             return subprocess.run(['git', *args], cwd=self.root, check=True,
                                   capture_output=True, timeout=10).stdout.decode().strip()
@@ -76,6 +78,15 @@ class EngineeringTests(unittest.TestCase):
         self.assertEqual(engineering.changed_paths(self.root, staged=True), ['AGENTS.md'])
         self.assertEqual(engineering.changed_paths(self.root, base), ['AGENTS.md', 'untracked.md'])
 
+    def test_synthetic_repository_leaves_the_parent_index_alone(self):
+        parent_index = self.root / 'parent-index'
+        protected = b'Synthetic parent index sentinel'
+        parent_index.write_bytes(protected)
+        self.enterContext(patch.dict(os.environ, {'GIT_INDEX_FILE': str(parent_index)}))
+        git = self.repository()
+        self.assertEqual(git('ls-files'), 'AGENTS.md')
+        self.assertEqual(parent_index.read_bytes(), protected)
+
     def test_every_workspace_member_selects_rust_checks_and_manifest_policy(self):
         root = SCRIPTS.parent
         workspace = tomllib.loads((root / 'Cargo.toml').read_text())['workspace']['members']
@@ -112,6 +123,15 @@ class EngineeringTests(unittest.TestCase):
             with self.subTest(changed=changed):
                 result = engineering.plan([changed])
                 self.assertIn('Unclassified changes require an explicit verification decision', result['manualGates'])
+
+    def test_web_snapshot_code_and_fixtures_select_service_tests(self):
+        for changed in ('src/snapshots.mjs', 'test/snapshots.test.mjs', 'test/fixtures/snapshot-v1.json'):
+            with self.subTest(changed=changed):
+                result = engineering.plan([f'services/web/{changed}'])
+                self.assertEqual([c['id'] for c in result['commands']], ['whitespace', 'web_service_tests'])
+                self.assertEqual(result['commands'][1]['argv'], ['node', '--test', 'services/web/test/*.test.mjs'])
+                self.assertTrue(any('hosted' in gate.lower() for gate in result['manualGates']))
+                self.assertNotIn('Unclassified changes require an explicit verification decision', result['manualGates'])
 
     def test_deleted_native_journey_keeps_its_gate_without_a_syntax_check(self):
         git = self.repository()

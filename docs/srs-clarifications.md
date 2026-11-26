@@ -38,6 +38,11 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-030 | Explicit public departure after credential loss | Implemented within synthetic Linux scope |
 | SC-031 | Evidence for historical readings | Owner requires complete evidence. Release acceptance remains open |
 | SC-032 | No app password and no first-launch screen | Owner decision; SRS amendment open |
+| SC-034 | Private sync architecture | Implementation follows the later owner-approved design |
+
+## SC-034: private sync architecture
+
+Recorded November 26, 2026. The later owner-approved private sync service design supersedes the [earlier proposal](decisions/2026-11-26-private-web-sync.md). GitHub sign-in happens on the desktop. A browser links through a one-time code. Use one key per desktop and one SQLite Durable Object per user. The [packet contract](data-contracts.md#private-sync-snapshot) defines the bytes for OU-SYNC-008 and OU-SYNC-018. This entry records the implementation reading of OU-SYNC-003, OU-SYNC-015, and OU-WEB-007.
 
 ## SC-032: no app password and no first-launch screen
 

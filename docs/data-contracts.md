@@ -365,21 +365,22 @@ The native writer projects selected saved quota, activity, subscription terms, a
 
 The native caller supplies random sync IDs and explicitly selected aliases. The projection checks account ownership against local IDs without including those IDs in the snapshot. It omits local labels, folders, session records, project names, and evidence identifiers. Quota limits use ordinals within a snapshot. Provider free text and user-entered subscription labels stay local. A model with a path or address separator has a null label. The calling workflow must check consent for every source in a grouped scan and read the approved inputs together before projection.
 
-The binary envelope begins with these fields in order. Integers use unsigned big-endian bytes. UUIDs use their 16 network-order bytes.
+The binary envelope uses these fields in order. Integers use unsigned big-endian bytes.
 
 | Field | Bytes |
 |---|---:|
-| Version `1` | 1 |
-| Desktop ID, browser ID, link ID | 48 |
-| Key generation | 8 |
+| ASCII `OUSN` | 4 |
+| Envelope format `1` | 1 |
+| Desktop key epoch | 8 |
 | Snapshot revision | 8 |
+| JSON schema version `1` | 1 |
 | Random nonce | 12 |
 | Ciphertext | Variable |
 | Authentication tag | 16 |
 
-The context prefix contains the ASCII text `openusage/private-sync/snapshot/v1` and one zero byte. Append the canonical HTTPS origin length as two bytes, then the origin as UTF-8. For HKDF-SHA-256, use the link root as input and the link ID as salt. The `info` bytes are the context prefix plus the first 57 packet bytes, through key generation. AES-256-GCM authenticates the context prefix plus all 77 header bytes. Ciphertext and tag together are the input to Web Crypto decryption. [Rust envelope and test vector](../crates/openusage-storage/src/private_sync.rs)
+The desktop encrypts with its 256-bit key for the current epoch. The additional authenticated data is the first 22 header bytes followed by the 16 network-order bytes of the desktop UUID. The next 12 bytes are the random nonce. Give the ciphertext and tag together to Web Crypto. [Rust envelope](../crates/openusage-storage/src/private_sync.rs) · [Shared test vector](../services/web/test/fixtures/snapshot-v1.json)
 
-The envelope cap is 512 KiB. The sealer refuses a seal index at or above 2²⁰. The link workflow must reserve each index across restarts and rotate before it reaches that bound. The queue must retry with the same ciphertext. This writer has no upload route or renderer command. Link, queue, service, and dashboard acceptance remain open. [Private sync decision](decisions/2026-11-26-private-web-sync.md)
+Before encryption, the writer places the gzip member length in four bytes, appends the member, and pads with zeros to a multiple of 4 KiB. The packet cap is 1 MiB. The writer caps decoded JSON at 4 MiB. The browser must verify the tag before it reads the length or decompresses. It must enforce the same decoded size cap. The queue must reuse the sealed bytes on retry. [Snapshot store](../services/web/README.md) · [Architecture clarification](srs-clarifications.md#sc-034-private-sync-architecture)
 
 ## Planned contract fields and acceptance
 

@@ -1,5 +1,5 @@
 use crate::private_sync::{
-    PrivateLink, PrivateSnapshot, SnapshotActivity, SnapshotError, SnapshotInput,
+    DeviceSnapshotKey, PrivateSnapshot, SnapshotActivity, SnapshotError, SnapshotInput,
     SnapshotLocalUsage, SnapshotProfile,
 };
 use crate::{
@@ -12,7 +12,6 @@ use serde_json::Value;
 use uuid::Uuid;
 
 const NOW: &str = "2026-11-26T02:00:00.000Z";
-const ORIGIN: &str = "https://workspace.invalid";
 const ROOT: [u8; 32] = [7; 32];
 
 fn id(tail: u8) -> Uuid {
@@ -26,10 +25,6 @@ fn empty_input() -> SnapshotInput<'static> {
         profiles: &[],
         local_usage: None,
     }
-}
-
-fn link(origin: &str, browser: u8, root: &[u8; 32]) -> PrivateLink {
-    PrivateLink::new(origin, id(1), id(browser), id(3), root).unwrap()
 }
 
 #[test]
@@ -165,34 +160,38 @@ fn snapshot_requires_valid_capture_scope_and_binding_to_the_device() {
     ));
     let snapshot = PrivateSnapshot::project(id(9), 1, empty_input()).unwrap();
     assert!(matches!(
-        link(ORIGIN, 2, &ROOT).seal(&snapshot, 1, 0),
+        DeviceSnapshotKey::new(id(1), 1, &ROOT)
+            .unwrap()
+            .seal(&snapshot),
         Err(SnapshotError::InvalidInput)
     ));
 }
 
 #[test]
-fn ciphertext_authenticates_metadata_origin_and_link() {
-    let snapshot = PrivateSnapshot::project(id(1), 2, empty_input()).unwrap();
-    let sender = link(ORIGIN, 2, &ROOT);
-    let packet = sender.seal(&snapshot, 5, 0).unwrap();
-    let second = sender.seal(&snapshot, 5, 1).unwrap();
+fn desktop_packet_authenticates_epoch_revision_and_device() {
+    let snapshot = PrivateSnapshot::project(id(1), u64::MAX, empty_input()).unwrap();
+    let sender = DeviceSnapshotKey::new(id(1), 5, &ROOT).unwrap();
+    let packet = sender.seal(&snapshot).unwrap();
+    let second = sender.seal(&snapshot).unwrap();
+    assert_eq!(&packet[..5], b"OUSN\x01");
+    assert_eq!(&packet[5..13], &5_u64.to_be_bytes());
+    assert_eq!(&packet[13..21], &u64::MAX.to_be_bytes());
+    assert_eq!(packet[21], 1);
+    assert_eq!(packet.len(), 4096 + 22 + 12 + 16);
+    assert_ne!(&packet[22..34], &second[22..34]);
     assert_ne!(packet, second);
     assert_eq!(
         sender.open_test_packet(&packet).unwrap().as_slice(),
         snapshot.plaintext()
     );
-    assert!(
-        link("https://other.invalid", 2, &ROOT)
-            .open_test_packet(&packet)
-            .is_err()
-    );
-    assert!(link(ORIGIN, 9, &ROOT).open_test_packet(&packet).is_err());
-    assert!(
-        link(ORIGIN, 2, &[11; 32])
-            .open_test_packet(&packet)
-            .is_err()
-    );
-    for index in [0, 49, 57, 65, 77, packet.len() - 1] {
+    for receiver in [
+        DeviceSnapshotKey::new(id(9), 5, &ROOT).unwrap(),
+        DeviceSnapshotKey::new(id(1), 6, &ROOT).unwrap(),
+        DeviceSnapshotKey::new(id(1), 5, &[11; 32]).unwrap(),
+    ] {
+        assert!(receiver.open_test_packet(&packet).is_err());
+    }
+    for index in [0, 12, 20, 21, 22, 34, packet.len() - 1] {
         let mut changed = packet.clone();
         changed[index] ^= 1;
         assert!(
@@ -200,7 +199,7 @@ fn ciphertext_authenticates_metadata_origin_and_link() {
             "altered byte {index}"
         );
     }
-    assert!(sender.seal(&snapshot, 5, 1 << 20).is_err());
+    assert!(DeviceSnapshotKey::new(id(1), 0, &ROOT).is_err());
 }
 
 #[test]
