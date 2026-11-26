@@ -1,6 +1,7 @@
 // The opt-in OpenUsage leaderboard (SRS Section 14A). It accepts only the fields that
 // OU-BOARD-003 permits, from local log totals, and it ranks values that it cannot prove.
 // See docs/decisions/2026-11-07-leaderboard-service.md for every rule in this file.
+import { METRICS, PERIODS, STANDINGS_CSS, standingsPage } from './standings.mjs';
 
 export const TITLE = 'Self-reported';
 export const TOOLS = ['claude', 'codex', 'opencode', 'amp', 'droid', 'codebuff', 'hermes', 'pi', 'goose', 'kilo', 'copilot', 'gemini', 'antigravity', 'kimi', 'qwen', 'openclaw', 'grok', 'zcode'];
@@ -286,21 +287,24 @@ async function ownRank(request, env, period, metric, now) {
   return json(200, { title: TITLE, period, metric, snapshotAt: now.toISOString(), totalParticipants: exactNumber(found.participants), entry: found.rank === null ? null : rankEntry(found) });
 }
 
-const escape = text => String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+function rankSelectors(searchParams) {
+  const period = searchParams.get('period') ?? '30d';
+  const metric = searchParams.get('metric') ?? 'tokens';
+  if (!Object.hasOwn(PERIODS, period) || !Object.hasOwn(METRICS, metric)
+    || [...searchParams.keys()].some(key => key !== 'period' && key !== 'metric')
+    || searchParams.getAll('period').length > 1 || searchParams.getAll('metric').length > 1) refuse(400, 'invalid_request');
+  return { period, metric };
+}
 
-/** The public page: plain HTML, every value escaped, and a policy that allows no script. */
-async function page(env, now) {
-  const entries = await ranks(env.DB, '30d', 'tokens', now);
-  const rows = entries.map(e => `<tr><td>${e.rank}</td><td>${escape(e.login)}</td><td>${escape(e.totalTokens.toLocaleString('en-US'))}</td></tr>`).join('');
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OpenUsage leaderboard, ${TITLE}</title></head>
-<body><h1>OpenUsage leaderboard, ${TITLE}</h1><p>Tokens from local logs in the last 30 days. Values are self-reported and cannot be proven.</p>
-<table><thead><tr><th>Rank</th><th>GitHub login</th><th>Tokens</th></tr></thead><tbody>${rows}</tbody></table></body></html>`;
-  return new Response(html, {
+async function page(env, period, metric, now) {
+  const entries = await ranks(env.DB, period, metric, now);
+  return new Response(standingsPage(TITLE, entries, period, metric), {
     headers: {
       'content-type': 'text/html; charset=utf-8',
-      'content-security-policy': "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      'content-security-policy': "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'no-referrer',
+      'cache-control': 'no-store',
     },
   });
 }
@@ -322,14 +326,15 @@ export async function handle(request, env, deps = { fetchGitHubUser }, now = new
     if (route === 'POST /v1/sync') return await sync(request, env, now);
     if (route === 'POST /v1/leave') return await leave(request, env);
     if (route === 'POST /v1/leave/github') return await leaveGitHub(request, env, deps, now);
-    if (route === 'GET /v1/leaderboard' || route === 'GET /v1/me/rank') {
-      const period = searchParams.get('period') ?? '30d', metric = searchParams.get('metric') ?? 'tokens';
-      if (!['7d', '30d', 'all'].includes(period) || !['tokens', 'value'].includes(metric) || [...searchParams.keys()].some(k => !['period', 'metric'].includes(k))
-        || searchParams.getAll('period').length > 1 || searchParams.getAll('metric').length > 1) refuse(400, 'invalid_request');
-      if (route === 'GET /v1/me/rank') return await ownRank(request, env, period, metric, now);
-      return json(200, { title: TITLE, period, metric, entries: await ranks(env.DB, period, metric, now) });
+    if (route === 'GET /leaderboard.css') {
+      return new Response(STANDINGS_CSS, { headers: { 'content-type': 'text/css; charset=utf-8', 'x-content-type-options': 'nosniff' } });
     }
-    if (route === 'GET /') return await page(env, now);
+    if (route === 'GET /v1/leaderboard' || route === 'GET /v1/me/rank' || route === 'GET /' || route === 'GET /leaderboard') {
+      const { period, metric } = rankSelectors(searchParams);
+      if (route === 'GET /v1/me/rank') return await ownRank(request, env, period, metric, now);
+      if (route === 'GET /v1/leaderboard') return json(200, { title: TITLE, period, metric, entries: await ranks(env.DB, period, metric, now) });
+      return await page(env, period, metric, now);
+    }
     return json(404, { error: 'not_found' });
   } catch (error) {
     if (error instanceof Refused) return json(error.status, { error: error.code });

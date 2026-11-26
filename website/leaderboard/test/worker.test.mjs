@@ -1088,3 +1088,46 @@ test('the public page escapes every value and allows no script', async () => {
   assert.match(response.headers.get('content-security-policy'), /default-src 'none'/);
   assert.equal((await handle(get('/admin'), e, deps, NOW)).status, 404);
 });
+
+test('public standings match the API for each period and metric', async () => {
+  const e = env();
+  const alpha = (await join(e, 'gho_synthetic_token_alpha_0001')).body.token;
+  const beta = (await join(e, 'gho_synthetic_token_beta_00001')).body.token;
+  await sync(e, alpha, [row('2026-11-08', 5000, { estimatedValueMicros: null })]);
+  await sync(e, beta, [row('2026-11-01', 4000, { estimatedValueMicros: 1_234_567 })]);
+
+  for (const period of ['7d', '30d', 'all']) {
+    for (const metric of ['tokens', 'value']) {
+      const query = `?period=${period}&metric=${metric}`;
+      const expected = (await board(e, query)).body.entries;
+      const response = await handle(get(`/leaderboard${query}`), e, deps, NOW);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('set-cookie'), null);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      const html = await response.text();
+      assert.deepEqual([...html.matchAll(/<tr><td>(\d+)<\/td><th scope="row">(\w+)<\/th>/g)].map(match => [Number(match[1]), match[2]]),
+        expected.map(entry => [entry.rank, entry.login]));
+      assert.equal([...html.matchAll(/aria-current="true"/g)].length, 2);
+      if (metric === 'value') {
+        assert.match(html, /Not available/);
+        if (period !== '7d') assert.match(html, /\$1\.234567/);
+      }
+    }
+  }
+  const defaults = await handle(get('/'), e, deps, NOW);
+  const selected = await handle(get('/leaderboard?period=30d&metric=tokens'), e, deps, NOW);
+  assert.equal(await defaults.text(), await selected.text());
+});
+
+test('public standings distinguish an empty period and refuse invalid selectors', async () => {
+  const e = env();
+  const response = await handle(get('/leaderboard'), e, deps, NOW);
+  assert.match(await response.text(), /No entries in this period\./);
+  for (const query of ['?period=1y', '?period=7d&period=30d', '?other=1', '?metric=']) {
+    assert.equal((await handle(get(`/leaderboard${query}`), e, deps, NOW)).status, 400);
+  }
+  const style = await handle(get('/leaderboard.css'), {}, deps, NOW);
+  assert.equal(style.status, 200);
+  assert.match(style.headers.get('content-type'), /^text\/css/);
+  assert.equal(style.headers.get('x-content-type-options'), 'nosniff');
+});

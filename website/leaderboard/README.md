@@ -12,7 +12,10 @@ The opt-in OpenUsage leaderboard (SRS Section 14A), as one Cloudflare Worker and
 | `POST /v1/leave/github` with `{"githubToken"}` and an optional service bearer | Uses fresh GitHub authorization to delete the account without another enrollment |
 | `GET /v1/leaderboard?period=7d\|30d\|all&metric=tokens\|value` | The top 100, titled Self-reported (OU-BOARD-007, OU-BOARD-008) |
 | `GET /v1/me/rank?period=7d\|30d\|all&metric=tokens\|value` with `Authorization: Bearer <token>` | The joined user's rank across all eligible participants, including positions beyond 100 |
-| `GET /` | The same ranks as plain HTML. Every value is escaped, and the content security policy allows no script |
+| `GET /leaderboard` or `GET /` | Public standings with the same period and metric as the JSON API |
+| `GET /leaderboard.css` | The stylesheet for the public standings |
+
+The public page uses the same ranking query as the API. It offers 7 days, 30 days, and all time for both metrics. Browser reads need no sign-in. The page loads one stylesheet from its own origin and runs no scripts. The shared domain still needs routes for the page and stylesheet.
 
 `POST /v1/leave/github` accepts exactly `{"githubToken":"..."}` after explicit client consent and fresh GitHub authorization. The numeric GitHub ID selects the account. The returned login comes from that authorization and serves only as display metadata. This route creates no user, device, or service token. It works when all local credentials are lost, at the five-device cap, and when the account is already absent.
 
