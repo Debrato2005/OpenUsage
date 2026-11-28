@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import type { LocalUsageView } from '../contracts';
 import { dollars } from '../local-usage';
 import { localLogToolNames, localLogToolTints, type LocalLogTool } from '../local-tools';
-import { Segmented, matches, percentText, useHighlight } from '../viz';
+import { Segmented, matches, percentText, useHighlight, usePin } from '../viz';
 import './charts.css';
 
 const exact = new Intl.NumberFormat('en-US');
@@ -31,6 +31,7 @@ function Tokens({ tokens, max, tool }: { tokens: string | null; max: bigint; too
 function SortTable<R extends Row>({ caption, rows, columns, initial }: { caption: string; rows: R[]; columns: Column<R>[]; initial: [string, 1 | -1] }) {
   const [[by, direction], setSort] = useState(initial);
   const { focus, setFocus } = useHighlight();
+  const { pin, toggle } = usePin();
   const column = columns.find(c => c.id === by) ?? columns[0]!;
   const sorted = rows.map((row, index) => ({ row, index })).sort((a, b) => order(column.sort(a.row), column.sort(b.row), direction) || a.index - b.index).map(x => x.row);
   const press = (c: Column<R>) => setSort(c.id === by ? [by, direction === 1 ? -1 : 1] : [c.id, c.numeric ? -1 : 1]);
@@ -38,7 +39,7 @@ function SortTable<R extends Row>({ caption, rows, columns, initial }: { caption
     <caption className="sr-only">{caption}</caption>
     <thead><tr>{columns.map(c => <th key={c.id} scope="col" aria-sort={c.id === by ? direction === 1 ? 'ascending' : 'descending' : undefined} data-numeric={c.numeric ? '' : undefined}>
       <button type="button" className="charts-sort" onClick={() => press(c)} data-report-sort={c.id}>{c.name}<span aria-hidden="true">{c.id === by ? direction === 1 ? '↑' : '↓' : ''}</span></button></th>)}</tr></thead>
-    <tbody>{sorted.map(row => <tr key={row.key} className="viz-dimmable" data-dim={matches(focus, row.mark) ? undefined : ''} {...row.hook}
+    <tbody>{sorted.map(row => <tr key={row.key} className="viz-dimmable" data-dim={matches(focus, row.mark) ? undefined : ''} data-pinned={pin === row.mark || undefined} {...row.hook} onClick={() => toggle(row.mark)}
       onMouseEnter={() => setFocus(`tool:${row.tool}`)} onMouseLeave={() => setFocus(null)}>
       {columns.map(c => c.header ? <th key={c.id} scope="row">{c.cell(row)}</th> : <td key={c.id} data-numeric={c.numeric ? '' : undefined}>{c.cell(row)}</td>)}</tr>)}</tbody>
   </table>;

@@ -7,7 +7,7 @@ const typing = (target: EventTarget | null) => target instanceof HTMLElement && 
 const dialogOpen = () => !!document.querySelector('dialog[open]') || [...document.querySelectorAll('[role="dialog"]')].some(node => node.getClientRects().length > 0);
 
 // Scrolls to a section and moves the focus to its heading, so keyboard and screen reader users land there too.
-function go(id: string) {
+export function go(id: string) {
   const section = document.getElementById(id);
   if (!section) return;
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;

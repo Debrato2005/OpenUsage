@@ -4,7 +4,7 @@ import { localUsage } from './local-usage-fixture';
 
 // Synthetic renderer IPC only: one connected account with a saved quota and no saved activity, and saved local usage.
 const id = '22222222-2222-4222-8222-222222222222';
-const sections = ['Summary', 'Limits', 'Daily', 'Token types', 'Rhythm', 'Year', 'Months', 'Models', 'Account activity'];
+const sections = ['Summary', 'Map', 'Limits', 'Daily', 'Models', 'Token types', 'Rhythm', 'Year', 'Months', 'Sessions', 'Index', 'Account activity'];
 
 async function open(page: Page, theme: 'light' | 'dark' = 'light') {
   await page.addInitScript(({ id, month, theme }) => {
@@ -40,19 +40,20 @@ async function open(page: Page, theme: 'light' | 'dark' = 'light') {
 const pager = (page: Page) => page.getByRole('navigation', { name: 'Report sections', exact: true });
 const current = (page: Page) => pager(page).locator('[aria-current="true"]');
 
-test('the pager lists nine sections, and J and K move the current section', async ({ page }) => {
+test('the pager lists every section, and J and K move the current section', async ({ page }) => {
   await open(page);
   const pages = pager(page).getByRole('button');
-  await expect(pages).toHaveCount(9);
+  await expect(pages).toHaveCount(sections.length);
   for (const [index, name] of sections.entries()) await expect(pages.nth(index)).toHaveAccessibleName(`${String(index + 1).padStart(2, '0')} ${name}`);
   await expect(current(page)).toHaveText('01');
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press('j');
   await expect(current(page)).toHaveText('02');
-  await expect(page.locator('#overview-accounts-heading')).toBeFocused();
+  await expect(page.locator('#report-map-heading')).toBeFocused();
   await page.keyboard.press('j');
   await expect(current(page)).toHaveText('03');
-  await expect(page.locator('[data-report-current]')).toHaveText('03Daily');
+  await expect(page.locator('#overview-accounts-heading')).toBeFocused();
+  await expect(page.locator('[data-report-current]')).toHaveText('03Limits');
   await page.keyboard.press('k');
   await expect(current(page)).toHaveText('02');
   // A key typed into a field stays in the field.
@@ -66,15 +67,15 @@ test('the pager lists nine sections, and J and K move the current section', asyn
 test('a pager number scrolls to its section and moves the focus to its heading', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page);
-  await pager(page).getByRole('button', { name: '09 Account activity', exact: true }).click();
+  await pager(page).getByRole('button', { name: '12 Account activity', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Account activity', exact: true })).toBeFocused();
-  await expect(current(page)).toHaveText('09');
+  await expect(current(page)).toHaveText('12');
   // The section starts just under the sticky bar, unless the page ends first.
   const place = await page.evaluate(() => ({ top: document.getElementById('report-activity')!.getBoundingClientRect().top, bar: document.querySelector('[data-report-bar]')!.getBoundingClientRect().bottom,
     end: scrollY + innerHeight >= document.scrollingElement!.scrollHeight - 2 }));
   expect(place.top).toBeGreaterThanOrEqual(place.bar - 1);
   if (!place.end) expect(place.top - place.bar).toBeLessThan(24);
-  await pager(page).getByRole('button', { name: '03 Daily', exact: true }).click();
+  await pager(page).getByRole('button', { name: '04 Daily', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Used on this device', exact: true })).toBeFocused();
   await expect(page.locator('#report-daily')).toBeInViewport();
 });

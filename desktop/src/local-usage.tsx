@@ -8,10 +8,15 @@ import { localLogToolNames } from './local-logs';
 import { ShareButton } from './share';
 import './local-usage.css';
 import { localLogToolTints as toolTint, providerConnectionFor, providerConnectionNames, type LocalLogTool } from './local-tools';
-import { ChartPatterns, HighlightProvider, Segmented, TipRow, TipTitle, TooltipProvider, hatch, matches, percentText, svgId, useHighlight, useTooltip } from './viz';
+import { ChartPatterns, HighlightProvider, Segmented, TipRow, TipTitle, TooltipProvider, hatch, matches, percentText, svgId, useHighlight, usePin, useTooltip } from './viz';
 import { Monthly } from './report/monthly';
 import { Rhythm } from './report/rhythm';
 import { UsageTables } from './report/usage-tables';
+import { FlowMap } from './report/flow-map';
+import { ModelRiver } from './report/model-river';
+import { DayClock } from './report/day-clock';
+import { SessionField, Sunburst } from './report/session-field';
+import { EntityDock } from './entity';
 import { YearHeatmap } from './report/year-heatmap';
 
 const exact = new Intl.NumberFormat('en-US');
@@ -77,10 +82,12 @@ export function ToolCard({ totals, view }: { totals: LocalToolTotals; view: Loca
   const { focus, setFocus } = useHighlight();
   const name = localLogToolNames[totals.tool];
   const key = `tool:${totals.tool}`;
+  const { pin, toggle } = usePin();
   const light = () => setFocus(key), clear = () => setFocus(null);
   return <article className="local-tool-card viz-dimmable" data-tint={toolTint[totals.tool]} data-local-tool={totals.tool} aria-labelledby={`local-tool-${totals.tool}`}
     data-dim={matches(focus, key) ? undefined : ''} onMouseEnter={light} onMouseLeave={clear} onFocus={light} onBlur={clear}>
     <h3 id={`local-tool-${totals.tool}`}><i aria-hidden="true" />{name}</h3>
+    <button type="button" className="local-tool-pin" aria-pressed={pin === key} aria-label={`Pin ${name}`} onClick={() => toggle(key)}>{pin === key ? 'Pinned' : 'Pin'}</button>
     <button type="button" className="local-tool-total" aria-haspopup="dialog" aria-label={`${name}: ${exact.format(BigInt(totals.totalTokens))} tokens`} data-local-tool-total={totals.totalTokens}
       onClick={() => open({ label: `${name} details`, title: `${name} tokens`, content: <ToolDetails totals={totals} view={view} /> })}>
       <BigNumber value={BigInt(totals.totalTokens)} /><span className="local-tool-unit">tokens</span>
@@ -104,15 +111,15 @@ function slots(view: LocalUsageView, period: LocalUsagePeriod) {
 }
 
 export function useWidth<T extends HTMLElement = HTMLElement>(fallback: number) {
-  const ref = useRef<T>(null);
+  // A state ref, so a chart that shows later, after its data loads, is measured too.
+  const [node, ref] = useState<T | null>(null);
   const [width, setWidth] = useState(fallback);
   useEffect(() => {
-    const node = ref.current;
     if (!node) return;
     const observer = new ResizeObserver(entries => { const next = Math.round(entries[0]!.contentRect.width); if (next > 0) setWidth(next); });
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [node]);
   return [ref, width] as const;
 }
 
@@ -409,11 +416,15 @@ function DevicePanel({ active }: { active: boolean }) {
       {view.dated && <><Records view={view} /><div className="overview-days"><LocalBars view={view} period={shown} /></div></>}
     </>}
     {combined && !failed && report && <div className="local-report" data-local-report>
-      <Rhythm view={report} active={active} days={rhythmDays} tool={null} />
+      <FlowMap view={report} />
+      <ModelRiver view={report} active={active} />
+      <div className="explore-pair"><Rhythm view={report} active={active} days={rhythmDays} tool={null} /><DayClock active={active} tool={null} /></div>
+      <SessionField view={report} /><Sunburst view={report} />
       <YearHeatmap active={active} tool={null} />
       <Monthly active={active} tool={null} />
     </div>}
     {view && view.available && (view.tools.length > 0 || view.sessions.length > 0) && <UsageTables view={view} />}
+    <EntityDock world={{ view: report, profiles: [], quotas: {} }} active={active} />
   </section>;
 }
 

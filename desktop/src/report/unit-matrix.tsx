@@ -3,7 +3,7 @@ import type { LocalUsageView } from '../contracts';
 import { useOpenDetail } from '../detail-panel';
 import { localLogToolNames, localLogToolTints, type LocalLogTool } from '../local-tools';
 import { compactCount } from '../overview-charts';
-import { Segmented, TipRow, TipTitle, percentText, useHighlight, useTooltip } from '../viz';
+import { Segmented, TipRow, TipTitle, percentText, relates, useHighlight, useTooltip } from '../viz';
 import './unit-matrix.css';
 
 const exact = new Intl.NumberFormat('en-US');
@@ -31,18 +31,18 @@ export function squareUnit(total: bigint) {
   }
 }
 
-type Mode = 'all' | 'tool' | 'model' | 'project' | 'weekday';
+export type Mode = 'all' | 'tool' | 'model' | 'project' | 'weekday';
 const modes = [['all', 'All'], ['tool', 'Tool'], ['model', 'Model'], ['project', 'Project'], ['weekday', 'Weekday']] as const;
 const modeNames: Record<Mode, string> = { all: 'All', tool: 'Tool', model: 'Model', project: 'Project', weekday: 'Weekday' };
 const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-type Group = { key: string; name: string; tool: LocalLogTool | null; parts: Map<LocalLogTool, bigint>; members: { name: string; tokens: bigint }[] };
+export type Group = { key: string; name: string; tool: LocalLogTool | null; parts: Map<LocalLogTool, bigint>; members: { name: string; tokens: bigint }[] };
 
 const add = (map: Map<LocalLogTool, bigint>, tool: LocalLogTool, tokens: bigint) => map.set(tool, (map.get(tool) ?? 0n) + tokens);
-const tokensOf = (group: Group) => [...group.parts.values()].reduce((sum, t) => sum + t, 0n);
+export const tokensOf = (group: Group) => [...group.parts.values()].reduce((sum, t) => sum + t, 0n);
 const byTokens = <T extends { tokens: bigint; name: string }>(a: T, b: T) => a.tokens === b.tokens ? a.name.localeCompare(b.name) : a.tokens > b.tokens ? -1 : 1;
 
 // The groups of one grouping. Each tool's tokens are fully placed, so every square of the tool has a group.
-function groupsOf(view: LocalUsageView, mode: Mode): Group[] {
+export function groupsOf(view: LocalUsageView, mode: Mode): Group[] {
   const tools = view.tools.map(t => ({ tool: t.tool, total: BigInt(t.totalTokens) }));
   if (mode === 'all') return [{ key: 'unit:all', name: 'All tools', tool: null, parts: new Map(tools.map(t => [t.tool, t.total])), members: [] }];
   if (mode === 'tool') return tools.map(t => ({ key: `tool:${t.tool}`, name: localLogToolNames[t.tool], tool: t.tool, parts: new Map([[t.tool, t.total]]), members: [] }));
@@ -91,7 +91,7 @@ function place(groups: Group[], toolSquares: Map<LocalLogTool, number>, order: L
   return members;
 }
 
-const isOther = (group: Group) => group.key.startsWith('unit:other:');
+export const isOther = (group: Group) => group.key.startsWith('unit:other:');
 // A group without a square has no place of its own. It joins Other, and Other shows only when it has squares.
 function settle(listed: Group[], mode: Mode, toolSquares: Map<LocalLogTool, number>, order: LocalLogTool[]) {
   let groups = listed, members = place(groups, toolSquares, order);
@@ -122,7 +122,7 @@ function useWidth() {
   return [ref, width] as const;
 }
 
-const SIZE = 11, PITCH = 14, LABEL = 26, ROW_GAP = 22, COL_GAP = 28;
+const SIZE = 11, PITCH = 14, LABEL = 32, ROW_GAP = 22, COL_GAP = 28;
 
 /** The Folio unit matrix: one square is a fixed number of tokens, and the squares fly to each grouping. */
 export function UnitMatrix({ view }: { view: LocalUsageView }) {
@@ -140,7 +140,7 @@ export function UnitMatrix({ view }: { view: LocalUsageView }) {
   const visible = groups.flatMap((_, index) => members[index]!.length ? [index] : []);
 
   // Small multiples sit in two columns, or one when the frame is narrow. All fills the whole width.
-  const columns = mode === 'all' || width < 460 ? 1 : 2;
+  const columns = mode === 'all' || width < 380 ? 1 : 2;
   const cellWidth = columns === 1 ? width : (width - COL_GAP) / 2;
   const perRow = Math.max(1, Math.floor((cellWidth + PITCH - SIZE) / PITCH));
   const at = new Map<string, { x: number; y: number }>();
@@ -160,12 +160,13 @@ export function UnitMatrix({ view }: { view: LocalUsageView }) {
     }
     top += tallest + ROW_GAP;
   }
-  const height = Math.max(0, top - ROW_GAP);
+  // Before the first measurement there is no column count, so the field keeps a short height.
+  const height = width > 0 ? Math.max(0, top - ROW_GAP) : 180;
   // Every square in a stable order, so the same element moves between groupings.
   const all = order.flatMap(tool => Array.from({ length: toolSquares.get(tool) ?? 0 }, (_, i) => ({ id: `${tool}:${i}`, tool })));
   const groupOf = new Map(members.flatMap(list => list.map(square => [square.id, square.group])));
 
-  const lit = (group: Group, tool: LocalLogTool | null) => focus === null || focus === group.key || (focus.startsWith('tool:') && (tool ?? group.tool) === focus.slice(5));
+  const lit = (group: Group, tool: LocalLogTool | null) => relates(focus, group.key, tool ?? group.tool);
   const shareText = (group: Group) => percentText(tokensOf(group), total);
   const toolNames = (group: Group) => [...group.parts.keys()].map(t => localLogToolNames[t]).join(', ');
   const tipFor = (group: Group, tool: LocalLogTool | null) => <><TipTitle><bdi>{group.name}</bdi></TipTitle>

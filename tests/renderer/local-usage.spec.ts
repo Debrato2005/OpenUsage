@@ -175,8 +175,8 @@ test('Usage ranges and grouping ask Rust for new totals, and Provider returns to
   await device(page).getByRole('group', { name: 'Grouping', exact: true }).getByRole('button', { name: 'Weekly', exact: true }).click();
   await expect.poll(async () => (await usageCalls(page)).at(-1)).toEqual({ days: 7, period: 'week' });
   await expect(device(page).locator('[data-local-bars="week"]')).toBeVisible();
-  await expect(device(page).getByRole('table').filter({ hasText: 'Model' }).getByRole('row')).toHaveCount(5);
-  await expect(device(page).getByRole('row', { name: /totally-unknown-model-x/ })).toContainText('Not available');
+  await expect(device(page).locator('[data-report-table="Models"]').getByRole('row')).toHaveCount(5);
+  await expect(device(page).locator('[data-report-table="Models"]').getByRole('row', { name: /totally-unknown-model-x/ })).toContainText('Not available');
   await source.getByRole('button', { name: 'Provider', exact: true }).click();
   await expect(device(page)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'No saved activity yet', exact: true })).toBeVisible();

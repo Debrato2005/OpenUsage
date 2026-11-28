@@ -29,6 +29,12 @@ import { Rhythm } from './report/rhythm';
 import { YearHeatmap } from './report/year-heatmap';
 import { Monthly } from './report/monthly';
 import { UsageTables } from './report/usage-tables';
+import { FlowMap } from './report/flow-map';
+import { ModelRiver } from './report/model-river';
+import { SessionField, Sunburst } from './report/session-field';
+import { DayClock } from './report/day-clock';
+import { QuotaLines, ResetTrack } from './report/limit-charts';
+import { EntityDock, Find, type World } from './entity';
 import { HighlightProvider, Segmented, TipRow, TipTitle, TooltipProvider, useTooltip } from './viz';
 
 type Props = { profiles: ProfileRecord[]; revision: number; onAccounts: () => void; onAccountAction?: (action: AccountAction) => void; connections?: LocalLogsView['connections']; busy?: boolean; active?: boolean; refreshingProfileIds?: string[]; refreshWaitSeconds?: Record<string, number>; expectedProfiles?: number; notices?: ReactNode; onDeviceUsage?: () => void };
@@ -321,15 +327,16 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   const showReport = showUsed && !!usedView?.available;
   // The report numbers only the sections that show, in the order of the spec table.
   const sections = ([
-    showSummary && ['report-summary', 'Summary'], activeProfiles.length > 0 && ['report-limits', 'Limits'], showUsed && usedView && ['report-daily', 'Daily'],
+    showSummary && ['report-summary', 'Summary'], showReport && ['report-map', 'Map'], activeProfiles.length > 0 && ['report-limits', 'Limits'], showUsed && usedView && ['report-daily', 'Daily'], showReport && ['report-river', 'Models'],
     showReport && ['report-token-types', 'Token types'], showReport && ['report-rhythm', 'Rhythm'], showReport && ['report-year', 'Year'],
-    showReport && ['report-months', 'Months'], showReport && ['report-models', 'Models'], activeProfiles.length > 0 && ['report-activity', 'Account activity'],
+    showReport && ['report-months', 'Months'], showReport && ['report-sessions', 'Sessions'], showReport && ['report-models', 'Index'], activeProfiles.length > 0 && ['report-activity', 'Account activity'],
   ].filter(Boolean) as [string, string][]).map(([id, name]) => ({ id, name }));
   const at = (id: string) => twoDigits(sections.findIndex(section => section.id === id));
   const eyebrow = (id: string, labelId?: string) => <Eyebrow id={labelId} number={at(id)} name={sections.find(section => section.id === id)?.name ?? ''} />;
   const reportSection = (id: string, heading: string, children: ReactNode) => <section id={id} className="report-section" aria-labelledby={`${id}-heading`} data-report-section={id}>
     {eyebrow(id)}<div className="overview-section-heading"><h2 id={`${id}-heading`}>{heading}</h2></div>{children}
   </section>;
+  const world: World = { view: usedView, profiles: activeProfiles, quotas: loadedQuotas };
   const rangeName = period.periodDays === 365 ? 'Last year' : `Last ${period.periodDays} days`;
   return <section className="overview-dashboard" aria-label="Usage overview" data-overview data-overview-profile={profileId ?? undefined} aria-busy={pending}>
     {notices}
@@ -341,6 +348,7 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
       <div className="overview-header-actions">
         {synthetic && <p className="overview-fixture-label">Synthetic test data</p>}
         {localView?.available && localView.tools.length > 0 && <ShareButton />}
+        <Find world={world} sections={sections} active={active} />
         <LeaderboardRankAccess disabled={busy || !active} />
       </div>
     </ReportBar>
@@ -352,6 +360,7 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
         <div className="report-hero-strip"><StatStrip view={usedView} previous={previousView && scopeView(previousView, tool)} periodName={periodName} profiles={activeProfiles} quotas={loadedQuotas} /></div>
       </div>
     </section>}
+    {showReport && usedView && reportSection('report-map', 'How it connects', <FlowMap view={usedView} profiles={activeProfiles} quotas={loadedQuotas} />)}
     {activeProfiles.length === 0 ? expectedProfiles > 0 ? <p className="overview-meta overview-loading" role="status">Loading accounts…</p> : <section className="overview-welcome" aria-labelledby="overview-welcome-heading" data-overview-welcome>
       <span className="overview-welcome-mark" aria-hidden="true"><GaugeIcon /></span>
       <div className="overview-quota-empty"><h2 id="overview-welcome-heading">No accounts</h2><Button disabled={busy} onClick={accountAction} data-overview-add-account data-connection-suggestion={suggestion?.connection}>{suggestion ? <ArrowIcon /> : <PlusIcon />}{connectionLabel ?? 'Add OpenAI account'}</Button></div>
@@ -366,16 +375,19 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
       {shownProfiles.length > 0 ? <div className="overview-account-grid" role="list" aria-label="Account readings">{shownProfiles.map(profile => <div role="listitem" key={profile.id} className="overview-account-item">
         <AccountCard profile={profile} slot={accountSlot} outOfScope={tool !== null && tool !== accountTool} reading={readings[profile.id]} plan={planFor(profile.id)} busy={busy} active={active} refreshing={refreshingProfileIds.includes(profile.id)} wait={refreshWaitSeconds[profile.id] ?? 0} selected={scope === profile.id} act={act} />
       </div>)}</div> : <div className="overview-no-match"><p role="status">No accounts match.</p><Button variant="outline" onClick={() => { setQuery(''); setAccountFilter('all'); }}>Clear filters</Button></div>}
+      {shownProfiles.length > 0 && <div className="explore-pair"><ResetTrack profiles={shownProfiles} quotas={loadedQuotas} tool={accountTool} /><QuotaLines profiles={shownProfiles} revision={revision} active={active} tool={accountTool} /></div>}
     </section>}
     {showUsed && usedView && <section id="report-daily" className="report-section" aria-labelledby="report-daily-eyebrow" data-report-section="report-daily">
       {/* The eyebrow names this section, so only LocalUsed carries the name Used on this device. */}
       {eyebrow('report-daily', 'report-daily-eyebrow')}<LocalUsed view={usedView} range={rangeName} onOpen={onDeviceUsage} />
     </section>}
     {showReport && usedView && <>
+      {reportSection('report-river', 'Models over time', <ModelRiver view={usedView} active={active} />)}
       {reportSection('report-token-types', 'Tokens by type', <TokenTypes view={usedView} />)}
-      {reportSection('report-rhythm', 'Tokens by weekday', <Rhythm view={usedView} active={active} days={localDays} tool={tool} />)}
+      {reportSection('report-rhythm', 'Tokens by weekday', <div className="explore-pair"><Rhythm view={usedView} active={active} days={localDays} tool={tool} /><DayClock active={active} tool={tool} /></div>)}
       {reportSection('report-year', 'The last year', <YearHeatmap active={active} tool={tool} />)}
       {reportSection('report-months', 'Tokens per month', <Monthly active={active} tool={tool} />)}
+      {reportSection('report-sessions', 'Sessions', <><SessionField view={usedView} /><Sunburst view={usedView} /></>)}
       {reportSection('report-models', 'Models, projects and sessions', <UsageTables view={usedView} />)}
     </>}
     {activeProfiles.length > 0 && <section id="report-activity" className="overview-activity report-section" aria-labelledby="overview-activity-heading" data-overview-account-activity data-report-section="report-activity">
@@ -409,5 +421,6 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
         <ActivityPanel profiles={activeProfiles} profileId={active ? profileId : null} revision={revision} dashboard={yearDashboard} />
       </section>
     </section>}
+    <EntityDock world={world} active={active} />
   </section>;
 }

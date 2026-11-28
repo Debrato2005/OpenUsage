@@ -40,20 +40,39 @@ export function TipRow({ tint, name, value, strong = false }: { tint?: number | 
 }
 export function TipTitle({ children }: { children: ReactNode }) { return <div className="viz-tip-title">{children}</div>; }
 
-type Highlight = { focus: string | null; setFocus: (key: string | null) => void };
-const HighlightContext = createContext<Highlight>({ focus: null, setFocus: () => {} });
+// Hover lights an entity for a moment. A pin keeps it, so the whole page follows one entity.
+type Highlight = { focus: string | null; pin: string | null; setFocus: (key: string | null) => void; setPin: (key: string | null) => void };
+const HighlightContext = createContext<Highlight>({ focus: null, pin: null, setFocus: () => {}, setPin: () => {} });
 export function HighlightProvider({ children }: { children: ReactNode }) {
-  const [focus, setFocus] = useState<string | null>(null);
-  const value = useMemo(() => ({ focus, setFocus }), [focus]);
+  const [hover, setFocus] = useState<string | null>(null);
+  const [pin, setPin] = useState<string | null>(null);
+  const value = useMemo(() => ({ focus: hover ?? pin, pin, setFocus, setPin }), [hover, pin]);
   return <HighlightContext.Provider value={value}>{children}</HighlightContext.Provider>;
 }
 export function useHighlight() { return useContext(HighlightContext); }
+/** Pins an entity, or lets it go when it is already pinned. */
+export function usePin() {
+  const { pin, setPin, setFocus } = useHighlight();
+  return { pin, toggle: (key: string) => { setFocus(null); setPin(pin === key ? null : key); } };
+}
 
-// A key looks like tool:claude, model:claude:<name> or project:claude:<name>.
-// A tool focus lights every mark of that tool. Any other focus lights only its own key.
-export function matches(focus: string | null, key: string) {
+// A key is a kind and then its place, such as tool:claude, model:claude:<name> or account:codex:<id>.
+// These kinds cut across tools. They compare only with marks of the same kind.
+const crossing = ['weekday', 'type', 'unit', 'hour'];
+/** True when a mark belongs to the entity in focus, or when the data cannot tell them apart. */
+export function relates(focus: string | null, key: string, tool: string | null | undefined) {
   if (focus === null || focus === key) return true;
-  return focus.startsWith('tool:') && key.split(':')[1] === focus.slice(5);
+  const [kind, owner] = focus.split(':'), own = key.split(':')[0];
+  if (crossing.includes(kind!)) return own !== kind;
+  // Other holds what has no name of its own, so a named model or project is never in it.
+  if (key.startsWith('unit:other:') && kind !== 'tool') return false;
+  if (kind === 'account' && own === 'window') return key.startsWith(`window${focus.slice(7)}:`);
+  if (kind === 'window' && own === 'account') return focus.startsWith(`window${key.slice(7)}:`);
+  return own !== kind && (!tool || tool === owner) || (kind === 'tool' && tool === owner);
+}
+export function matches(focus: string | null, key: string) {
+  const [kind, owner] = key.split(':');
+  return relates(focus, key, crossing.includes(kind!) ? null : owner);
 }
 /** The data-dim attribute for a mark with this key. */
 export function useDim(key: string) {
@@ -88,6 +107,46 @@ export function CountUp({ value, format }: { value: bigint | null; format: (valu
   if (value === null) return <bdi>Not available</bdi>;
   return <>{format(prefersReducedMotion() ? value : shown ?? value)}</>;
 }
+
+/** Moves rows of [position, size, position, size, …] to their new values. A new row grows from its middle. */
+export function useTween(target: Record<string, number[]>, ms = 520) {
+  const rest = (row: number[]) => row.map((value, index) => index % 2 ? 0 : value + (row[index + 1] ?? 0) / 2);
+  const shown = useRef<Record<string, number[]>>({});
+  const [, render] = useState(0);
+  const key = JSON.stringify(target);
+  useLayoutEffect(() => {
+    const from = Object.fromEntries(Object.entries(target).map(([id, row]) => [id, shown.current[id] ?? rest(row)]));
+    const still = prefersReducedMotion();
+    const began = performance.now();
+    let frame = 0;
+    const step = (now: number) => {
+      const t = still ? 1 : Math.min(1, Math.max(0, (now - began) / ms)), eased = 1 - (1 - t) ** 3;
+      shown.current = t >= 1 ? target : Object.fromEntries(Object.entries(target).map(([id, row]) => [id, row.map((value, index) => from[id]![index]! + (value - from[id]![index]!) * eased)]));
+      render(count => count + 1);
+      if (t < 1) frame = requestAnimationFrame(step);
+    };
+    step(began);
+    return () => cancelAnimationFrame(frame);
+  }, [key]);
+  return shown.current;
+}
+
+/** True once the node comes near the viewport. Charts with many requests wait for it. */
+export function useInView<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || seen) return;
+    const observer = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) setSeen(true); }, { rootMargin: '200px' });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [seen]);
+  return [ref, seen] as const;
+}
+
+/** A colour step inside one tool. Colour still means tool, and the step tells its models apart. */
+export const step = (index: number) => index === 0 ? undefined : String(Math.min(2, index));
 
 // A safe SVG id from useId, which can hold characters that url(#…) does not accept.
 export const svgId = (id: string) => `viz${id.replace(/[^A-Za-z0-9_-]/g, '')}`;

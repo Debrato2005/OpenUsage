@@ -94,3 +94,9 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']):not([data-theme='dark']) .local-usage { --ink: #ece6da; --ink-2: rgb(236 230 218 / .74); --warn-ink: #e8b45a; }
 }
+
+.local-tool-card { position: relative; }
+.local-tool-pin { position: absolute; top: .875rem; right: 1rem; min-height: 1.75rem; padding: 0 .625rem; border: 1px solid transparent; border-radius: .25rem; background: none; color: inherit; font: inherit; font-size: .75rem; cursor: pointer; }
+.local-tool-pin:is(:hover, [aria-pressed='true']) { border-color: currentColor; }
+.local-tool-pin:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.local-usage { container-type: inline-size; }

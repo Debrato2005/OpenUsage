@@ -54,7 +54,8 @@
 
 /* Report: numbered sections under the sticky report bar. A jump lands each heading just under the bar. */
 .report-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-width: 0; scroll-margin-top: calc(var(--report-bar-height, 4.5rem) + .75rem); }
-.report-section + .report-section { padding-top: 1.5rem; border-top: 1px solid var(--line); }
+.report-section + .report-section { padding-top: 2.5rem; border-top: 1px solid var(--line); }
+.report-section :is(.overview-section-heading, .local-overview > .overview-section-heading) > h2 { font-size: clamp(1.5rem, 3cqi, 2.25rem); letter-spacing: -.035em; line-height: 1.05; }
 .report-eyebrow { margin: 0; color: var(--muted); font-family: var(--font-ui); font-size: .75rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
 .report-eyebrow > span { color: var(--text-strong); font-variant-numeric: tabular-nums; }
 h2.report-eyebrow { font-size: .75rem; letter-spacing: .08em; }
@@ -126,7 +127,7 @@ h2.report-eyebrow { font-size: .75rem; letter-spacing: .08em; }
 .overview-no-match { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: .75rem; padding: 1.5rem; border: 1px dashed var(--line); border-radius: 1.25rem; color: var(--muted); font-size: var(--text-sm); }
 
 /* Pastel account cards. Ink is fixed so the cards read the same in both themes. */
-.overview-account-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20.5rem), 1fr)); gap: .875rem; }
+.overview-account-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20.5rem), 1fr)); gap: .875rem; }
 .overview-account-item { display: grid; min-width: 0; }
 .overview-card { display: grid; align-content: start; gap: 1.125rem; min-width: 0; padding: 1.25rem 1.25rem .75rem; border-radius: 1.75rem; background: var(--pastel, var(--surface-2)); color: var(--ink); }
 .overview-card[data-state='away'] { background: #e6e2de; }
