@@ -1,6 +1,6 @@
 /* Report bar: two thin rows. The section and the pager with the page actions, then the scope of every number. */
-.report-bar { position: sticky; top: 0; z-index: 15; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'current pager actions' 'scope scope scope'; align-items: center; gap: .5rem 1.25rem;
-  margin-inline: -.25rem; padding: .5rem .25rem; border-bottom: 1px solid var(--line); background: var(--bg); }
+.report-bar { position: sticky; top: 0; z-index: 15; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'current pager actions' 'scope scope scope'; align-items: center; gap: .25rem 1.25rem;
+  margin-inline: -.25rem; padding: .375rem .25rem; border-bottom: 1px solid var(--line); background: var(--bg); }
 .report-bar-current { grid-area: current; display: flex; align-items: baseline; gap: .5rem; min-width: 9.5rem; margin: 0; color: var(--text-strong); font-family: var(--font-display); font-size: 1.125rem; font-weight: 600; letter-spacing: -.02em; white-space: nowrap; }
 .report-bar-number { color: var(--muted); font-variant-numeric: tabular-nums; }
 .report-pager { grid-area: pager; min-width: 0; }
@@ -14,8 +14,11 @@
 .report-bar-controls { display: contents; }
 .report-bar-controls > .overview-header-scope { grid-area: scope; } .report-bar-controls > .overview-header-actions { grid-area: actions; justify-content: flex-end; }
 .report-bar-controls > * { min-width: 0; }
+.report-bar .viz-segmented .coss-button { height: 1.75rem; min-height: 1.75rem; }
 .report-bar .overview-header-actions .coss-button { height: 2rem; min-height: 2rem; padding-inline: .75rem; font-size: .8125rem; }
 
+/* A wide page needs one row. The pager already shows the current section. */
+@container (min-width: 1240px) { .report-bar { grid-template-columns: auto auto minmax(0, 1fr); grid-template-areas: 'pager scope actions'; } .report-bar-current { display: none; } .report-pager-number { width: 1.625rem; } }
 /* Narrower pages put the pager on its own row. */
 @container (max-width: 900px) { .report-bar { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'current actions' 'pager pager' 'scope scope'; } }
 @container (max-width: 560px) { .report-bar { position: static; grid-template-columns: minmax(0, 1fr); grid-template-areas: 'actions' 'scope' 'pager'; } .report-bar-current { display: none; } .report-bar-controls > .overview-header-actions { justify-content: flex-start; } }

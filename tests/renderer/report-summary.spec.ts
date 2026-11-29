@@ -105,7 +105,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.locator('[data-unit-square]').first()).toBeVisible();
     await expect(page.locator('[data-token-square]')).toHaveCount(100);
     // Fades end before the contrast check, so it reads the final colours.
-    await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+    await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity));
     expect((await new AxeBuilder({ page }).include('[data-overview]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
   });
 }

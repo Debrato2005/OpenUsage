@@ -169,3 +169,14 @@
 .provider-panel > details > dialog.leaderboard-dialog { position: fixed; inset: 0; width: min(32rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); margin: auto; padding: var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--surface); color: var(--text); font: inherit; overflow: auto; overflow-wrap: anywhere; }
 .provider-panel > details > dialog.leaderboard-upload-dialog { width: min(52rem, calc(100vw - 2rem)); }
 .leaderboard-preview { max-height: 24rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .75rem; }
+
+/* Wide windows use an icon rail, so the charts get the width. The name of each page stays readable to assistive technology. */
+@media (min-width: 761px) {
+  .app-shell:not(.onboarding-shell) { grid-template-columns: 4.25rem minmax(0, 1fr); }
+  .workspace-header { padding: .75rem .5rem; gap: 1rem; } .workspace-header .brand { justify-content: center; padding: 0; } .workspace-header .brand-wordmark { width: 34px; height: 32px; } .workspace-header .brand-wordmark img { width: 128px; max-width: none; object-position: 0 50%; }
+  .workspace-nav a { flex-direction: column; justify-content: center; gap: .125rem; min-height: 3.25rem; padding: .375rem 0; font-size: .6875rem; text-align: center; }
+  .workspace-appearance { padding: 0; } .workspace-header .status-pill { justify-content: center; min-width: 0; padding: .25rem; border-radius: .5rem; font-size: .625rem; line-height: 1.2; text-align: center; white-space: normal; flex-direction: column; gap: .25rem; }
+  .workspace > main:has(> [data-workspace-view='overview']:not([hidden])) { padding: 0 .75rem 2rem; }
+}
+/* The Overview starts with its data. Its heading stays for assistive technology. */
+main:has(> [data-workspace-view='overview']:not([hidden])) > .page-heading { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

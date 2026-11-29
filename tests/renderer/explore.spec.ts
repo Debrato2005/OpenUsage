@@ -14,6 +14,7 @@ async function open(page: Page, { theme = 'dark', failRanges = false, width = 12
 }
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { exploreCalls: Call[] }).exploreCalls);
 const read = (page: Page, args: Record<string, unknown>) => page.evaluate(args => (window as unknown as { __TAURI__: { core: { invoke: (command: string, args: unknown) => Promise<unknown> } } }).__TAURI__.core.invoke('load_local_usage', args), args) as Promise<Usage>;
+const map = (page: Page) => page.locator('[data-flow-map]');
 const dock = (page: Page) => page.locator('[data-entity-dock]');
 const exact = new Intl.NumberFormat('en-US');
 const opus = 'model:claude:claude-opus-5-5';
@@ -21,12 +22,12 @@ const opus = 'model:claude:claude-opus-5-5';
 test('the map shows the exact tokens of each tool for every grouping', async ({ page }) => {
   await open(page);
   const usage = await read(page, { days: 30, period: 'day' });
-  const map = page.locator('[data-flow-map]');
+  const flow = page.locator('[data-flow-map]');
   for (const [name, mode] of [['Projects', 'project'], ['Token types', 'type'], ['Weekdays', 'weekday'], ['Models', 'model']] as const) {
-    await map.getByRole('button', { name, exact: true }).click();
+    await flow.getByRole('button', { name, exact: true }).click();
     await expect(page.locator(`[data-flow-map="${mode}"]`)).toBeVisible();
     for (const tool of usage.tools) {
-      const cells = await map.locator('table tbody tr').filter({ hasText: tool.tool === 'claude' ? /^Claude Code/ : /^Codex/ }).locator('td:last-child').allTextContents();
+      const cells = await flow.locator('table tbody tr').filter({ hasText: tool.tool === 'claude' ? /^Claude Code/ : /^Codex/ }).locator('td:last-child').allTextContents();
       // Every grouping places every token of the tool once.
       expect(cells.reduce((sum, cell) => sum + BigInt(cell.replaceAll(',', '')), 0n), `${mode} ${tool.tool}`).toBe(BigInt(tool.totalTokens));
     }
@@ -35,11 +36,11 @@ test('the map shows the exact tokens of each tool for every grouping', async ({ 
 
 test('a pinned entity dims what it does not touch, and the dock walks its relations', async ({ page }) => {
   await open(page);
-  await page.locator(`[data-flow-node="${opus}"]`).click();
+  await map(page).locator(`[data-flow-node="${opus}"]`).click();
   await page.mouse.move(2, 2);
   await expect(dock(page)).toHaveAttribute('data-entity-dock', opus);
-  await expect(page.locator('[data-flow-node="tool:codex"]')).toHaveAttribute('data-dim', '');
-  await expect(page.locator('[data-flow-node="tool:claude"]')).not.toHaveAttribute('data-dim', '');
+  await expect(map(page).locator('[data-flow-node="tool:codex"]')).toHaveAttribute('data-dim', '');
+  await expect(map(page).locator('[data-flow-node="tool:claude"]')).not.toHaveAttribute('data-dim', '');
   await expect(page.locator('[data-local-tool="codex"]')).toHaveAttribute('data-dim', '');
   // Up the tree, then down to a project, then across to a session of that project.
   await dock(page).getByRole('navigation', { name: 'Path' }).getByRole('button', { name: 'Claude Code' }).click();
@@ -62,7 +63,7 @@ test('a pinned entity dims what it does not touch, and the dock walks its relati
 test('the dock number opens the detail panel with the exact value', async ({ page }) => {
   await open(page);
   const model = (await read(page, { days: 30, period: 'day' })).models.find(m => m.model === 'claude-opus-5-5')!;
-  await page.locator(`[data-flow-node="${opus}"]`).click();
+  await map(page).locator(`[data-flow-node="${opus}"]`).click();
   await dock(page).locator('.entity-dock-value').click();
   await expect(page.locator('[data-detail-panel][open]')).toContainText(exact.format(BigInt(model.totalTokens)));
   await page.keyboard.press('Escape');
@@ -71,14 +72,13 @@ test('the dock number opens the detail panel with the exact value', async ({ pag
   await expect(dock(page)).toBeVisible();
 });
 
-test('models over time read each day from Rust once, and every picture shows the same totals', async ({ page }) => {
+test('models over time share the reads of the cockpit, so each day is read from Rust once, and every picture shows the same totals', async ({ page }) => {
   await open(page);
   const river = page.locator('[data-model-river]');
-  expect((await calls(page)).some(call => call.command === 'load_local_usage' && call.args.since !== undefined && call.args.since === call.args.until)).toBe(false);
   await river.scrollIntoViewIfNeeded();
   await expect(river.locator('[data-model-rank]').first()).toBeVisible();
   const usage = await read(page, { days: 30, period: 'day' });
-  const single = (await calls(page)).filter(call => call.command === 'load_local_usage' && call.args.since !== undefined && call.args.since === call.args.until).map(call => call.args.since!);
+  const single = (await calls(page)).filter(call => call.command === 'load_local_usage' && call.args.period === 'day' && call.args.since !== undefined && call.args.since === call.args.until).map(call => call.args.since!);
   expect(new Set(single).size).toBe(single.length);
   // Each named column sums to the exact total of that model in the range.
   const headers = await river.locator('table thead th').allTextContents();
@@ -236,7 +236,7 @@ for (const theme of ['light', 'dark'] as const) for (const width of [1280, 360])
     await expect(page.locator('.quota-lines-path').first()).toBeVisible();
     await page.locator('[data-day-clock]').scrollIntoViewIfNeeded();
     await expect(page.locator('[data-day-clock] svg')).toBeVisible();
-    await page.locator('[data-flow-node="tool:claude"]').click();
+    await map(page).locator('[data-flow-node="tool:claude"]').click();
     await expect(dock(page)).toBeVisible();
     expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1)).toBe(true);
     // A dimmed mark steps back on purpose while an entity is pinned. Axe reads the page at rest and the dock on its own.
