@@ -35,8 +35,6 @@ import { SessionField, Sunburst } from './report/session-field';
 import { DayClock } from './report/day-clock';
 import { QuotaLines, ResetTrack } from './report/limit-charts';
 import { EntityDock, Find, type World } from './entity';
-import { Cockpit, type Followed } from './cockpit/cockpit';
-import { useCube } from './cockpit/cube';
 import { HighlightProvider, Segmented, TipRow, TipTitle, TooltipProvider, useTooltip } from './viz';
 
 type Props = { profiles: ProfileRecord[]; revision: number; onAccounts: () => void; onAccountAction?: (action: AccountAction) => void; connections?: LocalLogsView['connections']; busy?: boolean; active?: boolean; refreshingProfileIds?: string[]; refreshWaitSeconds?: Record<string, number>; expectedProfiles?: number; notices?: ReactNode; onDeviceUsage?: () => void };
@@ -322,18 +320,14 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   const [toolChoice, setToolChoice] = useState<LocalLogTool | null>(null);
   const savedTools = localView?.available ? localView.tools.map(t => t.tool) : [];
   const tool = toolChoice && savedTools.includes(toolChoice) ? toolChoice : null;
-  const [cube, cubePending] = useCube(active);
-  const [facts, setFacts] = useState<Followed>({ view: null, dated: null });
-  // The cockpit filters every number under it. Without a filter the page reads the saved view as before.
-  const usedView = facts.view ?? (localView && scopeView(localView, tool));
+  const usedView = localView && scopeView(localView, tool);
   const showUsed = !!localView && !(localView.available && localView.tools.length === 0 && localView.scopes.length < 2);
   const usedTotal = usedView?.available && usedView.tools.length > 0 ? usedView.tools.reduce((sum, t) => sum + BigInt(t.totalTokens), 0n) : null;
   const showSummary = activeProfiles.length > 0 || (!!localView?.available && localView.tools.length > 0);
   const showReport = showUsed && !!usedView?.available;
-  const showCockpit = !!cube && cube.view.tools.length > 0;
   // The report numbers only the sections that show, in the order of the spec table.
   const sections = ([
-    showCockpit && ['report-cockpit', 'Explore'], showSummary && ['report-summary', 'Summary'], showReport && ['report-map', 'Map'], activeProfiles.length > 0 && ['report-limits', 'Limits'], showUsed && usedView && ['report-daily', 'Daily'], showReport && ['report-river', 'Models'],
+    showSummary && ['report-summary', 'Summary'], showReport && ['report-map', 'Map'], activeProfiles.length > 0 && ['report-limits', 'Limits'], showUsed && usedView && ['report-daily', 'Daily'], showReport && ['report-river', 'Models'],
     showReport && ['report-token-types', 'Token types'], showReport && ['report-rhythm', 'Rhythm'], showReport && ['report-year', 'Year'],
     showReport && ['report-months', 'Months'], showReport && ['report-sessions', 'Sessions'], showReport && ['report-models', 'Index'], activeProfiles.length > 0 && ['report-activity', 'Account activity'],
   ].filter(Boolean) as [string, string][]).map(([id, name]) => ({ id, name }));
@@ -358,7 +352,6 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
         <LeaderboardRankAccess disabled={busy || !active} />
       </div>
     </ReportBar>
-    {showCockpit && cube && <section id="report-cockpit" className="report-cockpit" aria-labelledby="report-cockpit-heading" data-report-section="report-cockpit"><h2 id="report-cockpit-heading" className="sr-only">Explore</h2><Cockpit cube={cube} days={localDays} tool={tool} setTool={setToolChoice} onFollow={setFacts} profiles={activeProfiles} quotas={loadedQuotas} active={active} onAccounts={accountAction} /></section>}
     {showSummary && <section id="report-summary" className="report-section report-summary" aria-labelledby="report-summary-heading" data-report-section="report-summary" data-report-hero={showReport || undefined}>
       <h2 id="report-summary-heading" className="report-eyebrow"><span>{at('report-summary')}</span> — Summary</h2>
       <div className="report-hero">
@@ -389,7 +382,7 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
       {eyebrow('report-daily', 'report-daily-eyebrow')}<LocalUsed view={usedView} range={rangeName} onOpen={onDeviceUsage} />
     </section>}
     {showReport && usedView && <>
-      {reportSection('report-river', 'Models over time', <ModelRiver view={facts.dated ?? usedView} active={active} wait={cubePending || (!!cube && cube.loaded < cube.wanted && !cube.failed)} />)}
+      {reportSection('report-river', 'Models over time', <ModelRiver view={usedView} active={active} />)}
       {reportSection('report-token-types', 'Tokens by type', <TokenTypes view={usedView} />)}
       {reportSection('report-rhythm', 'Tokens by weekday', <div className="explore-pair"><Rhythm view={usedView} active={active} days={localDays} tool={tool} /><DayClock active={active} tool={tool} /></div>)}
       {reportSection('report-year', 'The last year', <YearHeatmap active={active} tool={tool} />)}

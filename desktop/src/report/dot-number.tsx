@@ -80,11 +80,3 @@ export function DotNumber({ value, view, label }: { value: bigint | null; view: 
     <p className="dot-number-label">{label}</p>
   </div>;
 }
-
-/** Any short number as dots. The columns take the tints in proportion to their weights. */
-export function DotText({ text, shares }: { text: string; shares: { tint: number; weight: bigint }[] }) {
-  const { out, columns } = pixels(text);
-  const tints: (number | undefined)[] = [];
-  apportion(shares.map(s => s.weight), columns).forEach((count, i) => { for (let k = 0; k < count; k++) tints.push(shares[i]!.tint); });
-  return <svg className="dot-number-svg" viewBox={`0 0 ${columns * CELL} ${7 * CELL}`} preserveAspectRatio="xMinYMid meet" aria-hidden="true">{out.map(pixel => <rect key={`${pixel.x}:${pixel.y}`} x={pixel.x * CELL + 2} y={pixel.y * CELL + 2} width={CELL - 4} height={CELL - 4} rx={4} className={pixel.on ? 'dot-number-lit' : 'dot-number-off'} data-tint={pixel.on ? tints[pixel.x] : undefined} />)}</svg>;
-}

@@ -281,6 +281,3 @@ h2.report-eyebrow { font-size: .75rem; letter-spacing: .08em; }
 @media (prefers-reduced-motion: reduce) {
   .overview-card[data-out-of-scope] { transition: none; }
 }
-
-/* The cockpit sits right under the bar, at full width. */
-.overview-dashboard:has(> .report-cockpit) { gap: .75rem; } .report-cockpit { margin-top: 0; scroll-margin-top: calc(var(--report-bar-height, 3rem) + .25rem); } .report-cockpit + .report-section { padding-top: 1rem; border-top: 0; }

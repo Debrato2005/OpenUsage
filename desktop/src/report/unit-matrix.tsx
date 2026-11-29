@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { LocalUsageView } from '../contracts';
 import { useOpenDetail } from '../detail-panel';
 import { localLogToolNames, localLogToolTints, type LocalLogTool } from '../local-tools';
@@ -112,10 +112,9 @@ function settle(listed: Group[], mode: Mode, toolSquares: Map<LocalLogTool, numb
 function useWidth() {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
-  useLayoutEffect(() => {
+  useEffect(() => {
     const node = ref.current;
     if (!node) return;
-    if (node.clientWidth > 0) setWidth(node.clientWidth);
     const observer = new ResizeObserver(entries => { const next = Math.round(entries[0]!.contentRect.width); if (next > 0) setWidth(next); });
     observer.observe(node);
     return () => observer.disconnect();

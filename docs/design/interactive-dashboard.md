@@ -48,31 +48,9 @@ Motion makes a change easy to follow. Big numbers count to their new value in 45
 
 The tooltip is a copy of data that the page already gives in a detail panel, an accessible name or a screen-reader table. It is never the only place for a value.
 
-## Explore
+## Rejected on November 29, 2026
 
-On November 29, 2026 the owner saw three builds. They called the ontology build sparse, and the eighteen linked panels that followed too cluttered and childish. The Overview now starts with one calm page. The report stays under it and follows the same filter, so no chart left the product.
-
-**Layout.** Eight numbers, one large chart, the year strip, three lists, and one view at a time. Panels, the moving tape, levels, badges, rarity, the podium, the duel, confetti and the rough comparisons are gone.
-
-**Crossfilter.** One filter holds the days, the weekday, the tool, the model and the project. A drag on the strip, or a click on a column, a row, a tile or a cell, changes it. Every chart and the report answer. A list leaves out its own dimension, so it still shows what else is there. Escape resets.
-
-**The cube.** The page reads each saved day of the year from Rust one time, and each saved week of hours one time. `cube.ts` filters these exact facts. No Rust code changed. A day that is not read yet keeps its exact saved total, and its models, types and projects are unknown, not zero.
-
-**Not split.** The logs do not cross models with projects, types or sessions. A chart that cannot follow a filter follows the tool and carries the mark Not split.
-
-**Colour.** Colour belongs to data only. Warm colours belong to the first tool and cool colours to the second. The three largest models of each tool have a colour, and the others share a neutral one. On November 29, 2026 the dataviz checker passed all six colours in both themes, on every pair, with no warning. The surfaces were the page colours. The worst pair for colour vision is 8.9 in both themes. The worst tritan pair is 8.6 in dark and 6.9 in light, and the checker does not gate on tritan. Hours, Year, Token types and Sizes use one neutral ramp.
-
-| Part | What it does |
-|---|---|
-| Numbers | Tokens, value, sessions, active days, top model, cache reads, busiest day and streak. Each one opens its detail panel |
-| Chart | Tokens per day by model, or per week above 92 days. A column sets its days |
-| Strip | The year. Drag, move or resize the window, or play it through the year |
-| Models | Ranked. A row is a filter |
-| Leaderboard | Your days, weeks, months and sessions by size. Everyone opens the self-reported rank, and it contacts the service only after its own button |
-| Left | The limit windows of every account |
-| Views | Map, Projects, Sessions, Hours, Token types, Year, Month pace and Sizes, one at a time |
-
-Month pace compares the same day of each month. It predicts nothing.
+The owner prefers the ontology build of commit `396231d`, and the Overview uses it. They rejected two builds that replaced it. The eighteen linked panels (`568ef03`, `710b20a`) were too cluttered and childish. The calm linked page (`22d9821`) had no taste. Git history keeps both. The next design starts as a mockup that the owner chooses.
 
 ## Overview as a report
 
@@ -80,21 +58,20 @@ On November 23, 2026 the owner rejected the first build as too simple and asked 
 
 | No. | Section | Content | Reference |
 |---|---|---|---|
-| 01 | Explore | The linked page above. | Crossfilter, tokenmaxxing, Folio |
-| 02 | Summary | A giant dot-matrix number of tokens, coloured by tool share. Eight stat cells: Tokens used, Estimated value, Top model, Active days, Longest streak, Busiest day, Cache reads and Least left now. A unit matrix of tokens that regroups by All, Tool, Model, Project and Weekday. | Folio hero, tokenmaxxing profile, Awwwards dot numerals |
-| 03 | Map | Accounts with rings of what is left, the tool that each account gates, and ribbons from each tool to its models, projects, token types or weekdays. The ribbons morph between groupings. | New |
-| 04 | Limits | The account cards with all their stats. Next resets on one time track. Left over time, from saved readings, on request. | Folio 100% bars |
-| 05 | Daily | Tool cards, the share bar and the daily chart. Legend chips turn a tool off. Tokens and Share modes. A ranked legend with percentages. | tokenmaxxing daily bars |
-| 06 | Models | Models over time in tokens or estimated value, as Bars, Share, River, or a Race with a replay. A ranked legend. | tokenmaxxing models, Folio columns |
-| 07 | Token types | A 10 by 10 waffle of input, output, cache write, cache read and reasoning tokens, for all tools or one tool. Colour is the tool, the fill pattern is the type. | Folio waffle |
-| 08 | Rhythm | Average tokens per weekday, stacked by tool. A 24-hour clock of the last seven days. For 7 days, a weekday by hour heatmap. | tokenmaxxing most active time |
-| 09 | Year | A 365-day calendar heatmap with a threshold slider. | tokenmaxxing heatmap, Folio heatmap slider |
-| 10 | Months | Tokens per month for 12 months, stacked by tool, with a total on each column. | tokenmaxxing monthly bars |
-| 11 | Sessions | Each session by end time and tokens, duration or estimated value, with a floor slider. The sessions of one project join into a line. A zoomable sunburst of tools, projects and sessions. | Folio scatter |
-| 12 | Index | Sortable Models, Projects and Sessions tables with inline bars and shares. | Folio sortable table |
-| 13 | Account activity | The provider totals, the account chips and the account charts, as before. | |
+| 01 | Summary | A giant dot-matrix number of tokens, coloured by tool share. Eight stat cells: Tokens used, Estimated value, Top model, Active days, Longest streak, Busiest day, Cache reads and Least left now. A unit matrix of tokens that regroups by All, Tool, Model, Project and Weekday. | Folio hero, tokenmaxxing profile, Awwwards dot numerals |
+| 02 | Map | Accounts with rings of what is left, the tool that each account gates, and ribbons from each tool to its models, projects, token types or weekdays. The ribbons morph between groupings. | New |
+| 03 | Limits | The account cards with all their stats. Next resets on one time track. Left over time, from saved readings, on request. | Folio 100% bars |
+| 04 | Daily | Tool cards, the share bar and the daily chart. Legend chips turn a tool off. Tokens and Share modes. A ranked legend with percentages. | tokenmaxxing daily bars |
+| 05 | Models | Models over time in tokens or estimated value, as Bars, Share, River, or a Race with a replay. A ranked legend. | tokenmaxxing models, Folio columns |
+| 06 | Token types | A 10 by 10 waffle of input, output, cache write, cache read and reasoning tokens, for all tools or one tool. Colour is the tool, the fill pattern is the type. | Folio waffle |
+| 07 | Rhythm | Average tokens per weekday, stacked by tool. A 24-hour clock of the last seven days. For 7 days, a weekday by hour heatmap. | tokenmaxxing most active time |
+| 08 | Year | A 365-day calendar heatmap with a threshold slider. | tokenmaxxing heatmap, Folio heatmap slider |
+| 09 | Months | Tokens per month for 12 months, stacked by tool, with a total on each column. | tokenmaxxing monthly bars |
+| 10 | Sessions | Each session by end time and tokens, duration or estimated value, with a floor slider. The sessions of one project join into a line. A zoomable sunburst of tools, projects and sessions. | Folio scatter |
+| 11 | Index | Sortable Models, Projects and Sessions tables with inline bars and shares. | Folio sortable table |
+| 12 | Account activity | The provider totals, the account chips and the account charts, as before. | |
 
-**Models over time.** Rust gives exact models for any range, so the chart reads each slice from Rust: days up to a month, weeks up to a quarter, then months. It uses the days that the cube already holds, so no day is read two times. Without the cube it starts when the chart comes near the viewport and reads three slices at a time.
+**Models over time.** Rust gives exact models for any range, so the chart reads each slice from Rust: days up to a month, weeks up to a quarter, then months. It starts when the chart comes near the viewport, reads three slices at a time, and keeps a slice while the saved total of its days stays the same.
 
 **Missing is not zero.** A day with no saved usage is a gap. A session with no start has no duration and is counted beside the chart. A tool that reports no hours shows Not available on the clock. A long silence breaks the quota line.
 
@@ -102,7 +79,7 @@ On November 23, 2026 the owner rejected the first build as too simple and asked 
 
 **Unit matrix.** One square is a fixed number of tokens: 1, 2 or 5 times a power of ten, so that there are at most 400 squares. Each tool gets its squares once. Each grouping then shares the squares of a tool among the groups of that tool, so a square keeps its identity and can fly to its new place. A label above each group gives its name, its tokens and its share.
 
-Usage, This device, reuses the map and sections 05 to 12 with its own date range, and it has the dock.
+Usage, This device, reuses the map and sections 04 to 11 with its own date range, and it has the dock.
 
 ## Phases
 
@@ -111,6 +88,5 @@ Usage, This device, reuses the map and sections 05 to 12 with its own date range
 | 1 | Interaction kit, header controls, stat strip, interactive daily chart, share bar and waffle | Built on November 23, 2026 |
 | 1b | The report: sections 01 to 09 above, and the same sections on Usage, This device | Built on November 23, 2026 |
 | 1c | The ontology as the interface: pins, the dock, Find, the map, models over time, sessions, the sunburst, the clock, the reset track and left over time | Built on November 29, 2026 |
-| 1d | Explore, one calm linked page | Built on November 29, 2026 |
 | 2 | Usage, Provider: the account explorer with the same kit | Planned |
 | 3 | Settings and dialogs: the same segmented controls and hairline sections, keyboard shortcuts | Planned |

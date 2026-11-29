@@ -43,22 +43,21 @@ export function Rings({ windows, size = 44 }: { windows: SavedQuotaWindow[]; siz
 const NODE = 12, GAP = 12, MIN = 18;
 // Heights share the space by tokens, and a small node keeps enough height for its label.
 function stack(weights: bigint[], height: number) {
-  const tight = weights.length * (MIN + GAP) > height, MIN_ = tight ? 12 : MIN, GAP_ = tight ? 6 : GAP;
   const total = weights.reduce((sum, w) => sum + w, 0n);
-  const room = Math.max(weights.length * MIN_, height - GAP_ * Math.max(0, weights.length - 1));
-  const free = room - weights.length * MIN_;
+  const room = Math.max(weights.length * MIN, height - GAP * Math.max(0, weights.length - 1));
+  const free = room - weights.length * MIN;
   let top = 0;
-  return weights.map(w => { const h = MIN_ + (total > 0n ? Number(w * 100_000n / total) / 100_000 : 0) * free, y = top; top += h + GAP_; return [y, h] as const; });
+  return weights.map(w => { const h = MIN + (total > 0n ? Number(w * 100_000n / total) / 100_000 : 0) * free, y = top; top += h + GAP; return [y, h] as const; });
 }
 
-type Props = { view: LocalUsageView; profiles?: ProfileRecord[]; quotas?: Record<string, SavedProfileQuota | null | undefined>; dense?: number; slots?: Map<string, number>; start?: Side };
+type Props = { view: LocalUsageView; profiles?: ProfileRecord[]; quotas?: Record<string, SavedProfileQuota | null | undefined> };
 /** The ontology as one picture: an account gates a tool, and the tokens of the tool flow to what they were. */
 export function FlowMap(props: Props) {
   return props.view.tools.some(t => BigInt(t.totalTokens) > 0n) ? <Field {...props} /> : null;
 }
 
-function Field({ view, profiles = [], quotas = {}, dense, slots, start = 'model' }: Props) {
-  const [side, setSide] = useState<Side>(start);
+function Field({ view, profiles = [], quotas = {} }: Props) {
+  const [side, setSide] = useState<Side>('model');
   const [frame, measured] = useWidth<HTMLDivElement>(960);
   const { focus, setFocus } = useHighlight();
   const { pin, toggle } = usePin();
@@ -69,13 +68,9 @@ function Field({ view, profiles = [], quotas = {}, dense, slots, start = 'model'
   const groups = (side === 'type' ? typeGroups(view) : groupsOf(view, side)).filter(group => tokensOf(group) > 0n);
   const gate = gatedTool(view);
   const accounts = profiles.filter(profile => !profile.archived);
-  // Models without a colour of their own share the neutral one.
-  const slotOf = (key: string) => slots && side === 'model' ? slots.get(key) ?? 'other' : undefined;
   const narrow = measured < 620;
   const accountWidth = accounts.length === 0 || narrow ? 0 : Math.min(230, measured * .24);
-  // In the cockpit the map fits its panel. Elsewhere it takes the height that its rows need.
-  const row = dense ? 60 : 86, card = dense ? 46 : 72;
-  const height = dense ? Math.max(dense, groups.length * (dense < 240 ? 23 : 32), accountWidth ? accounts.length * row : 0) : Math.max(380, groups.length * 48, accountWidth ? accounts.length * 84 : 0);
+  const height = Math.max(380, groups.length * 48, accountWidth ? accounts.length * 84 : 0);
   const toolX = accountWidth ? accountWidth + measured * .11 : 0;
   const labelWidth = Math.min(250, measured * (narrow ? .42 : .25));
   const groupX = measured - labelWidth - NODE;
@@ -114,10 +109,10 @@ function Field({ view, profiles = [], quotas = {}, dense, slots, start = 'model'
   };
   const gateSpot = gate ? spot(`t:${gate}`) : null;
   // The accounts stand beside the tool that they gate, and stay inside the picture.
-  const block = accounts.length * card + (accounts.length - 1) * (row - card), middle = gateSpot ? gateSpot[0]! + gateSpot[1]! / 2 : height / 2;
-  const accountY = (index: number) => Math.max(0, Math.min(height - block, middle - block / 2)) + index * row;
+  const block = accounts.length * 72 + (accounts.length - 1) * 14, middle = gateSpot ? gateSpot[0]! + gateSpot[1]! / 2 : height / 2;
+  const accountY = (index: number) => Math.max(0, Math.min(height - block, middle - block / 2)) + index * 86;
 
-  return <section className="explore-card flow-map" aria-labelledby={heading} data-flow-map={dense ? undefined : side} data-flow-dense={dense ? side : undefined}>
+  return <section className="explore-card flow-map" aria-labelledby={heading} data-flow-map={side}>
     <div className="charts-chart-head"><h3 id={heading}>Tool to {sideNames[side].toLowerCase()}</h3><Segmented label="Map by" value={side} options={sides} onChange={value => { clear(); setSide(value); }} /></div>
     <div className="flow-map-columns" aria-hidden="true">
       {accountWidth > 0 && <span style={{ left: 0 }}>Account</span>}<span style={{ left: toolX }}>Tool</span><span style={{ left: groupX }}>{sideNames[side]}</span>
@@ -127,17 +122,17 @@ function Field({ view, profiles = [], quotas = {}, dense, slots, start = 'model'
         <defs><clipPath id={clip}><rect width={measured} height={height} /></clipPath></defs>
         <g clipPath={`url(#${clip})`}>
           {accountWidth > 0 && gateSpot && accounts.map((profile, index) => {
-            const y = accountY(index) + card / 2, to = gateSpot[0]! + gateSpot[1]! * (index + 1) / (accounts.length + 1), mid = (accountWidth + toolX) / 2, key = accountKey(gate, profile.id);
+            const y = accountY(index) + 36, to = gateSpot[0]! + gateSpot[1]! * (index + 1) / (accounts.length + 1), mid = (accountWidth + toolX) / 2, key = accountKey(gate, profile.id);
             return <path key={profile.id} className="flow-map-gate viz-dimmable" data-on={focus !== null && (focus === key || focus.startsWith(`window${key.slice(7)}:`)) || undefined} data-dim={relates(focus, key, gate) ? undefined : ''} data-tint={localLogToolTints[gate!]} d={`M${accountWidth + 4},${y}C${mid},${y} ${mid},${to} ${toolX - 5},${to}`} />;
           })}
           {ribbons.map(r => {
             const on = focus !== null && relates(focus, r.group.key, r.tool) && relates(focus, `tool:${r.tool}`, r.tool);
-            return <path key={`${r.tool}:${r.j}`} d={path(spot(`r:${r.tool}:${r.j}`))} className="flow-map-ribbon" data-tint={slots && side === 'model' ? undefined : localLogToolTints[r.tool]} data-model-slot={slotOf(r.group.key)} data-on={on || undefined} data-dim={focus === null || on ? undefined : ''} data-flow-ribbon={`${r.tool}>${r.group.key}`}
+            return <path key={`${r.tool}:${r.j}`} d={path(spot(`r:${r.tool}:${r.j}`))} className="flow-map-ribbon" data-tint={localLogToolTints[r.tool]} data-on={on || undefined} data-dim={focus === null || on ? undefined : ''} data-flow-ribbon={`${r.tool}>${r.group.key}`}
               onMouseMove={event => { setFocus(r.group.key); tip.show(tipFor(<>{localLogToolNames[r.tool]} → <bdi>{r.group.name}</bdi></>, [[r.tool, r.tokens]]), { x: event.clientX, y: event.clientY }); }} onMouseLeave={clear} onClick={() => { if (!isOther(r.group)) toggle(r.group.key); }} />;
           })}
           {tools.map(tool => { const [y, h] = spot(`t:${tool.tool}`); return <rect key={tool.tool} x={toolX} y={y} width={NODE} height={Math.max(0, h!)} className="flow-map-node viz-dimmable" data-tint={localLogToolTints[tool.tool]} data-dim={relates(focus, `tool:${tool.tool}`, tool.tool) ? undefined : ''} />; })}
           {groups.map((group, j) => { const [y, h] = spot(`g:${j}`); let top = y!; const sum = tokensOf(group);
-            return <g key={j} className="viz-dimmable" data-dim={relates(focus, group.key, group.tool) ? undefined : ''}>{[...group.parts].map(([tool, tokens]) => { const part = h! * Number(tokens * 100_000n / sum) / 100_000, at = top; top += part; return <rect key={tool} x={groupX} y={at} width={NODE} height={Math.max(0, part)} className="flow-map-node" data-tint={slots && side === 'model' ? undefined : localLogToolTints[tool]} data-model-slot={slotOf(group.key)} />; })}</g>; })}
+            return <g key={j} className="viz-dimmable" data-dim={relates(focus, group.key, group.tool) ? undefined : ''}>{[...group.parts].map(([tool, tokens]) => { const part = h! * Number(tokens * 100_000n / sum) / 100_000, at = top; top += part; return <rect key={tool} x={groupX} y={at} width={NODE} height={Math.max(0, part)} className="flow-map-node" data-tint={localLogToolTints[tool]} />; })}</g>; })}
         </g>
       </svg>
       {accountWidth > 0 && accounts.map((profile, index) => {

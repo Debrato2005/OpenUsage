@@ -2,7 +2,6 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEv
 import { Button } from '../components/ui/button';
 import { invoke, type LocalUsageView } from '../contracts';
 import { Mark, useOpenDetail } from '../detail-panel';
-import { modelsFrom } from '../cockpit/cube';
 import { dollars, monthDay, useWidth } from '../local-usage';
 import { localLogToolNames, localLogToolTints, type LocalLogTool } from '../local-tools';
 import { compactCount } from '../overview-charts';
@@ -38,19 +37,19 @@ export function slicesOf(view: LocalUsageView): { start: string; end: string }[]
 
 // Rust gives the models of any range. Each slice is one exact read, kept while the saved total of its days is the same.
 const cache = new Map<string, ModelRow[]>();
-export function useModelSeries(view: LocalUsageView, active: boolean, wait = false) {
+export function useModelSeries(view: LocalUsageView, active: boolean) {
   const [, render] = useState(0);
   const [failed, setFailed] = useState(false);
   const slices: (Slice & { key: string })[] = slicesOf(view).map(slice => {
     const buckets = view.buckets.filter(b => b.startDate >= slice.start && b.startDate <= slice.end);
     const total = buckets.reduce((sum, b) => sum + BigInt(b.totalTokens), 0n), key = `${slice.start}:${slice.end}:${view.tools.map(t => t.tool).join()}:${total}`;
-    return { ...slice, key, saved: buckets.length > 0, total, models: buckets.length ? cache.get(key) ?? modelsFrom([...new Set(buckets.map(b => b.startDate))].map(date => ({ date, total: buckets.filter(b => b.startDate === date).reduce((sum, b) => sum + BigInt(b.totalTokens), 0n) }))) : [] };
+    return { ...slice, key, saved: buckets.length > 0, total, models: buckets.length ? cache.get(key) ?? null : [] };
   });
   const wanted = slices.filter(slice => slice.models === null).map(slice => slice.key).join('|');
   const [attempt, setAttempt] = useState(0);
   useEffect(() => { if (!failed || !active) return; const timer = window.setTimeout(() => setAttempt(n => n + 1), 15_000); return () => window.clearTimeout(timer); }, [failed, active, attempt]);
   useEffect(() => {
-    if (!active || !wanted || wait) return;
+    if (!active || !wanted) return;
     let current = true;
     const queue = slices.filter(slice => slice.models === null), tools = new Set(view.tools.map(t => t.tool));
     setFailed(false);
@@ -67,9 +66,7 @@ export function useModelSeries(view: LocalUsageView, active: boolean, wait = fal
     };
     void Promise.all([work(), work(), work()]);
     return () => { current = false; };
-  }, [active, wanted, attempt, wait]);
-  const own = new Set(view.tools.map(t => t.tool));
-  for (const slice of slices) if (slice.models?.some(m => !own.has(m.tool))) slice.models = slice.models.filter(m => own.has(m.tool));
+  }, [active, wanted, attempt]);
   return { slices: slices as Slice[], failed, ready: slices.every(slice => slice.models !== null) };
 }
 
@@ -112,9 +109,9 @@ function smooth(points: [number, number][]) {
 }
 
 /** Models over time. One set of exact reads feeds four pictures. */
-export function ModelRiver({ view, active, wait = false }: { view: LocalUsageView; active: boolean; wait?: boolean }) {
+export function ModelRiver({ view, active }: { view: LocalUsageView; active: boolean }) {
   const [card, seen] = useInView<HTMLElement>();
-  const { slices, failed, ready } = useModelSeries(view, active && seen, wait);
+  const { slices, failed, ready } = useModelSeries(view, active && seen);
   const [mode, setMode] = useState<Mode>('bars');
   const [metric, setMetric] = useState<'tokens' | 'value'>('tokens');
   const series = seriesOf(slices, metric);
