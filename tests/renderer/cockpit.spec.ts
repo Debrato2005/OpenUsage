@@ -183,13 +183,18 @@ test('a panel enlarges over the grid, and Escape shrinks it', async ({ page }) =
   await expect(panel(page, 'ghost')).not.toHaveAttribute('data-expanded', 'true');
 });
 
-test('every panel fits its cell at the default window', async ({ page }) => {
-  await open(page, { width: 1280 });
+for (const width of [1538, 1280, 695]) test(`every panel fits its cell at ${width} pixels`, async ({ page }) => {
+  await open(page, { width });
   expect(await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.ck-panel')].filter(p => p.scrollHeight > p.clientHeight + 2 || p.scrollWidth > p.clientWidth + 2).map(p => p.dataset.cockpitPanel))).toEqual([]);
   expect(await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.ck-tiles b')].filter(b => b.scrollHeight > b.clientHeight + 4).map(b => b.textContent))).toEqual([]);
+  // A title row never cuts the start of a number.
+  expect(await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.ck-aside')].filter(a => [...a.children].some(c => c.getBoundingClientRect().width > 0 && c.getBoundingClientRect().left < a.getBoundingClientRect().left - 1)).map(a => a.closest<HTMLElement>('.ck-panel')!.dataset.cockpitPanel))).toEqual([]);
+  // A half tile still shows at least eight panels on its first screen, and a full window at least nine.
+  await page.setViewportSize({ width, height: 958 });
+  expect(await page.evaluate(() => [...document.querySelectorAll('.ck-panel')].filter(p => { const r = p.getBoundingClientRect(); return r.top + Math.min(60, r.height / 2) < innerHeight; }).length)).toBeGreaterThanOrEqual(width < 1000 ? 8 : 9);
 });
 
-for (const theme of ['light', 'dark'] as const) for (const width of [1538, 360]) {
+for (const theme of ['light', 'dark'] as const) for (const width of [1538, 695, 360]) {
   test(`the cockpit has no accessibility violations or page scroll in ${theme} at ${width}`, async ({ page }) => {
     await open(page, { theme, width });
     expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1)).toBe(true);

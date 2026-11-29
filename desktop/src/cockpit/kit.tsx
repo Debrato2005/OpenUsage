@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { localLogToolTints, type LocalLogTool } from '../local-tools';
 import { Mark } from '../detail-panel';
 import { prefersReducedMotion } from '../viz';
@@ -26,8 +26,9 @@ export const ink = (cube: Cube, key: string | null, tool: LocalLogTool | null) =
 export function useBox<T extends HTMLElement>() {
   const [node, ref] = useState<T | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!node) return;
+    setSize({ w: node.clientWidth, h: node.clientHeight });
     const observer = new ResizeObserver(entries => { const r = entries[0]!.contentRect; setSize({ w: Math.round(r.width), h: Math.round(r.height) }); });
     observer.observe(node);
     return () => observer.disconnect();

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Button } from './components/ui/button';
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from './components/ui/select';
 import { invoke, type LocalSavedScope, type LocalToolTotals, type LocalUsageDays, type LocalUsagePeriod, type LocalUsageRange, type LocalUsageView } from './contracts';
@@ -114,8 +114,10 @@ export function useWidth<T extends HTMLElement = HTMLElement>(fallback: number) 
   // A state ref, so a chart that shows later, after its data loads, is measured too.
   const [node, ref] = useState<T | null>(null);
   const [width, setWidth] = useState(fallback);
-  useEffect(() => {
+  // The first measure runs before the paint, so a chart never shows at a guessed width.
+  useLayoutEffect(() => {
     if (!node) return;
+    if (node.clientWidth > 0) setWidth(node.clientWidth);
     const observer = new ResizeObserver(entries => { const next = Math.round(entries[0]!.contentRect.width); if (next > 0) setWidth(next); });
     observer.observe(node);
     return () => observer.disconnect();

@@ -43,11 +43,12 @@ export function Rings({ windows, size = 44 }: { windows: SavedQuotaWindow[]; siz
 const NODE = 12, GAP = 12, MIN = 18;
 // Heights share the space by tokens, and a small node keeps enough height for its label.
 function stack(weights: bigint[], height: number) {
+  const tight = weights.length * (MIN + GAP) > height, MIN_ = tight ? 12 : MIN, GAP_ = tight ? 6 : GAP;
   const total = weights.reduce((sum, w) => sum + w, 0n);
-  const room = Math.max(weights.length * MIN, height - GAP * Math.max(0, weights.length - 1));
-  const free = room - weights.length * MIN;
+  const room = Math.max(weights.length * MIN_, height - GAP_ * Math.max(0, weights.length - 1));
+  const free = room - weights.length * MIN_;
   let top = 0;
-  return weights.map(w => { const h = MIN + (total > 0n ? Number(w * 100_000n / total) / 100_000 : 0) * free, y = top; top += h + GAP; return [y, h] as const; });
+  return weights.map(w => { const h = MIN_ + (total > 0n ? Number(w * 100_000n / total) / 100_000 : 0) * free, y = top; top += h + GAP_; return [y, h] as const; });
 }
 
 type Props = { view: LocalUsageView; profiles?: ProfileRecord[]; quotas?: Record<string, SavedProfileQuota | null | undefined>; dense?: number; slots?: Map<string, number>; start?: Side };
@@ -72,7 +73,7 @@ function Field({ view, profiles = [], quotas = {}, dense, slots, start = 'model'
   const accountWidth = accounts.length === 0 || narrow ? 0 : Math.min(230, measured * .24);
   // In the cockpit the map fits its panel. Elsewhere it takes the height that its rows need.
   const row = dense ? 60 : 86, card = dense ? 46 : 72;
-  const height = dense ? Math.max(dense, groups.length * 32, accountWidth ? accounts.length * row : 0) : Math.max(380, groups.length * 48, accountWidth ? accounts.length * 84 : 0);
+  const height = dense ? Math.max(dense, groups.length * (dense < 240 ? 23 : 32), accountWidth ? accounts.length * row : 0) : Math.max(380, groups.length * 48, accountWidth ? accounts.length * 84 : 0);
   const toolX = accountWidth ? accountWidth + measured * .11 : 0;
   const labelWidth = Math.min(250, measured * (narrow ? .42 : .25));
   const groupX = measured - labelWidth - NODE;

@@ -20,5 +20,5 @@
 /* A wide page needs one row. The pager already shows the current section. */
 @container (min-width: 1240px) { .report-bar { grid-template-columns: auto auto minmax(0, 1fr); grid-template-areas: 'pager scope actions'; } .report-bar-current { display: none; } .report-pager-number { width: 1.625rem; } }
 /* Narrower pages put the pager on its own row. */
-@container (max-width: 900px) { .report-bar { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'current actions' 'pager pager' 'scope scope'; } }
+@container (max-width: 900px) { .report-bar { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'pager actions' 'scope scope'; } .report-bar-current, .report-bar .overview-fixture-label { display: none; } .report-pager-number { width: 1.5rem; height: 1.5rem; } }
 @container (max-width: 560px) { .report-bar { position: static; grid-template-columns: minmax(0, 1fr); grid-template-areas: 'actions' 'scope' 'pager'; } .report-bar-current { display: none; } .report-bar-controls > .overview-header-actions { justify-content: flex-start; } }

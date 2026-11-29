@@ -180,3 +180,4 @@
 }
 /* The Overview starts with its data. Its heading stays for assistive technology. */
 main:has(> [data-workspace-view='overview']:not([hidden])) > .page-heading { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 760px) { .app-shell:not(.onboarding-shell):has([data-workspace-view='overview']:not([hidden])) .workspace-header { padding-block: 2px; } .workspace > main:has(> [data-workspace-view='overview']:not([hidden])) { padding: 0 .5rem 2rem; } }
