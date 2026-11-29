@@ -333,7 +333,7 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   const showCockpit = !!cube && cube.view.tools.length > 0;
   // The report numbers only the sections that show, in the order of the spec table.
   const sections = ([
-    showCockpit && ['report-cockpit', 'Cockpit'], showSummary && ['report-summary', 'Summary'], showReport && ['report-map', 'Map'], activeProfiles.length > 0 && ['report-limits', 'Limits'], showUsed && usedView && ['report-daily', 'Daily'], showReport && ['report-river', 'Models'],
+    showCockpit && ['report-cockpit', 'Explore'], showSummary && ['report-summary', 'Summary'], showReport && ['report-map', 'Map'], activeProfiles.length > 0 && ['report-limits', 'Limits'], showUsed && usedView && ['report-daily', 'Daily'], showReport && ['report-river', 'Models'],
     showReport && ['report-token-types', 'Token types'], showReport && ['report-rhythm', 'Rhythm'], showReport && ['report-year', 'Year'],
     showReport && ['report-months', 'Months'], showReport && ['report-sessions', 'Sessions'], showReport && ['report-models', 'Index'], activeProfiles.length > 0 && ['report-activity', 'Account activity'],
   ].filter(Boolean) as [string, string][]).map(([id, name]) => ({ id, name }));
@@ -358,7 +358,7 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
         <LeaderboardRankAccess disabled={busy || !active} />
       </div>
     </ReportBar>
-    {showCockpit && cube && <section id="report-cockpit" className="report-cockpit" aria-labelledby="report-cockpit-heading" data-report-section="report-cockpit"><h2 id="report-cockpit-heading" className="sr-only">Cockpit</h2><Cockpit cube={cube} days={localDays} tool={tool} setTool={setToolChoice} onFollow={setFacts} profiles={activeProfiles} quotas={loadedQuotas} active={active} onAccounts={accountAction} /></section>}
+    {showCockpit && cube && <section id="report-cockpit" className="report-cockpit" aria-labelledby="report-cockpit-heading" data-report-section="report-cockpit"><h2 id="report-cockpit-heading" className="sr-only">Explore</h2><Cockpit cube={cube} days={localDays} tool={tool} setTool={setToolChoice} onFollow={setFacts} profiles={activeProfiles} quotas={loadedQuotas} active={active} onAccounts={accountAction} /></section>}
     {showSummary && <section id="report-summary" className="report-section report-summary" aria-labelledby="report-summary-heading" data-report-section="report-summary" data-report-hero={showReport || undefined}>
       <h2 id="report-summary-heading" className="report-eyebrow"><span>{at('report-summary')}</span> — Summary</h2>
       <div className="report-hero">

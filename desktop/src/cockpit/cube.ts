@@ -87,12 +87,12 @@ export function useCube(active: boolean): [Cube | null, boolean] {
   return [cube, view === null && !missed];
 }
 
-/** Warm model colours belong to the first tool and cool ones to the second. The four largest models of a tool have a colour. */
+/** Warm model colours belong to the first tool and cool ones to the second. The three largest models of a tool have a colour. */
 function slotsOf(view: LocalUsageView) {
   const slots = new Map<string, number>();
   allTools.slice(0, 2).forEach((tool, family) => {
-    const top = view.models.filter(m => m.tool === tool && m.totalTokens !== null).sort((a, b) => BigInt(b.totalTokens!) > BigInt(a.totalTokens!) ? 1 : -1).slice(0, 4);
-    top.map(m => `model:${m.tool}:${m.model}`).sort().forEach((key, index) => slots.set(key, family * 4 + index));
+    const top = view.models.filter(m => m.tool === tool && m.totalTokens !== null).sort((a, b) => BigInt(b.totalTokens!) > BigInt(a.totalTokens!) ? 1 : -1).slice(0, 3);
+    top.map(m => `model:${m.tool}:${m.model}`).sort().forEach((key, index) => slots.set(key, family * 3 + index));
   });
   return slots;
 }

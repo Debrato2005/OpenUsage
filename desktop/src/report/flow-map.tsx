@@ -69,6 +69,8 @@ function Field({ view, profiles = [], quotas = {}, dense, slots, start = 'model'
   const groups = (side === 'type' ? typeGroups(view) : groupsOf(view, side)).filter(group => tokensOf(group) > 0n);
   const gate = gatedTool(view);
   const accounts = profiles.filter(profile => !profile.archived);
+  // Models without a colour of their own share the neutral one.
+  const slotOf = (key: string) => slots && side === 'model' ? slots.get(key) ?? 'other' : undefined;
   const narrow = measured < 620;
   const accountWidth = accounts.length === 0 || narrow ? 0 : Math.min(230, measured * .24);
   // In the cockpit the map fits its panel. Elsewhere it takes the height that its rows need.
@@ -130,12 +132,12 @@ function Field({ view, profiles = [], quotas = {}, dense, slots, start = 'model'
           })}
           {ribbons.map(r => {
             const on = focus !== null && relates(focus, r.group.key, r.tool) && relates(focus, `tool:${r.tool}`, r.tool);
-            return <path key={`${r.tool}:${r.j}`} d={path(spot(`r:${r.tool}:${r.j}`))} className="flow-map-ribbon" data-tint={slots?.has(r.group.key) ? undefined : localLogToolTints[r.tool]} data-model-slot={slots?.get(r.group.key)} data-on={on || undefined} data-dim={focus === null || on ? undefined : ''} data-flow-ribbon={`${r.tool}>${r.group.key}`}
+            return <path key={`${r.tool}:${r.j}`} d={path(spot(`r:${r.tool}:${r.j}`))} className="flow-map-ribbon" data-tint={slots && side === 'model' ? undefined : localLogToolTints[r.tool]} data-model-slot={slotOf(r.group.key)} data-on={on || undefined} data-dim={focus === null || on ? undefined : ''} data-flow-ribbon={`${r.tool}>${r.group.key}`}
               onMouseMove={event => { setFocus(r.group.key); tip.show(tipFor(<>{localLogToolNames[r.tool]} → <bdi>{r.group.name}</bdi></>, [[r.tool, r.tokens]]), { x: event.clientX, y: event.clientY }); }} onMouseLeave={clear} onClick={() => { if (!isOther(r.group)) toggle(r.group.key); }} />;
           })}
           {tools.map(tool => { const [y, h] = spot(`t:${tool.tool}`); return <rect key={tool.tool} x={toolX} y={y} width={NODE} height={Math.max(0, h!)} className="flow-map-node viz-dimmable" data-tint={localLogToolTints[tool.tool]} data-dim={relates(focus, `tool:${tool.tool}`, tool.tool) ? undefined : ''} />; })}
           {groups.map((group, j) => { const [y, h] = spot(`g:${j}`); let top = y!; const sum = tokensOf(group);
-            return <g key={j} className="viz-dimmable" data-dim={relates(focus, group.key, group.tool) ? undefined : ''}>{[...group.parts].map(([tool, tokens]) => { const part = h! * Number(tokens * 100_000n / sum) / 100_000, at = top; top += part; return <rect key={tool} x={groupX} y={at} width={NODE} height={Math.max(0, part)} className="flow-map-node" data-tint={slots?.has(group.key) ? undefined : localLogToolTints[tool]} data-model-slot={slots?.get(group.key)} />; })}</g>; })}
+            return <g key={j} className="viz-dimmable" data-dim={relates(focus, group.key, group.tool) ? undefined : ''}>{[...group.parts].map(([tool, tokens]) => { const part = h! * Number(tokens * 100_000n / sum) / 100_000, at = top; top += part; return <rect key={tool} x={groupX} y={at} width={NODE} height={Math.max(0, part)} className="flow-map-node" data-tint={slots && side === 'model' ? undefined : localLogToolTints[tool]} data-model-slot={slotOf(group.key)} />; })}</g>; })}
         </g>
       </svg>
       {accountWidth > 0 && accounts.map((profile, index) => {

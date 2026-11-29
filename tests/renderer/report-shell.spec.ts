@@ -4,7 +4,7 @@ import { localUsage } from './local-usage-fixture';
 
 // Synthetic renderer IPC only: one connected account with a saved quota and no saved activity, and saved local usage.
 const id = '22222222-2222-4222-8222-222222222222';
-const sections = ['Cockpit', 'Summary', 'Map', 'Limits', 'Daily', 'Models', 'Token types', 'Rhythm', 'Year', 'Months', 'Sessions', 'Index', 'Account activity'];
+const sections = ['Explore', 'Summary', 'Map', 'Limits', 'Daily', 'Models', 'Token types', 'Rhythm', 'Year', 'Months', 'Sessions', 'Index', 'Account activity'];
 
 async function open(page: Page, theme: 'light' | 'dark' = 'light') {
   await page.addInitScript(({ id, month, theme }) => {
