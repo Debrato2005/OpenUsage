@@ -53,17 +53,16 @@ On November 30, 2026 the owner chose a prototype for the Overview. They wanted t
 | View | Squares | Other pictures of the same data |
 |---|---|---|
 | Total | The total as a dot-matrix number, coloured by tool share | |
-| Parts | Groups by model, tool, project, token type or weekday | Waffle |
-| Days | Columns of days by model, or weeks in a long range | Bars (tool cards, share bar, daily chart) and Models (bars, share, river, race) |
+| Parts | Groups by model, tool, project, token type or weekday | Waffle and Sunburst (tool, then project, then session) |
+| Days | Columns of days by model, or weeks in a long range | Bars (tool cards, share bar, chart by hour, day, week or month) and Models (bars, share, river, race) |
 | Map | Squares that flow from each tool to its models, projects, types or weekdays | Accounts (accounts, tools and groups as ribbons) |
 | Clock | Hours of the day | |
 | Week | Weekday by hour | Average (average weekday, and the clock of the last seven days) |
 | Year | One square for each day | Months (calendar with a threshold, and 12 months) |
-| Sessions | One cluster for each session, by tokens, duration or estimated value | Sunburst and Table |
-| Left | One square for each percent left, and the next resets on a time axis | Over time (resets, and left over time on request) |
+| Left | One square for each percent left, and the next resets on a time axis | Over time (resets, and left over time on request) and Compare (a donut for each account, and windows that match) |
 | Accounts | | The account cards, and the account activity |
 
-A chart on the stage grows to fill it. The same chart on Usage, This device, keeps its own height. A window under 560 by 700 pixels scrolls as a page. In such a window the wheel does not change the view.
+A chart on the stage grows to fill it. A window under 560 by 700 pixels scrolls as a page. In such a window the wheel does not change the view.
 
 **Motion.** Squares fly by springs in one wave from left to right. Digits roll, ranked rows move to their new rank, and the underline slides to its tab. The squares of the map flow for four seconds, and again while the pointer moves over them. The frame loop stops when the squares rest. With reduced motion, the final state shows at once. There is no glow, blur or gradient.
 
@@ -75,7 +74,23 @@ A chart on the stage grows to fill it. The same chart on Usage, This device, kee
 
 **Models over time.** Rust gives exact models for any range, so the chart reads each slice from Rust: days up to a month, weeks up to a quarter, then months. It reads three slices at a time, and keeps a slice while the saved total of its days stays the same.
 
-Usage, This device, keeps the report as a page with its own date range and the dock. It also has the session field with its floor slider.
+## Usage
+
+On November 30, 2026 the owner asked how Usage differs from Overview. The old Usage page repeated the charts of Overview. The rule is now: **Overview draws, Usage lists.** Overview holds pictures. Usage holds the exact rows, and one picture that Overview does not have: the session timeline. Stripe and Perfetto make the same split. Their home screens draw sums, and a list or a timeline with an inspector shows each record.
+
+| Part | Content |
+|---|---|
+| Bar | Source (Provider or This device, OU-LOG-016), dates, saved history, filter |
+| Timeline | Every saved session in the lane of its project, at its real time. A bar has the real length of the session. A tool that reports no project has its own lane, and a session without a start is a square at its end. The wheel zooms, a drag pans, and the plus, minus, arrow and 0 keys do the same. |
+| Tokens, Duration, Value | The same sessions by size, over time. The slider sets the smallest session. |
+| Year strip | The same strip as on Overview. It sets the dates. |
+| Rows | Sessions, Hours (7 days or less), Days, Weeks, Months, Models, Projects or Tools (OU-LOG-017). Days and Tools list each token type. A type that a tool does not report is Not available. |
+| Dock | The pinned session or project, as on Overview |
+| Provider | The saved quota readings and the saved activity of one account, each with its export |
+
+A zoom or a filter narrows the marks and the Sessions rows together. Rust gives at most 100 sessions of a range, and the day reads give the others, so the list is complete. The timeline uses the same canvas engine as the stage, with 1,200 marks. With more sessions, it draws the largest 1,200 and says so. On December 1, 2026 the zoom and the pan of a synthetic year held a median of 16 to 17 ms for each frame in headless Chromium and WebKit.
+
+A sum that Overview already shows is not on Usage. The report charts, the comparison, the donuts and the year calendar are on Overview only.
 
 ## Rejected builds
 
@@ -94,6 +109,6 @@ Git history keeps each one.
 | 1 | Interaction kit, header controls, stat strip, interactive daily chart, share bar and waffle | Built on November 23, 2026 |
 | 1b | The report: sections 01 to 09 above, and the same sections on Usage, This device | Built on November 23, 2026 |
 | 1c | The ontology as the interface: pins, the dock, Find, the map, models over time, sessions, the sunburst, the clock, the reset track and left over time | Built on November 29, 2026 |
-| 1d | The stage: one screen, ten views, the squares, the year strip, rolling digits and the icon rail | Built on November 30, 2026 |
-| 2 | Usage, Provider: the account explorer with the same kit | Planned |
+| 1d | The stage: one screen, nine views, the squares, the year strip, rolling digits and the icon rail | Built on November 30, 2026 |
+| 2 | Usage: the session timeline, the rows and the saved readings | Built on December 1, 2026 |
 | 3 | Settings and dialogs: the same segmented controls and hairline sections, keyboard shortcuts | Planned |

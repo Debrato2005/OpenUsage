@@ -1,7 +1,7 @@
 /* The entity dock and Find. Flat and matte, as the rest of the page. */
 .entity-dock { position: sticky; bottom: .75rem; z-index: 30; display: grid; grid-template-columns: minmax(16rem, 1.1fr) minmax(7rem, auto) auto minmax(0, 1fr) auto; grid-template-areas: 'who value facts spark actions' 'related related related related related'; align-items: center; gap: .625rem 1.5rem; min-width: 0; padding: .875rem 1rem .75rem 1.25rem; border: 1px solid var(--control-border); border-left: 4px solid var(--tint, var(--text-strong)); border-radius: .75rem; background: var(--surface); box-shadow: var(--elevation-popover); animation: entity-in 220ms cubic-bezier(.2, .8, .2, 1); }
 @keyframes entity-in { from { transform: translateY(1.5rem); opacity: 0; } }
-.entity-dock-who { grid-area: who; min-width: 0; }
+.entity-dock-who { grid-area: who; min-width: 0; overflow: hidden; }
 .entity-dock-who ol { display: flex; flex-flow: row nowrap; align-items: center; gap: 0 .375rem; padding: 0; margin: 0; white-space: nowrap; list-style: none; color: var(--muted); font-size: .75rem; }
 .entity-dock-who li { display: inline-flex; align-items: center; }
 .entity-dock-who li + li::before { content: '/'; margin-right: .375rem; color: var(--control-border); }

@@ -4,7 +4,8 @@
 .quota-history-heading p, .quota-history-meta { color: var(--muted); font-size: var(--text-sm); line-height: 1.6; margin-block: .5rem; }
 .quota-history-entry { border-bottom: 1px solid var(--line); min-width: 0; }
 .quota-history-entry-trigger { display: flex; justify-content: space-between; gap: 1rem; width: 100%; height: auto; min-height: 3.5rem; padding: .875rem .25rem; text-align: left; font-size: var(--text-sm); white-space: normal; }
-.quota-history-entry-trigger > span:first-of-type { color: var(--muted); margin-left: auto; }
+.quota-history-entry-trigger > span { color: var(--muted); } .quota-history-entry-trigger > .quota-history-bar { width: min(12rem, 30%); height: 4px; margin: auto 0 auto auto; background: var(--hover); } .quota-history-bar i { display: block; height: 100%; background: var(--text-strong); } .quota-history-bar[data-low] i { background: var(--error); }
+.quota-history-entry-trigger > span:not(.quota-history-bar):nth-last-child(2) { min-width: 9.5rem; text-align: end; }
 .quota-history-entry-trigger > span:last-child { flex-shrink: 0; }
 .quota-history-table { position: relative; overflow: auto; max-width: 100%; margin-block: .5rem 1rem; }
 .quota-history-table table { width: 100%; min-width: 42rem; border-collapse: collapse; text-align: left; font-size: var(--text-sm); }
@@ -20,7 +21,6 @@
 .quota-history-error { color: var(--error); font-size: var(--text-sm); }
 @media (max-width: 760px) {
   .quota-history-entry-trigger { flex-wrap: wrap; }
-  .quota-history-entry-trigger > span:first-of-type { margin-left: 0; }
   .quota-history-source dl { grid-template-columns: minmax(0, 1fr); }
 }
 

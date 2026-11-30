@@ -1,5 +1,5 @@
 // Synthetic IPC in the page: a year of two tools, seven models, projects, sessions, hours and quota history. It is not provider or log data.
-export function mockIpc({ theme, failRanges = false }: { theme: string; failRanges?: boolean }) {
+export function mockIpc({ theme, failRanges = false, many = false }: { theme: string; failRanges?: boolean; many?: boolean }) {
   const calls: { command: string; args: unknown }[] = [];
   (window as unknown as { exploreCalls: unknown }).exploreCalls = calls;
   const DAY = 86_400_000, iso = (t: number) => new Date(t).toISOString().slice(0, 10);
@@ -18,7 +18,7 @@ export function mockIpc({ theme, failRanges = false }: { theme: string; failRang
     }
   }
   const projects = [['claude', 'openusage'], ['claude', 'folio-site'], ['claude', 'compiler-lab'], ['claude', 'dotfiles'], ['claude', 'ray-tracer']];
-  const sessions = Array.from({ length: 96 }, (_, i) => { const codex = i % 4 === 3, end = Date.now() - Math.pow(rand(i + 5), 1.2) * 29 * DAY, mins = Math.round(Math.pow(rand(i * 3), 2.4) * 320) + 1, tokens = Math.round(Math.pow(10, 5 + rand(i * 9) * 3.2));
+  const sessions = Array.from({ length: many ? 480 : 96 }, (_, i) => { const codex = i % 4 === 3, end = Date.now() - Math.pow(rand(i + 5), 1.2) * 29 * DAY, mins = Math.round(Math.pow(rand(i * 3), 2.4) * 320) + 1, tokens = Math.round(Math.pow(10, 5 + rand(i * 9) * 3.2));
     return { key: `s-${i}-${codex ? 'x' : 'c'}`, tool: codex ? 'codex' : 'claude', project: codex ? null : projects[Math.floor(Math.pow(rand(i * 13), 1.6) * 5)]![1], startUtc: codex ? null : new Date(end - mins * 60_000).toISOString(), endUtc: new Date(end).toISOString(), totalTokens: String(tokens), reasoningTokens: codex ? String(Math.round(tokens / 40)) : null, estimatedValueUsdMicros: i % 11 === 0 ? null : String(Math.round(tokens * .4)) }; })
     .sort((a, b) => a.endUtc < b.endUtc ? 1 : -1);
   const start = (date: string, period: string) => period === 'month' ? date.slice(0, 8) + '01' : period === 'week' ? iso(Date.parse(date + 'T00:00:00Z') - ((new Date(date + 'T00:00:00Z').getUTCDay() + 6) % 7) * DAY) : date;

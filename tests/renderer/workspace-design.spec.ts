@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import type { ProfileRecord, SavedProfileActivity, SavedProfileHeatmap, SavedProfileQuota, SavedQuotaWindow } from '../../desktop/src/contracts';
-import { closeDetail, openAccount, openActivity, openCards, openReadingDetails, selectedCard } from './navigation';
+import { closeDetail, openAccount, openActivity, openCards, openReadingDetails, openScene, selectedCard } from './navigation';
 
 // Synthetic renderer fixtures. Native rendering and provider sessions are separate acceptance checks.
 const ids = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333', '44444444-4444-4444-8444-444444444444'];
@@ -327,7 +327,7 @@ for (const theme of ['light', 'dark'] as const) test(`Settings reflows at 360 pi
 
 test.describe('quota comparison', () => {
   const compare = (page: Page) => page.locator('[data-quota-compare]');
-  const openCompare = async (page: Page, scenario: Scenario) => { await open(page, scenario); await page.locator('[data-workspace-nav="usage"]').click(); await expect(compare(page)).toBeVisible(); };
+  const openCompare = async (page: Page, scenario: Scenario) => { await open(page, scenario); await openScene(page, 'left', 'Compare'); await expect(compare(page)).toBeVisible(); };
 
   test('aligns windows with the same limit and duration, and marks gaps as Not available', async ({ page }) => {
     await openCompare(page, standard);
@@ -361,8 +361,8 @@ test.describe('quota comparison', () => {
 
   test('stays hidden for a single account', async ({ page }) => {
     await open(page, { profiles: [profile(0)], quotas: { [ids[0]!]: quota(ids[0]!, windowOf(40, 300, 'Five-hour')) } });
-    await page.locator('[data-workspace-nav="usage"]').click();
-    await expect(page.locator('[data-workspace-view="usage"]')).toBeVisible();
+    await openScene(page, 'left', 'Compare');
+    await expect(page.locator('[data-overview-quota-donut]')).toHaveAttribute('data-remaining', '60');
     await expect(compare(page)).toHaveCount(0);
   });
 

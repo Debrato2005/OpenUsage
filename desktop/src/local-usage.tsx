@@ -5,19 +5,9 @@ import { invoke, type LocalSavedScope, type LocalToolTotals, type LocalUsageDays
 import { DetailLink, Mark, useOpenDetail } from './detail-panel';
 import { BigNumber, compactCount } from './overview-charts';
 import { localLogToolNames } from './local-logs';
-import { ShareButton } from './share';
 import './local-usage.css';
 import { localLogToolTints as toolTint, providerConnectionFor, providerConnectionNames, type LocalLogTool } from './local-tools';
-import { ChartPatterns, HighlightProvider, Segmented, TipRow, TipTitle, TooltipProvider, hatch, matches, percentText, svgId, useHighlight, usePin, useTall, useTooltip } from './viz';
-import { Monthly } from './report/monthly';
-import { Rhythm } from './report/rhythm';
-import { UsageTables } from './report/usage-tables';
-import { FlowMap } from './report/flow-map';
-import { ModelRiver } from './report/model-river';
-import { DayClock } from './report/day-clock';
-import { SessionField, Sunburst } from './report/session-field';
-import { EntityDock } from './entity';
-import { YearHeatmap } from './report/year-heatmap';
+import { ChartPatterns, Segmented, TipRow, TipTitle, hatch, matches, percentText, svgId, useHighlight, usePin, useTall, useTooltip } from './viz';
 
 const exact = new Intl.NumberFormat('en-US');
 const count = (value: string | null) => value === null ? 'Not available' : exact.format(BigInt(value));
@@ -57,7 +47,7 @@ function Estimate({ totals }: { totals: LocalToolTotals }) {
   return <>Estimated {dollars(totals.estimatedValueUsdMicros)}{!totals.estimateComplete && <Mark>Incomplete</Mark>}</>;
 }
 
-function ToolDetails({ totals, view }: { totals: LocalToolTotals; view: LocalUsageView }) {
+export function ToolDetails({ totals, view }: { totals: LocalToolTotals; view: LocalUsageView }) {
   const differences = view.differences.filter(d => d.tool === totals.tool);
   const connection = providerConnectionFor(totals.tool);
   return <dl className="detail-rows">
@@ -324,19 +314,6 @@ function ShareBar({ view }: { view: LocalUsageView }) {
 }
 
 /** Personal records for the chosen dates. Each number opens the detail panel (OU-DES-007). */
-function Records({ view }: { view: LocalUsageView }) {
-  if (view.activeDays === null || view.longestStreakDays === null) return null;
-  const where = <><dt>Dates</dt><dd>{view.startDate} to {view.endDate}, days in {view.timeZone}</dd><dt>Source</dt><dd>Saved local log totals on this device</dd></>;
-  const busiest = view.busiestDay;
-  return <section className="local-records" aria-label="Records" data-local-records>
-    <DetailLink className="local-record" label={`Active days: ${view.activeDays}`} details={<dl className="detail-rows"><dt>Active days</dt><dd>{view.activeDays}, the days with saved usage</dd>{where}</dl>}>
-      <span>Active days</span><strong>{view.activeDays}</strong></DetailLink>
-    <DetailLink className="local-record" label={`Longest streak: ${view.longestStreakDays} days`} details={<dl className="detail-rows"><dt>Longest streak</dt><dd>{view.longestStreakDays} days in a row with saved usage</dd>{where}</dl>}>
-      <span>Longest streak</span><strong>{view.longestStreakDays} days</strong></DetailLink>
-    <DetailLink className="local-record" label={busiest ? `Busiest day: ${busiest.date}, ${exact.format(BigInt(busiest.totalTokens))} tokens` : 'Busiest day: Not available'} details={<dl className="detail-rows"><dt>Busiest day</dt><dd>{busiest ? `${busiest.date}, ${exact.format(BigInt(busiest.totalTokens))} tokens` : 'Not available'}</dd>{where}</dl>}>
-      <span>Busiest day</span><strong>{busiest ? monthDay(busiest.date) : 'Not available'}</strong>{busiest && <small>{compactCount(BigInt(busiest.totalTokens))} tokens</small>}</DetailLink>
-  </section>;
-}
 
 function scopeName(scope: LocalSavedScope, scopes: LocalSavedScope[]) {
   if (scope.kind === 'combined') return 'Combined history';
@@ -347,7 +324,7 @@ function scopeName(scope: LocalSavedScope, scopes: LocalSavedScope[]) {
   return `${name} · Folder ${folders.findIndex(s => s.id === scope.id) + 1}`;
 }
 
-function ScopeChoice({ view, scope, onChange }: { view: LocalUsageView; scope: string; onChange: (value: string) => void }) {
+export function ScopeChoice({ view, scope, onChange }: { view: LocalUsageView; scope: string; onChange: (value: string) => void }) {
   if (view.scopes.length < 2) return null;
   const items = Object.fromEntries(view.scopes.map(s => [s.id, scopeName(s, view.scopes)]));
   return <Select modal={false} value={scope} items={items} onValueChange={value => { if (typeof value === 'string') onChange(value); }}>
@@ -362,79 +339,25 @@ export function UnavailableHistory({ view }: { view: LocalUsageView }) {
   </dl>}><span>Combined history</span><strong>Not available</strong></DetailLink>;
 }
 
-const ranges: [LocalUsageDays, string][] = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [365, 'Year']];
-const periods: [LocalUsagePeriod, string][] = [['hour', 'Hourly'], ['day', 'Daily'], ['week', 'Weekly'], ['month', 'Monthly']];
+export const dateRanges: [LocalUsageDays, string][] = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [365, 'Year']];
 
 /** The This device scope in Usage (OU-LOG-016, OU-LOG-017). */
 // A custom range is complete when both dates are set, in order, and at most 366 days apart.
-function customRange(start: string, end: string): LocalUsageRange | null {
+export function customRange(start: string, end: string): LocalUsageRange | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || start > end) return null;
   return (day(end).getTime() - day(start).getTime()) / 86_400_000 < 366 ? { since: start, until: end } : null;
 }
 
-export function LocalUsagePanel({ active }: { active: boolean }) {
-  return <TooltipProvider><HighlightProvider><DevicePanel active={active} /></HighlightProvider></TooltipProvider>;
-}
-
-function DevicePanel({ active }: { active: boolean }) {
-  const [days, setDays] = useState<LocalUsageDays | 'custom'>(30);
-  const [custom, setCustom] = useState({ start: '', end: '' });
-  const [period, setPeriod] = useState<LocalUsagePeriod>('day');
-  const [scope, setScope] = useState('combined');
-  const range = days === 'custom' ? customRange(custom.start, custom.end) : { days };
+const groupings: [LocalUsagePeriod, string][] = [['hour', 'Hourly'], ['day', 'Daily'], ['week', 'Weekly'], ['month', 'Monthly']];
+/** Used on Overview: tool cards as the legend, the share bar and the bars by hour, day, week or month (OU-UI-025). */
+export function LocalUsed({ view, range, onOpen, active, dates, tool }: { view: LocalUsageView; range: string; onOpen: () => void; active: boolean; dates: LocalUsageRange; tool: LocalLogTool | null }) {
+  const [chosen, setChosen] = useState<LocalUsagePeriod>('day');
   // Hours cover at most 7 days. A longer range falls back to days (SC-021).
-  const hourlyAllowed = !!range && ('days' in range ? range.days === 7 : (day(range.until).getTime() - day(range.since).getTime()) / 86_400_000 < 7);
-  const shown = period === 'hour' && !hourlyAllowed ? 'day' : period;
-  // The report charts read days. A grouping other than days asks for them first, so the shown grouping is the last request.
-  const combined = scope === 'combined';
-  const daily = useLocalUsage(active && combined && shown !== 'day', range, 'day').view;
-  const { view, failed } = useLocalUsage(active, range, shown, scope);
-  const loaded = shown === 'day' ? view : daily;
-  // The report stays mounted while a range loads, so its own year and hour requests do not repeat.
-  const [report, setReport] = useState<LocalUsageView | null>(null);
-  useEffect(() => {
-    if (!combined) setReport(null);
-    else if (loaded) setReport(loaded.available && loaded.dated && loaded.tools.length > 0 ? loaded : null);
-  }, [combined, loaded]);
-  // A custom range has no hourly rhythm.
-  const rhythmDays: LocalUsageDays = days === 'custom' ? 365 : days;
-  const openCustom = () => { if (view && !custom.start) setCustom({ start: view.startDate, end: view.endDate }); setDays('custom'); };
-  return <section className="local-usage" aria-label="This device" data-local-usage>
-    <div className="overview-hero-controls">
-      {view && <ScopeChoice view={view} scope={scope} onChange={setScope} />}
-      {!scope.startsWith('unplaced:') && <><div className="overview-chips" role="group" aria-label="Dates">{ranges.map(([value, label]) => <Button key={value} variant="ghost" aria-pressed={days === value} disabled={scope.startsWith('unplaced:')} onClick={() => setDays(value)}>{label}</Button>)}
-        <Button variant="ghost" aria-pressed={days === 'custom'} disabled={scope.startsWith('unplaced:')} onClick={openCustom} data-local-custom>Custom</Button></div>
-      <div className="overview-chips" role="group" aria-label="Grouping">{periods.map(([value, label]) => <Button key={value} variant="ghost" aria-pressed={shown === value} disabled={scope.startsWith('unplaced:') || (value === 'hour' && !hourlyAllowed)} onClick={() => setPeriod(value)}>{label}</Button>)}</div></>}
-      {view && view.available && view.dated && view.tools.length > 0 && <ShareButton scope={view.scope} />}
-    </div>
-    {days === 'custom' && !scope.startsWith('unplaced:') && <div className="local-date-range" role="group" aria-label="Custom dates">
-      <label>From<input type="date" value={custom.start} max={custom.end || undefined} onChange={e => setCustom({ ...custom, start: e.target.value })} /></label>
-      <label>To<input type="date" value={custom.end} min={custom.start || undefined} onChange={e => setCustom({ ...custom, end: e.target.value })} /></label>
-      {!range && <p className="operation-error" role="alert">Choose a start and an end at most 366 days apart.</p>}
-    </div>}
-    {failed && <p className="operation-error" role="alert">OpenUsage could not read saved local usage. Try again.</p>}
-    {!view ? !failed && <p className="overview-dim" role="status">Loading…</p> : !view.available ? <UnavailableHistory view={view} /> : view.tools.length === 0 && view.sessions.length === 0 ? <div className="empty-state"><h3>{view.dated ? 'No saved local usage for these dates' : 'No saved undated usage'}</h3></div> : <>
-      <div className="local-tool-grid">{view.tools.map(totals => <ToolCard key={totals.tool} totals={totals} view={view} />)}</div>
-      {view.dated && <><Records view={view} /><div className="overview-days"><LocalBars view={view} period={shown} /></div></>}
-    </>}
-    {combined && !failed && report && <div className="local-report" data-local-report>
-      <FlowMap view={report} />
-      <ModelRiver view={report} active={active} />
-      <div className="explore-pair"><Rhythm view={report} active={active} days={rhythmDays} tool={null} /><DayClock active={active} tool={null} /></div>
-      <SessionField view={report} /><Sunburst view={report} />
-      <YearHeatmap active={active} tool={null} />
-      <Monthly active={active} tool={null} />
-    </div>}
-    {view && view.available && (view.tools.length > 0 || view.sessions.length > 0) && <UsageTables view={view} />}
-    <EntityDock world={{ view: report, profiles: [], quotas: {} }} active={active} />
-  </section>;
-}
-
-/** Used on Overview: tool cards as the legend, the share bar and the daily chart (OU-UI-025). */
-export function LocalUsed({ view, range, onOpen }: { view: LocalUsageView; range: string; onOpen: () => void }) {
+  const hourly = view.dated && (day(view.endDate).getTime() - day(view.startDate).getTime()) / 86_400_000 < 7, period = chosen === 'hour' && !hourly ? 'day' : chosen;
+  const { view: grouped } = useLocalUsage(active && period !== 'day', dates, period, 'combined', true), shown = period === 'day' ? view : grouped && scopeView(grouped, tool);
   return <section className="local-overview" aria-labelledby="local-overview-heading" data-local-overview>
-    <div className="overview-section-heading"><h2 id="local-overview-heading">Used on this device</h2><span className="local-overview-range">{range}</span><Button variant="outline" onClick={onOpen} data-local-overview-open>Open in Usage</Button></div>
+    <div className="overview-section-heading"><h2 id="local-overview-heading">Used on this device</h2><span className="local-overview-range">{range}</span>{view.available && view.dated && <Segmented label="Grouping" value={period} options={groupings.filter(([id]) => id !== 'hour' || hourly)} onChange={setChosen} />}<Button variant="outline" onClick={onOpen} data-local-overview-open>Open in Usage</Button></div>
     {view.available ? <><div className="local-tool-grid">{view.tools.map(totals => <ToolCard key={totals.tool} totals={totals} view={view} />)}</div>
-    {view.tools.length > 0 && <div className="overview-days local-used-chart"><ShareBar view={view} /><LocalBars view={view} period="day" legend={false} /></div>}</> : <UnavailableHistory view={view} />}
+    {view.tools.length > 0 && shown && <div className="overview-days local-used-chart"><ShareBar view={view} /><LocalBars view={shown} period={period} legend={period === 'hour'} /></div>}</> : <UnavailableHistory view={view} />}
   </section>;
 }

@@ -191,5 +191,5 @@
   .workspace-nav { flex-wrap: nowrap; } .workspace-nav .nav-icon { display: none; } .workspace-header .status-pill { gap: 0; padding: 0 .5rem; border: 0; background: none; font-size: 0; }
 }
 /* The Overview starts with its data. Its heading stays for assistive technology. */
-main:has(> [data-workspace-view='overview']:not([hidden])) > .page-heading { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.workspace > main:has(> [data-workspace-view='overview']:not([hidden])) { padding: 0; }
+main:has(> [data-workspace-view]:not([hidden], dialog)) > .page-heading { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.workspace > main:has(> [data-workspace-view]:not([hidden], dialog)) { padding: 0; }

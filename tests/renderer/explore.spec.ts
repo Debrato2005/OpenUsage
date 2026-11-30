@@ -15,11 +15,6 @@ async function open(page: Page, { theme = 'dark', failRanges = false, width = 12
 }
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { exploreCalls: Call[] }).exploreCalls);
 const read = (page: Page, args: Record<string, unknown>) => page.evaluate(args => (window as unknown as { __TAURI__: { core: { invoke: (command: string, args: unknown) => Promise<unknown> } } }).__TAURI__.core.invoke('load_local_usage', args), args) as Promise<Usage>;
-async function device(page: Page) {
-  await page.locator('[data-workspace-nav="usage"]').click();
-  await page.getByRole('group', { name: 'Source', exact: true }).getByRole('button', { name: 'This device', exact: true }).click();
-  return page.locator('[data-local-usage]');
-}
 const dock = (page: Page) => page.locator('[data-entity-dock]');
 const exact = new Intl.NumberFormat('en-US');
 const opus = 'model:claude:claude-opus-5-5';
@@ -135,36 +130,14 @@ test('a failed model read shows Not available and leaves the other charts', asyn
   await expect(river.getByRole('alert')).toContainText('Not available');
   await openScene(page, 'map', 'Accounts');
   await expect(page.locator('[data-flow-map]')).toBeVisible();
-  await openScene(page, 'sessions', 'Sunburst');
+  await openScene(page, 'parts', 'Sunburst');
   await expect(page.locator('[data-sunburst]')).toBeVisible();
-});
-
-test('sessions measure three ways, and the floor fades the small ones', async ({ page }) => {
-  await open(page);
-  await device(page);
-  const field = page.locator('[data-session-field]');
-  await field.scrollIntoViewIfNeeded();
-  const total = (await read(page, { days: 30, period: 'day' })).sessions.length;
-  await expect(field.locator('[data-session-point]')).toHaveCount(total);
-  // Codex reports no start, so its sessions have no duration. They are counted, not drawn as zero.
-  await field.getByRole('button', { name: 'Duration', exact: true }).click();
-  const timed = await field.locator('[data-session-point]').count();
-  expect(timed).toBeLessThan(total);
-  await expect(field).toContainText(`${total - timed} of ${total}: Not available`);
-  await field.getByRole('button', { name: 'Tokens', exact: true }).click();
-  await field.getByRole('slider').fill('60');
-  await expect(field.locator('output')).not.toContainText('All');
-  expect(await field.locator('circle[data-dim]').count()).toBeGreaterThan(0);
-  const point = field.locator('[data-session-point]').first();
-  await point.focus();
-  await page.keyboard.press('Enter');
-  await expect(dock(page)).toHaveAttribute('data-entity-dock', /^session:/);
 });
 
 test('the sunburst goes one level in and back out', async ({ page }) => {
   await open(page);
   const burst = page.locator('[data-sunburst]');
-  await openScene(page, 'sessions', 'Sunburst');
+  await openScene(page, 'parts', 'Sunburst');
   await burst.locator('.sunburst-list').getByRole('button', { name: /^Claude Code/ }).click();
   await expect(page.locator('[data-sunburst="tool:claude"]')).toBeVisible();
   await expect(dock(page)).toHaveAttribute('data-entity-dock', 'tool:claude');
@@ -233,17 +206,9 @@ test('Find reaches an entity and a view with the keyboard alone', async ({ page 
   await expect(page.locator('[data-find][open]')).toHaveCount(0);
   await expect(dock(page)).toBeVisible();
   await page.keyboard.press('/');
-  await page.keyboard.type('view sessions');
+  await page.keyboard.type('view week');
   await page.keyboard.press('Enter');
-  await expect(page.locator('[data-scene="sessions"]')).toHaveAttribute('aria-pressed', 'true');
-});
-
-test('Usage, This device, has the same explore charts and the dock', async ({ page }) => {
-  await open(page);
-  const usage = await device(page);
-  for (const chart of ['[data-flow-map]', '[data-model-river]', '[data-day-clock]', '[data-session-field]', '[data-sunburst]']) await expect(usage.locator(chart)).toBeVisible();
-  await usage.locator('[data-flow-node="tool:codex"]').click();
-  await expect(usage.locator('[data-entity-dock]')).toHaveAttribute('data-entity-dock', 'tool:codex');
+  await expect(page.locator('[data-scene="week"]')).toHaveAttribute('aria-pressed', 'true');
 });
 
 for (const theme of ['light', 'dark'] as const) for (const width of [1280, 360]) {
@@ -254,7 +219,7 @@ for (const theme of ['light', 'dark'] as const) for (const width of [1280, 360])
       expect((await new AxeBuilder({ page }).include('[data-overview]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations, name).toEqual([]);
       expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1), name).toBe(true);
     };
-    for (const [scene, option, ready] of [['days', 'Models', '[data-model-rank]'], ['days', 'Bars', '[data-local-bars]'], ['week', 'Average', '[data-day-clock] svg'], ['year', 'Months', '[data-year-heatmap]'], ['parts', 'Waffle', '[data-token-square]'], ['sessions', 'Sunburst', '[data-sunburst]'], ['sessions', 'Table', 'table'], ['left', 'Over time', '[data-reset-row]'], ['map', 'Accounts', '[data-flow-node]']] as const) {
+    for (const [scene, option, ready] of [['days', 'Models', '[data-model-rank]'], ['days', 'Bars', '[data-local-bars]'], ['week', 'Average', '[data-day-clock] svg'], ['year', 'Months', '[data-year-heatmap]'], ['parts', 'Waffle', '[data-token-square]'], ['parts', 'Sunburst', '[data-sunburst]'], ['left', 'Over time', '[data-reset-row]'], ['map', 'Accounts', '[data-flow-node]']] as const) {
       await openScene(page, scene, option);
       // A chart with many reads waits until it is in view.
       await page.locator('.stage-panel > *').last().evaluate(node => (node.lastElementChild ?? node).scrollIntoView({ block: 'end' }));

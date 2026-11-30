@@ -35,6 +35,7 @@ button.stage-label:is(:hover, [aria-pressed='true']) b { text-decoration: underl
 @keyframes panel-in { from { opacity: 0; transform: translateY(14px); } }
 .stage-panel :is(.explore-card, .charts-chart) { padding: 0; border: 0; border-radius: 0; background: none; } .stage-panel > .explore-pair { gap: 2rem; } .stage-stack { display: grid; gap: 1.25rem; min-width: 0; }
 .stage-panel .report-section { padding: 0; border: 0; }
+.left-donuts { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 1rem 2rem; } .left-donuts .overview-share-panel { padding: 0; border: 0; border-radius: 0; background: none; } .left-donuts .overview-donut-values { margin: 0; } .stage-panel .quota-compare { padding: 1rem 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
 /* Charts on the stage fill it. --tall is the room that the stage has. */
 .stage-panel .day-clock-field { width: min(100%, calc(var(--tall) - 3rem)); } .stage-panel .sunburst-body { grid-template-columns: minmax(0, calc(var(--tall) - 3.5rem)) minmax(0, 1fr); } .stage-panel .sunburst-field { width: min(100%, calc(var(--tall) - 3.5rem)); } .stage-panel .quota-lines-ask { min-height: calc(var(--tall) - 4rem); }
 .stage-panel .sunburst-list button { min-height: 3rem; font-size: .9375rem; }
@@ -83,14 +84,15 @@ button.stage-label:is(:hover, [aria-pressed='true']) b { text-decoration: underl
 
 /* Room for one screen: no page scroll. */
 @media (min-width: 560px) and (min-height: 700px) {
-  .app-shell:has([data-workspace-view='overview']:not([hidden])) { height: 100dvh; min-height: 0; overflow: hidden; }
-  .app-shell:has([data-workspace-view='overview']:not([hidden])) > .workspace { height: 100%; min-height: 0; }
-  main:has(> [data-workspace-view='overview']:not([hidden])) { display: flex; flex-direction: column; height: 100%; min-height: 0; } main > [data-workspace-view='overview']:not([hidden]) { flex: 1; min-height: 0; }
-  main > [data-workspace-view='overview'] > .deck.overview-dashboard { height: 100%; min-height: 0; grid-template-rows: auto minmax(0, 1fr) auto auto auto auto; overflow: hidden; }
+  .app-shell:has([data-workspace-view]:not([hidden], dialog)) { height: 100dvh; min-height: 0; overflow: hidden; }
+  .app-shell:has([data-workspace-view]:not([hidden], dialog)) > .workspace { height: 100%; min-height: 0; }
+  main:has(> [data-workspace-view]:not([hidden], dialog)) { display: flex; flex-direction: column; height: 100%; min-height: 0; } main > [data-workspace-view]:not([hidden], dialog) { flex: 1; min-height: 0; }
+  main > [data-workspace-view] > .deck { height: 100%; min-height: 0; overflow: hidden; }
+  main > [data-workspace-view] > .deck.overview-dashboard { grid-template-rows: auto minmax(0, 1fr) auto auto auto auto; }
   .stage-panel { position: absolute; inset: 0; min-height: 0; overflow: auto; }
   .side-left { display: none; }
 }
-@media (min-width: 560px) and (max-width: 760px) and (min-height: 700px) { .app-shell:has([data-workspace-view='overview']:not([hidden])) { display: grid; grid-template-rows: auto minmax(0, 1fr); } }
+@media (min-width: 560px) and (max-width: 760px) and (min-height: 700px) { .app-shell:has([data-workspace-view]:not([hidden], dialog)) { display: grid; grid-template-rows: auto minmax(0, 1fr); } }
 @media (max-width: 760px) { .deck-scenes button { min-height: 2.75rem; padding: 0 .5625rem; } .deck-bar { flex-wrap: wrap; padding: 0; gap: 0; } .deck-scenes { flex: 1 1 100%; padding: 0 .5rem; border-bottom: 1px solid var(--line); } .deck-tools { flex: 1 1 100%; flex-wrap: wrap; margin: 0; padding: .375rem 1rem; } .deck-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .deck-short { display: inline; } .side-rows { --row: 1.5rem; height: calc(min(var(--rows), 5) * var(--row)); overflow: hidden; } }
 @container (max-width: 1290px) { .deck-scenes button { padding: 0 .5rem; } .deck-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .deck-short { display: inline; } .deck-tools .viz-segmented .coss-button { padding-inline: .5rem; } }
 @container (max-width: 1110px) { .deck-bar { flex-wrap: wrap; padding: 0; gap: 0; } .deck-scenes { flex: 1 1 100%; padding: 0 .625rem; border-bottom: 1px solid var(--line); } .deck-scenes button { min-height: 2.75rem; padding: 0 .75rem; } .deck-tools { flex: 1 1 100%; margin: 0; padding: .375rem 1.25rem; } }

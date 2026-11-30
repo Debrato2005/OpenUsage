@@ -14,16 +14,22 @@ import { addDays, at, span, toolOf, weekdayOf, type Facts } from './facts';
 import { pixels } from './glyphs';
 import { POOL, type Line, type Picture, type Ribbon, type Target } from './field';
 
-export type SceneId = 'total' | 'parts' | 'days' | 'map' | 'clock' | 'week' | 'year' | 'sessions' | 'left' | 'accounts';
+export type SceneId = 'total' | 'parts' | 'days' | 'map' | 'clock' | 'week' | 'year' | 'timeline' | 'sessions' | 'left' | 'accounts';
 export type By = 'tool' | 'model' | 'project' | 'type' | 'weekday';
 export type Measure = 'tokens' | 'duration' | 'value';
-export type Hit = { tip: ReactNode; run?: (() => void) | undefined };
+/** A tip that takes work to build is a function, so a drag does not build one for each mark. */
+export type Hit = { tip: ReactNode | (() => ReactNode); run?: (() => void) | undefined };
+const formats = new Map<string, Intl.DateTimeFormat>();
+/** One formatter for each zone and shape. A new one for each mark is slow. */
+export function inZone(zone: string, options: Intl.DateTimeFormatOptions) { const key = `${zone}${JSON.stringify(options)}`; let f = formats.get(key); if (!f) { f = new Intl.DateTimeFormat('en-US', { timeZone: zone, ...options }); formats.set(key, f); } return f; }
 export type Label = { id: string; x: number; y: number; anchor?: number; look?: 'axis' | 'stack' | 'center' | 'cover'; width?: number; height?: number; node?: ReactNode; focus?: string; pin?: string; name?: string; exact?: string; low?: boolean; run?: () => void };
 export type Layout = Picture & { labels: Label[]; hits: Hit[]; caption: ReactNode; square: boolean; summary: string; head: [string, string]; rows: [string, string][] };
 type Detail = { label: string; title: ReactNode; content: ReactNode };
 export type Scope = {
   w: number; h: number; view: LocalUsageView; year: LocalUsageView | null; facts: Facts; pin: string | null; tool: LocalLogTool | null; by: By; side: Exclude<By, 'tool'>; measure: Measure; today: string | null;
   ink: (model: string) => string; profiles: ProfileRecord[]; quotas: Record<string, SavedProfileQuota | null | undefined>; gate: LocalLogTool | null; now: number; when: (time: Date) => string;
+  /** The records of Usage: the sessions after the filters, the visible time and the square of each session. */
+  records?: { list: LocalSession[]; from: number; to: number; slots: Map<string, number>; pool: number; names: (project: string) => string };
   toggle: (key: string) => void; select: (from: string, to: string) => void; open: (detail: Detail) => void;
 };
 
@@ -223,7 +229,7 @@ function year(s: Scope): Layout {
 
 function sessions(s: Scope): Layout {
   const { w, h, view, facts, pin, measure } = s, kind = pin?.split(':')[0], tools = new Set(view.tools.map(t => t.tool));
-  const list = (facts.daysReady && facts.days.size ? [...facts.days.values()].flatMap(d => d.sessions) : view.sessions).filter(x => kind === 'project' ? pin === `project:${x.tool}:${x.project ?? ''}` : kind === 'model' ? x.tool === toolOf(pin!) : tools.has(x.tool));
+  const list = s.records ? s.records.list.filter(x => x.endUtc !== null && Date.parse(x.endUtc) >= s.records!.from && Date.parse(x.endUtc) <= s.records!.to) : (facts.daysReady && facts.days.size ? [...facts.days.values()].flatMap(d => d.sessions) : view.sessions).filter(x => kind === 'project' ? pin === `project:${x.tool}:${x.project ?? ''}` : kind === 'model' ? x.tool === toolOf(pin!) : tools.has(x.tool));
   const read = (x: LocalSession) => measure === 'tokens' ? Number(BigInt(x.totalTokens)) : measure === 'value' ? x.estimatedValueUsdMicros === null ? null : Number(BigInt(x.estimatedValueUsdMicros)) : minutesOf(x);
   const points = [...new Map(list.filter(x => x.endUtc !== null).map(x => [sessionKey(x), x])).values()].map(x => ({ x, v: read(x) })).filter((p): p is { x: LocalSession; v: number } => p.v !== null && p.v > 0).sort((a, b) => Number(BigInt(b.x.totalTokens) - BigInt(a.x.totalTokens))).slice(0, POOL);
   const hidden = list.length - points.length, caption = <><b>{points.length}</b> {points.length === 1 ? 'session' : 'sessions'}{hidden > 0 && <span className="stage-note">{hidden}: {measure === 'duration' ? 'duration' : measure === 'value' ? 'value' : 'end time'} not available</span>}</>;
@@ -231,9 +237,9 @@ function sessions(s: Scope): Layout {
   const x0 = 64, top = 56, base = h - 72, times = points.map(p => Date.parse(p.x.endUtc!)), t0 = Math.min(...times), t1 = Math.max(...times), reach = Math.max(3_600_000, t1 - t0), logs = points.map(p => Math.log10(p.v)), lo = Math.floor(Math.min(...logs) * 2) / 2 - .1, hi = Math.max(lo + 1, Math.ceil(Math.max(...logs) * 2) / 2) + .05, X = (t: number) => x0 + 16 + (t - t0) / reach * Math.max(1, w - x0 - 60), Y = (v: number) => base - 10 - (Math.log10(v) - lo) / (hi - lo) * Math.max(1, base - top - 20);
   // A large session is a cluster of squares. Each session has at least one.
   const all = sum(points.map(p => BigInt(p.x.totalTokens))), spare = POOL - points.length, text = (v: number) => measure === 'tokens' ? compactCount(BigInt(Math.round(v))) : measure === 'value' ? dollars(BigInt(Math.round(v))) : duration(Math.round(v)), targets: Target[] = [], hits: Hit[] = [];
-  const when = (utc: string, o: Intl.DateTimeFormatOptions) => new Date(utc).toLocaleString('en-US', { timeZone: view.timeZone, ...o }), size = points.length > 260 ? 5 : 7.5;
+  const when = (utc: string, o: Intl.DateTimeFormatOptions) => inZone(view.timeZone, o).format(Date.parse(utc)), size = points.length > 260 ? 5 : 7.5;
   for (const p of points) {
-    const key = sessionKey(p.x), extra = Math.min(24, Math.floor(ratio(BigInt(p.x.totalTokens), all) * Math.min(spare, 360))), px = X(Date.parse(p.x.endUtc!)), py = Y(p.v), hit = hits.push({ run: () => s.toggle(key), tip: <><TipTitle>{when(p.x.endUtc!, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</TipTitle><TipRow tint={localLogToolTints[p.x.tool]} name={localLogToolNames[p.x.tool]} value={exact.format(BigInt(p.x.totalTokens))} /><TipRow name="Project" value={p.x.project === null ? na : <bdi>{p.x.project}</bdi>} /><TipRow name="Duration" value={duration(minutesOf(p.x))} /><TipRow name="Estimated value" value={p.x.estimatedValueUsdMicros === null ? na : dollars(p.x.estimatedValueUsdMicros)} /></> }) - 1;
+    const key = sessionKey(p.x), extra = Math.min(24, Math.floor(ratio(BigInt(p.x.totalTokens), all) * Math.min(spare, 360))), px = X(Date.parse(p.x.endUtc!)), py = Y(p.v), hit = hits.push({ run: () => s.toggle(key), tip: () => <><TipTitle>{when(p.x.endUtc!, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</TipTitle><TipRow tint={localLogToolTints[p.x.tool]} name={localLogToolNames[p.x.tool]} value={exact.format(BigInt(p.x.totalTokens))} /><TipRow name="Project" value={p.x.project === null ? na : <bdi>{p.x.project}</bdi>} /><TipRow name="Duration" value={duration(minutesOf(p.x))} /><TipRow name="Estimated value" value={p.x.estimatedValueUsdMicros === null ? na : dollars(p.x.estimatedValueUsdMicros)} /></> }) - 1;
     for (let j = 0; j <= extra && targets.length < POOL; j++) { const a = j * 2.39996, r = size * .66 * Math.sqrt(j); targets.push({ x: px + Math.cos(a) * r, y: py + Math.sin(a) * r, s: size, ink: tint(p.x.tool), hit, key, tool: p.x.tool }); }
   }
   const lines: Line[] = [], labels: Label[] = [], marks = measure === 'duration' ? [1, 5, 15, 60, 240, 960] : Array.from({ length: 24 }, (_, i) => 10 ** i);
@@ -269,6 +275,38 @@ function left(s: Scope): Layout {
   return { targets, hits, labels, lines, ribbons: [], square: true, caption: <>One square, <b>{percent}%</b> left</>, summary: 'Left on each account', head: ['Window', 'Left'], rows: own.map(o => [`${o.profile.label}, ${o.name}, ${o.window.label}`, `${o.window.derivedRemainingPercent}%`]) };
 }
 
-export const draw: Record<Exclude<SceneId, 'accounts'>, (s: Scope) => Layout> = { total, parts, days, map, clock, week, year, sessions, left };
+/** Gives each session a square and keeps it while the window moves, so a zoom stretches the same squares. */
+function slotsFor(records: NonNullable<Scope['records']>, shown: LocalSession[]) {
+  const keep = new Map<string, number>(), used = new Set<number>(), fresh: string[] = [];
+  for (const x of shown) { const key = sessionKey(x), old = records.slots.get(key); if (old === undefined || used.has(old)) fresh.push(key); else { keep.set(key, old); used.add(old); } }
+  let next = 0; for (const key of fresh) { while (used.has(next)) next++; keep.set(key, next); used.add(next); }
+  records.slots.clear(); for (const [key, i] of keep) records.slots.set(key, i);
+  return keep;
+}
+const steps = [1, 2, 3, 6, 12, 24, 48, 168, 336, 720, 1464].map(h => h * 3_600_000);
+/** Every session in its lane. A session with a start is a bar of its real length, and one without a start is a square at its end. */
+function timeline(s: Scope): Layout {
+  const { w, h, view } = s, records = s.records;
+  if (!records) return none('No saved sessions');
+  const { from, to, list, pool } = records, begin = (x: LocalSession) => Date.parse(x.startUtc ?? x.endUtc!), end = (x: LocalSession) => Date.parse(x.endUtc!), seen = list.filter(x => x.endUtc !== null && end(x) >= from && begin(x) <= to);
+  if (!list.some(x => x.endUtc !== null)) return none('No saved sessions');
+  const size = (x: LocalSession) => BigInt(x.totalTokens), drawn = seen.length > pool ? [...seen].sort((a, b) => size(b) > size(a) ? 1 : -1).slice(0, pool) : seen;
+  // A lane is a project. A tool that reports no project has its own lane. The lanes keep their order while the window moves.
+  const lane = (x: LocalSession) => x.project === null ? `tool:${x.tool}` : `project:${x.tool}:${x.project}`, weight = new Map<string, bigint>(); for (const x of list) weight.set(lane(x), (weight.get(lane(x)) ?? 0n) + size(x));
+  const top = 46, bottom = w < 560 ? 92 : 58, x0 = w < 700 ? 104 : 150, room = Math.max(40, h - top - bottom), most = Math.max(2, Math.floor(room / 26)), ranked = [...weight].sort((a, b) => b[1] > a[1] ? 1 : -1).map(([key]) => key), named = ranked.length > most ? ranked.slice(0, most - 1) : ranked, lanes = ranked.length > named.length ? [...named, 'other'] : named, height = room / lanes.length, at1 = new Map(lanes.map((key, i) => [key, i]));
+  const X = (time: number) => x0 + (time - from) / Math.max(1, to - from) * (w - x0 - 24), biggest = drawn.reduce((m, x) => size(x) > m ? size(x) : m, 1n), slots = slotsFor(records, drawn), targets: Target[] = [], hits: Hit[] = [], local = (time: number, o: Intl.DateTimeFormatOptions) => inZone(view.timeZone, o).format(time), full: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' };
+  for (const x of drawn) {
+    const key = sessionKey(x), s1 = Math.max(4, Math.min(height * .62, 4 + Math.sqrt(ratio(size(x), biggest)) * height * .55)), row = at1.get(lane(x)) ?? lanes.length - 1, spread = [...key].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) / 4294967296, left1 = x.startUtc === null ? X(end(x)) : Math.max(x0, X(begin(x))), wide = x.startUtc === null ? 0 : Math.min(w - 24, X(end(x))) - left1;
+    const hit = hits.push({ run: () => s.toggle(key), tip: () => <><TipTitle>{x.startUtc ? <>{local(begin(x), full)} – {local(end(x), { hour: 'numeric', minute: '2-digit' })}</> : local(end(x), full)}</TipTitle><TipRow tint={localLogToolTints[x.tool]} name={localLogToolNames[x.tool]} value={exact.format(size(x))} /><TipRow name="Project" value={x.project === null ? na : <bdi>{x.project}</bdi>} /><TipRow name="Duration" value={duration(minutesOf(x))} /><TipRow name="Estimated value" value={x.estimatedValueUsdMicros === null ? na : dollars(x.estimatedValueUsdMicros)} /></> }) - 1;
+    targets[slots.get(key)!] = { x: left1 + (wide > s1 ? s1 / 2 : 0), y: top + height * (row + .5) + (spread - .5) * Math.max(0, height - s1 - 5), s: s1, ...(wide > s1 ? { w: wide } : {}), ink: tint(x.tool), a: .92, hit, key, group: lane(x), tool: x.tool };
+  }
+  const labels: Label[] = lanes.map((key, i): Label => { const name = key === 'other' ? 'Other' : key.startsWith('tool:') ? localLogToolNames[toolOf(key)] : records.names(key); return { id: `lane:${key}`, x: 20, y: top + height * (i + .5) - 10, width: x0 - 34, ...(key === 'other' ? {} : { focus: key, pin: key }), node: <b><bdi>{name}</bdi></b> }; });
+  const stride = steps.find(v => v / (to - from) * (w - x0) > 92) ?? steps.at(-1)!, zone = new Date(from).toLocaleString('sv-SE', { timeZone: view.timeZone }), shift = Date.parse(`${zone.replace(' ', 'T')}Z`) - Math.floor(from / 1000) * 1000;
+  for (let time = Math.ceil((from + shift) / stride) * stride - shift; time < to; time += stride) { const x = X(time); if (x < w - 60) labels.push({ id: `x:${stride}:${time}`, x, y: h - bottom + 4, look: 'axis', node: stride < 86_400_000 && local(time, { hour: 'numeric', hourCycle: 'h23' }) !== '00' && local(time, { hour: '2-digit', hourCycle: 'h23' }) !== '00' ? local(time, { hour: 'numeric' }) : local(time, { month: 'short', day: 'numeric' }) }); }
+  const lines = lanes.map((_, i): Line => ({ kind: 'line', a: [x0, top + height * (i + 1)], b: [w - 24, top + height * (i + 1)] })), untimed = drawn.filter(x => x.startUtc === null).length;
+  return { targets, lines, ribbons: [], labels, hits, square: false, caption: <><b>{drawn.length < seen.length ? `${exact.format(drawn.length)} largest of ${exact.format(seen.length)}` : exact.format(seen.length)}</b> {seen.length === 1 ? 'session' : 'sessions'}{untimed > 0 && <span className="stage-note">{exact.format(untimed)}: start not available</span>}</>, summary: 'Sessions by time and project', head: ['Session', 'Tokens'], rows: seen.slice(0, 100).map(x => [`${localLogToolNames[x.tool]}, ${local(end(x), full)}`, exact.format(size(x))]) };
+}
+
+export const draw: Record<Exclude<SceneId, 'accounts'>, (s: Scope) => Layout> = { total, parts, days, map, clock, week, year, timeline, sessions, left };
 /** True when a square belongs to the entity in focus, or when the data cannot tell them apart. */
-export const lit = (focus: string | null) => focus === null ? null : (t: { key?: string | null; tool?: string | null }) => !t.key || t.key === 'day' || relates(focus, t.key, t.tool);
+export const lit = (focus: string | null) => focus === null ? null : (t: { key?: string | null; tool?: string | null; group?: string }) => !t.key || t.key === 'day' || (t.group && focus.startsWith('project:') ? t.group === focus : relates(focus, t.key, t.tool));

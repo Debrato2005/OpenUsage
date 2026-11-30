@@ -148,20 +148,6 @@ test('a click on a day of the year selects it, and Escape goes back', async ({ p
   await expect(page.locator('[data-range-chip]')).toHaveCount(0);
 });
 
-test('sessions measure three ways, and the sessions without a value are counted', async ({ page }) => {
-  await open(page);
-  await openScene(page, 'sessions', 'Tokens');
-  await expect(page.locator('[data-overview]')).toHaveAttribute('data-facts', 'ready');
-  const count = async () => Number((await page.locator('.stage-caption b').first().textContent())!);
-  const all = await count();
-  expect(all).toBeGreaterThan(60);
-  // Codex reports no start, so its sessions have no duration.
-  await openScene(page, 'sessions', 'Duration');
-  const timed = await count();
-  expect(timed).toBeLessThan(all);
-  await expect(page.locator('.stage-caption')).toContainText(`${all - timed}: duration not available`);
-});
-
 test('a number on the stage opens its detail panel', async ({ page }) => {
   await open(page);
   await openScene(page, 'left');

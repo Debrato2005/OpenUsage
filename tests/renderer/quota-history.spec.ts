@@ -46,6 +46,12 @@ async function open(page: Page, options: { deferFirst?: boolean; failSecond?: bo
   }, { first, second, entries, other: entry(second, 200), options });
   await page.goto('/');
   await navigate(page, 'usage');
+  // Usage opens the history. A test closes it first, so the test controls each read.
+  const trigger = history(page).getByRole('button', { name: 'Quota history', exact: true });
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(async () => (await fixture(page)).filter(value => value.command === 'load_profile_quota_history').length).toBeGreaterThan(0);
+  await trigger.click(); await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await page.evaluate(() => { const state = (window as unknown as { historyFixture: HistoryFixture }).historyFixture; state.pending.length = 0; state.calls.length = 0; });
 }
 const history = (page: Page) => page.locator('[data-quota-history]');
 const detail = (page: Page) => page.locator('[data-detail-panel][open]');
@@ -98,7 +104,6 @@ test('history ignores a late previous-profile reply and recovers through the sel
   await history(page).getByRole('button', { name: 'Quota history', exact: true }).click();
   await expect(history(page).getByRole('status')).toHaveText('Loading saved history…');
   await choose(page, 'History account 2');
-  await history(page).getByRole('button', { name: 'Quota history', exact: true }).click();
   await expect(history(page).getByRole('alert')).toContainText('could not be loaded');
   await page.evaluate(({ first, value }) => { const state = (window as unknown as { historyFixture: HistoryFixture }).historyFixture; for (const resolve of state.pending.splice(0)) resolve({ profileId: first, entries: [value], nextBeforeRunId: null }); state.failSecond = false; state.wrongSecond = true; }, { first, value: entry(first, 100) });
   await history(page).getByRole('button', { name: 'Retry history' }).click();

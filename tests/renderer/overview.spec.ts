@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import type { ProfileRecord, ProfileRemovalPreview, SavedProfileActivity, SavedProfileQuota, SavedProfileHeatmap, ReadingEvidenceTarget, ProfileReadingEvidence } from '../../desktop/src/contracts';
-import { closeDetail, navigate, openOptions, openReadingDetails, openReadings, selectedCard, openActivity, openCards } from './navigation';
+import { closeDetail, navigate, openOptions, openReadingDetails, openReadings, selectedCard, openActivity, openCards, openScene } from './navigation';
 
 // Synthetic renderer fixtures. Native provider processes and encrypted storage are separate acceptance checks.
 const first = '11111111-1111-4111-8111-111111111111';
@@ -401,9 +401,8 @@ test('renderer Overview keeps missing values unavailable and navigates through r
 test('renderer Overview preserves exact zero and large values and rejects stale or mismatched profile readings', async ({ page }) => {
   await open(page);
   await expect(dashboard(page).locator('[data-overview-account-share]')).toHaveCount(0);
-  await navigate(page, 'usage');
-  await expect(page.locator('[data-workspace-view="usage"] [data-overview-quota-donut]')).toHaveAttribute('data-remaining', '0');
-  await navigate(page, 'overview');
+  await openScene(page, 'left', 'Compare');
+  await expect(page.locator('[data-overview-quota-donut]').first()).toHaveAttribute('data-remaining', '0');
   await openActivity(page);
   await dashboard(page).getByRole('button', { name: 'All accounts', exact: true }).click();
   await expect(dashboard(page).getByText('Select at least one account.', { exact: true })).toBeVisible();
@@ -914,12 +913,13 @@ test('saved India time zone updates timestamps without moving activity dates', a
 });
 
 
-test('wide Usage opens a full-year calendar that fills its panel without changing missing days', async ({ page }) => {
+test('wide Account activity opens a full-year calendar that fills its panel without changing missing days', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.clock.setFixedTime('2026-10-22T06:00:00Z');
   await open(page, { chart: true, year: true });
   await choose(page, 'Zero fixture');
-  await selectedCard(page).getByRole('button', { name: 'View usage', exact: true }).click();
-  const calendar = page.locator('[data-workspace-view="usage"] [data-token-heatmap]');
+  await openActivity(page);
+  const calendar = dashboard(page).locator('[data-token-heatmap]');
   await expect(calendar).toHaveAttribute('data-period-days', '365');
   await expect(calendar.locator('[data-heatmap-cell]')).toHaveCount(365);
   await expect(calendar.locator('[data-heatmap-padding]')).toHaveCount(6);
@@ -929,7 +929,7 @@ test('wide Usage opens a full-year calendar that fills its panel without changin
   for (const day of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']) expect(weekdayLabels).toContain(day);
   await calendar.locator('[data-heatmap-values-toggle]').click();
   const values = page.locator('[data-detail-panel][open]');
-  await expect(values.locator('[data-heatmap-coverage]')).toContainText('328 of 365 days reported');
+  await expect(values.locator('[data-heatmap-coverage]')).toContainText('328 of 365 profile-days reported');
   expect(await values.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
   await closeDetail(page);
   const sizes = await calendar.evaluate(node => ({ panel: node.clientWidth, plot: node.querySelector('.react-activity-calendar svg')!.getBoundingClientRect().width }));

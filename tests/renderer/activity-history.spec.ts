@@ -45,6 +45,11 @@ async function open(page: Page, options: { deferFirst?: boolean; failOlder?: boo
     } } };
   }, { first, second, entries, other: entry(second, 200), options });
   await page.goto('/'); await navigate(page, 'usage');
+  // Usage opens the history. A test closes it first, so the test controls each read.
+  await expect(trigger(page)).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(async () => (await calls(page)).length).toBeGreaterThan(0);
+  await trigger(page).click(); await expect(trigger(page)).toHaveAttribute('aria-expanded', 'false');
+  await page.evaluate(() => { const state = (window as unknown as FixtureWindow).activityHistoryFixture; state.pending.length = 0; state.calls.length = 0; });
 }
 const history = (page: Page) => page.locator('[data-activity-history]');
 const rows = (page: Page) => history(page).locator('[data-activity-history-run]');
@@ -104,8 +109,8 @@ test('invalid older cursors give retry and latest recovery without showing a sta
 
 test('closing and switching profiles fence late history replies', async ({ page }) => {
   await open(page, { deferFirst: true }); await trigger(page).click(); await expect(history(page).getByRole('status')).toHaveText('Loading saved activity history…');
-  await trigger(page).click(); await choose(page, 'History account 2'); await expect(trigger(page)).toHaveAttribute('aria-expanded', 'false');
-  await trigger(page).click(); await expect(rows(page)).toHaveCount(1); await expect(rows(page).first()).toHaveAttribute('data-activity-history-run', uuid(200));
+  await trigger(page).click(); await choose(page, 'History account 2'); await expect(trigger(page)).toHaveAttribute('aria-expanded', 'true');
+  await expect(rows(page)).toHaveCount(1); await expect(rows(page).first()).toHaveAttribute('data-activity-history-run', uuid(200));
   await page.evaluate(value => { for (const pending of (window as unknown as FixtureWindow).activityHistoryFixture.pending.splice(0)) pending.resolve(value); }, { profileId: first, entries: [entry(first, 100)], nextBeforeRunId: null });
   await expect(history(page)).toHaveAttribute('data-activity-history', second); await expect(rows(page).first()).toHaveAttribute('data-activity-history-run', uuid(200));
 });

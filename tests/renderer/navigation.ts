@@ -8,6 +8,9 @@ export async function closeDetail(page: Page) {
   }
 }
 
+// Panels fade in and buttons change colour. A check that reads colours or sizes starts when they rest.
+export const atRest = (page: Page) => page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => null)))).then(() => {});
+
 // Opens one view of the Overview, and one picture of that view.
 export async function openScene(page: Page, scene: string, option?: string) {
   await closeDetail(page);
@@ -15,8 +18,7 @@ export async function openScene(page: Page, scene: string, option?: string) {
   await tab.click();
   await expect(tab).toHaveAttribute('aria-pressed', 'true');
   if (option) { const choice = page.locator('.stage-options').getByRole('button', { name: option, exact: true }); await choice.click(); await expect(choice).toHaveAttribute('aria-pressed', 'true'); }
-  // The panel fades in. A check that reads colours or sizes starts when it rests.
-  await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => null))));
+  await atRest(page);
 }
 export const openActivity = (page: Page) => openScene(page, 'accounts', 'Activity');
 export const openCards = (page: Page) => openScene(page, 'accounts', 'Accounts');

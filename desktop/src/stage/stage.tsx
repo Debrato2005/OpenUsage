@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject, type ReactNode } from 'react';
 import { Segmented, Tall, useHighlight, useTooltip } from '../viz';
 import { oneScreen } from './bar';
 import { Field } from './field';
@@ -18,7 +18,7 @@ function resolver(probe: HTMLElement) {
 }
 
 /** Nine pictures of one pool of squares. The picture changes, and the squares fly. */
-export function Stage({ id, scope, hidden, drag, option, options, onOption, children }: { id: Exclude<SceneId, 'accounts'> | null; scope: Omit<Scope, 'w' | 'h'> | null; hidden: boolean; drag: boolean; option: string; options: readonly (readonly [string, ReactNode])[]; onOption: (value: string) => void; children?: ReactNode }) {
+export function Stage({ id, scope, hidden, drag, option, options, onOption, children, pool, handle }: { id: Exclude<SceneId, 'accounts'> | null; scope: Omit<Scope, 'w' | 'h'> | null; hidden: boolean; drag: boolean; option: string; options: readonly (readonly [string, ReactNode])[]; onOption: (value: string) => void; children?: ReactNode; pool?: number; handle?: MutableRefObject<Field | null> }) {
   const host = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), probe = useRef<HTMLSpanElement>(null), field = useRef<Field | null>(null);
   const [box, setBox] = useState<[number, number]>([0, 0]);
   const { focus, pin, setFocus } = useHighlight();
@@ -35,15 +35,15 @@ export function Stage({ id, scope, hidden, drag, option, options, onOption, chil
     const engine = new Field(c, resolver(probe.current!), (hit, x, y) => {
       const { layout, tip } = latest.current, over = hit < 0 ? undefined : layout?.hits[hit], rect = c.getBoundingClientRect();
       node.style.cursor = over?.run ? 'pointer' : ''; hovered.current = hit;
-      if (over) tip.show(over.tip, { x: rect.left + x, y: rect.top + y }); else tip.hide();
-    });
-    field.current = engine;
+      if (over) tip.show(typeof over.tip === 'function' ? over.tip() : over.tip, { x: rect.left + x, y: rect.top + y }); else tip.hide();
+    }, pool);
+    field.current = engine; if (handle) handle.current = engine;
     const measure = () => { const w = node.clientWidth, h = node.clientHeight; if (w > 0 && h > 0) { engine.size(w, h); setBox(now => now[0] === w && now[1] === h ? now : [w, h]); } };
     measure();
     const observer = new ResizeObserver(measure); observer.observe(node);
     const recolour = () => engine.recolour(), theme = new MutationObserver(recolour), scheme = matchMedia('(prefers-color-scheme: dark)');
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }); scheme.addEventListener('change', recolour);
-    return () => { observer.disconnect(); theme.disconnect(); scheme.removeEventListener('change', recolour); engine.destroy(); field.current = null; };
+    return () => { observer.disconnect(); theme.disconnect(); scheme.removeEventListener('change', recolour); engine.destroy(); field.current = null; if (handle) handle.current = null; };
   }, []);
   const shown = useRef('');
   useLayoutEffect(() => {

@@ -15,12 +15,13 @@ const named = (key: string) => key.split(':').slice(2).join(':');
 
 export type ModelFact = { key: string; tool: LocalLogTool; tokens: bigint; value: bigint | null };
 export type ProjectFact = { key: string; tool: LocalLogTool; tokens: bigint; sessions: number };
-export type DayFact = { date: string; tools: { tool: LocalLogTool; tokens: bigint }[]; models: ModelFact[]; projects: ProjectFact[]; sessions: LocalSession[] };
+export type ToolFact = { tool: LocalLogTool; tokens: bigint; types: (bigint | null)[]; value: bigint | null; complete: boolean };
+export type DayFact = { date: string; tools: ToolFact[]; models: ModelFact[]; projects: ProjectFact[]; sessions: LocalSession[] };
 export type HourFact = { date: string; weekday: number; hour: number; tool: LocalLogTool; tokens: bigint };
 export type Facts = { days: Map<string, DayFact>; daysReady: boolean; hours: HourFact[]; hoursReady: boolean; failed: boolean };
 
 const dayFact = (date: string, read: LocalUsageView): DayFact => ({
-  date, sessions: read.sessions, tools: read.tools.map(t => ({ tool: t.tool, tokens: BigInt(t.totalTokens) })),
+  date, sessions: read.sessions, tools: read.tools.map(t => ({ tool: t.tool, tokens: BigInt(t.totalTokens), types: [t.inputTokens, t.outputTokens, t.cacheWriteTokens, t.cacheReadTokens, t.reasoningTokens].map(v => v === null ? null : BigInt(v)), value: t.estimatedValueUsdMicros === null ? null : BigInt(t.estimatedValueUsdMicros), complete: t.estimateComplete })),
   models: read.models.filter(m => m.totalTokens !== null).map(m => ({ key: `model:${m.tool}:${m.model}`, tool: m.tool, tokens: BigInt(m.totalTokens!), value: m.estimatedValueUsdMicros === null ? null : BigInt(m.estimatedValueUsdMicros) })),
   projects: read.projects.map(p => ({ key: `project:${p.tool}:${p.project}`, tool: p.tool, tokens: BigInt(p.totalTokens), sessions: p.sessions })),
 });

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { navigate } from './navigation';
+import { navigate, openScene } from './navigation';
 import { localUsage } from './local-usage-fixture';
 
 // Synthetic renderer IPC only. Every load_local_usage call gets the same 30-day fixture.
@@ -22,16 +22,16 @@ async function open(page: Page, usage: Usage, theme: 'light' | 'dark' = 'light')
     } } };
   }, { boot: ready, usage, theme });
   await page.goto('/');
-  await navigate(page, 'usage');
+  await openScene(page, 'days', 'Bars');
 }
-const device = (page: Page) => page.locator('[data-local-usage]');
+const device = (page: Page) => page.locator('[data-local-overview]');
 const tooltip = (page: Page) => page.locator('[data-viz-tooltip]:not([hidden])');
 const exact = (value: bigint) => value.toLocaleString('en-US');
 
 test('a legend chip turns a tool off in the chart and the tooltip, and one chip stays on', async ({ page }) => {
   await open(page, localUsage());
   const chart = device(page).locator('[data-local-bars]');
-  const chips = chart.getByRole('list', { name: 'Tools', exact: true });
+  const chips = chart.locator('.local-rank');
   // 2026-11-07 has both tools.
   const column = chart.locator('[data-local-column="2026-11-07"]');
   await column.hover();
@@ -76,14 +76,16 @@ test('the weekday averages match the fixture with BigInt arithmetic', async ({ p
   for (const b of usage.buckets) sums[(new Date(`${b.startDate}T00:00:00Z`).getUTCDay() + 6) % 7]![b.tool] += BigInt(b.totalTokens);
   const names = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   const expected = names.map((name, i) => { const n = BigInt(counts[i]!), s = sums[i]!; return `${name}${exact(s.claude / n)}${exact(s.codex / n)}${exact((s.claude + s.codex) / n)}`; });
-  await expect(device(page).locator('[data-report-weekday-table] tbody tr')).toHaveText(expected);
-  await device(page).locator('[data-report-weekday="Sat"]').click();
+  await openScene(page, 'week', 'Average');
+  await expect(page.locator('[data-report-weekday-table] tbody tr')).toHaveText(expected);
+  await page.locator('[data-report-weekday="Sat"]').click();
   await expect(page.locator('[data-detail-panel][open]')).toContainText(`Average${exact((sums[5]!.claude + sums[5]!.codex) / BigInt(counts[5]!))}`);
 });
 
 test('the year heatmap draws an empty day as an outline, and the slider dims lower days', async ({ page }) => {
   await open(page, localUsage());
-  const year = device(page).locator('[data-year-heatmap]');
+  await openScene(page, 'year', 'Months');
+  const year = page.locator('[data-year-heatmap]');
   // The fixture skips 2026-11-05.
   const empty = year.locator('[data-year-day="2026-11-05"]');
   await expect(empty).toHaveAttribute('data-level', 'none');
@@ -105,7 +107,10 @@ test('the year heatmap draws an empty day as an outline, and the slider dims low
 
 test('sorting the Models table by tokens reverses on a second click and sets aria-sort', async ({ page }) => {
   await open(page, localUsage());
-  const models = device(page).getByRole('region', { name: 'Models', exact: true });
+  await navigate(page, 'usage');
+  const usage = page.locator('[data-local-usage]');
+  await usage.getByRole('group', { name: 'Table', exact: true }).getByRole('button', { name: 'Models', exact: true }).click();
+  const models = usage.getByRole('region', { name: 'Models', exact: true });
   const header = models.getByRole('columnheader', { name: 'Tokens' });
   const names = () => models.locator('tbody th').allTextContents();
   await expect(header).toHaveAttribute('aria-sort', 'descending');
@@ -122,19 +127,25 @@ test('sorting the Models table by tokens reverses on a second click and sets ari
   await expect(models.getByRole('columnheader', { name: 'Model' })).toHaveAttribute('aria-sort', 'ascending');
 });
 
-for (const theme of ['light', 'dark'] as const) test(`the report charts on Usage have no accessibility violations, ${theme}`, async ({ page }) => {
+for (const theme of ['light', 'dark'] as const) test(`the report charts have no accessibility violations, ${theme}`, async ({ page }) => {
   const usage = localUsage(7);
   usage.startUtc = '2026-11-01T18:30:00.000Z'; usage.endUtc = '2026-11-08T18:30:00.000Z';
   usage.hours = [{ startUtc: '2026-11-07T04:00:00.000Z', tool: 'claude', totalTokens: '125000' }];
   Object.assign(usage, { activeDays: 6, longestStreakDays: 6, busiestDay: { date: '2026-11-07', totalTokens: '6912345' } });
   await open(page, usage, theme);
-  await device(page).getByRole('group', { name: 'Dates', exact: true }).getByRole('button', { name: '7 days', exact: true }).click();
-  const hours = device(page).locator('[data-report-hours]');
+  await page.getByRole('group', { name: 'Period', exact: true }).getByRole('button', { name: '7 days', exact: true }).click();
+  await openScene(page, 'week', 'Average');
+  const hours = page.locator('[data-report-hours]');
   await expect(hours.locator('[data-report-hour]')).toHaveCount(168);
   // 04:00 UTC is 9:30 on Saturday in Asia/Kolkata. Codex reports no hours.
   await expect(hours.locator('[data-report-hour="5:9"]')).toHaveAttribute('aria-label', 'Saturday, Nov 7, 9:30 AM: 125,000 tokens');
   await expect(hours.locator('[data-report-no-hours="codex"]')).toHaveText('CodexNot available');
-  await expect(device(page).locator('[data-report-monthly]')).toBeVisible();
-  await device(page).getByRole('group', { name: 'Table', exact: true }).getByRole('button', { name: 'Sessions', exact: true }).click();
+  expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
+  await openScene(page, 'days', 'Bars');
+  await device(page).getByRole('group', { name: 'Grouping', exact: true }).getByRole('button', { name: 'Hourly', exact: true }).click();
+  await expect(device(page).locator('[data-local-bars="hour"] [data-local-column]')).toHaveCount(168);
+  await expect(device(page).locator('[data-local-no-hours="codex"]')).toHaveText('CodexNot available');
+  await openScene(page, 'year', 'Months');
+  await expect(page.locator('[data-report-monthly]')).toBeVisible();
   expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
 });

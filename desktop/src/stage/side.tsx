@@ -8,7 +8,7 @@ import { Roll } from './roll';
 
 const exact = new Intl.NumberFormat('en-US');
 /** The start that every name shares, up to a separator. A list of folders repeats it, so the row leaves it out and its title keeps the full name. */
-function shared(names: string[]) {
+export function shared(names: string[]) {
   if (names.length < 2) return 0;
   let n = 0; while (names.every(name => n < name.length && name[n] === names[0]![n])) n++;
   while (n > 0 && !/[-/\\]/.test(names[0]![n - 1]!)) n--;

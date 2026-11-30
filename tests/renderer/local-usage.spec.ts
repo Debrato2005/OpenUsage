@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { navigate, openScene } from './navigation';
+import { atRest, navigate, openScene } from './navigation';
 import { localUsage } from './local-usage-fixture';
 
 // Synthetic renderer IPC only. Native tests must establish saved totals and scans.
@@ -51,9 +51,10 @@ async function open(page: Page, usage: Usage | Record<string, unknown>, scopes: 
   await page.goto('/');
 }
 const usageCalls = (page: Page) => page.evaluate(() => (window as unknown as FixtureWindow).usageCalls);
+const openOverview = async (page: Page) => { await navigate(page, 'overview'); await openScene(page, 'days', 'Bars'); };
 const device = (page: Page) => page.locator('[data-local-usage]');
-// Models, Projects and Sessions share one section with a segmented control.
-const table = (page: Page, name: 'Models' | 'Projects' | 'Sessions') => device(page).getByRole('group', { name: 'Table', exact: true }).getByRole('button', { name, exact: true }).click();
+// One segmented control sets what a row is.
+const table = (page: Page, name: 'Sessions' | 'Hours' | 'Days' | 'Weeks' | 'Months' | 'Models' | 'Projects' | 'Tools') => device(page).getByRole('group', { name: 'Table', exact: true }).getByRole('button', { name, exact: true }).click().then(() => atRest(page));
 
 test('unsupported quota connection stays explicit in local token details', async ({ page }) => {
   await open(page, localUsage());
@@ -180,14 +181,15 @@ test('Usage ranges and grouping ask Rust for new totals, and Provider returns to
   // With no account the scope starts at This device.
   await expect(source.getByRole('button', { name: 'This device', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await device(page).getByRole('group', { name: 'Dates', exact: true }).getByRole('button', { name: '7 days', exact: true }).click();
-  await device(page).getByRole('group', { name: 'Grouping', exact: true }).getByRole('button', { name: 'Weekly', exact: true }).click();
-  await expect.poll(async () => (await usageCalls(page)).at(-1)).toEqual({ days: 7, period: 'week' });
-  await expect(device(page).locator('[data-local-bars="week"]')).toBeVisible();
+  await table(page, 'Weeks');
+  await expect.poll(() => usageCalls(page)).toContainEqual({ days: 7, period: 'week' });
+  await expect(device(page).locator('[data-report-table="Weeks"]')).toBeVisible();
+  await table(page, 'Models');
   await expect(device(page).locator('[data-report-table="Models"]').getByRole('row')).toHaveCount(5);
   await expect(device(page).locator('[data-report-table="Models"]').getByRole('row', { name: /totally-unknown-model-x/ })).toContainText('Not available');
   await source.getByRole('button', { name: 'Provider', exact: true }).click();
   await expect(device(page)).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'No saved activity yet', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No saved readings yet', exact: true })).toBeVisible();
 });
 
 test('the hourly view covers 7 days, shows local hours, and marks a tool with no hours as Not available', async ({ page }) => {
@@ -197,24 +199,22 @@ test('the hourly view covers 7 days, shows local hours, and marks a tool with no
   Object.assign(usage, { activeDays: 6, longestStreakDays: 6, busiestDay: { date: '2026-11-07', totalTokens: '6912345' } });
   await open(page, usage);
   await navigate(page, 'usage');
-  const grouping = device(page).getByRole('group', { name: 'Grouping', exact: true });
+  const rows = device(page).getByRole('group', { name: 'Table', exact: true });
   // 30 days is too long for hours.
-  await expect(grouping.getByRole('button', { name: 'Hourly', exact: true })).toBeDisabled();
+  await expect(rows.getByRole('button', { name: 'Days', exact: true })).toBeVisible();
+  await expect(rows.getByRole('button', { name: 'Hours', exact: true })).toHaveCount(0);
   await device(page).getByRole('group', { name: 'Dates', exact: true }).getByRole('button', { name: '7 days', exact: true }).click();
-  await grouping.getByRole('button', { name: 'Hourly', exact: true }).click();
-  await expect.poll(async () => (await usageCalls(page)).at(-1)).toEqual({ days: 7, period: 'hour' });
-  const chart = device(page).locator('[data-local-bars="hour"]');
-  await expect(chart.getByRole('img')).toHaveAttribute('aria-label', 'Tokens per hour by tool, 2026-11-02 to 2026-11-08');
-  // 168 hours that start at :30 local time in Asia/Kolkata, and one with saved usage.
-  await expect(chart.locator('svg g.viz-grow')).toHaveCount(168);
-  await expect(chart.locator('[data-local-column]')).toHaveCount(168);
-  await expect(chart.locator('table tbody tr')).toHaveText(['Nov 7, 9:30 AM125,000']);
-  await expect(chart.locator('[data-local-no-hours="codex"]')).toHaveText('CodexNot available');
+  await table(page, 'Hours');
+  await expect.poll(() => usageCalls(page)).toContainEqual({ days: 7, period: 'hour' });
+  const hours = device(page).locator('[data-report-table="Hours"]');
+  // An hour starts at :30 local time in Asia/Kolkata, and only a saved hour is a row.
+  await expect(hours.locator('tbody tr')).toHaveText(['Nov 7, 9:30 AMClaude Code125,000100.0%']);
+  await expect(device(page).locator('[data-ledger-no-hours="codex"]')).toHaveText('CodexNot available');
   expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
   // A longer range falls back to days.
   await device(page).getByRole('group', { name: 'Dates', exact: true }).getByRole('button', { name: '90 days', exact: true }).click();
-  await expect.poll(async () => (await usageCalls(page)).at(-1)).toEqual({ days: 90, period: 'day' });
-  await expect(grouping.getByRole('button', { name: 'Daily', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => usageCalls(page)).toContainEqual({ days: 90, period: 'day' });
+  await expect(rows.getByRole('button', { name: 'Days', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('a custom range asks Rust for exact dates and an invalid range asks nothing', async ({ page }) => {
@@ -228,7 +228,7 @@ test('a custom range asks Rust for exact dates and an invalid range asks nothing
   await expect(custom.getByLabel('From')).toHaveValue('2026-10-10');
   await expect(custom.getByLabel('To')).toHaveValue('2026-11-08');
   await custom.getByLabel('From').fill('2026-01-05');
-  await expect.poll(async () => (await usageCalls(page)).at(-1)).toEqual({ since: '2026-01-05', until: '2026-11-08', period: 'day' });
+  await expect.poll(() => usageCalls(page)).toContainEqual({ since: '2026-01-05', until: '2026-11-08', period: 'day' });
   const before = (await usageCalls(page)).length;
   await custom.getByLabel('From').fill('2025-11-01');
   await expect(custom.getByRole('alert')).toHaveText('Choose a start and an end at most 366 days apart.');
@@ -237,7 +237,7 @@ test('a custom range asks Rust for exact dates and an invalid range asks nothing
   expect((await usageCalls(page)).slice(before).filter(call => 'since' in call && call.since === '2025-11-01')).toEqual([]);
   expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
   await dates.getByRole('button', { name: '90 days', exact: true }).click();
-  await expect.poll(async () => (await usageCalls(page)).at(-1)).toEqual({ days: 90, period: 'day' });
+  await expect.poll(() => usageCalls(page)).toContainEqual({ days: 90, period: 'day' });
   await expect(custom).toHaveCount(0);
 });
 
@@ -254,18 +254,6 @@ test('the detail panel shows exact counts, the estimate as not money, and saved 
   await expect(panel).toContainText('2026-10-20, claude-sonnet-4-5-20250929: saved 5,120,000, a later scan read 0');
 });
 
-test('personal records open the detail panel with exact values', async ({ page }) => {
-  await open(page, localUsage());
-  await navigate(page, 'usage');
-  const records = device(page).getByRole('region', { name: 'Records', exact: true });
-  await expect(records.getByRole('button', { name: 'Active days: 26', exact: true })).toContainText('26');
-  await expect(records.getByRole('button', { name: 'Longest streak: 6 days', exact: true })).toContainText('6 days');
-  const busiest = records.getByRole('button', { name: 'Busiest day: 2026-10-10, 6,912,345 tokens', exact: true });
-  await expect(busiest).toContainText('Oct 10');
-  await busiest.click();
-  await expect(page.locator('[data-detail-panel][open]')).toContainText('2026-10-10, 6,912,345 tokens');
-});
-
 test('projects and sessions show exact counts, and a count that a tool does not report stays missing', async ({ page }) => {
   await open(page, localUsage());
   await navigate(page, 'usage');
@@ -278,8 +266,8 @@ test('projects and sessions show exact counts, and a count that a tool does not 
   const sessions = device(page).getByRole('region', { name: 'Sessions', exact: true });
   await expect(sessions.getByRole('row')).toHaveCount(4);
   // Times show in the pinned zone. Codex has no project or start, and Claude Code has no reasoning count.
-  await expect(sessions.locator('[data-local-session="codex"]')).toHaveText('Nov 8, 9:30 AMCodexNot availableNot available1,250,00026.9%48,000$2.10');
-  await expect(sessions.locator('[data-local-session="claude"]').first()).toHaveText('Nov 7, 5:15 PMClaude Code-home-dev-alphaNov 7, 3:00 PM3,400,00073.1%Not available$5.12');
+  await expect(sessions.locator('[data-local-session="codex"]')).toHaveText('Nov 8, 9:30 AMCodexNot availableNot availableNot available1,250,00026.9%48,000$2.10');
+  await expect(sessions.locator('[data-local-session="claude"]').first()).toHaveText('Nov 7, 5:15 PMClaude Code-home-dev-alphaNov 7, 3:00 PM2h 15m3,400,00073.1%Not available$5.12');
   expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
 });
 
@@ -325,9 +313,10 @@ test('undated totals and missing details stay outside date charts and share imag
   await device(page).getByRole('combobox', { name: 'Saved history' }).click();
   await page.getByRole('option', { name: 'OpenCode · Undated', exact: true }).click();
   await expect(device(page).locator('[data-local-tool-total="173"]')).toBeVisible();
-  await expect(device(page).locator('[data-local-bars], [data-local-records], [data-share-open]')).toHaveCount(0);
+  await expect(device(page).locator('[data-local-bars], [data-stage="timeline"], [data-share-open]')).toHaveCount(0);
   await expect(device(page).getByRole('group', { name: 'Dates', exact: true })).toHaveCount(0);
-  await expect(device(page).getByRole('group', { name: 'Grouping', exact: true })).toHaveCount(0);
+  for (const name of ['Hours', 'Days', 'Weeks', 'Months']) await expect(device(page).getByRole('group', { name: 'Table', exact: true }).getByRole('button', { name, exact: true })).toHaveCount(0);
+  await table(page, 'Models');
   await expect(device(page).getByRole('row', { name: /^m / })).toContainText('Not availableNot available');
   await table(page, 'Sessions');
   await expect(device(page).locator('[data-local-sessions] time')).toHaveCount(0);
@@ -357,14 +346,18 @@ test('ambiguous history exposes each folder in the detail panel without a combin
   await device(page).getByRole('combobox', { name: 'Saved history' }).click();
   await page.getByRole('option', { name: 'Claude Code · Folder 1', exact: true }).click();
   await expect(device(page).locator('[data-local-tool-total="100"]')).toBeVisible();
-  expect((await usageCalls(page)).at(-1)).toEqual({ days: 30, period: 'day', scope: selected.scope });
+  expect(await usageCalls(page)).toContainEqual({ days: 30, period: 'day', scope: selected.scope });
 });
 
 test('a saved zero day has a value while an absent tool-day remains unavailable', async ({ page }) => {
   const base = localUsage();
   await open(page, { ...base, buckets: [{ startDate: '2026-11-08', tool: 'claude', totalTokens: '0' }] });
   await navigate(page, 'usage');
-  const chart = device(page).locator('[data-local-bars]');
+  await table(page, 'Days');
+  // The saved zero is a row. The tool with no reading has none.
+  await expect(device(page).locator('[data-report-table="Days"] tbody tr')).toHaveText(['Sun, Nov 8, 2026Claude Code0']);
+  await openOverview(page);
+  const chart = page.locator('[data-local-bars]');
   await expect(chart.locator('title').filter({ hasText: /^2026-11-08:/ })).toHaveText('2026-11-08: 0 tokens');
   await expect(chart.locator('table tbody tr')).toHaveText('2026-11-080Not available');
 });

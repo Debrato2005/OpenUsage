@@ -19,7 +19,7 @@ function Snapshot({ value }: { value: QuotaHistoryEntry }) {
   return <div className="quota-history-entry" data-quota-history-run={value.collectionRunId}>
     <Button variant="ghost" className="quota-history-entry-trigger" aria-haspopup="dialog" onClick={() => openDetail({ label: 'Quota snapshot', title: 'Quota snapshot', content: <SnapshotDetails value={value} /> })}>
       <DisplayTime value={value.observedAtUtc} />
-      <span>{window ? `${window.derivedRemainingPercent}% left · ${window.label}` : 'No quota windows'}</span><span aria-hidden="true">›</span>
+      {window && <span className="quota-history-bar" aria-hidden="true" data-low={window.derivedRemainingPercent <= 10 || undefined}><i style={{ width: `${window.derivedRemainingPercent}%` }} /></span>}<span>{window ? `${window.derivedRemainingPercent}% left · ${window.label}` : 'No quota windows'}</span><span aria-hidden="true">›</span>
     </Button>
   </div>;
 }
@@ -45,7 +45,7 @@ function SnapshotDetails({ value }: { value: QuotaHistoryEntry }) {
 export function QuotaHistory({ profile, revision }: { profile: ProfileRecord; revision: number }) {
   const profileId = profile.id;
   const [exportBusy, setExportBusy] = useState(false);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   const [navigation, setNavigation] = useState<{ revision: number; cursors: (string | null)[] }>({ revision, cursors: [null] });
   const cursors = navigation.revision === revision ? navigation.cursors : [null];
   const cursor = cursors.at(-1) ?? null;
