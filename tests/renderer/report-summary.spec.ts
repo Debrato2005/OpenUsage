@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { localUsage } from './local-usage-fixture';
+import { openScene } from './navigation';
 
 // Synthetic renderer IPC only: one connected account with a saved quota, and saved local usage.
 const exact = new Intl.NumberFormat('en-US');
@@ -35,7 +36,7 @@ async function open(page: Page, theme: 'light' | 'dark' = 'light') {
     } } };
   }, { id, month: localUsage(30), week: { ...localUsage(7), busiestDay: { date: '2026-11-07', totalTokens: '6912345' } }, theme });
   await page.goto('/');
-  await expect(page.locator('[data-local-overview] [data-local-bars]')).toBeVisible();
+  await expect(page.locator('[data-scene="total"]')).toBeVisible();
 }
 const strip = (page: Page, cell: string) => page.locator(`[data-overview-strip="${cell}"]`);
 const usage = localUsage(30);
@@ -56,36 +57,26 @@ test('the stat grid shows eight cells and the exact cache read share', async ({ 
   await expect(strip(page, 'model')).toContainText(top.model);
 });
 
-test('the unit matrix keeps every square when the grouping changes', async ({ page }) => {
+test('Parts draws the same squares in each grouping, with exact totals', async ({ page }) => {
   await open(page);
-  const matrix = page.locator('[data-unit-matrix]');
-  const squares = matrix.locator('[data-unit-square]');
-  await expect(squares.first()).toBeVisible();
-  const ids = async () => (await squares.evaluateAll(nodes => nodes.map(node => (node as HTMLElement).dataset.unitSquare!))).sort();
-  const first = await ids();
-  expect(first.length).toBeGreaterThan(0);
-  expect(first.length).toBeLessThanOrEqual(400);
-  const group = matrix.getByRole('group', { name: 'Group by', exact: true });
-  for (const mode of ['Tool', 'Model', 'Project', 'Weekday', 'All']) {
-    await group.getByRole('button', { name: mode, exact: true }).click();
-    await expect(matrix).toHaveAttribute('data-unit-matrix', mode.toLowerCase());
-    expect(await ids()).toEqual(first);
+  await openScene(page, 'parts');
+  const stage = page.locator('[data-stage="parts"]'), first = await stage.getAttribute('data-stage-squares');
+  expect(Number(first)).toBeGreaterThan(0);
+  expect(Number(first)).toBeLessThanOrEqual(600);
+  for (const mode of ['Tool', 'Project', 'Weekday', 'Type', 'Model']) {
+    await openScene(page, 'parts', mode);
+    await expect(stage).toHaveAttribute('data-stage-squares', first!);
+    // Each grouping places every token once.
+    const cells = await stage.locator('table tbody td').allTextContents();
+    expect(cells.reduce((sum, cell) => sum + BigInt(cell.replaceAll(',', '')), 0n), mode).toBe(total);
   }
-  // A model too small for one square has no label of its own. It joins Other and stays in the table.
-  await group.getByRole('button', { name: 'Model', exact: true }).click();
-  await expect(matrix.locator('[data-unit-group="model:claude:totally-unknown-model-x"]')).toHaveCount(0);
-  await expect(matrix.locator('.sr-only')).toContainText('totally-unknown-model-x');
-  await group.getByRole('button', { name: 'Tool', exact: true }).click();
-  await expect(matrix.locator('[data-unit-group]')).toHaveCount(2);
-  await expect(matrix.locator('[data-unit-group="tool:claude"]')).toContainText('Claude Code');
-  await expect(matrix.locator('[data-unit-group="tool:codex"]')).toContainText('Codex');
-  await matrix.locator('[data-unit-group="tool:codex"]').click();
-  const codex = usage.tools.find(tool => tool.tool === 'codex')!.totalTokens;
-  await expect(page.locator('[data-detail-panel][open]')).toContainText(`Tokens${exact.format(BigInt(codex))}`);
+  // A model too small for one square keeps its name and its value.
+  await expect(stage.locator('table')).toContainText('totally-unknown-model-x');
 });
 
 test('the token type waffle has 100 squares for all tools and for one tool', async ({ page }) => {
   await open(page);
+  await openScene(page, 'parts', 'Waffle');
   const waffle = page.locator('[data-token-types]');
   await expect(waffle.locator('[data-token-square]')).toHaveCount(100);
   await waffle.getByRole('group', { name: 'Token types for', exact: true }).getByRole('button', { name: 'Codex', exact: true }).click();
@@ -96,13 +87,17 @@ test('the token type waffle has 100 squares for all tools and for one tool', asy
 
 test('the dot-matrix number names the exact total', async ({ page }) => {
   await open(page);
-  await expect(page.locator('[data-dot-number]').getByRole('img')).toHaveAttribute('aria-label', `${exact.format(total)} tokens`);
+  const number = page.locator('[data-stage-label="number"]');
+  await expect(number).toHaveAccessibleName(`${exact.format(total)} tokens`);
+  await expect(number).toHaveAttribute('data-exact-value', String(total));
+  await number.click();
+  await expect(page.locator('[data-detail-panel][open]')).toContainText(`Exact value${exact.format(total)}`);
 });
 
 for (const theme of ['light', 'dark'] as const) {
   test(`the report summary has no accessibility violations in ${theme} theme`, async ({ page }) => {
     await open(page, theme);
-    await expect(page.locator('[data-unit-square]').first()).toBeVisible();
+    await openScene(page, 'parts', 'Waffle');
     await expect(page.locator('[data-token-square]')).toHaveCount(100);
     // Fades end before the contrast check, so it reads the final colours.
     await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));

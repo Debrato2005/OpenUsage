@@ -169,3 +169,27 @@
 .provider-panel > details > dialog.leaderboard-dialog { position: fixed; inset: 0; width: min(32rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); margin: auto; padding: var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--surface); color: var(--text); font: inherit; overflow: auto; overflow-wrap: anywhere; }
 .provider-panel > details > dialog.leaderboard-upload-dialog { width: min(52rem, calc(100vw - 2rem)); }
 .leaderboard-preview { max-height: 24rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .75rem; }
+
+/* Wide windows use an icon rail on every page, so the data gets the width. */
+.workspace-tools:empty { display: none; }
+.workspace-tools { display: flex; align-items: center; gap: .25rem; min-width: 0; }
+.workspace-tools .leaderboard-actions { margin: 0; } .workspace-tools > .coss-button::before, .workspace-tools > .leaderboard-actions > .coss-button::before { display: none; }
+@media (min-width: 761px) {
+  .app-shell:not(.onboarding-shell) { grid-template-columns: 4.5rem minmax(0, 1fr); }
+  .workspace-header { gap: .75rem; padding: .875rem .375rem; background: var(--bg); }
+  .workspace-header .brand { justify-content: center; padding: 0; } .workspace-header .brand-wordmark { width: 34px; height: 32px; flex-shrink: 0; } .workspace-header .brand-wordmark img { width: 128px; max-width: none; object-position: 0 50%; }
+  .workspace-nav a { flex-direction: column; justify-content: center; gap: .125rem; min-height: 3.25rem; padding: .375rem 0; border-radius: 0; font-size: .6875rem; text-align: center; }
+  .workspace-tools { flex-direction: column; align-items: stretch; margin-top: auto; }
+  :is(.workspace-tools, .workspace-tools > .leaderboard-actions) > .coss-button { display: flex; flex-direction: column; justify-content: center; gap: .125rem; width: 100%; height: auto; min-height: 3rem; padding: .375rem .125rem; border: 0; border-radius: 0; background: none; color: var(--muted); box-shadow: none; font-size: .625rem; font-weight: 500; line-height: 1.15; text-align: center; white-space: normal; }
+  :is(.workspace-tools, .workspace-tools > .leaderboard-actions) > .coss-button:hover { background: var(--hover); color: var(--text-strong); } :is(.workspace-tools, .workspace-tools > .leaderboard-actions) > .coss-button > .ui-icon { width: 18px; height: 18px; }
+  .workspace-appearance { margin: 0; padding: 0; } .workspace-tools:empty + .workspace-appearance { margin-top: auto; }
+  .workspace-header .status-pill { flex-direction: column; justify-content: center; gap: .25rem; min-width: 0; padding: .25rem; border: 0; border-radius: 0; background: none; font-size: .625rem; line-height: 1.2; text-align: center; white-space: normal; }
+}
+@media (max-width: 760px) { .workspace-tools { flex-wrap: wrap; } :is(.workspace-tools, .workspace-tools > .leaderboard-actions) > .coss-button { flex-shrink: 1; max-width: 100%; height: auto; min-height: 2rem; padding-inline: .625rem; font-size: .8125rem; white-space: normal; } :is(.workspace-tools, .workspace-tools > .leaderboard-actions) > .coss-button > .ui-icon { display: none; } }
+@media (min-width: 541px) and (max-width: 760px) {
+  .workspace-header { flex-wrap: nowrap; gap: .5rem; padding: .25rem .75rem; } .workspace-header .brand-wordmark { width: 34px; height: 32px; } .workspace-header .brand-wordmark img { width: 128px; max-width: none; object-position: 0 50%; }
+  .workspace-nav { flex-wrap: nowrap; } .workspace-nav .nav-icon { display: none; } .workspace-header .status-pill { gap: 0; padding: 0 .5rem; border: 0; background: none; font-size: 0; }
+}
+/* The Overview starts with its data. Its heading stays for assistive technology. */
+main:has(> [data-workspace-view='overview']:not([hidden])) > .page-heading { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.workspace > main:has(> [data-workspace-view='overview']:not([hidden])) { padding: 0; }

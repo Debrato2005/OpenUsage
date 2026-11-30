@@ -3,8 +3,8 @@ import type { LocalUsageView, ProfileRecord, SavedProfileQuota, SavedQuotaWindow
 import { useWidth } from '../local-usage';
 import { localLogToolNames, localLogToolTints, providerConnectionFor, type LocalLogTool } from '../local-tools';
 import { compactCount } from '../overview-charts';
-import { Segmented, TipRow, TipTitle, percentText, relates, svgId, useHighlight, usePin, useTooltip, useTween } from '../viz';
-import { groupsOf, isOther, tokensOf, type Group } from './unit-matrix';
+import { Segmented, TipRow, TipTitle, percentText, relates, svgId, useHighlight, usePin, useTall, useTooltip, useTween } from '../viz';
+import { groupsOf, isOther, tokensOf, type Group } from './groups';
 import './explore.css';
 
 const exact = new Intl.NumberFormat('en-US');
@@ -70,7 +70,7 @@ function Field({ view, profiles = [], quotas = {} }: Props) {
   const accounts = profiles.filter(profile => !profile.archived);
   const narrow = measured < 620;
   const accountWidth = accounts.length === 0 || narrow ? 0 : Math.min(230, measured * .24);
-  const height = Math.max(380, groups.length * 48, accountWidth ? accounts.length * 84 : 0);
+  const height = Math.max(useTall(380, 92), groups.length * 48, accountWidth ? accounts.length * 84 : 0);
   const toolX = accountWidth ? accountWidth + measured * .11 : 0;
   const labelWidth = Math.min(250, measured * (narrow ? .42 : .25));
   const groupX = measured - labelWidth - NODE;

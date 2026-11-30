@@ -40,6 +40,10 @@ export function TipRow({ tint, name, value, strong = false }: { tint?: number | 
 }
 export function TipTitle({ children }: { children: ReactNode }) { return <div className="viz-tip-title">{children}</div>; }
 
+/** The room that a chart may fill, in pixels. A chart on the stage grows to it, and a chart on a page keeps its own height. */
+export const Tall = createContext<number | null>(null);
+export function useTall(own: number, used: number) { const tall = useContext(Tall); return tall === null ? own : Math.max(own, Math.round(tall - used)); }
+
 // Hover lights an entity for a moment. A pin keeps it, so the whole page follows one entity.
 type Highlight = { focus: string | null; pin: string | null; setFocus: (key: string | null) => void; setPin: (key: string | null) => void };
 const HighlightContext = createContext<Highlight>({ focus: null, pin: null, setFocus: () => {}, setPin: () => {} });
@@ -82,30 +86,6 @@ export function useDim(key: string) {
 
 export function prefersReducedMotion() {
   return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
-/** Counts from the previous value to the new one in 450 ms. The final render is the exact value. */
-export function CountUp({ value, format }: { value: bigint | null; format: (value: bigint) => ReactNode }) {
-  const [shown, setShown] = useState(value);
-  const from = useRef(value);
-  useEffect(() => {
-    const start = from.current;
-    from.current = value;
-    if (value === null || start === null || start === value || prefersReducedMotion()) { setShown(value); return; }
-    let frame = 0;
-    const began = performance.now();
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - began) / 450);
-      const eased = 1 - (1 - t) ** 3;
-      // Number only steps the frame. Each frame and the last one come from BigInt arithmetic.
-      setShown(t >= 1 ? value : start + (value - start) * BigInt(Math.round(eased * 1000)) / 1000n);
-      if (t < 1) frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => { cancelAnimationFrame(frame); setShown(value); };
-  }, [value]);
-  if (value === null) return <bdi>Not available</bdi>;
-  return <>{format(prefersReducedMotion() ? value : shown ?? value)}</>;
 }
 
 /** Moves rows of [position, size, position, size, …] to their new values. A new row grows from its middle. */

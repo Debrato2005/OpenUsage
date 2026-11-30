@@ -32,54 +32,60 @@ A chart never invents a relation. The logs give models by day and projects by se
 
 ## Interaction grammar
 
-The same gestures work on every chart.
+1. **Change the view** with a tab, the wheel over the stage, the arrow keys, J and K, or a digit key. The wheel belongs to a panel that can scroll.
+2. **Drag the year strip** to select days. The window also moves and resizes. Arrow keys move it, and Shift resizes it. A click on a day in Year or Days selects that day.
+3. **Hover or focus** a row, a label or a mark. That entity lights up, and the other entities dim. One tooltip shows the exact value.
+4. **Pin** an entity with a click on a row, a label, a session or a table row. Escape lets it go. A pinned model or project is also the filter of the squares and the eight numbers.
+5. **The dock** shows the pinned entity: its path up the tree, its number, its share, its facts and its relations. A relation is a link to that entity. `[` and `]` step through entities of the same kind. The dock has its own row, so the stage makes room for it.
+6. **Click a number** to open its detail panel (OU-DES-007).
+7. **Segmented controls** set the period, the tool and the picture of a view. Legend chips turn a series off and on.
+8. **Find** opens with Ctrl K or `/`. It lists every entity and view, and needs only the keyboard.
+9. **Escape** lets the pin go, then resets the days and the tool.
 
-1. **Hover or focus** a mark, a legend row or a tool card. That entity lights up in every chart on the page, and the other entities dim. One tooltip shows the exact value.
-2. **Click a number** to open its detail panel (OU-DES-007).
-3. **Segmented controls** set the scope: the period (7 days, 30 days, 90 days, 1 year), the tool (All tools or one tool), and the grouping.
-4. **Legend chips** turn a series off and on. At least one series stays on.
-5. **Arrow keys** move the focus across the columns of a chart. The tooltip follows the focus.
-6. **Pin** an entity with a click on a map node, a session, a ring, a ranked row, a table row, a reset row or the Pin control of a tool card. The whole page follows it. Hover still wins while it lasts. Escape lets it go.
-7. **The dock** shows the pinned entity: its path up the tree, its number, its share, its facts and its relations. A relation is a link to that entity. `[` and `]` step through entities of the same kind.
-8. **Find** opens with Ctrl K or `/`. It lists every entity and section, and needs only the keyboard.
-9. **J and K** move to the next and the previous report section. The report bar shows the current section.
+The tooltip is a copy of data that the page already gives in a detail panel, an accessible name or a screen-reader table. It is never the only place for a value. The canvas of the stage has a table beside it with the exact values.
 
-Motion makes a change easy to follow. Big numbers count to their new value in 450 ms. Bars grow from the baseline. When the grouping changes, the squares of the unit matrix fly to their new group in a wave. Waffle squares change colour in a ripple. With reduced motion, the final state shows at once. There is no glow, blur or gradient.
+## The stage
 
-The tooltip is a copy of data that the page already gives in a detail panel, an accessible name or a screen-reader table. It is never the only place for a value.
+On November 30, 2026 the owner chose a prototype for the Overview. They wanted the look of commit `396231d`, with less scroll and more motion. The twelve sections made a tall page, and the tall page made empty space. The Overview is now one screen with no page scroll. Its parts are the view tabs, the stage, the ranked Models and Projects, what is left, the year strip and eight numbers.
 
-## Rejected on November 29, 2026
+**One material.** A pool of 640 squares draws each view. A change gives each square a new target, and a spring takes it there. One square is a fixed number of tokens: 1, 2 or 5 times a power of ten, so that there are at most 600. The caption gives the value of one square.
 
-The owner prefers the ontology build of commit `396231d`, and the Overview uses it. They rejected two builds that replaced it. The eighteen linked panels (`568ef03`, `710b20a`) were too cluttered and childish. The calm linked page (`22d9821`) had no taste. Git history keeps both. The next design starts as a mockup that the owner chooses.
+| View | Squares | Other pictures of the same data |
+|---|---|---|
+| Total | The total as a dot-matrix number, coloured by tool share | |
+| Parts | Groups by model, tool, project, token type or weekday | Waffle |
+| Days | Columns of days by model, or weeks in a long range | Bars (tool cards, share bar, daily chart) and Models (bars, share, river, race) |
+| Map | Squares that flow from each tool to its models, projects, types or weekdays | Accounts (accounts, tools and groups as ribbons) |
+| Clock | Hours of the day | |
+| Week | Weekday by hour | Average (average weekday, and the clock of the last seven days) |
+| Year | One square for each day | Months (calendar with a threshold, and 12 months) |
+| Sessions | One cluster for each session, by tokens, duration or estimated value | Sunburst and Table |
+| Left | One square for each percent left, and the next resets on a time axis | Over time (resets, and left over time on request) |
+| Accounts | | The account cards, and the account activity |
 
-## Overview as a report
+A chart on the stage grows to fill it. The same chart on Usage, This device, keeps its own height. A window under 560 by 700 pixels scrolls as a page. In such a window the wheel does not change the view.
 
-On November 23, 2026 the owner rejected the first build as too simple and asked for the depth of Folio, tokenmaxxing.sh and Awwwards sites. The Overview is now a numbered report. A sticky report bar holds the section pager, the period control and the tool control. Nothing that the page showed before goes away.
+**Motion.** Squares fly by springs in one wave from left to right. Digits roll, ranked rows move to their new rank, and the underline slides to its tab. The squares of the map flow for four seconds, and again while the pointer moves over them. The frame loop stops when the squares rest. With reduced motion, the final state shows at once. There is no glow, blur or gradient.
 
-| No. | Section | Content | Reference |
-|---|---|---|---|
-| 01 | Summary | A giant dot-matrix number of tokens, coloured by tool share. Eight stat cells: Tokens used, Estimated value, Top model, Active days, Longest streak, Busiest day, Cache reads and Least left now. A unit matrix of tokens that regroups by All, Tool, Model, Project and Weekday. | Folio hero, tokenmaxxing profile, Awwwards dot numerals |
-| 02 | Map | Accounts with rings of what is left, the tool that each account gates, and ribbons from each tool to its models, projects, token types or weekdays. The ribbons morph between groupings. | New |
-| 03 | Limits | The account cards with all their stats. Next resets on one time track. Left over time, from saved readings, on request. | Folio 100% bars |
-| 04 | Daily | Tool cards, the share bar and the daily chart. Legend chips turn a tool off. Tokens and Share modes. A ranked legend with percentages. | tokenmaxxing daily bars |
-| 05 | Models | Models over time in tokens or estimated value, as Bars, Share, River, or a Race with a replay. A ranked legend. | tokenmaxxing models, Folio columns |
-| 06 | Token types | A 10 by 10 waffle of input, output, cache write, cache read and reasoning tokens, for all tools or one tool. Colour is the tool, the fill pattern is the type. | Folio waffle |
-| 07 | Rhythm | Average tokens per weekday, stacked by tool. A 24-hour clock of the last seven days. For 7 days, a weekday by hour heatmap. | tokenmaxxing most active time |
-| 08 | Year | A 365-day calendar heatmap with a threshold slider. | tokenmaxxing heatmap, Folio heatmap slider |
-| 09 | Months | Tokens per month for 12 months, stacked by tool, with a total on each column. | tokenmaxxing monthly bars |
-| 10 | Sessions | Each session by end time and tokens, duration or estimated value, with a floor slider. The sessions of one project join into a line. A zoomable sunburst of tools, projects and sessions. | Folio scatter |
-| 11 | Index | Sortable Models, Projects and Sessions tables with inline bars and shares. | Folio sortable table |
-| 12 | Account activity | The provider totals, the account chips and the account charts, as before. | |
+**Exact data.** `stage/range.ts` asks Rust for the exact view of the selected days, one read at a time. `stage/facts.ts` reads each day of the range once, and only for a view that needs models per day, sessions or a pinned model. It reads the hours in weeks for Clock and Week. A read stays valid while the saved total of its days is the same. Models over time uses the same reads.
 
-**Models over time.** Rust gives exact models for any range, so the chart reads each slice from Rust: days up to a month, weeks up to a quarter, then months. It starts when the chart comes near the viewport, reads three slices at a time, and keeps a slice while the saved total of its days stays the same.
+**Unknown stays unknown.** The logs do not split a model by project, token type or hour. A pinned model therefore shows Project not available and Token type not available, and its cache reads are Not available. A pinned project has an estimated value only when each of its sessions has one. Until each day of the range is read, the numbers keep their last exact values. If a read fails, the pin only highlights. A day with no saved usage is an outline or a gap. A tool that reports no hours is named beside the clock.
 
-**Missing is not zero.** A day with no saved usage is a gap. A session with no start has no duration and is counted beside the chart. A tool that reports no hours shows Not available on the clock. A long silence breaks the quota line.
+**Colour steps.** Each tool has three steps, and `explore.css` holds them. The three largest models of the year in each tool have a step, and the other models are grey. A step belongs to the model and does not follow its rank in the range. On November 29, 2026 the dataviz checker ran on all pairs in both themes. Every pair inside one tool, and every pair of Claude Code and Codex, passes colour vision and normal vision. Pairs across other tools did not run. The overall verdict of the checker is FAILED: the lightest and darkest steps leave its lightness band, and some are under its chroma floor. A ramp inside one hue causes both. One step of most sets is under 3:1 against the card. The ranked list and the table therefore name each model, and colour is never alone.
 
-**Colour steps.** Each tool has three steps, and `explore.css` holds them. On November 29, 2026 the dataviz checker ran on all pairs in both themes. Every pair inside one tool, and every pair of Claude Code and Codex, passes colour vision and normal vision. Pairs across other tools did not run. The overall verdict of the checker is FAILED: the lightest and darkest steps leave its lightness band, and some are under its chroma floor. A ramp inside one hue causes both. One step of most sets is under 3:1 against the card. The ranked legend and the table therefore name each model, and colour is never alone.
+**Models over time.** Rust gives exact models for any range, so the chart reads each slice from Rust: days up to a month, weeks up to a quarter, then months. It reads three slices at a time, and keeps a slice while the saved total of its days stays the same.
 
-**Unit matrix.** One square is a fixed number of tokens: 1, 2 or 5 times a power of ten, so that there are at most 400 squares. Each tool gets its squares once. Each grouping then shares the squares of a tool among the groups of that tool, so a square keeps its identity and can fly to its new place. A label above each group gives its name, its tokens and its share.
+Usage, This device, keeps the report as a page with its own date range and the dock. It also has the session field with its floor slider.
 
-Usage, This device, reuses the map and sections 04 to 11 with its own date range, and it has the dock.
+## Rejected builds
+
+Git history keeps each one.
+
+| Build | Verdict of the owner |
+|---|---|
+| `396231d`, twelve numbered sections | The look is good. Too sparse, and too much scroll. |
+| `568ef03` and `710b20a`, eighteen linked panels | Too cluttered and childish. |
+| `22d9821`, one calm linked page | No taste. |
 
 ## Phases
 
@@ -88,5 +94,6 @@ Usage, This device, reuses the map and sections 04 to 11 with its own date range
 | 1 | Interaction kit, header controls, stat strip, interactive daily chart, share bar and waffle | Built on November 23, 2026 |
 | 1b | The report: sections 01 to 09 above, and the same sections on Usage, This device | Built on November 23, 2026 |
 | 1c | The ontology as the interface: pins, the dock, Find, the map, models over time, sessions, the sunburst, the clock, the reset track and left over time | Built on November 29, 2026 |
+| 1d | The stage: one screen, ten views, the squares, the year strip, rolling digits and the icon rail | Built on November 30, 2026 |
 | 2 | Usage, Provider: the account explorer with the same kit | Planned |
 | 3 | Settings and dialogs: the same segmented controls and hairline sections, keyboard shortcuts | Planned |

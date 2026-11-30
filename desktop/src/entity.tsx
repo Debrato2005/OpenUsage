@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from './components/ui/button';
 import type { LocalUsageView, ProfileRecord, SavedProfileQuota } from './contracts';
 import { useOpenDetail } from './detail-panel';
@@ -9,8 +9,7 @@ import { compactCount } from './overview-charts';
 import { accountKey, gatedTool, typeGroups, windowKey, windowsOf } from './report/flow-map';
 import { duration, minutesOf, sessionKey } from './report/session-field';
 import { ResetCountdown } from './reset-countdown';
-import { groupsOf, tokensOf } from './report/unit-matrix';
-import { go } from './report/report-bar';
+import { groupsOf, tokensOf } from './report/groups';
 import { percentText, useHighlight } from './viz';
 import './entity.css';
 
@@ -96,7 +95,7 @@ function Spark({ entity }: { entity: Entity }) {
 export function EntityDock({ world, active }: { world: World; active: boolean }) {
   const { pin, setPin, setFocus } = useHighlight();
   const open = useOpenDetail();
-  const list = entitiesOf(world);
+  const list = pin === null ? [] : entitiesOf(world);
   const entity = pin === null ? null : list.find(e => e.key === pin) ?? null;
   const peers = entity ? list.filter(e => e.kind === entity.kind) : [];
   const at = peers.findIndex(e => e.key === entity?.key);
@@ -108,12 +107,12 @@ export function EntityDock({ world, active }: { world: World; active: boolean })
     if (!active) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typing(event.target) || busy() || !latest.current.entity) return;
-      if (event.key === 'Escape') setPin(null); else if (event.key === '[') latest.current.move(-1); else if (event.key === ']') latest.current.move(1); else return;
+      if (event.key === 'Escape') { setFocus(null); setPin(null); } else if (event.key === '[') latest.current.move(-1); else if (event.key === ']') latest.current.move(1); else return;
       event.preventDefault();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [active, setPin]);
+  }, [active, setPin, setFocus]);
   if (!entity) return null;
   const value = entity.value === '' ? na : entity.unit === 'tokens' ? compactCount(BigInt(entity.value)) : `${entity.value}%`;
   const link = (l: Link) => <button key={l.key} type="button" data-entity-link={l.key} onClick={() => { setFocus(null); setPin(l.key); }} onMouseEnter={() => setFocus(l.key)} onMouseLeave={() => setFocus(null)}><bdi>{l.name}</bdi><small>{l.note}</small></button>;
@@ -131,16 +130,17 @@ export function EntityDock({ world, active }: { world: World; active: boolean })
 }
 
 type Found = { id: string; kind: string; name: string; note: string; tool: LocalLogTool | null; run: () => void };
-/** Find: every entity and every section, one list, arrow keys and Enter. */
-export function Find({ world, sections, active }: { world: World; sections: { id: string; name: string }[]; active: boolean }) {
+/** Find: every entity and every view, one list, arrow keys and Enter. */
+export function Find({ world, sections, active, onSection, onEntity }: { world: World; sections: { id: string; name: string }[]; active: boolean; onSection: (id: string) => void; onEntity: (kind: string) => void }) {
   const [shown, setShown] = useState(false);
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
   const options = useRef<HTMLUListElement>(null);
   const { setPin, setFocus } = useHighlight();
-  const close = () => { dialog.current?.close(); setShown(false); };
-  useEffect(() => { const node = dialog.current; if (shown && node && !node.open) { setQuery(''); setIndex(0); node.showModal(); } }, [shown]);
+  // The query clears as Find closes and opens before the paint, so a fast key never joins an old query.
+  const close = () => { dialog.current?.close(); setShown(false); setQuery(''); setIndex(0); };
+  useLayoutEffect(() => { const node = dialog.current; if (shown && node && !node.open) node.showModal(); }, [shown]);
   useEffect(() => {
     if (!active) return;
     const onKey = (event: KeyboardEvent) => {
@@ -152,8 +152,8 @@ export function Find({ world, sections, active }: { world: World; sections: { id
     return () => document.removeEventListener('keydown', onKey);
   }, [active]);
   const all: Found[] = !shown ? [] : [
-    ...entitiesOf(world).map(e => ({ id: e.key, kind: e.kind, name: e.name, note: e.value === '' ? na : e.unit === 'tokens' ? compactCount(BigInt(e.value)) : `${e.value}%`, tool: e.tool, run: () => { setFocus(null); setPin(e.key); go(['Account', 'Window'].includes(e.kind) ? 'report-limits' : e.kind === 'Session' ? 'report-sessions' : 'report-map'); } })),
-    ...sections.map((s, i) => ({ id: s.id, kind: 'Section', name: s.name, note: String(i + 1).padStart(2, '0'), tool: null, run: () => go(s.id) })),
+    ...entitiesOf(world).map(e => ({ id: e.key, kind: e.kind, name: e.name, note: e.value === '' ? na : e.unit === 'tokens' ? compactCount(BigInt(e.value)) : `${e.value}%`, tool: e.tool, run: () => { setFocus(null); setPin(e.key); onEntity(e.kind); } })),
+    ...sections.map((s, i) => ({ id: s.id, kind: 'View', name: s.name, note: i < 9 ? String(i + 1) : i === 9 ? '0' : '', tool: null, run: () => onSection(s.id) })),
   ];
   const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const found = all.filter(item => words.every(word => `${item.kind} ${item.name} ${item.tool ? localLogToolNames[item.tool] : ''}`.toLocaleLowerCase().includes(word))).slice(0, 60);

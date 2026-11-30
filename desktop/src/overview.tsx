@@ -1,5 +1,6 @@
 import type { AccountAction } from './account-actions';
-import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Button } from './components/ui/button';
 import { Meter, MeterIndicator, MeterLabel, MeterTrack } from './components/ui/meter';
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from './components/ui/select';
@@ -15,27 +16,33 @@ import { ActivityDetails, OverviewGlance, ReadingDetails, age } from './overview
 import { ResetCountdown } from './reset-countdown';
 import { useDateFormat } from './time-display';
 import { ArrowIcon, ClockIcon, GaugeIcon, MoreIcon, PlusIcon, RefreshIcon, SearchIcon } from './icons';
-import { LocalUsed, scopeView, useLocalUsage } from './local-usage';
+import { LocalUsed, monthDay, scopeView, useLocalUsage } from './local-usage';
 import { LeaderboardRankAccess } from './leaderboard';
 import { allTools, localLogToolNames, localLogToolTints, providerConnectionFor, providerConnectionNames, type LocalLogTool } from './local-tools';
-import type { LocalUsageDays } from './contracts';
+import type { LocalUsageDays, LocalUsageRange, LocalUsageView } from './contracts';
 import { ShareButton } from './share';
 import { StatStrip } from './overview-strip';
-import { ReportBar } from './report/report-bar';
-import { DotNumber } from './report/dot-number';
-import { UnitMatrix } from './report/unit-matrix';
 import { TokenTypes } from './report/token-types';
 import { Rhythm } from './report/rhythm';
 import { YearHeatmap } from './report/year-heatmap';
 import { Monthly } from './report/monthly';
 import { UsageTables } from './report/usage-tables';
-import { FlowMap } from './report/flow-map';
+import { FlowMap, gatedTool } from './report/flow-map';
 import { ModelRiver } from './report/model-river';
-import { SessionField, Sunburst } from './report/session-field';
+import { Sunburst } from './report/session-field';
 import { DayClock } from './report/day-clock';
 import { QuotaLines, ResetTrack } from './report/limit-charts';
 import { EntityDock, Find, type World } from './entity';
-import { HighlightProvider, Segmented, TipRow, TipTitle, TooltipProvider, useTooltip } from './viz';
+import { useAccountSlot } from './account-slots';
+import { HighlightProvider, Segmented, Tall, TipRow, TipTitle, TooltipProvider, useHighlight, usePin, useTooltip } from './viz';
+import { SceneBar, useWheel } from './stage/bar';
+import { narrow, span, useFacts } from './stage/facts';
+import { useRange } from './stage/range';
+import { type By, type Measure, type SceneId, type Scope } from './stage/scenes';
+import { Side } from './stage/side';
+import { Stage } from './stage/stage';
+import { YearStrip } from './stage/strip';
+import './stage/stage.css';
 
 type Props = { profiles: ProfileRecord[]; revision: number; onAccounts: () => void; onAccountAction?: (action: AccountAction) => void; connections?: LocalLogsView['connections']; busy?: boolean; active?: boolean; refreshingProfileIds?: string[]; refreshWaitSeconds?: Record<string, number>; expectedProfiles?: number; notices?: ReactNode; onDeviceUsage?: () => void };
 type Reading = { activity: SavedProfileActivity | null; quota: SavedProfileQuota | null; activityFailed: boolean; quotaFailed: boolean; loading: boolean };
@@ -243,11 +250,21 @@ function AccountCard({ profile, slot, outOfScope, reading, plan, busy, active, r
 // Colour means tool: an account card takes the tint of the tool that its provider connection gates.
 const accountTool = allTools.find(tool => providerConnectionFor(tool) === 'codex') ?? null;
 const accountSlot = accountTool ? localLogToolTints[accountTool] : 0;
-const twoDigits = (index: number) => String(index + 1).padStart(2, '0');
-// A small Folio eyebrow above a report heading: the section number and its name.
-function Eyebrow({ number, name, id }: { number: string; name: string; id?: string | undefined }) {
-  return <p id={id} className="report-eyebrow" aria-hidden="true"><span>{number}</span> — {name}</p>;
+function YearAndMonths({ active, tool }: { active: boolean; tool: LocalLogTool | null }) {
+  const tall = useContext(Tall);
+  return <div className="stage-stack"><YearHeatmap active={active} tool={tool} /><Tall.Provider value={tall === null ? null : tall - 300}><Monthly active={active} tool={tool} /></Tall.Provider></div>;
 }
+// Each view is one picture of the squares. Its other pictures are the charts that show the same data in full.
+const sceneNames: Record<SceneId, string> = { total: 'Total', parts: 'Parts', days: 'Days', map: 'Map', clock: 'Clock', week: 'Week', year: 'Year', sessions: 'Sessions', left: 'Left', accounts: 'Accounts' };
+const sceneOptions: Record<SceneId, readonly (readonly [string, string])[]> = {
+  total: [['squares', 'Squares']], parts: [['model', 'Model'], ['tool', 'Tool'], ['project', 'Project'], ['type', 'Type'], ['weekday', 'Weekday'], ['waffle', 'Waffle']], days: [['squares', 'Squares'], ['bars', 'Bars'], ['models', 'Models']],
+  map: [['model', 'Model'], ['project', 'Project'], ['type', 'Type'], ['weekday', 'Weekday'], ['accounts', 'Accounts']], clock: [['squares', 'Squares']], week: [['squares', 'Squares'], ['average', 'Average']],
+  year: [['squares', 'Squares'], ['months', 'Months']], sessions: [['tokens', 'Tokens'], ['duration', 'Duration'], ['value', 'Value'], ['sunburst', 'Sunburst'], ['table', 'Table']], left: [['squares', 'Squares'], ['time', 'Over time']], accounts: [['cards', 'Accounts'], ['activity', 'Activity']],
+};
+// A change of the accounts mounts the Overview again. The chosen view stays.
+const place: { choice: SceneId | null; picked: Partial<Record<SceneId, string>> } = { choice: null, picked: {} };
+const drawn = ['squares', 'model', 'tool', 'project', 'type', 'weekday', 'tokens', 'duration', 'value'];
+const usageScenes: SceneId[] = ['total', 'parts', 'days', 'map', 'clock', 'week', 'year', 'sessions'];
 const dayBefore = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
 
 export function Overview(props: Props) {
@@ -257,6 +274,7 @@ export function Overview(props: Props) {
 function Dashboard({ profiles, revision, onAccounts, onAccountAction, connections = [], busy = false, active = true, refreshingProfileIds = [], refreshWaitSeconds = {}, expectedProfiles = 0, notices, onDeviceUsage = () => {} }: Props) {
   const activeProfiles = profiles.filter(profile => !profile.archived);
   const ids = activeProfiles.map(profile => profile.id).join(',');
+  const profileKey = activeProfiles.map(profile => `${profile.id}:${profile.connectionState}:${profile.label}`).join('|');
   // A colour follows the account, so archiving another account never repaints it.
   const slots = Object.fromEntries(profiles.map((profile, index) => [profile.id, index % 6]));
   const connectedCount = activeProfiles.filter(profile => profile.connectionState === 'connected').length;
@@ -295,8 +313,8 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
     period.setView(view); year.setView(view);
   };
   useEffect(() => { if (!chosen.current && connectedCount > 1 && period.view === 'individual') choose('profile_sum', undefined, false); }, [connectedCount]);
-  const scope = period.view === 'individual' ? profileId : null;
-  const loadedQuotas = Object.fromEntries(activeProfiles.map(profile => [profile.id, readings[profile.id]?.quota]));
+  const accountScope = period.view === 'individual' ? profileId : null;
+  const loadedQuotas = useMemo(() => Object.fromEntries(activeProfiles.map(profile => [profile.id, readings[profile.id]?.quota])), [ids, readings]);
   const loadedActivity = Object.fromEntries(activeProfiles.map(profile => [profile.id, readings[profile.id]?.activity]));
   const search = query.trim().toLocaleLowerCase();
   const shownProfiles = activeProfiles.filter(profile => {
@@ -312,60 +330,78 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   const change = total !== null && before !== null && BigInt(before) > 0n ? (BigInt(total) - BigInt(before)) * 100n / BigInt(before) : null;
   const periodName = period.periodDays === 365 ? 'year' : `${period.periodDays} days`;
   const yearDashboard: typeof year = { ...year, setSelection: next => { period.setSelection(next); year.setSelection(next); } };
-  // One period drives the local Used data and the provider activity. The tool control scopes every Used number.
+  // One period drives the local Used data and the provider activity. The year strip can select any days, and the tool control scopes every Used number.
   const localDays = ([7, 30, 90, 365].includes(period.periodDays) ? period.periodDays : 30) as LocalUsageDays;
-  const { view: localView } = useLocalUsage(active, { days: localDays }, 'day', 'combined', true);
-  const previousRange = localView?.dated ? { since: dayBefore(localView.startDate, localDays), until: dayBefore(localView.startDate, 1) } : null;
+  const [custom, setCustom] = useState<{ since: string; until: string } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const range: LocalUsageRange = custom ?? { days: localDays };
+  const { view: localView, failed: localFailed, settled } = useRange(active, range);
+  const { view: yearView } = useLocalUsage(active, { days: 365 }, 'day', 'combined', true);
+  const length = localView?.dated ? span(localView.startDate, localView.endDate) : localDays;
+  const previousRange = localView?.dated && settled && !dragging ? { since: dayBefore(localView.startDate, length), until: dayBefore(localView.startDate, 1) } : null;
   const { view: previousView } = useLocalUsage(active, previousRange, 'day', 'combined', true);
   const [toolChoice, setToolChoice] = useState<LocalLogTool | null>(null);
-  const savedTools = localView?.available ? localView.tools.map(t => t.tool) : [];
+  const savedTools = yearView?.available && yearView.tools.length ? yearView.tools.map(t => t.tool) : localView?.available ? localView.tools.map(t => t.tool) : [];
   const tool = toolChoice && savedTools.includes(toolChoice) ? toolChoice : null;
-  const usedView = localView && scopeView(localView, tool);
-  const showUsed = !!localView && !(localView.available && localView.tools.length === 0 && localView.scopes.length < 2);
-  const usedTotal = usedView?.available && usedView.tools.length > 0 ? usedView.tools.reduce((sum, t) => sum + BigInt(t.totalTokens), 0n) : null;
-  const showSummary = activeProfiles.length > 0 || (!!localView?.available && localView.tools.length > 0);
+  const usedView = useMemo(() => localView && scopeView(localView, tool), [localView, tool]);
+  const showUsed = !!localView && (custom !== null || !(localView.available && localView.tools.length === 0 && localView.scopes.length < 2));
   const showReport = showUsed && !!usedView?.available;
-  // The report numbers only the sections that show, in the order of the spec table.
-  const sections = ([
-    showSummary && ['report-summary', 'Summary'], showReport && ['report-map', 'Map'], activeProfiles.length > 0 && ['report-limits', 'Limits'], showUsed && usedView && ['report-daily', 'Daily'], showReport && ['report-river', 'Models'],
-    showReport && ['report-token-types', 'Token types'], showReport && ['report-rhythm', 'Rhythm'], showReport && ['report-year', 'Year'],
-    showReport && ['report-months', 'Months'], showReport && ['report-sessions', 'Sessions'], showReport && ['report-models', 'Index'], activeProfiles.length > 0 && ['report-activity', 'Account activity'],
-  ].filter(Boolean) as [string, string][]).map(([id, name]) => ({ id, name }));
-  const at = (id: string) => twoDigits(sections.findIndex(section => section.id === id));
-  const eyebrow = (id: string, labelId?: string) => <Eyebrow id={labelId} number={at(id)} name={sections.find(section => section.id === id)?.name ?? ''} />;
-  const reportSection = (id: string, heading: string, children: ReactNode) => <section id={id} className="report-section" aria-labelledby={`${id}-heading`} data-report-section={id}>
-    {eyebrow(id)}<div className="overview-section-heading"><h2 id={`${id}-heading`}>{heading}</h2></div>{children}
-  </section>;
+
+  // The views that have data. The first one opens, and a chosen one stays.
+  const [choice, setChoice] = useState(place.choice);
+  const [picked, setPicked] = useState(place.picked);
+  useEffect(() => { place.choice = choice; place.picked = picked; }, [choice, picked]);
+  const scenes = [...(showReport ? usageScenes : showUsed ? ['days' as const] : []), ...(activeProfiles.length > 0 ? ['left' as const] : []), 'accounts' as const];
+  const waiting = localView === null && !localFailed;
+  const scene: SceneId | null = choice && scenes.includes(choice) ? choice : waiting ? null : showUsed ? scenes[0]! : 'accounts';
+  const options = scene === null ? [] : !showReport && scene === 'days' ? sceneOptions.days.filter(([id]) => id === 'bars') : activeProfiles.length === 0 && scene === 'accounts' ? [] : sceneOptions[scene];
+  const option = scene === null ? '' : options.find(([id]) => id === picked[scene])?.[0] ?? options[0]?.[0] ?? 'cards';
+  const pick = (id: SceneId, value: string) => { tip.hide(); setPicked(now => ({ ...now, [id]: value })); };
+  const goTo = (id: SceneId, value?: string) => { tip.hide(); setFocus(null); setChoice(id); if (value) pick(id, value); };
+  const hasPicture = scene !== null && scene !== 'accounts' && drawn.includes(option);
+
+  // A pinned model or project is also the filter of the numbers, from exact day facts.
+  const { pin, setPin, setFocus } = useHighlight();
+  const { toggle } = usePin();
+  const tip = useTooltip();
+  const dates = useDateFormat();
+  const kind = pin?.split(':')[0], deep = kind === 'model' || kind === 'project';
+  const facts = useFacts(active && showReport, usedView, yearView, { days: deep || hasPicture && (scene === 'days' || scene === 'sessions'), hours: hasPicture && (scene === 'clock' || scene === 'week') });
+  const yearFacts = useFacts(active && showReport && scene === 'year' && deep, yearView, yearView, { days: true, hours: false });
+  const narrowed = useMemo(() => usedView?.available && deep ? narrow(usedView, facts, pin) : usedView, [usedView, facts, pin, deep]);
+  const held = useRef<LocalUsageView | null>(null);
+  const shownView = narrowed ?? (facts.failed ? usedView : held.current ?? usedView);
+  held.current = shownView;
+
+  // A colour step belongs to a model, not to a rank. The three largest models of the year in each tool have one.
+  const steps = useMemo(() => { const out = new Map<string, string>(), from = yearView?.available && yearView.models.length ? yearView : localView; for (const own of allTools) (from?.models ?? []).filter(m => m.tool === own && m.totalTokens !== null).sort((a, b) => BigInt(b.totalTokens!) > BigInt(a.totalTokens!) ? 1 : -1).slice(0, 3).map(m => `model:${m.tool}:${m.model}`).sort().forEach((key, i) => out.set(key, `${localLogToolTints[own]}:${i}`)); return out; }, [yearView, localView]);
+  const ink = useMemo(() => (key: string) => steps.get(key) ?? 'other', [steps]);
+  const [minute, setMinute] = useState(() => Date.now() / 1000);
+  useEffect(() => { if (!active || scene !== 'left') return; setMinute(Date.now() / 1000); const timer = window.setInterval(() => setMinute(Date.now() / 1000), 60_000); return () => window.clearInterval(timer); }, [active, scene]);
   const world: World = { view: usedView, profiles: activeProfiles, quotas: loadedQuotas };
-  const rangeName = period.periodDays === 365 ? 'Last year' : `Last ${period.periodDays} days`;
-  return <section className="overview-dashboard" aria-label="Usage overview" data-overview data-overview-profile={profileId ?? undefined} aria-busy={pending}>
-    {notices}
-    <ReportBar sections={sections}>
-      <div className="overview-header-scope">
-        <Segmented label="Period" value={period.periodDays} options={periods} onChange={days => period.setPeriodDays(days)} />
-        {savedTools.length > 0 && <Segmented label="Tool" value={tool ?? 'all'} options={[['all', 'All tools'], ...savedTools.map(t => [t, <><i data-tint={localLogToolTints[t]} aria-hidden="true" />{localLogToolNames[t]}</>] as const)]} onChange={value => setToolChoice(value === 'all' ? null : value)} />}
-      </div>
-      <div className="overview-header-actions">
-        {synthetic && <p className="overview-fixture-label">Synthetic test data</p>}
-        {localView?.available && localView.tools.length > 0 && <ShareButton />}
-        <Find world={world} sections={sections} active={active} />
-        <LeaderboardRankAccess disabled={busy || !active} />
-      </div>
-    </ReportBar>
-    {showSummary && <section id="report-summary" className="report-section report-summary" aria-labelledby="report-summary-heading" data-report-section="report-summary" data-report-hero={showReport || undefined}>
-      <h2 id="report-summary-heading" className="report-eyebrow"><span>{at('report-summary')}</span> — Summary</h2>
-      <div className="report-hero">
-        {showReport && <div className="report-hero-dot"><DotNumber value={usedTotal} view={usedView} label={`tokens in the last ${periodName}`} /></div>}
-        {showReport && usedView && <div className="report-hero-matrix"><UnitMatrix view={usedView} /></div>}
-        <div className="report-hero-strip"><StatStrip view={usedView} previous={previousView && scopeView(previousView, tool)} periodName={periodName} profiles={activeProfiles} quotas={loadedQuotas} /></div>
-      </div>
-    </section>}
-    {showReport && usedView && reportSection('report-map', 'How it connects', <FlowMap view={usedView} profiles={activeProfiles} quotas={loadedQuotas} />)}
-    {activeProfiles.length === 0 ? expectedProfiles > 0 ? <p className="overview-meta overview-loading" role="status">Loading accounts…</p> : <section className="overview-welcome" aria-labelledby="overview-welcome-heading" data-overview-welcome>
+  const gate = gatedTool(usedView) ?? accountTool;
+  const acts = useRef({ toggle, openDetail, dates }); acts.current = { toggle, openDetail, dates };
+  const select = (since: string, until: string) => setCustom({ since, until });
+  const empty = useMemo<LocalUsageView | null>(() => showReport ? null : { scope: 'combined', scopes: [], available: false, dated: false, startDate: '', endDate: '', timeZone: 'UTC', scannerVersions: [], tools: [], models: [], buckets: [], differences: [], activeDays: null, longestStreakDays: null, busiestDay: null, sessions: [], projects: [], startUtc: null, endUtc: null, hours: [], hourTools: [] }, [showReport]);
+  const stageView = showReport ? shownView : empty;
+  const scope = useMemo<Omit<Scope, 'w' | 'h'> | null>(() => stageView && ({
+    view: stageView, year: yearView, facts: scene === 'year' ? yearFacts : facts, pin, tool, by: (scene === 'parts' && drawn.includes(option) ? option : 'model') as By, side: (scene === 'map' && drawn.includes(option) ? option : 'model') as Exclude<By, 'tool'>, measure: (scene === 'sessions' && drawn.includes(option) ? option : 'tokens') as Measure,
+    today: yearView?.endDate ?? null, ink, profiles: activeProfiles, quotas: loadedQuotas, gate, now: minute, when: time => acts.current.dates.format(time), toggle: key => acts.current.toggle(key), select, open: detail => acts.current.openDetail(detail),
+  }), [stageView, yearView, facts, yearFacts, pin, tool, scene, option, ink, profileKey, loadedQuotas, gate, minute]);
+  const step = (by: number) => { const next = scenes[scenes.indexOf(scene ?? scenes[0]!) + by]; if (next) goTo(next); };
+  const [stageNode, setStageNode] = useState<HTMLElement | null>(null);
+  useWheel(stageNode, step);
+  const reset = () => { if (pin !== null) { setFocus(null); setPin(null); return true; } if (custom || toolChoice) { setCustom(null); setToolChoice(null); return true; } return false; };
+  const slot = useAccountSlot('workspace-tools');
+  const rangeName = custom ? custom.since === custom.until ? monthDay(custom.since) : `${monthDay(custom.since)} – ${monthDay(custom.until)}` : period.periodDays === 365 ? 'Last year' : `Last ${period.periodDays} days`;
+  const tabs = scenes.map(id => ({ id, name: sceneNames[id] }));
+  const connect = <Button disabled={busy} variant="outline" onClick={accountAction}>{connectionLabel ?? 'Add account'}</Button>;
+
+  const cards = () => activeProfiles.length === 0 ? expectedProfiles > 0 ? <p className="overview-meta overview-loading" role="status">Loading accounts…</p> : <section className="overview-welcome" aria-labelledby="overview-welcome-heading" data-overview-welcome>
       <span className="overview-welcome-mark" aria-hidden="true"><GaugeIcon /></span>
       <div className="overview-quota-empty"><h2 id="overview-welcome-heading">No accounts</h2><Button disabled={busy} onClick={accountAction} data-overview-add-account data-connection-suggestion={suggestion?.connection}>{suggestion ? <ArrowIcon /> : <PlusIcon />}{connectionLabel ?? 'Add OpenAI account'}</Button></div>
-    </section> : <section id="report-limits" className="overview-accounts report-section" aria-labelledby="overview-accounts-heading" data-overview-accounts-table data-report-section="report-limits">
-      {eyebrow('report-limits')}<div className="overview-section-heading"><h2 id="overview-accounts-heading">Left on your accounts</h2>
+    </section> : <section id="report-limits" className="overview-accounts report-section" aria-labelledby="overview-accounts-heading" data-overview-accounts-table>
+      <div className="overview-section-heading"><h2 id="overview-accounts-heading">Left on your accounts</h2>
         <span className="overview-legend" aria-hidden="true"><span><i className="overview-legend-fill" />Left</span><span><i className="overview-legend-tick" />Even pace</span></span>
         {activeProfiles.length > 2 && <div className="overview-accounts-tools" role="search" aria-label="Find accounts">
           <label className="overview-search"><SearchIcon /><span className="sr-only">Search accounts</span><input type="search" placeholder="Search accounts" autoComplete="off" value={query} onChange={event => setQuery(event.target.value)} /></label>
@@ -373,25 +409,11 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
         </div>}
         <Button type="button" variant="outline" disabled={busy || !suggestion && activeProfiles.length >= 10} onClick={accountAction} data-overview-add-account data-connection-suggestion={suggestion?.connection}>{suggestion ? <ArrowIcon /> : <PlusIcon />}{connectionLabel ?? 'Add account'}</Button></div>
       {shownProfiles.length > 0 ? <div className="overview-account-grid" role="list" aria-label="Account readings">{shownProfiles.map(profile => <div role="listitem" key={profile.id} className="overview-account-item">
-        <AccountCard profile={profile} slot={accountSlot} outOfScope={tool !== null && tool !== accountTool} reading={readings[profile.id]} plan={planFor(profile.id)} busy={busy} active={active} refreshing={refreshingProfileIds.includes(profile.id)} wait={refreshWaitSeconds[profile.id] ?? 0} selected={scope === profile.id} act={act} />
+        <AccountCard profile={profile} slot={accountSlot} outOfScope={tool !== null && tool !== accountTool} reading={readings[profile.id]} plan={planFor(profile.id)} busy={busy} active={active} refreshing={refreshingProfileIds.includes(profile.id)} wait={refreshWaitSeconds[profile.id] ?? 0} selected={accountScope === profile.id} act={act} />
       </div>)}</div> : <div className="overview-no-match"><p role="status">No accounts match.</p><Button variant="outline" onClick={() => { setQuery(''); setAccountFilter('all'); }}>Clear filters</Button></div>}
-      {shownProfiles.length > 0 && <div className="explore-pair"><ResetTrack profiles={shownProfiles} quotas={loadedQuotas} tool={accountTool} /><QuotaLines profiles={shownProfiles} revision={revision} active={active} tool={accountTool} /></div>}
-    </section>}
-    {showUsed && usedView && <section id="report-daily" className="report-section" aria-labelledby="report-daily-eyebrow" data-report-section="report-daily">
-      {/* The eyebrow names this section, so only LocalUsed carries the name Used on this device. */}
-      {eyebrow('report-daily', 'report-daily-eyebrow')}<LocalUsed view={usedView} range={rangeName} onOpen={onDeviceUsage} />
-    </section>}
-    {showReport && usedView && <>
-      {reportSection('report-river', 'Models over time', <ModelRiver view={usedView} active={active} />)}
-      {reportSection('report-token-types', 'Tokens by type', <TokenTypes view={usedView} />)}
-      {reportSection('report-rhythm', 'Tokens by weekday', <div className="explore-pair"><Rhythm view={usedView} active={active} days={localDays} tool={tool} /><DayClock active={active} tool={tool} /></div>)}
-      {reportSection('report-year', 'The last year', <YearHeatmap active={active} tool={tool} />)}
-      {reportSection('report-months', 'Tokens per month', <Monthly active={active} tool={tool} />)}
-      {reportSection('report-sessions', 'Sessions', <><SessionField view={usedView} /><Sunburst view={usedView} /></>)}
-      {reportSection('report-models', 'Models, projects and sessions', <UsageTables view={usedView} />)}
-    </>}
-    {activeProfiles.length > 0 && <section id="report-activity" className="overview-activity report-section" aria-labelledby="overview-activity-heading" data-overview-account-activity data-report-section="report-activity">
-      {eyebrow('report-activity')}<div className="overview-section-heading"><h2 id="overview-activity-heading">Account activity</h2></div>
+    </section>;
+  const activity = () => <section id="report-activity" className="overview-activity report-section" aria-labelledby="overview-activity-heading" data-overview-account-activity>
+      <div className="overview-section-heading"><h2 id="overview-activity-heading">Account activity</h2></div>
       <section className="overview-hero" aria-labelledby="overview-hero-heading" data-overview-hero>
         <div className="overview-hero-controls">
           <div className="overview-chips" role="group" aria-label="Accounts shown" data-activity-scope={period.view}>
@@ -408,7 +430,7 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
           {change !== null && <span className="overview-change" data-direction={change > 0n ? 'up' : change < 0n ? 'down' : 'flat'}>{change > 0n ? '↑' : change < 0n ? '↓' : '→'} {String(change < 0n ? -change : change)}% {change < 0n ? 'less' : 'more'} than the {periodName} before</span>}
         </div>
       </section>
-      <OverviewGlance profiles={activeProfiles} quotas={loadedQuotas} activity={loadedActivity} period={period.data} periodDays={period.periodDays} scope={scope} plans={activeProfiles.map(profile => planFor(profile.id)).filter(plan => plan !== 'Not available')} />
+      <OverviewGlance profiles={activeProfiles} quotas={loadedQuotas} activity={loadedActivity} period={period.data} periodDays={period.periodDays} scope={accountScope} plans={activeProfiles.map(profile => planFor(profile.id)).filter(plan => plan !== 'Not available')} />
       <section className="overview-days" aria-labelledby="overview-days-heading" data-share={period.view !== 'individual' && !!period.data?.members.length || undefined}>
         <div className="overview-section-heading"><h3 id="overview-days-heading">Tokens per day</h3></div>
         <div className="overview-days-body">
@@ -420,7 +442,45 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
       <section className="overview-activity-panel" aria-label="Token activity" data-overview-activity>
         <ActivityPanel profiles={activeProfiles} profileId={active ? profileId : null} revision={revision} dashboard={yearDashboard} />
       </section>
-    </section>}
-    <EntityDock world={world} active={active} />
+    </section>;
+  const panel = (): ReactNode => {
+    if (scene === 'accounts') return option === 'activity' ? activity() : cards();
+    if (scene === 'left') return <div className="explore-pair"><ResetTrack profiles={activeProfiles} quotas={loadedQuotas} tool={accountTool} /><QuotaLines profiles={activeProfiles} revision={revision} active={active} tool={accountTool} /></div>;
+    if (!usedView) return null;
+    switch (`${scene}:${option}`) {
+      case 'parts:waffle': return <TokenTypes view={usedView} />;
+      case 'days:bars': return <LocalUsed view={usedView} range={rangeName} onOpen={onDeviceUsage} />;
+      case 'days:models': return <ModelRiver view={usedView} active={active} />;
+      case 'map:accounts': return <FlowMap view={usedView} profiles={activeProfiles} quotas={loadedQuotas} />;
+      case 'week:average': return <div className="explore-pair"><Rhythm view={usedView} active={active} days={localDays} tool={tool} /><DayClock active={active} tool={tool} /></div>;
+      case 'year:months': return <YearAndMonths active={active} tool={tool} />;
+      case 'sessions:sunburst': return <Sunburst view={usedView} />;
+      case 'sessions:table': return <UsageTables view={usedView} />;
+    }
+    return null;
+  };
+  const showStats = activeProfiles.length > 0 || showReport;
+  // A view change leaves these parts as they are, so only the stage renders again.
+  const side = useMemo(() => showReport && usedView && <Side view={usedView} profiles={activeProfiles} quotas={loadedQuotas} gate={gate} ink={ink} onScene={goTo}>{activeProfiles.length === 0 ? connect : undefined}</Side>, [showReport, usedView, profileKey, loadedQuotas, gate, ink, busy, connectionLabel]);
+  const strip = showReport && yearView?.dated && localView?.dated && <YearStrip year={yearView} tool={tool} from={custom?.since ?? localView.startDate} to={custom?.until ?? localView.endDate} onRange={select} onDrag={setDragging} onReset={() => setCustom(null)} />;
+  const stats = useMemo(() => showStats && <div className="deck-stats"><StatStrip view={shownView} previous={deep ? null : previousView && scopeView(previousView, tool)} periodName={custom ? `${length} ${length === 1 ? 'day' : 'days'}` : periodName} profiles={activeProfiles} quotas={loadedQuotas} /></div>, [showStats, shownView, deep, previousView, tool, custom, length, periodName, profileKey, loadedQuotas]);
+  return <section className="overview-dashboard deck" aria-label="Usage overview" data-overview data-overview-profile={profileId ?? undefined} data-overview-scene={scene ?? undefined} data-facts={facts.daysReady ? 'ready' : undefined} data-has-side={showReport || undefined} data-has-strip={showReport && !!yearView?.dated || undefined} aria-busy={pending}>
+    {slot && active && createPortal(<><Find world={world} sections={tabs} active={active} onSection={id => goTo(id as SceneId)} onEntity={kind => goTo(kind === 'Account' ? 'accounts' : kind === 'Window' ? 'left' : kind === 'Session' ? 'sessions' : kind === 'Weekday' || kind === 'Token type' ? 'parts' : 'map', kind === 'Weekday' ? 'weekday' : kind === 'Token type' ? 'type' : kind === 'Project' ? 'project' : kind === 'Model' ? 'model' : kind === 'Session' ? 'tokens' : undefined)} />{localView?.available && localView.tools.length > 0 && <ShareButton />}<LeaderboardRankAccess disabled={busy || !active} /></>, slot)}
+    <SceneBar scenes={tabs} scene={scene} active={active} onScene={goTo} onReset={reset}>
+      {synthetic && <p className="overview-fixture-label">Synthetic test data</p>}
+      {custom && <button type="button" className="deck-chip" data-range-chip aria-label={`Remove ${rangeName}`} onClick={() => setCustom(null)}><span>{rangeName}</span><span aria-hidden="true">×</span></button>}
+      <Segmented label="Period" value={custom ? 0 : period.periodDays} options={periods} onChange={days => { setCustom(null); period.setPeriodDays(days); }} />
+      {savedTools.length > 0 && <Segmented label="Tool" value={tool ?? 'all'} options={[['all', <><span className="deck-long">All tools</span><span className="deck-short" aria-hidden="true">All</span></>], ...savedTools.map(t => [t, <><i data-tint={localLogToolTints[t]} aria-hidden="true" />{localLogToolNames[t]}</>] as const)]} onChange={value => setToolChoice(value === 'all' ? null : value)} />}
+    </SceneBar>
+    <div className="deck-stage" ref={setStageNode}>
+      {notices}
+      <Stage id={hasPicture ? scene as Exclude<SceneId, 'accounts'> : null} scope={scope} hidden={!hasPicture} drag={dragging} option={option} options={options} onOption={value => scene && pick(scene, value)}>
+        {scene !== null && !hasPicture && <div className="stage-panel" key={`${scene}:${option}`} data-stage-panel={`${scene}:${option}`} data-options={options.length > 1 || undefined}>{panel()}</div>}
+      </Stage>
+    </div>
+    <div className="deck-dock"><EntityDock world={world} active={active} /></div>
+    {side}
+    {strip}
+    {stats}
   </section>;
 }

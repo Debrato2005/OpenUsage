@@ -8,10 +8,24 @@ export async function closeDetail(page: Page) {
   }
 }
 
-// Selects one account in the Overview chips; its card is marked selected and the charts follow it.
-export async function openAccount(page: Page, profileId: string) {
+// Opens one view of the Overview, and one picture of that view.
+export async function openScene(page: Page, scene: string, option?: string) {
   await closeDetail(page);
+  const tab = page.locator(`[data-scene="${scene}"]`);
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-pressed', 'true');
+  if (option) { const choice = page.locator('.stage-options').getByRole('button', { name: option, exact: true }); await choice.click(); await expect(choice).toHaveAttribute('aria-pressed', 'true'); }
+  // The panel fades in. A check that reads colours or sizes starts when it rests.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => null))));
+}
+export const openActivity = (page: Page) => openScene(page, 'accounts', 'Activity');
+export const openCards = (page: Page) => openScene(page, 'accounts', 'Accounts');
+
+// Selects one account in the activity chips; its card is marked selected and the charts follow it.
+export async function openAccount(page: Page, profileId: string) {
+  await openActivity(page);
   await page.locator(`[data-overview-hero] [data-activity-account="${profileId}"]`).click();
+  await openCards(page);
   await expect(page.locator(`[data-overview-account-card="${profileId}"][data-selected]`)).toBeVisible();
 }
 

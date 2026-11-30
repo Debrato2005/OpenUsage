@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import type { ProfileRecord, ProfileRemovalPreview, SavedProfileActivity, SavedProfileQuota, SavedProfileHeatmap, ReadingEvidenceTarget, ProfileReadingEvidence } from '../../desktop/src/contracts';
-import { closeDetail, navigate, openOptions, openReadingDetails, openReadings, selectedCard } from './navigation';
+import { closeDetail, navigate, openOptions, openReadingDetails, openReadings, selectedCard, openActivity, openCards } from './navigation';
 
 // Synthetic renderer fixtures. Native provider processes and encrypted storage are separate acceptance checks.
 const first = '11111111-1111-4111-8111-111111111111';
@@ -166,8 +166,9 @@ async function open(page: Page, options: { empty?: boolean; deferFirst?: boolean
 }
 const dashboard = (page: Page) => page.getByRole('region', { name: 'Usage overview', exact: true });
 async function choose(page: Page, label: string) {
-  await closeDetail(page);
+  await openActivity(page);
   await dashboard(page).locator('[data-overview-hero] [role="group"][aria-label="Accounts shown"]').getByRole('button', { name: label, exact: true }).click();
+  await openCards(page);
   await expect(selectedCard(page)).toContainText(label);
 }
 const exactLarge = '9,223,372,036,854,775,807';
@@ -403,6 +404,7 @@ test('renderer Overview preserves exact zero and large values and rejects stale 
   await navigate(page, 'usage');
   await expect(page.locator('[data-workspace-view="usage"] [data-overview-quota-donut]')).toHaveAttribute('data-remaining', '0');
   await navigate(page, 'overview');
+  await openActivity(page);
   await dashboard(page).getByRole('button', { name: 'All accounts', exact: true }).click();
   await expect(dashboard(page).getByText('Select at least one account.', { exact: true })).toBeVisible();
   await expect(dashboard(page).locator('[data-overview-account-share]')).toHaveCount(0);
@@ -463,10 +465,13 @@ test('bundled DM Sans serves interface and exact readings with tabular digits', 
 for (const scale of [1, 2]) test(`Overview account detail shows exact values by keyboard at 360px and ${scale * 100}% text`, async ({ page }) => {
   await open(page);
   await page.setViewportSize({ width: 360, height: 800 });
+  await openActivity(page);
+  await page.keyboard.press('Tab');
   const link = dashboard(page).locator(`[data-overview-hero] [data-activity-account="${second}"]`);
   await link.focus();
   expect(await link.evaluate(node => getComputedStyle(node).outlineStyle !== 'none')).toBe(true);
   await page.keyboard.press('Enter');
+  await openCards(page);
   // Enter selects the account; its card shows the exact numbers, and each number opens its detail.
   const card = page.locator(`[data-overview-account-card="${second}"]`);
   await expect(card).toBeVisible();
@@ -536,6 +541,7 @@ test('renderer Overview remains accessible in both themes at 360 pixels and enla
 
 test('Overview heatmap distinguishes missing dates, zero and exact counts without bar geometry', async ({ page }) => {
   await open(page, { chart: true });
+  await openActivity(page);
   const chart = dashboard(page).locator('[data-token-heatmap]');
   await expect(chart.locator('[data-heatmap-cell]')).toHaveCount(3);
   await expect(chart.locator('[data-heatmap-cell="2026-10-02"]')).toHaveAttribute('data-value', 'missing');
@@ -549,11 +555,13 @@ test('Overview heatmap distinguishes missing dates, zero and exact counts withou
   await chart.locator('[data-heatmap-values-toggle]').click();
   await expect(page.locator('[data-detail-panel][open] table')).toContainText('9,007,199,254,740,993');
   await choose(page, 'Large fixture');
+  await openActivity(page);
   await expect(chart).toContainText('No eligible saved activity for this selection.');
 });
 
 for (const scale of [1, 2]) test(`Heatmap values stay exact and locally scrollable at 360px and ${scale * 100}% text`, async ({ page }) => {
   await open(page, { chart: true }); await page.setViewportSize({ width: 360, height: 800 });
+  await openActivity(page);
   const chart = dashboard(page).locator('[data-token-heatmap]');
   await chart.locator('[data-heatmap-values-toggle]').click();
   if (scale === 2) await page.evaluate(() => { const sizes = [...document.querySelectorAll<HTMLElement>('body *')].map(node => ({ node, size: getComputedStyle(node).fontSize })); for (const { node, size } of sizes) node.style.fontSize = `${parseFloat(size) * 2}px`; });
@@ -743,6 +751,7 @@ test('archival removes the account and its late quota response cannot replace a 
 
 test('Overview preserves the verified gate and offers labeled profile sums', async ({ page }) => {
   await open(page, { chart: true });
+  await openActivity(page);
   await dashboard(page).getByRole('button', { name: 'Verified only', exact: true }).click();
   await dashboard(page).getByRole('checkbox', { name: 'Include Zero fixture', exact: true }).check();
   await expect(dashboard(page).locator('[data-combined-availability]')).toContainText('Verified totals are unavailable');
@@ -759,6 +768,7 @@ test('Overview preserves the verified gate and offers labeled profile sums', asy
 
 test('account choice and period drive the share donut while the heatmap keeps its own modes and dates', async ({page}) => {
   await open(page,{chart:true,aggregation:true});
+  await openActivity(page);
   await dashboard(page).getByRole('button',{name:'All accounts',exact:true}).click();
   await dashboard(page).getByRole('group',{name:'Period',exact:true}).getByRole('button',{name:'1 year',exact:true}).click();
   const share = dashboard(page).locator('[data-overview-account-share]');
@@ -883,9 +893,11 @@ test('saved India time zone updates timestamps without moving activity dates', a
   await navigate(page, 'overview');
   await choose(page, 'Zero fixture');
   await expect((await openReadingDetails(page)).locator('time').first()).toContainText('05:30');
-  await closeDetail(page);
+  await openActivity(page);
+  await expect(page.locator('[data-heatmap-cell]').first()).toBeAttached();
   const counts = await page.locator('[data-heatmap-cell]').evaluateAll(nodes => nodes.map(n => [n.getAttribute('data-start-date'), n.getAttribute('data-exact-value')]));
   await page.reload();
+  await openActivity(page);
   await expect(page.locator('[data-heatmap-cell]')).toHaveCount(counts.length);
   expect(await page.locator('[data-heatmap-cell]').evaluateAll(nodes => nodes.map(n => [n.getAttribute('data-start-date'), n.getAttribute('data-exact-value')]))).toEqual(counts);
   await navigate(page, 'settings');

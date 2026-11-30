@@ -4,7 +4,7 @@ import { useOpenDetail } from '../detail-panel';
 import { scopeView, useLocalUsage, useWidth } from '../local-usage';
 import { localLogToolNames, localLogToolTints, type LocalLogTool } from '../local-tools';
 import { compactCount } from '../overview-charts';
-import { ChartPatterns, TipRow, TipTitle, hatch, matches, svgId, useHighlight, useTooltip } from '../viz';
+import { ChartPatterns, TipRow, TipTitle, hatch, matches, svgId, useHighlight, useTall, useTooltip } from '../viz';
 import './charts.css';
 
 const exact = new Intl.NumberFormat('en-US');
@@ -40,7 +40,7 @@ function Months({ view }: { view: LocalUsageView }) {
   const current = view.endDate >= today ? view.endDate.slice(0, 7) : null;
   const partFrom = view.startDate.slice(8) === '01' ? null : view.startDate;
   const max = columns.reduce((m, c) => c.total > m ? c.total : m, 0n);
-  const width = Math.max(280, measured), height = 240, left = 8, bottom = 26, plotTop = 26, plot = height - bottom - plotTop;
+  const width = Math.max(280, measured), height = useTall(240, 100), left = 8, bottom = 26, plotTop = 26, plot = height - bottom - plotTop;
   const slot = (width - left * 2) / Math.max(1, columns.length), bar = Math.min(48, slot * .64);
   const y = (value: bigint) => height - bottom - (max > 0n ? Number(value * 100_000n / max) / 100_000 : 0) * plot;
   const note = (month: string) => month === current ? ', so far' : partFrom && month === partFrom.slice(0, 7) ? `, from ${partFrom}` : '';

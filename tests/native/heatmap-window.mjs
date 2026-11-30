@@ -51,6 +51,7 @@ try {
   await driver.request('POST', `/session/${driver.session}/actions`, { actions: [{ type: 'key', id: 'close-account-dialog', actions: [{ type: 'keyDown', value: '\uE00C' }, { type: 'keyUp', value: '\uE00C' }] }] });
   await waitFor(() => driver.execute('return !document.querySelector("[data-account-panel]")?.open;'), 'Escape closes account details');
   await driver.navigate('overview');
+  await driver.openScene('accounts', 'Activity');
   await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-overview] [data-heatmap-grid]"));'), 'compact Overview calendar');
   assert.equal(await driver.execute('return document.querySelector("[data-overview] [data-token-heatmap]").dataset.periodDays;'), '365');
   await driver.navigate('usage');

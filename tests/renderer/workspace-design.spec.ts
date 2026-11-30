@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import type { ProfileRecord, SavedProfileActivity, SavedProfileHeatmap, SavedProfileQuota, SavedQuotaWindow } from '../../desktop/src/contracts';
-import { closeDetail, openAccount, openReadingDetails, selectedCard } from './navigation';
+import { closeDetail, openAccount, openActivity, openCards, openReadingDetails, selectedCard } from './navigation';
 
 // Synthetic renderer fixtures. Native rendering and provider sessions are separate acceptance checks.
 const ids = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333', '44444444-4444-4444-8444-444444444444'];
@@ -83,7 +83,7 @@ test('tabular figures stay on digit runs so spaces and punctuation keep their no
     const width = (text: string) => { probe.textContent = text; return probe.getBoundingClientRect().width; };
     const space = width('a b') - width('ab');
     probe.remove();
-    return { space, root: getComputedStyle(document.documentElement).fontVariantNumeric, value: getComputedStyle(document.querySelector('.overview-glance-value')!).fontVariantNumeric, row: getComputedStyle(document.querySelector('.overview-window-left')!).fontVariantNumeric };
+    return { space, root: getComputedStyle(document.documentElement).fontVariantNumeric, value: getComputedStyle(document.querySelector('.overview-strip-value')!).fontVariantNumeric, row: getComputedStyle(document.querySelector('.overview-window-left')!).fontVariantNumeric };
   });
   expect(measured.root).toBe('normal');
   expect(measured.value).toBe('normal');
@@ -94,6 +94,7 @@ test('tabular figures stay on digit runs so spaces and punctuation keep their no
 
 test('summary keeps only names and values visible and opens one keyboard detail panel', async ({ page }) => {
   await open(page);
+  await openActivity(page);
   const card = (id: string) => glance(page).locator(`[data-overview-summary="${id}"]`);
   const account = card('accounts').getByRole('button');
   await expect(account).toContainText('Connected accounts2 / 4');
@@ -133,6 +134,7 @@ test('summary keeps only names and values visible and opens one keyboard detail 
 
 test('summary shows Not available instead of inventing a value without saved readings', async ({ page }) => {
   await open(page, { profiles: [profile(0), profile(1)], quotas: { [ids[0]!]: null, [ids[1]!]: null } });
+  await openActivity(page);
   const card = (id: string) => glance(page).locator(`[data-overview-summary="${id}"]`).getByRole('button');
   await expect(card('quota')).toHaveText('Runs out firstNot available');
   await expect(card('best')).toHaveText('Most left nowNot available');
@@ -144,6 +146,7 @@ test('summary shows Not available instead of inventing a value without saved rea
 
 for (const freshness of ['stale', 'unknown'] as const) test(`summary retains zero and a single ${freshness} mark with its evidence`, async ({ page }) => {
   await open(page, { profiles: [profile(0)], quotas: { [ids[0]!]: quota(ids[0]!, windowOf(100, 300, 'Five-hour'), null, { freshness }) } });
+  await openActivity(page);
   const tile = glance(page).locator('[data-overview-summary="quota"]');
   await expect(tile.locator('.overview-glance-value')).toHaveText('0%');
   await expect(tile.locator('.mark')).toHaveText(freshness === 'stale' ? 'Stale' : 'Freshness unknown');
@@ -153,6 +156,7 @@ for (const freshness of ['stale', 'unknown'] as const) test(`summary retains zer
 
 test('summary marks partial account coverage without hiding stale reading evidence', async ({ page }) => {
   await open(page, { profiles: [profile(0), profile(1)], quotas: { [ids[0]!]: quota(ids[0]!, windowOf(40, 300, 'Five-hour'), null, { freshness: 'stale' }), [ids[1]!]: null } });
+  await openActivity(page);
   const tile = glance(page).locator('[data-overview-summary="quota"]');
   await expect(tile.locator('.mark')).toHaveText('Incomplete');
   await tile.getByRole('button').click();
@@ -169,6 +173,7 @@ test('next expected reset exposes its account and never confirms a reset on elap
   await page.clock.install({ time: new Date(observedAtUtc) });
   const soon = Date.parse(observedAtUtc) / 1000 + 30, later = soon + 86400;
   await open(page, { profiles: [profile(0), profile(1)], quotas: { [ids[0]!]: quota(ids[0]!, windowOf(10, 10080, 'Seven-day', later)), [ids[1]!]: quota(ids[1]!, windowOf(10, 300, 'Five-hour', soon)) } });
+  await openActivity(page);
   const tile = glance(page).locator('[data-overview-summary="reset"]');
   await expect(tile.locator('.overview-glance-value')).toHaveText('In 1m');
   await tile.getByRole('button').click();
@@ -179,6 +184,7 @@ test('next expected reset exposes its account and never confirms a reset on elap
   await page.clock.runFor(30_000);
   await expect(tile.locator('.overview-glance-value')).toHaveText('In 1d');
   await expect(detail(page)).toContainText('AccountAlpha');
+  await openCards(page);
   await expect(page.locator(`[data-overview-account="${ids[1]}"]`)).toContainText('90%');
   await openAccount(page, ids[1]!);
   await expect(page.locator('[data-overview-window] [data-reset-countdown]').first()).toBeVisible();
@@ -187,6 +193,7 @@ test('next expected reset exposes its account and never confirms a reset on elap
 
 for (const theme of ['light', 'dark'] as const) test(`summary detail reflows and stays accessible at 360 pixels in ${theme}`, async ({ page }) => {
   await open(page);
+  await openActivity(page);
   await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
   await page.setViewportSize({ width: 360, height: 800 });
   await glance(page).locator('[data-overview-summary="quota"]').getByRole('button').click();
@@ -236,8 +243,10 @@ test('choosing an account in the Overview chips selects its card without hijacki
   const overview = page.locator('[data-overview]');
   await expect(overview).toHaveAttribute('data-overview-profile', ids[0]!);
   await expect(detail(page)).toHaveCount(0);
+  await openActivity(page);
   await page.locator(`[data-overview-hero] [data-activity-account="${ids[1]}"]`).click();
   await expect(overview).toHaveAttribute('data-overview-profile', ids[1]!);
+  await openCards(page);
   await expect(page.locator(`[data-overview-account="${ids[1]}"]`)).toHaveAttribute('data-selected', 'true');
   await expect(page.locator(`[data-overview-account-card="${ids[1]}"]`)).toContainText('Bravo');
   await expect(detail(page)).toHaveCount(0);

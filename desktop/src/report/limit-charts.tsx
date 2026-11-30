@@ -6,7 +6,7 @@ import { useWidth } from '../local-usage';
 import { localLogToolTints, type LocalLogTool } from '../local-tools';
 import { ResetCountdown } from '../reset-countdown';
 import { useDateFormat } from '../time-display';
-import { Segmented, TipRow, TipTitle, relates, step, useHighlight, usePin, useTooltip } from '../viz';
+import { Segmented, TipRow, TipTitle, relates, step, useHighlight, usePin, useTall, useTooltip } from '../viz';
 import { windowKey, windowsOf } from './flow-map';
 import './charts.css';
 import './explore.css';
@@ -80,7 +80,7 @@ export function QuotaLines({ profiles, revision, active, tool }: { profiles: Pro
   const entries = pages?.id === id ? pages!.entries : null;
   const names = [...new Map((entries ?? []).flatMap(e => e.limits.flatMap(l => [l.primary, l.secondary].flatMap(w => w ? [[`${l.limitId}:${w.label}`, { limit: l.limitId, name: l.limitName ?? l.limitId, label: w.label }] as const] : [])))).values()].slice(0, 3);
   const value = (entry: QuotaHistoryEntry, n: (typeof names)[number]) => entry.limits.filter(l => l.limitId === n.limit).flatMap(l => [l.primary, l.secondary]).find(w => w?.label === n.label) ?? null;
-  const width = Math.max(260, measured), height = 240, left = 40, right = 8, top = 12, bottom = 24;
+  const width = Math.max(260, measured), height = useTall(240, 60), left = 40, right = 8, top = 12, bottom = 24;
   const times = (entries ?? []).map(e => Date.parse(e.observedAtUtc)), from = times[0] ?? 0, until = times.at(-1) ?? 1, span = Math.max(60_000, until - from);
   const x = (t: number) => left + (t - from) / span * (width - left - right), y = (v: number) => height - bottom - v / 100 * (height - top - bottom);
   // A long silence breaks the line. OpenUsage did not see what happened there.

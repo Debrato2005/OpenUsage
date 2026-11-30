@@ -101,6 +101,7 @@ try {
   assert.equal((await driver.invoke('load_time_zone')).value.timeZone, 'Asia/Kolkata');
   assert.deepEqual((await driver.invoke('load_profile_quota', { profileId: a.id })).value.limits, quota.limits);
   await driver.navigate('overview');
+  await driver.openScene('accounts', 'Activity');
   await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-heatmap-grid]"));'), 'native heatmap after restart');
   await driver.openAccount(a.id);
   await waitFor(async () => india.test(await panelTime() ?? ''), 'saved India time after restart');

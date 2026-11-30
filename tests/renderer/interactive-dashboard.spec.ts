@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { localUsage } from './local-usage-fixture';
+import { openCards, openScene } from './navigation';
 
 // Synthetic renderer IPC only: one connected account with a saved quota, and saved local usage.
 const catalog = JSON.parse(readFileSync(new URL('../../crates/openusage-locallogs/sources/tools.json', import.meta.url), 'utf8')) as Record<string, { tint: number; providerConnection?: string }>;
@@ -39,13 +40,14 @@ async function open(page: Page, theme: 'light' | 'dark' = 'light') {
     } } };
   }, { id, month: localUsage(30), week: { ...localUsage(7), busiestDay: { date: '2026-11-07', totalTokens: '6912345' } }, theme });
   await page.goto('/');
-  await expect(page.locator('[data-local-overview] [data-local-bars]')).toBeVisible();
+  await expect(page.locator('[data-scene="total"]')).toBeVisible();
 }
 const strip = (page: Page, cell: string) => page.locator(`[data-overview-strip="${cell}"]`);
 const total = (usage: ReturnType<typeof localUsage>) => usage.tools.reduce((sum, tool) => sum + BigInt(tool.totalTokens), 0n);
 
 test('hovering a daily column shows that day with its exact total', async ({ page }) => {
   await open(page);
+  await openScene(page, 'days', 'Bars');
   const date = '2026-11-07';
   const day = localUsage(30).buckets.filter(bucket => bucket.startDate === date).reduce((sum, bucket) => sum + BigInt(bucket.totalTokens), 0n);
   await page.locator(`[data-local-overview] [data-local-column="${date}"]`).hover();
@@ -70,27 +72,31 @@ test('choosing one tool sets Tokens used to that tool\'s exact total', async ({ 
   await strip(page, 'tokens').getByRole('button').click();
   await expect(page.locator('[data-detail-panel][open]')).toContainText(`Exact value${exact.format(BigInt(codex))}`);
   await page.keyboard.press('Escape');
+  await openCards(page);
   // The account card stays usable but steps back only when its tool is out of scope.
   await expect(page.locator(`[data-overview-account-card="${id}"]`)).not.toHaveAttribute('data-out-of-scope');
   await page.getByRole('group', { name: 'Tool', exact: true }).getByRole('button', { name: 'Claude Code', exact: true }).click();
   await expect(page.locator(`[data-overview-account-card="${id}"]`)).toHaveAttribute('data-out-of-scope', 'true');
 });
 
-// The unit matrix replaced the model and project waffle. Each square keeps its identity when the matrix regroups.
-test('the unit matrix regroups by project and keeps every square', async ({ page }) => {
+// Parts groups the squares of the selection. The table beside the canvas carries the exact values.
+test('Parts regroups by project and keeps every square', async ({ page }) => {
   await open(page);
-  const matrix = page.locator('[data-unit-matrix]');
-  const squares = matrix.locator('[data-unit-square]');
-  await expect(squares.first()).toBeAttached();
-  const count = await squares.count();
-  await matrix.getByRole('group', { name: 'Group by', exact: true }).getByRole('button', { name: 'Model', exact: true }).click();
-  await expect(matrix.locator('[data-unit-group="model:codex:gpt-5-codex"]')).toBeVisible();
-  await matrix.getByRole('group', { name: 'Group by', exact: true }).getByRole('button', { name: 'Project', exact: true }).click();
-  await expect(matrix).toHaveAttribute('data-unit-matrix', 'project');
-  await expect(matrix.locator('[data-unit-group="model:codex:gpt-5-codex"]')).toHaveCount(0);
-  await expect(matrix.locator('[data-unit-group="project:claude:-home-dev-alpha"]')).toBeVisible();
-  await expect(matrix.locator('[data-unit-group="project:claude:"]')).toContainText('Claude Code, no project');
-  await expect(squares).toHaveCount(count);
+  await openScene(page, 'parts', 'Model');
+  const stage = page.locator('[data-stage="parts"]'), count = await stage.getAttribute('data-stage-squares');
+  await expect(stage.locator('[data-stage-label="model:model:codex:gpt-5-codex"]')).toBeVisible();
+  await openScene(page, 'parts', 'Project');
+  await expect(stage.locator('[data-stage-label="model:model:codex:gpt-5-codex"]')).toHaveCount(0);
+  await expect(stage.locator('[data-stage-label="project:project:claude:-home-dev-alpha"]')).toBeVisible();
+  await expect(stage.locator('[data-stage-label="project:project:claude:"]')).toContainText('Claude Code, no project');
+  await expect(stage).toHaveAttribute('data-stage-squares', count!);
+});
+
+test('the project list leaves out the start that every name shares, and the title keeps the full name', async ({ page }) => {
+  await open(page);
+  const row = page.locator('[data-side-row="project:claude:-home-dev-alpha"]');
+  await expect(row.locator('bdi')).toHaveText('alpha');
+  await expect(row).toHaveAttribute('title', '-home-dev-alpha: 3,400,000 tokens');
 });
 
 test('with reduced motion the stat strip shows the final value at once', async ({ page }) => {
@@ -106,19 +112,21 @@ test('with reduced motion the stat strip shows the final value at once', async (
 
 test('the account card and its avatar use the tint of the Codex tool', async ({ page }) => {
   await open(page);
+  await openScene(page, 'days', 'Bars');
+  const background = await page.locator('[data-local-overview] [data-local-tool="codex"]').evaluate(node => getComputedStyle(node).backgroundColor);
+  await openCards(page);
   const card = page.locator(`[data-overview-account-card="${id}"]`);
   await expect(card).toHaveAttribute('data-tint', codexTint);
   await expect(card.locator('.overview-avatar')).toHaveAttribute('data-tint', codexTint);
-  const codexCard = page.locator('[data-local-overview] [data-local-tool="codex"]');
-  expect(await card.evaluate(node => getComputedStyle(node).backgroundColor)).toBe(await codexCard.evaluate(node => getComputedStyle(node).backgroundColor));
+  expect(await card.evaluate(node => getComputedStyle(node).backgroundColor)).toBe(background);
 });
 
 for (const theme of ['light', 'dark'] as const) {
   test(`the new Overview has no accessibility violations in ${theme} theme`, async ({ page }) => {
     await open(page, theme);
-    await expect(page.locator('[data-unit-matrix]')).toBeVisible();
+    await expect(page.locator('[data-stage="total"]')).toBeVisible();
     await expect(strip(page, 'left')).toContainText('75%');
-    // Axe checks the settled colours, so the unit matrix labels finish their fade first.
+    // Axe checks the settled colours, so the stage labels finish their fade first.
     await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => null))));
     expect((await new AxeBuilder({ page }).include('[data-overview]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
   });
@@ -127,7 +135,7 @@ for (const theme of ['light', 'dark'] as const) {
 test('the new Overview has no horizontal page scroll at 360 pixels', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await open(page);
-  await expect(page.locator('[data-unit-matrix]')).toBeVisible();
+  await expect(page.locator('[data-stage="total"]')).toBeVisible();
   const overflow = await page.evaluate(() => [...document.querySelectorAll('[data-overview] *')].filter(node => node.getBoundingClientRect().right > innerWidth + 1 && !node.parentElement!.closest('.sr-only')).map(node => `${node.tagName}.${node.className}`).slice(0, 10));
   expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1), JSON.stringify(overflow)).toBe(true);
 });

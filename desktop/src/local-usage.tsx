@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Button } from './components/ui/button';
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from './components/ui/select';
 import { invoke, type LocalSavedScope, type LocalToolTotals, type LocalUsageDays, type LocalUsagePeriod, type LocalUsageRange, type LocalUsageView } from './contracts';
@@ -8,7 +8,7 @@ import { localLogToolNames } from './local-logs';
 import { ShareButton } from './share';
 import './local-usage.css';
 import { localLogToolTints as toolTint, providerConnectionFor, providerConnectionNames, type LocalLogTool } from './local-tools';
-import { ChartPatterns, HighlightProvider, Segmented, TipRow, TipTitle, TooltipProvider, hatch, matches, percentText, svgId, useHighlight, usePin, useTooltip } from './viz';
+import { ChartPatterns, HighlightProvider, Segmented, TipRow, TipTitle, TooltipProvider, hatch, matches, percentText, svgId, useHighlight, usePin, useTall, useTooltip } from './viz';
 import { Monthly } from './report/monthly';
 import { Rhythm } from './report/rhythm';
 import { UsageTables } from './report/usage-tables';
@@ -42,7 +42,7 @@ export function useLocalUsage(active: boolean, range: LocalUsageRange | null, pe
     let current = true, loaded = false;
     if (!keep) setView(null);
     const load = () => void invoke('load_local_usage', { ...(JSON.parse(key) as LocalUsageRange), period, ...(scope === 'combined' ? {} : { scope }) })
-      .then(value => { if (value.scope !== scope) throw new Error('Mismatched saved scope'); if (current) { loaded = true; setView(value); setFailed(false); } })
+      .then(value => { if (value.scope !== scope) throw new Error('Mismatched saved scope'); if (current) { loaded = true; setView(now => now && JSON.stringify(now) === JSON.stringify(value) ? now : value); setFailed(false); } })
       // A kept view belongs to the last range, so it never stands in for a range that failed to load.
       .catch(() => { if (current) { setFailed(true); if (keep && !loaded) setView(null); } });
     load();
@@ -114,8 +114,10 @@ export function useWidth<T extends HTMLElement = HTMLElement>(fallback: number) 
   // A state ref, so a chart that shows later, after its data loads, is measured too.
   const [node, ref] = useState<T | null>(null);
   const [width, setWidth] = useState(fallback);
-  useEffect(() => {
+  // The first measure runs before the paint, so a chart never shows at a guessed width.
+  useLayoutEffect(() => {
     if (!node) return;
+    if (node.clientWidth > 0) setWidth(node.clientWidth);
     const observer = new ResizeObserver(entries => { const next = Math.round(entries[0]!.contentRect.width); if (next > 0) setWidth(next); });
     observer.observe(node);
     return () => observer.disconnect();
@@ -189,7 +191,7 @@ export function LocalBars({ view, period, legend = true }: { view: LocalUsageVie
   let unit = 1n; while (unit * 10n <= max / 4n + 1n) unit *= 10n;
   const step = [1n, 2n, 5n, 10n].map(m => m * unit).find(s => s * 4n >= max) ?? unit * 10n;
   const top = step * 4n, ticks = [0n, step, step * 2n, step * 3n, top];
-  const width = Math.max(280, measured), height = width < 520 ? 210 : 250, left = 44, bottom = 26, plotTop = 22, plot = height - bottom - plotTop;
+  const width = Math.max(280, measured), height = useTall(width < 520 ? 210 : 250, 374), left = 44, bottom = 26, plotTop = 22, plot = height - bottom - plotTop;
   const slot = (width - left - 4) / Math.max(1, columns.length), bar = Math.max(1.5, Math.min(26, slot - (slot > 6 ? 3 : 1)));
   // Geometry only. In Share mode each column is its own 100%.
   const yOf = (value: bigint, whole: bigint) => height - bottom - (whole > 0n ? Number(value * 100_000n / whole) / 100_000 : 0) * plot;

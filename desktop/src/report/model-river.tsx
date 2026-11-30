@@ -5,7 +5,8 @@ import { Mark, useOpenDetail } from '../detail-panel';
 import { dollars, monthDay, useWidth } from '../local-usage';
 import { localLogToolNames, localLogToolTints, type LocalLogTool } from '../local-tools';
 import { compactCount } from '../overview-charts';
-import { Segmented, TipRow, TipTitle, percentText, prefersReducedMotion, relates, step, useHighlight, useInView, usePin, useTooltip } from '../viz';
+import { Segmented, TipRow, TipTitle, percentText, prefersReducedMotion, relates, step, useHighlight, useInView, usePin, useTall, useTooltip } from '../viz';
+import { modelsFrom } from '../stage/facts';
 import './charts.css';
 import './explore.css';
 
@@ -37,13 +38,15 @@ export function slicesOf(view: LocalUsageView): { start: string; end: string }[]
 
 // Rust gives the models of any range. Each slice is one exact read, kept while the saved total of its days is the same.
 const cache = new Map<string, ModelRow[]>();
+// The stage reads whole days. A scope of one tool has a smaller total, so it never takes them.
+const saved = (buckets: LocalUsageView['buckets']) => { const days = new Map<string, bigint>(); for (const b of buckets) days.set(b.startDate, (days.get(b.startDate) ?? 0n) + BigInt(b.totalTokens)); return modelsFrom(days); };
 export function useModelSeries(view: LocalUsageView, active: boolean) {
   const [, render] = useState(0);
   const [failed, setFailed] = useState(false);
   const slices: (Slice & { key: string })[] = slicesOf(view).map(slice => {
     const buckets = view.buckets.filter(b => b.startDate >= slice.start && b.startDate <= slice.end);
     const total = buckets.reduce((sum, b) => sum + BigInt(b.totalTokens), 0n), key = `${slice.start}:${slice.end}:${view.tools.map(t => t.tool).join()}:${total}`;
-    return { ...slice, key, saved: buckets.length > 0, total, models: buckets.length ? cache.get(key) ?? null : [] };
+    return { ...slice, key, saved: buckets.length > 0, total, models: buckets.length ? cache.get(key) ?? saved(buckets) : [] };
   });
   const wanted = slices.filter(slice => slice.models === null).map(slice => slice.key).join('|');
   const [attempt, setAttempt] = useState(0);
@@ -149,7 +152,7 @@ function Plot({ mode, slices, series, text, full, name, short, view }: PlotProps
   const [hover, setHover] = useState<number | null>(null);
   const [cursor, setCursor] = useState<number | null>(null);
   const hits = useRef<HTMLDivElement>(null);
-  const width = Math.max(280, measured), height = 320, left = mode === 'river' ? 4 : 52, bottom = 26, top = 14, plot = height - top - bottom;
+  const width = Math.max(280, measured), height = useTall(320, 56), left = mode === 'river' ? 4 : 52, bottom = 26, top = 14, plot = height - top - bottom;
   // Geometry only from here: every number on screen comes from the exact values.
   const values = series.map(s => s.values.map(v => Number(v ?? 0n)));
   const sums = slices.map((_, i) => values.reduce((sum, row) => sum + row[i]!, 0));

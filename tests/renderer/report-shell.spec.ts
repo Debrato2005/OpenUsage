@@ -1,10 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { localUsage } from './local-usage-fixture';
+import { openActivity, openCards, openScene } from './navigation';
 
 // Synthetic renderer IPC only: one connected account with a saved quota and no saved activity, and saved local usage.
 const id = '22222222-2222-4222-8222-222222222222';
-const sections = ['Summary', 'Map', 'Limits', 'Daily', 'Models', 'Token types', 'Rhythm', 'Year', 'Months', 'Sessions', 'Index', 'Account activity'];
+const scenes = ['Total', 'Parts', 'Days', 'Map', 'Clock', 'Week', 'Year', 'Sessions', 'Left', 'Accounts'];
 
 async function open(page: Page, theme: 'light' | 'dark' = 'light') {
   await page.addInitScript(({ id, month, theme }) => {
@@ -35,56 +36,59 @@ async function open(page: Page, theme: 'light' | 'dark' = 'light') {
     } } };
   }, { id, month: localUsage(30), theme });
   await page.goto('/');
-  await expect(page.locator('[data-local-overview] [data-local-bars]')).toBeVisible();
+  await expect(page.locator('[data-scene="total"]')).toBeVisible();
 }
-const pager = (page: Page) => page.getByRole('navigation', { name: 'Report sections', exact: true });
-const current = (page: Page) => pager(page).locator('[aria-current="true"]');
+const tabs = (page: Page) => page.getByRole('group', { name: 'Views', exact: true });
+const current = (page: Page) => tabs(page).locator('[aria-pressed="true"]');
 
-test('the pager lists every section, and J and K move the current section', async ({ page }) => {
+test('the tabs list every view, and the arrow keys, J, K and the digits change it', async ({ page }) => {
   await open(page);
-  const pages = pager(page).getByRole('button');
-  await expect(pages).toHaveCount(sections.length);
-  for (const [index, name] of sections.entries()) await expect(pages.nth(index)).toHaveAccessibleName(`${String(index + 1).padStart(2, '0')} ${name}`);
-  await expect(current(page)).toHaveText('01');
+  await expect(tabs(page).getByRole('button')).toHaveText(scenes);
+  await expect(current(page)).toHaveText('Total');
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await page.keyboard.press('j');
-  await expect(current(page)).toHaveText('02');
-  await expect(page.locator('#report-map-heading')).toBeFocused();
-  await page.keyboard.press('j');
-  await expect(current(page)).toHaveText('03');
-  await expect(page.locator('#overview-accounts-heading')).toBeFocused();
-  await expect(page.locator('[data-report-current]')).toHaveText('03Limits');
-  await page.keyboard.press('k');
-  await expect(current(page)).toHaveText('02');
+  for (const [key, name] of [['ArrowRight', 'Parts'], ['j', 'Days'], ['ArrowLeft', 'Parts'], ['k', 'Total'], ['ArrowLeft', 'Total'], ['7', 'Year'], ['0', 'Accounts'], ['ArrowRight', 'Accounts'], ['1', 'Total']] as const) {
+    await page.keyboard.press(key);
+    await expect(current(page), key).toHaveText(name);
+  }
   // A key typed into a field stays in the field.
   await page.evaluate(() => { const input = document.createElement('input'); input.id = 'typing'; document.querySelector('[data-overview]')!.append(input); });
   await page.locator('#typing').focus();
   await page.keyboard.press('j');
-  await expect(current(page)).toHaveText('02');
+  await expect(current(page)).toHaveText('Total');
   await expect(page.locator('#typing')).toBeFocused();
 });
 
-test('a pager number scrolls to its section and moves the focus to its heading', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
+test('the wheel over the stage steps one view, and a panel keeps its own scroll', async ({ page }) => {
   await open(page);
-  await pager(page).getByRole('button', { name: '12 Account activity', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Account activity', exact: true })).toBeFocused();
-  await expect(current(page)).toHaveText('12');
-  // The section starts just under the sticky bar, unless the page ends first.
-  const place = await page.evaluate(() => ({ top: document.getElementById('report-activity')!.getBoundingClientRect().top, bar: document.querySelector('[data-report-bar]')!.getBoundingClientRect().bottom,
-    end: scrollY + innerHeight >= document.scrollingElement!.scrollHeight - 2 }));
-  expect(place.top).toBeGreaterThanOrEqual(place.bar - 1);
-  if (!place.end) expect(place.top - place.bar).toBeLessThan(24);
-  await pager(page).getByRole('button', { name: '04 Daily', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Used on this device', exact: true })).toBeFocused();
-  await expect(page.locator('#report-daily')).toBeInViewport();
+  const box = (await page.locator('[data-stage]').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 120);
+  await expect(current(page)).toHaveText('Parts');
+  await openActivity(page);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 240);
+  await expect.poll(() => page.locator('.stage-panel').evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  await expect(current(page)).toHaveText('Accounts');
+});
+
+for (const [width, height] of [[1538, 938], [1280, 720], [1024, 768], [695, 958]] as const) test(`no view scrolls the page at ${width} by ${height}`, async ({ page }) => {
+  await page.setViewportSize({ width, height });
+  await open(page);
+  for (const name of scenes) {
+    await openScene(page, name.toLowerCase());
+    const extra = await page.evaluate(() => ({ x: document.scrollingElement!.scrollWidth - innerWidth, y: document.scrollingElement!.scrollHeight - innerHeight, stage: document.querySelector('[data-stage]')!.clientHeight, deck: document.querySelector('[data-overview]')!.getBoundingClientRect().bottom - innerHeight }));
+    expect(extra.x, name).toBeLessThanOrEqual(1); expect(extra.y, name).toBeLessThanOrEqual(1); expect(extra.deck, name).toBeLessThanOrEqual(1);
+    expect(extra.stage, name).toBeGreaterThan(180);
+  }
 });
 
 test('Account activity shows with one account and no saved activity, and the card stats show Not available', async ({ page }) => {
   await open(page);
+  await openActivity(page);
   const activity = page.locator('[data-overview-account-activity]');
   await expect(activity).toBeVisible();
   await expect(activity.locator(`[data-overview-hero] [data-activity-account="${id}"]`)).toBeVisible();
+  await openCards(page);
   const card = page.locator(`[data-overview-account-card="${id}"]`);
   for (const stat of ['lifetime', 'peak', 'streak', 'task']) await expect(card.locator(`[data-overview-stat="${stat}"]`)).toContainText('Not available');
 });
@@ -92,7 +96,7 @@ test('Account activity shows with one account and no saved activity, and the car
 test('the report has no horizontal page scroll at 360 pixels', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await open(page);
-  await expect(pager(page)).toBeVisible();
+  await expect(tabs(page)).toBeVisible();
   const overflow = await page.evaluate(() => [...document.querySelectorAll('[data-overview] *')].filter(node => node.getBoundingClientRect().right > innerWidth + 1 && !node.parentElement!.closest('.sr-only')).map(node => `${node.tagName}.${node.className}`).slice(0, 10));
   expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1), JSON.stringify(overflow)).toBe(true);
 });
@@ -100,10 +104,9 @@ test('the report has no horizontal page scroll at 360 pixels', async ({ page }) 
 for (const theme of ['light', 'dark'] as const) {
   test(`the report has no accessibility violations in ${theme} theme`, async ({ page }) => {
     await open(page, theme);
-    await expect(page.locator('[data-unit-matrix] [data-unit-square]').first()).toBeAttached();
-    // Axe checks the settled colours, so the unit matrix labels finish their fade first.
-    await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => null))));
-    await expect(pager(page)).toBeVisible();
-    expect((await new AxeBuilder({ page }).include('[data-overview]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
+    for (const name of scenes) {
+      await openScene(page, name.toLowerCase());
+      expect((await new AxeBuilder({ page }).include('[data-overview]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations, name).toEqual([]);
+    }
   });
 }

@@ -15,3 +15,5 @@ export const UsersIcon = () => <Icon><circle cx="9" cy="8.5" r="3.5" /><path d="
 export const GaugeIcon = () => <Icon><path d="M4.5 18a9 9 0 1 1 15 0" /><path d="m12 14 3.5-4.5" /><circle cx="12" cy="14" r="1.2" /></Icon>;
 export const ClockIcon = () => <Icon><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></Icon>;
 export const PulseIcon = () => <Icon><path d="M3 12h4l2.5-6 4 12 2.5-6h5" /></Icon>;
+export const ShareIcon = () => <Icon><path d="M12 14V4M8 8l4-4 4 4M5 13v6h14v-6" /></Icon>;
+export const RankIcon = () => <Icon><path d="M4 20v-6h5v6M9 20V8h6v12M15 20v-9h5v9" /></Icon>;

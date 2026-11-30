@@ -4,7 +4,7 @@ import { Mark, useOpenDetail } from '../detail-panel';
 import { localLogToolNames, localLogToolTints, type LocalLogTool } from '../local-tools';
 import { compactCount } from '../overview-charts';
 import { Segmented, TipRow, TipTitle, percentText, svgId, useHighlight, useTooltip } from '../viz';
-import { apportion } from './unit-matrix';
+import { apportion } from './groups';
 import './token-types.css';
 
 const exact = new Intl.NumberFormat('en-US');

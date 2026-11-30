@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from './components/ui/button';
 import { Checkbox } from './components/ui/checkbox';
 import { invoke, type ShareComponent, type ShareDetails, type ShareImage, type ShareKind, type ShareRange, type ShareReceipt } from './contracts';
-import { CloseIcon } from './icons';
+import { CloseIcon, ShareIcon } from './icons';
 import './share.css';
 
 // Draws the Rust-made SVG at twice its size. Rust checks the PNG before it saves it.
@@ -99,7 +99,7 @@ function ShareDialog({ onClose, scope }: { onClose: () => void; scope: string })
 export function ShareButton({ scope = 'combined' }: { scope?: string }) {
   const [open, setOpen] = useState(false);
   return <>
-    <Button variant="outline" onClick={() => setOpen(true)} data-share-open>Share</Button>
+    <Button variant="outline" onClick={() => setOpen(true)} data-share-open><ShareIcon />Share</Button>
     {open && <ShareDialog scope={scope} onClose={() => setOpen(false)} />}
   </>;
 }

@@ -6,6 +6,7 @@ import { Field, FieldLabel } from './components/ui/field';
 import { invoke, type LeaderboardIssue, type LeaderboardKind, type LeaderboardMetric, type LeaderboardPeriod, type LeaderboardRank, type LeaderboardView } from './contracts';
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from './components/ui/select';
 import { useOpenDetail } from './detail-panel';
+import { RankIcon } from './icons';
 import { useDateFormat } from './time-display';
 
 const issues: Record<LeaderboardIssue, string> = {
@@ -94,7 +95,7 @@ function OwnRankDetails() {
 
 export function LeaderboardRankAccess({ disabled }: { disabled: boolean }) {
   const open = useOpenDetail();
-  return <div className="leaderboard-actions"><Button variant="outline" disabled={disabled} aria-haspopup="dialog" data-own-rank-access onClick={() => open({ label: 'Self-reported rank', title: 'Self-reported rank', content: <OwnRankDetails /> })}>Self-reported rank</Button></div>;
+  return <div className="leaderboard-actions"><Button variant="outline" disabled={disabled} aria-haspopup="dialog" data-own-rank-access onClick={() => open({ label: 'Self-reported rank', title: 'Self-reported rank', content: <OwnRankDetails /> })}><RankIcon />Self-reported rank</Button></div>;
 }
 
 export function LeaderboardSettings({ busy }: { busy: boolean }) {

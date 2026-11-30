@@ -162,11 +162,24 @@ export class NativeDriver {
     await waitFor(async () => this.execute('return !document.querySelector("[data-detail-panel][open]");'), 'detail panel closed');
   }
 
-  // Opens the side panel that holds one account's detail on Overview.
+  // Opens one view of the Overview, and one picture of that view.
+  async openScene(scene, option) {
+    await this.closeDetail();
+    await this.click(`[data-scene="${scene}"]`);
+    await waitFor(async () => this.execute('return document.querySelector(arguments[0])?.getAttribute("aria-pressed")==="true";', [`[data-scene="${scene}"]`]), `open ${scene} view`);
+    if (!option) return;
+    const choose = 'const node=[...document.querySelectorAll(".stage-options button")].find(node=>node.textContent===arguments[0]);';
+    await this.execute(`${choose}node.click();return true;`, [option]);
+    await waitFor(async () => this.execute(`${choose}return node?.getAttribute("aria-pressed")==="true";`, [option]), `open ${scene}, ${option}`);
+  }
+
+  // Opens the card of one account on Overview.
   async openAccount(profileId) {
     await this.navigate('overview');
-    // Choosing the account in the Overview chips marks its card selected and points the charts at it.
+    // Choosing the account in the activity chips marks its card selected and points the charts at it.
+    await this.openScene('accounts', 'Activity');
     await this.click(`[data-overview-hero] [data-activity-account="${profileId}"]`);
+    await this.openScene('accounts', 'Accounts');
     await waitFor(async () => this.execute('return Boolean(document.querySelector(arguments[0]));', [`[data-overview-account-card="${profileId}"][data-selected]`]), 'selected account card');
   }
 

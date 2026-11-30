@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { navigate } from './navigation';
+import { navigate, openScene } from './navigation';
 import { localUsage } from './local-usage-fixture';
 
 // Synthetic renderer IPC only. Native tests must establish saved totals and scans.
@@ -57,6 +57,7 @@ const table = (page: Page, name: 'Models' | 'Projects' | 'Sessions') => device(p
 
 test('unsupported quota connection stays explicit in local token details', async ({ page }) => {
   await open(page, localUsage());
+  await openScene(page, 'days', 'Bars');
   await page.locator('[data-local-overview] [data-local-tool="claude"] [data-local-tool-total]').click();
   const dialog = page.getByRole('dialog', { name: 'Claude Code details', exact: true });
   await expect(dialog.locator('dt:has-text("Quota connection") + dd')).toHaveText('Unsupported');
@@ -64,6 +65,7 @@ test('unsupported quota connection stays explicit in local token details', async
 
 test('rank failure preserves available capacity and local value on Overview', async ({ page }) => {
   await open(page, localUsage(), {}, { account: true, providerAvailable: true });
+  await openScene(page, 'days', 'Bars');
   const overview = page.locator('[data-local-overview]');
   const localValue = overview.locator('[data-local-tool="claude"] .local-tool-context');
   const capacity = page.locator('[data-overview-strip="left"] .overview-strip-value');
@@ -94,11 +96,14 @@ test('adding the first account keeps saved local value while provider and later 
   await page.setViewportSize({ width: 720, height: 900 });
   await open(page, localUsage(), {}, { deferLocalAfterAdd: true });
   const overview = page.locator('[data-local-overview]');
+  await openScene(page, 'days', 'Bars');
   await expect(overview.locator('[data-local-tool="claude"] .local-tool-context')).toHaveText('Estimated $184.32Incomplete');
+  await openScene(page, 'accounts');
   await page.locator('[data-overview-add-account]').click();
   await expect(page.locator('[data-account-panel]')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-overview-account="22222222-2222-4222-8222-222222222222"]')).toContainText('Offline');
+  await openScene(page, 'days', 'Bars');
   await expect(overview.locator('[data-local-tool="claude"] .local-tool-context')).toHaveText('Estimated $184.32Incomplete');
   await expect(page.locator('[data-overview-strip="left"]')).toContainText('Not available');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -149,6 +154,10 @@ test('a local read failure keeps provider capacity and its detail panel availabl
 test('first launch with logs and no account shows This device on Overview and opens it in Usage', async ({ page }) => {
   const usage = localUsage();
   await open(page, usage);
+  await openScene(page, 'accounts');
+  await expect(page.getByRole('heading', { name: 'No accounts', exact: true })).toBeVisible();
+  await expect(page.locator('[data-overview-add-account]')).toBeVisible();
+  await openScene(page, 'days', 'Bars');
   const section = page.getByRole('region', { name: 'Used on this device', exact: true });
   await expect(section).toBeVisible();
   await expect(section.getByText('Last 30 days', { exact: true })).toBeVisible();
@@ -157,7 +166,6 @@ test('first launch with logs and no account shows This device on Overview and op
   // An estimate is never spend, and an unpriced model makes it Incomplete (OU-LOG-013, OU-LOG-014).
   await expect(claude.locator('.local-tool-context')).toHaveText('Estimated $184.32Incomplete');
   await expect(section.locator('[data-local-tool="codex"] .local-tool-context')).toHaveText('Estimated $61.88');
-  await expect(page.getByRole('heading', { name: 'No accounts', exact: true })).toBeVisible();
   expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
   await section.getByRole('button', { name: 'Open in Usage', exact: true }).click();
   await expect(page.getByRole('group', { name: 'Source', exact: true }).getByRole('button', { name: 'This device', exact: true })).toHaveAttribute('aria-pressed', 'true');

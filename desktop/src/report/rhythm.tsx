@@ -4,7 +4,7 @@ import { Mark, useOpenDetail } from '../detail-panel';
 import { scopeView, useLocalUsage, useWidth } from '../local-usage';
 import { localLogToolNames, localLogToolTints, type LocalLogTool } from '../local-tools';
 import { compactCount } from '../overview-charts';
-import { TipRow, TipTitle, matches, useHighlight, useTooltip } from '../viz';
+import { TipRow, TipTitle, matches, useHighlight, useTall, useTooltip } from '../viz';
 import { RampKey, rampLevels } from './year-heatmap';
 import './charts.css';
 
@@ -49,7 +49,7 @@ function Weekdays({ view }: { view: LocalUsageView }) {
   const heading = useId();
   const rows = weekdayAverages(view);
   const max = rows.reduce((m, r) => r.total !== null && r.total > m ? r.total : m, 0n);
-  const width = Math.max(260, measured), height = 300, left = 8, bottom = 24, plotTop = 22, plot = height - bottom - plotTop;
+  const width = Math.max(260, measured), height = useTall(300, 100), left = 8, bottom = 24, plotTop = 22, plot = height - bottom - plotTop;
   const slot = (width - left * 2) / 7, bar = Math.min(56, slot * .62);
   const y = (value: bigint) => height - bottom - (max > 0n ? Number(value * 100_000n / max) / 100_000 : 0) * plot;
   const tipFor = (row: (typeof rows)[number]) => <>
