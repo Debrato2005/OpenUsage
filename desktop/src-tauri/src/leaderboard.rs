@@ -155,6 +155,8 @@ struct Action {
 struct RankArgs {
     period: Period,
     metric: Metric,
+    #[serde(default)]
+    board: bool,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -173,6 +175,18 @@ pub(crate) struct RankView {
     snapshot_at: String,
     total_participants: String,
     entry: Option<RankEntryView>,
+    /// The public top 100, on request. None means that the service did not give a valid one.
+    board: Option<Vec<RankEntryView>>,
+}
+impl From<openusage_board::RankEntry> for RankEntryView {
+    fn from(entry: openusage_board::RankEntry) -> Self {
+        Self {
+            rank: entry.rank.to_string(),
+            login: entry.login,
+            total_tokens: entry.total_tokens.to_string(),
+            estimated_value_micros: entry.estimated_value_micros.map(|value| value.to_string()),
+        }
+    }
 }
 struct Control {
     stopping: bool,
@@ -865,6 +879,13 @@ fn read_rank(
         .own_rank(enrollment.token(), args.period, args.metric)
         .map_err(remote_issue)?;
     stopped()?;
+    // A board that fails does not hide the own rank.
+    let board = if args.board {
+        context.client().standings(args.period, args.metric).ok()
+    } else {
+        None
+    };
+    stopped()?;
     let snapshot = rank
         .snapshot_at
         .parse::<jiff::Timestamp>()
@@ -875,12 +896,8 @@ fn read_rank(
         metric: rank.metric,
         snapshot_at: snapshot.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string(),
         total_participants: rank.total_participants.to_string(),
-        entry: rank.entry.map(|entry| RankEntryView {
-            rank: entry.rank.to_string(),
-            login: entry.login,
-            total_tokens: entry.total_tokens.to_string(),
-            estimated_value_micros: entry.estimated_value_micros.map(|value| value.to_string()),
-        }),
+        entry: rank.entry.map(RankEntryView::from),
+        board: board.map(|b| b.entries.into_iter().map(RankEntryView::from).collect()),
     })
 }
 fn run_action(

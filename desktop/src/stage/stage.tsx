@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { Segmented, Tall, useHighlight, useTooltip } from '../viz';
 import { oneScreen } from './bar';
 import { Field } from './field';
-import { draw, lit, type Label, type Scope, type SceneId } from './scenes';
+import { draw, lit, type Label, type Layout, type Scope, type SceneId } from './scenes';
 
 type Rgb = [number, number, number];
 const vars: Record<string, string> = { strong: '--text-strong', other: '--control-border', empty: '--stage-empty', low: '--error', warn: '--warning-chart', line: '--line', edge: '--control-border' };
@@ -18,12 +18,12 @@ function resolver(probe: HTMLElement) {
 }
 
 /** Nine pictures of one pool of squares. The picture changes, and the squares fly. */
-export function Stage({ id, scope, hidden, drag, option, options, onOption, children, pool, handle }: { id: Exclude<SceneId, 'accounts'> | null; scope: Omit<Scope, 'w' | 'h'> | null; hidden: boolean; drag: boolean; option: string; options: readonly (readonly [string, ReactNode])[]; onOption: (value: string) => void; children?: ReactNode; pool?: number; handle?: MutableRefObject<Field | null> }) {
+export function Stage({ id, scope, hidden, drag, option, options, onOption, children, pool, handle, make }: { id: Exclude<SceneId, 'accounts'> | null; scope: Omit<Scope, 'w' | 'h'> | null; hidden: boolean; drag: boolean; option: string; options: readonly (readonly [string, ReactNode])[]; onOption: (value: string) => void; children?: ReactNode; pool?: number; handle?: MutableRefObject<Field | null>; make?: (w: number, h: number) => Layout }) {
   const host = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), probe = useRef<HTMLSpanElement>(null), field = useRef<Field | null>(null);
   const [box, setBox] = useState<[number, number]>([0, 0]);
   const { focus, pin, setFocus } = useHighlight();
   const tip = useTooltip();
-  const layout = useMemo(() => id && scope && box[0] > 0 && box[1] > 0 ? draw[id]({ ...scope, w: box[0], h: box[1] }) : null, [id, scope, box]);
+  const layout = useMemo(() => box[0] <= 0 || box[1] <= 0 ? null : make ? make(box[0], box[1]) : id && scope ? draw[id]({ ...scope, w: box[0], h: box[1] }) : null, [id, scope, box, make]);
   // A chart may fill the stage only while the window, and not the chart, sets the height of the stage.
   const [fits, setFits] = useState(() => matchMedia(oneScreen).matches);
   useEffect(() => { const media = matchMedia(oneScreen), change = () => setFits(media.matches); change(); media.addEventListener('change', change); return () => media.removeEventListener('change', change); }, []);
@@ -69,7 +69,7 @@ export function Stage({ id, scope, hidden, drag, option, options, onOption, chil
     return run ? <button key={l.id} type="button" {...shared} {...hover} aria-label={l.name} aria-haspopup={l.run ? 'dialog' : undefined} aria-pressed={l.pin && !l.run ? pin === l.pin : undefined} onClick={() => { setFocus(null); tip.hide(); run(); }}>{l.node}</button>
       : <div key={l.id} {...shared} {...hover} aria-hidden={l.look === 'axis' || undefined}>{l.node}</div>;
   };
-  return <div className="stage" ref={host} data-stage={id ?? 'none'} data-stage-option={option} data-stage-squares={layout && !hidden ? layout.targets.filter(Boolean).length : 0} data-flat={hidden || undefined} style={{ '--tall': `${tall ?? 420}px` } as CSSProperties} onMouseMove={point} onMouseLeave={() => { field.current?.pointer(null); tip.hide(); }} onClick={press}>
+  return <div className="stage" ref={host} data-stage={id ?? (make ? option : 'none')} data-stage-option={option} data-stage-squares={layout && !hidden ? layout.targets.filter(Boolean).length : 0} data-flat={hidden || undefined} style={{ '--tall': `${tall ?? 420}px` } as CSSProperties} onMouseMove={point} onMouseLeave={() => { field.current?.pointer(null); tip.hide(); }} onClick={press}>
     <span ref={probe} hidden aria-hidden="true" />
     <canvas ref={canvas} role="img" aria-label={layout && !hidden ? layout.summary || 'Not available' : undefined} aria-hidden={layout && !hidden ? undefined : true} />
     {layout && !hidden && <>

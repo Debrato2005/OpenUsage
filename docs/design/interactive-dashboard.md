@@ -92,6 +92,18 @@ A zoom or a filter narrows the marks and the Sessions rows together. Rust gives 
 
 A sum that Overview already shows is not on Usage. The report charts, the comparison, the donuts and the year calendar are on Overview only.
 
+## Rank
+
+The owner asked for a more appealing leaderboard and left its place to the design. Rank is a page of its own in the rail. The Rank button and its dialog left the Overview, and the membership left Settings, so the leaderboard has one home.
+
+**Before joining,** the page contacts no service (OU-BOARD-001). It ranks the own days: one square for each day, the largest first, in the colour of the tool with the most tokens. The large number is the rank of the last saved day, and that day is the bright square. A list gives each day with its tools and its exact distance. The side panel holds the join control and what an upload contains (OU-BOARD-003, OU-BOARD-004).
+
+**After joining,** each square is one person in rank order. With more than about 600 people, one square stands for several people, and the caption gives the number. The large number is the own rank. The board lists the public top 100 and adds the own row when it is below. The side panel gives the exact distance to the next rank. The page says Self-reported (OU-BOARD-007).
+
+`load_leaderboard_rank` takes an optional `board` flag. Rust then reads the public standings without a token, refuses rows with a gap or an unsafe value, and gives no board when they fail. A board that fails does not hide the own rank.
+
+**Open conflict.** OU-UI-001 names three primary pages: Overview, Usage and Settings. Rank is a fourth. The owner asked for the change on November 30, 2026, and only the owner changes `docs/SRS.md`.
+
 ## Rejected builds
 
 Git history keeps each one.
@@ -111,4 +123,5 @@ Git history keeps each one.
 | 1c | The ontology as the interface: pins, the dock, Find, the map, models over time, sessions, the sunburst, the clock, the reset track and left over time | Built on November 29, 2026 |
 | 1d | The stage: one screen, nine views, the squares, the year strip, rolling digits and the icon rail | Built on November 30, 2026 |
 | 2 | Usage: the session timeline, the rows and the saved readings | Built on December 1, 2026 |
+| 2b | Rank: the field of people, the board and the own days | Built on December 1, 2026, on synthetic data |
 | 3 | Settings and dialogs: the same segmented controls and hairline sections, keyboard shortcuts | Planned |

@@ -32,6 +32,6 @@
   main > [data-workspace-view] > .ledger[data-ready]:not(:has(> .ledger-stage)) { grid-template-areas: 'bar' 'strip' 'dock' 'rows'; grid-template-rows: auto auto auto minmax(0, 1fr); }
   .ledger-readings { min-height: 0; overflow: auto; }
 }
-.deck.ledger .ledger-bar { gap: .4375rem 1.25rem; padding: .4375rem 1.25rem; } .deck.ledger .ledger-bar .deck-tools { flex: none; padding: 0; margin-left: auto; }
+.deck .ledger-bar.ledger-bar { gap: .4375rem 1.25rem; padding: .4375rem 1.25rem; } .deck .ledger-bar.ledger-bar .deck-tools { flex: none; padding: 0; margin-left: auto; }
 @container (max-width: 1120px) { .ledger-table .charts-table-bar { display: none; } .ledger-table :is(th, td) { padding-inline: .5rem; } }
-@container (max-width: 560px) { .ledger-tools { right: auto; left: 1.25rem; bottom: 2.25rem; } .deck.ledger .ledger-bar { gap: .4375rem .75rem; } .deck.ledger .ledger-bar .deck-tools { flex: 1 1 100%; margin: 0; } .ledger-search { flex: 1; } }
+@container (max-width: 560px) { .ledger-tools { right: auto; left: 1.25rem; bottom: 2.25rem; } .deck .ledger-bar.ledger-bar { gap: .4375rem .75rem; } .deck.ledger .ledger-bar.ledger-bar .deck-tools { flex: 1 1 100%; margin: 0; } .ledger-search { flex: 1; } }

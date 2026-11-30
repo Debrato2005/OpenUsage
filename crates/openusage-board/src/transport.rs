@@ -1,6 +1,6 @@
 use crate::{
     ApprovedSyncBody, AuthenticatedDeparture, DeviceId, Error, GithubToken, Joined, Metric,
-    OwnRank, Period, ServiceToken,
+    OwnRank, Period, ServiceToken, Standings,
     protocol::{MAX_BODY, SecretText, login},
 };
 use reqwest::{
@@ -198,6 +198,18 @@ impl Transport {
             metric.query()
         )));
         let reply: OwnRank = self.json(Method::GET, url, Some(token), None, "application/json")?;
+        reply.validate(period, metric)?;
+        Ok(reply)
+    }
+    /// The public standings need no token, so this request sends none.
+    pub fn standings(&self, period: Period, metric: Metric) -> Result<Standings, Error> {
+        let mut url = self.endpoint("v1/leaderboard")?;
+        url.set_query(Some(&format!(
+            "period={}&metric={}",
+            period.query(),
+            metric.query()
+        )));
+        let reply: Standings = self.json(Method::GET, url, None, None, "application/json")?;
         reply.validate(period, metric)?;
         Ok(reply)
     }

@@ -295,6 +295,20 @@ impl fmt::Debug for OwnRank {
         f.write_str("OwnRank([redacted])")
     }
 }
+/// The public top of the board. Every joined person can read it without a token.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Standings {
+    pub title: String,
+    pub period: Period,
+    pub metric: Metric,
+    pub entries: Vec<RankEntry>,
+}
+impl fmt::Debug for Standings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Standings([redacted])")
+    }
+}
 pub(crate) fn login(value: &str) -> bool {
     (1..=39).contains(&value.len())
         && value
@@ -304,6 +318,31 @@ pub(crate) fn login(value: &str) -> bool {
         && value
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+impl RankEntry {
+    fn is_safe(&self) -> bool {
+        self.rank > 0
+            && login(&self.login)
+            && self.total_tokens <= MAX_SAFE_INTEGER
+            && self
+                .estimated_value_micros
+                .is_none_or(|n| n <= MAX_SAFE_INTEGER)
+    }
+}
+impl Standings {
+    /// The service ranks in one order without gaps, and it publishes at most 100 rows (OU-BOARD-014).
+    pub(crate) fn validate(&self, period: Period, metric: Metric) -> Result<(), Error> {
+        let ordered = |n: usize, entry: &RankEntry| entry.rank == n as u64 + 1 && entry.is_safe();
+        if self.title != "Self-reported"
+            || self.period != period
+            || self.metric != metric
+            || self.entries.len() > 100
+            || !self.entries.iter().enumerate().all(|(n, e)| ordered(n, e))
+        {
+            return Err(Error::UnexpectedResponse);
+        }
+        Ok(())
+    }
 }
 impl OwnRank {
     pub(crate) fn validate(&self, period: Period, metric: Metric) -> Result<(), Error> {
@@ -318,13 +357,7 @@ impl OwnRank {
             return Err(Error::UnexpectedResponse);
         }
         if let Some(entry) = &self.entry
-            && (entry.rank == 0
-                || entry.rank > self.total_participants
-                || !login(&entry.login)
-                || entry.total_tokens > MAX_SAFE_INTEGER
-                || entry
-                    .estimated_value_micros
-                    .is_some_and(|n| n > MAX_SAFE_INTEGER))
+            && (!entry.is_safe() || entry.rank > self.total_participants)
         {
             return Err(Error::UnexpectedResponse);
         }

@@ -13,7 +13,7 @@ pub use device::{DeviceFlow, PollOutcome};
 pub use enrollment::Enrollment;
 pub use protocol::{
     ApprovedSyncBody, AuthenticatedDeparture, DeviceId, GithubToken, Joined, Metric, OwnRank,
-    Period, RankEntry, ServiceToken,
+    Period, RankEntry, ServiceToken, Standings,
 };
 pub use session::{EnrollmentSession, EnrollmentStatus, SessionError};
 
@@ -159,6 +159,9 @@ impl BoardClient {
         metric: Metric,
     ) -> Result<OwnRank, Error> {
         self.transport()?.own_rank(token, period, metric)
+    }
+    pub fn standings(&self, period: Period, metric: Metric) -> Result<Standings, Error> {
+        self.transport()?.standings(period, metric)
     }
 }
 

@@ -694,6 +694,54 @@ fn rank_wire_replies_reject_unsafe_counts_missing_nulls_and_untrusted_metadata()
 }
 
 #[test]
+fn standings_send_no_token_and_reject_gaps_unsafe_rows_and_untrusted_metadata() {
+    let row = |rank: u64| serde_json::json!({"rank":rank,"login":format!("synthetic-{rank}"),"totalTokens":1_000 - rank,"estimatedValueMicros":null});
+    let good = serde_json::json!({"title":"Self-reported","period":"30d","metric":"tokens","entries":(1..=100).map(row).collect::<Vec<_>>()});
+    let server = Server::start(vec![Reply::ok(&good.to_string())]);
+    let board = server
+        .client()
+        .standings(Period::ThirtyDays, Metric::Tokens)
+        .unwrap();
+    assert_eq!(board.entries.len(), 100);
+    assert_eq!(board.entries[99].rank, 100);
+    let request = server.request();
+    assert_eq!(
+        (request.method.as_str(), request.target.as_str()),
+        ("GET", "/v1/leaderboard?period=30d&metric=tokens")
+    );
+    assert!(!request.headers.contains_key("authorization"));
+    assert!(!format!("{board:?}").contains("synthetic"));
+
+    let changed = |edit: &dyn Fn(&mut serde_json::Value)| {
+        let mut reply = good.clone();
+        edit(&mut reply);
+        reply.to_string()
+    };
+    let cases = [
+        changed(&|r| r["entries"][3]["rank"] = 5.into()),
+        changed(&|r| r["entries"][0]["rank"] = 0.into()),
+        changed(&|r| r["entries"][0]["login"] = "private@example.invalid".into()),
+        changed(&|r| r["entries"][0]["totalTokens"] = 9_007_199_254_740_992u64.into()),
+        changed(&|r| r["entries"][0]["email"] = "private@example.invalid".into()),
+        changed(&|r| r["entries"].as_array_mut().unwrap().push(row(101))),
+        changed(&|r| r["period"] = "7d".into()),
+        changed(&|r| r["metric"] = "value".into()),
+        changed(&|r| r["title"] = "Official".into()),
+        changed(&|r| r["snapshotAt"] = "private".into()),
+    ];
+    for reply in cases {
+        let server = Server::start(vec![Reply::ok(&reply)]);
+        let error = server
+            .client()
+            .standings(Period::ThirtyDays, Metric::Tokens)
+            .unwrap_err();
+        assert_eq!(error, Error::UnexpectedResponse);
+        server.request();
+        assert!(!format!("{error:?} {error}").contains("private"));
+    }
+}
+
+#[test]
 fn github_reply_bounds_and_terminal_expiry_do_not_open_untrusted_urls_or_restart() {
     let baseline: serde_json::Value = serde_json::from_str(START).unwrap();
     let cases = [

@@ -59,6 +59,7 @@ export function mockIpc({ theme, failRanges = false, many = false }: { theme: st
       case 'load_activity_dashboard': return { view: args.view, status: 'unavailable', mode: args.mode, periodStart: args.startDate, periodEnd: args.endDate, sourceKind: 'unverified', observedAtUtc: null, scopeVerified: false, totalTokens: null, knownContributions: 0, expectedContributions: 0, scaleMaximum: null, members: [], exclusions: ids.map(profileId => ({ profileId, reason: 'activity_unavailable' })), cells: [] };
       case 'load_profile_activity': case 'load_profile_heatmap': return null;
       case 'load_monitoring': return { state: 'stopped', readingRevision: '11111111-1111-4111-8111-111111111111', profiles: [] };
+      case 'load_leaderboard': return { configured: true, enrollment: 'not_joined', login: null, busy: false, operation: null };
       case 'load_local_logs': return { consentRequired: false, tools: [{ tool: 'claude', detected: true, granted: true }, { tool: 'codex', detected: true, granted: true }], scan: { state: 'idle', lastScanAtUtc: null }, connections: [] };
       case 'load_local_usage': if (failRanges && 'until' in args) throw 'local_usage_unavailable'; return args.days !== undefined ? view(iso(T - (args.days - 1) * DAY), today, args.period!) : view(args.since!, args.until!, args.period!);
     }

@@ -43,7 +43,7 @@ export async function openReadingDetails(page: Page) {
   return panel;
 }
 
-export async function navigate(page: Page, view: 'overview' | 'accounts' | 'usage' | 'settings') {
+export async function navigate(page: Page, view: 'overview' | 'accounts' | 'usage' | 'rank' | 'settings') {
   await closeDetail(page);
   // Legacy test requests open account management from Settings; Accounts is not a route.
   const dialog = page.locator('[data-account-panel]');
@@ -59,7 +59,7 @@ export async function navigate(page: Page, view: 'overview' | 'accounts' | 'usag
   await link.click();
   await expect(link).toHaveAttribute('aria-current', 'page');
   await expect(page.locator(`[data-workspace-view="${destination}"]`)).toBeVisible();
-  for (const other of ['overview', 'usage', 'settings'].filter(item => item !== destination)) {
+  for (const other of ['overview', 'usage', 'rank', 'settings'].filter(item => item !== destination)) {
     await expect(page.locator(`[data-workspace-view="${other}"]`)).toBeHidden();
   }
   if (view === 'accounts') {

@@ -51,10 +51,11 @@ The preview is the sole exception to ordinary decimal-string count fields becaus
 
 ## Own-rank exchange
 
-The command load_leaderboard_rank accepts only period and metric.
+The command load_leaderboard_rank accepts only period, metric, and an optional board flag.
 Periods are 7d, 30d, and all. Metrics are tokens and value.
 The response includes Self-reported, the selected period and metric, the snapshot time, eligible participant count, and an optional entry.
 The entry contains rank, public login, total tokens, and nullable estimated value in USD millionths.
+With the board flag, the response also holds the public top 100 as rows of the same form, in rank order without gaps. A null board means that the service gave no valid one.
 Counts cross IPC as canonical decimal strings within the existing v1 safe-integer limit.
 The snapshot time uses canonical UTC milliseconds.
 A missing entry is Not available. A missing estimate stays null, and a measured zero remains zero.

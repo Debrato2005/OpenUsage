@@ -1,14 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import type { LeaderboardRank, LeaderboardView } from '../../desktop/src/contracts';
+import { mockIpc } from './explore-fixture';
 import { navigate } from './navigation';
 
 type Call = { command: string; args: Record<string, unknown> };
-type Fixture = { calls: Call[]; view: LeaderboardView; releaseBegin: (() => void) | null; rankError: string | null; holdRank: boolean; rankReading: boolean; rankReplies: Array<() => void> };
+type Fixture = { calls: Call[]; view: LeaderboardView; releaseBegin: (() => void) | null; rankError: string | null; holdRank: boolean; rankReading: boolean; rankReplies: Array<() => void>; board: LeaderboardRank['board']; people: string; own: LeaderboardRank['entry'] };
 const operationId = '11111111-1111-4111-8111-111111111111';
 async function open(page: Page, configured = false, deferBegin = false, joined = false) {
   await page.addInitScript(({ configured, operationId, deferBegin, joined }) => {
-    const state: Fixture = { calls: [], releaseBegin: null, rankError: null, holdRank: false, rankReading: false, rankReplies: [], view: { configured, enrollment: joined ? 'joined' : configured ? 'not_joined' : 'not_checked', login: joined ? 'synthetic-user' : null, busy: false, operation: null } };
+    const state: Fixture = { calls: [], releaseBegin: null, rankError: null, holdRank: false, rankReading: false, rankReplies: [], board: null, people: '105', own: { rank: '105', login: 'synthetic-user', totalTokens: '9007199254740991', estimatedValueMicros: null }, view: { configured, enrollment: joined ? 'joined' : configured ? 'not_joined' : 'not_checked', login: joined ? 'synthetic-user' : null, busy: false, operation: null } };
     Object.assign(window, { leaderboardFixture: state });
     window.__TAURI__ = { core: { invoke: async <T>(command: string, args: Record<string, unknown> = {}) => {
       state.calls.push({ command, args });
@@ -25,7 +26,7 @@ async function open(page: Page, configured = false, deferBegin = false, joined =
           if (state.rankError) throw state.rankError;
           if (!configured) throw 'unconfigured';
           if (state.view.enrollment !== 'joined') throw 'not_joined';
-          const value: LeaderboardRank = { title: 'Self-reported', period: args.period as LeaderboardRank['period'], metric: args.metric as LeaderboardRank['metric'], snapshotAt: '2026-11-16T00:00:00.000Z', totalParticipants: '105', entry: { rank: '105', login: 'synthetic-user', totalTokens: '9007199254740991', estimatedValueMicros: null } };
+          const value: LeaderboardRank = { title: 'Self-reported', period: args.period as LeaderboardRank['period'], metric: args.metric as LeaderboardRank['metric'], snapshotAt: '2026-11-16T00:00:00.000Z', totalParticipants: state.people, entry: state.own, board: args.board ? state.board : null };
           if (state.holdRank) return await new Promise<T>(resolve => { state.rankReplies.push(() => resolve(value as T)); });
           return value as T;
         } finally { state.rankReading = false; }
@@ -57,8 +58,10 @@ async function open(page: Page, configured = false, deferBegin = false, joined =
     } } };
   }, { configured, operationId, deferBegin, joined });
   await page.goto('/');
-  await navigate(page, 'settings');
 }
+const rankCalls = async (page: Page) => (await calls(page)).filter(call => call.command === 'load_leaderboard_rank').map(call => call.args);
+const choose = (page: Page, group: 'Period' | 'Rank by', name: string) => page.locator('[data-rank]').getByRole('group', { name: group, exact: true }).getByRole('button', { name, exact: true });
+const ownRank = (page: Page) => page.locator('[data-own-rank-value]');
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { leaderboardFixture: Fixture }).leaderboardFixture.calls);
 const releaseRank = (page: Page, index: number) => page.evaluate(index => {
   const reply = (window as unknown as { leaderboardFixture: Fixture }).leaderboardFixture.rankReplies[index];
@@ -66,100 +69,141 @@ const releaseRank = (page: Page, index: number) => page.evaluate(index => {
   reply();
 }, index);
 
-test('Overview opens own rank explicitly with exact scope and no enrollment mutation', async ({ page }) => {
+test('the Rank page reads the own rank with its exact scope and changes no enrollment', async ({ page }) => {
   await open(page, true, false, true);
-  await navigate(page, 'overview');
-  expect((await calls(page)).filter(call => call.command === 'load_leaderboard_rank')).toEqual([]);
-  const access = page.getByRole('button', { name: 'Self-reported rank', exact: true });
-  await access.click();
-  const dialog = page.getByRole('dialog', { name: 'Self-reported rank', exact: true });
-  await expect(dialog.locator('[data-own-rank-value]')).toHaveText('105');
+  expect((await calls(page)).filter(call => call.command.includes('leaderboard'))).toEqual([]);
+  await navigate(page, 'rank');
+  await expect(ownRank(page)).toHaveText('105');
+  await expect(page.getByRole('heading', { name: 'Self-reported leaderboard', exact: true }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Rank details', exact: true }).click();
+  const dialog = page.locator('[data-detail-panel][open]');
   await expect(dialog).toContainText('9,007,199,254,740,991');
-  await expect(dialog).toContainText('Not available');
+  await expect(dialog).toContainText('Estimated valueNot available');
+  await expect(dialog).toContainText('Period30 days');
   await expect(dialog.locator('time')).toHaveAttribute('dateTime', '2026-11-16T00:00:00.000Z');
-  expect((await calls(page)).filter(call => call.command === 'load_leaderboard_rank').map(call => call.args)).toEqual([{ period: '30d', metric: 'tokens' }]);
+  expect(await rankCalls(page)).toEqual([{ period: '30d', metric: 'tokens', board: true }]);
   expect((await calls(page)).filter(call => ['begin_leaderboard', 'confirm_leaderboard_sync'].includes(call.command))).toEqual([]);
-  expect((await new AxeBuilder({ page }).include('[data-detail-panel][open]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
   await page.keyboard.press('Escape');
-  await expect(dialog).not.toBeVisible();
-  await expect(access).toBeFocused();
+  expect((await new AxeBuilder({ page }).include('[data-workspace-view="rank"]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
+});
+
+test('the page contacts no service before the user joins, and it ranks the own days', async ({ page }) => {
+  await page.setViewportSize({ width: 1538, height: 938 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(mockIpc, { theme: 'dark' });
+  await page.goto('/');
+  await page.locator('[data-workspace-nav="rank"]').click();
+  await expect(page.locator('[data-rank="local"]')).toBeVisible();
+  const usage = await page.evaluate(() => (window as unknown as { __TAURI__: { core: { invoke: (command: string, args: unknown) => Promise<unknown> } } }).__TAURI__.core.invoke('load_local_usage', { days: 30, period: 'day' })) as { buckets: { startDate: string; tool: string; totalTokens: string }[] };
+  const days = new Map<string, bigint>();
+  for (const b of usage.buckets) if (BigInt(b.totalTokens) > 0n) days.set(b.startDate, (days.get(b.startDate) ?? 0n) + BigInt(b.totalTokens));
+  const order = [...days].sort((a, b) => a[1] > b[1] ? -1 : 1), last = [...days.keys()].sort().at(-1)!;
+  const rows = page.locator('[data-rank-day]');
+  await expect(rows).toHaveCount(order.length);
+  await expect(rows.first()).toHaveAttribute('data-rank-day', order[0]![0]);
+  await expect(rows.first()).toContainText(order[0]![1].toLocaleString('en-US'));
+  await expect(page.locator('[data-rank-day][data-you]')).toHaveAttribute('data-rank-day', last);
+  const place = order.findIndex(([date]) => date === last) + 1;
+  await expect(page.locator('[data-stage-label="rank"]')).toHaveAttribute('data-exact-value', String(place));
+  // One square for each day, and the squares of the large number.
+  expect(Number(await page.locator('[data-rank] [data-stage]').getAttribute('data-stage-squares'))).toBeGreaterThan(order.length);
+  await rows.first().getByRole('button').click();
+  await expect(page.locator('[data-detail-panel][open]')).toContainText(order[0]![1].toLocaleString('en-US'));
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => [document.scrollingElement!.scrollHeight <= innerHeight, document.scrollingElement!.scrollWidth <= innerWidth])).toEqual([true, true]);
+  expect((await page.evaluate(() => (window as unknown as { exploreCalls: Call[] }).exploreCalls)).filter(call => /leaderboard_rank|begin_leaderboard/.test(call.command))).toEqual([]);
+  expect((await new AxeBuilder({ page }).include('[data-workspace-view="rank"]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
+});
+
+const row = (rank: number, totalTokens: string, estimatedValueMicros: string | null = null) => ({ rank: String(rank), login: `synthetic-${rank}`, totalTokens, estimatedValueMicros });
+test('the board lists the top rows, marks the own row and gives exact distances', async ({ page }) => {
+  await open(page, true, false, true);
+  await page.setViewportSize({ width: 1538, height: 938 });
+  await page.evaluate(board => { const f = (window as unknown as { leaderboardFixture: Fixture }).leaderboardFixture; f.people = '3'; f.board = board; f.own = { rank: '2', login: 'synthetic-user', totalTokens: '9007199254740981', estimatedValueMicros: '1500000' }; }, [row(1, '9007199254740991', '2500000'), { ...row(2, '9007199254740981', '1500000'), login: 'synthetic-user' }, row(3, '5', null)]);
+  await navigate(page, 'rank');
+  const board = page.locator('[data-rank-board] tbody tr');
+  await expect(board).toHaveText(['1@synthetic-19,007,199,254,740,991$2.500000+10', '2@synthetic-user9,007,199,254,740,981$1.500000You', '3@synthetic-35Not available−9,007,199,254,740,976']);
+  await expect(page.locator('[data-rank-board] tr[data-you]')).toHaveCount(1);
+  await expect(page.locator('[data-own-rank]')).toContainText('To rank 110');
+  await expect(page.locator('[data-stage-label="rank"]')).toHaveAttribute('data-exact-value', '2');
+  await choose(page, 'Rank by', 'Estimated value').click();
+  await expect(board.first()).toContainText('+$1.000000');
+  // A row without an estimate gives no distance.
+  await expect(board.nth(2)).toHaveText('3@synthetic-35Not availableNot available');
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect.poll(() => rankCalls(page)).toHaveLength(3);
+});
+
+test('a rank below the board stays visible, and a board that fails does not hide it', async ({ page }) => {
+  await open(page, true, false, true);
+  await page.evaluate(board => { (window as unknown as { leaderboardFixture: Fixture }).leaderboardFixture.board = board; }, Array.from({ length: 100 }, (_, i) => row(i + 1, String(9007199254740991))));
+  await navigate(page, 'rank');
+  await expect(page.locator('[data-rank-board] tbody tr')).toHaveCount(101);
+  await expect(page.locator('[data-rank-row="105"]')).toHaveAttribute('data-you', 'true');
+  // The row above the own row is not on the board, so the distance is unknown.
+  await expect(page.locator('[data-own-rank]')).toContainText('To rank 104Not available');
+  await page.evaluate(() => { (window as unknown as { leaderboardFixture: Fixture }).leaderboardFixture.board = null; });
+  await choose(page, 'Period', '7 days').click();
+  await expect(page.getByText('Board not available', { exact: true })).toBeVisible();
+  await expect(ownRank(page)).toHaveText('105');
 });
 
 test('rank selection serializes requests and discards the old scope before the next reply', async ({ page }) => {
   await open(page, true, false, true);
-  await navigate(page, 'overview');
   await page.evaluate(() => { (window as unknown as { leaderboardFixture: Fixture }).leaderboardFixture.holdRank = true; });
-  await page.getByRole('button', { name: 'Self-reported rank', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Self-reported rank', exact: true });
+  await navigate(page, 'rank');
   await expect.poll(() => page.evaluate(() => (window as unknown as { leaderboardFixture: Fixture }).leaderboardFixture.rankReplies.length)).toBe(1);
-  await dialog.getByRole('combobox', { name: 'Period', exact: true }).click();
-  await dialog.getByRole('option', { name: '7 days', exact: true }).click();
-  expect((await calls(page)).filter(call => call.command === 'load_leaderboard_rank')).toHaveLength(1);
+  await choose(page, 'Period', '7 days').click();
+  expect(await rankCalls(page)).toHaveLength(1);
   await releaseRank(page, 0);
   await expect.poll(() => page.evaluate(() => (window as unknown as { leaderboardFixture: Fixture }).leaderboardFixture.rankReplies.length)).toBe(2);
-  await expect(dialog.locator('[data-own-rank-value]')).toHaveText('Loading…');
+  await expect(ownRank(page)).toHaveCount(0);
+  await expect(page.locator('[data-own-rank]')).toContainText('Loading…');
   await releaseRank(page, 1);
-  await expect(dialog.locator('[data-own-rank-value]')).toHaveText('105');
-  expect((await calls(page)).filter(call => call.command === 'load_leaderboard_rank').map(call => call.args)).toEqual([{ period: '30d', metric: 'tokens' }, { period: '7d', metric: 'tokens' }]);
+  await expect(ownRank(page)).toHaveText('105');
+  expect(await rankCalls(page)).toEqual([{ period: '30d', metric: 'tokens', board: true }, { period: '7d', metric: 'tokens', board: true }]);
 });
 
-test('rank selectors keep mouse and keyboard interaction inside the detail panel', async ({ page }) => {
+test('the rank controls work with the keyboard alone', async ({ page }) => {
   await open(page, true, false, true);
-  await navigate(page, 'overview');
-  await page.getByRole('button', { name: 'Self-reported rank', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Self-reported rank', exact: true });
-  const period = dialog.getByRole('combobox', { name: 'Period', exact: true });
-  await period.click();
-  await expect(dialog.getByRole('option', { name: '7 days', exact: true })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(dialog.getByRole('listbox')).toHaveCount(0);
-  await expect(dialog).toBeVisible();
-  await expect(period).toBeFocused();
-  const metric = dialog.getByRole('combobox', { name: 'Rank by', exact: true });
-  await metric.click();
-  await dialog.getByRole('option', { name: 'Estimated value', exact: true }).click();
-  await expect(metric).toHaveText('Estimated value');
-  await expect(dialog.locator('[data-own-rank-value]')).toHaveText('105');
-  await metric.press('Enter');
-  await expect(dialog.getByRole('option', { name: 'Tokens', exact: true })).toBeVisible();
-  await page.keyboard.press('Home');
+  await navigate(page, 'rank');
+  await expect(ownRank(page)).toHaveText('105');
+  await choose(page, 'Rank by', 'Estimated value').focus();
   await page.keyboard.press('Enter');
-  await expect(metric).toHaveText('Tokens');
-  await expect(page.getByRole('dialog')).toHaveCount(1);
-  expect((await calls(page)).filter(call => call.command === 'load_leaderboard_rank').map(call => call.args)).toEqual([{ period: '30d', metric: 'tokens' }, { period: '30d', metric: 'value' }, { period: '30d', metric: 'tokens' }]);
+  await expect(choose(page, 'Rank by', 'Estimated value')).toHaveAttribute('aria-pressed', 'true');
+  await expect(ownRank(page)).toHaveText('105');
+  expect(await rankCalls(page)).toEqual([{ period: '30d', metric: 'tokens', board: true }, { period: '30d', metric: 'value', board: true }]);
 });
 
-test('immediate rank reopen waits for the active read and discards closed selections', async ({ page }) => {
+test('an immediate return to the page waits for the active read', async ({ page }) => {
   await open(page, true, false, true);
-  await navigate(page, 'overview');
   await page.evaluate(() => { (window as unknown as { leaderboardFixture: Fixture }).leaderboardFixture.holdRank = true; });
-  const access = page.getByRole('button', { name: 'Self-reported rank', exact: true });
-  await access.click();
-  let dialog = page.getByRole('dialog', { name: 'Self-reported rank', exact: true });
+  await navigate(page, 'rank');
   await expect.poll(() => page.evaluate(() => (window as unknown as { leaderboardFixture: Fixture }).leaderboardFixture.rankReplies.length)).toBe(1);
-  await dialog.getByRole('combobox', { name: 'Period', exact: true }).click();
-  await dialog.getByRole('option', { name: 'All time', exact: true }).click();
-  await page.keyboard.press('Escape');
-  await expect(dialog).not.toBeVisible();
-  await access.click();
-  dialog = page.getByRole('dialog', { name: 'Self-reported rank', exact: true });
-  await expect(dialog).toBeVisible();
-  expect((await calls(page)).filter(call => call.command === 'load_leaderboard_rank')).toHaveLength(1);
-  await expect(dialog.locator('[data-own-rank-value]')).toHaveText('Loading…');
-  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await navigate(page, 'overview');
+  await navigate(page, 'rank');
+  await expect(page.locator('[data-own-rank]')).toContainText('Loading…');
+  expect(await rankCalls(page)).toHaveLength(1);
+  await expect(page.locator('[data-rank]').getByRole('alert')).toHaveCount(0);
   await releaseRank(page, 0);
   await expect.poll(() => page.evaluate(() => (window as unknown as { leaderboardFixture: Fixture }).leaderboardFixture.rankReplies.length)).toBe(2);
-  await expect(dialog.locator('[data-own-rank-value]')).toHaveText('Loading…');
   await releaseRank(page, 1);
-  await expect(dialog.locator('[data-own-rank-value]')).toHaveText('105');
-  await expect(dialog.getByRole('alert')).toHaveCount(0);
-  expect((await calls(page)).filter(call => call.command === 'load_leaderboard_rank').map(call => call.args)).toEqual([{ period: '30d', metric: 'tokens' }, { period: '30d', metric: 'tokens' }]);
+  await expect(ownRank(page)).toHaveText('105');
+  await expect(page.locator('[data-rank]').getByRole('alert')).toHaveCount(0);
+});
+
+test('a failed rank read gives its reason and no zero', async ({ page }) => {
+  await open(page, true, false, true);
+  await page.evaluate(() => { (window as unknown as { leaderboardFixture: Fixture }).leaderboardFixture.rankError = 'remote_unavailable'; });
+  await navigate(page, 'rank');
+  await expect(page.locator('.rank-stage').getByRole('alert')).toHaveText('The service did not confirm this request.');
+  await expect(page.locator('[data-own-rank]')).toContainText('RankNot available');
 });
 
 test('leaderboard status stays local and unavailable configuration never means absent enrollment', async ({ page }) => {
   await open(page);
   expect((await calls(page)).map(call => call.command).filter(command => command.includes('leaderboard'))).toEqual([]);
-  await page.locator('[data-leaderboard-toggle]').click();
+  await navigate(page, 'rank');
   const panel = page.locator('[data-leaderboard]');
   await expect(panel.getByText('Unavailable', { exact: true })).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Join with GitHub', exact: true })).toBeDisabled();
@@ -169,8 +213,8 @@ test('leaderboard status stays local and unavailable configuration never means a
 
 test('joining shows the public code and opens GitHub only after an explicit action', async ({ page }) => {
   await open(page, true);
+  await navigate(page, 'rank');
   const panel = page.locator('[data-leaderboard]');
-  await panel.locator('[data-leaderboard-toggle]').click();
   await panel.getByRole('button', { name: 'Join with GitHub', exact: true }).click();
   const code = panel.getByRole('textbox', { name: 'GitHub code', exact: true });
   await expect(code).toHaveValue('ABCD-EFGH');
@@ -190,8 +234,8 @@ test('joining shows the public code and opens GitHub only after an explicit acti
 
 test('refreshed enrollment takes precedence over a retained join receipt', async ({ page }) => {
   await open(page, true);
+  await navigate(page, 'rank');
   const panel = page.locator('[data-leaderboard]');
-  await panel.locator('[data-leaderboard-toggle]').click();
   await panel.getByRole('button', { name: 'Join with GitHub', exact: true }).click();
   await page.evaluate(operationId => {
     const fixture = (window as unknown as { leaderboardFixture: Fixture }).leaderboardFixture;
@@ -212,8 +256,8 @@ test('refreshed enrollment takes precedence over a retained join receipt', async
 
 test('closing the section before a start reply cancels the late operation', async ({ page }) => {
   await open(page, true, true);
+  await navigate(page, 'rank');
   const panel = page.locator('[data-leaderboard]');
-  await panel.locator('[data-leaderboard-toggle]').click();
   await panel.getByRole('button', { name: 'Join with GitHub', exact: true }).click();
   await expect.poll(() => page.evaluate(() => !!(window as unknown as { leaderboardFixture: Fixture }).leaderboardFixture.releaseBegin)).toBe(true);
   await panel.locator('[data-leaderboard-toggle]').click();
@@ -227,8 +271,8 @@ test('closing the section before a start reply cancels the late operation', asyn
 
 test('sync reviews the exact upload and confirms only its retained operation', async ({ page }) => {
   await open(page, true, false, true);
+  await navigate(page, 'rank');
   const panel = page.locator('[data-leaderboard]');
-  await panel.locator('[data-leaderboard-toggle]').click();
   await panel.getByRole('button', { name: 'Preview upload', exact: true }).click({ timeout: 3000 });
   const dialog = page.getByRole('dialog', { name: 'Upload local usage', exact: true });
   await expect(dialog).toBeVisible();
@@ -249,8 +293,8 @@ test('sync reviews the exact upload and confirms only its retained operation', a
 
 test('cancelling an upload preview returns keyboard focus to the upload control', async ({ page }) => {
   await open(page, true, false, true);
+  await navigate(page, 'rank');
   const panel = page.locator('[data-leaderboard]');
-  await panel.locator('[data-leaderboard-toggle]').click();
   const preview = panel.getByRole('button', { name: 'Preview upload', exact: true });
   await preview.focus();
   await page.keyboard.press('Enter');
@@ -264,8 +308,8 @@ test('cancelling an upload preview returns keyboard focus to the upload control'
 
 test('public departure and local erasure require separate renewed consent', async ({ page }) => {
   await open(page, true, false, true);
+  await navigate(page, 'rank');
   const panel = page.locator('[data-leaderboard]');
-  await panel.locator('[data-leaderboard-toggle]').click();
   const leave = panel.getByRole('button', { name: 'Leave the leaderboard', exact: true });
   await leave.click();
   let dialog = page.getByRole('alertdialog', { name: 'Leave the leaderboard', exact: true });

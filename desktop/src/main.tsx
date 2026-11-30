@@ -15,7 +15,7 @@ import { BackupInspection } from './backup-inspection';
 import { DataExport } from './data-export';
 import { ApplicationExport } from './application-export';
 import { LocalDataDeletion } from './local-data-deletion';
-import { LeaderboardSettings } from './leaderboard';
+import { Rank } from './rank/rank';
 import { CheckpointRecovery } from './checkpoint-recovery';
 import { AlertHistory } from './alert-history';
 import { Subscriptions } from './subscriptions';
@@ -309,7 +309,7 @@ function App() {
     {ready && view === 'overview' && connectionError && !accountPanelOpen && <div className="account-refresh-feedback" role="alert" data-overview-connection-error><p>{connectionError}</p><Button variant="outline" onClick={() => navigate('settings')}>Connection details</Button><Button variant="ghost" onClick={() => setConnectionError(null)}>Dismiss</Button></div>}
     {ready && view === 'overview' && accountMessage && <div className="account-refresh-feedback" role={accountMessage.outcome === 'failed' ? 'alert' : 'status'} data-account-refresh-message><p>{profiles.find(profile => profile.id === accountMessage.profileId)?.label ?? 'Account'}: {accountMessage.outcome === 'saved' ? 'Readings updated.' : 'Could not finish refreshing. Saved readings are still available.'}</p>{accountMessage.outcome === 'failed' && <Button variant="outline" onClick={() => requestAccountAction({ kind: 'manage', profileId: accountMessage.profileId })}>View account details</Button>}<Button variant="ghost" aria-label="Dismiss account update" onClick={() => setAccountMessage(null)}>Dismiss</Button></div>}
   </>;
-  const titles = { overview: 'Overview', usage: 'Usage', settings: 'Settings' };
+  const titles = { overview: 'Overview', usage: 'Usage', rank: 'Rank', settings: 'Settings' };
   const privacyControls = <>
     <Button variant="ghost" className={`row-disclosure ${ready ? 'settings-privacy' : 'onboarding-privacy'}`} onClick={() => setPrivacy(!privacy)} aria-expanded={privacy} aria-controls="privacy-details">Privacy details</Button>
     {privacy && <section className="privacy-details" id="privacy-details" aria-labelledby="privacy-heading"><h2 id="privacy-heading">Privacy and local storage</h2><p>OpenUsage has no hosted account or telemetry. Account connections require your approval. Provider credentials stay with Codex.</p><p>Encrypted storage protects application records. It does not encrypt provider credential files or operating-system swap.</p><p>Codex handles approved sign-in requests, connection checks, and readings. Monitoring runs only while OpenUsage is open and your workspace is unlocked.</p><p>OpenUsage reads token counts from the local logs of the tools you choose and never saves prompts, responses, or code. Its bundled ccusage reader runs with your user rights and is not sandboxed.</p></section>}
@@ -351,6 +351,7 @@ function App() {
           <ProfileManager key={profileRevision} embedded selectedProfileId={accountPanelProfile} onSelectProfile={setAccountPanelProfile} onAccountOperation={reportAccountOperation} onRefreshState={refreshState} busy={busy} setBusy={setBusy} onCount={updateProfileCount} requestedAction={accountAction} onActionHandled={handledAccountAction} providerApproval={providerApproval} onProfilesChange={updateProfiles} onReadingsChanged={readingsChanged} monitoring={monitoring.status} monitoringUnavailable={monitoring.unavailable} onMonitoringAction={monitoring.action} onConnectAccount={() => setConnectionRequest(value => value + 1)} />
         </dialog>}
         {ready && <section data-workspace-view="usage" hidden={view !== 'usage'} inert={view !== 'usage'} aria-label="Saved usage"><Usage requestedProfileId={usageProfile} requestedDevice={usageDevice} active={view === 'usage'} profiles={profiles} revision={readingRevision} onAccounts={() => { setAccountPanelProfile(null); setAccountPanelOpen(true); }} /></section>}
+        {ready && <section data-workspace-view="rank" hidden={view !== 'rank'} inert={view !== 'rank'} aria-label="Rank">{view === 'rank' && <Rank busy={busy} />}</section>}
         <section data-workspace-view="settings" hidden={!ready || view !== 'settings'} inert={!ready || view !== 'settings'} aria-label="Workspace settings">
         {ready && <div className="settings-layout">
           <SettingsNav />
@@ -365,9 +366,6 @@ function App() {
                 <section className="account-settings"><h2>Accounts</h2><Button data-account-manager-open variant="outline" onClick={() => { setAccountPanelProfile(null); setAccountPanelOpen(true); }}>Manage accounts</Button></section>
                 {view === 'settings' && <Subscriptions profiles={profiles} revision={String(profileRevision)} busy={busy} setBusy={setBusy} />}
               </div>
-            </section>
-            <section id={settingsSections.leaderboard.id} className="settings-group" tabIndex={-1} aria-labelledby="leaderboard-heading">
-              <div className="settings-card">{view === 'settings' && <LeaderboardSettings busy={busy} />}</div>
             </section>
             <section id={settingsSections.notifications.id} className="settings-group" tabIndex={-1} aria-labelledby="settings-notifications-title">
               <h2 id="settings-notifications-title" className="settings-group-title">{settingsSections.notifications.title}</h2>
@@ -418,11 +416,12 @@ function App() {
   </div></DetailProvider></TimeDisplay>;
 }
 
-type WorkspaceView = 'overview' | 'usage' | 'settings';
+type WorkspaceView = 'overview' | 'usage' | 'rank' | 'settings';
 function NavIcon({ view }: { view: WorkspaceView }) {
   const paths = {
     overview: <><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z" /></>,
-    usage: <path d="M4 20v-6m5 6V9m6 11V4m5 16V11" />,
+    usage: <path d="M4 6h16M4 12h16M4 18h10" />,
+    rank: <path d="M4 20v-6h5v6M9 20V8h6v12M15 20v-9h5v9" />,
     settings: <><path d="m9 3-1 3-3 1-2 4 2 2v4l4 3 3-1 3 1 4-3v-4l2-2-2-4-3-1-1-3Z" /><circle cx="12" cy="12" r="3" /></>,
   };
   return <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[view]}</svg>;

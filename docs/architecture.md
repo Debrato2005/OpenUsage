@@ -228,11 +228,12 @@ It does not require service configuration.
 
 ## Own-rank reads
 
-Overview opens Self-reported rank through the existing detail panel.
-Launch, navigation, and the access button's initial render make no rank request.
-Opening the panel requests one read. Period, metric, and Refresh controls request later reads.
-One pending queue survives dialog and Overview remounts.
+The Rank page shows the own rank and the public top 100.
+Launch, the other pages, and a user who did not join make no rank request.
+A joined user who opens the page requests one read. Period, metric, and Refresh controls request later reads.
+One pending queue survives a return to the page.
 Closed selections skip dispatch, and obsolete replies cannot change the visible result.
+The standings request sends no token. Its failure leaves the own rank available.
 Rank failure leaves provider capacity and local value available.
 
 The existing Rust worker owns a separate typed read job and reply.

@@ -50,7 +50,7 @@
 @media (max-width: 540px) {
   .workspace-appearance { gap: 8px; }
   .workspace-header .brand-wordmark { width: 112px; height: 28px; }
-  .workspace-nav { display: grid; order: 3; flex-basis: 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .workspace-nav { display: grid; order: 3; flex-basis: 100%; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
   .workspace-nav a { min-width: 0; overflow-wrap: anywhere; padding-inline: 4px; }
   .workspace-nav .nav-icon { display: none; }
 }
