@@ -151,7 +151,7 @@ async function keyboardCancel(profile, child, offset) {
 }
 async function create(label) { await driver.openProfileCreate(); await driver.type('#profile-label', label); await driver.click('.profile-create-form button[type=submit]'); await waitFor(async () => driver.execute('const input=document.querySelector("#profile-label");return !input.disabled&&input.value==="";'), 'profile creation finished'); const profile = (await call('list_profiles')).profiles.find(value => value.label === label); assert.ok(profile); profiles.push(profile); return profile; }
 async function approveGui(profile) {
-  await driver.navigate('settings'); if (await driver.execute('return !document.querySelector("[data-provider-settings]").closest("details").open;')) await driver.click('[data-provider-settings]');
+  await driver.navigate('settings', 'connection'); if (await driver.execute('return !document.querySelector("[data-provider-settings]").closest("details").open;')) await driver.click('[data-provider-settings]');
   if (await driver.execute('const node=document.querySelector("[data-provider-manual]");return Boolean(node&&!node.closest("details").open);')) await driver.click('[data-provider-manual]');
   await driver.type('#provider-executable', executable); await driver.click('.provider-inspection-form button[type=submit]');
   await waitFor(async () => driver.execute('const node=document.querySelector("#provider-executable-approved");return Boolean(node&&!node.disabled&&node.getAttribute("aria-checked")==="false");'), 'unapproved reviewed collection fixture');

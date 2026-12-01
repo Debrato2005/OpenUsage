@@ -27,11 +27,12 @@ async function activate(selector, value = '\uE007') {
   await waitFor(() => driver.execute('const n=document.querySelector(arguments[0]);return Boolean(n&&!n.disabled&&n.getClientRects().length);', [selector]), `available ${selector}`);
   assert.equal(await driver.execute('const n=document.querySelector(arguments[0]);n.scrollIntoView({block:"nearest",inline:"nearest"});n.focus({preventScroll:true});return document.activeElement===n;', [selector]), true); await key(value);
 }
-async function navigate(view) {
+async function navigate(view, pane) {
   if (await driver.execute('return Boolean(document.querySelector("[data-detail-panel][open]"));')) { await activate('[data-detail-panel][open] [data-detail-panel-close]'); await waitFor(() => driver.execute('return !document.querySelector("[data-detail-panel][open]");'), 'detail panel closed'); }
   if (await driver.execute('return Boolean(document.querySelector("[data-account-panel]")?.open);')) { await activate('[data-account-panel-close]'); await waitFor(() => driver.execute('return !document.querySelector("[data-account-panel]")?.open;'), 'account dialog closed'); }
   await activate(`[data-workspace-nav="${view}"]`);
   await waitFor(() => driver.execute('const n=document.querySelector(`[data-workspace-nav="${arguments[0]}"]`),p=document.querySelector(`[data-workspace-view="${arguments[0]}"]`);return n?.getAttribute("aria-current")==="page"&&Boolean(p&&!p.hidden&&p.getClientRects().length);', [view]), `native ${view}`);
+  if (pane) await driver.openPane(pane);
 }
 async function open(setup = false) {
   driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`)); await driver.start();
@@ -44,7 +45,7 @@ async function close() {
   await waitFor(async () => { try { await readlink(`/proc/${owned}/exe`); return false; } catch (error) { if (error.code === 'ENOENT') return true; throw error; } }, 'genuine native close'); driver.session = undefined; await driver.stop(); driver = undefined;
 }
 async function approve(executable) {
-  await navigate('settings');
+  await navigate('settings', 'connection');
   for (const selector of ['[data-provider-settings]', '[data-provider-manual]']) if (!await driver.execute('return document.querySelector(arguments[0]).closest("details").open;', [selector])) await activate(selector);
   await driver.type('#provider-executable', executable); await activate('.provider-inspection-form button[type=submit]');
   await waitFor(() => driver.execute('const n=document.querySelector("#provider-executable-approved");return Boolean(n&&!n.disabled&&n.getAttribute("aria-checked")==="false");'), 'explicit source consent');
@@ -61,7 +62,7 @@ async function addAndSignIn() {
   const value = await saved(profile); assert.equal(value.activity.sourceKind, 'test_fixture'); assert.equal(value.activity.summary.lifetimeTokens, '9007199254740993'); assert.ok(value.quota); return profile;
 }
 async function options(profile) {
-  await navigate('settings'); await activate('[data-account-manager-open]');
+  await navigate('settings', 'accounts'); await activate('[data-account-manager-open]');
   for (const action of ['readings', 'options']) {
     const selector = `[data-profile-id="${profile.id}"] [data-profile-action="${action}"]`;
     await waitFor(() => driver.execute('const n=document.querySelector(arguments[0]);return Boolean(n&&!n.disabled&&n.getClientRects().length);', [selector]), `profile ${action}`);

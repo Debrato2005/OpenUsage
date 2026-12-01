@@ -166,7 +166,7 @@ try {
     profile = result.value?.profiles.find(row => row.label === 'Synthetic daily chart');
     return Boolean(result.ok && profile);
   }, 'GUI-created synthetic profile');
-  await driver.navigate('settings');
+  await driver.navigate('settings', 'connection');
   if (await driver.execute('return !document.querySelector("[data-provider-settings]").closest("details").open;')) await driver.click('[data-provider-settings]');
   if (await driver.execute('const button=document.querySelector("[data-provider-manual]");return Boolean(button&&!button.closest("details").open);')) await driver.click('[data-provider-manual]');
   await driver.type('#provider-executable', executable);

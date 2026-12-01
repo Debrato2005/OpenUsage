@@ -99,7 +99,7 @@ async function closeNormally() {
   await driver.stop(); driver = undefined;
 }
 async function approveFixture(expectedProfiles = []) {
-  await driver.navigate('settings');
+  await driver.navigate('settings', 'connection');
   if (await driver.execute('return !document.querySelector("[data-provider-settings]").closest("details").open;')) await driver.click('[data-provider-settings]');
   if (await driver.execute('return !document.querySelector("[data-provider-manual]").closest("details").open;')) await driver.click('[data-provider-manual]');
   await driver.type('#provider-executable', executable);
@@ -229,7 +229,7 @@ try {
   const monitoring = await call('load_monitoring');
   assert.equal(monitoring.state, 'stopped'); assert.ok(monitoring.profiles.every(profile => !profile.eligible && !profile.readingActive));
   assert.deepEqual(await liveHashes(), restartedHashes, 'Saved-cache navigation after restart preserves encrypted database/WAL/key bytes.');
-  await driver.navigate('settings'); await driver.selectVisibleOption('#theme', 'Dark');
+  await driver.navigate('settings', 'general'); await driver.selectVisibleOption('#theme', 'Dark');
   const themedHashes = await liveHashes();
   await overviewRows('Freshness unknown');
   await capture('two-account-saved-after-restart.png', '[data-overview-accounts-table]');

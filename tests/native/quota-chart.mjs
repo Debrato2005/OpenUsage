@@ -23,7 +23,7 @@ try {
   await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'SQLCipher workspace');
   await driver.openProfileCreate(); await driver.type('#profile-label', 'Synthetic quota chart'); await driver.click('.profile-create-form button[type=submit]');
   let profile; await waitFor(async () => { profile = (await driver.invoke('list_profiles')).value?.profiles[0]; return Boolean(profile); }, 'GUI-created account');
-  await driver.navigate('settings'); await driver.click('[data-provider-settings]'); await driver.click('[data-provider-manual]');
+  await driver.navigate('settings', 'connection'); await driver.click('[data-provider-settings]'); await driver.click('[data-provider-manual]');
   await driver.type('#provider-executable', executable); await driver.click('.provider-inspection-form button[type=submit]');
   await waitFor(() => driver.execute('return Boolean(document.querySelector("#provider-executable-approved")&&!document.querySelector("#provider-executable-approved").disabled);'), 'reviewed synthetic source');
   await driver.click('#provider-executable-approved'); await driver.click('.provider-approval-form button[type=submit]');
@@ -36,10 +36,9 @@ try {
   result.views = [];
   for (const theme of ['light', 'dark']) {
     await driver.setAppearance(theme); const before = await hashes();
-    // The quota donut lives on Usage since the S-01 layout.
-    await driver.navigate('usage');
-    await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-workspace-view=usage] [data-overview-quota-donut]"));'), 'saved quota chart');
-    const view = await driver.execute('const plot=document.querySelector("[data-workspace-view=usage] [data-overview-quota-donut]"),figure=plot.closest("figure"),r=figure.getBoundingClientRect();return{label:figure.getAttribute("aria-label"),remaining:plot.dataset.remaining,center:figure.querySelector(".overview-donut-center strong").textContent,values:figure.parentElement.querySelector(".overview-donut-values")?.textContent??"",width:r.width,pageWidth:document.scrollingElement.scrollWidth,viewport:innerWidth};');
+    await driver.navigate('overview'); await driver.openScene('left', 'Compare');
+    await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-overview] [data-overview-quota-donut]"));'), 'saved quota chart');
+    const view = await driver.execute('const plot=document.querySelector("[data-overview] [data-overview-quota-donut]"),figure=plot.closest("figure"),r=figure.getBoundingClientRect();return{label:figure.getAttribute("aria-label"),remaining:plot.dataset.remaining,center:figure.querySelector(".overview-donut-center strong").textContent,values:figure.parentElement.querySelector(".overview-donut-values")?.textContent??"",width:r.width,pageWidth:document.scrollingElement.scrollWidth,viewport:innerWidth};');
     assert.equal(view.remaining, '75'); assert.equal(view.center, '75%'); assert.match(view.label, /75% remaining, 25% used/); assert.match(view.values, /25%/); assert.ok(view.width > 0 && view.pageWidth <= view.viewport + 1);
     const name = `quota-doughnut-${theme}.png`; await driver.screenshot(join(output, name)); result.screenshots.push(name); result.views.push(view);
     assert.deepEqual(await hashes(), before, 'Rendering must preserve encrypted database, WAL and wrapped key bytes.');

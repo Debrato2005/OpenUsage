@@ -87,7 +87,7 @@ async function ownedPid() { const queue = [driver.child.pid]; for (let count = 0
 async function closeNormally() { const pid = await ownedPid(); evidence.closes.push(JSON.parse(execFileSync('/usr/bin/python3', [join(harness, 'x11-close.py'), String(pid)], { env: fixture.environment, encoding: 'utf8', timeout: 10000 }))); await waitFor(async () => { try { await readlink(`/proc/${pid}/exe`); return false; } catch (error) { if (error.code === 'ENOENT') return true; throw error; } }, 'normal native exit joins scheduler'); driver.session = undefined; await driver.stop(); driver = undefined; }
 async function create(label) { await driver.openProfileCreate(); await driver.type('#profile-label', label); await driver.click('.profile-create-form button[type=submit]'); await waitFor(async () => driver.execute('const input=document.querySelector("#profile-label");return Boolean(input&&!input.disabled&&input.value==="");'), 'profile saved'); const value = (await call('list_profiles')).profiles.find(profile => profile.label === label); assert.ok(value); return value; }
 async function approve(profile) {
-  await driver.navigate('settings'); if (await driver.execute('return !document.querySelector("[data-provider-settings]").closest("details").open;')) await driver.click('[data-provider-settings]');
+  await driver.navigate('settings', 'connection'); if (await driver.execute('return !document.querySelector("[data-provider-settings]").closest("details").open;')) await driver.click('[data-provider-settings]');
   if (await driver.execute('return !document.querySelector("[data-provider-manual]").closest("details").open;')) await driver.click('[data-provider-manual]');
   await driver.type('#provider-executable', executable); await driver.click('.provider-inspection-form button[type=submit]');
   await waitFor(async () => driver.execute('const checkbox=document.querySelector("#provider-executable-approved");return Boolean(checkbox&&!checkbox.disabled&&checkbox.getAttribute("aria-checked")==="false");'), 'unchecked source review');
@@ -301,7 +301,7 @@ async function exportSavedReadings(first, other, initialKeyHash, initialSentinel
     return snapshot;
   }
   async function options() {
-    await driver.navigate('settings');
+    await driver.navigate('settings', 'data');
     if (await driver.execute('return document.querySelector("[data-export-toggle]")?.getAttribute("aria-expanded")!=="true";')) await driver.click('[data-export-toggle]');
     await waitFor(async () => driver.execute('const node=document.querySelector("#reading-export-format");return Boolean(node&&!node.disabled&&node.getClientRects().length);'), 'visible saved-reading export controls');
   }
@@ -464,7 +464,7 @@ async function restoreWhilePending(profile) {
     evidence.steps.push({ operation: label, exactOwnedChildAndGroupReaped: true, everyRestoredColumnMatched: true, onlyExplicitRestoreTransformations: true, requiresFreshSignIn: true });
     return actual;
   }
-  await driver.setAppearance('light'); await driver.navigate('settings'); await button('Create a backup');
+  await driver.setAppearance('light'); await driver.navigate('settings', 'data'); await button('Create a backup');
   await driver.type('#backup-password', password); await driver.type('#backup-confirmation', password); await driver.click('#backup-records'); await driver.click('.backup-form button[type=submit]');
   await waitFor(async () => driver.execute('return Boolean(document.querySelector(".backup-panel > .backup-receipt strong"));'), 'authenticated GUI backup');
   const fileName = await driver.execute('return document.querySelector(".backup-panel > .backup-receipt strong").textContent;');
@@ -486,7 +486,7 @@ async function restoreWhilePending(profile) {
     assert.deepEqual(await oracle('rejected token preserves all forty-four tables'), before);
   }
   await capture('rejected-restore-retains-pending-read.png', pauseButton(profile));
-  await driver.navigate('settings'); await button('Inspect a backup');
+  await driver.navigate('settings', 'data'); await button('Inspect a backup');
   await waitFor(async () => driver.execute('return Boolean(document.querySelector("#backup-file")&&!document.querySelector("#backup-file").disabled);'), 'backup catalog');
   await driver.selectVisibleOption('#backup-file', fileName); await driver.type('#backup-inspection-password', password); await driver.click('.backup-inspection-form button[type=submit]');
   await waitFor(async () => driver.execute('return Boolean(document.querySelector(".backup-inspection-receipt"));'), 'authenticated archive inspection');
@@ -500,7 +500,7 @@ async function restoreWhilePending(profile) {
   const restored = await confirm(original, child, 'archive-restore', true);
   assert.equal(await hash(checkpoint), checkpointHash);
   await approve(profile); await login(profile); const undoChild = await pending();
-  await driver.navigate('settings'); await button('Undo a restore');
+  await driver.navigate('settings', 'data'); await button('Undo a restore');
   await waitFor(async () => driver.execute('return Boolean(document.querySelector("#restore-checkpoint")&&!document.querySelector("#restore-checkpoint").disabled);'), 'saved copy catalog');
   const selected = (await call('list_restore_checkpoints')).checkpoints.find(item => item.id === checkpointId); assert.ok(selected);
   const label = await driver.execute('return (arguments[0]===null?"Date unavailable":new Intl.DateTimeFormat("en-US",{dateStyle:"medium",timeStyle:"short",timeZone:"UTC"}).format(new Date(arguments[0]))+" UTC")+" · "+arguments[1];', [selected.modifiedAt, checkpointId]);

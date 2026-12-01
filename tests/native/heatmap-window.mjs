@@ -35,7 +35,7 @@ try {
   const executable = join(fixture.root, 'synthetic-collection-provider.py');
   await copyFile(resolve('crates/openusage-codex/tests/fixtures/synthetic-collection-provider.py'), executable);
   await chmod(executable, 0o700);
-  await driver.navigate('settings');
+  await driver.navigate('settings', 'connection');
   await driver.click('[data-provider-settings]'); await driver.click('[data-provider-manual]');
   await driver.type('#provider-executable', executable); await driver.click('.provider-inspection-form button[type=submit]');
   await waitFor(() => driver.execute('return Boolean(document.querySelector("#provider-executable-approved")&&!document.querySelector("#provider-executable-approved").disabled);'), 'reviewed synthetic source');
@@ -54,21 +54,20 @@ try {
   await driver.openScene('accounts', 'Activity');
   await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-overview] [data-heatmap-grid]"));'), 'compact Overview calendar');
   assert.equal(await driver.execute('return document.querySelector("[data-overview] [data-token-heatmap]").dataset.periodDays;'), '365');
-  await driver.navigate('usage');
-  await waitFor(() => driver.execute('return document.querySelector("[data-workspace-view=usage] [data-token-heatmap]")?.dataset.periodDays==="365"&&document.querySelectorAll("[data-workspace-view=usage] [data-heatmap-cell]").length===365;'), 'full-year native Usage heatmap');
-  const size = await driver.execute('const n=document.querySelector("[data-workspace-view=usage] [data-token-heatmap]");return {panel:n.clientWidth,plot:n.querySelector(".react-activity-calendar svg").getBoundingClientRect().width};');
+  await waitFor(() => driver.execute('return document.querySelector("[data-overview] [data-token-heatmap]")?.dataset.periodDays==="365"&&document.querySelectorAll("[data-overview] [data-heatmap-cell]").length===365;'), 'full-year native heatmap');
+  const size = await driver.execute('const n=document.querySelector("[data-overview] [data-token-heatmap]");return {panel:n.clientWidth,plot:n.querySelector(".react-activity-calendar svg").getBoundingClientRect().width};');
   assert.ok(size.plot > size.panel * .75, JSON.stringify(size));
-  const days = await driver.execute('return [...document.querySelectorAll("[data-workspace-view=usage] .react-activity-calendar svg text")].map(n=>n.textContent);');
+  const days = await driver.execute('return [...document.querySelectorAll("[data-overview] .react-activity-calendar svg text")].map(n=>n.textContent);');
   for (const day of ['Mon','Tue','Wed','Thu','Fri','Sat','Sun']) assert.ok(days.includes(day));
-  const grid = await driver.execute('const n=document.querySelector("[data-workspace-view=usage] [data-token-heatmap]");return {readings:n.querySelectorAll("[data-heatmap-cell]").length,padding:n.querySelectorAll("[data-heatmap-padding]").length,interactivePadding:n.querySelectorAll("[data-heatmap-padding][role=button]").length};');
+  const grid = await driver.execute('const n=document.querySelector("[data-overview] [data-token-heatmap]");return {readings:n.querySelectorAll("[data-heatmap-cell]").length,padding:n.querySelectorAll("[data-heatmap-padding]").length,interactivePadding:n.querySelectorAll("[data-heatmap-padding][role=button]").length};');
   assert.equal((grid.readings + grid.padding) % 7, 0);
   assert.equal(grid.interactivePadding, 0);
   evidence.calendar = grid;
   // Coverage lives in the Values panel.
-  await driver.click('[data-workspace-view=usage] [data-heatmap-values-toggle]');
-  await waitFor(() => driver.execute('return /7 of 365 days reported/.test(document.querySelector("[data-detail-panel][open] [data-heatmap-coverage]")?.textContent ?? "");'), 'coverage in the Values panel');
+  await driver.click('[data-overview] [data-heatmap-values-toggle]');
+  await waitFor(() => driver.execute('return /7 of 365 profile-days reported/.test(document.querySelector("[data-detail-panel][open] [data-heatmap-coverage]")?.textContent ?? "");'), 'coverage in the Values panel');
   await driver.closeDetail();
-  const displayed = await driver.execute('const n=document.querySelector("[data-workspace-view=usage] [data-heatmap-selected]");return {count:n.querySelector("bdi").textContent,exact:n.querySelector("bdi").title,label:n.querySelector("strong").textContent};');
+  const displayed = await driver.execute('const n=document.querySelector("[data-overview] [data-heatmap-selected]");return {count:n.querySelector("bdi").textContent,exact:n.querySelector("bdi").title,label:n.querySelector("strong").textContent};');
   assert.equal(displayed.count, '2.22M');
   assert.equal(displayed.exact, '2,220,000');
   assert.match(displayed.label, /reported tokens/);

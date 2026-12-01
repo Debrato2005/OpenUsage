@@ -55,7 +55,7 @@ async function notificationRows(label) {
   } finally { await rm(temporary, { recursive: true, force: true }); }
 }
 async function preferences() {
-  await driver.navigate('settings');
+  await driver.navigate('settings', 'notifications');
   if (await driver.execute('return document.querySelector("[data-reset-notifications] > button").getAttribute("aria-expanded")==="false";')) await driver.click('[data-reset-notifications] > button');
   await waitFor(() => driver.execute('return Boolean(document.querySelector("#reset-notifications-enabled")&&!document.querySelector("#reset-notifications-enabled").disabled);'), 'loaded reset preferences');
   if (!await driver.execute('return Boolean(document.querySelector("#reset-notifications-zone")?.getClientRects().length);')) {

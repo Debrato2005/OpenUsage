@@ -44,7 +44,7 @@ async function create(label) { await driver.openProfileCreate();
   await waitFor(async () => driver.execute('const node=document.querySelector("#profile-label");return !node.disabled&&node.value==="";'), 'created synthetic profile');
   const profile = (await profiles()).find(value => value.label === label); assert.ok(profile); return profile;
 }
-async function approve(profile) { await driver.navigate('settings');
+async function approve(profile) { await driver.navigate('settings', 'connection');
   if (await driver.execute('return !document.querySelector("[data-provider-settings]").closest("details").open;')) await driver.click('[data-provider-settings]');
   if (await driver.execute('const node=document.querySelector("[data-provider-manual]");return Boolean(node&&!node.closest("details").open);')) await driver.click('[data-provider-manual]');
   await driver.type('#provider-executable', executable); await driver.click('.provider-inspection-form button[type=submit]');

@@ -104,7 +104,7 @@ try {
   await open(); const expected = await history('initial reopen');
   for (const args of [{ extra: true }, { profileId: selected.id }, { limit: 1 }, []]) await refused(args, 'invalid_arguments');
   const originalAlertRows = await oracle('database', fixture.database, 'all columns after controlled reset and follow-up', true);
-  await driver.navigate('settings'); await driver.click('[data-alert-history] > button');
+  await driver.navigate('settings', 'notifications'); await driver.click('[data-alert-history] > button');
   await waitFor(() => driver.execute('return document.querySelectorAll("[data-alert-history-event]").length===1;'), 'visible saved reset history');
   await driver.click('[data-alert-history-event] .alert-history-source > button');
   const visible = await driver.execute('const row=document.querySelector("[data-alert-history-event]");return {text:row.textContent,profile:row.querySelector("bdi").textContent,time:row.querySelector("time").dateTime};');
@@ -114,7 +114,7 @@ try {
   await driver.screenshot(join(output, 'saved-reset-alert-history.png'));  evidence.screenshots.push('saved-reset-alert-history.png');
   await driver.execute('window.__alertNavigationClicks=[];document.addEventListener("click",event=>{const button=event.target.closest?.(".alert-history-event > button");if(button)window.__alertNavigationClicks.push({target:event.target.tagName,trusted:event.isTrusted,label:button.textContent});},true);return true;');
   await driver.click('[data-alert-history-event] .alert-history-event > button');
-  await waitFor(() => driver.execute('const usage=document.querySelector("[data-workspace-view=usage]");return usage?.getClientRects().length&&usage.querySelector("[data-token-heatmap]")?.getAttribute("data-profile-id")===arguments[0];', [selected.id]), 'View usage selects exact event profile');
+  await waitFor(() => driver.execute('const usage=document.querySelector("[data-workspace-view=usage]");return usage?.getClientRects().length&&usage.querySelector("[data-quota-history]")?.getAttribute("data-quota-history")===arguments[0];', [selected.id]), 'View usage selects exact event profile');
   assert.equal(await call('load_profile_quota', { profileId: untouched.id }), null);
   evidence.gui = { explicitDisclosure: true, oneRecordedEvent: true, sourceDetailsRead: true, deliveryNotClaimed: true, viewUsageExactProfile: true, unrelatedProfileWithoutReadings: true };
   await close(); const followup = seed('followup'); assert.equal(followup.eventId, event.eventId); await open();

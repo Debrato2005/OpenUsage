@@ -67,7 +67,7 @@ async function create(label) { await driver.openProfileCreate();
   const result = await driver.invoke('list_profiles'); assert.equal(result.ok, true);
   const added = result.value.profiles.find(value => value.label === label); assert.ok(added); return added;
 }
-async function approve(provider) { await driver.navigate('settings');
+async function approve(provider) { await driver.navigate('settings', 'connection');
   const executable = join(fixture.root, provider.name + '-synthetic-provider');
   await copyFile(join(harness, 'fixtures', provider.file), executable); await chmod(executable, 0o700);
   assert.equal(await hash(executable), provider.digest);
@@ -113,7 +113,7 @@ async function viewport(width) {
   assert.deepEqual(await driver.execute('return {width:innerWidth,height:innerHeight};'), { width, height: 850 });
 }
 async function ordinaryButton() {
-  await driver.navigate('settings');
+  await driver.navigate('settings', 'privacy');
   await viewport(1280);
   const selector = '.settings-privacy[aria-controls="privacy-details"]', previousControl = '[data-native-previous-control]';
   // Mark the tab stop just before Privacy details; native Shift+Tab must land there.

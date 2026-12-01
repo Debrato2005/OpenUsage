@@ -578,7 +578,7 @@ Explicit local forgetting clears active and pending records without a network re
 A pending record remains after recovery because it supplies no token witness.
 The ordinary-build check refuses online recovery before requests or database access.
 
-## Native Settings leaderboard
+## Native Rank page
 
 Build the frontend, then build the desktop with the native-test feature in the shared Cargo target.
 Build the CLI board_native fixture test with the same feature.

@@ -107,7 +107,7 @@ try {
   fixture = await createFixture('theme-select'); const syntheticHome = join(fixture.root, 'synthetic-home'); await mkdir(syntheticHome, { mode: 0o700 }); fixture.environment.HOME = syntheticHome;
   await open();
   await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'fresh SQLCipher workspace');
-  await driver.navigate('settings');
+  await driver.navigate('settings', 'general');
   assert.deepEqual(await driver.execute('const control=document.querySelector("#theme");return {tag:control.tagName,role:control.getAttribute("role"),labelledByAppearance:(control.getAttribute("aria-labelledby")??"").split(/\\s+/).includes("theme-label")};'), { tag: 'BUTTON', role: 'combobox', labelledByAppearance: true });
   const keyHash = await hash(join(dirname(fixture.database), 'database-key.file.v1'));
   await driver.selectVisibleOption('#theme', 'Dark'); await saved('dark'); const beforeCancel = await liveHashes();
@@ -120,7 +120,7 @@ try {
   await delayedSaveKeepsNewFocus(); await driver.selectVisibleOption('#theme', 'Dark'); await saved('dark');
   const beforeInvalid = await liveHashes(); assert.deepEqual(await driver.invoke('set_theme', { theme: 'unsupported' }), { ok: false, error: 'invalid_arguments' }); assert.deepEqual(await liveHashes(), beforeInvalid); assert.equal(await hash(join(dirname(fixture.database), 'database-key.file.v1')), keyHash);
   await closeNormally(); await open(); await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'reopened encrypted workspace');
-  await driver.navigate('settings');
+  await driver.navigate('settings', 'general');
   await waitFor(async () => await driver.execute('return document.querySelector("#theme").textContent.trim()==="Dark"&&!document.querySelector("#theme").disabled;'), 'restored saved dark selection'); assert.equal((await driver.invoke('bootstrap')).value.theme, 'dark'); assert.equal(await driver.execute('return document.documentElement.dataset.theme;'), 'dark'); await capture('theme-select-restored-dark-desktop.png');
   assert.equal(await hash(join(dirname(fixture.database), 'database-key.file.v1')), keyHash); assert.equal(await readFile(join(fixture.dirs.codex, 'synthetic-fixture.txt'), 'utf8'), CODEX_SENTINEL); assert.deepEqual(await readdir(fixture.dirs.codex), ['synthetic-fixture.txt']);
   evidence.steps = [{ actualCompositeAndControlledVisibleOptions: true, pointerSelectionSavedInRust: true, arrowEscapePreservesPreferenceAndDatabase: true, enterArrowEnterConfirmsNewPreference: true, focusReturnsAfterEscapeAndNativeSave: true, delayedActualRustResponseDoesNotStealMovedFocus: true, systemPreferenceResolvesWithoutInventedOsTheme: true, enlargedOptionWordsRemainWhole: true, savedThemeSurvivesGenuineWindowRestart: true, databaseKeyAndExternalSyntheticHomePreserved: true }];

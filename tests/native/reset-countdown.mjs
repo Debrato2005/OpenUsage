@@ -39,7 +39,7 @@ try {
   const executable = join(fixture.root, 'synthetic-collection-provider.py');
   await copyFile(resolve('crates/openusage-codex/tests/fixtures/synthetic-collection-provider.py'), executable);
   await chmod(executable, 0o700);
-  await driver.navigate('settings');
+  await driver.navigate('settings', 'connection');
   await driver.click('[data-provider-settings]'); await driver.click('[data-provider-manual]');
   await driver.type('#provider-executable', executable); await driver.click('.provider-inspection-form button[type=submit]');
   await waitFor(() => driver.execute('return Boolean(document.querySelector("#provider-executable-approved")&&!document.querySelector("#provider-executable-approved").disabled);'), 'reviewed synthetic source');
@@ -68,7 +68,7 @@ try {
   await waitFor(() => driver.execute('return document.querySelector("[data-quota-saved] [data-reset-countdown=due]")?.textContent.trim()==="Awaiting reset confirmation";'), 'native account details countdown');
   assert.equal(await readFile(observations, 'utf8'), providerBefore);
   assert.deepEqual((await driver.invoke('load_profile_quota', { profileId: a.id })).value.limits, quota.limits);
-  await driver.navigate('settings');
+  await driver.navigate('settings', 'time');
   await driver.selectVisibleOption('#time-zone', 'India · Kolkata (UTC+05:30)');
   await waitFor(async () => (await driver.invoke('load_time_zone')).value?.timeZone === 'Asia/Kolkata', 'India preference saved by Rust');
   await driver.openAccount(a.id);

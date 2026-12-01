@@ -261,10 +261,10 @@ try {
   // Launch creates the workspace with no input (SC-032).
   await heading('Overview');
   await bootstrap('ready', 'os_store');
-  await driver.navigate('settings');
+  await driver.navigate('settings', 'time');
   await captureState('ready-os', '.time-settings', true);
   await keyboardFocus();
-  await driver.navigate('settings'); await clickButton('Create a backup');
+  await driver.navigate('settings', 'data'); await clickButton('Create a backup');
   await captureState('backup-form', '.backup-form', true);
   await driver.type('#backup-password', 'OpenUsage synthetic backup password 2026');
   await driver.type('#backup-confirmation', 'A different synthetic backup password');
@@ -303,7 +303,7 @@ try {
   await heading('Overview');
   await bootstrap('ready', 'key_file');
   assert.equal(await driver.execute('return document.querySelectorAll("input[type=password]").length;'), 0);
-  await driver.navigate('settings');
+  await driver.navigate('settings', 'time');
   await captureState('ready-fallback', '.time-settings');
   await disposeFixture();
   assert.deepEqual(evidence.violations, [], 'Native visual checks found layout or font failures.');

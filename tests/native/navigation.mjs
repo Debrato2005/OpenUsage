@@ -50,9 +50,9 @@ async function layout() {
   const value = await driver.execute('const header=document.querySelector(".workspace-header").getBoundingClientRect(),main=document.querySelector("main").getBoundingClientRect(),links=[...document.querySelectorAll("[data-workspace-nav]")];return {width:innerWidth,headerBottom:header.bottom,headerRight:header.right,mainTop:main.top,mainLeft:main.left,mainWidth:main.width,overflow:document.scrollingElement.scrollWidth>innerWidth+1,links:links.map(node=>{const r=node.getBoundingClientRect();return {name:node.textContent,top:Math.round(r.top),width:r.width,height:r.height};})};');
   evidence.layouts.push(value);
   // Wider than 760 pixels the sidebar sits beside the page; narrower windows use a top bar.
-  if (value.width > 760) { assert.ok(value.mainLeft >= value.headerRight - 1); assert.ok(value.mainLeft + value.mainWidth <= value.width + 1); assert.equal(new Set(value.links.map(item => item.top)).size, 3); }
+  if (value.width > 760) { assert.ok(value.mainLeft >= value.headerRight - 1); assert.ok(value.mainLeft + value.mainWidth <= value.width + 1); assert.equal(new Set(value.links.map(item => item.top)).size, 4); }
   else { assert.equal(value.mainLeft, 0); assert.equal(value.mainWidth, value.width); assert.ok(value.mainTop >= value.headerBottom); assert.equal(new Set(value.links.map(item => item.top)).size, 1); }
-  assert.equal(value.overflow, false); assert.deepEqual(value.links.map(item => item.name), ['Overview', 'Usage', 'Settings']);
+  assert.equal(value.overflow, false); assert.deepEqual(value.links.map(item => item.name), ['Overview', 'Usage', 'Rank', 'Settings']);
   assert.ok(value.links.every(item => item.width >= 44 && item.height >= 44));
 }
 async function key(value) {
@@ -77,12 +77,12 @@ try {
   await driver.navigate('overview'); await driver.setAppearance('light');
   for (const width of [1280, 1024, 768, 360]) {
     await resize(width); await layout();
-    await driver.navigate('settings'); await driver.click('.settings-privacy');
+    await driver.navigate('settings', 'privacy'); await driver.click('.settings-privacy');
     assert.equal(await driver.execute('return Boolean(document.getElementById("privacy-details")?.getClientRects().length);'), true);
     await driver.navigate('usage');
     assert.equal(await driver.execute('return document.querySelector(".settings-privacy")===null&&document.getElementById("privacy-details")===null;'), true);
     await driver.navigate('overview');
-    await driver.navigate('settings'); await driver.click('.settings-privacy'); await driver.navigate('overview');
+    await driver.navigate('settings', 'privacy'); await driver.click('.settings-privacy'); await driver.navigate('overview');
     if (width === 1280) await capture('top-navigation-light.png');
     if (width === 360) await capture('top-navigation-narrow.png');
   }
@@ -93,13 +93,13 @@ try {
   assert.equal(await driver.execute('return document.activeElement?.dataset.workspaceNav;'), 'usage');
   await key('\uE007');
   await waitFor(() => driver.execute('return document.querySelector("[data-workspace-nav=usage]")?.getAttribute("aria-current")==="page";'), 'keyboard Usage navigation');
-  await driver.navigate('settings'); await driver.selectVisibleOption('#display-scale', '125%');
+  await driver.navigate('settings', 'general'); await driver.selectVisibleOption('#display-scale', '125%');
   await waitFor(async () => (await call('get_display_scale')).percent === 125, 'saved native scale');
   await close(); await open();
   assert.deepEqual(await call('list_profiles'), profiles); assert.equal((await call('get_display_scale')).percent, 125);
   assert.equal(await driver.execute('return document.documentElement.dataset.theme;'), 'dark');
   await layout();
-  for (const view of ['settings', 'usage', 'overview']) {
+  for (const view of ['settings', 'rank', 'usage', 'overview']) {
     await driver.execute('document.querySelector(arguments[0]).focus();return true;', [`[data-workspace-nav="${view}"]`]);
     await key('\uE007');
     await waitFor(() => driver.execute('return document.querySelector(arguments[0])?.getAttribute("aria-current")==="page";', [`[data-workspace-nav="${view}"]`]), `keyboard ${view} after native zoom restart`);

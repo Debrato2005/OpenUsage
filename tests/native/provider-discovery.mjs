@@ -95,7 +95,7 @@ try {
   evidence.fixedStandardLocations = { scope: 'The product also checks its fixed system installation locations. Exact candidate assertions fail visibly if another host has an additional Codex executable there.', expectedAdditionalExecutables: 0 };
   const password = 'OpenUsage synthetic discovery workspace 2026';
   await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'encrypted discovery workspace');
-  await driver.navigate('settings');
+  await driver.navigate('settings', 'connection');
   await waitFor(async () => await driver.execute('return Boolean(document.querySelector("[data-provider-settings]"));'), 'provider settings'); await driver.click('[data-provider-settings]');
   for (const args of [{ unexpected: true }, { candidates: [] }]) { const result = await driver.invoke('discover_provider_executables', args); assert.equal(result.ok, false); assert.equal(result.error, 'invalid_arguments'); }
   await discover([]); await find(); assert.equal(await driver.execute('return document.querySelector("[data-provider-manual]").closest("details").open && document.activeElement?.id==="provider-executable";'), true);

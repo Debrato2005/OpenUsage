@@ -49,7 +49,7 @@ try {
   assert.equal((await call('bootstrap')).keyProtection, 'key_file');
   await driver.navigate('overview'); await driver.click('[data-overview-add-account]');
   await waitFor(async () => (await call('list_profiles')).profiles.length === 1, 'synthetic account record');
-  await driver.navigate('settings');
+  await driver.navigate('settings', 'privacy');
   await startSecretService(fixture); unrelated('store');
   assert.equal(unrelated('lookup').trim(), 'Synthetic unrelated key');
   await waitFor(() => driver.execute('const n=document.querySelector("[data-local-data-deletion-open]");return Boolean(n&&!n.disabled&&n.getClientRects().length);'), 'deletion action');

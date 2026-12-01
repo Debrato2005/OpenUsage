@@ -54,7 +54,7 @@ async function create(label) {
   await driver.click('[data-account-panel-close]'); return profile;
 }
 async function approve(profile) {
-  await driver.navigate('settings');
+  await driver.navigate('settings', 'connection');
   if (!await driver.execute('return document.querySelector("[data-provider-settings]").closest("details").open;')) await driver.click('[data-provider-settings]');
   if (await driver.execute('const n=document.querySelector("[data-provider-manual]");return Boolean(n&&!n.closest("details").open);')) await driver.click('[data-provider-manual]');
   await driver.type('#provider-executable', executable); await driver.click('.provider-inspection-form button[type=submit]');
@@ -89,7 +89,7 @@ async function oracle(label) {
   } finally { await rm(directory, { recursive: true, force: true }); }
 }
 async function preferences() {
-  await driver.navigate('settings');
+  await driver.navigate('settings', 'notifications');
   if (await driver.execute('return document.querySelector("[data-reset-notifications] > button").getAttribute("aria-expanded")==="false";')) await driver.click('[data-reset-notifications] > button');
   await waitFor(() => driver.execute('const n=document.querySelector("#authentication-notifications-enabled");return Boolean(n&&!n.disabled);'), 'loaded notification preferences');
   if (!await driver.execute('return Boolean(document.querySelector("#reset-notifications-zone")?.getClientRects().length);')) {
@@ -198,7 +198,7 @@ try {
   assert.equal(sent.filter(row => row.title.startsWith(failing.label) && /readings unavailable/.test(row.title) && /Three readings failed in a row/.test(row.body)).length, 1);
   for (const row of sent) assert.match(row.body, /Open OpenUsage/);
   for (const privateValue of [passphrase, backupPassword, fixture.root, ...snapshots.keys(), 'synthetic-collection@example.invalid', 'synthetic-routing-account']) assert.equal(JSON.stringify(sent).includes(privateValue), false);
-  await driver.navigate('settings'); await driver.click('[data-alert-history] > button');
+  await driver.navigate('settings', 'notifications'); await driver.click('[data-alert-history] > button');
   await waitFor(() => driver.execute('return document.querySelectorAll("[data-alert-history-event]").length===2;'), 'operational alert history');
   const authEvent = submitted.events.find(event => event.kind === 'authentication_required');
   await driver.click(`[data-alert-history-event="${authEvent.id}"] .alert-history-event button`);

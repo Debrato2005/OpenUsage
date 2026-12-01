@@ -61,7 +61,7 @@ async function nativeActivate(selector, value = '\uE007') {
   assert.equal(await driver.execute('const node=document.querySelector(arguments[0]);if(!node||node.disabled||!node.getClientRects().length)return false;node.scrollIntoView({block:"nearest",inline:"nearest"});node.focus({preventScroll:true});return document.activeElement===node;', [selector]), true, `Keyboard focus: ${selector}`);
   await nativeKey(value);
 }
-async function navigate(view) {
+async function navigate(view, pane) {
   assert.ok(['overview', 'usage', 'settings'].includes(view));
   if (await driver.execute('return Boolean(document.querySelector("[data-account-panel]")?.open);')) {
     await nativeActivate('[data-account-panel-close]');
@@ -70,6 +70,7 @@ async function navigate(view) {
   const selector = `[data-workspace-nav="${view}"]`;
   await nativeActivate(selector);
   await waitFor(() => driver.execute('const link=document.querySelector(arguments[0]),section=document.querySelector(`[data-workspace-view="${arguments[1]}"]`);return link?.getAttribute("aria-current")==="page"&&Boolean(section&&!section.hidden&&section.getClientRects().length);', [selector, view]), `keyboard navigation to ${view}`);
+  if (pane) await driver.openPane(pane);
 }
 
 // Launch creates the workspace with no input (SC-032).
@@ -101,7 +102,7 @@ async function addProfile() {
 async function savedSyntheticReading() {
   const executable = join(fixture.root, 'synthetic-collection-provider.py');
   await copyFile(join(repository, 'crates/openusage-codex/tests/fixtures/synthetic-collection-provider.py'), executable); await chmod(executable, 0o700); assert.equal(await hash(executable), providerDigest);
-  await navigate('settings');
+  await navigate('settings', 'connection');
   if (!await driver.execute('return document.querySelector("[data-provider-settings]").closest("details").open;')) await nativeActivate('[data-provider-settings]');
   if (!await driver.execute('return document.querySelector("[data-provider-manual]").closest("details").open;')) await nativeActivate('[data-provider-manual]');
   await driver.type('#provider-executable', executable); await nativeActivate('.provider-inspection-form button[type=submit]');
@@ -255,7 +256,7 @@ try {
       await rejected('delete_all_local_data', { confirmed: false }, 'invalid_arguments');
       assert.deepEqual(await liveHashes(), pending); assert.equal(await hash(marker()), pendingMarker); await preserved(expected);
       record.pendingRestart = { syntheticIntentSeedAfterGenuineClose: true, recoveryRequired: true, noAutomaticDeletion: true, setupRefused: true, renewedConsentRequired: true };
-    } else await navigate('settings');
+    } else await navigate('settings', 'privacy');
     await confirmGui(); await deleted(lock, expected);
     enrollment('absent');
     record.leaderboardErasure = { state: protection === 'key_file' ? 'active' : 'pending', localCredentialRemoved: true, publicDepartureBoundary: 'Source review confirms no network API in the local eraser. Runtime network tracing was not collected.' };
@@ -272,7 +273,7 @@ try {
     assert.equal((await call('bootstrap')).provider, 'not_configured');
     record.restartAndRecreate = { genuineRestartCreatesFreshWorkspace: true, noSavedProfiles: true, calibrationPercent: 125 };
     if (protection === 'key_file') {
-      await addProfile(); await navigate('settings');
+      await addProfile(); await navigate('settings', 'privacy');
       await startSecretService(fixture);
       await absent(marker()); await confirmGui(); await deleted(lock, expected); enrollment('absent');
       record.normalFallbackDeletion = { confirmedReadyWorkspaceDeletedWithoutSeededIntent: true };

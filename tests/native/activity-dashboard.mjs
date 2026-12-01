@@ -35,7 +35,7 @@ try {
   const executable = join(fixture.root, 'synthetic-collection-provider.py');
   await copyFile(resolve('crates/openusage-codex/tests/fixtures/synthetic-collection-provider.py'), executable);
   await chmod(executable, 0o700);
-  await driver.navigate('settings');
+  await driver.navigate('settings', 'connection');
   await driver.click('[data-provider-settings]'); await driver.click('[data-provider-manual]');
   await driver.type('#provider-executable', executable); await driver.click('.provider-inspection-form button[type=submit]');
   await waitFor(() => driver.execute('return Boolean(document.querySelector("#provider-executable-approved")&&!document.querySelector("#provider-executable-approved").disabled);'), 'reviewed synthetic source');

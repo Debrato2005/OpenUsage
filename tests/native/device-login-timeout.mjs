@@ -61,7 +61,7 @@ async function stage(kind, home, offset) {
 async function reaped(row) {
   await waitFor(() => { for (const pid of [row.pid, -row.processGroup]) try { process.kill(pid, 0); return false; } catch (error) { if (error.code !== 'ESRCH') throw error; } return true; }, 'owned login PID and group reaped');
 }
-async function approveGui() { await driver.navigate('settings');
+async function approveGui() { await driver.navigate('settings', 'connection');
   if (await driver.execute('return !document.querySelector("[data-provider-settings]").closest("details").open;')) await driver.click('[data-provider-settings]');
   if (await driver.execute('const node=document.querySelector("[data-provider-manual]");return Boolean(node&&!node.closest("details").open);')) await driver.click('[data-provider-manual]');
   await driver.type('#provider-executable', executable); await driver.click('.provider-inspection-form button[type=submit]');

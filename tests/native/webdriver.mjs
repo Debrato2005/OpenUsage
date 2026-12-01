@@ -31,6 +31,9 @@ export class NativeDriver {
   }
 
   async request(method, path, body) {
+    // A raw click on an element reveals it first, as click does for a selector.
+    const target = method === 'POST' ? /\/element\/([^/]+)\/click$/.exec(path)?.[1] : undefined;
+    if (target) await this.reveal({ 'element-6066-11e4-a52e-4f735466cecf': target });
     const response = await fetch(`${this.endpoint}${path}`, {
       method, headers: { 'content-type': 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -90,8 +93,8 @@ export class NativeDriver {
     }, 'real per-profile refresh eligibility', timeout);
   }
 
-  async navigate(view) {
-    assert.ok(['overview', 'accounts', 'usage', 'settings'].includes(view));
+  async navigate(view, pane) {
+    assert.ok(['overview', 'accounts', 'usage', 'rank', 'settings'].includes(view));
     await this.closeDetail();
     // Account management remains testable through Settings without restoring a fourth route.
     if (await this.execute('const panel=document.querySelector("[data-account-panel]");return Boolean(panel?.open&&panel.getClientRects().length);')) {
@@ -103,13 +106,14 @@ export class NativeDriver {
     assert.equal(await this.execute('return document.querySelectorAll("nav[aria-label=Main] [data-workspace-nav=accounts]").length;'), 0);
     await waitFor(async () => this.execute('const link=document.querySelector(arguments[0]);return Boolean(link&&link.getClientRects().length&&!link.disabled);', [selector]), `available ${destination} navigation link`);
     if (!await this.execute('return document.querySelector(arguments[0])?.getAttribute("aria-current")==="page";', [selector])) await this.click(selector);
-    await waitFor(async () => this.execute('const link=document.querySelector(arguments[0]),panel=document.querySelector(`[data-workspace-view="${arguments[1]}"]`),views=[...document.querySelectorAll("[data-workspace-view]")].filter(node=>["overview","usage","settings"].includes(node.getAttribute("data-workspace-view")));return link?.getAttribute("aria-current")==="page"&&views.length===3&&Boolean(panel&&!panel.hidden&&panel.getClientRects().length)&&views.every(node=>node===panel||node.hidden);', [selector, destination]), `visible ${destination} navigation destination`);
+    await waitFor(async () => this.execute('const link=document.querySelector(arguments[0]),panel=document.querySelector(`[data-workspace-view="${arguments[1]}"]`),views=[...document.querySelectorAll("[data-workspace-view]")].filter(node=>["overview","usage","rank","settings"].includes(node.getAttribute("data-workspace-view")));return link?.getAttribute("aria-current")==="page"&&views.length===4&&Boolean(panel&&!panel.hidden&&panel.getClientRects().length)&&views.every(node=>node===panel||node.hidden);', [selector, destination]), `visible ${destination} navigation destination`);
     if (view === 'accounts') {
       await this.click('[data-account-manager-open]');
       await waitFor(async () => this.execute('const panel=document.querySelector("[data-account-panel]"),profiles=panel?.querySelector(".accounts-section");return Boolean(panel?.open&&!panel.hidden&&panel.getClientRects().length&&profiles?.getClientRects().length)&&document.querySelector("nav[aria-label=Main] [data-workspace-nav=settings]")?.getAttribute("aria-current")==="page";'), 'visible account management dialog over Settings');
     } else {
       await waitFor(async () => this.execute('const panel=document.querySelector("[data-account-panel]");return Boolean(panel&&!panel.open&&!panel.getClientRects().length);'), 'account dialog stays closed on a primary view');
     }
+    if (pane) await this.openPane(pane);
   }
 
   async setAppearance(theme) {
@@ -119,8 +123,10 @@ export class NativeDriver {
     assert.ok(previous, 'Appearance can be changed only in an open workspace.');
     const accounts = await this.execute('const panel=document.querySelector("[data-account-panel]");return Boolean(panel?.open&&panel.getClientRects().length);');
     await this.navigate('settings');
+    const pane = await this.openedPane();
     await this.selectVisibleOption('#theme', { system: 'System', light: 'Light', dark: 'Dark' }[theme]);
     await waitFor(async () => this.execute('return document.documentElement.dataset.theme===arguments[0]&&!document.querySelector("#theme").disabled;', [theme]), 'saved appearance');
+    if (pane) await this.openPane(pane);
     await this.navigate(accounts ? 'accounts' : previous);
   }
 
@@ -138,7 +144,23 @@ export class NativeDriver {
     await waitFor(async () => this.execute('const trigger=document.querySelector(arguments[0]),panel=document.getElementById(trigger?.getAttribute("aria-controls"));return trigger?.getAttribute("aria-expanded")==="true"&&Boolean(panel&&panel.getClientRects().length);', [selector]), 'visible profile readings');
   }
 
+  // Settings shows one pane at a time, and its tiles open them.
+  async openPane(pane) {
+    await waitFor(async () => this.execute('const view=document.querySelector("[data-workspace-view=settings]"),node=document.querySelector(`[data-settings-pane="${arguments[0]}"]`);if(!node||view.hidden)return false;if(!node.hidden)return true;const tile=document.querySelector(`[data-settings-tile="${arguments[0]}"]`);(tile.getClientRects().length?tile:document.querySelector("[data-settings-close]")).click();return false;', [pane]), `open Settings pane ${pane}`);
+    // The pane moves in. A click waits until it rests.
+    await waitFor(async () => this.execute('return !document.getAnimations().some(a=>a.playState==="running"&&a.effect?.target?.closest?.(".settings-board"));'), `Settings pane ${pane} at rest`);
+  }
+
+  openedPane() { return this.execute('return document.querySelector("[data-settings-pane]:not([hidden])")?.dataset.settingsPane??null;'); }
+
+  // A control in a closed pane opens its pane before a click. The target is a selector or an element.
+  async reveal(target) {
+    const pane = await this.execute('const node=typeof arguments[0]==="string"?document.querySelector(arguments[0]):arguments[0],pane=node?.closest?.("[data-settings-pane][hidden]"),view=pane?.closest("[data-workspace-view=settings]");return pane&&!view.hidden?pane.dataset.settingsPane:null;', [target]);
+    if (pane) await this.openPane(pane);
+  }
+
   async element(selector) {
+    await this.reveal(selector);
     const element = await this.request('POST', `/session/${this.session}/element`, { using: 'css selector', value: selector });
     return element['element-6066-11e4-a52e-4f735466cecf'];
   }
@@ -198,6 +220,7 @@ export class NativeDriver {
   }
 
   async selectVisibleOption(selector, label) {
+    await this.reveal(selector);
     await waitFor(async () => this.execute('const trigger=document.querySelector(arguments[0]);return Boolean(trigger&&trigger.getAttribute("role")==="combobox"&&!trigger.disabled&&trigger.getAttribute("aria-disabled")!=="true");', [selector]), `enabled combobox ${selector}`);
     await this.click(selector);
     let option;

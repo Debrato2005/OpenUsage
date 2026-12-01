@@ -128,7 +128,7 @@ try {
   fixture = await createFixture('quota-history'); fixture.environment.HOME = join(fixture.root, 'synthetic-home'); await mkdir(fixture.environment.HOME, { mode: 0o700 });
   await open(true);
   const executable = join(fixture.root, 'synthetic-collection-provider.py'); await copyFile(join(repository, 'crates/openusage-codex/tests/fixtures/synthetic-collection-provider.py'), executable); await chmod(executable, 0o700);
-  await driver.navigate('settings'); await driver.click('[data-provider-settings]'); await driver.click('[data-provider-manual]'); await driver.type('#provider-executable', executable); await driver.click('.provider-inspection-form button[type=submit]');
+  await driver.navigate('settings', 'connection'); await driver.click('[data-provider-settings]'); await driver.click('[data-provider-manual]'); await driver.type('#provider-executable', executable); await driver.click('.provider-inspection-form button[type=submit]');
   await waitFor(() => driver.execute('return Boolean(document.querySelector("#provider-executable-approved")&&!document.querySelector("#provider-executable-approved").disabled);'), 'explicit fixture source review');
   await driver.click('#provider-executable-approved'); await driver.click('.provider-approval-form button[type=submit]'); await waitFor(() => driver.execute('return Boolean(document.querySelector(".provider-approval-result"));'), 'fixture approval');
   for (let index = 0; index < 2; index++) {

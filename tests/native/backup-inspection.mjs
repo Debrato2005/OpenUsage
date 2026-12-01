@@ -133,6 +133,7 @@ async function focusOwnedWindow() {
 async function setTheme(theme, mode = 'pointer') {
   await driver.navigate('settings');
   if ((await driver.execute('return document.querySelector("#theme").textContent.trim();')) === { system: 'System', light: 'Light', dark: 'Dark' }[theme]) return;
+  const pane = await driver.openedPane(); await driver.openPane('general');
   await focusOwnedWindow();
   const currentLabel = await driver.execute('return document.querySelector("#theme").textContent.trim();');
   const optionFocused = label => driver.execute('const trigger=document.querySelector("#theme"),list=document.getElementById(trigger.getAttribute("aria-controls")),option=document.activeElement;return trigger.getAttribute("aria-expanded")==="true"&&Boolean(list?.contains(option))&&option?.getAttribute("role")==="option"&&option.textContent.trim()===arguments[0];', [label]);
@@ -162,6 +163,7 @@ async function setTheme(theme, mode = 'pointer') {
   assert.equal(await driver.execute('return document.activeElement?.id;'), 'theme', 'Appearance must retain focus after its native save.');
   assert.equal((await driver.invoke('bootstrap')).value?.theme, theme);
   (evidence.themeFocus ??= []).push({ mode, theme, focusAfterSave: 'theme', nativeSaved: true });
+  if (pane) await driver.openPane(pane);
 }
 
 async function resizeViewport(width, height) {
@@ -258,14 +260,14 @@ try {
   evidence.steps.push({ contentFixtureProfilesCreatedThroughGui: 3, archivedThroughGui: 1, noProviderLogin: true });
 
   await setTheme('dark');
-  await driver.navigate('settings'); await clickButton('Inspect a backup');
+  await driver.navigate('settings', 'data'); await clickButton('Inspect a backup');
   await waitFor(async () => Boolean(await driver.execute('return document.querySelector(".backup-inspection-empty");')), 'native empty backup catalog');
   assert.equal(await driver.execute('return Boolean(document.querySelector(".backup-inspection-form"));'), false);
   assert.deepEqual(await readdir(fixture.dirs.downloads), []);
   await driver.execute('document.querySelector(".backup-inspection-empty").scrollIntoView({block:"center"});return true;');
   await driver.screenshot(join(output, 'inspection-empty-catalog-dark.png'));
   evidence.screenshots.push('inspection-empty-catalog-dark.png');
-  await driver.navigate('settings'); await clickButton('Create a backup');
+  await driver.navigate('settings', 'data'); await clickButton('Create a backup');
   await waitFor(async () => (await driver.execute('return !document.querySelector(".backup-inspection-empty")&&Boolean(document.querySelector(".backup-form"));')) === true, 'exclusive backup creation form');
   await driver.type('#backup-password', password);
   await driver.type('#backup-confirmation', password);
@@ -283,7 +285,7 @@ try {
   const before = await workspaceHashes();
   await rejected('inspect_backup', { fileName, password: 'x' }, 'backup_authentication_failed');
 
-  await driver.navigate('settings'); await clickButton('Inspect a backup');
+  await driver.navigate('settings', 'data'); await clickButton('Inspect a backup');
   await waitFor(async () => Boolean(await driver.execute('const trigger=document.querySelector("#backup-file");return trigger?.getAttribute("role")==="combobox"&&!trigger.disabled;', [fileName])), 'enabled backup selector before choosing the exported file');
   await driver.selectVisibleOption('#backup-file', fileName);
   await driver.type('#backup-inspection-password', 'x');
@@ -339,10 +341,10 @@ try {
   await driver.screenshot(join(output, 'inspection-authenticated-dark.png'));
   evidence.screenshots.push('inspection-authenticated-dark.png');
   await driver.type('#backup-inspection-password', 'Synthetic disclosure switch only');
-  await driver.navigate('settings'); await clickButton('Create a backup');
+  await driver.navigate('settings', 'data'); await clickButton('Create a backup');
   await waitFor(async () => (await driver.execute('return !document.querySelector("#backup-inspection-password")&&Boolean(document.querySelector(".backup-form"));')) === true, 'inspection password removed when switching backup action');
   assert.deepEqual(await driver.execute('return [...document.querySelectorAll(".backup-form input[type=password]")].map(node=>node.value);'), ['', '']);
-  await driver.navigate('settings'); await clickButton('Inspect a backup');
+  await driver.navigate('settings', 'data'); await clickButton('Inspect a backup');
   await waitFor(async () => Boolean(await driver.execute('return document.querySelector("#backup-inspection-password");')), 'inspection form after disclosure switch');
   assert.equal(await driver.execute('return document.querySelector("#backup-inspection-password").value;'), '');
   evidence.steps.push({ backupDisclosureSwitchClearsPassword: true, inspectionOffersNoApplyAction: true });

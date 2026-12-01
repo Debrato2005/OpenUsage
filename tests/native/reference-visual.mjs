@@ -48,7 +48,7 @@ async function closeCreation() {
   await waitFor(async () => driver.execute('return document.querySelector("[data-profile-add]")?.getAttribute("aria-expanded")==="false";'), 'closed creation panel');
 }
 async function approve(kind) {
-  await driver.navigate('settings');
+  await driver.navigate('settings', 'connection');
   if (await driver.execute('return !document.querySelector("[data-provider-settings]").closest("details").open;')) await driver.click('[data-provider-settings]');
   if (await driver.execute('const node=document.querySelector("[data-provider-manual]");return Boolean(node&&!node.closest("details").open);')) await driver.click('[data-provider-manual]');
   await driver.type('#provider-executable', fixtures[kind].path); await driver.click('.provider-inspection-form button[type=submit]');
@@ -212,7 +212,7 @@ try {
   await capture('accounts-rows-dark-text200-360.png', 'accounts', 'dark', 360, 2, '.profile-row-summary');
   await capture('settings-light-desktop.png', 'settings', 'light');
   await capture('settings-dark-text200-360.png', 'settings', 'dark', 360, 2);
-  await driver.navigate('settings');
+  await driver.navigate('settings', 'connection');
   if (await driver.execute('return !document.querySelector("[data-provider-settings]").closest("details").open;')) await driver.click('[data-provider-settings]');
   if (await driver.execute('const node=document.querySelector("[data-provider-manual]");return Boolean(node&&!node.closest("details").open);')) await driver.click('[data-provider-manual]');
   await driver.type('#provider-executable', fixtures.activity.path); await driver.click('.provider-inspection-form button[type=submit]');

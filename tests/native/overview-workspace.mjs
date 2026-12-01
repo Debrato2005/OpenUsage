@@ -79,10 +79,10 @@ try {
   fixture = await createFixture('overview-workspace');
   fixture.environment.HOME = join(fixture.root, 'synthetic-home'); await mkdir(fixture.environment.HOME, { mode: 0o700 });
   await open(true);
-  assert.deepEqual(await driver.execute('return [...document.querySelectorAll("nav[aria-label=Main] [data-workspace-nav]")].map(node=>node.getAttribute("data-workspace-nav"));'), ['overview', 'usage', 'settings']);
+  assert.deepEqual(await driver.execute('return [...document.querySelectorAll("nav[aria-label=Main] [data-workspace-nav]")].map(node=>node.getAttribute("data-workspace-nav"));'), ['overview', 'usage', 'rank', 'settings']);
   const executable = join(fixture.root, 'synthetic-collection-provider.py');
   await copyFile(join(repository, 'crates/openusage-codex/tests/fixtures/synthetic-collection-provider.py'), executable); await chmod(executable, 0o700);
-  await driver.navigate('settings'); await driver.click('[data-provider-settings]'); await driver.click('[data-provider-manual]');
+  await driver.navigate('settings', 'connection'); await driver.click('[data-provider-settings]'); await driver.click('[data-provider-manual]');
   await driver.type('#provider-executable', executable); await driver.click('.provider-inspection-form button[type=submit]');
   await waitFor(() => driver.execute('return Boolean(document.querySelector("#provider-executable-approved")&&!document.querySelector("#provider-executable-approved").disabled);'), 'fixture review');
   await driver.click('#provider-executable-approved'); await driver.click('.provider-approval-form button[type=submit]');
@@ -205,7 +205,7 @@ try {
   assert.equal(await driver.execute('return document.querySelector(arguments[0])?.textContent;', [viewUsage]), 'View usage');
   await driver.click(viewUsage);
   await waitFor(() => driver.execute('return document.querySelector("[data-workspace-view=usage] [role=combobox]")?.textContent.includes(arguments[0]);', [profiles[0].label]), 'View usage selects the requested account');
-  await waitFor(() => driver.execute('return document.querySelector("[data-workspace-view=usage] [data-overview-quota-donut]")?.getAttribute("data-remaining")==="75";'), 'Usage quota donut shows the saved remaining value');
+  await waitFor(() => driver.execute('return document.querySelector("[data-workspace-view=usage] [data-quota-history-run]")?.textContent.includes("75% left");'), 'Usage lists the saved quota reading');
   await driver.selectVisibleOption('[aria-label="Usage profile"]', profiles[1].label);
   await driver.openAccount(profiles[0].id);
   await driver.click(viewUsage);
@@ -255,7 +255,7 @@ try {
   // The page stays true black; the sidebar uses the raised surface.
   assert.deepEqual(evidence.darkTheme, { background: 'rgb(0, 0, 0)', header: 'rgb(20, 20, 20)', foreground: 'rgb(204, 204, 204)' });
   const beforeZoom = await driver.execute('return {width:innerWidth,dpr:devicePixelRatio};');
-  await driver.navigate('settings');
+  await driver.navigate('settings', 'general');
   await driver.selectVisibleOption('#display-scale', '125%');
   await waitFor(async () => (await driver.execute('return innerWidth;')) < beforeZoom.width, 'native zoom changes CSS viewport');
   evidence.nativeZoom = { before: beforeZoom, after: await driver.execute('return {width:innerWidth,dpr:devicePixelRatio};') };

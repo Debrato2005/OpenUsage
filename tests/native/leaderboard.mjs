@@ -50,6 +50,7 @@ async function rejected(command, args, error) {
   assert.deepEqual(await driver.invoke(command, args), { ok: false, error });
 }
 async function readRank(period = '30d', metric = 'tokens') {
+  await rankRest();
   const result = await driver.invoke('load_leaderboard_rank', { period, metric });
   if (result.ok) publicRanks.push(result.value);
   return result;
@@ -75,10 +76,13 @@ async function button(text, scope = '[data-leaderboard]') {
 async function visibleText(text) {
   await waitFor(() => driver.execute('return document.querySelector("[data-leaderboard]")?.textContent.includes(arguments[0]);', [text]), text);
 }
+// A joined user reads the own rank when the page opens, and the service reads one rank at a time.
+async function rankRest() { await waitFor(() => driver.execute('return document.querySelector("[data-rank]")?.getAttribute("aria-busy")!=="true";'), 'rank page at rest'); }
 async function settings() {
-  await driver.navigate('settings');
+  await driver.navigate('rank');
   if (!await driver.execute('return document.querySelector("[data-leaderboard-toggle]").parentElement.open;')) await driver.click('[data-leaderboard-toggle]');
   await waitFor(() => driver.execute('return !document.querySelector("[data-leaderboard]").textContent.includes("Please wait");'), 'board status loaded');
+  await rankRest();
 }
 async function capture(name) {
   await driver.execute('document.querySelector("[data-leaderboard]").scrollIntoView({block:"center"});return true;');
@@ -158,6 +162,12 @@ try {
           if (rankMode === 'private_field') value.accessToken = alpha;
           return reply(200, value);
         }
+        if (url.pathname === '/v1/leaderboard') {
+          assert.equal(request.method, 'GET'); assert.equal(body, '');
+          assert.equal(request.headers.authorization, undefined);
+          const row = rank => ({ rank, login: `synthetic-${rank}`, totalTokens: 9007199254740991, estimatedValueMicros: null });
+          return reply(200, { title: 'Self-reported', period: url.searchParams.get('period'), metric: url.searchParams.get('metric'), entries: [row(1), row(2)] });
+        }
         assert.equal(request.method, 'POST');
         if (request.url === '/login/device/code') {
           assert.equal(body, 'client_id=synthetic-native-client');
@@ -223,24 +233,22 @@ try {
   const joinReceipt = current.operation;
   const mutations = () => requests.filter(path => ['/v1/join', '/v1/sync', '/v1/leave', '/v1/leave/github'].includes(path)).length;
   const writesBeforeRank = mutations();
-  await driver.navigate('overview'); await driver.click('[data-own-rank-access]');
+  await driver.navigate('rank');
   await waitFor(() => driver.execute('return document.querySelector("[data-own-rank-value]")?.textContent==="105";'), 'native own rank beyond 100');
   assert.equal(await driver.execute('return document.querySelector("[data-own-rank]").textContent.includes("9,007,199,254,740,991");'), true);
-  await driver.click('[data-own-rank] [role=combobox]');
-  let periodOption;
-  await waitFor(async () => { periodOption = await driver.execute('return [...document.querySelectorAll("[data-own-rank] [role=option]")].find(node=>node.getClientRects().length&&node.textContent.trim()==="7 days");'); return Boolean(periodOption); }, 'native rank period inside dialog');
-  await driver.request('POST', `/session/${driver.session}/element/${periodOption['element-6066-11e4-a52e-4f735466cecf']}/click`, {});
-  await waitFor(() => driver.execute('return document.querySelector("[data-own-rank] dl dd:nth-of-type(2)")?.textContent==="7 days";'), 'native selected rank scope');
+  assert.deepEqual(await driver.execute('return [...document.querySelectorAll("[data-rank-row]")].map(node=>[node.dataset.rankRow,node.hasAttribute("data-you")]);'), [['1', false], ['2', false], ['105', true]]);
+  const choosePeriod = name => driver.execute('[...document.querySelectorAll("[data-rank] [role=group][aria-label=Period] button")].find(node=>node.textContent.trim()===arguments[0]).click();return true;', [name]);
+  await choosePeriod('7 days');
+  await waitFor(() => driver.execute('return document.querySelector("[data-rank] [role=group][aria-label=Period] [aria-pressed=true]")?.textContent.trim()==="7 days"&&document.querySelector("[data-own-rank-value]")?.textContent==="105";'), 'native selected rank scope');
   await driver.screenshot(join(output, 'own-rank.png')); evidence.screenshots.push('own-rank.png');
-  await driver.click('[data-detail-panel][open] [data-detail-panel-close]');
-  hold = rankPath; await driver.click('[data-own-rank-access]'); await waitFor(() => Boolean(held), 'rank held before rapid reopen');
-  await driver.click('[data-detail-panel][open] [data-detail-panel-close]'); await driver.click('[data-own-rank-access]');
+  hold = rankPath; await choosePeriod('30 days'); await waitFor(() => Boolean(held), 'rank held before rapid return');
+  await driver.navigate('overview'); await driver.navigate('rank');
   await rejected('load_leaderboard_rank', { period: 'all', metric: 'value' }, 'busy');
-  assert.equal(await driver.execute('return document.querySelector("[data-own-rank-value]")?.textContent;'), 'Loading…');
+  assert.equal(await driver.execute('return document.querySelector("[data-rank]")?.getAttribute("aria-busy");'), 'true');
   releaseHeld();
-  await waitFor(() => driver.execute('return document.querySelector("[data-own-rank-value]")?.textContent==="105";'), 'reopened native rank waits for the existing reader');
-  assert.equal(await driver.execute('return Boolean(document.querySelector("[data-own-rank] [role=alert]"));'), false);
-  await driver.click('[data-detail-panel][open] [data-detail-panel-close]');
+  await waitFor(() => driver.execute('return document.querySelector("[data-own-rank-value]")?.textContent==="105";'), 'the native page waits for the existing reader');
+  assert.equal(await driver.execute('return Boolean(document.querySelector(".rank-stage [role=alert]"));'), false);
+  await driver.navigate('settings');
   for (const period of ['7d', '30d', 'all']) for (const metric of ['tokens', 'value']) {
     const result = await readRank(period, metric); assert.equal(result.ok, true, JSON.stringify(result));
     assert.equal(result.value.period, period); assert.equal(result.value.metric, metric);
