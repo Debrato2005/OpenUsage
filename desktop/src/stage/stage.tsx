@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { Segmented, Tall, useHighlight, useTooltip } from '../viz';
 import { oneScreen } from './bar';
 import { Field } from './field';
-import './stage.css';
 import { draw, lit, type Label, type Layout, type Scope, type SceneId } from './scenes';
 
 type Rgb = [number, number, number];

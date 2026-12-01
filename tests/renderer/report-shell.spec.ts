@@ -82,6 +82,17 @@ for (const [width, height] of [[1538, 938], [1280, 720], [1024, 768], [695, 958]
   }
 });
 
+// The pages share styles. This checks that the order of the styles keeps the Overview as it was.
+test('each number of the strip keeps its space', async ({ page }) => {
+  for (const width of [1538, 1280]) {
+    await page.setViewportSize({ width, height: 938 });
+    await open(page);
+    const pads = await page.locator('[data-overview-strip] > button').evaluateAll(nodes => nodes.map(node => parseFloat(getComputedStyle(node).paddingLeft)));
+    expect(pads).toHaveLength(8);
+    for (const pad of pads) expect(pad).toBeGreaterThanOrEqual(12);
+  }
+});
+
 test('Account activity shows with one account and no saved activity, and the card stats show Not available', async ({ page }) => {
   await open(page);
   await openActivity(page);

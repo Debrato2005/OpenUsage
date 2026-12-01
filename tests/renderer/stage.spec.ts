@@ -113,8 +113,10 @@ test('the year strip selects days, and every number follows with exact Rust tota
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * .5, box.y + 20, { steps: 12 });
   await page.mouse.up();
-  const [since, until] = (await field.getAttribute('data-year-strip'))!.split(':') as [string, string];
-  expect(since < until).toBe(true);
+  // The strip joins pointer moves to one change for each frame.
+  const range = async () => (await field.getAttribute('data-year-strip'))!.split(':') as [string, string];
+  await expect.poll(async () => { const [a, b] = await range(); return a < b; }).toBe(true);
+  const [since, until] = await range();
   await expect(page.locator('[data-range-chip]')).toBeVisible();
   const usage = await read(page, { since, until, period: 'day' });
   await expect(tokens(page)).toHaveAttribute('data-exact-value', String(total(usage)));

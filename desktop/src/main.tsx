@@ -15,7 +15,6 @@ import { BackupInspection } from './backup-inspection';
 import { DataExport } from './data-export';
 import { ApplicationExport } from './application-export';
 import { LocalDataDeletion } from './local-data-deletion';
-import { Rank } from './rank/rank';
 import { CheckpointRecovery } from './checkpoint-recovery';
 import { AlertHistory } from './alert-history';
 import { Subscriptions } from './subscriptions';
@@ -23,7 +22,9 @@ import { ResetNotifications } from './reset-notifications';
 import { ProviderSettings } from './provider';
 import { Overview } from './overview';
 import type { AccountAction, AccountActionRequest } from './account-actions';
+// The styles of these pages build on the styles of Overview, so they come after it.
 import { Usage } from './usage';
+import { Rank } from './rank/rank';
 import { useMonitoring } from './monitoring';
 import { providerFailure } from './provider-errors';
 import { SettingsBoard, SettingsPane, type SettingsPaneId, accounts as accountsTile, connection as connectionTile, data as dataTile, general as generalTile, notifications as notificationsTile, privacy as privacyTile, tools as toolsTile } from './settings/board';

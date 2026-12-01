@@ -42,6 +42,7 @@ import { type By, type SceneId, type Scope } from './stage/scenes';
 import { Side } from './stage/side';
 import { Stage } from './stage/stage';
 import { YearStrip } from './stage/strip';
+import './stage/stage.css';
 
 type Props = { profiles: ProfileRecord[]; revision: number; onAccounts: () => void; onAccountAction?: (action: AccountAction) => void; connections?: LocalLogsView['connections']; busy?: boolean; active?: boolean; refreshingProfileIds?: string[]; refreshWaitSeconds?: Record<string, number>; expectedProfiles?: number; notices?: ReactNode; onDeviceUsage?: () => void };
 type Reading = { activity: SavedProfileActivity | null; quota: SavedProfileQuota | null; activityFailed: boolean; quotaFailed: boolean; loading: boolean };

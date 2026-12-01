@@ -6,7 +6,6 @@ import { localLogToolNames, localLogToolTints, providerConnectionFor, type Local
 import { pixels } from '../stage/glyphs';
 import { useZone } from '../time-display';
 import { prefersReducedMotion } from '../viz';
-import '../stage/stage.css';
 import './settings.css';
 
 export const settingsPanes = { general: 'General', time: 'Date and time', accounts: 'Accounts and plans', tools: 'Tools', notifications: 'Alerts', data: 'Backups and exports', connection: 'Connection', privacy: 'Privacy and data' } as const;
