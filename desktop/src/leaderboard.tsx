@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Button } from './components/ui/button';
 import { Input } from './components/ui/input';
 import { Checkbox } from './components/ui/checkbox';
@@ -36,7 +36,7 @@ export const failure = (value: unknown) => typeof value === 'string' && Object.h
   ? issues[value as LeaderboardIssue] : 'Could not complete the leaderboard action.';
 
 /** The membership of this device. It opens with the Rank page, and the page reads the same status. */
-export function LeaderboardSettings({ busy, onView }: { busy: boolean; onView?: (view: LeaderboardView) => void }) {
+export function LeaderboardSettings({ busy, onView, join }: { busy: boolean; onView?: (view: LeaderboardView) => void; join?: RefObject<HTMLButtonElement | null> }) {
   const [view, setView] = useState<LeaderboardView | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +55,7 @@ export function LeaderboardSettings({ busy, onView }: { busy: boolean; onView?: 
   const returnFocus = useRef<LeaderboardKind | null>(null);
   const details = useRef<HTMLDetailsElement>(null);
   const summary = useRef<HTMLElement>(null);
-  const joinButton = useRef<HTMLButtonElement>(null);
+  const ownJoin = useRef<HTMLButtonElement>(null), joinButton = join ?? ownJoin;
   const uploadButton = useRef<HTMLButtonElement>(null);
   const code = useRef<HTMLInputElement>(null);
   const previewDialog = useRef<HTMLDialogElement>(null);
@@ -255,7 +255,7 @@ export function LeaderboardSettings({ busy, onView }: { busy: boolean; onView?: 
         if (active.current) void cancel(active.current);
       }
     }}>
-      <summary ref={summary} className="settings-summary" data-leaderboard-toggle><h2 id="leaderboard-heading">Self-reported leaderboard</h2></summary>
+      <summary ref={summary} className="settings-summary" data-leaderboard-toggle><h2 id="leaderboard-heading">Membership</h2></summary>
       {loading && <p role="status">Please wait…</p>}
       {view && !loading && <>
         {!view.busy && <>

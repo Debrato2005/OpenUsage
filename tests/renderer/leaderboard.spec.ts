@@ -73,9 +73,9 @@ test('the Rank page reads the own rank with its exact scope and changes no enrol
   await open(page, true, false, true);
   expect((await calls(page)).filter(call => call.command.includes('leaderboard'))).toEqual([]);
   await navigate(page, 'rank');
-  await expect(ownRank(page)).toHaveText('105');
-  await expect(page.getByRole('heading', { name: 'Self-reported leaderboard', exact: true }).first()).toBeVisible();
-  await page.getByRole('button', { name: 'Rank details', exact: true }).click();
+  await expect(ownRank(page)).toHaveText('#105');
+  await expect(page.getByRole('heading', { name: 'Self-reported leaderboard', exact: true })).toBeVisible();
+  await page.locator('[data-rank-stat="rank"] button').click();
   const dialog = page.locator('[data-detail-panel][open]');
   await expect(dialog).toContainText('9,007,199,254,740,991');
   await expect(dialog).toContainText('Estimated valueNot available');
@@ -87,65 +87,107 @@ test('the Rank page reads the own rank with its exact scope and changes no enrol
   expect((await new AxeBuilder({ page }).include('[data-workspace-view="rank"]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
 });
 
-test('the page contacts no service before the user joins, and it ranks the own days', async ({ page }) => {
+test('the page contacts no service before the user joins, and it shows what an upload has', async ({ page }) => {
   await page.setViewportSize({ width: 1538, height: 938 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(mockIpc, { theme: 'dark' });
   await page.goto('/');
   await page.locator('[data-workspace-nav="rank"]').click();
   await expect(page.locator('[data-rank="local"]')).toBeVisible();
-  const usage = await page.evaluate(() => (window as unknown as { __TAURI__: { core: { invoke: (command: string, args: unknown) => Promise<unknown> } } }).__TAURI__.core.invoke('load_local_usage', { days: 30, period: 'day' })) as { buckets: { startDate: string; tool: string; totalTokens: string }[] };
-  const days = new Map<string, bigint>();
-  for (const b of usage.buckets) if (BigInt(b.totalTokens) > 0n) days.set(b.startDate, (days.get(b.startDate) ?? 0n) + BigInt(b.totalTokens));
-  const order = [...days].sort((a, b) => a[1] > b[1] ? -1 : 1), last = [...days.keys()].sort().at(-1)!;
-  const rows = page.locator('[data-rank-day]');
-  await expect(rows).toHaveCount(order.length);
-  await expect(rows.first()).toHaveAttribute('data-rank-day', order[0]![0]);
-  await expect(rows.first()).toContainText(order[0]![1].toLocaleString('en-US'));
-  await expect(page.locator('[data-rank-day][data-you]')).toHaveAttribute('data-rank-day', last);
-  const place = order.findIndex(([date]) => date === last) + 1;
-  await expect(page.locator('[data-stage-label="rank"]')).toHaveAttribute('data-exact-value', String(place));
-  // One square for each day, and the squares of the large number.
-  expect(Number(await page.locator('[data-rank] [data-stage]').getAttribute('data-stage-squares'))).toBeGreaterThan(order.length);
-  await rows.first().getByRole('button').click();
-  await expect(page.locator('[data-detail-panel][open]')).toContainText(order[0]![1].toLocaleString('en-US'));
+  await expect(page.locator('[data-rank] .rank-big')).toContainText('Not joined');
+  await expect(page.locator('[data-rank-join]')).toBeEnabled();
+  const usage = await page.evaluate(() => (window as unknown as { __TAURI__: { core: { invoke: (command: string, args: unknown) => Promise<unknown> } } }).__TAURI__.core.invoke('load_local_usage', { days: 30, period: 'day' })) as { tools: { totalTokens: string }[] };
+  await page.locator('[data-rank-stat="tokens"] button').click();
+  await expect(page.locator('[data-detail-panel][open]')).toContainText(usage.tools.reduce((sum, t) => sum + BigInt(t.totalTokens), 0n).toLocaleString('en-US'));
   await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', { name: 'An upload has', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'It never has', exact: true })).toBeVisible();
+  expect(Number(await page.locator('[data-rank] [data-stage]').getAttribute('data-stage-squares'))).toBeGreaterThan(50);
   expect(await page.evaluate(() => [document.scrollingElement!.scrollHeight <= innerHeight, document.scrollingElement!.scrollWidth <= innerWidth])).toEqual([true, true]);
   expect((await page.evaluate(() => (window as unknown as { exploreCalls: Call[] }).exploreCalls)).filter(call => /leaderboard_rank|begin_leaderboard/.test(call.command))).toEqual([]);
   expect((await new AxeBuilder({ page }).include('[data-workspace-view="rank"]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
 });
 
 const row = (rank: number, totalTokens: string, estimatedValueMicros: string | null = null) => ({ rank: String(rank), login: `synthetic-${rank}`, totalTokens, estimatedValueMicros });
-test('the board lists the top rows, marks the own row and gives exact distances', async ({ page }) => {
-  await open(page, true, false, true);
+const setRank = (page: Page, value: Partial<Fixture>) => page.evaluate(value => { Object.assign((window as unknown as { leaderboardFixture: Fixture }).leaderboardFixture, value); }, value);
+const listed = (page: Page) => page.locator('[data-rank-board] [data-rank-row]');
+const detail = (page: Page) => page.locator('[data-detail-panel][open]');
+test('the list marks the own row, and each person opens exact values and the exact distance', async ({ page }) => {
   await page.setViewportSize({ width: 1538, height: 938 });
-  await page.evaluate(board => { const f = (window as unknown as { leaderboardFixture: Fixture }).leaderboardFixture; f.people = '3'; f.board = board; f.own = { rank: '2', login: 'synthetic-user', totalTokens: '9007199254740981', estimatedValueMicros: '1500000' }; }, [row(1, '9007199254740991', '2500000'), { ...row(2, '9007199254740981', '1500000'), login: 'synthetic-user' }, row(3, '5', null)]);
+  await open(page, true, false, true);
+  await setRank(page, { people: '3', own: { rank: '2', login: 'synthetic-user', totalTokens: '9007199254740981', estimatedValueMicros: '1500000' }, board: [row(1, '9007199254740991', '2500000'), { ...row(2, '9007199254740981', '1500000'), login: 'synthetic-user' }, row(3, '5', null)] });
   await navigate(page, 'rank');
-  const board = page.locator('[data-rank-board] tbody tr');
-  await expect(board).toHaveText(['1@synthetic-19,007,199,254,740,991$2.500000+10', '2@synthetic-user9,007,199,254,740,981$1.500000You', '3@synthetic-35Not available−9,007,199,254,740,976']);
-  await expect(page.locator('[data-rank-board] tr[data-you]')).toHaveCount(1);
-  await expect(page.locator('[data-own-rank]')).toContainText('To rank 110');
-  await expect(page.locator('[data-stage-label="rank"]')).toHaveAttribute('data-exact-value', '2');
+  await expect(listed(page)).toHaveCount(3);
+  await expect(page.locator('[data-rank-board] [data-you]')).toHaveAttribute('data-rank-row', '2');
+  await expect(page.locator('[data-rank-stat="pass"]')).toContainText('To pass synthetic-1');
+  await page.locator('[data-rank-stat="pass"] button').click();
+  await expect(detail(page)).toContainText('Exact distance10');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-rank-stat="lead"] button').click();
+  await expect(detail(page)).toContainText('Exact distance9,007,199,254,740,976');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-rank-stat="share"]')).toContainText('50.0%');
+  await listed(page).first().getByRole('button').click();
+  await expect(detail(page)).toContainText('From you10');
+  await page.keyboard.press('Escape');
+  // One square for each person, and the own one has a label.
+  await expect(page.locator('[data-rank] [data-stage="field"]')).toHaveAttribute('data-stage-squares', '3');
+  await expect(page.locator('[data-stage-label="you"]')).toBeVisible();
   await choose(page, 'Rank by', 'Estimated value').click();
-  await expect(board.first()).toContainText('+$1.000000');
-  // A row without an estimate gives no distance.
-  await expect(board.nth(2)).toHaveText('3@synthetic-35Not availableNot available');
+  await expect(page.locator('[data-rank-stat="pass"] button')).toContainText('$1');
+  await listed(page).nth(2).getByRole('button').click();
+  // A row without an estimate gives no distance, and it has no square by value.
+  await expect(detail(page)).toContainText('From youNot available');
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect.poll(() => rankCalls(page)).toHaveLength(3);
 });
 
+test('the board draws a row of squares for each person and keeps the own row', async ({ page }) => {
+  await page.setViewportSize({ width: 1538, height: 938 });
+  await open(page, true, false, true);
+  await setRank(page, { people: '100', own: { ...row(40, '6000'), login: 'synthetic-user' }, board: Array.from({ length: 100 }, (_, i) => i === 39 ? { ...row(40, '6000'), login: 'synthetic-user' } : row(i + 1, String(10000 - i * 100))) });
+  await navigate(page, 'rank');
+  await page.locator('[data-rank]').getByRole('group', { name: 'View', exact: true }).getByRole('button', { name: 'Board', exact: true }).click();
+  await expect(page.locator('[data-rank-tab="board"]')).toBeVisible();
+  const names = page.locator('[data-rank] [data-stage-label^="n"]');
+  await expect(names.first()).toHaveAttribute('data-stage-label', 'n1');
+  await expect(page.locator('[data-stage-label="n40"]')).toBeVisible();
+  // The longest row is the first one. One square is a round number of tokens.
+  expect(Number(await page.locator('[data-rank] [data-stage]').getAttribute('data-stage-squares'))).toBeGreaterThan(200);
+  // The exact distance to the next rank, the top 10, the top 5 and the first place.
+  await expect(page.locator('[data-rank-target]')).toHaveCount(4);
+  await page.locator('[data-rank-target="1"]').click();
+  await expect(detail(page)).toContainText('From you4,000');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-stage-label="n1"]').click();
+  await expect(detail(page)).toContainText('synthetic-1');
+});
+
+test('people that the service does not publish stand in one block, and nothing invents their value', async ({ page }) => {
+  await page.setViewportSize({ width: 1538, height: 938 });
+  await open(page, true, false, true);
+  await setRank(page, { people: '412', own: { ...row(40, '6000'), login: 'synthetic-user' }, board: Array.from({ length: 100 }, (_, i) => i === 39 ? { ...row(40, '6000'), login: 'synthetic-user' } : row(i + 1, String(10000 - i * 100))) });
+  await navigate(page, 'rank');
+  await expect(page.locator('[data-rank] [data-stage="field"]')).toHaveAttribute('data-stage-squares', '412');
+  await expect(page.locator('[data-stage-label="rest"]')).toHaveText('312 not published');
+  await setRank(page, { people: '12000' });
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(page.locator('[data-stage-label="rest"]')).toHaveText('11,900 not published, 20 in a square');
+});
+
 test('a rank below the board stays visible, and a board that fails does not hide it', async ({ page }) => {
   await open(page, true, false, true);
-  await page.evaluate(board => { (window as unknown as { leaderboardFixture: Fixture }).leaderboardFixture.board = board; }, Array.from({ length: 100 }, (_, i) => row(i + 1, String(9007199254740991))));
+  await setRank(page, { board: Array.from({ length: 100 }, (_, i) => row(i + 1, String(9007199254740991))) });
   await navigate(page, 'rank');
-  await expect(page.locator('[data-rank-board] tbody tr')).toHaveCount(101);
+  await expect(listed(page)).toHaveCount(101);
   await expect(page.locator('[data-rank-row="105"]')).toHaveAttribute('data-you', 'true');
   // The row above the own row is not on the board, so the distance is unknown.
-  await expect(page.locator('[data-own-rank]')).toContainText('To rank 104Not available');
-  await page.evaluate(() => { (window as unknown as { leaderboardFixture: Fixture }).leaderboardFixture.board = null; });
+  await expect(page.locator('[data-rank-stat="pass"]')).toContainText('Not available');
+  await setRank(page, { board: null });
   await choose(page, 'Period', '7 days').click();
   await expect(page.getByText('Board not available', { exact: true })).toBeVisible();
-  await expect(ownRank(page)).toHaveText('105');
+  await expect(ownRank(page)).toHaveText('#105');
 });
 
 test('rank selection serializes requests and discards the old scope before the next reply', async ({ page }) => {
@@ -157,21 +199,20 @@ test('rank selection serializes requests and discards the old scope before the n
   expect(await rankCalls(page)).toHaveLength(1);
   await releaseRank(page, 0);
   await expect.poll(() => page.evaluate(() => (window as unknown as { leaderboardFixture: Fixture }).leaderboardFixture.rankReplies.length)).toBe(2);
-  await expect(ownRank(page)).toHaveCount(0);
-  await expect(page.locator('[data-own-rank]')).toContainText('Loading…');
+  await expect(ownRank(page)).toHaveText('Loading…');
   await releaseRank(page, 1);
-  await expect(ownRank(page)).toHaveText('105');
+  await expect(ownRank(page)).toHaveText('#105');
   expect(await rankCalls(page)).toEqual([{ period: '30d', metric: 'tokens', board: true }, { period: '7d', metric: 'tokens', board: true }]);
 });
 
 test('the rank controls work with the keyboard alone', async ({ page }) => {
   await open(page, true, false, true);
   await navigate(page, 'rank');
-  await expect(ownRank(page)).toHaveText('105');
+  await expect(ownRank(page)).toHaveText('#105');
   await choose(page, 'Rank by', 'Estimated value').focus();
   await page.keyboard.press('Enter');
   await expect(choose(page, 'Rank by', 'Estimated value')).toHaveAttribute('aria-pressed', 'true');
-  await expect(ownRank(page)).toHaveText('105');
+  await expect(ownRank(page)).toHaveText('#105');
   expect(await rankCalls(page)).toEqual([{ period: '30d', metric: 'tokens', board: true }, { period: '30d', metric: 'value', board: true }]);
 });
 
@@ -188,7 +229,7 @@ test('an immediate return to the page waits for the active read', async ({ page 
   await releaseRank(page, 0);
   await expect.poll(() => page.evaluate(() => (window as unknown as { leaderboardFixture: Fixture }).leaderboardFixture.rankReplies.length)).toBe(2);
   await releaseRank(page, 1);
-  await expect(ownRank(page)).toHaveText('105');
+  await expect(ownRank(page)).toHaveText('#105');
   await expect(page.locator('[data-rank]').getByRole('alert')).toHaveCount(0);
 });
 
@@ -197,7 +238,7 @@ test('a failed rank read gives its reason and no zero', async ({ page }) => {
   await page.evaluate(() => { (window as unknown as { leaderboardFixture: Fixture }).leaderboardFixture.rankError = 'remote_unavailable'; });
   await navigate(page, 'rank');
   await expect(page.locator('.rank-stage').getByRole('alert')).toHaveText('The service did not confirm this request.');
-  await expect(page.locator('[data-own-rank]')).toContainText('RankNot available');
+  await expect(ownRank(page)).toHaveText('Not available');
 });
 
 test('leaderboard status stays local and unavailable configuration never means absent enrollment', async ({ page }) => {

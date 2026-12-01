@@ -234,19 +234,21 @@ try {
   const mutations = () => requests.filter(path => ['/v1/join', '/v1/sync', '/v1/leave', '/v1/leave/github'].includes(path)).length;
   const writesBeforeRank = mutations();
   await driver.navigate('rank');
-  await waitFor(() => driver.execute('return document.querySelector("[data-own-rank-value]")?.textContent==="105";'), 'native own rank beyond 100');
-  assert.equal(await driver.execute('return document.querySelector("[data-own-rank]").textContent.includes("9,007,199,254,740,991");'), true);
+  await waitFor(() => driver.execute('return document.querySelector("[data-own-rank-value]")?.textContent==="#105";'), 'native own rank beyond 100');
+  await driver.click('[data-rank-stat=rank] button');
+  await waitFor(() => driver.execute('return document.querySelector("[data-detail-panel][open]")?.textContent.includes("9,007,199,254,740,991");'), 'exact own rank details');
+  await driver.closeDetail();
   assert.deepEqual(await driver.execute('return [...document.querySelectorAll("[data-rank-row]")].map(node=>[node.dataset.rankRow,node.hasAttribute("data-you")]);'), [['1', false], ['2', false], ['105', true]]);
   const choosePeriod = name => driver.execute('[...document.querySelectorAll("[data-rank] [role=group][aria-label=Period] button")].find(node=>node.textContent.trim()===arguments[0]).click();return true;', [name]);
   await choosePeriod('7 days');
-  await waitFor(() => driver.execute('return document.querySelector("[data-rank] [role=group][aria-label=Period] [aria-pressed=true]")?.textContent.trim()==="7 days"&&document.querySelector("[data-own-rank-value]")?.textContent==="105";'), 'native selected rank scope');
+  await waitFor(() => driver.execute('return document.querySelector("[data-rank] [role=group][aria-label=Period] [aria-pressed=true]")?.textContent.trim()==="7 days"&&document.querySelector("[data-own-rank-value]")?.textContent==="#105";'), 'native selected rank scope');
   await driver.screenshot(join(output, 'own-rank.png')); evidence.screenshots.push('own-rank.png');
   hold = rankPath; await choosePeriod('30 days'); await waitFor(() => Boolean(held), 'rank held before rapid return');
   await driver.navigate('overview'); await driver.navigate('rank');
   await rejected('load_leaderboard_rank', { period: 'all', metric: 'value' }, 'busy');
   assert.equal(await driver.execute('return document.querySelector("[data-rank]")?.getAttribute("aria-busy");'), 'true');
   releaseHeld();
-  await waitFor(() => driver.execute('return document.querySelector("[data-own-rank-value]")?.textContent==="105";'), 'the native page waits for the existing reader');
+  await waitFor(() => driver.execute('return document.querySelector("[data-own-rank-value]")?.textContent==="#105";'), 'the native page waits for the existing reader');
   assert.equal(await driver.execute('return Boolean(document.querySelector(".rank-stage [role=alert]"));'), false);
   await driver.navigate('settings');
   for (const period of ['7d', '30d', 'all']) for (const metric of ['tokens', 'value']) {

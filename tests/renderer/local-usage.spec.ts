@@ -83,7 +83,7 @@ test('rank failure preserves available capacity and local value on Overview', as
     };
   });
   await navigate(page, 'rank');
-  await expect(page.locator('[data-own-rank]')).toContainText('RankNot available');
+  await expect(page.locator('[data-own-rank-value]')).toHaveText('Not available');
   await expect(page.locator('.rank-stage').getByRole('alert')).toContainText('The service did not confirm this request.');
   await openOverview(page);
   await expect(localValue).toBeVisible();

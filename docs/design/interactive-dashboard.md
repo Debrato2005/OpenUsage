@@ -96,9 +96,19 @@ A sum that Overview already shows is not on Usage. The report charts, the compar
 
 The owner asked for a more appealing leaderboard and left its place to the design. Rank is a page of its own in the rail. The Rank button and its dialog left the Overview, and the membership left Settings, so the leaderboard has one home.
 
-**Before joining,** the page contacts no service (OU-BOARD-001). It ranks the own days: one square for each day, the largest first, in the colour of the tool with the most tokens. The large number is the rank of the last saved day, and that day is the bright square. A list gives each day with its tools and its exact distance. The side panel holds the join control and what an upload contains (OU-BOARD-003, OU-BOARD-004).
+The owner rejected the first build on December 1, 2026, because it ranked the own days before joining. The page now follows the Rank page of the prototype of November 30.
 
-**After joining,** each square is one person in rank order. With more than about 600 people, one square stands for several people, and the caption gives the number. The large number is the own rank. The board lists the public top 100 and adds the own row when it is below. The side panel gives the exact distance to the next rank. The page says Self-reported (OU-BOARD-007).
+| Part | Content |
+|---|---|
+| Field | Everyone, one square for each person, at their value on a log axis. The people ahead are bright, and the own square has the colour of the tool with the most tokens on this device. |
+| Board | A row of squares for each person: the top, and the people around the own rank. The side gives the exact distance to the next rank, the top 10, the top 5 and the first place. |
+| Ranked list | The published top 100 and the own row. A person opens exact values and the exact distance. |
+| Eight numbers | Rank, people, the share of people behind, the distance to the next person, the lead on the person behind, tokens, estimated value and the snapshot time |
+| Membership | Join, reconnect, upload, leave and clear |
+
+The service publishes 100 people. The others stand in one block without a value, and the label gives their number. With more than about 1,000 of them, one square stands for several people.
+
+**Before joining,** the page contacts no service (OU-BOARD-001). It shows the tokens of this device as squares, the own records, the join control, and what an upload has and never has (OU-BOARD-003, OU-BOARD-004). It shows no stand-in for the board. The owner decides if the app can read the public board before joining.
 
 `load_leaderboard_rank` takes an optional `board` flag. Rust then reads the public standings without a token, refuses rows with a gap or an unsafe value, and gives no board when they fail. A board that fails does not hide the own rank.
 
