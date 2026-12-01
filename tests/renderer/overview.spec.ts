@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import type { ProfileRecord, ProfileRemovalPreview, SavedProfileActivity, SavedProfileQuota, SavedProfileHeatmap, ReadingEvidenceTarget, ProfileReadingEvidence } from '../../desktop/src/contracts';
-import { closeDetail, navigate, openOptions, openReadingDetails, openReadings, selectedCard, openActivity, openCards, openScene } from './navigation';
+import { closeDetail, navigate, openOptions, openReadingDetails, openReadings, selectedCard, openActivity, openCards, openPane, openScene } from './navigation';
 
 // Synthetic renderer fixtures. Native provider processes and encrypted storage are separate acceptance checks.
 const first = '11111111-1111-4111-8111-111111111111';
@@ -499,7 +499,7 @@ test('renderer Overview remains accessible in both themes at 360 pixels and enla
   await choose(page, 'Large fixture');
   await page.setViewportSize({ width: 360, height: 800 });
   for (const theme of ['light', 'dark']) {
-    await navigate(page, 'settings');
+    await navigate(page, 'settings', 'general');
     await page.getByRole('combobox', { name: 'Appearance', exact: true }).click();
     await page.getByRole('option', { name: theme === 'light' ? 'Light' : 'Dark', exact: true }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
@@ -834,10 +834,10 @@ test('View usage returns to its account after choosing another account in Usage'
 });
 
 
-test('the sidebar keeps all three pages reachable, and narrow windows switch to a top bar', async ({ page }) => {
+test('the sidebar keeps all four pages reachable, and narrow windows switch to a top bar', async ({ page }) => {
   await open(page);
   const navigation = page.getByRole('navigation', { name: 'Main', exact: true });
-  await expect(navigation.getByRole('link')).toHaveText(['Overview', 'Usage', 'Settings']);
+  await expect(navigation.getByRole('link')).toHaveText(['Overview', 'Usage', 'Rank', 'Settings']);
   for (const width of [1440, 1024, 768, 360]) {
     await page.setViewportSize({ width, height: 900 });
     const layout = await page.evaluate(() => {
@@ -852,7 +852,7 @@ test('the sidebar keeps all three pages reachable, and narrow windows switch to 
       // Wide windows: the sidebar sits beside the page, with one link per row.
       expect(layout.mainLeft).toBeGreaterThanOrEqual(layout.headerRight);
       expect(layout.mainLeft + layout.mainWidth).toBeLessThanOrEqual(layout.viewport + 1);
-      expect(new Set(layout.navTops).size).toBe(3);
+      expect(new Set(layout.navTops).size).toBe(4);
     } else {
       expect(layout.mainTop).toBeGreaterThanOrEqual(layout.headerBottom);
       expect(layout.mainLeft).toBe(0);
@@ -865,6 +865,7 @@ test('the sidebar keeps all three pages reachable, and narrow windows switch to 
     await page.keyboard.press('Enter');
     await expect(page.locator('[data-workspace-view="settings"]')).toBeVisible();
     await expect(navigation.getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page');
+    await openPane(page, 'privacy');
     const privacy = page.getByRole('button', { name: 'Privacy details', exact: true });
     await expect(privacy).toBeVisible();
     await privacy.click();
@@ -876,7 +877,7 @@ test('the sidebar keeps all three pages reachable, and narrow windows switch to 
     await navigation.getByRole('link', { name: 'Overview', exact: true }).click();
     await expect(dashboard(page)).toBeVisible();
     // Close the remembered disclosure on the next Settings visit.
-    await navigate(page, 'settings');
+    await navigate(page, 'settings', 'privacy');
     await page.getByRole('button', { name: 'Privacy details', exact: true }).click();
     await navigate(page, 'overview');
   }
@@ -886,7 +887,7 @@ test('the sidebar keeps all three pages reachable, and narrow windows switch to 
 test('saved India time zone updates timestamps without moving activity dates', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-10-20T00:00:00Z') });
   await open(page, { chart: true });
-  await navigate(page, 'settings');
+  await navigate(page, 'settings', 'time');
   await page.getByRole('combobox', { name: 'Time zone', exact: true }).click();
   await page.getByRole('option', { name: 'India · Kolkata (UTC+05:30)', exact: true }).click();
   await navigate(page, 'overview');
@@ -899,14 +900,14 @@ test('saved India time zone updates timestamps without moving activity dates', a
   await openActivity(page);
   await expect(page.locator('[data-heatmap-cell]')).toHaveCount(counts.length);
   expect(await page.locator('[data-heatmap-cell]').evaluateAll(nodes => nodes.map(n => [n.getAttribute('data-start-date'), n.getAttribute('data-exact-value')]))).toEqual(counts);
-  await navigate(page, 'settings');
+  await navigate(page, 'settings', 'time');
   await page.getByRole('combobox', { name: 'Time zone', exact: true }).click();
   await page.getByRole('option', { name: 'New York', exact: true }).click();
   await navigate(page, 'overview');
   await choose(page, 'Zero fixture');
   await expect((await openReadingDetails(page)).locator('time').first()).toContainText('8:00');
   await closeDetail(page);
-  await navigate(page, 'settings');
+  await navigate(page, 'settings', 'time');
   await page.getByRole('button', { name: 'Use system time', exact: true }).click();
   await expect.poll(() => page.evaluate(() => localStorage.getItem('fixture-zone'))).toBe(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone));
 

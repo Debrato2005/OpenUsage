@@ -32,9 +32,9 @@ async function open(page: Page, approved = true, monitoring: ProfileMonitoringSt
       throw new Error(`Unexpected synthetic command ${command}`);
     } } };
   }, { initial, approvalId, monitoring });
-  await page.goto('/'); await navigate(page, 'settings');
+  await page.goto('/'); await navigate(page, 'settings', 'connection');
   if (approved) {
-    await page.getByRole('heading', { name: 'Codex connection', exact: true }).click(); await page.locator('[data-provider-manual]').click();
+    await page.locator('[data-provider-manual]').click();
     await page.getByLabel('Codex executable', { exact: true }).fill('/synthetic/reviewed-codex');
     await page.getByRole('button', { name: 'Inspect executable', exact: true }).click();
     await page.getByLabel('Allow Codex to sign in and read usage.').check(); await page.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -115,8 +115,8 @@ test('failures show safe recovery text and a fresh confirmation is required afte
 
 test('missing approval and in-flight provider work prevent sign-out', async ({ page }) => {
   await open(page, false); await expect(trigger(page)).toHaveCount(0);
-  await navigate(page, 'settings');
-  await page.getByRole('heading', { name: 'Codex connection', exact: true }).click(); await page.locator('[data-provider-manual]').click();
+  await navigate(page, 'settings', 'connection');
+  await page.locator('[data-provider-manual]').click();
   await page.getByLabel('Codex executable', { exact: true }).fill('/synthetic/reviewed-codex'); await page.getByRole('button', { name: 'Inspect executable', exact: true }).click();
   await page.getByLabel('Allow Codex to sign in and read usage.').check(); await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await navigate(page, 'accounts'); await openOptions(page, ids[0]!);
@@ -139,7 +139,7 @@ test('a late old-account reply cannot alter a new pending account or release its
 test('confirmation is keyboard accessible and readable at narrow sizes in both themes', async ({ page }) => {
   await open(page); await page.setViewportSize({ width: 360, height: 800 });
   for (const theme of ['light', 'dark']) {
-    await navigate(page, 'settings'); await page.getByRole('combobox', { name: 'Appearance', exact: true }).click(); await page.getByRole('option', { name: theme === 'light' ? 'Light' : 'Dark', exact: true }).click();
+    await navigate(page, 'settings', 'general'); await page.getByRole('combobox', { name: 'Appearance', exact: true }).click(); await page.getByRole('option', { name: theme === 'light' ? 'Light' : 'Dark', exact: true }).click();
     await navigate(page, 'accounts'); await openOptions(page, ids[0]!);
     for (const scale of [1, 2]) {
       await page.evaluate(scale => { for (const node of document.querySelectorAll<HTMLElement>('body *')) { const base = node.dataset.signoutTestSize ?? getComputedStyle(node).fontSize; node.dataset.signoutTestSize = base; node.style.fontSize = `${parseFloat(base) * scale}px`; } }, scale);

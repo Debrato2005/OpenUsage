@@ -8,7 +8,7 @@ import { Field, FieldLabel } from './components/ui/field';
 import { Select, SelectTrigger, SelectValue, SelectPopup, SelectItem } from './components/ui/select';
 import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { DesktopUnavailable, invoke, type BackupReceipt, type Bootstrap, type Theme, type ProviderExecutableApproval, type ProfileRecord } from './contracts';
+import { DesktopUnavailable, invoke, type BackupReceipt, type Bootstrap, type Theme, type NotificationPreferences, type ProviderExecutableApproval, type ProfileRecord } from './contracts';
 import { LocalLogConsentDialog, LocalLogSettings, orderedTools, useLocalLogs } from './local-logs';
 import { ProfileManager } from './profiles';
 import { BackupInspection } from './backup-inspection';
@@ -26,7 +26,7 @@ import type { AccountAction, AccountActionRequest } from './account-actions';
 import { Usage } from './usage';
 import { useMonitoring } from './monitoring';
 import { providerFailure } from './provider-errors';
-import { SettingsNav, settingsSections } from './settings-nav';
+import { SettingsBoard, SettingsPane, type SettingsPaneId, accounts as accountsTile, connection as connectionTile, data as dataTile, general as generalTile, notifications as notificationsTile, privacy as privacyTile, tools as toolsTile } from './settings/board';
 import { CloseIcon } from './icons';
 import './styles.css';
 import './workspace-layout.css';
@@ -45,6 +45,8 @@ function App() {
   const [scaleError, setScaleError] = useState(false);
   useEffect(() => { let current = true; void invoke('get_display_scale').then(value => { if (current) setDisplayScale(value.percent); }).catch(() => {}); return () => { current = false; }; }, []);
   const [view, setView] = useState<WorkspaceView>('overview');
+  const [settingsPane, setSettingsPane] = useState<SettingsPaneId | null>(null);
+  const [alertPreferences, setAlertPreferences] = useState<NotificationPreferences | null>(null);
   const [accountPanelOpen, setAccountPanelOpen] = useState(false);
   const [accountPanelProfile, setAccountPanelProfile] = useState<string | null>(null);
   const [usageProfile, setUsageProfile] = useState<string | null>(null);
@@ -306,10 +308,14 @@ function App() {
   const scaleControl = <div className="display-scale-control"><label htmlFor="display-scale">Display scale</label><Select modal={false} value={displayScale} disabled={scaleBusy} items={Object.fromEntries([90, 100, 110, 125, 150, 175, 200].map(value => [value, `${value}%`]))} onValueChange={value => { if (value !== null) void changeScale(value); }}><SelectTrigger id="display-scale" aria-label="Display scale"><SelectValue /></SelectTrigger><SelectPopup alignItemWithTrigger={false}>{[90, 100, 110, 125, 150, 175, 200].map(value => <SelectItem key={value} value={value}>{value}%</SelectItem>)}</SelectPopup></Select></div>;
   const monitoringQuiet = !monitoring.unavailable && (!monitoring.status || monitoring.status.state === 'running');
   const overviewNotices = <>
-    {ready && view === 'overview' && connectionError && !accountPanelOpen && <div className="account-refresh-feedback" role="alert" data-overview-connection-error><p>{connectionError}</p><Button variant="outline" onClick={() => navigate('settings')}>Connection details</Button><Button variant="ghost" onClick={() => setConnectionError(null)}>Dismiss</Button></div>}
+    {ready && view === 'overview' && connectionError && !accountPanelOpen && <div className="account-refresh-feedback" role="alert" data-overview-connection-error><p>{connectionError}</p><Button variant="outline" onClick={() => { setSettingsPane('connection'); navigate('settings'); }}>Connection details</Button><Button variant="ghost" onClick={() => setConnectionError(null)}>Dismiss</Button></div>}
     {ready && view === 'overview' && accountMessage && <div className="account-refresh-feedback" role={accountMessage.outcome === 'failed' ? 'alert' : 'status'} data-account-refresh-message><p>{profiles.find(profile => profile.id === accountMessage.profileId)?.label ?? 'Account'}: {accountMessage.outcome === 'saved' ? 'Readings updated.' : 'Could not finish refreshing. Saved readings are still available.'}</p>{accountMessage.outcome === 'failed' && <Button variant="outline" onClick={() => requestAccountAction({ kind: 'manage', profileId: accountMessage.profileId })}>View account details</Button>}<Button variant="ghost" aria-label="Dismiss account update" onClick={() => setAccountMessage(null)}>Dismiss</Button></div>}
   </>;
   const titles = { overview: 'Overview', usage: 'Usage', rank: 'Rank', settings: 'Settings' };
+  const settingsStates = {
+    general: generalTile(theme, displayScale), accounts: accountsTile(profiles), tools: toolsTile(readyLogs ? readyLogs.tools.filter(t => t.granted).map(t => t.tool) : null), notifications: notificationsTile(alertPreferences),
+    data: dataTile(backupReceipt !== null), connection: connectionTile(providerApproval !== null), privacy: privacyTile(data?.keyProtection ?? 'unavailable'),
+  };
   const privacyControls = <>
     <Button variant="ghost" className={`row-disclosure ${ready ? 'settings-privacy' : 'onboarding-privacy'}`} onClick={() => setPrivacy(!privacy)} aria-expanded={privacy} aria-controls="privacy-details">Privacy details</Button>
     {privacy && <section className="privacy-details" id="privacy-details" aria-labelledby="privacy-heading"><h2 id="privacy-heading">Privacy and local storage</h2><p>OpenUsage has no hosted account or telemetry. Account connections require your approval. Provider credentials stay with Codex.</p><p>Encrypted storage protects application records. It does not encrypt provider credential files or operating-system swap.</p><p>Codex handles approved sign-in requests, connection checks, and readings. Monitoring runs only while OpenUsage is open and your workspace is unlocked.</p><p>OpenUsage reads token counts from the local logs of the tools you choose and never saves prompts, responses, or code. Its bundled ccusage reader runs with your user rights and is not sandboxed.</p></section>}
@@ -347,36 +353,25 @@ function App() {
         {ready && <dialog ref={accountPanel} data-account-panel aria-modal="true" data-workspace-view="accounts" hidden={!accountPanelOpen} aria-labelledby="account-panel-heading" onCancel={event => { event.preventDefault(); setAccountPanelOpen(false); }} onClose={() => setAccountPanelOpen(false)}>
           <div className="account-panel-heading"><h2 id="account-panel-heading">{profiles.find(profile => profile.id === accountPanelProfile)?.label ?? 'Manage accounts'}</h2><Button data-account-panel-close variant="ghost" className="icon-button" aria-label="Close account details" title="Close" onClick={() => setAccountPanelOpen(false)}><CloseIcon /></Button></div>
           {connectionPreparing && <p role="status">Preparing OpenAI sign-in…</p>}
-          {connectionError && <div role="alert"><p>{connectionError}</p><Button type="button" variant="outline" disabled={busy} onClick={() => setConnectionRequest(value => value + 1)}>Retry connection</Button><Button type="button" variant="ghost" onClick={() => navigate('settings')}>Connection details</Button></div>}
+          {connectionError && <div role="alert"><p>{connectionError}</p><Button type="button" variant="outline" disabled={busy} onClick={() => setConnectionRequest(value => value + 1)}>Retry connection</Button><Button type="button" variant="ghost" onClick={() => { setSettingsPane('connection'); navigate('settings'); }}>Connection details</Button></div>}
           <ProfileManager key={profileRevision} embedded selectedProfileId={accountPanelProfile} onSelectProfile={setAccountPanelProfile} onAccountOperation={reportAccountOperation} onRefreshState={refreshState} busy={busy} setBusy={setBusy} onCount={updateProfileCount} requestedAction={accountAction} onActionHandled={handledAccountAction} providerApproval={providerApproval} onProfilesChange={updateProfiles} onReadingsChanged={readingsChanged} monitoring={monitoring.status} monitoringUnavailable={monitoring.unavailable} onMonitoringAction={monitoring.action} onConnectAccount={() => setConnectionRequest(value => value + 1)} />
         </dialog>}
         {ready && <section data-workspace-view="usage" hidden={view !== 'usage'} inert={view !== 'usage'} aria-label="Saved usage"><Usage requestedProfileId={usageProfile} requestedDevice={usageDevice} active={view === 'usage'} profiles={profiles} revision={readingRevision} onAccounts={() => { setAccountPanelProfile(null); setAccountPanelOpen(true); }} /></section>}
         {ready && <section data-workspace-view="rank" hidden={view !== 'rank'} inert={view !== 'rank'} aria-label="Rank">{view === 'rank' && <Rank busy={busy} />}</section>}
         <section data-workspace-view="settings" hidden={!ready || view !== 'settings'} inert={!ready || view !== 'settings'} aria-label="Workspace settings">
-        {ready && <div className="settings-layout">
-          <SettingsNav />
-          <div className="settings-groups">
-            <section id={settingsSections.general.id} className="settings-group" tabIndex={-1} aria-labelledby="settings-general-title">
-              <h2 id="settings-general-title" className="settings-group-title">{settingsSections.general.title}</h2>
-              <div className="settings-card"><TimeSettings />{appearance}{scaleControl}</div>
-            </section>
-            <section id={settingsSections.accounts.id} className="settings-group" tabIndex={-1} aria-labelledby="settings-accounts-title">
-              <h2 id="settings-accounts-title" className="settings-group-title">{settingsSections.accounts.title}</h2>
-              <div className="settings-card">
+        {ready && <SettingsBoard open={settingsPane} onOpen={setSettingsPane} active={view === 'settings'} states={settingsStates}>
+            <SettingsPane id="general" open={settingsPane}>{appearance}{scaleControl}</SettingsPane>
+            <SettingsPane id="time" open={settingsPane}><TimeSettings /></SettingsPane>
+            <SettingsPane id="accounts" open={settingsPane}>
                 <section className="account-settings"><h2>Accounts</h2><Button data-account-manager-open variant="outline" onClick={() => { setAccountPanelProfile(null); setAccountPanelOpen(true); }}>Manage accounts</Button></section>
                 {view === 'settings' && <Subscriptions profiles={profiles} revision={String(profileRevision)} busy={busy} setBusy={setBusy} />}
-              </div>
-            </section>
-            <section id={settingsSections.notifications.id} className="settings-group" tabIndex={-1} aria-labelledby="settings-notifications-title">
-              <h2 id="settings-notifications-title" className="settings-group-title">{settingsSections.notifications.title}</h2>
-              <div className="settings-card">
-                {view === 'settings' && <ResetNotifications profiles={profiles} revision={String(profileRevision)} busy={busy} setBusy={setBusy} />}
+            </SettingsPane>
+            <SettingsPane id="tools" open={settingsPane}>{view === 'settings' && <LocalLogSettings busy={busy} setBusy={setBusy} onSaved={setReadyLogs} />}</SettingsPane>
+            <SettingsPane id="notifications" open={settingsPane}>
+                {view === 'settings' && <ResetNotifications onLoaded={setAlertPreferences} profiles={profiles} revision={String(profileRevision)} busy={busy} setBusy={setBusy} />}
                 <AlertHistory revision={`${profileRevision}:${readingRevision}`} onViewUsage={profileId => requestAccountAction({ kind: 'usage', profileId })} onViewAccount={profileId => requestAccountAction({ kind: 'manage', profileId })} />
-              </div>
-            </section>
-            <section id={settingsSections.data.id} className="settings-group" tabIndex={-1} aria-labelledby="settings-data-title">
-              <h2 id="settings-data-title" className="settings-group-title">{settingsSections.data.title}</h2>
-              <div className="settings-card">
+            </SettingsPane>
+            <SettingsPane id="data" open={settingsPane}>
                 <section className="backup-panel" aria-labelledby="backup-heading">
                   <div className="section-heading"><h2 id="backup-heading">Encrypted backups</h2><div className="backup-actions"><Button ref={backupToggle} variant="outline" className="secondary-button" disabled={busy} onClick={() => toggleBackup('create')} aria-expanded={backupOpen} aria-controls="backup-form">{backupOpen ? 'Hide backup form' : 'Create a backup'}</Button><Button variant="outline" className="secondary-button" disabled={busy} onClick={() => toggleBackup('inspect')} aria-expanded={backupAction === 'inspect'} aria-controls="backup-inspection">{backupAction === 'inspect' ? 'Hide backup inspection' : 'Inspect a backup'}</Button><Button variant="outline" className="secondary-button" disabled={busy} onClick={() => toggleBackup('recover')} aria-expanded={backupAction === 'recover'} aria-controls="checkpoint-recovery">{backupAction === 'recover' ? 'Hide saved copies' : 'Undo a restore'}</Button></div></div>
                   {backupOpen && <form id="backup-form" className="unlock-form backup-form" onSubmit={event => { event.preventDefault(); void saveBackup(); }}>
@@ -394,22 +389,13 @@ function App() {
                 </section>
                 <DataExport key={profileRevision} profiles={profiles} busy={busy} setBusy={setBusy} />
                 {view === 'settings' && <ApplicationExport busy={busy} setBusy={setBusy} />}
-              </div>
-            </section>
-            <section id={settingsSections.connection.id} className="settings-group" tabIndex={-1} aria-labelledby="settings-connection-title">
-              <h2 id="settings-connection-title" className="sr-only">{settingsSections.connection.title}</h2>
-              <div className="settings-card"><ProviderSettings busy={busy} setBusy={setBusy} approval={providerApproval} onApproved={setProviderApproval} /></div>
-            </section>
-            <section id={settingsSections.privacy.id} className="settings-group" tabIndex={-1} aria-labelledby="settings-privacy-title">
-              <h2 id="settings-privacy-title" className="settings-group-title">{settingsSections.privacy.title}</h2>
-              <div className="settings-card">
+            </SettingsPane>
+            <SettingsPane id="connection" open={settingsPane}><ProviderSettings busy={busy} setBusy={setBusy} approval={providerApproval} onApproved={setProviderApproval} /></SettingsPane>
+            <SettingsPane id="privacy" open={settingsPane}>
                 {view === 'settings' && <div className="settings-privacy-row">{privacyControls}</div>}
-                {view === 'settings' && <LocalLogSettings busy={busy} setBusy={setBusy} onSaved={setReadyLogs} />}
                 {view === 'settings' && <LocalDataDeletion key="ready" busy={busy} setBusy={setBusy} onChanged={applyLocalDataState} />}
-              </div>
-            </section>
-          </div>
-        </div>}
+            </SettingsPane>
+        </SettingsBoard>}
         </section>
       </main>
     </div>

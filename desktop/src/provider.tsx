@@ -126,8 +126,9 @@ export function ProviderSettings({ busy, setBusy, approval, onApproved }: Settin
   </>;
 
   return <section className="provider-panel" aria-labelledby="provider-heading">
-    <details>
-      <summary className="settings-summary" data-provider-settings><h2 id="provider-heading">Codex connection</h2></summary>
+    {/* The pane has one topic, so its details stay open. */}
+    <details open>
+      <summary className="settings-summary" data-provider-settings tabIndex={-1} onClick={event => event.preventDefault()}><h2 id="provider-heading">Codex connection</h2></summary>
       {!candidate && !approval && searchControls}
       {approval && !candidate && <div ref={approvalPanel} className="provider-approval-result" role="status" tabIndex={-1}>
         <h3>Ready to sign in</h3>

@@ -47,7 +47,7 @@ See [Build from source](../CONTRIBUTING.md#build-from-source).
 
 ## Upgrade
 
-1. In the app, make a backup: Settings, Encrypted backups, then **Create a backup**.
+1. In the app, make a backup: **Settings → Backups and exports → Create a backup**.
 2. Install the new version over the old one:
 
    ```sh
@@ -78,7 +78,7 @@ sudo apt remove open-usage
 
 On Linux, use these steps for an active profile:
 
-1. Open **Settings → Manage accounts → View usage → Manage profile → Remove**.
+1. Open **Settings → Accounts and plans → Manage accounts → View usage → Manage profile → Remove**.
 2. Choose **Archive History** or **Delete History**.
 3. Read the confirmation.
 4. Select its approval checkbox.
@@ -98,7 +98,7 @@ The [keys contract](../crates/openusage-keys/README.md#credential-coordination) 
 
 ### In the app
 
-On Linux and macOS, open Settings, then select **Delete all local data**. This deletes the workspace, its database key and the provider account sessions that OpenUsage keeps. It keeps the display size, the files that you exported or shared, and your backups.
+On Linux and macOS, open **Settings → Privacy and data**, then select **Delete all local data**. This deletes the workspace, its database key and the provider account sessions that OpenUsage keeps. It keeps the display size, the files that you exported or shared, and your backups.
 
 On Linux this also removes the local leaderboard credential. Public leaderboard data remains. Linux local deletion needs an available, unlocked system credential store, including password-protected workspaces. Restore store access, then confirm deletion again. The private user runtime directory must also be available. The [erasure contract](../crates/openusage-keys/README.md#complete-local-credential-erasure) owns these checks.
 

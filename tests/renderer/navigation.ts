@@ -43,7 +43,20 @@ export async function openReadingDetails(page: Page) {
   return panel;
 }
 
-export async function navigate(page: Page, view: 'overview' | 'accounts' | 'usage' | 'rank' | 'settings') {
+type Pane = 'general' | 'time' | 'accounts' | 'tools' | 'notifications' | 'data' | 'connection' | 'privacy';
+// Opens one pane of Settings. A small window shows the tiles again only after the pane closes.
+export async function openPane(page: Page, pane: Pane) {
+  const section = page.locator(`[data-settings-pane="${pane}"]`);
+  if (!await section.isVisible()) {
+    const close = page.locator('[data-settings-close]');
+    if (await close.isVisible()) await close.click();
+    await page.locator(`[data-settings-tile="${pane}"]`).click();
+  }
+  await expect(section).toBeVisible();
+  await atRest(page);
+}
+
+export async function navigate(page: Page, view: 'overview' | 'accounts' | 'usage' | 'rank' | 'settings', pane?: Pane) {
   await closeDetail(page);
   // Legacy test requests open account management from Settings; Accounts is not a route.
   const dialog = page.locator('[data-account-panel]');
@@ -63,6 +76,7 @@ export async function navigate(page: Page, view: 'overview' | 'accounts' | 'usag
     await expect(page.locator(`[data-workspace-view="${other}"]`)).toBeHidden();
   }
   if (view === 'accounts') {
+    await openPane(page, 'accounts');
     await page.locator('[data-account-manager-open]').click();
     await expect(dialog).toHaveAttribute('open');
     await expect(dialog).toBeVisible();
@@ -70,6 +84,7 @@ export async function navigate(page: Page, view: 'overview' | 'accounts' | 'usag
     await expect(link).toHaveAttribute('aria-current', 'page');
   } else {
     await expect(dialog).toBeHidden();
+    if (pane) await openPane(page, pane);
   }
 }
 

@@ -120,8 +120,7 @@ async function openSyntheticProfile(page: Page, newAccount = false) {
   await page.goto('/');
   await navigate(page, 'accounts');
   if (!newAccount) await openReadings(page, profileId);
-  await navigate(page, 'settings');
-  await page.getByRole('heading', { name: 'Codex connection', exact: true }).click();
+  await navigate(page, 'settings', 'connection');
   await page.locator('[data-provider-manual]').click();
   await page.getByLabel('Codex executable', { exact: true }).fill('/synthetic/reviewed-codex');
   await page.getByRole('button', { name: 'Inspect executable', exact: true }).click();

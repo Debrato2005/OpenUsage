@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import type { ApplicationExportReceipt, Bootstrap } from '../../desktop/src/contracts';
-import { navigate } from './navigation';
+import { navigate, openPane } from './navigation';
 
 // Synthetic renderer IPC only. Native tests own snapshot completeness, exclusions and file publication.
 const profileId = '11111111-1111-4111-8111-111111111111';
@@ -28,7 +28,7 @@ async function open(page: Page, archived = false) {
       throw new Error(`Unexpected synthetic command ${command}`);
     } } };
   }, { profileId, initial: ready, archived });
-  await page.goto('/'); await navigate(page, 'settings');
+  await page.goto('/'); await navigate(page, 'settings', 'data');
   await toggle(page).focus(); await page.keyboard.press('Enter');
   await expect(form(page)).toBeVisible();
 }
@@ -114,7 +114,7 @@ test('an unmounted request cannot release a new export owner or render its stale
   await open(page); await consent(page).check(); await save(page).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as FixtureWindow).applicationExportFixture.exports.length)).toBe(1);
   await navigate(page, 'usage'); await expect(section(page)).toHaveCount(0);
-  await navigate(page, 'settings'); await toggle(page).click(); await expect(consent(page)).not.toBeChecked();
+  await navigate(page, 'settings', 'data'); await toggle(page).click(); await expect(consent(page)).not.toBeChecked();
   await consent(page).check(); await save(page).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as FixtureWindow).applicationExportFixture.exports.length)).toBe(2);
   await publish(page, 0, { ...receipt, recordCount: '111' });
@@ -126,7 +126,9 @@ test('an unmounted request cannot release a new export owner or render its stale
 test('application export remains readable and keyboard accessible in narrow light and dark views', async ({ page }) => {
   await open(page); await page.setViewportSize({ width: 360, height: 800 });
   for (const theme of ['light', 'dark']) {
+    await openPane(page, 'general');
     await page.getByRole('combobox', { name: 'Appearance', exact: true }).click(); await page.getByRole('option', { name: theme === 'light' ? 'Light' : 'Dark', exact: true }).click();
+    await openPane(page, 'data');
     for (const scale of [1, 2]) {
       await page.evaluate(scale => { for (const node of document.querySelectorAll<HTMLElement>('body *')) { const base = node.dataset.applicationExportTestSize ?? getComputedStyle(node).fontSize; node.dataset.applicationExportTestSize = base; node.style.fontSize = `${parseFloat(base) * scale}px`; } }, scale);
       await consent(page).focus(); await page.keyboard.press('Space'); await expect(consent(page)).toBeChecked();

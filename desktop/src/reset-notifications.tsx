@@ -8,7 +8,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from './c
 import { invoke, type ProfileRecord, type NotificationPreferences } from './contracts';
 import './reset-notifications.css';
 
-type Props = { profiles: ProfileRecord[]; revision: string; busy: boolean; setBusy: (busy: boolean) => void };
+type Props = { profiles: ProfileRecord[]; revision: string; busy: boolean; setBusy: (busy: boolean) => void; onLoaded?: (preferences: NotificationPreferences) => void };
 type Loaded = { key: string; preferences: NotificationPreferences | null; error: boolean };
 
 function saveFailure(error: unknown) {
@@ -19,10 +19,10 @@ function saveFailure(error: unknown) {
   return 'Notification preferences could not be saved. Try again.';
 }
 
-export function ResetNotifications({ profiles, revision, busy, setBusy }: Props) {
+export function ResetNotifications({ profiles, revision, busy, setBusy, onLoaded }: Props) {
   const activeProfiles = profiles.filter(profile => !profile.archived);
   const profileKey = activeProfiles.map(profile => profile.id).join(',');
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [saving, setSaving] = useState(false);
@@ -41,7 +41,7 @@ export function ResetNotifications({ profiles, revision, busy, setBusy }: Props)
     setSaved(false); setError(null); setSaving(false); pending.current = false;
     if (open) {
       void invoke('load_notification_preferences').then(preferences => {
-        if (generation.current === epoch) setLoaded({ key, preferences, error: false });
+        if (generation.current === epoch) { setLoaded({ key, preferences, error: false }); onLoaded?.(preferences); }
       }).catch(() => {
         if (generation.current === epoch) setLoaded({ key, preferences: null, error: true });
       });
@@ -65,7 +65,7 @@ export function ResetNotifications({ profiles, revision, busy, setBusy }: Props)
     try {
       const result = await invoke('save_notification_preferences', { preferences });
       if (generation.current !== epoch) return;
-      setLoaded({ key, preferences: result, error: false }); setSaved(true);
+      setLoaded({ key, preferences: result, error: false }); setSaved(true); onLoaded?.(result);
     } catch (error: unknown) {
       if (generation.current === epoch) setError(saveFailure(error));
     } finally {

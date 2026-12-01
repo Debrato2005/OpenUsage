@@ -86,8 +86,8 @@ async function open(page: Page, reconnect = false) {
   await page.goto('/'); await navigate(page, 'accounts'); await openReadings(page, profileId); if (!reconnect) await approve(page); await navigate(page, 'accounts');
 }
 async function approve(page: Page) {
-  await navigate(page, 'settings');
-  const section = page.locator('.provider-panel');
+  await navigate(page, 'settings', 'connection');
+  const section = page.locator('[data-settings-pane="connection"] .provider-panel');
   if (!(await section.locator('[data-provider-settings]').evaluate(node => node.closest('details')!.open))) await section.locator('[data-provider-settings]').click();
   if (!(await section.locator('[data-provider-manual]').evaluate(node => node.closest('details')!.open))) await section.locator('[data-provider-manual]').click();
   await page.getByLabel('Codex executable', { exact: true }).fill('/synthetic/reviewed-codex');
@@ -358,7 +358,7 @@ test('a pre-restore status reply cannot restart or repaint the new workspace mon
   await page.locator(`[data-monitoring-start="${profileId}"]`).click();
   await page.evaluate(() => { (window as unknown as FixtureWindow).collectionFixture.deferMonitoring = true; });
   await expect.poll(() => page.evaluate(() => (window as unknown as FixtureWindow).collectionFixture.pendingMonitoring.length)).toBe(1);
-  await navigate(page, 'settings'); await page.getByRole('button', { name: 'Inspect a backup', exact: true }).click();
+  await navigate(page, 'settings', 'data'); await page.getByRole('button', { name: 'Inspect a backup', exact: true }).click();
   await page.getByLabel('Backup password', { exact: true }).fill('Synthetic backup password');
   await page.getByRole('button', { name: 'Inspect backup', exact: true }).click();
   await page.getByRole('button', { name: 'Preview restore', exact: true }).click();
@@ -446,7 +446,7 @@ test('Overview refresh stays on the same page, updates its account row and prese
   await open(page, true);
   await navigate(page, 'overview');
   const navigation = page.getByRole('navigation', { name: 'Main', exact: true });
-  await expect(navigation.getByRole('link')).toHaveCount(3);
+  await expect(navigation.getByRole('link')).toHaveCount(4);
   await expect(navigation.locator('[data-workspace-nav="accounts"]')).toHaveCount(0);
   await openAccount(page, profileId);
   const selected = selectedCard(page);

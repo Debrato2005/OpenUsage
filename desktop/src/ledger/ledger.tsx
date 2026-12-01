@@ -106,7 +106,7 @@ function Device({ active, source }: { active: boolean; source: ReactNode }) {
   const listed = useDeferredValue(visible);
   const slot = useAccountSlot('workspace-tools');
   const total = listed.reduce((sum, s) => sum + BigInt(s.totalTokens), 0n);
-  return <section className="overview-dashboard deck ledger" aria-label="This device" data-local-usage data-ready={ready || undefined} data-ledger={rows} data-facts={facts.daysReady ? 'ready' : undefined}>
+  return <section className="deck ledger" aria-label="This device" data-local-usage data-ready={ready || undefined} data-ledger={rows} data-facts={facts.daysReady ? 'ready' : undefined}>
     {slot && active && ready && view!.dated && view!.tools.length > 0 && createPortal(<ShareButton scope={view!.scope} />, slot)}
     <header className="deck-bar ledger-bar">{source}
       {placed && <Segmented label="Dates" value={days} options={[...dateRanges, ['custom', 'Custom']] as [Dates, string][]} onChange={value => value === 'custom' ? openCustom() : setDays(value)} />}

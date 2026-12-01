@@ -1,0 +1,26 @@
+/* Settings on one screen: eight tiles, and a pane that opens beside them. */
+.deck.settings-board { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; container-type: inline-size; background: var(--bg); }
+.settings-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; min-width: 0; background: var(--line); }
+.settings-tiles button { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 1rem; min-width: 0; min-height: 10rem; padding: 1.25rem; border: 0; border-radius: 0; background: var(--bg); color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+.settings-tiles button:hover { background: color-mix(in srgb, var(--bg) 55%, var(--surface)); } .settings-tiles button:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
+/* A picture that moves over another tile never takes its click. */
+.settings-tiles svg { pointer-events: none; align-self: center; justify-self: center; width: min(100%, 12rem); height: 100%; min-height: 0; max-height: 12rem; overflow: visible; transform-origin: 0 0; }
+.settings-tiles rect { fill: var(--tint); transition: fill 240ms; } .settings-tiles rect[data-cell='on'] { fill: var(--text-strong); } .settings-tiles rect[data-cell='off'] { fill: none; stroke: var(--control-border); stroke-width: 1; }
+.settings-tiles span { display: grid; min-width: 0; } .settings-tiles b { color: var(--text-strong); font-size: .9375rem; font-weight: 600; } .settings-tiles small { min-height: 1.25rem; overflow: hidden; color: var(--muted); font-size: .8125rem; text-overflow: ellipsis; white-space: nowrap; }
+.settings-pane { min-width: 0; min-height: 0; } .settings-pane-head { display: flex; align-items: center; justify-content: space-between; min-height: 3.375rem; padding: 0 1.25rem; border-bottom: 1px solid var(--line); } .settings-pane-head h2 { margin: 0; font-family: var(--font-display); font-size: 1.0625rem; font-weight: 600; letter-spacing: -.02em; }
+.settings-pane .settings-groups { display: block; max-width: 56rem; padding: .5rem 1.25rem 2rem; animation: deck-in 320ms var(--stage-ease); }
+.settings-pane .settings-group { outline: none; } .settings-pane .settings-card { overflow: visible; border: 0; border-radius: 0; background: none; box-shadow: none; } .settings-pane .settings-card > * { padding-inline: 0; } .settings-pane .settings-card > .provider-panel { padding: 0; }
+.settings-pane .settings-card :is(.row-disclosure.coss-button, .settings-privacy.coss-button, .provider-panel .settings-summary) { padding-inline: 0; } .settings-pane .settings-card [data-slot='collapsible-panel'] { padding-inline: 0; } .settings-pane .provider-panel > details > :not(summary) { margin-inline: 0; } .settings-pane .settings-privacy-row .privacy-details { padding-inline: 0; }
+.settings-pane [data-settings-pane='connection'] .provider-panel > details > .settings-summary { cursor: default; } .settings-pane [data-settings-pane='connection'] .provider-panel > details > .settings-summary::after { content: none; display: none; }
+[data-settings-open] .settings-tiles { align-content: start; grid-template-columns: minmax(0, 1fr); gap: 0; background: none; }
+[data-settings-open] .settings-tiles button { grid-template-columns: 2rem minmax(0, 1fr); grid-template-rows: auto; align-items: center; gap: .875rem; min-height: 3.75rem; padding: .5rem 1.25rem; border-bottom: 1px solid var(--line); background: none; } [data-settings-open] .settings-tiles button[aria-pressed='true'] { background: var(--selected); box-shadow: inset 2px 0 0 var(--text-strong); } [data-settings-open] .settings-tiles svg { width: 2rem; height: 2rem; } [data-settings-open] .settings-tiles b { font-size: .875rem; }
+@media (min-width: 900px) { .settings-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } [data-settings-open] .settings-tiles { grid-template-columns: minmax(0, 1fr); } }
+/* A small window gives the pane the full width. The tiles come back with the close button. */
+@media (max-width: 760px) { [data-settings-open] .settings-tiles { display: none; } }
+@media (min-width: 560px) and (min-height: 700px) {
+  main > [data-workspace-view='settings'] { display: grid; grid-template-rows: auto minmax(0, 1fr); } main > [data-workspace-view='settings'] > .deck { grid-row: 2; }
+  .settings-tiles { min-height: 0; overflow: auto; grid-auto-rows: minmax(9rem, 1fr); } [data-settings-open] .settings-tiles { grid-auto-rows: auto; }
+  main > [data-workspace-view='settings'] > .settings-board[data-settings-open] { grid-template-rows: minmax(0, 1fr); } .settings-pane:not([hidden]) { display: grid; grid-template-rows: auto minmax(0, 1fr); } .settings-pane .settings-groups { position: relative; min-height: 0; max-width: none; overflow: auto; } .settings-pane .settings-group { max-width: 56rem; }
+}
+@media (min-width: 761px) { [data-settings-open] .settings-tiles { border-right: 1px solid var(--line); } }
+@media (min-width: 761px) { .deck.settings-board[data-settings-open] { grid-template-columns: 17rem minmax(0, 1fr); } }

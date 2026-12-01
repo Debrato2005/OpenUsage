@@ -61,8 +61,7 @@ async function openProfile(page: Page, options: { approve?: boolean; cached?: Sa
   if (options.archived) await page.getByText('Archived profiles (1)', { exact: true }).click();
   await openReadings(page, profileId);
   if (options.approve === false) return;
-  await navigate(page, 'settings');
-  await page.getByRole('heading', { name: 'Codex connection', exact: true }).click();
+  await navigate(page, 'settings', 'connection');
   await page.locator('[data-provider-manual]').click();
   await page.getByLabel('Codex executable', { exact: true }).fill('/synthetic/reviewed-codex');
   await page.getByRole('button', { name: 'Inspect executable', exact: true }).click();

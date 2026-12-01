@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import type { ProfileRecord, SavedProfileActivity, SavedProfileHeatmap, SavedProfileQuota, SavedQuotaWindow } from '../../desktop/src/contracts';
-import { closeDetail, openAccount, openActivity, openCards, openReadingDetails, openScene, selectedCard } from './navigation';
+import { atRest, closeDetail, openAccount, openActivity, openCards, openPane, openReadingDetails, openScene, selectedCard } from './navigation';
 
 // Synthetic renderer fixtures. Native rendering and provider sessions are separate acceptance checks.
 const ids = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333', '44444444-4444-4444-8444-444444444444'];
@@ -281,26 +281,39 @@ test('an empty workspace offers one action instead of unavailable tiles', async 
   await expect(page.locator('.overview-panels')).toHaveCount(0);
 });
 
-test('Settings groups every topic under a section index that moves keyboard focus', async ({ page }) => {
+test('Settings shows a tile for every topic, and a tile moves keyboard focus into its pane', async ({ page }) => {
   await open(page);
   await page.locator('[data-workspace-nav="settings"]').click();
   const index = page.getByRole('navigation', { name: 'Settings sections', exact: true });
-  await expect(index.getByRole('link')).toHaveText(['General', 'Accounts and plans', 'Alerts', 'Backups and exports', 'Connection', 'Privacy and data']);
-  const alerts = index.getByRole('link', { name: 'Alerts', exact: true });
+  await expect(index.getByRole('button').locator('b')).toHaveText(['General', 'Date and time', 'Accounts and plans', 'Tools', 'Alerts', 'Backups and exports', 'Connection', 'Privacy and data']);
+  // A tile gives the state of its pane before the pane opens.
+  await expect(page.locator('[data-settings-tile="accounts"]')).toContainText(/\d of \d connected/);
+  await expect(page.locator('[data-settings-tile="privacy"]')).toContainText('Encrypted, key file');
+  await expect(page.locator('[data-settings-pane]:visible')).toHaveCount(0);
+  const alerts = page.locator('[data-settings-tile="notifications"]');
   await alerts.focus();
   await alerts.press('Enter');
   await expect(page.locator('#settings-notifications')).toBeFocused();
-  await index.getByRole('link', { name: 'Backups and exports', exact: true }).click();
+  // Escape goes back to the tiles and to the tile that opened the pane.
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-settings-pane]:visible')).toHaveCount(0);
+  await expect(alerts).toBeFocused();
+  await page.locator('[data-settings-tile="data"]').click();
   await expect(page.locator('#settings-data')).toBeFocused();
   await expect(page.locator('#settings-data')).toContainText('Encrypted backups');
-  await expect(page.locator('#settings-privacy')).toContainText('Delete all local data');
-  await expect(page.locator('#settings-connection [data-provider-settings]')).toBeVisible();
-  await expect(page.locator('#settings-accounts [data-subscriptions]')).toBeVisible();
+  for (const [pane, control] of [['privacy', 'button'], ['connection', '[data-provider-settings]'], ['accounts', '[data-subscriptions]'], ['tools', '.local-log-settings']] as const) {
+    await page.locator(`[data-settings-tile="${pane}"]`).click();
+    await expect(page.locator(`#settings-${pane}`).locator(control).first()).toBeVisible();
+    await expect(page.locator('[data-settings-pane]:visible')).toHaveCount(1);
+  }
+  await page.locator('[data-settings-close]').click();
+  await expect(page.locator('[data-settings-pane]:visible')).toHaveCount(0);
 });
 
 test('a control brought into view stays clear of the sticky sidebar', async ({ page }) => {
   await open(page);
   await page.locator('[data-workspace-nav="settings"]').click();
+  await openPane(page, 'accounts');
   await page.setViewportSize({ width: 1280, height: 600 });
   const covered = await page.evaluate(() => {
     const control = document.querySelector<HTMLElement>('[data-account-manager-open]')!;
@@ -317,12 +330,19 @@ test('a control brought into view stays clear of the sticky sidebar', async ({ p
 for (const theme of ['light', 'dark'] as const) test(`Settings reflows at 360 pixels with no accessibility violations in ${theme} theme`, async ({ page }) => {
   await open(page);
   await page.locator('[data-workspace-nav="settings"]').click();
+  await openPane(page, 'general');
   await page.getByRole('combobox', { name: 'Appearance', exact: true }).click();
   await page.getByRole('option', { name: theme === 'light' ? 'Light' : 'Dark', exact: true }).click();
   await page.setViewportSize({ width: 360, height: 800 });
   expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1)).toBe(true);
-  const audit = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
-  expect(audit.violations).toEqual([]);
+  const audit = async () => { await atRest(page); expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]); };
+  await audit();
+  for (const pane of ['time', 'accounts', 'tools', 'notifications', 'data', 'connection', 'privacy'] as const) { await openPane(page, pane); await audit(); expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1), pane).toBe(true); }
+  await page.locator('[data-settings-close]').click();
+  await audit();
+  await page.setViewportSize({ width: 1538, height: 938 });
+  await audit();
+  expect(await page.evaluate(() => document.scrollingElement!.scrollHeight <= innerHeight)).toBe(true);
 });
 
 test.describe('quota comparison', () => {

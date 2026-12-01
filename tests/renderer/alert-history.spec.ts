@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import type { SavedAlertHistory } from '../../desktop/src/contracts';
-import { navigate } from './navigation';
+import { navigate, openPane } from './navigation';
 
 // Synthetic renderer IPC only. Native tests own persistence and reset evidence.
 const first = '11111111-1111-4111-8111-111111111111';
@@ -43,7 +43,7 @@ async function open(page: Page, options: { empty?: boolean; fail?: boolean; defe
     } } };
   }, { first, second, value: saved, options });
   await page.goto('/');
-  await navigate(page, 'settings');
+  await navigate(page, 'settings', 'notifications');
 }
 const history = (page: Page) => page.locator('[data-alert-history]');
 const events = (page: Page) => history(page).locator('[data-alert-history-event]');
@@ -192,9 +192,11 @@ test('alert history remains readable and keyboard operable in both themes at 200
   await details.focus(); await page.keyboard.press('Enter');
   await page.setViewportSize({ width: 360, height: 800 });
   for (const theme of ['light', 'dark']) {
+    await openPane(page, 'general');
     await page.getByRole('combobox', { name: 'Appearance', exact: true }).click();
     await page.getByRole('option', { name: theme === 'light' ? 'Light' : 'Dark', exact: true }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await openPane(page, 'notifications');
     for (const scale of [1, 2]) {
       await page.evaluate(scale => { for (const node of document.querySelectorAll<HTMLElement>('body *')) { const baseline = node.dataset.alertTestSize ?? getComputedStyle(node).fontSize; node.dataset.alertTestSize = baseline; node.style.fontSize = `${parseFloat(baseline) * scale}px`; } }, scale);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);

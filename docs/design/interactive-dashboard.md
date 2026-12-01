@@ -104,6 +104,12 @@ The owner asked for a more appealing leaderboard and left its place to the desig
 
 **Open conflict.** OU-UI-001 names three primary pages: Overview, Usage and Settings. Rank is a fourth. The owner asked for the change on November 30, 2026, and only the owner changes `docs/SRS.md`.
 
+## Settings
+
+Settings opens as eight tiles: General, Date and time, Accounts and plans, Tools, Alerts, Backups and exports, Connection, and Privacy and data. The picture of a tile is the state of its pane, in the same squares as the stage. A hollow square is off or absent. The line under the name gives the state in words. A state that is not known is Not available.
+
+A tile opens in place. The pictures move into a rail, and the pane comes beside them. Escape, the close button, or a second click on the tile goes back to the tiles, with the focus on that tile. Every pane stays mounted, so a form keeps its content. The pane of a tile opens on its content, so Alerts and Connection need no second click. In a window of 760 pixels or less, the pane takes the full width.
+
 ## Rejected builds
 
 Git history keeps each one.
@@ -124,4 +130,5 @@ Git history keeps each one.
 | 1d | The stage: one screen, nine views, the squares, the year strip, rolling digits and the icon rail | Built on November 30, 2026 |
 | 2 | Usage: the session timeline, the rows and the saved readings | Built on December 1, 2026 |
 | 2b | Rank: the field of people, the board and the own days | Built on December 1, 2026, on synthetic data |
-| 3 | Settings and dialogs: the same segmented controls and hairline sections, keyboard shortcuts | Planned |
+| 3 | Settings: the tiles and their panes | Built on December 1, 2026 |
+| 4 | Dialogs: the same segmented controls and hairline sections | Planned |

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import type { Bootstrap } from '../../desktop/src/contracts';
-import { navigate } from './navigation';
+import { navigate, openPane } from './navigation';
 
 // Synthetic renderer IPC only. Native tests must establish filesystem/key-store deletion and recovery.
 const profileId = '11111111-1111-4111-8111-111111111111';
@@ -29,7 +29,7 @@ async function open(page: Page, pending = false) {
       throw new Error(`Unexpected synthetic command ${command}`);
     } } };
   }, { profileId, initial: pending ? incomplete : ready });
-  await page.goto('/'); if (!pending) await navigate(page, 'settings');
+  await page.goto('/'); if (!pending) await navigate(page, 'settings', 'privacy');
 }
 const section = (page: Page) => page.locator('[data-local-data-deletion]');
 const trigger = (page: Page) => section(page).locator('[data-local-data-deletion-open]');
@@ -118,7 +118,7 @@ test('a reply from a replaced Settings component cannot change the new view or r
   await expect.poll(() => page.evaluate(() => (window as unknown as FixtureWindow).deletionFixture.deletions.length)).toBe(1);
   // Deliberate renderer lifecycle replacement, not user cancellation of an irreversible native operation.
   await page.evaluate(() => document.querySelector<HTMLAnchorElement>('[data-workspace-nav="usage"]')!.click());
-  await expect(section(page)).toHaveCount(0); await navigate(page, 'settings'); await confirm(page);
+  await expect(section(page)).toHaveCount(0); await navigate(page, 'settings', 'privacy'); await confirm(page);
   await expect.poll(() => page.evaluate(() => (window as unknown as FixtureWindow).deletionFixture.deletions.length)).toBe(2);
   await publish(page, 0, fresh, false);
   await expect(dialog(page).getByRole('form')).toHaveAttribute('aria-busy', 'true'); await expect(submit(page)).toBeDisabled();
@@ -129,7 +129,9 @@ test('a reply from a replaced Settings component cannot change the new view or r
 test('the confirmation dialog stays readable and keyboard accessible in narrow light and dark views', async ({ page }) => {
   await open(page); await page.setViewportSize({ width: 360, height: 800 });
   for (const theme of ['light', 'dark']) {
+    await openPane(page, 'general');
     await page.getByRole('combobox', { name: 'Appearance', exact: true }).click(); await page.getByRole('option', { name: theme === 'light' ? 'Light' : 'Dark', exact: true }).click();
+    await openPane(page, 'privacy');
     for (const scale of [1, 2]) {
       await page.evaluate(scale => { for (const node of document.querySelectorAll<HTMLElement>('body *')) { const base = node.dataset.deletionTestSize ?? getComputedStyle(node).fontSize; node.dataset.deletionTestSize = base; node.style.fontSize = `${parseFloat(base) * scale}px`; } }, scale);
       await trigger(page).click(); await expect(dialog(page).getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();

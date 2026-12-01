@@ -62,7 +62,7 @@ async function setup(page: Page, records: SubscriptionRecord[] = [initial], them
   if (!records.length) await page.addInitScript(() => {
     window.addEventListener('DOMContentLoaded', () => { (window as unknown as FixtureWindow).subscriptionFixture.records = []; });
   });
-  await page.goto('/'); await navigate(page, 'settings');
+  await page.goto('/'); await navigate(page, 'settings', 'accounts');
 }
 const panel = (page: Page) => page.locator('[data-subscriptions]');
 const toggle = (page: Page) => page.locator('[data-subscriptions-toggle]');

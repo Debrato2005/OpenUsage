@@ -52,6 +52,9 @@ function Page({ busy }: { busy: boolean }) {
   const joined = view?.configured === true && view.enrollment === 'joined';
   const read = useRank(joined, period, metric, again), rank = read?.rank ?? null, loading = joined && read === null;
   const { view: local, failed } = useLocalUsage(!joined, { days: localDays[period] }, 'day', 'combined', true);
+  // A confirmed upload changes the rank.
+  const upload = view?.operation?.phase === 'finished' && view.operation.kind === 'sync' && view.operation.outcome.state === 'synced' ? view.operation.id : null;
+  useEffect(() => { if (upload) setAgain(n => n + 1); }, [upload]);
   const dates = useDateFormat(), openDetail = useOpenDetail();
   const own = rank?.entry ?? null, board = rank?.board ?? null, above = own && board ? board.find(row => BigInt(row.rank) === BigInt(own.rank) - 1n) ?? null : null;
   // Exact counts. A row without an estimate gives no distance by estimated value.
@@ -100,7 +103,7 @@ function Page({ busy }: { busy: boolean }) {
           {own && BigInt(own.rank) > 1n && number(`To rank ${exact.format(BigInt(own.rank) - 1n)}`, gap === null ? 'Not available' : metric === 'tokens' ? exact.format(gap) : money(String(gap)))}
           <dt>Snapshot</dt><dd><time dateTime={rank.snapshotAt} title={rank.snapshotAt}>{dates.format(new Date(rank.snapshotAt))}</time></dd></>}
       </dl></section>}
-      <LeaderboardSettings busy={busy} onView={setView} />
+      <LeaderboardSettings busy={busy || loading} onView={setView} />
       {!joined && <section className="rank-fields"><h3>An upload contains</h3><ul>{sent.map(name => <li key={name}><i aria-hidden="true" />{name}</li>)}</ul><h3>An upload never contains</h3><ul data-off>{kept.map(name => <li key={name}><i aria-hidden="true" />{name}</li>)}</ul></section>}
     </aside>
   </section>;

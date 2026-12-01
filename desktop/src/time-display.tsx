@@ -27,6 +27,8 @@ export function TimeDisplay({ ready, revision, children }: { ready: boolean; rev
   }
   return <TimeContext.Provider value={{ zone, pending, failed, save }}>{children}</TimeContext.Provider>;
 }
+/** The zone of the workspace, or null while it is not known. */
+export function useZone() { const { zone, pending, failed } = useContext(TimeContext); return failed || pending && zone === 'UTC' ? null : zone; }
 export function useDateFormat(options: Intl.DateTimeFormatOptions = {}) {
   const { zone } = useContext(TimeContext);
   const key = JSON.stringify(options);

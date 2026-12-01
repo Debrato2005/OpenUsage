@@ -76,7 +76,7 @@ export function LocalLogSettings({ busy, setBusy, onSaved }: { busy: boolean; se
   const granted = view ? orderedTools(view.tools.filter(t => t.granted).map(t => t.tool)) : [];
   const [selected, setSelected] = useState<LocalLogTool[] | null>(null);
   const [failed, setFailed] = useState(false);
-  if (!view) return null;
+  if (!view) return <section className="local-log-settings" aria-labelledby="local-log-settings-heading"><h2 id="local-log-settings-heading">Local logs</h2><p>Not available</p></section>;
   const choice = selected ?? granted;
   const changed = choice.join() !== granted.join();
   return <section className="local-log-settings" aria-labelledby="local-log-settings-heading">

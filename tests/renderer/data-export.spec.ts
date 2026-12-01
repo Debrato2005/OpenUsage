@@ -37,7 +37,7 @@ async function open(page: Page, empty = false) {
       return value as T;
     } } };
   }, { ids: [first, second, archived], empty });
-  await page.goto('/'); await navigate(page, 'settings');
+  await page.goto('/'); await navigate(page, 'settings', 'data');
   const toggle = page.locator('[data-export-toggle]');
   await toggle.focus(); await page.keyboard.press('Enter');
   await expect(page.getByRole('form', { name: 'Saved readings export' })).toBeVisible();
@@ -103,7 +103,7 @@ test('late completion keeps navigation focus and the receipt available when Sett
   await open(page); await consent(page).check(); await save(page).click();
   await navigate(page, 'usage'); await publish(page);
   await expect(page.locator('[data-workspace-nav="usage"]')).toBeFocused();
-  await navigate(page, 'settings');
+  await navigate(page, 'settings', 'data');
   await expect(page.locator('[data-export-result]')).toContainText('Saved readings exported.');
   await expect(page.locator('[data-workspace-nav="settings"]')).toBeFocused();
 });

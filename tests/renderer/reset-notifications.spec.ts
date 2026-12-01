@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import type { NotificationPreferences } from '../../desktop/src/contracts';
-import { navigate } from './navigation';
+import { navigate, openPane } from './navigation';
 
 // Synthetic renderer IPC. Rust/native tests own persistence, permission and OS delivery.
 const first = '11111111-1111-4111-8111-111111111111';
@@ -45,7 +45,11 @@ async function open(page: Page, options: { loadError?: boolean; deferLoad?: bool
     } } };
   }, { first, second, archived, defaults, options });
   await page.goto('/');
-  await navigate(page, 'settings');
+  await navigate(page, 'settings', 'notifications');
+  // The pane opens the preferences. A test closes them first, so the test controls each read.
+  await expect.poll(async () => (await calls(page, 'load_notification_preferences')).length).toBeGreaterThan(0);
+  await toggle(page).click(); await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false');
+  await page.evaluate(() => { const state = (window as unknown as FixtureWindow).resetNotificationFixture; state.calls.length = 0; state.loads.length = 0; });
 }
 const panel = (page: Page) => page.locator('[data-reset-notifications]');
 const toggle = (page: Page) => panel(page).getByRole('button', { name: 'Notifications', exact: true });
@@ -146,8 +150,7 @@ test('a save reply from a previous Settings visit cannot replace a new draft or 
   await toggle(page).click(); await enabled(page).check();
   await panel(page).getByRole('button', { name: 'Save preferences', exact: true }).click();
   await expect(panel(page).getByRole('button', { name: 'Saving preferences…', exact: true })).toBeDisabled();
-  await navigate(page, 'overview'); await navigate(page, 'settings');
-  await toggle(page).click();
+  await navigate(page, 'overview'); await navigate(page, 'settings', 'notifications');
   await expect(enabled(page)).not.toBeChecked();
   await panel(page).getByRole('button', { name: 'Save preferences', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as FixtureWindow).resetNotificationFixture.saves.length)).toBe(2);
@@ -173,9 +176,11 @@ test('notification settings remain readable and keyboard accessible at 360 pixel
   await authenticationEnabled(page).focus(); await page.keyboard.press('Space'); await expect(authenticationEnabled(page)).toBeChecked();
   await collectionFailureEnabled(page).focus(); await page.keyboard.press('Space'); await expect(collectionFailureEnabled(page)).toBeChecked();
   for (const theme of ['light', 'dark']) {
+    await openPane(page, 'general');
     await page.getByRole('combobox', { name: 'Appearance', exact: true }).click();
     await page.getByRole('option', { name: theme === 'light' ? 'Light' : 'Dark', exact: true }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await openPane(page, 'notifications');
     await enabled(page).focus(); await expect(enabled(page)).toBeFocused();
     expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1)).toBe(true);
     const audit = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();

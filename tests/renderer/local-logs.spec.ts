@@ -66,7 +66,7 @@ for (const [name, tools] of [
 test('saved consent and withdrawal update the existing account control', async ({ page }) => {
   await open(page, ready, { consentRequired: false, tools: detected(), scan: idle, connections: [] });
   await expect(page.locator('[data-connection-suggestion]')).toHaveCount(0);
-  await navigate(page, 'settings');
+  await navigate(page, 'settings', 'tools');
   const logs = page.locator('.local-log-settings');
   await logs.getByRole('checkbox', { name: 'Codex', exact: true }).check();
   await logs.getByRole('button', { name: 'Save', exact: true }).click();
@@ -74,7 +74,7 @@ test('saved consent and withdrawal update the existing account control', async (
   await navigate(page, 'overview');
   await expect(page.getByRole('button', { name: 'Connect OpenAI', exact: true })).toBeVisible();
   await expect(page.locator('[data-overview-add-account]')).toHaveCount(1);
-  await navigate(page, 'settings');
+  await navigate(page, 'settings', 'tools');
   await logs.getByRole('checkbox', { name: 'Codex', exact: true }).uncheck();
   await logs.getByRole('button', { name: 'Save', exact: true }).click();
   await expect.poll(async () => (await calls(page, 'save_local_log_consent')).length).toBe(2);
@@ -98,7 +98,7 @@ test('first launch and Settings keep the Pi consent choice returned by Rust', as
   await expect.poll(() => calls(page, 'save_local_log_consent')).toEqual([{ command: 'save_local_log_consent', args: { tools: ['pi'] } }]);
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
-  await navigate(page, 'settings');
+  await navigate(page, 'settings', 'tools');
   const settings = page.getByRole('region', { name: 'Local logs', exact: true });
   const selectedPi = settings.getByRole('checkbox', { name: 'Pi', exact: true });
   const save = settings.getByRole('button', { name: 'Save', exact: true });
@@ -153,7 +153,7 @@ test('a failed automatic save shows the Local logs dialog, and Escape does not s
 
 test('Settings changes the choice and shows a failed scan', async ({ page }) => {
   await open(page, ready, { consentRequired: false, tools: detected({ claude: true }), scan: { state: 'failed', lastScanAtUtc: null } });
-  await navigate(page, 'settings');
+  await navigate(page, 'settings', 'tools');
   const settings = page.getByRole('region', { name: 'Local logs', exact: true });
   await expect(settings.getByRole('checkbox', { name: 'Claude Code', exact: true })).toBeChecked();
   await expect(settings.getByRole('checkbox', { name: 'Codex', exact: true })).not.toBeChecked();
@@ -192,7 +192,7 @@ test(`an older load ${settlement} cannot undo ${granted ? 'withdrawn' : 'granted
       });
     };
   });
-  await navigate(page, 'settings');
+  await navigate(page, 'settings', 'tools');
   const logs = page.locator('.local-log-settings');
   const codex = logs.getByRole('checkbox', { name: 'Codex', exact: true });
   await expect(codex).toBeVisible();
