@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import type { ProfileRecord, SavedProfileActivity, SavedProfileHeatmap, SavedProfileQuota, SavedQuotaWindow } from '../../desktop/src/contracts';
-import { atRest, closeDetail, openAccount, openActivity, openCards, openPane, openReadingDetails, openScene, selectedCard } from './navigation';
+import { atRest, closeDetail, navigate, openAccount, openActivity, openCards, openPane, openReadingDetails, openScene, selectedCard } from './navigation';
 
 // Synthetic renderer fixtures. Native rendering and provider sessions are separate acceptance checks.
 const ids = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333', '44444444-4444-4444-8444-444444444444'];
@@ -251,7 +251,9 @@ test('choosing an account in the Overview chips selects its card without hijacki
   await expect(page.locator(`[data-overview-account-card="${ids[1]}"]`)).toContainText('Bravo');
   await expect(detail(page)).toHaveCount(0);
   await page.locator(`[data-overview-account="${ids[0]}"]`).getByRole('button', { name: 'Manage Alpha', exact: true }).click();
-  await expect(page.locator('[data-account-panel]')).toBeVisible();
+  await expect(page.locator('[data-workspace-view="accounts"]')).toBeVisible();
+  await expect(page.locator(`[data-profile-id="${ids[0]}"]`)).toBeVisible();
+  await navigate(page, 'overview');
   await expect(detail(page)).toHaveCount(0);
   await expect(overview).toHaveAttribute('data-overview-profile', ids[1]!);
 });

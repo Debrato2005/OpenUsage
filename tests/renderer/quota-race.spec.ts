@@ -89,7 +89,7 @@ async function fail(page: Page, index = 0, error = 'provider_quota_failed') {
 test('renderer navigation retains a pending read and publishes its result without another provider request', async ({ page }) => {
   await openProfile(page);
   await begin(page, 0);
-  for (const view of ['overview', 'usage', 'settings'] as const) {
+  for (const view of ['overview', 'rank', 'settings'] as const) {
     await navigate(page, view);
     await expect(page.locator(`[data-quota-cancel="${profileId}"]`)).toBeHidden();
   }
@@ -98,7 +98,7 @@ test('renderer navigation retains a pending read and publishes its result withou
   await navigate(page, 'accounts');
   await expect(region(page)).toBeVisible();
   await expect(remaining(page)).toBeVisible();
-  await expect(page.locator(`[data-profile-id="${profileId}"] [data-profile-action="readings"]`)).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator(`[data-account-row="${profileId}"]`)).toHaveAttribute('aria-pressed', 'true');
   const calls = await page.evaluate(() => (window as unknown as FixtureWindow).quotaFixture.requestCalls);
   expect(calls.filter(call => call.command === 'begin_profile_quota_read')).toHaveLength(1);
   expect(calls.filter(call => call.command === 'complete_profile_quota_read')).toHaveLength(1);
@@ -134,7 +134,7 @@ test('renderer focuses committed saved quotas outside closed Manage and survives
   await publish(page);
   await expect(region(page)).toBeFocused(); await expect(remaining(page)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Read activity', exact: true })).toBeHidden();
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.locator(`[data-login-start="${profileId}"]`).click();
   await expect(remaining(page)).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Sign-in could not finish', exact: true })).toBeVisible();
   await expect(remaining(page)).toBeVisible();
@@ -324,7 +324,7 @@ test('renderer shares the Rust cooldown across quota and activity without pollin
   await expect(page.getByRole('button', { name: 'Read quotas', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Read activity', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Check connection', exact: true })).toBeEnabled();
-  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
+  await expect(page.locator(`[data-login-start="${profileId}"]`)).toBeEnabled();
   await page.clock.setSystemTime(new Date('2020-01-01T00:00:00Z'));
   await page.clock.fastForward(1000);
   await expect(notice).toHaveText('Next reading in 2s');
@@ -428,7 +428,7 @@ for (const [seconds, initial, next] of [[60, '1m 0s', '59s'], [4320, '72m 0s', '
   await expect(page.getByRole('button', { name: 'Read quotas', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Read activity', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Check connection', exact: true })).toBeEnabled();
-  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
+  await expect(page.locator(`[data-login-start="${profileId}"]`)).toBeEnabled();
   await page.clock.fastForward(1000);
   await expect(notice).toHaveText(`Next reading in ${next}`);
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).quotaFixture.requests.filter(c => c === 'load_profile_refresh_status').length)).toBe(initialCalls);

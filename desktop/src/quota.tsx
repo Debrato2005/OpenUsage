@@ -76,11 +76,14 @@ function QuotaValues({ value }: { value: SavedQuota }) {
 }
 
 // Cache reads do not require executable approval or execute the provider.
-export function SavedProfileQuota({ profileId, profileLabel, children, readingRevision, summaryContainerId }: { summaryContainerId?: string; profileId: string; profileLabel: string; readingRevision?: string | undefined; children: (onSaved: (value: ProfileReadingReference, focusResult?: boolean) => Promise<void>, onFailed: () => Promise<void>) => ReactNode }) {
+export function SavedProfileQuota({ profileId, profileLabel, children, readingRevision, summaryContainerId, onSnapshot }: { summaryContainerId?: string; profileId: string; profileLabel: string; readingRevision?: string | undefined; onSnapshot?: (snapshot: { profileId: string; value: SavedQuota | null; loading: boolean; error: boolean }) => void; children: (onSaved: (value: ProfileReadingReference, focusResult?: boolean) => Promise<void>, onFailed: () => Promise<void>) => ReactNode }) {
   const summaryContainer = useAccountSlot(summaryContainerId);
   const [value, setValue] = useState<SavedQuota | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const snapshot = useRef(onSnapshot);
+  snapshot.current = onSnapshot;
+  useEffect(() => { snapshot.current?.({ profileId, value, loading, error: error !== null }); }, [profileId, value, loading, error]);
   const [focus, setFocus] = useState(false);
   const result = useRef<HTMLDivElement>(null);
   const alive = useRef(true);

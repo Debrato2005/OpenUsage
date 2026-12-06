@@ -85,7 +85,7 @@ async function add(label, success = true) {
   await driver.click('[data-account-connect]');
   // Preparation verifies the large companion while holding the workspace lock.
   // Observe its visible completion before issuing another workspace command.
-  await waitFor(() => driver.execute('const row=[...document.querySelectorAll(".profile-list > li")].find(node=>node.querySelector(".profile-label")?.textContent===arguments[0]);return Boolean(row&&(!arguments[1]||[...row.querySelectorAll("[data-login-start]")].some(button=>!button.disabled&&button.getClientRects().length)));', [label, success]), `${label} row prepared`, 60000);
+  await waitFor(() => driver.execute('const row=[...document.querySelectorAll(".inspector-hosts > li")].find(node=>node.querySelector(".profile-label")?.textContent===arguments[0]);return Boolean(row&&(!arguments[1]||[...row.querySelectorAll("[data-login-start]")].some(button=>!button.disabled&&button.getClientRects().length)));', [label, success]), `${label} row prepared`, 60000);
   let profile;
   await waitFor(async () => { profile = (await profiles()).find(row => row.label === label); return Boolean(profile); }, `GUI-created ${label}`);
   if (success) await waitFor(() => driver.execute('const button=document.querySelector(arguments[0]);return Boolean(button&&!button.disabled&&button.getClientRects().length&&document.activeElement===button);', [`[data-login-start="${profile.id}"]`]), `${label} prepared and Sign in focused`, 60000);

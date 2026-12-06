@@ -93,7 +93,7 @@ test('renderer saves activity outside Manage and pages exact cached rows after c
   await page.getByRole('button', { name: 'Manage profile', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Read activity', exact: true })).toBeHidden();
   await expect(page.getByRole('button', { name: 'Cancel activity read', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeDisabled();
+  await expect(accounts(page).locator(`[data-login-start="${profileId}"]`)).toBeDisabled();
   await expect(accounts(page).locator(`[data-quota-read="${profileId}"]`)).toBeDisabled();
   const rows = Array.from({ length: 51 }, (_, index) => ({ startDate: index === 0 ? '2024-02-29' : new Date(Date.UTC(2023, 0, index)).toISOString().slice(0, 10), tokens: index === 0 ? '9223372036854775807' : '0' }));
   await publish(page, 0, rows);

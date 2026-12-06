@@ -101,8 +101,8 @@ test('adding the first account keeps saved local value while provider and later 
   await expect(overview.locator('[data-local-tool="claude"] .local-tool-context')).toHaveText('Estimated $184.32Incomplete');
   await openScene(page, 'accounts');
   await page.locator('[data-overview-add-account]').click();
-  await expect(page.locator('[data-account-panel]')).toBeVisible();
-  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-workspace-view="accounts"]')).toBeVisible();
+  await navigate(page, 'overview');
   await expect(page.locator('[data-overview-account="22222222-2222-4222-8222-222222222222"]')).toContainText('Offline');
   await openScene(page, 'days', 'Bars');
   await expect(overview.locator('[data-local-tool="claude"] .local-tool-context')).toHaveText('Estimated $184.32Incomplete');

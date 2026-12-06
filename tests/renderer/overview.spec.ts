@@ -392,7 +392,7 @@ test('renderer Overview keeps missing values unavailable and navigates through r
   await expect(page.locator('#profile-label')).toBeHidden();
   await page.getByRole('button', { name: 'Add with a name', exact: true }).click();
   await expect(page.getByLabel('Profile label', { exact: true })).toBeVisible();
-  await navigate(page, 'usage');
+  await navigate(page, 'accounts');
   await navigate(page, 'overview');
   const calls = await page.evaluate(() => (window as unknown as FixtureWindow).overviewFixture.calls);
   expect(calls.some(command => /^(begin_|complete_|check_profile|inspect_provider|approve_provider)/.test(command))).toBe(false);
@@ -514,7 +514,11 @@ test('renderer Overview remains accessible in both themes at 360 pixels and enla
       expect(audit.violations, `${theme}, ${scale * 100}% test text`).toEqual([]);
       if (scale === 2) {
         await navigate(page, 'accounts');
-        const status = page.locator('[data-workspace-view="accounts"] .profile-connection-state').first();
+        const visibleInspector = page.locator('[data-workspace-view="accounts"] [data-profile-id]:not([hidden])');
+        if (!await visibleInspector.locator('.profile-connection-state').isVisible()) {
+          await page.locator('[data-workspace-view="accounts"] [data-account-row]').first().click();
+        }
+        const status = page.locator('[data-workspace-view="accounts"] [data-profile-id]:not([hidden]) .profile-connection-state').first();
         await expect(status).toBeVisible();
         await status.scrollIntoViewIfNeeded();
         const word = await status.evaluate(node => {
@@ -696,7 +700,7 @@ test('a late removal preview cannot replace another account confirmation', async
   const delayed = await page.evaluate(() => (window as unknown as FixtureWindow).overviewFixture.removalPreview!);
   await page.keyboard.press('Escape');
   await expect(firstDialog).toBeHidden();
-  await expect(page.locator('[data-account-panel]')).toBeVisible();
+  await expect(page.locator('[data-workspace-view="accounts"]')).toBeVisible();
   await openOptions(page, second);
   await page.locator(`[data-profile-id="${second}"] [data-profile-action="remove"]`).click();
   const secondDialog = page.locator(`[data-profile-removal-dialog="${second}"]`);
@@ -799,7 +803,7 @@ test('all provider-reported quota windows stay visible and missing windows are n
     const fixture = (window as unknown as FixtureWindow).overviewFixture;
     fixture.quotas[first]!.limits[0]!.secondary = { usedPercent: 40, derivedRemainingPercent: 60, windowDurationMins: 10080, resetsAtUnix: null, label: 'Seven-day', resetState: 'expected' };
   }, first);
-  await navigate(page, 'usage'); await navigate(page, 'overview');
+  await navigate(page, 'accounts'); await navigate(page, 'overview');
   await choose(page, 'Zero fixture');
   const selected = selectedCard(page);
   await expect(selected.getByRole('meter')).toHaveCount(2);
@@ -812,32 +816,30 @@ test('all provider-reported quota windows stay visible and missing windows are n
     const fixture = (window as unknown as FixtureWindow).overviewFixture;
     fixture.quotas[first]!.limits[0]!.primary = null;
   }, first);
-  await navigate(page, 'usage'); await navigate(page, 'overview');
+  await navigate(page, 'accounts'); await navigate(page, 'overview');
   await choose(page, 'Zero fixture');
   await expect(selected.getByRole('meter')).toHaveCount(1);
   await expect(selected.getByRole('meter')).toHaveAttribute('aria-label', 'Seven-day: 60% remaining (derived)');
   await expect(selected.locator('[data-overview-window="Primary window"]')).toHaveCount(0);
 });
 
-test('View usage returns to its account after choosing another account in Usage', async ({ page }) => {
+test('View usage returns to its account after choosing another account in Accounts', async ({ page }) => {
   await open(page);
   const view = selectedCard(page).getByRole('button', { name: 'View usage', exact: true });
   await choose(page, 'Zero fixture');
   await view.click();
-  const picker = page.getByRole('combobox', { name: 'Usage profile', exact: true });
-  await expect(picker).toContainText('Zero fixture');
-  await picker.click();
-  await page.getByRole('option', { name: 'Large fixture', exact: true }).click();
-  await expect(picker).toContainText('Large fixture');
+  await expect(page.locator('[data-account-inspector] [data-profile-id]:not([hidden]) .profile-label')).toHaveText('Zero fixture');
+  await page.locator('[data-account-row]').filter({ hasText: 'Large fixture' }).click();
+  await expect(page.locator('[data-account-inspector] [data-profile-id]:not([hidden]) .profile-label')).toHaveText('Large fixture');
   await navigate(page, 'overview'); await choose(page, 'Zero fixture'); await view.click();
-  await expect(picker).toContainText('Zero fixture');
+  await expect(page.locator('[data-account-inspector] [data-profile-id]:not([hidden]) .profile-label')).toHaveText('Zero fixture');
 });
 
 
 test('the sidebar keeps all four pages reachable, and narrow windows switch to a top bar', async ({ page }) => {
   await open(page);
   const navigation = page.getByRole('navigation', { name: 'Main', exact: true });
-  await expect(navigation.getByRole('link')).toHaveText(['Overview', 'Usage', 'Rank', 'Settings']);
+  await expect(navigation.getByRole('link')).toHaveText(['Overview', 'Accounts', 'Rank', 'Settings']);
   for (const width of [1440, 1024, 768, 360]) {
     await page.setViewportSize({ width, height: 900 });
     const layout = await page.evaluate(() => {
@@ -870,8 +872,8 @@ test('the sidebar keeps all four pages reachable, and narrow windows switch to a
     await expect(privacy).toBeVisible();
     await privacy.click();
     await expect(page.getByRole('heading', { name: 'Privacy and local storage' })).toBeVisible();
-    await navigation.getByRole('link', { name: 'Usage', exact: true }).click();
-    await expect(page.locator('[data-workspace-view="usage"]')).toBeVisible();
+    await navigation.getByRole('link', { name: 'Accounts', exact: true }).click();
+    await expect(page.locator('[data-workspace-view="accounts"]')).toBeVisible();
     await expect(page.locator('.settings-privacy, #privacy-details')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Privacy and local storage' })).toHaveCount(0);
     await navigation.getByRole('link', { name: 'Overview', exact: true }).click();

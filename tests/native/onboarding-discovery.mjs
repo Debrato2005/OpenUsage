@@ -49,7 +49,7 @@ try{
  let profile;await waitFor(async()=>{profile=(await call('list_profiles')).profiles[0];return Boolean(profile);},'fresh profile');
  if(!inlineAccount){await driver.navigate('settings', 'connection');if(await driver.execute('return !document.querySelector("[data-provider-settings]").closest("details").open;'))await driver.click('[data-provider-settings]');await driver.click('[data-provider-find]');}
  // Add OpenAI account prepares the bundled official companion; there is no discovery review on this path.
- if(inlineAccount){assert.equal(profile.label,'Account A');assert.equal(await driver.execute('return Boolean(document.querySelector("[data-account-panel]")?.open);'),true);
+ if(inlineAccount){assert.equal(profile.label,'Account A');assert.equal(await driver.execute('return Boolean(document.querySelector(`[data-workspace-view=accounts] [data-profile-id="${arguments[0]}"]`)&&!document.querySelector(`[data-workspace-view=accounts] [data-profile-id="${arguments[0]}"]`)?.hidden);', [profile.id]),true);
   await waitFor(()=>driver.execute('return document.querySelector(".provider-approval-result h3")?.textContent==="Ready to sign in"&&!document.querySelector(".provider-approval-result [data-provider-fixture]");'),'bundled official companion prepared',60000);
   assert.equal(await driver.execute('return document.querySelectorAll("[data-login-cancel],.login-prompt").length;'),0,'Adding an account must not start a sign-in.');}
  else{

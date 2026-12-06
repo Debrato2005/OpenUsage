@@ -71,8 +71,8 @@ test('alert history loads on expansion, preserves exact evidence and opens the e
   await expect(event).toContainText('No desktop notification sent.');
   await expect(events(page).nth(1)).toContainText('7-day window');
   await event.getByRole('button', { name: 'View usage for Second account', exact: true }).click();
-  await expect(page.locator('[data-workspace-nav="usage"]')).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('combobox', { name: 'Usage profile', exact: true })).toContainText('Second account');
+  await expect(page.locator('[data-workspace-nav="accounts"]')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator(`[data-quota-history="${second}"]`)).toBeVisible();
   expect((await calls(page)).some(command => /^(begin_|complete_|check_profile|start_profile)/.test(command))).toBe(false);
 });
 
@@ -97,7 +97,7 @@ test('threshold history distinguishes exact levels and covered lower alerts from
     }
   }
   await events(page).nth(1).getByRole('button', { name: 'View usage for Second account', exact: true }).click();
-  await expect(page.getByRole('combobox', { name: 'Usage profile', exact: true })).toContainText('Second account');
+  await expect(page.locator(`[data-quota-history="${second}"]`)).toBeVisible();
 });
 
 test('sign-in and reading alerts show only supported evidence and open the exact account controls', async ({ page }) => {
@@ -109,6 +109,11 @@ test('sign-in and reading alerts show only supported evidence and open the exact
     { title: 'Sign-in required', account: 'Second account', profileId: second, delivery: 'Accepted by the desktop notification service.' },
     { title: 'Three readings failed', account: 'First account', profileId: first, delivery: 'Waiting for quiet hours to end.' },
   ].entries()) {
+    if (index > 0) {
+      await navigate(page, 'settings', 'notifications');
+      const toggle = history(page).getByRole('button', { name: 'Alert history', exact: true });
+      if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+    }
     const event = events(page).nth(index);
     await expect(event.locator('strong')).toHaveText(expected.title);
     await event.getByRole('button', { name: 'Source details', exact: true }).click();
@@ -118,12 +123,10 @@ test('sign-in and reading alerts show only supported evidence and open the exact
     await expect(event.getByRole('button', { name: /View usage/ })).toHaveCount(0);
     const action = event.getByRole('button', { name: `View account for ${expected.account}`, exact: true });
     await action.focus(); await page.keyboard.press('Enter');
-    const account = page.locator('[data-account-panel]');
-    await expect(account).toHaveAttribute('open');
+    const account = page.locator('[data-workspace-view="accounts"]');
+    await expect(account).toBeVisible();
     await expect(account.getByRole('heading', { name: expected.account, exact: true }).first()).toBeVisible();
     await expect(account.locator(`[data-profile-id="${expected.profileId}"]`)).toBeVisible();
-    await account.locator('[data-account-panel-close]').click();
-    await expect(action).toBeFocused();
   }
   expect((await calls(page)).some(command => /^(begin_|complete_|check_profile|start_profile)/.test(command))).toBe(false);
 });

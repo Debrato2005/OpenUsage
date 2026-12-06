@@ -285,11 +285,11 @@ try {
   assert.equal((await call('list_profiles')).profiles.find(profile => profile.id === second.profile.id).connectionState, 'authentication_required');
   await waitFor(() => driver.execute('return document.querySelector(arguments[0])?.textContent.trim()==="Not connected";', [`[data-profile-id="${second.profile.id}"] .profile-connection-state`]), 'signed-out failure updates the durable and visible account status');
   for (const profile of profiles) {
-    const selector = `[data-profile-id="${profile.id}"] [data-profile-action="readings"]`;
-    if (await driver.execute('return document.querySelector(arguments[0]).getAttribute("aria-expanded")==="true";', [selector])) await driver.click(selector);
+    const selector = `[data-profile-id="${profile.id}"] [data-profile-action="options"]`;
+    if (await driver.execute('return document.querySelector(arguments[0])?.getAttribute("aria-expanded")==="true";', [selector])) await driver.click(selector);
   }
   await capture('account-rows-dark-desktop.png', '.accounts-section');
-  evidence.readability = await driver.execute('const button=document.querySelector("[data-login-start]"),style=getComputedStyle(button);return {bodyFont:getComputedStyle(document.body).fontSize,buttonFont:style.fontSize,buttonHeight:button.getBoundingClientRect().height,buttonRadius:style.borderRadius,panelRadius:getComputedStyle(document.querySelector(".profile-list")).borderRadius};');
+  evidence.readability = await driver.execute('const button=document.querySelector("[data-login-start]"),style=getComputedStyle(button);return {bodyFont:getComputedStyle(document.body).fontSize,buttonFont:style.fontSize,buttonHeight:button.getBoundingClientRect().height,buttonRadius:style.borderRadius,panelRadius:getComputedStyle(document.querySelector(".accounts-rows")).borderRadius};');
   await driver.setAppearance('light');
   for (let attempt = 0; attempt < 3; attempt++) {
     const size = await driver.execute('return {width:innerWidth,height:innerHeight};');

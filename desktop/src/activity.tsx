@@ -48,10 +48,13 @@ function ActivityValues({ value, summaryOnly }: { value: SavedProfileActivity; s
 }
 
 // Cache reads do not require an approved executable or execute the provider.
-export function ProfileActivity({ profileId, profileLabel, children, emptyContent, readingRevision, summaryOnly = false }: { profileId: string; profileLabel: string; readingRevision?: string | undefined; emptyContent?: ReactNode; summaryOnly?: boolean; children: (onSaved: (receipt: ProfileReadingReference, focusResult?: boolean) => Promise<void>, onFailed: () => Promise<void>) => ReactNode }) {
+export function ProfileActivity({ profileId, profileLabel, children, emptyContent, readingRevision, summaryOnly = false, onSnapshot }: { profileId: string; profileLabel: string; readingRevision?: string | undefined; emptyContent?: ReactNode; summaryOnly?: boolean; onSnapshot?: (snapshot: { profileId: string; value: SavedProfileActivity | null; loading: boolean; error: boolean }) => void; children: (onSaved: (receipt: ProfileReadingReference, focusResult?: boolean) => Promise<void>, onFailed: () => Promise<void>) => ReactNode }) {
   const [value, setValue] = useState<SavedProfileActivity | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const snapshot = useRef(onSnapshot);
+  snapshot.current = onSnapshot;
+  useEffect(() => { snapshot.current?.({ profileId, value, loading, error: error !== null }); }, [profileId, value, loading, error]);
   const [focus, setFocus] = useState(false);
   const result = useRef<HTMLDivElement>(null);
   const alive = useRef(true);

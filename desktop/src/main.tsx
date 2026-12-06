@@ -23,12 +23,10 @@ import { ProviderSettings } from './provider';
 import { Overview } from './overview';
 import type { AccountAction, AccountActionRequest } from './account-actions';
 // The styles of these pages build on the styles of Overview, so they come after it.
-import { Usage } from './usage';
 import { Rank } from './rank/rank';
 import { useMonitoring } from './monitoring';
 import { providerFailure } from './provider-errors';
 import { SettingsBoard, SettingsPane, type SettingsPaneId, accounts as accountsTile, connection as connectionTile, data as dataTile, general as generalTile, notifications as notificationsTile, privacy as privacyTile, tools as toolsTile } from './settings/board';
-import { CloseIcon } from './icons';
 import './styles.css';
 import './workspace-layout.css';
 import './noir.css';
@@ -48,15 +46,11 @@ function App() {
   const [view, setView] = useState<WorkspaceView>('overview');
   const [settingsPane, setSettingsPane] = useState<SettingsPaneId | null>(null);
   const [alertPreferences, setAlertPreferences] = useState<NotificationPreferences | null>(null);
-  const [accountPanelOpen, setAccountPanelOpen] = useState(false);
-  const [accountPanelProfile, setAccountPanelProfile] = useState<string | null>(null);
-  const [usageProfile, setUsageProfile] = useState<string | null>(null);
+  const [selectedAccount, setSelectedAccount] = useState<string | null>(null);
   const [refreshingProfiles, setRefreshingProfiles] = useState<string[]>([]);
   const [refreshWaitSeconds, setRefreshWaitSeconds] = useState<Record<string, number>>({});
   const manualRefreshes = useRef(new Set<string>());
   const [accountMessage, setAccountMessage] = useState<{ profileId: string; outcome: 'saved' | 'failed' } | null>(null);
-  const accountPanel = useRef<HTMLDialogElement>(null);
-  const accountReturnFocus = useRef<HTMLElement | null>(null);
   const refreshState = useCallback((id: string, working: boolean, waitSeconds: number) => {
     setRefreshingProfiles(current => working ? current.includes(id) ? current : [...current, id] : current.includes(id) ? current.filter(value => value !== id) : current);
     setRefreshWaitSeconds(current => (current[id] ?? 0) === waitSeconds ? current : { ...current, [id]: waitSeconds });
@@ -64,17 +58,6 @@ function App() {
   const reportAccountOperation = useCallback((event: { profileId: string; outcome: 'saved' | 'failed' }) => {
     if (manualRefreshes.current.delete(event.profileId)) setAccountMessage(event);
   }, []);
-  useEffect(() => {
-    const dialog = accountPanel.current;
-    if (!dialog) return;
-    if (accountPanelOpen && !dialog.open) {
-      accountReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      dialog.showModal();
-    } else if (!accountPanelOpen && dialog.open) {
-      dialog.close();
-      if (accountReturnFocus.current?.isConnected) accountReturnFocus.current.focus({ preventScroll: true });
-    }
-  }, [accountPanelOpen, startup]);
   const [profiles, setProfiles] = useState<ProfileRecord[]>([]);
   const [readingRevision, setReadingRevision] = useState(0);
   const updateProfiles = useCallback((value: ProfileRecord[]) => setProfiles(value), []);
@@ -130,7 +113,7 @@ function App() {
     setProfileRevision(value => value + 1);
     setProfiles([]);
     setAccountAction(null);
-    setAccountPanelOpen(false); setAccountPanelProfile(null); setRefreshingProfiles([]); setRefreshWaitSeconds({}); manualRefreshes.current.clear(); setAccountMessage(null);
+    setSelectedAccount(null); setRefreshingProfiles([]); setRefreshWaitSeconds({}); manualRefreshes.current.clear(); setAccountMessage(null);
     setReadingRevision(value => value + 1);
   }, []);
 
@@ -142,7 +125,7 @@ function App() {
     preparedRequest.current = 0;
     setConnectionRequest(0); setConnectionPreparing(false); setConnectionError(null); setProviderApproval(null);
     setProfiles([]); setProfileRevision(value => value + 1); setReadingRevision(value => value + 1);
-    setAccountAction(null); setAccountPanelOpen(false); setAccountPanelProfile(null); setUsageProfile(null);
+    setAccountAction(null); setSelectedAccount(null);
     setRefreshingProfiles([]); setRefreshWaitSeconds({}); manualRefreshes.current.clear(); setAccountMessage(null);
     setBackupAction(null); setBackupReceipt(null); setBackupRecords(false); setBackupError(null);
     setBackupPassword(''); setBackupConfirmation('');
@@ -287,16 +270,14 @@ function App() {
 
   const appearance = <div className="theme-control"><label id="theme-label" htmlFor="theme">Appearance</label><Select modal={false} value={theme} disabled={busy} items={{ system: 'System', light: 'Light', dark: 'Dark' }} onValueChange={next => { if (next === 'system' || next === 'light' || next === 'dark') changeTheme(next); }}><SelectTrigger ref={themeControl} id="theme" aria-labelledby="theme-label"><SelectValue /></SelectTrigger><SelectPopup alignItemWithTrigger={false}><SelectItem value="system">System</SelectItem><SelectItem value="light">Light</SelectItem><SelectItem value="dark">Dark</SelectItem></SelectPopup></Select></div>;
   function navigate(next: WorkspaceView) {
-    setAccountPanelOpen(false);
     setView(next);
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
   function requestAccountAction(action: AccountAction) {
-    if (action.kind === 'usage') { setUsageProfile(action.profileId); navigate('usage'); return; }
     if (action.kind === 'refresh') { manualRefreshes.current.add(action.profileId); setAccountMessage(null); setAccountAction({ ...action, sequence: ++actionSequence.current }); return; }
-    setAccountPanelProfile(action.kind === 'add' ? null : action.profileId);
-    setAccountPanelOpen(true);
+    setSelectedAccount(action.kind === 'add' ? null : action.profileId);
     setAccountAction({ ...action, sequence: ++actionSequence.current });
+    navigate('accounts');
   }
   async function changeScale(percent: number) {
     if (scaleBusy) return;
@@ -308,10 +289,10 @@ function App() {
   const scaleControl = <div className="display-scale-control"><label htmlFor="display-scale">Display scale</label><Select modal={false} value={displayScale} disabled={scaleBusy} items={Object.fromEntries([90, 100, 110, 125, 150, 175, 200].map(value => [value, `${value}%`]))} onValueChange={value => { if (value !== null) void changeScale(value); }}><SelectTrigger id="display-scale" aria-label="Display scale"><SelectValue /></SelectTrigger><SelectPopup alignItemWithTrigger={false}>{[90, 100, 110, 125, 150, 175, 200].map(value => <SelectItem key={value} value={value}>{value}%</SelectItem>)}</SelectPopup></Select></div>;
   const monitoringQuiet = !monitoring.unavailable && (!monitoring.status || monitoring.status.state === 'running');
   const overviewNotices = <>
-    {ready && view === 'overview' && connectionError && !accountPanelOpen && <div className="account-refresh-feedback" role="alert" data-overview-connection-error><p>{connectionError}</p><Button variant="outline" onClick={() => { setSettingsPane('connection'); navigate('settings'); }}>Connection details</Button><Button variant="ghost" onClick={() => setConnectionError(null)}>Dismiss</Button></div>}
+    {ready && view === 'overview' && connectionError && <div className="account-refresh-feedback" role="alert" data-overview-connection-error><p>{connectionError}</p><Button variant="outline" onClick={() => { setSettingsPane('connection'); navigate('settings'); }}>Connection details</Button><Button variant="ghost" onClick={() => setConnectionError(null)}>Dismiss</Button></div>}
     {ready && view === 'overview' && accountMessage && <div className="account-refresh-feedback" role={accountMessage.outcome === 'failed' ? 'alert' : 'status'} data-account-refresh-message><p>{profiles.find(profile => profile.id === accountMessage.profileId)?.label ?? 'Account'}: {accountMessage.outcome === 'saved' ? 'Readings updated.' : 'Could not finish refreshing. Saved readings are still available.'}</p>{accountMessage.outcome === 'failed' && <Button variant="outline" onClick={() => requestAccountAction({ kind: 'manage', profileId: accountMessage.profileId })}>View account details</Button>}<Button variant="ghost" aria-label="Dismiss account update" onClick={() => setAccountMessage(null)}>Dismiss</Button></div>}
   </>;
-  const titles = { overview: 'Overview', usage: 'Usage', rank: 'Rank', settings: 'Settings' };
+  const titles = { overview: 'Overview', accounts: 'Accounts', rank: 'Rank', settings: 'Settings' };
   const settingsStates = {
     general: generalTile(theme, displayScale), accounts: accountsTile(profiles), tools: toolsTile(readyLogs ? readyLogs.tools.filter(t => t.granted).map(t => t.tool) : null), notifications: notificationsTile(alertPreferences),
     data: dataTile(backupReceipt !== null), connection: connectionTile(providerApproval !== null), privacy: privacyTile(data?.keyProtection ?? 'unavailable'),
@@ -349,21 +330,17 @@ function App() {
         {ready && readyLogs?.consentRequired && consentFailed && <LocalLogConsentDialog view={readyLogs} busy={busy} onSaved={setReadyLogs} />}
         {deletionPending && <LocalDataDeletion key="pending" pending busy={busy} setBusy={setBusy} onChanged={applyLocalDataState} />}
         {!ready && privacyControls}
-        {ready && <section data-workspace-view="overview" hidden={view !== 'overview'} inert={view !== 'overview'} aria-label="Overview"><Overview key={profileRevision} notices={overviewNotices} active={view === 'overview'} profiles={profiles} revision={readingRevision} onAccounts={() => { setAccountPanelProfile(null); setAccountPanelOpen(true); }} onAccountAction={requestAccountAction} connections={readyLogs?.connections ?? []} busy={busy} refreshingProfileIds={refreshingProfiles} refreshWaitSeconds={refreshWaitSeconds} expectedProfiles={data?.activeProfiles ?? 0} /></section>}
-        {ready && <dialog ref={accountPanel} data-account-panel aria-modal="true" data-workspace-view="accounts" hidden={!accountPanelOpen} aria-labelledby="account-panel-heading" onCancel={event => { event.preventDefault(); setAccountPanelOpen(false); }} onClose={() => setAccountPanelOpen(false)}>
-          <div className="account-panel-heading"><h2 id="account-panel-heading">{profiles.find(profile => profile.id === accountPanelProfile)?.label ?? 'Manage accounts'}</h2><Button data-account-panel-close variant="ghost" className="icon-button" aria-label="Close account details" title="Close" onClick={() => setAccountPanelOpen(false)}><CloseIcon /></Button></div>
-          {connectionPreparing && <p role="status">Preparing OpenAI sign-in…</p>}
-          {connectionError && <div role="alert"><p>{connectionError}</p><Button type="button" variant="outline" disabled={busy} onClick={() => setConnectionRequest(value => value + 1)}>Retry connection</Button><Button type="button" variant="ghost" onClick={() => { setSettingsPane('connection'); navigate('settings'); }}>Connection details</Button></div>}
-          <ProfileManager key={profileRevision} embedded selectedProfileId={accountPanelProfile} onSelectProfile={setAccountPanelProfile} onAccountOperation={reportAccountOperation} onRefreshState={refreshState} busy={busy} setBusy={setBusy} onCount={updateProfileCount} requestedAction={accountAction} onActionHandled={handledAccountAction} providerApproval={providerApproval} onProfilesChange={updateProfiles} onReadingsChanged={readingsChanged} monitoring={monitoring.status} monitoringUnavailable={monitoring.unavailable} onMonitoringAction={monitoring.action} onConnectAccount={() => setConnectionRequest(value => value + 1)} />
-        </dialog>}
-        {ready && <section data-workspace-view="usage" hidden={view !== 'usage'} inert={view !== 'usage'} aria-label="Saved usage"><Usage requestedProfileId={usageProfile} active={view === 'usage'} profiles={profiles} revision={readingRevision} onAccounts={() => { setAccountPanelProfile(null); setAccountPanelOpen(true); }} /></section>}
+        {ready && <section data-workspace-view="overview" hidden={view !== 'overview'} inert={view !== 'overview'} aria-label="Overview"><Overview key={profileRevision} notices={overviewNotices} active={view === 'overview'} profiles={profiles} revision={readingRevision} onAccounts={() => { setSelectedAccount(null); navigate('accounts'); }} onAccountAction={requestAccountAction} connections={readyLogs?.connections ?? []} busy={busy} refreshingProfileIds={refreshingProfiles} refreshWaitSeconds={refreshWaitSeconds} expectedProfiles={data?.activeProfiles ?? 0} /></section>}
+        {ready && <section data-workspace-view="accounts" hidden={view !== 'accounts'} inert={view !== 'accounts'} aria-label="Accounts">
+          <ProfileManager key={profileRevision} active={view === 'accounts'} readingRevision={readingRevision} localLogs={readyLogs} selectedProfileId={selectedAccount} onSelectProfile={setSelectedAccount} onAccountOperation={reportAccountOperation} onRefreshState={refreshState} busy={busy} setBusy={setBusy} onCount={updateProfileCount} requestedAction={accountAction} onActionHandled={handledAccountAction} providerApproval={providerApproval} onProfilesChange={updateProfiles} onReadingsChanged={readingsChanged} monitoring={monitoring.status} monitoringUnavailable={monitoring.unavailable} onMonitoringAction={monitoring.action} onConnectAccount={() => setConnectionRequest(value => value + 1)} connectionPreparing={connectionPreparing} connectionError={connectionError} onRetryConnection={() => setConnectionRequest(value => value + 1)} onOpenSettings={pane => { setSettingsPane(pane); navigate('settings'); }} />
+        </section>}
         {ready && <section data-workspace-view="rank" hidden={view !== 'rank'} inert={view !== 'rank'} aria-label="Rank">{view === 'rank' && <Rank busy={busy} />}</section>}
         <section data-workspace-view="settings" hidden={!ready || view !== 'settings'} inert={!ready || view !== 'settings'} aria-label="Workspace settings">
         {ready && <SettingsBoard open={settingsPane} onOpen={setSettingsPane} active={view === 'settings'} states={settingsStates}>
             <SettingsPane id="general" open={settingsPane}>{appearance}{scaleControl}</SettingsPane>
             <SettingsPane id="time" open={settingsPane}><TimeSettings /></SettingsPane>
             <SettingsPane id="accounts" open={settingsPane}>
-                <section className="account-settings"><h2>Accounts</h2><Button data-account-manager-open variant="outline" onClick={() => { setAccountPanelProfile(null); setAccountPanelOpen(true); }}>Manage accounts</Button></section>
+                <section className="account-settings"><h2>Accounts</h2><Button data-account-manager-open variant="outline" onClick={() => { setSelectedAccount(null); navigate('accounts'); }}>Manage accounts</Button></section>
                 {view === 'settings' && <Subscriptions profiles={profiles} revision={String(profileRevision)} busy={busy} setBusy={setBusy} />}
             </SettingsPane>
             <SettingsPane id="tools" open={settingsPane}>{view === 'settings' && <LocalLogSettings busy={busy} setBusy={setBusy} onSaved={setReadyLogs} />}</SettingsPane>
@@ -402,11 +379,11 @@ function App() {
   </div></DetailProvider></TimeDisplay>;
 }
 
-type WorkspaceView = 'overview' | 'usage' | 'rank' | 'settings';
+type WorkspaceView = 'overview' | 'accounts' | 'rank' | 'settings';
 function NavIcon({ view }: { view: WorkspaceView }) {
   const paths = {
     overview: <><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z" /></>,
-    usage: <path d="M4 6h16M4 12h16M4 18h10" />,
+    accounts: <><circle cx="12" cy="8.5" r="3.5" /><path d="M5 19.5c.8-3.8 3.6-5.5 7-5.5s6.2 1.7 7 5.5" /></>,
     rank: <path d="M4 20v-6h5v6M9 20V8h6v12M15 20v-9h5v9" />,
     settings: <><path d="m9 3-1 3-3 1-2 4 2 2v4l4 3 3-1 3 1 4-3v-4l2-2-2-4-3-1-1-3Z" /><circle cx="12" cy="12" r="3" /></>,
   };

@@ -52,7 +52,7 @@ The [open historical conflict](srs-clarifications.md#sc-031-evidence-for-histori
 
 | Path | Owns |
 |---|---|
-| `desktop/src/` | React UI with three pages: Overview, Usage, Settings |
+| `desktop/src/` | React UI with four pages: Overview, Accounts, Rank, Settings |
 | `desktop/src-tauri/src/` | Typed commands, monitoring, local log consent and scans, share images, notifications, key handling, provider control, export, backup, restore |
 | `crates/openusage-codex/` | Codex protocol, response parsing and evidence projections, approved executable checks, owned child processes |
 | `crates/openusage-storage/` | SQLCipher 4 with WAL, migrations, a read-only open for the CLI, quota, activity, alerts, subscriptions, local log totals, sessions and hours, exports |

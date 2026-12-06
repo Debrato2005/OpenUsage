@@ -31,17 +31,17 @@ for (const verified of [true, false]) test(`Add OpenAI account prepares the comp
   await page.locator('[data-overview-add-account]').click();
   await expect(page.locator('[data-profile-id] .profile-label')).toHaveText('Account A');
   await expect(page.locator('#profile-label')).toBeHidden();
-  await expect(page.locator('[data-workspace-nav="accounts"]')).toHaveCount(0);
-  await expect(page.locator('[data-account-panel]')).toBeVisible();
+  await expect(page.locator('[data-workspace-nav="accounts"]')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('[data-workspace-view="accounts"]')).toBeVisible();
   await expect(page.locator('.provider-panel')).toBeHidden();
   await expect(page.locator('#provider-executable-approved')).toHaveCount(0);
+  const view = page.locator('[data-workspace-view="accounts"]');
   if (verified) {
-    const signIn = page.locator('[data-account-panel]').getByRole('button', { name: 'Sign in', exact: true });
+    const signIn = view.locator(`[data-profile-id]:not([hidden])`).getByRole('button', { name: 'Sign in', exact: true });
     await expect(signIn).toBeFocused();
     await expect(signIn).toBeVisible();
-    await expect(page.locator('[data-profile-action=readings]')).toBeHidden();
   } else {
-    await expect(page.locator('[data-account-panel]').getByRole('alert')).toContainText('OpenUsage could not verify its OpenAI companion.');
+    await expect(view.locator('[data-accounts-connection-error]')).toContainText('OpenUsage could not verify its OpenAI companion.');
     await expect(page.getByRole('button', { name: 'Retry connection', exact: true })).toBeEnabled();
     await expect(page.locator('[data-login-start]')).toHaveCount(0);
     expect(await page.evaluate(() => (window as unknown as { connectRequests: { command: string }[] }).connectRequests.some(row => row.command === 'begin_profile_login'))).toBe(false);

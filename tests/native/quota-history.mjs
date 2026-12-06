@@ -39,9 +39,7 @@ async function liveHashes() {
   return result;
 }
 async function showHistory(profile) {
-  await driver.navigate('usage');
-  const current = (await call('list_profiles')).profiles.find(item => item.id === profile.id);
-  await driver.selectVisibleOption('[aria-label="Usage profile"]', `${profile.label}${current.archived ? ' (archived)' : ''}`);
+  await driver.openProfileReadings(profile.id);
   const selector = `[data-quota-history="${profile.id}"] [data-quota-history-open]`;
   if (!await driver.execute('return document.querySelector(arguments[0])?.getAttribute("aria-expanded")==="true";', [selector])) await driver.click(selector);
   await waitFor(() => driver.execute('return document.querySelectorAll(arguments[0]+" [data-quota-history-run]").length>0;', [`[data-quota-history="${profile.id}"]`]), 'visible saved quota history');

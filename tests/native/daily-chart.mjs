@@ -14,8 +14,8 @@ assert.ok(process.env.OPENUSAGE_NATIVE_BINARY, 'An explicit frozen native-test a
 const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY);
 const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE ?? join(tmpdir(), `openusage-daily-chart-${randomUUID()}`));
 const fixtureDigest = '91e780f49518a25ffa75963b2856f5951c5fe6f4d1e1c9040b41a4231d0750ae';
-// The Overview daily bar chart became the token heatmap on October 21, 2026. Saved daily totals now open from Usage in the detail panel.
-const detailsSelector = '[data-workspace-view=usage] [data-activity-details-open]';
+// The Overview daily bar chart became the token heatmap on October 21, 2026. Saved daily totals now open from Accounts in the detail panel.
+const detailsSelector = '[data-workspace-view=accounts] [data-activity-details-open]';
 const chartSelector = detailsSelector;
 const panelSelector = '[data-detail-panel][open]';
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
@@ -83,8 +83,8 @@ async function closeNormally() {
   driver = undefined;
 }
 async function overview() {
-  await driver.navigate('usage');
-  await waitFor(() => driver.execute('const n=document.querySelector(arguments[0]);return Boolean(n&&n.getClientRects().length);', [detailsSelector]), 'saved daily totals on Usage');
+  await driver.openProfileReadings(profile.id);
+  await waitFor(() => driver.execute('const n=document.querySelector(arguments[0]);return Boolean(n&&n.getClientRects().length);', [detailsSelector]), 'saved daily totals on Accounts');
 }
 async function keyboardDetails() {
   for (let presses = 0; presses < 80 && !await driver.execute('return document.activeElement===document.querySelector(arguments[0]);', [detailsSelector]); presses++) await key('\uE004');

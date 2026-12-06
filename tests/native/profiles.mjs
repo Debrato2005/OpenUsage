@@ -101,15 +101,10 @@ async function optionsState(id) {
   return driver.execute('const trigger=document.querySelector(arguments[0]);if(!trigger)return null;const panel=trigger.closest("[data-profile-id]").querySelector(".profile-management[data-slot=collapsible-panel]");return {controlsMatch:trigger.getAttribute("aria-expanded")!=="true"||trigger.getAttribute("aria-controls")===panel?.id,expanded:trigger.getAttribute("aria-expanded"),panelPresent:Boolean(panel),panelVisible:Boolean(panel&&panel.getClientRects().length&&getComputedStyle(panel).display!=="none"),hiddenActions:panel?[...panel.querySelectorAll("button")].map(node=>({label:node.textContent.trim(),visible:Boolean(node.getClientRects().length)})):[]};', [optionsSelector(id)]);
 }
 async function manage(id, open = true) {
+  await driver.openProfileReadings(id);
   const state = await optionsState(id);
   assert.ok(state?.panelPresent, 'Manage must retain its hidden panel.');
   assert.equal(state.controlsMatch, true, 'An expanded trigger must control its own profile panel.');
-  // Manage profile sits inside the row's View usage panel, so a person opens that first.
-  const readings = `${rowSelector(id)} [data-profile-action="readings"]`;
-  if (open && await driver.execute('return document.querySelector(arguments[0])?.getAttribute("aria-expanded")==="false";', [readings])) {
-    await driver.click(readings);
-    await waitFor(async () => Boolean(await driver.execute('const n=document.querySelector(arguments[0]);return n&&n.getClientRects().length>0;', [optionsSelector(id)])), 'visible Manage profile');
-  }
   if (state.expanded !== String(open)) await driver.click(optionsSelector(id));
   await waitFor(async () => { const next = await optionsState(id); return next?.expanded === String(open) && next.panelVisible === open; }, `${open ? 'expanded' : 'collapsed'} management controls`);
 }

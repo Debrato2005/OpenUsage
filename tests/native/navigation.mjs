@@ -52,7 +52,7 @@ async function layout() {
   // Wider than 760 pixels the sidebar sits beside the page; narrower windows use a top bar.
   if (value.width > 760) { assert.ok(value.mainLeft >= value.headerRight - 1); assert.ok(value.mainLeft + value.mainWidth <= value.width + 1); assert.equal(new Set(value.links.map(item => item.top)).size, 4); }
   else { assert.equal(value.mainLeft, 0); assert.equal(value.mainWidth, value.width); assert.ok(value.mainTop >= value.headerBottom); assert.equal(new Set(value.links.map(item => item.top)).size, 1); }
-  assert.equal(value.overflow, false); assert.deepEqual(value.links.map(item => item.name), ['Overview', 'Usage', 'Rank', 'Settings']);
+  assert.equal(value.overflow, false); assert.deepEqual(value.links.map(item => item.name), ['Overview', 'Accounts', 'Rank', 'Settings']);
   assert.ok(value.links.every(item => item.width >= 44 && item.height >= 44));
 }
 async function key(value) {
@@ -71,7 +71,6 @@ try {
     await driver.openProfileCreate(); await driver.type('#profile-label', label); await driver.click('.profile-create-form button[type=submit]');
     await waitFor(async () => (await call('list_profiles')).profiles.some(profile => profile.label === label), 'GUI-created profile');
     await waitFor(() => driver.execute('const n=document.querySelector("#profile-label");return n&&!n.disabled&&n.value==="";'), 'profile form settled');
-    await driver.click('[data-account-panel-close]');
   }
   const profiles = await call('list_profiles'); assert.equal(profiles.activeProfiles, 2);
   await driver.navigate('overview'); await driver.setAppearance('light');
@@ -79,7 +78,7 @@ try {
     await resize(width); await layout();
     await driver.navigate('settings', 'privacy'); await driver.click('.settings-privacy');
     assert.equal(await driver.execute('return Boolean(document.getElementById("privacy-details")?.getClientRects().length);'), true);
-    await driver.navigate('usage');
+    await driver.navigate('accounts');
     assert.equal(await driver.execute('return document.querySelector(".settings-privacy")===null&&document.getElementById("privacy-details")===null;'), true);
     await driver.navigate('overview');
     await driver.navigate('settings', 'privacy'); await driver.click('.settings-privacy'); await driver.navigate('overview');
@@ -90,9 +89,9 @@ try {
   execFileSync('/usr/bin/python3', [join(repository, 'tests/native/x11-close.py'), String(await pid()), 'focus'], { env: fixture.environment, timeout: 10000 });
   await driver.execute('document.querySelector("[data-workspace-nav=overview]").focus();return true;');
   await key('\uE004');
-  assert.equal(await driver.execute('return document.activeElement?.dataset.workspaceNav;'), 'usage');
+  assert.equal(await driver.execute('return document.activeElement?.dataset.workspaceNav;'), 'accounts');
   await key('\uE007');
-  await waitFor(() => driver.execute('return document.querySelector("[data-workspace-nav=usage]")?.getAttribute("aria-current")==="page";'), 'keyboard Usage navigation');
+  await waitFor(() => driver.execute('return document.querySelector("[data-workspace-nav=accounts]")?.getAttribute("aria-current")==="page";'), 'keyboard Accounts navigation');
   await driver.navigate('settings', 'general'); await driver.selectVisibleOption('#display-scale', '125%');
   await waitFor(async () => (await call('get_display_scale')).percent === 125, 'saved native scale');
   await close(); await open();

@@ -37,19 +37,21 @@ test('collapsed account rows expose independent sign-in and keep another account
   }, { ids });
   await page.goto('/'); await navigate(page, 'accounts');
   for (const id of ids) {
-    const row = page.locator(`[data-profile-id="${id}"]`);
-    await expect(row.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
-    await expect(row.locator('[data-profile-action=readings]')).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator(`[data-row-signin="${id}"]`)).toBeVisible();
   }
   const first = page.locator(`[data-profile-id="${ids[0]}"]`);
   const second = page.locator(`[data-profile-id="${ids[1]}"]`);
+  await page.locator(`[data-account-row="${ids[0]}"]`).click();
   await first.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(first.getByLabel('Your sign-in code', { exact: true })).toHaveValue('FIXTURE-1');
-  await expect(second.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
+  await expect(page.locator(`[data-row-signin="${ids[1]}"]`)).toBeEnabled();
+  await page.locator(`[data-account-row="${ids[1]}"]`).click();
   await second.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(second.getByLabel('Your sign-in code', { exact: true })).toHaveValue('FIXTURE-2');
+  await page.locator(`[data-account-row="${ids[0]}"]`).click();
   await first.getByRole('button', { name: 'Cancel sign-in', exact: true }).click();
   await expect(first.getByRole('heading', { name: 'Sign-in stopped', exact: true })).toBeVisible();
+  await page.locator(`[data-account-row="${ids[1]}"]`).click();
   await expect(second.getByLabel('Your sign-in code', { exact: true })).toHaveValue('FIXTURE-2');
   await expect(second.getByRole('button', { name: 'Cancel sign-in', exact: true })).toBeEnabled();
   const calls = await page.evaluate(() => (window as unknown as { accountSignInCalls: { command: string; args: Record<string, unknown> }[] }).accountSignInCalls);

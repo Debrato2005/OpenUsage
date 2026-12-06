@@ -79,7 +79,7 @@ try {
   fixture = await createFixture('overview-workspace');
   fixture.environment.HOME = join(fixture.root, 'synthetic-home'); await mkdir(fixture.environment.HOME, { mode: 0o700 });
   await open(true);
-  assert.deepEqual(await driver.execute('return [...document.querySelectorAll("nav[aria-label=Main] [data-workspace-nav]")].map(node=>node.getAttribute("data-workspace-nav"));'), ['overview', 'usage', 'rank', 'settings']);
+  assert.deepEqual(await driver.execute('return [...document.querySelectorAll("nav[aria-label=Main] [data-workspace-nav]")].map(node=>node.getAttribute("data-workspace-nav"));'), ['overview', 'accounts', 'rank', 'settings']);
   const executable = join(fixture.root, 'synthetic-collection-provider.py');
   await copyFile(join(repository, 'crates/openusage-codex/tests/fixtures/synthetic-collection-provider.py'), executable); await chmod(executable, 0o700);
   await driver.navigate('settings', 'connection'); await driver.click('[data-provider-settings]'); await driver.click('[data-provider-manual]');
@@ -92,22 +92,22 @@ try {
     await driver.navigate('overview'); await driver.click('[data-overview-add-account]');
     await waitFor(async () => (await call('list_profiles')).profiles.length === index + 1, 'overview Add creates one profile');
     const profile = (await call('list_profiles')).profiles.find(item => !profiles.some(old => old.id === item.id)); profiles.push(profile);
-    await waitFor(() => driver.execute('const panel=document.querySelector("[data-account-panel]");return Boolean(panel?.open&&panel.querySelector(arguments[0])?.getClientRects().length);', [`[data-profile-id="${profile.id}"]`]), 'Overview Add opens its isolated profile dialog');
-    assert.equal(await driver.execute('return document.querySelector("nav[aria-label=Main] [data-workspace-nav=overview]")?.getAttribute("aria-current");'), 'page');
+    await waitFor(() => driver.execute('const view=document.querySelector("[data-workspace-view=accounts]");return Boolean(view&&!view.hidden&&view.querySelector(arguments[0])?.getClientRects().length);', [`[data-profile-id="${profile.id}"]`]), 'Overview Add opens its isolated profile in Accounts');
+    assert.equal(await driver.execute('return document.querySelector("nav[aria-label=Main] [data-workspace-nav=accounts]")?.getAttribute("aria-current");'), 'page');
   }
   for (const profile of profiles.slice(0, 2)) {
     const home = join(dirname(fixture.database), 'profiles', profile.id);
     await writeFile(join(home, 'synthetic-collection-config.json'), JSON.stringify({ mode: 'dashboard_success', requireLogin: true }) + '\n', { mode: 0o600 });
     await driver.navigate('overview');
     await driver.click(`[data-overview-account="${profile.id}"] .overview-card-foot button:first-child`);
-    await waitFor(() => driver.execute('const panel=document.querySelector("[data-account-panel]");return Boolean(panel?.open&&panel.querySelector(arguments[0])?.getClientRects().length);', [`[data-profile-id="${profile.id}"]`]), 'selected Sign in opens account dialog');
-    assert.equal(await driver.execute('return [...document.querySelectorAll("[data-account-panel] [data-profile-id]")].filter(node=>node.getClientRects().length).length;'), 1);
+    await waitFor(() => driver.execute('const view=document.querySelector("[data-workspace-view=accounts]");return Boolean(view&&!view.hidden&&view.querySelector(arguments[0])?.getClientRects().length);', [`[data-profile-id="${profile.id}"]`]), 'selected Sign in opens profile in Accounts');
+    assert.equal(await driver.execute('return [...document.querySelectorAll("[data-workspace-view=accounts] [data-profile-id]")].filter(node=>node.getClientRects().length).length;'), 1);
     await waitFor(async () => Boolean(await call('load_profile_quota', { profileId: profile.id })) && Boolean(await call('load_profile_activity', { profileId: profile.id })), 'selected GUI sign-in automatically saves paired fixture readings', 45000);
   }
   await driver.openAccount(profiles[0].id);
   await waitFor(() => driver.execute('return document.querySelector("[data-overview-account-card][data-selected] [data-overview-lifetime]")?.getAttribute("data-exact-value")==="9007199254740993";'), 'selected saved count');
   await waitFor(() => driver.execute('return document.querySelector("[data-overview-account-card][data-selected] [data-overview-plan]")?.textContent==="ChatGPT Plus";'), 'saved provider plan');
-  assert.equal(await driver.execute('return document.querySelector("[data-account-panel]").open;'), false);
+  assert.equal(await driver.execute('return document.querySelector("nav[aria-label=Main] [data-workspace-nav=overview]")?.getAttribute("aria-current");'), 'page');
   assert.equal(await driver.execute('return document.querySelector("[data-account-refresh-message]");'), null, 'Automatic login collection does not add an Overview banner.');
   assert.deepEqual(await driver.execute('return [...document.querySelectorAll("[data-overview-account-card][data-selected] [data-overview-window] [role=meter]")].map(node=>Number(node.getAttribute("aria-valuenow")));'), [75, 60]);
   assert.deepEqual(await driver.execute('return [...document.querySelectorAll("[data-overview-account-card][data-selected] [data-overview-window]")].map(node=>node.getAttribute("data-overview-window"));'), ['Primary window', 'Secondary window']);
@@ -204,12 +204,12 @@ try {
   await driver.openAccount(profiles[0].id);
   assert.equal(await driver.execute('return document.querySelector(arguments[0])?.textContent;', [viewUsage]), 'View usage');
   await driver.click(viewUsage);
-  await waitFor(() => driver.execute('return document.querySelector("[data-workspace-view=usage] [role=combobox]")?.textContent.includes(arguments[0]);', [profiles[0].label]), 'View usage selects the requested account');
-  await waitFor(() => driver.execute('return document.querySelector("[data-workspace-view=usage] [data-quota-history-run]")?.textContent.includes("75% left");'), 'Usage lists the saved quota reading');
-  await driver.selectVisibleOption('[aria-label="Usage profile"]', profiles[1].label);
+  await waitFor(() => driver.execute('const n=document.querySelector(arguments[0]);return Boolean(n&&!n.hidden&&n.getClientRects().length);', [`[data-workspace-view=accounts] [data-profile-id="${profiles[0].id}"]`]), 'View usage selects the requested account');
+  await waitFor(() => driver.execute('return document.querySelector(arguments[0])?.textContent.includes("75% left");', [`[data-profile-id="${profiles[0].id}"] [data-quota-history-run]`]), 'Accounts lists the saved quota reading');
+  await driver.click(`[data-account-row="${profiles[1].id}"]`);
   await driver.openAccount(profiles[0].id);
   await driver.click(viewUsage);
-  await waitFor(() => driver.execute('return document.querySelector("[data-workspace-view=usage] [role=combobox]")?.textContent.includes(arguments[0]);', [profiles[0].label]), 'Repeated View usage restores its account');
+  await waitFor(() => driver.execute('const n=document.querySelector(arguments[0]);return Boolean(n&&!n.hidden&&n.getClientRects().length);', [`[data-workspace-view=accounts] [data-profile-id="${profiles[0].id}"]`]), 'Repeated View usage restores its account');
   evidence.usageSelection = { repeatedAccountActionWinsOverUsageSelection: true };
   await driver.navigate('overview');
   // The prominent row action starts the existing sign-in controller for only this profile.
@@ -235,14 +235,14 @@ try {
   try {
     await driver.click(`[data-overview-refresh="${selectedId}"]`);
     await waitFor(() => driver.execute('const button=document.querySelector(arguments[0]);return button?.disabled&&button.textContent==="Refreshing…"&&button.getAttribute("aria-busy")==="true";', [`[data-overview-refresh="${selectedId}"]`]), 'selected Overview refresh shows progress');
-    assert.equal(await driver.execute('return document.querySelector("[data-account-panel]").open;'), false);
+    assert.equal(await driver.execute('return document.querySelector("[data-workspace-view=overview]").hidden;'), false);
     assert.equal(await driver.execute('return document.querySelector("nav[aria-label=Main] [data-workspace-nav=overview]")?.getAttribute("aria-current");'), 'page');
     assert.equal(await driver.execute('return document.querySelector(arguments[0])?.textContent;', [`[data-overview-account="${selectedId}"] [data-overview-row-refreshing]`]), 'Refreshing…');
     assert.equal(await driver.execute('return document.querySelector(arguments[0]);', [`[data-overview-account="${otherId}"] [data-overview-row-refreshing]`]), null);
   } finally { await rm(held, { force: true }); }
   await waitFor(async () => (await call('load_profile_quota', { profileId: selectedId })).collectionRunId !== beforeRefresh.collectionRunId, 'selected Refresh commits new saved reading', 45000);
   await waitFor(() => driver.execute('return document.querySelector("[data-account-refresh-message]")?.textContent.includes("Readings updated.");'), 'Overview reports successful refresh');
-  assert.equal(await driver.execute('return document.querySelector("[data-account-panel]").open;'), false);
+  assert.equal(await driver.execute('return document.querySelector("nav[aria-label=Main] [data-workspace-nav=overview]")?.getAttribute("aria-current");'), 'page');
   assert.equal((await call('load_profile_quota', { profileId: otherId })).collectionRunId, otherBeforeRefresh.collectionRunId);
   evidence.backgroundRefresh = { realCooldownRespected: true, selectedAccountProgress: true, otherAccountUnchanged: true, overviewStayedVisible: true, noDialogOpened: true, savedNewReading: true };
   await waitFor(() => driver.execute('const button=document.querySelector(arguments[0]);return button?.disabled&&/^Refresh in \\d+s$/.test(button.textContent);', [`[data-overview-refresh="${selectedId}"]`]), 'Overview exposes selected cooldown');

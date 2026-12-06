@@ -59,9 +59,7 @@ async function oracle(label) {
   } finally { await rm(temporary, { recursive: true, force: true }); }
 }
 async function showHistory(profile) {
-  await driver.navigate('usage');
-  const current = (await call('list_profiles')).profiles.find(item => item.id === profile.id);
-  await driver.selectVisibleOption('[aria-label="Usage profile"]', `${profile.label}${current.archived ? ' (archived)' : ''}`);
+  await driver.openProfileReadings(profile.id);
   const scope = `[data-activity-history="${profile.id}"]`, trigger = `${scope} [data-activity-history-open]`;
   if (!await driver.execute('return document.querySelector(arguments[0])?.getAttribute("aria-expanded")==="true";', [trigger])) await driver.click(trigger);
   await waitFor(() => driver.execute('return document.querySelectorAll(arguments[0]+" [data-activity-history-run]").length>0;', [scope]), 'visible activity summary history');

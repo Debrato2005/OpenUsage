@@ -45,18 +45,18 @@ async function open(page: Page, options: { deferFirst?: boolean; failSecond?: bo
     } } };
   }, { first, second, entries, other: entry(second, 200), options });
   await page.goto('/');
-  await navigate(page, 'usage');
-  // Usage opens the history. A test closes it first, so the test controls each read.
+  await navigate(page, 'accounts');
+  // Accounts opens the history. A test closes it first, so the test controls each read.
   const trigger = history(page).getByRole('button', { name: 'Quota history', exact: true });
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
   await expect.poll(async () => (await fixture(page)).filter(value => value.command === 'load_profile_quota_history').length).toBeGreaterThan(0);
   await trigger.click(); await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   await page.evaluate(() => { const state = (window as unknown as { historyFixture: HistoryFixture }).historyFixture; state.pending.length = 0; state.calls.length = 0; });
 }
-const history = (page: Page) => page.locator('[data-quota-history]');
+const history = (page: Page) => page.locator('[data-profile-id]:not([hidden]) [data-quota-history]');
 const detail = (page: Page) => page.locator('[data-detail-panel][open]');
 const fixture = (page: Page) => page.evaluate(() => (window as unknown as { historyFixture: HistoryFixture }).historyFixture.calls);
-async function choose(page: Page, name: string) { await page.getByRole('combobox', { name: 'Usage profile' }).click(); await page.getByRole('option', { name, exact: true }).click(); }
+async function choose(page: Page, name: string) { await page.locator('[data-account-row]').filter({ hasText: name }).click(); }
 
 test('history loads only on request, pages saved snapshots, and preserves zero, missing windows and provenance', async ({ page }) => {
   await open(page);
@@ -169,7 +169,6 @@ test('history export requires consent, omits identifiers by default, and keeps f
   expect((await fixture(page)).filter(value => value.command === 'export_quota_history').at(-1)?.args).toEqual({ profileId: first, format: 'json', includeIdentifiers: true, confirmed: true });
   await choose(page, 'History account 2');
   await page.evaluate(value => (window as unknown as { historyFixture: HistoryFixture }).historyFixture.exportResolve!(value), { ...receipt, format: 'json', fileName: 'openusage-readings-0123456789abcdef.json', identifiersIncluded: true });
-  await history(page).getByRole('button', { name: 'Quota history', exact: true }).click();
   await expect(history(page).locator('[data-export-result]')).toHaveCount(0);
   await expect(history(page)).toHaveAttribute('data-quota-history', second);
   expect((await fixture(page)).some(value => /^(begin_|complete_|check_profile)/.test(value.command))).toBe(false);

@@ -117,7 +117,7 @@ test('a reply from a replaced Settings component cannot change the new view or r
   await open(page); await confirm(page);
   await expect.poll(() => page.evaluate(() => (window as unknown as FixtureWindow).deletionFixture.deletions.length)).toBe(1);
   // Deliberate renderer lifecycle replacement, not user cancellation of an irreversible native operation.
-  await page.evaluate(() => document.querySelector<HTMLAnchorElement>('[data-workspace-nav="usage"]')!.click());
+  await page.evaluate(() => document.querySelector<HTMLAnchorElement>('[data-workspace-nav="accounts"]')!.click());
   await expect(section(page)).toHaveCount(0); await navigate(page, 'settings', 'privacy'); await confirm(page);
   await expect.poll(() => page.evaluate(() => (window as unknown as FixtureWindow).deletionFixture.deletions.length)).toBe(2);
   await publish(page, 0, fresh, false);

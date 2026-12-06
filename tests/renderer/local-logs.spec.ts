@@ -49,7 +49,7 @@ test('a consented connection suggestion reuses account controls without creating
   const forbidden = /create_profile|provider_connection|login|attach_profile_home|association/;
   expect((await page.evaluate(() => (window as unknown as FixtureWindow).logFixture.calls)).filter(call => forbidden.test(call.command))).toEqual([]);
   await connect.click();
-  await expect(page.getByRole('dialog', { name: 'Manage accounts', exact: true })).toBeVisible();
+  await expect(page.locator('[data-workspace-view="accounts"]')).toBeVisible();
   expect((await page.evaluate(() => (window as unknown as FixtureWindow).logFixture.calls)).filter(call => forbidden.test(call.command))).toEqual([]);
 });
 

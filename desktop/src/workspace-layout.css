@@ -77,18 +77,11 @@
   .onboarding-shell .startup-panel { padding: 22px; }
 }
 
-/* The account controller stays mounted; details appear only on request. */
-[data-account-panel] { position: fixed; inset: 0; width: min(60rem, calc(100vw - 2rem)); max-height: calc(100dvh - 3rem); margin: auto; padding: 1.25rem 1.5rem 1.5rem; border: 1px solid var(--line); border-radius: 1rem; background: var(--surface); color: var(--text); overflow: auto; box-shadow: var(--elevation-popover); }
-[data-account-panel]:has(.accounts-section[data-embedded]) { width: min(46rem, calc(100vw - 2rem)); }
-[data-account-panel]::backdrop { background: rgb(10 14 20 / .5); backdrop-filter: blur(2px); }
-.account-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: -1.25rem -1.5rem 1rem; padding: .875rem 1.5rem; border-bottom: 1px solid var(--line); }
-.account-panel-heading h2 { min-width: 0; overflow-wrap: anywhere; }
-.account-panel-heading button { flex-shrink: 0; }
+/* Refresh status feedback sits cleanly above the Overview workspace. */
 .account-refresh-feedback { display: flex; align-items: center; flex-wrap: wrap; gap: .625rem; padding: .625rem .875rem; margin-bottom: .875rem; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--surface); box-shadow: var(--elevation-panel); font-size: var(--text-sm); }
 .account-refresh-feedback[role='status'] { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
 .account-refresh-feedback[role='alert'] { border-color: color-mix(in srgb, var(--error) 35%, var(--line)); background: var(--error-soft); }
 .account-refresh-feedback p { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
-@media (max-width: 760px) { [data-account-panel] { width: calc(100vw - 1rem); max-height: calc(100dvh - 1rem); padding: 1rem; } .account-panel-heading { margin: -1rem -1rem .875rem; padding: .75rem 1rem; } }
 
 /* Settings groups read as one list per topic, with a section index beside them. */
 .settings-layout { display: grid; grid-template-columns: 11.5rem minmax(0, 1fr); gap: 2rem; align-items: start; max-width: 66rem; }
@@ -146,23 +139,8 @@
   .settings-nav a { padding: .375rem .625rem; font-size: var(--text-xs); }
 }
 
-/* Usage stacks flat cards; each answers one question about the selected account. */
-.usage-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-width: 0; }
-.usage-card, .usage-content > .quota-history, .usage-content > .activity-history, .usage-content .activity-saved { min-width: 0; margin: 0; padding: 1rem 1.125rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-panel); box-shadow: var(--elevation-panel); }
-.usage-content > .quota-history, .usage-content > .activity-history { padding: 0; overflow: hidden; }
-.usage-content > .quota-history [data-slot='collapsible-panel'], .usage-content > .activity-history [data-slot='collapsible-panel'] { padding-inline: 1.125rem; }
-.usage-content > .quota-history [data-slot='collapsible-panel'] [data-slot='collapsible-panel'], .usage-content > .activity-history [data-slot='collapsible-panel'] [data-slot='collapsible-panel'] { padding-inline: 0; }
-.usage-content > .quota-history > [data-slot='collapsible-panel']:not([hidden]), .usage-content > .activity-history > [data-slot='collapsible-panel']:not([hidden]) { padding-bottom: 1rem; }
-.usage-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
-.usage-controls:empty { display: none; }
-.usage-controls [data-slot='select-trigger'] { width: auto; min-width: 12rem; max-width: 100%; min-height: var(--control-height); height: auto; background: var(--surface); font-size: var(--text-sm); font-weight: 500; }
-.usage-content .activity-saved { padding-top: 1rem; }
-.usage-content .activity-summary { margin-block: .5rem .25rem; }
-.usage-content .activity-summary dt { font-size: .8125rem; }
-.usage-content .activity-summary dd { margin: .125rem 0 0; color: var(--text-strong); font-size: 1.25rem; font-weight: 600; }
-.usage-content .empty-state { margin: 0; }
-.usage-content .empty-state button { margin-top: 12px; justify-self: center; }
-@media (max-width: 760px) { .usage-card, .usage-content .activity-saved { padding: .875rem; } }
+/* Settings sub-panels stack cleanly inside their cards. */
+.settings-card .activity-saved { margin: 0; padding-top: 1rem; }
 
 .leaderboard-actions { display: flex; align-items: end; flex-wrap: wrap; gap: .75rem; margin-block: 1rem; }
 .leaderboard-actions input[type='number'] { width: 7rem; }

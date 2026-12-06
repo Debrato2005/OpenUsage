@@ -1,6 +1,6 @@
 import { useOpenDetail } from './detail-panel';
 import { DisplayTime } from './time-display';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DataExport } from './data-export';
 import { Button } from './components/ui/button';
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from './components/ui/collapsible';
@@ -42,7 +42,7 @@ function SnapshotDetails({ value }: { value: QuotaHistoryEntry }) {
     <p>Remaining quota is derived from provider-reported usage. Windows match only when limit, role and duration match.</p>
   </>;
 }
-export function QuotaHistory({ profile, revision }: { profile: ProfileRecord; revision: number }) {
+export function QuotaHistory({ profile, revision, active = true, onEntriesLoaded }: { profile: ProfileRecord; revision: number; active?: boolean; onEntriesLoaded?: (profileId: string, entries: QuotaHistoryEntry[]) => void }) {
   const profileId = profile.id;
   const [exportBusy, setExportBusy] = useState(false);
   const [open, setOpen] = useState(true);
@@ -53,17 +53,22 @@ export function QuotaHistory({ profile, revision }: { profile: ProfileRecord; re
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const reportEntries = useRef(onEntriesLoaded);
+  reportEntries.current = onEntriesLoaded;
   const page = loaded?.revision === revision && loaded.cursor === cursor && loaded.page.profileId === profileId ? loaded.page : null;
   useEffect(() => {
-    if (!open) return;
+    if (!active || !open) return;
     let current = true;
     setLoading(true); setFailed(false);
     void invoke('load_profile_quota_history', { profileId, beforeRunId: cursor }).then(value => {
       if (value.profileId !== profileId || value.entries.some(entry => entry.collectionRunId === cursor)) throw new Error('Incompatible history page.');
-      if (current) setLoaded({ revision, cursor, page: value });
+      if (current) {
+        setLoaded({ revision, cursor, page: value });
+        if (cursor === null) reportEntries.current?.(profileId, value.entries);
+      }
     }).catch(() => { if (current) setFailed(true); }).finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
-  }, [profileId, revision, cursor, open, attempt]);
+  }, [profileId, revision, cursor, open, active, attempt]);
   return <Collapsible className="quota-history" open={open} onOpenChange={setOpen} data-quota-history={profileId}>
     <CollapsibleTrigger render={<Button variant="outline" className="row-disclosure" />} data-quota-history-open aria-expanded={open}>Quota history</CollapsibleTrigger>
     <CollapsiblePanel>

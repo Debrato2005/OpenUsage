@@ -48,8 +48,7 @@ try {
   let quota;
   await waitFor(async () => { const reply = await driver.invoke('load_profile_quota', { profileId: a.id }); quota = reply.value; return Boolean(reply.ok && quota); }, 'synthetic sign-in saves initial quota', 45000);
   await waitFor(async () => Boolean((await driver.invoke('load_profile_activity', { profileId: a.id })).value), 'paired saved activity');
-  await driver.request('POST', `/session/${driver.session}/actions`, { actions: [{ type: 'key', id: 'close-account-dialog', actions: [{ type: 'keyDown', value: '\uE00C' }, { type: 'keyUp', value: '\uE00C' }] }] });
-  await waitFor(() => driver.execute('return !document.querySelector("[data-account-panel]")?.open;'), 'Escape closes account details');
+  await waitFor(() => driver.execute('const n=document.querySelector(`[data-workspace-view=accounts] [data-profile-id="${arguments[0]}"]`);return Boolean(n&&!n.hidden);', [a.id]), 'accounts inspector shows active account');
   await driver.navigate('overview');
   await driver.openScene('accounts', 'Activity');
   await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-overview] [data-heatmap-grid]"));'), 'compact Overview calendar');

@@ -78,13 +78,13 @@ sudo apt remove open-usage
 
 On Linux, use these steps for an active profile:
 
-1. Open **Settings → Accounts and plans → Manage accounts → View usage → Manage profile → Remove**.
+1. Open **Accounts**, select the profile, and choose **Remove**.
 2. Choose **Archive History** or **Delete History**.
 3. Read the confirmation.
 4. Select its approval checkbox.
 5. Select the matching history action.
 
-For an archived profile, open **View usage → Delete history**.
+For an archived profile, open **Accounts → Archived profiles**, select the profile, and choose **Remove**.
 Archive History keeps the profile and its saved history. Delete History removes
 its owned local records. Tool homes, saved sign-in, and provider subscriptions
 remain. [SC-026](srs-clarifications.md#sc-026-profile-removal-and-retained-delivery-controls)

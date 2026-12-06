@@ -62,11 +62,7 @@ async function nativeActivate(selector, value = '\uE007') {
   await nativeKey(value);
 }
 async function navigate(view, pane) {
-  assert.ok(['overview', 'usage', 'settings'].includes(view));
-  if (await driver.execute('return Boolean(document.querySelector("[data-account-panel]")?.open);')) {
-    await nativeActivate('[data-account-panel-close]');
-    await waitFor(() => driver.execute('return !document.querySelector("[data-account-panel]")?.open;'), 'account dialog closed');
-  }
+  assert.ok(['overview', 'accounts', 'settings'].includes(view));
   const selector = `[data-workspace-nav="${view}"]`;
   await nativeActivate(selector);
   await waitFor(() => driver.execute('const link=document.querySelector(arguments[0]),section=document.querySelector(`[data-workspace-view="${arguments[1]}"]`);return link?.getAttribute("aria-current")==="page"&&Boolean(section&&!section.hidden&&section.getClientRects().length);', [selector, view]), `keyboard navigation to ${view}`);

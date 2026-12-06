@@ -145,7 +145,7 @@ try {
   await waitFor(async () => (await call('list_profiles')).activeProfiles === 1, 'first provider profile');
   const profile = (await call('list_profiles')).profiles[0];
   assert.equal(profile.connectionState, 'authentication_required');
-  await driver.click('[data-account-panel-close]');
+  await driver.navigate('overview');
   await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-overview-account]"));'), 'the signed-out account');
   await driver.openScene('days', 'Bars');
   await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-local-overview] [data-local-tool-total]"));'), 'local value beside the signed-out account');
@@ -243,10 +243,9 @@ try {
   assert.equal(await driver.execute('return document.querySelectorAll("[data-overview-add-account]").length;'), 1);
   const profilesBeforeSuggestion = await call('list_profiles');
   await driver.click('[data-connection-suggestion=codex]');
-  await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-account-panel][open]") && document.querySelector("#account-panel-heading")?.textContent==="Manage accounts");'), 'unselected account manager');
+  await waitFor(() => driver.execute('return document.querySelector("nav[aria-label=Main] [data-workspace-nav=accounts]")?.getAttribute("aria-current")==="page" && Boolean(document.querySelector("[data-workspace-view=accounts]:not([hidden]) .accounts-section"));'), 'accounts view opened from suggestion');
   assert.deepEqual(await call('list_profiles'), profilesBeforeSuggestion, 'A suggestion does not create, sign in, or associate a profile.');
   assert.equal((await call('list_profiles')).profiles[0].connectionState, 'authentication_required');
-  await driver.click('[data-account-panel-close]');
   await driver.screenshot(join(output, 'connection-suggestion.png'));
   await driver.navigate('settings', 'tools');
   await activate('.local-log-settings #local-log-codex', '');

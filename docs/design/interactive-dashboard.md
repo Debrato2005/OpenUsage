@@ -90,9 +90,20 @@ Overview holds the local charts and the exact records that go with them. The **D
 
 A zoom or a filter narrows the marks and the Sessions rows together. The combined history adds exact day reads to the sessions Rust returns for the selected range. The timeline draws up to 1,200 sessions and gives the count when it shows a subset.
 
-## Usage and Accounts
+## Accounts
 
-Usage holds saved quota and activity readings for the selected provider account. Both exports stay with their readings. The planned Accounts page will take over those readings and the account charts. [Open requirement conflict](../srs-clarifications.md#desktop-navigation-and-usage)
+Accounts replaces the temporary Usage page and the Settings account modal dialog, giving accounts and their saved provider readings one home in the rail (`Overview`, `Accounts`, `Rank`, `Settings`). [Open requirement conflict](../srs-clarifications.md#desktop-navigation-and-usage)
+
+| Part | Content |
+|---|---|
+| Toolbar | Sort accounts by Most left, Next reset or Name; Refresh all connected accounts; Add with a name; Add OpenAI account |
+| Account rows | Connection state, lowest window percent left, reported quota window meters, saved 24-hour runway step lines, future reset markers on the logarithmic 1h–7d axis, inline Sign in when disconnected, and Archived profiles disclosure |
+| Footer | Codex account count, detected non-quota tools on this device, and remaining active account slots out of 10 |
+| Inspector | Account header and rename, active device-code sign-in challenge, interactive **Left over time** step chart (Day, Week or Saved), 6 summary facts (Freshness, Expected reset, Reset credits, Lifetime tokens, Peak day, Streak), Saved quotas and activity readings, Quota and Activity histories with CSV/JSON exports, background monitoring control, and secondary diagnostics |
+
+On viewports of `1180px` or less, Accounts opens on the list first and slides the selected account inspector into view when an account is opened or acted on. Missing metrics and absent windows render explicitly as Not available and never invent readings or reset projections.
+
+**Open conflict.** OU-UI-001 names Overview, Usage and Settings as the three primary pages, and OU-LOG-016 requires a source control on Usage. Accounts now hosts saved provider readings and account management alongside Overview, Rank and Settings, while `docs/SRS.md` remains unchanged awaiting owner amendment.
 
 ## Rank
 
@@ -144,5 +155,5 @@ Git history keeps each one.
 | 2b | Rank: the field of people, the board and the own days | Built on December 1, 2026, on synthetic data |
 | 3 | Settings: the tiles and their panes | Built on December 1, 2026 |
 | 3a | Overview: Map matrix, Sessions, Table and typed dates | Built on December 6, 2026 |
-| 3b | Accounts page and movement of saved provider readings | Planned |
+| 3b | Accounts page and movement of saved provider readings | Built on December 7, 2026 |
 | 4 | Dialogs: the same segmented controls and hairline sections | Planned |

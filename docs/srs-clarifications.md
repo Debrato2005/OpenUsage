@@ -459,9 +459,9 @@ Show each returned quota window. Do not infer a five-hour or weekly limit from t
 
 ### Desktop navigation and Usage
 
-The December 1 redesign gives Rank a primary page and moves local records into Overview. Usage still holds each account's saved provider readings and exports. The planned Accounts page takes over those controls and readings.
+The December 1–7 redesign gives Rank and Accounts their own pages in the primary rail (`Overview`, `Accounts`, `Rank`, `Settings`), moves local records into Overview, and unites account lifecycle controls with saved provider readings, quota/activity histories, and exports inside the Accounts page. The separate Usage view and modal account dialog are retired.
 
-OU-UI-001 still names three primary pages. OU-LOG-016 still requires a source control on Usage. The owner amendment remains open. OU-LOG-017 still applies to local records in Overview. [Desktop design](design/interactive-dashboard.md#usage-and-accounts)
+OU-UI-001 still names three primary pages (`Overview`, `Usage`, `Settings`). OU-LOG-016 still requires a source control on `Usage`. The owner amendment remains open. OU-LOG-017 still applies to local records in Overview. [Desktop design](design/interactive-dashboard.md#accounts)
 
 
 ## SC-008: consumed lower thresholds and desktop delivery

@@ -34,7 +34,7 @@ function SnapshotDetails({ value }: { value: ActivityHistoryEntry }) {
   </>;
 }
 
-export function ActivityHistory({ profile, revision }: { profile: ProfileRecord; revision: number }) {
+export function ActivityHistory({ profile, revision, active = true }: { profile: ProfileRecord; revision: number; active?: boolean }) {
   const profileId = profile.id;
   const [exportBusy, setExportBusy] = useState(false);
   const scope = `${profileId}:${revision}`;
@@ -48,17 +48,17 @@ export function ActivityHistory({ profile, revision }: { profile: ProfileRecord;
   const [result, setResult] = useState<{ key: string; page: ActivityHistoryPage | null; failed: boolean } | null>(null);
   const current = result?.key === key ? result : null;
   const page = current?.page;
-  const loading = open && current === null;
+  const loading = active && open && current === null;
   useEffect(() => {
-    if (!open) return;
-    let active = true;
+    if (!active || !open) return;
+    let activeRequest = true;
     void invoke('load_profile_activity_history', { profileId, beforeRunId: cursor }).then(value => {
       if (value.profileId !== profileId || value.entries.some(entry => entry.profileId !== profileId || entry.collectionRunId === cursor)
         || (value.nextBeforeRunId !== null && cursors.includes(value.nextBeforeRunId))) throw new Error('Incompatible activity history page.');
-      if (active) setResult({ key, page: value, failed: false });
-    }).catch(() => { if (active) setResult({ key, page: null, failed: true }); });
-    return () => { active = false; };
-  }, [open, key, profileId, cursor]);
+      if (activeRequest) setResult({ key, page: value, failed: false });
+    }).catch(() => { if (activeRequest) setResult({ key, page: null, failed: true }); });
+    return () => { activeRequest = false; };
+  }, [active, open, key, profileId, cursor]);
   return <Collapsible className="activity-history" data-activity-history={profileId} open={open} onOpenChange={next => { setDisclosure({ profileId, open: next }); setNavigation({ scope, cursors: [null] }); setResult(null); setAttempt(value => value + 1); }}>
     <CollapsibleTrigger render={<Button variant="outline" className="row-disclosure" />} data-activity-history-open aria-expanded={open}>Activity history</CollapsibleTrigger>
     <CollapsiblePanel>

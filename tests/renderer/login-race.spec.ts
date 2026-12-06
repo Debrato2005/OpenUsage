@@ -46,6 +46,8 @@ async function openSyntheticProfile(page: Page, newAccount = false) {
             monitoring: 'stopped', provider: 'not_configured', keyProtection: 'key_file', storageIssue: null };
           break;
         case 'load_profile_activity': value = null; break;
+        case 'load_profile_quota_history':
+        case 'load_profile_activity_history': value = { profileId: args.profileId, entries: [], nextBeforeRunId: null }; break;
         case 'load_profile_refresh_status': value = { profileId, retryAfterSeconds: 0 }; break;
         case 'load_profile_quota': value = structuredClone(fixture.savedQuota); break;
         case 'create_profile':
@@ -395,9 +397,8 @@ test('new account reads once after matched login and status reload, then uses th
     f.savedQuota = { profileId, bindingId, collectionRunId, providerVersion: '0.163.0', sourceKind: 'test_fixture', observedAtUtc, identityConfidence: 'provisional', verifiedIdentityKey: null, availableResetCredits: null, resetCreditDetails: null, monitoring: 'stopped', accepted: true, freshness: 'fresh', coverage: 'unknown', scope: 'account_quota_with_unknown_application_scope', audit: { availability: 'complete', readingStatus: 'official', sourceLevel: 'official' }, limits: [{ limitId: 'codex', limitName: null, reachedType: null, monthlyCreditLimit: null, spendControlReached: null, secondary: null, primary: { usedPercent: 25, derivedRemainingPercent: 75, windowDurationMins: 300, resetsAtUnix: null, label: 'Five-hour', resetState: 'unconfirmed' } }] };
     f.completions[`collection:${requestId}`]!.resolve({ profileId, approvalId, requestId, providerVersion: '0.163.0', sourceKind: 'test_fixture', identityConfidence: 'provisional', verifiedIdentityKey: null, monitoring: 'stopped', accepted: true, quota: { bindingId, collectionRunId, observedAtUtc }, activity: null });
   }, { profileId, approvalId, requestId: attempts[0]! });
-  await expect(page.locator(`[data-account-quota="${profileId}"] [role=meter]`)).toHaveAttribute('aria-valuenow', '75');
-  await navigate(page, 'accounts');
-  await openReadings(page, profileId);
+  await expect(page.locator(`[data-account-row="${profileId}"] .account-row-usable`)).toHaveText('75%');
+  await expect(page.locator(`[data-quota-saved="${profileId}"] [role=meter]`).first()).toHaveAttribute('aria-valuenow', '75');
   await expect(page.locator(`[data-quota-saved="${profileId}"]`).getByText('75%', { exact: true })).toBeVisible();
   await expect(page.locator(`[data-collection-profile="${profileId}"]`)).toContainText('Quotas saved.');
   await navigate(page, 'overview'); await navigate(page, 'accounts');

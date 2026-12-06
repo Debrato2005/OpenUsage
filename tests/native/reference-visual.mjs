@@ -27,7 +27,7 @@ const evidence = {
 let fixture, driver, workspace;
 const readSelector = (profile, kind) => `[data-${kind}-read="${profile.id}"]`;
 const savedSelector = (profile, kind) => `[data-${kind}-saved="${profile.id}"]`;
-const disclosureSelector = profile => `[data-profile-id="${profile.id}"] [data-profile-action="readings"]`;
+const disclosureSelector = profile => `[data-profile-id="${profile.id}"] [data-profile-action="options"]`;
 
 async function load(profile, kind) {
   const result = await driver.invoke(`load_profile_${kind}`, { profileId: profile.id }); assert.equal(result.ok, true); return result.value;
@@ -201,7 +201,7 @@ try {
   await driver.navigate('accounts');
   for (const profile of [quota, activity, background]) if (await driver.execute('return document.querySelector(arguments[0]).getAttribute("aria-expanded")==="true";', [disclosureSelector(profile)])) await driver.click(disclosureSelector(profile));
   const beforeNavigation = await liveHashes();
-  await driver.navigate('usage'); await driver.navigate('overview'); await driver.navigate('accounts');
+  await driver.navigate('overview'); await driver.navigate('accounts');
   assert.deepEqual(await liveHashes(), beforeNavigation);
   evidence.steps.push({ navigationUsesRealControls: true, navigationDoesNotChangeEncryptedStorage: true, threeCompactAccountRows: true, separateSyntheticQuotaAndActivityIdentityScopes: true });
   await overviewCaptures(quota, 'quota'); await overviewCaptures(activity, 'activity');
@@ -209,7 +209,7 @@ try {
     await capture(`accounts-compact-${theme}-desktop.png`, 'accounts', theme);
     await capture(`accounts-compact-${theme}-text200-360.png`, 'accounts', theme, 360, 2);
   }
-  await capture('accounts-rows-dark-text200-360.png', 'accounts', 'dark', 360, 2, '.profile-row-summary');
+  await capture('accounts-rows-dark-text200-360.png', 'accounts', 'dark', 360, 2, '.account-row');
   await capture('settings-light-desktop.png', 'settings', 'light');
   await capture('settings-dark-text200-360.png', 'settings', 'dark', 360, 2);
   await driver.navigate('settings', 'connection');
@@ -219,12 +219,11 @@ try {
   await waitFor(async () => driver.execute('const node=document.querySelector("#provider-executable-approved");return Boolean(node&&!node.disabled&&node.getAttribute("aria-checked")==="false");'), 'visible unchecked executable consent after real source review');
   assert.equal(await driver.execute('return document.querySelector(".provider-approval-form button[type=submit]").disabled;'), true);
   await capture('settings-consent-dark-text200-360.png', 'settings', 'dark', 360, 2, '.provider-approval-form');
-  await driver.navigate('usage');
-  await driver.selectVisibleOption('[aria-label="Usage profile"]', activity.label);
-  await waitFor(async () => driver.execute('const node=document.querySelector(".usage-content [data-activity-saved]");return Boolean(node&&node.getAttribute("data-activity-saved")===arguments[0]);', [activity.id]), 'selected saved usage profile');
-  await capture('usage-light-desktop.png', 'usage', 'light');
-  await capture('usage-dark-text200-360.png', 'usage', 'dark', 360, 2);
-  await capture('usage-values-dark-text200-360.png', 'usage', 'dark', 360, 2, '.usage-content .activity-summary');
+  await driver.openProfileReadings(activity.id);
+  await waitFor(async () => driver.execute('const node=document.querySelector(`[data-workspace-view=accounts] [data-activity-saved="${arguments[0]}"]`);return Boolean(node&&!node.closest("[hidden]"));', [activity.id]), 'selected saved accounts activity');
+  await capture('accounts-activity-light-desktop.png', 'accounts', 'light', 1280, 1, undefined, () => driver.openProfileReadings(activity.id));
+  await capture('accounts-activity-dark-text200-360.png', 'accounts', 'dark', 360, 2, undefined, () => driver.openProfileReadings(activity.id));
+  await capture('accounts-values-dark-text200-360.png', 'accounts', 'dark', 360, 2, `[data-activity-saved="${activity.id}"] .activity-summary`, () => driver.openProfileReadings(activity.id));
   assert.equal(await readFile(join(fixture.dirs.codex, 'synthetic-fixture.txt'), 'utf8'), CODEX_SENTINEL); assert.deepEqual(await readdir(fixture.dirs.codex), ['synthetic-fixture.txt']);
   for (const value of Object.values(fixtures)) assert.equal(await hash(value.path), value.digest);
   assert.equal(await hash(application), evidence.application.sha256);

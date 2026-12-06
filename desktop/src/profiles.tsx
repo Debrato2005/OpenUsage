@@ -1,20 +1,52 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AccountActionRequest } from './account-actions';
+import {
+  AccountRow,
+  AccountsBar,
+  AccountsFooter,
+  AccountsTableHead,
+  CODEX_TINT,
+  InspectorFacts,
+  connectionLabel,
+  sortAccounts,
+  type AccountSort,
+} from './accounts/accounts';
+import { LeftOverTimeChart } from './accounts/runway';
+import { AccountSignout } from './account-signout';
+import { ProfileActivity } from './activity';
+import { ActivityHistory } from './activity-history';
 import { Button } from './components/ui/button';
-import { Input } from './components/ui/input';
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from './components/ui/collapsible';
 import { Field, FieldLabel } from './components/ui/field';
-import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from './components/ui/collapsible';
+import { Input } from './components/ui/input';
+import {
+  invoke,
+  type LocalLogsView,
+  type MonitoringStatus,
+  type ProfileHistoryChoice,
+  type ProfileMonitoringStatus,
+  type ProfileReadingReference,
+  type ProfileRecord,
+  type ProfileView,
+  type ProviderExecutableApproval,
+  type QuotaHistoryEntry,
+  type SavedProfileActivity,
+  type SavedProfileQuota,
+} from './contracts';
+import { CloseIcon } from './icons';
+import { ProfileMonitoringControls, type MonitoringAction } from './monitoring';
 import './profile-actions.css';
 import './profile-layout.css';
-import { invoke, type MonitoringStatus, type ProfileHistoryChoice, type ProfileRecord, type ProfileView, type ProviderExecutableApproval } from './contracts';
-import { ProfileProviderCheck } from './provider';
-import { SavedProfileQuota } from './quota';
-import { ProfileActivity } from './activity';
-import { ProfileMonitoringControls, type MonitoringAction } from './monitoring';
-import { AccountSignout } from './account-signout';
+import './accounts/accounts.css';
 import { ProfileRemoval } from './profile-removal';
+import { ProfileProviderCheck } from './provider';
+import { SavedProfileQuota as SavedQuotaView } from './quota';
+import { QuotaHistory } from './quota-history';
 
 type Props = {
+  active: boolean;
+  readingRevision: number;
+  localLogs: LocalLogsView | null;
   busy: boolean;
   setBusy: (busy: boolean) => void;
   onCount: (count: number) => void;
@@ -24,14 +56,17 @@ type Props = {
   monitoring: MonitoringStatus | null;
   monitoringUnavailable: boolean;
   onMonitoringAction: MonitoringAction;
-  onConnectAccount?: () => void;
-  requestedAction?: AccountActionRequest | null;
-  onActionHandled?: (sequence: number) => void;
-  embedded?: boolean;
-  selectedProfileId?: string | null;
-  onSelectProfile?: (profileId: string | null) => void;
-  onAccountOperation?: (event: { profileId: string; outcome: 'saved' | 'failed' }) => void;
-  onRefreshState?: (profileId: string, working: boolean, waitSeconds: number) => void;
+  onConnectAccount?: (() => void) | undefined;
+  connectionPreparing?: boolean | undefined;
+  connectionError?: string | null | undefined;
+  onRetryConnection?: (() => void) | undefined;
+  onOpenSettings?: ((pane: 'connection' | 'notifications' | 'accounts') => void) | undefined;
+  requestedAction?: AccountActionRequest | null | undefined;
+  onActionHandled?: ((sequence: number) => void) | undefined;
+  selectedProfileId?: string | null | undefined;
+  onSelectProfile?: ((profileId: string | null) => void) | undefined;
+  onAccountOperation?: ((event: { profileId: string; outcome: 'saved' | 'failed' }) => void) | undefined;
+  onRefreshState?: ((profileId: string, working: boolean, waitSeconds: number) => void) | undefined;
 };
 
 type Failure = {
@@ -44,6 +79,8 @@ type Failure = {
 type FocusTarget = 'create' | 'rename' | 'error'
   | { id: string; action: 'options' | 'rename' | 'restore' };
 
+type QuotaSnapshot = { value: SavedProfileQuota | null; loading: boolean; error: boolean };
+type ActivitySnapshot = { value: SavedProfileActivity | null; loading: boolean; error: boolean };
 
 function invalidLabel(value: string): boolean {
   if (new TextEncoder().encode(value).length > 1024 || /\p{Cc}/u.test(value)) return true;
@@ -64,24 +101,453 @@ function errorMessage(error: unknown): string {
     ? messages[error] : 'OpenUsage could not complete this profile request. Reload profiles and try again.';
 }
 
-export function ProfileManager({ busy, setBusy, onCount, providerApproval, onProfilesChange, onReadingsChanged, monitoring, monitoringUnavailable, onMonitoringAction, onConnectAccount, requestedAction, onActionHandled, embedded = false, selectedProfileId = null, onSelectProfile, onAccountOperation, onRefreshState }: Props) {
-  const focused = embedded && selectedProfileId !== null;
+type RuntimeProps = {
+  profile: ProfileRecord;
+  selected: boolean;
+  active: boolean;
+  readingRevision: number;
+  monitoringRevision: string | undefined;
+  busy: boolean;
+  loading: boolean;
+  setBusy: (busy: boolean) => void;
+  providerApproval: ProviderExecutableApproval | null;
+  providerRevision: number;
+  reconnectRequested: boolean;
+  onReconnectRequested: (profileId: string) => void;
+  monitoringStatus: ProfileMonitoringStatus | null;
+  monitoringUnavailable: boolean;
+  onMonitoringAction: MonitoringAction;
+  editing: { id: string; label: string } | null;
+  setEditing: (next: { id: string; label: string } | null) => void;
+  onRenameSubmit: () => void;
+  renameInputRef: React.RefObject<HTMLInputElement | null>;
+  managed: boolean;
+  onManagedChange: (open: boolean) => void;
+  failure: Failure | null;
+  onClearFailure: () => void;
+  onSetFocusTarget: (target: FocusTarget | null) => void;
+  renderError: () => React.ReactNode;
+  onConnectAccount?: (() => void) | undefined;
+  connectionPreparing: boolean;
+  connectionError: string | null;
+  providerWorking: boolean;
+  onRetryConnection?: (() => void) | undefined;
+  onOpenSettings?: ((pane: 'connection' | 'notifications' | 'accounts') => void) | undefined;
+  onStartProfileChange: (profileId: string) => void;
+  onRemovalFinished: (profile: ProfileRecord, next: ProfileView, history: ProfileHistoryChoice, known?: boolean) => void;
+  onRestoreProfile: (profile: ProfileRecord) => void;
+  onSignedOut: (profileId: string, next: ProfileView) => void;
+  onRefreshConnection: (profileId: string) => Promise<void>;
+  onRefreshState: (profileId: string, working: boolean, waitSeconds: number) => void;
+  onOperationOutcome: (profileId: string, outcome: 'saved' | 'failed') => void;
+  onQuotaSnapshot: (profileId: string, snapshot: QuotaSnapshot) => void;
+  onActivitySnapshot: (profileId: string, snapshot: ActivitySnapshot) => void;
+  quotaSnapshot: QuotaSnapshot | undefined;
+  activitySnapshot: ActivitySnapshot | undefined;
+  historyEntries: QuotaHistoryEntry[] | undefined;
+  onHistoryEntries: (profileId: string, entries: QuotaHistoryEntry[]) => void;
+  onStartSignInFallback: (profileId: string) => void;
+  onRefreshFallback: (profile: ProfileRecord) => void;
+  onCloseNarrowInspector: () => void;
+  onSignedOutRecheck: (next: ProfileView) => void;
+  historyLoading: boolean;
+  historyError: boolean;
+};
+
+function ProfileRuntime({
+  profile,
+  selected,
+  active,
+  readingRevision,
+  monitoringRevision,
+  busy,
+  loading,
+  setBusy,
+  providerApproval,
+  providerRevision,
+  reconnectRequested,
+  onReconnectRequested,
+  monitoringStatus,
+  monitoringUnavailable,
+  onMonitoringAction,
+  editing,
+  setEditing,
+  onRenameSubmit,
+  renameInputRef,
+  managed,
+  onManagedChange,
+  failure,
+  onClearFailure,
+  onSetFocusTarget,
+  renderError,
+  onConnectAccount,
+  connectionPreparing,
+  connectionError,
+  providerWorking,
+  onRetryConnection,
+  onOpenSettings,
+  onStartProfileChange,
+  onRemovalFinished,
+  onRestoreProfile,
+  onSignedOut,
+  onRefreshConnection,
+  onRefreshState,
+  onOperationOutcome,
+  onQuotaSnapshot,
+  onActivitySnapshot,
+  quotaSnapshot,
+  activitySnapshot,
+  historyEntries,
+  onHistoryEntries,
+  onStartSignInFallback,
+  onRefreshFallback,
+  onCloseNarrowInspector,
+  onSignedOutRecheck,
+  historyLoading,
+  historyError,
+}: RuntimeProps) {
+  const quotaCallbacks = useRef<{ onSaved: (value: ProfileReadingReference, focus?: boolean) => Promise<void>; onFailed: () => Promise<void> }>({
+    onSaved: async () => {},
+    onFailed: async () => {},
+  });
+  const activityCallbacks = useRef<{ onSaved: (value: ProfileReadingReference, focus?: boolean) => Promise<void>; onFailed: () => Promise<void> }>({
+    onSaved: async () => {},
+    onFailed: async () => {},
+  });
+
+  const currentRename = editing?.id === profile.id;
+  const rowError = failure?.id === profile.id;
+  const nameId = `profile-name-${profile.id}`;
+  const loginContainerId = `profile-sign-in-${profile.id}`;
+  const needsSignIn = profile.connectionState !== 'connected';
+
+  const managementActions = currentRename ? <Field className="profile-rename-form" render={<form onSubmit={event => { event.preventDefault(); onRenameSubmit(); }} />}>
+    <FieldLabel htmlFor={`profile-label-${profile.id}`}>New profile label</FieldLabel>
+    <Input
+      ref={renameInputRef}
+      id={`profile-label-${profile.id}`}
+      name="profile-label"
+      autoComplete="off"
+      maxLength={1024}
+      disabled={busy || loading}
+      value={editing.label}
+      aria-invalid={rowError && !!failure?.invalidLabel}
+      aria-describedby={rowError ? 'profiles-error' : undefined}
+      onChange={event => { setEditing({ id: profile.id, label: event.target.value }); onClearFailure(); }}
+    />
+    <div className="profile-actions">
+      <Button className="primary-button" type="submit" disabled={busy || loading}>Save</Button>
+      <Button className="secondary-button" variant="outline" type="button" disabled={busy || loading} onClick={() => {
+        setEditing(null);
+        onManagedChange(false);
+        onClearFailure();
+        onSetFocusTarget({ id: profile.id, action: profile.archived ? 'rename' : 'options' });
+      }}>Cancel rename</Button>
+    </div>
+    {rowError && renderError()}
+  </Field> : <div className="profile-actions">
+    <Button
+      className="text-button"
+      variant="ghost"
+      type="button"
+      data-profile-action="rename"
+      aria-label="Rename profile"
+      aria-describedby={nameId}
+      disabled={busy || loading}
+      onClick={() => {
+        onManagedChange(true);
+        setEditing({ id: profile.id, label: profile.label });
+        onClearFailure();
+        onSetFocusTarget('rename');
+      }}
+    >Rename</Button>
+    {profile.archived && <Button
+      className="text-button"
+      variant="ghost"
+      type="button"
+      data-profile-action="restore"
+      aria-label="Restore profile"
+      aria-describedby={nameId}
+      disabled={busy || loading}
+      onClick={() => onRestoreProfile(profile)}
+    >Restore</Button>}
+    <ProfileRemoval
+      profile={profile}
+      busy={busy || loading}
+      setBusy={setBusy}
+      onStarted={() => onStartProfileChange(profile.id)}
+      onRemoved={(next, history) => onRemovalFinished(profile, next, history)}
+      onRechecked={next => onRemovalFinished(profile, next, 'delete', false)}
+    />
+    {profile.connectionState === 'connected' && providerApproval && selected && <AccountSignout
+      key={`${profile.id}:${providerApproval.approvalId}`}
+      profile={profile}
+      approval={providerApproval}
+      busy={busy || loading || providerWorking || !!monitoringStatus?.readingActive}
+      setBusy={setBusy}
+      onStarted={() => onStartProfileChange(profile.id)}
+      onSignedOut={next => onSignedOut(profile.id, next)}
+      onRechecked={onSignedOutRecheck}
+    />}
+  </div>;
+
+  const managementTrigger = <CollapsibleTrigger
+    render={<Button variant="ghost" className="text-button row-disclosure" />}
+    type="button"
+    data-profile-action="options"
+    aria-describedby={nameId}
+    disabled={busy || loading || currentRename}
+  >Manage profile</CollapsibleTrigger>;
+
+  return <li
+    id={`managed-profile-${profile.id}`}
+    className="inspector-profile"
+    data-profile-id={profile.id}
+    hidden={!selected}
+    inert={!selected}
+  >
+    <header className="inspector-head">
+      <div className="inspector-head-top">
+        <div className="inspector-head-title">
+          <Button
+            type="button"
+            variant="ghost"
+            className="inspector-back"
+            data-inspector-close
+            aria-label="Back to accounts"
+            title="Back"
+            onClick={onCloseNarrowInspector}
+          ><CloseIcon /></Button>
+          <h2><bdi id={nameId} className="profile-label">{profile.label}</bdi></h2>
+        </div>
+        <div className="inspector-head-meta">
+          <span className="profile-connection-state">{connectionLabel(profile)}</span>
+          {profile.environment !== 'native' && <span className="profile-meta">WSL profile</span>}
+        </div>
+      </div>
+      {connectionPreparing && <p role="status" className="accounts-muted">Preparing OpenAI sign-in…</p>}
+      {connectionError && <div role="alert" data-accounts-connection-error className="accounts-banners">
+        <p>{connectionError}</p>
+        <div className="profile-actions">
+          {onRetryConnection && <Button type="button" variant="outline" disabled={busy} onClick={onRetryConnection}>Retry connection</Button>}
+          {onOpenSettings && <Button type="button" variant="ghost" onClick={() => onOpenSettings('connection')}>Connection details</Button>}
+        </div>
+      </div>}
+      {!profile.archived && <div id={loginContainerId} className="account-sign-in accounts-signin-slot" aria-label={`Sign-in for ${profile.label}`} />}
+    </header>
+
+    <div className="inspector-scroll">
+      <LeftOverTimeChart
+        profile={profile}
+        entries={historyEntries}
+        tintSlot={CODEX_TINT}
+        loading={historyLoading}
+        error={historyError}
+      />
+      <InspectorFacts
+        quota={quotaSnapshot?.value}
+        activity={activitySnapshot?.value}
+        loadingQuota={quotaSnapshot?.loading ?? false}
+        loadingActivity={activitySnapshot?.loading ?? false}
+      />
+      <section className="inspector-readings" aria-label="Saved readings">
+        <SavedQuotaView
+          profileId={profile.id}
+          profileLabel={profile.label}
+          readingRevision={monitoringRevision}
+          onSnapshot={snap => onQuotaSnapshot(profile.id, { value: snap.value, loading: snap.loading, error: snap.error })}
+        >
+          {(onSaved, onFailed) => { quotaCallbacks.current = { onSaved, onFailed }; return null; }}
+        </SavedQuotaView>
+        <QuotaHistory
+          key={`quota-history:${profile.id}`}
+          active={active && selected}
+          profile={profile}
+          revision={readingRevision}
+          onEntriesLoaded={onHistoryEntries}
+        />
+        <ProfileActivity
+          profileId={profile.id}
+          profileLabel={profile.label}
+          readingRevision={monitoringRevision}
+          onSnapshot={snap => onActivitySnapshot(profile.id, { value: snap.value, loading: snap.loading, error: snap.error })}
+        >
+          {(onSaved, onFailed) => { activityCallbacks.current = { onSaved, onFailed }; return null; }}
+        </ProfileActivity>
+        <ActivityHistory
+          key={`activity-history:${profile.id}`}
+          active={active && selected}
+          profile={profile}
+          revision={readingRevision}
+        />
+      </section>
+    </div>
+
+    <div className="inspector-controls">
+      <Collapsible className="profile-management-root" open={managed || currentRename} onOpenChange={onManagedChange}>
+        {profile.archived ? <>
+          {managementActions}
+          <ProfileMonitoringControls
+            profileId={profile.id}
+            status={monitoringStatus}
+            unavailable={monitoringUnavailable}
+            approval={null}
+            busy={busy || loading || currentRename}
+            onAction={onMonitoringAction}
+          />
+        </> : providerApproval ? <ProfileProviderCheck
+          key={`${profile.id}:${providerApproval.approvalId}:${providerRevision}`}
+          profileId={profile.id}
+          profileLabel={profile.label}
+          approval={providerApproval}
+          busy={busy || loading || currentRename || !!monitoringStatus?.readingActive}
+          managementActions={managementActions}
+          managementTrigger={managementTrigger}
+          loginContainerId={loginContainerId}
+          connected={!needsSignIn}
+          loginActionLabel={profile.connectionState === 'unauthorized' ? 'Reconnect' : 'Sign in'}
+          monitoring={monitoringStatus}
+          monitoringUnavailable={monitoringUnavailable}
+          onMonitoringAction={onMonitoringAction}
+          reconnectRequested={reconnectRequested}
+          onReconnectRequested={() => onReconnectRequested(profile.id)}
+          onRefreshState={(working, waitSeconds) => onRefreshState(profile.id, working, waitSeconds)}
+          onConnectionChanged={() => onRefreshConnection(profile.id)}
+          onActivitySaved={async value => {
+            await Promise.all([activityCallbacks.current.onSaved(value), quotaCallbacks.current.onFailed()]);
+            onOperationOutcome(profile.id, 'saved');
+          }}
+          onActivityFailed={async () => {
+            await activityCallbacks.current.onFailed();
+            onOperationOutcome(profile.id, 'failed');
+          }}
+          onQuotaSaved={async value => {
+            await Promise.all([quotaCallbacks.current.onSaved(value), activityCallbacks.current.onFailed()]);
+            onOperationOutcome(profile.id, 'saved');
+          }}
+          onQuotaFailed={async () => {
+            await quotaCallbacks.current.onFailed();
+            onOperationOutcome(profile.id, 'failed');
+          }}
+          onCollectionSaved={async value => {
+            await Promise.all([
+              value.quota ? quotaCallbacks.current.onSaved({ profileId: profile.id, ...value.quota }, false) : quotaCallbacks.current.onFailed(),
+              value.activity ? activityCallbacks.current.onSaved({ profileId: profile.id, ...value.activity }, false) : activityCallbacks.current.onFailed(),
+            ]);
+            onOperationOutcome(profile.id, value.accepted ? 'saved' : 'failed');
+          }}
+          onCollectionFailed={async () => {
+            await Promise.all([quotaCallbacks.current.onFailed(), activityCallbacks.current.onFailed()]);
+            onOperationOutcome(profile.id, 'failed');
+          }}
+          renderInspectorControls={({ collectionAction, cancelActions, quotaAction, activityAction, checkAction, monitoringControls }) => <>
+            {monitoringControls}
+            {onOpenSettings && <div className="inspector-links">
+              <Button type="button" variant="ghost" onClick={() => onOpenSettings('notifications')}>Alerts in Settings</Button>
+              <Button type="button" variant="ghost" onClick={() => onOpenSettings('accounts')}>Plans in Settings</Button>
+            </div>}
+            <div className="profile-actions">
+              {collectionAction}
+              {cancelActions}
+              {managementTrigger}
+            </div>
+            <CollapsiblePanel keepMounted className="profile-management">
+              {quotaAction}
+              {activityAction}
+              {checkAction}
+              {managementActions}
+            </CollapsiblePanel>
+          </>}
+        /> : <>
+          <ProfileMonitoringControls
+            profileId={profile.id}
+            status={monitoringStatus}
+            unavailable={monitoringUnavailable}
+            approval={null}
+            busy={busy || loading || currentRename}
+            onAction={onMonitoringAction}
+          />
+          {onOpenSettings && <div className="inspector-links">
+            <Button type="button" variant="ghost" onClick={() => onOpenSettings('notifications')}>Alerts in Settings</Button>
+            <Button type="button" variant="ghost" onClick={() => onOpenSettings('accounts')}>Plans in Settings</Button>
+          </div>}
+          <div className="profile-actions">
+            <Button
+              type="button"
+              variant={needsSignIn ? 'default' : 'ghost'}
+              className={needsSignIn ? 'primary-button' : 'text-button'}
+              data-profile-connect={profile.id}
+              aria-describedby={nameId}
+              disabled={busy || loading || !!monitoringStatus?.readingActive}
+              onClick={() => {
+                if (needsSignIn) {
+                  onStartSignInFallback(profile.id);
+                  onConnectAccount?.();
+                } else {
+                  onRefreshFallback(profile);
+                }
+              }}
+            >{needsSignIn ? profile.connectionState === 'unauthorized' ? 'Reconnect' : 'Sign in' : 'Refresh'}</Button>
+            {managementActions}
+            {managementTrigger}
+          </div>
+          <CollapsiblePanel keepMounted className="profile-management" />
+        </>}
+        {rowError && !currentRename && renderError()}
+      </Collapsible>
+    </div>
+  </li>;
+}
+
+/** Accounts workspace: sortable accounts table with saved runway tracks, next resets, and selected account inspector. */
+export function ProfileManager({
+  active,
+  readingRevision,
+  localLogs,
+  busy,
+  setBusy,
+  onCount,
+  providerApproval,
+  onProfilesChange,
+  onReadingsChanged,
+  monitoring,
+  monitoringUnavailable,
+  onMonitoringAction,
+  onConnectAccount,
+  connectionPreparing = false,
+  connectionError = null,
+  onRetryConnection,
+  onOpenSettings,
+  requestedAction,
+  onActionHandled,
+  selectedProfileId = null,
+  onSelectProfile,
+  onAccountOperation,
+  onRefreshState,
+}: Props) {
   const [view, setView] = useState<ProfileView | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [sort, setSort] = useState<AccountSort>('left');
   const [label, setLabel] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [archivedOpen, setArchivedOpen] = useState(false);
-  const [readings, setReadings] = useState<Record<string, boolean>>({});
-  const [reconnectProfile, setReconnectProfile] = useState<string | null>(null);
+  const [reconnectProfiles, setReconnectProfiles] = useState<Record<string, boolean>>({});
   const [managed, setManaged] = useState<string | null>(null);
   const [providerWorking, setProviderWorking] = useState<Record<string, boolean>>({});
+  const [waitSecondsByProfile, setWaitSecondsByProfile] = useState<Record<string, number>>({});
   const [providerRevision, setProviderRevision] = useState<Record<string, number>>({});
   const [editing, setEditing] = useState<{ id: string; label: string } | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
+  const [quotaSnapshots, setQuotaSnapshots] = useState<Record<string, QuotaSnapshot>>({});
+  const [activitySnapshots, setActivitySnapshots] = useState<Record<string, ActivitySnapshot>>({});
+  const [historyByProfile, setHistoryByProfile] = useState<Record<string, QuotaHistoryEntry[]>>({});
+  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+  const [narrowLayout, setNarrowLayout] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 1180px)').matches);
+  const [narrowInspectorOpen, setNarrowInspectorOpen] = useState(false);
   const section = useRef<HTMLElement>(null);
   const createInput = useRef<HTMLInputElement>(null);
   const createToggle = useRef<HTMLButtonElement>(null);
@@ -93,7 +559,27 @@ export function ProfileManager({ busy, setBusy, onCount, providerApproval, onPro
   const [focusIntent, setFocusIntent] = useState(0);
   const connectingProfile = useRef<string | null>(null);
   const startRequestedProfile = useRef<string | null>(null);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; viewRequest.current += 1; }; }, []);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; viewRequest.current += 1; };
+  }, []);
+
+  useEffect(() => {
+    if (!active) return;
+    setNowSec(Math.floor(Date.now() / 1000));
+    const timer = window.setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 30_000);
+    return () => window.clearInterval(timer);
+  }, [active]);
+
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 1180px)');
+    const sync = () => setNarrowLayout(media.matches);
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
+
   const reportCount = useRef(onCount);
   const reportProfiles = useRef(onProfilesChange);
   const reportReading = useRef(onReadingsChanged);
@@ -107,6 +593,13 @@ export function ProfileManager({ busy, setBusy, onCount, providerApproval, onPro
   useEffect(() => { reportSelection.current = onSelectProfile; }, [onSelectProfile]);
   useEffect(() => { reportOperation.current = onAccountOperation; }, [onAccountOperation]);
   useEffect(() => { reportRefresh.current = onRefreshState; }, [onRefreshState]);
+
+  const quotasById = Object.fromEntries(Object.entries(quotaSnapshots).map(([id, snap]) => [id, snap.value]));
+  const activeProfiles = view ? sortAccounts(view.profiles.filter(profile => !profile.archived), quotasById, sort) : [];
+  const archivedProfiles = view ? view.profiles.filter(profile => profile.archived) : [];
+  const selectedProfile = view?.profiles.find(profile => profile.id === selectedProfileId) ?? activeProfiles[0] ?? archivedProfiles[0] ?? null;
+  const selectedId = selectedProfile?.id ?? null;
+
   useEffect(() => {
     if (!providerApproval || busy || !connectingProfile.current) return;
     let attempts = 0;
@@ -123,10 +616,9 @@ export function ProfileManager({ busy, setBusy, onCount, providerApproval, onPro
         if (start) button.click();
       } else if (++attempts < 2) frame = requestAnimationFrame(focusReady);
     };
-    // The row slot mounts separately from its provider controls.
     frame = requestAnimationFrame(focusReady);
     return () => cancelAnimationFrame(frame);
-  }, [providerApproval, busy, view, focusIntent, selectedProfileId]);
+  }, [providerApproval, busy, view, focusIntent, selectedId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -161,7 +653,7 @@ export function ProfileManager({ busy, setBusy, onCount, providerApproval, onPro
     if (target?.getClientRects().length && !target.closest('[hidden]')) target.focus();
     else if (createToggle.current?.getClientRects().length && !createToggle.current.closest('[hidden]')) createToggle.current.focus();
     setFocusTarget(null);
-  }, [busy, loading, focusTarget, view, editing, failure, createOpen, readings]);
+  }, [busy, loading, focusTarget, view, editing, failure, createOpen, selectedId, narrowInspectorOpen]);
 
   async function change(
     operation: () => Promise<ProfileView>,
@@ -170,7 +662,7 @@ export function ProfileManager({ busy, setBusy, onCount, providerApproval, onPro
   ) {
     if (busy || loading || pending.current) return;
     pending.current = true;
-    setReconnectProfile(null);
+    setReconnectProfiles({});
     viewRequest.current += 1;
     setSaving(true);
     setBusy(true);
@@ -196,7 +688,7 @@ export function ProfileManager({ busy, setBusy, onCount, providerApproval, onPro
     }
   }
 
-  async function refreshConnection(profileId: string) {
+  const refreshConnection = useCallback(async (profileId: string) => {
     if (pending.current) throw new Error('A profile change is still in progress.');
     const request = ++viewRequest.current;
     const next = await invoke('list_profiles');
@@ -205,7 +697,7 @@ export function ProfileManager({ busy, setBusy, onCount, providerApproval, onPro
     setView(next);
     reportCount.current(next.activeProfiles);
     reportProfiles.current?.(next.profiles);
-  }
+  }, []);
 
   function checkLabel(value: string, target: 'create' | 'rename', id: string | null): boolean {
     if (!invalidLabel(value)) return true;
@@ -234,6 +726,7 @@ export function ProfileManager({ busy, setBusy, onCount, providerApproval, onPro
       setStatus('Account added. Sign in to connect it.');
       if (added.length === 1) {
         reportSelection.current?.(added[0]!.id);
+        setNarrowInspectorOpen(true);
         connectingProfile.current = added[0]!.id;
       }
       if (!providerApproval) onConnectAccount?.();
@@ -242,10 +735,36 @@ export function ProfileManager({ busy, setBusy, onCount, providerApproval, onPro
 
   function reconnect(profile: ProfileRecord) {
     if (busy || loading || profile.archived) return;
-    setReadings(current => ({ ...current, [profile.id]: true }));
-    setReconnectProfile(profile.id);
+    setReconnectProfiles(current => ({ ...current, [profile.id]: true }));
     if (!providerApproval) onConnectAccount?.();
   }
+
+  function refreshAll() {
+    if (busy || loading) return;
+    const eligible = activeProfiles.filter(profile =>
+      profile.connectionState === 'connected' && !providerWorking[profile.id] && (waitSecondsByProfile[profile.id] ?? 0) === 0,
+    );
+    if (eligible.length === 0) return;
+    setReconnectProfiles(current => {
+      const next = { ...current };
+      for (const item of eligible) next[item.id] = true;
+      return next;
+    });
+    if (!providerApproval) onConnectAccount?.();
+  }
+
+  const previousNarrow = useRef(narrowLayout);
+  useEffect(() => {
+    const becameNarrow = !previousNarrow.current && narrowLayout;
+    previousNarrow.current = narrowLayout;
+    if (!active) {
+      setNarrowInspectorOpen(false);
+      return;
+    }
+    if (becameNarrow && section.current?.querySelector('[data-account-inspector]')?.contains(document.activeElement)) {
+      setNarrowInspectorOpen(true);
+    }
+  }, [active, narrowLayout]);
 
   useEffect(() => {
     if (!requestedAction || handledAction.current === requestedAction.sequence || busy || loading || !view) return;
@@ -255,15 +774,17 @@ export function ProfileManager({ busy, setBusy, onCount, providerApproval, onPro
     const profile = view.profiles.find(item => item.id === requestedAction.profileId && (!item.archived || requestedAction.kind === 'manage' || requestedAction.kind === 'usage'));
     if (!profile) return;
     reportSelection.current?.(profile.id);
+    if (requestedAction.kind !== 'refresh') setNarrowInspectorOpen(true);
     if (requestedAction.kind === 'signin') {
       connectingProfile.current = profile.id;
       startRequestedProfile.current = profile.id;
       setFocusIntent(value => value + 1);
       if (!providerApproval) onConnectAccount?.();
-    } else if (requestedAction.kind === 'refresh') reconnect(profile);
-    else {
-      setReadings(current => ({ ...current, [profile.id]: true }));
+    } else if (requestedAction.kind === 'refresh') {
+      reconnect(profile);
+    } else {
       if (requestedAction.kind === 'manage') setManaged(profile.id);
+      if (profile.archived) setArchivedOpen(true);
       setFocusTarget({ id: profile.id, action: 'options' });
     }
   }, [requestedAction, busy, loading, view, providerApproval, onActionHandled]);
@@ -282,18 +803,16 @@ export function ProfileManager({ busy, setBusy, onCount, providerApproval, onPro
   function removalFinished(profile: ProfileRecord, next: ProfileView, history: ProfileHistoryChoice, known = true) {
     if (!mounted.current) return;
     viewRequest.current += 1;
-    const active = view?.profiles.filter(item => !item.archived) ?? [];
-    const index = active.findIndex(item => item.id === profile.id);
+    const activeBefore = view?.profiles.filter(item => !item.archived) ?? [];
+    const index = activeBefore.findIndex(item => item.id === profile.id);
     setView(next); reportCount.current(next.activeProfiles); reportProfiles.current?.(next.profiles);
     reportReading.current?.(); reportRefresh.current?.(profile.id, false, 0);
     setStatus(known ? `Profile ${history === 'archive' ? 'archived' : 'history deleted'}. ${next.activeProfiles} of 10 active.` : 'Profiles reloaded.');
     setManaged(null); setFailure(null);
-    setReadings(current => { const next = { ...current }; delete next[profile.id]; return next; });
-    setProviderWorking(current => { const next = { ...current }; delete next[profile.id]; return next; });
+    setProviderWorking(current => { const copy = { ...current }; delete copy[profile.id]; return copy; });
     const remaining = next.profiles.filter(item => !item.archived);
     const adjacent = remaining.find(item => item.id === profile.id) ?? remaining[Math.min(Math.max(index, 0), remaining.length - 1)];
-    if (focused) reportSelection.current?.(adjacent?.id ?? null);
-    if (adjacent) setReadings(current => ({ ...current, [adjacent.id]: true }));
+    reportSelection.current?.(adjacent?.id ?? null);
     setFocusTarget(adjacent ? { id: adjacent.id, action: 'options' } : 'create');
   }
 
@@ -301,13 +820,13 @@ export function ProfileManager({ busy, setBusy, onCount, providerApproval, onPro
     void change(() => invoke('set_profile_archived', { id: profile.id, archived: false }), { target: 'row', id: profile.id }, next => {
       setStatus(`Profile restored. ${next.activeProfiles} of 10 active.`);
       setManaged(null);
-      if (focused) reportSelection.current?.(profile.id);
-      setReadings(current => ({ ...current, [profile.id]: true }));
+      reportSelection.current?.(profile.id);
+      setNarrowInspectorOpen(true);
       setFocusTarget({ id: profile.id, action: 'options' });
     });
   }
 
-  function error() {
+  function errorNode() {
     return failure && <p id="profiles-error" className="operation-error profile-error" role="alert" tabIndex={-1}>{failure.message}</p>;
   }
 
@@ -315,7 +834,10 @@ export function ProfileManager({ busy, setBusy, onCount, providerApproval, onPro
     viewRequest.current += 1;
     if (connectingProfile.current === profileId) connectingProfile.current = null;
     if (startRequestedProfile.current === profileId) startRequestedProfile.current = null;
-    setReconnectProfile(value => value === profileId ? null : value);
+    setReconnectProfiles(current => {
+      if (!current[profileId]) return current;
+      const copy = { ...current }; delete copy[profileId]; return copy;
+    });
     setFailure(null); setStatus(null);
   }
 
@@ -332,89 +854,256 @@ export function ProfileManager({ busy, setBusy, onCount, providerApproval, onPro
     }
   }
 
-  function row(profile: ProfileRecord) {
-    const monitoringStatus = monitoring?.profiles.find(value => value.profileId === profile.id) ?? null;
-    const current = editing?.id === profile.id;
-    const rowHidden = focused ? selectedProfileId !== profile.id : embedded && profile.archived && !archivedOpen;
-    const rowError = failure?.id === profile.id;
-    const nameId = `profile-name-${profile.id}`;
-    const loginContainerId = `profile-sign-in-${profile.id}`;
-    const needsSignIn = profile.connectionState !== 'connected';
-    const connection = {
-      connected: 'Connected', authentication_required: 'Not connected', unauthorized: 'Session expired',
-      offline: 'Offline', unsupported: 'Unsupported account', error: 'Connection error',
-    }[profile.connectionState];
-    const managementActions = current ? <Field className="profile-rename-form" render={<form onSubmit={event => { event.preventDefault(); rename(); }} />}>
-      <FieldLabel htmlFor={`profile-label-${profile.id}`}>New profile label</FieldLabel>
-      <Input ref={renameInput} id={`profile-label-${profile.id}`} name="profile-label" autoComplete="off" maxLength={1024} disabled={busy || loading} value={editing.label} aria-invalid={rowError && !!failure?.invalidLabel} aria-describedby={rowError ? 'profiles-error' : undefined} onChange={event => { setEditing({ id: profile.id, label: event.target.value }); setFailure(null); }} />
-      <div className="profile-actions"><Button className="primary-button" type="submit" disabled={busy || loading}>Save</Button><Button className="secondary-button" variant="outline" type="button" disabled={busy || loading} onClick={() => { setEditing(null); setManaged(null); setFailure(null); setFocusTarget({ id: profile.id, action: profile.archived ? 'rename' : 'options' }); }}>Cancel rename</Button></div>
-      {rowError && error()}
-    </Field> : <div className="profile-actions">
-      <Button className="text-button" variant="ghost" type="button" data-profile-action="rename" aria-label="Rename profile" aria-describedby={nameId} disabled={busy || loading} onClick={() => { setManaged(profile.id); setEditing({ id: profile.id, label: profile.label }); setFailure(null); setFocusTarget('rename'); }}>Rename</Button>
-      {profile.archived && <Button className="text-button" variant="ghost" type="button" data-profile-action="restore" aria-label="Restore profile" aria-describedby={nameId} disabled={busy || loading} onClick={() => restoreProfile(profile)}>Restore</Button>}
-      <ProfileRemoval profile={profile} busy={busy || loading} setBusy={setBusy} onStarted={() => startProfileChange(profile.id)} onRemoved={(next, history) => removalFinished(profile, next, history)} onRechecked={next => removalFinished(profile, next, 'delete', false)} />
-      {profile.connectionState === 'connected' && providerApproval && !rowHidden && (focused || !!readings[profile.id]) && (profile.archived || managed === profile.id) && <AccountSignout key={`${profile.id}:${providerApproval.approvalId}`} profile={profile} approval={providerApproval} busy={busy || loading || !!providerWorking[profile.id] || !!monitoringStatus?.readingActive} setBusy={setBusy} onStarted={() => startProfileChange(profile.id)} onSignedOut={next => signedOut(profile.id, next)} onRechecked={next => { if (mounted.current) { viewRequest.current += 1; setView(next); reportCount.current(next.activeProfiles); reportProfiles.current?.(next.profiles); reportReading.current?.(); } }} />}
-    </div>;
-    const managementTrigger = <CollapsibleTrigger render={<Button variant="ghost" className="text-button row-disclosure" />} type="button" data-profile-action="options" aria-describedby={nameId} disabled={busy || loading || current}>Manage profile</CollapsibleTrigger>;
-    return <Collapsible render={<li />} className="profile-row" id={`managed-profile-${profile.id}`} data-profile-id={profile.id} key={profile.id} hidden={rowHidden} inert={rowHidden} open={focused && selectedProfileId === profile.id || !!readings[profile.id]} onOpenChange={open => setReadings(previous => ({ ...previous, [profile.id]: open }))}>
-      <div className="profile-row-summary">
-        <div className="profile-details"><bdi id={nameId} className="profile-label">{profile.label}</bdi>{profile.environment !== 'native' && <p className="profile-meta">WSL profile</p>}</div>
-        <span className="profile-connection-state">{profile.archived ? 'Archived' : connection}</span>
-        <div id={`profile-quota-summary-${profile.id}`} />
-        <div className="profile-row-actions profile-actions" hidden={focused}>
-          {!profile.archived && !providerApproval && <Button type="button" variant={needsSignIn ? 'default' : 'ghost'} className={needsSignIn ? 'primary-button' : 'text-button'} data-profile-connect={profile.id} aria-describedby={nameId} disabled={busy || loading || !!monitoringStatus?.readingActive} onClick={() => { if (needsSignIn) { connectingProfile.current = profile.id; startRequestedProfile.current = profile.id; onConnectAccount?.(); } else reconnect(profile); }}>{needsSignIn ? profile.connectionState === 'unauthorized' ? 'Reconnect' : 'Sign in' : 'Refresh'}</Button>}
-        <CollapsibleTrigger render={<Button variant="ghost" className="text-button" />} type="button" data-profile-action="readings" aria-describedby={nameId}>{readings[profile.id] ? 'Hide usage' : 'View usage'}</CollapsibleTrigger>
-        </div>
-      </div>
-      {!profile.archived && <div id={loginContainerId} className="account-sign-in" aria-label={`Sign-in for ${profile.label}`} />}
-      <CollapsiblePanel keepMounted className="profile-reading-panel">
-      <Collapsible className="profile-management-root" open={managed === profile.id || current} onOpenChange={open => setManaged(open ? profile.id : null)}>
-      <ProfileActivity profileId={profile.id} profileLabel={profile.label} readingRevision={monitoring?.readingRevision}>{(onActivitySaved, onActivityFailed) => <SavedProfileQuota summaryContainerId={`profile-quota-summary-${profile.id}`} profileId={profile.id} profileLabel={profile.label} readingRevision={monitoring?.readingRevision}>{(onQuotaSaved, onQuotaFailed) => profile.archived ? managementActions : providerApproval
-        ? <ProfileProviderCheck onRefreshState={(working, waitSeconds) => { setProviderWorking(value => value[profile.id] === working ? value : { ...value, [profile.id]: working }); reportRefresh.current?.(profile.id, working, waitSeconds); }} reconnectRequested={reconnectProfile === profile.id} onReconnectRequested={() => setReconnectProfile(null)} loginContainerId={loginContainerId} connected={!needsSignIn} loginActionLabel={profile.connectionState === 'unauthorized' ? 'Reconnect' : 'Sign in'} monitoring={monitoringStatus} monitoringUnavailable={monitoringUnavailable} onMonitoringAction={onMonitoringAction} onConnectionChanged={() => refreshConnection(profile.id)} key={`${profile.id}:${providerApproval.approvalId}:${providerRevision[profile.id] ?? 0}`} profileId={profile.id} profileLabel={profile.label} approval={providerApproval} busy={busy || loading || current || !!monitoringStatus?.readingActive} managementActions={managementActions} managementTrigger={managementTrigger} onActivitySaved={async value => { await Promise.all([onActivitySaved(value), onQuotaFailed()]); reportReading.current?.(); reportOperation.current?.({ profileId: profile.id, outcome: 'saved' }); }} onActivityFailed={async () => { await onActivityFailed(); reportReading.current?.(); reportOperation.current?.({ profileId: profile.id, outcome: 'failed' }); }} onQuotaSaved={async value => { await Promise.all([onQuotaSaved(value), onActivityFailed()]); reportReading.current?.(); reportOperation.current?.({ profileId: profile.id, outcome: 'saved' }); }} onQuotaFailed={async () => { await onQuotaFailed(); reportReading.current?.(); reportOperation.current?.({ profileId: profile.id, outcome: 'failed' }); }} onCollectionSaved={async value => {
-          await Promise.all([value.quota ? onQuotaSaved({ profileId: profile.id, ...value.quota }, false) : onQuotaFailed(), value.activity ? onActivitySaved({ profileId: profile.id, ...value.activity }, false) : onActivityFailed()]);
-          reportReading.current?.();
-          reportOperation.current?.({ profileId: profile.id, outcome: value.accepted ? 'saved' : 'failed' });
-        }} onCollectionFailed={async () => { await Promise.all([onQuotaFailed(), onActivityFailed()]); reportReading.current?.(); reportOperation.current?.({ profileId: profile.id, outcome: 'failed' }); }} />
-        : <>{managementTrigger}<CollapsiblePanel keepMounted className="profile-management">{managementActions}<ProfileMonitoringControls profileId={profile.id} status={monitoringStatus} unavailable={monitoringUnavailable} approval={null} busy={busy || loading || current} onAction={onMonitoringAction} /></CollapsiblePanel></>}</SavedProfileQuota>}</ProfileActivity>
-      {rowError && !current && error()}
-      </Collapsible>
-      </CollapsiblePanel>
-    </Collapsible>;
-  }
+  const handleRefreshState = useCallback((profileId: string, working: boolean, waitSeconds: number) => {
+    setProviderWorking(value => value[profileId] === working ? value : { ...value, [profileId]: working });
+    setWaitSecondsByProfile(value => (value[profileId] ?? 0) === waitSeconds ? value : { ...value, [profileId]: waitSeconds });
+    reportRefresh.current?.(profileId, working, waitSeconds);
+  }, []);
 
-  const active = view?.profiles.filter(profile => !profile.archived) ?? [];
-  const archived = view?.profiles.filter(profile => profile.archived) ?? [];
-  return <section ref={section} className="accounts-section" data-embedded={focused || undefined} aria-labelledby={focused ? `profile-name-${selectedProfileId}` : 'accounts-heading'} aria-busy={busy || loading}>
-    <div className="section-heading" hidden={focused}><h2 id="accounts-heading" className="sr-only">Accounts</h2><div className="profile-heading-actions"><span className="muted-tag">{view ? `${view.activeProfiles} of 10 active` : loading ? 'Loading profiles…' : 'Profiles unavailable'}</span><Button type="button" className="primary-button" data-account-connect disabled={busy || loading || !view || view.activeProfiles >= 10} onClick={addAccount}>Add OpenAI account</Button><Button ref={createToggle} type="button" variant="ghost" className="text-button" data-profile-add aria-expanded={createOpen} aria-controls="profile-add-panel" disabled={busy || loading || !view} onClick={() => { setCreateOpen(open => !open); if (!createOpen) setFocusTarget('create'); }}>Add with a name</Button></div></div>
-    <p id="profile-capacity" hidden={focused} className={createOpen ? 'profile-capacity' : 'sr-only'}>Up to 10 profiles can be active. Archiving frees a slot and keeps local data.</p>
-    <p className="profile-status" role="status" hidden={focused && !saving && !failure}>{loading ? 'Loading profiles…' : saving ? 'Saving profile changes…' : status}</p>
-    {failure?.target === 'load' && error()}
-    {failure?.target === 'create' && !createOpen && error()}
-    {failure && !failure.invalidLabel && <Button className="text-button" variant="ghost" type="button" disabled={busy || loading} onClick={() => { setEditing(null); setAttempt(value => value + 1); }}>Reload profiles</Button>}
-    {view && <>
-      <Collapsible open={createOpen} onOpenChange={setCreateOpen} className="profile-add-disclosure" hidden={focused}>
-      <CollapsiblePanel keepMounted id="profile-add-panel">
-      <Field className="profile-create-form" render={<form onSubmit={event => { event.preventDefault(); create(); }} />}>
-        <FieldLabel htmlFor="profile-label">Profile label</FieldLabel>
-        <Input ref={createInput} id="profile-label" name="profile-label" autoComplete="off" maxLength={1024} disabled={busy || loading} value={label} aria-invalid={failure?.target === 'create' && failure.invalidLabel} aria-describedby={`profile-capacity${failure?.target === 'create' ? ' profiles-error' : ''}`} onChange={event => { setLabel(event.target.value); setFailure(null); }} />
-        <Button className="primary-button" type="submit" disabled={busy || loading}>Create profile</Button>
-        <Button type="button" variant="ghost" className="text-button" disabled={busy || loading} onClick={() => { setCreateOpen(false); createToggle.current?.focus(); }}>Cancel add account</Button>
-        {failure?.target === 'create' && error()}
-      </Field>
-      </CollapsiblePanel>
-      </Collapsible>
-      {embedded ? <>
-        {!focused && <div className="profile-table-heading" aria-hidden="true"><span>Account</span><span>Connection</span><span>Quota</span><span>Usage</span></div>}
-        <details className="archived-profiles" hidden={focused || archived.length === 0} open={archivedOpen} onToggle={event => setArchivedOpen(event.currentTarget.open)}>
-          <summary aria-controls={archived.map(profile => `managed-profile-${profile.id}`).join(' ')}>Archived profiles ({archived.length})</summary>
-          <p>Archived profiles keep their local data.</p>
-        </details>
-        <ul className="profile-list" aria-label={focused ? 'Selected profile' : 'Profiles'}>{view.profiles.map(row)}</ul>
-        {!view.profiles.length && <p className="profile-empty">No profiles. Add an OpenAI account to get started.</p>}
-      </> : <>
-        {active.length ? <><div className="profile-table-heading" aria-hidden="true"><span>Account</span><span>Connection</span><span>Quota</span><span>Usage</span></div><ul className="profile-list" aria-label="Active profiles">{active.map(row)}</ul></> : <p className="profile-empty">No active profiles. Add an account or restore an archived one.</p>}
-        {archived.length > 0 && <details className="archived-profiles"><summary>Archived profiles ({archived.length})</summary><p>Archived profiles keep their local data.</p><ul className="profile-list" aria-label="Archived profiles">{archived.map(row)}</ul></details>}
+  const handleOperationOutcome = useCallback((profileId: string, outcome: 'saved' | 'failed') => {
+    reportReading.current?.();
+    reportOperation.current?.({ profileId, outcome });
+  }, []);
+
+  const handleQuotaSnapshot = useCallback((profileId: string, snapshot: QuotaSnapshot) => {
+    setQuotaSnapshots(current => ({ ...current, [profileId]: snapshot }));
+  }, []);
+
+  const handleActivitySnapshot = useCallback((profileId: string, snapshot: ActivitySnapshot) => {
+    setActivitySnapshots(current => ({ ...current, [profileId]: snapshot }));
+  }, []);
+
+  const handleHistoryEntries = useCallback((profileId: string, entries: QuotaHistoryEntry[]) => {
+    setHistoryByProfile(current => ({ ...current, [profileId]: entries }));
+  }, []);
+
+  const handleReconnectRequested = useCallback((profileId: string) => {
+    setReconnectProfiles(current => {
+      if (!current[profileId]) return current;
+      const copy = { ...current }; delete copy[profileId]; return copy;
+    });
+  }, []);
+
+  const selectAccount = (profileId: string) => {
+    reportSelection.current?.(profileId);
+    setNarrowInspectorOpen(true);
+  };
+
+  const quickSignIn = (profileId: string) => {
+    reportSelection.current?.(profileId);
+    setNarrowInspectorOpen(true);
+    connectingProfile.current = profileId;
+    startRequestedProfile.current = profileId;
+    setFocusIntent(value => value + 1);
+    if (!providerApproval) onConnectAccount?.();
+  };
+
+  const moveRowFocus = (list: ProfileRecord[], index: number, direction: -1 | 1) => {
+    const next = list[index + direction];
+    if (!next) return;
+    reportSelection.current?.(next.id);
+    const button = section.current?.querySelector<HTMLButtonElement>(`[data-account-row="${CSS.escape(next.id)}"]`);
+    button?.focus();
+  };
+
+  const closeNarrowInspector = () => {
+    setNarrowInspectorOpen(false);
+    if (selectedId) {
+      requestAnimationFrame(() => {
+        section.current?.querySelector<HTMLButtonElement>(`[data-account-row="${CSS.escape(selectedId)}"]`)?.focus();
+      });
+    }
+  };
+
+  const activeCount = view?.activeProfiles ?? 0;
+  const capacityText = view ? `${activeCount} of 10 active` : loading ? 'Loading profiles…' : 'Profiles unavailable';
+  const canRefreshAll = activeProfiles.some(profile => profile.connectionState === 'connected' && (waitSecondsByProfile[profile.id] ?? 0) === 0);
+  const refreshingAny = activeProfiles.some(profile => !!providerWorking[profile.id]);
+  const statusText = loading ? 'Loading profiles…' : saving ? 'Saving profile changes…' : status;
+  const inspectorHiddenOnNarrow = narrowLayout && !narrowInspectorOpen;
+
+  return <section
+    ref={section}
+    className="deck accounts accounts-section"
+    aria-labelledby="accounts-heading"
+    aria-busy={busy || loading}
+    onKeyDown={event => {
+      if (event.key === 'Escape' && narrowLayout && narrowInspectorOpen && !editing && !document.querySelector('dialog[open]')) {
+        event.preventDefault();
+        closeNarrowInspector();
+      }
+    }}
+  >
+    <h2 id="accounts-heading" className="sr-only">Accounts</h2>
+    <AccountsBar
+      sort={sort}
+      onSort={setSort}
+      activeCount={activeCount}
+      loading={loading}
+      busy={busy}
+      canRefreshAll={canRefreshAll}
+      refreshingAny={refreshingAny}
+      onRefreshAll={refreshAll}
+      createOpen={createOpen}
+      onToggleCreate={() => {
+        setCreateOpen(open => !open);
+        if (!createOpen) setFocusTarget('create');
+        else createToggle.current?.focus();
+      }}
+      onAddAccount={addAccount}
+      createToggleRef={createToggle}
+      label={label}
+      onLabelChange={next => { setLabel(next); setFailure(null); }}
+      onCreateSubmit={create}
+      createInputRef={createInput}
+      invalidCreateLabel={failure?.target === 'create' && failure.invalidLabel}
+      createError={failure?.target === 'create' ? errorNode() : null}
+      capacityText={capacityText}
+      statusBanner={statusText ? <p className="profile-status" role="status">{statusText}</p> : null}
+      loadError={<>
+        {failure?.target === 'load' && errorNode()}
+        {failure?.target === 'create' && !createOpen && errorNode()}
       </>}
-    </>}
+      onReload={failure && !failure.invalidLabel ? () => { setEditing(null); setAttempt(value => value + 1); } : undefined}
+    />
+
+    <div className="accounts-workspace">
+      <div className="accounts-main" inert={narrowLayout && narrowInspectorOpen} aria-hidden={narrowLayout && narrowInspectorOpen || undefined}>
+        <AccountsTableHead />
+        <div className="accounts-scroll">
+          {view && activeProfiles.length > 0 && <ul className="accounts-rows" aria-label="Accounts">
+            {activeProfiles.map((profile, index) => <AccountRow
+              key={profile.id}
+              profile={profile}
+              quota={quotasById[profile.id]}
+              history={historyByProfile[profile.id]}
+              selected={selectedId === profile.id}
+              working={!!providerWorking[profile.id]}
+              busy={busy || loading || !!monitoring?.profiles.find(item => item.profileId === profile.id)?.readingActive}
+              nowSec={nowSec}
+              onSelect={() => selectAccount(profile.id)}
+              onQuickSignIn={() => quickSignIn(profile.id)}
+              onKeyMove={direction => moveRowFocus(activeProfiles, index, direction)}
+            />)}
+          </ul>}
+          {view && activeProfiles.length === 0 && <div className="accounts-empty">
+            <h2>{archivedProfiles.length > 0 ? 'No active accounts' : 'No accounts'}</h2>
+            <p className="accounts-muted">{archivedProfiles.length > 0 ? 'Restore an archived account or add an OpenAI account.' : 'Add an OpenAI account to track quotas and saved readings.'}</p>
+            <Button type="button" className="primary-button" disabled={busy || loading || activeCount >= 10} onClick={addAccount}>Add OpenAI account</Button>
+          </div>}
+          {view && archivedProfiles.length > 0 && <details
+            className="accounts-archived archived-profiles"
+            open={archivedOpen}
+            onToggle={event => setArchivedOpen(event.currentTarget.open)}
+          >
+            <summary>Archived profiles ({archivedProfiles.length})</summary>
+            <p>Archived profiles keep their local data.</p>
+            <ul className="accounts-rows" aria-label="Archived profiles">
+              {archivedProfiles.map((profile, index) => <AccountRow
+                key={profile.id}
+                profile={profile}
+                quota={quotasById[profile.id]}
+                history={historyByProfile[profile.id]}
+                selected={selectedId === profile.id}
+                working={false}
+                busy={busy || loading}
+                nowSec={nowSec}
+                onSelect={() => selectAccount(profile.id)}
+                onQuickSignIn={() => selectAccount(profile.id)}
+                onKeyMove={direction => moveRowFocus(archivedProfiles, index, direction)}
+              />)}
+            </ul>
+          </details>}
+        </div>
+        <AccountsFooter
+          activeCount={activeCount}
+          localLogs={localLogs}
+          disabled={busy || loading}
+          onAddAccount={addAccount}
+        />
+      </div>
+
+      <aside
+        className={`accounts-inspector${narrowInspectorOpen ? ' open' : ''}`}
+        aria-label="Account details"
+        data-account-inspector
+        inert={inspectorHiddenOnNarrow}
+        aria-hidden={inspectorHiddenOnNarrow || undefined}
+      >
+        {view && view.profiles.length > 0 ? <ul className="inspector-hosts" aria-label="Selected account panel">
+          {view.profiles.map(profile => <ProfileRuntime
+            key={profile.id}
+            profile={profile}
+            selected={selectedId === profile.id}
+            active={active}
+            readingRevision={readingRevision}
+            monitoringRevision={monitoring?.readingRevision}
+            busy={busy}
+            loading={loading}
+            setBusy={setBusy}
+            providerApproval={providerApproval}
+            providerRevision={providerRevision[profile.id] ?? 0}
+            reconnectRequested={!!reconnectProfiles[profile.id]}
+            onReconnectRequested={handleReconnectRequested}
+            monitoringStatus={monitoring?.profiles.find(value => value.profileId === profile.id) ?? null}
+            monitoringUnavailable={monitoringUnavailable}
+            onMonitoringAction={onMonitoringAction}
+            editing={editing}
+            setEditing={setEditing}
+            onRenameSubmit={rename}
+            renameInputRef={renameInput}
+            managed={managed === profile.id}
+            onManagedChange={open => setManaged(open ? profile.id : null)}
+            failure={failure}
+            onClearFailure={() => setFailure(null)}
+            onSetFocusTarget={setFocusTarget}
+            renderError={errorNode}
+            onConnectAccount={onConnectAccount}
+            connectionPreparing={connectionPreparing}
+            connectionError={connectionError}
+            providerWorking={!!providerWorking[profile.id]}
+            onRetryConnection={onRetryConnection}
+            onOpenSettings={onOpenSettings}
+            onStartProfileChange={startProfileChange}
+            onRemovalFinished={removalFinished}
+            onRestoreProfile={restoreProfile}
+            onSignedOut={signedOut}
+            onRefreshConnection={refreshConnection}
+            onRefreshState={handleRefreshState}
+            onOperationOutcome={handleOperationOutcome}
+            onQuotaSnapshot={handleQuotaSnapshot}
+            onActivitySnapshot={handleActivitySnapshot}
+            quotaSnapshot={quotaSnapshots[profile.id]}
+            activitySnapshot={activitySnapshots[profile.id]}
+            historyEntries={historyByProfile[profile.id]}
+            onHistoryEntries={handleHistoryEntries}
+            onStartSignInFallback={id => {
+              connectingProfile.current = id;
+              startRequestedProfile.current = id;
+            }}
+            onRefreshFallback={reconnect}
+            onCloseNarrowInspector={closeNarrowInspector}
+            onSignedOutRecheck={next => {
+              if (!mounted.current) return;
+              viewRequest.current += 1;
+              setView(next); reportCount.current(next.activeProfiles); reportProfiles.current?.(next.profiles);
+              reportReading.current?.();
+            }}
+            historyLoading={false}
+            historyError={false}
+          />)}
+        </ul> : <div className="inspector-empty">
+          {connectionPreparing && <p role="status">Preparing OpenAI sign-in…</p>}
+          {connectionError && <div role="alert" data-accounts-connection-error className="accounts-banners">
+            <p>{connectionError}</p>
+            <div className="profile-actions">
+              {onRetryConnection && <Button type="button" variant="outline" disabled={busy} onClick={onRetryConnection}>Retry connection</Button>}
+              {onOpenSettings && <Button type="button" variant="ghost" onClick={() => onOpenSettings('connection')}>Connection details</Button>}
+            </div>
+          </div>}
+          {!connectionPreparing && !connectionError && <p>Add an OpenAI account to inspect quotas, saved readings, and monitoring settings.</p>}
+        </div>}
+      </aside>
+    </div>
   </section>;
 }

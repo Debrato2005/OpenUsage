@@ -113,7 +113,7 @@ test('invalid receipts and unexpected native fields never render success or raw 
 test('an unmounted request cannot release a new export owner or render its stale reply', async ({ page }) => {
   await open(page); await consent(page).check(); await save(page).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as FixtureWindow).applicationExportFixture.exports.length)).toBe(1);
-  await navigate(page, 'usage'); await expect(section(page)).toHaveCount(0);
+  await navigate(page, 'accounts'); await expect(section(page)).toHaveCount(0);
   await navigate(page, 'settings', 'data'); await toggle(page).click(); await expect(consent(page)).not.toBeChecked();
   await consent(page).check(); await save(page).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as FixtureWindow).applicationExportFixture.exports.length)).toBe(2);

@@ -51,8 +51,7 @@ try {
     await driver.navigate('overview');
     await driver.click(`[data-overview-account="${p.id}"] .overview-card-foot button:first-child`);
     await waitFor(async()=>Boolean((await driver.invoke('load_profile_activity',{profileId:p.id})).value),'selected synthetic sign-in and first activity',45000);
-    await driver.request('POST',`/session/${driver.session}/actions`,{actions:[{type:'key',id:'close-account',actions:[{type:'keyDown',value:'\uE00C'},{type:'keyUp',value:'\uE00C'}]}]});
-    await waitFor(()=>driver.execute('return !document.querySelector("[data-account-panel]")?.open;'),'account dialog closed');
+    await waitFor(()=>driver.execute('const n=document.querySelector(`[data-workspace-view=accounts] [data-profile-id="${arguments[0]}"]`);return Boolean(n&&!n.hidden);',[p.id]),'accounts inspector active');
   }
   const beforeA=await stateOf(a.id),beforeB=await stateOf(b.id);
   const end=new Date().toISOString().slice(0,10),start=new Date(Date.parse(end)-89*86400000).toISOString().slice(0,10);

@@ -86,7 +86,7 @@ test('explicit selected-account logout submits once and exposes Sign in without 
   await submit(page).evaluate(node => node.dispatchEvent(new MouseEvent('click', { bubbles: true })));
   expect((await signoutCalls(page)).map(call => call.args)).toEqual([{ profileId: ids[0], approvalId, confirmed: true }]);
   await publish(page, 0); await expect(row(page).getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
-  await expect(row(page, ids[1]).locator('.profile-connection-state')).toHaveText('Connected');
+  await expect(page.locator(`[data-account-row="${ids[1]}"]`).locator('..').locator('.account-row-status')).toContainText('Connected');
   await expect(trigger(page)).toHaveCount(0);
   const calls = await page.evaluate(() => (window as unknown as FixtureWindow).accountSignoutFixture.calls.map(call => call.command));
   expect(calls.some(command => /delete|archive|create_profile|begin_profile_login/.test(command))).toBe(false);
@@ -127,8 +127,9 @@ test('missing approval and in-flight provider work prevent sign-out', async ({ p
 test('a late old-account reply cannot alter a new pending account or release its busy state', async ({ page }) => {
   await open(page); await trigger(page).click(); await submit(page).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as FixtureWindow).accountSignoutFixture.signouts.length)).toBe(1);
-  // Replace the owning component deliberately; this does not cancel the native request.
-  await page.evaluate(id => document.querySelector<HTMLButtonElement>(`[data-profile-id="${id}"] [data-profile-action="readings"]`)!.click(), ids[0]!);
+  // Switch the inspector to the second account in DOM without being blocked by the open modal dialog.
+  await page.locator(`[data-account-row="${ids[1]}"]`).evaluate(node => (node as HTMLElement).click());
+  await expect(row(page, ids[1])).toBeVisible();
   await openOptions(page, ids[1]!); await trigger(page, ids[1]).click(); await page.locator('[data-account-signout-submit]').click();
   await expect.poll(() => page.evaluate(() => (window as unknown as FixtureWindow).accountSignoutFixture.signouts.length)).toBe(2);
   await publish(page, 0); await expect(dialog(page, ids[1]).locator('[data-account-signout-submit]')).toBeDisabled();

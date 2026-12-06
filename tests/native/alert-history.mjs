@@ -54,7 +54,7 @@ async function createProfile(label) {
   await waitFor(async () => (await call('list_profiles')).profiles.some(profile => profile.label === label), 'GUI-created named profile');
   await waitFor(() => driver.execute('const field=document.querySelector("#profile-label");return Boolean(field&&!field.disabled&&field.value==="");'), 'profile form ready after save');
   const profile = (await call('list_profiles')).profiles.find(profile => profile.label === label);
-  await driver.click('[data-account-panel-close]'); return profile;
+  return profile;
 }
 function seed(mode) {
   assert.equal(driver, undefined, 'Seeding requires the exact owned app and driver to be closed.');
@@ -114,7 +114,7 @@ try {
   await driver.screenshot(join(output, 'saved-reset-alert-history.png'));  evidence.screenshots.push('saved-reset-alert-history.png');
   await driver.execute('window.__alertNavigationClicks=[];document.addEventListener("click",event=>{const button=event.target.closest?.(".alert-history-event > button");if(button)window.__alertNavigationClicks.push({target:event.target.tagName,trusted:event.isTrusted,label:button.textContent});},true);return true;');
   await driver.click('[data-alert-history-event] .alert-history-event > button');
-  await waitFor(() => driver.execute('const usage=document.querySelector("[data-workspace-view=usage]");return usage?.getClientRects().length&&usage.querySelector("[data-quota-history]")?.getAttribute("data-quota-history")===arguments[0];', [selected.id]), 'View usage selects exact event profile');
+  await waitFor(() => driver.execute('const view=document.querySelector("[data-workspace-view=accounts]");return Boolean(view&&!view.hidden&&view.getClientRects().length)&&Boolean(view.querySelector(`[data-quota-history="${arguments[0]}"]`)?.getClientRects().length);', [selected.id]), 'View usage selects exact event profile');
   assert.equal(await call('load_profile_quota', { profileId: untouched.id }), null);
   evidence.gui = { explicitDisclosure: true, oneRecordedEvent: true, sourceDetailsRead: true, deliveryNotClaimed: true, viewUsageExactProfile: true, unrelatedProfileWithoutReadings: true };
   await close(); const followup = seed('followup'); assert.equal(followup.eventId, event.eventId); await open();

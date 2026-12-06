@@ -33,10 +33,7 @@ async function activate(selector, value = '\uE007') {
   await key(value);
 }
 async function navigate(view) {
-  assert.ok(['overview', 'usage', 'settings'].includes(view));
-  if (await driver.execute('return Boolean(document.querySelector("[data-account-panel]")?.open);')) {
-    await activate('[data-account-panel-close]'); await waitFor(() => driver.execute('return !document.querySelector("[data-account-panel]")?.open;'), 'account dialog closed');
-  }
+  assert.ok(['overview', 'accounts', 'settings'].includes(view));
   await activate(`[data-workspace-nav="${view}"]`);
   await waitFor(() => driver.execute('const link=document.querySelector(`[data-workspace-nav="${arguments[0]}"]`),panel=document.querySelector(`[data-workspace-view="${arguments[0]}"]`);return link?.getAttribute("aria-current")==="page"&&Boolean(panel&&!panel.hidden&&panel.getClientRects().length);', [view]), `native ${view} view`);
 }
@@ -113,6 +110,7 @@ async function readExport(fileName, expected, receipt) {
 }
 async function guiExport(expected, capture = false) {
   await navigate('settings');
+  await driver.openPane('data');
   if (await driver.execute('return document.querySelector("[data-application-export-toggle]")?.getAttribute("aria-expanded")!=="true";')) await activate('[data-application-export-toggle]');
   await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-application-export-consent]")?.getClientRects().length);'), 'full data export consent');
   assert.equal(await driver.execute('return document.querySelector("[data-application-export-save]").disabled;'), true);
@@ -128,14 +126,7 @@ async function guiExport(expected, capture = false) {
 }
 async function sessions() { return Promise.all(profiles.map(async profile => (await readFile(join(dirname(fixture.database), 'profiles', profile.id, 'synthetic-collection-observations.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse).filter(row => row.kind === 'start' && row.arguments[0] === 'app-server').length)); }
 async function archive(profile) {
-  await navigate('settings'); await activate('[data-account-manager-open]');
-  const scope = `[data-profile-id="${profile.id}"]`;
-  for (const action of ['readings', 'options']) {
-    const selector = `${scope} [data-profile-action="${action}"]`;
-    await waitFor(() => driver.execute('const n=document.querySelector(arguments[0]);return Boolean(n&&!n.disabled&&n.getClientRects().length);', [selector]), `profile ${action} action`);
-    if (await driver.execute('return document.querySelector(arguments[0]).getAttribute("aria-expanded")==="false";', [selector])) await activate(selector);
-    await waitFor(() => driver.execute('return document.querySelector(arguments[0])?.getAttribute("aria-expanded")==="true";', [selector]), `profile ${action} expanded`);
-  }
+  await driver.openProfileOptions(profile.id);
   await driver.archiveProfile(profile.id);
   await waitFor(async () => (await call('list_profiles')).profiles.find(row => row.id === profile.id)?.archived, 'archived synthetic profile');
   await navigate('settings');
@@ -150,6 +141,7 @@ try {
   const emptyBefore = await liveHashes(), empty = await oracle('empty application workspace'); await guiExport(empty);
   assert.equal(empty.profiles.length, 0); assert.deepEqual(await liveHashes(), emptyBefore);
   const executable = join(fixture.root, 'synthetic-collection-provider.py'); await copyFile(join(repository, 'crates/openusage-codex/tests/fixtures/synthetic-collection-provider.py'), executable); await chmod(executable, 0o700); assert.equal(await hash(executable), providerDigest);
+  await driver.openPane('connection');
   if (!await driver.execute('return document.querySelector("[data-provider-settings]").closest("details").open;')) await activate('[data-provider-settings]');
   if (!await driver.execute('return document.querySelector("[data-provider-manual]").closest("details").open;')) await activate('[data-provider-manual]');
   await driver.type('#provider-executable', executable); await activate('.provider-inspection-form button[type=submit]');

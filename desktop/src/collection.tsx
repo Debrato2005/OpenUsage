@@ -9,7 +9,7 @@ import { providerFailure } from './provider-errors';
 
 type Props = {
   automaticRequest?: number | null;
-  actionContainerId?: string;
+  actionContainerId?: string | undefined;
   connected?: boolean;
   profileId: string; approval: ProviderExecutableApproval; busy: boolean; retryAfterSeconds: number;
   onActivity: (active: boolean) => void; onStarted: () => void;
@@ -139,7 +139,7 @@ export function ProfileCollectionRead({ actionContainerId, connected = false, au
     </div>}
   </>;
   return <div className="profile-collection-read">
-    {children(actionContainerId ? null : action, actionContainerId ? null : cancelAction)}
+    {children(actionContainerId ? null : connected || working || outcome ? action : null, actionContainerId ? null : cancelAction)}
     {actionContainer ? createPortal(<>{(connected || working || outcome) && <div className="profile-actions">{action}{cancelAction}</div>}{status}</>, actionContainer) : !actionContainerId && status}
   </div>;
 }

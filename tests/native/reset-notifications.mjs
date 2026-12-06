@@ -94,7 +94,6 @@ try {
     await driver.openProfileCreate(); await driver.type('#profile-label', label); await driver.click('.profile-create-form button[type=submit]');
     await waitFor(async () => (await call('list_profiles')).profiles.some(profile => profile.label === label), 'GUI-created account');
     await waitFor(() => driver.execute('const n=document.querySelector("#profile-label");return n&&!n.disabled&&n.value==="";'), 'settled account form');
-    await driver.click('[data-account-panel-close]');
   }
   const profiles = await call('list_profiles'); selected = profiles.profiles.find(profile => profile.label === 'Synthetic notification account'); assert.ok(selected);
   const stepped = profiles.profiles.find(profile => profile.label === 'Synthetic threshold account'); assert.ok(stepped);

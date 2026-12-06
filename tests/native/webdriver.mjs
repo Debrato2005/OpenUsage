@@ -94,25 +94,12 @@ export class NativeDriver {
   }
 
   async navigate(view, pane) {
-    assert.ok(['overview', 'accounts', 'usage', 'rank', 'settings'].includes(view));
+    assert.ok(['overview', 'accounts', 'rank', 'settings'].includes(view));
     await this.closeDetail();
-    // Account management remains testable through Settings without restoring a fourth route.
-    if (await this.execute('const panel=document.querySelector("[data-account-panel]");return Boolean(panel?.open&&panel.getClientRects().length);')) {
-      await this.click('[data-account-panel-close]');
-      await waitFor(async () => this.execute('const panel=document.querySelector("[data-account-panel]");return Boolean(panel&&!panel.open&&!panel.getClientRects().length);'), 'account dialog closed before navigation');
-    }
-    const destination = view === 'accounts' ? 'settings' : view;
-    const selector = `nav[aria-label="Main"] [data-workspace-nav="${destination}"]`;
-    assert.equal(await this.execute('return document.querySelectorAll("nav[aria-label=Main] [data-workspace-nav=accounts]").length;'), 0);
-    await waitFor(async () => this.execute('const link=document.querySelector(arguments[0]);return Boolean(link&&link.getClientRects().length&&!link.disabled);', [selector]), `available ${destination} navigation link`);
+    const selector = `nav[aria-label="Main"] [data-workspace-nav="${view}"]`;
+    await waitFor(async () => this.execute('const link=document.querySelector(arguments[0]);return Boolean(link&&link.getClientRects().length&&!link.disabled);', [selector]), `available ${view} navigation link`);
     if (!await this.execute('return document.querySelector(arguments[0])?.getAttribute("aria-current")==="page";', [selector])) await this.click(selector);
-    await waitFor(async () => this.execute('const link=document.querySelector(arguments[0]),panel=document.querySelector(`[data-workspace-view="${arguments[1]}"]`),views=[...document.querySelectorAll("[data-workspace-view]")].filter(node=>["overview","usage","rank","settings"].includes(node.getAttribute("data-workspace-view")));return link?.getAttribute("aria-current")==="page"&&views.length===4&&Boolean(panel&&!panel.hidden&&panel.getClientRects().length)&&views.every(node=>node===panel||node.hidden);', [selector, destination]), `visible ${destination} navigation destination`);
-    if (view === 'accounts') {
-      await this.click('[data-account-manager-open]');
-      await waitFor(async () => this.execute('const panel=document.querySelector("[data-account-panel]"),profiles=panel?.querySelector(".accounts-section");return Boolean(panel?.open&&!panel.hidden&&panel.getClientRects().length&&profiles?.getClientRects().length)&&document.querySelector("nav[aria-label=Main] [data-workspace-nav=settings]")?.getAttribute("aria-current")==="page";'), 'visible account management dialog over Settings');
-    } else {
-      await waitFor(async () => this.execute('const panel=document.querySelector("[data-account-panel]");return Boolean(panel&&!panel.open&&!panel.getClientRects().length);'), 'account dialog stays closed on a primary view');
-    }
+    await waitFor(async () => this.execute('const link=document.querySelector(arguments[0]),panel=document.querySelector(`[data-workspace-view="${arguments[1]}"]`),views=[...document.querySelectorAll("[data-workspace-view]")].filter(node=>["overview","accounts","rank","settings"].includes(node.getAttribute("data-workspace-view")));return link?.getAttribute("aria-current")==="page"&&views.length===4&&Boolean(panel&&!panel.hidden&&panel.getClientRects().length)&&views.every(node=>node===panel||node.hidden);', [selector, view]), `visible ${view} navigation destination`);
     if (pane) await this.openPane(pane);
   }
 
@@ -121,13 +108,12 @@ export class NativeDriver {
     // Appearance lives in Settings, which exists only in an open workspace.
     const previous = await this.execute('return document.querySelector("[data-workspace-view=settings] #theme") ? document.querySelector("nav[aria-label=Main] [aria-current=page]")?.getAttribute("data-workspace-nav") ?? null : null;');
     assert.ok(previous, 'Appearance can be changed only in an open workspace.');
-    const accounts = await this.execute('const panel=document.querySelector("[data-account-panel]");return Boolean(panel?.open&&panel.getClientRects().length);');
     await this.navigate('settings');
     const pane = await this.openedPane();
     await this.selectVisibleOption('#theme', { system: 'System', light: 'Light', dark: 'Dark' }[theme]);
     await waitFor(async () => this.execute('return document.documentElement.dataset.theme===arguments[0]&&!document.querySelector("#theme").disabled;', [theme]), 'saved appearance');
     if (pane) await this.openPane(pane);
-    await this.navigate(accounts ? 'accounts' : previous);
+    await this.navigate(previous);
   }
 
   async openProfileCreate() {
@@ -139,9 +125,17 @@ export class NativeDriver {
   async openProfileReadings(profileId) {
     assert.match(profileId, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i);
     await this.navigate('accounts');
-    const selector = `[data-profile-id="${profileId}"] [data-profile-action="readings"]`;
-    if (!await this.execute('return document.querySelector(arguments[0])?.getAttribute("aria-expanded")==="true";', [selector])) await this.click(selector);
-    await waitFor(async () => this.execute('const trigger=document.querySelector(arguments[0]),panel=document.getElementById(trigger?.getAttribute("aria-controls"));return trigger?.getAttribute("aria-expanded")==="true"&&Boolean(panel&&panel.getClientRects().length);', [selector]), 'visible profile readings');
+    const visiblePanel = `[data-profile-id="${profileId}"]`;
+    if (!await this.execute('const node=document.querySelector(arguments[0]);return Boolean(node&&!node.hidden&&node.getClientRects().length);', [visiblePanel])) {
+      if (await this.execute('return Boolean(document.querySelector("[data-profile-id]:not([hidden]) [data-inspector-close]")?.getClientRects().length);')) {
+        await this.click('[data-profile-id]:not([hidden]) [data-inspector-close]');
+      }
+      if (!await this.execute('const row=document.querySelector(arguments[0]);return Boolean(row&&row.getClientRects().length);', [`[data-account-row="${profileId}"]`])) {
+        if (await this.execute('const details=document.querySelector(".archived-profiles");return Boolean(details&&!details.open);')) await this.click('.archived-profiles > summary');
+      }
+      await this.click(`[data-account-row="${profileId}"]`);
+    }
+    await waitFor(async () => this.execute('const node=document.querySelector(arguments[0]);return Boolean(node&&!node.hidden&&node.getClientRects().length);', [visiblePanel]), 'visible profile readings');
   }
 
   // Settings shows one pane at a time, and its tiles open them.

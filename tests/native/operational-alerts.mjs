@@ -51,7 +51,7 @@ async function create(label) {
   await driver.openProfileCreate(); await driver.type('#profile-label', label); await driver.click('.profile-create-form button[type=submit]');
   let profile; await waitFor(async () => { profile = (await call('list_profiles')).profiles.find(value => value.label === label); return Boolean(profile); }, 'GUI-created isolated profile');
   await waitFor(() => driver.execute('const n=document.querySelector("#profile-label");return Boolean(n&&!n.disabled&&n.value==="");'), 'settled account form');
-  await driver.click('[data-account-panel-close]'); return profile;
+  return profile;
 }
 async function approve(profile) {
   await driver.navigate('settings', 'connection');
@@ -202,8 +202,7 @@ try {
   await waitFor(() => driver.execute('return document.querySelectorAll("[data-alert-history-event]").length===2;'), 'operational alert history');
   const authEvent = submitted.events.find(event => event.kind === 'authentication_required');
   await driver.click(`[data-alert-history-event="${authEvent.id}"] .alert-history-event button`);
-  await waitFor(() => driver.execute('const n=document.querySelector("[data-account-panel]");return n?.open&&n.querySelector("#account-panel-heading")?.textContent===arguments[0];', [signedOut.label]), 'exact account recovery controls');
-  await driver.click('[data-account-panel-close]');
+  await waitFor(() => driver.execute('const p=document.querySelector(`[data-workspace-view=accounts] [data-profile-id="${arguments[0]}"]`);return Boolean(p&&!p.hidden&&p.querySelector("h2 .profile-label")?.textContent===arguments[1]);', [signedOut.id, signedOut.label]), 'exact account recovery controls');
   await close(); await open(); assert.deepEqual(await history(), submitted); assert.deepEqual(await oracle('genuine-restart'), submittedRecords); assert.equal((await submissions()).length, 2);
   for (const profile of [control, signedOut, unknown, failing]) assert.deepEqual(metrics(await cached(profile)), snapshots.get(profile.id));
   const preview = await call('prepare_restore_preview', { fileName: archive.fileName, password: backupPassword }); await call('apply_restore', { previewId: preview.previewId, confirmed: true });

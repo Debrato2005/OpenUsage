@@ -29,7 +29,6 @@ async function activate(selector, value = '\uE007') {
 }
 async function navigate(view, pane) {
   if (await driver.execute('return Boolean(document.querySelector("[data-detail-panel][open]"));')) { await activate('[data-detail-panel][open] [data-detail-panel-close]'); await waitFor(() => driver.execute('return !document.querySelector("[data-detail-panel][open]");'), 'detail panel closed'); }
-  if (await driver.execute('return Boolean(document.querySelector("[data-account-panel]")?.open);')) { await activate('[data-account-panel-close]'); await waitFor(() => driver.execute('return !document.querySelector("[data-account-panel]")?.open;'), 'account dialog closed'); }
   await activate(`[data-workspace-nav="${view}"]`);
   await waitFor(() => driver.execute('const n=document.querySelector(`[data-workspace-nav="${arguments[0]}"]`),p=document.querySelector(`[data-workspace-view="${arguments[0]}"]`);return n?.getAttribute("aria-current")==="page"&&Boolean(p&&!p.hidden&&p.getClientRects().length);', [view]), `native ${view}`);
   if (pane) await driver.openPane(pane);
@@ -62,13 +61,15 @@ async function addAndSignIn() {
   const value = await saved(profile); assert.equal(value.activity.sourceKind, 'test_fixture'); assert.equal(value.activity.summary.lifetimeTokens, '9007199254740993'); assert.ok(value.quota); return profile;
 }
 async function options(profile) {
-  await navigate('settings', 'accounts'); await activate('[data-account-manager-open]');
-  for (const action of ['readings', 'options']) {
-    const selector = `[data-profile-id="${profile.id}"] [data-profile-action="${action}"]`;
-    await waitFor(() => driver.execute('const n=document.querySelector(arguments[0]);return Boolean(n&&!n.disabled&&n.getClientRects().length);', [selector]), `profile ${action}`);
-    if (await driver.execute('return document.querySelector(arguments[0]).getAttribute("aria-expanded")==="false";', [selector])) await activate(selector);
-    await waitFor(() => driver.execute('return document.querySelector(arguments[0])?.getAttribute("aria-expanded")==="true";', [selector]), `expanded ${action}`);
+  await navigate('accounts');
+  if (!await driver.execute('const n=document.querySelector(arguments[0]);return Boolean(n&&!n.hidden&&n.getClientRects().length);', [`[data-profile-id="${profile.id}"]`])) {
+    if (await driver.execute('return Boolean(document.querySelector("[data-profile-id]:not([hidden]) [data-inspector-close]")?.getClientRects().length);')) await activate('[data-profile-id]:not([hidden]) [data-inspector-close]');
+    await activate(`[data-account-row="${profile.id}"]`);
   }
+  const selector = `[data-profile-id="${profile.id}"] [data-profile-action="options"]`;
+  await waitFor(() => driver.execute('const n=document.querySelector(arguments[0]);return Boolean(n&&!n.disabled&&n.getClientRects().length);', [selector]), 'profile options');
+  if (await driver.execute('return document.querySelector(arguments[0]).getAttribute("aria-expanded")==="false";', [selector])) await activate(selector);
+  await waitFor(() => driver.execute('return document.querySelector(arguments[0])?.getAttribute("aria-expanded")==="true";', [selector]), 'expanded options');
 }
 async function liveHashes() {
   const result = {}; for (const path of [fixture.database, `${fixture.database}-wal`, join(dirname(fixture.database), 'database-key.file.v1')]) { try { result[path] = await hash(path); } catch (error) { if (error.code !== 'ENOENT') throw error; result[path] = null; } } return result;

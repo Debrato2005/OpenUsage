@@ -126,8 +126,8 @@ test('combined primary action preserves pending work across Manage and navigatio
   await expect(page.getByRole('button', { name: 'Read activity', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Manage profile', exact: true }).click();
   await expect(cancel(page)).toBeVisible();
-  await navigate(page, 'usage'); await publish(page);
-  await expect(page.locator('[data-workspace-nav="usage"]')).toBeFocused();
+  await navigate(page, 'rank'); await publish(page);
+  await expect(page.locator('[data-workspace-nav="rank"]')).toBeFocused();
   await navigate(page, 'accounts');
   await expect(status(page)).toContainText('Quota and activity readings saved.');
   await expect(page.locator('[data-quota-saved] [role=meter]')).toHaveAttribute('aria-valuenow', '50');
@@ -447,29 +447,30 @@ test('Overview refresh stays on the same page, updates its account row and prese
   await navigate(page, 'overview');
   const navigation = page.getByRole('navigation', { name: 'Main', exact: true });
   await expect(navigation.getByRole('link')).toHaveCount(4);
-  await expect(navigation.locator('[data-workspace-nav="accounts"]')).toHaveCount(0);
+  await expect(navigation.locator('[data-workspace-nav="accounts"]')).toHaveCount(1);
   await openAccount(page, profileId);
   const selected = selectedCard(page);
   await selected.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect.poll(() => page.evaluate(id => Boolean((window as unknown as FixtureWindow).collectionFixture.completions[id]), requests[0]!)).toBe(true);
   await expect(navigation.locator('[data-workspace-nav="overview"]')).toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('[data-account-panel]')).toBeHidden();
+  await expect(page.locator('[data-workspace-view="accounts"]')).toBeHidden();
   await expect(selected.getByRole('button', { name: 'Refreshing…', exact: true })).toBeDisabled();
   await publish(page, { ...committed(), sourceKind: 'official_artifact' });
   await expect(page.locator('[data-account-refresh-message]')).toContainText('Readings updated.');
   await expect(page.locator(`[data-overview-account="${profileId}"] [data-overview-account-quota]`)).toContainText('50%Five-hour left');
-  await expect(page.locator('[data-account-panel]')).toBeHidden();
+  await expect(page.locator('[data-workspace-view="accounts"]')).toBeHidden();
   await selected.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect.poll(() => page.evaluate(id => Boolean((window as unknown as FixtureWindow).collectionFixture.completions[id]), requests[1]!)).toBe(true);
   await reject(page, 'provider_unavailable', 1);
   await expect(page.locator('[data-account-refresh-message]')).toContainText('Saved readings are still available.');
   await expect(page.locator(`[data-overview-account="${profileId}"] [data-overview-account-quota]`)).toContainText('50%Five-hour left');
   await expect(navigation.locator('[data-workspace-nav="overview"]')).toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('[data-account-panel]')).toBeHidden();
+  await expect(page.locator('[data-workspace-view="accounts"]')).toBeHidden();
   await page.getByRole('button', { name: 'View account details', exact: true }).click();
-  await expect(page.locator('[data-account-panel]')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(page.locator('[data-account-panel]')).toBeHidden();
+  await expect(navigation.locator('[data-workspace-nav="accounts"]')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('[data-workspace-view="accounts"]')).toBeVisible();
+  await navigate(page, 'overview');
+  await expect(page.locator('[data-workspace-view="accounts"]')).toBeHidden();
 });
 
 test('Overview refresh exposes its cooldown and never queues a provider request', async ({ page }) => {
@@ -488,7 +489,7 @@ test('Overview refresh exposes its cooldown and never queues a provider request'
   await expect(refresh).toBeEnabled();
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).collectionFixture.calls.filter(call => call.command === 'begin_profile_collection_read').length)).toBe(1);
   await expect(page.locator('[data-workspace-nav="overview"]')).toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('[data-account-panel]')).toBeHidden();
+  await expect(page.locator('[data-workspace-view="accounts"]')).toBeHidden();
 });
 
 test('Overview reports a refused companion without navigating or starting a provider', async ({ page }) => {
@@ -497,7 +498,7 @@ test('Overview reports a refused companion without navigating or starting a prov
   await page.locator(`[data-overview-refresh="${profileId}"]`).click();
   await expect(page.locator('[data-overview-connection-error]')).toContainText('could not verify');
   await expect(page.locator('[data-workspace-nav="overview"]')).toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('[data-account-panel]')).toBeHidden();
+  await expect(page.locator('[data-workspace-view="accounts"]')).toBeHidden();
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).collectionFixture.calls.some(call => call.command === 'begin_profile_collection_read'))).toBe(false);
   await page.locator('[data-overview-connection-error]').getByRole('button', { name: 'Connection details', exact: true }).click();
   await expect(page.locator('[data-workspace-nav="settings"]')).toHaveAttribute('aria-current', 'page');

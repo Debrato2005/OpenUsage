@@ -44,18 +44,27 @@ async function open(page: Page, options: { deferFirst?: boolean; failOlder?: boo
       throw new Error(`Unexpected synthetic command ${command}`);
     } } };
   }, { first, second, entries, other: entry(second, 200), options });
-  await page.goto('/'); await navigate(page, 'usage');
-  // Usage opens the history. A test closes it first, so the test controls each read.
+  await page.goto('/'); await navigate(page, 'accounts');
+  // Accounts opens the history. A test closes it first, so the test controls each read.
   await expect(trigger(page)).toHaveAttribute('aria-expanded', 'true');
   await expect.poll(async () => (await calls(page)).length).toBeGreaterThan(0);
   await trigger(page).click(); await expect(trigger(page)).toHaveAttribute('aria-expanded', 'false');
   await page.evaluate(() => { const state = (window as unknown as FixtureWindow).activityHistoryFixture; state.pending.length = 0; state.calls.length = 0; });
 }
-const history = (page: Page) => page.locator('[data-activity-history]');
+const history = (page: Page) => page.locator('[data-profile-id]:not([hidden]) [data-activity-history]');
 const rows = (page: Page) => history(page).locator('[data-activity-history-run]');
 const trigger = (page: Page) => history(page).locator('[data-activity-history-open]');
 const calls = (page: Page) => page.evaluate(() => (window as unknown as FixtureWindow).activityHistoryFixture.calls.filter(call => call.command === 'load_profile_activity_history'));
-async function choose(page: Page, name: string) { await page.getByRole('combobox', { name: 'Usage profile', exact: true }).click(); await page.getByRole('option', { name, exact: true }).click(); }
+async function choose(page: Page, name: string) {
+  const archived = name.endsWith(' (archived)');
+  if (archived) {
+    const details = page.locator('.archived-profiles');
+    if (await details.count() && !await details.evaluate(node => (node as HTMLDetailsElement).open)) {
+      await details.locator('> summary').click();
+    }
+  }
+  await page.locator('[data-account-row]').filter({ hasText: name.replace(/ \(archived\)$/, '') }).click();
+}
 
 test('saved summary history loads on request, preserves exact values and pages without combining snapshots', async ({ page }) => {
   await open(page); expect(await calls(page)).toEqual([]);

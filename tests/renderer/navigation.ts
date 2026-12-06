@@ -56,42 +56,34 @@ export async function openPane(page: Page, pane: Pane) {
   await atRest(page);
 }
 
-export async function navigate(page: Page, view: 'overview' | 'accounts' | 'usage' | 'rank' | 'settings', pane?: Pane) {
+export async function navigate(page: Page, view: 'overview' | 'accounts' | 'rank' | 'settings', pane?: Pane) {
   await closeDetail(page);
-  // Legacy test requests open account management from Settings; Accounts is not a route.
-  const dialog = page.locator('[data-account-panel]');
-  if (await dialog.isVisible()) {
-    await dialog.locator('[data-account-panel-close]').click();
-    await expect(dialog).not.toHaveAttribute('open');
-    await expect(dialog).toBeHidden();
-  }
-  const destination = view === 'accounts' ? 'settings' : view;
   const navigation = page.getByRole('navigation', { name: 'Main', exact: true });
-  await expect(navigation.locator('[data-workspace-nav="accounts"]')).toHaveCount(0);
-  const link = navigation.locator(`[data-workspace-nav="${destination}"]`);
+  await expect(navigation.locator('[data-workspace-nav="usage"]')).toHaveCount(0);
+  const link = navigation.locator(`[data-workspace-nav="${view}"]`);
   await link.click();
   await expect(link).toHaveAttribute('aria-current', 'page');
-  await expect(page.locator(`[data-workspace-view="${destination}"]`)).toBeVisible();
-  for (const other of ['overview', 'usage', 'rank', 'settings'].filter(item => item !== destination)) {
+  await expect(page.locator(`[data-workspace-view="${view}"]`)).toBeVisible();
+  for (const other of ['overview', 'accounts', 'rank', 'settings'].filter(item => item !== view)) {
     await expect(page.locator(`[data-workspace-view="${other}"]`)).toBeHidden();
   }
-  if (view === 'accounts') {
-    await openPane(page, 'accounts');
-    await page.locator('[data-account-manager-open]').click();
-    await expect(dialog).toHaveAttribute('open');
-    await expect(dialog).toBeVisible();
-    await expect(dialog.locator('.accounts-section')).toBeVisible();
-    await expect(link).toHaveAttribute('aria-current', 'page');
-  } else {
-    await expect(dialog).toBeHidden();
-    if (pane) await openPane(page, pane);
-  }
+  if (view === 'settings' && pane) await openPane(page, pane);
 }
 
 export async function openReadings(page: Page, profileId: string) {
-  const trigger = page.locator(`[data-profile-id="${profileId}"] [data-profile-action="readings"]`);
-  if (await trigger.getAttribute('aria-expanded') !== 'true') await trigger.click();
-  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  const panel = page.locator(`[data-profile-id="${profileId}"]`);
+  if (await panel.isVisible()) return;
+  const back = page.locator('[data-profile-id]:not([hidden]) [data-inspector-close]');
+  if (await back.isVisible()) await back.click();
+  const row = page.locator(`[data-account-row="${profileId}"]`);
+  if (!await row.isVisible()) {
+    const archived = page.locator('.archived-profiles');
+    if (await archived.count() && !await archived.evaluate(node => (node as HTMLDetailsElement).open)) {
+      await archived.locator('> summary').click();
+    }
+  }
+  await row.click();
+  await expect(panel).toBeVisible();
 }
 
 
