@@ -5,7 +5,7 @@ import { openActivity, openCards, openScene } from './navigation';
 
 // Synthetic renderer IPC only: one connected account with a saved quota and no saved activity, and saved local usage.
 const id = '22222222-2222-4222-8222-222222222222';
-const scenes = ['Total', 'Parts', 'Days', 'Map', 'Clock', 'Week', 'Year', 'Left', 'Accounts'];
+const scenes = ['Total', 'Parts', 'Days', 'Sessions', 'Map', 'Clock', 'Week', 'Year', 'Table', 'Left', 'Accounts'];
 
 async function open(page: Page, theme: 'light' | 'dark' = 'light') {
   await page.addInitScript(({ id, month, theme }) => {
@@ -46,7 +46,7 @@ test('the tabs list every view, and the arrow keys, J, K and the digits change i
   await expect(tabs(page).getByRole('button')).toHaveText(scenes);
   await expect(current(page)).toHaveText('Total');
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  for (const [key, name] of [['ArrowRight', 'Parts'], ['j', 'Days'], ['ArrowLeft', 'Parts'], ['k', 'Total'], ['ArrowLeft', 'Total'], ['7', 'Year'], ['9', 'Accounts'], ['ArrowRight', 'Accounts'], ['1', 'Total']] as const) {
+  for (const [key, name] of [['ArrowRight', 'Parts'], ['j', 'Days'], ['ArrowLeft', 'Parts'], ['k', 'Total'], ['ArrowLeft', 'Total'], ['4', 'Sessions'], ['8', 'Year'], ['9', 'Table'], ['ArrowRight', 'Left'], ['ArrowRight', 'Accounts'], ['ArrowRight', 'Accounts'], ['1', 'Total']] as const) {
     await page.keyboard.press(key);
     await expect(current(page), key).toHaveText(name);
   }

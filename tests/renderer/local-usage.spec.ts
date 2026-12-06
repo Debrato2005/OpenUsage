@@ -53,6 +53,7 @@ async function open(page: Page, usage: Usage | Record<string, unknown>, scopes: 
 const usageCalls = (page: Page) => page.evaluate(() => (window as unknown as FixtureWindow).usageCalls);
 const openOverview = async (page: Page) => { await navigate(page, 'overview'); await openScene(page, 'days', 'Bars'); };
 const device = (page: Page) => page.locator('[data-local-usage]');
+const period = (page: Page, name: string) => page.getByRole('group', { name: 'Period', exact: true }).getByRole('button', { name, exact: true }).click();
 // One segmented control sets what a row is.
 const table = (page: Page, name: 'Sessions' | 'Hours' | 'Days' | 'Weeks' | 'Months' | 'Models' | 'Projects' | 'Tools') => device(page).getByRole('group', { name: 'Table', exact: true }).getByRole('button', { name, exact: true }).click().then(() => atRest(page));
 
@@ -115,8 +116,8 @@ test('adding the first account keeps saved local value while provider and later 
   await expect(panel).toContainText('2026-10-10 to 2026-11-08, days in Asia/Kolkata');
   await page.screenshot({ path: testInfo.outputPath('local-value-details.png'), animations: 'disabled' });
   await page.keyboard.press('Escape');
-  await overview.getByRole('button', { name: 'Open in Usage', exact: true }).click();
-  await expect(page.getByRole('group', { name: 'Source', exact: true }).getByRole('button', { name: 'This device', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await overview.getByRole('button', { name: 'Open the table', exact: true }).click();
+  await expect(page.locator('[data-scene="table"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(overview).not.toBeVisible();
 });
 
@@ -127,8 +128,7 @@ test('empty local history keeps provider capacity available without a local zero
   await expect(page.locator('[data-overview-strip="left"]')).toContainText('75%');
   await expect(page.locator('[data-local-overview]')).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('empty-local-provider-capacity.png'), fullPage: true, animations: 'disabled' });
-  await navigate(page, 'usage');
-  await page.getByRole('group', { name: 'Source', exact: true }).getByRole('button', { name: 'This device', exact: true }).click();
+  await openScene(page, 'table');
   await expect(device(page).getByRole('heading', { name: 'No saved local usage for these dates', exact: true })).toBeVisible();
   await expect(device(page).locator('[data-local-tool-total]')).toHaveCount(0);
 });
@@ -144,14 +144,13 @@ test('a local read failure keeps provider capacity and its detail panel availabl
   await expect(page.locator('[data-detail-panel][open]')).toContainText('Calculation100% − 25% used');
   await page.keyboard.press('Escape');
   await page.screenshot({ path: testInfo.outputPath('local-unavailable-provider-capacity.png'), fullPage: true, animations: 'disabled' });
-  await navigate(page, 'usage');
-  await page.getByRole('group', { name: 'Source', exact: true }).getByRole('button', { name: 'This device', exact: true }).click();
+  await openScene(page, 'table');
   await expect(device(page).getByRole('alert')).toHaveText('OpenUsage could not read saved local usage. Try again.');
   await expect(device(page).locator('[data-local-tool-total]')).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('local-read-error.png'), animations: 'disabled' });
 });
 
-test('first launch with logs and no account shows This device on Overview and opens it in Usage', async ({ page }) => {
+test('first launch with logs and no account shows this device on Overview and lists it in the table', async ({ page }) => {
   const usage = localUsage();
   await open(page, usage);
   await openScene(page, 'accounts');
@@ -167,28 +166,22 @@ test('first launch with logs and no account shows This device on Overview and op
   await expect(claude.locator('.local-tool-context')).toHaveText('Estimated $184.32Incomplete');
   await expect(section.locator('[data-local-tool="codex"] .local-tool-context')).toHaveText('Estimated $61.88');
   expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
-  await section.getByRole('button', { name: 'Open in Usage', exact: true }).click();
-  await expect(page.getByRole('group', { name: 'Source', exact: true }).getByRole('button', { name: 'This device', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await section.getByRole('button', { name: 'Open the table', exact: true }).click();
+  await expect(page.locator('[data-scene="table"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(device(page).locator('[data-local-tool="claude"]')).toBeVisible();
   expect(await usageCalls(page)).toContainEqual({ days: 30, period: 'day' });
 });
 
-test('Usage ranges and grouping ask Rust for new totals, and Provider returns to accounts', async ({ page }) => {
+test('the ranges and the grouping ask Rust for new totals', async ({ page }) => {
   await open(page, localUsage());
-  await navigate(page, 'usage');
-  const source = page.getByRole('group', { name: 'Source', exact: true });
-  // With no account the scope starts at This device.
-  await expect(source.getByRole('button', { name: 'This device', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await device(page).getByRole('group', { name: 'Dates', exact: true }).getByRole('button', { name: '7 days', exact: true }).click();
+  await openScene(page, 'table');
+  await period(page, '7 days');
   await table(page, 'Weeks');
   await expect.poll(() => usageCalls(page)).toContainEqual({ days: 7, period: 'week' });
   await expect(device(page).locator('[data-report-table="Weeks"]')).toBeVisible();
   await table(page, 'Models');
   await expect(device(page).locator('[data-report-table="Models"]').getByRole('row')).toHaveCount(5);
   await expect(device(page).locator('[data-report-table="Models"]').getByRole('row', { name: /totally-unknown-model-x/ })).toContainText('Not available');
-  await source.getByRole('button', { name: 'Provider', exact: true }).click();
-  await expect(device(page)).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'No saved readings yet', exact: true })).toBeVisible();
 });
 
 test('the hourly view covers 7 days, shows local hours, and marks a tool with no hours as Not available', async ({ page }) => {
@@ -197,12 +190,12 @@ test('the hourly view covers 7 days, shows local hours, and marks a tool with no
   usage.hours = [{ startUtc: '2026-11-07T04:00:00.000Z', tool: 'claude', totalTokens: '125000' }];
   Object.assign(usage, { activeDays: 6, longestStreakDays: 6, busiestDay: { date: '2026-11-07', totalTokens: '6912345' } });
   await open(page, usage);
-  await navigate(page, 'usage');
+  await openScene(page, 'table');
   const rows = device(page).getByRole('group', { name: 'Table', exact: true });
   // 30 days is too long for hours.
   await expect(rows.getByRole('button', { name: 'Days', exact: true })).toBeVisible();
   await expect(rows.getByRole('button', { name: 'Hours', exact: true })).toHaveCount(0);
-  await device(page).getByRole('group', { name: 'Dates', exact: true }).getByRole('button', { name: '7 days', exact: true }).click();
+  await period(page, '7 days');
   await table(page, 'Hours');
   await expect.poll(() => usageCalls(page)).toContainEqual({ days: 7, period: 'hour' });
   const hours = device(page).locator('[data-report-table="Hours"]');
@@ -211,39 +204,43 @@ test('the hourly view covers 7 days, shows local hours, and marks a tool with no
   await expect(device(page).locator('[data-ledger-no-hours="codex"]')).toHaveText('CodexNot available');
   expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
   // A longer range falls back to days.
-  await device(page).getByRole('group', { name: 'Dates', exact: true }).getByRole('button', { name: '90 days', exact: true }).click();
+  await period(page, '90 days');
   await expect.poll(() => usageCalls(page)).toContainEqual({ days: 90, period: 'day' });
   await expect(rows.getByRole('button', { name: 'Days', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('a custom range asks Rust for exact dates and an invalid range asks nothing', async ({ page }) => {
+test('typed dates ask Rust for exact dates, and dates that are not valid ask nothing', async ({ page }) => {
   await open(page, localUsage());
-  await navigate(page, 'usage');
-  const dates = device(page).getByRole('group', { name: 'Dates', exact: true });
-  await dates.getByRole('button', { name: 'Custom', exact: true }).click();
-  await expect(dates.getByRole('button', { name: 'Custom', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  const custom = device(page).getByRole('group', { name: 'Custom dates', exact: true });
-  // Custom starts from the shown dates, then follows each change.
-  await expect(custom.getByLabel('From')).toHaveValue('2026-10-10');
-  await expect(custom.getByLabel('To')).toHaveValue('2026-11-08');
-  await custom.getByLabel('From').fill('2026-01-05');
-  await expect.poll(() => usageCalls(page)).toContainEqual({ since: '2026-01-05', until: '2026-11-08', period: 'day' });
+  await page.locator('.deck-dates summary').click();
+  const dates = page.getByRole('form', { name: 'Dates', exact: true });
+  const apply = dates.getByRole('button', { name: 'Apply', exact: true });
+  // A complete range is sent only when applied.
+  await expect(dates.getByLabel('From')).toHaveValue('2026-10-10');
+  await expect(dates.getByLabel('To')).toHaveValue('2026-11-08');
+  await dates.getByLabel('From').fill('2026-11-02');
+  await apply.click();
+  await expect.poll(() => usageCalls(page)).toContainEqual({ since: '2026-11-02', until: '2026-11-08', period: 'day' });
+  await expect(page.locator('[data-range-chip]')).toHaveAttribute('aria-label', 'Remove Nov 2 – Nov 8');
+  await page.locator('.deck-dates summary').click();
+  await expect(dates.getByLabel('From')).toHaveValue('2026-11-02');
   const before = (await usageCalls(page)).length;
-  await custom.getByLabel('From').fill('2025-11-01');
-  await expect(custom.getByRole('alert')).toHaveText('Choose a start and an end at most 366 days apart.');
-  await custom.getByLabel('To').fill('2025-10-01');
-  await page.waitForTimeout(300);
-  expect((await usageCalls(page)).slice(before).filter(call => 'since' in call && call.since === '2025-11-01')).toEqual([]);
+  for (const invalid of ['2025-11-01', '2026-11-20', '']) {
+    await dates.getByLabel('From').fill(invalid);
+    await expect(apply).toBeDisabled();
+  }
+  expect((await usageCalls(page)).slice(before).filter(call => 'since' in call && ['2025-11-01', '2026-11-20', ''].includes(String(call.since)))).toEqual([]);
+  await expect(page.locator('[data-range-chip]')).toHaveAttribute('aria-label', 'Remove Nov 2 – Nov 8');
   expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
-  await dates.getByRole('button', { name: '90 days', exact: true }).click();
+  await page.locator('.deck-dates summary').click();
+  await period(page, '90 days');
   await expect.poll(() => usageCalls(page)).toContainEqual({ days: 90, period: 'day' });
-  await expect(custom).toHaveCount(0);
+  await expect(page.locator('[data-range-chip]')).toHaveCount(0);
 });
 
 test('the detail panel shows exact counts, the estimate as not money, and saved differences', async ({ page }) => {
   const usage = localUsage();
   await open(page, usage);
-  await navigate(page, 'usage');
+  await openScene(page, 'table');
   await device(page).locator('[data-local-tool="claude"] [data-local-tool-total]').click();
   const panel = page.locator('[data-detail-panel][open]');
   await expect(panel).toContainText(`Total${Number(usage.tools[0]!.totalTokens).toLocaleString('en-US')}`);
@@ -255,7 +252,7 @@ test('the detail panel shows exact counts, the estimate as not money, and saved 
 
 test('projects and sessions show exact counts, and a count that a tool does not report stays missing', async ({ page }) => {
   await open(page, localUsage());
-  await navigate(page, 'usage');
+  await openScene(page, 'table');
   await table(page, 'Projects');
   const projects = device(page).getByRole('region', { name: 'Projects', exact: true });
   await expect(projects.getByRole('row')).toHaveCount(3);
@@ -274,23 +271,23 @@ test('a session whose reasoning exceeds its total is refused', async ({ page }) 
   const usage = localUsage();
   usage.sessions[0]!.reasoningTokens = '1250001';
   await open(page, usage);
-  await navigate(page, 'usage');
+  await openScene(page, 'table');
   await expect(device(page).getByRole('alert')).toHaveText('OpenUsage could not read saved local usage. Try again.');
   await expect(device(page).getByRole('region', { name: 'Sessions', exact: true })).toHaveCount(0);
 });
 
-test('no saved local usage hides the Overview section and Usage shows one empty state', async ({ page }) => {
+test('no saved local usage hides the charts, and the table shows one empty state', async ({ page }) => {
   await open(page, { ...localUsage(), tools: [], models: [], buckets: [], differences: [], sessions: [], projects: [], activeDays: 0, longestStreakDays: 0, busiestDay: null });
   await expect(page.getByRole('heading', { name: 'No accounts', exact: true })).toBeVisible();
   await expect(page.locator('[data-local-overview]')).toHaveCount(0);
-  await navigate(page, 'usage');
+  await openScene(page, 'table');
   await expect(device(page).getByRole('heading', { name: 'No saved local usage for these dates', exact: true })).toBeVisible();
 });
 
 test('a response whose parts do not add up is refused and shows an error, not numbers', async ({ page }) => {
   const usage = localUsage();
   await open(page, { ...usage, tools: [{ ...usage.tools[0]!, totalTokens: '1' }] });
-  await navigate(page, 'usage');
+  await openScene(page, 'table');
   await expect(device(page).getByRole('alert')).toHaveText('OpenUsage could not read saved local usage. Try again.');
   await expect(device(page).locator('[data-local-tool]')).toHaveCount(0);
   await expect(page.locator('[data-local-overview]')).toHaveCount(0);
@@ -308,7 +305,7 @@ test('undated totals and missing details stay outside date charts and share imag
     sessions: [{ key: 'synthetic', tool: 'opencode', project: null, startUtc: null, endUtc: null, totalTokens: '999', reasoningTokens: null, estimatedValueUsdMicros: null }],
   };
   await open(page, { ...base, scopes }, { 'unplaced:opencode': undated });
-  await navigate(page, 'usage');
+  await openScene(page, 'table');
   await device(page).getByRole('combobox', { name: 'Saved history' }).click();
   await page.getByRole('option', { name: 'OpenCode · Undated', exact: true }).click();
   await expect(device(page).locator('[data-local-tool-total="173"]')).toBeVisible();
@@ -335,7 +332,7 @@ test('ambiguous history exposes each folder in the detail panel without a combin
   const unavailable = { ...base, scopes, available: false, tools: [], models: [], buckets: [], sessions: [], projects: [], differences: [], hours: [], activeDays: null, longestStreakDays: null, busiestDay: null };
   const selected = { ...base, scopes, scope: scopes[1]!.id, tools: [{ ...base.tools[0]!, inputTokens: '100', outputTokens: '0', cacheWriteTokens: '0', cacheReadTokens: '0', totalTokens: '100' }], models: [], buckets: [], differences: [] };
   await open(page, unavailable, { [selected.scope]: selected });
-  await navigate(page, 'usage');
+  await openScene(page, 'table');
   await device(page).getByRole('button', { name: 'Combined history: Not available', exact: true }).click();
   const panel = page.locator('[data-detail-panel][open]');
   await expect(panel).toContainText('/synthetic/folder-1'); await expect(panel).toContainText('/synthetic/folder-2');
@@ -351,7 +348,7 @@ test('ambiguous history exposes each folder in the detail panel without a combin
 test('a saved zero day has a value while an absent tool-day remains unavailable', async ({ page }) => {
   const base = localUsage();
   await open(page, { ...base, buckets: [{ startDate: '2026-11-08', tool: 'claude', totalTokens: '0' }] });
-  await navigate(page, 'usage');
+  await openScene(page, 'table');
   await table(page, 'Days');
   // The saved zero is a row. The tool with no reading has none.
   await expect(device(page).locator('[data-report-table="Days"] tbody tr')).toHaveText(['Sun, Nov 8, 2026Claude Code0']);

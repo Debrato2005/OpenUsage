@@ -19,30 +19,11 @@ const dock = (page: Page) => page.locator('[data-entity-dock]');
 const exact = new Intl.NumberFormat('en-US');
 const opus = 'model:claude:claude-opus-5-5';
 
-test('the map shows the exact tokens of each tool for every grouping', async ({ page }) => {
-  await open(page);
-  await openScene(page, 'map', 'Accounts');
-  const usage = await read(page, { days: 30, period: 'day' });
-  const map = page.locator('[data-flow-map]');
-  for (const [name, mode] of [['Projects', 'project'], ['Token types', 'type'], ['Weekdays', 'weekday'], ['Models', 'model']] as const) {
-    await map.getByRole('button', { name, exact: true }).click();
-    await expect(page.locator(`[data-flow-map="${mode}"]`)).toBeVisible();
-    for (const tool of usage.tools) {
-      const cells = await map.locator('table tbody tr').filter({ hasText: tool.tool === 'claude' ? /^Claude Code/ : /^Codex/ }).locator('td:last-child').allTextContents();
-      // Every grouping places every token of the tool once.
-      expect(cells.reduce((sum, cell) => sum + BigInt(cell.replaceAll(',', '')), 0n), `${mode} ${tool.tool}`).toBe(BigInt(tool.totalTokens));
-    }
-  }
-});
-
 test('a pinned entity dims what it does not touch, and the dock walks its relations', async ({ page }) => {
   await open(page);
-  await openScene(page, 'map', 'Accounts');
-  await page.locator(`[data-flow-node="${opus}"]`).click();
+  await page.locator(`[data-side-row="${opus}"]`).click();
   await page.mouse.move(2, 2);
   await expect(dock(page)).toHaveAttribute('data-entity-dock', opus);
-  await expect(page.locator('[data-flow-node="tool:codex"]')).toHaveAttribute('data-dim', '');
-  await expect(page.locator('[data-flow-node="tool:claude"]')).not.toHaveAttribute('data-dim', '');
   await openScene(page, 'days', 'Bars');
   await expect(page.locator('[data-local-tool="codex"]')).toHaveAttribute('data-dim', '');
   // Up the tree, then down to a project, then across to a session of that project.
@@ -65,9 +46,8 @@ test('a pinned entity dims what it does not touch, and the dock walks its relati
 
 test('the dock number opens the detail panel with the exact value', async ({ page }) => {
   await open(page);
-  await openScene(page, 'map', 'Accounts');
   const model = (await read(page, { days: 30, period: 'day' })).models.find(m => m.model === 'claude-opus-5-5')!;
-  await page.locator(`[data-flow-node="${opus}"]`).click();
+  await page.locator(`[data-side-row="${opus}"]`).click();
   await dock(page).locator('.entity-dock-value').click();
   await expect(page.locator('[data-detail-panel][open]')).toContainText(exact.format(BigInt(model.totalTokens)));
   await page.keyboard.press('Escape');
@@ -128,8 +108,6 @@ test('a failed model read shows Not available and leaves the other charts', asyn
   const river = page.locator('[data-model-river]');
   await openScene(page, 'days', 'Models');
   await expect(river.getByRole('alert')).toContainText('Not available');
-  await openScene(page, 'map', 'Accounts');
-  await expect(page.locator('[data-flow-map]')).toBeVisible();
   await openScene(page, 'parts', 'Sunburst');
   await expect(page.locator('[data-sunburst]')).toBeVisible();
 });
@@ -219,14 +197,18 @@ for (const theme of ['light', 'dark'] as const) for (const width of [1280, 360])
       expect((await new AxeBuilder({ page }).include('[data-overview]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations, name).toEqual([]);
       expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1), name).toBe(true);
     };
-    for (const [scene, option, ready] of [['days', 'Models', '[data-model-rank]'], ['days', 'Bars', '[data-local-bars]'], ['week', 'Average', '[data-day-clock] svg'], ['year', 'Months', '[data-year-heatmap]'], ['parts', 'Waffle', '[data-token-square]'], ['parts', 'Sunburst', '[data-sunburst]'], ['left', 'Over time', '[data-reset-row]'], ['map', 'Accounts', '[data-flow-node]']] as const) {
+    for (const [scene, option, ready] of [['days', 'Models', '[data-model-rank]'], ['days', 'Bars', '[data-local-bars]'], ['week', 'Average', '[data-day-clock] svg'], ['year', 'Months', '[data-year-heatmap]'], ['parts', 'Waffle', '[data-token-square]'], ['parts', 'Sunburst', '[data-sunburst]'], ['left', 'Over time', '[data-reset-row]']] as const) {
       await openScene(page, scene, option);
       // A chart with many reads waits until it is in view.
       await page.locator('.stage-panel > *').last().evaluate(node => (node.lastElementChild ?? node).scrollIntoView({ block: 'end' }));
       await expect(page.locator('.stage-panel').locator(ready).first()).toBeVisible();
       await audit(`${scene}, ${option}`);
     }
-    await page.locator('[data-flow-node="tool:claude"]').click();
+    await openScene(page, 'map', 'Tool');
+    const row = page.locator('[data-stage-label="tool:tool:claude"]');
+    await expect(row).toBeVisible();
+    await audit('map, tool');
+    await row.click();
     await expect(dock(page)).toBeVisible();
     expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1)).toBe(true);
     // A dimmed mark steps back on purpose while an entity is pinned. Axe reads the page at rest and the dock on its own.

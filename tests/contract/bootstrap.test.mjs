@@ -72,7 +72,7 @@ test('historical evidence gaps and unavailable runs invent no evidence metadata'
 test('own rank keeps exact values and refuses stale or private responses', async () => {
   const args = { period: '30d', metric: 'tokens' };
   const entry = { rank: '105', login: 'synthetic-user', totalTokens: '9007199254740991', estimatedValueMicros: null };
-  const response = { title: 'Self-reported', ...args, snapshotAt: '2026-11-16T00:00:00.000Z', totalParticipants: '105', entry };
+  const response = { title: 'Self-reported', ...args, snapshotAt: '2026-11-16T00:00:00.000Z', totalParticipants: '105', entry, board: null };
   desktopResponse(response); assert.deepEqual(await invoke('load_leaderboard_rank', args), response);
   for (const fields of [
     { title: 'Verified' }, { period: '7d' }, { metric: 'value' },

@@ -18,7 +18,7 @@ function resolver(probe: HTMLElement) {
 }
 
 /** Nine pictures of one pool of squares. The picture changes, and the squares fly. */
-export function Stage({ id, scope, hidden, drag, option, options, onOption, children, pool, handle, make }: { id: Exclude<SceneId, 'accounts'> | null; scope: Omit<Scope, 'w' | 'h'> | null; hidden: boolean; drag: boolean; option: string; options: readonly (readonly [string, ReactNode])[]; onOption: (value: string) => void; children?: ReactNode; pool?: number; handle?: MutableRefObject<Field | null>; make?: (w: number, h: number) => Layout }) {
+export function Stage({ id, scope, hidden, drag, option, options, onOption, children, pool, handle, make }: { id: Exclude<SceneId, 'accounts' | 'table'> | null; scope: Omit<Scope, 'w' | 'h'> | null; hidden: boolean; drag: boolean; option: string; options: readonly (readonly [string, ReactNode])[]; onOption: (value: string) => void; children?: ReactNode; pool?: number; handle?: MutableRefObject<Field | null>; make?: (w: number, h: number) => Layout }) {
   const host = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), probe = useRef<HTMLSpanElement>(null), field = useRef<Field | null>(null);
   const [box, setBox] = useState<[number, number]>([0, 0]);
   const { focus, pin, setFocus } = useHighlight();
@@ -47,7 +47,7 @@ export function Stage({ id, scope, hidden, drag, option, options, onOption, chil
   }, []);
   const shown = useRef('');
   useLayoutEffect(() => {
-    const picture = layout && !hidden ? layout : { targets: [], lines: [], ribbons: [] }, key = `${id}:${option}:${hidden}`, changed = shown.current !== key;
+    const picture = layout && !hidden ? layout : { targets: [], lines: [] }, key = `${id}:${option}:${hidden}`, changed = shown.current !== key;
     field.current?.show(picture, changed ? shown.current ? 340 : 700 : drag ? 0 : 190, changed);
     if (layout) shown.current = key;
     if (changed) tip.hide();
@@ -59,7 +59,7 @@ export function Stage({ id, scope, hidden, drag, option, options, onOption, chil
     const rect = canvas.current!.getBoundingClientRect(), x = event.clientX - rect.left, y = event.clientY - rect.top;
     // The square under the pointer, or the nearest one when there is no pointer.
     let best: { hit: number; d: number } | null = hovered.current >= 0 ? { hit: hovered.current, d: 0 } : null;
-    for (const t of layout.targets) if (t && t.ribbon === undefined && t.hit !== undefined) { const d = Math.hypot(t.x - x, t.y - y); if (d < Math.max(9, t.s * .75) && (!best || d < best.d)) best = { hit: t.hit, d }; }
+    for (const t of layout.targets) if (t && t.hit !== undefined) { const d = Math.hypot(t.x - x, t.y - y); if (d < Math.max(9, t.s * .75) && (!best || d < best.d)) best = { hit: t.hit, d }; }
     tip.hide(); if (best) layout.hits[best.hit]?.run?.();
   };
   const label = (l: Label) => {

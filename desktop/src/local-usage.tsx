@@ -341,9 +341,8 @@ export function UnavailableHistory({ view }: { view: LocalUsageView }) {
 
 export const dateRanges: [LocalUsageDays, string][] = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [365, 'Year']];
 
-/** The This device scope in Usage (OU-LOG-016, OU-LOG-017). */
 // A custom range is complete when both dates are set, in order, and at most 366 days apart.
-export function customRange(start: string, end: string): LocalUsageRange | null {
+export function customRange(start: string, end: string): Extract<LocalUsageRange, { since: string }> | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || start > end) return null;
   return (day(end).getTime() - day(start).getTime()) / 86_400_000 < 366 ? { since: start, until: end } : null;
 }
@@ -356,7 +355,7 @@ export function LocalUsed({ view, range, onOpen, active, dates, tool }: { view: 
   const hourly = view.dated && (day(view.endDate).getTime() - day(view.startDate).getTime()) / 86_400_000 < 7, period = chosen === 'hour' && !hourly ? 'day' : chosen;
   const { view: grouped } = useLocalUsage(active && period !== 'day', dates, period, 'combined', true), shown = period === 'day' ? view : grouped && scopeView(grouped, tool);
   return <section className="local-overview" aria-labelledby="local-overview-heading" data-local-overview>
-    <div className="overview-section-heading"><h2 id="local-overview-heading">Used on this device</h2><span className="local-overview-range">{range}</span>{view.available && view.dated && <Segmented label="Grouping" value={period} options={groupings.filter(([id]) => id !== 'hour' || hourly)} onChange={setChosen} />}<Button variant="outline" onClick={onOpen} data-local-overview-open>Open in Usage</Button></div>
+    <div className="overview-section-heading"><h2 id="local-overview-heading">Used on this device</h2><span className="local-overview-range">{range}</span>{view.available && view.dated && <Segmented label="Grouping" value={period} options={groupings.filter(([id]) => id !== 'hour' || hourly)} onChange={setChosen} />}<Button variant="outline" onClick={onOpen} data-local-overview-open>Open the table</Button></div>
     {view.available ? <><div className="local-tool-grid">{view.tools.map(totals => <ToolCard key={totals.tool} totals={totals} view={view} />)}</div>
     {view.tools.length > 0 && shown && <div className="overview-days local-used-chart"><ShareBar view={view} /><LocalBars view={shown} period={period} legend={period === 'hour'} /></div>}</> : <UnavailableHistory view={view} />}
   </section>;

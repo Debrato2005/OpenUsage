@@ -12,9 +12,9 @@ import { ResetCountdown } from '../reset-countdown';
 import { TipRow, TipTitle, percentText, relates } from '../viz';
 import { addDays, at, span, toolOf, weekdayOf, type Facts } from './facts';
 import { pixels } from './glyphs';
-import { POOL, type Line, type Picture, type Ribbon, type Target } from './field';
+import { POOL, type Line, type Picture, type Target } from './field';
 
-export type SceneId = 'total' | 'parts' | 'days' | 'map' | 'clock' | 'week' | 'year' | 'timeline' | 'sessions' | 'left' | 'accounts';
+export type SceneId = 'total' | 'parts' | 'days' | 'map' | 'clock' | 'week' | 'year' | 'timeline' | 'sessions' | 'left' | 'accounts' | 'table';
 export type By = 'tool' | 'model' | 'project' | 'type' | 'weekday';
 export type Measure = 'tokens' | 'duration' | 'value';
 /** A tip that takes work to build is a function, so a drag does not build one for each mark. */
@@ -26,7 +26,7 @@ export type Label = { id: string; x: number; y: number; anchor?: number; look?: 
 export type Layout = Picture & { labels: Label[]; hits: Hit[]; caption: ReactNode; square: boolean; summary: string; head: [string, string]; rows: [string, string][] };
 type Detail = { label: string; title: ReactNode; content: ReactNode };
 export type Scope = {
-  w: number; h: number; view: LocalUsageView; year: LocalUsageView | null; facts: Facts; pin: string | null; tool: LocalLogTool | null; by: By; side: Exclude<By, 'tool'>; measure: Measure; today: string | null;
+  w: number; h: number; view: LocalUsageView; year: LocalUsageView | null; facts: Facts; pin: string | null; tool: LocalLogTool | null; by: By; side: Exclude<By, 'tool'>; row?: MapRow; column?: MapColumn; measure: Measure; today: string | null;
   ink: (model: string) => string; profiles: ProfileRecord[]; quotas: Record<string, SavedProfileQuota | null | undefined>; gate: LocalLogTool | null; now: number; when: (time: Date) => string;
   /** The records of Usage: the sessions after the filters, the visible time and the square of each session. */
   records?: { list: LocalSession[]; from: number; to: number; slots: Map<string, number>; pool: number; names: (project: string) => string };
@@ -45,7 +45,7 @@ const sum = (rows: Iterable<bigint>) => { let out = 0n; for (const v of rows) ou
 const ratio = (part: bigint, whole: bigint) => whole > 0n ? Number(part * 1_000_000n / whole) / 1_000_000 : 0;
 const source = (view: LocalUsageView) => <><dt>Dates</dt><dd>{view.startDate} to {view.endDate}, days in {view.timeZone}</dd><dt>Source</dt><dd>Local logs on this device, read by ccusage {view.scannerVersions.join(', ') || na}</dd></>;
 const rowsOf = (parts: Iterable<[LocalLogTool, bigint]>) => [...parts].map(([tool, tokens]) => <TipRow key={tool} tint={localLogToolTints[tool]} name={localLogToolNames[tool]} value={exact.format(tokens)} />);
-const none = (caption: ReactNode): Layout => ({ targets: [], lines: [], ribbons: [], labels: [], hits: [], caption, square: false, summary: '', head: ['', ''], rows: [] });
+const none = (caption: ReactNode): Layout => ({ targets: [], lines: [], labels: [], hits: [], caption, square: false, summary: '', head: ['', ''], rows: [] });
 
 type Unit = { tool: LocalLogTool; model: string | null; ink: string };
 /** The squares of the selection: each tool first, then its models in a fixed order. Every token scene starts from this one list. */
@@ -92,7 +92,7 @@ function total(s: Scope): Layout {
   let i = 0, part = 0, left = counts[0]!;
   const targets = dots.map(([x, y]): Target => { while (left === 0 && part < parts.length - 1) left = counts[++part]!; left--; const tool = parts[part]![0]; return { x, y, s: pitch / k * GAP, ink: tint(tool), hit: 0, key: `tool:${tool}`, tool }; });
   const wide = parts.length > 1 ? columns * pitch / (parts.length - 1) : 0, stacked = wide > 0 && wide < 170;
-  return { targets, lines: [], ribbons: [], hits: [{ tip, run: details }], square: false, caption: <><b>{exact.format(all)}</b> tokens, {monthDay(view.startDate)} to {monthDay(view.endDate)}</>, summary: `${exact.format(all)} tokens`, head: ['Tool', 'Tokens'], rows: parts.map(([tool, v]) => [localLogToolNames[tool], exact.format(v)]),
+  return { targets, lines: [], hits: [{ tip, run: details }], square: false, caption: <><b>{exact.format(all)}</b> tokens, {monthDay(view.startDate)} to {monthDay(view.endDate)}</>, summary: `${exact.format(all)} tokens`, head: ['Tool', 'Tokens'], rows: parts.map(([tool, v]) => [localLogToolNames[tool], exact.format(v)]),
     labels: [{ id: 'number', x: x0, y: y0, look: 'cover', width: columns * pitch, height: 7 * pitch, name: `${exact.format(all)} tokens`, exact: String(all), run: details },
       ...parts.map(([tool, v]): Label => { const n = i++; return { id: `tool:${tool}`, x: stacked ? x0 : x0 + wide * n, y: y0 + 7 * pitch + 18 + (stacked ? n * 22 : 0), anchor: stacked || parts.length === 1 ? 0 : n / (parts.length - 1), focus: `tool:${tool}`, pin: `tool:${tool}`, node: <><b>{localLogToolNames[tool]}</b> <span>{compactCount(v)}, {percentText(v, all)}</span></> }; })] };
 }
@@ -119,7 +119,7 @@ function parts(s: Scope): Layout {
     });
     y += Math.ceil(most / per) * c + 46;
   });
-  return { targets, lines: [], ribbons: [], labels, hits, square: true, caption: square(size), summary: `Tokens by ${by}`, head: ['Group', 'Tokens'], rows: order.map(({ g }) => [g.name, exact.format(tokensOf(g))]) };
+  return { targets, lines: [], labels, hits, square: true, caption: square(size), summary: `Tokens by ${by}`, head: ['Group', 'Tokens'], rows: order.map(({ g }) => [g.name, exact.format(tokensOf(g))]) };
 }
 
 function days(s: Scope): Layout {
@@ -153,25 +153,47 @@ function days(s: Scope): Layout {
   for (let k = 0; k < n; k += every) if (k === 0 || x0 + (k + .5) * cw < w - 40) labels.push({ id: `x${k}`, x: x0 + (k + .5) * cw, y: base + 9, anchor: .5, look: 'axis', node: monthDay(starts[k]!) });
   const peak = sums.reduce((b, v, k) => v > sums[b]! ? k : b, 0);
   labels.push({ id: 'peak', x: Math.min(w - 30, x0 + (peak + .5) * cw), y: Math.max(top - 24, base - Math.ceil(bins[peak]!.length / m) * c - 27), anchor: .5, node: <b>{compactCount(sums[peak]!)}</b>, name: `${name(peak)}: ${exact.format(sums[peak]!)} tokens`, run: () => s.open({ label: `${name(peak)} details`, title: name(peak), content: <dl className="detail-rows"><dt>Tokens</dt><dd>{exact.format(sums[peak]!)}</dd>{[...totals[peak]!.values()].map(v => <span className="detail-row-pair" key={`${v.tool}${v.key}`}><dt><bdi>{v.key ? v.key.split(':').slice(2).join(':') : localLogToolNames[v.tool]}</bdi></dt><dd>{exact.format(v.tokens)}</dd></span>)}{source(view)}</dl> }) });
-  return { targets, lines: marks.map((v): Line => ({ kind: 'line', a: [x0, base - v * scale], b: [w - 24, base - v * scale] })), ribbons: [], labels, hits, square: true, caption: square(size), summary: `Tokens per ${step === 1 ? 'day' : 'week'}, ${view.startDate} to ${view.endDate}`, head: [step === 1 ? 'Day' : 'Week', 'Tokens'], rows: starts.map((d, k) => [step === 1 ? d : `${d} to ${ends[k]}`, totals[k]!.size ? exact.format(sums[k]!) : na]) };
+  return { targets, lines: marks.map((v): Line => ({ kind: 'line', a: [x0, base - v * scale], b: [w - 24, base - v * scale] })), labels, hits, square: true, caption: square(size), summary: `Tokens per ${step === 1 ? 'day' : 'week'}, ${view.startDate} to ${view.endDate}`, head: [step === 1 ? 'Day' : 'Week', 'Tokens'], rows: starts.map((d, k) => [step === 1 ? d : `${d} to ${ends[k]}`, totals[k]!.size ? exact.format(sums[k]!) : na]) };
 }
 
+export type MapRow = 'model' | 'project' | 'tool';
+export type MapColumn = 'weekday' | 'week' | 'month';
+/** Two real questions at once: which row, and when. A cell packs the squares of its tokens, so a block that looks twice as large holds twice as many. */
 function map(s: Scope): Layout {
-  const { w, h, side } = s, { units, size, total: all, perTool } = unitsOf(s);
-  if (!units.length) return none('No saved local usage for these dates');
-  const groups = groupsBy(s, side), members = place(units, perTool, groups, side), order = groups.map((g, i) => ({ g, own: members[i]! })).sort((a, b) => side === 'weekday' ? 0 : Number(isOther(a.g)) - Number(isOther(b.g)) || (tokensOf(b.g) > tokensOf(a.g) ? 1 : -1));
-  const narrow = w < 700, top = 58, room = Math.max(60, h - top - 62), x1 = narrow ? 112 : 190, x2 = w - (narrow ? 158 : 230), tools = [...perTool.keys()], gapR = Math.min(14, room / order.length / 3), gapL = 26, hR = room - gapR * (order.length - 1), hL = room - gapL * (tools.length - 1), floor = Math.min(20, hR / order.length * .7);
-  const perToolTokens = new Map(tools.map(t => [t, sum(groups.map(g => g.parts.get(t) ?? 0n))])), sumL = sum(perToolTokens.values());
-  const L = new Map<LocalLogTool, { y: number; h: number; used: number }>(); let y = top; for (const t of tools) { const height = Math.max(8, hL * ratio(perToolTokens.get(t)!, sumL)); L.set(t, { y, h: height, used: 0 }); y += height + gapL; }
-  const spare = hR - floor * order.length, ribbons: Ribbon[] = [], R: { y: number; h: number }[] = []; y = top;
-  for (const { g } of order) { const height = floor + spare * ratio(tokensOf(g), sumL); R.push({ y, h: height }); y += height + gapR; }
-  const used = order.map(() => 0), index = new Map<string, number>();
-  for (const tool of tools) order.forEach(({ g }, j) => { const tokens = g.parts.get(tool); if (!tokens) return; const a = L.get(tool)!, b = R[j]!, h1 = a.h * ratio(tokens, perToolTokens.get(tool)!), h2 = b.h * ratio(tokens, tokensOf(g)); index.set(`${tool}:${j}`, ribbons.push({ x1, y1: a.y + a.used, h1, x2, y2: b.y + used[j]!, h2, ink: side === 'model' ? isOther(g) ? 'other' : s.ink(g.key) : tint(tool), end: tint(tool), key: g.key, tool }) - 1); a.used += h1; used[j]! += h2; });
-  const targets: Target[] = [], hits: Hit[] = order.map(({ g }) => ({ tip: groupTip(g, all), run: pinnable(g) ? () => s.toggle(g.key) : undefined }));
-  order.forEach(({ g, own }, j) => own.forEach(u => { const ribbon = index.get(`${units[u]!.tool}:${j}`), r = ribbon === undefined ? null : ribbons[ribbon]!; if (r) targets[u] = { x: r.x1, y: r.y1 + r.h1 / 2, s: Math.min(9, Math.max(4.5, r.h1 / 5)), ink: inkFor(units[u]!, side), hit: j, key: g.key, tool: units[u]!.tool, ribbon: ribbon! }; }));
-  return { targets, lines: [], ribbons, hits, square: true, caption: square(size), summary: `Tokens from each tool to each ${side}`, head: ['From and to', 'Tokens'], rows: order.flatMap(({ g }) => [...g.parts].map(([t, v]): [string, string] => [`${localLogToolNames[t]} to ${g.name}`, exact.format(v)])),
-    labels: [...tools.map((t): Label => ({ id: `tool:${t}`, x: x1 - 18, y: L.get(t)!.y + L.get(t)!.h / 2 - 18, anchor: 1, look: 'stack', width: x1 - 26, focus: `tool:${t}`, pin: `tool:${t}`, node: <><b>{localLogToolNames[t]}</b><span>{compactCount(perToolTokens.get(t)!)}, {percentText(perToolTokens.get(t)!, sumL)}</span></> })),
-      ...order.map(({ g }, j): Label => ({ id: `${side}:${g.key}`, x: x2 + 18, y: R[j]!.y + R[j]!.h / 2 - (R[j]!.h < 34 ? 10 : 18), look: 'stack', width: w - x2 - 26, focus: g.key, ...(pinnable(g) ? { pin: g.key } : {}), node: R[j]!.h < 34 ? <span><b><bdi>{g.name}</bdi></b> {percentText(tokensOf(g), sumL)}</span> : <><b><bdi>{g.name}</bdi></b><span>{compactCount(tokensOf(g))}, {percentText(tokensOf(g), sumL)}</span></> }))] };
+  const { w, h, view, facts } = s, row = s.row ?? 'model', column = s.column ?? 'weekday';
+  if (!view.tools.some(t => BigInt(t.totalTokens) > 0n)) return none('No saved local usage for these dates');
+  if (row !== 'tool' && !facts.daysReady) return none(facts.failed ? na : 'Loading…');
+  // The own days of each tool come from the view. The models and the projects come from the day facts.
+  const tools = allTools.filter(t => view.tools.some(v => v.tool === t)), cells = new Map<string, Map<string, bigint>>(), names = new Map<string, { name: string; tool: LocalLogTool }>(), last = at(view.endDate);
+  const weeks = Math.max(1, Math.ceil((last - at(view.startDate) + 86_400_000) / (7 * 86_400_000))), weekOf = (date: string) => Math.floor((last - at(date)) / (7 * 86_400_000)), keyOf = (date: string) => column === 'weekday' ? String(weekdayOf(date)) : column === 'month' ? date.slice(0, 7) : String(weekOf(date));
+  const add = (key: string, name: string, tool: LocalLogTool, date: string, tokens: bigint) => { if (tokens <= 0n) return; names.set(key, { name, tool }); const own = cells.get(key) ?? new Map<string, bigint>(), k = keyOf(date); own.set(k, (own.get(k) ?? 0n) + tokens); cells.set(key, own); };
+  for (const b of view.buckets) {
+    const total = BigInt(b.totalTokens);
+    if (row === 'tool') { add(`tool:${b.tool}`, localLogToolNames[b.tool], b.tool, b.startDate, total); continue; }
+    const fact = facts.days.get(b.startDate), parts = (row === 'model' ? fact?.models : fact?.projects)?.filter(p => p.tool === b.tool && (!s.pin?.startsWith('model:') && !s.pin?.startsWith('project:') || s.pin === p.key)) ?? [];
+    let rest = total;
+    for (const p of parts) { add(p.key, p.key.split(':').slice(2).join(':'), p.tool, b.startDate, p.tokens); rest -= p.tokens; }
+    // A tool that reports no model or project for these tokens has its own row, so no token is lost.
+    add(`unit:unknown:${b.tool}`, localLogToolNames[b.tool], b.tool, b.startDate, rest);
+  }
+  const totalOf = (key: string) => sum(cells.get(key)!.values()), order = [...cells.keys()].sort((a, b) => Number(a.startsWith('unit:')) - Number(b.startsWith('unit:')) || (row === 'model' ? tools.indexOf(names.get(a)!.tool) - tools.indexOf(names.get(b)!.tool) : 0) || (totalOf(b) > totalOf(a) ? 1 : totalOf(b) < totalOf(a) ? -1 : a < b ? -1 : 1));
+  const keys = column === 'weekday' ? short.map((_, i) => String(i)) : column === 'week' ? Array.from({ length: weeks }, (_, i) => String(weeks - 1 - i)) : [...new Set(Array.from({ length: span(view.startDate, view.endDate) }, (_, i) => addDays(view.startDate, i).slice(0, 7)))];
+  if (!order.length || !keys.length) return none(na);
+  const narrow = w < 720, x0 = w < 480 ? 132 : narrow ? 156 : 232, x1 = w - (narrow ? 12 : 28), top = 80, base = h - 84, most = Math.max(2, Math.floor((base - top) / 34)), shown = order.length > most ? order.slice(0, most - 1) : order, rest = order.slice(shown.length), rows = shown.length + (rest.length ? 1 : 0), cw = (x1 - x0) / keys.length, rh = Math.min(240, (base - top) / rows), absent = row === 'model' ? 'Model not available' : 'Project not available';
+  const own = (i: number) => { if (i < shown.length) return cells.get(shown[i]!)!; const out = new Map<string, bigint>(); for (const key of rest) for (const [k, v] of cells.get(key)!) out.set(k, (out.get(k) ?? 0n) + v); return out; };
+  const all = sum([...cells.keys()].map(totalOf)), size = squareUnit(all, 600n), table = Array.from({ length: rows }, (_, i) => own(i)), counts = table.map(line => keys.map(k => { const v = line.get(k) ?? 0n; return v === 0n ? 0 : Math.max(1, Number((v + size / 2n) / size)); })), biggest = Math.max(1, ...counts.flat());
+  let c = 0, per = 1; for (let n = 1; n <= 24; n++) { const q = Math.min((cw - Math.min(12, cw / 4)) / n, (rh - 12) / Math.ceil(biggest / n)); if (q > c) { c = q; per = n; } } c = Math.min(22, c);
+  const targets: Target[] = [], hits: Hit[] = [], labels: Label[] = [], lines: Line[] = [], cellName = (k: string) => column === 'weekday' ? short[Number(k)]! : column === 'month' ? new Date(at(`${k}-01`)).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC', ...(keys.length > 12 ? { year: '2-digit' } : {}) }) : monthDay(new Date(Math.max(at(view.startDate), last - Number(k) * 7 * 86_400_000 - 6 * 86_400_000)).toISOString().slice(0, 10));
+  table.forEach((line, i) => {
+    const key = i < shown.length ? shown[i]! : 'unit:other', name = i < shown.length ? names.get(key)!.name : `${rest.length} more`, tool = i < shown.length ? names.get(key)!.tool : null, y = top + rh * (i + .5), total = sum(line.values()), pinned = !key.startsWith('unit:'), ink = key.startsWith('unit:') ? 'other' : row === 'model' ? s.ink(key) : tint(tool!);
+    lines.push({ kind: 'line', a: [24, top + rh * i], b: [x1, top + rh * i] });
+    labels.push({ id: `${row}:${key}`, x: 24, y: y - (rh < 40 ? 10 : 18), width: x0 - 36, look: 'stack', ...(pinned ? { focus: key, pin: key } : {}), name: `${name}${key.startsWith('unit:unknown') ? `, ${absent.toLowerCase()}` : ''}: ${exact.format(total)} tokens`, node: rh < 40 ? <span><b><bdi>{name}</bdi></b> {compactCount(total)}</span> : <><b><bdi>{name}</bdi></b><span>{key.startsWith('unit:unknown') ? absent : `${compactCount(total)}, ${percentText(total, all)}`}</span></> });
+    keys.forEach((k, j) => { const tokens = line.get(k) ?? 0n, n = counts[i]![j]!, deep = Math.ceil(n / per); if (!n) return; const hit = hits.push({ run: pinned ? () => s.toggle(key) : undefined, tip: () => <><TipTitle>{name}, {cellName(k)}</TipTitle>{key.startsWith('unit:unknown') && <TipRow name="Note" value={absent} />}<TipRow {...(tool ? { tint: localLogToolTints[tool] } : {})} name="Tokens" value={exact.format(tokens)} /><TipRow name="Share of row" value={percentText(tokens, total)} /></> }) - 1;
+      for (let q = 0; q < n; q++) targets.push({ x: x0 + cw * j + (q % per + .5) * c, y: y + (Math.floor(q / per) - (deep - 1) / 2) * c, s: c * GAP, ink, hit, ...(pinned ? { key, tool: tool! } : {}) }); });
+  });
+  lines.push({ kind: 'line', a: [24, top + rh * rows], b: [x1, top + rh * rows] });
+  keys.forEach((k, j) => { const total = sum(table.map(line => line.get(k) ?? 0n)); labels.push({ id: `c:${column}:${k}`, x: x0 + cw * j, y: top - 24, look: 'axis', ...(column === 'weekday' ? { focus: `weekday:${k}` } : {}), node: cellName(k) }, { id: `t:${column}:${k}`, x: x0 + cw * j, y: top + rh * rows + 6, look: 'axis', node: total === 0n || cw < 44 ? '' : compactCount(total) }); });
+  return { targets: targets.slice(0, 1200), lines, labels, hits, square: true, caption: square(size), summary: `Tokens by ${row} and ${column}`, head: ['Row and column', 'Tokens'], rows: table.flatMap((line, i) => keys.flatMap((k): [string, string][] => line.has(k) ? [[`${i < shown.length ? names.get(shown[i]!)!.name : 'Other'}, ${cellName(k)}`, exact.format(line.get(k)!)]] : [])) };
 }
 
 /** Hours by tool. Only some tools report hours, and the logs do not split an hour by model or project. */
@@ -194,7 +216,7 @@ function clock(s: Scope): Layout {
   const targets: Target[] = [], totals = cells.map(m => sum(m.values())), hits: Hit[] = cells.map((m, k) => ({ tip: <><TipTitle>{hourName(k)} – {hourName((k + 1) % 24)}</TipTitle>{rowsOf(m)}<TipRow strong name="Share" value={percentText(totals[k]!, all)} /></> }));
   bins.forEach((b, k) => { let j = 0; for (const [r, m] of rings) for (let q = 0; q < m && j < b.length; q++, j++) { const a = (k + .5) / 24 * Math.PI * 2 - Math.PI / 2 + (q - (m - 1) / 2) * c / r; targets[b[j]!.i] = { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, s: c * .84, rot: a, ink: tint(b[j]!.tool), hit: k, key: `tool:${b[j]!.tool}`, tool: b[j]!.tool }; } });
   const peak = totals.reduce((b, v, k) => v > totals[b]! ? k : b, 0);
-  return { targets, hits, ribbons: [], square: true, caption, lines: [[R], [r0 - 6], [(R + r0) / 2]].map(([r]): Line => ({ kind: 'ring', a: [cx, cy], b: [r!, 0] })), summary: 'Tokens by hour of the day', head: ['Hour', 'Tokens'], rows: totals.map((v, k) => [hourName(k), v > 0n ? exact.format(v) : na]),
+  return { targets, hits, square: true, caption, lines: [[R], [r0 - 6], [(R + r0) / 2]].map(([r]): Line => ({ kind: 'ring', a: [cx, cy], b: [r!, 0] })), summary: 'Tokens by hour of the day', head: ['Hour', 'Tokens'], rows: totals.map((v, k) => [hourName(k), v > 0n ? exact.format(v) : na]),
     labels: [...[0, 6, 12, 18].map((k): Label => { const a = k / 24 * Math.PI * 2 - Math.PI / 2; return { id: `x${k}`, x: cx + Math.cos(a) * (R + 22), y: cy + Math.sin(a) * (R + 22) - 9, anchor: .5, look: 'axis', node: String(k).padStart(2, '0') }; }),
       { id: 'peak', x: cx, y: cy - 26, anchor: .5, look: 'center', node: <><b>{compactCount(totals[peak]!)}</b><span>{hourName(peak)}</span></>, name: `Busiest hour ${hourName(peak)}: ${exact.format(totals[peak]!)} tokens`, run: () => s.open({ label: 'Busiest hour details', title: hourName(peak), content: <dl className="detail-rows"><dt>Tokens</dt><dd>{exact.format(totals[peak]!)}, {percentText(totals[peak]!, all)} of the hours reported</dd>{[...cells[peak]!].map(([t, v]) => <span className="detail-row-pair" key={t}><dt>{localLogToolNames[t]}</dt><dd>{exact.format(v)}</dd></span>)}{source(s.view)}</dl> }) }] };
 }
@@ -205,7 +227,7 @@ function week(s: Scope): Layout {
   let c = 0, m = 1; for (let k = 1; k <= 8; k++) { const q = Math.min(cw * .86 / k, ch * .86 / Math.ceil(most / k)); if (q > c) { c = q; m = k; } }
   const targets: Target[] = [], hits: Hit[] = cells.map((cell, k) => ({ tip: <><TipTitle>{short[Math.floor(k / 24)]} {hourName(k % 24)}</TipTitle>{rowsOf(cell)}<TipRow strong name="Share" value={percentText(sum(cell.values()), all)} /></> }));
   bins.forEach((b, k) => { const rows = Math.ceil(b.length / m); b.forEach((p, j) => { targets[p.i] = { x: x0 + (k % 24 + .5) * cw + (j % m - (Math.min(m, b.length) - 1) / 2) * c, y: y0 + (Math.floor(k / 24) + .5) * ch + (Math.floor(j / m) - (rows - 1) / 2) * c, s: c * GAP, ink: tint(p.tool), hit: k, key: `tool:${p.tool}`, tool: p.tool }; }); });
-  return { targets, hits, ribbons: [], square: true, caption, lines: Array.from({ length: 8 }, (_, i): Line => ({ kind: 'line', a: [x0, y0 + i * ch], b: [w - 24, y0 + i * ch] })), summary: 'Tokens by weekday and hour', head: ['Weekday', 'Tokens'], rows: short.map((d, i) => [d, exact.format(sum(cells.slice(i * 24, i * 24 + 24).flatMap(x => [...x.values()])))]),
+  return { targets, hits, square: true, caption, lines: Array.from({ length: 8 }, (_, i): Line => ({ kind: 'line', a: [x0, y0 + i * ch], b: [w - 24, y0 + i * ch] })), summary: 'Tokens by weekday and hour', head: ['Weekday', 'Tokens'], rows: short.map((d, i) => [d, exact.format(sum(cells.slice(i * 24, i * 24 + 24).flatMap(x => [...x.values()])))]),
     labels: [...short.map((d, i): Label => ({ id: `w${i}`, x: 22, y: y0 + (i + .5) * ch - 10, node: <b>{d}</b>, focus: `weekday:${i}` })), ...[0, 6, 12, 18].map((k): Label => ({ id: `x${k}`, x: x0 + (k + .5) * cw, y: y0 + 7 * ch + 8, anchor: .5, look: 'axis', node: String(k).padStart(2, '0') }))] };
 }
 
@@ -224,7 +246,7 @@ function year(s: Scope): Layout {
     if (tokens) rows.push([date, exact.format(tokens)]);
   }
   for (const i of [0, 2, 4, 6]) labels.push({ id: `w${i}`, x: x - 44, y: y0 + (i + .5) * c - 9, look: 'axis', node: short[i] });
-  return { targets, hits, labels, rows, lines: [], ribbons: [], square: true, caption: <>One square, <b>one day</b>{deep && !facts.daysReady && <Mark>Incomplete</Mark>}</>, summary: `Tokens per day, ${all.startDate} to ${all.endDate}`, head: ['Day', 'Tokens'] };
+  return { targets, hits, labels, rows, lines: [], square: true, caption: <>One square, <b>one day</b>{deep && !facts.daysReady && <Mark>Incomplete</Mark>}</>, summary: `Tokens per day, ${all.startDate} to ${all.endDate}`, head: ['Day', 'Tokens'] };
 }
 
 function sessions(s: Scope): Layout {
@@ -245,7 +267,7 @@ function sessions(s: Scope): Layout {
   const lines: Line[] = [], labels: Label[] = [], marks = measure === 'duration' ? [1, 5, 15, 60, 240, 960] : Array.from({ length: 24 }, (_, i) => 10 ** i);
   for (const v of marks) if (Math.log10(v) >= lo && Math.log10(v) <= hi) { lines.push({ kind: 'line', a: [x0, Y(v)], b: [w - 24, Y(v)] }); labels.push({ id: `y${v}`, x: x0 - 12, y: Y(v) - 9, anchor: 1, look: 'axis', node: text(v) }); }
   const ticks = Math.max(2, Math.min(6, Math.floor(w / 170))); for (let i = 0; i < ticks; i++) labels.push({ id: `x${i}`, x: X(t0 + reach * i / (ticks - 1)), y: base + 9, anchor: i / (ticks - 1), look: 'axis', node: when(new Date(t0 + reach * i / (ticks - 1)).toISOString(), reach > 4 * 86_400_000 ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', hour: 'numeric' }) });
-  return { targets, hits, labels, lines, ribbons: [], square: false, caption, summary: `${points.length} sessions by end time and ${measure}`, head: ['Session', measure === 'tokens' ? 'Tokens' : measure === 'value' ? 'Estimated value' : 'Duration'], rows: points.slice(0, 100).map(p => [`${localLogToolNames[p.x.tool]}, ${when(p.x.endUtc!, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`, text(p.v)]) };
+  return { targets, hits, labels, lines, square: false, caption, summary: `${points.length} sessions by end time and ${measure}`, head: ['Session', measure === 'tokens' ? 'Tokens' : measure === 'value' ? 'Estimated value' : 'Duration'], rows: points.slice(0, 100).map(p => [`${localLogToolNames[p.x.tool]}, ${when(p.x.endUtc!, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`, text(p.v)]) };
 }
 
 function left(s: Scope): Layout {
@@ -272,7 +294,7 @@ function left(s: Scope): Layout {
     const taken: { l: number; r: number; x: number; level: number }[] = [];
     ahead.forEach(r => { const x = px(r.hours), side = x > w - 150 ? 1 : x < 110 ? 0 : .5, wide = 16 + (r.o.profile.label.length + r.o.window.label.length) * 6.6, l = x - wide * side, e = x + wide * (1 - side), clash = (level: number) => taken.some(t => t.level === level && l < t.r && t.l < e || t.level > level && t.x > l && t.x < e || level > t.level && x > t.l && x < t.r), level = [0, 1, 2, 3].find(v => !clash(v)) ?? 3, up = 18 + level * 19; taken.push({ l, r: e, x, level }); lines.push({ kind: 'line', a: [x, ay - up], b: [x, ay], strong: true }); labels.push({ id: `t:${r.o.key}`, x, y: ay - up - 19, anchor: side, focus: r.o.key, pin: r.o.key, low: r.o.window.derivedRemainingPercent <= 10, node: <><b><bdi>{r.o.profile.label}</bdi></b> <span>{r.o.window.label}</span></> }); });
   }
-  return { targets, hits, labels, lines, ribbons: [], square: true, caption: <>One square, <b>{percent}%</b> left</>, summary: 'Left on each account', head: ['Window', 'Left'], rows: own.map(o => [`${o.profile.label}, ${o.name}, ${o.window.label}`, `${o.window.derivedRemainingPercent}%`]) };
+  return { targets, hits, labels, lines, square: true, caption: <>One square, <b>{percent}%</b> left</>, summary: 'Left on each account', head: ['Window', 'Left'], rows: own.map(o => [`${o.profile.label}, ${o.name}, ${o.window.label}`, `${o.window.derivedRemainingPercent}%`]) };
 }
 
 /** Gives each session a square and keeps it while the window moves, so a zoom stretches the same squares. */
@@ -304,9 +326,9 @@ function timeline(s: Scope): Layout {
   const stride = steps.find(v => v / (to - from) * (w - x0) > 92) ?? steps.at(-1)!, zone = new Date(from).toLocaleString('sv-SE', { timeZone: view.timeZone }), shift = Date.parse(`${zone.replace(' ', 'T')}Z`) - Math.floor(from / 1000) * 1000;
   for (let time = Math.ceil((from + shift) / stride) * stride - shift; time < to; time += stride) { const x = X(time); if (x < w - 60) labels.push({ id: `x:${stride}:${time}`, x, y: h - bottom + 4, look: 'axis', node: stride < 86_400_000 && local(time, { hour: 'numeric', hourCycle: 'h23' }) !== '00' && local(time, { hour: '2-digit', hourCycle: 'h23' }) !== '00' ? local(time, { hour: 'numeric' }) : local(time, { month: 'short', day: 'numeric' }) }); }
   const lines = lanes.map((_, i): Line => ({ kind: 'line', a: [x0, top + height * (i + 1)], b: [w - 24, top + height * (i + 1)] })), untimed = drawn.filter(x => x.startUtc === null).length;
-  return { targets, lines, ribbons: [], labels, hits, square: false, caption: <><b>{drawn.length < seen.length ? `${exact.format(drawn.length)} largest of ${exact.format(seen.length)}` : exact.format(seen.length)}</b> {seen.length === 1 ? 'session' : 'sessions'}{untimed > 0 && <span className="stage-note">{exact.format(untimed)}: start not available</span>}</>, summary: 'Sessions by time and project', head: ['Session', 'Tokens'], rows: seen.slice(0, 100).map(x => [`${localLogToolNames[x.tool]}, ${local(end(x), full)}`, exact.format(size(x))]) };
+  return { targets, lines, labels, hits, square: false, caption: <><b>{drawn.length < seen.length ? `${exact.format(drawn.length)} largest of ${exact.format(seen.length)}` : exact.format(seen.length)}</b> {seen.length === 1 ? 'session' : 'sessions'}{untimed > 0 && <span className="stage-note">{exact.format(untimed)}: start not available</span>}</>, summary: 'Sessions by time and project', head: ['Session', 'Tokens'], rows: seen.slice(0, 100).map(x => [`${localLogToolNames[x.tool]}, ${local(end(x), full)}`, exact.format(size(x))]) };
 }
 
-export const draw: Record<Exclude<SceneId, 'accounts'>, (s: Scope) => Layout> = { total, parts, days, map, clock, week, year, timeline, sessions, left };
+export const draw: Record<Exclude<SceneId, 'accounts' | 'table'>, (s: Scope) => Layout> = { total, parts, days, map, clock, week, year, timeline, sessions, left };
 /** True when a square belongs to the entity in focus, or when the data cannot tell them apart. */
 export const lit = (focus: string | null) => focus === null ? null : (t: { key?: string | null; tool?: string | null; group?: string }) => !t.key || t.key === 'day' || (t.group && focus.startsWith('project:') ? t.group === focus : relates(focus, t.key, t.tool));

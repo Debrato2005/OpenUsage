@@ -16,7 +16,7 @@ export const brief = (value: bigint | null, metric: LeaderboardMetric) => value 
 /** Places for each square: 1, 2 or 5 times a power of ten, so that the pool holds all of them. */
 function perSquare(places: number, room: number) { let unit = 1; for (;;) { for (const step of [1, 2, 5]) if (places / (unit * step) <= room) return unit * step; unit *= 10; } }
 function nice(value: bigint) { let unit = 1n; for (;;) { for (const step of [1n, 2n, 5n]) if (unit * step >= value) return unit * step; unit *= 10n; } }
-const none = (caption: string): Layout => ({ targets: [], lines: [], ribbons: [], labels: [], hits: [], square: false, caption, summary: caption, head: ['Rank', 'Person'], rows: [] });
+const none = (caption: string): Layout => ({ targets: [], lines: [], labels: [], hits: [], square: false, caption, summary: caption, head: ['Rank', 'Person'], rows: [] });
 type Open = (row: LeaderboardRow) => void;
 const summary = (rank: LeaderboardRank) => rank.entry ? `Rank ${whole(rank.entry.rank)} of ${whole(rank.totalParticipants)}` : 'Own rank not available';
 const rowsOf = (rank: LeaderboardRank): [string, string][] => (rank.board ?? []).map(row => [`${row.rank} ${row.login}`, brief(score(row, rank.metric), rank.metric)]);
@@ -42,7 +42,7 @@ export function fieldLayout(rank: LeaderboardRank, w: number, h: number, ink: st
     labels.push({ id: 'rest', x: 44, y: base + 10, look: 'axis', node: <>{exact.format(rest)} not published{per > 1 && `, ${exact.format(per)} in a square`}</> });
   }
   for (let e = Math.ceil(low * 2) / 2; e <= high; e += .5) { const x = x0 + (e - low) / (high - low + 1e-9) * (w - 44 - x0); if (!side || x > 44 + side * c + 150) labels.push({ id: `x${e}`, x, y: base + 10, anchor: .5, look: 'axis', node: brief(BigInt(Math.round(10 ** e)), metric) }); }
-  return { targets, lines, ribbons: [], labels, hits, square: true, caption: 'One square, one person', summary: summary(rank), head: ['Rank and person', metric === 'tokens' ? 'Tokens' : 'Estimated value'], rows: rowsOf(rank) };
+  return { targets, lines, labels, hits, square: true, caption: 'One square, one person', summary: summary(rank), head: ['Rank and person', metric === 'tokens' ? 'Tokens' : 'Estimated value'], rows: rowsOf(rank) };
 }
 
 /** The board: a row of squares for each person, the top and the people around the own rank. */
@@ -56,7 +56,7 @@ export function boardLayout(rank: LeaderboardRank, w: number, h: number, ink: st
     for (let j = 0; j < n && targets.length < RANK_POOL; j++) targets.push({ x: x0 + (Math.floor(j / 2) + .5) * c, y: y + height / 2 + (j % 2 - .5) * c, s: c * .84, ink: me ? ink : 'strong', a: me ? 1 : .78, hit });
     if (i && Number(shown[i - 1]!.rank) + 1 !== Number(row.rank)) lines.push({ kind: 'line', a: [24, y], b: [w - 24, y] });
     labels.push({ id: `n${row.rank}`, x: 24, y: y + height / 2 - 10, width: x0 - 40, name: `Rank ${row.rank}, ${row.login}`, run: () => open(row), node: <><span className="rank-place">{whole(row.rank)}</span><b data-me={me || undefined}><bdi>{row.login}</bdi></b></> }, { id: `v${row.rank}`, x: Math.min(w - 112, x0 + Math.ceil(n / 2) * c + 14), y: y + height / 2 - 10, node: <b>{brief(score(row, metric), metric)}</b> }); });
-  return { targets, lines, ribbons: [], labels, hits, square: true, caption: <>One square, <b>{brief(one, metric)}</b></>, summary: summary(rank), head: ['Rank and person', metric === 'tokens' ? 'Tokens' : 'Estimated value'], rows: rowsOf(rank) };
+  return { targets, lines, labels, hits, square: true, caption: <>One square, <b>{brief(one, metric)}</b></>, summary: summary(rank), head: ['Rank and person', metric === 'tokens' ? 'Tokens' : 'Estimated value'], rows: rowsOf(rank) };
 }
 
 /** Before joining: the tokens of this device, in the colours of their tools. Nothing leaves the device. */
@@ -65,5 +65,5 @@ export function ownLayout(view: LocalUsageView, w: number, h: number): Layout {
   if (total === 0n) return none('No saved local usage for these dates');
   const unit = squareUnit(total, 560n), count = Math.max(1, Number((total + unit / 2n) / unit)), counts = apportion(parts.map(p => p.tokens), count), top = 132, tall = Math.max(40, h - top - 60), rows = Math.max(3, Math.round(Math.sqrt(count * tall / Math.max(1, w - 56)))), c = Math.min(tall / rows, (w - 56) / Math.ceil(count / rows), 44), targets: Target[] = [], hits: Hit[] = [];
   parts.forEach((part, i) => { const hit = hits.push({ tip: () => <><TipTitle>{localLogToolNames[part.tool]}</TipTitle><TipRow tint={localLogToolTints[part.tool]} name="Tokens" value={exact.format(part.tokens)} /></> }) - 1; for (let k = 0; k < counts[i]!; k++) { const n = targets.length; targets.push({ x: 28 + (Math.floor(n / rows) + .5) * c, y: top + (n % rows + .5) * c, s: c * .84, ink: `${localLogToolTints[part.tool]}:0`, hit, key: `tool:${part.tool}`, tool: part.tool }); } });
-  return { targets, lines: [], ribbons: [], labels: [], hits, square: true, caption: <>One square, <b>{compactCount(unit)}</b> tokens on this device</>, summary: `${exact.format(total)} tokens on this device`, head: ['Tool', 'Tokens'], rows: parts.map(p => [localLogToolNames[p.tool], exact.format(p.tokens)]) };
+  return { targets, lines: [], labels: [], hits, square: true, caption: <>One square, <b>{compactCount(unit)}</b> tokens on this device</>, summary: `${exact.format(total)} tokens on this device`, head: ['Tool', 'Tokens'], rows: parts.map(p => [localLogToolNames[p.tool], exact.format(p.tokens)]) };
 }

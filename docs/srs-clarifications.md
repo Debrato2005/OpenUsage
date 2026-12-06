@@ -457,6 +457,12 @@ OU-UI-001 lists Accounts and other functional views. The user requires only Over
 
 Show each returned quota window. Do not infer a five-hour or weekly limit from the plan name. Refresh must preserve the current Overview route. See native evidence (private evidence omitted).
 
+### Desktop navigation and Usage
+
+The December 1 redesign gives Rank a primary page and moves local records into Overview. Usage still holds each account's saved provider readings and exports. The planned Accounts page takes over those controls and readings.
+
+OU-UI-001 still names three primary pages. OU-LOG-016 still requires a source control on Usage. The owner amendment remains open. OU-LOG-017 still applies to local records in Overview. [Desktop design](design/interactive-dashboard.md#usage-and-accounts)
+
 
 ## SC-008: consumed lower thresholds and desktop delivery
 

@@ -120,6 +120,13 @@ try {
   await driver.openScene('days', 'Bars');
   await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-local-overview] [data-local-tool=claude]"));'), 'the This device section on Overview', 30000);
   assert.deepEqual(await driver.execute('return [...document.querySelectorAll("[data-local-overview] [data-local-tool-total]")].map(n=>n.getAttribute("aria-label"));'), ['Claude Code: 14,950 tokens']);
+  await driver.openScene('map', 'Tool');
+  await waitFor(() => driver.execute('return document.querySelector(\'[data-stage-label="tool:tool:claude"]\')?.getAttribute("aria-label") === "Claude Code: 14,950 tokens";'), 'saved tokens in the Map');
+  await driver.openScene('sessions', 'Timeline');
+  await waitFor(() => driver.execute('return Number(document.querySelector(\'[data-stage="timeline"]\')?.dataset.stageSquares) > 0;'), 'saved sessions in the timeline');
+  await driver.openScene('table');
+  await waitFor(() => driver.execute('return Boolean(document.querySelector(\'[data-report-table="Sessions"] [data-local-session="claude"]\'));'), 'saved sessions in the table');
+  evidence.steps.push('Overview Map, Sessions and Table showed the saved local readings.');
   await driver.openScene('accounts');
   assert.equal(await driver.execute('return Boolean(document.querySelector("[data-overview-add-account]"));'), true);
   evidence.steps.push('With no account, Overview showed Claude Code: 14,950 tokens and no Codex card.');

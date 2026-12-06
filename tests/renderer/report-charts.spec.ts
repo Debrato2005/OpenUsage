@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { navigate, openScene } from './navigation';
+import { openScene } from './navigation';
 import { localUsage } from './local-usage-fixture';
 
 // Synthetic renderer IPC only. Every load_local_usage call gets the same 30-day fixture.
@@ -107,7 +107,7 @@ test('the year heatmap draws an empty day as an outline, and the slider dims low
 
 test('sorting the Models table by tokens reverses on a second click and sets aria-sort', async ({ page }) => {
   await open(page, localUsage());
-  await navigate(page, 'usage');
+  await openScene(page, 'table');
   const usage = page.locator('[data-local-usage]');
   await usage.getByRole('group', { name: 'Table', exact: true }).getByRole('button', { name: 'Models', exact: true }).click();
   const models = usage.getByRole('region', { name: 'Models', exact: true });

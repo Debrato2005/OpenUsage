@@ -26,7 +26,7 @@ const exact = new Intl.NumberFormat('en-US');
 test('each squares view names its exact values beside the canvas', async ({ page }) => {
   await open(page);
   const usage = await read(page, { days: 30, period: 'day' }), all = total(usage);
-  for (const [scene, option] of [['total', undefined], ['parts', 'Model'], ['parts', 'Type'], ['days', 'Squares'], ['map', 'Model'], ['map', 'Weekday']] as const) {
+  for (const [scene, option] of [['total', undefined], ['parts', 'Model'], ['parts', 'Type'], ['days', 'Squares'], ['map', 'Model'], ['map', 'Project'], ['map', 'Tool']] as const) {
     await openScene(page, scene, option);
     await expect.poll(async () => (await cells(page)).reduce((sum, text) => sum + value(text), 0n), { message: `${scene} ${option ?? ''}` }).toBe(all);
     expect(Number(await page.locator('[data-stage]').getAttribute('data-stage-squares'))).toBeGreaterThan(100);
@@ -186,10 +186,10 @@ test('the squares rest after a change, and a hidden animation frame loop stops',
   const rest = await frames();
   await page.waitForTimeout(500);
   expect(await frames()).toBe(rest);
-  // The flow of the map moves for less than five seconds on its own.
+  // The map rests as the other views do.
   await openScene(page, 'map');
   await page.mouse.move(1, 1);
-  await page.waitForTimeout(6500);
+  await page.waitForTimeout(2500);
   const still = await frames();
   await page.waitForTimeout(500);
   expect(await frames()).toBe(still);
@@ -202,14 +202,38 @@ for (const theme of ['light', 'dark'] as const) test(`a pinned model and the doc
   for (const include of ['[data-entity-dock]', '[data-scene-bar]', '.deck-stats', '[data-stage]']) expect((await new AxeBuilder({ page }).include(include).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations, include).toEqual([]);
 });
 
-test('a click on a square of the map pins its group, and a hover names it', async ({ page }) => {
+test('a click on a square of the map pins its row, and a hover names the row and the column', async ({ page }) => {
   await open(page);
   await openScene(page, 'map', 'Model');
-  const box = (await page.locator('[data-stage]').boundingBox())!, tip = page.locator('[data-viz-tooltip]');
-  // The squares stand along the ribbons. A short sweep over the widest ribbon meets one.
-  for (let i = 0; i < 60 && !(await tip.isVisible()); i++) await page.mouse.move(box.x + box.width * (.3 + i * .004), box.y + 90 + (i % 6) * 14);
-  await expect(tip).toContainText('Share');
+  const box = (await page.locator('[data-stage]').boundingBox())!, row = (await page.locator(`[data-stage-label="model:${opus}"]`).boundingBox())!, tip = page.locator('[data-viz-tooltip]');
+  for (let i = 0; i < 80 && !(await tip.isVisible()); i++) await page.mouse.move(box.x + box.width * (.22 + i * .003), row.y + row.height / 2 + (i % 5) * 4 - 8);
+  await expect(tip).toContainText(/claude-opus-5-5, (Mon|Tue)/);
   await page.mouse.down();
   await page.mouse.up();
-  await expect(page.locator('[data-entity-dock]')).toHaveAttribute('data-entity-dock', /^model:/);
+  await expect(page.locator('[data-entity-dock]')).toHaveAttribute('data-entity-dock', opus);
+});
+
+test('the map splits its rows by weekday, week or month, and each split holds every token', async ({ page }) => {
+  await open(page);
+  await openScene(page, 'map', 'Tool');
+  const columns = page.getByRole('group', { name: 'Columns', exact: true }), all = total(await read(page, { days: 30, period: 'day' }));
+  const heads = () => page.locator('[data-stage-label^="c:"]').allTextContents();
+  for (const name of ['Weekday', 'Week', 'Month']) {
+    await columns.getByRole('button', { name, exact: true }).click();
+    await expect.poll(async () => (await cells(page)).reduce((sum, text) => sum + value(text), 0n), { message: name }).toBe(all);
+  }
+  await columns.getByRole('button', { name: 'Week', exact: true }).click();
+  expect((await heads()).length).toBe(5);
+  // A year has too many weeks for columns of squares.
+  await page.getByRole('group', { name: 'Period', exact: true }).getByRole('button', { name: '1 year', exact: true }).click();
+  await expect(columns.getByRole('button', { name: 'Week', exact: true })).toHaveCount(0);
+  await expect(columns.getByRole('button', { name: 'Weekday', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => (await heads()).join()).toBe('Mon,Tue,Wed,Thu,Fri,Sat,Sun');
+});
+
+test('tokens that name no project have their own row, so the map loses nothing', async ({ page }) => {
+  await open(page);
+  await openScene(page, 'map', 'Project');
+  await expect(page.locator('[data-stage-label="project:unit:unknown:codex"]')).toContainText('Project not available');
+  await expect(page.locator('button[data-stage-label="project:unit:unknown:codex"]')).toHaveCount(0);
 });
