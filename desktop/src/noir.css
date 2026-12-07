@@ -92,3 +92,25 @@ body::after { content: ''; position: fixed; inset: -50%; z-index: 40; pointer-ev
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) .token-heatmap { --heatmap-zero: #1c1c1e; --heatmap-missing: #4a4740; --heatmap-level-1: #3b3832; --heatmap-level-2: #6e695e; --heatmap-level-3: #a7a092; --heatmap-level-4: #ece6da; }
 }
+
+/* Accounts and Settings inherit the same square hairline control geometry as the rest of the workspace. */
+:is(.deck.accounts, .settings-pane) :is(.coss-button, .primary-button, .secondary-button, .text-button, .coss-button::before) {
+  border-radius: 0;
+  box-shadow: none;
+}
+:is(.deck.accounts, .settings-pane) :is([data-slot='input-control'], [data-slot='textarea-control'], [data-slot='select-trigger'], [data-slot='select-popup'] > div:not([data-slot]), [data-slot='checkbox'], [data-slot='checkbox-indicator'], .coss-checkbox, .coss-checkbox-indicator, .local-log-tool, .backup-receipt, .provider-panel, .login-panel) {
+  border-radius: 0;
+}
+:is(.deck.accounts, .settings-pane) .primary-button {
+  border: 1px solid var(--button);
+  background: var(--button);
+  color: var(--on-button);
+  font-weight: 600;
+}
+:is(.deck.accounts, .settings-pane) .primary-button:hover:not(:disabled) {
+  border-color: var(--button-hover);
+  background: var(--button-hover);
+}
+:is(.deck.accounts, .settings-pane) [data-slot='button'].border-input {
+  border-color: var(--control-border);
+}

@@ -103,7 +103,7 @@
 .inspector-head-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; color: var(--muted); font-size: .8125rem; }
 .inspector-head .profile-rename-form { margin-top: .25rem; }
 
-.inspector-scroll { min-width: 0; min-height: 0; overflow: auto; scrollbar-width: thin; }
+.inspector-scroll { min-width: 0; min-height: 0; padding-bottom: .5rem; overflow: auto; scrollbar-width: thin; }
 .inspector-section { padding: 1rem 1.25rem; border-bottom: 1px solid var(--line); min-width: 0; }
 .inspector-section-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .5rem; }
 .inspector-section-head h3 { margin: 0; font-size: .8125rem; font-weight: 600; color: var(--text-strong); }
@@ -134,6 +134,7 @@
 .inspector-readings .quota-history, .inspector-readings .activity-history { margin-top: 1rem; padding-top: .875rem; border-top: 1px solid var(--line); }
 .inspector-readings .row-disclosure { min-height: 2.25rem; padding: 0; font-size: .8125rem; }
 .inspector-readings .quota-history-entry-trigger, .inspector-readings .activity-history-entry-trigger { min-height: 2.25rem; padding: .375rem 0; font-size: .8125rem; }
+.inspector-readings .coss-button:not(.row-disclosure):not(.quota-history-entry-trigger):not(.activity-history-entry-trigger) { height: 2rem; min-height: 2rem; padding-inline: .625rem; font-size: .8125rem; }
 .inspector-readings .activity-saved { margin-top: 1rem; padding-top: .875rem; border-top: 1px solid var(--line); }
 
 .inspector-controls { padding: .875rem 1.25rem; border-top: 1px solid var(--line); display: grid; gap: .625rem; min-width: 0; }
