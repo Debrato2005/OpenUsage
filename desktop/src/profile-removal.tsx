@@ -136,29 +136,35 @@ export function ProfileRemoval({ profile, busy, setBusy, onStarted, onRemoved, o
       const choice = profile.archived ? 'delete' : 'archive';
       setHistory(choice); setOpen(true); void prepare(choice);
     }}>{profile.archived ? 'Delete history' : 'Remove'}</Button>
-    <dialog ref={dialog} className="profile-removal-dialog" role="alertdialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-scope`} data-profile-removal-dialog={profile.id} onCancel={event => { event.preventDefault(); event.stopPropagation(); dismiss(); }} onClose={event => { event.stopPropagation(); dismiss(); }}>
-      <h2 id={`${id}-title`}>Remove <bdi>{preview?.label ?? profile.label}</bdi>?</h2>
-      <RadioGroup aria-label="History choice" name={`${id}-history`} value={history} disabled={saving || preparing} onValueChange={value => {
-        if (value !== 'archive' && value !== 'delete' || value === history) return;
-        setHistory(value); void prepare(value);
-      }}>
-        <label><Radio value="archive" disabled={profile.archived} />Archive History</label>
-        <label><Radio value="delete" />Delete History</label>
-      </RadioGroup>
-      <p id={`${id}-scope`}>{history === 'archive'
-        ? 'Keeps saved history and tool sign-in. Stops monitoring and frees an active slot.'
-        : "Deletes this profile's readings, alerts, preferences, and local subscription records. Tool homes, sign-in, and provider subscriptions stay unchanged. Saved account identity and repeat-alert records remain in exports and backups. Earlier backups can restore deleted history."}</p>
-      <Field disabled={saving || preparing || !preview}>
-        <FieldLabel className="profile-removal-consent"><Checkbox nativeButton render={<button type="button" />} checked={confirmed} disabled={saving || preparing || !preview} data-profile-removal-consent onCheckedChange={checked => setConfirmed(checked === true)} />{history === 'archive' ? 'I approve archiving this profile.' : "I approve deleting this profile's saved history."}</FieldLabel>
-      </Field>
-      <div className="profile-actions" aria-busy={saving || preparing}>
-        <Button ref={cancel} variant="outline" type="button" disabled={saving} data-profile-removal-cancel onClick={dismiss}>Cancel</Button>
-        <Button variant={history === 'delete' ? 'destructive' : 'default'} type="button" disabled={busy || preparing || !preview || !confirmed || !!failure} data-profile-removal-submit onClick={() => { void apply(); }}>{saving ? 'Removing…' : preparing ? 'Preparing…' : history === 'archive' ? 'Archive History' : 'Delete History'}</Button>
+    <dialog ref={dialog} className="profile-removal-dialog noir-dialog" role="alertdialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-scope`} data-profile-removal-dialog={profile.id} onCancel={event => { event.preventDefault(); event.stopPropagation(); dismiss(); }} onClose={event => { event.stopPropagation(); dismiss(); }}>
+      <div className="noir-dialog-head"><h2 id={`${id}-title`}>Remove <bdi>{preview?.label ?? profile.label}</bdi>?</h2></div>
+      <div className="noir-dialog-section profile-removal-choice">
+        <RadioGroup aria-label="History choice" name={`${id}-history`} value={history} disabled={saving || preparing} onValueChange={value => {
+          if (value !== 'archive' && value !== 'delete' || value === history) return;
+          setHistory(value); void prepare(value);
+        }}>
+          <label><Radio value="archive" disabled={profile.archived} /><span>Archive History</span></label>
+          <label><Radio value="delete" /><span>Delete History</span></label>
+        </RadioGroup>
+        <p id={`${id}-scope`}>{history === 'archive'
+          ? 'Keeps saved history and tool sign-in. Stops monitoring and frees an active slot.'
+          : "Deletes this profile's readings, alerts, preferences, and local subscription records. Tool homes, sign-in, and provider subscriptions stay unchanged. Saved account identity and repeat-alert records remain in exports and backups. Earlier backups can restore deleted history."}</p>
       </div>
-      {failure && <>
-        <p ref={error} className="operation-error" role="alert" tabIndex={-1} data-profile-removal-error>{failure}</p>
-        <div className="profile-actions"><Button variant="outline" type="button" disabled={busy || preparing} onClick={() => { void prepare(history); }}>Review again</Button><Button variant="outline" type="button" disabled={busy || preparing} onClick={() => { void reload(); }}>Reload profiles</Button></div>
-      </>}
+      <div className="noir-dialog-section">
+        <Field disabled={saving || preparing || !preview}>
+          <FieldLabel className="profile-removal-consent"><Checkbox nativeButton render={<button type="button" />} checked={confirmed} disabled={saving || preparing || !preview} data-profile-removal-consent onCheckedChange={checked => setConfirmed(checked === true)} />{history === 'archive' ? 'I approve archiving this profile.' : "I approve deleting this profile's saved history."}</FieldLabel>
+        </Field>
+      </div>
+      <div className="noir-dialog-foot">
+        <div className="profile-actions" aria-busy={saving || preparing}>
+          <Button ref={cancel} variant="outline" type="button" disabled={saving} data-profile-removal-cancel onClick={dismiss}>Cancel</Button>
+          <Button variant={history === 'delete' ? 'destructive' : 'default'} type="button" disabled={busy || preparing || !preview || !confirmed || !!failure} data-profile-removal-submit onClick={() => { void apply(); }}>{saving ? 'Removing…' : preparing ? 'Preparing…' : history === 'archive' ? 'Archive History' : 'Delete History'}</Button>
+        </div>
+        {failure && <>
+          <p ref={error} className="operation-error" role="alert" tabIndex={-1} data-profile-removal-error>{failure}</p>
+          <div className="profile-actions"><Button variant="outline" type="button" disabled={busy || preparing} onClick={() => { void prepare(history); }}>Review again</Button><Button variant="outline" type="button" disabled={busy || preparing} onClick={() => { void reload(); }}>Reload profiles</Button></div>
+        </>}
+      </div>
     </dialog>
   </>;
 }

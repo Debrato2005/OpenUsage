@@ -75,14 +75,18 @@ export function AccountSignout({ profile, approval, busy, setBusy, onStarted, on
 
   return <>
     <Button ref={trigger} variant="ghost" className="text-button" disabled={busy} data-account-signout-open={profile.id} onClick={() => { setError(null); setOpen(true); }}>Sign out</Button>
-    <dialog ref={dialog} role="alertdialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-scope`} data-account-signout-dialog={profile.id} onCancel={event => { event.preventDefault(); event.stopPropagation(); dismiss(); }} onClose={event => { event.stopPropagation(); dismiss(); }} style={{ position: 'fixed', inset: 0, width: 'min(30rem, calc(100vw - 2rem))', maxHeight: 'calc(100dvh - 2rem)', margin: 'auto', padding: 'var(--space-5)', border: '1px solid var(--line)', borderRadius: 'var(--radius-panel)', background: 'var(--surface)', color: 'var(--text)', font: 'inherit', overflow: 'auto', overflowWrap: 'anywhere' }}>
-      <h2 id={`${id}-title`} style={{ fontSize: 'var(--text-section)' }}>Sign out of {profile.label}?</h2>
-      <p id={`${id}-scope`}>OpenAI may revoke this app session. Saved readings and history will remain on this device.</p>
-      <div className="profile-actions" aria-busy={saving}>
-        <Button ref={cancel} variant="outline" disabled={saving} data-account-signout-cancel onClick={dismiss}>Cancel</Button>
-        <Button variant="destructive" disabled={busy} data-account-signout-submit onClick={() => { void signOut(); }}>{saving ? 'Signing out…' : 'Sign out'}</Button>
+    <dialog ref={dialog} className="noir-dialog" data-dialog-size="compact" role="alertdialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-scope`} data-account-signout-dialog={profile.id} onCancel={event => { event.preventDefault(); event.stopPropagation(); dismiss(); }} onClose={event => { event.stopPropagation(); dismiss(); }}>
+      <div className="noir-dialog-head"><h2 id={`${id}-title`}>Sign out of {profile.label}?</h2></div>
+      <div className="noir-dialog-section">
+        <p id={`${id}-scope`}>OpenAI may revoke this app session. Saved readings and history will remain on this device.</p>
       </div>
-      {error && <p ref={failure} className="operation-error" role="alert" tabIndex={-1} data-account-signout-error>{error}</p>}
+      <div className="noir-dialog-foot">
+        <div className="profile-actions" aria-busy={saving}>
+          <Button ref={cancel} variant="outline" disabled={saving} data-account-signout-cancel onClick={dismiss}>Cancel</Button>
+          <Button variant="destructive" disabled={busy} data-account-signout-submit onClick={() => { void signOut(); }}>{saving ? 'Signing out…' : 'Sign out'}</Button>
+        </div>
+        {error && <p ref={failure} className="operation-error" role="alert" tabIndex={-1} data-account-signout-error>{error}</p>}
+      </div>
     </dialog>
   </>;
 }

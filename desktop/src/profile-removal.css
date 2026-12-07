@@ -1,23 +1,60 @@
-.profile-removal-dialog {
-  position: fixed;
-  inset: 0;
-  width: min(32rem, calc(100vw - 2rem));
-  max-height: calc(100dvh - 2rem);
-  margin: auto;
-  padding: var(--space-5);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-panel);
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  overflow: auto;
-  overflow-wrap: anywhere;
+/* Profile removal dialog: segmented history choice and hairline sections. */
+.profile-removal-dialog [data-slot="radio-group"] {
+  display: inline-flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 0;
+  max-width: 100%;
+  margin: 0;
 }
-.profile-removal-dialog h2 { margin: 0 0 var(--space-4); font-size: var(--text-section); }
-.profile-removal-dialog [data-slot="radio-group"] { margin-block: var(--space-3); }
-.profile-removal-dialog [data-slot="radio-group"] > label,
-.profile-removal-consent { display: flex; align-items: flex-start; gap: var(--space-2); }
+.profile-removal-dialog [data-slot="radio-group"] > label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  min-height: 2.25rem;
+  margin: 0 0 0 -1px;
+  padding: .375rem .75rem;
+  border: 1px solid var(--control-border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+.profile-removal-dialog [data-slot="radio-group"] > label:first-child { margin-left: 0; }
+.profile-removal-dialog [data-slot="radio-group"] > label:hover:not(:has([data-disabled])) {
+  background: var(--hover);
+  color: var(--text-strong);
+}
+.profile-removal-dialog [data-slot="radio-group"] > label:has([aria-checked="true"]) {
+  z-index: 1;
+  border-color: var(--text-strong);
+  background: var(--text-strong);
+  color: var(--bg);
+}
+.profile-removal-dialog [data-slot="radio-group"] > label:has([data-disabled]) {
+  opacity: .56;
+  cursor: not-allowed;
+}
+.profile-removal-dialog [data-slot="radio-group"] > label:has([aria-checked="true"]) .coss-radio[data-checked] {
+  border-color: var(--bg);
+  background: var(--text-strong);
+}
+.profile-removal-dialog [data-slot="radio-group"] > label:has([aria-checked="true"]) .coss-radio-indicator[data-checked] {
+  background: var(--bg);
+}
+.profile-removal-dialog [data-slot="radio-group"] > label:has([aria-checked="true"]) .coss-radio-indicator[data-checked]::before {
+  background: var(--text-strong);
+}
 .profile-removal-dialog [data-slot="radio"],
-.profile-removal-dialog [data-slot="checkbox"] { margin-top: .2em; }
-.profile-removal-dialog > .profile-actions { margin-top: var(--space-4); }
-.profile-removal-dialog .operation-error { margin-block: var(--space-3); }
+.profile-removal-dialog [data-slot="checkbox"] { margin: 0; }
+.profile-removal-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: .625rem;
+  min-height: 0;
+  font-size: var(--text-sm);
+}
+.profile-removal-consent [data-slot="checkbox"] { margin-top: .15em; }

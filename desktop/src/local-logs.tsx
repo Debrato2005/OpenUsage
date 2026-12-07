@@ -65,7 +65,7 @@ export function LocalLogConsent({ view, busy, onSaved }: { view: LocalLogsView; 
 export function LocalLogConsentDialog(props: { view: LocalLogsView; busy: boolean; onSaved: (view: LocalLogsView) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { const current = dialog.current; if (current && !current.open) current.showModal(); }, []);
-  return <dialog ref={dialog} className="local-log-dialog" aria-labelledby="local-log-consent-heading" onCancel={event => event.preventDefault()}>
+  return <dialog ref={dialog} className="local-log-dialog noir-dialog" data-dialog-size="narrow" aria-labelledby="local-log-consent-heading" onCancel={event => event.preventDefault()}>
     <LocalLogConsent {...props} />
   </dialog>;
 }

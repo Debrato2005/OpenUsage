@@ -133,6 +133,12 @@ Settings opens as eight tiles: General, Date and time, Accounts and plans, Tools
 
 A tile opens in place. The pictures move into a rail, and the pane comes beside them. Escape, the close button, or a second click on the tile goes back to the tiles, with the focus on that tile. Every pane stays mounted, so a form keeps its content. The pane of a tile opens on its content, so Alerts and Connection need no second click. In a window of 760 pixels or less, the pane takes the full width.
 
+## Dialogs
+
+Modal dialogs (`ShareDialog`, profile removal, account sign-out, local deletion, subscription record deletion, leaderboard confirmation and preview, and local log consent) and the `DetailPanel` side drawer share square Matte Noir framing (`border-radius: 0`), full-bleed bottom-ruled header bands, hairline `1px solid var(--line)` section and definition-row dividers, and square buttons and checkboxes.
+
+Inside `ShareDialog`, `Image` (`Wrapped`, `Heatmap`, `Badge`) and `Period` (`Last 365 days`, `Last 7 days`, `Last 30 days`, `This month`) use the shared `Segmented` control rather than pill chips or `<select>`, and `ProfileRemoval` styles its `Archive History` / `Delete History` radiogroup choices as joined square segments while preserving `[role="radiogroup"]` and `[role="radio"]` keyboard navigation.
+
 ## Rejected builds
 
 Git history keeps each one.
@@ -156,4 +162,4 @@ Git history keeps each one.
 | 3 | Settings: the tiles and their panes | Built on December 1, 2026 |
 | 3a | Overview: Map matrix, Sessions, Table and typed dates | Built on December 6, 2026 |
 | 3b | Accounts page and movement of saved provider readings | Built on December 7, 2026 |
-| 4 | Dialogs: the same segmented controls and hairline sections | Planned |
+| 4 | Dialogs: the same segmented controls and hairline sections | Built on December 7, 2026 |

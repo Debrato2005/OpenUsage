@@ -20,7 +20,7 @@
 .viz-segmented { display: inline-flex; flex-wrap: wrap; min-width: 0; }
 .viz-segmented .coss-button { height: 2rem; min-height: 2rem; margin-left: -1px; padding-inline: .75rem; border: 1px solid var(--control-border); border-radius: 0; background: transparent; color: var(--muted); font-size: .8125rem; font-weight: 500; box-shadow: none; }
 .viz-segmented .coss-button:first-child { margin-left: 0; }
-.viz-segmented .coss-button:hover { background: var(--hover); color: var(--text-strong); }
+.viz-segmented .coss-button:hover:not(:disabled) { background: var(--hover); color: var(--text-strong); }
 .viz-segmented .coss-button[aria-pressed='true'] { position: relative; z-index: 1; border-color: var(--text-strong); background: var(--text-strong); color: var(--bg); }
 .viz-segmented .coss-button:focus-visible { z-index: 2; }
 .viz-segmented .coss-button i { width: .5rem; height: .5rem; border-radius: 2px; background: var(--tint); }

@@ -100,9 +100,8 @@ try {
     assert.ok(image.svg.includes(`${wanted.missingDays} days without saved usage`));
     assert.ok(!image.svg.includes('OpenUsage') && !image.svg.includes('github.com/'));
   }
-  await driver.execute('const n=document.querySelector("[data-share-period]");n.focus();return true;');
-  await key('\uE011'); await key('\uE015'); await key('\uE004');
-  await waitFor(() => driver.execute('const s=document.querySelector("[data-share-period]"), i=document.querySelector("[data-share-dialog] img");return s?.value==="7d"&&Boolean(i&&i.complete&&i.naturalWidth===1200);'), 'the selected seven-day receipt');
+  await activate('[data-share-period] button:nth-child(2)');
+  await waitFor(() => driver.execute('const s=document.querySelector("[data-share-period] button:nth-child(2)"), i=document.querySelector("[data-share-dialog] img");return s?.getAttribute("aria-pressed")==="true"&&Boolean(i&&i.complete&&i.naturalWidth===1200);'), 'the selected seven-day receipt');
   await driver.screenshot(join(output, 'share-receipt-7d.png'));
   await activate('[data-share-details] summary');
   await waitFor(() => driver.execute('return document.querySelector("[data-share-details]")?.open;'), 'the receipt details');

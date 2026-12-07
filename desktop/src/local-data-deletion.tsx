@@ -84,15 +84,21 @@ export function LocalDataDeletion({ busy, setBusy, onChanged, pending = false }:
   return <section className="backup-panel" data-local-data-deletion aria-label="Local data">
     {pending && <p role="alert">Deletion is incomplete. Some local data may remain. Finish deleting it before creating another workspace.</p>}
     <Button ref={trigger} variant="destructive-outline" disabled={busy} data-local-data-deletion-open onClick={() => { setConfirmed(false); setError(null); setOpen(true); }}>{title}</Button>
-    <dialog ref={dialog} role="alertdialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-scope ${id}-retained`} data-local-data-deletion-dialog onCancel={event => { event.preventDefault(); dismiss(); }} onClose={dismiss} style={{ position: 'fixed', inset: 0, width: 'min(32rem, calc(100vw - 2rem))', maxHeight: 'calc(100dvh - 2rem)', margin: 'auto', padding: 'var(--space-5)', border: '1px solid var(--line)', borderRadius: 'var(--radius-panel)', background: 'var(--surface)', color: 'var(--text)', font: 'inherit', overflow: 'auto', overflowWrap: 'anywhere' }}>
-      <h2 id={`${id}-title`} style={{ fontSize: 'var(--text-section)' }}>{title}</h2>
-      <form className="unlock-form" aria-label="Delete local data confirmation" aria-busy={saving} onSubmit={event => { event.preventDefault(); void remove(); }}>
-        {pending && <p>Some local data may remain from the previous deletion. Confirm again to finish removing it.</p>}
-        <p id={`${id}-scope`}>This removes OpenUsage account sessions, leaderboard credentials, saved readings, alerts, account settings and managed recovery data from this device.</p>
-        <p id={`${id}-retained`}>Display size, exported files and external backups remain. This does not delete your OpenAI records or data in other Codex installations. Public leaderboard data remains.</p>
-        <Field disabled={busy}><FieldLabel className="backup-selection"><Checkbox nativeButton render={<button type="button" />} checked={confirmed} disabled={busy} data-local-data-deletion-confirm onCheckedChange={checked => setConfirmed(checked === true)} />Delete my local OpenUsage data and account sessions.</FieldLabel></Field>
-        <div className="profile-actions"><Button ref={cancel} variant="outline" type="button" disabled={saving} onClick={dismiss}>Cancel</Button><Button variant="destructive" type="submit" disabled={busy || !confirmed} data-local-data-deletion-submit>{saving ? 'Deleting local data…' : title}</Button></div>
-        {error && <p ref={failure} className="operation-error" role="alert" tabIndex={-1} data-local-data-deletion-error>{error}</p>}
+    <dialog ref={dialog} className="noir-dialog" role="alertdialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-scope ${id}-retained`} data-local-data-deletion-dialog onCancel={event => { event.preventDefault(); dismiss(); }} onClose={dismiss}>
+      <div className="noir-dialog-head"><h2 id={`${id}-title`}>{title}</h2></div>
+      <form className="unlock-form noir-dialog-form" aria-label="Delete local data confirmation" aria-busy={saving} onSubmit={event => { event.preventDefault(); void remove(); }}>
+        <div className="noir-dialog-section">
+          {pending && <p>Some local data may remain from the previous deletion. Confirm again to finish removing it.</p>}
+          <p id={`${id}-scope`}>This removes OpenUsage account sessions, leaderboard credentials, saved readings, alerts, account settings and managed recovery data from this device.</p>
+          <p id={`${id}-retained`}>Display size, exported files and external backups remain. This does not delete your OpenAI records or data in other Codex installations. Public leaderboard data remains.</p>
+        </div>
+        <div className="noir-dialog-section">
+          <Field disabled={busy}><FieldLabel className="backup-selection"><Checkbox nativeButton render={<button type="button" />} checked={confirmed} disabled={busy} data-local-data-deletion-confirm onCheckedChange={checked => setConfirmed(checked === true)} />Delete my local OpenUsage data and account sessions.</FieldLabel></Field>
+        </div>
+        <div className="noir-dialog-foot">
+          <div className="profile-actions"><Button ref={cancel} variant="outline" type="button" disabled={saving} onClick={dismiss}>Cancel</Button><Button variant="destructive" type="submit" disabled={busy || !confirmed} data-local-data-deletion-submit>{saving ? 'Deleting local data…' : title}</Button></div>
+          {error && <p ref={failure} className="operation-error" role="alert" tabIndex={-1} data-local-data-deletion-error>{error}</p>}
+        </div>
       </form>
     </dialog>
   </section>;

@@ -1,0 +1,132 @@
+/* Matte Noir dialogs: square frames, hairline sections, and consistent button/checkbox geometry. */
+.noir-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(32rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  box-shadow: var(--elevation-panel);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.noir-dialog[data-dialog-size='compact'] { width: min(30rem, calc(100vw - 2rem)); }
+.noir-dialog[data-dialog-size='narrow'] { width: min(28rem, calc(100vw - 2rem)); }
+.noir-dialog[data-dialog-size='medium'] { width: min(44rem, calc(100vw - 2rem)); }
+.noir-dialog[data-dialog-size='wide'] { width: min(52rem, calc(100vw - 2rem)); }
+.noir-dialog::backdrop { background: rgb(0 0 0 / .48); }
+
+.noir-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0;
+  padding: .875rem 1.25rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.noir-dialog-head :is(h1, h2, h3) {
+  min-width: 0;
+  margin: 0;
+  color: var(--text-strong);
+  font-family: var(--font-display);
+  font-size: 1.1875rem;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -.025em;
+}
+.noir-dialog-head .coss-button {
+  width: 2.25rem;
+  min-width: 2.25rem;
+  height: 2.25rem;
+  min-height: 2.25rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 0;
+  color: var(--muted);
+}
+.noir-dialog-head .coss-button:hover:not(:disabled) {
+  border-color: var(--control-border);
+  background: var(--hover);
+  color: var(--text-strong);
+}
+
+.noir-dialog-form {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  max-width: none;
+  gap: 0;
+}
+.noir-dialog-form p { margin: 0; color: var(--muted); }
+.noir-dialog-form label { margin: 0; }
+.noir-dialog-section {
+  display: grid;
+  gap: .75rem;
+  min-width: 0;
+  padding: 1rem 1.25rem;
+}
+.noir-dialog-section + .noir-dialog-section { border-top: 1px solid var(--line); }
+.noir-dialog-section > p { margin: 0; color: var(--muted); font-size: var(--text-sm); line-height: 1.5; }
+.noir-dialog-section > p + p { margin-top: 0; }
+
+.noir-dialog-foot {
+  display: grid;
+  gap: .75rem;
+  min-width: 0;
+  padding: .875rem 1.25rem 1.125rem;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.noir-dialog-foot > .profile-actions,
+.noir-dialog-foot > .share-actions { margin: 0; }
+.noir-dialog-foot > .operation-error { margin: 0; }
+.noir-dialog .operation-error { margin: 0; font-size: var(--text-sm); }
+
+/* Square controls inside all Matte Noir dialogs and the detail panel. */
+:is(.noir-dialog, .detail-panel) :is(.coss-button, .primary-button, .secondary-button, .text-button) {
+  border-radius: 0;
+  box-shadow: none;
+}
+:is(.noir-dialog, .detail-panel) .coss-button::before { border-radius: 0; }
+:is(.noir-dialog, .detail-panel) :is([data-slot='input-control'], [data-slot='textarea-control'], [data-slot='checkbox'], [data-slot='checkbox-indicator'], .coss-checkbox, .coss-checkbox-indicator) { border-radius: 0; }
+:is(.noir-dialog, .detail-panel) .primary-button {
+  border: 1px solid var(--button);
+  background: var(--button);
+  color: var(--on-button);
+  font-weight: 600;
+}
+:is(.noir-dialog, .detail-panel) .primary-button:hover:not(:disabled) {
+  border-color: var(--button-hover);
+  background: var(--button-hover);
+}
+:is(.noir-dialog, .detail-panel) .secondary-button,
+:is(.noir-dialog, .detail-panel) [data-slot='button'].border-input {
+  border-color: var(--control-border);
+}
+:is(.noir-dialog, .detail-panel) .viz-segmented .coss-button[aria-pressed='true'] {
+  border-color: var(--text-strong);
+  background: var(--text-strong);
+  color: var(--bg);
+}
+@media (pointer: coarse) {
+  .noir-dialog-head .coss-button,
+  .detail-panel-heading .icon-button {
+    width: 2.75rem;
+    min-width: 2.75rem;
+    height: 2.75rem;
+    min-height: 2.75rem;
+  }
+}
+@media (max-width: 480px) {
+  .noir-dialog-head,
+  .noir-dialog-section,
+  .noir-dialog-foot { padding-inline: 1rem; }
+}

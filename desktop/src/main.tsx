@@ -29,6 +29,7 @@ import { providerFailure } from './provider-errors';
 import { SettingsBoard, SettingsPane, type SettingsPaneId, accounts as accountsTile, connection as connectionTile, data as dataTile, general as generalTile, notifications as notificationsTile, privacy as privacyTile, tools as toolsTile } from './settings/board';
 import './styles.css';
 import './workspace-layout.css';
+import './dialog.css';
 import './noir.css';
 
 type Startup = { kind: 'loading' } | { kind: 'desktop'; data: Bootstrap }

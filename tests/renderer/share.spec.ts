@@ -51,6 +51,11 @@ async function open(page: Page, svg?: string, detailOverrides?: Record<string, u
 }
 const calls = (page: Page) => page.evaluate(() => (window as unknown as FixtureWindow).shareCalls);
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'Share', exact: true });
+const period = (page: Page) => dialog(page).getByRole('group', { name: 'Period', exact: true });
+const periodNames = { year: 'Last 365 days', '7d': 'Last 7 days', '30d': 'Last 30 days', month: 'This month' } as const;
+async function choosePeriod(page: Page, range: keyof typeof periodNames) {
+  await period(page).getByRole('button', { name: periodNames[range], exact: true }).click();
+}
 
 test('Share previews each image, removes the branding on request, and saves SVG and PNG only on an explicit action', async ({ page }) => {
   await open(page);
@@ -98,7 +103,7 @@ test('the README badge is SVG only and saves with its own name', async ({ page }
 test('Wrapped selects period receipts, shows exact details, and saves the selected range only on request', async ({ page }) => {
   await open(page);
   await page.locator('#workspace-tools [data-share-open]').click();
-  await dialog(page).getByRole('combobox', { name: 'Period', exact: true }).selectOption('7d');
+  await choosePeriod(page, '7d');
   await expect(dialog(page).getByRole('img')).toBeVisible();
   await dialog(page).getByText('Details', { exact: true }).click();
   const details = dialog(page).locator('[data-share-details]');
@@ -113,14 +118,14 @@ test('Wrapped selects period receipts, shows exact details, and saves the select
   await dialog(page).getByRole('button', { name: 'Save SVG', exact: true }).click();
   await expect(dialog(page).getByRole('status')).toContainText('Saved openusage-wrapped-');
   expect((await calls(page)).filter(c => c.command === 'save_share_image')).toEqual([{ command: 'save_share_image', args: { kind: 'wrapped', branding: true, format: 'svg', png: null, range: '7d' } }]);
-  for (const [range, start] of [['30d', '2026-10-10'], ['month', '2026-11-01']]) {
-    await dialog(page).getByRole('combobox', { name: 'Period', exact: true }).selectOption(range!);
+  for (const [range, start] of [['30d', '2026-10-10'], ['month', '2026-11-01']] as const) {
+    await choosePeriod(page, range);
     await expect(details).toContainText(`${start} to 2026-11-08`);
     expect((await calls(page)).filter(c => c.command === 'load_share_image').at(-1)?.args).toEqual({ kind: 'wrapped', branding: true, range });
   }
   expect((await new AxeBuilder({ page }).include('[data-share-dialog]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
   await dialog(page).getByRole('button', { name: 'Heatmap', exact: true }).click();
-  await expect(dialog(page).getByRole('combobox')).toHaveCount(0);
+  await expect(period(page)).toHaveCount(0);
   await expect(details).toHaveCount(0);
   expect((await calls(page)).filter(c => c.command === 'load_share_image').at(-1)?.args).toEqual({ kind: 'heatmap', branding: true });
 });
@@ -131,7 +136,7 @@ for (const missing of [true, false]) {
       ? { totalTokens: null, estimatedValueUsdMicros: null, estimatedValueDisplay: null, activeDays: null, savedDays: 0, missingDays: 7, logsGone: false }
       : { totalTokens: '0', estimatedValueUsdMicros: '0', estimatedValueDisplay: '$0.00', estimateComplete: true, activeDays: 0, savedDays: 1, missingDays: 6, logsGone: false });
     await page.locator('#workspace-tools [data-share-open]').click();
-    await dialog(page).getByRole('combobox', { name: 'Period', exact: true }).selectOption('7d');
+    await choosePeriod(page, '7d');
     await dialog(page).getByText('Details', { exact: true }).click();
     const details = dialog(page).locator('[data-share-details]');
     await expect(details).toContainText(missing ? '0 saved days · 7 days without saved usage' : '1 saved day · 6 days without saved usage');
@@ -153,9 +158,23 @@ test('period receipt controls and details fit a narrow window', async ({ page })
   await page.setViewportSize({ width: 375, height: 812 });
   await open(page);
   await page.locator('#workspace-tools [data-share-open]').click();
-  await dialog(page).getByRole('combobox', { name: 'Period', exact: true }).selectOption('month');
+  await choosePeriod(page, 'month');
   await dialog(page).getByText('Details', { exact: true }).click();
   await expect(dialog(page).locator('[data-share-details]')).toContainText('Stored scanner estimates at public API prices');
   expect(await dialog(page).evaluate(node => node.scrollWidth <= node.clientWidth && node.getBoundingClientRect().right <= innerWidth)).toBe(true);
   expect((await new AxeBuilder({ page }).include('[data-share-dialog]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
+});
+
+for (const theme of ['light', 'dark'] as const) test(`Share and DetailPanel keep square Matte Noir geometry and contrast in ${theme}`, async ({ page }) => {
+  await open(page);
+  await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
+  await page.locator('#workspace-tools [data-share-open]').click();
+  await expect(dialog(page).getByRole('img', { name: 'Synthetic wrapped image', exact: true })).toBeVisible();
+  const frameRadius = await dialog(page).evaluate(node => getComputedStyle(node).borderRadius);
+  expect(frameRadius).toBe('0px');
+  const segmentedRadii = await dialog(page).locator('.viz-segmented button').evaluateAll(nodes => nodes.map(node => getComputedStyle(node).borderRadius));
+  expect(segmentedRadii.every(r => r === '0px')).toBe(true);
+  expect((await new AxeBuilder({ page }).include('[data-share-dialog]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toHaveCount(0);
 });

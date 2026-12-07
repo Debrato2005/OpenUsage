@@ -3,6 +3,7 @@ import { Button } from './components/ui/button';
 import { Checkbox } from './components/ui/checkbox';
 import { invoke, type ShareComponent, type ShareDetails, type ShareImage, type ShareKind, type ShareRange, type ShareReceipt } from './contracts';
 import { CloseIcon, ShareIcon } from './icons';
+import { Segmented } from './viz';
 import './share.css';
 
 // Draws the Rust-made SVG at twice its size. Rust checks the PNG before it saves it.
@@ -74,25 +75,29 @@ function ShareDialog({ onClose, scope }: { onClose: () => void; scope: string })
       setError(format === 'png' ? 'OpenUsage could not save the PNG. Try the SVG.' : 'OpenUsage could not save the image. Try again.');
     } finally { setBusy(false); }
   }
-  return <dialog ref={dialog} className="share-dialog" aria-labelledby="share-heading" onClose={onClose} data-share-dialog>
-    <div className="share-head"><h2 id="share-heading">Share</h2><Button variant="ghost" size="icon" aria-label="Close" onClick={() => dialog.current?.close()}><CloseIcon /></Button></div>
-    <div className="overview-chips" role="group" aria-label="Image">
-      <Button variant="ghost" disabled={busy} aria-pressed={kind === 'wrapped'} onClick={() => setKind('wrapped')}>Wrapped</Button>
-      <Button variant="ghost" disabled={busy} aria-pressed={kind === 'heatmap'} onClick={() => setKind('heatmap')}>Heatmap</Button>
-      <Button variant="ghost" disabled={busy} aria-pressed={kind === 'badge'} onClick={() => setKind('badge')}>Badge</Button>
+  return <dialog ref={dialog} className="share-dialog noir-dialog" data-dialog-size="medium" aria-labelledby="share-heading" onClose={onClose} data-share-dialog>
+    <div className="noir-dialog-head share-head"><h2 id="share-heading">Share</h2><Button variant="ghost" size="icon" aria-label="Close" onClick={() => dialog.current?.close()}><CloseIcon /></Button></div>
+    <div className="noir-dialog-section share-controls">
+      <div className="share-control-row">
+        <span className="share-control-label" aria-hidden="true">Image</span>
+        <Segmented label="Image" value={kind} disabled={busy} options={[['wrapped', 'Wrapped'], ['heatmap', 'Heatmap'], ['badge', 'Badge']]} onChange={setKind} />
+      </div>
+      {kind === 'wrapped' && <div className="share-control-row">
+        <span className="share-control-label" aria-hidden="true">Period</span>
+        <Segmented label="Period" value={range} disabled={busy} data-share-period="" options={[['year', 'Last 365 days'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['month', 'This month']]} onChange={setRange} />
+      </div>}
     </div>
-    {kind === 'wrapped' && <label className="share-period">Period<select data-share-period value={range} disabled={busy} onChange={event => setRange(event.target.value as ShareRange)}>
-      <option value="year">Last 365 days</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="month">This month</option>
-    </select></label>}
-    <figure className="share-preview" data-share-preview={kind} data-badge={kind === 'badge' || undefined}>{url && image ? <img src={url} alt={image.summary} width={image.width} height={image.height} /> : !error && <p className="overview-dim" role="status">Loading…</p>}</figure>
+    <figure className="noir-dialog-section share-preview" data-share-preview={kind} data-badge={kind === 'badge' || undefined}>{url && image ? <img src={url} alt={image.summary} width={image.width} height={image.height} /> : !error && <p className="overview-dim" role="status">Loading…</p>}</figure>
     {image?.details && <ReceiptDetails details={image.details} />}
-    <label className="share-branding"><Checkbox nativeButton render={<button type="button" />} id="share-branding" checked={branding} disabled={busy} onCheckedChange={checked => setBranding(checked === true)} />Show the OpenUsage name and address</label>
-    <div className="share-actions">
-      {kind !== 'badge' && <Button className="primary-button" disabled={busy || !image} onClick={() => { void save('png'); }}>Save PNG</Button>}
-      <Button variant={kind === 'badge' ? 'default' : 'outline'} className={kind === 'badge' ? 'primary-button' : undefined} disabled={busy || !image} onClick={() => { void save('svg'); }}>Save SVG</Button>
+    <div className="noir-dialog-foot share-foot">
+      <label className="share-branding"><Checkbox nativeButton render={<button type="button" />} id="share-branding" checked={branding} disabled={busy} onCheckedChange={checked => setBranding(checked === true)} />Show the OpenUsage name and address</label>
+      <div className="share-actions">
+        {kind !== 'badge' && <Button className="primary-button" disabled={busy || !image} onClick={() => { void save('png'); }}>Save PNG</Button>}
+        <Button variant={kind === 'badge' ? 'default' : 'outline'} className={kind === 'badge' ? 'primary-button' : undefined} disabled={busy || !image} onClick={() => { void save('svg'); }}>Save SVG</Button>
+      </div>
+      {receipt && <p className="share-receipt" role="status">Saved {receipt.fileName} in {receipt.directory}</p>}
+      {error && <p className="operation-error" role="alert">{error}</p>}
     </div>
-    {receipt && <p className="share-receipt" role="status">Saved {receipt.fileName} in {receipt.directory}</p>}
-    {error && <p className="operation-error" role="alert">{error}</p>}
   </dialog>;
 }
 

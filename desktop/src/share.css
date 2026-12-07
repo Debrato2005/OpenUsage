@@ -1,20 +1,94 @@
-.share-dialog { width: min(44rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); margin: auto; padding: 1.25rem; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--surface); color: var(--text); overflow: auto; }
-.share-dialog::backdrop { background: rgb(0 0 0 / .4); }
-.share-dialog > * + * { margin-top: 1rem; }
-.share-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-.share-head h2 { margin: 0; font-family: var(--font-display); font-size: 1.375rem; font-weight: 600; }
-.share-preview { display: grid; place-items: center; min-height: 8rem; margin: 0; }
-.share-preview img { display: block; width: 100%; height: auto; border-radius: 1rem; }
-.share-branding { display: flex; align-items: center; gap: .75rem; min-height: 44px; color: var(--text-strong); font-size: var(--text-sm); cursor: pointer; }
+.share-controls { gap: .625rem; }
+.share-control-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+  min-width: 0;
+}
+.share-control-label {
+  color: var(--muted);
+  font-size: .75rem;
+  font-weight: 500;
+}
+.share-control-row .viz-segmented { max-width: 100%; }
+.share-control-row .viz-segmented .coss-button { white-space: nowrap; }
+
+.share-preview {
+  display: grid;
+  place-items: center;
+  min-height: 8rem;
+  margin: 0;
+  background: var(--bg);
+}
+.share-preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 0;
+}
+.share-preview[data-badge] img {
+  width: auto;
+  max-width: 100%;
+  height: 2.5rem;
+  border: 0;
+}
+
+.share-details {
+  padding: 0 1.25rem;
+  border-top: 1px solid var(--line);
+  color: var(--text-strong);
+  font-size: var(--text-sm);
+}
+.share-details summary {
+  min-height: 44px;
+  padding-block: .75rem;
+  display: list-item;
+  cursor: pointer;
+  font-weight: 600;
+}
+.share-details[open] { padding-bottom: 1rem; }
+.share-details dl {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1fr) minmax(0, 2fr);
+  gap: 0;
+  margin: 0;
+  border-top: 1px solid var(--line);
+  font-size: .8125rem;
+  line-height: 1.45;
+}
+.share-details dt {
+  padding: .5rem 1rem .5rem 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+}
+.share-details dd {
+  margin: 0;
+  padding: .5rem 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.share-branding {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  min-height: 44px;
+  color: var(--text-strong);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
 .share-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .share-actions .primary-button { margin: 0; }
 .share-receipt { margin: 0; color: var(--muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
-.share-preview[data-badge] img { width: auto; max-width: 100%; height: 2.5rem; border-radius: 0; }
-.share-period { display: flex; align-items: center; gap: .75rem; color: var(--text-strong); font-size: var(--text-sm); }
-.share-period select { min-height: 44px; max-width: 100%; padding: .5rem .75rem; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); color: var(--text); font: inherit; }
-.share-details { color: var(--text-strong); font-size: var(--text-sm); }
-.share-details summary { min-height: 44px; padding-block: .75rem; display: list-item; cursor: pointer; font-weight: 600; }
-.share-details dl { display: grid; grid-template-columns: minmax(8rem, 1fr) minmax(0, 2fr); gap: .5rem 1rem; margin: .5rem 0 0; }
-.share-details dt { color: var(--muted); }
-.share-details dd { margin: 0; overflow-wrap: anywhere; }
-@media (max-width: 480px) { .share-details dl { grid-template-columns: 1fr; gap: .25rem; } .share-details dd + dt { margin-top: .5rem; } }
+
+@media (max-width: 480px) {
+  .share-control-row { justify-content: flex-start; }
+  .share-control-row .viz-segmented { row-gap: .25rem; }
+  .share-details { padding-inline: 1rem; }
+  .share-details dl { grid-template-columns: 1fr; }
+  .share-details dt { padding: .5rem 0 .125rem; border-bottom: 0; }
+  .share-details dd { padding: 0 0 .5rem; }
+}

@@ -202,10 +202,15 @@ function AccountSubscriptions({ profile, busy, setBusy }: Pick<Props, 'busy' | '
       <div className="profile-actions"><Button type="submit" disabled={disabled} data-subscription-save>{saving ? 'Saving…' : 'Save record'}</Button><Button type="button" variant="outline" disabled={disabled} data-subscription-cancel onClick={() => { setDraft(null); setEditing(null); setError(null); add.current?.focus(); }}>Cancel</Button></div>
     </form>}
     {!deleting && (error || notice) && <p ref={result} role={error ? 'alert' : 'status'} className={error ? 'operation-error' : undefined} tabIndex={-1} data-subscriptions-result>{error ?? notice}</p>}
-    <dialog ref={dialog} role="alertdialog" aria-modal="true" aria-labelledby={`${id}-delete-title`} aria-describedby={`${id}-delete-scope`} data-subscription-delete-dialog onCancel={event => { event.preventDefault(); event.stopPropagation(); dismissDelete(); }} onClose={event => { event.stopPropagation(); dismissDelete(); }} style={{ position: 'fixed', inset: 0, width: 'min(30rem, calc(100vw - 2rem))', maxHeight: 'calc(100dvh - 2rem)', margin: 'auto', padding: 'var(--space-5)', border: '1px solid var(--line)', borderRadius: 'var(--radius-panel)', background: 'var(--surface)', color: 'var(--text)', font: 'inherit', overflow: 'auto', overflowWrap: 'anywhere' }}>
-      <h2 id={`${id}-delete-title`}>Delete {deleting?.plan}?</h2><p id={`${id}-delete-scope`}>Delete this local record permanently. This does not cancel a provider subscription.</p>
-      <div className="profile-actions"><Button ref={cancelDelete} variant="outline" disabled={saving} data-subscription-delete-cancel onClick={dismissDelete}>Cancel</Button><Button variant="destructive" disabled={disabled || !deleting} data-subscription-delete-confirm onClick={() => { if (deleting) void change(() => invoke('delete_subscription', { profileId: profile.id, subscriptionId: deleting.id, expectedRevision: deleting.revision, confirmed: true }), 'Subscription record deleted.'); }}>{saving ? 'Deleting…' : 'Delete record'}</Button></div>
-      {deleting && error && <p ref={result} className="operation-error" role="alert" tabIndex={-1} data-subscriptions-result>{error}</p>}
+    <dialog ref={dialog} className="noir-dialog" data-dialog-size="compact" role="alertdialog" aria-modal="true" aria-labelledby={`${id}-delete-title`} aria-describedby={`${id}-delete-scope`} data-subscription-delete-dialog onCancel={event => { event.preventDefault(); event.stopPropagation(); dismissDelete(); }} onClose={event => { event.stopPropagation(); dismissDelete(); }}>
+      <div className="noir-dialog-head"><h2 id={`${id}-delete-title`}>Delete {deleting?.plan}?</h2></div>
+      <div className="noir-dialog-section">
+        <p id={`${id}-delete-scope`}>Delete this local record permanently. This does not cancel a provider subscription.</p>
+      </div>
+      <div className="noir-dialog-foot">
+        <div className="profile-actions"><Button ref={cancelDelete} variant="outline" disabled={saving} data-subscription-delete-cancel onClick={dismissDelete}>Cancel</Button><Button variant="destructive" disabled={disabled || !deleting} data-subscription-delete-confirm onClick={() => { if (deleting) void change(() => invoke('delete_subscription', { profileId: profile.id, subscriptionId: deleting.id, expectedRevision: deleting.revision, confirmed: true }), 'Subscription record deleted.'); }}>{saving ? 'Deleting…' : 'Delete record'}</Button></div>
+        {deleting && error && <p ref={result} className="operation-error" role="alert" tabIndex={-1} data-subscriptions-result>{error}</p>}
+      </div>
     </dialog>
   </div>;
 }
