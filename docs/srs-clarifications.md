@@ -40,6 +40,20 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-032 | No app password and no first-launch screen | Owner decision. Adopted in baseline 3.2. OQ-5 covers OU-SRC-008 |
 | SC-033 | Website workspace in the first release | Owner decisions. Adopted in baseline 3.2. Architecture decision and implementation open |
 | SC-034 | Private sync architecture | Implementation follows the later owner-approved design |
+| SC-035 | Public leaderboard before joining | Owner decision. OU-BOARD-001 needs the owner's amendment |
+| SC-036 | All scanner tools on before AT-65 | Owner decision. OU-LOG-009 needs the owner's amendment |
+
+## SC-036: all scanner tools on before AT-65
+
+Recorded December 11, 2026. The owner asked for Gemini CLI, OpenCode, and the other tools that tokenmaxxing covers. Offered three choices, the owner chose to turn on all eighteen catalog tools everywhere, with no Preview mark, including leaderboard uploads.
+
+Before this decision, the catalog enabled only Claude Code and Codex, because the other sixteen tools had not passed AT-65. Known gaps stay true: the pinned scanner counts a copied Amp thread twice ([SC-023](#sc-023-copied-amp-usage-in-the-pinned-scanner)), and Kilo and Pi fail copy and branch cases. Usage that the scanner reports without a date stays outside dated views ([SC-022](#sc-022-incomplete-metrics-from-the-other-local-tools)). Missing metrics stay unavailable. Qualification under L-1f11 continues, and a fix changes counts without a mark. OU-LOG-009 and the L-1f11 gate "Enable only qualified tools" need the owner's amendment.
+
+## SC-035: public leaderboard before joining
+
+Recorded December 11, 2026. The owner tested Rank and said that the page "was supposed to be leaderboard". They pointed to the approved December 1 prototype, which shows the public board and the user's would-be place before joining.
+
+OU-BOARD-001 says that the app does not contact the service before the user joins. The owner's decision reads it as follows: before joining, the app can read the public standings only when the user opens Rank or changes its period or metric. The read sends no credential and no usage. The app never reads at launch or in the background, and it uploads nothing before Join. The app compares local totals with the public rows on the device. The normative SRS text is unchanged until the owner amends OU-BOARD-001.
 
 ## SC-034: private sync architecture
 
