@@ -235,7 +235,7 @@ try {
   const writesBeforeRank = mutations();
   await driver.navigate('rank');
   await waitFor(() => driver.execute('return document.querySelector("[data-own-rank-value]")?.textContent==="#105";'), 'native own rank beyond 100');
-  await driver.click('[data-rank-stat=rank] button');
+  await driver.click('[data-rank-row="105"] button');
   await waitFor(() => driver.execute('return document.querySelector("[data-detail-panel][open]")?.textContent.includes("9,007,199,254,740,991");'), 'exact own rank details');
   await driver.closeDetail();
   assert.deepEqual(await driver.execute('return [...document.querySelectorAll("[data-rank-row]")].map(node=>[node.dataset.rankRow,node.hasAttribute("data-you")]);'), [['1', false], ['2', false], ['105', true]]);

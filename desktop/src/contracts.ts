@@ -75,8 +75,10 @@ export interface LeaderboardRank {
   title: 'Self-reported';
   period: LeaderboardPeriod;
   metric: LeaderboardMetric;
-  snapshotAt: string;
-  totalParticipants: string;
+  /** Null for the public standings, which carry no snapshot time. */
+  snapshotAt: string | null;
+  /** Null for the public standings, which carry no participant count. */
+  totalParticipants: string | null;
   entry: LeaderboardRow | null;
   /** The public top 100 when the page asked for it. Null means that the service gave no valid one. */
   board: LeaderboardRow[] | null;
@@ -833,12 +835,14 @@ function isLeaderboardRank(value: unknown): value is LeaderboardRank {
   const count = (n: unknown): n is string => isWideCount(n) && BigInt(n) <= 9007199254740991n;
   if (!exactKeys(value, ['title', 'period', 'metric', 'snapshotAt', 'totalParticipants', 'entry', 'board'])
     || value.title !== 'Self-reported' || !['7d', '30d', 'all'].includes(value.period as string)
-    || !['tokens', 'value'].includes(value.metric as string) || !isUtcTimestamp(value.snapshotAt)
-    || !count(value.totalParticipants)) return false;
+    || !['tokens', 'value'].includes(value.metric as string)) return false;
+  // The public standings have neither a snapshot time nor a count, and they have no own entry.
+  const open = value.snapshotAt === null && value.totalParticipants === null;
+  if (open ? value.entry !== null || value.board === null : !isUtcTimestamp(value.snapshotAt) || !count(value.totalParticipants)) return false;
   const row = (row: unknown): row is LeaderboardRow => exactKeys(row, ['rank', 'login', 'totalTokens', 'estimatedValueMicros'])
     && count(row.rank) && BigInt(row.rank) > 0n && isGithubLogin(row.login) && count(row.totalTokens)
     && (row.estimatedValueMicros === null || count(row.estimatedValueMicros));
-  return (value.entry === null || row(value.entry) && BigInt(value.entry.rank) <= BigInt(value.totalParticipants))
+  return (value.entry === null || row(value.entry) && BigInt(value.entry.rank) <= BigInt(value.totalParticipants as string))
     && (value.board === null || Array.isArray(value.board) && value.board.length <= 100 && value.board.every((entry, index) => row(entry) && entry.rank === String(index + 1)));
 }
 function isLeaderboardView(value: unknown): value is LeaderboardView {

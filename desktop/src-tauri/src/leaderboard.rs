@@ -3,7 +3,7 @@ use crate::{WorkspaceService, arguments, workspace::Workspace};
 use openusage_board::{
     ApprovedSyncBody, BoardClient, ClientContext, DepartureError, DepartureSession, DeviceFlow,
     EnrollmentSession, EnrollmentStatus, LocalCredentialState, Metric, Period, PollOutcome,
-    SessionError,
+    SessionError, Standings,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -172,8 +172,10 @@ pub(crate) struct RankView {
     title: String,
     period: Period,
     metric: Metric,
-    snapshot_at: String,
-    total_participants: String,
+    /// None for the public standings, which carry no snapshot time.
+    snapshot_at: Option<String>,
+    /// None for the public standings, which carry no participant count.
+    total_participants: Option<String>,
     entry: Option<RankEntryView>,
     /// The public top 100, on request. None means that the service did not give a valid one.
     board: Option<Vec<RankEntryView>>,
@@ -872,7 +874,20 @@ fn read_rank(
     let session = context.open_session().map_err(session_issue)?;
     ready(workspace)?;
     update_status(shared, &session);
-    let enrollment = session.enrollment().map_err(session_issue)?;
+    let enrollment = match session.enrollment() {
+        Ok(enrollment) => enrollment,
+        // A user who has not joined reads the public standings. The request has no token.
+        Err(SessionError::NotJoined) if args.board => {
+            stopped()?;
+            let standings = context
+                .client()
+                .standings(args.period, args.metric)
+                .map_err(remote_issue)?;
+            stopped()?;
+            return Ok(public_view(standings));
+        }
+        Err(error) => return Err(session_issue(error)),
+    };
     stopped()?;
     let rank = context
         .client()
@@ -894,11 +909,29 @@ fn read_rank(
         title: rank.title,
         period: rank.period,
         metric: rank.metric,
-        snapshot_at: snapshot.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string(),
-        total_participants: rank.total_participants.to_string(),
+        snapshot_at: Some(snapshot.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()),
+        total_participants: Some(rank.total_participants.to_string()),
         entry: rank.entry.map(RankEntryView::from),
         board: board.map(|b| b.entries.into_iter().map(RankEntryView::from).collect()),
     })
+}
+/// The public board with no own entry. Missing numbers stay missing.
+fn public_view(standings: Standings) -> RankView {
+    RankView {
+        title: standings.title,
+        period: standings.period,
+        metric: standings.metric,
+        snapshot_at: None,
+        total_participants: None,
+        entry: None,
+        board: Some(
+            standings
+                .entries
+                .into_iter()
+                .map(RankEntryView::from)
+                .collect(),
+        ),
+    }
 }
 fn run_action(
     workspace: &Arc<Mutex<Option<Workspace>>>,
@@ -1325,5 +1358,38 @@ mod tests {
                 })
             ));
         }
+    }
+
+    #[test]
+    fn public_view_carries_the_board_and_no_invented_numbers() {
+        let standings = Standings {
+            title: "Top".into(),
+            period: Period::ThirtyDays,
+            metric: Metric::Tokens,
+            entries: vec![openusage_board::RankEntry {
+                rank: 1,
+                login: "alpha".into(),
+                total_tokens: 9,
+                estimated_value_micros: None,
+            }],
+        };
+        let value = serde_json::to_value(public_view(standings)).unwrap();
+        assert!(value["entry"].is_null());
+        assert!(value["snapshotAt"].is_null());
+        assert!(value["totalParticipants"].is_null());
+        assert_eq!(value["board"][0]["login"], "alpha");
+        assert_eq!(value["board"][0]["totalTokens"], "9");
+        assert!(value["board"][0]["estimatedValueMicros"].is_null());
+    }
+
+    #[test]
+    fn rank_read_needs_an_unlocked_workspace_before_any_request() {
+        let worker = Worker::start(Arc::new(Mutex::new(None)));
+        let args = RankArgs {
+            period: Period::SevenDays,
+            metric: Metric::Tokens,
+            board: true,
+        };
+        assert!(matches!(worker.rank(args), Err(Issue::WorkspaceLocked)));
     }
 }
