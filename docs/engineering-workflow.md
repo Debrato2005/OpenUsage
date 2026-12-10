@@ -50,7 +50,7 @@ The preview CLI job uses Rust 1.99.1 on hosted Windows x64 and on both Mac
 architectures. It stages the preview sidecars and checks the scanner with
 synthetic logs. It also checks the Rust host tuple.
 It builds with `Cargo.lock` and runs the two public CLI process tests with
-private temporary homes. The Windows job checks native Perl and the modules
+private temporary homes. On Windows it also runs the compiled process-ownership fixture with `cargo test --locked -p openusage-codex --test windows_process`. The fixture exercises only its own processes. The Windows job checks native Perl and the modules
 needed to build vendored OpenSSL.
 The job then checks the desktop Rust target in Tauri development mode. That
 compile check uses a loopback development URL and needs no frontend assets.

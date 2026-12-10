@@ -13,7 +13,7 @@ function git(args) {
 }
 
 function checkPaths(paths) {
-  const privatePaths = /(^|\/)(?:\.recovery|\.tools|\.codex|CODEX_HOME|node_modules|target|dist|coverage|\.npm-cache|\.vite|\.pnpm-store|test-results|playwright-report)(?:\/|$)|(^|\/)(?:auth\.json(?:\..*)?|credentials\.json(?:\..*)?|database-key\.v1|\.env(?:\..*)?|\.DS_Store|Thumbs\.db|Desktop\.ini)$|\.(?:db|db3|sqlite|sqlite3)(?:-(?:wal|shm|journal))?$|\.(?:key|pem|p12|pfx|oubackup|exe|dll|so|dylib|rlib|rmeta|o|a|log)$|:Zone\.Identifier$|^docs\/evidence\//i;
+  const privatePaths = /(^|\/)(?:\.recovery|\.tools|\.codex|CODEX_HOME|node_modules|target|dist|coverage|\.npm-cache|\.vite|\.pnpm-store|test-results|playwright-report)(?:\/|$)|(^|\/)(?:auth\.json(?:\..*)?|credentials\.json(?:\..*)?|database-key(?:\.file)?\.v1|\.env(?:\..*)?|\.DS_Store|Thumbs\.db|Desktop\.ini)$|\.(?:db|db3|sqlite|sqlite3)(?:-(?:wal|shm|journal))?$|\.(?:key|pem|p12|pfx|oubackup|exe|dll|so|dylib|rlib|rmeta|o|a|log)$|:Zone\.Identifier$|^docs\/evidence\//i;
   for (const path of paths) {
     if (privatePaths.test(path)) refuse(`Private or generated file is included: ${JSON.stringify(path)}. Keep it outside Git.`);
   }

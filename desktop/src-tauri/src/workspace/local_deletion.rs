@@ -3,6 +3,8 @@ use super::*;
 use serde::{Deserialize, Serialize};
 #[cfg(unix)]
 use sha2::{Digest, Sha256};
+#[cfg(unix)]
+use std::io::Read;
 
 const MARKER: &str = ".local-deletion.v1";
 #[cfg(unix)]

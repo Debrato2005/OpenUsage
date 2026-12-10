@@ -98,7 +98,7 @@ fn export_snapshot(
     // Catalog equality above proves these names and declared types came from our
     // trusted migrations. Keep quoting and type checks as a local boundary too.
     let mut tables = connection
-        .prepare("SELECT name FROM main.sqlite_schema WHERE type='table' ORDER BY name")
+        .prepare("SELECT name FROM main.sqlite_schema WHERE type='table' AND name!='private_sync_state' ORDER BY name")
         .map_err(read_error)?;
     let names = tables
         .query_map([], |row| row.get::<_, String>(0))

@@ -9,7 +9,7 @@ migration, adapter support, or acceptance result.
 
 | Boundary | Canonical definition | Current version or result |
 |---|---|---|
-| Encrypted application records | [Storage migrations](../crates/openusage-storage/src/lib.rs) and `schema.sql` through `schema_v14.sql` beside it | Database schema 14, SQLCipher with WAL |
+| Encrypted application records | [Storage migrations](../crates/openusage-storage/src/lib.rs) and `schema.sql` through `schema_v15.sql` beside it | Database schema 15, SQLCipher with WAL |
 | Rust to renderer | [Commands, result types, and validators](../desktop/src/contracts.ts) | Typed commands and results. No single version covers every command |
 | CLI JSON | [CLI output contract](../crates/openusage-cli/README.md#output) | `schemaVersion: 2` |
 | Shared leaderboard upload | [Shared projection](#shared-leaderboard-upload) and [CLI preview contract](../crates/openusage-cli/README.md#offline-leaderboard-preview) | Exact prospective `/v1/sync` body. It is not wrapped in CLI schema 2 |
@@ -268,7 +268,7 @@ payments, exchange-rate conversions, or proof of a subscription cancellation.
 
 ## Record catalog
 
-The following groups cover all 44 tables in schema 14. The migrations own columns,
+The following groups cover the 45 tables in schema 15. The migrations own columns,
 constraints, indexes, and foreign keys. Table membership does not imply shared
 identity or permission to combine metrics.
 
@@ -279,6 +279,7 @@ identity or permission to combine metrics.
 | Reading evidence | `reading_evidence`, `reading_evidence_legacy` |
 | Local usage | `log_sources`, `local_usage_days`, `local_usage_differences`, `local_usage_sessions`, `local_usage_hours`, `local_usage_scopes`, `local_usage_scans`, `local_usage_scan_roots`, `local_usage_records`, `local_usage_record_models`, `local_usage_scan_differences` |
 | Subscription terms | `subscriptions` |
+| Desktop private sync | `private_sync_state`. This table holds native-only state and has no rows in backups or checkpoints |
 | Alerts and delivery | `alert_events`, `notification_event_ids`, `reset_alert_preferences`, `reset_alert_overrides`, `reset_notification_outbox`, `reset_notification_receipts`, `threshold_alert_preferences`, `threshold_alert_overrides`, `threshold_alert_events`, `operational_alert_preferences`, `operational_alert_overrides`, `operational_alert_events`, `operational_alert_outcomes`, `operational_alert_state` |
 
 Current projections and historical snapshots have different purposes. Alert
@@ -382,6 +383,12 @@ The binary envelope uses these fields in order. Integers use unsigned big-endian
 The desktop encrypts with its 256-bit key for the current epoch. The additional authenticated data is the first 22 header bytes followed by the 16 network-order bytes of the desktop UUID. The next 12 bytes are the random nonce. Give the ciphertext and tag together to Web Crypto. [Rust envelope](../crates/openusage-storage/src/private_sync.rs) · [Shared test vector](../website/private-sync/test/fixtures/snapshot-v1.json)
 
 Before encryption, the writer places the gzip member length in four bytes, appends the member, and pads with zeros to a multiple of 4 KiB. The packet cap is 1 MiB. The writer caps decoded JSON at 4 MiB. The browser must verify the tag before it reads the length or decompresses. It must enforce the same decoded size cap. The queue must reuse the sealed bytes on retry. [Snapshot store](../website/private-sync/README.md) · [Architecture clarification](srs-clarifications.md#sc-034-private-sync-architecture)
+
+### Desktop private sync state
+
+The encrypted workspace saves the service origin, desktop credential, current key epoch, and snapshot key. It saves one authenticated pending packet with its revision and retry time. Reopening the workspace authenticates the packet before the client can send it. A receipt clears only the matching pending revision and records the service receive time. Key rotation and a pause discard the pending packet and keep the revision counter.
+
+JSON exports omit this table. Backups and checkpoints keep its schema with no rows. Restore pauses private sync, clears the pending packet, and keeps this desktop's credential for explicit management. It refuses an imported image that contains sync enrollment data. [Storage implementation](../crates/openusage-storage/src/private_sync/stored.rs)
 
 ## Planned contract fields and acceptance
 

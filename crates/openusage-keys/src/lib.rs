@@ -6,6 +6,9 @@ use zeroize::Zeroizing;
 
 pub type DatabaseKey = Zeroizing<[u8; 32]>;
 
+mod file_key;
+pub use file_key::{KEY_FILE, load_file_key};
+
 mod board;
 pub use board::{BoardCredential, BoardVault};
 mod board_guard;

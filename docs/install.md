@@ -45,6 +45,10 @@ The package installs the desktop app. The `openusage` command comes with the npm
 
 See [Build from source](../CONTRIBUTING.md#build-from-source).
 
+## First launch
+
+The desktop creates a workspace and scans detected Claude Code and Codex logs. To turn off a tool, open **Settings → Tools**. Provider accounts and the public leaderboard have separate sign-in steps.
+
 ## Upgrade
 
 1. In the app, make a backup: **Settings → Backups and exports → Create a backup**.
@@ -57,6 +61,8 @@ See [Build from source](../CONTRIBUTING.md#build-from-source).
    For the Debian package, install the new `.deb` with `sudo apt install`.
 
 3. Start the app. It opens your existing workspace and updates its database.
+
+An unreleased development workspace that used an app password cannot open in this build. Preserve the original folder and any encrypted backups. [Owner decision SC-032](srs-clarifications.md#sc-032-no-app-password-and-no-first-launch-screen)
 
 An older version does not open a database that a newer version updated. It shows "This database requires a newer version of OpenUsage." To go back, restore the backup with the older version.
 
@@ -100,7 +106,7 @@ The [keys contract](../crates/openusage-keys/README.md#credential-coordination) 
 
 On Linux and macOS, open **Settings → Privacy and data**, then select **Delete all local data**. This deletes the workspace, its database key and the provider account sessions that OpenUsage keeps. It keeps the display size, the files that you exported or shared, and your backups.
 
-On Linux this also removes the local leaderboard credential. Public leaderboard data remains. Linux local deletion needs an available, unlocked system credential store, including password-protected workspaces. Restore store access, then confirm deletion again. The private user runtime directory must also be available. The [erasure contract](../crates/openusage-keys/README.md#complete-local-credential-erasure) owns these checks.
+On Linux this also removes the local leaderboard credential. Public leaderboard data remains. Linux local deletion needs an available, unlocked system credential store, including workspaces that keep their database key in a file. Restore store access, then confirm deletion again. The private user runtime directory must also be available. The [erasure contract](../crates/openusage-keys/README.md#complete-local-credential-erasure) owns these checks.
 
 Windows does not have this action yet.
 
@@ -116,7 +122,7 @@ Close the app first. Then delete these folders:
 
 On Linux, a run on November 8, 2026 confirmed these folders. The macOS and Windows rows come from the code, and no real machine has confirmed them.
 
-Then delete the database key from the OS credential store, if OpenUsage keeps it there. It has the service `app.openusage.desktop` and the account `primary-database-key-v1`. A workspace with a password keeps its key in the workspace folder instead.
+Then delete the database key from the OS credential store, if OpenUsage keeps it there. It has the service `app.openusage.desktop` and the account `primary-database-key-v1`. If the app created a key file, deleting the workspace folder also deletes that file.
 
 | System | Command or place |
 |---|---|

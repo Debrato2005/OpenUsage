@@ -18,7 +18,7 @@ The `openusage` command (SRS Section 11A). It has no webview dependency (OU-CLI-
 | `openusage doctor --audit-history [--json]` | Check evidence across saved provider quota and activity history |
 | `openusage app` | Opens the desktop app, or prints the fix when it cannot start |
 
-`status` and `statusline` read saved data only. They open the database read-only, never prompt, never start a reading and never use the network (OU-CLI-002, OU-CLI-006). The key comes from the OS credential store through the [keys crate](../openusage-keys/README.md). A workspace with an app password is `locked`, because the CLI never asks for the password. A reset time that passed says so, and never claims a reset. With the app closed and no WAL, the read opens the file as immutable and creates no file. With a WAL, SQLite can update its shared index in `-shm`, and the database and its WAL stay unchanged ([SC-020](../../docs/srs-clarifications.md#sc-020-a-read-only-cli-and-the-wal-index)).
+`status` and `statusline` read saved data only. They open the database read-only, never prompt, never start a reading and never use the network (OU-CLI-002, OU-CLI-006). A workspace with a local key file opens without contacting the OS credential store. Other current workspaces use the OS store. An unreadable key file or an old development workspace with an app password returns `locked`. [Key handling](../openusage-keys/README.md) A reset time that passed says so, and never claims a reset. With the app closed and no WAL, the read opens the file as immutable and creates no file. With a WAL, SQLite can update its shared index in `-shm`, and the database and its WAL stay unchanged ([SC-020](../../docs/srs-clarifications.md#sc-020-a-read-only-cli-and-the-wal-index)).
 
 Quota freshness uses the saved observation time (OU-STATE-005, OU-STATE-007).
 An age from zero to less than 10 minutes is `current`. At 10 minutes or more,
@@ -151,7 +151,7 @@ Each failure prints one line to standard error: the message and its code. With `
 | 4 | `ccusage_unavailable` | The pinned `ccusage` is missing, changed, or not pinned for this platform |
 | 5 | `scan_failed` | A `ccusage` run failed. Nothing was saved |
 | 6 | `app_unavailable` | The desktop app is missing or stopped at start |
-| 7 | `locked` | The key store is locked or unavailable, the workspace uses an app password, or a deletion did not finish |
+| 7 | `locked` | The workspace key is unavailable or invalid, an old workspace requires an app password, or a deletion did not finish |
 | 8 | `no_workspace` | No saved data on this device |
 | 9 | `unsupported_schema` | The saved data has another schema version. Open the desktop app once |
 | 10 | `read_failed` | The saved data could not be read |

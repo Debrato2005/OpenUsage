@@ -530,7 +530,7 @@ fn legacy(storage: &mut Storage, source: &str, zone: &str, model: &str, total: u
 fn downgrade_to_twelve(storage: &mut Storage) {
     storage
         .connection
-        .execute_batch("DROP TABLE reading_evidence; DROP TABLE reading_evidence_legacy;")
+        .execute_batch("DROP TABLE private_sync_state; DROP TABLE reading_evidence; DROP TABLE reading_evidence_legacy;")
         .unwrap();
     for (table, _) in TABLES.iter().rev() {
         storage

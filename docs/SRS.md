@@ -1,12 +1,12 @@
 # OpenUsage — Software Requirements Specification
 
 **Document ID:** OU-SRS-001  
-**Baseline:** 3.1  
-**Date:** 13 November 2026  
-**Status:** Owner-authorized update on 13 November 2026. Normative requirements; implementation and release validation remain incomplete. Earlier design amendments remain in force.  
+**Baseline:** 3.2  
+**Date:** 26 November 2026  
+**Status:** Owner-authorized update on 26 November 2026. Normative requirements. Implementation and release validation remain incomplete. Earlier design amendments remain in force.  
 **Product:** OpenUsage  
 **License:** Apache License 2.0  
-**Replaces:** OU-SRS-001, baseline 3.0  
+**Replaces:** OU-SRS-001, baseline 3.1  
 **Supported workload:** 10 active account profiles, plus tools read only from local logs  
 **Document style:** Short, direct technical English based on ASD-STE100, Issue 9. This document has **not** received a formal STE vocabulary or conformity audit.
 
@@ -42,7 +42,7 @@ All requirements with an `OU-` identifier are mandatory for the complete release
 
 ### 0.3 Scope control
 
-Baseline 3.1 keeps the limit of **10 active profiles** and the source rules of baseline 3.0. It adds a private website companion in Stage 3. The desktop collects data; the website shows approved synced summaries on computers and phones. Archived profiles and log-only tools do not count toward the active limit. A future capacity change requires a new baseline and performance tests. Payment records and receipt import remain excluded.
+Baseline 3.2 keeps the limit of **10 active profiles** and the source rules of baseline 3.0. It moves the private website companion and public web profiles into the first public release. The desktop collects data. The website shows approved synced summaries on computers and phones, and its Refresh asks a running desktop to collect. Archived profiles and log-only tools do not count toward the active limit. A future capacity change requires a new baseline and performance tests. Payment records and receipt import remain excluded.
 
 A release is not complete because a screen exists. A release is complete only when its mandatory behavior passes the acceptance tests.
 
@@ -50,9 +50,8 @@ A release is not complete because a screen exists. A release is complete only wh
 
 | Stage | Content |
 |---|---|
-| 1. First public release | CLI and desktop app on Linux, with labelled Windows and macOS previews. All requirements except OU-BOARD-012 and Sections 14B and 14C |
+| 1. First public release | CLI and desktop app on Linux, with labelled Windows and macOS previews. The leaderboard, public web profiles, private sync, and one responsive website for computers and phones. All requirements, except the real-machine acceptance in Stage 2 |
 | 2. Platform release | Windows and macOS after acceptance on real machines |
-| 3. Website companion | Public profiles under OU-BOARD-012 and private desktop-to-website sync under Sections 14B and 14C. One responsive website serves computers and phones |
 
 ### 0.5 Owner decisions, 2 November 2026
 
@@ -63,8 +62,8 @@ A release is not complete because a screen exists. A release is complete only wh
 5. Quotas shall cover as many tools as possible.
 6. Real-account testing covers Codex and Claude Code. The owner tests on a real Windows PC and a real Mac.
 7. Stage 1 covers Windows, macOS, and Linux at once. Amended 7 November 2026: see Section 0.6.
-8. One install supplies the CLI and the desktop app. A public website follows later.
-9. First launch uses one consent screen with one action.
+8. One install supplies the CLI and the desktop app. A public website follows later. Amended 26 November 2026: see Section 0.9.
+9. First launch uses one consent screen with one action. Amended 26 November 2026: see Section 0.9.
 10. An opt-in leaderboard follows soon after Stage 1. Amended 7 November 2026: see Section 0.6.
 11. WSL profiles stay. The CLI, statusline output, and customizable dashboard are in Stage 1.
 12. Tools stay separate by default. A sum across tools is optional and carries a May overlap mark.
@@ -95,6 +94,7 @@ A release is not complete because a screen exists. A release is complete only wh
 - **OQ-2:** Choose and claim the npm name and scope. Earlier registry observations do not establish current availability.
 - **OQ-3:** List the providers with documented quota interfaces, and complete a terms review for each other provider.
 - **OQ-4:** Qualify scanner changes and the remaining tools. The pinned binary has scoped execution evidence in the [implementation status](implementation-status.md). That evidence does not qualify every tool or candidate.
+- **OQ-5:** Choose where a sign-in session from OpenUsage lives when no OS credential store exists. Baseline 3.2 removed the passphrase fallback that OU-SRC-008 used. The leaderboard credential store refuses a plain-file fallback today.
 
 ### 0.8 Owner decisions, 13 November 2026
 
@@ -103,11 +103,26 @@ A release is not complete because a screen exists. A release is complete only wh
 3. The website shall show the same approved personal summaries as the desktop. Phone access shall use that responsive website.
 4. Private sync and public participation shall be separate choices. Local use shall continue without either service.
 5. Automatic updates shall follow source availability, collection limits, and successful sync. An unavailable or offline source shall not appear live.
-6. This update does not move the website into Stage 1 or authorize a domain purchase. Group leagues and subscription recommendations remain research ideas.
+6. This update does not move the website into Stage 1 or authorize a domain purchase. Group leagues and subscription recommendations remain research ideas. Amended 26 November 2026: see Section 0.9.
 7. The owner authorized continued implementation across local commits. Workers can run in parallel with separate file ownership and shared-contract review.
 8. Validation shall favor end-to-end and integration behavior. Required scanner, privacy, security, native, and platform gates remain mandatory.
 
 The [clarification record](srs-clarifications.md#sc-028-desktop-and-private-website-companion) records the conflicts resolved by this update.
+
+### 0.9 Owner decisions, 26 November 2026
+
+1. The first public release includes the private website, private sync, public web profiles, and the leaderboard. The project launches on Linux and fixes reported problems after launch.
+2. The website is a second workspace. After each sync, it shows the same approved usage, quota, estimate, and rank summaries as the desktop.
+3. Refresh on the website asks the linked desktop to collect. The desktop applies its normal Refresh Now limits. The website and the service never read a provider.
+4. Private sync is end-to-end encrypted. The service stores and relays ciphertext. Only linked desktops and browsers hold the key.
+5. A browser gets the key from a QR code or a copy link that the desktop shows. The key travels in the link fragment and never reaches the service.
+6. Website sign-in uses GitHub only. Private sync and public participation stay separate choices.
+7. A public web profile is opt-in at launch. It shows only the fields that OU-BOARD-003 permits.
+8. The owner buys a domain before launch, after the rest of the setup works. Builds shall not depend on a final domain.
+9. The app has no app password and no first-launch screen. It reads every detected tool, and Settings turns a tool off. This adopts SC-032.
+10. Do not over-engineer. The user experience comes first. A browser links by QR code with no second sign-in, and private-sync secrets live in the encrypted database.
+
+The [clarification record](srs-clarifications.md#sc-033-website-workspace-in-the-first-release) records the conflicts resolved by this update.
 
 ---
 
@@ -143,8 +158,8 @@ The [clarification record](srs-clarifications.md#sc-028-desktop-and-private-webs
 9. A command-line interface with statusline output.
 10. Shareable Wrapped summaries and heatmap images.
 11. A customizable dashboard.
-12. An opt-in public leaderboard and, later, public web profiles.
-13. In Stage 3, an opt-in private website with synced usage, quota, estimate, subscription, and rank summaries.
+12. An opt-in public leaderboard and opt-in public web profiles.
+13. An opt-in private website with end-to-end encrypted usage, quota, estimate, subscription, and rank summaries, and a Refresh that asks the linked desktop to collect.
 
 ### 1.3 Excluded features
 
@@ -155,8 +170,8 @@ The [clarification record](srs-clarifications.md#sc-028-desktop-and-private-webs
 - Editor plugins in Stage 1. They can use `openusage status --json` later.
 - OpenAI Platform API-key usage, organization billing, and API credit purchases.
 - Work-only usage attribution when the provider supplies only shared account data.
-- Cloud sync of the live local database, application telemetry, and hosted services beyond Section 14A and the Stage 3 private companion in Sections 14B and 14C.
-- A separate native mobile app, remote provider login, and remote workload control.
+- Cloud sync of the live local database, application telemetry, and hosted services beyond Section 14A and the private companion in Sections 14B and 14C.
+- A separate native mobile app, remote provider login, and remote workload control. A website refresh request under OU-SYNC-017 starts only a normal collection under Section 10.1.
 - Automatic account rotation, quota evasion, or workload submission to test a limit.
 - Spending earned reset credits or changing provider quota settings.
 - Automated purchases, cancellation of subscriptions, or bank-mandate changes.
@@ -193,7 +208,7 @@ OpenUsage is an observer and a local record manager. It does not control the ser
 | Backup | Locally encrypted, authenticated, versioned archive | Safe portable history |
 | Distribution | One-command npm package with published hashes and build provenance (Section 16A); in-app updater only after update-signature tests | Free installation and supply-chain safety |
 
-**Decision boundary:** Do not add PostgreSQL, Redis, DuckDB, Electron, CEF, FastAPI, or application telemetry without a new approved architecture decision. Hosted scope is limited to the leaderboard and the Stage 3 private companion. Each service needs an architecture decision before construction. Private sync authorization does not permit live-database replication or provider credential upload.
+**Decision boundary:** Do not add PostgreSQL, Redis, DuckDB, Electron, CEF, FastAPI, or application telemetry without a new approved architecture decision. Hosted scope is limited to the leaderboard, public web profiles, and the private companion. Each service needs an architecture decision before construction. Private sync authorization does not permit live-database replication or provider credential upload.
 
 ### 2.1 Rendering engines
 
@@ -389,7 +404,7 @@ A reading that fails its checks is not accepted. Its metric state is `not_availa
 
 **OU-ACCT-020:** A profile for a provider other than OpenAI shall use a sign-in method that OU-SRC-007 permits.
 
-**OU-ACCT-021:** After consent, the app shall suggest available provider connections for detected tools. A tool or model shall not prove an account identity. Unsupported quota access shall stay Unsupported. Suggestions shall not open credentials or add profiles without an explicit user action.
+**OU-ACCT-021:** For each detected tool that Settings does not turn off, the app shall suggest available provider connections. A tool or model shall not prove an account identity. Unsupported quota access shall stay Unsupported. Suggestions shall not open credentials or add profiles without an explicit user action.
 
 ### 4.2 Identity-confidence rules
 
@@ -560,7 +575,7 @@ This section applies to the Codex adapter. Section 5A applies to every adapter.
 | Level | Meaning | Default |
 |---|---|---|
 | Official | An interface that the provider documents for this use | On when the user connects the account |
-| Local log | Files that a tool writes on this device | On after first-launch consent |
+| Local log | Files that a tool writes on this device | On at first launch. Settings turns a tool off |
 | Unofficial | An interface that the provider does not document for this use | Off |
 
 ### 5A.2 Rules
@@ -579,7 +594,7 @@ This section applies to the Codex adapter. Section 5A applies to every adapter.
 
 **OU-SRC-007:** Permitted access is sign-in inside OpenUsage through the provider's login page. Local logs need no sign-in. Browser cookies, browser-session extraction, page scraping, the saved credentials of another tool, and pasted keys or tokens are prohibited.
 
-**OU-SRC-008:** A session from sign-in inside OpenUsage shall stay in Rust. It shall use the OS credential store, or the passphrase fallback in Section 12.2 when no store is available.
+**OU-SRC-008:** A session from sign-in inside OpenUsage shall stay in Rust. It shall use the OS credential store. Private-sync secrets live in the encrypted database instead (OU-SYNC-003). OQ-5 decides the behavior of other sessions when no store is available.
 
 **OU-SRC-009:** An adapter shall contact only its declared hosts. It shall not hide its client identity or bypass a provider control.
 
@@ -642,7 +657,7 @@ This section applies to the Codex adapter. Section 5A applies to every adapter.
 
 ### 5C.1 Consent and privacy
 
-**OU-LOG-001:** First launch shall show one consent screen. It shall list detected tools, all selected, with one action. The app shall open no log before consent. Detection shall check only whether known folders exist.
+**OU-LOG-001:** First launch shall show no setup or consent screen. The app shall read every detected tool unless Settings turns it off. It shall open no log of a tool that is off. Detection shall check only whether known folders exist.
 
 **OU-LOG-002:** The user shall be able to change this selection in Settings.
 
@@ -662,7 +677,7 @@ This section applies to the Codex adapter. Section 5A applies to every adapter.
 
 **OU-LOG-009:** A `ccusage` upgrade shall pass the fixture comparison in AT-65 before release.
 
-**OU-LOG-020:** The desktop shall start its bundled scanner internally after consent and on its collection schedule. Normal desktop use shall need no terminal command or separate scanner installation.
+**OU-LOG-020:** The desktop shall start its bundled scanner internally at launch and on its collection schedule. Normal desktop use shall need no terminal command or separate scanner installation.
 
 ### 5C.3 Totals
 
@@ -1244,11 +1259,11 @@ The default quiet period shall be **22:00–08:00** in the selected local time z
 
 **OU-CRYPT-006:** Linux shall use Secret Service when an unlocked compatible keyring is available.
 
-**OU-CRYPT-007:** If no supported key store is available, the app shall require a user passphrase at each unlock.
+**OU-CRYPT-007:** If no supported key store is available, the app shall save the random database key in a private key file next to the database. Setup shall need no user input.
 
-**OU-CRYPT-008:** The passphrase fallback shall derive a key-encryption key with Argon2id and a unique random salt.
+**OU-CRYPT-008:** On Unix, the key file shall belong to the current user, have one hard link, and give no group or other access. The app shall refuse a key file that fails these checks.
 
-**OU-CRYPT-009:** The passphrase shall not be saved to disk or logs.
+**OU-CRYPT-009:** The database key shall not enter logs, exports, or backups. Backups keep their own password under OU-BACKUP-002.
 
 **OU-CRYPT-010:** Monitoring shall not start until the application database is unlocked.
 
@@ -1260,11 +1275,11 @@ The default quiet period shall be **22:00–08:00** in the selected local time z
 
 **OU-CRYPT-014:** Exports shall be treated as potentially sensitive and shall require an explicit save action.
 
-**OU-CRYPT-015:** The fallback passphrase shall wrap the random database key with authenticated XChaCha20-Poly1305 encryption.
+**OU-CRYPT-015:** The documentation shall state that any program that runs as the user can read a key file, and that a copy of the workspace folder includes the key.
 
-**OU-CRYPT-016:** The wrapped-key file shall store its format version, unique salt, KDF parameters, and unique nonce.
+**OU-CRYPT-016:** The app shall refuse a password-wrapped key from an older build. It shall not reset that database (OU-CRYPT-011).
 
-**OU-CRYPT-017:** The app shall never write the unwrapped database key to a plain file.
+**OU-CRYPT-017:** When an OS key store is available, the app shall never write the database key to a plain file.
 
 **Security limit:** OpenUsage controls its database and its own files. It does not claim to encrypt the provider-owned Codex credential files or the operating-system swap file.
 
@@ -1429,7 +1444,7 @@ The release shall not claim protection against an attacker with full control of 
 
 **OU-BOARD-011:** The service source shall be public, with a published moderation policy. The service can flag implausible totals but cannot prove any total. The app shall work fully without the service. The service needs an approved architecture decision before construction.
 
-**OU-BOARD-012:** In Stage 3, a joined user can have a public web profile. It shall show only the data that OU-BOARD-003 permits.
+**OU-BOARD-012:** A joined user can turn on a public web profile. It shall be off by default. It shall show only the data that OU-BOARD-003 permits. Turning it off shall remove the page from public view at once.
 
 **OU-BOARD-013:** A joined user shall be able to read their own rank outside the public top 100. The result shall include period, ranking metric, snapshot time, eligible participant count, and their eligible aggregate or Not available.
 
@@ -1437,13 +1452,13 @@ The release shall not claim protection against an attacker with full control of 
 
 ---
 
-## 14B. Private sync (Stage 3)
+## 14B. Private sync
 
 **OU-SYNC-001:** Private sync shall be off by default. Neither client shall contact its service before the user enables it. Public leaderboard consent shall not enable private sync, and private sync shall not publish a profile.
 
 **OU-SYNC-002:** The desktop shall own log scanning, provider sign-in, collection, and the local store. The service shall not run provider workloads or request provider credentials. Existing local functions shall work without sync.
 
-**OU-SYNC-003:** Linking shall authenticate the same OpenUsage user on the website and desktop. Each linked device shall have a random identifier and a revocable credential with a defined scope. An OpenUsage login shall not prove provider identity.
+**OU-SYNC-003:** A desktop shall link with GitHub sign-in (OU-WEB-007). A browser shall link only through a one-time code from that desktop's QR code or link, with no second sign-in. Each linked device and browser shall have a random identifier and a revocable credential with a defined scope. The desktop shall keep its sync credential and keys inside the encrypted database. An OpenUsage login shall not prove provider identity.
 
 **OU-SYNC-004:** Before the first upload, the desktop shall show the selected sources and exact permitted fields. The user shall be able to limit and stop private sharing without joining the public leaderboard.
 
@@ -1451,7 +1466,7 @@ The release shall not claim protection against an attacker with full control of 
 
 **OU-SYNC-006:** Private sync shall exclude provider tokens, credential files, raw provider account IDs, email addresses, prompts, responses, code, paths, project names, and session content. The live database, backups, and raw logs shall stay local.
 
-**OU-SYNC-007:** Accepted local changes shall enter one bounded sync path. Provider collection shall retain Section 10.1 limits. A website refresh shall not trigger extra provider reads or bypass backoff.
+**OU-SYNC-007:** Accepted local changes shall enter one bounded sync path. Provider collection shall retain Section 10.1 limits. A website refresh request shall follow OU-SYNC-017 and shall not bypass those limits or provider backoff.
 
 **OU-SYNC-008:** Each snapshot shall identify its device, revision, capture time, source observation times, and schema version. The service shall accept revisions atomically. Replays shall not add totals. Older or conflicting revisions shall not replace newer accepted data.
 
@@ -1461,31 +1476,43 @@ The release shall not claim protection against an attacker with full control of 
 
 **OU-SYNC-011:** A device shall collect only while its process runs and the source is available. Sleep, loss of network, or Quit shall stop fresh remote readings. The website shall retain the last snapshot and mark affected data Stale. A clock reaching a reset shall not create a fresh quota reading.
 
-**OU-SYNC-012:** Multiple devices shall not create multiple copies of one provider quota. The service shall not add percentages. Overlapping local logs shall require a qualified duplicate contract before distinct-usage aggregation. Unresolved overlap shall stay separate with its mark.
+**OU-SYNC-012:** Multiple devices shall not create multiple copies of one provider quota. No client or service shall add percentages. Overlapping local logs shall require a qualified duplicate contract before distinct-usage aggregation. Unresolved overlap shall stay separate with its mark.
 
 **OU-SYNC-013:** A private read shall require authenticated access to that user's data. Another user's device or web session shall not authorize it. Public endpoints shall never return private readings. Tokens and authorization decisions shall not cross the public/private boundary implicitly.
 
 **OU-SYNC-014:** A user shall be able to revoke one device, end web sessions, and delete private cloud data. Revocation shall stop access immediately. Deletion shall hide data immediately and remove stored copies within thirty days. Public departure and private deletion shall have separate, explicit effects.
 
-**OU-SYNC-015:** The service shall use HTTPS and encrypted storage. Its architecture decision shall define hosts, payload limits, key ownership, server visibility, retention, recovery, and abuse controls before construction. A local synthetic test exception shall not enter production configuration.
+**OU-SYNC-015:** The service shall use HTTPS and encrypted storage. Its architecture decision shall define hosts, payload limits, key ownership, server visibility, retention, recovery, and abuse controls before construction. It shall also define key rotation after revocation, the delivery path for refresh requests, and the trust limit of website code that the service serves. A local synthetic test exception shall not enter production configuration.
 
 **OU-SYNC-016:** No normal collection, link, or sync journey shall require the user to run a CLI command. CLI commands shall remain available for scripts and diagnostics.
 
+**OU-SYNC-017:** The private website can send a refresh request to a linked desktop. The desktop shall run it as Refresh Now under OU-MON-005 for the selected accounts, plus one local log scan, and then sync. The request shall carry only its target scope and request time. A sleeping, offline, paused, or exited desktop shall run nothing. The website shall show whether the desktop ran, deferred, or did not receive the request. It shall keep the last snapshot and its Stale mark until a new snapshot arrives. The service shall rate-limit refresh requests.
+
+**OU-SYNC-018:** Private snapshots shall be end-to-end encrypted. The desktop shall encrypt each snapshot with authenticated encryption before upload. The service shall store and relay ciphertext only. It shall see only routing metadata: the user, opaque device and browser identifiers, key epoch, revision, schema version, size, and receive time. The service shall never receive the key. A refresh request shall carry a proof from that key, so the service cannot create or change one.
+
+**OU-SYNC-019:** A browser shall get the key only from a linked desktop, through a QR code or a copy link that the desktop shows. The link shall carry the key in its URL fragment. The key shall not reach the service or any server log. The browser shall keep the key for its own origin and offer a Forget control.
+
+**OU-SYNC-020:** Revoking a device or browser shall stop its access to new ciphertext at once. Later snapshots shall use a key that the revoked party does not hold. The service shall not hold a recovery key. If every browser loses the key, the desktop can link again and upload a new snapshot from local history.
+
 ---
 
-## 14C. Website companion (Stage 3)
+## 14C. Website companion
 
 **OU-WEB-001:** One responsive website shall serve desktop and phone browsers. Its private dashboard shall include approved synced account capacity, resets, token history, estimates, subscription summaries, and rank. It shall not require a public profile.
 
-**OU-WEB-002:** A visitor without a linked collector shall receive an installation and linking flow. The website shall not claim to inspect the visitor's local logs. Provider accounts shall connect in the desktop app.
+**OU-WEB-002:** A visitor without a linked collector shall receive an installation and linking flow. The flow shall show the install command and link to the source repository. The website shall not claim to inspect the visitor's local logs. Provider accounts shall connect in the desktop app.
 
-**OU-WEB-003:** The website shall update automatically after an accepted sync. Source availability shall set freshness. It shall not promise a universal second-by-second refresh rate.
+**OU-WEB-003:** The website shall update automatically after an accepted sync. Source availability shall set freshness. It shall not promise a universal second-by-second refresh rate. Its Refresh control shall send a request under OU-SYNC-017.
 
 **OU-WEB-004:** A private number shall retain the desktop's unit, scope, period, state, source, and observation time in its detail panel. A local-device view shall remain distinct from a multi-device view.
 
 **OU-WEB-005:** The website shall follow Section 2.3 and the accessibility rules in Section 11.2. Primary functions shall work at a 320 CSS-pixel viewport, with keyboard access and text alternatives for charts.
 
-**OU-WEB-006:** Public profiles and private dashboards shall use separate routes and authorization. A shared link shall expose only public fields. Local file operations, provider credentials, and machine controls shall remain desktop-only.
+**OU-WEB-006:** Public profiles and private dashboards shall use separate routes and authorization. A shared link shall expose only public fields. Local file operations, provider credentials, and machine controls shall remain desktop-only. A refresh request under OU-SYNC-017 is the only website action that reaches a desktop.
+
+**OU-WEB-007:** Account sign-in shall use GitHub only, in the desktop. A browser needs no separate sign-in. A GitHub login shall not prove provider identity. The leaderboard, the public profile, and private sync can share one GitHub account, but each keeps its own consent.
+
+**OU-WEB-008:** The website and its clients shall work at any configured origin. The release configuration shall name the final domain.
 
 ---
 
@@ -1517,7 +1544,7 @@ The reference computer shall have: four CPU cores, 8 GiB RAM, a local SSD, a cur
 | OU-NFR-017 | At most 450 MiB resident memory for OpenUsage app processes, excluding Codex and `ccusage` children, after idle stabilization | Peak sampled across five idle minutes with ten cached profiles |
 | OU-NFR-018 | Mean idle CPU below 5% of one logical core, excluding collection periods | Five-minute trace after warm startup |
 | OU-NFR-019 | `openusage statusline` completes in ≤ 200 ms at the 95th percentile | 100 runs with a cached database; proposed target |
-| OU-NFR-020 | First local history appears in ≤ 60 seconds after consent | Reference machine with 1 GiB of synthetic logs; proposed target |
+| OU-NFR-020 | First local history appears in ≤ 60 seconds after first launch | Reference machine with 1 GiB of synthetic logs; proposed target |
 | OU-NFR-021 | A local log scan does not make the UI miss OU-NFR-002 | Interaction trace during a scan; proposed target |
 
 **Performance measurement rule:** Run the benchmark on each release platform. Report the machine, operating-system release, app commit, schema version, and observed distribution. A test passes only if all specified limits pass on each reference platform.
@@ -1718,7 +1745,7 @@ type LocalUsageDay = {
 ### 18.3 Local log workflow
 
 1. Check which known folders exist. Open no file.
-2. Show one consent screen.
+2. Skip each tool that Settings turns off. Show no screen.
 3. Check the `ccusage` hash and run it with fixed arguments.
 4. Validate the output.
 5. Store summaries in one transaction under OU-LOG-011.
@@ -1751,6 +1778,16 @@ type LocalUsageDay = {
 3. The user confirms.
 4. Later syncs replace the same rows.
 5. Leaving removes the user's data.
+
+### 18.7 Website workflow
+
+1. The user chooses Link website in the desktop and signs in with GitHub.
+2. The desktop shows the fields that it will sync. The user confirms.
+3. The desktop shows a QR code and a copy link that carry the key.
+4. The browser opens the link, keeps the key, and shows the private dashboard.
+5. Each accepted local change syncs, and the open page updates.
+6. Refresh on the website asks the desktop to collect. A stopped desktop runs nothing, and its data turns Stale.
+7. Revoke or Delete stops access. Public departure stays separate.
 
 ---
 
@@ -1825,7 +1862,7 @@ Every test shall record: build version, platform, fixture or account type, steps
 | AT-69 | Use an unknown model | Tokens stay; estimated value is Not available |
 | AT-70 | Change the `ccusage` binary | It does not run; the rest of the app works |
 | AT-71 | Run `ccusage` with the network blocked; give oversized and malformed output | Results are unchanged, or the scan fails safely with limits applied |
-| AT-72 | Trace first launch | No log opens before consent; an unselected tool is never read |
+| AT-72 | Trace first launch | No screen or input precedes local history; detection opens no file; a tool turned off in Settings is never read |
 | AT-73 | Plant marker strings and markup in log prompts | Markers appear in no database, export, image, or upload; no markup renders |
 | AT-74 | Scan logs with and without an account ID | Unknown account appears; no inferred account |
 | AT-75 | Compare provider and local totals | They are never added; a higher local total gives Disputed |
@@ -1850,7 +1887,7 @@ Every test shall record: build version, platform, fixture or account type, steps
 | AT-94 | Back up, restore, export, and delete local usage data | Summaries and evidence follow the same rules; the logs of other tools stay untouched |
 | AT-95 | Rank more than 100 participants with ties, missing estimates, flags, and empty periods | Own rank matches the public ordering and full eligible set; unavailable is not zero; revoked credentials fail |
 | AT-96 | Preview complete and ambiguous saved local history without enrollment | Exact permitted upload bytes or an explicit refusal; no network, new credentials, invented metrics, or partial payload |
-| AT-97 | Install and scan detected tools through desktop controls | No terminal command; consent precedes log access; suggestions never infer an account identity |
+| AT-97 | Install and scan detected tools through desktop controls | No terminal command or setup screen; a tool turned off is not read; suggestions never infer an account identity |
 | AT-98 | Enable private sync and public participation independently | Neither choice enables the other; no service contact before its consent |
 | AT-99 | Inspect a private snapshot containing sensitive synthetic source fields | Only approved summaries cross the boundary; all prohibited fields remain local |
 | AT-100 | Compare desktop and website on one accepted snapshot | Exact counts, nulls, states, scope, periods, and time zones match, including values above JavaScript's safe integer range |
@@ -1860,6 +1897,10 @@ Every test shall record: build version, platform, fixture or account type, steps
 | AT-104 | Link two devices with the same provider account or copied logs | Quotas are not added; unproven local overlap stays separate; qualified duplicate rules govern any sum |
 | AT-105 | Use private and public website routes on phone and laptop viewports | Installation/linking and authorized views work; keyboard and chart alternatives remain usable |
 | AT-106 | Make period receipts with unknown prices and unmatched subscription records | Rounded estimates retain their meaning; missing values remain unavailable; no invented payments or savings |
+| AT-107 | Press Refresh on the website while the desktop runs, sleeps, is paused, and is in cooldown | Only a running, eligible desktop collects; cooldown and backoff hold; the page shows ran, deferred, or not received; no fresh reading without a new snapshot |
+| AT-108 | Inspect service storage, logs, and traffic during link, sync, refresh, and revocation | Only ciphertext and routing metadata reach the service; the key never does; a forged or replayed request fails; a revoked browser cannot read later snapshots |
+| AT-109 | Install on a clean Ubuntu machine, link a phone browser, add usage, refresh, sleep, and revoke | The phone shows the desktop's exact values, updates after sync, marks data Stale after sleep, and loses access after revocation |
+| AT-110 | Turn a public web profile on and off | Off by default; only OU-BOARD-003 fields appear; turning it off removes the page at once; private data never appears |
 
 ### 19.1 Release blockers
 
@@ -1877,9 +1918,10 @@ Any of these failures shall block release:
 10. A number in an abnormal state appears without its mark.
 11. The app reads browser cookies or the saved credentials of another tool.
 12. Prompt, response, or code text enters the database, a share image, an export, or an upload.
-13. Usage data leaves the device without the opt-in in Section 14A.
+13. Usage data leaves the device without the opt-in in Section 14A or 14B.
 14. Provider token totals and local log totals are added together.
 15. A cross-tool sum appears without its May overlap mark.
+16. The sync service or a server log receives a private-sync key or a plaintext private snapshot.
 
 ---
 
@@ -1978,7 +2020,13 @@ The app shall not substitute guessed amounts, scraped values, or requests that c
 
 ## 22. Baseline changes
 
-### 22.0 Changes from baseline 3.0
+### 22.0 Changes from baseline 3.1
+
+Baseline 3.2 records the owner's November 26 decisions. The private website, private sync, and opt-in public web profiles move into the first public release. Website Refresh asks a running desktop to collect under the normal limits. Private sync becomes end-to-end encrypted, with browser keys from a desktop QR code or link. Website sign-in uses GitHub only. Builds work at any origin until the owner buys the launch domain.
+
+The baseline also adopts SC-032. A key file replaces the passphrase fallback in OU-CRYPT-007 to OU-CRYPT-009 and OU-CRYPT-015 to OU-CRYPT-017. First launch shows no consent screen (OU-LOG-001, OU-LOG-020, OU-ACCT-021, OU-NFR-020, AT-72, AT-97, Section 18.3). Stage 3 no longer exists. New requirements are OU-SYNC-017 to OU-SYNC-020 and OU-WEB-007 to OU-WEB-008. New tests are AT-107 to AT-110. OU-SRC-008 now points to the new open item OQ-5.
+
+### 22.0.1 Changes from baseline 3.0
 
 Baseline 3.1 records the owner's November 13 desktop-to-website direction. The website remains Stage 3 and adds private summaries alongside public profiles. New requirements define separate consent, local credential ownership, snapshot parity, freshness, revocation, and responsive access. Stage 1 gains explicit own-rank access, connection suggestions, internal scanner operation, and period usage receipts. Existing qualification and release gates remain mandatory.
 
@@ -2042,7 +2090,7 @@ No other baseline 1.0 feature is removed. A provider limitation shall produce an
 9. ISO/IEC/IEEE 29148: requirements-engineering organization guide. This document does not claim certification.
 10. Anthropic, **Customize your status line**: https://code.claude.com/docs/en/statusline — documented `rate_limits` fields. Checked 2 November 2026.
 11. ccusage: https://github.com/ccusage/ccusage — MIT-licensed local log analysis. Version 20.0.47 was current on 2 November 2026. The release pin remains mandatory.
-12. tokenmaxxing: https://tokenmaxxing.sh — studied for dry-run preview and aggregate-only upload. Checked 2 November 2026.
+12. tokenmaxxing: https://tokenmaxxing.sh — studied for dry-run preview and aggregate-only upload. Checked 2 November 2026. Source commit `a2d37f8` at https://github.com/851-labs/tokenmaxxing/tree/a2d37f8a9c2e623302b2354169af349812d554c5 was read on 26 November 2026 for its bootstrap, device-code login, five-minute sync service, and public profiles.
 13. tokscale: https://github.com/junhoyeo/tokscale — studied for day-total and pricing rules. Checked 2 November 2026.
 14. OpenAI, **Codex App Server**: https://learn.chatgpt.com/docs/app-server — current documented quota reads, events, and token activity. Read 13 November 2026; this does not qualify a different pinned version.
 15. Anthropic, **Status-line rate limits**: https://code.claude.com/docs/en/statusline#rate-limit-usage — plan, session, and absent-window limits. Read 13 November 2026.

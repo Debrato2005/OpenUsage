@@ -78,13 +78,16 @@ Adopted November 7, 2026 (SRS Section 0.6, SC-016). The owner wants a working pr
 | L-5 | Leaderboard client: join with GitHub, dry run, sync, leave | S-22 | CLI and Settings complete within synthetic Linux scope. Hosted setup remains |
 | L-6 | Packaging: Linux packages, Windows and macOS preview builds in CI, the npm package | S-18, part of S-15 | L-6a and L-6b built. Preview builds and platform pins remain open under L-6c |
 | L-7 | Release documents and the launch checklist | S-20 | References exist. Identity approval, live evidence, and release measurements remain open under L-7e |
-| G-L | Owner: claim the npm name (OQ-2), create the Cloudflare account and GitHub OAuth App, run the real-account tests, publish | G-1, G-2, G-3 | Not started |
+| L-8 | Web workspace: end-to-end encrypted private sync, Link website, a responsive website with the private dashboard, opt-in public profiles, and website Refresh | 14B, 14C, OU-BOARD-012 | Snapshot writer, Worker API, native HTTPS client, and encrypted desktop storage pass locally. Desktop controls and the background worker remain open. See the [build checklist](#build-checklist) |
+| G-L | Owner: claim the npm name (OQ-2), create the Cloudflare account and GitHub OAuth App, approve L-8a, run the real-account tests, buy the domain, publish | G-1, G-2, G-3 | Not started |
+
+On November 26, 2026 the owner added L-8 to the launch track (SC-033). The first public download includes the website.
 
 The other slices below follow the launch, unless a launch slice needs part of one.
 
 ## Build checklist
 
-Updated November 15, 2026. Each completed item has one local commit and scoped evidence. L-1f11au records the latest scanner result. The remaining work stays below. Owner items wait for the owner.
+Updated November 26, 2026. Each completed item has one local commit and scoped evidence. L-1f11au records the latest scanner result. The remaining work stays below. Owner items wait for the owner.
 
 **Verification before release**
 
@@ -227,6 +230,8 @@ Updated November 15, 2026. Each completed item has one local commit and scoped e
 - [x] L-6c3: the reviewed Codex and `ccusage` files staged on all three preview runners. [Traceability](acceptance-traceability.md#evidence-log) records the results. Qualification and packaging remain under L-6c.
 - [x] L-6c4: all three hosted scanners returned the expected daily counts for offline synthetic Claude Code and Codex logs. [Traceability](acceptance-traceability.md#evidence-log) records the results. App integration and cancellation remain under L-6c.
 
+- [ ] L-6c5: run the Windows process-ownership fixture on the hosted Windows x64 runner. It checks creation in a private job, stdin EOF, cancellation, timeouts, owner drop, and cleanup of descendants. Executable identity, profile isolation, and real-account operation have separate gates.
+
 **L-7 Release documents**
 
 - [x] L-7a: install, upgrade, uninstall and data deletion steps, unsigned-build behavior, and the OU-SEC-022 statement (OU-PLAT-007, OU-DIST-006, OU-DIST-008, OU-SEC-022).
@@ -239,11 +244,30 @@ Updated November 15, 2026. Each completed item has one local commit and scoped e
 - [x] L-7e2: draft the identity contract from current source. Document provisional attribution, association review, immutable history, duplicate limits, and verified-aggregation gates. [Identity contract](identity-contract.md) remains a draft until owner approval. No identity source or verified total is enabled.
 - [x] L-7e3: write the [provider capabilities](provider-capabilities.md), [security and privacy](security-and-privacy.md), [compatibility matrix](compatibility-matrix.md), and [provider evidence format](provider-evidence.md) as first-release references. AT-60 comparisons and final release measurements remain under L-7e.
 
+**L-8 Web workspace (SC-033)**
+
+Each item stops when its tests pass on synthetic data and its docs are updated. No item claims a hosted or real-account result.
+
+- [x] L-8a: record the private sync architecture (OU-SYNC-015). The owner approved the design on November 26. The [service API](../website/private-sync/README.md) and [snapshot contract](data-contracts.md#private-sync-snapshot) describe the implemented parts.
+- [x] L-8b: build the versioned snapshot contract and native encryption (OU-SYNC-005, OU-SYNC-008, OU-SYNC-010, OU-SYNC-018). The writer and browser test vector pass locally. Full desktop and browser parity remains under L-8e.
+- [x] L-8c: build the sync service (OU-SYNC-003, OU-SYNC-008, OU-SYNC-013, OU-SYNC-014). Enrollment with a GitHub stub, device and browser credentials, ciphertext revisions, revocation, and deletion pass locally.
+- [ ] L-8d: add Link website to the desktop (OU-SYNC-001, OU-SYNC-004, OU-SYNC-009, OU-SYNC-019). It shows the field preview, a QR code, a copy link, a durable send queue, and the sync state. Tests: AT-98 and the desktop part of AT-108.
+  - [x] Native HTTPS client. Enrollment, browser links, exact retries, and revocation pass against the local Worker.
+  - [x] Encrypted desktop enrollment and one pending packet across restart. Export, backup, checkpoint, and restore boundaries pass local storage tests.
+  - [ ] Desktop sign-in, field consent, QR and copy controls, and the upload worker with backoff.
+- [ ] L-8e: build the website (OU-WEB-001 to OU-WEB-008, OU-BOARD-012). The private dashboard reuses the desktop's chart components and definitions. The site also has the install-and-link page and the opt-in public profile. Tests: AT-100, AT-105, and AT-110 in Chromium and WebKit, at 320 pixels and at laptop width.
+  - [x] Public standings and public profile routes pass local browser and Worker tests.
+  - [ ] Private dashboard, install and link flow, and the desktop public profile control.
+- [ ] L-8f: relay website refresh requests to the desktop (OU-SYNC-017). Tests: AT-107 and AT-101.
+- [ ] L-8g: run the end-to-end Linux journey (AT-109) and the two-device test (AT-104) on a test origin. This is the website launch gate.
+
 **Owner (G-L)**
 
 - [ ] Claim the npm name `openusage` and the `@openusage` scope (OQ-2).
 - [ ] Create the Cloudflare account and the D1 database, then deploy the service.
-- [ ] Register the GitHub OAuth App and give its public client ID.
+- [ ] Register the GitHub OAuth App with the device flow for the leaderboard and private sync, and give its public client ID.
+- [x] Approve the L-8a architecture decision. The Cloudflare account above serves both Workers.
+- [ ] Buy the website domain after L-8g passes on a test origin (OU-WEB-008).
 - [ ] Run the real-account tests (AT-60) and the real-machine tests (AT-38, AT-80).
 - [ ] Decide the two gaps in [SC-017](srs-clarifications.md#sc-017-local-usage-store).
 - [x] Select the leaderboard HTTPS client under the owner's autonomous build authorization. The [decision](decisions/2026-11-13-leaderboard-http-client.md) selects reqwest with native TLS. Private-sync architecture and hosted setup remain separate.
@@ -1153,4 +1177,3 @@ Run AT-38 and AT-80 on a real Windows PC and Mac, including OU-DIST-007. Claim t
 - Verified identity and verified totals need an approved identity contract: OU-ACCT-008, OU-ID-*.
 - Browser sign-in waits on SC-005.
 - Credential renewal and revocation need live accounts.
-- OU-BOARD-012 and Sections 14B/14C are Stage 3. They require a private-sync architecture decision, versioned snapshots, linking, isolated access, and responsive website acceptance (AT-98 to AT-105).

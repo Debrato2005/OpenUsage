@@ -52,5 +52,5 @@ Debian archive inspection, offline npm installation, and app startup on CachyOS.
 Ubuntu installation and publication remain open.
 [Install](install.md) labels steps that lack real-machine execution.
 
-Public profiles and private desktop-to-website sync remain Stage 3 under [SRS Section 0.4](SRS.md#04-release-stages-normative).
+Public profiles and private desktop-to-website sync are first-release requirements under [SRS Section 0.4](SRS.md#04-release-stages-normative).
 No website, phone, or private-sync compatibility is claimed.

@@ -1,0 +1,317 @@
+use super::{DeviceSnapshotKey, SealedSnapshot, sync_id};
+use crate::Storage;
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use std::fmt;
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LocalSyncError {
+    Invalid,
+    Inactive,
+    Stale,
+    Pending,
+    RevisionExhausted,
+    Unavailable,
+}
+
+impl fmt::Display for LocalSyncError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Invalid => "The saved private sync data is invalid.",
+            Self::Inactive => "Private sync is off.",
+            Self::Stale => "The private sync state changed. Read it again.",
+            Self::Pending => "A private sync packet is already pending.",
+            Self::RevisionExhausted => "This desktop cannot create another sync revision.",
+            Self::Unavailable => "The private sync store is unavailable.",
+        })
+    }
+}
+
+impl std::error::Error for LocalSyncError {}
+
+impl From<rusqlite::Error> for LocalSyncError {
+    fn from(_: rusqlite::Error) -> Self {
+        Self::Unavailable
+    }
+}
+
+/// Rust-only enrollment material. Never send this structure through IPC.
+pub struct StoredPrivateSync {
+    origin: String,
+    token: Zeroizing<String>,
+    key: DeviceSnapshotKey,
+    pub enabled: bool,
+    pub last_sync_at_ms: Option<u64>,
+    revision: u64,
+}
+
+impl StoredPrivateSync {
+    pub fn origin(&self) -> &str {
+        &self.origin
+    }
+
+    pub fn token(&self) -> &str {
+        &self.token
+    }
+
+    pub fn key(&self) -> &DeviceSnapshotKey {
+        &self.key
+    }
+
+    pub fn next_revision(&self) -> Result<u64, LocalSyncError> {
+        if !self.enabled {
+            return Err(LocalSyncError::Inactive);
+        }
+        self.revision
+            .checked_add(1)
+            .ok_or(LocalSyncError::RevisionExhausted)
+    }
+}
+
+pub struct PendingSync {
+    pub packet: SealedSnapshot,
+    pub retry_at_ms: Option<u64>,
+}
+
+fn read_enrollment(connection: &Connection) -> Result<Option<StoredPrivateSync>, LocalSyncError> {
+    let row = connection.query_row(
+        "SELECT origin,desktop_id,desktop_token,key_epoch,snapshot_key,enabled,revision,last_sync_at_ms \
+         FROM private_sync_state WHERE singleton=1",
+        [],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?,
+            Zeroizing::new(row.get::<_, String>(2)?),row.get::<_, String>(3)?,
+            Zeroizing::new(row.get::<_, Vec<u8>>(4)?),row.get::<_, bool>(5)?,
+            row.get::<_, String>(6)?,row.get::<_, Option<i64>>(7)?)),
+    ).optional()?;
+    row.map(
+        |(origin, id, token, epoch, key, enabled, revision, last_sync_at_ms)| {
+            let device_id = Uuid::parse_str(&id).map_err(|_| LocalSyncError::Invalid)?;
+            if device_id.to_string() != id || !valid_enrollment(&origin, device_id, &token) {
+                return Err(LocalSyncError::Invalid);
+            }
+            let key = DeviceSnapshotKey::new(
+                device_id,
+                counter(&epoch)?,
+                key.as_slice()
+                    .try_into()
+                    .map_err(|_| LocalSyncError::Invalid)?,
+            )
+            .map_err(|_| LocalSyncError::Invalid)?;
+            Ok(StoredPrivateSync {
+                origin,
+                token,
+                key,
+                enabled,
+                last_sync_at_ms: last_sync_at_ms.map(read_millis).transpose()?,
+                revision: counter(&revision)?,
+            })
+        },
+    )
+    .transpose()
+}
+
+fn valid_enrollment(origin: &str, id: Uuid, token: &str) -> bool {
+    (9..=512).contains(&origin.len())
+        && origin.starts_with("https://")
+        && origin.bytes().all(|byte| byte.is_ascii_graphic())
+        && sync_id(id)
+        && (49..=64).contains(&token.len())
+        && token.starts_with("ou1.")
+        && token
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+}
+
+fn counter(text: &str) -> Result<u64, LocalSyncError> {
+    text.parse::<u64>()
+        .ok()
+        .filter(|value| value.to_string() == text)
+        .ok_or(LocalSyncError::Invalid)
+}
+
+fn random_key() -> Result<Zeroizing<[u8; 32]>, LocalSyncError> {
+    let mut key = Zeroizing::new([0; 32]);
+    getrandom::fill(&mut *key).map_err(|_| LocalSyncError::Unavailable)?;
+    Ok(key)
+}
+
+fn require_change(changed: usize) -> Result<(), LocalSyncError> {
+    if changed == 1 {
+        Ok(())
+    } else {
+        Err(LocalSyncError::Stale)
+    }
+}
+
+fn read_millis(value: i64) -> Result<u64, LocalSyncError> {
+    if (1..=9_007_199_254_740_991).contains(&value) {
+        Ok(value as u64)
+    } else {
+        Err(LocalSyncError::Invalid)
+    }
+}
+
+fn sqlite_millis(value: u64) -> Result<i64, LocalSyncError> {
+    let value = i64::try_from(value).map_err(|_| LocalSyncError::Invalid)?;
+    read_millis(value)?;
+    Ok(value)
+}
+
+impl Storage {
+    /// Call only after explicit consent and service enrollment. Existing credentials need explicit removal.
+    pub fn enroll_private_sync(
+        &mut self,
+        origin: &str,
+        id: Uuid,
+        token: &str,
+        epoch: u64,
+    ) -> Result<(), LocalSyncError> {
+        if !valid_enrollment(origin, id, token) || epoch != 1 {
+            return Err(LocalSyncError::Invalid);
+        }
+        let key = random_key()?;
+        require_change(self.connection.execute(
+            "INSERT INTO private_sync_state(singleton,origin,desktop_id,desktop_token,key_epoch,snapshot_key,enabled) \
+             VALUES(1,?1,?2,?3,'1',?4,1) ON CONFLICT(singleton) DO NOTHING",
+            params![origin,id.to_string(),token,key.as_slice()],
+        )?)
+    }
+
+    pub fn private_sync_enrollment(&self) -> Result<Option<StoredPrivateSync>, LocalSyncError> {
+        read_enrollment(&self.connection)
+    }
+
+    /// Save exactly one packet. A competing writer must read the current revision before trying again.
+    pub fn queue_private_sync(&mut self, packet: &SealedSnapshot) -> Result<(), LocalSyncError> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let state = read_enrollment(&tx)?.ok_or(LocalSyncError::Inactive)?;
+        let next = state.next_revision()?;
+        if state.key.device_id != packet.device_id
+            || state.key.epoch != packet.epoch
+            || next != packet.revision
+        {
+            return Err(LocalSyncError::Stale);
+        }
+        let (revision, _) = state
+            .key
+            .authenticate_packet(packet.as_bytes())
+            .map_err(|_| LocalSyncError::Invalid)?;
+        if revision != next {
+            return Err(LocalSyncError::Invalid);
+        }
+        let changed = tx.execute(
+            "UPDATE private_sync_state SET revision=?1,packet=?2 WHERE singleton=1 AND packet IS NULL",
+            params![next.to_string(),packet.as_bytes()],
+        )?;
+        if changed != 1 {
+            return Err(LocalSyncError::Pending);
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn pending_private_sync(&mut self) -> Result<Option<PendingSync>, LocalSyncError> {
+        let tx = self.connection.transaction()?;
+        let Some(state) = read_enrollment(&tx)? else {
+            return Ok(None);
+        };
+        if !state.enabled {
+            return Ok(None);
+        }
+        let (bytes, retry_at_ms): (Option<Vec<u8>>, Option<i64>) = tx.query_row(
+            "SELECT packet,retry_at_ms FROM private_sync_state WHERE singleton=1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let Some(bytes) = bytes else { return Ok(None) };
+        let (revision, _) = state
+            .key
+            .authenticate_packet(&bytes)
+            .map_err(|_| LocalSyncError::Invalid)?;
+        if state.revision != revision {
+            return Err(LocalSyncError::Invalid);
+        }
+        let packet = SealedSnapshot {
+            device_id: state.key.device_id,
+            epoch: state.key.epoch,
+            revision,
+            bytes,
+        };
+        Ok(Some(PendingSync {
+            packet,
+            retry_at_ms: retry_at_ms.map(read_millis).transpose()?,
+        }))
+    }
+
+    pub fn defer_private_sync(
+        &mut self,
+        id: Uuid,
+        revision: u64,
+        retry_at_ms: u64,
+    ) -> Result<(), LocalSyncError> {
+        let retry_at_ms = sqlite_millis(retry_at_ms)?;
+        require_change(self.connection.execute(
+            "UPDATE private_sync_state SET retry_at_ms=max(coalesce(retry_at_ms,0),?3) \
+             WHERE singleton=1 AND enabled=1 AND desktop_id=?1 AND revision=?2 AND packet IS NOT NULL",
+            params![id.to_string(),revision.to_string(),retry_at_ms],
+        )?)
+    }
+
+    pub fn accept_private_sync(
+        &mut self,
+        id: Uuid,
+        revision: u64,
+        received_at_ms: u64,
+    ) -> Result<(), LocalSyncError> {
+        let received_at_ms = sqlite_millis(received_at_ms)?;
+        require_change(self.connection.execute(
+            "UPDATE private_sync_state SET packet=NULL,retry_at_ms=NULL,last_sync_at_ms=?3 \
+             WHERE singleton=1 AND enabled=1 AND desktop_id=?1 AND revision=?2 AND packet IS NOT NULL",
+            params![id.to_string(),revision.to_string(),received_at_ms],
+        )?)
+    }
+
+    /// A revoked browser cannot use a later packet. Keep issued revisions across key rotation.
+    pub fn rotate_private_sync_key(
+        &mut self,
+        id: Uuid,
+        expected_epoch: u64,
+        new_epoch: u64,
+    ) -> Result<(), LocalSyncError> {
+        if new_epoch <= expected_epoch || expected_epoch == 0 {
+            return Err(LocalSyncError::Invalid);
+        }
+        let key = random_key()?;
+        require_change(self.connection.execute(
+            "UPDATE private_sync_state SET key_epoch=?3,snapshot_key=?4,packet=NULL,retry_at_ms=NULL \
+             WHERE singleton=1 AND desktop_id=?1 AND key_epoch=?2",
+            params![id.to_string(),expected_epoch.to_string(),new_epoch.to_string(),key.as_slice()],
+        )?)
+    }
+
+    /// A pause discards the packet and retains the credential for later revocation or consent.
+    pub fn set_private_sync_enabled(
+        &mut self,
+        id: Uuid,
+        enabled: bool,
+    ) -> Result<(), LocalSyncError> {
+        require_change(self.connection.execute(
+            "UPDATE private_sync_state SET enabled=?2,packet=CASE WHEN ?2 THEN packet ELSE NULL END, \
+             retry_at_ms=CASE WHEN ?2 THEN retry_at_ms ELSE NULL END WHERE singleton=1 AND desktop_id=?1",
+            params![id.to_string(),enabled],
+        )?)
+    }
+
+    pub fn forget_private_sync(&mut self, id: Uuid) -> Result<(), LocalSyncError> {
+        require_change(self.connection.execute(
+            "DELETE FROM private_sync_state WHERE singleton=1 AND desktop_id=?1",
+            [id.to_string()],
+        )?)
+    }
+}
+
+#[cfg(test)]
+mod tests;

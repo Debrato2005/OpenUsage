@@ -1,6 +1,6 @@
 # Security and privacy
 
-Updated: November 19, 2026. OpenUsage is unreleased. This reference describes current boundaries and their limits.
+Updated: November 22, 2026. OpenUsage is unreleased. This reference describes current boundaries and their limits.
 [SRS Section 14](SRS.md#14-security-and-privacy) is normative.
 The [threat model](threat-model.md) owns threats, controls, and open gaps. [Traceability](acceptance-traceability.md) owns executed evidence.
 
@@ -10,7 +10,7 @@ The [threat model](threat-model.md) owns threats, controls, and open gaps. [Trac
 |---|---|---|
 | Provider sign-in | Separate managed homes for profiles. Rust owns sessions and child processes. Browser sign-in remains blocked | [Codex contract](../crates/openusage-codex/README.md), [status](implementation-status.md#blocked) |
 | Database and keys | SQLCipher with WAL. The OS credential store holds the database key. Without one, a private key file next to the database holds it (SC-032) | [Data contracts](data-contracts.md), [keys contract](../crates/openusage-keys/README.md) |
-| Local log access | Detection checks known folders. The desktop uses saved consent from Settings. `openusage report` asks on each run or accepts `--yes` and saves nothing | [Local logs contract](../crates/openusage-locallogs/README.md), [CLI reference](../crates/openusage-cli/README.md#commands) |
+| Local log access | At first launch the desktop enables detected Claude Code and Codex folders. Settings can turn either tool off. `openusage report` asks on each run or accepts `--yes` and saves nothing | [Local logs contract](../crates/openusage-locallogs/README.md), [CLI reference](../crates/openusage-cli/README.md#commands) |
 | Retained local usage | Counts, dates, tools, models, estimates, session identifiers/times, and Claude Code project folders. No prompts, responses, code, or tool output | [Local records](data-contracts.md#local-usage-and-subscriptions) |
 | Reading evidence | Versioned redacted hashes, checks, and observation context. Historical gaps remain explicit | [Evidence contract](data-contracts.md#reading-evidence) |
 | Export and backup | Explicit user actions. Selected exports control identifying fields. Backups use authenticated encryption | [Export contract](data-contracts.md#exports-backups-and-privacy), [backup codec](../crates/openusage-import/src/lib.rs) |
@@ -34,7 +34,7 @@ OpenUsage has no telemetry endpoint. Provider collection uses the approved compa
 The opt-in leaderboard client uses Rust transport with declared service configuration.
 Offline arguments and source review do not replace a runtime network trace.
 Live GitHub, hosted service acceptance, and deployment remain open.
-Private sync and the responsive website remain [Stage 3](SRS.md#14b-private-sync-stage-3) requirements, without implemented support.
+Private sync and the responsive website are [first-release requirements](SRS.md#14b-private-sync) without implemented support. The planned private sync is end-to-end encrypted, so the service never receives the key (OU-SYNC-018).
 
 ## Recovery and deletion
 

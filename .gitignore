@@ -27,6 +27,7 @@ auth.json.*
 credentials.json
 credentials.json.*
 database-key.v1
+database-key.file.v1
 *.pem
 *.p12
 *.pfx

@@ -68,5 +68,5 @@ A hash does not authenticate a provider or prove an identity.
 Release acceptance for historical evidence remains open under [SC-031](srs-clarifications.md#sc-031-evidence-for-historical-readings).
 
 Unofficial adapters remain unimplemented. Future Matched status also requires the independent-source, time, identity, and tolerance checks in OU-AUD-004.
-A live provider summary never qualifies another operating system, package installation, hosted leaderboard, or Stage 3 sync.
+A live provider summary never qualifies another operating system, package installation, hosted leaderboard, or private website sync.
 The [compatibility matrix](compatibility-matrix.md) owns those boundaries.

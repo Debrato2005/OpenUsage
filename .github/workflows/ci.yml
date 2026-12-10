@@ -222,6 +222,11 @@ jobs:
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
           test "$(rustup run "$RUST_VERSION" rustc --print host-tuple)" = "$RUST_TARGET"
+      - name: Test Windows Codex process ownership with synthetic children
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        shell: bash
+        run: rustup run "$RUST_VERSION" cargo test --locked --target "$RUST_TARGET" -p openusage-codex --test windows_process
       - name: Select native Windows Perl for vendored OpenSSL
         if: runner.os == 'Windows'
         shell: pwsh

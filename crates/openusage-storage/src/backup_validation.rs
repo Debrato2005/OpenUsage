@@ -140,6 +140,9 @@ pub(crate) fn with_validated_snapshot<T, E: From<BackupValidationError>>(
         .into());
     }
     let checked = validate_connection(&connection, manifest_schema_version).and_then(|summary| {
+        if manifest_schema_version >= 15 {
+            require_no_sync_state(&connection, "main")?;
+        }
         if native_only {
             let has_other_environment: bool = connection
                 .query_row(
@@ -185,7 +188,18 @@ pub(crate) fn with_validated_snapshot<T, E: From<BackupValidationError>>(
 
 pub(crate) fn supported_schema_version(version: u32) -> bool {
     // A later migration must add explicit content/copy support before becoming restorable.
-    matches!(version, 1..=14) && version <= CURRENT_SCHEMA_VERSION
+    matches!(version, 1..=15) && version <= CURRENT_SCHEMA_VERSION
+}
+
+fn require_no_sync_state(connection: &Connection, schema: &str) -> Result<()> {
+    let found: bool = connection
+        .query_row(
+            &format!("SELECT EXISTS(SELECT 1 FROM {schema}.private_sync_state)"),
+            [],
+            |row| row.get(0),
+        )
+        .map_err(sql_error)?;
+    require(!found)
 }
 
 fn validate_size(size: u64) -> Result<()> {
@@ -300,6 +314,9 @@ pub(crate) fn validate_schema_connection(
         return Err(BackupValidationError::UnsupportedSchema);
     }
     require_schema(connection, schema, manifest_version)?;
+    if manifest_version >= 15 && schema == "openusage_checkpoint" {
+        require_no_sync_state(connection, schema)?;
+    }
     let integrity: String = connection
         .query_row(&format!("PRAGMA {schema}.integrity_check(1)"), [], |row| {
             row.get(0)

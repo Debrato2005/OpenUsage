@@ -2,9 +2,9 @@
 
 # Implementation status
 
-Updated: November 21, 2026. This page holds the current state only. [History](implementation-history.md) holds past work, and [traceability](acceptance-traceability.md) holds exact evidence.
+Updated: November 26, 2026. This page holds the current state only. [History](implementation-history.md) holds past work, and [traceability](acceptance-traceability.md) holds exact evidence.
 
-OpenUsage is in development against [SRS baseline 3.1](SRS.md), authorized on November 13, 2026. There is no release. [Not built](#not-built) lists what is missing, and [Current assignment](#current-assignment) gives the launch state. The new website and private-sync requirements do not establish implemented support.
+OpenUsage is in development against [SRS baseline 3.2](SRS.md), authorized on November 26, 2026. There is no release. [Not built](#not-built) lists what is missing, and [Current assignment](#current-assignment) gives the launch state. The new website and private-sync requirements do not establish implemented support.
 
 ## What works
 
@@ -12,7 +12,7 @@ The app runs on Linux only. Results below use synthetic data unless they say oth
 
 | Area | State |
 |---|---|
-| Storage | SQLCipher 4 with WAL at schema 14. The OS key store holds the key, or a private key file when no key store exists (SC-032) |
+| Storage | SQLCipher 4 with WAL at schema 15. The OS key store holds the key, or a [workspace key file](../crates/openusage-keys/README.md#workspace-key-file) when no key store exists. Desktop restart and CLI reads use that file directly (SC-032) |
 | Accounts | Up to 10 Codex profiles, device-code sign-in, sign-out, Archive History, and Delete History |
 | Quotas | Reported windows, reset countdowns, conservative reset confirmation, and history |
 | Token activity | Provider daily buckets, heatmaps, and Individual and Profile sum views |
@@ -48,9 +48,12 @@ The wider native results below are from L-1g2 and earlier. They do not certify t
 
 ## Not built
 
+New in baseline 3.2:
+
+- The web workspace, now in the first release: end-to-end encrypted private sync, Link website, the private dashboard, opt-in public profiles, and website Refresh. See Sections 14B and 14C, OU-BOARD-012, and [SC-033](srs-clarifications.md#sc-033-website-workspace-in-the-first-release). Checklist item L-8 covers it.
+
 New in baseline 3.1:
 
-- Private desktop-to-website sync and the responsive personal dashboard: Sections 14B and 14C, Stage 3.
 - Optional subscription-price comparisons: OU-SHARE-009. Independent local summaries, joined rank, and period receipts have the scoped results below.
 
 New in baseline 3.0:
@@ -225,9 +228,11 @@ The leaderboard Worker now serves opt-in public profiles locally. The desktop co
 
 The private web workspace has a local snapshot writer and Worker API through L-8c. The service authenticates desktops, links browsers, relays ciphertext, and removes private data. Desktop linking, the dashboard, live Refresh, and hosted acceptance remain open. [Private sync service](../website/private-sync/README.md)
 
-The native private sync client now connects to the local Worker. Desktop controls, encrypted credential storage, and the durable upload queue remain open. [Native sync client](../crates/openusage-sync/README.md)
+The native private sync client connects to the local Worker. The encrypted workspace keeps enrollment and one pending packet across restart. Desktop controls and the background worker remain open. [Desktop state](data-contracts.md#desktop-private-sync-state)
 
-The owner resumed autonomous implementation on November 15, 2026. Work continues through verified local commits and periodic pushes. Each push checks the GitHub login and includes only the reviewed branch. No release, deployment, or pull request is authorized. The latest instruction replaces the November 13 stop condition. Baseline 3.1 product scope stays unchanged.
+The owner resumed autonomous implementation on November 15, 2026. Work continues through verified local commits and periodic pushes. Each push checks the GitHub login and includes only the reviewed branch. No release, deployment, or pull request is authorized. The latest instruction replaces the November 13 stop condition. Baseline 3.2 sets the product scope.
+
+On November 26, 2026 the owner moved the web workspace into the first public release. The [architecture clarification](srs-clarifications.md#sc-034-private-sync-architecture) records the approved design.
 
 S-04e2 covers saved audit metadata in CLI quota status.
 The [record](reviews/2026-11-19-cli-quota-audit.md) owns acceptance and limits.

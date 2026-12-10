@@ -243,6 +243,20 @@ try {
   assert.equal(JSON.parse(lockedAudit.stdout).error.code, 'locked');
   evidence.steps.push('With the Secret Service gone, statusline and status --json gave locked with exit code 7 and no prompt.');
   assert.deepEqual(stable(await workspaceFiles()), stable(quotaBefore));
+  const fileKeyData = join(fixture.root, 'file-key-data');
+  const emptyHome = join(fixture.root, 'empty-log-home');
+  await mkdir(fileKeyData, { mode: 0o700 });
+  await mkdir(emptyHome, { mode: 0o700 });
+  const fileKeyEnv = { ...fixture.environment, XDG_DATA_HOME: fileKeyData, OPENUSAGE_NATIVE_LOG_HOME: emptyHome };
+  driver = new NativeDriver(application, fileKeyEnv, join(output, `driver-${++sequence}.log`));
+  await driver.start();
+  await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'ready file-key workspace');
+  assert.equal((await call('bootstrap')).keyProtection, 'key_file');
+  await close();
+  const fileKeyStatus = await openusage(['statusline'], fileKeyEnv);
+  assert.deepEqual(fileKeyStatus, { code: 0, stdout: 'OpenUsage no data\n', stderr: '' });
+  evidence.steps.push('After a fresh desktop start without Secret Service, statusline opened the saved key-file workspace.');
+
   assert.equal(await hash(application), evidence.applicationSha256);
   assert.equal(await hash(cli), evidence.cliSha256);
   evidence.result = 'passed';

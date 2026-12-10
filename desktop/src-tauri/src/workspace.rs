@@ -1,13 +1,14 @@
 use crate::keyvault::{DatabaseKey, KeyVault, VaultError};
 use crate::provider::{self, ProviderCoordinator};
 use crate::restore::{self, Cancelled, RestoreCache, RestorePreview};
+use openusage_keys::{KEY_FILE, load_file_key};
 use openusage_storage::{
     ProfileConnectionState, ProfileEnvironment, ProfileError, Storage, StorageError, Theme, keywrap,
 };
 use serde::Serialize;
 use std::{
     fs::{self, File, OpenOptions},
-    io::{Read, Write},
+    io::Write,
     path::{Path, PathBuf},
 };
 use zeroize::Zeroizing;
@@ -44,8 +45,6 @@ pub(crate) use reading_evidence::ProfileReadingEvidence;
 pub(crate) use reset_notifications::{NotificationPreferences, ResetNotificationPreferences};
 
 const DATABASE_FILE: &str = "openusage.db";
-/// The database key when no OS key store was available at setup. Only this user can read it (SC-032).
-const KEY_FILE: &str = "database-key.file.v1";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -313,6 +312,13 @@ impl Workspace {
     }
 
     pub fn bootstrap(&mut self, vault: Result<&impl KeyVault, VaultError>) -> Bootstrap {
+        self.bootstrap_with_key(|| vault.and_then(KeyVault::load))
+    }
+
+    pub fn bootstrap_with_key(
+        &mut self,
+        load_os_key: impl FnOnce() -> Result<Option<DatabaseKey>, VaultError>,
+    ) -> Bootstrap {
         if self.local_deletion_pending || local_deletion::pending(&self.directory) {
             return self.recovery(StorageIssue::LocalDeletionIncomplete);
         }
@@ -333,13 +339,13 @@ impl Workspace {
             if !database_exists {
                 return self.recovery(StorageIssue::MissingDatabase);
             }
-            match read_key_file(&self.directory.join(KEY_FILE)) {
-                Ok(key) => key,
-                Err(_) => return self.recovery(StorageIssue::InvalidKey),
+            match load_file_key(&self.directory) {
+                Ok(Some(key)) => key,
+                _ => return self.recovery(StorageIssue::InvalidKey),
             }
         } else {
             self.protection = KeyProtection::OsStore;
-            match vault.and_then(|vault| vault.load()) {
+            match load_os_key() {
                 Ok(Some(key)) if database_exists => key,
                 Ok(Some(_)) => return self.recovery(StorageIssue::MissingDatabase),
                 Ok(None) if database_exists => return self.recovery(StorageIssue::MissingKey),
@@ -1336,22 +1342,6 @@ pub fn validate_unlock_passphrase(passphrase: &str) -> Result<(), CommandError> 
     Ok(())
 }
 
-fn read_key_file(path: &Path) -> Result<DatabaseKey, CommandError> {
-    let mut file = secure_open(path, false, false)?;
-    if file
-        .metadata()
-        .map_err(|_| CommandError::StorageUnavailable)?
-        .len()
-        != 32
-    {
-        return Err(CommandError::StorageUnavailable);
-    }
-    let mut key = Zeroizing::new([0_u8; 32]);
-    file.read_exact(&mut key[..])
-        .map_err(|_| CommandError::StorageUnavailable)?;
-    Ok(key)
-}
-
 fn regular_file_exists(path: &Path) -> Result<bool, CommandError> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.is_file() && !metadata.file_type().is_symlink() => {
@@ -1774,7 +1764,8 @@ mod tests {
             );
         }
         let mut restarted = Workspace::new(directory.clone()).unwrap();
-        let reopened = restarted.bootstrap(Ok(&vault));
+        let reopened =
+            restarted.bootstrap_with_key(|| panic!("a file key does not use the OS store"));
         assert_eq!(reopened.storage, StorageState::Ready);
         assert_eq!(reopened.key_protection, KeyProtection::KeyFile);
         assert_eq!(reopened.theme, "light");

@@ -1,12 +1,12 @@
 //! Private synthetic storage fixtures. They do not establish provider or identity qualification.
 
 use openusage_storage::{
-    ActivityError, ActivityReading, ActivitySourceKind, ActivitySummaryValues, EvidenceLocation,
-    EvidenceMethod, EvidenceUnusedField, ProfileBinding, ProfileBindingInput, ProfileHistoryChoice,
-    ProfileIdentityEvidence, ProfileRemovalRequest, QuotaLimit, QuotaReading, QuotaWindow,
-    ReadingEvidenceAvailability, ReadingEvidenceContext, ReadingEvidenceInput,
-    ReadingEvidenceTarget, ResponseEvidenceInput, RestoreHomeMapping, Storage,
-    validate_backup_snapshot, validate_checkpoint_restore_input, validate_restore_input,
+    ActivityError, ActivityReading, ActivitySourceKind, ActivitySummaryValues,
+    CURRENT_SCHEMA_VERSION, EvidenceLocation, EvidenceMethod, EvidenceUnusedField, ProfileBinding,
+    ProfileBindingInput, ProfileHistoryChoice, ProfileIdentityEvidence, ProfileRemovalRequest,
+    QuotaLimit, QuotaReading, QuotaWindow, ReadingEvidenceAvailability, ReadingEvidenceContext,
+    ReadingEvidenceInput, ReadingEvidenceTarget, ResponseEvidenceInput, RestoreHomeMapping,
+    Storage, validate_backup_snapshot, validate_checkpoint_restore_input, validate_restore_input,
 };
 
 const KEY: [u8; 32] = [83; 32];
@@ -514,7 +514,10 @@ fn non_live_acceptance_requires_evidence_and_preserves_it_with_exact_readings() 
     let directory = private_directory();
     let path = directory.path().join("evidence.db");
     let mut storage = Storage::create(&path, &KEY).unwrap();
-    assert_eq!(storage.metadata().unwrap().schema_version, 14);
+    assert_eq!(
+        storage.metadata().unwrap().schema_version,
+        CURRENT_SCHEMA_VERSION
+    );
     storage.create_profile(PROFILE, "Synthetic", HOME).unwrap();
     assert!(
         storage
@@ -600,12 +603,12 @@ fn complete_evidence_is_valid_in_a_backup_and_the_lossless_application_export() 
         .unwrap();
 
     let snapshot = storage.backup_snapshot().unwrap();
-    assert_eq!(snapshot.schema_version, 14);
+    assert_eq!(snapshot.schema_version, CURRENT_SCHEMA_VERSION);
     validate_backup_snapshot(&snapshot.bytes, snapshot.schema_version).unwrap();
 
     let mut bytes = Vec::new();
     let summary = storage.write_application_export(&mut bytes, TIME).unwrap();
-    assert_eq!(summary.schema_version, 14);
+    assert_eq!(summary.schema_version, CURRENT_SCHEMA_VERSION);
     assert_eq!(summary.table_count, 44);
     let document: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     let tables = document["tables"].as_array().unwrap();
@@ -718,7 +721,7 @@ fn each_method_keeps_exact_evidence_through_archive_and_encrypted_checkpoint_res
             .verify_encrypted_checkpoint(&checkpoint)
             .unwrap()
             .schema_version,
-        14
+        CURRENT_SCHEMA_VERSION
     );
     let restored_home = "77777777-7777-4777-8777-777777777777";
     for restore_checkpoint in [false, true] {
@@ -886,16 +889,19 @@ fn schema_thirteen_history_migrates_without_fabricating_response_evidence() {
         .reading;
     drop(storage);
 
-    // Version 14 only adds these two tables and their triggers. The remaining catalog is version 13.
+    // Remove the tables and triggers added after version 13.
     let connection = controlled_connection(&path);
-    connection.execute_batch("DROP TABLE reading_evidence; DROP TABLE reading_evidence_legacy; PRAGMA user_version=13;").unwrap();
+    connection.execute_batch("DROP TABLE private_sync_state; DROP TABLE reading_evidence; DROP TABLE reading_evidence_legacy; PRAGMA user_version=13;").unwrap();
     connection.execute_batch("ATTACH DATABASE ':memory:' AS legacy_image KEY ''; SELECT sqlcipher_export('legacy_image','main'); PRAGMA legacy_image.user_version=13;").unwrap();
     let bytes = connection.serialize("legacy_image").unwrap().to_vec();
     validate_backup_snapshot(&bytes, 13).unwrap();
     drop(connection);
 
     let mut migrated = Storage::open(&path, &KEY).unwrap();
-    assert_eq!(migrated.metadata().unwrap().schema_version, 14);
+    assert_eq!(
+        migrated.metadata().unwrap().schema_version,
+        CURRENT_SCHEMA_VERSION
+    );
     let read_only = Storage::open_read_only(&path, &KEY).unwrap();
     let coverage = read_only.reading_evidence_coverage().unwrap();
     assert_eq!((coverage.complete, coverage.historical_gaps), (0, 2));
@@ -1001,9 +1007,9 @@ fn schema_thirteen_history_migrates_without_fabricating_response_evidence() {
         .unwrap();
     assert_eq!(gaps["rows"], serde_json::json!([[RUN], [quota_run]]));
     let snapshot = migrated.backup_snapshot().unwrap();
-    validate_backup_snapshot(&snapshot.bytes, 14).unwrap();
+    validate_backup_snapshot(&snapshot.bytes, snapshot.schema_version).unwrap();
 
-    // Restore the actual version-13 image, not a version-14 backup of its migrated records.
+    // Restore the actual version-13 image, not a current backup of its migrated records.
     let metadata = validate_restore_input(&bytes, 13).unwrap();
     assert_eq!(metadata.profile_ids, vec![PROFILE]);
     let mut restored = Storage::create(&directory.path().join("restored.db"), &KEY).unwrap();
@@ -1020,7 +1026,10 @@ fn schema_thirteen_history_migrates_without_fabricating_response_evidence() {
             }],
         )
         .unwrap();
-    assert_eq!(restored.metadata().unwrap().schema_version, 14);
+    assert_eq!(
+        restored.metadata().unwrap().schema_version,
+        CURRENT_SCHEMA_VERSION
+    );
     assert_eq!(restored.current_activity(PROFILE).unwrap().unwrap(), saved);
     let history = restored.quota_history(PROFILE, None).unwrap();
     assert_eq!(history.entries[0].reading, saved_quota);
@@ -1066,7 +1075,7 @@ fn schema_thirteen_history_migrates_without_fabricating_response_evidence() {
             .is_none()
     );
     let snapshot = restored.backup_snapshot().unwrap();
-    validate_backup_snapshot(&snapshot.bytes, 14).unwrap();
+    validate_backup_snapshot(&snapshot.bytes, snapshot.schema_version).unwrap();
 }
 
 #[test]
@@ -1182,7 +1191,7 @@ fn committed_evidence_is_immutable_and_unexplained_absence_is_not_legacy() {
     assert_eq!(storage.backup_snapshot().unwrap().bytes, before);
     let snapshot = storage.backup_snapshot().unwrap();
     assert_eq!(
-        validate_backup_snapshot(&snapshot.bytes, 14),
+        validate_backup_snapshot(&snapshot.bytes, snapshot.schema_version),
         Err(openusage_storage::BackupValidationError::InvalidDatabase)
     );
 }

@@ -584,7 +584,7 @@ fn schema_six_receipts_migrate_with_proof_backfill_but_orphans_keep_unknown_anch
             "CREATE TABLE reset_notification_receipts{definition}"
         ))
         .unwrap();
-    storage.connection.execute_batch("INSERT INTO reset_notification_receipts SELECT event_key,attempt_id,state,attempted_at_utc,completed_at_utc FROM current_receipts; DROP TABLE current_receipts; DROP TABLE reading_evidence; DROP TABLE reading_evidence_legacy; PRAGMA user_version=6;").unwrap();
+    storage.connection.execute_batch("INSERT INTO reset_notification_receipts SELECT event_key,attempt_id,state,attempted_at_utc,completed_at_utc FROM current_receipts; DROP TABLE current_receipts; DROP TABLE private_sync_state; DROP TABLE reading_evidence; DROP TABLE reading_evidence_legacy; PRAGMA user_version=6;").unwrap();
     let key: String = storage
         .connection
         .query_row(

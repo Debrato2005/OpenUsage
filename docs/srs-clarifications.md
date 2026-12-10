@@ -2,7 +2,7 @@
 
 # SRS clarification record
 
-This is the record of how requirements were read. Entries keep their original date and wording, so "the normative SRS" in an entry means the baseline at that date. [Baseline 3.1](SRS.md) is current.
+This is the record of how requirements were read. Entries keep their original date and wording, so "the normative SRS" in an entry means the baseline at that date. [Baseline 3.2](SRS.md) is current.
 
 | ID | Topic | Current status |
 |---|---|---|
@@ -33,16 +33,42 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-025 | Captured local records and producer completion | Implementation reading recorded; SRS unchanged |
 | SC-026 | Profile removal and retained delivery controls | Implementation reading recorded, native Linux scope passed |
 | SC-027 | Section 17 and current DTOs | Open implementation gap, SRS unchanged |
-| SC-028 | Desktop and private website companion | Owner-authorized baseline 3.1; implementation open |
+| SC-028 | Desktop and private website companion | Owner-authorized baseline 3.1. SC-033 replaces its Stage 3 placement. Implementation open |
 | SC-029 | Local deletion and public enrollment | Implemented and accepted within synthetic Linux scope |
 | SC-030 | Explicit public departure after credential loss | Implemented within synthetic Linux scope |
 | SC-031 | Evidence for historical readings | Owner requires complete evidence. Release acceptance remains open |
-| SC-032 | No app password and no first-launch screen | Owner decision; SRS amendment open |
+| SC-032 | No app password and no first-launch screen | Owner decision. Adopted in baseline 3.2. OQ-5 covers OU-SRC-008 |
+| SC-033 | Website workspace in the first release | Owner decisions. Adopted in baseline 3.2. Architecture decision and implementation open |
 | SC-034 | Private sync architecture | Implementation follows the later owner-approved design |
 
 ## SC-034: private sync architecture
 
 Recorded November 26, 2026. The later owner-approved private sync service design supersedes the [earlier proposal](decisions/2026-11-26-private-web-sync.md). GitHub sign-in happens on the desktop. A browser links through a one-time code. Use one key per desktop and one SQLite Durable Object per user. The [packet contract](data-contracts.md#private-sync-snapshot) defines the bytes for OU-SYNC-008 and OU-SYNC-018. This entry records the implementation reading of OU-SYNC-003, OU-SYNC-015, and OU-WEB-007.
+
+## SC-033: website workspace in the first release
+
+Recorded November 26, 2026. Owner decisions the same day. The owner asked to amend the SRS to baseline 3.2 now and to fold in SC-032.
+
+An earlier reading treated the website as a download page. The owner's requirement is a second workspace. The user runs OpenUsage on Linux, opens the website on a phone or laptop, and sees the same usage and remaining quota as the desktop workspace. The owner named tokenmaxxing as the model for the flow: run once, keep coding, and open the website anywhere. The [requirements review](reviews/2026-11-26-web-workspace-requirements.md) records the source analysis and the comparison with other tools.
+
+Decisions:
+
+1. **Launch.** The first public download includes the website, private sync, public web profiles, and the leaderboard. The project launches on Linux and fixes reported problems after launch. This removes Stage 3 and amends owner decision 6 of November 13.
+2. **Refresh.** Refresh on the website asks the linked desktop to collect. SRS 1.3 excluded remote workload control, and OU-SYNC-007 prohibited reads from a website refresh. Reading: a refresh request is a normal Refresh Now on a running desktop under OU-MON-005. It sends no workload to a provider and cannot bypass the cooldown or backoff. Section 1.3 keeps its exclusion and names this one permitted request (OU-SYNC-017).
+3. **Encryption.** Private sync is end-to-end encrypted (OU-SYNC-018). The service cannot compute private charts or totals. The browser decrypts each snapshot and computes with the desktop's definitions. The leaderboard and public profiles stay readable by the service, because their data is public by choice.
+4. **Browser key.** A browser gets the key from a desktop QR code or copy link, with the key in the URL fragment (OU-SYNC-019). The desktop must be at hand once for each browser. A lost key costs a new link, not data, because the desktop keeps local history (OU-SYNC-020).
+5. **Sign-in.** GitHub only (OU-WEB-007). One sign-in can serve the dashboard, the profile, and the leaderboard. Each keeps its own consent, so OU-SYNC-001 and owner decision 4 of November 13 still hold.
+6. **Public profiles.** Opt-in at launch and off by default, with leaderboard fields only (OU-BOARD-012).
+7. **Domain.** The owner buys a domain before launch, after the rest of the setup works. OU-WEB-008 keeps builds independent of the final origin. Development uses a configured test origin.
+8. **Design approval.** The owner approved the [private sync decision](decisions/2026-11-26-private-sync-service.md) and said "do not over-engineer, focus on the user experience". Reading: "GitHub only" sets the sign-in method. A phone that scans the desktop QR code needs no second sign-in. Private-sync secrets live in the encrypted database, which resolves OQ-5 for sync only. After a browser revocation, other browsers scan a new QR code.
+
+Readings recorded with this update:
+
+- A refresh request also runs one local log scan, because token history comes from local logs.
+- The installation flow links to the source repository. This supports the adoption goal in owner decision 1 of November 2. It is not the purpose of the website.
+- End-to-end encryption has one limit in a browser. The service delivers the website code, so a compromised service can deliver code that reads the key. OU-SYNC-015 requires the architecture decision to state this limit and its controls.
+
+The [private sync decision](decisions/2026-11-26-private-sync-service.md) chose the host and the refresh path.
 
 ## SC-032: no app password and no first-launch screen
 
@@ -58,7 +84,11 @@ The owner decided that OpenUsage has no app password and no setup step. The firs
 
 The owner accepted two risks on a system without a key store. Any program that runs as the user can read the database. A copy of the workspace folder includes the key. Backups exclude key files and keep their own password (OU-BACKUP-002). Account sign-in stays separate from database protection, so this decision also supersedes SC-014.
 
+The pending owner amendment also needs to address OU-CRYPT-015 to OU-CRYPT-017. Those requirements specify a wrapped key and prohibit the unwrapped key file that SC-032 requires.
+
 The SRS amendment covers OU-CRYPT-007 to OU-CRYPT-009, OU-LOG-001, OU-LOG-020, OU-NFR-020, AT-72, AT-97, the local log row of the source table and the first-launch use case.
+
+Amended November 26, 2026: baseline 3.2 adopts this decision. It also changes OU-CRYPT-015 to OU-CRYPT-017, OU-ACCT-021 and Section 18.3. OU-SRC-008 named the removed passphrase fallback. Baseline 3.2 opens OQ-5 for that rule instead of a guess.
 
 ## SC-031: evidence for historical readings
 
@@ -145,7 +175,7 @@ shows approved synced personal summaries on computers and phones. It is not
 limited to public profiles. Private sync does not require public participation.
 
 Baseline 3.0 excluded hosted services beyond the leaderboard and prohibited
-provider readings in leaderboard uploads. [Sections 14B and 14C](SRS.md#14b-private-sync-stage-3)
+provider readings in leaderboard uploads. [Sections 14B and 14C](SRS.md#14b-private-sync)
 add private companion scope without changing that public-upload prohibition.
 Provider credentials, raw logs, project names, and the live database stay local.
 Automatic refresh follows source availability. Sleep, exit, or failed collection
@@ -157,6 +187,9 @@ API-equivalent usage into actual spend or savings. A subscription comparison
 uses entered prices and compatible periods, not a new payment-record feature.
 Peer leagues, subscription advice, and domain purchases were brainstorming,
 not approved requirements. Existing identity and scanner gates remain open.
+
+Amended November 26, 2026: [SC-033](#sc-033-website-workspace-in-the-first-release)
+moves the website, private sync, and public profiles into the first release.
 
 The [SRS references](SRS.md#23-references) link the source documentation checked
 for local file access, background scheduling, and provider availability.

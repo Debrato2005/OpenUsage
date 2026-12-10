@@ -25,7 +25,7 @@ mod time_zone;
 mod window_chrome;
 mod workspace;
 
-use keyvault::OsVault;
+use keyvault::{KeyVault, OsVault};
 use openusage_storage::Theme;
 use serde::{Deserialize, Deserializer};
 use std::sync::{Arc, Mutex};
@@ -507,10 +507,7 @@ async fn run_workspace(
         }
         let workspace = state.as_mut().ok_or(CommandError::StorageUnavailable)?;
         let result = match operation {
-            Operation::Bootstrap => {
-                let vault = OsVault::new();
-                Ok(workspace.bootstrap(vault.as_ref().map_err(|error| *error)))
-            }
+            Operation::Bootstrap => Ok(workspace.bootstrap_with_key(|| OsVault::new()?.load())),
             Operation::Setup => {
                 let vault = OsVault::new();
                 workspace.setup(vault.as_ref().map_err(|error| *error))

@@ -8,6 +8,10 @@ On Linux each vault owns a one-worker Tokio runtime for its Secret Service conne
 
 `cargo test -p openusage-keys` checks removal and malformed keys against a private mock store. The `persistence`, `local-data-deletion` and `cli-status` native journeys use a private GNOME Secret Service.
 
+## Workspace key file
+
+When a new workspace cannot use the credential store, the desktop writes a random 32-byte key beside the database. The desktop and CLI use the same read-only file reader. On Unix, it checks that the opened file belongs to the user, has one hard link, and gives no access to the group or other users. Only a missing file selects the OS credential store. [Owner decision SC-032](../../docs/srs-clarifications.md#sc-032-no-app-password-and-no-first-launch-screen)
+
 ## Leaderboard credential storage
 
 `BoardVault` in `openusage-keys` owns one fixed OS credential slot for public leaderboard enrollment. It uses the existing application service name and the account `leaderboard-device-session-v1`. The database key keeps `primary-database-key-v1`. Native tests use the existing separate service namespace.

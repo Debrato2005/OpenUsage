@@ -1,6 +1,7 @@
 //! Native private snapshot projection and sealing. This module has no network or IPC entry point.
 
 mod projection;
+mod stored;
 
 use aes_gcm::{
     Aes256Gcm, Nonce,
@@ -12,6 +13,7 @@ use std::{
     fmt,
     io::{self, Write},
 };
+pub use stored::{LocalSyncError, PendingSync, StoredPrivateSync};
 use uuid::{Uuid, Variant};
 use zeroize::Zeroizing;
 
@@ -117,6 +119,7 @@ pub struct DeviceSnapshotKey {
 /// A packet created by the native sealer for exactly one desktop and revision.
 pub struct SealedSnapshot {
     device_id: Uuid,
+    epoch: u64,
     revision: u64,
     bytes: Vec<u8>,
 }
@@ -162,6 +165,7 @@ impl DeviceSnapshotKey {
     ) -> Result<SealedSnapshot, SnapshotError> {
         Ok(SealedSnapshot {
             device_id: self.device_id,
+            epoch: self.epoch,
             revision: snapshot.revision,
             bytes: self.seal(snapshot)?,
         })
@@ -221,13 +225,10 @@ impl DeviceSnapshotKey {
         aad
     }
 
-    #[cfg(test)]
-    pub(crate) fn open_test_packet(
+    fn authenticate_packet(
         &self,
         packet: &[u8],
-    ) -> Result<Zeroizing<Vec<u8>>, SnapshotError> {
-        use std::io::Read;
-
+    ) -> Result<(u64, Zeroizing<Vec<u8>>), SnapshotError> {
         if !(PACKET_OVERHEAD + PADDING_BYTES..=MAX_PACKET_BYTES).contains(&packet.len())
             || !(packet.len() - PACKET_OVERHEAD).is_multiple_of(PADDING_BYTES)
         {
@@ -251,6 +252,16 @@ impl DeviceSnapshotKey {
                 &tag.into(),
             )
             .map_err(|_| SnapshotError::EncryptionFailed)?;
+        Ok((revision, body))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn open_test_packet(
+        &self,
+        packet: &[u8],
+    ) -> Result<Zeroizing<Vec<u8>>, SnapshotError> {
+        use std::io::Read;
+        let (_, body) = self.authenticate_packet(packet)?;
         let size = 4 + u32::from_be_bytes(body[..4].try_into().unwrap()) as usize;
         if size > body.len()
             || size.next_multiple_of(PADDING_BYTES) != body.len()

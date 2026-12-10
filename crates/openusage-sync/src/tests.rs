@@ -30,7 +30,11 @@ struct Fixture {
 
 impl Fixture {
     fn start() -> Self {
-        let directory = tempfile::tempdir().unwrap();
+        // Storage refuses a workspace folder that other users can read.
+        let directory = tempfile::Builder::new()
+            .permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700))
+            .tempdir()
+            .unwrap();
         let certificate = directory.path().join("test.pem");
         let key = directory.path().join("test-key.pem");
         let mut generator = Process(
@@ -145,10 +149,22 @@ fn actual_worker_accepts_native_tls_link_upload_retry_and_revocation() {
     let client = fixture.client();
     let enrolled = client.enroll(Zeroizing::new(GITHUB.into())).unwrap();
     assert_eq!(enrolled.key_epoch.get(), 1);
+    let path = fixture._directory.path().join("synthetic-workspace.db");
+    let workspace_key = [59; 32];
+    let mut storage = openusage_storage::Storage::create(&path, &workspace_key).unwrap();
+    storage
+        .enroll_private_sync(
+            enrolled.credential.origin(),
+            enrolled.credential.device_id(),
+            enrolled.credential.token_for_storage(),
+            enrolled.key_epoch.get(),
+        )
+        .unwrap();
+    let saved = storage.private_sync_enrollment().unwrap().unwrap();
     let credential = DesktopCredential::restore(
-        enrolled.credential.origin(),
-        enrolled.credential.device_id(),
-        Zeroizing::new(enrolled.credential.token_for_storage().into()),
+        saved.origin(),
+        saved.key().device_id(),
+        Zeroizing::new(saved.token().into()),
     )
     .unwrap();
     let id = credential.device_id();
@@ -156,8 +172,8 @@ fn actual_worker_accepts_native_tls_link_upload_retry_and_revocation() {
     assert_eq!(devices.len(), 1);
     assert_eq!(devices[0].desktop_id, id);
 
-    let key = DeviceSnapshotKey::new(id, 1, &[7; 32]).unwrap();
-    let link = client.issue_browser_link(&credential, &key).unwrap();
+    let key = saved.key();
+    let link = client.issue_browser_link(&credential, key).unwrap();
     assert_eq!(link.expires_at_ms, TRANSFER_TIME_MS + 600_000);
     let url = Url::parse(link.url_for_qr_or_clipboard()).unwrap();
     assert_eq!(url.origin(), client.origin.origin());
@@ -165,7 +181,10 @@ fn actual_worker_accepts_native_tls_link_upload_retry_and_revocation() {
     assert!(url.query().is_none());
     let parts: Vec<_> = url.fragment().unwrap().splitn(5, '.').collect();
     assert_eq!(&parts[..3], &["ou1", &id.to_string(), "1"]);
-    assert_eq!(URL_SAFE_NO_PAD.decode(parts[3]).unwrap(), [7; 32]);
+    assert_eq!(
+        URL_SAFE_NO_PAD.decode(parts[3]).unwrap(),
+        key.browser_link_key().1
+    );
     assert_ne!(parts[4], credential.token_for_storage());
     assert!(!format!("{link:?} {credential:?}").contains(parts[4]));
 
@@ -194,9 +213,17 @@ fn actual_worker_accepts_native_tls_link_upload_retry_and_revocation() {
 
     let snapshot = snapshot(id, 1);
     let packet = key.seal_for_upload(&snapshot).unwrap();
+    storage.queue_private_sync(&packet).unwrap();
     let first = client.upload(&credential, &packet).unwrap();
     assert_eq!(first.received_at_ms, TRANSFER_TIME_MS);
-    assert_eq!(client.upload(&credential, &packet), Ok(first));
+    drop(storage);
+    let mut storage = openusage_storage::Storage::open(&path, &workspace_key).unwrap();
+    let pending = storage.pending_private_sync().unwrap().unwrap();
+    let retry = client.upload(&credential, &pending.packet).unwrap();
+    assert_eq!(retry, first);
+    storage
+        .accept_private_sync(id, retry.revision.get(), retry.received_at_ms)
+        .unwrap();
     let competing_packet = key.seal_for_upload(&snapshot).unwrap();
     assert_eq!(
         client.upload(&credential, &competing_packet),
@@ -226,7 +253,7 @@ fn actual_worker_accepts_native_tls_link_upload_retry_and_revocation() {
         2
     );
     assert_eq!(
-        client.issue_browser_link(&credential, &key).err(),
+        client.issue_browser_link(&credential, key).err(),
         Some(Error::WrongEpoch)
     );
     let second = client.enroll(Zeroizing::new(GITHUB.into())).unwrap();

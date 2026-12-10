@@ -14,7 +14,7 @@ Describe the affected commit, operating system, expected and observed behavior, 
 - Production storage requires SQLCipher 4 with WAL. A working OS credential store is preferred; an explicit protected fallback is required when it is unavailable. Provider OS credential storage is still incomplete.
 - Accounts use separate provider-managed authorization homes. Never copy credentials between accounts or read an unrelated Codex home.
 - Today OpenUsage uses only validated official provider interfaces and pinned executables. Read-only usage collection must respect cooldowns and provider backoff. OpenUsage does not promise immunity from provider enforcement.
-- The [SRS](docs/SRS.md) plans two more source levels. Local logs need consent, and OpenUsage stores only usage numbers, session IDs and times, and Claude Code project folder names from them. Unofficial sources stay off by default and show their status.
+- The [SRS](docs/SRS.md) plans two more source levels. The current desktop enables detected Claude Code and Codex logs on first launch. You can turn either tool off in Settings. OpenUsage stores only usage numbers, session IDs and times, and Claude Code project folder names from them. Unofficial sources stay off by default and show their status.
 - Browser cookies, page scraping, pasted keys and the saved credentials of other tools are never permitted.
 - Missing measurements remain unavailable. Email is not verified identity, elapsed time does not confirm a reset, and provisional identities must not be combined into totals.
 - Backups require authenticated encryption; restore requires explicit consent. Secrets must stay out of logs, exports, screenshots and public test evidence.

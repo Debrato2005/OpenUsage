@@ -66,9 +66,9 @@ test('clean staged source passes the real secret scanner', { timeout: 60_000 }, 
 });
 
 test('force-staged recovery artifacts and credential files are refused', { timeout: 120_000 }, () => {
-  for (const path of ['.recovery/scratch.txt', 'auth.json']) {
+  for (const path of ['.recovery/scratch.txt', 'auth.json', 'workspace/database-key.file.v1']) {
     repository(({ git, put, check }) => {
-      put('.gitignore', '.recovery/\nauth.json\n');
+      put('.gitignore', '.recovery/\nauth.json\ndatabase-key.file.v1\n');
       put(path, 'Synthetic private artifact without a secret.\n');
       git('add', '.gitignore');
       git('add', '--force', path);

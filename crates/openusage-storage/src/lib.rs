@@ -112,6 +112,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("schema_v12.sql"),
     include_str!("schema_v13.sql"),
     include_str!("schema_v14.sql"),
+    include_str!("schema_v15.sql"),
 ];
 pub const CURRENT_SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 const MAX_BACKUP_SNAPSHOT_SIZE: u64 = 5 * 1024 * 1024 * 1024;
@@ -431,6 +432,9 @@ impl Storage {
                     }
                     _ => StorageError::SnapshotFailed,
                 })?;
+            transaction
+                .execute_batch("PRAGMA openusage_backup.secure_delete=ON; DELETE FROM openusage_backup.private_sync_state;")
+                .map_err(|_| StorageError::SnapshotFailed)?;
             // sqlcipher_export does not copy user_version, so preserve it explicitly.
             transaction
                 .pragma_update(Some("openusage_backup"), "user_version", schema_version)

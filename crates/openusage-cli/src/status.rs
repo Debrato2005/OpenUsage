@@ -3,7 +3,7 @@
 
 use crate::local_status;
 use crate::{CliError, Env, SCHEMA_VERSION, grouped, known_options};
-use openusage_keys::{DatabaseKey, VaultError};
+use openusage_keys::{VaultError, load_file_key};
 use openusage_storage::{ProfileConnectionState, QuotaWindow, ReadingAudit, Storage, StorageError};
 use serde::Serialize;
 
@@ -121,17 +121,18 @@ pub(crate) fn open(env: &Env) -> Result<Storage, CliError> {
             "This workspace uses an app password, so the CLI cannot open it without a prompt.",
         ));
     }
-    let key_file = directory.join("database-key.file.v1");
-    let key = match (env.key)() {
-        _ if key_file.exists() => read_key_file(&key_file)
-            .ok_or_else(|| locked("OpenUsage could not read the workspace key file."))?,
+    let key = match load_file_key(directory) {
         Ok(Some(key)) => key,
-        Ok(None) | Err(VaultError::InvalidKey) => {
-            return Err(locked("The workspace key is not in the system key store."));
-        }
-        Err(VaultError::Unavailable) => {
-            return Err(locked("The system key store is locked or unavailable."));
-        }
+        Err(_) => return Err(locked("OpenUsage could not read the workspace key file.")),
+        Ok(None) => match (env.key)() {
+            Ok(Some(key)) => key,
+            Ok(None) | Err(VaultError::InvalidKey) => {
+                return Err(locked("The workspace key is not in the system key store."));
+            }
+            Err(VaultError::Unavailable) => {
+                return Err(locked("The system key store is locked or unavailable."));
+            }
+        },
     };
     Storage::open_read_only(&database, &key).map_err(|error| match error {
         StorageError::UnsupportedSchema => CliError {
@@ -141,19 +142,6 @@ pub(crate) fn open(env: &Env) -> Result<Storage, CliError> {
         },
         _ => locked("OpenUsage could not open the saved data."),
     })
-}
-
-fn read_key_file(path: &std::path::Path) -> Option<DatabaseKey> {
-    if !std::fs::symlink_metadata(path).ok()?.is_file() {
-        return None;
-    }
-    let bytes = zeroize::Zeroizing::new(std::fs::read(path).ok()?);
-    if bytes.len() != 32 {
-        return None;
-    }
-    let mut key = zeroize::Zeroizing::new([0_u8; 32]);
-    key.copy_from_slice(&bytes);
-    Some(key)
 }
 
 fn utc(unix: i64) -> Option<String> {
@@ -938,19 +926,30 @@ mod tests {
             "Claude Code legacy 1 1.2M today (UTC)\n"
         );
         // A key file workspace opens without the OS key store. A damaged key file is Locked.
-        std::fs::write(workspace.join("database-key.file.v1"), KEY).unwrap();
+        let key_file = workspace.join(openusage_keys::KEY_FILE);
+        std::fs::write(&key_file, KEY).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&key_file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let mut file_env = env(&workspace, Ok(None));
+        file_env.key = Box::new(|| panic!("A file-key workspace must not contact the key store"));
         assert_eq!(
-            statusline(&[], &env(&workspace, Err(VaultError::Unavailable))).unwrap(),
+            statusline(&[], &file_env).unwrap(),
             "Claude Code legacy 1 1.2M today (UTC)\n"
         );
-        std::fs::write(workspace.join("database-key.file.v1"), "synthetic").unwrap();
+        std::fs::set_permissions(&key_file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(statusline(&[], &file_env).unwrap_err().exit, 7);
+        std::fs::set_permissions(&key_file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::fs::write(&key_file, "synthetic").unwrap();
         assert_eq!(
             statusline(&[], &env(&workspace, Ok(Some(KEY))))
                 .unwrap_err()
                 .exit,
             7
         );
-        std::fs::remove_file(workspace.join("database-key.file.v1")).unwrap();
+        std::fs::remove_file(&key_file).unwrap();
+        std::os::unix::fs::symlink("absent", &key_file).unwrap();
+        assert_eq!(statusline(&[], &file_env).unwrap_err().exit, 7);
+        std::fs::remove_file(&key_file).unwrap();
         // An old password workspace is Locked, because the CLI never prompts.
         std::fs::write(workspace.join("database-key.v1"), "synthetic").unwrap();
         assert_eq!(

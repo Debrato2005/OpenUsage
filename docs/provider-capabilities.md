@@ -47,5 +47,5 @@ Account splitting and session quota movement remain open under OQ-1.
 ## Acceptance still required
 
 [Provider evidence](provider-evidence.md) defines the redacted AT-60 summary and records the missing formal comparisons.
-The [compatibility matrix](compatibility-matrix.md) separates Linux evidence from required Windows/macOS previews and Stage 3.
+The [compatibility matrix](compatibility-matrix.md) separates Linux evidence from required Windows/macOS previews and the website.
 New or changed used-field parsers require fresh field qualification under OU-AUD-008.

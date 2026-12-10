@@ -254,7 +254,7 @@ The read does not replace the last enrollment receipt or persist a rank snapshot
 
 - **Leaderboard credentials:** the [separate vault](../crates/openusage-keys/README.md#leaderboard-credential-storage) preserves the database key slot. The [session coordinator](../crates/openusage-board/README.md#serialized-enrollment) owns pending and active records, origin binding, expected-value replacement, and the shared Linux guard. CLI and Settings callers keep that guard across each complete operation.
 - **Departure recovery:** the [shared departure session](../crates/openusage-board/src/departure.rs) holds the shared guard while fresh GitHub authorization removes public data. The service's numeric identity and exact token witness control separate remote and local effects. Explicit local forgetting constructs no HTTP client. The [service contract](../website/leaderboard/README.md#api) owns transactional checks and scheduled rate-counter cleanup.
-- **Local enrollment erasure:** the [desktop coordinator](../desktop/src-tauri/src/leaderboard_credentials.rs) owns the guard through local deletion. The existing durable intent precedes erasure of the selected slot. It has no HTTP client or public departure path. Linux requires a usable credential store even for password workspaces. Other-platform enrollment remains unqualified.
+- **Local enrollment erasure:** the [desktop coordinator](../desktop/src-tauri/src/leaderboard_credentials.rs) owns the guard through local deletion. The existing durable intent precedes erasure of the selected slot. It has no HTTP client or public departure path. Linux requires a usable credential store even for workspaces that use a key file. Other-platform enrollment remains unqualified.
 - **Secrets:** provider sessions, credentials, and the database key stay in Rust, provider-managed homes, or the OS credential store. They never reach React.
 - **Processes:** the Rust supervisor owns every child process. At most two collections run at once.
 - **Numbers:** Rust does exact arithmetic. Token counts cross IPC as decimal strings. A missing value stays missing.
@@ -270,6 +270,6 @@ The read does not replace the last enrollment receipt or persist a rank snapshot
 | Source adapters and evidence | `crates/openusage-sources/` | 5A, 5B, 5D |
 | Local logs through bundled `ccusage` | An adapter in the same crate | 5C |
 | One-command install | npm packages | 16A |
-| Private sync and responsive companion | Not built; architecture decision required | 14B, 14C, Stage 3 |
+| Private sync, the website, and public profiles | Not built. The L-8a architecture decision comes first | 14B, 14C, OU-BOARD-012 |
 
 Adding a tool shall take one adapter module, its fixtures, and its declaration (OU-DES-011).
