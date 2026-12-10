@@ -2,12 +2,12 @@ import { prefersReducedMotion } from '../viz';
 
 // One pool of squares draws every view. A change gives each square a new target, and a spring takes it there.
 export const POOL = 640;
-/** A wide target is a bar from x - s / 2. Every other target is a square around x and y. */
-export type Target = { x: number; y: number; s: number; w?: number; ink: string; a?: number; rot?: number; hollow?: boolean; hit?: number; group?: string; key?: string | null; tool?: string | null };
+/** A wide target is a bar from x - s / 2. Every other target is a square around x and y. A round target is a circle, or a bar with round ends. */
+export type Target = { x: number; y: number; s: number; w?: number; ink: string; a?: number; rot?: number; hollow?: boolean; round?: boolean; hit?: number; group?: string; key?: string | null; tool?: string | null };
 export type Line = { kind: 'line' | 'ring'; a: [number, number]; b: [number, number]; strong?: boolean };
 export type Picture = { targets: Target[]; lines: Line[] };
 type Rgb = [number, number, number];
-type Square = { x: number; y: number; vx: number; vy: number; s: number; w: number; a: number; rot: number; c: Rgb; lit: number; on: boolean; hold: number; t: Target | null };
+type Square = { x: number; y: number; vx: number; vy: number; s: number; w: number; a: number; rot: number; r: number; c: Rgb; lit: number; on: boolean; hold: number; t: Target | null };
 
 const spread = (v: number) => { const s = Math.sin(v) * 43758.5453; return s - Math.floor(s); };
 const REST: Rgb = [0, 0, 0];
@@ -22,7 +22,7 @@ export class Field {
 
   constructor(private canvas: HTMLCanvasElement, private resolve: (ink: string) => Rgb, private onHover: (hit: number, x: number, y: number) => void, count = POOL) {
     this.g = canvas.getContext('2d')!;
-    this.squares = Array.from({ length: count }, () => ({ x: 0, y: 0, vx: 0, vy: 0, s: 0, w: 0, a: 0, rot: 0, c: [0, 0, 0], lit: 1, on: true, hold: 0, t: null }));
+    this.squares = Array.from({ length: count }, () => ({ x: 0, y: 0, vx: 0, vy: 0, s: 0, w: 0, a: 0, rot: 0, r: 0, c: [0, 0, 0], lit: 1, on: true, hold: 0, t: null }));
   }
 
   size(w: number, h: number) {
@@ -38,7 +38,7 @@ export class Field {
     if (!same) this.wave = still || stagger === 0 ? 1 : 0;
     this.squares.forEach((p, i) => { const t = picture.targets[i] ?? null;
       // A square that was not visible appears in its place. It does not cross the stage.
-      if (t && !changed && p.a < .02) { p.x = t.x; p.y = t.y; p.vx = p.vy = 0; p.s = t.s * .5; p.w = t.s * .5; }
+      if (t && !changed && p.a < .02) { p.x = t.x; p.y = t.y; p.vx = p.vy = 0; p.s = t.s * .5; p.w = t.s * .5; p.r = t.round ? 1 : 0; }
       p.t = t; p.hold = now + (still || !p.t ? 0 : (p.t.x / Math.max(1, this.w) * .75 + (i % 17) / 17 * .25) * stagger); });
     this.relight(); this.wake();
   }
@@ -65,21 +65,23 @@ export class Field {
     for (const p of this.squares) {
       const t = p.t;
       const tx = t ? t.x : p.x, ty = t ? t.y : p.y, ta = t ? t.a ?? 1 : 0;
-      const ts = t ? t.s : 0, tw = t ? t.w ?? t.s : 0, tr = t?.rot ?? 0, tc = t ? this.ink(t.ink) : REST;
+      const ts = t ? t.s : 0, tw = t ? t.w ?? t.s : 0, tr = t?.rot ?? 0, tround = t?.round ? 1 : 0, tc = t ? this.ink(t.ink) : REST;
       if (now < p.hold) moving = true;
-      else if (still) { p.x = tx; p.y = ty; p.s = ts; p.w = tw; p.a = ta; p.rot = tr; if (t) p.c = [...tc]; p.lit = p.on ? 1 : .14; }
+      else if (still) { p.x = tx; p.y = ty; p.s = ts; p.w = tw; p.a = ta; p.rot = tr; p.r = tround; if (t) p.c = [...tc]; p.lit = p.on ? 1 : .14; }
       else {
         for (let q = 0; q < 2; q++) { p.vx += ((tx - p.x) * 92 - p.vx * 16.5) * half; p.vy += ((ty - p.y) * 92 - p.vy * 16.5) * half; p.x += p.vx * half; p.y += p.vy * half; }
-        p.s += (ts - p.s) * k; p.w += (tw - p.w) * k; p.a += (ta - p.a) * k; p.rot += (tr - p.rot) * k;
+        p.s += (ts - p.s) * k; p.w += (tw - p.w) * k; p.a += (ta - p.a) * k; p.rot += (tr - p.rot) * k; p.r += (tround - p.r) * k;
         if (t) { p.c[0] += (tc[0] - p.c[0]) * k; p.c[1] += (tc[1] - p.c[1]) * k; p.c[2] += (tc[2] - p.c[2]) * k; }
         const lit = p.on ? 1 : .14; p.lit += (lit - p.lit) * fade;
-        if (Math.abs(tx - p.x) + Math.abs(ty - p.y) > .12 || Math.abs(p.vx) + Math.abs(p.vy) > 1.5 || Math.abs(ta - p.a) > .008 || Math.abs(ts - p.s) > .04 || Math.abs(tw - p.w) > .2 || Math.abs(lit - p.lit) > .01 || t && Math.abs(tc[0] - p.c[0]) + Math.abs(tc[1] - p.c[1]) + Math.abs(tc[2] - p.c[2]) > 2) moving = true;
+        if (Math.abs(tx - p.x) + Math.abs(ty - p.y) > .12 || Math.abs(p.vx) + Math.abs(p.vy) > 1.5 || Math.abs(ta - p.a) > .008 || Math.abs(ts - p.s) > .04 || Math.abs(tw - p.w) > .2 || Math.abs(tround - p.r) > .01 || Math.abs(lit - p.lit) > .01 || t && Math.abs(tc[0] - p.c[0]) + Math.abs(tc[1] - p.c[1]) + Math.abs(tc[2] - p.c[2]) > 2) moving = true;
       }
       if (p.a < .01 || p.s < .2) continue;
       g.globalAlpha = p.a * p.lit;
       const s = p.s;
       if (p.rot > .01 || p.rot < -.01) { g.save(); g.translate(p.x, p.y); g.rotate(p.rot); g.fillStyle = css(p.c); g.fillRect(-s / 2, -s / 2, s, s); g.restore(); }
       else if (t?.hollow) { g.strokeStyle = css(p.c); g.strokeRect(p.x - s / 2 + .5, p.y - s / 2 + .5, s - 1, s - 1); }
+      // A square turns into a circle while it moves, so the change of shape reads as one movement.
+      else if (p.r > .01) { g.fillStyle = css(p.c); g.beginPath(); g.roundRect(p.x - s / 2, p.y - s / 2, Math.max(s, p.w), s, p.r * s / 2); g.fill(); }
       else { g.fillStyle = css(p.c); g.fillRect(p.x - s / 2, p.y - s / 2, Math.max(s, p.w), s); }
       if (this.mouse && t?.hit !== undefined) { const d = Math.hypot(Math.max(0, p.x - this.mouse[0], this.mouse[0] - (p.x + Math.max(0, p.w - s))), p.y - this.mouse[1]); if (d < Math.max(9, s * .75) && d < distance) { distance = d; near = t.hit; } }
     }
