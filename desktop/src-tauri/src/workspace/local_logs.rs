@@ -390,8 +390,10 @@ mod tests {
         let group = plan.pop().unwrap();
         assert!(group.sources[0].folder < group.sources[1].folder);
         assert_eq!(group.zone.as_deref(), Some("Asia/Kolkata"));
-        // The actual worker still refuses Amp.
-        assert!(workspace.local_log_scan_plan().unwrap().is_empty());
+        // The worker plans Amp, because every catalog tool is enabled.
+        let worker = workspace.local_log_scan_plan().unwrap();
+        assert_eq!(worker.len(), 1);
+        assert_eq!(worker[0].sources.len(), 2);
         let report = locallogs::GroupedScanResult {
             periods: vec![],
             sessions: vec![],

@@ -11,7 +11,7 @@ use std::io::{BufRead, Write};
 
 pub const HELP: &str = "Usage: openusage report [--days N] [--yes] [--json]
 
-Reads token counts from the local logs of Claude Code and Codex on this device
+Reads token counts from the local logs of the supported tools on this device
 and prints the totals. It saves nothing and needs no desktop app.
 
 Options:
@@ -34,6 +34,8 @@ struct Sum {
     total: u128,
     priced: u128,
     unpriced: usize,
+    /// Input, output, cache write and cache read. A missing detail is unavailable, never zero.
+    missing: [bool; 4],
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -68,7 +70,7 @@ impl Report {
             out.push_str(if has_sources {
                 "No local usage in this date range\n"
             } else {
-                "No Claude Code or Codex logs on this device\n"
+                "No tool logs on this device\n"
             });
         }
         let width = self
@@ -199,7 +201,7 @@ pub fn command(
         ask(&detected, env, input, prompt)?;
     }
     let mut sums: BTreeMap<&'static str, Sum> = BTreeMap::new();
-    let mut roots: BTreeMap<&str, Vec<&std::path::Path>> = BTreeMap::new();
+    let mut roots: BTreeMap<&'static str, Vec<&std::path::Path>> = BTreeMap::new();
     for source in &detected {
         roots
             .entry(source.tool)
@@ -220,21 +222,67 @@ pub fn command(
         let empty_home = builder.tempdir().map_err(|_| {
             CliError::scan("OpenUsage could not create a private folder for ccusage.")
         })?;
-        let rows = locallogs::scan_daily_roots(
-            &ScanRequest {
+        let agent = locallogs::tool(tool)
+            .is_some_and(|t| t.session_shape == Some(locallogs::tools::SessionShape::Agent));
+        let scanned = if agent {
+            locallogs::scan_grouped(&locallogs::GroupedScanRequest {
                 binary: &env.ccusage,
                 expected_sha256: digest,
                 tool,
-                folder: folders[0],
+                folders: &folders,
                 empty_home: empty_home.path(),
                 timezone: &env.time_zone,
-                since: None,
                 timeout: locallogs::DEFAULT_TIMEOUT,
                 max_output: locallogs::DEFAULT_MAX_OUTPUT,
-            },
-            &folders,
-        )
-        .map_err(|error| match error {
+            })
+            .map(|result| {
+                // Usage without a day stays out of a dated report (L-1f7).
+                result
+                    .periods
+                    .into_iter()
+                    .filter_map(|period| match period.period.clone() {
+                        locallogs::UsagePeriod::Day(date) => Some((date, period)),
+                        locallogs::UsagePeriod::Unplaced => None,
+                    })
+                    .collect::<Vec<_>>()
+            })
+        } else {
+            locallogs::scan_daily_roots(
+                &ScanRequest {
+                    binary: &env.ccusage,
+                    expected_sha256: digest,
+                    tool,
+                    folder: folders[0],
+                    empty_home: empty_home.path(),
+                    timezone: &env.time_zone,
+                    since: None,
+                    timeout: locallogs::DEFAULT_TIMEOUT,
+                    max_output: locallogs::DEFAULT_MAX_OUTPUT,
+                },
+                &folders,
+            )
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|row| {
+                        let period = locallogs::AgentPeriod {
+                            period: locallogs::UsagePeriod::Unplaced,
+                            total_tokens: row.total_tokens,
+                            details: locallogs::TokenDetails {
+                                input_tokens: Some(row.input_tokens),
+                                output_tokens: Some(row.output_tokens),
+                                cache_write_tokens: Some(row.cache_write_tokens),
+                                cache_read_tokens: Some(row.cache_read_tokens),
+                                reasoning_tokens: None,
+                            },
+                            estimated_value_micros: row.estimated_value_micros,
+                            models: Vec::new(),
+                        };
+                        (row.date, period)
+                    })
+                    .collect()
+            })
+        };
+        let rows = scanned.map_err(|error| match error {
             ScanError::Unavailable | ScanError::Digest => CliError::ccusage(format!(
                 "The pinned ccusage {CCUSAGE_VERSION} is missing or changed. Reinstall OpenUsage."
             )),
@@ -243,18 +291,32 @@ pub fn command(
                 name(tool)
             )),
         })?;
-        for row in rows {
-            let Ok(date) = row.date.parse::<Date>() else {
+        for (day, row) in rows {
+            let Ok(date) = day.parse::<Date>() else {
                 continue;
             };
             if date < start || date > today {
                 continue;
             }
-            let sum = sums.entry(row.tool).or_default();
-            sum.input += u128::from(row.input_tokens);
-            sum.output += u128::from(row.output_tokens);
-            sum.cache_write += u128::from(row.cache_write_tokens);
-            sum.cache_read += u128::from(row.cache_read_tokens);
+            let sum = sums.entry(tool).or_default();
+            let details = [
+                row.details.input_tokens,
+                row.details.output_tokens,
+                row.details.cache_write_tokens,
+                row.details.cache_read_tokens,
+            ];
+            let parts = [
+                &mut sum.input,
+                &mut sum.output,
+                &mut sum.cache_write,
+                &mut sum.cache_read,
+            ];
+            for ((part, value), missing) in parts.into_iter().zip(details).zip(&mut sum.missing) {
+                match value {
+                    Some(value) => *part += u128::from(value),
+                    None => *missing = true,
+                }
+            }
             sum.total += u128::from(row.total_tokens);
             match row.estimated_value_micros {
                 Some(value) => sum.priced += u128::from(value),
@@ -288,10 +350,10 @@ pub fn command(
                 metrics: Metrics::new(
                     Some(s.total),
                     &LocalTokenDetails {
-                        input_tokens: Some(s.input),
-                        output_tokens: Some(s.output),
-                        cache_write_tokens: Some(s.cache_write),
-                        cache_read_tokens: Some(s.cache_read),
+                        input_tokens: (!s.missing[0]).then_some(s.input),
+                        output_tokens: (!s.missing[1]).then_some(s.output),
+                        cache_write_tokens: (!s.missing[2]).then_some(s.cache_write),
+                        cache_read_tokens: (!s.missing[3]).then_some(s.cache_read),
                         reasoning_tokens: None,
                     },
                     (s.unpriced == 0).then_some(s.priced),
@@ -468,7 +530,7 @@ mod tests {
         assert!(
             command(&[], &empty, &mut std::io::empty(), &mut std::io::sink())
                 .unwrap()
-                .ends_with("No Claude Code or Codex logs on this device\n")
+                .ends_with("No tool logs on this device\n")
         );
         // A missing or mismatched pin prevents execution even with consent.
         let mut changed = make_env(dir.path(), &format!("touch {}/ran", dir.path().display()));

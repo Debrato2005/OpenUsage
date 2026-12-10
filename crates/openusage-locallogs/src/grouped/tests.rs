@@ -68,9 +68,9 @@ fn grouped_reports_keep_scope_policy_isolation_and_failure_boundaries() {
             timeout: Duration::from_secs(5),
             max_output: 1 << 20,
         };
-        // Public entry points keep every candidate disabled. The private runner qualifies the mechanics only.
-        assert_eq!(scan_grouped(&request), Err(ScanError::InvalidRequest));
-        let report = scan_grouped_inner(&request).unwrap();
+        // Every catalog tool is enabled, so the public entry point reaches the runner.
+        assert!(definition.enabled);
+        let report = scan_grouped(&request).unwrap();
         assert_eq!(scan_grouped_inner(&request).unwrap(), report);
         assert!(!report.periods.is_empty() && !report.sessions.is_empty());
         let dated = definition.agent_report.as_ref().unwrap().period == PeriodPolicy::Day;

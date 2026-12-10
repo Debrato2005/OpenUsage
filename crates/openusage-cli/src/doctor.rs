@@ -116,7 +116,7 @@ pub fn checks(env: &Env) -> Vec<Check> {
             name: "local logs",
             ok: true,
             detail: if tools.is_empty() {
-                "No Claude Code or Codex logs on this device".into()
+                "No tool logs on this device".into()
             } else {
                 format!("Logs found for {}", tools.join(" and "))
             },
@@ -209,10 +209,7 @@ mod tests {
         let by = |name: &str| all.iter().find(|c| c.name == name).unwrap();
         assert!(!by("ccusage").ok && by("ccusage").detail.contains("does not match"));
         assert!(!by("desktop app").ok && by("desktop app").fix.is_some());
-        assert_eq!(
-            by("local logs").detail,
-            "No Claude Code or Codex logs on this device"
-        );
+        assert_eq!(by("local logs").detail, "No tool logs on this device");
         let error = command(&["--json".into()], &env).unwrap_err();
         assert_eq!((error.code, error.exit), ("doctor_found_problems", 1));
         assert!(error.message.contains("\"name\": \"ccusage\""));

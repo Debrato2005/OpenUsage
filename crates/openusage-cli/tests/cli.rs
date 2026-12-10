@@ -37,7 +37,7 @@ fn help_exit_codes_and_errors_are_stable() {
     // No known log folder needs no consent and runs nothing.
     let (code, out, _) = openusage(home.path(), &["report"]);
     assert_eq!(code, 0);
-    assert!(out.ends_with("No Claude Code or Codex logs on this device\n"));
+    assert!(out.ends_with("No tool logs on this device\n"));
     // With logs but no terminal, the report stops with one line and exit code 3.
     std::fs::create_dir_all(home.path().join(".claude/projects")).unwrap();
     let (code, out, err) = openusage(home.path(), &["report"]);

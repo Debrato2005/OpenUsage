@@ -81,7 +81,7 @@ export function LocalLogSettings({ busy, setBusy, onSaved }: { busy: boolean; se
   const changed = choice.join() !== granted.join();
   return <section className="local-log-settings" aria-labelledby="local-log-settings-heading">
     <h2 id="local-log-settings-heading">Local logs</h2>
-    {view.tools.length === 0 ? <p>No Claude Code or Codex logs on this device</p> : <>
+    {view.tools.length === 0 ? <p>No tool logs on this device</p> : <>
       <LocalLogChoice tools={view.tools.map(t => t.tool)} selected={choice} onChange={setSelected} disabled={busy} />
       <Button variant="outline" disabled={busy || !changed} onClick={() => {
         setBusy(true); setFailed(false);

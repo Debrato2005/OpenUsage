@@ -107,4 +107,29 @@ mod tests {
             ["claude", "codex"]
         );
     }
+
+    #[test]
+    fn every_catalog_tool_is_detected_from_its_first_known_folder() {
+        for tool in crate::tools::enabled_tools() {
+            let home = tempfile::tempdir().unwrap();
+            let root = &tool.roots[0];
+            let folder = home.path().join(&root.path);
+            let marker = if root.marker == "." {
+                folder
+            } else {
+                folder.join(&root.marker)
+            };
+            match root.kind {
+                MarkerKind::Directory => std::fs::create_dir_all(&marker).unwrap(),
+                MarkerKind::File => {
+                    std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+                    std::fs::write(&marker, b"").unwrap();
+                }
+            }
+            let found = detect(home.path());
+            assert_eq!(found.len(), 1, "{}", tool.id);
+            assert_eq!(found[0].tool, tool.id);
+        }
+        assert_eq!(crate::tools::enabled_tools().count(), 18);
+    }
 }

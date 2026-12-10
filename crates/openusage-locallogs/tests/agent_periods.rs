@@ -62,7 +62,7 @@ fn recorded_kilo_qualification_gaps_stay_disabled_and_keep_unknown_metrics() {
     ))
     .unwrap();
     assert!(
-        !openusage_locallogs::tools()
+        openusage_locallogs::tools()
             .iter()
             .find(|t| t.id == "kilo")
             .unwrap()
@@ -258,7 +258,7 @@ fn recorded_pi_qualification_gaps_keep_missing_fields_unavailable() {
     ))
     .unwrap();
     assert!(
-        !openusage_locallogs::tools()
+        openusage_locallogs::tools()
             .iter()
             .find(|t| t.id == "pi")
             .unwrap()
@@ -323,7 +323,7 @@ fn recorded_zcode_reports_preserve_missing_projects_and_known_times() {
     ))
     .unwrap();
     assert!(
-        !openusage_locallogs::tools()
+        openusage_locallogs::tools()
             .iter()
             .find(|t| t.id == "zcode")
             .unwrap()
@@ -378,7 +378,10 @@ fn recorded_zcode_reports_preserve_missing_projects_and_known_times() {
 #[test]
 fn the_other_twelve_tools_use_only_an_explicit_unplaced_scope() {
     let mut unplaced = Vec::new();
-    for tool in openusage_locallogs::tools().iter().filter(|t| !t.enabled) {
+    for tool in openusage_locallogs::tools()
+        .iter()
+        .filter(|t| t.enabled && t.agent_report.is_some())
+    {
         if matches!(tool.id.as_str(), "amp" | "pi" | "kilo" | "zcode") {
             continue;
         }

@@ -45,9 +45,12 @@
     "name": "OpenCode",
     "order": 2,
     "tint": 3,
-    "enabled": false,
+    "enabled": true,
     "folderVariable": "OPENCODE_DATA_DIR",
-    "roots": [],
+    "roots": [
+      {"path": ".local/share/opencode", "marker": "storage/message", "kind": "directory"},
+      {"path": ".local/share/opencode", "marker": "opencode.db", "kind": "file"}
+    ],
     "sessionShape": "agent",
     "hours": false,
     "agentReport": {
@@ -64,9 +67,11 @@
     "name": "Amp",
     "order": 3,
     "tint": 4,
-    "enabled": false,
+    "enabled": true,
     "folderVariable": "AMP_DATA_DIR",
-    "roots": [],
+    "roots": [
+      {"path": ".local/share/amp", "marker": "threads", "kind": "directory"}
+    ],
     "sessionShape": "agent",
     "hours": false,
     "agentReport": {
@@ -83,9 +88,11 @@
     "name": "Droid",
     "order": 4,
     "tint": 5,
-    "enabled": false,
+    "enabled": true,
     "folderVariable": "DROID_SESSIONS_DIR",
-    "roots": [],
+    "roots": [
+      {"path": ".factory/sessions", "marker": ".", "kind": "directory"}
+    ],
     "sessionShape": "agent",
     "hours": false,
     "agentReport": {
@@ -102,9 +109,13 @@
     "name": "Codebuff",
     "order": 5,
     "tint": 0,
-    "enabled": false,
+    "enabled": true,
     "folderVariable": "CODEBUFF_DATA_DIR",
-    "roots": [],
+    "roots": [
+      {"path": ".config/manicode", "marker": "projects", "kind": "directory"},
+      {"path": ".config/manicode-dev", "marker": "projects", "kind": "directory"},
+      {"path": ".config/manicode-staging", "marker": "projects", "kind": "directory"}
+    ],
     "sessionShape": "agent",
     "hours": false,
     "agentReport": {
@@ -121,9 +132,11 @@
     "name": "Hermes",
     "order": 6,
     "tint": 1,
-    "enabled": false,
+    "enabled": true,
     "folderVariable": "HERMES_HOME",
-    "roots": [],
+    "roots": [
+      {"path": ".hermes", "marker": "state.db", "kind": "file"}
+    ],
     "sessionShape": "agent",
     "hours": false,
     "agentReport": {
@@ -140,7 +153,7 @@
     "name": "Pi",
     "order": 7,
     "tint": 2,
-    "enabled": false,
+    "enabled": true,
     "folderVariable": "PI_AGENT_DIR",
     "roots": [{ "path": ".pi/agent/sessions", "marker": ".", "kind": "directory" }],
     "sessionShape": "agent",
@@ -159,9 +172,11 @@
     "name": "Goose",
     "order": 8,
     "tint": 3,
-    "enabled": false,
+    "enabled": true,
     "folderVariable": "GOOSE_PATH_ROOT",
-    "roots": [],
+    "roots": [
+      {"path": ".local/share/goose", "marker": "data/sessions/sessions.db", "kind": "file"}
+    ],
     "sessionShape": "agent",
     "hours": false,
     "agentReport": {
@@ -178,9 +193,11 @@
     "name": "Kilo",
     "order": 9,
     "tint": 4,
-    "enabled": false,
+    "enabled": true,
     "folderVariable": "KILO_DATA_DIR",
-    "roots": [],
+    "roots": [
+      {"path": ".local/share/kilo", "marker": "kilo.db", "kind": "file"}
+    ],
     "sessionShape": "agent",
     "hours": false,
     "agentReport": {
@@ -197,9 +214,11 @@
     "name": "GitHub Copilot",
     "order": 10,
     "tint": 5,
-    "enabled": false,
+    "enabled": true,
     "folderVariable": "COPILOT_HOME",
-    "roots": [],
+    "roots": [
+      {"path": ".copilot", "marker": "session-state", "kind": "directory"}
+    ],
     "sessionShape": "agent",
     "hours": false,
     "agentReport": {
@@ -216,9 +235,11 @@
     "name": "Gemini CLI",
     "order": 11,
     "tint": 0,
-    "enabled": false,
+    "enabled": true,
     "folderVariable": "GEMINI_DATA_DIR",
-    "roots": [],
+    "roots": [
+      {"path": ".gemini/tmp", "marker": ".", "kind": "directory"}
+    ],
     "sessionShape": "agent",
     "hours": false,
     "agentReport": {
@@ -235,9 +256,16 @@
     "name": "Antigravity",
     "order": 12,
     "tint": 1,
-    "enabled": false,
+    "enabled": true,
     "folderVariable": "ANTIGRAVITY_DATA_DIR",
-    "roots": [],
+    "roots": [
+      {"path": ".gemini/antigravity", "marker": "conversations", "kind": "directory"},
+      {"path": ".gemini/antigravity-cli", "marker": "conversations", "kind": "directory"},
+      {"path": ".gemini/antigravity-ide", "marker": "conversations", "kind": "directory"},
+      {"path": ".gemini/antigravity-backup", "marker": "conversations", "kind": "directory"},
+      {"path": ".gemini/antigravity-acp", "marker": "conversations", "kind": "directory"},
+      {"path": ".config/antigravity", "marker": "conversations", "kind": "directory"}
+    ],
     "sessionShape": "agent",
     "hours": false,
     "agentReport": {
@@ -254,9 +282,12 @@
     "name": "Kimi",
     "order": 13,
     "tint": 2,
-    "enabled": false,
+    "enabled": true,
     "folderVariable": "KIMI_DATA_DIR",
-    "roots": [],
+    "roots": [
+      {"path": ".kimi", "marker": "sessions", "kind": "directory"},
+      {"path": ".kimi-code", "marker": "sessions", "kind": "directory"}
+    ],
     "sessionShape": "agent",
     "hours": false,
     "agentReport": {
@@ -273,9 +304,11 @@
     "name": "Qwen Code",
     "order": 14,
     "tint": 3,
-    "enabled": false,
+    "enabled": true,
     "folderVariable": "QWEN_DATA_DIR",
-    "roots": [],
+    "roots": [
+      {"path": ".qwen", "marker": "projects", "kind": "directory"}
+    ],
     "sessionShape": "agent",
     "hours": false,
     "agentReport": {
@@ -292,9 +325,14 @@
     "name": "OpenClaw",
     "order": 15,
     "tint": 4,
-    "enabled": false,
+    "enabled": true,
     "folderVariable": "OPENCLAW_DIR",
-    "roots": [],
+    "roots": [
+      {"path": ".openclaw", "marker": ".", "kind": "directory"},
+      {"path": ".clawdbot", "marker": ".", "kind": "directory"},
+      {"path": ".moltbot", "marker": ".", "kind": "directory"},
+      {"path": ".moldbot", "marker": ".", "kind": "directory"}
+    ],
     "sessionShape": "agent",
     "hours": false,
     "agentReport": {
@@ -311,9 +349,11 @@
     "name": "Grok",
     "order": 16,
     "tint": 5,
-    "enabled": false,
+    "enabled": true,
     "folderVariable": "GROK_HOME",
-    "roots": [],
+    "roots": [
+      {"path": ".grok", "marker": "sessions", "kind": "directory"}
+    ],
     "sessionShape": "agent",
     "hours": false,
     "agentReport": {
@@ -330,9 +370,11 @@
     "name": "ZCode",
     "order": 17,
     "tint": 0,
-    "enabled": false,
+    "enabled": true,
     "folderVariable": "ZCODE_HOME",
-    "roots": [],
+    "roots": [
+      {"path": ".zcode", "marker": "cli/db/db.sqlite", "kind": "file"}
+    ],
     "sessionShape": "agent",
     "hours": false,
     "agentReport": {

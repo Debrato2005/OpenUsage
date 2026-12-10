@@ -2,7 +2,7 @@
 
 Reads local usage totals through the pinned official `ccusage` binary (SRS Section 5C).
 
-The shared catalog in `sources/tools.json` defines each tool's name, order, color, enabled state, folder variable, root mode, known roots, and report capabilities. Rust embeds this file at compile time. The renderer imports it at build time. Neither reads a catalog from the user's disk. Detection, consent, process arguments, and report selection use its enabled entries. A declaration alone does not enable a tool. Claude Code and Codex remain the only enabled tools. The other 16 entries await adapter and fixture checks.
+The shared catalog in `sources/tools.json` defines each tool's name, order, color, enabled state, folder variable, root mode, known roots, and report capabilities. Rust embeds this file at compile time. The renderer imports it at build time. Neither reads a catalog from the user's disk. Detection, consent, process arguments, and report selection use its enabled entries. All 18 tools are enabled (SC-036). Known gaps stay open under AT-65. Goose detects only the override layout, `data/sessions/sessions.db` under its folder, because the pinned scanner reads that layout from its folder variable.
 
 ## The pin
 
@@ -81,7 +81,7 @@ The [consumer record](../../docs/reviews/2026-11-12-codex-snapshot-consumer.md) 
 
 ## Additional session reports
 
-`parse_agent_sessions` reads focused session JSON for the sixteen disabled tools. It keeps the reported session and report totals separate from model attribution. This parser does not start a process, save data, or enable a tool.
+`parse_agent_sessions` reads focused session JSON for the sixteen additional tools. It keeps the reported session and report totals separate from model attribution. This parser does not start a process, save data, or enable a tool.
 
 The catalog holds each report's metadata policy. Only Pi and ZCode retain activity times. Pi, Qwen, Grok, and ZCode retain reported projects. The parser omits Pi's fallback `unknown` and ZCode's fallback `ZCode`. Actual reported paths, including a folder named ZCode, stay available. Other fields remain unavailable under [SC-022](../../docs/srs-clarifications.md#sc-022-incomplete-metrics-from-the-other-local-tools). Token categories and estimates remain unavailable because the pinned report loses their presence and derivation. A model total is available only when all tokens in its enclosing session or report have model attribution. A remainder never becomes reasoning or an invented model.
 
@@ -89,7 +89,7 @@ The parser rejects unknown fields, invalid metadata, repeated keys, excessive co
 
 ## Additional period reports
 
-`parse_agent_periods` returns independent period totals and nullable model details for the sixteen disabled tools. Amp, Pi, Kilo, and ZCode use daily reports. The other twelve tools use full session reports for one explicit unplaced period. Daily reports from unplaced tools are rejected. Session totals must never be added to period totals.
+`parse_agent_periods` returns independent period totals and nullable model details for the sixteen additional tools. Amp, Pi, Kilo, and ZCode use daily reports. The other twelve tools use full session reports for one explicit unplaced period. Daily reports from unplaced tools are rejected. Session totals must never be added to period totals.
 
 The daily parser checks the redundant day and tool fields, strict calendar dates, ordered days, model names, bounded counts, and report totals. An incomplete model breakdown leaves model totals unavailable within that scope. Token categories and estimates stay unavailable under SC-022. No remainder becomes reasoning, a model, or an activity time. Empty reports differ from a reported zero.
 
@@ -97,7 +97,7 @@ The daily parser checks the redundant day and tool fields, strict calendar dates
 
 ## Grouped scans
 
-`scan_grouped_with_check` prepares the sixteen candidate tools. They remain disabled. The desktop worker groups available, granted roots by tool. It checks consent and resolved paths before each report and before the save. It stores each complete group once, with its root membership. A changed selection, invalid root, failed report, or failed write preserves accepted data.
+`scan_grouped_with_check` runs the sixteen additional tools. The desktop worker groups available, granted roots by tool. It checks consent and resolved paths before each report and before the save. It stores each complete group once, with its root membership. A changed selection, invalid root, failed report, or failed write preserves accepted data.
 
 The runner sorts roots and removes repeated paths. A `comma_list` adapter receives one bounded list of validated roots. The pinned [Goose](https://github.com/ccusage/ccusage/blob/8995f3b7fd7110b8f37564f7d0468acc7a7d6b20/rust/adapters/goose/src/paths.rs), [Copilot](https://github.com/ccusage/ccusage/blob/8995f3b7fd7110b8f37564f7d0468acc7a7d6b20/rust/adapters/copilot/src/paths.rs), and [Grok](https://github.com/ccusage/ccusage/blob/8995f3b7fd7110b8f37564f7d0468acc7a7d6b20/rust/adapters/grok/src/paths.rs) adapters accept one root. Their `single` mode rejects a request with more than one root. These capabilities do not prove duplicate handling.
 
@@ -139,6 +139,6 @@ The pinned-binary test also writes zero and large stored costs into its private 
 
 The runner test uses a marker to prove that invalid paths never start a child. The pinned-binary test places populated decoy folders beside empty literal roots with commas or trailing whitespace. It checks refusal for daily, session, and hourly runs, and exact repeated results for normal spaces, Unicode, and resolved links. The native journey also replaces a saved root with a link to an unselected folder. The scan must fail, the workspace must stay ready, and saved usage must stay unchanged.
 
-The [remaining-tool fixtures](tests/fixtures/remaining-tools/README.md) record daily and session contracts for all 16 disabled tools. They supply a format baseline, not release acceptance.
+The [remaining-tool fixtures](tests/fixtures/remaining-tools/README.md) record daily and session contracts for the 16 additional tools. They supply a format baseline, not release acceptance.
 
 The parsers require real calendar days, including leap-year rules. Session and hourly timestamps must be ASCII before byte slicing. Malformed Unicode returns a report error instead of a panic.

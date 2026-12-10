@@ -14,9 +14,9 @@ Updated: November 19, 2026. This reference describes implemented sources. It doe
 | Claude Code status line | Official, planned | No implemented quota adapter | S-13 and AT-84 remain open |
 | Other providers | Official when documented, otherwise Unofficial | Planned | Adapter declarations, terms review, and qualification remain open |
 
-The [tool catalog](../crates/openusage-locallogs/sources/tools.json) enables only Claude Code and Codex.
-Its other sixteen entries remain disabled. Candidate parsers, grouped storage, and synthetic scanner experiments do not enable them.
-The [qualification checklist](implementation-slices.md#build-checklist) owns their individual gates.
+The [tool catalog](../crates/openusage-locallogs/sources/tools.json) enables all 18 tools (SC-036), with no Preview mark.
+Amp, Pi, Kilo, and ZCode give dated daily rows. The other twelve give undated totals, which stay out of dated views (SC-022).
+Duplicate counting and other known gaps stay open under [AT-65](implementation-slices.md#build-checklist).
 
 ## Codex boundaries
 

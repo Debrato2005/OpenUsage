@@ -175,7 +175,26 @@ mod tests {
             enabled_tools()
                 .map(|tool| tool.id.as_str())
                 .collect::<Vec<_>>(),
-            ["claude", "codex"]
+            [
+                "claude",
+                "codex",
+                "opencode",
+                "amp",
+                "droid",
+                "codebuff",
+                "hermes",
+                "pi",
+                "goose",
+                "kilo",
+                "copilot",
+                "gemini",
+                "antigravity",
+                "kimi",
+                "qwen",
+                "openclaw",
+                "grok",
+                "zcode"
+            ]
         );
         assert_eq!(
             hour_tools()
