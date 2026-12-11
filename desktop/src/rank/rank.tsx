@@ -9,9 +9,11 @@ import { Roll } from '../stage/roll';
 import { apportion } from '../report/groups';
 import { useDateFormat } from '../time-display';
 import { Segmented } from '../viz';
+import { compactCount } from '../overview-charts';
 import { FieldChart } from './chart';
-import { Face, brief, localTotals, money, nice, score, unitText, whole, wouldBe, type Mine } from './field';
+import { brief, localTotals, money, nice, score, unitText, whole, wouldBe, type Mine } from './field';
 import '../ledger/ledger.css';
+import '../overview-strip.css';
 import './rank.css';
 
 const exact = new Intl.NumberFormat('en-US');
@@ -26,6 +28,7 @@ const views = [['field', 'Field'], ['board', 'Board']] as const;
 // The chosen view stays when the page closes and opens again.
 const prefs = { view: 'field' as (typeof views)[number][0] };
 const targetPlaces = [10n, 5n, 1n];
+const initials = (login: string) => login.slice(0, 2).toUpperCase();
 // The service reads one rank at a time, so a new choice waits for the last reply.
 let tail: Promise<void> = Promise.resolve();
 
@@ -109,7 +112,7 @@ function Page({ busy }: { busy: boolean }) {
   // Rows and bars. One square is a round number that lets the longest bar fit.
   const head = useRef<HTMLSpanElement>(null), scroll = useRef<HTMLDivElement>(null), join = useRef<HTMLButtonElement>(null), step = useRef(44);
   useLayoutEffect(() => { const node = head.current; if (!node) return; const watch = new ResizeObserver(() => setRoom(node.getBoundingClientRect().width)); watch.observe(node); return () => watch.disconnect(); }, [shape]);
-  const columns = Math.max(4, Math.floor(room / 10)), top = entries.reduce((m, e) => { const v = pointOf(e, scope) ?? 0n; return v > m ? v : m; }, 1n), one = nice((top + BigInt(columns * 2) - 1n) / BigInt(columns * 2));
+  const columns = Math.max(4, Math.floor((room - 72) / 10)), top = entries.reduce((m, e) => { const v = pointOf(e, scope) ?? 0n; return v > m ? v : m; }, 1n), one = nice((top + BigInt(columns * 2) - 1n) / BigInt(columns * 2));
   const reveal = (index: number, smooth: boolean, always = true) => { const box = scroll.current; if (!box || index < 0 || !always && (index + 1) * step.current <= box.clientHeight) return; box.scrollTo({ top: Math.max(0, index * step.current - box.clientHeight / 2 + step.current / 2), behavior: smooth && !still() ? 'smooth' : 'auto' }); };
   // A new board shows the own row, and it scrolls only when the row would stay out of view.
   useEffect(() => { reveal(youAt, true, false); }, [rank]);
@@ -139,55 +142,90 @@ function Page({ busy }: { busy: boolean }) {
   const rowOf = (entry: Entry, i: number) => {
     return <li key={entry.key} ref={i === 0 ? node => { if (node?.offsetHeight) step.current = node.offsetHeight; } : null} data-rank-row={entry.rank ?? 'below'} data-you={entry.kind === 'row' ? undefined : entry.kind === 'ghost' ? 'local' : 'joined'} data-flash={flash === entry.key || undefined} data-top={entry.rank !== null && Number(entry.rank) <= 3 && entry.kind !== 'ghost' || undefined} style={{ '--i': i } as CSSProperties}>
       <button type="button" aria-haspopup="dialog" onClick={() => openEntry(entry)}>
-        <span className="rank-place">{entry.rank === null ? '–' : whole(spot && !spot.below && entry.kind === 'row' && i > spot.index ? String(BigInt(entry.rank) + 1n) : entry.rank)}</span><Face login={entry.login} /><bdi>{entry.login}</bdi>{squares(entry)}
-        <b data-main={scope === 'tokens' || undefined}>{entry.tokens === null ? na : exact.format(entry.tokens)}</b><span data-main={scope === 'value' || undefined}>{entry.value === null ? na : brief(entry.value, 'value')}</span><span>{entry.row ? whole(entry.row.activeDays) : '–'}</span><span>{entry.row ? day(entry.row.lastActive) : '–'}</span>
+        <span className="rank-place">{entry.rank === null ? '–' : whole(spot && !spot.below && entry.kind === 'row' && i > spot.index ? String(BigInt(entry.rank) + 1n) : entry.rank)}</span><bdi>{entry.login}</bdi><span className="rank-barcell">{squares(entry)}<b>{pointOf(entry, scope) === null ? na : brief(pointOf(entry, scope), scope)}</b></span><span>{entry.row ? whole(entry.row.activeDays) : '–'}</span><span>{entry.row ? day(entry.row.lastActive) : '–'}</span>
       </button></li>;
   };
 
   const message = view === null ? 'Loading…' : unavailable ? 'Leaderboard not available' : read?.error && !joined ? 'Leaderboard not available' : rank === null && loading ? 'Loading…' : rank && entries.length === 0 ? 'No people in this period' : null;
-  const bins = (() => {
-    const values = listed.map(row => score(row, scope)).filter((v): v is bigint => v !== null && v > 0n).map(v => Math.log10(Number(v)));
-    if (values.length < 2) return null;
-    const lo = Math.min(...values), hi = Math.max(...values), at = (v: number) => Math.min(39, Math.floor((v - lo) / (hi - lo + 1e-9) * 40)), counts = Array<number>(40).fill(0);
-    values.forEach(v => { counts[at(v)]!++; });
-    const mark = ownScore !== null && ownScore > 0n && Math.log10(Number(ownScore)) >= lo && Math.log10(Number(ownScore)) <= hi ? at(Math.log10(Number(ownScore))) : -1;
-    return { counts, mark, max: Math.max(...counts), low: BigInt(Math.round(10 ** lo)), high: BigInt(Math.round(10 ** hi)) };
-  })();
   const fieldBins = rank?.field && rank.field.length > 0 ? rank.field : null;
   const split = localTotals(localOf(rank?.period ?? period)), lead = split?.tools.reduce((a, t) => t.tokens > a.tokens ? t : a, split.tools[0]!);
   const next = targets[0] ?? null;
   const local = localTotals(localOf(period)), canJoin = view?.configured && !view.busy && ['not_joined', 'pending'].includes(view.enrollment);
+  const behind = place === null ? null : own ? listed.find(row => BigInt(row.rank) === place + 1n) ?? null : spot && !spot.below ? listed[spot.index] ?? null : null;
+  const crowd = fieldBins ? fieldBins.reduce((sum, bin) => sum + BigInt(bin.count), 0n) : null;
+  const shownMine = mine ?? (unavailable ? local : null);
+  const tokensNow = own ? BigInt(own.totalTokens) : shownMine?.tokens ?? null;
+  const valueNow = own ? (own.estimatedValueMicros === null ? null : BigInt(own.estimatedValueMicros)) : shownMine?.value ?? null;
+  const pickList = (entry: Entry) => { if (entry.kind === 'row') pickField(false, entry.row); else pickField(true, null); };
+  const member = useRef<HTMLDialogElement>(null);
+  const openMember = () => { if (member.current && !member.current.open) member.current.showModal(); };
+  const tabs = useRef<HTMLDivElement>(null), line = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const node = tabs.current, mark = line.current;
+    if (!node || !mark) return;
+    const put = () => { const on = node.querySelector<HTMLElement>('[aria-pressed="true"]'); mark.style.width = `${on?.offsetWidth ?? 0}px`; mark.style.transform = `translateX(${on?.offsetLeft ?? 0}px)`; };
+    put();
+    const watch = new ResizeObserver(put); watch.observe(node);
+    return () => watch.disconnect();
+  }, [shape]);
+  const show = (text: string | null): ReactNode => text === null ? <bdi>{na}</bdi> : text;
+  const cell = (id: string, name: string, shown: ReactNode, context: ReactNode, details: ReactNode, own?: boolean) =>
+    <div className="overview-strip-cell" data-rank-strip={id}>
+      <button type="button" aria-haspopup="dialog" onClick={() => openDetail({ label: `${name} details`, title: name, content: <dl className="detail-rows">{details}</dl> })}>
+        <span className="overview-strip-name"><span className="overview-strip-title">{name}</span></span>
+        <span className="overview-strip-value" data-own-rank-value={own || undefined}>{shown}</span>
+        {context && <span className="overview-strip-context">{context}</span>}
+      </button>
+    </div>;
+  const gap = (row: LeaderboardRow | null) => row === null ? null : brief(away(row), scope) === na ? null : brief(away(row), scope);
+  const profile = joined ? `@${view?.login}` : 'Off';
   return <section className="deck rank" aria-label="Self-reported leaderboard" data-rank={joined ? 'joined' : 'local'} aria-busy={loading}>
-    <header className="deck-bar ledger-bar rank-bar"><h2>Rank</h2><span>Self-reported</span>
-      <div className="deck-tools"><Segmented label="View" value={shape} options={views} onChange={chooseShape} /><Segmented label="Period" value={period} options={periods} onChange={setPeriod} /><Segmented label="Rank by" value={metric} options={metrics} onChange={setMetric} /><Button variant="ghost" className="rank-refresh" disabled={loading || view === null || unavailable} onClick={() => setAgain(n => n + 1)}>Refresh</Button></div>
+    <header className="deck-bar rank-bar" data-scene-bar><h2>Rank</h2>
+      <div className="deck-scenes" role="group" aria-label="Views" ref={tabs}>{views.map(([id, label]) => <button key={id} type="button" aria-pressed={id === shape} data-scene={id} onClick={() => chooseShape(id)}>{label}</button>)}<i ref={line} aria-hidden="true" /></div>
+      <div className="deck-tools"><Segmented label="Period" value={period} options={periods} onChange={setPeriod} /><Segmented label="Rank by" value={metric} options={metrics} onChange={setMetric} /><Button variant="ghost" className="rank-refresh" disabled={loading || view === null || unavailable} onClick={() => setAgain(n => n + 1)}>Refresh</Button>
+        {canJoin && <Button className="rank-refresh" disabled={busy} onClick={() => { openMember(); join.current?.click(); }} data-rank-join>{view.enrollment === 'pending' ? 'Continue with GitHub' : 'Join with GitHub'}</Button>}
+        {joined && <Button className="rank-refresh" onClick={openMember} data-rank-member>Membership</Button>}</div>
     </header>
     {shape === 'field' ? <div className="rank-stage rank-field" data-loading={loading || undefined}>
       {read?.error && joined ? <p className="operation-error ledger-message" role="alert">{read.error}</p> : message && !fieldBins ? <p className="overview-dim ledger-message" role={message === 'Loading…' ? 'status' : undefined}>{message}</p> : !fieldBins ? <p className="overview-dim ledger-message" role="status">{rank ? 'Field not available' : 'Loading…'}</p> : <>
-        <div className="rank-field-head"><strong data-field-place>{placeText ?? na}</strong>{next && <p><b>{brief(away(next), scope)}</b> to pass <bdi>{next.login}</bdi></p>}</div>
+        <div className="rank-field-head">{!joined && placeText && <small>You would be</small>}<strong data-field-place>{placeText ?? na}</strong>{next && <p><b>{brief(away(next), scope)}</b> to pass <bdi>{next.login}</bdi></p>}</div>
         <FieldChart bins={fieldBins} metric={scope} mark={ownScore !== null && ownScore > 0n ? ownScore : null} joined={own !== null} tint={lead ? localLogToolTints[lead.tool] : undefined} listed={listed} onPick={pickField} />
       </>}
     </div> : <div className="rank-stage" data-loading={loading || undefined}>
-      <div className="rank-head" aria-hidden="true"><span>#</span><span /><span>Person</span><span ref={head}>{entries.length > 0 && <>One square, <b>{unitText(one, scope)}</b></>}</span><span>Tokens</span><span>Estimated value</span><span>Active days</span><span>Last active</span></div>
+      <div className="rank-head" aria-hidden="true"><span>#</span><span>Person</span><span ref={head}>{entries.length > 0 && <>One square, <b>{unitText(one, scope)}</b></>}</span><span>Active days</span><span>Last active</span></div>
       <div className="rank-scroll" ref={scroll}>
         {read?.error && joined ? <p className="operation-error ledger-message" role="alert">{read.error}</p> : message ? <p className="overview-dim ledger-message" role={message === 'Loading…' ? 'status' : undefined}>{message}</p> : null}
         {rank && !board && joined && <p className="overview-dim ledger-message" role="status">Board not available</p>}
         <ol aria-label="Leaderboard" data-rank-board style={{ '--n': message || read?.error ? 0 : entries.length } as CSSProperties} onKeyDown={arrows}>{message || read?.error ? null : entries.map(rowOf)}</ol>
       </div>
     </div>}
-    <aside className="rank-side" aria-label="Leaderboard" data-shape={shape}>
-      <section className="rank-place-box" aria-label="Your place">{!unavailable && <p>{joined ? <b>@{view?.login}</b> : 'You would be'}</p>}
-        <button type="button" className="rank-number" data-small={!placeText || !/\d/.test(placeText) || spot?.below || undefined} disabled={youAt < 0} onClick={() => reveal(youAt, true)} data-own-rank-value>{placeText === null ? <bdi>{na}</bdi> : /\d/.test(placeText) ? <Roll text={placeText} /> : <bdi>{placeText}</bdi>}</button>
-        {people !== null && own && <p>of <b>{exact.format(people)}</b> people.{percent !== null && <> Ahead of <b>{`${percent / 10n}.${percent % 10n}%`}</b></>}</p>}
-      </section>
-      {unavailable && <dl className="rank-records"><dt>Tokens on this device</dt><dd>{local ? exact.format(local.tokens) : na}</dd><dt>Estimated value</dt><dd>{local?.value == null ? na : dollars(local.value)}</dd></dl>}
-      {targets.length > 0 && <section className="rank-targets" aria-label="To pass"><h3>To pass</h3>{targets.map(row => <button type="button" key={row.rank} data-rank-target={row.rank} onClick={() => goTo(row)}><span>#{row.rank} <bdi>{row.login}</bdi></span><b>{brief(away(row), scope)}</b></button>)}</section>}
-      {bins && <section className="rank-hist"><h3>Top {listed.length}</h3>
-        <svg viewBox="0 0 316 104" role="img" aria-label={`Top ${listed.length} by ${scope === 'tokens' ? 'tokens' : 'estimated value'}`}>{bins.counts.map((v, i) => <rect key={i} x={i * 7.9} y={80 - v / bins.max * 72} width="6.5" height={v / bins.max * 72} data-own={i === bins.mark || undefined} />)}<text x="0" y="98">{brief(bins.low, scope)}</text><text x="316" y="98" textAnchor="end">{brief(bins.high, scope)}</text></svg></section>}
-      {!joined && <section className="rank-join">
-        {canJoin && <Button disabled={busy} onClick={() => join.current?.click()} data-rank-join>{view.enrollment === 'pending' ? 'Continue with GitHub' : 'Join with GitHub'}</Button>}
-        <div className="rank-fields">{([['An upload has', sent], ['It never has', kept]] as const).map(([title, items]) => <div key={title}><h3>{title}</h3><ul data-kind={title === 'It never has' ? 'never' : 'has'}>{items.map(item => <li key={item}>{item}</li>)}</ul></div>)}</div>
-      </section>}
-      <LeaderboardSettings busy={busy || loading} onView={setView} join={join} />
+    <aside className="rank-list" aria-label="Self-reported"><h3>Self-reported</h3>
+      <ol data-rank-list>{message || read?.error ? null : entries.map(entry => <li key={entry.key} data-list-row={entry.rank ?? 'below'} data-you={entry.kind === 'row' ? undefined : entry.kind === 'ghost' ? 'local' : 'joined'}>
+        <button type="button" onClick={() => pickList(entry)}><span>{entry.rank === null ? '–' : whole(entry.rank)}</span><i aria-hidden="true">{initials(entry.login)}</i><bdi>{entry.login}</bdi><b>{pointOf(entry, scope) === null ? na : brief(pointOf(entry, scope), scope)}</b></button></li>)}</ol>
     </aside>
+    <div className="overview-strip rank-strip" role="group" aria-label="Summary" data-cells="8">
+      {cell('rank', 'Rank', placeText === null ? <bdi>{na}</bdi> : /\d/.test(placeText) ? <Roll text={placeText} /> : <bdi>{placeText}</bdi>, placeText && name,
+        <><dt>Place</dt><dd>{placeText ?? na}</dd>{scopeRows}</>, true)}
+      {cell('people', 'People', show(crowd === null ? null : compactCount(crowd)), crowd !== null && name,
+        <><dt>People</dt><dd>{crowd === null ? na : exact.format(crowd)}</dd>{people !== null && <><dt>Participants</dt><dd>{exact.format(people)}</dd></>}</>)}
+      {cell('ahead', 'Ahead of', show(percent === null ? null : `${percent / 10n}.${percent % 10n}%`), percent !== null && 'of people',
+        <><dt>Ahead of</dt><dd>{percent === null ? na : `${percent / 10n}.${percent % 10n}% of people`}</dd></>)}
+      {cell('pass', next ? `To pass ${next.login}` : 'To pass', show(next ? brief(away(next), scope) === na ? null : brief(away(next), scope) : null), next && 'the next person',
+        <>{targets.length === 0 ? <><dt>Person</dt><dd>{na}</dd></> : targets.map(row => <span className="detail-row-pair" key={row.rank}><dt>#{row.rank} <bdi>{row.login}</bdi></dt><dd data-rank-target={row.rank}>{full(away(row))}</dd></span>)}</>)}
+      {cell('behind', behind ? `Ahead of ${behind.login}` : 'Ahead of person behind', show(gap(behind)), behind && 'the person behind',
+        <><dt>Person</dt><dd>{behind ? <bdi>{behind.login}</bdi> : na}</dd><dt>Distance</dt><dd>{behind ? full(away(behind)) : na}</dd></>)}
+      {cell('tokens', 'Tokens', show(tokensNow === null ? null : compactCount(tokensNow)), tokensNow !== null && name,
+        <><dt>Exact value</dt><dd>{tokensNow === null ? na : exact.format(tokensNow)}</dd><dt>Source</dt><dd>{own ? 'Self-reported. The service cannot prove a total.' : 'Tokens on this device'}</dd></>)}
+      {cell('value', 'Estimated value', show(valueNow === null ? null : dollars(valueNow)), valueNow !== null && 'At public API prices',
+        <><dt>Exact value</dt><dd>{valueNow === null ? na : `${dollars(valueNow)}, not money paid`}</dd></>)}
+      <div className="overview-strip-cell" data-rank-strip="profile">
+        <button type="button" aria-haspopup="dialog" onClick={openMember}><span className="overview-strip-name"><span className="overview-strip-title">Public profile</span></span><span className="overview-strip-value">{profile}</span><span className="overview-strip-context">{joined ? 'Self-reported' : 'Only you see it'}</span></button>
+      </div>
+    </div>
+    <dialog className="rank-member" ref={member} aria-label="Membership" onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
+      <div className="rank-member-bar"><h2>Public profile</h2><Button variant="ghost" className="rank-refresh" onClick={() => member.current?.close()}>Close</Button></div>
+      <dl className="detail-rows">{([['An upload has', sent], ['It never has', kept]] as const).map(([title, items]) => <span className="detail-row-pair" key={title}><dt>{title}</dt><dd>{items.join(', ')}</dd></span>)}</dl>
+      <LeaderboardSettings busy={busy || loading} onView={setView} join={join} />
+    </dialog>
   </section>;
 }

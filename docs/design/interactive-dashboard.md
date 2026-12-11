@@ -120,10 +120,10 @@ The owner rejected the first build on December 1, 2026, because it ranked the ow
 | Field | One column for each range of totals and one square for each person. The service gives the counts for all people. The column that holds the own total lights up and shows You. A click on a column opens the Board at the first public person in that range. |
 | Board | One row for each person: rank, picture, login, a bar of squares, exact tokens and value, active days and last active day. Narrow windows drop the last two columns. One square stands for a stated number of tokens. Rows slide to their new place. |
 | Own row | Before joining, "You, not joined" stands at the place of the local total for the same period and metric, outlined in the tool colours. After joining, the own row has the place that the service gives. |
-| Place | "You would be #N" before joining, the own rank after. All time, or an incomplete estimate, gives Not available. A total below the published board gives "Below #100". |
-| To pass | The next person, then the 10th, 5th and first places that are ahead, each with the exact distance. A click scrolls to the person. |
-| Top N | A histogram of the listed people |
-| Membership | Join with GitHub, what an upload has and never has (OU-BOARD-003, OU-BOARD-004), reconnect, upload, leave and clear |
+| Place | The big number above the Field: "You would be #N" before joining, the own rank after, and the distance to the next person. All time, or an incomplete estimate, gives Not available. A total below the published board gives "Below #100". |
+| Self-reported list | A compact list of the board at the right: rank, initials, login and value. The own row has an accent bar. A click opens the Board at that row. |
+| Strip | Eight numbers in the Overview strip style: rank, people, ahead of, to pass, ahead of the person behind, tokens, estimated value and public profile. People is the sum of the Field counts. Each number opens its details. |
+| Membership | A dialog that the header button or the Public profile number opens: Join with GitHub, what an upload has and never has (OU-BOARD-003, OU-BOARD-004), reconnect, upload, leave and clear |
 
 The arrow, Home and End keys move between rows. A click opens the exact values of a person. With reduced motion, rows do not slide.
 

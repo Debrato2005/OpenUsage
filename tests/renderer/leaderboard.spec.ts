@@ -3,9 +3,11 @@ import AxeBuilder from '@axe-core/playwright';
 import type { LeaderboardRank, LeaderboardView } from '../../desktop/src/contracts';
 import { mockIpc } from './explore-fixture';
 import { navigate as go } from './navigation';
-const view = (page: Page, name: 'Field' | 'Board') => page.locator('[data-rank]').getByRole('group', { name: 'View', exact: true }).getByRole('button', { name, exact: true });
+const view = (page: Page, name: 'Field' | 'Board') => page.locator('[data-rank]').getByRole('group', { name: 'Views', exact: true }).getByRole('button', { name, exact: true });
 // The Board tests start from the Board. The Field has its own tests.
 const navigate = async (page: Page, id: Parameters<typeof go>[1]) => { await go(page, id); if (id === 'rank') await view(page, 'Board').click(); };
+const strip = (page: Page, id: string) => page.locator(`[data-rank-strip="${id}"]`);
+const member = (page: Page) => page.evaluate(() => (document.querySelector('dialog.rank-member') as HTMLDialogElement).showModal());
 const bin = (low: string, high: string, count: string) => ({ low, high, count });
 
 type Call = { command: string; args: Record<string, unknown> };
@@ -120,11 +122,13 @@ test('before joining the page shows the public board with the own total at its p
   await expect(page.locator('[data-rank-board] li:nth-child(11)')).toHaveAttribute('data-you', 'local');
   await expect(page.locator('[data-rank-board] [data-you="local"] .rank-sq i').first()).toBeVisible();
   await expect(ownRank(page)).toHaveText('#11');
-  await expect(page.locator('.rank-place-box')).toContainText('You would be');
+  await expect(strip(page, 'rank')).toContainText('#11');
   // The service gave no count, so the page states none.
-  await expect(page.locator('.rank-place-box')).not.toContainText('people');
-  await expect(page.locator('[data-rank-target]')).toHaveCount(3);
-  await page.locator('[data-rank-target="10"]').click();
+  await expect(strip(page, 'ahead')).toContainText('Not available');
+  await strip(page, 'pass').getByRole('button').click();
+  await expect(detail(page).locator('[data-rank-target]')).toHaveCount(3);
+  await page.keyboard.press('Escape');
+  await page.locator('[data-list-row="10"] button').click();
   await expect(rowOf(page, 10)).toHaveAttribute('data-flash', 'true');
   await rowOf(page, 10).getByRole('button').click();
   await expect(detail(page)).toContainText('From you1,000,003');
@@ -133,8 +137,11 @@ test('before joining the page shows the public board with the own total at its p
   await expect(detail(page)).toContainText(own.toLocaleString('en-US'));
   await expect(detail(page)).toContainText('Sent to the serviceNothing');
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('heading', { name: 'An upload has', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'It never has', exact: true })).toBeVisible();
+  await strip(page, 'profile').getByRole('button').click();
+  await expect(page.locator('dialog.rank-member')).toContainText('An upload has');
+  await expect(page.locator('dialog.rank-member')).toContainText('It never has');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog.rank-member')).not.toBeVisible();
   await expect(page.locator('[data-rank-join]')).toBeEnabled();
   // The own row moves when the scope changes. All time has no local comparison, so it has no place.
   await choose(page, 'Period', 'All time').click();
@@ -157,7 +164,9 @@ test('a local total below a full board has no invented place', async ({ page }) 
   await expect(listed(page)).toHaveCount(101);
   await expect(ownRank(page)).toHaveText('Below #100');
   await expect(page.locator('[data-rank-board] li:last-child')).toHaveAttribute('data-you', 'local');
-  await expect(page.locator('[data-rank-target="100"]')).toBeVisible();
+  await strip(page, 'pass').getByRole('button').click();
+  await expect(detail(page).locator('[data-rank-target="100"]')).toBeVisible();
+  await page.keyboard.press('Escape');
   // A board with room left gives an exact place.
   await setRank(page, { board: [row(1, String(own * 2n)), row(2, String(own + 1n))] });
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
@@ -184,9 +193,12 @@ test('the list marks the own row, and each person opens exact values and the exa
   await navigate(page, 'rank');
   await expect(listed(page)).toHaveCount(3);
   await expect(page.locator('[data-rank-board] [data-you]')).toHaveAttribute('data-rank-row', '2');
-  await expect(page.locator('.rank-place-box')).toContainText('@synthetic-user');
-  await expect(page.locator('.rank-place-box')).toContainText('of 3 people. Ahead of 50.0%');
-  await expect(page.locator('[data-rank-target="1"]')).toContainText('#1 synthetic-1');
+  await expect(strip(page, 'profile')).toContainText('@synthetic-user');
+  await expect(strip(page, 'ahead')).toContainText('50.0%');
+  await expect(strip(page, 'pass')).toContainText('To pass synthetic-1');
+  await strip(page, 'pass').getByRole('button').click();
+  await expect(detail(page).locator('[data-rank-target="1"]')).toBeVisible();
+  await page.keyboard.press('Escape');
   await listed(page).first().getByRole('button').click();
   await expect(detail(page)).toContainText('From you10');
   await page.keyboard.press('Escape');
@@ -194,7 +206,7 @@ test('the list marks the own row, and each person opens exact values and the exa
   await expect(detail(page)).toContainText('From you9,007,199,254,740,976');
   await page.keyboard.press('Escape');
   await choose(page, 'Rank by', 'Estimated value').click();
-  await expect(page.locator('[data-rank-target="1"] b')).toHaveText('$1');
+  await expect(strip(page, 'pass').locator('.overview-strip-value')).toHaveText('$1');
   await listed(page).nth(2).getByRole('button').click();
   // A row without an estimate gives no distance.
   await expect(detail(page)).toContainText('From youNot available');
@@ -210,7 +222,9 @@ test('a rank below the board stays visible, and a board that fails does not hide
   await expect(listed(page)).toHaveCount(101);
   await expect(rowOf(page, 105)).toHaveAttribute('data-you', 'joined');
   // The row above the own row is not on the board, so only the fixed places remain.
-  await expect(page.locator('[data-rank-target="104"]')).toHaveCount(0);
+  await strip(page, 'pass').getByRole('button').click();
+  await expect(detail(page).locator('[data-rank-target="104"]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await setRank(page, { board: null });
   await choose(page, 'Period', '7 days').click();
   await expect(page.getByText('Board not available', { exact: true })).toBeVisible();
@@ -283,7 +297,9 @@ test('without a service the page says so, keeps the local numbers and reads noth
   await expect(listed(page)).toHaveCount(0);
   await expect(ownRank(page)).toHaveText('Not available');
   const own = BigInt(await localTokens(page, 30));
-  await expect(page.locator('.rank-records')).toContainText(own.toLocaleString('en-US'));
+  await strip(page, 'tokens').getByRole('button').click();
+  await expect(detail(page)).toContainText(own.toLocaleString('en-US'));
+  await page.keyboard.press('Escape');
   await expect(page.locator('[data-rank-join]')).toHaveCount(0);
   expect(await rankCalls(page)).toEqual([]);
   expect((await new AxeBuilder({ page }).include('[data-workspace-view="rank"]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
@@ -302,6 +318,7 @@ test('leaderboard status stays local and unavailable configuration never means a
   await open(page);
   expect((await calls(page)).map(call => call.command).filter(command => command.includes('leaderboard'))).toEqual([]);
   await navigate(page, 'rank');
+  await member(page);
   const panel = page.locator('[data-leaderboard]');
   await expect(panel.getByText('Unavailable', { exact: true })).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Join with GitHub', exact: true })).toBeDisabled();
@@ -312,6 +329,7 @@ test('leaderboard status stays local and unavailable configuration never means a
 test('joining shows the public code and opens GitHub only after an explicit action', async ({ page }) => {
   await open(page, true);
   await navigate(page, 'rank');
+  await member(page);
   const panel = page.locator('[data-leaderboard]');
   await panel.getByRole('button', { name: 'Join with GitHub', exact: true }).click();
   const code = panel.getByRole('textbox', { name: 'GitHub code', exact: true });
@@ -333,6 +351,7 @@ test('joining shows the public code and opens GitHub only after an explicit acti
 test('refreshed enrollment takes precedence over a retained join receipt', async ({ page }) => {
   await open(page, true);
   await navigate(page, 'rank');
+  await member(page);
   const panel = page.locator('[data-leaderboard]');
   await panel.getByRole('button', { name: 'Join with GitHub', exact: true }).click();
   await page.evaluate(operationId => {
@@ -355,6 +374,7 @@ test('refreshed enrollment takes precedence over a retained join receipt', async
 test('closing the section before a start reply cancels the late operation', async ({ page }) => {
   await open(page, true, true);
   await navigate(page, 'rank');
+  await member(page);
   const panel = page.locator('[data-leaderboard]');
   await panel.getByRole('button', { name: 'Join with GitHub', exact: true }).click();
   await expect.poll(() => page.evaluate(() => !!(window as unknown as { leaderboardFixture: Fixture }).leaderboardFixture.releaseBegin)).toBe(true);
@@ -370,6 +390,7 @@ test('closing the section before a start reply cancels the late operation', asyn
 test('sync reviews the exact upload and confirms only its retained operation', async ({ page }) => {
   await open(page, true, false, true);
   await navigate(page, 'rank');
+  await member(page);
   const panel = page.locator('[data-leaderboard]');
   await panel.getByRole('button', { name: 'Preview upload', exact: true }).click({ timeout: 3000 });
   const dialog = page.getByRole('dialog', { name: 'Upload local usage', exact: true });
@@ -392,6 +413,7 @@ test('sync reviews the exact upload and confirms only its retained operation', a
 test('cancelling an upload preview returns keyboard focus to the upload control', async ({ page }) => {
   await open(page, true, false, true);
   await navigate(page, 'rank');
+  await member(page);
   const panel = page.locator('[data-leaderboard]');
   const preview = panel.getByRole('button', { name: 'Preview upload', exact: true });
   await preview.focus();
@@ -407,6 +429,7 @@ test('cancelling an upload preview returns keyboard focus to the upload control'
 test('public departure and local erasure require separate renewed consent', async ({ page }) => {
   await open(page, true, false, true);
   await navigate(page, 'rank');
+  await member(page);
   const panel = page.locator('[data-leaderboard]');
   const leave = panel.getByRole('button', { name: 'Leave the leaderboard', exact: true });
   await leave.click();
@@ -514,4 +537,44 @@ test('the Field and the Board do not overflow at 360 pixels', async ({ page }) =
   await view(page, 'Board').click();
   await expect(rowOf(page, 1)).toBeVisible();
   expect(await wide()).toEqual([true, true]);
+});
+
+test('the tabs, the right list and the eight cells follow the Field and the board', async ({ page }) => {
+  await page.setViewportSize({ width: 1538, height: 938 });
+  await open(page, true, false, true);
+  await setRank(page, { field: fieldBins, board: [row(1, '9000000000000000'), row(2, '3000000000000000')] });
+  await go(page, 'rank');
+  await expect(page.locator('[data-rank]').getByRole('group', { name: 'Views', exact: true }).getByRole('button')).toHaveText(['Field', 'Board']);
+  await expect(page.locator('[data-rank] .deck-scenes > i')).toBeAttached();
+  await expect(page.locator('[data-rank]').getByRole('group', { name: 'View', exact: true })).toHaveCount(0);
+  // The list shows every board row and marks the own row.
+  await expect(page.locator('[data-rank-list] li')).toHaveCount(3);
+  await expect(page.locator('[data-rank-list] [data-you="joined"]')).toHaveAttribute('data-list-row', '105');
+  await expect(page.locator('[data-rank-list] [data-list-row="1"] i')).toHaveText('SY');
+  await page.locator('[data-rank-list] [data-list-row="2"] button').click();
+  await expect(view(page, 'Board')).toHaveAttribute('aria-pressed', 'true');
+  await expect(rowOf(page, 2)).toHaveAttribute('data-flash', 'true');
+  // Eight cells. People is the sum of the field, and the missing cells say so.
+  await expect(page.locator('[data-rank-strip]')).toHaveCount(8);
+  const total = fieldBins.reduce((sum, b) => sum + Number(b.count), 0);
+  await expect(strip(page, 'people').locator('.overview-strip-value')).toHaveText(String(total));
+  await expect(strip(page, 'rank').locator('.overview-strip-value')).toHaveText('#105');
+  await strip(page, 'people').getByRole('button').click();
+  await expect(detail(page)).toContainText(String(total));
+  await page.keyboard.press('Escape');
+  await setRank(page, { field: null });
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(strip(page, 'people').locator('.overview-strip-value')).toHaveText('Not available');
+});
+
+test('the strip stays inside the page at 200 percent text', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 740 });
+  await open(page, true, false, true);
+  await setRank(page, { field: fieldBins, board: [row(1, '9000000000000000'), row(2, '3000000000000000')] });
+  await go(page, 'rank');
+  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  await expect(page.locator('[data-rank-strip]')).toHaveCount(8);
+  expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth)).toBe(true);
+  await view(page, 'Board').click();
+  expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth)).toBe(true);
 });

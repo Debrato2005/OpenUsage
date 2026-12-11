@@ -235,7 +235,7 @@ try {
   const writesBeforeRank = mutations();
   await driver.navigate('rank');
   // The Field is the default, so the rows need the Board.
-  const showBoard = () => driver.execute('[...document.querySelectorAll("[data-rank] [role=group][aria-label=View] button")].find(node=>node.textContent.trim()==="Board")?.click();return true;');
+  const showBoard = () => driver.execute('[...document.querySelectorAll("[data-rank] [role=group][aria-label=Views] button")].find(node=>node.textContent.trim()==="Board")?.click();return true;');
   await showBoard();
   await waitFor(() => driver.execute('return document.querySelector("[data-own-rank-value]")?.textContent==="#105";'), 'native own rank beyond 100');
   await driver.click('[data-rank-row="105"] button');
