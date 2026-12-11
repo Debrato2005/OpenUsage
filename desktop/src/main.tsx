@@ -45,7 +45,7 @@ function App() {
   const [scaleError, setScaleError] = useState(false);
   useEffect(() => { let current = true; void invoke('get_display_scale').then(value => { if (current) setDisplayScale(value.percent); }).catch(() => {}); return () => { current = false; }; }, []);
   const [view, setView] = useState<WorkspaceView>('overview');
-  const [settingsPane, setSettingsPane] = useState<SettingsPaneId | null>(null);
+  const [settingsPane, setSettingsPane] = useState<SettingsPaneId>('general');
   const [alertPreferences, setAlertPreferences] = useState<NotificationPreferences | null>(null);
   const [selectedAccount, setSelectedAccount] = useState<string | null>(null);
   const [refreshingProfiles, setRefreshingProfiles] = useState<string[]>([]);

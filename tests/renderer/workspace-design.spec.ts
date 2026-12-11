@@ -283,33 +283,33 @@ test('an empty workspace offers one action instead of unavailable tiles', async 
   await expect(page.locator('.overview-panels')).toHaveCount(0);
 });
 
-test('Settings shows a tile for every topic, and a tile moves keyboard focus into its pane', async ({ page }) => {
+test('Settings lists every section, opens General, and the arrow keys move between sections', async ({ page }) => {
   await open(page);
   await page.locator('[data-workspace-nav="settings"]').click();
   const index = page.getByRole('navigation', { name: 'Settings sections', exact: true });
   await expect(index.getByRole('button').locator('b')).toHaveText(['General', 'Date and time', 'Accounts and plans', 'Tools', 'Alerts', 'Backups and exports', 'Connection', 'Privacy and data']);
-  // A tile gives the state of its pane before the pane opens.
+  // A row gives the state of its section, and General is open at first.
   await expect(page.locator('[data-settings-tile="accounts"]')).toContainText(/\d of \d connected/);
   await expect(page.locator('[data-settings-tile="privacy"]')).toContainText('Encrypted, key file');
-  await expect(page.locator('[data-settings-pane]:visible')).toHaveCount(0);
-  const alerts = page.locator('[data-settings-tile="notifications"]');
-  await alerts.focus();
-  await alerts.press('Enter');
-  await expect(page.locator('#settings-notifications')).toBeFocused();
-  // Escape goes back to the tiles and to the tile that opened the pane.
-  await page.keyboard.press('Escape');
-  await expect(page.locator('[data-settings-pane]:visible')).toHaveCount(0);
-  await expect(alerts).toBeFocused();
+  await expect(page.locator('[data-settings-pane]:visible')).toHaveCount(1);
+  await expect(page.locator('#settings-general')).toBeVisible();
+  await expect(page.locator('[data-settings-tile="general"]')).toHaveAttribute('aria-current', 'true');
+  const general = page.locator('[data-settings-tile="general"]');
+  await general.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('#settings-time')).toBeVisible();
+  await expect(page.locator('[data-settings-tile="time"]')).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(page.locator('#settings-general')).toBeVisible();
+  await page.keyboard.press('ArrowUp');
+  await expect(page.locator('#settings-privacy')).toBeVisible();
   await page.locator('[data-settings-tile="data"]').click();
-  await expect(page.locator('#settings-data')).toBeFocused();
   await expect(page.locator('#settings-data')).toContainText('Encrypted backups');
   for (const [pane, control] of [['privacy', 'button'], ['connection', '[data-provider-settings]'], ['accounts', '[data-subscriptions]'], ['tools', '.local-log-settings']] as const) {
     await page.locator(`[data-settings-tile="${pane}"]`).click();
     await expect(page.locator(`#settings-${pane}`).locator(control).first()).toBeVisible();
     await expect(page.locator('[data-settings-pane]:visible')).toHaveCount(1);
   }
-  await page.locator('[data-settings-close]').click();
-  await expect(page.locator('[data-settings-pane]:visible')).toHaveCount(0);
 });
 
 test('a control brought into view stays clear of the sticky sidebar', async ({ page }) => {
@@ -340,7 +340,6 @@ for (const theme of ['light', 'dark'] as const) test(`Settings reflows at 360 pi
   const audit = async () => { await atRest(page); expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]); };
   await audit();
   for (const pane of ['time', 'accounts', 'tools', 'notifications', 'data', 'connection', 'privacy'] as const) { await openPane(page, pane); await audit(); expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1), pane).toBe(true); }
-  await page.locator('[data-settings-close]').click();
   await audit();
   await page.setViewportSize({ width: 1538, height: 938 });
   await audit();

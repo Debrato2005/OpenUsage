@@ -44,14 +44,10 @@ export async function openReadingDetails(page: Page) {
 }
 
 type Pane = 'general' | 'time' | 'accounts' | 'tools' | 'notifications' | 'data' | 'connection' | 'privacy';
-// Opens one pane of Settings. A small window shows the tiles again only after the pane closes.
+// Opens one section of Settings from the list.
 export async function openPane(page: Page, pane: Pane) {
   const section = page.locator(`[data-settings-pane="${pane}"]`);
-  if (!await section.isVisible()) {
-    const close = page.locator('[data-settings-close]');
-    if (await close.isVisible()) await close.click();
-    await page.locator(`[data-settings-tile="${pane}"]`).click();
-  }
+  if (!await section.isVisible()) await page.locator(`[data-settings-tile="${pane}"]`).click();
   await expect(section).toBeVisible();
   await atRest(page);
 }

@@ -129,9 +129,9 @@ The service publishes 100 people. The others stand in one block without a value,
 
 ## Settings
 
-Settings opens as eight tiles: General, Date and time, Accounts and plans, Tools, Alerts, Backups and exports, Connection, and Privacy and data. The picture of a tile is the state of its pane, in the same squares as the stage. A hollow square is off or absent. The line under the name gives the state in words. A state that is not known is Not available.
+Settings is a list and a pane. The list holds eight sections: General, Date and time, Accounts and plans, Tools, Alerts, Backups and exports, Connection, and Privacy and data. Each row shows the section name, a small picture of its state in the same squares as the stage, and a line that gives the state in words. A hollow square is off or absent. A state that is not known is Not available.
 
-A tile opens in place. The pictures move into a rail, and the pane comes beside them. Escape, the close button, or a second click on the tile goes back to the tiles, with the focus on that tile. Every pane stays mounted, so a form keeps its content. The pane of a tile opens on its content, so Alerts and Connection need no second click. In a window of 760 pixels or less, the pane takes the full width.
+The pane beside the list shows the open section. General is open at first, and one section is always open. A click, or Enter on a row, opens its section. The Up and Down arrow keys move between rows and open each one. Every pane stays mounted, so a form keeps its content. In a window of 780 pixels or less, the list becomes a wrapping row of section names above the pane, with no state line.
 
 ## Dialogs
 

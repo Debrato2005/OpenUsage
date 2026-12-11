@@ -1,11 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Button } from '../components/ui/button';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { NotificationPreferences, ProfileRecord } from '../contracts';
-import { CloseIcon } from '../icons';
 import { localLogToolNames, localLogToolTints, providerConnectionFor, type LocalLogTool } from '../local-tools';
 import { pixels } from '../stage/glyphs';
 import { useZone } from '../time-display';
-import { prefersReducedMotion } from '../viz';
 import './settings.css';
 
 export const settingsPanes = { general: 'General', time: 'Date and time', accounts: 'Accounts and plans', tools: 'Tools', notifications: 'Alerts', data: 'Backups and exports', connection: 'Connection', privacy: 'Privacy and data' } as const;
@@ -46,47 +43,30 @@ export const privacy = (keys: string): TileState => ({ text: keys === 'os_store'
 function Picture({ cells }: { cells: Cell[] }) {
   return <svg viewBox="0 0 100 100" aria-hidden="true">{cells.map((cell, i) => cell === 'none' ? null : <rect key={i} data-cell={cell.startsWith('tool') ? undefined : cell} data-tint={cell.startsWith('tool') ? cell.slice(5) : undefined} x={i % 10 * 10 + 1} y={Math.floor(i / 10) * 10 + 1} width={cell === 'off' ? 7 : 8} height={cell === 'off' ? 7 : 8} transform={cell === 'off' ? 'translate(.5 .5)' : undefined} />)}</svg>;
 }
-const typing = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || !!target.closest('input, select, textarea, [role="listbox"], [role="combobox"]'));
-const dialogOpen = () => !!document.querySelector('dialog[open]') || [...document.querySelectorAll('[role="dialog"], [role="listbox"]')].some(node => node.getClientRects().length > 0);
-
-/** Settings as tiles. A tile opens in place: the pictures move into a rail, and the pane comes beside them. */
-export function SettingsBoard({ open, onOpen, active, states, children }: { open: SettingsPaneId | null; onOpen: (id: SettingsPaneId | null) => void; active: boolean; states: Record<Exclude<SettingsPaneId, 'time'>, TileState>; children: ReactNode }) {
-  const host = useRef<HTMLDivElement>(null), from = useRef<Map<string, DOMRect> | null>(null), last = useRef(open), focus = useRef(false);
-  const change = (next: SettingsPaneId | null) => {
-    from.current = new Map([...host.current!.querySelectorAll<HTMLElement>('[data-settings-tile]')].map(node => [node.dataset.settingsTile!, node.querySelector('svg')!.getBoundingClientRect()]));
-    focus.current = true; onOpen(next);
-  };
-  useLayoutEffect(() => {
-    if (last.current === open) return;
-    const was = last.current, rects = from.current; last.current = open; from.current = null;
-    if (rects && !prefersReducedMotion()) for (const node of host.current!.querySelectorAll<HTMLElement>('[data-settings-tile]')) {
-      const picture = node.querySelector('svg')!, a = rects.get(node.dataset.settingsTile!), b = picture.getBoundingClientRect();
-      if (a && b.width > 0 && (a.x !== b.x || a.y !== b.y || a.width !== b.width)) picture.animate([{ transform: `translate(${a.x - b.x}px, ${a.y - b.y}px) scale(${a.width / b.width})` }, { transform: 'none' }], { duration: 460, easing: 'cubic-bezier(.2, .8, .2, 1)' });
-    }
-    if (!focus.current) return;
-    focus.current = false;
-    if (open) document.getElementById(`settings-${open}`)?.focus({ preventScroll: true }); else if (was) host.current!.querySelector<HTMLElement>(`[data-settings-tile="${was}"]`)?.focus({ preventScroll: true });
-  }, [open]);
+/** Settings as a list and a pane. One section is always open. The arrow keys move between sections. */
+export function SettingsBoard({ open, onOpen, active, states, children }: { open: SettingsPaneId; onOpen: (id: SettingsPaneId) => void; active: boolean; states: Record<Exclude<SettingsPaneId, 'time'>, TileState>; children: ReactNode }) {
+  const list = useRef<HTMLElement>(null);
   const zone = useZone(), [now, setNow] = useState(() => Date.now());
   useEffect(() => { if (!active) return; setNow(Date.now()); const timer = window.setInterval(() => setNow(Date.now()), 60_000); return () => window.clearInterval(timer); }, [active]);
   const all = { ...states, time: time(zone, now) };
-  const latest = useRef({ open, change }); latest.current = { open, change };
-  useEffect(() => {
-    if (!active) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key !== 'Escape' || event.defaultPrevented || !latest.current.open || typing(event.target) || dialogOpen()) return; event.preventDefault(); latest.current.change(null); };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [active]);
-  return <div className="deck settings-board" ref={host} data-settings-open={open ?? undefined}>
-    <nav className="settings-tiles" aria-label="Settings sections">{ids.map(id => <button key={id} type="button" data-settings-tile={id} aria-pressed={open === id} aria-controls={`settings-${id}`} onClick={() => change(open === id ? null : id)}><Picture cells={all[id].cells} /><span><b>{settingsPanes[id]}</b><small>{all[id].text}</small></span></button>)}</nav>
-    <div className="settings-pane" hidden={open === null}>
-      {open && <div className="settings-pane-head"><h2>{settingsPanes[open]}</h2><Button variant="ghost" className="icon-button" aria-label="All settings" title="All settings" data-settings-close onClick={() => change(null)}><CloseIcon /></Button></div>}
+  const onKey = (event: KeyboardEvent<HTMLElement>) => {
+    const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    const next = ids[(ids.indexOf(open) + step + ids.length) % ids.length]!;
+    onOpen(next);
+    list.current?.querySelector<HTMLElement>(`[data-settings-tile="${next}"]`)?.focus();
+  };
+  return <div className="deck settings-board" data-settings-open={open}>
+    <nav className="settings-tiles" aria-label="Settings sections" ref={list} onKeyDown={onKey}>{ids.map(id => <button key={id} type="button" data-settings-tile={id} aria-current={open === id ? 'true' : undefined} aria-controls={`settings-${id}`} onClick={() => onOpen(id)}><Picture cells={all[id].cells} /><span><b>{settingsPanes[id]}</b><small>{all[id].text}</small></span></button>)}</nav>
+    <div className="settings-pane">
+      <div className="settings-pane-head"><h2>{settingsPanes[open]}</h2></div>
       <div className="settings-groups">{children}</div>
     </div>
   </div>;
 }
 
 /** One pane. Every pane stays mounted, so a form keeps what the user typed. */
-export function SettingsPane({ id, open, children }: { id: SettingsPaneId; open: SettingsPaneId | null; children: ReactNode }) {
+export function SettingsPane({ id, open, children }: { id: SettingsPaneId; open: SettingsPaneId; children: ReactNode }) {
   return <section id={`settings-${id}`} className="settings-group" data-settings-pane={id} tabIndex={-1} hidden={open !== id} aria-label={settingsPanes[id]}><div className="settings-card">{children}</div></section>;
 }

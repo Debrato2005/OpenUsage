@@ -138,9 +138,9 @@ export class NativeDriver {
     await waitFor(async () => this.execute('const node=document.querySelector(arguments[0]);return Boolean(node&&!node.hidden&&node.getClientRects().length);', [visiblePanel]), 'visible profile readings');
   }
 
-  // Settings shows one pane at a time, and its tiles open them.
+  // Settings shows one pane at a time, and its list opens them.
   async openPane(pane) {
-    await waitFor(async () => this.execute('const view=document.querySelector("[data-workspace-view=settings]"),node=document.querySelector(`[data-settings-pane="${arguments[0]}"]`);if(!node||view.hidden)return false;if(!node.hidden)return true;const tile=document.querySelector(`[data-settings-tile="${arguments[0]}"]`);(tile.getClientRects().length?tile:document.querySelector("[data-settings-close]")).click();return false;', [pane]), `open Settings pane ${pane}`);
+    await waitFor(async () => this.execute('const view=document.querySelector("[data-workspace-view=settings]"),node=document.querySelector(`[data-settings-pane="${arguments[0]}"]`);if(!node||view.hidden)return false;if(!node.hidden)return true;document.querySelector(`[data-settings-tile="${arguments[0]}"]`).click();return false;', [pane]), `open Settings pane ${pane}`);
     // The pane moves in. A click waits until it rests.
     await waitFor(async () => this.execute('return !document.getAnimations().some(a=>a.playState==="running"&&a.effect?.target?.closest?.(".settings-board"));'), `Settings pane ${pane} at rest`);
   }
