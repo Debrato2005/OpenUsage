@@ -154,6 +154,11 @@ impl ApprovedSyncBody {
                 row.cache_read_tokens,
                 row.cache_write_tokens,
             ];
+            let sum = parts
+                .iter()
+                .flatten()
+                .try_fold(0u64, |a, n| a.checked_add(*n));
+            let complete = parts.iter().all(Option::is_some);
             if day.to_string() != row.date
                 || day < earliest
                 || day > today
@@ -183,9 +188,15 @@ impl ApprovedSyncBody {
                     .model
                     .bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b".:-".contains(&b))
-                || parts.iter().any(|n| *n > MAX_COUNT)
+                || parts.iter().flatten().any(|n| *n > MAX_COUNT)
                 || row.total_tokens > MAX_COUNT
-                || parts.into_iter().try_fold(0u64, u64::checked_add) != Some(row.total_tokens)
+                || sum.is_none_or(|sum| {
+                    if complete {
+                        sum != row.total_tokens
+                    } else {
+                        sum > row.total_tokens
+                    }
+                })
                 || row.estimated_value_micros.is_some_and(|n| n > MAX_COUNT)
                 || !keys.insert((&row.date, &row.tool, &row.model))
             {
@@ -220,10 +231,14 @@ struct RowWire {
     date: String,
     tool: String,
     model: String,
-    input_tokens: u64,
-    output_tokens: u64,
-    cache_read_tokens: u64,
-    cache_write_tokens: u64,
+    #[serde(default)]
+    input_tokens: Option<u64>,
+    #[serde(default)]
+    output_tokens: Option<u64>,
+    #[serde(default)]
+    cache_read_tokens: Option<u64>,
+    #[serde(default)]
+    cache_write_tokens: Option<u64>,
     total_tokens: u64,
     #[serde(deserialize_with = "nullable")]
     estimated_value_micros: Option<u64>,
@@ -273,6 +288,49 @@ pub struct RankEntry {
     pub total_tokens: u64,
     #[serde(deserialize_with = "nullable")]
     pub estimated_value_micros: Option<u64>,
+    /// Distinct dates with usage in the selected period.
+    pub active_days: u64,
+    /// The latest usage date over all rows, as YYYY-MM-DD.
+    pub last_active: String,
+}
+/// One bin of the Rank Field chart: `[low, high)`. The service gives a count and no person.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FieldBin {
+    #[serde(deserialize_with = "decimal")]
+    pub low: u64,
+    #[serde(deserialize_with = "decimal")]
+    pub high: u64,
+    #[serde(deserialize_with = "decimal")]
+    pub count: u64,
+}
+/// Canonical decimal text: digits only, no sign, no leading zero.
+fn decimal<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
+    let text = String::deserialize(d)?;
+    if text.is_empty()
+        || !text.bytes().all(|b| b.is_ascii_digit())
+        || (text.len() > 1 && text.starts_with('0'))
+    {
+        return Err(serde::de::Error::custom("invalid decimal field"));
+    }
+    text.parse()
+        .map_err(|_| serde::de::Error::custom("invalid decimal field"))
+}
+impl fmt::Debug for FieldBin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("FieldBin([redacted])")
+    }
+}
+/// The bins must be sorted and must touch. The first and the last bin must hold someone.
+fn valid_field(field: &Option<Vec<FieldBin>>) -> bool {
+    let Some(bins) = field else { return true };
+    bins.len() <= 64
+        && bins
+            .iter()
+            .all(|b| b.low < b.high && b.count <= MAX_SAFE_INTEGER && b.high <= u64::MAX / 2)
+        && bins.first().is_none_or(|b| b.count > 0)
+        && bins.last().is_none_or(|b| b.count > 0)
+        && bins.windows(2).all(|w| w[0].high == w[1].low)
 }
 impl fmt::Debug for RankEntry {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -289,6 +347,9 @@ pub struct OwnRank {
     pub total_participants: u64,
     #[serde(deserialize_with = "nullable")]
     pub entry: Option<RankEntry>,
+    /// None when the service gives no field.
+    #[serde(default)]
+    pub field: Option<Vec<FieldBin>>,
 }
 impl fmt::Debug for OwnRank {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -303,6 +364,9 @@ pub struct Standings {
     pub period: Period,
     pub metric: Metric,
     pub entries: Vec<RankEntry>,
+    /// None when the service gives no field.
+    #[serde(default)]
+    pub field: Option<Vec<FieldBin>>,
 }
 impl fmt::Debug for Standings {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -319,10 +383,17 @@ pub(crate) fn login(value: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
+fn date(value: &str) -> bool {
+    value
+        .parse::<Date>()
+        .is_ok_and(|d| d.to_string() == value && value.len() == 10)
+}
 impl RankEntry {
     fn is_safe(&self) -> bool {
         self.rank > 0
             && login(&self.login)
+            && (1..=MAX_SAFE_INTEGER).contains(&self.active_days)
+            && date(&self.last_active)
             && self.total_tokens <= MAX_SAFE_INTEGER
             && self
                 .estimated_value_micros
@@ -337,6 +408,7 @@ impl Standings {
             || self.period != period
             || self.metric != metric
             || self.entries.len() > 100
+            || !valid_field(&self.field)
             || !self.entries.iter().enumerate().all(|(n, e)| ordered(n, e))
         {
             return Err(Error::UnexpectedResponse);
@@ -353,6 +425,7 @@ impl OwnRank {
             || !self.snapshot_at.ends_with('Z')
             || self.snapshot_at.parse::<Timestamp>().is_err()
             || self.total_participants > MAX_SAFE_INTEGER
+            || !valid_field(&self.field)
         {
             return Err(Error::UnexpectedResponse);
         }

@@ -4,7 +4,7 @@
 @container (max-width: 760px) { .rank-bar > h2 { margin-inline: 1rem .75rem; } }
 .rank-refresh.coss-button { height: 2rem; min-height: 2rem; border: 1px solid var(--control-border); border-radius: 0; font-size: .8125rem; }
 .rank-stage { grid-area: stage; position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; container-type: inline-size; } .rank-stage[data-loading] .rank-scroll { opacity: .6; }
-.rank-head, .rank-stage li > button { display: grid; grid-template-columns: 3.25rem 1.75rem 10rem minmax(0, 1fr) 7.5rem 6.5rem; gap: 0 1rem; align-items: center; padding: 0 1.25rem; }
+.rank-head, .rank-stage li > button { display: grid; grid-template-columns: 3.25rem 1.75rem 10rem minmax(0, 1fr) 7.5rem 6.5rem 5rem 7.5rem; gap: 0 1rem; align-items: center; padding: 0 1.25rem; }
 .rank-head { min-height: 2.5rem; border-bottom: 1px solid var(--line); color: var(--muted); font-size: .75rem; } .rank-head b { color: var(--text-strong); font-weight: 600; } .rank-head > :nth-child(n + 5), .rank-stage li > button > :nth-child(n + 5) { text-align: end; }
 .rank-scroll { position: relative; min-height: 0; overflow: auto; scrollbar-width: thin; }
 .rank-stage ol { position: relative; height: calc(var(--n) * 2.75rem); margin: 0; padding: 0; list-style: none; }
@@ -22,8 +22,26 @@
 .rank-stage li[data-you] > button { box-shadow: inset 0 0 0 1px var(--text-strong); } .rank-stage li[data-you] > button > svg { background: var(--text-strong); fill: var(--bg); }
 .rank-stage li[data-you='joined'] > button { background: var(--text-strong); box-shadow: none; } .rank-stage li[data-you='joined'] > button :is(.rank-place, bdi, b, span) { color: var(--bg); } .rank-stage li[data-you='joined'] > button > svg { background: var(--bg); fill: var(--text-strong); }
 .rank-stage li[data-flash] > button { outline: 2px solid var(--text-strong); outline-offset: -2px; }
-@container (max-width: 700px) { .rank-head, .rank-stage li > button { grid-template-columns: 2.75rem 1.75rem minmax(0, 1fr) minmax(0, 1.4fr) 7rem; gap: 0 .75rem; padding: 0 1rem; } .rank-head > :last-child, .rank-stage li > button > :last-child { display: none; } }
+@container (max-width: 920px) { .rank-head, .rank-stage li > button { grid-template-columns: 3.25rem 1.75rem 9rem minmax(0, 1fr) 7.5rem 6.5rem 5rem; } .rank-head > :nth-child(8), .rank-stage li > button > :nth-child(8) { display: none; } }
+@container (max-width: 780px) { .rank-head, .rank-stage li > button { grid-template-columns: 3.25rem 1.75rem 9rem minmax(0, 1fr) 7.5rem 6.5rem; } .rank-head > :nth-child(7), .rank-stage li > button > :nth-child(7) { display: none; } }
+@container (max-width: 700px) { .rank-head, .rank-stage li > button { grid-template-columns: 2.75rem 1.75rem minmax(0, 1fr) minmax(0, 1.4fr) 7rem; gap: 0 .75rem; padding: 0 1rem; } .rank-head > :nth-child(6), .rank-stage li > button > :nth-child(6) { display: none; } }
 @container (max-width: 480px) { .rank-head, .rank-stage li > button { grid-template-columns: 2.25rem 1.75rem minmax(0, 1fr) 6.5rem; } .rank-head > :nth-child(4), .rank-stage li > button > :nth-child(4) { display: none; } }
+/* The Field: one column for each bin of the field and one square for each person. */
+.rank-field { position: relative; display: block; overflow: auto; padding: 1.25rem; scrollbar-width: thin; }
+.rank-field-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1.25rem; margin-bottom: 1.25rem; } .rank-field-head strong { color: var(--text-strong); font-family: var(--font-display); font-size: 4.5rem; font-weight: 600; letter-spacing: -.06em; line-height: 1; } .rank-field-head p { margin: 0; color: var(--muted); font-size: .8125rem; } .rank-field-head p b, .rank-field-head bdi { color: var(--text-strong); font-weight: 600; }
+.rank-side[data-shape='field'] .rank-number { display: none; }
+.rank-chart { position: relative; min-width: 0; }
+.rank-cols { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 2px; align-items: end; height: calc(var(--rows) * 10px + 28px); border-bottom: 1px solid var(--line); }
+.rank-cols > button { position: relative; display: flex; align-items: flex-end; justify-content: center; height: 100%; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; cursor: default; } .rank-cols > button[data-hit], .rank-cols > button[data-you] { cursor: pointer; }
+.rank-cols > button:hover, .rank-cols > button:focus-visible { background: var(--hover); } .rank-cols > button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.rank-stack { display: flex; flex-direction: column-reverse; gap: 2px; width: 100%; } .rank-stack > i { display: block; height: 8px; background: var(--control-border); }
+.rank-cols > button[data-hit] .rank-stack > i { background: var(--muted); }
+.rank-stack > i[data-me] { background: var(--tint, var(--text-strong)); outline: 1px solid var(--text-strong); }
+.rank-cols > button[data-you]:not(:hover) { background: var(--hover); }
+.rank-youtag { position: absolute; inset-inline-start: 50%; transform: translateX(-12%); color: var(--muted); font-size: .75rem; white-space: nowrap; pointer-events: none; } .rank-youtag[data-end] { inset-inline-start: auto; inset-inline-end: 50%; transform: translateX(12%); text-align: end; } .rank-youtag b { color: var(--text-strong); font-weight: 600; }
+.rank-axis { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 2px; height: 1.25rem; margin-top: .375rem; color: var(--muted); font-size: .6875rem; } .rank-axis > span { min-width: 0; overflow: visible; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rank-legend { margin: .75rem 0 0; color: var(--muted); font-size: .75rem; } .rank-legend b { color: var(--text-strong); font-weight: 600; }
+.rank-tip { position: absolute; top: 0; z-index: 2; padding: .375rem .625rem; border: 1px solid var(--control-border); background: var(--bg); color: var(--text-strong); font-size: .75rem; white-space: nowrap; pointer-events: none; transform: translateX(-50%); } .rank-tip[data-end] { transform: translateX(-90%); }
 .rank-side { grid-area: side; display: grid; align-content: start; min-width: 0; min-height: 0; overflow: auto; border-top: 1px solid var(--line); scrollbar-width: thin; }
 .rank-side > section { min-width: 0; padding: 1rem 1.25rem; border-bottom: 1px solid var(--line); } .rank-side h3 { margin: 0 0 .5rem; font-family: var(--font-ui); font-size: .8125rem; font-weight: 600; color: var(--text-strong); }
 .rank-place-box p { margin: 0; color: var(--muted); font-size: .8125rem; } .rank-place-box p b { color: var(--text-strong); font-weight: 600; }

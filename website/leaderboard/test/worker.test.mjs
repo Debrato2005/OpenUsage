@@ -8,12 +8,13 @@ import worker, { DAY_CEILING, TITLE, handle, validRows } from '../src/worker.mjs
 
 const baseSchema = readFileSync(new URL('../migrations/0001_init.sql', import.meta.url), 'utf8');
 const profileMigration = readFileSync(new URL('../migrations/0002_public_profiles.sql', import.meta.url), 'utf8');
+const typesMigration = readFileSync(new URL('../migrations/0003_optional_token_types.sql', import.meta.url), 'utf8');
 
 /** The part of the D1 binding that the Worker uses: prepare, bind, first, all, run and batch. */
 function d1({ beforeRun, afterRun, beforeRead, beforeBatch, afterBatch } = {}) {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
-  db.exec(baseSchema + '\n' + profileMigration);
+  db.exec(baseSchema + '\n' + profileMigration + '\n' + typesMigration);
   const execute = (sql, params) => {
     const before = db.prepare('SELECT total_changes() AS n').get().n;
     const results = db.prepare(sql).all(...params);
@@ -28,7 +29,8 @@ function d1({ beforeRun, afterRun, beforeRead, beforeBatch, afterBatch } = {}) {
       const result = execute(sql, params);
       return afterRun ? afterRun(sql, result) : result;
     },
-    beforeRun: () => beforeRun?.(sql, params),
+    // A batch runs read statements too, so it fires both hooks.
+    beforeRun: async () => { await beforeRead?.(sql, params); await beforeRun?.(sql, params); },
     runSync: () => {
       const result = execute(sql, params);
       return afterRun ? afterRun(sql, result) : result;
@@ -726,7 +728,7 @@ test('own rank uses the public order and returns a snapshot for a joined user wi
   const alpha = (await join(e, 'gho_synthetic_token_alpha_0001')).body.token;
   const beta = (await join(e, 'gho_synthetic_token_beta_00001')).body.token;
   assert.deepEqual(await ownRank(e, alpha), { status: 200, body: {
-    title: TITLE, period: '30d', metric: 'tokens', snapshotAt: NOW.toISOString(), totalParticipants: 0, entry: null,
+    title: TITLE, period: '30d', metric: 'tokens', snapshotAt: NOW.toISOString(), totalParticipants: 0, entry: null, field: [],
   } });
   assert.equal((await sync(e, beta, [row('2026-11-08', 20)])).status, 200);
   assert.equal((await sync(e, alpha, [row('2026-11-08', 10)])).status, 200);
@@ -759,7 +761,7 @@ test('own rank includes participants beyond the public top 100 and gives ties di
       const own = await ownRank(e, tokens[index], query);
       assert.equal(own.status, 200);
       assert.equal(own.body.totalParticipants, 105);
-      assert.deepEqual(own.body.entry, { rank: index + 1, login: `participant-${String(index).padStart(3, '0')}`, totalTokens: 10, estimatedValueMicros: 900 });
+      assert.deepEqual(own.body.entry, { rank: index + 1, login: `participant-${String(index).padStart(3, '0')}`, totalTokens: 10, estimatedValueMicros: 900, activeDays: 1, lastActive: '2026-11-08' });
       if (index < 100) assert.deepEqual(own.body.entry, entries[index]);
     }
   }
@@ -850,7 +852,7 @@ test('ranks keep an estimate unavailable if any included row lacks it', async ()
         const query = `?period=${period}&metric=${metric}`;
         const result = await board(e, query);
         assert.equal(result.status, 200);
-        assert.deepEqual(result.body.entries, [{ rank: 1, login: 'alpha', totalTokens: 20, estimatedValueMicros: expected }]);
+        assert.deepEqual(result.body.entries, [{ rank: 1, login: 'alpha', totalTokens: 20, estimatedValueMicros: expected, activeDays: 2, lastActive: '2026-11-08' }]);
         const own = await ownRank(e, token, query);
         assert.equal(own.status, 200);
         assert.equal(own.body.totalParticipants, 1);
@@ -910,12 +912,12 @@ test('only included dates and visible unflagged rows affect estimate availabilit
     row('2026-10-09', 10, { estimatedValueMicros: null }),
     row('2026-11-02', DAY_CEILING + 1, { estimatedValueMicros: null }),
   ])).status, 200);
-  for (const [period, totalTokens, estimatedValueMicros] of [['7d', 10, 900], ['30d', 30, null], ['all', 40, null]]) {
+  for (const [period, totalTokens, estimatedValueMicros, activeDays] of [['7d', 10, 900, 1], ['30d', 30, null, 3], ['all', 40, null, 4]]) {
     for (const metric of ['tokens', 'value']) {
       const query = `?period=${period}&metric=${metric}`;
       const result = await board(e, query);
       assert.equal(result.status, 200);
-      assert.deepEqual(result.body.entries, [{ rank: 1, login: 'alpha', totalTokens, estimatedValueMicros }]);
+      assert.deepEqual(result.body.entries, [{ rank: 1, login: 'alpha', totalTokens, estimatedValueMicros, activeDays, lastActive: '2026-11-08' }]);
       const own = await ownRank(e, token, query);
       assert.equal(own.status, 200);
       assert.equal(own.body.totalParticipants, 1);
@@ -925,7 +927,7 @@ test('only included dates and visible unflagged rows affect estimate availabilit
   e.DB.raw.exec('UPDATE flags SET cleared = 1');
   const cleared = await board(e, '?period=7d&metric=value');
   assert.equal(cleared.status, 200);
-  assert.deepEqual(cleared.body.entries, [{ rank: 1, login: 'alpha', totalTokens: DAY_CEILING + 11, estimatedValueMicros: null }]);
+  assert.deepEqual(cleared.body.entries, [{ rank: 1, login: 'alpha', totalTokens: DAY_CEILING + 11, estimatedValueMicros: null, activeDays: 2, lastActive: '2026-11-08' }]);
   assert.deepEqual((await ownRank(e, token, '?period=7d&metric=value')).body.entry, cleared.body.entries[0]);
   e.DB.raw.exec("UPDATE users SET hidden = 1 WHERE login = 'alpha'");
   for (const metric of ['tokens', 'value']) {
@@ -949,7 +951,7 @@ test('own rank keeps measured zero separate from no data and reveals no moderati
   assert.equal((await sync(e, alpha, [row('2026-11-08', 0, {
     inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, estimatedValueMicros: 0,
   })])).status, 200);
-  assert.deepEqual((await ownRank(e, alpha)).body.entry, { rank: 2, login: 'alpha', totalTokens: 0, estimatedValueMicros: 0 });
+  assert.deepEqual((await ownRank(e, alpha)).body.entry, { rank: 2, login: 'alpha', totalTokens: 0, estimatedValueMicros: 0, activeDays: 1, lastActive: '2026-11-08' });
   e.DB.raw.exec("UPDATE users SET hidden = 1 WHERE login = 'alpha'");
   assert.deepEqual(await ownRank(e, alpha), noData);
   e.DB.raw.exec("UPDATE users SET hidden = 0 WHERE login = 'alpha'");
@@ -967,7 +969,7 @@ test('historical rank snapshots exclude later dates after a clock change', async
       const query = `?period=${period}&metric=${metric}`;
       const publicResult = await board(e, query, earlier);
       assert.equal(publicResult.status, 200);
-      assert.deepEqual(publicResult.body.entries, [{ rank: 1, login: 'alpha', totalTokens: 10, estimatedValueMicros: 900 }]);
+      assert.deepEqual(publicResult.body.entries, [{ rank: 1, login: 'alpha', totalTokens: 10, estimatedValueMicros: 900, activeDays: 1, lastActive: '2026-11-07' }]);
       const own = await ownRank(e, token, query, earlier);
       assert.equal(own.status, 200);
       assert.equal(own.body.snapshotAt, earlier.toISOString());
@@ -1257,4 +1259,156 @@ test('a public profile read starting after opt-out cannot return old rows', asyn
   assert.equal(response.status, 404);
   assert.deepEqual(await response.json(), { error: 'not_found' });
   assert.equal(optOut, false);
+});
+
+test('a row may leave out or null token types, and the total covers the types that are present', () => {
+  const bare = (extra = {}) => ({ date: '2026-11-08', tool: 'gemini', model: 'gemini-2.5', totalTokens: 40, estimatedValueMicros: null, ...extra });
+  assert.equal(validRows([bare()], NOW), true);
+  assert.equal(validRows([bare({ inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null })], NOW), true);
+  assert.equal(validRows([bare({ inputTokens: 30 })], NOW), true);
+  assert.equal(validRows([bare({ inputTokens: 40 })], NOW), true);
+  assert.equal(validRows([bare({ inputTokens: 41 })], NOW), false);
+  assert.equal(validRows([bare({ inputTokens: 30, outputTokens: 11, cacheReadTokens: null })], NOW), false);
+  // All four types present: the total equals their sum.
+  assert.equal(validRows([bare({ inputTokens: 30, outputTokens: 5, cacheReadTokens: 3, cacheWriteTokens: 2 })], NOW), true);
+  assert.equal(validRows([bare({ inputTokens: 30, outputTokens: 5, cacheReadTokens: 3, cacheWriteTokens: 1 })], NOW), false);
+  assert.equal(validRows([bare({ inputTokens: -1 })], NOW), false);
+  assert.equal(validRows([bare({ inputTokens: '3' })], NOW), false);
+  assert.equal(validRows([bare({ reasoningTokens: 1 })], NOW), false);
+  const { totalTokens, ...missing } = bare();
+  assert.equal(validRows([missing], NOW), false);
+  const { estimatedValueMicros, ...noEstimate } = bare();
+  assert.equal(validRows([noEstimate], NOW), false);
+});
+
+test('a sync stores an unreported token type as null and never as zero', async () => {
+  const e = env();
+  const { token } = (await join(e, 'gho_synthetic_token_alpha_0001')).body;
+  const bare = { date: '2026-11-08', tool: 'gemini', model: 'gemini-2.5', totalTokens: 40, estimatedValueMicros: null };
+  assert.deepEqual(await sync(e, token, [bare, { ...bare, model: 'part', inputTokens: 30, outputTokens: null }]), { status: 200, body: { accepted: 2 } });
+  const stored = e.DB.raw.prepare('SELECT model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens FROM days ORDER BY model').all()
+    .map(found => ({ ...found }));
+  assert.deepEqual(stored, [
+    { model: 'gemini-2.5', input_tokens: null, output_tokens: null, cache_read_tokens: null, cache_write_tokens: null, total_tokens: 40 },
+    { model: 'part', input_tokens: 30, output_tokens: null, cache_read_tokens: null, cache_write_tokens: null, total_tokens: 40 },
+  ]);
+  assert.equal((await ownRank(e, token)).body.entry.totalTokens, 80);
+  // A repeated sync replaces a reported type with null.
+  assert.equal((await sync(e, token, [{ ...bare, model: 'part' }])).status, 200);
+  assert.equal(e.DB.raw.prepare("SELECT input_tokens FROM days WHERE model = 'part'").get().input_tokens, null);
+  const invalid = [{ ...bare, inputTokens: 41 }, { ...bare, inputTokens: 1, outputTokens: 1, cacheReadTokens: 1, cacheWriteTokens: 1 }];
+  for (const rows of invalid.map(row => [row])) assert.deepEqual(await sync(e, token, rows), { status: 400, body: { error: 'invalid_request' } });
+});
+
+test('the database refuses a total below the reported types or a wrong sum of four types', () => {
+  const e = env();
+  e.DB.raw.exec("INSERT INTO users (id, github_id, login, created_at) VALUES (1, 1, 'alpha', 'x')");
+  e.DB.raw.exec(`INSERT INTO devices (user_id, device_id, token_hash, created_at) VALUES (1, '${DEVICE}', '${'a'.repeat(64)}', 'x')`);
+  const insert = (input, output, cacheRead, cacheWrite, total) => e.DB.raw.prepare(
+    `INSERT INTO days VALUES (1, '${DEVICE}', '2026-11-08', 'claude', 'm${Math.random()}', ?, ?, ?, ?, ?, NULL)`).run(input, output, cacheRead, cacheWrite, total);
+  insert(null, null, null, null, 5);
+  insert(3, null, null, null, 5);
+  insert(1, 1, 1, 2, 5);
+  assert.throws(() => insert(6, null, null, null, 5), /CHECK/);
+  assert.throws(() => insert(1, 1, 1, 1, 5), /CHECK/);
+  assert.throws(() => insert(-1, null, null, null, 5), /CHECK/);
+});
+
+test('migration 0003 keeps existing days, the primary key, and both indexes', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys = ON');
+  db.exec(baseSchema + '\n' + profileMigration);
+  db.exec("INSERT INTO users (id, github_id, login, created_at) VALUES (1, 1, 'alpha', 'x')");
+  db.exec(`INSERT INTO devices (user_id, device_id, token_hash, created_at) VALUES (1, '${DEVICE}', '${'a'.repeat(64)}', 'x')`);
+  db.exec(`INSERT INTO days VALUES (1, '${DEVICE}', '2026-11-08', 'claude', 'm', 7, 1, 1, 1, 10, 5)`);
+  db.exec(typesMigration);
+  assert.deepEqual({ ...db.prepare('SELECT * FROM days').get() }, {
+    user_id: 1, device_id: DEVICE, date: '2026-11-08', tool: 'claude', model: 'm', input_tokens: 7, output_tokens: 1,
+    cache_read_tokens: 1, cache_write_tokens: 1, total_tokens: 10, estimated_value_micros: 5,
+  });
+  assert.deepEqual(db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'days' AND name LIKE 'days_by_%' ORDER BY name").all().map(i => i.name), ['days_by_date', 'days_by_user_date']);
+  assert.throws(() => db.exec(`INSERT INTO days VALUES (1, '${DEVICE}', '2026-11-08', 'claude', 'm', 1, 1, 1, 7, 10, 5)`), /UNIQUE|PRIMARY/);
+  db.exec('DELETE FROM users');
+  assert.equal(db.prepare('SELECT count(*) AS n FROM days').get().n, 0);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name IN ('days_new')").get().n, 0);
+});
+
+test('board rows carry active days in the period and the latest usage date over all rows', async () => {
+  const e = env();
+  const alpha = (await join(e, 'gho_synthetic_token_alpha_0001')).body.token;
+  assert.equal((await sync(e, alpha, [
+    row('2026-11-08', 10), row('2026-11-08', 10, { model: 'other' }), row('2026-11-05', 10), row('2026-10-01', 10),
+  ])).status, 200);
+  const expected = { '7d': 2, '30d': 2, all: 3 };
+  for (const [period, activeDays] of Object.entries(expected)) {
+    const query = `?period=${period}&metric=tokens`;
+    const entry = (await board(e, query)).body.entries[0];
+    assert.equal(entry.activeDays, activeDays);
+    assert.equal(entry.lastActive, '2026-11-08');
+    assert.deepEqual((await ownRank(e, alpha, query)).body.entry, entry);
+  }
+  // A flagged day counts as neither an active day nor the last day.
+  assert.equal((await sync(e, alpha, [row('2026-11-08', DAY_CEILING + 1)])).status, 200);
+  const flagged = (await board(e, '?period=all')).body.entries[0];
+  assert.equal(flagged.lastActive, '2026-11-05');
+  assert.equal(flagged.activeDays, 2);
+  const html = await (await handle(get('/leaderboard?period=all'), e, deps, NOW)).text();
+  assert.match(html, /Active days<\/th><th scope="col">Last active<\/th>/);
+  assert.match(html, /<td class="value">2<\/td><td class="date">2026-11-05<\/td>/);
+});
+
+async function participants(e, totals) {
+  const tokens = [];
+  e.JOIN_LIMITER.limit = async () => ({ success: true });
+  for (const [index, total] of totals.entries()) {
+    const response = await handle(post('/v1/join', { githubToken: 'gho_synthetic_many_participants', deviceId: DEVICE }), e,
+      { fetchGitHubUser: async () => ({ id: 3000 + index, login: `person-${index}` }) }, NOW);
+    const { token } = await response.json();
+    tokens.push(token);
+    if (total !== null) assert.equal((await sync(e, token, [row('2026-11-08', total.tokens, { estimatedValueMicros: total.value })])).status, 200);
+  }
+  return tokens;
+}
+
+test('the field bins every eligible participant on fixed 1-2-5 edges and carries no login', async () => {
+  const e = env();
+  const tokens = await participants(e, [
+    { tokens: 5, value: 0 }, { tokens: 7, value: 1 }, { tokens: 10, value: 1_999_999 }, { tokens: 19, value: null },
+    { tokens: 20, value: 2_000_000 }, { tokens: 5_000, value: 7_000_000 }, null,
+  ]);
+  const expectedTokens = [
+    { low: '5', high: '10', count: '2' }, { low: '10', high: '20', count: '2' }, { low: '20', high: '50', count: '1' },
+    { low: '50', high: '100', count: '0' }, { low: '100', high: '200', count: '0' }, { low: '200', high: '500', count: '0' },
+    { low: '500', high: '1000', count: '0' }, { low: '1000', high: '2000', count: '0' }, { low: '2000', high: '5000', count: '0' },
+    { low: '5000', high: '10000', count: '1' },
+  ];
+  const publicRead = await board(e, '?period=all&metric=tokens');
+  assert.deepEqual(publicRead.body.field, expectedTokens);
+  assert.deepEqual((await ownRank(e, tokens[0], '?period=all&metric=tokens')).body.field, expectedTokens);
+  assert.deepEqual(Object.keys(publicRead.body.field[0]), ['low', 'high', 'count']);
+  assert.equal(publicRead.body.entries.length, 6);
+  assert.doesNotMatch(JSON.stringify(publicRead.body.field), /person-/);
+  // The value metric leaves out a participant with a missing estimate. A measured zero stays in the first bin.
+  const value = (await board(e, '?period=all&metric=value')).body.field;
+  assert.deepEqual(value.map(bin => [bin.low, bin.count]).filter(([, count]) => count !== '0'),
+    [['0', '1'], ['1', '1'], ['1000000', '1'], ['2000000', '1'], ['5000000', '1']]);
+  assert.equal(value[0].low, '0');
+  assert.equal(value[0].high, '1');
+  assert.equal(value.at(-1).high, '10000000');
+  assert.equal(value.reduce((sum, bin) => sum + Number(bin.count), 0), 5);
+  assert.deepEqual((await ownRank(e, tokens[6], '?period=all&metric=value')).body.field, value);
+  assert.equal((await ownRank(e, tokens[6], '?period=all&metric=value')).body.entry, null);
+});
+
+test('the field follows the ranking rules for period, hidden users and flagged days, and is empty without participants', async () => {
+  const e = env();
+  assert.deepEqual((await board(e)).body.field, []);
+  const tokens = await participants(e, [{ tokens: 3, value: 1 }, { tokens: 3, value: 1 }, { tokens: DAY_CEILING + 1, value: 1 }]);
+  // The flagged third participant has no eligible day.
+  assert.deepEqual((await board(e, '?period=7d')).body.field, [{ low: '2', high: '5', count: '2' }]);
+  e.DB.raw.exec("UPDATE users SET hidden = 1 WHERE login = 'person-0'");
+  assert.deepEqual((await ownRank(e, tokens[1], '?period=7d')).body.field, [{ low: '2', high: '5', count: '1' }]);
+  assert.deepEqual((await board(e, '?period=7d&metric=tokens')).body.field, [{ low: '2', high: '5', count: '1' }]);
+  // Later than the period: no participant remains in 7 days on a later date.
+  assert.deepEqual((await board(e, '?period=7d', new Date('2026-11-20T12:00:00Z'))).body.field, []);
 });

@@ -82,8 +82,12 @@ export interface LeaderboardRank {
   entry: LeaderboardRow | null;
   /** The public top 100 when the page asked for it. Null means that the service gave no valid one. */
   board: LeaderboardRow[] | null;
+  /** Counts of all eligible participants on the ranked metric, from the first to the last non-empty bin. Null means that the service gave no valid field. */
+  field: LeaderboardFieldBin[] | null;
 }
-export type LeaderboardRow = { rank: string; login: string; totalTokens: string; estimatedValueMicros: string | null };
+export type LeaderboardRow = { rank: string; login: string; totalTokens: string; estimatedValueMicros: string | null; activeDays: string; lastActive: string };
+/** One bin `[low, high)` of the Rank Field chart, as decimal text. */
+export type LeaderboardFieldBin = { low: string; high: string; count: string };
 
 export interface BackupReceipt {
   fileName: string;
@@ -818,10 +822,17 @@ function isLeaderboardPreview(body: unknown): body is string {
   const count = (n: unknown) => Number.isSafeInteger(n) && Number(n) >= 0 && Number(n) <= 1000000000000;
   const seen = new Set<string>();
   return value.rows.every(row => {
-    if (!exactKeys(row, ['date','tool','model','inputTokens','outputTokens','cacheReadTokens','cacheWriteTokens','totalTokens','estimatedValueMicros'])
-      || !isProviderDate(row.date) || !allTools.includes(row.tool as LocalLogTool)
+    // A token type that the tool does not report is absent. It is never zero (SC-037).
+    const types = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens'];
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return false;
+    const fields = Object.keys(row);
+    if (!['date', 'tool', 'model', 'totalTokens', 'estimatedValueMicros'].every(key => fields.includes(key))
+      || !fields.every(key => ['date', 'tool', 'model', 'totalTokens', 'estimatedValueMicros', ...types].includes(key))) return false;
+    const present = types.filter(key => fields.includes(key)).map(key => (row as Record<string, unknown>)[key]);
+    const sum = present.every(count) ? present.reduce<number>((a, b) => a + (b as number), 0) : NaN;
+    if (!isProviderDate(row.date) || !allTools.includes(row.tool as LocalLogTool)
       || typeof row.model !== 'string' || !/^[a-z0-9.:-]{1,64}$/.test(row.model)
-      || ![row.inputTokens,row.outputTokens,row.cacheReadTokens,row.cacheWriteTokens,row.totalTokens].every(count)
+      || !count(row.totalTokens) || !(present.length === 4 ? sum === row.totalTokens : sum <= (row.totalTokens as number))
       || !(row.estimatedValueMicros === null || count(row.estimatedValueMicros))) return false;
     const key = `${row.date}\0${row.tool}\0${row.model}`;
     if (seen.has(key)) return false;
@@ -833,15 +844,24 @@ function isGithubLogin(value: unknown): value is string {
 }
 function isLeaderboardRank(value: unknown): value is LeaderboardRank {
   const count = (n: unknown): n is string => isWideCount(n) && BigInt(n) <= 9007199254740991n;
-  if (!exactKeys(value, ['title', 'period', 'metric', 'snapshotAt', 'totalParticipants', 'entry', 'board'])
+  if (!exactKeys(value, ['title', 'period', 'metric', 'snapshotAt', 'totalParticipants', 'entry', 'board', 'field'])
     || value.title !== 'Self-reported' || !['7d', '30d', 'all'].includes(value.period as string)
     || !['tokens', 'value'].includes(value.metric as string)) return false;
   // The public standings have neither a snapshot time nor a count, and they have no own entry.
   const open = value.snapshotAt === null && value.totalParticipants === null;
   if (open ? value.entry !== null || value.board === null : !isUtcTimestamp(value.snapshotAt) || !count(value.totalParticipants)) return false;
-  const row = (row: unknown): row is LeaderboardRow => exactKeys(row, ['rank', 'login', 'totalTokens', 'estimatedValueMicros'])
+  const row = (row: unknown): row is LeaderboardRow => exactKeys(row, ['rank', 'login', 'totalTokens', 'estimatedValueMicros', 'activeDays', 'lastActive'])
     && count(row.rank) && BigInt(row.rank) > 0n && isGithubLogin(row.login) && count(row.totalTokens)
-    && (row.estimatedValueMicros === null || count(row.estimatedValueMicros));
+    && (row.estimatedValueMicros === null || count(row.estimatedValueMicros))
+    && count(row.activeDays) && BigInt(row.activeDays) > 0n && isProviderDate(row.lastActive);
+  // Bins sort, touch, hold a count in every position, and start and end on a non-empty bin.
+  const wide = (n: unknown): n is string => isWideCount(n) && BigInt(n) <= 18446744073709551615n;
+  const bin = (bin: unknown): bin is LeaderboardFieldBin => exactKeys(bin, ['low', 'high', 'count']) && wide(bin.low) && wide(bin.high) && BigInt(bin.low) < BigInt(bin.high) && count(bin.count);
+  const bins = value.field;
+  const field = bins === null || Array.isArray(bins) && bins.length <= 64 && bins.every(bin)
+    && (bins.length === 0 || BigInt((bins[0] as LeaderboardFieldBin).count) > 0n && BigInt((bins[bins.length - 1] as LeaderboardFieldBin).count) > 0n)
+    && bins.every((entry: LeaderboardFieldBin, index) => index === 0 || (bins[index - 1] as LeaderboardFieldBin).high === entry.low);
+  if (!field) return false;
   return (value.entry === null || row(value.entry) && BigInt(value.entry.rank) <= BigInt(value.totalParticipants as string))
     && (value.board === null || Array.isArray(value.board) && value.board.length <= 100 && value.board.every((entry, index) => row(entry) && entry.rank === String(index + 1)));
 }

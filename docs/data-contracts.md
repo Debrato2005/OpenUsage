@@ -45,6 +45,7 @@ Receipts distinguish confirmed success, cancellation, failure before public disp
 Accepted row counts cross IPC as decimal strings.
 
 The renderer checks the exact upload whitelist, canonical JSON, row keys, dates, known tools, bounds, and null estimates.
+A token type that the tool does not report is absent from the row. The total covers the types that are present.
 Rust owns arithmetic and service validation.
 The preview is the sole exception to ordinary decimal-string count fields because it displays the exact v1 numeric wire body.
 
@@ -54,8 +55,11 @@ The preview is the sole exception to ordinary decimal-string count fields becaus
 The command load_leaderboard_rank accepts only period, metric, and an optional board flag.
 Periods are 7d, 30d, and all. Metrics are tokens and value.
 The response includes Self-reported, the selected period and metric, the snapshot time, eligible participant count, and an optional entry.
-The entry contains rank, public login, total tokens, and nullable estimated value in USD millionths.
+The entry contains rank, public login, total tokens, nullable estimated value in USD millionths, active days, and last active.
+Active days is a decimal count of at least 1. Last active is a valid YYYY-MM-DD date.
 With the board flag, the response also holds the public top 100 as rows of the same form, in rank order without gaps. A null board means that the service gave no valid one.
+The response also holds the field. The field is a list of bins with decimal-string low, high, and count. A bin covers low up to, but not including, high. Bins sort, touch, and start and end on a non-empty bin. The field has no login and no per-person total. A null field means that the service gave no field.
+The service refuses a response with a bad row or a bad field. Rust passes only a checked response to the renderer.
 Counts cross IPC as canonical decimal strings within the existing v1 safe-integer limit.
 The snapshot time uses canonical UTC milliseconds.
 A missing entry is Not available. A missing estimate stays null, and a measured zero remains zero.
@@ -421,6 +425,7 @@ The caller must release its storage lock before authorization, confirmation, or 
 
 The [CLI preview contract](../crates/openusage-cli/README.md#offline-leaderboard-preview) owns selection and refusal rules.
 The shared builder preserves field order, limits, pinned day zones, unknown estimates, and overlap refusal.
+It sends the total and the estimate for every dated row. It leaves out a token type that the tool does not report. It leaves out undated totals and does not stop for them (SC-037).
 It reads no provider reading or credential.
 It starts no scanner and makes no network request.
 The CLI maps typed errors to its existing codes and messages.

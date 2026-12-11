@@ -1,13 +1,12 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { LocalUsageView } from '../contracts';
-import { DetailLink, useOpenDetail } from '../detail-panel';
+import { DetailLink, Mark, useOpenDetail } from '../detail-panel';
 import { scopeView, useLocalUsage } from '../local-usage';
 import { localLogToolNames, localLogToolTints, type LocalLogTool } from '../local-tools';
-import { compactCount } from '../overview-charts';
+import { useUnit } from '../stage/measure';
 import { TipRow, TipTitle, useTooltip } from '../viz';
 import './charts.css';
 
-const exact = new Intl.NumberFormat('en-US');
 const utcDay = (date: string) => new Date(`${date}T00:00:00Z`);
 const isoDay = (value: Date) => value.toISOString().slice(0, 10);
 const addDays = (date: string, days: number) => { const d = utcDay(date); d.setUTCDate(d.getUTCDate() + days); return isoDay(d); };
@@ -33,14 +32,16 @@ export function RampKey() {
 const weekdayRows = ['Mon', '', 'Wed', '', 'Fri', '', ''];
 
 /** The 365-day calendar heatmap with a threshold slider. */
-export function YearHeatmap({ active, tool }: { active: boolean; tool: LocalLogTool | null }) {
-  const { view: loaded, failed } = useLocalUsage(active, { days: 365 }, 'day');
-  if (failed && !loaded) return <section className="charts-chart" aria-label="Tokens per day for a year"><p className="overview-dim">Not available</p></section>;
+export function YearHeatmap({ active, tool, priced }: { active: boolean; tool: LocalLogTool | null; priced?: LocalUsageView | null | undefined }) {
+  const { view: own, failed } = useLocalUsage(active && priced === undefined, { days: 365 }, 'day');
+  const loaded = priced === undefined ? own : priced;
+  if (failed && !loaded && priced === undefined) return <section className="charts-chart" aria-label="Tokens per day for a year"><p className="overview-dim">Not available</p></section>;
   if (!loaded) return null;
   return <Calendar view={scopeView(loaded, tool)} />;
 }
 
 function Calendar({ view }: { view: LocalUsageView }) {
+  const u = useUnit();
   const tip = useTooltip();
   const open = useOpenDetail();
   const heading = useId();
@@ -71,12 +72,12 @@ function Calendar({ view }: { view: LocalUsageView }) {
   const rows = (date: string) => tools.map(t => ({ tool: t, tokens: saved.get(date)?.get(t) ?? null }));
   const tipFor = (cell: (typeof cells)[number]) => <>
     <TipTitle>{longDate(cell.date)}</TipTitle>
-    {rows(cell.date).map(r => <TipRow key={r.tool} tint={localLogToolTints[r.tool]} name={localLogToolNames[r.tool]} value={r.tokens === null ? 'Not available' : exact.format(r.tokens)} />)}
-    <TipRow strong name="Total" value={cell.total === null ? 'Not available' : exact.format(cell.total)} />
+    {rows(cell.date).map(r => <TipRow key={r.tool} tint={localLogToolTints[r.tool]} name={localLogToolNames[r.tool]} value={r.tokens === null ? 'Not available' : u.exact(r.tokens)} />)}
+    <TipRow strong name="Total" value={cell.total === null ? 'Not available' : u.exact(cell.total)} />
   </>;
   const details = (cell: (typeof cells)[number]) => open({ label: `${longDate(cell.date)} details`, title: longDate(cell.date), content: <dl className="detail-rows">
-    {rows(cell.date).map(r => <span className="detail-row-pair" key={r.tool}><dt>{localLogToolNames[r.tool]}</dt><dd>{r.tokens === null ? 'Not available' : exact.format(r.tokens)}</dd></span>)}
-    <dt>Total</dt><dd>{cell.total === null ? 'Not available' : exact.format(cell.total)}</dd>
+    {rows(cell.date).map(r => <span className="detail-row-pair" key={r.tool}><dt>{localLogToolNames[r.tool]}</dt><dd>{r.tokens === null ? 'Not available' : u.exact(r.tokens)}</dd></span>)}
+    <dt>Total</dt><dd>{cell.total === null ? 'Not available' : u.exact(cell.total)}</dd>
     <dt>Level</dt><dd>{cell.level === null ? 'No saved usage' : `${cell.level} of 5`}</dd>
     <dt>Source</dt><dd>Local logs on this device, read by ccusage {view.scannerVersions.join(', ') || 'Not available'}</dd>
     <dt>Time zone</dt><dd>{view.timeZone}</dd>
@@ -94,10 +95,10 @@ function Calendar({ view }: { view: LocalUsageView }) {
   };
   const where = <><dt>Dates</dt><dd>{view.startDate} to {view.endDate}, days in {view.timeZone}</dd><dt>Source</dt><dd>Saved local log totals on this device</dd></>;
   const busiest = view.busiestDay;
-  const levelText = least === 0 ? 'All days' : `${compactCount(ramp.floor(least))}+ tokens`;
+  const levelText = least === 0 ? 'All days' : `${u.compact(ramp.floor(least))}+ ${u.word}`;
   return <section className="charts-chart charts-year charts-ramp" aria-labelledby={heading} data-year-heatmap>
     <div className="charts-chart-head">
-      <h3 id={heading}>Tokens per day, {view.startDate} to {view.endDate}</h3>
+      <h3 id={heading}>{u.Word} per day, {view.startDate} to {view.endDate}{u.missing && <Mark>Incomplete</Mark>}</h3>
       <label className="charts-threshold">Highlight days at least
         <input type="range" min={0} max={5} step={1} value={least} onChange={event => setLeast(Number(event.target.value))} aria-valuetext={levelText} data-year-threshold />
         <output>{levelText}</output></label>
@@ -109,7 +110,7 @@ function Calendar({ view }: { view: LocalUsageView }) {
         {cells.map((cell, index) => cell.inRange
           ? <button key={cell.date} type="button" className="charts-year-cell" data-year-day={cell.date} data-level={cell.level ?? 'none'} data-empty={cell.level === null ? '' : undefined}
             data-dim={least > 0 && (cell.level ?? -1) < least ? '' : undefined} tabIndex={index === roving ? 0 : -1} aria-haspopup="dialog"
-            aria-label={cell.total === null ? `${longDate(cell.date)}: no saved usage` : `${longDate(cell.date)}: ${exact.format(cell.total)} tokens`}
+            aria-label={cell.total === null ? `${longDate(cell.date)}: ${u.gaps?.has(cell.date) ? 'Not available' : 'no saved usage'}` : `${longDate(cell.date)}: ${u.exact(cell.total)} ${u.word}`}
             onMouseEnter={event => tip.show(tipFor(cell), event.currentTarget.getBoundingClientRect())}
             onFocus={event => { setCursor(index); tip.show(tipFor(cell), event.currentTarget.getBoundingClientRect()); }}
             onBlur={() => tip.hide()} onClick={() => details(cell)} />
@@ -122,12 +123,12 @@ function Calendar({ view }: { view: LocalUsageView }) {
           <b>{view.activeDays ?? 'Not available'}</b> active days</DetailLink>
         <DetailLink label={`Longest streak: ${view.longestStreakDays ?? 'Not available'} days`} details={<dl className="detail-rows"><dt>Longest streak</dt><dd>{view.longestStreakDays ?? 'Not available'} days in a row with saved usage</dd>{where}</dl>}>
           <b>{view.longestStreakDays ?? 'Not available'}</b> day streak</DetailLink>
-        <DetailLink label={busiest ? `Busiest day: ${busiest.date}, ${exact.format(BigInt(busiest.totalTokens))} tokens` : 'Busiest day: Not available'} details={<dl className="detail-rows"><dt>Busiest day</dt><dd>{busiest ? `${busiest.date}, ${exact.format(BigInt(busiest.totalTokens))} tokens` : 'Not available'}</dd>{where}</dl>}>
-          Busiest <b>{busiest ? utcDay(busiest.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : 'Not available'}</b>{busiest && <> · {compactCount(BigInt(busiest.totalTokens))}</>}</DetailLink>
+        <DetailLink label={busiest ? `Busiest day: ${busiest.date}, ${u.exact(BigInt(busiest.totalTokens))} ${u.word}` : 'Busiest day: Not available'} details={<dl className="detail-rows"><dt>Busiest day</dt><dd>{busiest ? `${busiest.date}, ${u.exact(BigInt(busiest.totalTokens))} ${u.word}` : 'Not available'}</dd>{where}</dl>}>
+          Busiest <b>{busiest ? utcDay(busiest.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : 'Not available'}</b>{busiest && <> · {u.compact(BigInt(busiest.totalTokens))}</>}</DetailLink>
       </p>
       <RampKey />
     </div>
-    <div className="sr-only"><table><caption>Tokens per day with saved usage</caption><thead><tr><th scope="col">Date</th>{tools.map(t => <th key={t} scope="col">{localLogToolNames[t]}</th>)}<th scope="col">Total</th></tr></thead>
-      <tbody>{cells.filter(c => c.total !== null).map(c => <tr key={c.date}><th scope="row">{c.date}</th>{rows(c.date).map(r => <td key={r.tool}>{r.tokens === null ? 'Not available' : exact.format(r.tokens)}</td>)}<td>{exact.format(c.total!)}</td></tr>)}</tbody></table></div>
+    <div className="sr-only"><table><caption>{u.Word} per day with saved usage</caption><thead><tr><th scope="col">Date</th>{tools.map(t => <th key={t} scope="col">{localLogToolNames[t]}</th>)}<th scope="col">Total</th></tr></thead>
+      <tbody>{cells.filter(c => c.total !== null).map(c => <tr key={c.date}><th scope="row">{c.date}</th>{rows(c.date).map(r => <td key={r.tool}>{r.tokens === null ? 'Not available' : u.exact(r.tokens)}</td>)}<td>{u.exact(c.total!)}</td></tr>)}</tbody></table></div>
   </section>;
 }

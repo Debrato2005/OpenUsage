@@ -124,13 +124,15 @@ tool. Lower or missing scans retain model maxima. Those rows refuse preview.
 Multiple folders for one tool also refuse preview because their histories can
 overlap. The command never adds legacy and grouped history.
 
-Grouped dated periods work only with complete model attribution and all four
-model token categories. Missing categories never become zero. The existing
-common agent parsers save missing model categories in
-`local_usage_record_models.input_tokens`, `output_tokens`, `cache_write_tokens`,
-and `cache_read_tokens`. Such records refuse preview. Undated periods also
-refuse preview. An unknown model estimate remains `null`. Measured zero remains
-`0`. No saved rows produce an empty `rows` array.
+Grouped dated periods work only with complete model attribution. Each row
+holds `totalTokens` and the estimate. The four token types are optional. A type
+that the tool does not report is absent from the row. It never becomes zero.
+The existing common agent parsers save missing model categories as unavailable
+in `local_usage_record_models`. With all four types present, the total equals
+their sum. Otherwise the total covers the types that are present. Undated
+periods stay out of the preview. They do not stop it (SC-037). An unknown model
+estimate remains `null`. Measured zero remains `0`. No saved rows produce an
+empty `rows` array.
 
 The command refuses invalid model identifiers, count limits above 10^12,
 duplicate keys, more than 400 rows, or a body above 64 KiB. Failures never print

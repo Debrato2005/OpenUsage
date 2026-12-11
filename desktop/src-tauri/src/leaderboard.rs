@@ -165,6 +165,26 @@ struct RankEntryView {
     login: String,
     total_tokens: String,
     estimated_value_micros: Option<String>,
+    active_days: String,
+    last_active: String,
+}
+/// One Field bin. The service gives counts and no person.
+#[derive(Serialize)]
+struct FieldBinView {
+    low: String,
+    high: String,
+    count: String,
+}
+fn field_view(field: Option<Vec<openusage_board::FieldBin>>) -> Option<Vec<FieldBinView>> {
+    field.map(|bins| {
+        bins.into_iter()
+            .map(|bin| FieldBinView {
+                low: bin.low.to_string(),
+                high: bin.high.to_string(),
+                count: bin.count.to_string(),
+            })
+            .collect()
+    })
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -179,6 +199,8 @@ pub(crate) struct RankView {
     entry: Option<RankEntryView>,
     /// The public top 100, on request. None means that the service did not give a valid one.
     board: Option<Vec<RankEntryView>>,
+    /// All eligible participants, binned on the ranked metric. None means that the service gave no valid field.
+    field: Option<Vec<FieldBinView>>,
 }
 impl From<openusage_board::RankEntry> for RankEntryView {
     fn from(entry: openusage_board::RankEntry) -> Self {
@@ -187,6 +209,8 @@ impl From<openusage_board::RankEntry> for RankEntryView {
             login: entry.login,
             total_tokens: entry.total_tokens.to_string(),
             estimated_value_micros: entry.estimated_value_micros.map(|value| value.to_string()),
+            active_days: entry.active_days.to_string(),
+            last_active: entry.last_active,
         }
     }
 }
@@ -913,6 +937,7 @@ fn read_rank(
         total_participants: Some(rank.total_participants.to_string()),
         entry: rank.entry.map(RankEntryView::from),
         board: board.map(|b| b.entries.into_iter().map(RankEntryView::from).collect()),
+        field: field_view(rank.field),
     })
 }
 /// The public board with no own entry. Missing numbers stay missing.
@@ -931,6 +956,7 @@ fn public_view(standings: Standings) -> RankView {
                 .map(RankEntryView::from)
                 .collect(),
         ),
+        field: field_view(standings.field),
     }
 }
 fn run_action(
@@ -1371,7 +1397,10 @@ mod tests {
                 login: "alpha".into(),
                 total_tokens: 9,
                 estimated_value_micros: None,
+                active_days: 4,
+                last_active: "2026-11-12".into(),
             }],
+            field: None,
         };
         let value = serde_json::to_value(public_view(standings)).unwrap();
         assert!(value["entry"].is_null());
@@ -1380,6 +1409,56 @@ mod tests {
         assert_eq!(value["board"][0]["login"], "alpha");
         assert_eq!(value["board"][0]["totalTokens"], "9");
         assert!(value["board"][0]["estimatedValueMicros"].is_null());
+        assert_eq!(value["board"][0]["activeDays"], "4");
+        assert_eq!(value["board"][0]["lastActive"], "2026-11-12");
+        assert!(value["field"].is_null());
+    }
+
+    #[test]
+    fn the_field_reaches_the_renderer_as_decimal_text_with_no_person() {
+        let reply = r#"{"title":"Self-reported","period":"30d","metric":"tokens","entries":[],"field":[{"low":"5","high":"10","count":"2"},{"low":"10","high":"20","count":"0"},{"low":"20","high":"50","count":"1"}]}"#;
+        let standings: Standings = serde_json::from_str(reply).unwrap();
+        let value = serde_json::to_value(public_view(standings)).unwrap();
+        assert_eq!(
+            value["field"],
+            serde_json::json!([
+                {"low":"5","high":"10","count":"2"},
+                {"low":"10","high":"20","count":"0"},
+                {"low":"20","high":"50","count":"1"}
+            ])
+        );
+        let own: openusage_board::OwnRank = serde_json::from_str(
+            r#"{"title":"Self-reported","period":"all","metric":"value","snapshotAt":"2026-11-13T10:00:00.000Z","totalParticipants":1,"entry":null,"field":[{"low":"0","high":"1","count":"1"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(field_view(own.field)).unwrap(),
+            serde_json::json!([{"low":"0","high":"1","count":"1"}])
+        );
+    }
+
+    #[test]
+    fn a_bad_field_or_row_number_does_not_parse() {
+        let entry = r#"{"rank":1,"login":"alpha","totalTokens":9,"estimatedValueMicros":null,"activeDays":4,"lastActive":"2026-11-12"}"#;
+        for field in [
+            r#"[{"low":1,"high":2,"count":1}]"#,
+            r#"[{"low":"01","high":"2","count":"1"}]"#,
+            r#"[{"low":"-1","high":"2","count":"1"}]"#,
+            r#"[{"low":"1","high":"2","count":"1","login":"alpha"}]"#,
+        ] {
+            let reply = format!(
+                r#"{{"title":"Self-reported","period":"30d","metric":"tokens","entries":[{entry}],"field":{field}}}"#
+            );
+            assert!(
+                serde_json::from_str::<Standings>(&reply).is_err(),
+                "{field}"
+            );
+        }
+        let no_days = entry.replace(r#","activeDays":4"#, "");
+        let reply = format!(
+            r#"{{"title":"Self-reported","period":"30d","metric":"tokens","entries":[{no_days}]}}"#
+        );
+        assert!(serde_json::from_str::<Standings>(&reply).is_err());
     }
 
     #[test]

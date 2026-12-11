@@ -71,8 +71,9 @@ test('historical evidence gaps and unavailable runs invent no evidence metadata'
 
 test('own rank keeps exact values and refuses stale or private responses', async () => {
   const args = { period: '30d', metric: 'tokens' };
-  const entry = { rank: '105', login: 'synthetic-user', totalTokens: '9007199254740991', estimatedValueMicros: null };
-  const response = { title: 'Self-reported', ...args, snapshotAt: '2026-11-16T00:00:00.000Z', totalParticipants: '105', entry, board: null };
+  const entry = { rank: '105', login: 'synthetic-user', totalTokens: '9007199254740991', estimatedValueMicros: null, activeDays: '12', lastActive: '2026-11-15' };
+  const field = [{ low: '5', high: '10', count: '2' }, { low: '10', high: '20', count: '0' }, { low: '20', high: '50', count: '1' }];
+  const response = { title: 'Self-reported', ...args, snapshotAt: '2026-11-16T00:00:00.000Z', totalParticipants: '105', entry, board: null, field: null };
   desktopResponse(response); assert.deepEqual(await invoke('load_leaderboard_rank', args), response);
   for (const fields of [
     { title: 'Verified' }, { period: '7d' }, { metric: 'value' },
@@ -86,9 +87,24 @@ test('own rank keeps exact values and refuses stale or private responses', async
     { rank: '0' }, { rank: '106' }, { rank: 105 }, { rank: '0105' },
     { totalTokens: '9007199254740992' }, { totalTokens: '-1' }, { estimatedValueMicros: 0 },
     { estimatedValueMicros: '9007199254740992' }, { login: 'bad/account' }, { token: 'synthetic-only' },
+    { activeDays: '0' }, { activeDays: 12 }, { activeDays: '012' }, { activeDays: '9007199254740992' }, { activeDays: undefined },
+    { lastActive: '2026-02-30' }, { lastActive: '2026-11-15T00:00:00Z' }, { lastActive: '' }, { lastActive: undefined },
   ]) {
     desktopResponse({ ...response, entry: { ...entry, ...fields } }); await assert.rejects(invoke('load_leaderboard_rank', args));
   }
+  desktopResponse({ ...response, field }); assert.deepEqual(await invoke('load_leaderboard_rank', args), { ...response, field });
+  desktopResponse({ ...response, field: [] }); assert.deepEqual(await invoke('load_leaderboard_rank', args), { ...response, field: [] });
+  for (const bad of [
+    [{ low: '5', high: '10', count: '0' }], [{ low: '5', high: '10', count: '1' }, { low: '10', high: '20', count: '0' }],
+    [{ low: '10', high: '5', count: '1' }], [{ low: '5', high: '10', count: '1' }, { low: '20', high: '50', count: '1' }],
+    [{ low: 5, high: 10, count: 1 }], [{ low: '05', high: '10', count: '1' }], [{ low: '5', high: '10', count: '-1' }],
+    [{ low: '5', high: '10', count: '1', login: 'someone' }], [{ low: '5', high: '10' }], 'none', {},
+    Array.from({ length: 65 }, (_, i) => ({ low: String(i), high: String(i + 1), count: '1' })),
+  ]) {
+    desktopResponse({ ...response, field: bad }); await assert.rejects(invoke('load_leaderboard_rank', args));
+  }
+  const noField = { ...response }; delete noField.field;
+  desktopResponse(noField); await assert.rejects(invoke('load_leaderboard_rank', args));
   for (const period of ['7d', '30d', 'all']) for (const metric of ['tokens', 'value']) {
     const selected = { period, metric };
     for (const fields of [{ entry: null }, { totalParticipants: '0', entry: null }, { entry: { ...entry, estimatedValueMicros: '0' } }]) {
@@ -145,6 +161,13 @@ test('leaderboard previews expose only canonical public aggregates and retain co
     body.replace('"model":"claude-sonnet"', '"model":"private/project"'),
   ]) {
     desktopResponse({ ...response, operation: { ...operation, body: privateBody } });
+    await assert.rejects(invoke('load_leaderboard'), /desktop response is incompatible/);
+  }
+  // A token type that the tool does not report is absent. The total must cover the reported types.
+  const bare = JSON.stringify({ deviceId: id, rows: [{ date: '2026-11-15', tool: 'gemini', model: 'gemini-2.5', inputTokens: 30, totalTokens: 40, estimatedValueMicros: null }] });
+  desktopResponse({ ...response, operation: { ...operation, body: bare } }); await invoke('load_leaderboard');
+  for (const badBody of [bare.replace('"inputTokens":30', '"inputTokens":41'), bare.replace('"inputTokens":30', '"inputTokens":null'), bare.replace('"totalTokens":40,', '')]) {
+    desktopResponse({ ...response, operation: { ...operation, body: badBody } });
     await assert.rejects(invoke('load_leaderboard'), /desktop response is incompatible/);
   }
   const receipt = { configured: true, enrollment: 'unavailable', login: null, busy: false, statusIssue: 'busy', operation: { id, kind: 'join', phase: 'finished', outcome: { state: 'joined', login: 'synthetic-user' } } };

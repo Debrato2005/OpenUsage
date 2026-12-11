@@ -2,16 +2,20 @@ import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import type { LeaderboardRank, LeaderboardView } from '../../desktop/src/contracts';
 import { mockIpc } from './explore-fixture';
-import { navigate } from './navigation';
+import { navigate as go } from './navigation';
+const view = (page: Page, name: 'Field' | 'Board') => page.locator('[data-rank]').getByRole('group', { name: 'View', exact: true }).getByRole('button', { name, exact: true });
+// The Board tests start from the Board. The Field has its own tests.
+const navigate = async (page: Page, id: Parameters<typeof go>[1]) => { await go(page, id); if (id === 'rank') await view(page, 'Board').click(); };
+const bin = (low: string, high: string, count: string) => ({ low, high, count });
 
 type Call = { command: string; args: Record<string, unknown> };
-type Fixture = { calls: Call[]; view: LeaderboardView; releaseBegin: (() => void) | null; rankError: string | null; holdRank: boolean; rankReading: boolean; rankReplies: Array<() => void>; board: LeaderboardRank['board']; people: string; own: LeaderboardRank['entry'] };
+type Fixture = { calls: Call[]; view: LeaderboardView; releaseBegin: (() => void) | null; rankError: string | null; holdRank: boolean; rankReading: boolean; rankReplies: Array<() => void>; board: LeaderboardRank['board']; field: LeaderboardRank['field']; people: string; own: LeaderboardRank['entry'] };
 const operationId = '11111111-1111-4111-8111-111111111111';
 // With local, the synthetic Explore IPC answers everything but the leaderboard, so the page has local usage.
 async function open(page: Page, configured = false, deferBegin = false, joined = false, local = false) {
   if (local) await page.addInitScript(mockIpc, { theme: 'dark' });
   await page.addInitScript(({ configured, operationId, deferBegin, joined }) => {
-    const state: Fixture = { calls: [], releaseBegin: null, rankError: null, holdRank: false, rankReading: false, rankReplies: [], board: null, people: '105', own: { rank: '105', login: 'synthetic-user', totalTokens: '9007199254740991', estimatedValueMicros: null }, view: { configured, enrollment: joined ? 'joined' : configured ? 'not_joined' : 'not_checked', login: joined ? 'synthetic-user' : null, busy: false, operation: null } };
+    const state: Fixture = { calls: [], releaseBegin: null, rankError: null, holdRank: false, rankReading: false, rankReplies: [], board: null, field: null, people: '105', own: { rank: '105', login: 'synthetic-user', totalTokens: '9007199254740991', estimatedValueMicros: null, activeDays: '12', lastActive: '2026-11-15' }, view: { configured, enrollment: joined ? 'joined' : configured ? 'not_joined' : 'not_checked', login: joined ? 'synthetic-user' : null, busy: false, operation: null } };
     Object.assign(window, { leaderboardFixture: state });
     const original = (window as unknown as { __TAURI__?: { core: { invoke: <T>(command: string, args?: Record<string, unknown>) => Promise<T> } } }).__TAURI__?.core.invoke;
     window.__TAURI__ = { core: { invoke: async <T>(command: string, args: Record<string, unknown> = {}) => {
@@ -31,7 +35,7 @@ async function open(page: Page, configured = false, deferBegin = false, joined =
           if (!configured) throw 'unconfigured';
           const joinedNow = state.view.enrollment === 'joined';
           // The public standings have no own entry, no snapshot time and no count.
-          const value: LeaderboardRank = { title: 'Self-reported', period: args.period as LeaderboardRank['period'], metric: args.metric as LeaderboardRank['metric'], snapshotAt: joinedNow ? '2026-11-16T00:00:00.000Z' : null, totalParticipants: joinedNow ? state.people : null, entry: joinedNow ? state.own : null, board: args.board ? state.board : null };
+          const value: LeaderboardRank = { title: 'Self-reported', period: args.period as LeaderboardRank['period'], metric: args.metric as LeaderboardRank['metric'], snapshotAt: joinedNow ? '2026-11-16T00:00:00.000Z' : null, totalParticipants: joinedNow ? state.people : null, entry: joinedNow ? state.own : null, board: args.board ? state.board : null, field: state.field };
           if (state.holdRank) return await new Promise<T>(resolve => { state.rankReplies.push(() => resolve(value as T)); });
           return value as T;
         } finally { state.rankReading = false; }
@@ -73,7 +77,7 @@ const releaseRank = (page: Page, index: number) => page.evaluate(index => {
   if (!reply) throw new Error(`Rank reply ${index} is not ready`);
   reply();
 }, index);
-const row = (rank: number, totalTokens: string, estimatedValueMicros: string | null = null) => ({ rank: String(rank), login: `synthetic-${rank}`, totalTokens, estimatedValueMicros });
+const row = (rank: number, totalTokens: string, estimatedValueMicros: string | null = null) => ({ rank: String(rank), login: `synthetic-${rank}`, totalTokens, estimatedValueMicros, activeDays: '3', lastActive: '2026-11-14' });
 const setRank = (page: Page, value: Partial<Fixture>) => page.evaluate(value => { Object.assign((window as unknown as { leaderboardFixture: Fixture }).leaderboardFixture, value); }, value);
 const listed = (page: Page) => page.locator('[data-rank-board] [data-rank-row]');
 const detail = (page: Page) => page.locator('[data-detail-panel][open]');
@@ -176,7 +180,7 @@ test('the list marks the own row, and each person opens exact values and the exa
   await page.setViewportSize({ width: 1538, height: 938 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page, true, false, true);
-  await setRank(page, { people: '3', own: { rank: '2', login: 'synthetic-user', totalTokens: '9007199254740981', estimatedValueMicros: '1500000' }, board: [row(1, '9007199254740991', '2500000'), { ...row(2, '9007199254740981', '1500000'), login: 'synthetic-user' }, row(3, '5', null)] });
+  await setRank(page, { people: '3', own: { rank: '2', login: 'synthetic-user', totalTokens: '9007199254740981', estimatedValueMicros: '1500000', activeDays: '3', lastActive: '2026-11-14' }, board: [row(1, '9007199254740991', '2500000'), { ...row(2, '9007199254740981', '1500000'), login: 'synthetic-user' }, row(3, '5', null)] });
   await navigate(page, 'rank');
   await expect(listed(page)).toHaveCount(3);
   await expect(page.locator('[data-rank-board] [data-you]')).toHaveAttribute('data-rank-row', '2');
@@ -428,4 +432,86 @@ test('public departure and local erasure require separate renewed consent', asyn
   await dialog.getByRole('button', { name: 'Clear enrollment', exact: true }).click();
   await expect(panel.getByText('Local enrollment cleared. Public leaderboard data remains.', { exact: true })).toBeVisible();
   expect((await calls(page)).filter(call => call.command === 'begin_leaderboard').map(call => call.args)).toEqual([{ kind: 'leave', confirmed: true }, { kind: 'forget', confirmed: true }]);
+});
+
+test('the Board shows active days and the last active day for each person', async ({ page }) => {
+  await open(page, true, false, true);
+  await setRank(page, { board: [row(1, '500'), row(2, '400')] });
+  await navigate(page, 'rank');
+  await expect(page.locator('.rank-head')).toContainText('Active days');
+  await expect(page.locator('.rank-head')).toContainText('Last active');
+  await expect(rowOf(page, 1).getByRole('button')).toContainText('3');
+  await expect(rowOf(page, 1).getByRole('button')).toContainText('Nov 14, 2026');
+  await expect(rowOf(page, 105).getByRole('button')).toContainText('12');
+  await expect(rowOf(page, 105).getByRole('button')).toContainText('Nov 15, 2026');
+});
+
+const fieldBins = [bin('0', '1000000000000000', '40'), bin('1000000000000000', '2000000000000000', '7'), bin('2000000000000000', '5000000000000000', '1'), bin('5000000000000000', '10000000000000000', '3')];
+test('the Field is the default, draws one column per bin and marks the joined user', async ({ page }) => {
+  await open(page, true, false, true);
+  await setRank(page, { field: fieldBins, board: [row(1, '9000000000000000'), row(2, '3000000000000000')] });
+  await go(page, 'rank');
+  await expect(view(page, 'Field')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-field-col]')).toHaveCount(4);
+  await expect(page.locator('[data-field-col][data-you]')).toHaveCount(1);
+  await expect(page.locator('[data-field-col="3"]')).toHaveAttribute('data-you', 'true');
+  await expect(page.locator('[data-field-col="0"] .rank-stack i')).toHaveCount(8);
+  await expect(page.locator('.rank-youtag')).toContainText('You');
+  await expect(page.locator('[data-field-place]')).toHaveText('#105');
+  await page.locator('[data-field-col="1"]').hover();
+  await expect(page.getByRole('tooltip')).toContainText('7 people');
+  await page.locator('[data-field-col="0"]').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('[data-field-col="1"]')).toBeFocused();
+  // A column with public rows opens the Board at the first of them.
+  await page.locator('[data-field-col="2"]').click();
+  await expect(view(page, 'Board')).toHaveAttribute('aria-pressed', 'true');
+  await expect(rowOf(page, 2)).toHaveAttribute('data-flash', 'true');
+  // The choice stays when the page closes and opens again.
+  await go(page, 'overview'); await go(page, 'rank');
+  await expect(view(page, 'Board')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('clicking You on the Field opens the Board at the own row', async ({ page }) => {
+  await open(page, true, false, true);
+  await setRank(page, { field: fieldBins, board: [row(1, '9000000000000000')] });
+  await go(page, 'rank');
+  await page.locator('[data-field-col][data-you]').click();
+  await expect(rowOf(page, 105)).toBeVisible();
+  await expect(rowOf(page, 105)).toHaveAttribute('data-you', 'joined');
+});
+
+test('the Field marks the local total of a user who has not joined', async ({ page }) => {
+  await open(page, true, false, false, true);
+  const own = BigInt(await localTokens(page, 30));
+  await setRank(page, { board: [row(1, String(own + 5n))], field: [bin('0', String(own + 1n), '9'), bin(String(own + 1n), String(own * 3n), '2')] });
+  await go(page, 'rank');
+  await expect(page.locator('[data-field-col]')).toHaveCount(2);
+  await expect(page.locator('[data-field-col="0"]')).toHaveAttribute('data-you', 'true');
+  await expect(page.locator('[data-field-col="0"] .rank-stack i')).toHaveCount(10);
+  await page.locator('[data-field-col][data-you]').click();
+  await expect(page.locator('[data-rank-board] [data-you="local"]')).toBeVisible();
+});
+
+test('a missing field says so and keeps the Board', async ({ page }) => {
+  await open(page, true, false, true);
+  await setRank(page, { field: null, board: [row(1, '500')] });
+  await go(page, 'rank');
+  await expect(page.locator('.rank-field')).toContainText('Field not available');
+  await expect(page.locator('[data-field-col]')).toHaveCount(0);
+  await view(page, 'Board').click();
+  await expect(rowOf(page, 1)).toBeVisible();
+});
+
+test('the Field and the Board do not overflow at 360 pixels', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await open(page, true, false, true);
+  await setRank(page, { field: fieldBins, board: [row(1, '9000000000000000'), row(2, '3000000000000000')] });
+  await go(page, 'rank');
+  const wide = () => page.evaluate(() => [document.scrollingElement!.scrollWidth <= innerWidth, [...document.querySelectorAll('.rank-stage')].every(n => n.scrollWidth <= n.clientWidth)]);
+  await expect(page.locator('[data-field-col]')).toHaveCount(4);
+  expect(await wide()).toEqual([true, true]);
+  await view(page, 'Board').click();
+  await expect(rowOf(page, 1)).toBeVisible();
+  expect(await wide()).toEqual([true, true]);
 });

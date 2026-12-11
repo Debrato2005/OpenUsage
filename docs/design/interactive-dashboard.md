@@ -50,12 +50,14 @@ On November 30, 2026 the owner chose a prototype for the Overview. They wanted t
 
 **One material.** A pool of 640 squares draws each view. A change gives each square a new target, and a spring takes it there. One square is a fixed number of tokens: 1, 2 or 5 times a power of ten, so that there are at most 600. The caption gives the value of one square.
 
+**Measure.** The Overview bar has one switch with two choices: Tokens and Estimated value ([SC-037](../srs-clarifications.md#sc-037-dollars-on-overview-uploads-for-every-tool-and-the-rank-field)). The choice stays when the user goes to another page and comes back. With Estimated value, each view that has dated estimates draws in US dollars. Clock, Week, Left, and the token types in Parts have no price, so they keep tokens and the Estimated value choice is off. A part with tokens and no estimate is not drawn, and it never shows as zero dollars. The caption shows Incomplete when a part in view has no estimate.
+
 | View | Squares | Other pictures of the same data |
 |---|---|---|
 | Total | The total as a dot-matrix number, coloured by tool share | |
 | Parts | Groups by model, tool, project, token type or weekday | Waffle and Sunburst (tool, then project, then session) |
 | Days | Columns of days by model, or weeks in a long range | Bars (tool cards, share bar, chart by hour, day, week or month) and Models (bars, share, river, race) |
-| Sessions | Session timeline by project, or sessions by tokens, duration or value over time | |
+| Sessions | Session timeline by project, or sessions by size or duration over time. Size follows the Measure switch | |
 | Map | Models, projects or tools against weekdays, weeks or months | |
 | Clock | Hours of the day | |
 | Week | Weekday by hour | Average (average weekday, and the clock of the last seven days) |
@@ -111,11 +113,12 @@ On viewports of `1180px` or less, Accounts opens on the list first and slides th
 
 The owner asked for a more appealing leaderboard and left its place to the design. Rank is a page of its own in the rail. The Rank button and its dialog left the Overview, and the membership left Settings, so the leaderboard has one home.
 
-The owner rejected the first build on December 1, 2026, because it ranked the own days before joining. On December 11, 2026, the owner rejected the Field page and asked for the ranked board of the December 1 prototype, with the own place shown. [SC-035](../srs-clarifications.md#sc-035-public-leaderboard-before-joining) records it.
+The owner rejected the first build on December 1, 2026, because it ranked the own days before joining. On December 11, 2026, the owner asked for the ranked board of the December 1 prototype, with the own place shown ([SC-035](../srs-clarifications.md#sc-035-public-leaderboard-before-joining)). The same day, after a look at tokenmaxxing, the owner asked for the Field of the November 30 prototype as well ([SC-037](../srs-clarifications.md#sc-037-dollars-on-overview-uploads-for-every-tool-and-the-rank-field)). Rank opens on the Field and has a Field and Board choice in the bar.
 
 | Part | Content |
 |---|---|
-| Board | One row for each person: rank, picture, login, a bar of squares, exact tokens and value. One square stands for a stated number of tokens. Rows slide to their new place. |
+| Field | One column for each range of totals and one square for each person. The service gives the counts for all people. The column that holds the own total lights up and shows You. A click on a column opens the Board at the first public person in that range. |
+| Board | One row for each person: rank, picture, login, a bar of squares, exact tokens and value, active days and last active day. Narrow windows drop the last two columns. One square stands for a stated number of tokens. Rows slide to their new place. |
 | Own row | Before joining, "You, not joined" stands at the place of the local total for the same period and metric, outlined in the tool colours. After joining, the own row has the place that the service gives. |
 | Place | "You would be #N" before joining, the own rank after. All time, or an incomplete estimate, gives Not available. A total below the published board gives "Below #100". |
 | To pass | The next person, then the 10th, 5th and first places that are ahead, each with the exact distance. A click scrolls to the person. |

@@ -5,6 +5,7 @@ import { Mark, useOpenDetail } from '../detail-panel';
 import { dollars, monthDay, useWidth } from '../local-usage';
 import { localLogToolNames, localLogToolTints, type LocalLogTool } from '../local-tools';
 import { compactCount } from '../overview-charts';
+import { compactDollars } from '../stage/measure';
 import { Segmented, TipRow, TipTitle, percentText, prefersReducedMotion, relates, step, useHighlight, useInView, usePin, useTall, useTooltip } from '../viz';
 import { modelsFrom } from '../stage/facts';
 import './charts.css';
@@ -112,17 +113,18 @@ function smooth(points: [number, number][]) {
 }
 
 /** Models over time. One set of exact reads feeds four pictures. */
-export function ModelRiver({ view, active }: { view: LocalUsageView; active: boolean }) {
+/** The switch of the Overview chooses the metric. Without it the chart has its own. */
+export function ModelRiver({ view, active, measure }: { view: LocalUsageView; active: boolean; measure?: 'tokens' | 'value' }) {
   const [card, seen] = useInView<HTMLElement>();
   const { slices, failed, ready } = useModelSeries(view, active && seen);
   const [mode, setMode] = useState<Mode>('bars');
-  const [metric, setMetric] = useState<'tokens' | 'value'>('tokens');
+  const [chosen, setMetric] = useState<'tokens' | 'value'>('tokens'), metric = measure ?? chosen;
   const series = seriesOf(slices, metric);
   const { focus, setFocus } = useHighlight();
   const { pin, toggle } = usePin();
   const heading = useId();
   const grand = series.reduce((sum, s) => sum + s.sum, 0n);
-  const text = (value: bigint) => metric === 'tokens' ? compactCount(value) : dollars(value);
+  const text = (value: bigint) => metric === 'tokens' ? compactCount(value) : compactDollars(value);
   const full = (value: bigint | null) => value === null ? 'Not available' : metric === 'tokens' ? exact.format(value) : dollars(value);
   const monthly = slices.length > 0 && slices.some(s => s.start.slice(0, 7) === s.end.slice(0, 7) && at(s.end) - at(s.start) > 7 * DAY);
   const name = (slice: Slice) => slice.start === slice.end ? new Date(at(slice.start)).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : `${monthDay(slice.start)} to ${monthDay(slice.end)}`;
@@ -130,7 +132,7 @@ export function ModelRiver({ view, active }: { view: LocalUsageView; active: boo
   const incomplete = metric === 'value' && series.some(s => s.missing);
   return <section ref={card} className="explore-card model-river" aria-labelledby={heading} aria-busy={!ready && !failed} data-model-river={mode}>
     <div className="charts-chart-head"><h3 id={heading}>{metric === 'tokens' ? 'Tokens' : 'Estimated value'} by model{incomplete && <Mark>Incomplete</Mark>}</h3>
-      <div className="explore-controls"><Segmented label="Metric" value={metric} options={[['tokens', 'Tokens'], ['value', 'Estimated value']] as const} onChange={setMetric} /><Segmented label="Chart" value={mode} options={modes} onChange={setMode} /></div></div>
+      <div className="explore-controls">{measure === undefined && <Segmented label="Metric" value={metric} options={[['tokens', 'Tokens'], ['value', 'Estimated value']] as const} onChange={setMetric} />}<Segmented label="Chart" value={mode} options={modes} onChange={setMode} /></div></div>
     {failed && !ready ? <p className="overview-error" role="alert">Models per day: Not available</p> : !ready ? <p className="overview-dim" role="status">Loading…</p> : <div className="model-river-body">
       {mode === 'race' ? <Race slices={slices} series={series} name={name} text={text} /> : <Plot mode={mode} slices={slices} series={series} text={text} full={full} name={name} short={short} view={view} />}
       <ol className="model-river-rank" aria-label="Models by rank">{series.map((s, index) => <li key={s.key}>

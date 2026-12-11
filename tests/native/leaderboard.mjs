@@ -158,14 +158,14 @@ try {
           assert.deepEqual([...url.searchParams.keys()], ['period', 'metric']);
           assert.ok(['7d', '30d', 'all'].includes(period)); assert.ok(['tokens', 'value'].includes(metric));
           if (revoked) return reply(401, { error: 'not_joined' });
-          const value = { title: 'Self-reported', period, metric, snapshotAt: new Date().toISOString(), totalParticipants: rankMode === 'empty' ? 0 : 105, entry: rankMode === 'empty' ? null : { rank: 105, login: 'synthetic-user', totalTokens: rankMode === 'overflow' ? 9007199254740992 : 9007199254740991, estimatedValueMicros: rankMode === 'zero' ? 0 : null } };
+          const value = { title: 'Self-reported', period, metric, snapshotAt: new Date().toISOString(), totalParticipants: rankMode === 'empty' ? 0 : 105, entry: rankMode === 'empty' ? null : { rank: 105, login: 'synthetic-user', totalTokens: rankMode === 'overflow' ? 9007199254740992 : 9007199254740991, estimatedValueMicros: rankMode === 'zero' ? 0 : null, activeDays: 12, lastActive: '2026-11-15' } };
           if (rankMode === 'private_field') value.accessToken = alpha;
           return reply(200, value);
         }
         if (url.pathname === '/v1/leaderboard') {
           assert.equal(request.method, 'GET'); assert.equal(body, '');
           assert.equal(request.headers.authorization, undefined);
-          const row = rank => ({ rank, login: `synthetic-${rank}`, totalTokens: 9007199254740991, estimatedValueMicros: null });
+          const row = rank => ({ rank, login: `synthetic-${rank}`, totalTokens: 9007199254740991, estimatedValueMicros: null, activeDays: 3, lastActive: '2026-11-14' });
           return reply(200, { title: 'Self-reported', period: url.searchParams.get('period'), metric: url.searchParams.get('metric'), entries: [row(1), row(2)] });
         }
         assert.equal(request.method, 'POST');
@@ -234,6 +234,9 @@ try {
   const mutations = () => requests.filter(path => ['/v1/join', '/v1/sync', '/v1/leave', '/v1/leave/github'].includes(path)).length;
   const writesBeforeRank = mutations();
   await driver.navigate('rank');
+  // The Field is the default, so the rows need the Board.
+  const showBoard = () => driver.execute('[...document.querySelectorAll("[data-rank] [role=group][aria-label=View] button")].find(node=>node.textContent.trim()==="Board")?.click();return true;');
+  await showBoard();
   await waitFor(() => driver.execute('return document.querySelector("[data-own-rank-value]")?.textContent==="#105";'), 'native own rank beyond 100');
   await driver.click('[data-rank-row="105"] button');
   await waitFor(() => driver.execute('return document.querySelector("[data-detail-panel][open]")?.textContent.includes("9,007,199,254,740,991");'), 'exact own rank details');

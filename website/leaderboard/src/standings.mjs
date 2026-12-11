@@ -13,10 +13,10 @@ export function standingsPage(title, entries, period, metric) {
   const url = (range, order) => `/leaderboard?period=${range}&metric=${order}`;
   const rows = entries.map(entry => {
     const value = metric === 'value' ? estimatedValue(entry.estimatedValueMicros) : number.format(entry.totalTokens);
-    return `<tr><td>${entry.rank}</td><th scope="row">${escape(entry.login)}</th><td class="value">${escape(value)}</td></tr>`;
+    return `<tr><td>${entry.rank}</td><th scope="row">${escape(entry.login)}</th><td class="value">${escape(value)}</td><td class="value">${escape(number.format(entry.activeDays))}</td><td class="date">${escape(entry.lastActive)}</td></tr>`;
   }).join('');
   const results = rows
-    ? `<table aria-label="Rankings"><colgroup><col class="rank-column"><col><col class="value-column"></colgroup><thead><tr><th scope="col">Rank</th><th scope="col">GitHub login</th><th scope="col" class="value">${METRICS[metric]}</th></tr></thead><tbody>${rows}</tbody></table>`
+    ? `<table aria-label="Rankings"><colgroup><col class="rank-column"><col><col class="value-column"><col class="days-column"><col class="date-column"></colgroup><thead><tr><th scope="col">Rank</th><th scope="col">GitHub login</th><th scope="col" class="value">${METRICS[metric]}</th><th scope="col" class="value">Active days</th><th scope="col">Last active</th></tr></thead><tbody>${rows}</tbody></table>`
     : '<p class="empty">No entries in this period.</p>';
   return publicPage('OpenUsage leaderboard', 'Leaderboard', title, '/leaderboard.css', `<div class="filters">
 ${filters('Period', PERIODS, period, value => url(value, metric))}
@@ -74,7 +74,9 @@ nav span { display: block; margin-bottom: .35rem; font-size: .875rem; font-weigh
 .results { overflow: hidden; border: 1px solid var(--rule); border-radius: .35rem; background: var(--surface); }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .rank-column { width: 5rem; }
-.value-column { width: 38%; }
+.value-column { width: 26%; }
+.days-column { width: 7rem; }
+.date-column { width: 8rem; }
 th, td { padding: .75rem clamp(.45rem, 2vw, 1.25rem); text-align: left; overflow-wrap: anywhere; }
 thead th { background: var(--selection); font-size: .875rem; }
 tbody th { font-weight: 650; }
@@ -84,8 +86,10 @@ tbody td { font-variant-numeric: tabular-nums; }
 .empty { margin: 0; padding: 1.25rem; color: var(--muted); }
 @media (max-width: 30rem) {
   .rank-column { width: 3.15rem; }
-  .value-column { width: 48%; }
-  tbody .value { font-size: .875rem; }
+  .value-column { width: 30%; }
+  .days-column { width: 4.5rem; }
+  .date-column { width: 5.5rem; }
+  tbody .value, tbody .date { font-size: .875rem; }
 }
 @media (forced-colors: active) {
   .options a[aria-current] { text-decoration: underline; }

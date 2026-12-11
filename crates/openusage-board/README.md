@@ -60,7 +60,7 @@ The reqwest `form` feature stays disabled because this path does not use it.
 
 The [shared storage builder](../../docs/data-contracts.md#shared-leaderboard-upload) remains the sole payload builder.
 `ApprovedSyncBody::from_json(bytes, now)` checks the existing strict v1 whitelist,
-UUID, calendar dates, counts, sums, unique row keys, and service limits. It keeps
+UUID, calendar dates, counts, sums, unique row keys, and service limits. A row may leave out a token type. The total then covers the types that are present. It keeps
 the accepted bytes unchanged. `sync(&token, &body)` sends those exact bytes and
 requires the accepted row count to match. It does not fill missing values or
 build another payload.
@@ -70,6 +70,7 @@ metric, timestamp, login, rank, and participant count. V1 numeric values must be
 safe integers no larger than 9,007,199,254,740,991. The Rust API retains exact
 `u64` values and nullable estimates. The desktop sends decimal strings across IPC.
 A null entry stays unavailable.
+Each entry also holds active days (at least 1) and a last active date. The reply may hold a field. The field is a list of bins with decimal-string low, high, and count. Bins sort and touch, and the first and last bin hold someone. A bad entry or a bad field rejects the whole reply. A missing field stays `None`.
 The [desktop read contract](../../docs/data-contracts.md#own-rank-exchange) owns typed results and the explicit Overview access path.
 
 ## Acceptance

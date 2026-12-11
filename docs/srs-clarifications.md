@@ -42,6 +42,15 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-034 | Private sync architecture | Implementation follows the later owner-approved design |
 | SC-035 | Public leaderboard before joining | Owner decision. OU-BOARD-001 needs the owner's amendment |
 | SC-036 | All scanner tools on before AT-65 | Owner decision. OU-LOG-009 needs the owner's amendment |
+| SC-037 | Dollars on Overview, uploads for every tool, and the Rank field | Owner decisions. SRS unchanged. Implementation open |
+
+## SC-037: dollars on Overview, uploads for every tool, and the Rank field
+
+Recorded December 11, 2026. The owner compared OpenUsage with the public [tokenmaxxing](https://tokenmaxxing.sh/) leaderboard and made three decisions.
+
+1. Overview gets one Tokens | Estimated value switch, like the Spend | Tokens switch of tokenmaxxing. The charts with dated estimates redraw in estimated dollars. Hour charts and token types stay in tokens, because the logs give no price for them. The label says Estimated value under OU-LOG-014 and OU-SHARE-008. It never says Spend.
+2. A leaderboard upload sends the total tokens and the estimate for every tool. A token type that a tool does not report stays out of the upload. It does not become zero. The undated total of a tool stays out of the upload, and it does not stop the upload. This closes the open item in SC-036. OU-BOARD-003 permits token counts, so the SRS text is unchanged.
+3. Each Rank board row adds Active days and Last active. The service counts both from the dates that OU-BOARD-003 permits. Rank also gets back the Field view of the November 30 prototype: one bar chart of all participants, with the user's place in it. For this chart the service gives only a count for each bin. It gives no login and no total for a person outside the public rows.
 
 ## SC-036: all scanner tools on before AT-65
 
@@ -49,7 +58,7 @@ Recorded December 11, 2026. The owner asked for Gemini CLI, OpenCode, and the ot
 
 Before this decision, the catalog enabled only Claude Code and Codex, because the other sixteen tools had not passed AT-65. Known gaps stay true: the pinned scanner counts a copied Amp thread twice ([SC-023](#sc-023-copied-amp-usage-in-the-pinned-scanner)), and Kilo and Pi fail copy and branch cases. Usage that the scanner reports without a date stays outside dated views ([SC-022](#sc-022-incomplete-metrics-from-the-other-local-tools)). Missing metrics stay unavailable. Qualification under L-1f11 continues, and a fix changes counts without a mark. OU-LOG-009 and the L-1f11 gate "Enable only qualified tools" need the owner's amendment.
 
-Added December 11, 2026: all sixteen extra tools use the scanner's daily rows, so their usage reaches daily views. The scanner dates a record with no time as January 1, 1970. Rows dated before 2000 therefore stay in one undated total. Open: a leaderboard upload refuses an undated total and a model without token types. These tools give no token types, so their saved usage stops every upload. The owner decides how an upload treats them.
+Added December 11, 2026: all sixteen extra tools use the scanner's daily rows, so their usage reaches daily views. The scanner dates a record with no time as January 1, 1970. Rows dated before 2000 therefore stay in one undated total. A leaderboard upload refused an undated total and a model without token types, so the saved usage of these tools stopped every upload. [SC-037](#sc-037-dollars-on-overview-uploads-for-every-tool-and-the-rank-field) records the owner's decision.
 
 ## SC-035: public leaderboard before joining
 

@@ -89,10 +89,15 @@ struct SyncRow {
     date: String,
     tool: String,
     model: String,
-    input_tokens: u64,
-    output_tokens: u64,
-    cache_read_tokens: u64,
-    cache_write_tokens: u64,
+    // A type that the tool does not report stays out of the upload. It never becomes zero.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    input_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    output_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cache_read_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cache_write_tokens: Option<u64>,
     total_tokens: u64,
     estimated_value_micros: Option<u64>,
 }
@@ -141,16 +146,27 @@ impl SyncRow {
                 "A saved tool or model does not meet the service identifier rules.",
             ));
         }
-        let parts = [
+        let parts: [Option<u64>; 4] = [
             self.input_tokens,
             self.output_tokens,
             self.cache_read_tokens,
             self.cache_write_tokens,
         ];
-        if parts.iter().any(|n| *n > MAX_COUNT)
+        let sum = parts
+            .iter()
+            .flatten()
+            .try_fold(0u64, |a, n| a.checked_add(*n));
+        let complete = parts.iter().all(Option::is_some);
+        if parts.iter().flatten().any(|n| *n > MAX_COUNT)
             || self.total_tokens > MAX_COUNT
             || self.estimated_value_micros.is_some_and(|n| n > MAX_COUNT)
-            || parts.into_iter().try_fold(0u64, u64::checked_add) != Some(self.total_tokens)
+            || sum.is_none_or(|sum| {
+                if complete {
+                    sum != self.total_tokens
+                } else {
+                    sum > self.total_tokens
+                }
+            })
         {
             return Err(invalid(
                 "Saved token counts or estimates do not meet the service count rules.",
@@ -183,22 +199,9 @@ fn grouped_rows(
     let mut total = 0u64;
     for model in &period.models {
         let details = &model.details;
-        let (
-            Some(input_tokens),
-            Some(output_tokens),
-            Some(cache_read_tokens),
-            Some(cache_write_tokens),
-            Some(total_tokens),
-        ) = (
-            details.input_tokens,
-            details.output_tokens,
-            details.cache_read_tokens,
-            details.cache_write_tokens,
-            model.total_tokens,
-        )
-        else {
+        let Some(total_tokens) = model.total_tokens else {
             return Err(incomplete(
-                "Saved model token categories are unavailable. No upload was produced.",
+                "A saved model total is unavailable. No upload was produced.",
             ));
         };
         total = total
@@ -208,10 +211,10 @@ fn grouped_rows(
             date: day.into(),
             tool: tool.into(),
             model: model.model.clone(),
-            input_tokens,
-            output_tokens,
-            cache_read_tokens,
-            cache_write_tokens,
+            input_tokens: details.input_tokens,
+            output_tokens: details.output_tokens,
+            cache_read_tokens: details.cache_read_tokens,
+            cache_write_tokens: details.cache_write_tokens,
             total_tokens,
             estimated_value_micros: model.estimated_value_micros,
         });
@@ -245,14 +248,7 @@ fn serialize_sync(
         let periods = storage
             .local_periods(&scope.tool)
             .map_err(|_| read_failed())?;
-        if periods
-            .iter()
-            .any(|p| p.period.period == UsagePeriod::Unplaced)
-        {
-            return Err(incomplete(
-                "Saved local usage has an undated period. An observation time cannot supply its date.",
-            ));
-        }
+        // An undated total stays out of the upload. It does not stop the upload (SC-037).
         let Some(zone) = scope.time_zone.as_deref() else {
             continue;
         };
@@ -321,10 +317,10 @@ fn serialize_sync(
             date: row.local_date,
             tool: row.tool,
             model: row.model,
-            input_tokens: row.input_tokens,
-            output_tokens: row.output_tokens,
-            cache_read_tokens: row.cache_read_tokens,
-            cache_write_tokens: row.cache_write_tokens,
+            input_tokens: Some(row.input_tokens),
+            output_tokens: Some(row.output_tokens),
+            cache_read_tokens: Some(row.cache_read_tokens),
+            cache_write_tokens: Some(row.cache_write_tokens),
             total_tokens: row.total_tokens,
             estimated_value_micros: row.estimated_value_usd_micros,
         });

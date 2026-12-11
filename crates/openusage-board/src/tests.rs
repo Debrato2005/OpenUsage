@@ -184,7 +184,7 @@ fn approved() -> ApprovedSyncBody {
 
 #[test]
 fn service_requests_keep_exact_approved_bytes_and_typed_exact_rank_values() {
-    let rank = r#"{"title":"Self-reported","period":"all","metric":"value","snapshotAt":"2026-11-13T10:00:00.000Z","totalParticipants":144,"entry":{"rank":117,"login":"synthetic-user","totalTokens":9007199254740991,"estimatedValueMicros":null}}"#;
+    let rank = r#"{"title":"Self-reported","period":"all","metric":"value","snapshotAt":"2026-11-13T10:00:00.000Z","totalParticipants":144,"entry":{"rank":117,"login":"synthetic-user","totalTokens":9007199254740991,"estimatedValueMicros":null,"activeDays":4,"lastActive":"2026-11-12"},"field":[{"low":"0","high":"1","count":"2"},{"low":"1","high":"2","count":"5"}]}"#;
     let server = Server::start(vec![
         Reply::ok(JOINED),
         Reply::ok(r#"{"accepted":1}"#),
@@ -641,16 +641,33 @@ fn production_tls_checks_reject_unknown_ca_and_accept_an_explicit_test_trust_roo
 
 #[test]
 fn rank_wire_replies_reject_unsafe_counts_missing_nulls_and_untrusted_metadata() {
-    let good = serde_json::json!({"title":"Self-reported","period":"all","metric":"value","snapshotAt":"2026-11-13T10:00:00.000Z","totalParticipants":144,"entry":{"rank":117,"login":"synthetic-user","totalTokens":7,"estimatedValueMicros":null}});
+    let good = serde_json::json!({"title":"Self-reported","period":"all","metric":"value","snapshotAt":"2026-11-13T10:00:00.000Z","totalParticipants":144,"entry":{"rank":117,"login":"synthetic-user","totalTokens":7,"estimatedValueMicros":null,"activeDays":4,"lastActive":"2026-11-12"},"field":null});
     let mut cases = Vec::new();
     for (field, value) in [
         ("totalTokens", serde_json::json!(9_007_199_254_740_992u64)),
         ("rank", serde_json::json!(145)),
         ("login", serde_json::json!("private@example.invalid")),
         ("estimatedValueMicros", serde_json::json!(1.5)),
+        ("activeDays", serde_json::json!(0)),
+        ("activeDays", serde_json::json!("4")),
+        ("lastActive", serde_json::json!("2026-02-30")),
+        ("lastActive", serde_json::json!("2026-1-2")),
     ] {
         let mut reply = good.clone();
         reply["entry"][field] = value;
+        cases.push(reply.to_string());
+    }
+    for field in [
+        serde_json::json!([{"low":"1","high":"2","count":"0"}]),
+        serde_json::json!([{"low":"1","high":"2","count":"1"},{"low":"2","high":"5","count":"0"}]),
+        serde_json::json!([{"low":"2","high":"1","count":"1"}]),
+        serde_json::json!([{"low":"1","high":"2","count":"1"},{"low":"5","high":"10","count":"1"}]),
+        serde_json::json!([{"low":"01","high":"2","count":"1"}]),
+        serde_json::json!([{"low":1,"high":2,"count":1}]),
+        serde_json::json!([{"low":"1","high":"2","count":"1","login":"private"}]),
+    ] {
+        let mut reply = good.clone();
+        reply["field"] = field;
         cases.push(reply.to_string());
     }
     let mut reply = good.clone();
@@ -682,7 +699,7 @@ fn rank_wire_replies_reject_unsafe_counts_missing_nulls_and_untrusted_metadata()
         assert!(!format!("{error:?} {error}").contains("private"));
     }
     let server = Server::start(vec![Reply::ok(
-        r#"{"title":"Self-reported","period":"all","metric":"value","snapshotAt":"2026-11-13T10:00:00.000Z","totalParticipants":0,"entry":null}"#,
+        r#"{"title":"Self-reported","period":"all","metric":"value","snapshotAt":"2026-11-13T10:00:00.000Z","totalParticipants":0,"entry":null,"field":[{"low":"0","high":"1","count":"2"}]}"#,
     )]);
     let rank = server
         .client()
@@ -690,19 +707,22 @@ fn rank_wire_replies_reject_unsafe_counts_missing_nulls_and_untrusted_metadata()
         .unwrap();
     assert_eq!(rank.total_participants, 0);
     assert!(rank.entry.is_none());
+    assert_eq!(rank.field.as_ref().unwrap()[0].count, 2);
     server.request();
 }
 
 #[test]
 fn standings_send_no_token_and_reject_gaps_unsafe_rows_and_untrusted_metadata() {
-    let row = |rank: u64| serde_json::json!({"rank":rank,"login":format!("synthetic-{rank}"),"totalTokens":1_000 - rank,"estimatedValueMicros":null});
-    let good = serde_json::json!({"title":"Self-reported","period":"30d","metric":"tokens","entries":(1..=100).map(row).collect::<Vec<_>>()});
+    let row = |rank: u64| serde_json::json!({"rank":rank,"login":format!("synthetic-{rank}"),"totalTokens":1_000 - rank,"estimatedValueMicros":null,"activeDays":3,"lastActive":"2026-11-12"});
+    let good = serde_json::json!({"title":"Self-reported","period":"30d","metric":"tokens","entries":(1..=100).map(row).collect::<Vec<_>>(),"field":[{"low":"5","high":"10","count":"100"}]});
     let server = Server::start(vec![Reply::ok(&good.to_string())]);
     let board = server
         .client()
         .standings(Period::ThirtyDays, Metric::Tokens)
         .unwrap();
     assert_eq!(board.entries.len(), 100);
+    assert_eq!(board.entries[0].active_days, 3);
+    assert_eq!(board.field.as_ref().unwrap()[0].high, 10);
     assert_eq!(board.entries[99].rank, 100);
     let request = server.request();
     assert_eq!(
@@ -723,6 +743,10 @@ fn standings_send_no_token_and_reject_gaps_unsafe_rows_and_untrusted_metadata() 
         changed(&|r| r["entries"][0]["login"] = "private@example.invalid".into()),
         changed(&|r| r["entries"][0]["totalTokens"] = 9_007_199_254_740_992u64.into()),
         changed(&|r| r["entries"][0]["email"] = "private@example.invalid".into()),
+        changed(&|r| r["entries"][0]["activeDays"] = 0.into()),
+        changed(&|r| r["entries"][0]["lastActive"] = "2026-13-01".into()),
+        changed(&|r| r["field"][0]["count"] = "0".into()),
+        changed(&|r| r["field"][0]["high"] = "5".into()),
         changed(&|r| r["entries"].as_array_mut().unwrap().push(row(101))),
         changed(&|r| r["period"] = "7d".into()),
         changed(&|r| r["metric"] = "value".into()),
@@ -975,5 +999,39 @@ fn fresh_departure_sends_only_github_body_and_validates_the_optional_token_witne
             Err(Error::UnexpectedResponse)
         ));
         server.request();
+    }
+}
+
+#[test]
+fn approved_rows_accept_absent_or_null_types_and_keep_the_total_rule() {
+    let now = "2026-11-13T10:00:00Z".parse().unwrap();
+    let body = |types: &str, total: u64| {
+        format!(
+            "{{\"deviceId\":\"{DEVICE}\",\"rows\":[{{\"date\":\"2026-11-13\",\"tool\":\"gemini\",\"model\":\"gemini-2.5\",{types}\"totalTokens\":{total},\"estimatedValueMicros\":null}}]}}"
+        )
+        .into_bytes()
+    };
+    for (types, total, accepted) in [
+        ("", 25, true),
+        ("\"inputTokens\":null,", 25, true),
+        ("\"inputTokens\":20,\"outputTokens\":3,", 25, true),
+        ("\"inputTokens\":20,\"outputTokens\":3,", 23, true),
+        ("\"inputTokens\":20,\"outputTokens\":3,", 22, false),
+        (
+            "\"inputTokens\":20,\"outputTokens\":3,\"cacheReadTokens\":2,\"cacheWriteTokens\":0,",
+            26,
+            false,
+        ),
+        (
+            "\"inputTokens\":20,\"outputTokens\":3,\"cacheReadTokens\":2,\"cacheWriteTokens\":0,",
+            25,
+            true,
+        ),
+    ] {
+        assert_eq!(
+            ApprovedSyncBody::from_json(body(types, total), now).is_ok(),
+            accepted,
+            "{types} {total}"
+        );
     }
 }

@@ -31,9 +31,9 @@ function instant(date: string, zone: string) {
   return utc - (local - utc);
 }
 
-type Props = { active: boolean; mode: 'picture' | 'rows'; picture: string; range: LocalUsageRange; view: LocalUsageView | null; failed: boolean; facts: Facts; tool: LocalLogTool | null };
+type Props = { active: boolean; mode: 'picture' | 'rows'; picture: string; range: LocalUsageRange; view: LocalUsageView | null; failed: boolean; facts: Facts; tool: LocalLogTool | null; value?: boolean };
 /** The records of this device: every session on one timeline, and the exact rows under it. */
-export function Ledger({ active, mode, picture, range, view: saved, failed: broken, facts, tool }: Props) {
+export function Ledger({ active, mode, picture, range, view: saved, failed: broken, facts, tool, value = false }: Props) {
   const [scope, setScope] = useState('combined');
   const [choice, setChoice] = useState<Rows>('sessions');
   const [query, setQuery] = useState('');
@@ -60,8 +60,8 @@ export function Ledger({ active, mode, picture, range, view: saved, failed: brok
   const slots = useRef(new Map<string, number>()), engine = useRef<Field | null>(null), host = useRef<HTMLDivElement>(null);
   const names = useMemo(() => { const cut = shared([...new Set(all.flatMap(s => s.project === null ? [] : [s.project]))]); return (key: string) => key.split(':').slice(2).join(':').slice(cut); }, [all]);
   const acts = useRef({ toggle, openDetail, dates }); acts.current = { toggle, openDetail, dates };
-  const stage = useMemo<Omit<Scope, 'w' | 'h'> | null>(() => view?.available && view.dated ? { view, year: null, facts: noFacts, pin: null, tool: null, by: 'model', side: 'model', measure: picture === 'duration' || picture === 'value' ? picture : 'tokens', today: null, ink: () => 'other', profiles: [], quotas: {}, gate: null, now: 0,
-    when: time => acts.current.dates.format(time), toggle: key => acts.current.toggle(key), select: () => {}, open: detail => acts.current.openDetail(detail), records: { list, from, to, slots: slots.current, pool: POOL, names } } : null, [view, list, from, to, picture, names]);
+  const stage = useMemo<Omit<Scope, 'w' | 'h'> | null>(() => view?.available && view.dated ? { view, year: null, facts: noFacts, pin: null, tool: null, by: 'model', side: 'model', measure: picture === 'duration' ? picture : value ? 'value' : 'tokens', today: null, ink: () => 'other', profiles: [], quotas: {}, gate: null, now: 0,
+    when: time => acts.current.dates.format(time), toggle: key => acts.current.toggle(key), select: () => {}, open: detail => acts.current.openDetail(detail), records: { list, from, to, slots: slots.current, pool: POOL, names } } : null, [view, list, from, to, picture, value, names]);
   const inset = () => (host.current?.clientWidth ?? 0) < 700 ? 104 : 150, plot = () => Math.max(1, (host.current?.clientWidth ?? 1) - inset() - 24);
   const move = (a: number, b: number) => { const width = Math.max(3 * HOUR, Math.min(edge[1] - edge[0], b - a)); let start = a; if (start + width > edge[1]) start = edge[1] - width; if (start < edge[0]) start = edge[0]; setSeen(width >= edge[1] - edge[0] - 1000 ? null : [start, start + width]); return start; };
   const zoom = (factor: number, middle = .5) => { const width = Math.max(3 * HOUR, Math.min(edge[1] - edge[0], (to - from) * factor)), centre = from + (to - from) * middle; move(centre - width * middle, centre - width * middle + width); };

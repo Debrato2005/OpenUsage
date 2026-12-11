@@ -12,8 +12,8 @@ pub use departure::{DepartureError, DepartureReceipt, DepartureSession, LocalCre
 pub use device::{DeviceFlow, PollOutcome};
 pub use enrollment::Enrollment;
 pub use protocol::{
-    ApprovedSyncBody, AuthenticatedDeparture, DeviceId, GithubToken, Joined, Metric, OwnRank,
-    Period, RankEntry, ServiceToken, Standings,
+    ApprovedSyncBody, AuthenticatedDeparture, DeviceId, FieldBin, GithubToken, Joined, Metric,
+    OwnRank, Period, RankEntry, ServiceToken, Standings,
 };
 pub use session::{EnrollmentSession, EnrollmentStatus, SessionError};
 

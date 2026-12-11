@@ -19,7 +19,9 @@ const RANK_LIMIT = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const MODEL = /^[a-z0-9.:-]{1,64}$/;
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
-const ROW_KEYS = ['date', 'tool', 'model', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'totalTokens', 'estimatedValueMicros'];
+const REQUIRED_ROW_KEYS = ['date', 'tool', 'model', 'totalTokens', 'estimatedValueMicros'];
+/** A tool that does not report a token type leaves it out or sends null. The Worker never reads it as zero. */
+const TYPE_KEYS = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens'];
 
 class Refused extends Error {
   constructor(status, code) { super(code); this.status = status; this.code = code; }
@@ -85,14 +87,24 @@ function validDate(value, now) {
   return value <= day(now) && value >= day(earliest);
 }
 
-/** Every row must hold exactly the permitted fields, add up, and be unique (OU-BOARD-003, OU-BOARD-004). */
+function permittedKeys(row) {
+  if (row === null || typeof row !== 'object' || Array.isArray(row)) return false;
+  const keys = Object.keys(row);
+  return REQUIRED_ROW_KEYS.every(key => keys.includes(key)) && keys.every(key => REQUIRED_ROW_KEYS.includes(key) || TYPE_KEYS.includes(key));
+}
+
+/** Every row must hold only the permitted fields, add up, and be unique (OU-BOARD-003, OU-BOARD-004). */
 export function validRows(rows, now) {
   if (!Array.isArray(rows) || rows.length > MAX_ROWS) return false;
   const keys = new Set();
   for (const row of rows) {
-    if (!exactKeys(row, ROW_KEYS) || !validDate(row.date, now) || !TOOLS.includes(row.tool) || typeof row.model !== 'string' || !MODEL.test(row.model)) return false;
-    const parts = [row.inputTokens, row.outputTokens, row.cacheReadTokens, row.cacheWriteTokens];
-    if (!parts.every(count) || !count(row.totalTokens) || parts.reduce((a, b) => a + b, 0) !== row.totalTokens) return false;
+    if (!permittedKeys(row) || !validDate(row.date, now) || !TOOLS.includes(row.tool) || typeof row.model !== 'string' || !MODEL.test(row.model)) return false;
+    const parts = TYPE_KEYS.map(key => row[key] ?? null);
+    const present = parts.filter(part => part !== null);
+    if (!present.every(count) || !count(row.totalTokens)) return false;
+    // All four types present: the total equals their sum. Otherwise the total covers the types that are present.
+    const sum = present.reduce((a, b) => a + b, 0);
+    if (present.length === TYPE_KEYS.length ? sum !== row.totalTokens : sum > row.totalTokens) return false;
     if (!(row.estimatedValueMicros === null || count(row.estimatedValueMicros))) return false;
     const key = `${row.date}|${row.tool}|${row.model}`;
     if (keys.has(key)) return false;
@@ -198,7 +210,7 @@ async function sync(request, env, now) {
      ON CONFLICT (user_id, device_id, date, tool, model) DO UPDATE SET input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens,
        cache_read_tokens = excluded.cache_read_tokens, cache_write_tokens = excluded.cache_write_tokens, total_tokens = excluded.total_tokens,
        estimated_value_micros = excluded.estimated_value_micros`,
-  ).bind(hash, deviceId, row.date, row.tool, row.model, row.inputTokens, row.outputTokens, row.cacheReadTokens, row.cacheWriteTokens, row.totalTokens, row.estimatedValueMicros)));
+  ).bind(hash, deviceId, row.date, row.tool, row.model, row.inputTokens ?? null, row.outputTokens ?? null, row.cacheReadTokens ?? null, row.cacheWriteTokens ?? null, row.totalTokens, row.estimatedValueMicros)));
   const dates = [...new Set(input.rows.map(row => row.date))];
   for (const date of dates) {
     statements.push(env.DB.prepare(
@@ -245,7 +257,10 @@ function rankingQuery(metric) {
   const order = metric === 'value' ? 'value DESC, tokens DESC' : 'tokens DESC, value DESC';
   return `WITH aggregates AS (
      SELECT u.id AS user_id, u.login AS login, sum(d.total_tokens) AS tokens,
-       CASE WHEN count(d.estimated_value_micros) = count(*) THEN sum(d.estimated_value_micros) ELSE NULL END AS value
+       CASE WHEN count(d.estimated_value_micros) = count(*) THEN sum(d.estimated_value_micros) ELSE NULL END AS value,
+       count(DISTINCT d.date) AS active_days,
+       (SELECT max(x.date) FROM days x WHERE x.user_id = u.id AND x.date <= ?2
+         AND NOT EXISTS (SELECT 1 FROM flags f WHERE f.user_id = x.user_id AND f.date = x.date AND f.cleared = 0)) AS last_active
      FROM days d JOIN users u ON u.id = d.user_id
      WHERE u.hidden = 0 AND d.date >= ?1 AND d.date <= ?2
        AND NOT EXISTS (SELECT 1 FROM flags f WHERE f.user_id = d.user_id AND f.date = d.date AND f.cleared = 0)
@@ -257,7 +272,7 @@ function rankingQuery(metric) {
 
 const firstDay = (days, now) => day(new Date(now.getTime() - (days - 1) * 86_400_000));
 const sinceDay = (period, now) => period === 'all' ? '0000-00-00' : firstDay(period === '7d' ? 7 : 30, now);
-const RANK_COLUMNS = 'CAST(rank AS TEXT) AS rank, login, CAST(tokens AS TEXT) AS tokens, CAST(value AS TEXT) AS value';
+const RANK_COLUMNS = 'CAST(rank AS TEXT) AS rank, login, CAST(tokens AS TEXT) AS tokens, CAST(value AS TEXT) AS value, CAST(active_days AS TEXT) AS active_days, last_active';
 
 // SQLite keeps integer sums exact. Read text before conversion so D1 cannot round an unsafe sum.
 function exactNumber(text) {
@@ -267,13 +282,70 @@ function exactNumber(text) {
   return value;
 }
 
-const rankEntry = row => ({ rank: exactNumber(row.rank), login: row.login, totalTokens: exactNumber(row.tokens), estimatedValueMicros: row.value === null ? null : exactNumber(row.value) });
+function lastActive(text) {
+  if (typeof text !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(text) || day(new Date(`${text}T00:00:00Z`)) !== text) refuse(500, 'unavailable');
+  return text;
+}
+
+const rankEntry = row => ({
+  rank: exactNumber(row.rank), login: row.login, totalTokens: exactNumber(row.tokens),
+  estimatedValueMicros: row.value === null ? null : exactNumber(row.value),
+  activeDays: exactNumber(row.active_days), lastActive: lastActive(row.last_active),
+});
+
+/** Fixed 1-2-5 edges: 0, 1, 2, 5, 10, 20, 50, and so on up to 10^16. Every bin is [low, high). */
+const EDGES = (() => {
+  const edges = [0];
+  for (let power = 1; power <= 1e16; power *= 10) for (const step of [1, 2, 5]) if (power * step <= 1e16) edges.push(power * step);
+  return edges;
+})();
+const EDGE_ROWS = EDGES.slice(0, -1).map((low, index) => `(${low}, ${EDGES[index + 1]})`).join(', ');
+
+/** Counts all eligible participants for the ranked metric. It gives no login and no person total. A missing estimate is not counted. */
+function fieldQuery(metric) {
+  const column = metric === 'value' ? 'value' : 'tokens';
+  return `${rankingQuery(metric)}, edges (low, high) AS (VALUES ${EDGE_ROWS})
+    SELECT CAST(e.low AS TEXT) AS low, CAST(e.high AS TEXT) AS high, CAST(count(*) AS TEXT) AS count,
+      CAST((SELECT count(*) FROM ranked WHERE ${column} IS NOT NULL) AS TEXT) AS counted
+    FROM ranked r JOIN edges e ON r.${column} >= e.low AND r.${column} < e.high GROUP BY e.low ORDER BY e.low`;
+}
+
+/** The run from the first to the last non-empty bin. Empty bins between them stay in the run with a zero count. */
+function fieldBins(rows) {
+  if (!Array.isArray(rows)) refuse(500, 'unavailable');
+  if (rows.length === 0) return [];
+  const counted = exactNumber(rows[0].counted);
+  const byLow = new Map(rows.map(row => [row.low, row]));
+  const first = EDGES.indexOf(Number(rows[0].low));
+  const last = EDGES.indexOf(Number(rows.at(-1).low));
+  if (first < 0 || last < first) refuse(500, 'unavailable');
+  const bins = [];
+  let total = 0;
+  for (let index = first; index <= last; index++) {
+    const found = byLow.get(String(EDGES[index]));
+    const amount = found ? exactNumber(found.count) : 0;
+    total += amount;
+    bins.push({ low: String(EDGES[index]), high: String(EDGES[index + 1]), count: String(amount) });
+  }
+  // A participant above the last edge would be missing from the bins.
+  if (total !== counted) refuse(500, 'unavailable');
+  return bins;
+}
+
+/** The public board and the field come from one database snapshot. */
+export async function standings(db, period, metric, now) {
+  const bind = [sinceDay(period, now), day(now)];
+  const results = await db.batch([
+    db.prepare(`${rankingQuery(metric)} SELECT ${RANK_COLUMNS} FROM ranked ORDER BY ranked.rank LIMIT ?3`).bind(...bind, RANK_LIMIT),
+    db.prepare(fieldQuery(metric)).bind(...bind),
+  ]);
+  if (!Array.isArray(results) || results.length !== 2 || results.some(result => result?.success !== true || !Array.isArray(result.results))) refuse(500, 'unavailable');
+  return { entries: results[0].results.map(rankEntry), field: fieldBins(results[1].results) };
+}
 
 /** Ranks over 7 days, 30 days or all time, by tokens or estimated value (OU-BOARD-008). */
 export async function ranks(db, period, metric, now) {
-  const { results } = await db.prepare(`${rankingQuery(metric)} SELECT ${RANK_COLUMNS} FROM ranked ORDER BY ranked.rank LIMIT ?3`)
-    .bind(sinceDay(period, now), day(now), RANK_LIMIT).all();
-  return results.map(rankEntry);
+  return (await standings(db, period, metric, now)).entries;
 }
 
 /** Reads the joined user's ordinal rank across all eligible participants (OU-BOARD-013, OU-BOARD-014). */
@@ -281,12 +353,18 @@ async function ownRank(request, env, period, metric, now) {
   const hash = await tokenHash(request);
   const joined = await env.DB.prepare('SELECT user_id FROM devices WHERE token_hash = ?1').bind(hash).first();
   if (!joined) refuse(401, 'not_joined');
-  const found = await env.DB.prepare(`${rankingQuery(metric)}
+  const bind = [sinceDay(period, now), day(now)];
+  // The own rank and the field share one database snapshot.
+  const results = await env.DB.batch([
+    env.DB.prepare(`${rankingQuery(metric)}
     SELECT CAST((SELECT count(*) FROM ranked) AS TEXT) AS participants, ${RANK_COLUMNS}
-    FROM devices a LEFT JOIN ranked r ON r.user_id = a.user_id WHERE a.token_hash = ?3`)
-    .bind(sinceDay(period, now), day(now), hash).first();
+    FROM devices a LEFT JOIN ranked r ON r.user_id = a.user_id WHERE a.token_hash = ?3`).bind(...bind, hash),
+    env.DB.prepare(fieldQuery(metric)).bind(...bind),
+  ]);
+  const found = batchRows(results, 2)[0];
   if (!found) refuse(401, 'not_joined');
-  return json(200, { title: TITLE, period, metric, snapshotAt: now.toISOString(), totalParticipants: exactNumber(found.participants), entry: found.rank === null ? null : rankEntry(found) });
+  const field = fieldBins(results[1].results);
+  return json(200, { title: TITLE, period, metric, snapshotAt: now.toISOString(), totalParticipants: exactNumber(found.participants), entry: found.rank === null ? null : rankEntry(found), field });
 }
 
 function rankSelectors(searchParams) {
@@ -360,8 +438,8 @@ export async function handle(request, env, deps = { fetchGitHubUser }, now = new
     if (route === 'GET /v1/leaderboard' || route === 'GET /v1/me/rank' || route === 'GET /' || route === 'GET /leaderboard') {
       const { period, metric } = rankSelectors(searchParams);
       if (route === 'GET /v1/me/rank') return await ownRank(request, env, period, metric, now);
-      const entries = await ranks(env.DB, period, metric, now);
-      if (route === 'GET /v1/leaderboard') return json(200, { title: TITLE, period, metric, entries });
+      const { entries, field } = await standings(env.DB, period, metric, now);
+      if (route === 'GET /v1/leaderboard') return json(200, { title: TITLE, period, metric, entries, field });
       return standingsPage(TITLE, entries, period, metric);
     }
     return json(404, { error: 'not_found' });

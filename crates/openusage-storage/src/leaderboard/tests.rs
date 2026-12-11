@@ -160,3 +160,82 @@ fn the_shared_boundary_refuses_invalid_selection_and_releases_failed_reads() {
         Ok(expected(3))
     );
 }
+
+fn grouped_period(day: UsagePeriod, total: u64, model: bool) -> openusage_locallogs::AgentPeriod {
+    openusage_locallogs::AgentPeriod {
+        period: day,
+        total_tokens: total,
+        details: openusage_locallogs::TokenDetails::default(),
+        estimated_value_micros: None,
+        models: model
+            .then(|| openusage_locallogs::ModelDetail {
+                model: "gemini-2.5".into(),
+                total_tokens: Some(total),
+                details: openusage_locallogs::TokenDetails::default(),
+                estimated_value_micros: Some(7),
+            })
+            .into_iter()
+            .collect(),
+    }
+}
+
+#[test]
+fn a_tool_without_token_types_sends_the_total_and_leaves_an_undated_total_out() {
+    let directory = crate::tests::private_directory();
+    let mut storage = Storage::create(&directory.path().join("upload.db"), &KEY).unwrap();
+    let source = storage
+        .set_log_source("gemini", "/synthetic/gemini", LogConsent::Granted, NOW)
+        .unwrap()
+        .id;
+    let periods = [
+        grouped_period(UsagePeriod::Day("2026-11-15".into()), 40, true),
+        grouped_period(UsagePeriod::Unplaced, 900, false),
+    ];
+    storage
+        .save_grouped_local_scan(&crate::GroupedLocalScan {
+            tool: "gemini",
+            source_ids: &[source],
+            time_zone: Some("UTC"),
+            scanner_version: "20.0.48",
+            observed_at_utc: NOW,
+            periods: &periods,
+            sessions: Some(&[]),
+        })
+        .unwrap();
+    let body = storage
+        .leaderboard_upload(DEVICE, 30, NOW.parse().unwrap())
+        .unwrap();
+    assert_eq!(
+        body,
+        format!(
+            "{{\"deviceId\":\"{DEVICE}\",\"rows\":[{{\"date\":\"2026-11-15\",\"tool\":\"gemini\",\"model\":\"gemini-2.5\",\"totalTokens\":40,\"estimatedValueMicros\":7}}]}}"
+        )
+    );
+}
+
+#[test]
+fn a_partial_token_type_set_sends_only_the_reported_types() {
+    let row = SyncRow {
+        date: "2026-11-15".into(),
+        tool: "gemini".into(),
+        model: "gemini-2.5".into(),
+        input_tokens: Some(30),
+        output_tokens: None,
+        cache_read_tokens: None,
+        cache_write_tokens: None,
+        total_tokens: 40,
+        estimated_value_micros: None,
+    };
+    let today: Date = "2026-11-15".parse().unwrap();
+    assert_eq!(row.validate(today), Ok(()));
+    assert!(
+        serde_json::to_string(&row)
+            .unwrap()
+            .contains("\"inputTokens\":30,\"totalTokens\":40")
+    );
+    let low = SyncRow {
+        total_tokens: 29,
+        ..row
+    };
+    assert!(low.validate(today).is_err());
+}

@@ -228,61 +228,101 @@ fn empty_workspace_and_complete_grouped_zero_preserve_unknown_estimates() {
 }
 
 #[test]
-fn partial_grouped_categories_and_undated_periods_refuse_without_fabrication() {
-    for (tool, zone, period) in [
-        (
-            "codex",
-            Some("UTC"),
+fn missing_model_attribution_refuses_without_fabrication() {
+    let (_directory, workspace, mut store) = create_workspace();
+    let id = source(&mut store, "codex", "missing");
+    grouped(
+        &mut store,
+        "codex",
+        &id,
+        Some("UTC"),
+        &[AgentPeriod {
+            period: UsagePeriod::Day("2026-11-08".into()),
+            total_tokens: 25,
+            details: TokenDetails::default(),
+            estimated_value_micros: None,
+            models: vec![],
+        }],
+    );
+    drop(store);
+    let before = directory_bytes(&workspace);
+    let error = preview(&workspace, NOW, &[]).unwrap_err();
+    assert_eq!((error.code, error.exit), ("board_incomplete_data", 11));
+    assert!(!error.message.contains(&id));
+    assert!(!error.message.contains("/srv"));
+    assert_eq!(directory_bytes(&workspace), before);
+}
+
+#[test]
+fn tools_without_token_types_upload_their_dated_totals_and_skip_undated_ones() {
+    let (_directory, workspace, mut store) = create_workspace();
+    let codex = source(&mut store, "codex", "partial");
+    let opencode = source(&mut store, "opencode", "bare");
+    let model = |total, input| ModelDetail {
+        model: "gpt-5".into(),
+        total_tokens: Some(total),
+        details: TokenDetails {
+            input_tokens: input,
+            ..TokenDetails::default()
+        },
+        estimated_value_micros: None,
+    };
+    grouped(
+        &mut store,
+        "codex",
+        &codex,
+        Some("UTC"),
+        &[AgentPeriod {
+            period: UsagePeriod::Day("2026-11-08".into()),
+            total_tokens: 25,
+            details: TokenDetails::default(),
+            estimated_value_micros: None,
+            models: vec![model(25, Some(25))],
+        }],
+    );
+    grouped(
+        &mut store,
+        "opencode",
+        &opencode,
+        Some("UTC"),
+        &[
             AgentPeriod {
-                period: UsagePeriod::Day("2026-11-08".into()),
-                total_tokens: 25,
+                period: UsagePeriod::Day("2026-11-07".into()),
+                total_tokens: 9,
                 details: TokenDetails::default(),
                 estimated_value_micros: None,
-                models: vec![ModelDetail {
-                    model: "gpt-5".into(),
-                    total_tokens: Some(25),
-                    details: TokenDetails {
-                        input_tokens: Some(25),
-                        ..TokenDetails::default()
-                    },
-                    estimated_value_micros: None,
-                }],
+                models: vec![model(9, None)],
             },
-        ),
-        (
-            "codex",
-            Some("UTC"),
-            AgentPeriod {
-                period: UsagePeriod::Day("2026-11-08".into()),
-                total_tokens: 25,
-                details: TokenDetails::default(),
-                estimated_value_micros: None,
-                models: vec![],
-            },
-        ),
-        (
-            "opencode",
-            Some("UTC"),
             AgentPeriod {
                 period: UsagePeriod::Unplaced,
-                total_tokens: 25,
+                total_tokens: 500,
                 details: TokenDetails::default(),
                 estimated_value_micros: None,
                 models: vec![],
             },
-        ),
-    ] {
-        let (_directory, workspace, mut store) = create_workspace();
-        let id = source(&mut store, tool, "missing");
-        grouped(&mut store, tool, &id, zone, &[period]);
-        drop(store);
-        let before = directory_bytes(&workspace);
-        let error = preview(&workspace, NOW, &[]).unwrap_err();
-        assert_eq!((error.code, error.exit), ("board_incomplete_data", 11));
-        assert!(!error.message.contains(&id));
-        assert!(!error.message.contains("/srv"));
-        assert_eq!(directory_bytes(&workspace), before);
-    }
+        ],
+    );
+    drop(store);
+    let before = directory_bytes(&workspace);
+    let output = preview(&workspace, NOW, &[]).unwrap();
+    let body: serde_json::Value = serde_json::from_str(&output).unwrap();
+    let rows = body["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["tool"], "opencode");
+    assert_eq!(rows[0]["totalTokens"], 9);
+    assert_eq!(rows[0].as_object().unwrap().len(), 5);
+    assert_eq!(rows[1]["inputTokens"], 25);
+    assert!(rows[1].get("outputTokens").is_none());
+    assert!(!output.contains("500"));
+    // The dry run prints the exact bytes that the upload validator accepts.
+    let approved = openusage_board::ApprovedSyncBody::from_json(
+        output.clone().into_bytes(),
+        NOW.parse().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(approved.as_bytes(), output.as_bytes());
+    assert_eq!(preview(&workspace, NOW, &[]).unwrap(), output);
+    assert_eq!(directory_bytes(&workspace), before);
 }
 
 #[test]

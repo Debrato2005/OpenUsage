@@ -1,12 +1,12 @@
 import { useId, useState } from 'react';
 import type { LocalSession, LocalUsageView } from '../contracts';
+import { Mark } from '../detail-panel';
 import { localLogToolNames, localLogToolTints, type LocalLogTool } from '../local-tools';
-import { compactCount } from '../overview-charts';
+import { useUnit } from '../stage/measure';
 import { TipRow, TipTitle, percentText, relates, useHighlight, useTooltip, useTween } from '../viz';
 import './charts.css';
 import './explore.css';
 
-const exact = new Intl.NumberFormat('en-US');
 export const sessionKey = (s: LocalSession) => `session:${s.tool}:${s.key}`;
 /** Whole minutes from start to end. Null when the log has no start or no end. */
 export const minutesOf = (s: LocalSession) => s.startUtc && s.endUtc ? Math.round((Date.parse(s.endUtc) - Date.parse(s.startUtc)) / 60_000) : null;
@@ -33,6 +33,7 @@ const span = (node: Node): bigint => { const inner = node.children.reduce((sum, 
 
 /** The tree of what was used, as rings. A click goes one level in, and the middle goes back out. */
 export function Sunburst({ view }: { view: LocalUsageView }) {
+  const u = useUnit();
   const [zoom, setZoom] = useState<string | null>(null);
   const { focus, setFocus } = useHighlight();
   const { setPin } = useHighlight();
@@ -67,14 +68,14 @@ export function Sunburst({ view }: { view: LocalUsageView }) {
   const out = () => { const next = parent?.key ?? null; setZoom(next); setPin(next); };
   const size = (R + RING * 3) * 2 + 8;
   return <section className="explore-card sunburst" aria-labelledby={heading} data-sunburst={zoom ?? 'root'}>
-    <div className="charts-chart-head"><h3 id={heading}>Tools, projects and sessions</h3></div>
-    <div className="sunburst-body"><div className="sunburst-field"><svg viewBox={`${-size / 2} ${-size / 2} ${size} ${size}`} role="group" aria-label="Tokens by tool, project and session" onMouseLeave={() => { setFocus(null); tip.hide(); }}>
+    <div className="charts-chart-head"><h3 id={heading}>Tools, projects and sessions{u.missing && <Mark>Incomplete</Mark>}</h3></div>
+    <div className="sunburst-body"><div className="sunburst-field"><svg viewBox={`${-size / 2} ${-size / 2} ${size} ${size}`} role="group" aria-label={`${u.Word} by tool, project and session`} onMouseLeave={() => { setFocus(null); tip.hide(); }}>
       {placed.map(node => { const [start, share, ring] = moved[node.key] ?? arcs[node.key]!; if (share! < .0008 || ring! > 2.5) return null;
         return <path key={node.key} d={arc(start!, share!, ring!)} className="sunburst-arc viz-dimmable" data-tint={localLogToolTints[node.tool]} data-depth={node.depth} data-sunburst-arc={node.key} data-dim={relates(focus, node.key, node.tool) || all.some(n => n.key === focus && (n.children.includes(node) || node.children.includes(n))) ? undefined : ''}
-          onMouseMove={event => { setFocus(node.key); tip.show(<><TipTitle><bdi>{node.name}</bdi></TipTitle><TipRow tint={localLogToolTints[node.tool]} name={kind(node)} value={exact.format(node.tokens)} /><TipRow strong name="Share" value={percentText(node.tokens, grand)} /></>, { x: event.clientX, y: event.clientY }); }} onClick={() => pick(node)} />; })}
+          onMouseMove={event => { setFocus(node.key); tip.show(<><TipTitle><bdi>{node.name}</bdi></TipTitle><TipRow tint={localLogToolTints[node.tool]} name={kind(node)} value={u.exact(node.tokens)} /><TipRow strong name="Share" value={percentText(node.tokens, grand)} /></>, { x: event.clientX, y: event.clientY }); }} onClick={() => pick(node)} />; })}
     </svg>
-      <button type="button" className="sunburst-center" disabled={!root} onClick={out} aria-label={root ? `Back to ${parent?.name ?? 'all tools'}` : 'All tools'}><b>{compactCount(tokens)}</b><small><bdi>{center.name}</bdi></small></button></div>
+      <button type="button" className="sunburst-center" disabled={!root} onClick={out} aria-label={root ? `Back to ${parent?.name ?? 'all tools'}` : 'All tools'}><b>{u.compact(tokens)}</b><small><bdi>{center.name}</bdi></small></button></div>
     <ul className="sunburst-list" aria-label={root ? root.name : 'Tools'}>{(root ? root.children : tree).slice().sort((a, b) => a.tokens > b.tokens ? -1 : 1).slice(0, 9).map(node => <li key={node.key}><button type="button" className="viz-dimmable" data-tint={localLogToolTints[node.tool]} data-dim={relates(focus, node.key, node.tool) ? undefined : ''}
-      onMouseEnter={() => setFocus(node.key)} onMouseLeave={() => setFocus(null)} onFocus={() => setFocus(node.key)} onBlur={() => setFocus(null)} onClick={() => pick(node)}><i aria-hidden="true" /><bdi>{node.name}</bdi><b>{compactCount(node.tokens)}</b><small>{percentText(node.tokens, grand)}</small></button></li>)}</ul></div>
+      onMouseEnter={() => setFocus(node.key)} onMouseLeave={() => setFocus(null)} onFocus={() => setFocus(node.key)} onBlur={() => setFocus(null)} onClick={() => pick(node)}><i aria-hidden="true" /><bdi>{node.name}</bdi><b>{u.compact(node.tokens)}</b><small>{percentText(node.tokens, grand)}</small></button></li>)}</ul></div>
   </section>;
 }

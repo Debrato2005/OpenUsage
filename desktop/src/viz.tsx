@@ -139,9 +139,9 @@ export function ChartPatterns({ id }: { id: string }) {
 }
 
 /** Folio segmented control. Tests rely on role group, an accessible name and aria-pressed buttons. */
-export function Segmented<T extends string | number>({ label, value, options, disabled = false, onChange, ...rest }: { label: string; value: T; options: readonly (readonly [T, ReactNode])[]; disabled?: boolean; onChange: (value: T) => void } & Record<`data-${string}`, string | undefined>) {
+export function Segmented<T extends string | number>({ label, value, options, disabled = false, off = [], onChange, ...rest }: { label: string; value: T; options: readonly (readonly [T, ReactNode])[]; disabled?: boolean; /** The options that cannot be chosen. */ off?: readonly T[]; onChange: (value: T) => void } & Record<`data-${string}`, string | undefined>) {
   return <div className="viz-segmented" role="group" aria-label={label} {...rest}>
-    {options.map(([option, name]) => <Button key={String(option)} variant="ghost" disabled={disabled} aria-pressed={value === option} onClick={() => onChange(option)}>{name}</Button>)}
+    {options.map(([option, name]) => <Button key={String(option)} variant="ghost" disabled={disabled || off.includes(option)} aria-pressed={value === option} onClick={() => onChange(option)}>{name}</Button>)}
   </div>;
 }
 
