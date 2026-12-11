@@ -133,6 +133,12 @@ The arrow, Home and End keys move between rows. A click opens the exact values o
 
 **Open conflict.** OU-UI-001 names three primary pages: Overview, Usage and Settings. Rank is a fourth. The owner asked for the change on November 30, 2026, and only the owner changes `docs/SRS.md`.
 
+### Web Rank
+
+Field shows the public distribution. Each square has the population unit in the chart legend. Select a range in the chart or in the range control to see its population. Show on Board opens the public rows in that range and keeps their original ranks.
+
+Board presents tokens and estimated value together. Wide screens also show square bars, active days, and the last active date. Opening a person shows the exact amounts and activity on every screen. Find a person searches the listed GitHub logins in the browser. Field or Board, period, rank metric, and the Board range travel in the URL. The search text stays in the current view.
+
 ## Settings
 
 Settings is a list and a pane. The list holds eight sections: General, Date and time, Accounts and plans, Tools, Alerts, Backups and exports, Connection, and Privacy and data. Each row shows the section name, a small picture of its state in the same squares as the stage, and a line that gives the state in words. A hollow square is off or absent. A state that is not known is Not available.

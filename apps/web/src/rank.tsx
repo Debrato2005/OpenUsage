@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { LeaderboardFieldBin, LeaderboardMetric, LeaderboardPeriod, LeaderboardRow } from '../../../desktop/src/contracts';
 import { FieldChart } from '../../../desktop/src/rank/chart';
 import { brief, Face, money, nice, score, unitText, whole } from '../../../desktop/src/rank/field';
+import { dollars } from '../../../desktop/src/usage-format';
 import { date, decimal, record } from './snapshot';
 import './rank.css';
 
@@ -32,29 +33,194 @@ function board(payload: unknown, period: LeaderboardPeriod, metric: LeaderboardM
   return { entries, field };
 }
 
-function Row({ row, metric, pick, squares }: { row: LeaderboardRow; metric: LeaderboardMetric;
-  pick: () => void; squares?: bigint }) {
-  const amount = score(row, metric);
-  const units = squares && amount ? (amount + squares - 1n) / squares : 0n;
+type RankView = 'field' | 'board';
+type Scope = { view: RankView; period: LeaderboardPeriod; metric: LeaderboardMetric; band: string | null };
+
+function readScope(): Scope {
+  const query = new URLSearchParams(location.search);
+  const period = query.get('period');
+  const band = query.get('band');
+  return {
+    view: query.get('view') === 'board' ? 'board' : 'field',
+    period: period === '7d' || period === 'all' ? period : '30d',
+    metric: query.get('metric') === 'value' ? 'value' : 'tokens',
+    band: decimal(band) ? band : null,
+  };
+}
+
+function writeScope(scope: Scope) {
+  const query = new URLSearchParams();
+  if (scope.view === 'board') query.set('view', scope.view);
+  if (scope.period !== '30d') query.set('period', scope.period);
+  if (scope.metric !== 'tokens') query.set('metric', scope.metric);
+  if (scope.band !== null) query.set('band', scope.band);
+  const search = query.toString();
+  const path = search ? `/rank?${search}` : '/rank';
+  if (location.pathname + location.search !== path) history.pushState(null, '', path);
+}
+
+function Filter<T extends string>({ label, options, value, change }: {
+  label: string; options: Record<T, string>; value: T; change: (value: T) => void;
+}) {
+  const entries = Object.entries(options) as [T, string][];
+  return <>
+    <div className="segments" role="group" aria-label={label}>
+      {entries.map(([key, name]) => <button type="button" key={key} aria-pressed={value === key}
+        onClick={() => change(key)}>{name}</button>)}
+    </div>
+    <label className="rank-select">{label}
+      <select value={value} onChange={event => change(event.target.value as T)}>
+        {entries.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+      </select>
+    </label>
+  </>;
+}
+
+function rangeText(bin: LeaderboardFieldBin, metric: LeaderboardMetric) {
+  return `${unitText(BigInt(bin.low), metric)}–${unitText(BigInt(bin.high), metric)}`;
+}
+
+function inRange(row: LeaderboardRow, metric: LeaderboardMetric, band: LeaderboardFieldBin) {
+  const value = score(row, metric);
+  return value !== null && value >= BigInt(band.low) && value < BigInt(band.high);
+}
+
+function RankField({ results, people, metric, band, choose, showBoard, pick }: {
+  results: Standings; people: bigint; metric: LeaderboardMetric; band: LeaderboardFieldBin;
+  choose: (low: string) => void; showBoard: (low: string | null) => void; pick: (entry: LeaderboardRow) => void;
+}) {
+  const hasListedPeople = results.entries.some(entry => inRange(entry, metric, band));
+  return <div className="rank-field-layout">
+    <section className="rank-field-panel" aria-labelledby="field-title">
+      <header className="rank-pane-heading">
+        <div><h2 id="field-title">People in the field</h2><strong className="rank-count">{whole(String(people))}</strong></div>
+      </header>
+      <FieldChart bins={results.field} metric={metric} mark={null} joined={false} tint={undefined}
+        listed={results.entries} range={{ low: band.low, choose }} />
+      <div className="rank-band">
+        <label className="rank-select">Range
+          <select value={band.low} onChange={event => choose(event.target.value)}>
+            {results.field.map(item => <option key={item.low} value={item.low}>{rangeText(item, metric)}</option>)}
+          </select>
+        </label>
+        <p className="rank-band-count" role="status"><strong>{whole(band.count)}</strong> in this range</p>
+        {hasListedPeople ? <button className="outline" type="button" onClick={() => showBoard(band.low)}>Show on Board</button>
+          : <span className="rank-no-rows">No listed people</span>}
+      </div>
+    </section>
+    <section className="rank-leaders" aria-labelledby="rank-leaders-title">
+      <header className="rank-pane-heading">
+        <h2 id="rank-leaders-title">Leaders</h2>
+        <button type="button" className="rank-text-action" onClick={() => showBoard(null)}>View Board</button>
+      </header>
+      <ol>
+        {results.entries.slice(0, 6).map(entry => <li key={entry.login}>
+          <button className="rank-leader" type="button" onClick={() => pick(entry)}>
+            <span className="rank-position">{entry.rank}</span>
+            <span className="rank-person"><i className="rank-face"><Face login={entry.login} /></i><bdi>{entry.login}</bdi></span>
+            <strong>{brief(score(entry, metric), metric)}</strong>
+          </button>
+        </li>)}
+      </ol>
+    </section>
+  </div>;
+}
+
+function Squares({ value, unit }: { value: bigint | null; unit: bigint }) {
+  if (value === null) return null;
+  const units = (value + unit - 1n) / unit;
   const cells = units > 48n ? 48 : Number(units);
-  return <li>
-    <button type="button" className={squares ? 'standing standing-bar' : 'standing'} onClick={pick}>
-      <span className="position">{row.rank}</span><i className="face"><Face login={row.login} /></i>
-      <bdi>{row.login}</bdi>
-      {squares && <span className="square-bar" aria-hidden="true">
-        {Array.from({ length: cells }, (_, index) => <i key={index} />)}
-      </span>}
-      <strong>{squares ? metric === 'tokens' ? whole(row.totalTokens) : money(row.estimatedValueMicros) : brief(amount, metric)}</strong>
-    </button>
-  </li>;
+  return <span className="square-bar" aria-hidden="true">
+    {Array.from({ length: cells }, (_, index) => <i key={index} />)}
+  </span>;
+}
+
+const compactDollars = new Intl.NumberFormat('en-US', {
+  notation: 'compact', style: 'currency', currency: 'USD', maximumFractionDigits: 2,
+});
+
+function compactValue(micros: string | null) {
+  if (micros === null) return '—';
+  const value = BigInt(micros);
+  return value < 1_000_000_000n ? dollars(value) : compactDollars.format(value / 1_000_000n);
+}
+
+function RankBoard({ results, metric, band, clearBand, pick }: {
+  results: Standings; metric: LeaderboardMetric; band: LeaderboardFieldBin | undefined;
+  clearBand: () => void; pick: (entry: LeaderboardRow) => void;
+}) {
+  const [search, setSearch] = useState('');
+  const term = search.trim().toLowerCase();
+  const entries = results.entries.filter(entry => (!band || inRange(entry, metric, band))
+    && (!term || entry.login.toLowerCase().includes(term)));
+  const square = nice(((score(results.entries[0]!, metric) ?? 0n) + 47n) / 48n);
+  return <section className="rank-board-panel" aria-labelledby="rank-board-title">
+    <header className="rank-board-tools">
+      <div>
+        <h2 id="rank-board-title" tabIndex={-1}>Board</h2>
+        <p className="rank-board-count" role="status">{entries.length} of {results.entries.length} listed</p>
+      </div>
+      <label className="rank-search">Find a person
+        <input type="search" value={search} maxLength={39} onChange={event => setSearch(event.target.value)} />
+      </label>
+    </header>
+    {band && <div className="rank-active-band">
+      <span>Range <strong>{rangeText(band, metric)}</strong></span>
+      <button className="rank-text-action" type="button" onClick={clearBand}>Clear range</button>
+    </div>}
+    {entries.length > 0 ? <table className="rank-table" aria-label="Rank board" data-rank-by={metric}>
+      <thead>
+        <tr>
+          <th scope="col" className="rank-position">#</th>
+          <th scope="col" className="rank-name-heading">Person</th>
+          <th scope="col" className="rank-unit">One square, <b>{unitText(square, metric)}</b></th>
+          <th scope="col" className="rank-tokens" aria-sort={metric === 'tokens' ? 'descending' : undefined}>Tokens</th>
+          <th scope="col" className="rank-value" aria-sort={metric === 'value' ? 'descending' : undefined}>Estimated value</th>
+          <th scope="col" className="rank-activity">Active days</th>
+          <th scope="col" className="rank-activity rank-date">Last active</th>
+        </tr>
+      </thead>
+      <tbody>
+        {entries.map(entry => <tr key={entry.login}>
+          <td className="rank-position">{entry.rank}</td>
+          <th scope="row">
+            <button type="button" className="rank-person rank-person-action" onClick={() => pick(entry)}>
+              <i className="rank-face"><Face login={entry.login} /></i><bdi>{entry.login}</bdi>
+            </button>
+          </th>
+          <td className="rank-unit"><Squares value={score(entry, metric)} unit={square} /></td>
+          <td className="rank-tokens"><span title={whole(entry.totalTokens)}>{brief(BigInt(entry.totalTokens), 'tokens')}</span></td>
+          <td className="rank-value" aria-label={entry.estimatedValueMicros === null ? 'Not available' : undefined}>
+            <span title={money(entry.estimatedValueMicros)}>{compactValue(entry.estimatedValueMicros)}</span>
+          </td>
+          <td className="rank-activity">{whole(entry.activeDays)}</td>
+          <td className="rank-activity rank-date"><time dateTime={entry.lastActive}>{entry.lastActive}</time></td>
+        </tr>)}
+      </tbody>
+    </table> : <p className="panel-state">{term ? 'No matching people' : 'No listed people in this range'}</p>}
+  </section>;
 }
 
 export function Rank() {
-  const [view, setView] = useState<'field' | 'board'>('field');
-  const [period, setPeriod] = useState<LeaderboardPeriod>('30d');
-  const [metric, setMetric] = useState<LeaderboardMetric>('tokens');
+  const [scope, setScope] = useState(readScope);
+  const { view, period, metric, band } = scope;
   const [picked, select] = useState<LeaderboardRow | null>(null);
+  const [attempt, retry] = useState(0);
   const [result, setResult] = useState<{ period: LeaderboardPeriod; metric: LeaderboardMetric; board: Standings | null }>();
+  const [selection, setSelection] = useState<{ key: string; low: string }>();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const focusBoard = useRef(false);
+
+  const update = (next: Scope) => {
+    writeScope(next);
+    setScope(next);
+  };
+  useEffect(() => {
+    const back = () => setScope(readScope());
+    window.addEventListener('popstate', back);
+    return () => window.removeEventListener('popstate', back);
+  }, []);
+
   useEffect(() => {
     const active = new AbortController();
     const load = async () => {
@@ -64,81 +230,72 @@ export function Rank() {
           credentials: 'omit', redirect: 'error', signal: AbortSignal.any([active.signal, AbortSignal.timeout(10_000)]),
         });
         if (!response.ok) throw new Error('Standings unavailable');
-        setResult({ period, metric, board: board(await response.json(), period, metric) });
+        const standings = board(await response.json(), period, metric);
+        if (!active.signal.aborted) setResult({ period, metric, board: standings });
       } catch {
         if (!active.signal.aborted) setResult({ period, metric, board: null });
       }
     };
     void load();
     return () => active.abort();
-  }, [period, metric]);
+  }, [period, metric, attempt]);
 
   const current = result?.period === period && result.metric === metric ? result.board : undefined;
-  const top = current?.entries[0];
-  const square = nice(((top ? score(top, metric) ?? 0n : 0n) + 47n) / 48n);
-  const people = current?.field.reduce((total, bin) => total + BigInt(bin.count), 0n);
-  const row = picked && current?.entries.find(entry => entry.login === picked.login);
-  const pick = (entry: LeaderboardRow | null) => {
-    if (!entry) return;
-    select(entry);
-    const dialog = document.querySelector<HTMLDialogElement>('#rank-person');
-    if (dialog && !dialog.open) dialog.showModal();
-  };
+  const people = current?.field.reduce((total, item) => total + BigInt(item.count), 0n) ?? 0n;
+  const key = `${period}:${metric}`;
+  const filteredBand = current?.field.find(item => item.low === band);
+  const leader = current?.entries[0];
+  const activeBand = filteredBand ?? current?.field.find(item => selection?.key === key && item.low === selection.low)
+    ?? (leader && current?.field.find(item => inRange(leader, metric, item))) ?? current?.field[0];
 
-  return <>
-    <header className="view-bar">
-      <h1>Rank</h1>
-      <div className="tab-group" role="group" aria-label="Rank view">
-        <button type="button" aria-pressed={view === 'field'} onClick={() => setView('field')}>Field</button>
-        <button type="button" aria-pressed={view === 'board'} onClick={() => setView('board')}>Board</button>
-      </div>
-      <div className="bar-filters">
-        <div className="segments" role="group" aria-label="Rank period">
-          {Object.entries(periods).map(([key, label]) => <button type="button" key={key} aria-pressed={period === key}
-            onClick={() => setPeriod(key as LeaderboardPeriod)}>{label}</button>)}
+  useEffect(() => {
+    const modal = dialog.current;
+    if (picked && modal && !modal.open) modal.showModal();
+  }, [picked]);
+  const showBoard = (low: string | null) => {
+    focusBoard.current = true;
+    update({ ...scope, view: 'board', band: low });
+  };
+  useEffect(() => {
+    if (!focusBoard.current || view !== 'board') return;
+    focusBoard.current = false;
+    document.getElementById('rank-board-title')?.focus();
+  }, [view, band]);
+
+  return <div className="rank-shell">
+    <header className="rank-header">
+      <div className="rank-heading"><h1>Rank</h1><span>Self-reported</span></div>
+      <div className="rank-controls">
+        <div className="tab-group" role="group" aria-label="Rank view">
+          <button type="button" aria-pressed={view === 'field'} onClick={() => update({ ...scope, view: 'field', band: null })}>Field</button>
+          <button type="button" aria-pressed={view === 'board'} onClick={() => update({ ...scope, view: 'board' })}>Board</button>
         </div>
-        <div className="segments" role="group" aria-label="Rank metric">
-          {Object.entries(metrics).map(([key, label]) => <button type="button" key={key} aria-pressed={metric === key}
-            onClick={() => setMetric(key as LeaderboardMetric)}>{label}</button>)}
+        <div className="rank-filters">
+          <Filter label="Period" options={periods} value={period} change={next => update({ ...scope, period: next, band: null })} />
+          <Filter label="Rank by" options={metrics} value={metric} change={next => update({ ...scope, metric: next, band: null })} />
         </div>
       </div>
     </header>
-    {!current ? <p className="panel-state" role="status">{current === null ? 'Rank unavailable' : 'Loading rank'}</p>
-      : !top ? <p className="panel-state">No entries in this period</p>
-      : <div className="rank-layout" data-view={view}>
-        {view === 'field' ? <section className="field-stage" aria-labelledby="field-title">
-          <h2 id="field-title">People in the field</h2>
-          <strong className="display-number">{people === undefined ? '—' : whole(String(people))}</strong>
-          <FieldChart bins={current.field} metric={metric} mark={null} joined={false} tint={undefined}
-            listed={current.entries} onPick={(_, entry) => pick(entry)} />
-        </section> : <section className="standings" aria-label="Rank board">
-          <div className="standing standing-bar standing-head" aria-hidden="true">
-            <span>#</span><i /><span>Person</span><span>One square, <b>{unitText(square, metric)}</b></span>
-            <span>{metrics[metric]}</span>
-          </div>
-          <ol>{current.entries.map(entry => <Row key={entry.login} row={entry} metric={metric} squares={square} pick={() => pick(entry)} />)}</ol>
-        </section>}
-        <aside className="rank-side">
-          <h2>Self-reported</h2>
-          {view === 'field' ? <ol>{current.entries.slice(0, 12).map(entry => <Row key={entry.login} row={entry}
-            metric={metric} pick={() => pick(entry)} />)}</ol>
-            : <dl className="details-list">
-              <div><dt>People</dt><dd>{people === undefined ? '—' : whole(String(people))}</dd></div>
-              <div><dt>Period</dt><dd>{periods[period]}</dd></div>
-              <div><dt>Rank by</dt><dd>{metrics[metric]}</dd></div>
-            </dl>}
-        </aside>
-      </div>}
-    <dialog id="rank-person" aria-labelledby="rank-person-name">
-      <div className="dialog-bar"><h2 id="rank-person-name">{row?.login ?? 'Rank details'}</h2>
+    {current === undefined ? <p className="panel-state" role="status">Loading rank</p>
+      : current === null ? <div className="rank-error">
+        <p role="status">Rank unavailable</p>
+        <button className="outline" type="button" onClick={() => { setResult(undefined); retry(attempt + 1); }}>Retry</button>
+      </div>
+      : !current.entries.length || !activeBand ? <p className="panel-state">No entries in this period</p>
+      : view === 'field' ? <RankField key={key} results={current} people={people} metric={metric} band={activeBand}
+        choose={low => setSelection({ key, low })} showBoard={showBoard} pick={select} />
+      : <RankBoard key={key} results={current} metric={metric} band={filteredBand}
+        clearBand={() => showBoard(null)} pick={select} />}
+    <dialog ref={dialog} id="rank-person" aria-labelledby="rank-person-name" onClose={() => select(null)}>
+      <div className="dialog-bar"><h2 id="rank-person-name">{picked?.login ?? 'Rank details'}</h2>
         <form method="dialog"><button className="outline" type="submit">Close</button></form></div>
-      {row && <dl className="details-list">
-        <div><dt>Rank</dt><dd>#{row.rank}</dd></div>
-        <div><dt>Tokens</dt><dd>{whole(row.totalTokens)}</dd></div>
-        <div><dt>Estimated value</dt><dd>{money(row.estimatedValueMicros)}</dd></div>
-        <div><dt>Active days</dt><dd>{whole(row.activeDays)}</dd></div>
-        <div><dt>Last active</dt><dd>{row.lastActive}</dd></div>
+      {picked && <dl className="details-list">
+        <div><dt>Rank</dt><dd>#{picked.rank}</dd></div>
+        <div><dt>Tokens</dt><dd>{whole(picked.totalTokens)}</dd></div>
+        <div><dt>Estimated value</dt><dd>{money(picked.estimatedValueMicros)}</dd></div>
+        <div><dt>Active days</dt><dd>{whole(picked.activeDays)}</dd></div>
+        <div><dt>Last active</dt><dd>{picked.lastActive}</dd></div>
       </dl>}
     </dialog>
-  </>;
+  </div>;
 }
