@@ -11,3 +11,26 @@ Missing metrics are not zero. Email is not verified identity. Time alone does no
 One fact has one home. Update the doc that owns it in the same change, as docs/README.md lists. Treat the records listed there as history, not instructions.
 Use the project root, ordinary Git commits and one shared Cargo target. Preserve secret-check hooks and review staged paths. Never publish all refs or create publication mirrors. Keep unfinished work explicitly unverified.
 Follow docs/artifact-retention.md and reuse scripts/storage.py. Normal verification retains metadata, not binaries. Preserve source, history, active work, credentials, databases, backups and unique evidence. Remove only integrated clean worktrees after preserving unique work.
+
+## graphify
+
+This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
+
+When the user types `/graphify`, use the installed graphify skill or instructions before doing anything else.
+
+Rules:
+- For codebase questions, first run `graphify query "<question>"` when graphify-out/graph.json exists. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
+- Dirty graphify-out/ files are expected after hooks or incremental updates; dirty graph files are not a reason to skip graphify. Only skip graphify if the task is about stale or incorrect graph output, or the user explicitly says not to use it.
+- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
+- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
+- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
+
+<!-- local-research:start -->
+## Local research tools
+
+For public web and paper research, prefer the installed `local-research` skill and MCP tools.
+Read the [shared workspace guide](../LOCAL_RESEARCH.md) when a task needs research. It includes CLI fallback, limits, and current evidence.
+
+Keep this project's source, privacy, validation, and authorization rules. This tooling does not establish application support or scientific qualification.
+Honor explicit user requests for another provider. Do not claim universal access or proven superiority over Firecrawl.
+<!-- local-research:end -->
