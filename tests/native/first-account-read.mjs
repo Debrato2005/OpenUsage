@@ -154,9 +154,10 @@ async function savedGui(profile) {
 }
 // The table shows each account's lowest window; this fixture reports one Five-hour window.
 async function overviewRows(expectedFreshness) {
-  await driver.navigate('overview');
+  await driver.navigate('accounts');
   for (const profile of profiles) {
-    await waitFor(() => driver.execute('const row=document.querySelector(arguments[0]),quota=row?.querySelector("[data-overview-account-quota]"),mark=row?.querySelector("[data-mark]"),meter=quota?.querySelector("[role=meter]");return Boolean(quota?.textContent.includes("75%")&&meter?.getAttribute("aria-valuenow")==="75"&&meter.getAttribute("aria-label").includes("remaining (derived)")&&(arguments[1]==="Fresh"?!mark:mark?.textContent===arguments[1]));', [`[data-overview-account="${profile.id}"]`, expectedFreshness]), 'each saved account quota visible without selecting its profile');
+    await driver.openProfileReadings(profile.id);
+    await waitFor(() => driver.execute('const row=document.querySelector(arguments[0]),panel=document.querySelector(arguments[1]),fresh=panel?.querySelector(".inspector-facts dd")?.textContent.trim();return Boolean(row?.querySelector(".account-row-usable")?.textContent.trim()==="75%"&&fresh===(arguments[2]==="Fresh"?"Current":arguments[2]));', [`[data-account-row="${profile.id}"]`, `[data-profile-id="${profile.id}"]`, expectedFreshness]), 'each saved account quota visible in its Accounts row');
   }
 }
 async function capture(name, selector) {
@@ -195,10 +196,10 @@ try {
   assert.notEqual(evidence.profiles[0].runtimeHome, evidence.profiles[1].runtimeHome);
   assert.deepEqual((await readdir(join(workspace, 'profiles'))).sort(), profiles.map(profile => profile.id).sort());
   assert.equal(await hash(join(workspace, 'database-key.file.v1')), keySha);
-  await driver.openAccount(second.profile.id);
-  await waitFor(() => driver.execute('return document.querySelector("[data-overview-lifetime]")?.getAttribute("data-exact-value")==="9007199254740993";'), 'Overview loads Account B automatic reading');
+  await driver.openProfileReadings(second.profile.id);
+  await waitFor(() => driver.execute('return document.querySelector("[data-account-fact=lifetime]")?.getAttribute("data-exact-value")==="9007199254740993";'), 'Accounts loads Account B automatic reading');
   await overviewRows('Fresh');
-  await capture('second-account-auto-read-overview.png', '[data-overview-accounts-table]');
+  await capture('second-account-auto-read-overview.png', '.accounts-main');
   await writeFile(join(home(second.profile), 'synthetic-collection-config.json'), JSON.stringify({ mode: 'activity_invalid', requireLogin: true }) + '\n', { mode: 0o600 });
   await driver.navigate('accounts'); await driver.openProfileReadings(second.profile.id);
   await driver.waitForProfileRefresh(second.profile.id);
@@ -232,7 +233,7 @@ try {
   await driver.navigate('settings', 'general'); await driver.selectVisibleOption('#theme', 'Dark');
   const themedHashes = await liveHashes();
   await overviewRows('Freshness unknown');
-  await capture('two-account-saved-after-restart.png', '[data-overview-accounts-table]');
+  await capture('two-account-saved-after-restart.png', '.accounts-main');
   assert.deepEqual(await liveHashes(), themedHashes, 'Saved-cache navigation after the explicit theme change preserves encrypted database/WAL/key bytes.');
   assert.equal(await readFile(join(fixture.dirs.codex, 'synthetic-fixture.txt'), 'utf8'), CODEX_SENTINEL);
   assert.deepEqual(await readdir(fixture.dirs.codex), ['synthetic-fixture.txt']);

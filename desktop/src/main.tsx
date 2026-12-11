@@ -48,14 +48,8 @@ function App() {
   const [settingsPane, setSettingsPane] = useState<SettingsPaneId>('general');
   const [alertPreferences, setAlertPreferences] = useState<NotificationPreferences | null>(null);
   const [selectedAccount, setSelectedAccount] = useState<string | null>(null);
-  const [refreshingProfiles, setRefreshingProfiles] = useState<string[]>([]);
-  const [refreshWaitSeconds, setRefreshWaitSeconds] = useState<Record<string, number>>({});
   const manualRefreshes = useRef(new Set<string>());
   const [accountMessage, setAccountMessage] = useState<{ profileId: string; outcome: 'saved' | 'failed' } | null>(null);
-  const refreshState = useCallback((id: string, working: boolean, waitSeconds: number) => {
-    setRefreshingProfiles(current => working ? current.includes(id) ? current : [...current, id] : current.includes(id) ? current.filter(value => value !== id) : current);
-    setRefreshWaitSeconds(current => (current[id] ?? 0) === waitSeconds ? current : { ...current, [id]: waitSeconds });
-  }, []);
   const reportAccountOperation = useCallback((event: { profileId: string; outcome: 'saved' | 'failed' }) => {
     if (manualRefreshes.current.delete(event.profileId)) setAccountMessage(event);
   }, []);
@@ -114,7 +108,7 @@ function App() {
     setProfileRevision(value => value + 1);
     setProfiles([]);
     setAccountAction(null);
-    setSelectedAccount(null); setRefreshingProfiles([]); setRefreshWaitSeconds({}); manualRefreshes.current.clear(); setAccountMessage(null);
+    setSelectedAccount(null); manualRefreshes.current.clear(); setAccountMessage(null);
     setReadingRevision(value => value + 1);
   }, []);
 
@@ -127,7 +121,7 @@ function App() {
     setConnectionRequest(0); setConnectionPreparing(false); setConnectionError(null); setProviderApproval(null);
     setProfiles([]); setProfileRevision(value => value + 1); setReadingRevision(value => value + 1);
     setAccountAction(null); setSelectedAccount(null);
-    setRefreshingProfiles([]); setRefreshWaitSeconds({}); manualRefreshes.current.clear(); setAccountMessage(null);
+    manualRefreshes.current.clear(); setAccountMessage(null);
     setBackupAction(null); setBackupReceipt(null); setBackupRecords(false); setBackupError(null);
     setBackupPassword(''); setBackupConfirmation('');
     setOperationError(null); setPrivacy(false); setView('overview');
@@ -331,9 +325,9 @@ function App() {
         {ready && readyLogs?.consentRequired && consentFailed && <LocalLogConsentDialog view={readyLogs} busy={busy} onSaved={setReadyLogs} />}
         {deletionPending && <LocalDataDeletion key="pending" pending busy={busy} setBusy={setBusy} onChanged={applyLocalDataState} />}
         {!ready && privacyControls}
-        {ready && <section data-workspace-view="overview" hidden={view !== 'overview'} inert={view !== 'overview'} aria-label="Overview"><Overview key={profileRevision} notices={overviewNotices} active={view === 'overview'} profiles={profiles} revision={readingRevision} onAccounts={() => { setSelectedAccount(null); navigate('accounts'); }} onAccountAction={requestAccountAction} connections={readyLogs?.connections ?? []} busy={busy} refreshingProfileIds={refreshingProfiles} refreshWaitSeconds={refreshWaitSeconds} expectedProfiles={data?.activeProfiles ?? 0} /></section>}
+        {ready && <section data-workspace-view="overview" hidden={view !== 'overview'} inert={view !== 'overview'} aria-label="Overview"><Overview key={profileRevision} notices={overviewNotices} active={view === 'overview'} profiles={profiles} revision={readingRevision} onAccounts={() => { setSelectedAccount(null); navigate('accounts'); }} onAccountAction={requestAccountAction} connections={readyLogs?.connections ?? []} busy={busy} expectedProfiles={data?.activeProfiles ?? 0} /></section>}
         {ready && <section data-workspace-view="accounts" hidden={view !== 'accounts'} inert={view !== 'accounts'} aria-label="Accounts">
-          <ProfileManager key={profileRevision} active={view === 'accounts'} readingRevision={readingRevision} localLogs={readyLogs} selectedProfileId={selectedAccount} onSelectProfile={setSelectedAccount} onAccountOperation={reportAccountOperation} onRefreshState={refreshState} busy={busy} setBusy={setBusy} onCount={updateProfileCount} requestedAction={accountAction} onActionHandled={handledAccountAction} providerApproval={providerApproval} onProfilesChange={updateProfiles} onReadingsChanged={readingsChanged} monitoring={monitoring.status} monitoringUnavailable={monitoring.unavailable} onMonitoringAction={monitoring.action} onConnectAccount={() => setConnectionRequest(value => value + 1)} connectionPreparing={connectionPreparing} connectionError={connectionError} onRetryConnection={() => setConnectionRequest(value => value + 1)} onOpenSettings={pane => { setSettingsPane(pane); navigate('settings'); }} />
+          <ProfileManager key={profileRevision} active={view === 'accounts'} readingRevision={readingRevision} localLogs={readyLogs} selectedProfileId={selectedAccount} onSelectProfile={setSelectedAccount} onAccountOperation={reportAccountOperation} busy={busy} setBusy={setBusy} onCount={updateProfileCount} requestedAction={accountAction} onActionHandled={handledAccountAction} providerApproval={providerApproval} onProfilesChange={updateProfiles} onReadingsChanged={readingsChanged} monitoring={monitoring.status} monitoringUnavailable={monitoring.unavailable} onMonitoringAction={monitoring.action} onConnectAccount={() => setConnectionRequest(value => value + 1)} connectionPreparing={connectionPreparing} connectionError={connectionError} onRetryConnection={() => setConnectionRequest(value => value + 1)} onOpenSettings={pane => { setSettingsPane(pane); navigate('settings'); }} />
         </section>}
         {ready && <section data-workspace-view="rank" hidden={view !== 'rank'} inert={view !== 'rank'} aria-label="Rank">{view === 'rank' && <Rank busy={busy} />}</section>}
         <section data-workspace-view="settings" hidden={!ready || view !== 'settings'} inert={!ready || view !== 'settings'} aria-label="Workspace settings">

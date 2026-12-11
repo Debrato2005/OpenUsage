@@ -127,9 +127,8 @@ try {
   await driver.openScene('table');
   await waitFor(() => driver.execute('return Boolean(document.querySelector(\'[data-report-table="Sessions"] [data-local-session="claude"]\'));'), 'saved sessions in the table');
   evidence.steps.push('Overview Map, Sessions and Table showed the saved local readings.');
-  await driver.openScene('accounts');
   assert.equal(await driver.execute('return Boolean(document.querySelector("[data-overview-add-account]"));'), true);
-  evidence.steps.push('With no account, Overview showed Claude Code: 14,950 tokens and no Codex card.');
+  evidence.steps.push('With no account, Overview showed Claude Code: 14,950 tokens and one add action.');
   const executable = join(fixture.root, 'synthetic-provider.py');
   await copyFile(join(repository, 'crates/openusage-codex/tests/fixtures/synthetic-collection-provider.py'), executable);
   await chmod(executable, 0o700);
@@ -140,13 +139,13 @@ try {
   await waitFor(() => driver.execute('return Boolean(document.querySelector(".provider-approval-result"));'), 'synthetic provider approval');
   await driver.navigate('overview'); await driver.openScene('days', 'Bars');
   await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-local-overview] [data-local-tool-total]"));'), 'saved local value before account creation');
-  await driver.openScene('accounts');
   await driver.click('[data-overview-add-account]');
   await waitFor(async () => (await call('list_profiles')).activeProfiles === 1, 'first provider profile');
   const profile = (await call('list_profiles')).profiles[0];
   assert.equal(profile.connectionState, 'authentication_required');
+  await driver.navigate('accounts');
+  await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-account-row]"));'), 'the signed-out account');
   await driver.navigate('overview');
-  await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-overview-account]"));'), 'the signed-out account');
   await driver.openScene('days', 'Bars');
   await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-local-overview] [data-local-tool-total]"));'), 'local value beside the signed-out account');
   assert.deepEqual(await driver.execute('return [...document.querySelectorAll("[data-local-overview] [data-local-tool-total]")].map(n=>n.getAttribute("aria-label"));'), ['Claude Code: 14,950 tokens']);
@@ -238,7 +237,7 @@ try {
   await activate('.local-log-settings #local-log-codex', '');
   await driver.click('.local-log-settings button:not([role=checkbox])');
   await waitFor(async () => (await call('load_local_logs')).connections?.[0]?.connection === 'codex', 'saved Codex connection suggestion');
-  await driver.navigate('overview'); await driver.openScene('accounts');
+  await driver.navigate('overview');
   await waitFor(() => driver.execute('return document.querySelector("[data-connection-suggestion=codex]")?.textContent.trim()==="Connect OpenAI";'), 'one explicit connection action');
   assert.equal(await driver.execute('return document.querySelectorAll("[data-overview-add-account]").length;'), 1);
   const profilesBeforeSuggestion = await call('list_profiles');

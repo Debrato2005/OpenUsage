@@ -125,6 +125,8 @@ async function openAccounts(page: Page) {
         case 'load_profile_refresh_status': return { profileId: args.profileId, retryAfterSeconds: args.profileId === ids[2] ? 20 : 0 } as T;
         case 'load_profile_quota': return (quotas[String(args.profileId)] ?? null) as T;
         case 'load_profile_activity': return (activities[String(args.profileId)] ?? null) as T;
+        case 'load_profile_plan': return { profileId: args.profileId, bindingId: args.bindingId, plan: 'plus' } as T;
+        case 'load_activity_dashboard': return { view: args.view, status: 'unavailable', mode: args.mode, periodStart: args.startDate, periodEnd: args.endDate, sourceKind: 'unverified', observedAtUtc: null, scopeVerified: false, totalTokens: null, knownContributions: 0, expectedContributions: 0, scaleMaximum: null, members: [], exclusions: (args.profileIds as string[]).map(profileId => ({ profileId, reason: 'activity_unavailable' })), cells: [] } as T;
         case 'load_profile_quota_history': return { profileId: args.profileId, entries: histories[String(args.profileId)] ?? [], nextBeforeRunId: null } as T;
         case 'load_profile_activity_history': return { profileId: args.profileId, entries: [], nextBeforeRunId: null } as T;
         case 'prepare_provider_connection': return { ...metadata, approvalId } as T;
@@ -180,6 +182,31 @@ test('Inspector shows real Left over time ranges, six factual stats, keyboard ro
     const calls = await page.evaluate(() => (window as unknown as { accountsFixtureCalls: { command: string; args: Record<string, unknown> }[] }).accountsFixtureCalls);
     return calls.filter(c => c.command === 'begin_profile_collection_read').map(c => c.args.profileId).sort();
   }).toEqual([ids[0], ids[1]]);
+});
+
+test('Inspector keeps the plan, longest task, reading details and View usage, and Activity is the second view', async ({ page }) => {
+  await openAccounts(page);
+  await page.locator(`[data-account-row="${ids[1]}"]`).click();
+  const inspector = page.locator(`[data-profile-id="${ids[1]}"]`);
+  await expect(inspector.locator('.inspector-facts')).toContainText('ChatGPT Plus');
+  await expect(inspector.locator('[data-account-fact="task"]')).toBeVisible();
+  await inspector.locator('.inspector-facts-actions').getByRole('button', { name: 'Reading details', exact: true }).click();
+  const detail = page.locator('[data-detail-panel][open]');
+  await expect(detail).toHaveAttribute('aria-label', 'Reading details');
+  await expect(detail).toContainText('Plan');
+  await expect(detail).toContainText('Connection');
+  await page.keyboard.press('Escape');
+  await inspector.getByRole('button', { name: 'View usage', exact: true }).click();
+  const activity = page.locator('[data-accounts-activity]');
+  await expect(activity).toBeVisible();
+  await expect(activity.locator(`[data-activity-account="${ids[1]}"]`)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-account-inspector]')).toBeHidden();
+  await atRest(page);
+  expect((await new AxeBuilder({ page }).include('[data-accounts-activity]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
+  expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1)).toBe(true);
+  await page.getByRole('group', { name: 'Accounts view', exact: true }).getByRole('button', { name: 'Accounts', exact: true }).click();
+  await expect(activity).toHaveCount(0);
+  await expect(page.locator(`[data-profile-id="${ids[1]}"]`)).toBeVisible();
 });
 
 for (const theme of ['light', 'dark'] as const) {

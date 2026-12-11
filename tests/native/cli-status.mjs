@@ -82,9 +82,15 @@ try {
   await startSecretService(fixture);
   const logs = join(fixture.root, 'logs-home');
   await cp(join(repository, 'crates/openusage-locallogs/tests/fixtures/home/.claude'), join(logs, '.claude'), { recursive: true });
-  await cp(join(repository, 'crates/openusage-locallogs/tests/fixtures/codex'), join(logs, '.codex'), { recursive: true });
   const shifted = offset => { const d = new Date(); d.setUTCDate(d.getUTCDate() - offset); return d.toISOString().slice(0, 10); };
   const [yesterday, today] = [shifted(1), shifted(0)];
+  const codexFixture = join(repository, 'crates/openusage-locallogs/tests/fixtures/codex/sessions/2026/11/05');
+  const codexLogs = join(logs, '.codex', 'sessions', ...yesterday.split('-'));
+  await mkdir(codexLogs, { recursive: true, mode: 0o700 });
+  for (const name of await readdir(codexFixture)) {
+    const source = await readFile(join(codexFixture, name), 'utf8');
+    await writeFile(join(codexLogs, name.replace('2026-11-05', yesterday)), source.replaceAll('2026-11-05T', `${yesterday}T`), { mode: 0o600 });
+  }
   const claudeLogs = join(logs, '.claude/projects/-home-dev-alpha');
   for (const name of readdirSync(claudeLogs)) {
     const path = join(claudeLogs, name);
@@ -188,8 +194,8 @@ try {
   await waitFor(() => driver.execute('return Boolean(document.querySelector(".provider-approval-result"));'), 'synthetic source approval');
   const providerHome = join(dirname(fixture.database), 'profiles', profile.id);
   await writeFile(join(providerHome, 'synthetic-collection-config.json'), JSON.stringify({ mode: 'dashboard_success', requireLogin: true }), { mode: 0o600 });
-  await driver.navigate('overview');
-  await driver.click(`[data-overview-account="${profile.id}"] .overview-card-foot button:first-child`);
+  await driver.navigate('accounts');
+  await driver.click(`[data-row-signin="${profile.id}"]`);
   await waitFor(async () => Boolean(await call('load_profile_quota', { profileId: profile.id })), 'synthetic quota acceptance', 45000);
   const saved = await call('load_profile_quota', { profileId: profile.id });
   assert.equal(saved.sourceKind, 'test_fixture');

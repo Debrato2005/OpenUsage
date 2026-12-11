@@ -5,7 +5,7 @@ import { openActivity, openCards, openScene } from './navigation';
 
 // Synthetic renderer IPC only: one connected account with a saved quota and no saved activity, and saved local usage.
 const id = '22222222-2222-4222-8222-222222222222';
-const scenes = ['Total', 'Parts', 'Days', 'Sessions', 'Map', 'Clock', 'Week', 'Year', 'Table', 'Left', 'Accounts'];
+const scenes = ['Total', 'Parts', 'Days', 'Sessions', 'Map', 'Clock', 'Week', 'Year', 'Table', 'Left'];
 
 async function open(page: Page, theme: 'light' | 'dark' = 'light') {
   await page.addInitScript(({ id, month, theme }) => {
@@ -46,7 +46,7 @@ test('the tabs list every view, and the arrow keys, J, K and the digits change i
   await expect(tabs(page).getByRole('button')).toHaveText(scenes);
   await expect(current(page)).toHaveText('Total');
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  for (const [key, name] of [['ArrowRight', 'Parts'], ['j', 'Days'], ['ArrowLeft', 'Parts'], ['k', 'Total'], ['ArrowLeft', 'Total'], ['4', 'Sessions'], ['8', 'Year'], ['9', 'Table'], ['ArrowRight', 'Left'], ['ArrowRight', 'Accounts'], ['ArrowRight', 'Accounts'], ['1', 'Total']] as const) {
+  for (const [key, name] of [['ArrowRight', 'Parts'], ['j', 'Days'], ['ArrowLeft', 'Parts'], ['k', 'Total'], ['ArrowLeft', 'Total'], ['4', 'Sessions'], ['8', 'Year'], ['9', 'Table'], ['ArrowRight', 'Left'], ['ArrowRight', 'Left'], ['1', 'Total']] as const) {
     await page.keyboard.press(key);
     await expect(current(page), key).toHaveText(name);
   }
@@ -58,17 +58,12 @@ test('the tabs list every view, and the arrow keys, J, K and the digits change i
   await expect(page.locator('#typing')).toBeFocused();
 });
 
-test('the wheel over the stage steps one view, and a panel keeps its own scroll', async ({ page }) => {
+test('the wheel over the stage steps one view', async ({ page }) => {
   await open(page);
   const box = (await page.locator('[data-stage]').boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.wheel(0, 120);
   await expect(current(page)).toHaveText('Parts');
-  await openActivity(page);
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.wheel(0, 240);
-  await expect.poll(() => page.locator('.stage-panel').evaluate(node => node.scrollTop)).toBeGreaterThan(0);
-  await expect(current(page)).toHaveText('Accounts');
 });
 
 for (const [width, height] of [[1538, 938], [1280, 720], [1024, 768], [695, 958]] as const) test(`no view scrolls the page at ${width} by ${height}`, async ({ page }) => {
@@ -93,15 +88,16 @@ test('each number of the strip keeps its space', async ({ page }) => {
   }
 });
 
-test('Account activity shows with one account and no saved activity, and the card stats show Not available', async ({ page }) => {
+test('Account activity shows on the Accounts page with one account and no saved activity, and the facts show Not available', async ({ page }) => {
   await open(page);
   await openActivity(page);
-  const activity = page.locator('[data-overview-account-activity]');
+  const activity = page.locator('[data-accounts-activity]');
   await expect(activity).toBeVisible();
   await expect(activity.locator(`[data-overview-hero] [data-activity-account="${id}"]`)).toBeVisible();
   await openCards(page);
-  const card = page.locator(`[data-overview-account-card="${id}"]`);
-  for (const stat of ['lifetime', 'peak', 'streak', 'task']) await expect(card.locator(`[data-overview-stat="${stat}"]`)).toContainText('Not available');
+  await page.locator(`[data-account-row="${id}"]`).click();
+  const inspector = page.locator('[data-account-inspector] [data-profile-id]:not([hidden])');
+  for (const fact of ['lifetime', 'peak', 'streak', 'task']) await expect(inspector.locator(`[data-account-fact="${fact}"]`)).toContainText('Not available');
 });
 
 test('the report has no horizontal page scroll at 360 pixels', async ({ page }) => {

@@ -318,8 +318,8 @@ test('an existing account refreshes its Connected row and automatically reads af
   expect(await profileLoadCount(page)).toBe(loads + 1);
   expect(await collectionStarts(page)).toBe(1);
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).loginFixture.requests.filter(request => request.command === 'cancel_profile_login'))).toEqual([]);
-  await navigate(page, 'overview');
-  await expect(page.locator(`[data-overview-account="${profileId}"]`)).not.toContainText('Not connected');
+  await navigate(page, 'accounts');
+  await expect(page.locator(`[data-account-row="${profileId}"]`)).not.toContainText('Not connected');
   await openAccount(page, profileId);
   await expect(await openReadingDetails(page)).toContainText('ConnectionConnected');
 });

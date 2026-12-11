@@ -192,10 +192,10 @@ try {
   let initial = await cached(first); validatePair(initial, first);
   const firstRows = (await rows(first)).slice(offset), methods = firstRows.filter(row => row.kind === 'request').map(row => row.request.method);
   assert.deepEqual(methods, ['initialize', 'initialized', 'account/read', 'account/rateLimits/read', 'account/usage/read', 'account/read']); assert.equal(firstRows.filter(row => row.kind === 'start' && row.arguments[0] === 'app-server').length, 1);
-  await driver.openAccount(first.id);
-  await waitFor(async () => driver.execute('return document.querySelector("[data-overview-lifetime]")?.getAttribute("data-exact-value")==="9007199254740993";'), 'GUI Overview loads exact accepted activity');
-  await capture('collection-both-saved-light.png', '[data-overview]');
-  await driver.setAppearance('dark'); await capture('collection-both-saved-dark-360.png', '[data-overview]', 360);
+  await driver.openProfileReadings(first.id);
+  await waitFor(async () => driver.execute('return document.querySelector("[data-account-fact=lifetime]")?.getAttribute("data-exact-value")==="9007199254740993";'), 'GUI Accounts loads exact accepted activity');
+  await capture('collection-both-saved-light.png', '[data-workspace-view=accounts]');
+  await driver.setAppearance('dark'); await capture('collection-both-saved-dark-360.png', '[data-workspace-view=accounts]', 360);
   const beforeCooldown = await oracle('both capabilities committed by primary GUI action');
   for (const command of ['begin_profile_quota_read', 'begin_profile_activity_read', 'begin_profile_collection_read']) await refused(command, { profileId: first.id, approvalId }, 'provider_refresh_cooldown');
   assert.deepEqual(await oracle('cross-kind cooldown refuses without writes'), beforeCooldown);
@@ -215,7 +215,7 @@ try {
   const beforeCancel = await oracle('before native combined cancellation'); const cancelOffset = await guiStart(first, 'activity_hang'); const child = await stage(first, 'activity-pending', cancelOffset);
   for (const command of ['begin_profile_quota_read', 'begin_profile_activity_read', 'begin_profile_collection_read']) await refused(command, { profileId: first.id, approvalId }, 'provider_collection_in_progress');
   assert.deepEqual(await oracle('quota response held before activity cannot half-commit'), beforeCancel);
-  await driver.navigate('overview'); await capture('collection-pending-keeps-saved-overview.png', '[data-overview]'); await driver.openProfileReadings(first.id); await keyboardCancel(first, child, cancelOffset); await guiResult(first, /Reading refresh stopped/); await reaped(child);
+  await driver.navigate('overview'); await capture('collection-pending-keeps-saved-overview.png', '[data-workspace-view=accounts]'); await driver.openProfileReadings(first.id); await keyboardCancel(first, child, cancelOffset); await guiResult(first, /Reading refresh stopped/); await reaped(child);
   assert.deepEqual(await oracle('cancel preserves both current values and complete history'), beforeCancel);
   for (const [profile, selectedMode] of [[malformedQuota, 'quota_invalid'], [malformedActivity, 'activity_invalid']]) { const before = await oracle(`before ${selectedMode}`); await readIpc(profile, selectedMode, 'provider_protocol_failed'); assert.deepEqual(await oracle(`${selectedMode} rejects the entire collection`), before); }
   for (const profile of [bothUnsupported, freshUnsupported]) { const before = await oracle(`before both unsupported ${profile.label}`), previousView = await cached(profile); const value = await readIpc(profile, 'both_unsupported'); assert.equal(value.accepted, false); assert.equal(value.quota, null); assert.equal(value.activity, null); assert.deepEqual(await oracle('both unsupported means no transaction or new binding'), before); assert.deepEqual(await cached(profile), previousView, 'Both unsupported capabilities preserve the complete cached view, including restart-unknown freshness.'); }

@@ -1,14 +1,16 @@
-import type { KeyboardEvent, ReactNode } from 'react';
+import { Fragment, useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Button } from '../components/ui/button';
 import { Collapsible, CollapsiblePanel } from '../components/ui/collapsible';
 import { Field, FieldLabel } from '../components/ui/field';
 import { Input } from '../components/ui/input';
-import type { LocalLogsView, ProfileRecord, QuotaHistoryEntry, SavedProfileActivity, SavedProfileQuota, SavedQuotaWindow } from '../contracts';
+import { invoke, type LocalLogsView, type ProfileRecord, type QuotaHistoryEntry, type SavedProfileActivity, type SavedProfileQuota, type SavedQuotaWindow } from '../contracts';
 import { localLogToolNames, localLogToolTints, orderedTools } from '../local-tools';
 import { BigNumber } from '../overview-charts';
+import { ActivityDetails, ReadingDetails } from '../overview-glance';
 import { DetailLink } from '../detail-panel';
 import { ResetCountdown } from '../reset-countdown';
 import { Segmented } from '../viz';
+import { planNames as PLAN_NAMES } from './readings';
 import {
   AXIS_TICKS,
   RunwayTrack,
@@ -21,6 +23,7 @@ import {
 } from './runway';
 
 export type AccountSort = 'left' | 'reset' | 'name';
+export type AccountsPageView = 'accounts' | 'activity';
 
 const CONNECTION_LABELS: Record<ProfileRecord['connectionState'], string> = {
   connected: 'Connected',
@@ -66,6 +69,8 @@ export function sortAccounts(
 
 /** Top toolbar for Accounts: sort selector, refresh all, add account, and inline name creation panel. */
 export function AccountsBar({
+  pageView,
+  onPageView,
   sort,
   onSort,
   activeCount,
@@ -89,6 +94,8 @@ export function AccountsBar({
   loadError,
   onReload,
 }: {
+  pageView: AccountsPageView;
+  onPageView: (next: AccountsPageView) => void;
   sort: AccountSort;
   onSort: (next: AccountSort) => void;
   activeCount: number;
@@ -115,11 +122,17 @@ export function AccountsBar({
   return <>
     <header className="deck-bar accounts-bar" data-accounts-bar>
       <Segmented
+        label="Accounts view"
+        value={pageView}
+        options={[['accounts', 'Accounts'], ['activity', 'Activity']] as const}
+        onChange={onPageView}
+      />
+      {pageView === 'accounts' && <Segmented
         label="Sort accounts"
         value={sort}
         options={[['left', 'Most left'], ['reset', 'Next reset'], ['name', 'Name']] as const}
         onChange={onSort}
-      />
+      />}
       <span className="accounts-bar-grow" />
       <div className="accounts-bar-actions">
         <span className="muted-tag" data-accounts-capacity>{capacityText}</span>
@@ -297,32 +310,67 @@ export function AccountRow({
   </li>;
 }
 
-/** Six factual summary figures for the selected account inspector: freshness, reset, credits, lifetime, peak, streak. */
+const exactNumbers = new Intl.NumberFormat('en-US');
+export function ExactCount({ value }: { value: string | null }) {
+  if (value === null) return <bdi>Not available</bdi>;
+  // DM Sans tnum widens commas, so only the digit groups use tabular figures.
+  return <bdi>{exactNumbers.format(BigInt(value)).split(',').map((group, index) => <Fragment key={index}>{index > 0 && ','}<span className="tabular-digits">{group}</span></Fragment>)}</bdi>;
+}
+
+function taskDuration(seconds: string | null | undefined) {
+  if (seconds === null || seconds === undefined) return null;
+  const total = BigInt(seconds), hours = total / 3600n, minutes = total % 3600n / 60n;
+  return hours ? `${hours}h ${minutes}m` : minutes ? `${minutes}m ${total % 60n}s` : `${total}s`;
+}
+
+const dayCount = (days: string | null | undefined) => days === null || days === undefined ? null : `${days} ${days === '1' ? 'day' : 'days'}`;
+
+/** Factual summary figures for the selected account inspector, with the reading details and the usage view. */
 export function InspectorFacts({
+  profile,
   quota,
   activity,
   loadingQuota,
   loadingActivity,
+  onViewUsage,
 }: {
+  profile: ProfileRecord;
   quota: SavedProfileQuota | null | undefined;
   activity: SavedProfileActivity | null | undefined;
   loadingQuota: boolean;
   loadingActivity: boolean;
+  onViewUsage: () => void;
 }) {
-  const { all } = quotaLimitWindows(quota);
   const reset = nextResetUnix(quota);
   const summary = activity?.summary;
   const lifetime = summary?.lifetimeTokens ?? null;
   const peak = summary?.peakDailyTokens ?? null;
-  const streakDays = summary?.currentStreakDays ?? null;
+  const bindingId = quota?.bindingId ?? null;
+  const [plan, setPlan] = useState<string | null>(null);
+  useEffect(() => {
+    setPlan(null);
+    if (!bindingId) return;
+    let current = true;
+    invoke('load_profile_plan', { profileId: profile.id, bindingId }).then(value => {
+      if (current && value.profileId === profile.id && value.bindingId === bindingId && value.plan) setPlan(PLAN_NAMES[value.plan] ?? value.plan);
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [profile.id, bindingId]);
 
-  const exactValue = (label: string, raw: string | null) => {
-    if (raw === null) return loadingActivity ? 'Loading…' : 'Not available';
-    return <DetailLink
-      label={`${label} details`}
-      details={<dl className="detail-rows"><dt>{label}</dt><dd>{new Intl.NumberFormat('en-US').format(BigInt(raw))}</dd></dl>}
-    ><BigNumber value={BigInt(raw)} /></DetailLink>;
-  };
+  const provenance = <ActivityDetails activity={activity ?? null} />;
+  const none = loadingActivity ? 'Loading…' : 'Not available';
+  const count = (label: string, raw: string | null) => <DetailLink
+    label={`${label} details`}
+    details={<dl className="detail-rows"><dt>Exact value</dt><dd><ExactCount value={raw} /></dd>{provenance}</dl>}
+  >{raw === null ? none : <BigNumber value={BigInt(raw)} />}</DetailLink>;
+  const streak = dayCount(summary?.currentStreakDays);
+  const task = taskDuration(summary?.longestRunningTurnSec);
+  const readingDetails = <dl className="detail-rows" aria-label="Reading details">
+    <dt>Plan</dt><dd>{plan ?? 'Not available'}</dd>
+    <dt>Connection</dt><dd>{connectionLabel(profile)}</dd>
+    <dt>Reset credits</dt><dd>{quota?.availableResetCredits ?? 'Not available'}</dd>
+    {quota ? <ReadingDetails quota={quota} /> : <><dt>Observed</dt><dd>Not available</dd></>}
+  </dl>;
 
   return <section className="inspector-section" aria-label="Account summary">
     <dl className="inspector-facts">
@@ -332,25 +380,46 @@ export function InspectorFacts({
       </div>
       <div>
         <dt>Expected reset</dt>
-        <dd>{reset !== null ? <ResetCountdown detached resetsAtUnix={reset} /> : all.length > 0 ? 'Not available' : 'Not available'}</dd>
+        <dd>{reset !== null ? <ResetCountdown detached resetsAtUnix={reset} /> : 'Not available'}</dd>
       </div>
       <div>
         <dt>Reset credits</dt>
-        <dd>{quota ? (quota.availableResetCredits ?? 'Not available') : 'Not available'}</dd>
+        <dd>{quota ? quota.availableResetCredits === null || quota.availableResetCredits === undefined ? 'Not available' : <DetailLink
+          label="Reset credits details"
+          details={<dl className="detail-rows"><dt>Reset credits</dt><dd>{quota.availableResetCredits}</dd><ReadingDetails quota={quota} /></dl>}
+        >{quota.availableResetCredits}</DetailLink> : 'Not available'}</dd>
+      </div>
+      <div>
+        <dt>Plan</dt>
+        <dd>{plan ?? 'Not available'}</dd>
       </div>
       <div>
         <dt>Lifetime tokens</dt>
-        <dd>{exactValue('Lifetime tokens', lifetime)}</dd>
+        <dd data-account-fact="lifetime" data-exact-value={lifetime ?? undefined}>{count('Lifetime', lifetime)}</dd>
       </div>
       <div>
         <dt>Peak day</dt>
-        <dd>{exactValue('Peak daily tokens', peak)}</dd>
+        <dd data-account-fact="peak" data-exact-value={peak ?? undefined}>{count('Peak day', peak)}</dd>
       </div>
       <div>
         <dt>Streak</dt>
-        <dd>{streakDays !== null ? `${streakDays} ${streakDays === '1' ? 'day' : 'days'}` : 'Not available'}</dd>
+        <dd data-account-fact="streak"><DetailLink
+          label="Streak details"
+          details={<dl className="detail-rows"><dt>Current streak</dt><dd>{streak ?? 'Not available'}</dd><dt>Longest streak</dt><dd>{dayCount(summary?.longestStreakDays) ?? 'Not available'}</dd>{provenance}</dl>}
+        >{streak ?? none}</DetailLink></dd>
+      </div>
+      <div>
+        <dt>Longest task</dt>
+        <dd data-account-fact="task"><DetailLink
+          label="Longest task details"
+          details={<dl className="detail-rows"><dt>Longest task</dt><dd>{task ?? 'Not available'}</dd>{provenance}</dl>}
+        >{task ?? none}</DetailLink></dd>
       </div>
     </dl>
+    <div className="inspector-facts-actions">
+      <DetailLink label="Reading details" className="inspector-facts-link" details={readingDetails}>Reading details</DetailLink>
+      <button type="button" className="detail-link inspector-facts-link" data-account-view-usage={profile.id} onClick={onViewUsage}>View usage</button>
+    </div>
   </section>;
 }
 

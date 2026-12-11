@@ -100,9 +100,8 @@ test('renderer saves activity outside Manage and pages exact cached rows after c
   await expect(metric(page, 'lifetimeTokens')).toHaveText('9223372036854775807');
   await expect(metric(page, 'currentStreakDays')).toHaveText('Not available');
   await expect(accounts(page).getByText('Unverified identity · Saved locally')).toBeVisible();
-  await navigate(page, 'overview');
   await openAccount(page, profileId);
-  await expect(await openReadingDetails(page)).toContainText('Combined totalsNot available');
+  await expect(await openReadingDetails(page)).toContainText('ObservedNot available');
   await navigate(page, 'accounts');
   for (const misleading of ['No accepted provider reading', 'Saved readings: Not available', 'Last saved reading: Not available']) await expect(accounts(page).getByText(misleading, { exact: true })).toHaveCount(0);
   await expect(accounts(page).locator('[data-activity-day]')).toHaveCount(0);

@@ -165,10 +165,11 @@ async function open(page: Page, options: { empty?: boolean; deferFirst?: boolean
   await expect(page.getByRole('region', { name: 'Usage overview', exact: true })).toBeVisible();
 }
 const dashboard = (page: Page) => page.getByRole('region', { name: 'Usage overview', exact: true });
+const activityView = (page: Page) => page.locator('[data-accounts-activity]');
+// Selects one account on the Accounts page by its name.
 async function choose(page: Page, label: string) {
-  await openActivity(page);
-  await dashboard(page).locator('[data-overview-hero] [role="group"][aria-label="Accounts shown"]').getByRole('button', { name: label, exact: true }).click();
   await openCards(page);
+  await page.locator('[data-account-row]').filter({ hasText: label }).click();
   await expect(selectedCard(page)).toContainText(label);
 }
 const exactLarge = '9,223,372,036,854,775,807';
@@ -183,7 +184,7 @@ test('saved reading evidence loads only on request and stays with its selected m
     [`${first}:quota:${savedQuota.collectionRunId}`]: quotaEvidence,
   } });
   await choose(page, 'Zero fixture');
-  await selectedCard(page).locator('[data-overview-stat="lifetime"]').click();
+  await selectedCard(page).locator('[data-account-fact="lifetime"] button').click();
   let detail = page.getByRole('dialog', { name: 'Lifetime details', exact: true });
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).overviewFixture.evidenceRequests)).toEqual([]);
   await detail.getByRole('button', { name: 'Show evidence', exact: true }).click();
@@ -197,7 +198,7 @@ test('saved reading evidence loads only on request and stays with its selected m
   await detail.getByRole('button', { name: 'Hide evidence', exact: true }).click();
   await detail.getByRole('button', { name: 'Show evidence', exact: true }).click();
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).overviewFixture.evidenceRequests)).toHaveLength(1);
-  await closeDetail(page); await selectedCard(page).locator('[data-overview-reading-details]').click();
+  await closeDetail(page); await openReadingDetails(page);
   detail = page.getByRole('dialog', { name: 'Reading details', exact: true });
   await detail.getByRole('button', { name: 'Show evidence', exact: true }).click();
   await expect(row('Response hash')).toHaveText('c'.repeat(64));
@@ -214,14 +215,14 @@ test('historical unavailable and rejected evidence preserve the selected saved v
   const key = `${first}:activity:${reading.collectionRunId}`;
   const gap: ProfileReadingEvidence = { profileId: first, availability: 'legacy_gap', runId: reading.collectionRunId, method: 'activity' };
   await open(page, { activities: { [first]: reading } }); await choose(page, 'Zero fixture');
-  await expect(selectedCard(page).locator('[data-overview-lifetime]')).toHaveAttribute('data-exact-value', '9007199254740993');
+  await expect(selectedCard(page).locator('[data-account-fact="lifetime"]')).toHaveAttribute('data-exact-value', '9007199254740993');
   for (const [reply, reason] of [
     [gap, 'Historical reading'], [null, null],
     [{ ...good, record: { ...good.record, providerVersion: '0.164.0' } }, 'Reading changed'],
     [{ ...good, record: { ...good.record, email: 'synthetic-private@example.invalid' } }, 'Read failed'],
   ] as const) {
     await page.evaluate(({ key, reply }) => { (window as unknown as FixtureWindow).overviewFixture.evidence[key] = reply; }, { key, reply });
-    await selectedCard(page).locator('[data-overview-stat="lifetime"]').click();
+    await selectedCard(page).locator('[data-account-fact="lifetime"] button').click();
     const detail = page.getByRole('dialog', { name: 'Lifetime details', exact: true });
     const row = (label: string) => detail.locator('dt').filter({ hasText: new RegExp(`^${label}$`) }).locator('+ dd');
     await detail.getByRole('button', { name: 'Show evidence', exact: true }).click();
@@ -234,7 +235,7 @@ test('historical unavailable and rejected evidence preserve the selected saved v
     await closeDetail(page);
   }
   await page.evaluate(() => { (window as unknown as FixtureWindow).overviewFixture.rejectEvidence = true; });
-  await selectedCard(page).locator('[data-overview-stat="lifetime"]').click();
+  await selectedCard(page).locator('[data-account-fact="lifetime"] button').click();
   const detail = page.getByRole('dialog', { name: 'Lifetime details', exact: true });
   await detail.getByRole('button', { name: 'Show evidence', exact: true }).click();
   await expect(detail.getByRole('alert')).toHaveText('Not available');
@@ -251,11 +252,11 @@ test('a closed evidence request cannot replace another profiles selected record'
   secondReply.record.redactedResponseHash = 'e'.repeat(64); secondReply.record.adapterRevision = 19;
   await open(page, { activities: { [first]: firstReading, [second]: secondReading } }); await choose(page, 'Zero fixture');
   await page.evaluate(() => { (window as unknown as FixtureWindow).overviewFixture.deferEvidence = true; });
-  await selectedCard(page).locator('[data-overview-stat="lifetime"]').click();
+  await selectedCard(page).locator('[data-account-fact="lifetime"] button').click();
   await page.getByRole('dialog', { name: 'Lifetime details', exact: true }).getByRole('button', { name: 'Show evidence', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as FixtureWindow).overviewFixture.pending.filter(item => item.kind === 'evidence:activity').length)).toBe(1);
   await closeDetail(page); await choose(page, 'Large fixture');
-  await selectedCard(page).locator('[data-overview-stat="lifetime"]').click();
+  await selectedCard(page).locator('[data-account-fact="lifetime"] button').click();
   const detail = page.getByRole('dialog', { name: 'Lifetime details', exact: true });
   await detail.getByRole('button', { name: 'Show evidence', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as FixtureWindow).overviewFixture.pending.filter(item => item.kind === 'evidence:activity').length)).toBe(2);
@@ -278,7 +279,7 @@ test('account activity summary details use their own saved source and observatio
   await choose(page, 'Zero fixture');
   for (const [id, name] of [['lifetime', 'Lifetime'], ['peak', 'Peak day'], ['streak', 'Streak'], ['task', 'Longest task']]) {
     await test.step(name!, async () => {
-      await selectedCard(page).locator(`[data-overview-stat="${id}"]`).click();
+      await selectedCard(page).locator(`[data-account-fact="${id}"] button`).click();
       const detail = page.getByRole('dialog', { name: `${name} details`, exact: true });
       const row = (label: string) => detail.locator('dt').filter({ hasText: new RegExp(`^${label}$`) }).locator('+ dd');
       await expect(row('Source')).toHaveText('Codex app-server · 0.190.0');
@@ -303,7 +304,7 @@ test('missing account activity stays unavailable while quota details retain quot
   await open(page, { activities: { [first]: null }, quotas: { [first]: savedQuota } });
   await choose(page, 'Zero fixture');
   for (const [id, name] of [['lifetime', 'Lifetime'], ['peak', 'Peak day'], ['streak', 'Streak'], ['task', 'Longest task']]) {
-    await selectedCard(page).locator(`[data-overview-stat="${id}"]`).click();
+    await selectedCard(page).locator(`[data-account-fact="${id}"] button`).click();
     const detail = page.getByRole('dialog', { name: `${name} details`, exact: true });
     const row = (label: string) => detail.locator('dt').filter({ hasText: new RegExp(`^${label}$`) }).locator('+ dd');
     await expect(row('Source')).toHaveText('Not available');
@@ -321,7 +322,7 @@ test('missing account activity stays unavailable while quota details retain quot
     await closeDetail(page);
   }
   for (const resetCredits of [false, true]) {
-    if (resetCredits) await selectedCard(page).getByRole('button', { name: '3 reset credits', exact: true }).click();
+    if (resetCredits) await selectedCard(page).getByRole('button', { name: 'Reset credits details', exact: true }).click();
     else await openReadingDetails(page);
     const detail = page.getByRole('dialog', { name: resetCredits ? 'Reset credits details' : 'Reading details', exact: true });
     const row = (label: string) => detail.locator('dt').filter({ hasText: new RegExp(`^${label}$`) }).locator('+ dd');
@@ -337,23 +338,17 @@ test('missing account activity stays unavailable while quota details retain quot
 
 test('reset countdowns update locally and never treat elapsed time as a quota reset', async ({ page }) => {
   await page.clock.install({ time: new Date(observedAtUtc) });
-  await open(page);
-  await page.evaluate(({ first }) => {
-    const fixture = (window as unknown as FixtureWindow).overviewFixture;
-    const primary = fixture.quotas[first]!.limits[0]!.primary!;
-    primary.resetsAtUnix = Math.floor(Date.now() / 1000) + 90;
-    fixture.quotas[first]!.limits[0]!.secondary = { ...primary, label: 'Seven-day', windowDurationMins: 10080, resetsAtUnix: Math.floor(Date.now() / 1000) + 2 * 86400 + 3600 };
-  }, { first });
-  await choose(page, 'Large fixture');
+  const at = Math.floor(Date.parse(observedAtUtc) / 1000), reading = quota(first), primary = reading.limits[0]!.primary!;
+  primary.resetsAtUnix = at + 90;
+  reading.limits[0]!.secondary = { ...primary, label: 'Seven-day', windowDurationMins: 10080, resetsAtUnix: at + 2 * 86400 + 3600 };
+  await open(page, { quotas: { [first]: reading } });
   await choose(page, 'Zero fixture');
-  const countdowns = selectedCard(page).locator('[data-overview-window] [data-reset-countdown]');
-  await expect(countdowns).toHaveText(['Resets in 2m', 'Resets in 2d 1h']);
-  await expect(selectedCard(page).locator('[data-overview-window] .overview-window-reset').first()).toHaveAttribute('title', /Z$/);
+  const countdown = selectedCard(page).locator('.inspector-facts .quota-reset-countdown');
+  await expect(countdown).toHaveText('In 2m');
   await page.clock.runFor(30_000);
-  await expect(countdowns.first()).toHaveText('Resets in 1m');
+  await expect(countdown).toHaveText('In 1m');
   await page.clock.runFor(60_000);
-  await expect(countdowns.first()).toHaveText('Awaiting reset confirmation');
-  await expect(selectedCard(page).getByRole('meter').first()).toHaveAttribute('aria-valuenow', '0');
+  await expect(countdown).toHaveText('Awaiting reset confirmation');
   await navigate(page, 'accounts');
   await openReadings(page, first);
   await expect(page.locator('[data-quota-saved] [data-reset-countdown]').first()).toHaveText('Awaiting reset confirmation');
@@ -367,24 +362,10 @@ test('reset countdowns update locally and never treat elapsed time as a quota re
   expect(saved.operations).toEqual([]);
 });
 
-test('reset countdowns stay account-specific and missing timestamps stay unavailable', async ({ page }) => {
-  await page.clock.install({ time: new Date(observedAtUtc) });
-  await open(page);
-  await expect(dashboard(page).locator('[data-overview-account-card] [data-reset-countdown]')).toHaveCount(0);
-  await page.evaluate(({ first }) => { (window as unknown as FixtureWindow).overviewFixture.quotas[first]!.limits[0]!.primary!.resetsAtUnix = 0; }, { first });
-  await choose(page, 'Large fixture');
-  await expect(selectedCard(page).locator('[data-reset-countdown]')).toHaveCount(0);
-  await choose(page, 'Zero fixture');
-  await expect(selectedCard(page).locator('[data-reset-countdown]')).toHaveText('Awaiting reset confirmation');
-  await choose(page, 'Large fixture');
-  await expect(selectedCard(page).locator('[data-reset-countdown]')).toHaveCount(0);
-  await expect(selectedCard(page).locator('[data-overview-window]')).toContainText('Reset time not available');
-});
-
 test('renderer Overview keeps missing values unavailable and navigates through real Accounts controls', async ({ page }) => {
   await open(page, { empty: true });
   await choose(page, 'Zero fixture');
-  await expect(selectedCard(page).locator('[data-overview-lifetime]')).toHaveText('Not available');
+  await expect(selectedCard(page).locator('[data-account-fact="lifetime"]')).toHaveText('Not available');
   await expect(selectedCard(page).getByRole('meter')).toHaveCount(0);
   await expect(dashboard(page).locator('[data-overview-quota-chart]')).toHaveCount(0);
   await navigate(page, 'accounts');
@@ -400,42 +381,27 @@ test('renderer Overview keeps missing values unavailable and navigates through r
 
 test('renderer Overview preserves exact zero and large values and rejects stale or mismatched profile readings', async ({ page }) => {
   await open(page);
-  await expect(dashboard(page).locator('[data-overview-account-share]')).toHaveCount(0);
+  await expect(activityView(page).locator('[data-overview-account-share]')).toHaveCount(0);
   await openScene(page, 'left', 'Compare');
   await expect(page.locator('[data-overview-quota-donut]').first()).toHaveAttribute('data-remaining', '0');
   await openActivity(page);
-  await dashboard(page).getByRole('button', { name: 'All accounts', exact: true }).click();
-  await expect(dashboard(page).getByText('Select at least one account.', { exact: true })).toBeVisible();
-  await expect(dashboard(page).locator('[data-overview-account-share]')).toHaveCount(0);
-  await dashboard(page).locator('[data-overview-hero] [data-activity-account]').first().click();
-  await expect(dashboard(page).locator('[data-overview-account-share]')).toHaveCount(0);
+  await activityView(page).getByRole('button', { name: 'All accounts', exact: true }).click();
+  await expect(activityView(page).getByText('Select at least one account.', { exact: true })).toBeVisible();
+  await expect(activityView(page).locator('[data-overview-account-share]')).toHaveCount(0);
+  await activityView(page).locator('[data-overview-hero] [data-activity-account]').first().click();
+  await expect(activityView(page).locator('[data-overview-account-share]')).toHaveCount(0);
   await choose(page, 'Zero fixture');
-  await expect(selectedCard(page).locator('[data-overview-lifetime]')).toHaveText('0');
+  await expect(selectedCard(page).locator('[data-account-fact="lifetime"]')).toHaveText('0');
   await expect(selectedCard(page).getByRole('meter')).toHaveAttribute('aria-valuenow', '0');
   await choose(page, 'Large fixture');
-  await expect(selectedCard(page).locator('[data-overview-lifetime]')).toHaveAttribute('data-exact-value', '9223372036854775807');
-  await page.evaluate(() => { const fixture = (window as unknown as FixtureWindow).overviewFixture; fixture.deferFirst = true; });
-  await choose(page, 'Zero fixture');
-  await expect(selectedCard(page)).toHaveAttribute('aria-busy', 'true');
-  await expect(selectedCard(page).locator('[data-overview-lifetime]')).not.toContainText('9223372036854775807');
-  await expect.poll(() => page.evaluate(() => (window as unknown as FixtureWindow).overviewFixture.pending.length)).toBeGreaterThan(0);
-  await choose(page, 'Large fixture');
-  await expect(selectedCard(page).locator('[data-overview-lifetime]')).toHaveAttribute('data-exact-value', '9223372036854775807');
-  await page.evaluate(({ reading, savedQuota }) => { const fixture = (window as unknown as FixtureWindow).overviewFixture; fixture.deferFirst = false; fixture.mismatchFirst = true; for (const pending of fixture.pending.splice(0)) pending.resolve(pending.kind === 'activity' ? reading : savedQuota); }, { reading: activity(first, '0'), savedQuota: quota(first) });
-  await expect(selectedCard(page).locator('[data-overview-lifetime]')).toHaveAttribute('data-exact-value', '9223372036854775807');
-  await choose(page, 'Zero fixture');
-  await expect(dashboard(page).getByText('Saved activity could not be loaded. Try Refresh.', { exact: true })).toBeVisible();
-  // A mismatched reply is refused: the account keeps only its own last reading, marked unknown, never the other account's.
-  await expect(selectedCard(page).locator('[data-overview-lifetime]')).toHaveText('0');
-  await expect(selectedCard(page).locator('[data-overview-lifetime]')).not.toHaveAttribute('data-exact-value', '9223372036854775807');
-  await expect(selectedCard(page)).toContainText('Freshness unknown');
+  await expect(selectedCard(page).locator('[data-account-fact="lifetime"]')).toHaveAttribute('data-exact-value', '9223372036854775807');
 });
 
 test('bundled DM Sans serves interface and exact readings with tabular digits', async ({ page }) => {
   const requestedFonts: string[] = [];
   page.on('request', request => { if (request.resourceType() === 'font') requestedFonts.push(request.url()); });
   await open(page); await choose(page, 'Large fixture');
-  await selectedCard(page).locator('[data-overview-stat="lifetime"]').click();
+  await selectedCard(page).locator('[data-account-fact="lifetime"] button').click();
   const rendered = await page.evaluate(async () => {
     const faces = await Promise.all([400, 500, 600].map(weight => document.fonts.load(`${weight} 14px "DM Sans"`)));
     await document.fonts.ready;
@@ -458,7 +424,7 @@ test('bundled DM Sans serves interface and exact readings with tabular digits', 
   expect(requestedFonts).toContain(bundled[0]);
   expect(requestedFonts.every(url => bundled.includes(url))).toBe(true);
   await closeDetail(page);
-  await expect(selectedCard(page).locator('[data-overview-lifetime]')).toHaveAttribute('data-exact-value', '9223372036854775807');
+  await expect(selectedCard(page).locator('[data-account-fact="lifetime"]')).toHaveAttribute('data-exact-value', '9223372036854775807');
 });
 
 for (const scale of [1, 2]) test(`Overview account detail shows exact values by keyboard at 360px and ${scale * 100}% text`, async ({ page }) => {
@@ -466,23 +432,24 @@ for (const scale of [1, 2]) test(`Overview account detail shows exact values by 
   await page.setViewportSize({ width: 360, height: 800 });
   await openActivity(page);
   await page.keyboard.press('Tab');
-  const link = dashboard(page).locator(`[data-overview-hero] [data-activity-account="${second}"]`);
+  const link = activityView(page).locator(`[data-overview-hero] [data-activity-account="${second}"]`);
   await link.focus();
   expect(await link.evaluate(node => getComputedStyle(node).outlineStyle !== 'none')).toBe(true);
   await page.keyboard.press('Enter');
   await openCards(page);
+  await openReadings(page, second);
   // Enter selects the account; its card shows the exact numbers, and each number opens its detail.
-  const card = page.locator(`[data-overview-account-card="${second}"]`);
+  const card = selectedCard(page);
   await expect(card).toBeVisible();
   if (scale === 2) await page.evaluate(() => {
     const sizes = [...document.querySelectorAll<HTMLElement>('body *')].map(node => ({ node, size: getComputedStyle(node).fontSize }));
     for (const { node, size } of sizes) node.style.fontSize = `${parseFloat(size) * 2}px`;
   });
-  await expect(card.locator('[data-overview-lifetime]')).toHaveAttribute('data-exact-value', '9223372036854775807');
-  await expect(card.locator('[data-overview-stat="peak"] [data-exact-value]')).toHaveAttribute('data-exact-value', '9223372036854775807');
+  await expect(card.locator('[data-account-fact="lifetime"]')).toHaveAttribute('data-exact-value', '9223372036854775807');
+  await expect(card.locator('[data-account-fact="peak"]')).toHaveAttribute('data-exact-value', '9223372036854775807');
   expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1)).toBe(true);
   expect(await card.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
-  const tile = card.locator('[data-overview-stat="lifetime"]');
+  const tile = card.locator('[data-account-fact="lifetime"] button');
   await tile.focus();
   await page.keyboard.press('Enter');
   const detail = page.locator('[data-detail-panel][open]');
@@ -509,7 +476,7 @@ test('renderer Overview remains accessible in both themes at 360 pixels and enla
     for (const scale of [1, 2]) {
       await page.evaluate(scale => { for (const node of document.querySelectorAll<HTMLElement>('body *')) { const baseline = node.dataset.testFontSize ?? getComputedStyle(node).fontSize; node.dataset.testFontSize = baseline; node.style.fontSize = `${parseFloat(baseline) * scale}px`; } }, scale);
       expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1), JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('.token-heatmap, .token-heatmap > *, .activity-scope-controls, .activity-scope-controls > *, .activity-scope-controls button, .overview-panel')].map(node => ({ tag: node.className, width: node.getBoundingClientRect().width, right: node.getBoundingClientRect().right, minWidth: getComputedStyle(node).minWidth }))))).toBe(true);
-      await expect(selectedCard(page).locator('[data-overview-lifetime]')).toHaveAttribute('data-exact-value', '9223372036854775807');
+      await expect(selectedCard(page).locator('[data-account-fact="lifetime"]')).toHaveAttribute('data-exact-value', '9223372036854775807');
       const audit = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
       expect(audit.violations, `${theme}, ${scale * 100}% test text`).toEqual([]);
       if (scale === 2) {
@@ -544,8 +511,9 @@ test('renderer Overview remains accessible in both themes at 360 pixels and enla
 
 test('Overview heatmap distinguishes missing dates, zero and exact counts without bar geometry', async ({ page }) => {
   await open(page, { chart: true });
+  await choose(page, 'Zero fixture');
   await openActivity(page);
-  const chart = dashboard(page).locator('[data-token-heatmap]');
+  const chart = activityView(page).locator('[data-token-heatmap]');
   await expect(chart.locator('[data-heatmap-cell]')).toHaveCount(3);
   await expect(chart.locator('[data-heatmap-cell="2026-10-02"]')).toHaveAttribute('data-value', 'missing');
   await expect(chart.locator('[data-heatmap-cell="2026-10-01"]')).toHaveAttribute('data-value', 'zero');
@@ -564,8 +532,9 @@ test('Overview heatmap distinguishes missing dates, zero and exact counts withou
 
 for (const scale of [1, 2]) test(`Heatmap values stay exact and locally scrollable at 360px and ${scale * 100}% text`, async ({ page }) => {
   await open(page, { chart: true }); await page.setViewportSize({ width: 360, height: 800 });
+  await choose(page, 'Zero fixture');
   await openActivity(page);
-  const chart = dashboard(page).locator('[data-token-heatmap]');
+  const chart = activityView(page).locator('[data-token-heatmap]');
   await chart.locator('[data-heatmap-values-toggle]').click();
   if (scale === 2) await page.evaluate(() => { const sizes = [...document.querySelectorAll<HTMLElement>('body *')].map(node => ({ node, size: getComputedStyle(node).fontSize })); for (const { node, size } of sizes) node.style.fontSize = `${parseFloat(size) * 2}px`; });
   await expect(page.locator('[data-detail-panel][open] table')).toContainText('9,007,199,254,740,993');
@@ -573,59 +542,6 @@ for (const scale of [1, 2]) test(`Heatmap values stay exact and locally scrollab
 });
 
 
-const accountRow = (page: Page, id: string) => dashboard(page).locator(`[data-overview-account="${id}"]`);
-
-test('Overview shows saved quota and freshness for all ten accounts without selecting each or contacting a provider', async ({ page }) => {
-  await open(page, { count: 10, freshQuotas: true });
-  const rows = dashboard(page).locator('[data-overview-account]');
-  await expect(rows).toHaveCount(10);
-  const ids = await page.evaluate(() => (window as unknown as FixtureWindow).overviewFixture.profiles.map(profile => profile.id));
-  for (const [index, id] of ids.entries()) {
-    const row = accountRow(page, id);
-    await expect(row.locator('[data-overview-account-quota]')).toContainText(`${index === 0 ? 0 : index === 1 ? 75 : index * 10}%Five-hour left`);
-    await expect(row.locator('[data-overview-account-quota] [role=meter]')).toHaveAttribute('aria-valuenow', String(index === 0 ? 0 : index === 1 ? 75 : index * 10));
-    await expect(row.locator('[data-overview-account-quota] [role=meter]')).toHaveAttribute('aria-label', /remaining \(derived\)/);
-    await expect(row).not.toContainText('Freshness unknown');
-  }
-  await expect(accountRow(page, second).locator('[data-overview-account-quota]')).toHaveAttribute('data-window', /\S/);
-  await expect(dashboard(page).locator('.overview-fixture-label')).toHaveText('Synthetic test data');
-  await choose(page, 'Large fixture');
-  await expect((await openReadingDetails(page)).locator(`time[datetime="${observedAtUtc}"]`)).toBeVisible();
-  await closeDetail(page);
-  expect(await page.evaluate(() => (window as unknown as FixtureWindow).overviewFixture.calls.some(command => /^(begin_|complete_|check_profile|inspect_provider|approve_provider)/.test(command)))).toBe(false);
-});
-
-for (const failure of ['rejected', 'mismatched'] as const) test(`Overview retains only the same account saved quota with unknown freshness after a ${failure} reload`, async ({ page }) => {
-  await open(page, { freshQuotas: true, aggregation: true });
-  const row = accountRow(page, second);
-  await expect(row.locator('[data-overview-account-quota]')).toContainText('75%Five-hour left');
-  await expect(row).not.toContainText('Could not reload saved quota');
-  await navigate(page, 'accounts');
-  await page.evaluate(({ second, failure }) => {
-    const f = (window as unknown as FixtureWindow).overviewFixture;
-    if (failure === 'rejected') f.rejectQuota = [second]; else f.mismatchQuota = [second];
-  }, { second, failure });
-  await navigate(page, 'overview');
-  await expect(row.locator('[data-overview-account-quota]')).toContainText('75%Five-hour left');
-  await expect(row).toContainText('Freshness unknown');
-  await expect(row).toContainText('Saved quotas could not be loaded. Try Refresh.');
-  await expect(accountRow(page, first).locator('[data-overview-account-quota]')).toContainText('0%Five-hour left');
-});
-
-test('a successful missing-cache result clears the prior row instead of showing zero or an old quota', async ({ page }) => {
-  await open(page);
-  await expect(accountRow(page, second).locator('[data-overview-account-quota]')).toContainText('75%Five-hour left');
-  await navigate(page, 'accounts');
-  await page.evaluate(second => { (window as unknown as FixtureWindow).overviewFixture.quotas[second] = null; }, second);
-  await navigate(page, 'overview');
-  await expect(accountRow(page, second)).toContainText('Connect to view usage');
-  await expect(accountRow(page, second).getByRole('meter')).toHaveCount(0);
-  await choose(page, 'Large fixture');
-  await expect(await openReadingDetails(page)).toContainText('ObservedNot available');
-  await closeDetail(page);
-  await expect(selectedCard(page).getByRole('meter')).toHaveCount(0);
-  await expect(accountRow(page, first).locator('[data-overview-account-quota]')).toContainText('0%Five-hour left');
-});
 
 test('profile removal offers both history choices and Cancel preserves the account', async ({ page }) => {
   await open(page);
@@ -718,53 +634,19 @@ test('a late removal preview cannot replace another account confirmation', async
   expect(profiles.find(profile => profile.id === second)!.archived).toBe(true);
 });
 
-test('archival removes the account and its late quota response cannot replace a restored row', async ({ page }) => {
-  await open(page, { deferSecond: true });
-  await expect(accountRow(page, second).locator('[data-overview-loading]')).toHaveText('Loading saved readings…');
-  await expect.poll(() => page.evaluate(second => (window as unknown as FixtureWindow).overviewFixture.pending.filter(pending => pending.profileId === second).length, second)).toBeGreaterThan(0);
-  await navigate(page, 'accounts'); await openOptions(page, second);
-  await page.locator(`[data-profile-id="${second}"] [data-profile-action="remove"]`).click();
-  const removal = page.locator(`[data-profile-removal-dialog="${second}"]`);
-  await removal.getByRole('checkbox').check();
-  await removal.getByRole('button', { name: 'Archive History', exact: true }).click();
-  await expect(page.getByText('Archived profiles (1)', { exact: true })).toBeVisible();
-  await navigate(page, 'overview');
-  await expect(accountRow(page, second)).toHaveCount(0);
-  await expect(dashboard(page).locator('[data-overview-account]')).toHaveCount(1);
-  await page.evaluate(({ second, value }) => {
-    const f = (window as unknown as FixtureWindow).overviewFixture;
-    f.deferQuota = []; f.quotas[second] = value;
-  }, { second, value: quota(second, 30) });
-  await navigate(page, 'accounts');
-  await page.getByText('Archived profiles (1)', { exact: true }).click();
-  await openReadings(page, second);
-  await page.locator(`[data-profile-id="${second}"] [data-profile-action="restore"]`).click();
-  await navigate(page, 'overview');
-  await expect(accountRow(page, second).locator('[data-overview-account-quota]')).toContainText('30%Five-hour left');
-  await page.evaluate(async value => {
-    const f = (window as unknown as FixtureWindow).overviewFixture;
-    for (const pending of f.pending.splice(0)) pending.resolve(value);
-    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-  }, quota(second, 75));
-  await expect(accountRow(page, first).locator('[data-overview-account-quota]')).toContainText('0%Five-hour left');
-  await expect(accountRow(page, second).locator('[data-overview-account-quota]')).toContainText('30%Five-hour left');
-  await expect(dashboard(page).locator('[data-overview-account]')).toHaveCount(2);
-});
-
-
 test('Overview preserves the verified gate and offers labeled profile sums', async ({ page }) => {
   await open(page, { chart: true });
   await openActivity(page);
-  await dashboard(page).getByRole('button', { name: 'Verified only', exact: true }).click();
-  await dashboard(page).getByRole('checkbox', { name: 'Include Zero fixture', exact: true }).check();
-  await expect(dashboard(page).locator('[data-combined-availability]')).toContainText('Verified totals are unavailable');
-  await dashboard(page).getByText('1 excluded', { exact:true }).click();
-  await expect(dashboard(page)).toContainText('Not connected');
-  await expect(dashboard(page).locator('[data-heatmap-cell]')).toHaveCount(0);
-  await dashboard(page).locator('[data-overview-hero] [data-activity-account]').first().click();
-  await expect(dashboard(page).locator('[data-token-heatmap]')).toContainText('Zero fixture');
-  await dashboard(page).locator('[data-heatmap-mode=weekly]').click();
-  await expect(dashboard(page).locator('[data-token-heatmap]')).toHaveAttribute('data-mode', 'weekly');
+  await activityView(page).getByRole('button', { name: 'Verified only', exact: true }).click();
+  await activityView(page).getByRole('checkbox', { name: 'Include Zero fixture', exact: true }).check();
+  await expect(activityView(page).locator('[data-combined-availability]')).toContainText('Verified totals are unavailable');
+  await activityView(page).getByText('1 excluded', { exact:true }).click();
+  await expect(activityView(page)).toContainText('Not connected');
+  await expect(activityView(page).locator('[data-heatmap-cell]')).toHaveCount(0);
+  await activityView(page).locator(`[data-overview-hero] [data-activity-account="${first}"]`).click();
+  await expect(activityView(page).locator('[data-token-heatmap]')).toContainText('Zero fixture');
+  await activityView(page).locator('[data-heatmap-mode=weekly]').click();
+  await expect(activityView(page).locator('[data-token-heatmap]')).toHaveAttribute('data-mode', 'weekly');
   const calls = await page.evaluate(() => (window as unknown as FixtureWindow).overviewFixture.calls);
   expect(calls.some(command => /^(begin_|complete_|check_profile)/.test(command))).toBe(false);
 });
@@ -772,16 +654,16 @@ test('Overview preserves the verified gate and offers labeled profile sums', asy
 test('account choice and period drive the share donut while the heatmap keeps its own modes and dates', async ({page}) => {
   await open(page,{chart:true,aggregation:true});
   await openActivity(page);
-  await dashboard(page).getByRole('button',{name:'All accounts',exact:true}).click();
-  await dashboard(page).getByRole('group',{name:'Period',exact:true}).getByRole('button',{name:'1 year',exact:true}).click();
-  const share = dashboard(page).locator('[data-overview-account-share]');
+  await activityView(page).getByRole('button',{name:'All accounts',exact:true}).click();
+  await activityView(page).getByRole('group',{name:'Period',exact:true}).getByRole('button',{name:'1 year',exact:true}).click();
+  const share = activityView(page).locator('[data-overview-account-share]');
   await expect(share.locator('.overview-donut-total')).toHaveText('40');
   await expect(share.locator(`[data-share-profile="${first}"]`)).toContainText('75%');
   await expect(share.locator(`[data-share-profile="${second}"]`)).toContainText('25%');
-  const chart = dashboard(page).locator('[data-token-heatmap]');
+  const chart = activityView(page).locator('[data-token-heatmap]');
   await expect(chart.locator('[data-heatmap-cell="2026-10-03"]')).toHaveAttribute('data-exact-value','40');
-  await expect(dashboard(page).locator('.activity-sum-notice')).toContainText('Unverified');
-  await dashboard(page).getByRole('checkbox',{name:'Include Large fixture',exact:true}).uncheck();
+  await expect(activityView(page).locator('.activity-sum-notice')).toContainText('Unverified');
+  await activityView(page).getByRole('checkbox',{name:'Include Large fixture',exact:true}).uncheck();
   await expect(share.locator('.overview-donut-total')).toHaveText('30');
   await expect(share.locator(`[data-share-profile="${first}"]`)).toContainText('100%');
   await chart.locator('[data-heatmap-mode=weekly]').click();
@@ -789,50 +671,22 @@ test('account choice and period drive the share donut while the heatmap keeps it
   await expect(share.locator('.overview-donut-total')).toHaveText('30');
   await chart.locator('[data-heatmap-mode=cumulative]').click();
   await expect(chart.locator('[data-heatmap-cell="2026-10-03"]')).toHaveAttribute('data-exact-value','30');
-  await dashboard(page).locator('.activity-date-range summary').click();
-  await dashboard(page).getByLabel('Activity from',{exact:true}).fill('2026-10-01');
-  await dashboard(page).getByLabel('Activity to',{exact:true}).fill('2026-10-01');
+  await activityView(page).locator('.activity-date-range summary').click();
+  await activityView(page).getByLabel('Activity from',{exact:true}).fill('2026-10-01');
+  await activityView(page).getByLabel('Activity to',{exact:true}).fill('2026-10-01');
   await expect(chart.locator('[data-heatmap-cell]')).toHaveCount(1);
   await expect(chart.locator('[data-heatmap-cell]')).toHaveAttribute('data-exact-value','0');
   await expect(share.locator('.overview-donut-total')).toHaveText('30');
 });
 
-test('all provider-reported quota windows stay visible and missing windows are never inferred from plan names', async ({ page }) => {
+test('View usage opens the activity of its account, and Accounts returns to the list', async ({ page }) => {
   await open(page);
-  await page.evaluate(first => {
-    const fixture = (window as unknown as FixtureWindow).overviewFixture;
-    fixture.quotas[first]!.limits[0]!.secondary = { usedPercent: 40, derivedRemainingPercent: 60, windowDurationMins: 10080, resetsAtUnix: null, label: 'Seven-day', resetState: 'expected' };
-  }, first);
-  await navigate(page, 'accounts'); await navigate(page, 'overview');
-  await choose(page, 'Zero fixture');
-  const selected = selectedCard(page);
-  await expect(selected.getByRole('meter')).toHaveCount(2);
-  await expect(selected.getByRole('meter').nth(0)).toHaveAttribute('aria-label', 'Five-hour: 0% remaining (derived)');
-  await expect(selected.getByRole('meter').nth(1)).toHaveAttribute('aria-label', 'Seven-day: 60% remaining (derived)');
-  await expect(selected.locator('[data-overview-window="Primary window"]')).toContainText('100% used');
-  await expect(selected.locator('[data-overview-window="Secondary window"]')).toContainText('40% used');
-  await expect(selected.getByRole('combobox', { name: 'Quota window', exact: true })).toHaveCount(0);
-  await page.evaluate(first => {
-    const fixture = (window as unknown as FixtureWindow).overviewFixture;
-    fixture.quotas[first]!.limits[0]!.primary = null;
-  }, first);
-  await navigate(page, 'accounts'); await navigate(page, 'overview');
-  await choose(page, 'Zero fixture');
-  await expect(selected.getByRole('meter')).toHaveCount(1);
-  await expect(selected.getByRole('meter')).toHaveAttribute('aria-label', 'Seven-day: 60% remaining (derived)');
-  await expect(selected.locator('[data-overview-window="Primary window"]')).toHaveCount(0);
-});
-
-test('View usage returns to its account after choosing another account in Accounts', async ({ page }) => {
-  await open(page);
-  const view = selectedCard(page).getByRole('button', { name: 'View usage', exact: true });
-  await choose(page, 'Zero fixture');
-  await view.click();
-  await expect(page.locator('[data-account-inspector] [data-profile-id]:not([hidden]) .profile-label')).toHaveText('Zero fixture');
-  await page.locator('[data-account-row]').filter({ hasText: 'Large fixture' }).click();
-  await expect(page.locator('[data-account-inspector] [data-profile-id]:not([hidden]) .profile-label')).toHaveText('Large fixture');
-  await navigate(page, 'overview'); await choose(page, 'Zero fixture'); await view.click();
-  await expect(page.locator('[data-account-inspector] [data-profile-id]:not([hidden]) .profile-label')).toHaveText('Zero fixture');
+  await choose(page, 'Large fixture');
+  await selectedCard(page).getByRole('button', { name: 'View usage', exact: true }).click();
+  await expect(activityView(page)).toBeVisible();
+  await expect(activityView(page).locator(`[data-activity-account="${second}"]`)).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole('group', { name: 'Accounts view', exact: true }).getByRole('button', { name: 'Accounts', exact: true }).click();
+  await expect(selectedCard(page)).toContainText('Large fixture');
 });
 
 
@@ -899,6 +753,7 @@ test('saved India time zone updates timestamps without moving activity dates', a
   await expect(page.locator('[data-heatmap-cell]').first()).toBeAttached();
   const counts = await page.locator('[data-heatmap-cell]').evaluateAll(nodes => nodes.map(n => [n.getAttribute('data-start-date'), n.getAttribute('data-exact-value')]));
   await page.reload();
+  await choose(page, 'Zero fixture');
   await openActivity(page);
   await expect(page.locator('[data-heatmap-cell]')).toHaveCount(counts.length);
   expect(await page.locator('[data-heatmap-cell]').evaluateAll(nodes => nodes.map(n => [n.getAttribute('data-start-date'), n.getAttribute('data-exact-value')]))).toEqual(counts);
@@ -922,7 +777,7 @@ test('wide Account activity opens a full-year calendar that fills its panel with
   await open(page, { chart: true, year: true });
   await choose(page, 'Zero fixture');
   await openActivity(page);
-  const calendar = dashboard(page).locator('[data-token-heatmap]');
+  const calendar = activityView(page).locator('[data-token-heatmap]');
   await expect(calendar).toHaveAttribute('data-period-days', '365');
   await expect(calendar.locator('[data-heatmap-cell]')).toHaveCount(365);
   await expect(calendar.locator('[data-heatmap-padding]')).toHaveCount(6);

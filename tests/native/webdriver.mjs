@@ -189,16 +189,6 @@ export class NativeDriver {
     await waitFor(async () => this.execute(`${choose}return node?.getAttribute("aria-pressed")==="true";`, [option]), `open ${scene}, ${option}`);
   }
 
-  // Opens the card of one account on Overview.
-  async openAccount(profileId) {
-    await this.navigate('overview');
-    // Choosing the account in the activity chips marks its card selected and points the charts at it.
-    await this.openScene('accounts', 'Activity');
-    await this.click(`[data-overview-hero] [data-activity-account="${profileId}"]`);
-    await this.openScene('accounts', 'Accounts');
-    await waitFor(async () => this.execute('return Boolean(document.querySelector(arguments[0]));', [`[data-overview-account-card="${profileId}"][data-selected]`]), 'selected account card');
-  }
-
   async readProfileQuota(profileId) {
     await this.openProfileOptions(profileId);
     await this.click(`[data-quota-read="${profileId}"]`);

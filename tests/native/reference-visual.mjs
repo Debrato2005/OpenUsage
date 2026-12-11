@@ -127,7 +127,7 @@ async function capture(name, view, theme, width = 1280, text = 1, target, prepar
     // Tabular digits apply only to digit-only values; DM Sans widens tabular commas and spaces.
     const number = [...document.querySelectorAll('.activity-count')].find(visible);
     const heading = document.querySelector('h1');
-    const lifetime = [...document.querySelectorAll('[data-overview-lifetime]')].find(visible);
+    const lifetime = [...document.querySelectorAll('[data-account-fact="lifetime"]')].find(visible);
     const lifetimeExact = lifetime?.getAttribute('data-exact-value') ?? null;
     const lifetimeText = lifetime?.querySelector('bdi')?.getAttribute('title') ?? null;
     let numberDigitWidths = null;
@@ -138,7 +138,7 @@ async function capture(name, view, theme, width = 1280, text = 1, target, prepar
       numberDigitWidths = ['0000000000','1111111111','9999999999'].map(text=>{probe.textContent=text;return probe.getBoundingClientRect().width;});
       probe.remove();
     }
-    return {lifetimeExact,lifetimeText,numberDigitWidths,numberFont:number?getComputedStyle(number).fontFamily:null,numberVariant:number?getComputedStyle(number).fontVariantNumeric:null,numberFontLoaded:number?document.fonts.check(getComputedStyle(number).fontWeight+' '+getComputedStyle(number).fontSize+' "DM Sans"'):null,uiFontLoaded:document.fonts.check('400 14px "DM Sans"'),heading:heading?{font:getComputedStyle(heading).fontFamily,size:getComputedStyle(heading).fontSize,weight:getComputedStyle(heading).fontWeight,lineHeight:getComputedStyle(heading).lineHeight}:null,viewport:{width:innerWidth,height:innerHeight},pageWidth:document.scrollingElement.scrollWidth,bodyFont:getComputedStyle(document.body).fontFamily,fontStatus:document.fonts.status,fonts:[...document.fonts].filter(face=>face.status==='loaded').map(face=>({family:face.family,weight:face.weight})),currentView:document.querySelector('[data-workspace-nav][aria-current=page]')?.getAttribute('data-workspace-nav'),visibleViewCount:[...document.querySelectorAll('[data-workspace-view]')].filter(visible).length,overflowing,overviewLifetime:document.querySelector('[data-overview-lifetime]')?.textContent,overviewProfile:document.querySelector('[data-overview]')?.getAttribute('data-overview-profile')};
+    return {lifetimeExact,lifetimeText,numberDigitWidths,numberFont:number?getComputedStyle(number).fontFamily:null,numberVariant:number?getComputedStyle(number).fontVariantNumeric:null,numberFontLoaded:number?document.fonts.check(getComputedStyle(number).fontWeight+' '+getComputedStyle(number).fontSize+' "DM Sans"'):null,uiFontLoaded:document.fonts.check('400 14px "DM Sans"'),heading:heading?{font:getComputedStyle(heading).fontFamily,size:getComputedStyle(heading).fontSize,weight:getComputedStyle(heading).fontWeight,lineHeight:getComputedStyle(heading).lineHeight}:null,viewport:{width:innerWidth,height:innerHeight},pageWidth:document.scrollingElement.scrollWidth,bodyFont:getComputedStyle(document.body).fontFamily,fontStatus:document.fonts.status,fonts:[...document.fonts].filter(face=>face.status==='loaded').map(face=>({family:face.family,weight:face.weight})),currentView:document.querySelector('[data-workspace-nav][aria-current=page]')?.getAttribute('data-workspace-nav'),visibleViewCount:[...document.querySelectorAll('[data-workspace-view]')].filter(visible).length,overflowing,overviewLifetime:document.querySelector('[data-account-fact="lifetime"]')?.textContent,overviewProfile:document.querySelector('[data-overview]')?.getAttribute('data-overview-profile')};
   `);
   await driver.screenshot(join(output, name)); evidence.screenshots.push(name); evidence.views.push({ screenshot: name, view, theme, textScale: text, ...data });
   if (data.pageWidth > width + 1 || data.overflowing.length) evidence.violations.push({ screenshot: name, pageWidth: data.pageWidth, viewportWidth: width, overflowing: data.overflowing });
@@ -147,10 +147,10 @@ async function capture(name, view, theme, width = 1280, text = 1, target, prepar
   if (data.lifetimeExact !== null) assert.equal(data.lifetimeText.replaceAll(',', ''), data.lifetimeExact, 'The card names the exact lifetime count; the compact count is the visible text.');
   await scale(1);
 }
-const card = '[data-overview-account-card][data-selected]';
+const card = '[data-account-inspector] [data-profile-id]:not([hidden])';
 async function overviewSet(profile) {
-  await driver.openAccount(profile.id);
-  await waitFor(async () => driver.execute('const node=document.querySelector("[data-overview]");return node?.getAttribute("data-overview-profile")===arguments[0]&&node.getAttribute("aria-busy")==="false";', [profile.id]), 'selected profile overview loaded');
+  await driver.openProfileReadings(profile.id);
+  await waitFor(async () => driver.execute('const node=document.querySelector("[data-account-inspector] [data-profile-id]:not([hidden])");return node?.getAttribute("data-profile-id")===arguments[0];', [profile.id]), 'selected profile inspector loaded');
 }
 async function key(value) {
   await driver.request('POST', `/session/${driver.session}/actions`, { actions: [{ type: 'key', id: 'reading-details', actions: [{ type: 'keyDown', value }, { type: 'keyUp', value }] }] });
@@ -158,20 +158,23 @@ async function key(value) {
 async function overviewCaptures(profile, kind) {
   await overviewSet(profile);
   if (kind === 'activity') {
-    assert.equal(await driver.execute('return document.querySelector(arguments[0]).getAttribute("data-exact-value");', [`${card} [data-overview-lifetime]`]), '9007199254740993');
-    assert.equal(await driver.execute('return document.querySelector(arguments[0])?.getAttribute("title");', [`${card} [data-overview-lifetime] bdi`]), '9,007,199,254,740,993', 'The card names the exact lifetime count.');
+    assert.equal(await driver.execute('return document.querySelector(arguments[0]).getAttribute("data-exact-value");', [`${card} [data-account-fact="lifetime"]`]), '9007199254740993');
+    assert.equal(await driver.execute('return document.querySelector(arguments[0])?.getAttribute("title");', [`${card} [data-account-fact="lifetime"] bdi`]), '9,007,199,254,740,993', 'The card names the exact lifetime count.');
     // Keyboard: Enter on the row selects the account; Enter on a number opens its detail, and Escape returns focus.
+    await driver.navigate('accounts');
+    await driver.execute('const button=[...document.querySelectorAll("[aria-label=\\"Accounts view\\"] button")].find(node=>node.textContent==="Activity");button.click();return true;');
     await driver.execute('document.querySelector(arguments[0]).focus();return true;', [`[data-overview-hero] [data-activity-account="${profile.id}"]`]);
     await key('\uE007');
-    await waitFor(() => driver.execute('return Boolean(document.querySelector(arguments[0]));', [`[data-overview-account-card="${profile.id}"]`]), 'keyboard selects the account card');
-    await driver.execute('document.querySelector(arguments[0]).focus();return true;', [`${card} [data-overview-stat="lifetime"]`]);
+    await driver.execute('const button=[...document.querySelectorAll("[aria-label=\\"Accounts view\\"] button")].find(node=>node.textContent==="Accounts");button.click();return true;');
+    await waitFor(() => driver.execute('return document.querySelector("[data-account-inspector] [data-profile-id]:not([hidden])")?.getAttribute("data-profile-id")===arguments[0];', [profile.id]), 'keyboard selects the account');
+    await driver.execute('document.querySelector(arguments[0]).focus();return true;', [`${card} [data-account-fact="lifetime"] button`]);
     await key('\uE007');
     await waitFor(() => driver.execute('return document.querySelector("[data-detail-panel][open]")?.textContent.includes("9,007,199,254,740,993");'), 'keyboard opens the exact lifetime count');
     await key('\uE00C');
-    await waitFor(() => driver.execute('return !document.querySelector("[data-detail-panel][open]")&&document.activeElement===document.querySelector(arguments[0]);', [`${card} [data-overview-stat="lifetime"]`]), 'Escape closes the detail and returns focus');
+    await waitFor(() => driver.execute('return !document.querySelector("[data-detail-panel][open]")&&document.activeElement===document.querySelector(arguments[0]);', [`${card} [data-account-fact="lifetime"] button`]), 'Escape closes the detail and returns focus');
   }
-  else assert.deepEqual(await driver.execute('return [...document.querySelectorAll(arguments[0])].map(node=>node.getAttribute("aria-valuenow")).slice(0,2);', [`${card} [data-overview-window] [role=meter]`]), ['75', '0']);
-  const open = () => driver.openAccount(profile.id);
+  else assert.deepEqual(await driver.execute('return [...document.querySelectorAll(arguments[0])].map(node=>node.getAttribute("aria-valuenow")).slice(0,2);', [`${card} [data-quota-saved] [role=meter]`]), ['75', '0']);
+  const open = () => driver.openProfileReadings(profile.id);
   for (const theme of ['light', 'dark']) {
     await capture(`overview-${kind}-${theme}-desktop.png`, 'overview', theme);
     await capture(`overview-${kind}-${theme}-360.png`, 'overview', theme, 360);

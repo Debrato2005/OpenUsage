@@ -62,7 +62,6 @@ On November 30, 2026 the owner chose a prototype for the Overview. They wanted t
 | Year | One square for each day | Months (calendar with a threshold, and 12 months) |
 | Table | | Exact saved rows by session, hour, day, week, month, model, project or tool |
 | Left | One square for each percent left, and the next resets on a time axis | Over time (resets, and left over time on request) and Compare (a donut for each account, and windows that match) |
-| Accounts | | The account cards, and the account activity |
 
 A chart on the stage grows to fill it. A window under 560 by 700 pixels scrolls as a page. In such a window the wheel does not change the view.
 
@@ -83,7 +82,7 @@ Overview holds the local charts and the exact records that go with them. The **D
 | Part | Content |
 |---|---|
 | Saved history | Select a saved history in Sessions or Table when more than one is available |
-| Timeline | Every saved session in the lane of its project, at its real time. A bar has the real length of the session. A tool that reports no project has its own lane, and a session without a start is a square at its end. The wheel zooms, a drag pans, and the plus, minus, arrow and 0 keys do the same. |
+| Timeline | Every saved session in the lane of its project, at its real time. A bar has the real length of the session. A tool that reports no project has its own lane, and a session without a start is a circle at its end. Session marks are round: a square turns into a circle while it moves into a session view. The wheel zooms, a drag pans, and the plus, minus, arrow and 0 keys do the same. |
 | Tokens, Duration, Value | The same sessions by size, over time. The slider sets the smallest session. The search filters by project, tool or day. |
 | Rows | Sessions, Hours (7 days or less), Days, Weeks, Months, Models, Projects or Tools (OU-LOG-017). Days and Tools list each token type. A type that a tool does not report is Not available. |
 | Dock | The pinned session or project, as on Overview |
@@ -96,10 +95,13 @@ Accounts replaces the temporary Usage page and the Settings account modal dialog
 
 | Part | Content |
 |---|---|
-| Toolbar | Sort accounts by Most left, Next reset or Name; Refresh all connected accounts; Add with a name; Add OpenAI account |
+| Toolbar | The Accounts or Activity view; sort accounts by Most left, Next reset or Name; Refresh all connected accounts; Add with a name; Add OpenAI account |
 | Account rows | Connection state, lowest window percent left, reported quota window meters, saved 24-hour runway step lines, future reset markers on the logarithmic 1h–7d axis, inline Sign in when disconnected, and Archived profiles disclosure |
 | Footer | Codex account count, detected non-quota tools on this device, and remaining active account slots out of 10 |
-| Inspector | Account header and rename, active device-code sign-in challenge, interactive **Left over time** step chart (Day, Week or Saved), 6 summary facts (Freshness, Expected reset, Reset credits, Lifetime tokens, Peak day, Streak), Saved quotas and activity readings, Quota and Activity histories with CSV/JSON exports, background monitoring control, and secondary diagnostics |
+| Activity | The account activity that Overview held until December 11, 2026: one account, all accounts or verified only, a period, tokens per day, the week, two periods side by side and token activity |
+| Inspector | Account header and rename, active device-code sign-in challenge, interactive **Left over time** step chart (Day, Week or Saved), 8 summary facts (Freshness, Expected reset, Reset credits, Plan, Lifetime tokens, Peak day, Streak, Longest task), Reading details, View usage (opens Activity for the account), Saved quotas and activity readings, Quota and Activity histories with CSV/JSON exports, background monitoring control, and secondary diagnostics |
+
+Overview has no account view. With no logs and no account, Overview shows No accounts and Add account. A Find result of kind Account opens Accounts.
 
 On viewports of `1180px` or less, Accounts opens on the list first and slides the selected account inspector into view when an account is opened or acted on. Missing metrics and absent windows render explicitly as Not available and never invent readings or reset projections.
 
@@ -109,21 +111,22 @@ On viewports of `1180px` or less, Accounts opens on the list first and slides th
 
 The owner asked for a more appealing leaderboard and left its place to the design. Rank is a page of its own in the rail. The Rank button and its dialog left the Overview, and the membership left Settings, so the leaderboard has one home.
 
-The owner rejected the first build on December 1, 2026, because it ranked the own days before joining. The page now follows the Rank page of the prototype of November 30.
+The owner rejected the first build on December 1, 2026, because it ranked the own days before joining. On December 11, 2026, the owner rejected the Field page and asked for the ranked board of the December 1 prototype, with the own place shown. [SC-035](../srs-clarifications.md#sc-035-public-leaderboard-before-joining) records it.
 
 | Part | Content |
 |---|---|
-| Field | Everyone, one square for each person, at their value on a log axis. The people ahead are bright, and the own square has the colour of the tool with the most tokens on this device. |
-| Board | A row of squares for each person: the top, and the people around the own rank. The side gives the exact distance to the next rank, the top 10, the top 5 and the first place. |
-| Ranked list | The published top 100 and the own row. A person opens exact values and the exact distance. |
-| Eight numbers | Rank, people, the share of people behind, the distance to the next person, the lead on the person behind, tokens, estimated value and the snapshot time |
-| Membership | Join, reconnect, upload, leave and clear |
+| Board | One row for each person: rank, picture, login, a bar of squares, exact tokens and value. One square stands for a stated number of tokens. Rows slide to their new place. |
+| Own row | Before joining, "You, not joined" stands at the place of the local total for the same period and metric, outlined in the tool colours. After joining, the own row has the place that the service gives. |
+| Place | "You would be #N" before joining, the own rank after. All time, or an incomplete estimate, gives Not available. A total below the published board gives "Below #100". |
+| To pass | The next person, then the 10th, 5th and first places that are ahead, each with the exact distance. A click scrolls to the person. |
+| Top N | A histogram of the listed people |
+| Membership | Join with GitHub, what an upload has and never has (OU-BOARD-003, OU-BOARD-004), reconnect, upload, leave and clear |
 
-The service publishes 100 people. The others stand in one block without a value, and the label gives their number. With more than about 1,000 of them, one square stands for several people.
+The arrow, Home and End keys move between rows. A click opens the exact values of a person. With reduced motion, rows do not slide.
 
-**Before joining,** the page contacts no service (OU-BOARD-001). It shows the tokens of this device as squares, the own records, the join control, and what an upload has and never has (OU-BOARD-003, OU-BOARD-004). It shows no stand-in for the board. The owner decides if the app can read the public board before joining.
+**Before joining,** the page reads the public standings only when Rank opens, or when its period or metric changes. The read sends no credential and no usage. The public standings carry no snapshot time and no number of people, so the page does not show "of N people" or "Ahead of". With no service, or after a failed read, the page shows Leaderboard not available with the local numbers, and no stand-in people.
 
-`load_leaderboard_rank` takes an optional `board` flag. Rust then reads the public standings without a token, refuses rows with a gap or an unsafe value, and gives no board when they fail. A board that fails does not hide the own rank.
+`load_leaderboard_rank` takes an optional `board` flag. Rust then reads the public standings without a token, refuses rows with a gap or an unsafe value, and gives no board when they fail. A board that fails does not hide the own rank. A user who has not joined gets the board with no own entry, and null `snapshotAt` and `totalParticipants`.
 
 **Open conflict.** OU-UI-001 names three primary pages: Overview, Usage and Settings. Rank is a fourth. The owner asked for the change on November 30, 2026, and only the owner changes `docs/SRS.md`.
 
@@ -163,3 +166,4 @@ Git history keeps each one.
 | 3a | Overview: Map matrix, Sessions, Table and typed dates | Built on December 6, 2026 |
 | 3b | Accounts page and movement of saved provider readings | Built on December 7, 2026 |
 | 4 | Dialogs: the same segmented controls and hairline sections | Built on December 7, 2026 |
+| 5 | Owner feedback: round session marks, the Rank board before joining, Settings as a list, and account views on Accounts | Built on December 11, 2026, on synthetic data |

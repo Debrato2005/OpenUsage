@@ -2,7 +2,7 @@
 
 # Implementation status
 
-Updated: November 26, 2026. This page holds the current state only. [History](implementation-history.md) holds past work, and [traceability](acceptance-traceability.md) holds exact evidence.
+Updated: December 11, 2026. This page holds the current state only. [History](implementation-history.md) holds past work, and [traceability](acceptance-traceability.md) holds exact evidence.
 
 OpenUsage is in development against [SRS baseline 3.2](SRS.md), authorized on November 26, 2026. There is no release. [Not built](#not-built) lists what is missing, and [Current assignment](#current-assignment) gives the launch state. The new website and private-sync requirements do not establish implemented support.
 
@@ -21,7 +21,7 @@ The app runs on Linux only. Results below use synthetic data unless they say oth
 | Subscriptions | User-entered records |
 | Data safety | CSV and JSON export, application export, encrypted backup, restore, checkpoints, and local deletion |
 | Local tools | All 18 catalog tools are on ([SC-036](srs-clarifications.md#sc-036-all-scanner-tools-on-before-at-65)), and each gives daily rows. Records that the scanner dates with no time stay in one undated total. A leaderboard upload stops when an extra tool has saved usage, and the owner decides the fix. Synthetic fixtures only |
-| Interface | A sidebar with Overview, Usage, and Settings in light and dark themes. Overview is the November 6 modern dashboard: hero, eight answers, pastel account cards, daily and weekly charts, and the year heatmap (S-03d). Since November 13 it uses the [matte noir](design/desktop-foundations.md#matte-noir--november-13-2026) colours: flat near-black, bone text, film grain, no green. |
+| Interface | A rail with Overview, Accounts, Rank, and Settings in light and dark themes, in the [matte noir](design/desktop-foundations.md#matte-noir--november-13-2026) colours. Overview is one stage of squares, and session marks are round. Accounts holds the account list, the inspector, and the account activity. Rank shows the ranked board before and after joining (SC-035). Settings is a list of eight sections beside one open pane. The [design record](design/interactive-dashboard.md) owns the detail. The December 11 changes passed renderer checks with synthetic IPC only. |
 
 Verified combined totals stay unavailable, because no approved identity contract exists.
 

@@ -1,12 +1,9 @@
-import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { localUsage } from './local-usage-fixture';
-import { openCards, openScene } from './navigation';
+import { openScene } from './navigation';
 
 // Synthetic renderer IPC only: one connected account with a saved quota, and saved local usage.
-const catalog = JSON.parse(readFileSync(new URL('../../crates/openusage-locallogs/sources/tools.json', import.meta.url), 'utf8')) as Record<string, { tint: number; providerConnection?: string }>;
-const codexTint = String(Object.values(catalog).find(tool => tool.providerConnection === 'codex')!.tint);
 const exact = new Intl.NumberFormat('en-US');
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
 const id = '22222222-2222-4222-8222-222222222222';
@@ -72,11 +69,6 @@ test('choosing one tool sets Tokens used to that tool\'s exact total', async ({ 
   await strip(page, 'tokens').getByRole('button').click();
   await expect(page.locator('[data-detail-panel][open]')).toContainText(`Exact value${exact.format(BigInt(codex))}`);
   await page.keyboard.press('Escape');
-  await openCards(page);
-  // The account card stays usable but steps back only when its tool is out of scope.
-  await expect(page.locator(`[data-overview-account-card="${id}"]`)).not.toHaveAttribute('data-out-of-scope');
-  await page.getByRole('group', { name: 'Tool', exact: true }).getByRole('button', { name: 'Claude Code', exact: true }).click();
-  await expect(page.locator(`[data-overview-account-card="${id}"]`)).toHaveAttribute('data-out-of-scope', 'true');
 });
 
 // Parts groups the squares of the selection. The table beside the canvas carries the exact values.
@@ -108,17 +100,6 @@ test('with reduced motion the stat strip shows the final value at once', async (
   await expect(value).toHaveAttribute('data-exact-value', String(week));
   // The same frame that carries the new exact value already shows its final text.
   expect(await value.textContent()).toBe(compact.format(week));
-});
-
-test('the account card and its avatar use the tint of the Codex tool', async ({ page }) => {
-  await open(page);
-  await openScene(page, 'days', 'Bars');
-  const background = await page.locator('[data-local-overview] [data-local-tool="codex"]').evaluate(node => getComputedStyle(node).backgroundColor);
-  await openCards(page);
-  const card = page.locator(`[data-overview-account-card="${id}"]`);
-  await expect(card).toHaveAttribute('data-tint', codexTint);
-  await expect(card.locator('.overview-avatar')).toHaveAttribute('data-tint', codexTint);
-  expect(await card.evaluate(node => getComputedStyle(node).backgroundColor)).toBe(background);
 });
 
 for (const theme of ['light', 'dark'] as const) {

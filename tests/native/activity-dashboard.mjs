@@ -48,8 +48,8 @@ try {
   };
   for (const p of [a,b]) {
     await writeFile(join(workspace,'profiles',p.id,'synthetic-collection-config.json'),JSON.stringify({mode:'dashboard_success',requireLogin:true}),{mode:0o600});
-    await driver.navigate('overview');
-    await driver.click(`[data-overview-account="${p.id}"] .overview-card-foot button:first-child`);
+    await driver.navigate('accounts');
+    await driver.click(`[data-row-signin="${p.id}"]`);
     await waitFor(async()=>Boolean((await driver.invoke('load_profile_activity',{profileId:p.id})).value),'selected synthetic sign-in and first activity',45000);
     await waitFor(()=>driver.execute('const n=document.querySelector(`[data-workspace-view=accounts] [data-profile-id="${arguments[0]}"]`);return Boolean(n&&!n.hidden);',[p.id]),'accounts inspector active');
   }
@@ -77,6 +77,7 @@ try {
   assert.deepEqual(await hashes(),beforeFiles,'Aggregation must not change database, WAL or key bytes');
   await driver.navigate('overview');
   // All accounts and the 90-day period drive the donut; the heatmap below keeps its own modes and dates.
+  await driver.navigate('accounts'); await driver.execute('const button=[...document.querySelectorAll("[aria-label=\\"Accounts view\\"] button")].find(node=>node.textContent==="Activity");button.click();return true;');
   await driver.click('[data-overview-hero] [aria-label="Accounts shown"] button:first-child');
   await driver.click('[data-overview-hero] [aria-label="Period"] button:nth-child(3)');
   await waitFor(()=>driver.execute('return document.querySelector("[data-overview-account-share] .overview-donut-total bdi")?.title===arguments[0];',[new Intl.NumberFormat('en-US').format(expected*2n)]),'native synchronized cohort total');

@@ -74,12 +74,6 @@ body::after { content: ''; position: fixed; inset: -50%; z-index: 40; pointer-ev
   :root:not([data-theme='light']):not([data-theme='dark']) .overview-dashboard, :root:not([data-theme='light']):not([data-theme='dark']) .detail-panel {
     --ink: #ece6da; --ink-2: rgb(236 230 218 / .74); --ink-3: rgb(236 230 218 / .12); --low-ink: #ff8f7d; --warn-ink: #e8b45a; }
 }
-.overview-card[data-state='away'] { background: var(--surface-2); }
-.detail-panel-heading .overview-avatar { color: var(--ink, #141414); }
-.overview-card .overview-connection[data-connection='connected'] .status-dot { background: var(--ink); }
-.overview-pill { background: var(--low-ink); color: var(--bg); }
-.overview-card-foot .overview-card-signin { background: var(--ink); color: var(--pastel, var(--bg)); }
-.overview-card-foot .overview-card-signin:hover { background: var(--ink); opacity: .9; }
 
 /* Flat chrome: the current page and pressed chips are solid, with no shine. */
 .status-pill[data-global-monitoring='running'] { color: var(--text-strong); border-color: var(--line); background: var(--hover); }

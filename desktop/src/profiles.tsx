@@ -10,7 +10,9 @@ import {
   connectionLabel,
   sortAccounts,
   type AccountSort,
+  type AccountsPageView,
 } from './accounts/accounts';
+import { AccountActivity } from './accounts/activity';
 import { LeftOverTimeChart } from './accounts/runway';
 import { AccountSignout } from './account-signout';
 import { ProfileActivity } from './activity';
@@ -149,6 +151,7 @@ type RuntimeProps = {
   onStartSignInFallback: (profileId: string) => void;
   onRefreshFallback: (profile: ProfileRecord) => void;
   onCloseNarrowInspector: () => void;
+  onViewUsage: (profileId: string) => void;
   onSignedOutRecheck: (next: ProfileView) => void;
   historyLoading: boolean;
   historyError: boolean;
@@ -202,6 +205,7 @@ function ProfileRuntime({
   onStartSignInFallback,
   onRefreshFallback,
   onCloseNarrowInspector,
+  onViewUsage,
   onSignedOutRecheck,
   historyLoading,
   historyError,
@@ -345,6 +349,8 @@ function ProfileRuntime({
         error={historyError}
       />
       <InspectorFacts
+        profile={profile}
+        onViewUsage={() => onViewUsage(profile.id)}
         quota={quotaSnapshot?.value}
         activity={activitySnapshot?.value}
         loadingQuota={quotaSnapshot?.loading ?? false}
@@ -530,6 +536,8 @@ export function ProfileManager({
   const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [sort, setSort] = useState<AccountSort>('left');
+  const [pageView, setPageView] = useState<AccountsPageView>('accounts');
+  const [usageOwn, setUsageOwn] = useState(false);
   const [label, setLabel] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [archivedOpen, setArchivedOpen] = useState(false);
@@ -774,6 +782,7 @@ export function ProfileManager({
     const profile = view.profiles.find(item => item.id === requestedAction.profileId && (!item.archived || requestedAction.kind === 'manage' || requestedAction.kind === 'usage'));
     if (!profile) return;
     reportSelection.current?.(profile.id);
+    if (requestedAction.kind === 'usage') { setPageView('accounts'); setNarrowInspectorOpen(true); return; }
     if (requestedAction.kind !== 'refresh') setNarrowInspectorOpen(true);
     if (requestedAction.kind === 'signin') {
       connectingProfile.current = profile.id;
@@ -889,6 +898,12 @@ export function ProfileManager({
     setNarrowInspectorOpen(true);
   };
 
+  const viewUsage = (profileId: string) => {
+    reportSelection.current?.(profileId);
+    setUsageOwn(true);
+    setPageView('activity');
+  };
+
   const quickSignIn = (profileId: string) => {
     reportSelection.current?.(profileId);
     setNarrowInspectorOpen(true);
@@ -936,6 +951,8 @@ export function ProfileManager({
   >
     <h2 id="accounts-heading" className="sr-only">Accounts</h2>
     <AccountsBar
+      pageView={pageView}
+      onPageView={next => { setUsageOwn(false); setPageView(next); }}
       sort={sort}
       onSort={setSort}
       activeCount={activeCount}
@@ -967,7 +984,15 @@ export function ProfileManager({
       onReload={failure && !failure.invalidLabel ? () => { setEditing(null); setAttempt(value => value + 1); } : undefined}
     />
 
-    <div className="accounts-workspace">
+    {pageView === 'activity' && <AccountActivity
+      profiles={activeProfiles}
+      selectedId={selectedId}
+      onSelect={id => reportSelection.current?.(id)}
+      revision={readingRevision}
+      active={active}
+      initialView={usageOwn ? 'individual' : undefined}
+    />}
+    <div className="accounts-workspace" hidden={pageView === 'activity'} inert={pageView === 'activity'}>
       <div className="accounts-main" inert={narrowLayout && narrowInspectorOpen} aria-hidden={narrowLayout && narrowInspectorOpen || undefined}>
         <AccountsTableHead />
         <div className="accounts-scroll">
@@ -1083,6 +1108,7 @@ export function ProfileManager({
             }}
             onRefreshFallback={reconnect}
             onCloseNarrowInspector={closeNarrowInspector}
+            onViewUsage={viewUsage}
             onSignedOutRecheck={next => {
               if (!mounted.current) return;
               viewRequest.current += 1;

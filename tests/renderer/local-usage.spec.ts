@@ -99,11 +99,10 @@ test('adding the first account keeps saved local value while provider and later 
   const overview = page.locator('[data-local-overview]');
   await openScene(page, 'days', 'Bars');
   await expect(overview.locator('[data-local-tool="claude"] .local-tool-context')).toHaveText('Estimated $184.32Incomplete');
-  await openScene(page, 'accounts');
-  await page.locator('[data-overview-add-account]').click();
-  await expect(page.locator('[data-workspace-view="accounts"]')).toBeVisible();
+  await navigate(page, 'accounts');
+  await page.locator('[data-account-connect]').click();
+  await expect(page.locator('[data-account-row="22222222-2222-4222-8222-222222222222"]')).toContainText('Offline');
   await navigate(page, 'overview');
-  await expect(page.locator('[data-overview-account="22222222-2222-4222-8222-222222222222"]')).toContainText('Offline');
   await openScene(page, 'days', 'Bars');
   await expect(overview.locator('[data-local-tool="claude"] .local-tool-context')).toHaveText('Estimated $184.32Incomplete');
   await expect(page.locator('[data-overview-strip="left"]')).toContainText('Not available');
@@ -153,8 +152,6 @@ test('a local read failure keeps provider capacity and its detail panel availabl
 test('first launch with logs and no account shows this device on Overview and lists it in the table', async ({ page }) => {
   const usage = localUsage();
   await open(page, usage);
-  await openScene(page, 'accounts');
-  await expect(page.getByRole('heading', { name: 'No accounts', exact: true })).toBeVisible();
   await expect(page.locator('[data-overview-add-account]')).toBeVisible();
   await openScene(page, 'days', 'Bars');
   const section = page.getByRole('region', { name: 'Used on this device', exact: true });
@@ -276,12 +273,12 @@ test('a session whose reasoning exceeds its total is refused', async ({ page }) 
   await expect(device(page).getByRole('region', { name: 'Sessions', exact: true })).toHaveCount(0);
 });
 
-test('no saved local usage hides the charts, and the table shows one empty state', async ({ page }) => {
+test('no saved local usage and no account show one calm state with one action', async ({ page }) => {
   await open(page, { ...localUsage(), tools: [], models: [], buckets: [], differences: [], sessions: [], projects: [], activeDays: 0, longestStreakDays: 0, busiestDay: null });
   await expect(page.getByRole('heading', { name: 'No accounts', exact: true })).toBeVisible();
+  await expect(page.locator('[data-overview-add-account]')).toBeVisible();
   await expect(page.locator('[data-local-overview]')).toHaveCount(0);
-  await openScene(page, 'table');
-  await expect(device(page).getByRole('heading', { name: 'No saved local usage for these dates', exact: true })).toBeVisible();
+  await expect(page.locator('[data-scene="table"]')).toHaveCount(0);
 });
 
 test('a response whose parts do not add up is refused and shows an error, not numbers', async ({ page }) => {

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import type { ProfileRecord, SavedProfileActivity, SavedProfileHeatmap, SavedProfileQuota, SavedQuotaWindow } from '../../desktop/src/contracts';
+import { localUsage } from './local-usage-fixture';
 import { atRest, closeDetail, navigate, openAccount, openActivity, openCards, openPane, openReadingDetails, openScene, selectedCard } from './navigation';
 
 // Synthetic renderer fixtures. Native rendering and provider sessions are separate acceptance checks.
@@ -17,7 +18,7 @@ function activity(profileId: string, summary: Partial<SavedProfileActivity['summ
 const label = (index: number) => ['Alpha', 'Bravo', 'Charlie', 'Delta'][index]!;
 const profile = (index: number, connectionState: ProfileRecord['connectionState'] = 'connected'): ProfileRecord => ({ id: ids[index]!, label: label(index), environment: 'native', archived: false, connectionState });
 
-type Scenario = { profiles?: ProfileRecord[]; quotas?: Record<string, SavedProfileQuota | null>; activity?: SavedProfileActivity | null; heatmap?: SavedProfileHeatmap | null; rejectQuota?: string[]; mismatchQuota?: string[] };
+type Scenario = { localUsage?: unknown; profiles?: ProfileRecord[]; quotas?: Record<string, SavedProfileQuota | null>; activity?: SavedProfileActivity | null; heatmap?: SavedProfileHeatmap | null; rejectQuota?: string[]; mismatchQuota?: string[] };
 const standard: Scenario = {
   profiles: [profile(0), profile(1), profile(2, 'authentication_required'), profile(3, 'unauthorized')],
   quotas: {
@@ -57,6 +58,7 @@ async function open(page: Page, scenario: Scenario = standard) {
       if (command === 'load_profile_heatmap') return (scenario.heatmap && scenario.heatmap.profileId === id && scenario.heatmap.mode === args.mode ? scenario.heatmap : null) as T;
       if (command === 'load_profile_activity') return (scenario.activity && scenario.activity.profileId === id ? scenario.activity : null) as T;
       if (command === 'load_activity_dashboard') return { view: args.view, status: 'unavailable', mode: args.mode, periodStart: args.startDate, periodEnd: args.endDate, sourceKind: 'unverified', observedAtUtc: null, scopeVerified: false, totalTokens: null, knownContributions: 0, expectedContributions: 0, scaleMaximum: null, members: [], exclusions: (args.profileIds as string[]).map(profileId => ({ profileId, reason: 'activity_unavailable' })), cells: [] } as T;
+      if (command === 'load_local_usage' && scenario.localUsage) return scenario.localUsage as T;
       if (command in answers) return answers[command] as T;
       throw new Error(`Unexpected design fixture command: ${command}`);
     } } };
@@ -65,16 +67,12 @@ async function open(page: Page, scenario: Scenario = standard) {
   await expect(page.getByRole('region', { name: 'Usage overview', exact: true })).toBeVisible();
 }
 const glance = (page: Page) => page.locator('[data-overview-glance]');
-const rows = (page: Page) => page.locator('[data-overview-account]');
 const detail = (page: Page) => page.locator('[data-detail-panel][open]');
-async function chooseFilter(page: Page, name: string) {
-  await page.getByRole('combobox', { name: 'Filter accounts', exact: true }).click();
-  await page.getByRole('option', { name, exact: true }).click();
-}
 
 test('tabular figures stay on digit runs so spaces and punctuation keep their normal width', async ({ page }) => {
   await open(page);
-  await expect(page.locator('.overview-window-left').first()).toBeVisible();
+  await navigate(page, 'accounts');
+  await expect(page.locator('.account-row-usable').first()).toBeVisible();
   const measured = await page.evaluate(async () => {
     await document.fonts.ready;
     const probe = document.createElement('span');
@@ -83,7 +81,7 @@ test('tabular figures stay on digit runs so spaces and punctuation keep their no
     const width = (text: string) => { probe.textContent = text; return probe.getBoundingClientRect().width; };
     const space = width('a b') - width('ab');
     probe.remove();
-    return { space, root: getComputedStyle(document.documentElement).fontVariantNumeric, value: getComputedStyle(document.querySelector('.overview-strip-value')!).fontVariantNumeric, row: getComputedStyle(document.querySelector('.overview-window-left')!).fontVariantNumeric };
+    return { space, root: getComputedStyle(document.documentElement).fontVariantNumeric, value: getComputedStyle(document.querySelector('.overview-strip-value')!).fontVariantNumeric, row: getComputedStyle(document.querySelector('.account-row-usable')!).fontVariantNumeric };
   });
   expect(measured.root).toBe('normal');
   expect(measured.value).toBe('normal');
@@ -185,10 +183,10 @@ test('next expected reset exposes its account and never confirms a reset on elap
   await expect(tile.locator('.overview-glance-value')).toHaveText('In 1d');
   await expect(detail(page)).toContainText('AccountAlpha');
   await openCards(page);
-  await expect(page.locator(`[data-overview-account="${ids[1]}"]`)).toContainText('90%');
+  await expect(page.locator(`[data-account-row="${ids[1]}"]`)).toContainText('90%');
   await openAccount(page, ids[1]!);
-  await expect(page.locator('[data-overview-window] [data-reset-countdown]').first()).toBeVisible();
-  await expect(page.locator('[data-overview-window] [data-reset-countdown]').first()).not.toHaveText('Reset confirmed');
+  await expect(selectedCard(page)).toContainText('Expected reset');
+  await expect(selectedCard(page)).not.toContainText('Reset confirmed');
 });
 
 for (const theme of ['light', 'dark'] as const) test(`summary detail reflows and stays accessible at 360 pixels in ${theme}`, async ({ page }) => {
@@ -211,51 +209,16 @@ for (const theme of ['light', 'dark'] as const) test(`summary detail reflows and
   expect(audit.violations).toEqual([]);
 });
 
-test('search and filters narrow the account list and can be cleared', async ({ page }) => {
+test('choosing an account in the Activity chips selects its row on the Accounts page', async ({ page }) => {
   await open(page);
-  await expect(rows(page)).toHaveCount(4);
-  const search = page.getByRole('searchbox', { name: 'Search accounts', exact: true });
-  await search.fill('BRA');
-  await expect(rows(page)).toHaveCount(1);
-  await expect(rows(page).first()).toHaveAttribute('data-overview-account', ids[1]!);
-  await search.fill('no such account');
-  await expect(rows(page)).toHaveCount(0);
-  await expect(page.getByRole('status').filter({ hasText: 'No accounts match.' })).toBeVisible();
-  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
-  await expect(rows(page)).toHaveCount(4);
-  await expect(search).toHaveValue('');
-  await chooseFilter(page, 'Needs sign-in');
-  await expect(rows(page)).toHaveCount(2);
-  await chooseFilter(page, 'Connected');
-  await expect(rows(page)).toHaveCount(2);
-  await chooseFilter(page, 'Low quota');
-  await expect(rows(page)).toHaveCount(2);
-  await expect(page.locator(`[data-overview-account="${ids[3]}"]`)).toHaveCount(0);
-});
-
-test('short account lists skip search until it would help', async ({ page }) => {
-  await open(page, { profiles: [profile(0), profile(1)], quotas: {} });
-  await expect(page.getByRole('searchbox', { name: 'Search accounts', exact: true })).toHaveCount(0);
-});
-
-test('choosing an account in the Overview chips selects its card without hijacking card controls', async ({ page }) => {
-  await open(page);
-  const overview = page.locator('[data-overview]');
-  await expect(overview).toHaveAttribute('data-overview-profile', ids[0]!);
-  await expect(detail(page)).toHaveCount(0);
   await openActivity(page);
-  await page.locator(`[data-overview-hero] [data-activity-account="${ids[1]}"]`).click();
-  await expect(overview).toHaveAttribute('data-overview-profile', ids[1]!);
+  await page.locator(`[data-activity-account="${ids[1]}"]`).click();
   await openCards(page);
-  await expect(page.locator(`[data-overview-account="${ids[1]}"]`)).toHaveAttribute('data-selected', 'true');
-  await expect(page.locator(`[data-overview-account-card="${ids[1]}"]`)).toContainText('Bravo');
-  await expect(detail(page)).toHaveCount(0);
-  await page.locator(`[data-overview-account="${ids[0]}"]`).getByRole('button', { name: 'Manage Alpha', exact: true }).click();
-  await expect(page.locator('[data-workspace-view="accounts"]')).toBeVisible();
-  await expect(page.locator(`[data-profile-id="${ids[0]}"]`)).toBeVisible();
+  await expect(page.locator(`[data-account-row="${ids[1]}"]`)).toHaveAttribute('aria-pressed', 'true');
+  await expect(selectedCard(page)).toContainText('Bravo');
   await navigate(page, 'overview');
-  await expect(detail(page)).toHaveCount(0);
-  await expect(overview).toHaveAttribute('data-overview-profile', ids[1]!);
+  await navigate(page, 'accounts');
+  await expect(page.locator(`[data-account-row="${ids[1]}"]`)).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('selected account shows longest task and reset credits, and keeps missing values distinct from zero', async ({ page }) => {
@@ -275,7 +238,8 @@ test('a reset credit count that the provider did not report stays unknown', asyn
 });
 
 test('an empty workspace offers one action instead of unavailable tiles', async ({ page }) => {
-  await open(page, { profiles: [], quotas: {} });
+  const none = { ...localUsage(), tools: [], models: [], buckets: [], differences: [], sessions: [], projects: [], activeDays: 0, longestStreakDays: 0, busiestDay: null };
+  await open(page, { profiles: [], quotas: {}, localUsage: none });
   const welcome = page.locator('[data-overview-welcome]');
   await expect(welcome.getByRole('heading', { name: 'No accounts', exact: true })).toBeVisible();
   await expect(welcome.getByRole('button', { name: 'Add OpenAI account', exact: true })).toBeVisible();

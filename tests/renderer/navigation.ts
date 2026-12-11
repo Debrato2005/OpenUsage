@@ -20,24 +20,31 @@ export async function openScene(page: Page, scene: string, option?: string) {
   if (option) { const choice = page.locator('.stage-options').getByRole('button', { name: option, exact: true }); await choice.click(); await expect(choice).toHaveAttribute('aria-pressed', 'true'); }
   await atRest(page);
 }
-export const openActivity = (page: Page) => openScene(page, 'accounts', 'Activity');
-export const openCards = (page: Page) => openScene(page, 'accounts', 'Accounts');
+// Opens one view of the Accounts page.
+async function openAccountsView(page: Page, name: 'Accounts' | 'Activity') {
+  await navigate(page, 'accounts');
+  const choice = page.getByRole('group', { name: 'Accounts view', exact: true }).getByRole('button', { name, exact: true });
+  await choice.click();
+  await expect(choice).toHaveAttribute('aria-pressed', 'true');
+  await atRest(page);
+}
+export const openActivity = (page: Page) => openAccountsView(page, 'Activity');
+export const openCards = (page: Page) => openAccountsView(page, 'Accounts');
 
-// Selects one account in the activity chips; its card is marked selected and the charts follow it.
+// Selects one account in the Accounts page: its row is marked and its inspector opens.
 export async function openAccount(page: Page, profileId: string) {
-  await openActivity(page);
-  await page.locator(`[data-overview-hero] [data-activity-account="${profileId}"]`).click();
   await openCards(page);
-  await expect(page.locator(`[data-overview-account-card="${profileId}"][data-selected]`)).toBeVisible();
+  await openReadings(page, profileId);
+  await expect(page.locator(`[data-account-row="${profileId}"]`)).toHaveAttribute('aria-pressed', 'true');
 }
 
-// The card of the account chosen in the Overview chips, or the only account.
-export const selectedCard = (page: Page) => page.locator('[data-overview-account-card][data-selected]');
+// The inspector of the selected account.
+export const selectedCard = (page: Page) => page.locator('[data-account-inspector] [data-profile-id]:not([hidden])');
 
 // Source, time, connection and identity for the selected account live in its Reading details panel.
 export async function openReadingDetails(page: Page) {
   await closeDetail(page);
-  await selectedCard(page).locator('[data-overview-reading-details]').click();
+  await selectedCard(page).locator('.inspector-facts-actions').getByRole('button', { name: 'Reading details', exact: true }).click();
   const panel = page.locator('[data-detail-panel][open]');
   await expect(panel).toHaveAttribute('aria-label', 'Reading details');
   return panel;

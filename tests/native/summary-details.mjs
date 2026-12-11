@@ -121,8 +121,8 @@ try {
   await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'ready workspace');
   const profiles = [];
   for (let index = 0; index < 3; index++) {
-    await driver.navigate('overview');
-    await driver.click('[data-overview-add-account]');
+    await driver.navigate('accounts');
+    await driver.click('[data-account-connect]');
     await waitFor(async () => (await call('list_profiles')).profiles.length === index + 1, 'Add account creates isolated profile');
     profiles.splice(0, profiles.length, ...(await call('list_profiles')).profiles);
   }
@@ -139,8 +139,8 @@ try {
   await waitFor(() => driver.execute('return Boolean(document.querySelector(".provider-approval-result"));'), 'synthetic source approved');
   const home = join(dirname(fixture.database), 'profiles', profiles[0].id);
   await writeFile(join(home, 'synthetic-collection-config.json'), JSON.stringify({ mode: 'dashboard_success', requireLogin: true }), { mode: 0o600 });
-  await driver.navigate('overview');
-  await driver.click(`[data-overview-account="${profiles[0].id}"] .overview-card-foot button:first-child`);
+  await driver.navigate('accounts');
+  await driver.click(`[data-row-signin="${profiles[0].id}"]`);
   await waitFor(async () => Boolean(await call('load_profile_quota', { profileId: profiles[0].id })), 'synthetic sign-in saves quota', 45000);
   await driver.navigate('overview');
   await waitFor(() => driver.execute('return document.querySelector(arguments[0])?.textContent.startsWith("Runs out first60%");', [trigger('quota')]), 'single saved window summary');
@@ -211,8 +211,9 @@ try {
   await key('\uE007'); await opened('Runs out first');
   await key('\uE00C'); await closed('quota');
   evidence.activityDetails = [];
+  await driver.openProfileReadings(profiles[0].id);
   for (const [id, name] of [['lifetime', 'Lifetime'], ['peak', 'Peak day'], ['streak', 'Streak'], ['task', 'Longest task']]) {
-    const button = `[data-overview-account="${profiles[0].id}"] [data-overview-stat="${id}"]`;
+    const button = `[data-profile-id="${profiles[0].id}"] [data-account-fact="${id}"] button`;
     await driver.click(button); await opened(name);
     const rows = await driver.execute('return [...document.querySelectorAll(arguments[0]+" dt")].map(node=>({label:node.textContent,value:node.nextElementSibling.textContent,datetime:node.nextElementSibling.querySelector("time")?.getAttribute("datetime")??null}));', [`${panel} .detail-rows`]);
     const row = label => { const matches = rows.filter(item => item.label === label); assert.equal(matches.length, 1, `One ${label} row for ${name}.`); return matches[0]; };

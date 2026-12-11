@@ -76,11 +76,9 @@ async function connectionGui(profile, state) {
   const accountLabel = { connected: 'Connected', error: 'Connection error', authentication_required: 'Not connected' }[state];
   await driver.navigate('accounts');
   await waitFor(async () => driver.execute('return document.querySelector(arguments[0])?.textContent.trim()===arguments[1];', [`[data-profile-id="${profile.id}"] .profile-connection-state`, accountLabel]), `Accounts shows committed ${state}`);
-  await driver.navigate('overview');
-  // The Status column names the connection for every account.
-  const overviewStatus = { connected: 'Connected', error: 'Needs attention', authentication_required: 'Not connected' }[state];
-  await waitFor(async () => driver.execute('return document.querySelector(arguments[0])?.textContent.trim()===arguments[1];', [`[data-overview-account="${profile.id}"] [data-overview-account-status] .overview-connection`, overviewStatus]), `Overview shows committed ${state}`);
-  await driver.navigate('accounts');
+  // The row status names the connection for every account.
+  const rowStatus = { connected: 'Connected', error: 'Connection error', authentication_required: 'Not connected' }[state];
+  await waitFor(async () => driver.execute('return document.querySelector(arguments[0])?.textContent.trim().startsWith(arguments[1]);', [`[data-account-row="${profile.id}"] .account-row-status`, rowStatus]), `Accounts list shows committed ${state}`);
 }
 async function files(home) {
   const result = {};

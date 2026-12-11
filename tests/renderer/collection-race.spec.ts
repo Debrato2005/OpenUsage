@@ -303,7 +303,7 @@ test('one global status poll reloads caches only on changed reading revision and
   await expect(page.locator('[data-activity-saved] [data-activity-metric="lifetimeTokens"]')).toHaveText('9223372036854775807');
   await expect(pause).toBeFocused(); await expect(pause).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Refresh readings', exact: true })).toBeDisabled();
-  await navigate(page, 'overview'); await openAccount(page, profileId); await expect(selectedCard(page).locator('[data-overview-lifetime]')).toHaveAttribute('data-exact-value', '9223372036854775807');
+  await openAccount(page, profileId); await expect(selectedCard(page).locator('[data-account-fact="lifetime"]')).toHaveAttribute('data-exact-value', '9223372036854775807');
   const calls = await page.evaluate(() => (window as unknown as FixtureWindow).collectionFixture.calls.filter(call => call.command === 'load_monitoring'));
   expect(calls.every(call => Object.keys(call.args).length === 0)).toBe(true);
 });
@@ -346,13 +346,11 @@ test('status failure retains saved readings without claiming monitoring stopped'
 
 test('a pre-restore status reply cannot restart or repaint the new workspace monitoring epoch', async ({ page }) => {
   await open(page);
-  await navigate(page, 'overview');
-  const account = page.locator(`[data-overview-account="${profileId}"]`);
-  await expect(account.locator('[data-overview-account-quota]')).toContainText('75%Five-hour left');
   await openAccount(page, profileId);
+  await expect(page.locator(`[data-account-row="${profileId}"]`)).toContainText('75%');
   await expect((await openReadingDetails(page)).locator(`time[datetime="${observedAtUtc}"]`)).toBeVisible();
   await closeDetail(page);
-  await expect(selectedCard(page).locator('[data-overview-lifetime]')).toHaveAttribute('data-exact-value', '9007199254740993');
+  await expect(selectedCard(page).locator('[data-account-fact="lifetime"]')).toHaveAttribute('data-exact-value', '9007199254740993');
   await navigate(page, 'accounts');
   await page.getByRole('button', { name: 'Manage profile', exact: true }).click(); await eligibleMonitoring(page);
   await page.locator(`[data-monitoring-start="${profileId}"]`).click();
@@ -373,12 +371,9 @@ test('a pre-restore status reply cannot restart or repaint the new workspace mon
   await expect(page.locator('[data-global-monitoring]')).toHaveText('Monitoring stopped');
   await navigate(page, 'accounts'); await openReadings(page, profileId); await page.getByRole('button', { name: 'Manage profile', exact: true }).click();
   await expect(page.locator(`[data-monitoring-start="${profileId}"]`)).toBeDisabled();
-  await navigate(page, 'overview');
   await openAccount(page, profileId);
-  await expect(selectedCard(page).locator('.overview-error').filter({ hasText: 'Saved quotas could not be loaded.' })).toBeVisible();
-  await expect(account.getByRole('meter')).toHaveCount(0);
-  await expect(selectedCard(page).locator('time')).toHaveCount(0);
-  await expect(page.locator('[data-overview-lifetime]')).toHaveText('Not available');
+  await expect(selectedCard(page).getByRole('meter')).toHaveCount(0);
+  await expect(selectedCard(page).locator('[data-account-fact="lifetime"]')).toContainText('Not available');
   await expect(page.locator('[data-global-monitoring]')).toHaveText('Monitoring stopped');
 });
 
@@ -442,64 +437,3 @@ test('row Refresh during cooldown cannot queue a provider read after the wait ex
 });
 
 
-test('Overview refresh stays on the same page, updates its account row and preserves background failures', async ({ page }) => {
-  await open(page, true);
-  await navigate(page, 'overview');
-  const navigation = page.getByRole('navigation', { name: 'Main', exact: true });
-  await expect(navigation.getByRole('link')).toHaveCount(4);
-  await expect(navigation.locator('[data-workspace-nav="accounts"]')).toHaveCount(1);
-  await openAccount(page, profileId);
-  const selected = selectedCard(page);
-  await selected.getByRole('button', { name: 'Refresh', exact: true }).click();
-  await expect.poll(() => page.evaluate(id => Boolean((window as unknown as FixtureWindow).collectionFixture.completions[id]), requests[0]!)).toBe(true);
-  await expect(navigation.locator('[data-workspace-nav="overview"]')).toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('[data-workspace-view="accounts"]')).toBeHidden();
-  await expect(selected.getByRole('button', { name: 'Refreshing…', exact: true })).toBeDisabled();
-  await publish(page, { ...committed(), sourceKind: 'official_artifact' });
-  await expect(page.locator('[data-account-refresh-message]')).toContainText('Readings updated.');
-  await expect(page.locator(`[data-overview-account="${profileId}"] [data-overview-account-quota]`)).toContainText('50%Five-hour left');
-  await expect(page.locator('[data-workspace-view="accounts"]')).toBeHidden();
-  await selected.getByRole('button', { name: 'Refresh', exact: true }).click();
-  await expect.poll(() => page.evaluate(id => Boolean((window as unknown as FixtureWindow).collectionFixture.completions[id]), requests[1]!)).toBe(true);
-  await reject(page, 'provider_unavailable', 1);
-  await expect(page.locator('[data-account-refresh-message]')).toContainText('Saved readings are still available.');
-  await expect(page.locator(`[data-overview-account="${profileId}"] [data-overview-account-quota]`)).toContainText('50%Five-hour left');
-  await expect(navigation.locator('[data-workspace-nav="overview"]')).toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('[data-workspace-view="accounts"]')).toBeHidden();
-  await page.getByRole('button', { name: 'View account details', exact: true }).click();
-  await expect(navigation.locator('[data-workspace-nav="accounts"]')).toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('[data-workspace-view="accounts"]')).toBeVisible();
-  await navigate(page, 'overview');
-  await expect(page.locator('[data-workspace-view="accounts"]')).toBeHidden();
-});
-
-test('Overview refresh exposes its cooldown and never queues a provider request', async ({ page }) => {
-  await page.clock.install();
-  await open(page, true); await navigate(page, 'overview'); await openAccount(page, profileId);
-  const refresh = page.locator(`[data-overview-refresh="${profileId}"]`);
-  await refresh.click();
-  await expect.poll(() => page.evaluate(id => Boolean((window as unknown as FixtureWindow).collectionFixture.completions[id]), requests[0]!)).toBe(true);
-  await page.evaluate(() => { (window as unknown as FixtureWindow).collectionFixture.refreshSeconds = 30; });
-  await publish(page, { ...committed(), sourceKind: 'official_artifact' });
-  await expect(refresh).toHaveText('Refresh in 30s');
-  await expect(refresh).toBeDisabled();
-  await refresh.evaluate(node => (node as HTMLButtonElement).click());
-  await page.clock.runFor(31_000);
-  await expect(refresh).toHaveText('Refresh');
-  await expect(refresh).toBeEnabled();
-  expect(await page.evaluate(() => (window as unknown as FixtureWindow).collectionFixture.calls.filter(call => call.command === 'begin_profile_collection_read').length)).toBe(1);
-  await expect(page.locator('[data-workspace-nav="overview"]')).toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('[data-workspace-view="accounts"]')).toBeHidden();
-});
-
-test('Overview reports a refused companion without navigating or starting a provider', async ({ page }) => {
-  await open(page, true); await navigate(page, 'overview'); await openAccount(page, profileId);
-  await page.evaluate(() => { (window as unknown as FixtureWindow).collectionFixture.failPrepare = true; });
-  await page.locator(`[data-overview-refresh="${profileId}"]`).click();
-  await expect(page.locator('[data-overview-connection-error]')).toContainText('could not verify');
-  await expect(page.locator('[data-workspace-nav="overview"]')).toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('[data-workspace-view="accounts"]')).toBeHidden();
-  expect(await page.evaluate(() => (window as unknown as FixtureWindow).collectionFixture.calls.some(call => call.command === 'begin_profile_collection_read'))).toBe(false);
-  await page.locator('[data-overview-connection-error]').getByRole('button', { name: 'Connection details', exact: true }).click();
-  await expect(page.locator('[data-workspace-nav="settings"]')).toHaveAttribute('aria-current', 'page');
-});

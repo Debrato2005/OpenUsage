@@ -12,10 +12,10 @@ const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE);
 const evidence = { result: 'failed', scope: 'Linux native-test Tauri countdown display with approved synthetic-provider saved readings and a controlled renderer clock. No real account, production-provider or other-platform qualification.' };
 let fixture, driver;
 let sequence = 0;
-// The selected account's card holds its quota windows.
-const panel = '[data-overview-account-card][data-selected]';
+// The inspector of the selected account holds its quota windows.
+const panel = '[data-account-inspector] [data-profile-id]:not([hidden])';
 const india = /GMT\+5:30|GMT\+05:30|IST/;
-async function panelTime() { return driver.execute('return document.querySelector(arguments[0])?.textContent ?? null;', [`${panel} [data-overview-window] time`]); }
+async function panelTime() { return driver.execute('return document.querySelector(arguments[0])?.textContent ?? null;', [`${panel} [data-quota-saved] time`]); }
 try {
   await mkdir(output, { recursive: true, mode: 0o700 });
   evidence.applicationSha256 = createHash('sha256').update(await readFile(application)).digest('hex');
@@ -47,23 +47,23 @@ try {
   await waitFor(() => driver.execute('return Boolean(document.querySelector(".provider-approval-result"));'), 'fixture approved');
   const home = join(fixture.dirs.data, 'app.openusage.desktop/workspace/profiles', a.id);
   await writeFile(join(home, 'synthetic-collection-config.json'), JSON.stringify({ mode: 'dashboard_success', requireLogin: true }), { mode: 0o600 });
-  await driver.navigate('overview');
-  await driver.click(`[data-overview-account="${a.id}"] .overview-card-foot button:first-child`);
+  await driver.navigate('accounts');
+  await driver.click(`[data-row-signin="${a.id}"]`);
   let quota;
   await waitFor(async () => { const reply = await driver.invoke('load_profile_quota', { profileId: a.id }); quota = reply.value; return Boolean(reply.ok && quota); }, 'synthetic sign-in saves initial quota', 45000);
   const observations = join(home, 'synthetic-collection-observations.jsonl');
   const providerBefore = await readFile(observations, 'utf8');
   const deadline = quota.limits[0].primary.resetsAtUnix * 1000;
   await driver.execute('const original=Date.now;const offset=arguments[0]-8000-original();Date.now=()=>original()+offset;window.dispatchEvent(new Event("focus"));return true;', [deadline]);
-  await driver.openAccount(a.id);
+  await driver.openProfileReadings(a.id);
   await waitFor(() => driver.execute('return document.querySelector(arguments[0])?.textContent.trim()==="Resets in 1m";', [`${panel} [data-reset-countdown]`]), 'live native countdown');
   assert.equal(await driver.execute('return document.querySelectorAll(arguments[0]).length;', [`${panel} [data-reset-countdown]`]), 2);
   await waitFor(() => driver.execute('return document.querySelector(arguments[0])?.textContent.trim()==="Awaiting reset confirmation";', [`${panel} [data-reset-countdown=due]`]), 'expected deadline passes locally');
-  assert.equal(await driver.execute('return document.querySelector(arguments[0]).getAttribute("aria-valuenow");', [`${panel} [data-overview-window] [role=meter]`]), '75');
+  assert.equal(await driver.execute('return document.querySelector(arguments[0]).getAttribute("aria-valuenow");', [`${panel} [data-quota-saved] [role=meter]`]), '75');
   assert.match(await panelTime(), /UTC/);
   await driver.screenshot(join(output, 'reset-countdown.png'));
-  await driver.openAccount(b.id);
-  await waitFor(() => driver.execute('return document.querySelector("[data-overview]").dataset.overviewProfile===arguments[0]&&!document.querySelector(arguments[1]);', [b.id, `${panel} [data-reset-countdown]`]), 'missing timestamp stays unavailable for second account');
+  await driver.openProfileReadings(b.id);
+  await waitFor(() => driver.execute('return document.querySelector("[data-account-inspector] [data-profile-id]:not([hidden])")?.getAttribute("data-profile-id")===arguments[0]&&!document.querySelector(arguments[1]);', [b.id, `${panel} [data-reset-countdown]`]), 'missing timestamp stays unavailable for second account');
   await driver.openProfileReadings(a.id);
   await waitFor(() => driver.execute('return document.querySelector("[data-quota-saved] [data-reset-countdown=due]")?.textContent.trim()==="Awaiting reset confirmation";'), 'native account details countdown');
   assert.equal(await readFile(observations, 'utf8'), providerBefore);
@@ -71,7 +71,7 @@ try {
   await driver.navigate('settings', 'time');
   await driver.selectVisibleOption('#time-zone', 'India · Kolkata (UTC+05:30)');
   await waitFor(async () => (await driver.invoke('load_time_zone')).value?.timeZone === 'Asia/Kolkata', 'India preference saved by Rust');
-  await driver.openAccount(a.id);
+  await driver.openProfileReadings(a.id);
   await waitFor(async () => india.test(await panelTime() ?? ''), 'reset time shown in India time');
   for (const args of [{ timeZone: 'Invalid/Zone' }, { timeZone: '../UTC' }, { timeZone: 'UTC', extra: true }]) {
     assert.equal((await driver.invoke('set_time_zone', args)).error, 'invalid_arguments');
@@ -100,17 +100,17 @@ try {
   await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'restart ready');
   assert.equal((await driver.invoke('load_time_zone')).value.timeZone, 'Asia/Kolkata');
   assert.deepEqual((await driver.invoke('load_profile_quota', { profileId: a.id })).value.limits, quota.limits);
-  await driver.navigate('overview');
-  await driver.openScene('accounts', 'Activity');
+  await driver.navigate('accounts');
+  await driver.execute('const button=[...document.querySelectorAll("[aria-label=\\"Accounts view\\"] button")].find(node=>node.textContent==="Activity");button.click();return true;');
   await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-heatmap-grid]"));'), 'native heatmap after restart');
-  await driver.openAccount(a.id);
+  await driver.openProfileReadings(a.id);
   await waitFor(async () => india.test(await panelTime() ?? ''), 'saved India time after restart');
   await driver.screenshot(join(output, 'india-clock-heatmap.png'));
   evidence.result = 'passed';
   evidence.acceptance = { liveCountdown: true, bothWindows: true, expectedTimeDoesNotResetQuota: true, utcTimestamp: true, accountIsolation: true, missingTimestamp: true, accountDetails: true, noProviderOperations: true, indiaTimeZone: true, invalidZonesRefused: true, encryptedBackupRestore: true, genuineRestart: true };
 } catch (error) {
   evidence.error = error.stack ?? String(error); process.exitCode = 1;
-  try { evidence.display = await driver?.execute('return {selected:document.querySelector("[data-overview]")?.dataset.overviewProfile,quota:document.querySelector("[data-overview-account-card][data-selected]")?.textContent};'); } catch {}
+  try { evidence.display = await driver?.execute('return {selected:document.querySelector("[data-account-inspector] [data-profile-id]:not([hidden])")?.getAttribute("data-profile-id"),quota:document.querySelector("[data-account-inspector] [data-profile-id]:not([hidden])")?.textContent};'); } catch {}
 }
 finally {
   try { await driver?.stop(); }
