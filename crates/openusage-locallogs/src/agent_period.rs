@@ -1,11 +1,10 @@
 //! Independent period totals for the additional tools under SC-022.
 
 use crate::agent_report::{
-    ModelDetail, TokenDetails, add, bounded, inconsistent, model_name, model_names,
-    parse_agent_sessions, shape,
+    ModelDetail, TokenDetails, add, bounded, inconsistent, model_name, model_names, shape,
 };
 use crate::report::{MAX_ROWS, Report, ReportError, Sum, counts, micros, valid_date};
-use crate::tools::{PeriodPolicy, SessionShape, tool};
+use crate::tools::{SessionShape, tool};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,7 +34,7 @@ pub struct AgentPeriodReport {
     pub periods: Vec<AgentPeriod>,
 }
 
-/// Reads daily-by-agent JSON for dated candidates and full session JSON for unplaced tools.
+/// Reads daily-by-agent JSON. Rows dated before 2000 merge into one unplaced period.
 /// Empty reports return None. The caller owns the pinned zone and consented scan scope.
 /// This parser does not run the scanner, save data, or qualify a tool for enablement.
 pub fn parse_agent_periods(
@@ -49,24 +48,6 @@ pub fn parse_agent_periods(
         .agent_report
         .as_ref()
         .ok_or_else(|| shape("missing report policy"))?;
-    if policy.period == PeriodPolicy::Unplaced {
-        return Ok(
-            parse_agent_sessions(id, bytes)?.map(|report| AgentPeriodReport {
-                tool: report.tool,
-                total_tokens: report.total_tokens,
-                details: report.details.clone(),
-                estimated_value_micros: report.estimated_value_micros,
-                models: report.models.clone(),
-                periods: vec![AgentPeriod {
-                    period: UsagePeriod::Unplaced,
-                    total_tokens: report.total_tokens,
-                    details: report.details,
-                    estimated_value_micros: report.estimated_value_micros,
-                    models: report.models,
-                }],
-            }),
-        );
-    }
     let report: Report =
         serde_json::from_slice(bytes).map_err(|error| shape(&error.to_string()))?;
     if report.daily.len() > MAX_ROWS {
@@ -80,6 +61,11 @@ pub fn parse_agent_periods(
     let mut unpriced = BTreeSet::new();
     let mut models: BTreeMap<String, ModelDetail> = BTreeMap::new();
     let mut all_models_attributed = true;
+    // The scanner dates a record without a timestamp as 1970-01-01, or 1969-12-31 in a
+    // zone west of UTC. That date is a placeholder. Merge these rows into one unplaced period.
+    let mut unplaced_total: Option<u64> = None;
+    let mut unplaced_models: BTreeMap<String, ModelDetail> = BTreeMap::new();
+    let mut unplaced_attributed = true;
     for day in &report.daily {
         if day.agent != "all"
             || !valid_date(&day.period)
@@ -151,22 +137,24 @@ pub fn parse_agent_periods(
         }
         let complete = subtotal.total()? == agent.total_tokens;
         all_models_attributed &= complete;
+        let placeholder = day.period.as_str() < "2000-01-01";
         for model in &mut details {
             if !complete {
                 model.total_tokens = None;
             }
-            if let Some(saved) = models.get_mut(&model.model) {
-                saved.total_tokens = match saved.total_tokens.zip(model.total_tokens) {
-                    Some((a, b)) => Some(add(a, b)?),
-                    None => None,
-                };
-            } else {
-                models.insert(model.model.clone(), model.clone());
+            merge_model(&mut models, model)?;
+            if placeholder {
+                merge_model(&mut unplaced_models, model)?;
             }
         }
         grand.add(stated)?;
         total = add(total, agent.total_tokens)?;
         previous = Some(&day.period);
+        if placeholder {
+            unplaced_total = Some(add(unplaced_total.unwrap_or(0), agent.total_tokens)?);
+            unplaced_attributed &= complete;
+            continue;
+        }
         periods.push(AgentPeriod {
             period: UsagePeriod::Day(day.period.clone()),
             total_tokens: agent.total_tokens,
@@ -174,6 +162,23 @@ pub fn parse_agent_periods(
             estimated_value_micros: None,
             models: details,
         });
+    }
+    if let Some(total_tokens) = unplaced_total {
+        if !unplaced_attributed {
+            for model in unplaced_models.values_mut() {
+                model.total_tokens = None;
+            }
+        }
+        periods.insert(
+            0,
+            AgentPeriod {
+                period: UsagePeriod::Unplaced,
+                total_tokens,
+                details: TokenDetails::default(),
+                estimated_value_micros: None,
+                models: unplaced_models.into_values().collect(),
+            },
+        );
     }
     let stated = counts(
         report.totals.input_tokens,
@@ -208,4 +213,19 @@ pub fn parse_agent_periods(
         models: models.into_values().collect(),
         periods,
     }))
+}
+
+fn merge_model(
+    models: &mut BTreeMap<String, ModelDetail>,
+    model: &ModelDetail,
+) -> Result<(), ReportError> {
+    if let Some(saved) = models.get_mut(&model.model) {
+        saved.total_tokens = match saved.total_tokens.zip(model.total_tokens) {
+            Some((a, b)) => Some(add(a, b)?),
+            None => None,
+        };
+    } else {
+        models.insert(model.model.clone(), model.clone());
+    }
+    Ok(())
 }

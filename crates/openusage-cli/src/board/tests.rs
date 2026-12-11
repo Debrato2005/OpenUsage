@@ -262,7 +262,7 @@ fn partial_grouped_categories_and_undated_periods_refuse_without_fabrication() {
         ),
         (
             "opencode",
-            None,
+            Some("UTC"),
             AgentPeriod {
                 period: UsagePeriod::Unplaced,
                 total_tokens: 25,

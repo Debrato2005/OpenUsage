@@ -59,7 +59,7 @@
       "project": "unavailable",
       "modelPrefix": null,
       "nullEmptyTotals": false,
-      "period": "unplaced"
+      "period": "day"
     },
     "rootMode": "comma_list"
   },
@@ -101,7 +101,7 @@
       "project": "unavailable",
       "modelPrefix": null,
       "nullEmptyTotals": false,
-      "period": "unplaced"
+      "period": "day"
     },
     "rootMode": "comma_list"
   },
@@ -124,7 +124,7 @@
       "project": "unavailable",
       "modelPrefix": null,
       "nullEmptyTotals": false,
-      "period": "unplaced"
+      "period": "day"
     },
     "rootMode": "comma_list"
   },
@@ -145,7 +145,7 @@
       "project": "unavailable",
       "modelPrefix": null,
       "nullEmptyTotals": false,
-      "period": "unplaced"
+      "period": "day"
     },
     "rootMode": "comma_list"
   },
@@ -185,7 +185,7 @@
       "project": "unavailable",
       "modelPrefix": null,
       "nullEmptyTotals": false,
-      "period": "unplaced"
+      "period": "day"
     },
     "rootMode": "single"
   },
@@ -227,7 +227,7 @@
       "project": "unavailable",
       "modelPrefix": null,
       "nullEmptyTotals": false,
-      "period": "unplaced"
+      "period": "day"
     },
     "rootMode": "single"
   },
@@ -248,7 +248,7 @@
       "project": "unavailable",
       "modelPrefix": null,
       "nullEmptyTotals": false,
-      "period": "unplaced"
+      "period": "day"
     },
     "rootMode": "comma_list"
   },
@@ -274,7 +274,7 @@
       "project": "unavailable",
       "modelPrefix": null,
       "nullEmptyTotals": false,
-      "period": "unplaced"
+      "period": "day"
     },
     "rootMode": "comma_list"
   },
@@ -296,7 +296,7 @@
       "project": "unavailable",
       "modelPrefix": null,
       "nullEmptyTotals": false,
-      "period": "unplaced"
+      "period": "day"
     },
     "rootMode": "comma_list"
   },
@@ -317,7 +317,7 @@
       "project": "reported",
       "modelPrefix": null,
       "nullEmptyTotals": true,
-      "period": "unplaced"
+      "period": "day"
     },
     "rootMode": "comma_list"
   },
@@ -341,7 +341,7 @@
       "project": "unavailable",
       "modelPrefix": "[openclaw] ",
       "nullEmptyTotals": false,
-      "period": "unplaced"
+      "period": "day"
     },
     "rootMode": "comma_list"
   },
@@ -362,7 +362,7 @@
       "project": "reported",
       "modelPrefix": null,
       "nullEmptyTotals": false,
-      "period": "unplaced"
+      "period": "day"
     },
     "rootMode": "single"
   },

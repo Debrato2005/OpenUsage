@@ -209,7 +209,7 @@ fn valid_metrics(
 fn valid_record(record: &Record) -> bool {
     let (kind, value) = record.key.parts();
     if key(kind, value.to_owned()).is_err()
-        || !matches!(period_kind(&record.tool), Ok(policy) if kind == "session" || policy == kind)
+        || !matches!(period_kind(&record.tool), Ok(policy) if matches!(kind, "session" | "unplaced") || policy == kind)
         || !valid_metrics(
             Some(record.total),
             &record.details,

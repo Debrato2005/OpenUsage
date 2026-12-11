@@ -158,7 +158,7 @@ fn range_reads_separate_unplaced_sessions_and_each_pinned_zone() {
         &mut storage,
         "opencode",
         &other,
-        None,
+        Some("UTC"),
         &[period(UsagePeriod::Unplaced, 800, None)],
         &[session("unplaced", None)],
     );
@@ -191,9 +191,7 @@ fn range_reads_separate_unplaced_sessions_and_each_pinned_zone() {
         .iter()
         .find(|s| s.scope.tool == "opencode")
         .unwrap();
-    assert!(
-        unplaced.dated.is_empty() && unplaced.dated_total.is_none() && unplaced.window.is_none()
-    );
+    assert!(unplaced.dated.is_empty() && unplaced.dated_total.is_none());
     assert_eq!(unplaced.unplaced_total.as_ref().unwrap().total_tokens, 800);
     assert!(unplaced.dated_sessions.is_empty());
     assert_eq!(unplaced.unplaced_sessions.len(), 1);
@@ -357,7 +355,7 @@ fn shared_results_survive_backup_checkpoint_restore_and_lossless_export() {
         &mut storage,
         "opencode",
         &other,
-        None,
+        Some("UTC"),
         &[period(UsagePeriod::Unplaced, 0, None)],
         &[session("unplaced", None)],
     );

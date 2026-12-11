@@ -15,7 +15,7 @@ Updated: November 19, 2026. This reference describes implemented sources. It doe
 | Other providers | Official when documented, otherwise Unofficial | Planned | Adapter declarations, terms review, and qualification remain open |
 
 The [tool catalog](../crates/openusage-locallogs/sources/tools.json) enables all 18 tools (SC-036), with no Preview mark.
-Amp, Pi, Kilo, and ZCode give dated daily rows. The other twelve give undated totals, which stay out of dated views (SC-022).
+All sixteen give dated daily rows. A record without a timestamp becomes one undated total, which stays out of dated views (SC-022).
 Duplicate counting and other known gaps stay open under [AT-65](implementation-slices.md#build-checklist).
 
 ## Codex boundaries

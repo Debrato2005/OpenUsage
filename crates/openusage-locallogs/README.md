@@ -89,11 +89,11 @@ The parser rejects unknown fields, invalid metadata, repeated keys, excessive co
 
 ## Additional period reports
 
-`parse_agent_periods` returns independent period totals and nullable model details for the sixteen additional tools. Amp, Pi, Kilo, and ZCode use daily reports. The other twelve tools use full session reports for one explicit unplaced period. Daily reports from unplaced tools are rejected. Session totals must never be added to period totals.
+`parse_agent_periods` returns independent period totals and nullable model details for the sixteen additional tools. All sixteen tools use daily reports. The scanner dates a record without a timestamp as January 1, 1970, or December 31, 1969 in a zone west of UTC. The parser never shows that date as a real day. It merges every row dated before 2000-01-01 into one `UsagePeriod::Unplaced` period and sums the totals exactly. The merged period keeps token details and the estimate unavailable. The report totals do not change. Session totals must never be added to period totals.
 
 The daily parser checks the redundant day and tool fields, strict calendar dates, ordered days, model names, bounded counts, and report totals. An incomplete model breakdown leaves model totals unavailable within that scope. Token categories and estimates stay unavailable under SC-022. No remainder becomes reasoning, a model, or an activity time. Empty reports differ from a reported zero.
 
-`UsagePeriod` distinguishes a scanner day from unplaced usage. The caller owns the pinned zone and consented scan scope. This contract does not change storage, run a scanner, or enable a tool.
+`UsagePeriod` distinguishes a scanner day from unplaced usage. One tool can have both. The caller owns the pinned zone and consented scan scope. This contract does not change storage, run a scanner, or enable a tool.
 
 ## Grouped scans
 
@@ -101,7 +101,7 @@ The daily parser checks the redundant day and tool fields, strict calendar dates
 
 The runner sorts roots and removes repeated paths. A `comma_list` adapter receives one bounded list of validated roots. The pinned [Goose](https://github.com/ccusage/ccusage/blob/8995f3b7fd7110b8f37564f7d0468acc7a7d6b20/rust/adapters/goose/src/paths.rs), [Copilot](https://github.com/ccusage/ccusage/blob/8995f3b7fd7110b8f37564f7d0468acc7a7d6b20/rust/adapters/copilot/src/paths.rs), and [Grok](https://github.com/ccusage/ccusage/blob/8995f3b7fd7110b8f37564f7d0468acc7a7d6b20/rust/adapters/grok/src/paths.rs) adapters accept one root. Their `single` mode rejects a request with more than one root. These capabilities do not prove duplicate handling.
 
-Amp, Pi, Kilo, and ZCode require daily and session reports. The other twelve tools use one session report for separate unplaced and session records. Session totals are never added to period totals. The group has one process lock, one deadline, and one combined output bound. Every process checks the binary digest and uses fixed offline arguments and an empty private home.
+All sixteen tools require daily and session reports. Placeholder days become one unplaced record. The session report supplies separate session records. Session totals are never added to period totals. The group has one process lock, one deadline, and one combined output bound. Every process checks the binary digest and uses fixed offline arguments and an empty private home.
 
 Pi requires the local candidate's `pi snapshot --json --offline` command. It returns both reports from one captured entry set. `agent_snapshot.rs` checks the versioned envelope and passes each original JSON fragment to the strict parsers. This preserves duplicate-field detection. Empty reports must agree, and nonempty reports must have equal independent totals. Equal totals alone do not prove common input; the pinned candidate implementation supplies that guarantee. An unsupported command or invalid envelope fails without a fallback to separate scans. This path remains disabled in the public catalog.
 
@@ -111,7 +111,7 @@ The capture boundary follows [SC-025](../../docs/srs-clarifications.md#sc-025-ca
 
 The common input rule applies to a new scan. Saved records may come from different accepted scans because lower values preserve prior history under OU-LOG-011. Saved session totals must not be used to reconstruct saved period totals.
 
-The first grouped day scan pins its zone. Unplaced usage has no day zone. Old source records keep their zones under SC-024. Claude Code and Codex keep their existing source views. Their required daily, session, and hourly reports now commit together. A failed later report cannot update an earlier report. Desktop, sharing, and CLI consumers read saved scopes without adding legacy history to grouped records.
+The first grouped day scan pins its zone. Unplaced usage has no day of its own. Old source records keep their zones under SC-024. Claude Code and Codex keep their existing source views. Their required daily, session, and hourly reports now commit together. A failed later report cannot update an earlier report. Desktop, sharing, and CLI consumers read saved scopes without adding legacy history to grouped records.
 
 On Linux, `codex-qualification` exposes `grouped::qualify_codex_candidate`.
 It runs one `codex snapshot` command with fixed offline arguments, the checked

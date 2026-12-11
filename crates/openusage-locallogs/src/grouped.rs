@@ -1,6 +1,6 @@
 //! Complete reports for the additional tools. A folder group is one accounting scope (SC-022).
 use crate::runner::{ONE_RUN, ScanCancellation, check_cancelled, run_roots};
-use crate::tools::{PeriodPolicy, SessionShape, tool};
+use crate::tools::{SessionShape, tool};
 use crate::{
     AgentPeriod, AgentSession, ScanError, ScanRequest, parse_agent_periods, parse_agent_sessions,
 };
@@ -164,7 +164,7 @@ fn scan_grouped_checked(
     let definition = tool(request.tool)
         .filter(|tool| tool.session_shape == Some(SessionShape::Agent))
         .ok_or(ScanError::InvalidRequest)?;
-    let policy = definition
+    definition
         .agent_report
         .as_ref()
         .ok_or(ScanError::InvalidRequest)?;
@@ -214,12 +214,8 @@ fn scan_grouped_checked(
         check_cancelled(cancellation)?;
         return Ok(result);
     }
-    let dated = if policy.period == PeriodPolicy::Day {
-        let output = run(&["daily", "--json", "--offline", "--by-agent", "--no-color"])?;
-        Some(parse_agent_periods(request.tool, &output).map_err(ScanError::Report)?)
-    } else {
-        None
-    };
+    let output = run(&["daily", "--json", "--offline", "--by-agent", "--no-color"])?;
+    let periods = parse_agent_periods(request.tool, &output).map_err(ScanError::Report)?;
     let output = run(&[
         definition.id.as_str(),
         "session",
@@ -227,12 +223,7 @@ fn scan_grouped_checked(
         "--offline",
         "--no-color",
     ])?;
-    let periods = match dated {
-        Some(report) => report,
-        None => parse_agent_periods(request.tool, &output).map_err(ScanError::Report)?,
-    }
-    .map(|report| report.periods)
-    .unwrap_or_default();
+    let periods = periods.map(|report| report.periods).unwrap_or_default();
     let sessions = parse_agent_sessions(request.tool, &output)
         .map_err(ScanError::Report)?
         .map(|report| report.sessions)

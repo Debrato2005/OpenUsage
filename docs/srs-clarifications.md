@@ -49,6 +49,8 @@ Recorded December 11, 2026. The owner asked for Gemini CLI, OpenCode, and the ot
 
 Before this decision, the catalog enabled only Claude Code and Codex, because the other sixteen tools had not passed AT-65. Known gaps stay true: the pinned scanner counts a copied Amp thread twice ([SC-023](#sc-023-copied-amp-usage-in-the-pinned-scanner)), and Kilo and Pi fail copy and branch cases. Usage that the scanner reports without a date stays outside dated views ([SC-022](#sc-022-incomplete-metrics-from-the-other-local-tools)). Missing metrics stay unavailable. Qualification under L-1f11 continues, and a fix changes counts without a mark. OU-LOG-009 and the L-1f11 gate "Enable only qualified tools" need the owner's amendment.
 
+Added December 11, 2026: all sixteen extra tools use the scanner's daily rows, so their usage reaches daily views. The scanner dates a record with no time as January 1, 1970. Rows dated before 2000 therefore stay in one undated total. Open: a leaderboard upload refuses an undated total and a model without token types. These tools give no token types, so their saved usage stops every upload. The owner decides how an upload treats them.
+
 ## SC-035: public leaderboard before joining
 
 Recorded December 11, 2026. The owner tested Rank and said that the page "was supposed to be leaderboard". They pointed to the approved December 1 prototype, which shows the public board and the user's would-be place before joining.

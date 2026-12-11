@@ -73,10 +73,11 @@ fn grouped_reports_keep_scope_policy_isolation_and_failure_boundaries() {
         let report = scan_grouped(&request).unwrap();
         assert_eq!(scan_grouped_inner(&request).unwrap(), report);
         assert!(!report.periods.is_empty() && !report.sessions.is_empty());
-        let dated = definition.agent_report.as_ref().unwrap().period == PeriodPolicy::Day;
-        assert_eq!(
-            matches!(report.periods[0].period, UsagePeriod::Day(_)),
-            dated
+        assert!(
+            report
+                .periods
+                .iter()
+                .any(|p| matches!(p.period, UsagePeriod::Day(_)))
         );
         let roots = std::fs::read_to_string(root.join("roots")).unwrap();
         let expected = if definition.root_mode == RootMode::Single {
@@ -85,10 +86,7 @@ fn grouped_reports_keep_scope_policy_isolation_and_failure_boundaries() {
             format!("{},{}", first.display(), second.display())
         };
         assert!(roots.lines().all(|line| line == expected));
-        assert_eq!(
-            roots.lines().count(),
-            if dated && id != "pi" { 4 } else { 2 }
-        );
+        assert_eq!(roots.lines().count(), if id != "pi" { 4 } else { 2 });
         let env = std::fs::read_to_string(root.join("env")).unwrap();
         assert!(env.contains(&format!("HOME={}\n", home.display())));
         for other in crate::tools().iter().filter(|t| t.id != id) {
@@ -96,7 +94,7 @@ fn grouped_reports_keep_scope_policy_isolation_and_failure_boundaries() {
         }
         let args = std::fs::read_to_string(root.join("args")).unwrap();
         assert!(args.contains("--timezone\nAsia/Kolkata\n"));
-        assert_eq!(args.contains("daily\n"), dated && id != "pi");
+        assert_eq!(args.contains("daily\n"), id != "pi");
         assert!(!args.contains("--since"));
         std::fs::remove_file(root.join("roots")).unwrap();
         std::fs::remove_file(root.join("args")).unwrap();

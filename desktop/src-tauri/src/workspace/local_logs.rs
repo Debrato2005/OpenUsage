@@ -486,7 +486,7 @@ mod tests {
             "Asia/Kolkata",
         )
         .unwrap();
-        assert_eq!(unplaced[0].zone, None);
+        assert_eq!(unplaced[0].zone.as_deref(), Some("Asia/Kolkata"));
         workspace
             .save_grouped_log_reports(&unplaced[0], NOW, CCUSAGE_VERSION, &report)
             .unwrap();

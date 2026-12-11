@@ -376,8 +376,8 @@ fn recorded_zcode_reports_preserve_missing_projects_and_known_times() {
 }
 
 #[test]
-fn the_other_twelve_tools_use_only_an_explicit_unplaced_scope() {
-    let mut unplaced = Vec::new();
+fn the_other_twelve_tools_use_strict_daily_reports() {
+    let mut dated = Vec::new();
     for tool in openusage_locallogs::tools()
         .iter()
         .filter(|t| t.enabled && t.agent_report.is_some())
@@ -385,26 +385,65 @@ fn the_other_twelve_tools_use_only_an_explicit_unplaced_scope() {
         if matches!(tool.id.as_str(), "amp" | "pi" | "kilo" | "zcode") {
             continue;
         }
-        unplaced.push(tool.id.as_str());
-        let raw = fixture(&tool.id, "session");
-        let sessions = parse_agent_sessions(&tool.id, &serde_json::to_vec(&raw).unwrap())
-            .unwrap()
-            .unwrap();
+        dated.push(tool.id.as_str());
+        let raw = fixture(&tool.id, "daily");
         let report = parse(&tool.id, &raw).unwrap().unwrap();
+        let sessions = parse_agent_sessions(
+            &tool.id,
+            &serde_json::to_vec(&fixture(&tool.id, "session")).unwrap(),
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(report.total_tokens, sessions.total_tokens);
-        assert_eq!(report.models, sessions.models);
-        assert_eq!(report.periods.len(), 1);
-        assert_eq!(report.periods[0].period, UsagePeriod::Unplaced);
-        assert_eq!(report.periods[0].total_tokens, report.total_tokens);
-        assert_eq!(report.periods[0].models, report.models);
         assert_eq!(report.details, TokenDetails::default());
         assert_eq!(report.estimated_value_micros, None);
-        assert!(parse(&tool.id, &fixture(&tool.id, "daily")).is_err());
+        assert!(parse(&tool.id, &fixture(&tool.id, "session")).is_err());
     }
-    assert_eq!(unplaced.len(), 12);
+    assert_eq!(dated.len(), 12);
     for id in ["claude", "codex", "not-a-tool"] {
         assert!(parse_agent_periods(id, b"{}").is_err());
     }
+}
+
+#[test]
+fn placeholder_days_merge_into_one_unplaced_period() {
+    let mut raw = fixture("opencode", "daily");
+    let real = raw["daily"][0].clone();
+    let mut west = real.clone();
+    west["period"] = "1969-12-31".into();
+    let mut epoch = real.clone();
+    epoch["period"] = "1970-01-01".into();
+    for row in [&mut west, &mut epoch] {
+        let n = if row["period"] == "1969-12-31" { 7 } else { 5 };
+        for key in ["totalTokens", "outputTokens"] {
+            row[key] = n.into();
+            row["agents"][0][key] = n.into();
+        }
+        for key in ["inputTokens", "cacheCreationTokens", "cacheReadTokens"] {
+            row[key] = 0.into();
+            row["agents"][0][key] = 0.into();
+        }
+        row["totalCost"] = 0.0.into();
+        row["agents"][0]["totalCost"] = 0.0.into();
+        row["modelBreakdowns"] = json!([]);
+        row["agents"][0]["modelBreakdowns"] = json!([]);
+        row["modelsUsed"] = json!([]);
+        row["agents"][0]["modelsUsed"] = json!([]);
+    }
+    let before = parse("opencode", &raw).unwrap().unwrap();
+    let day_total = before.total_tokens;
+    raw["daily"] = json!([west, epoch, real]);
+    raw["totals"]["totalTokens"] = (day_total + 12).into();
+    raw["totals"]["outputTokens"] = (raw["totals"]["outputTokens"].as_u64().unwrap() + 12).into();
+    let report = parse("opencode", &raw).unwrap().unwrap();
+    assert_eq!(report.total_tokens, day_total + 12);
+    assert_eq!(report.periods.len(), 2);
+    assert_eq!(report.periods[0].period, UsagePeriod::Unplaced);
+    assert_eq!(report.periods[0].total_tokens, 12);
+    assert_eq!(report.periods[0].details, TokenDetails::default());
+    assert_eq!(report.periods[0].estimated_value_micros, None);
+    assert!(matches!(report.periods[1].period, UsagePeriod::Day(_)));
+    assert_eq!(report.periods[1].total_tokens, day_total);
 }
 
 #[test]
@@ -533,10 +572,20 @@ fn empty_and_reported_zero_are_distinct_and_missing_fields_are_errors() {
         assert!(parse(id, &json!({"daily":[],"totals":null})).is_err());
         assert!(parse(id, &json!({"daily":[]})).is_err());
     }
-    assert_eq!(
-        parse("qwen", &json!({"sessions":[],"totals":null})).unwrap(),
-        None
-    );
+    let mut empty = fixture("qwen", "daily");
+    empty["daily"] = json!([]);
+    for key in [
+        "inputTokens",
+        "outputTokens",
+        "cacheCreationTokens",
+        "cacheReadTokens",
+        "totalTokens",
+        "totalCost",
+    ] {
+        empty["totals"][key] = 0.into();
+    }
+    empty["totals"]["unpricedModels"] = json!([]);
+    assert_eq!(parse("qwen", &empty).unwrap(), None);
 }
 
 #[test]

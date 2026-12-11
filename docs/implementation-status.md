@@ -20,6 +20,7 @@ The app runs on Linux only. Results below use synthetic data unless they say oth
 | Alerts | Threshold, reset, failure, and sign-in alerts, with quiet hours and history |
 | Subscriptions | User-entered records |
 | Data safety | CSV and JSON export, application export, encrypted backup, restore, checkpoints, and local deletion |
+| Local tools | All 18 catalog tools are on ([SC-036](srs-clarifications.md#sc-036-all-scanner-tools-on-before-at-65)), and each gives daily rows. Records that the scanner dates with no time stay in one undated total. A leaderboard upload stops when an extra tool has saved usage, and the owner decides the fix. Synthetic fixtures only |
 | Interface | A sidebar with Overview, Usage, and Settings in light and dark themes. Overview is the November 6 modern dashboard: hero, eight answers, pastel account cards, daily and weekly charts, and the year heatmap (S-03d). Since November 13 it uses the [matte noir](design/desktop-foundations.md#matte-noir--november-13-2026) colours: flat near-black, bone text, film grain, no green. |
 
 Verified combined totals stay unavailable, because no approved identity contract exists.

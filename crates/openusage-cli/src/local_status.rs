@@ -257,7 +257,7 @@ mod tests {
             &mut store,
             "opencode",
             &roots[2..3],
-            None,
+            Some("UTC"),
             observed,
             &[AgentPeriod {
                 period: UsagePeriod::Unplaced,
@@ -302,13 +302,12 @@ mod tests {
             assert_eq!(scope.metrics.total_tokens.value.as_deref(), Some("100"));
             assert_eq!(scope.metrics.total_tokens.observed_at_utc, None);
         }
-        let unplaced = find("unplaced", "opencode");
-        assert_eq!(unplaced.date, None);
-        assert_eq!(unplaced.time_zone, None);
-        assert_eq!(unplaced.metrics.total_tokens.value.as_deref(), Some("0"));
-        assert_eq!(
-            unplaced.metrics.estimated_value_usd_micros.value.as_deref(),
-            Some("0")
+        // A dated tool keeps its unplaced period out of the dated status scopes.
+        assert!(
+            !result
+                .scopes
+                .iter()
+                .any(|s| s.kind == "unplaced" && s.tool == "opencode")
         );
         assert_eq!(
             find("grouped", "pi").metrics.total_tokens.state,

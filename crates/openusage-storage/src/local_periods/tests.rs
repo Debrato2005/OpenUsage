@@ -395,21 +395,35 @@ fn unplaced_is_one_per_tool_and_never_a_dated_value() {
             .local_tool_scope("opencode")
             .unwrap()
             .unwrap()
-            .time_zone,
-        None
+            .time_zone
+            .as_deref(),
+        Some("UTC")
     );
     assert_eq!(
         storage.save_grouped_local_scan(&scan(
             "opencode",
             &sources,
-            &[unplaced.clone(), unplaced],
+            &[unplaced.clone(), unplaced.clone()],
             None
         )),
         Err(LocalLogError::InvalidInput)
     );
+    // A dated tool keeps one unplaced period beside its day periods.
+    storage
+        .save_grouped_local_scan(&scan(
+            "opencode",
+            &sources,
+            &[unplaced, period(0, None)],
+            None,
+        ))
+        .unwrap();
+    assert_eq!(storage.local_periods("opencode").unwrap().len(), 2);
     assert_eq!(
-        storage.save_grouped_local_scan(&scan("opencode", &sources, &[period(0, None)], None)),
-        Err(LocalLogError::InvalidInput)
+        storage
+            .local_dated_periods("opencode", "2026-01-01", "2026-12-31")
+            .unwrap()
+            .len(),
+        1
     );
 }
 #[test]
