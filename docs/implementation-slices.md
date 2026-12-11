@@ -66,6 +66,8 @@ Renderer tests, native journeys, and the local commit therefore need approval to
 
 ## Launch track
 
+For WB-01–29, use the [combined release proposal](#workbench-priorities-for-review) alongside the existing launch obligations. All workbench areas share one release decision.
+
 Adopted November 7, 2026 (SRS Section 0.6, SC-016). The owner wants a working product to launch for feedback, with the leaderboard in the first release. These slices come first, in this order. Each still follows the rules above and ends with one local commit.
 
 | Slice | Goal | Existing slices it covers | State |
@@ -1181,12 +1183,18 @@ Run AT-38 and AT-80 on a real Windows PC and Mac, including OU-DIST-007. Claim t
 
 ## Workbench priorities for review
 
-December 12, 2026. Recommended dependencies for the [workbench draft](workbench-requirements.md). These do not change the approved launch track or start an assignment.
+December 12, 2026. The owner wants one coordinated build and one release for [WB-01–29](workbench-requirements.md). This replaces the earlier proposal to defer parts of the workbench. These rows describe concurrent responsibilities and the checks at their boundaries. [SC-039](srs-clarifications.md#sc-039-playful-workbench-and-community-scope) records baseline conflicts. The build awaits the owner's start signal.
 
-1. **Trust the inputs.** Preserve S-04 evidence and S-05 source gates. Resolve L-1f duplicate cases and test L-8 Rank through the actual leaderboard Worker. Require AT-60 and AT-65 for their respective claims. Keep unsupported measurements unavailable.
-2. **Make the download useful.** Bring S-06b/c forward for review. Prioritize WB-01–08 and WB-10. The first demonstration should work with one provider, a closed window, a reserve crossing and a confirmed recovery. A second demonstration should work with local logs alone.
-3. **Complete the website.** L-8 remains in the first release. WB-15/16 need desktop linking, background upload, revocation, website Refresh and hosted checks. The web dashboard must remain useful without public enrollment.
-4. **Extend review after launch.** WB-09 and WB-11–14/17 depend on stable attribution and coverage. Qualify each independently. Never gate basic offline use on these additions.
-5. **Research gate.** Keep WB-18/19 off the shipping path. Before evaluating a forecast, define comparable cohorts, minimum sample size, prediction horizon, interval coverage, useful width, abstention rate and a simple recent-pace baseline. Freeze targets before inspecting later windows. Use earlier windows for fitting only. Report false reassurance separately. Reject a model that misses a target or fails to improve on the baseline. Synthetic tests alone cannot establish predictive value.
+| Work in the same build | Scope | Required integration |
+|---|---|---|
+| Observations and monitoring | WB-01–04, S-04–06 and L-1f | Resolve known duplicate counts. Qualify supported inputs and attribution. Exercise a closed window, wake, Quit and an unavailable source. |
+| Live Workbench and Ghost Mode | WB-05–09, WB-20/21 | Use one accepted history for the tray, window and approved browser comparisons. Verify independent limits, consent and recovery. |
+| Personal Replay, Coverage and Subscription Review | WB-10–14, WB-22/24/25 | Replay one or several accounts without inferred usage. Reconcile the renewal summary with its source observations. |
+| Capacity Planner | WB-18/19/23 | Test scheduled versus confirmed resets and historical comparisons. Resolve the projection exclusion and meet the validation gate below. |
+| Personal Records and Usage Fingerprint | WB-26/27 | Use the same local period as the dashboard and test explicit redacted sharing. |
+| Private website and public Rank | WB-15–17, L-8 | Exercise real Worker responses, desktop linking, upload, refresh, revocation and parity at phone and laptop sizes. |
+| Friends and Leagues, Capacity Weather | WB-28/29 | Obtain scope and service decisions. Test group isolation, data minimization, statistical quality, abuse resistance and deletion. |
 
-[Draft acceptance cases](acceptance-traceability.md#workbench-acceptance-proposal) describe the required proof. [SC-038](srs-clarifications.md#sc-038-workbench-and-website-scope) records the scope decision still needed.
+**Validation gate.** Before evaluating forecasts, define comparable groups, minimum sample size, prediction horizon, interval coverage, useful width, abstention rate and a simple recent-pace baseline. Freeze targets before inspecting later windows. Fit only on earlier windows. Report false reassurance separately. Reject a model that misses a target or fails to improve on the baseline. Synthetic tests alone cannot establish predictive value.
+
+**One release decision.** Use shared synthetic fixtures from the outset, then exercise the integrated candidate. Require the [full acceptance matrix](acceptance-traceability.md#workbench-acceptance-proposal), [design comparison](design/interactive-dashboard.md#how-to-judge-an-improvement), existing launch checklist, native and security checks, hosted acceptance and applicable live-source gates. A stub, hidden unfinished feature or unsupported platform claim cannot satisfy the gate. Report any blocker against the same release. Keep authorization for implementation, deployment and publication separate.

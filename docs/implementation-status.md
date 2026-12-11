@@ -6,7 +6,7 @@ Updated: December 12, 2026. This page holds the current state only. [History](im
 
 OpenUsage is in development against [SRS baseline 3.2](SRS.md), authorized on November 26, 2026. There is no release. [Not built](#not-built) lists what is missing, and [Current assignment](#current-assignment) gives the launch state. The new website and private-sync requirements do not establish implemented support.
 
-The [workbench requirements](workbench-requirements.md) are for owner review. The new reserve, work block and recovery features are proposals. [SC-038](srs-clarifications.md#sc-038-workbench-and-website-scope) records their relationship to the current baseline.
+The [workbench requirements](workbench-requirements.md) now describe one proposed release for WB-01–29. The [ten additions](workbench-requirements.md#playful-workbench) and their acceptance cases are documented only. [SC-039](srs-clarifications.md#sc-039-playful-workbench-and-community-scope) records open scope decisions. Implementation awaits the owner’s start signal.
 
 ## What works
 

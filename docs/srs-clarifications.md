@@ -43,7 +43,22 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-035 | Public leaderboard before joining | Owner decision. OU-BOARD-001 needs the owner's amendment |
 | SC-036 | All scanner tools on before AT-65 | Owner decision. OU-LOG-009 needs the owner's amendment |
 | SC-037 | Dollars on Overview, uploads for every tool, and the Rank field | Owner decisions. SRS unchanged. Implementation open |
-| SC-038 | Workbench and website scope | Proposed. Owner review pending. Baseline 3.2 stays in force |
+| SC-038 | Workbench and website scope | Proposed. SC-039 supersedes the proposed release split |
+| SC-039 | Playful workbench and community scope | One release requested. Baseline amendments and implementation pending |
+
+## SC-039: playful workbench and community scope
+
+December 12, 2026. The owner requested [all ten features](workbench-requirements.md#playful-workbench) together with the existing workbench proposals. The desktop sets the quality bar. The website shares the build and the approved visual interactions. This supersedes the sequencing and forecast deferral proposed in SC-038. The owner requested documentation before authorizing implementation.
+
+| Baseline boundary | Resolution needed for this release |
+|---|---|
+| Sections 1.3 and 2, OU-SEC-001, OU-PLAT-010 | Capacity Weather needs an owner-approved purpose, architecture, privacy model and data contract. No implicit telemetry, credential access or reuse of private snapshots. |
+| Section 22, Sections 14A–14C | Leagues need explicit scope for membership, visibility, permitted data, moderation and deletion. Public Rank authorization alone is insufficient. |
+| Section 1.3, OU-STATE-004, OU-QUOTA-015 | Historical comparisons can use observed values. A time-to-exhaustion projection requires an explicit amendment and validation. Never treat a forecast as a provider reading. |
+| OU-SYNC-004–006/010/018, OU-WEB-004 | Review the encrypted summary fields needed for parity. Keep local-only controls and excluded data on device. |
+| OU-SHARE-001–010 | Extend personal records and offline art within the approved fields. Subscription Review makes no payment or savings claim. |
+
+Until the owner amends the affected requirements, [SRS 3.2](SRS.md) remains normative. Record unresolved conflicts as launch blockers in the [same build](implementation-slices.md#workbench-priorities-for-review).
 
 ## SC-038: workbench and website scope
 

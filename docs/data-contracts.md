@@ -444,3 +444,42 @@ Proposed for [WB-05 through WB-14](workbench-requirements.md#capacity). No chang
 - **Period comparisons.** Match device, unit, source, zone, duration and coverage. Use nonoverlapping half-open periods. Derive the absolute difference from complete inputs and relative change only for a positive baseline. Preserve both originals. Use only exact stored values. A missing price cannot contribute a zero estimate.
 
 A bookmark references retained evidence. Expired or deleted evidence makes the derived result unavailable. Any proposal to persist rules, bookmarks or delivery state must specify migration, restore, export and deletion behavior before implementation.
+
+## Personal comparisons for review
+
+Proposed calculations for [WB-20–29](workbench-requirements.md#playful-workbench). Use the [workbench eligibility rules](provider-capabilities.md#workbench-inputs-for-review). These are design defaults to evaluate with fixtures. No stored schema or wire format changes here.
+
+### Ghost example
+
+For a window with a known duration and stable scheduled end, match by time remaining at the accepted observation. Never advance that position using the display clock. Require the same provider, profile association, plan, limit ID, role, duration and measurement semantics. Exclude unknown plan history, changed boundaries, ambiguous generations and observations without complete evidence.
+
+Use at most the nine immediately preceding completed generations. From each, take the closest eligible sample within five minutes of the target position. Break ties toward the earlier observation. Count each generation once. Require at least five matches. A history gap cannot be filled by interpolation. Compare the current observation with the median remaining percentage, using the exact midpoint of the middle pair for even counts. Round for display only.
+
+| Input | Example |
+|---|---|
+| Remaining at the same position in five earlier windows | 46%, 53%, 59%, 64%, 72% |
+| Current remaining | 42% |
+| Reference and signed difference | 59% usual, 42 − 59 = −17 percentage points |
+
+Expose the comparison count, position, input times and excluded reasons through details. With fewer than five matches, show the current reading alone and make the reason available in details. Suppress the comparison on stale or disputed input. A ghost cannot change an alert, reserve, confirmed generation or original reading.
+
+### Coverage and replay
+
+- Evaluate each selected plan independently at the same scheduled check instant on one device. Use the latest eligible reading at or before that instant, less than ten minutes old then. Require all applicable windows, clear plan associations and distinct plan scopes. Do not infer different subscriptions from different profiles.
+- A plan clears the check only if each window exceeds its configured reserve. With no reserve, use strictly positive remaining and label the criterion accordingly. Missing evidence, unsupported limits or uncertain overlap make the joint check unknown. Count the same instants in every scenario. No backfill from future observations.
+- For two plans the exclusive counts for both, A alone, B alone, neither and unknown must sum to the scheduled check count. Hiding A highlights A-alone checks. It cannot model work moving to B. Prefer counts to elapsed hours. A time overlap cannot prove someone was coding, used a plan or avoided an interruption.
+- Replay uses ordered saved observations and explicit reset and gap markers at source resolution. Preserve local day zones and use the same retained totals as the live view. Keep account readings apart from log events. The selected cut of history must never see a later observation.
+
+### Personal records and artwork
+
+Use the existing accepted local totals and period boundaries. A zero day, a missing day and a retained day keep different states. Gaps cannot extend a streak. A tie preserves the earliest date and lists all tied dates in details. Corrected or removed inputs invalidate affected records and pictures.
+
+The fingerprint uses a versioned layout and stable tool order. One radial column represents one local day. Its token scale is shared across the selected period. Use the existing stage scale and exact totals for inspection. Map first to last day clockwise with equal angular spacing. Recreating the same period from the same inputs must reproduce the same arrangement. Never seed the picture with a name, path, account ID or device identifier. No stable user identifier is derived from the art.
+
+### League and weather comparisons
+
+Proposed for WB-28/29. Both require [separate privacy decisions](security-and-privacy.md#community-and-sharing-for-review).
+
+- **Leagues.** Fix the period, time zone, metric, eligible members and tie rule for each comparison. Reuse the public ranking arithmetic for approved self-reported fields. Use only authorized, retained results for historical position. Leave missing observations empty. A participant with no estimate still has a token count if reported. A mosaic tile requires a positive eligible daily token aggregate. Repeated uploads replace the tile input. A reported zero and a missing day remain distinct.
+- **Weather.** Compare the change in used percentage points over a fixed interval within one window against that participant's comparable historical intervals. Keep the calculation local. Submit at most one coarse classification per eligible participant, group and release interval under an approved protocol. Group by compatible provider, plan, window and measurement version. Never pool raw percentages across plans.
+- **Publication gate.** Before creating a service, define and validate the interval, personal reference size, anomaly threshold, unique contribution method, minimum group size, uncertainty calculation, allowed precision and expiry. Test reporting bias and false alarms against ordinary variation. Publish a count and proportion only over eligible contributors. Suppress thin, stale, unstable or manipulated results. No reports means insufficient evidence. Never equate an unusual pattern with provider throttling.

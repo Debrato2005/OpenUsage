@@ -191,3 +191,47 @@ Proposed interactions for the [workbench requirements](../workbench-requirements
 | Rank | Public Field and Board | Keep the Board usable with an empty value chart. |
 
 Use the same detail panel for observation times, evidence, exclusions and arithmetic. Show a signed margin in points, never as a second Remaining percentage. Use one state mark and one short context line at most. A screen reader must announce the window and whether the margin is above, at or below the reserve. No color-only warning, hover-only action, always-on-top widget or new primary page.
+
+## Workbench design baseline
+
+Draft for [WB-20–29](../workbench-requirements.md#playful-workbench), December 12, 2026. Compare the running desktop renderer at `05a1140` and the latest accepted workbench. Use the stronger result for each task. The earlier standalone replay study is excluded from the baseline.
+
+Keep the matte ink and parchment themes, compact rail, moving square field, round session marks, ranked side lists, year strip, eight facts, Find and exact detail panels. Preserve the visual density that lets a person see the number, the comparison and the reason together. Improve hierarchy before adding controls.
+
+### A first visit and a return visit
+
+1. **First visit.** Keep Total as the opening scene. The large digits resolve into tool shares. A logs-only user can pin a tool, move through Days and inspect a session with no account setup. A connected user can select a remaining limit directly in the side column. No empty forecast panel.
+2. **Return visit.** In Left, a five-hour window has 42% remaining and usually has 59% at this point. Keep the 42 filled squares. Mark the historical boundary at 59 with a fine bracket and a single context line, “Usually 59%”. This example uses a one-point grid. A weekly limit of 8% keeps its own low mark. The short window never masks it.
+3. **Explore.** Select the bracket or focus it and press Enter. The same panel shows the 17-point difference, the historical observations and omissions. Select a past window to explore it. Escape restores the same account, scene, time range and focus. No settings visit.
+4. **Come back after a reset.** A scheduled time moving past the cursor shows Reset due. Only confirmation starts a new generation. The affected window moves to the newly observed value, which can already be below 100%. Other windows stay still.
+
+### Motion and interaction
+
+| Gesture or event | What moves | What stays fixed |
+|---|---|---|
+| Wheel or trackpad on a wide stage, scene key or tab | One gesture moves one scene. Reuse the existing spring field as digits regroup into columns, a map or session circles. | Period, tool, compatible pins, scale captions and keyboard focus. Inner scrolling, zoom and narrow-page scrolling keep priority. |
+| New reading | Move the affected marks once. Preserve the current number during the transition. | A pin and an open detail panel stay under the user's control. Never advance a reading between samples. |
+| Pin a day, session or limit | Highlight only known relationships. A second selection releases the pin. | Unsupported relationships stay absent. A change of unit gets a new key and caption before the next picture. |
+| Scrub Replay or Planner | The picture follows the pointer directly. Arrow keys step between observations. A visible control returns to now. | Playback stays on one saved revision. Future space contains scheduled markers only. |
+| Open a record or fingerprint | The same day unfolds into its local history. Returning restores the original composition. | The selection, exact table and date boundaries agree throughout. |
+
+Use the same shape vocabulary across scenes. Keep hollow cells for existing empty states. Give Ghost its own bracket, accessible name and value. Preserve the current square unit when multiple windows compress the grid. The exact text wins when two boundaries land on the same pixel. Changing direction mid-transition must retarget from the current positions. Settle to idle, suspend hidden views and render final states immediately under reduced motion. No looping ornament, hover-only action, explanatory overlay or extra dashboard row.
+
+### How to judge an improvement
+
+Use the same [synthetic fixture](../../tests/renderer/explore-fixture.ts), fixed clock, viewport and input method in both builds. Capture Total, Left, Days and Sessions, including the path between them. Compare both themes at 1360 × 840, at 720 pixels high and on a narrow scrolling surface. Include 200% zoom, keyboard, reduced motion, sparse data, stale readings and ten profiles. Review motion in the running build as well as still frames.
+
+- Time finding the tightest window, identifying its reset state and opening the exact value behind a day. Count actions and wrong answers. Reject a regression on any existing task.
+- Proposed formative test with five people, alternating which build they see first. At least four should distinguish current from usual without coaching, and at least four should prefer the new experience for daily use after trying both. Record what made it enjoyable or confusing. Treat this as design feedback, never a population estimate.
+- Require one demonstrated gain in task time, actions or accuracy alongside that preference. Check OU-ACC-001–005, OU-NFR-001/002/014/017/018/021 and idle redraws. Use local observation with consent, without product telemetry. Keep the previous design if the evidence is missing or mixed.
+
+### Where the ten features fit
+
+| Existing surface | Interaction |
+|---|---|
+| Overview and Left | Live Workbench and Ghost Mode use the current marks. Select a window to inspect its history. Open Capacity Weather from the same comparison, with the personal and community samples clearly separated. |
+| Year strip and Days | A single selection sets the scope for Personal Replay, Personal Records and Usage Fingerprint. A milestone opens the day. Fingerprint curls the daily columns around a common ring, earliest day at the top and time advancing clockwise. Selecting a spoke unrolls the ring into Days with that date pinned. Keep a visible seam between the first and last day. |
+| Accounts | Capacity Planner uses the reset axis. Subscription Coverage shows one lane per plan with aligned checks and a visible unknown state. Subscription Review opens the same period from the renewal entry. |
+| Rank | Friends and Leagues uses the existing Field and Board with an explicit audience. An invitation identifies the group before joining. Each member’s row of seven tiles draws from the same dates as the standings. A filled tile opens that day’s permitted aggregate. Leaving restores public standings. |
+
+Desktop and phone share terms, periods, marks and detail content for approved summaries. On a phone, open the inspector in place of the list and restore the exact scroll position on return. Provide tap, keyboard and visible controls for every wheel, hover and drag action.

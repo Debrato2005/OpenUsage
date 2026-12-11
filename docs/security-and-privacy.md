@@ -58,3 +58,16 @@ Proposed boundaries for [WB-01 through WB-19](workbench-requirements.md). Existi
 - Deliver a generic notification on a locked screen or when lock state is unknown. Resolve the event to its current record after unlock. Presentation mode also suppresses identifying content in visible surfaces and queued deliveries. No claim of protection against OS-level recording.
 - Local monitoring, launch at login, browser linking and publishing remain separate choices. Revoking a browser cannot delete local history. A user must be able to clear workbench rules and watches without deleting provider readings. Profile deletion removes associated local settings, derived records and queued alerts.
 - Keep experimental evaluation local and explicitly enabled. Use synthetic fixtures by default. Any real-account comparison needs separate authorization. Do not upload examples to train a service.
+
+## Community and sharing for review
+
+Proposed controls for the [combined release](workbench-requirements.md#optional-community-features). [SC-039](srs-clarifications.md#sc-039-playful-workbench-and-community-scope) records the required owner decisions. No existing permission grants these new data flows.
+
+| Choice | What the user controls | Required boundary |
+|---|---|---|
+| Usage Fingerprint and records | Preview a period, exclude branding, explicitly save locally | Use OU-SHARE-001–005. Omit names, paths, private labels, device IDs and embedded metadata. A recognizable pattern can reveal habits. Show exactly what will be shared. |
+| Friends and Leagues | Accept a scoped invitation, inspect the audience and fields, leave or block | No contact import or automatic public enrollment. Restrict standings and history to authorized members. Expire invitations. Recheck access on every read, including cached views. Stop visibility on departure. |
+| Capacity Weather | View personal history without contributing. Independently opt in to contributing a coarse report and revoke participation | No raw quota history, timestamps precise enough to identify sessions, public handles, activity logs, credentials or private sync identifiers. Review the proposed report before first submission. Reject contributions outside the approved schema. |
+| Linked website | Select the desktop and permitted summaries, inspect last sync and revoke a browser | Use the encrypted snapshot contract. Public profiles, league participation and community reports confer no private access. |
+
+The community design must define retention, erasure, rate limits, abuse reporting and small-group protections before any service is built. Test each permission alone and in combination. With every option off, all personal features remain usable within their source limits.

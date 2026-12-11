@@ -289,3 +289,14 @@ Proposed boundary for [local monitoring](workbench-requirements.md#local-monitor
 | Quit | Stop accepting work. Stop owned children through the existing shutdown path. Preserve the pending encrypted packet for the next eligible start. No background collection survives exit. |
 
 Rust derives [workbench values](data-contracts.md#workbench-derivations-for-review) from the existing store. The website consumes approved snapshots and public standings through separate interfaces. The CLI remains an optional client. New desktop-only rules do not extend the cloud schema.
+
+## Workbench views for review
+
+The [proposed features](workbench-requirements.md#playful-workbench) extend the existing data path. Desktop, website and services develop against the same versioned test examples throughout the build.
+
+1. Rust reads accepted quota history and evidence in one bounded read. Compute [personal comparisons](data-contracts.md#personal-comparisons-for-review) against the selected observation. Pass the current scope, revision, result or absence reason and sample count through typed IPC. Load the evidence list only when opened.
+2. [Overview](../desktop/src/overview.tsx) keeps the selected scene, pin and period. [Scenes](../desktop/src/stage/scenes.tsx) lays out the comparison on the same scale. The [field](../desktop/src/stage/field.ts) interpolates geometry only. Ignore responses from superseded scopes or revisions. A comparison failure cannot hide the current value.
+3. Replay and Planner share one selected time and read retained history. The live collector keeps its normal cadence. Scrubbing, animations and switching scenes never start collection, upload or write history. Bound the visible range and cancel obsolete lookups.
+4. Share visual layouts, labels, keyboard behavior and accessibility fixtures with the website in the same build. Require equal values for identical approved inputs. Keep OS controls native. Snapshot v1 carries no new planning state. For parity, define a reviewed extension with the minimum permitted derived summaries, explicit field consent, size bounds, key rotation and version negotiation. A legacy or unlinked client must handle unavailable data safely. Missing support for an agreed view blocks release.
+
+No new process or hosted service is necessary for the personal features. [Community boundaries](security-and-privacy.md#community-and-sharing-for-review) apply independently.

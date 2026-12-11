@@ -62,3 +62,14 @@ Proposed controls for the [workbench draft](workbench-requirements.md). None of 
 | A notification or preview reveals the wrong account | Recheck lock state, display policy and current association at delivery and activation. Drop stale actions after deletion or rebinding. |
 | An old reading prompts an unsafe capacity decision | Suppress guidance on stale, disputed or incomplete evidence. Test time changes, rebindings and a second limiting window. |
 | A bookmark reveals work patterns remotely | Check serialized outputs against the [local-only boundary](security-and-privacy.md#workbench-privacy-for-review) using unique synthetic canaries. |
+
+## Risks of the proposed community features
+
+Review alongside [community permissions](security-and-privacy.md#community-and-sharing-for-review). These are open design checks.
+
+| Threat | Acceptance boundary |
+|---|---|
+| A picture reveals private identity or a work schedule | Inspect the preview, rendered image and metadata with synthetic identifiers. No automatic upload. |
+| A forwarded invitation, stale cache or revoked member discloses group history | Enforce membership and expiry at the service. Invalidate stale views on departure. Check cross-group reads and deletion. |
+| A rare plan or two overlapping reports isolate one contributor | Publish fixed coarse groups and periods. Suppress small groups and prevent reconstruction by repeated filtering or differencing. |
+| Duplicate devices, fabricated reports or a changed provider format create a false anomaly | Bound contributions, qualify comparable measurements, test manipulation and withhold unreliable results. No claim about provider intent. |
