@@ -14,6 +14,7 @@ The API works at the exact configured HTTPS `WEB_ORIGIN`. Desktop calls use `Aut
 | `POST /api/links` with `desktopId` and `keyEpoch` | The named desktop receives a one-time `code` and `expiresAtMs`. |
 | `POST /api/browsers` with `code` | Redeems a code and sets the browser cookie. Returns `browserId`, `desktopId`, and `keyEpoch`. |
 | `GET /api/browsers/session` | The browser lists its linked desktops, epochs, and accepted snapshot revisions and receive times. |
+| `GET /api/browsers/updates` | A same-origin browser session opens a receive-only WebSocket. An accepted revision sends a change signal to browsers linked to that desktop. Session revocation sends an end signal. |
 | `PUT /api/desktops/<id>/snapshot` | The named desktop sends `application/octet-stream`. Returns `revision` and `receivedAtMs`. |
 | `GET /api/desktops/<id>/snapshot` | A browser linked to that desktop receives the unchanged encrypted packet. |
 | `DELETE /api/desktops/<id>/browsers/<browserId>` | A desktop revokes a browser linked to it. |
@@ -31,6 +32,14 @@ The store admits five desktops and ten browsers per account. It issues ten codes
 
 New snapshots from a desktop must be at least 20 seconds apart. The desktop can save up to 2,000 per UTC day. Exact retries do not spend this allowance. [Snapshot protocol](../../docs/data-contracts.md#private-sync-snapshot)
 
+## Website
+
+The Worker serves the `apps/web/dist` build. The site shares number formats, pixel glyphs, and the Field chart with the desktop. Overview and Accounts open the selected desktop's snapshots with an origin-scoped, non-extractable key. Grouped and legacy sources stay separate. The browser checks the current session after a change signal or when the tab returns to the foreground. A revoked browser loses its socket and access. The account object admits up to 16 update sockets.
+
+Rank reads the public leaderboard through `GET /api/public/leaderboard`. The Worker forwards only the period and metric to `BOARD_ORIGIN`. The leaderboard and public profiles keep their own service and data.
+
 ## Verification and hosting
 
-Run `node --test 'website/private-sync/test/*.test.mjs'` from the project root. The tests use synthetic ciphertext, a GitHub stub, and SQLite. The configuration uses the `2026-08-06` compatibility date from the local `workerd` check. It leaves `WEB_ORIGIN` unset until the owner selects an HTTPS origin. Website assets, live Refresh, and hosted acceptance remain open. [Acceptance record](../../docs/acceptance-traceability.md#evidence-log)
+Run `node --test 'website/private-sync/test/*.test.mjs'` from the project root. The tests use synthetic ciphertext, a GitHub stub, and SQLite. Run `bun run build:web` before `bun run test:web`. Browser checks use local HTTPS, Chromium, WebKit, synthetic desktop uploads, and a WebSocket bridge.
+
+The Worker configuration leaves `WEB_ORIGIN` and `BOARD_ORIGIN` unset until the owner selects HTTPS origins. Build the website before starting a Worker with its asset directory. Live Refresh and hosted acceptance remain open. [Acceptance record](../../docs/acceptance-traceability.md#evidence-log)

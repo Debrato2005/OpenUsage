@@ -1,0 +1,154 @@
+import { useState } from 'react';
+import { localLogToolNames } from '../../../desktop/src/local-tools';
+import { compactCount } from '../../../desktop/src/usage-format';
+import { money, whole } from '../../../desktop/src/rank/field';
+import { pixels } from '../../../desktop/src/stage/glyphs';
+import type { QuotaWindow, Snapshot } from './snapshot';
+
+function dateTime(value: string | null, zone: string) {
+  return value === null ? 'Unavailable' : new Intl.DateTimeFormat('en', {
+    timeZone: zone, dateStyle: 'medium', timeStyle: 'short',
+  }).format(new Date(value));
+}
+
+function PixelNumber({ value }: { value: string }) {
+  const { out, columns } = pixels(value);
+  return <svg className="pixel-number" viewBox={`0 0 ${columns} 7`} aria-hidden="true" shapeRendering="crispEdges">
+    {out.filter(pixel => pixel.on).map(({ x, y }) => <rect key={`${x}.${y}`} x={x} y={y} width=".82" height=".82" />)}
+  </svg>;
+}
+
+type Group = NonNullable<Snapshot['usage']>['grouped'][number];
+
+function DayChart({ rows }: { rows: Group['dated'] }) {
+  const height = 20;
+  const values = rows.map(row => BigInt(row.tokens));
+  const max = values.reduce((highest, value) => value > highest ? value : highest, 0n);
+  return <svg className="day-chart" aria-hidden="true" viewBox={`0 0 ${rows.length * 2} ${height}`} preserveAspectRatio="none">
+    {values.map((value, index) => {
+      const count = max === 0n ? 0 : Number((value * BigInt(height) + max - 1n) / max);
+      return <path key={index} data-retained={rows[index]?.retained || undefined}
+        d={Array.from({ length: count }, (_, y) => `M${index * 2} ${height - y - 1}h1.6v.8h-1.6z`).join('')} />;
+    })}
+  </svg>;
+}
+
+export function Overview({ snapshot }: { snapshot: Snapshot }) {
+  const [source, choose] = useState('');
+  const [view, setView] = useState<'total' | 'days'>('total');
+  const usage = snapshot.usage;
+  const choices = usage ? [
+    ...usage.grouped.map(row => ({ key: row.tool, name: localLogToolNames[row.tool], grouped: row, legacy: null })),
+    ...usage.legacy.map((row, index) => ({ key: row.id, name: `${localLogToolNames[row.tool]} · Source ${index + 1}`, grouped: null, legacy: row })),
+  ] : [];
+  const selected = choices.find(row => row.key === source) ?? choices[0];
+  const group = selected?.grouped;
+  const saved = group ?? selected?.legacy;
+  return <>
+    <header className="view-bar">
+      <h1>Overview</h1>
+      <div className="tab-group" role="group" aria-label="Usage view">
+        <button type="button" aria-pressed={view === 'total'} onClick={() => setView('total')}>Total</button>
+        <button type="button" aria-pressed={view === 'days'} onClick={() => setView('days')}>Days</button>
+      </div>
+      {selected && <label className="select-label">Source <select value={selected.key} onChange={event => choose(event.target.value)}>
+        {choices.map(choice => <option key={choice.key} value={choice.key}>{choice.name}</option>)}
+      </select></label>}
+    </header>
+    {!selected || !saved || !usage ? <p className="panel-state">No synced usage sources</p> : <>
+      <div className="overview-layout">
+        <section className="usage-stage" aria-label={view === 'total' ? 'Token total' : 'Token history'}>
+          <div className="stage-heading"><h2>{selected.name}</h2><span>{usage.from} – {usage.to}</span></div>
+          {view === 'total' && group ? <div className="metric-hero">
+            {group.total && <PixelNumber value={compactCount(BigInt(group.total.tokens))} />}
+            <div><strong>{group.total ? whole(group.total.tokens) : 'Unavailable'}</strong> <span>tokens</span></div>
+          </div> : <>
+            {!!group?.dated.length && <DayChart rows={group.dated} />}
+            <ul className="reading-list">
+              {(group?.dated ?? selected.legacy?.days ?? []).slice().reverse().map((row, index) =>
+                <li key={index}><span>{row.date}{'model' in row && row.model && <small>{row.model}</small>}
+                  {row.retained && <small>Retained</small>}</span><strong>{whole(row.tokens)} <small>tokens</small></strong></li>)}
+            </ul>
+            {!group?.dated.length && !selected.legacy?.days.length && <p className="panel-state">No saved days</p>}
+          </>}
+        </section>
+        <aside className="facts-side">
+          <h2>Source details</h2>
+          <dl className="details-list">
+            <div><dt>Scope</dt><dd>{group ? 'Grouped local logs' : 'Legacy local logs'}</dd></div>
+            <div><dt>Time zone</dt><dd>{saved.zone}</dd></div>
+            <div><dt>Observed</dt><dd>{dateTime(saved.observed, saved.zone)}</dd></div>
+            <div><dt>Period end</dt><dd>{usage.to}</dd></div>
+          </dl>
+        </aside>
+      </div>
+      {group && <dl className="metrics-strip">
+        <div><dt>Dated tokens</dt><dd>{group.total ? whole(group.total.tokens) : 'Unavailable'}</dd></div>
+        <div><dt>Estimated value</dt><dd>{money(group.total?.micros ?? null)}</dd></div>
+        <div><dt>Undated tokens</dt><dd>{group.unplaced ? whole(group.unplaced.tokens) : 'Unavailable'}</dd></div>
+        <div><dt>Undated estimated value</dt><dd>{money(group.unplaced?.micros ?? null)}</dd></div>
+      </dl>}
+    </>}
+  </>;
+}
+
+const windowName = (minutes: string | null) => minutes === '300' ? 'Five-hour' : minutes === '10080' ? 'Weekly'
+  : minutes ? `${whole(minutes)}-minute` : 'Quota window';
+
+function Quota({ window, zone, stale, now }: { window: QuotaWindow; zone: string; stale: boolean; now: number }) {
+  const name = windowName(window.minutes);
+  const percent = 100 - window.used;
+  const expired = window.reset !== null && Date.parse(window.reset) <= now;
+  return <div className="quota-reading" data-low={percent <= 10 || undefined}>
+    <svg className="gauge" viewBox="0 0 44 44" aria-hidden="true">
+      <circle cx="22" cy="22" r="17" pathLength="100" />
+      <circle className="progress" cx="22" cy="22" r="17" pathLength="100" strokeDasharray={`${percent} 100`} />
+    </svg>
+    <div><b>{name}</b><span>{window.reset === null ? 'Reset unavailable' :
+      `${expired ? 'Scheduled reset' : 'Reset'} · ${dateTime(window.reset, zone)}`}</span></div>
+    <div><strong>{percent}%</strong><span>{stale ? 'Stale' : 'Remaining'}</span></div>
+  </div>;
+}
+
+function planAmount(amount: string, scale: number) {
+  const padded = amount.padStart(scale + 1, '0');
+  return scale === 0 ? whole(padded) : `${whole(padded.slice(0, -scale))}.${padded.slice(-scale)}`;
+}
+
+export function Accounts({ snapshot, now, offline }: { snapshot: Snapshot; now: number; offline: boolean }) {
+  const active = snapshot.profiles.filter(profile => !profile.archived);
+  return <>
+    <header className="view-bar"><h1>Accounts</h1></header>
+    {!active.length ? <p className="panel-state">No synced accounts</p> : <div className="accounts-grid">
+      {active.map((profile, index) => {
+        const quota = profile.quota;
+        const stale = offline || profile.state !== 'connected' || (quota !== null
+          && (now - Date.parse(quota.observed) >= 600_000 || Date.parse(quota.observed) > now));
+        const plans = profile.subscriptions.filter(plan => !plan.archived);
+        return <section className="account-panel" key={profile.id}>
+          <header className="account-heading"><h2>{profile.alias ?? `Codex ${index + 1}`}</h2>
+            <span>{profile.state.replaceAll('_', ' ')}</span></header>
+          <div className="quota-windows">
+            {quota?.windows.map((window, index) => <Quota key={index} window={window} zone={snapshot.zone} stale={stale
+              || (window.reset !== null && Date.parse(window.reset) <= now)} now={now} />)}
+            {!quota?.windows.length && <p className="panel-state">Quota unavailable</p>}
+          </div>
+          {quota && <details><summary>Reading details</summary><dl className="details-list">
+            <div><dt>Source</dt><dd>{quota.method}</dd></div>
+            <div><dt>Scope</dt><dd>{quota.scope.replaceAll('_', ' ')}</dd></div>
+            <div><dt>Observed</dt><dd>{dateTime(quota.observed, snapshot.zone)}</dd></div>
+            {quota.windows.map((window, index) => <div key={index}><dt>{windowName(window.minutes)} reset</dt>
+              <dd>{window.resetState?.replaceAll('_', ' ') ?? 'Unavailable'}</dd></div>)}
+          </dl></details>}
+          {plans.length > 0 && <details><summary>Subscriptions</summary><ul className="reading-list">
+            {plans.map((plan, index) => <li key={index}><span>{plan.amount === null ? 'Price unavailable' :
+              `${plan.currency} ${planAmount(plan.amount, plan.scale)}`}
+              {plan.cadence && <small>{plan.interval} {plan.cadence}</small>}
+              {plan.renewal && <small>Renews {plan.renewal}</small>}</span>
+              <small>Confirmed {dateTime(plan.observed, snapshot.zone)}</small></li>)}
+          </ul></details>}
+        </section>;
+      })}
+    </div>}
+  </>;
+}

@@ -31,6 +31,8 @@ The plan covers every Rust workspace member, including the CLI, keys, and local 
 
 Leaderboard source, tests, migrations, and configuration select `bun run test:leaderboard`. These tests use SQLite with a local D1 stand-in and a GitHub stub. Hosted D1 and deployment remain separate checks.
 
+Web source and private sync service changes select `bun run build:web` and `bun run test:web`. Browser checks use Chromium and WebKit, local HTTPS, and an ephemeral OpenSSL certificate. The [service verification scope](../website/private-sync/README.md#verification-and-hosting) lists the stand-ins.
+
 The runner stops at the first failure. One total deadline covers all checks, followed by bounded child cleanup. It never retries. It uses one Cargo target with incremental builds disabled. Missing renderer selections refuse execution. Use `--milestone` for applicable full renderer/workspace regression. Native acceptance, SQLCipher/restore, authentication isolation and SRS gates remain separate requirements.
 
 The runner records each completed check before the next command starts.

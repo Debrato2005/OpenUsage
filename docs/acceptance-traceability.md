@@ -26,7 +26,7 @@ OU-DES, OU-LOG, OU-SHARE, OU-CLI and OU-DIST have evidence. OU-DATA-027 has stor
 | OU-BOARD-013/014 | AT-95 | Service and desktop access pass locally; hosted acceptance remains open |
 | OU-CLI-002, OU-BOARD-005/006 | AT-96 | Preview and real upload byte equality pass on synthetic Linux |
 | OU-ACCT-021, OU-LOG-020 | AT-97 | Existing local collection and connection suggestions have scoped Linux evidence. Additional-tool activation stays open |
-| OU-SYNC, OU-WEB, OU-BOARD-012 | AT-98 to AT-105, AT-107 to AT-110 | First release, not built (L-8) |
+| OU-SYNC, OU-WEB, OU-BOARD-012 | AT-98 to AT-105, AT-107 to AT-110 | First release. Local Worker, storage, and browser parts pass. Desktop integration and hosted acceptance remain open (L-8) |
 | OU-SHARE-007 to OU-SHARE-010, OU-UI-028 | AT-106 and native Overview acceptance | Period receipts, independent local Overview summaries, and joined-rank access passed on synthetic Linux. Subscription comparisons remain open |
 
 ## Evidence log
@@ -35,6 +35,7 @@ Newest first. Rows keep the requirement text of their date. [SRS Section 22.1](S
 
 | Requirement or check | Implementation and executed evidence | Status |
 |---|---|---|
+| Web workspace, parts of AT-100 and AT-105 | Twelve Chromium and WebKit checks at 320 and 1366 CSS pixels cover installation and linking, exact counts above the safe integer limit, missing estimates, quota, subscriptions, rejection of an altered packet, automatic revision updates, Forget, revocation, and Rank keyboard navigation. The 19 Worker tests cover credential isolation, subscription scope, revocation, and storage. Local `workerd` with Miniflare 4.20260730.0 upgraded a socket, signaled a stored revision and revocation, and refused a revoked session. | Synthetic Linux. Browser HTTP uses local HTTPS and SQLite. The browser suite uses a WebSocket stand-in. Desktop GUI uploads and hosted Cloudflare remain open. |
 | Private sync storage, part of L-8d and OU-SYNC-003/008/009/020 | SQLCipher tests cover migration, exact packet recovery after restart, stale receipts, key rotation, and the backup, checkpoint, export, and restore boundaries. | Synthetic Linux. Desktop controls, background scheduling, and hosted acceptance remain open. |
 | Native HTTPS client, part of L-8d and OU-SYNC-003/008/013/015/018/019 | Local TLS tests run the actual Worker with SQLite and a GitHub stub. They cover enrollment, browser linking, exact upload retries, revocation, origin binding, redirects, and response size. | Synthetic Linux. Desktop controls, encrypted credential storage, the upload queue, and hosted acceptance remain open. |
 | Public profile service, OU-BOARD-012 and parts of AT-105/110 | SQLite tests cover migration, separate consent, token rotation, opt-out during a read, and the public fields. Chromium and WebKit check visibility, exact values, and accessibility at 320 and 1280 pixels. | Synthetic Linux. Desktop consent and hosted Cloudflare remain open. |

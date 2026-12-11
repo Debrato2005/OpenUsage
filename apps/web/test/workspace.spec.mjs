@@ -1,0 +1,276 @@
+import { test, expect } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { createCipheriv, createHash, randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createServer } from 'node:https';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { gzipSync } from 'node:zlib';
+import { handle, Workspace } from '../../../website/private-sync/src/worker.mjs';
+import { sqliteFixture } from '../../../website/private-sync/test/support/sqlite.mjs';
+
+const board = 'https://board.invalid';
+const syntheticToken = 'gho_' + 'a'.repeat(36);
+const root = Buffer.alloc(32, 7);
+const now = Date.now();
+const usageDate = new Date(now).toISOString().slice(0, 10);
+const follow = new Date(now + 60 * 60 * 1000).toISOString();
+const exact = '9007199254740993';
+
+function sealed(device, revision, count) {
+  const timestamp = new Date(now).toISOString();
+  const common = { observedAtUtc: timestamp, totalTokens: count, estimatedValueMicros: null };
+  const content = {
+    schemaVersion: 1, deviceId: device, revision: String(revision), capturedAtUtc: timestamp, timeZone: 'Asia/Kolkata',
+    profiles: [{ accountId: '12345678-1234-4abc-9def-000000000002', alias: 'Work', provider: 'codex',
+      connectionState: 'connected', archived: false, activity: null,
+      quota: { sourceMethod: 'account/rateLimits/read', scope: 'account_quota_with_unknown_application_scope',
+        observedAtUtc: timestamp, limits: [{ ordinal: 0, primary: { usedPercent: 31, windowDurationMins: '300',
+          resetsAtUtc: follow, resetState: 'stable' }, secondary: null }] },
+      subscriptions: [{ currency: 'USD', currencyScale: 2, amountMinor: '2000', intervalUnit: 'month',
+        intervalCount: '1', renewalDate: null, observedAtUtc: timestamp, archived: false }] }],
+    localUsage: { fromDate: usageDate, toDate: usageDate,
+      grouped: [{ tool: 'codex', timeZone: 'UTC', observedAtUtc: timestamp,
+        dated: [{ ...common, date: usageDate, retained: false }], datedTotal: common, unplacedTotal: null }], legacy: [] },
+  };
+  const zip = gzipSync(JSON.stringify(content));
+  const padded = Buffer.alloc(4096);
+  padded.writeUInt32BE(zip.byteLength);
+  zip.copy(padded, 4);
+  const header = Buffer.alloc(22);
+  header.write('OUSN');
+  header[4] = header[21] = 1;
+  header.writeBigUInt64BE(1n, 5);
+  header.writeBigUInt64BE(BigInt(revision), 13);
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', root, iv);
+  cipher.setAAD(Buffer.concat([header, Buffer.from(device.replaceAll('-', ''), 'hex')]));
+  return Buffer.concat([header, iv, cipher.update(padded), cipher.final(), cipher.getAuthTag()]);
+}
+
+function standings(period, metric) {
+  const entries = Array.from({ length: 12 }, (_, index) => ({
+    rank: String(index + 1), login: index === 0 ? 'fixture-top' : `fixture-${index}`,
+    totalTokens: String(18_244_000_000 - index * 1_000_000_000), estimatedValueMicros: String(812_560_000 - index * 20_000_000),
+    activeDays: '6', lastActive: usageDate,
+  }));
+  const start = metric === 'value' ? 1_000_000n : 100_000_000n;
+  const field = Array.from({ length: 36 }, (_, index) => ({
+    low: String(start + start * BigInt(index) * 8n), high: String(start + start * BigInt(index + 1) * 8n),
+    count: String(1 + (index * 11 % 31)),
+  }));
+  return { title: 'Self-reported', period, metric, entries, field };
+}
+
+async function fixture(page) {
+  const directory = await mkdtemp(join(tmpdir(), 'openusage-web-'));
+  const certFile = join(directory, 'test.pem'), keyFile = join(directory, 'test.key');
+  let tls;
+  try {
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+      '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', keyFile, '-out', certFile],
+      { stdio: 'ignore', timeout: 5_000 });
+    tls = { cert: await readFile(certFile), key: await readFile(keyFile) };
+  } finally { await rm(directory, { recursive: true, force: true }); }
+
+  let cleanup;
+  const { state } = sqliteFixture({ after: fn => { cleanup = fn; } });
+  const sockets = new Set();
+  state.getWebSockets = () => [...sockets];
+  state.acceptWebSocket = socket => sockets.add(socket);
+  const workspace = new Workspace(state);
+  const env = {
+    BOARD_ORIGIN: board,
+    PRIVATE_LINK_LIMIT: { limit: async () => ({ success: true }) },
+    PRIVATE_WORKSPACES: { getByName: () => workspace },
+    ASSETS: {
+      async fetch(request) {
+        const path = new URL(request.url).pathname;
+        const types = { html: 'text/html', css: 'text/css', js: 'text/javascript', ttf: 'font/ttf' };
+        const contentType = types[path.split('.').at(-1)];
+        try {
+          return new Response(await readFile(new URL(`../dist${path}`, import.meta.url)), { headers: { 'content-type': contentType } });
+        } catch { return new Response(null, { status: 404 }); }
+      },
+    },
+  };
+  const request = (path, init = {}, time = now) => handle(new Request(new URL(path, web), init), env, async url => {
+    if (String(url) === 'https://api.github.com/user') return Response.json({ id: 101, login: 'synthetic' });
+    const endpoint = new URL(url);
+    if (endpoint.origin === board && endpoint.pathname === '/v1/leaderboard') {
+      return Response.json(standings(endpoint.searchParams.get('period'), endpoint.searchParams.get('metric')));
+    }
+    return new Response(null, { status: 404 });
+  }, time);
+
+  const privateCalls = [];
+  let browserHash;
+  let linkedBrowser;
+  const server = createServer(tls, async (incoming, outgoing) => {
+    try {
+      const path = new URL(incoming.url, web);
+      const method = incoming.method;
+      const body = method === 'GET' || method === 'HEAD' || method === 'DELETE' ? undefined : Readable.toWeb(incoming);
+      if (path.pathname.startsWith('/api/') && !path.pathname.startsWith('/api/public/')) privateCalls.push(path.pathname);
+      const response = await request(path, { method, headers: incoming.headers, body, duplex: 'half' });
+      const cookie = response.headers.get('set-cookie');
+      if (cookie && response.status === 201) {
+        const token = cookie.split(';')[0].split('=')[1];
+        browserHash = createHash('sha256').update(token).digest('hex');
+        const linked = await response.clone().json();
+        linkedBrowser = linked.browserId;
+      }
+      outgoing.writeHead(response.status, Object.fromEntries(response.headers));
+      outgoing.end(response.body ? Buffer.from(await response.arrayBuffer()) : undefined);
+    } catch {
+      outgoing.writeHead(500).end();
+    }
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address();
+  const web = `https://127.0.0.1:${port}`;
+  env.WEB_ORIGIN = web;
+  page.once('close', () => {
+    server.close();
+    server.closeAllConnections();
+    cleanup();
+  });
+
+  await page.routeWebSocket(`wss://127.0.0.1:${port}/api/browsers/updates`, socket => {
+    let hash;
+    const peer = {
+      serializeAttachment(value) { hash = value; },
+      deserializeAttachment() { return hash; },
+      send: message => socket.send(message),
+      close: (code, reason) => { socket.close({ code, reason }); sockets.delete(peer); },
+    };
+    socket.onClose(() => sockets.delete(peer));
+    workspace.subscribe(browserHash, () => ({ 0: socket, 1: peer }), () => {});
+  });
+
+  async function enroll() {
+    const response = await request('/api/desktops', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ githubToken: syntheticToken }),
+    });
+    const desktop = await response.json();
+    const offer = await request('/api/links', {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${desktop.token}` },
+      body: JSON.stringify({ desktopId: desktop.desktopId, keyEpoch: desktop.keyEpoch }),
+    });
+    const { code } = await offer.json();
+    return {
+      url: `${web}/link#ou1.${desktop.desktopId}.1.${root.toString('base64url')}.${code}`,
+      async revoke() {
+        const result = await request(`/api/desktops/${desktop.desktopId}/browsers/${linkedBrowser}`, {
+          method: 'DELETE', headers: { authorization: `Bearer ${desktop.token}` },
+        });
+        expect(result.status).toBe(204);
+      },
+      async upload(revision, count = exact, corrupt = false) {
+        const packet = sealed(desktop.desktopId, revision, count);
+        if (corrupt) packet[packet.byteLength - 1] ^= 1;
+        const response = await request(`/api/desktops/${desktop.desktopId}/snapshot`, {
+          method: 'PUT', headers: { 'content-type': 'application/octet-stream', authorization: `Bearer ${desktop.token}` },
+          body: packet,
+        }, now + revision * 21_000);
+        expect(response.status).toBe(200);
+      },
+    };
+  }
+
+  return { web, enroll, privateCalls };
+}
+
+async function fits(page) {
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+}
+
+async function screenshot(page, testInfo, view) {
+  const directory = process.env.OPENUSAGE_WEB_SCREENSHOTS;
+  if (directory && testInfo.project.name.startsWith('chromium-')) {
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: join(directory, `${view}-${testInfo.project.name}.png`) });
+  }
+}
+
+test('links, opens encrypted revisions, preserves exact counts and forgets the browser', async ({ page }, testInfo) => {
+  const { web, enroll, privateCalls } = await fixture(page);
+  const desktop = await enroll();
+  await page.goto(web);
+  await expect(page.getByRole('heading', { name: 'Link website' })).toBeVisible();
+  expect(privateCalls).toEqual([]);
+  await fits(page);
+  await page.route('**/api/browsers', async route => {
+    expect(Object.keys(route.request().postDataJSON())).toEqual(['code']);
+    expect(await page.evaluate(() => location.hash)).toBe('');
+    await route.continue();
+  });
+  await page.goto(desktop.url);
+  await expect(page.getByText('Waiting for the desktop to sync')).toBeVisible();
+  await expect(page).toHaveURL(web + '/');
+
+  await desktop.upload(1);
+  await expect(page.getByLabel('Token total').getByText('9,007,199,254,740,993')).toBeVisible();
+  await expect(page.getByText('Not available').first()).toBeVisible();
+  await fits(page);
+  await page.getByRole('button', { name: 'Days', exact: true }).click();
+  await expect(page.getByLabel('Token history').getByText('9,007,199,254,740,993')).toBeVisible();
+
+  await desktop.upload(2, '5', true);
+  await expect(page.getByText('Updates unavailable')).toBeVisible();
+  await expect(page.getByLabel('Token history').getByText('9,007,199,254,740,993')).toBeVisible();
+  await desktop.upload(3, '9007199254740994');
+  await expect(page.getByLabel('Token history').getByText('9,007,199,254,740,994')).toBeVisible();
+
+  await page.getByRole('link', { name: 'Accounts' }).click();
+  await expect(page.getByRole('heading', { name: 'Work' })).toBeVisible();
+  await expect(page.getByText('69%')).toBeVisible();
+  await page.getByText('Subscriptions', { exact: true }).click();
+  await expect(page.getByText('USD 20.00')).toBeVisible();
+  await fits(page);
+  await screenshot(page, testInfo, 'accounts');
+  await page.getByRole('button', { name: 'Forget' }).click();
+  await expect(page.getByText('Browser forgotten')).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Link website' })).toBeVisible();
+});
+
+test('removes displayed readings when the desktop revokes this browser', async ({ page }) => {
+  const { enroll } = await fixture(page);
+  const desktop = await enroll();
+  await page.goto(desktop.url);
+  await expect(page.getByText('Waiting for the desktop to sync')).toBeVisible();
+  await desktop.upload(1);
+  await expect(page.getByLabel('Token total')).toBeVisible();
+  await desktop.revoke();
+  await expect(page.getByRole('heading', { name: 'Link website' })).toBeVisible();
+  await expect(page.getByLabel('Token total')).toHaveCount(0);
+});
+
+test('renders the public Field and Board at the viewport width with keyboard access', async ({ page }, testInfo) => {
+  const { web, privateCalls } = await fixture(page);
+  await page.goto(web + '/rank');
+  await expect(page.getByRole('heading', { name: 'People in the field' })).toBeVisible();
+  const bins = page.getByRole('group', { name: 'People by range' });
+  const first = bins.getByRole('button').first();
+  await first.focus();
+  await first.press('ArrowRight');
+  await expect(bins.getByRole('button').nth(1)).toBeFocused();
+  await fits(page);
+  await page.getByRole('heading', { name: 'Rank' }).click();
+  await screenshot(page, testInfo, 'field');
+  await page.getByRole('button', { name: 'Board', exact: true }).click();
+  await expect(page.getByRole('button', { name: /fixture-top/ })).toBeVisible();
+  await fits(page);
+  await screenshot(page, testInfo, 'board');
+  await page.getByRole('button', { name: 'Estimated value', exact: true }).click();
+  await expect(page.getByRole('button', { name: /fixture-top.*812\.560000/ })).toBeVisible();
+  await page.getByRole('button', { name: /fixture-top.*812\.560000/ }).press('Enter');
+  await expect(page.getByRole('dialog', { name: 'fixture-top' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(privateCalls).toEqual([]);
+});

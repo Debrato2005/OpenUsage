@@ -1,7 +1,6 @@
 import type { LeaderboardMetric, LeaderboardRow, LocalUsageView } from '../contracts';
 import { allTools, type LocalLogTool } from '../local-tools';
-import { compactCount } from '../overview-charts';
-import { dollars } from '../local-usage';
+import { compactCount, dollars } from '../usage-format';
 
 /** The public board lists at most this many people. */
 export const BOARD_SIZE = 100;

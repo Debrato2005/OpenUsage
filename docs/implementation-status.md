@@ -189,6 +189,8 @@ Kept from baseline 2.0:
 
 ## Failing or stale tests
 
+- The December 11 native Rank journey stops at its initial Settings check. Its helper opens Rank, where [SC-035](srs-clarifications.md#sc-035-public-leaderboard-before-joining) permits a public standings request. The assertion still expects zero requests. The rest of the journey remains unverified.
+
 - No app password, November 21, 2026 (SC-032): Rust, CLI, verifier and all 548 renderer checks pass, and six native journeys pass, listed in [traceability](acceptance-traceability.md#evidence-log). The 56 native journeys that used the password now expect a key file workspace and an automatic first launch. Only the native results listed there are verified. The other rewritten journeys did not run.
 
 - Matte noir, November 15, 2026: the current source passes all 490 Chromium and WebKit renderer cases through the project runtime. All 32 focused local-usage cases pass after screenshots disable color transitions. Visual checks cover light and dark themes at 720 pixels. The native consent and persistence journeys pass on the current Linux build. Other native journeys retain their own recorded scopes.
@@ -227,7 +229,7 @@ The public standings page is available locally. Visitors can choose a period and
 
 The leaderboard Worker now serves opt-in public profiles locally. The desktop control and hosted routing remain open. [Public profiles](../website/leaderboard/README.md#public-profiles)
 
-The private web workspace has a local snapshot writer and Worker API through L-8c. The service authenticates desktops, links browsers, relays ciphertext, and removes private data. Desktop linking, the dashboard, live Refresh, and hosted acceptance remain open. [Private sync service](../website/private-sync/README.md)
+The private web workspace serves Overview, Accounts, and the public Rank Field and Board. A linked browser decrypts the selected desktop's snapshot and opens newer revisions when the Worker signals a change. Phone and laptop checks pass on synthetic Linux. Desktop linking and upload controls, website Refresh, full desktop parity, and hosted acceptance remain open. [Private sync service](../website/private-sync/README.md)
 
 The native private sync client connects to the local Worker. The encrypted workspace keeps enrollment and one pending packet across restart. Desktop controls and the background worker remain open. [Desktop state](data-contracts.md#desktop-private-sync-state)
 

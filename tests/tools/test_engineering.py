@@ -128,10 +128,16 @@ class EngineeringTests(unittest.TestCase):
         for changed in ('src/snapshots.mjs', 'test/snapshots.test.mjs', 'test/fixtures/snapshot-v1.json'):
             with self.subTest(changed=changed):
                 result = engineering.plan([f'website/private-sync/{changed}'])
-                self.assertEqual([c['id'] for c in result['commands']], ['whitespace', 'web_service_tests'])
+                self.assertEqual([c['id'] for c in result['commands']],
+                                 ['whitespace', 'web_service_tests', 'web_build', 'web_browser'])
                 self.assertEqual(result['commands'][1]['argv'], ['node', '--test', 'website/private-sync/test/*.test.mjs'])
                 self.assertTrue(any('hosted' in gate.lower() for gate in result['manualGates']))
                 self.assertNotIn('Unclassified changes require an explicit verification decision', result['manualGates'])
+
+    def test_web_workspace_source_selects_build_and_browser_checks(self):
+        result = engineering.plan(['apps/web/src/main.tsx'])
+        self.assertEqual([c['id'] for c in result['commands']], ['whitespace', 'web_build', 'web_browser'])
+        self.assertEqual(result['manualGates'], [])
 
     def test_deleted_native_journey_keeps_its_gate_without_a_syntax_check(self):
         git = self.repository()

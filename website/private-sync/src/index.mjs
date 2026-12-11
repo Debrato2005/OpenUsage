@@ -12,6 +12,22 @@ export class PrivateWorkspace extends DurableObject {
   request(operation, inputs) {
     return this.#workspace.request(operation, inputs);
   }
+
+  fetch(request) {
+    const hash = request.headers.get('x-browser-hash');
+    return hash && /^[a-f0-9]{64}$/.test(hash) && new URL(request.url).pathname === '/updates'
+      ? this.#workspace.subscribe(hash, () => new WebSocketPair(),
+        webSocket => new Response(null, { status: 101, webSocket }))
+      : new Response(null, { status: 404 });
+  }
+
+  webSocketMessage(socket) {
+    socket.close(1008, 'Receive only');
+  }
+
+  webSocketClose(socket) {
+    socket.close();
+  }
 }
 
 export default { fetch: (request, env) => handle(request, env) };

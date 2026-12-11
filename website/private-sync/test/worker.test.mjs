@@ -22,7 +22,10 @@ function fixture(t, githubHeaders) {
       getByName(name) {
         if (!accounts.has(name)) {
           const { db, state } = sqliteFixture(t);
-          accounts.set(name, { db, workspace: new Workspace(state) });
+          const sockets = new Set();
+          state.getWebSockets = () => [...sockets];
+          state.acceptWebSocket = socket => sockets.add(socket);
+          accounts.set(name, { db, sockets, workspace: new Workspace(state) });
         }
         return accounts.get(name).workspace;
       },
@@ -88,6 +91,82 @@ function packet(desktopId, revision = 1n, epoch = 1n) {
 }
 
 const path = desktop => `/api/desktops/${desktop.desktopId}`;
+
+test('the public board and static site carry no private credential into their upstream request', async () => {
+  const cookie = { cookie: '__Host-ou_browser=synthetic', authorization: 'Bearer synthetic' };
+  const env = {
+    BOARD_ORIGIN: 'https://board.invalid',
+    ASSETS: {
+      fetch(request) {
+        assert.equal(new URL(request.url).pathname, '/index.html');
+        assert.equal(request.headers.has('cookie'), false);
+        assert.equal(request.headers.has('authorization'), false);
+        return new Response('workspace', { headers: { 'content-type': 'text/html' } });
+      },
+    },
+  };
+  const page = await handle(new Request(ORIGIN + '/link', { headers: cookie }), env);
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
+  assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  assert.equal(page.headers.get('cache-control'), 'no-store');
+  assert.equal((await handle(new Request(ORIGIN + '/secret'), env)).status, 404);
+  const leaderboard = await handle(new Request(ORIGIN + '/api/public/leaderboard?period=30d&metric=tokens', { headers: cookie }),
+    env, async (url, init) => {
+      assert.equal(String(url), 'https://board.invalid/v1/leaderboard?period=30d&metric=tokens');
+      assert.deepEqual(init.headers, { accept: 'application/json' });
+      assert.equal(init.redirect, 'error');
+      return Response.json({ entries: [], field: [] }, { headers: { 'set-cookie': 'from-board=synthetic' } });
+    });
+  assert.equal(leaderboard.status, 200);
+  assert.equal(leaderboard.headers.has('set-cookie'), false);
+});
+
+test('only the authorized origin and browser can subscribe, and changes reach linked sockets', async t => {
+  const { enroll, link, env, accounts, request } = fixture(t);
+  const desktop = await enroll();
+  const other = await enroll();
+  const browser = await link(desktop);
+  const unrelated = await link(other);
+  const update = '/api/browsers/updates', headers = { upgrade: 'websocket' };
+  const live = accounts.get('101');
+  const { workspace, sockets } = live;
+  const calls = [];
+  const peers = new Map();
+  workspace.fetch = async req => {
+    assert.equal(req.headers.get('upgrade'), 'websocket');
+    assert.equal(req.headers.has('cookie'), false);
+    const hash = req.headers.get('x-browser-hash');
+    return workspace.subscribe(hash, () => {
+      const socket = {
+        serializeAttachment: saved => assert.equal(saved, hash),
+        deserializeAttachment: () => hash,
+        send: message => { calls.push([hash, message]); },
+        close: code => { sockets.delete(socket); calls.push([hash, code]); },
+      };
+      peers.set(hash, socket);
+      return { 0: null, 1: socket };
+    }, () => new Response(null, { status: 200 }));
+  };
+  assert.equal((await request(update, { headers, cookie: browser.cookie, origin: 'https://other.invalid' })).status, 403);
+  assert.equal((await request(update, { headers, origin: ORIGIN })).status, 401);
+  assert.equal((await request(update, { cookie: browser.cookie, origin: ORIGIN })).status, 400);
+  assert.equal((await request(update, { headers, origin: ORIGIN, cookie: browser.cookie.slice(0, -4) + 'xxxx' })).status, 401);
+  for (const linked of [browser, unrelated]) {
+    assert.equal((await request(update, { headers, origin: ORIGIN, cookie: linked.cookie })).status, 200);
+  }
+  const expected = createHash('sha256').update(browser.cookie.split('=')[1]).digest('hex');
+  assert.ok(peers.has(expected));
+  const upload = { method: 'PUT', token: desktop.token, packet: packet(desktop.desktopId) };
+  assert.equal((await request(path(desktop) + '/snapshot', upload)).status, 200);
+  assert.equal((await request(path(desktop) + '/snapshot', upload)).status, 200);
+  assert.deepEqual(calls, [[expected, 'changed']]);
+  assert.equal((await request(update.replace('/updates', '/session'), { method: 'DELETE', origin: ORIGIN, cookie: browser.cookie })).status, 204);
+  assert.ok(calls.some(([hash, message]) => hash === expected && message === 'ended'));
+  assert.ok(calls.some(([hash, code]) => hash === expected && code === 1008));
+  assert.equal(sockets.has(peers.get(expected)), false);
+  assert.equal(env.WEB_ORIGIN, ORIGIN);
+});
 
 test('desktop enrollment verifies GitHub identity and persists only its service credential hash', async t => {
   const { accounts, calls, env, request, enroll } = fixture(t);

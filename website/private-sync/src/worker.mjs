@@ -6,6 +6,8 @@ const GITHUB_TOKEN = /^gho_[A-Za-z0-9_]{20,251}$/;
 const GITHUB_LOGIN = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/;
 const MAX_EPOCH = (1n << 64n) - 1n;
 const MAX_JSON_BYTES = 2048;
+const MAX_BOARD_BYTES = 192 * 1024;
+const MAX_BROWSER_SOCKETS = 16;
 const GITHUB_USER_URL = 'https://api.github.com/user';
 const RESPONSE_HEADERS = {
   'cache-control': 'no-store',
@@ -13,6 +15,11 @@ const RESPONSE_HEADERS = {
   'x-content-type-options': 'nosniff',
 };
 const NOT_AUTHORIZED = { status: 'not_authorized' };
+const WEB_PAGES = new Set(['/', '/accounts', '/link', '/rank']);
+const WEB_HEADERS = {
+  ...RESPONSE_HEADERS,
+  'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+};
 
 class Refusal extends Error {
   constructor(status, code) {
@@ -230,18 +237,66 @@ async function desktopRoute(request, env, id, suffix, now) {
   refuse(404, 'not_found');
 }
 
-export async function handle(request, env, fetchGitHub = fetch, now = Date.now()) {
+async function staticAsset(request, url, env) {
+  const page = WEB_PAGES.has(url.pathname);
+  const asset = /^\/assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8}\.(?:js|css|ttf)$/.test(url.pathname);
+  if (!env.ASSETS || (request.method !== 'GET' && request.method !== 'HEAD') || (!page && !asset)) {
+    refuse(404, 'not_found');
+  }
+  const upstream = await env.ASSETS.fetch(new Request(new URL(page ? '/index.html' : url.pathname, url), {
+    method: request.method,
+  }));
+  const headers = new Headers(upstream.headers);
+  for (const [key, value] of Object.entries(WEB_HEADERS)) headers.set(key, value);
+  if (asset && upstream.ok) headers.set('cache-control', 'public, max-age=31536000, immutable');
+  return new Response(upstream.body, { status: upstream.status, headers });
+}
+
+async function publicBoard(url, env, fetchUpstream) {
+  const origin = URL.parse(env.BOARD_ORIGIN ?? '');
+  if (origin?.protocol !== 'https:' || origin.origin !== env.BOARD_ORIGIN) refuse(503, 'unavailable');
+  const { searchParams } = url;
+  const period = searchParams.get('period'), metric = searchParams.get('metric');
+  if (searchParams.size !== 2 || !['7d', '30d', 'all'].includes(period) || !['tokens', 'value'].includes(metric)) {
+    refuse(400, 'invalid_request');
+  }
+  const target = new URL('/v1/leaderboard', origin);
+  target.search = new URLSearchParams({ period, metric });
+  const upstream = await fetchUpstream(target, {
+    headers: { accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(5_000),
+  });
+  if (!upstream.ok || upstream.headers.get('content-type')?.split(';')[0] !== 'application/json') refuse(503, 'unavailable');
+  const bytes = await readBody(upstream.body, MAX_BOARD_BYTES);
+  return new Response(bytes, { headers: { ...RESPONSE_HEADERS, 'content-type': 'application/json' } });
+}
+
+async function browserUpdates(request, env) {
+  sameOrigin(request, env);
+  if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') refuse(400, 'invalid_request');
+  const token = browserToken(request);
+  const accountId = tokenAccount(token);
+  if (!accountId) refuse(401, 'not_authorized');
+  return env.PRIVATE_WORKSPACES.getByName(accountId).fetch(new Request('https://workspace.internal/updates', {
+    headers: { upgrade: 'websocket', 'x-browser-hash': await sha256(token) },
+  }));
+}
+
+export async function handle(request, env, fetchUpstream = fetch, now = Date.now()) {
   try {
-    const { pathname, search, origin } = new URL(request.url);
-    if (!pathname.startsWith('/api/') || search) refuse(404, 'not_found');
+    const url = new URL(request.url);
+    const { pathname, search, origin } = url;
+    if (!pathname.startsWith('/api/')) return await staticAsset(request, url, env);
+    if (request.method === 'GET' && pathname === '/api/public/leaderboard') return await publicBoard(url, env, fetchUpstream);
+    if (search) refuse(404, 'not_found');
     const configured = URL.parse(env.WEB_ORIGIN ?? '');
     if (configured?.protocol !== 'https:' || configured.origin !== env.WEB_ORIGIN || !env.PRIVATE_WORKSPACES) refuse(503, 'unavailable');
     if (origin !== configured.origin) refuse(404, 'not_found');
 
     switch (`${request.method} ${pathname}`) {
-      case 'POST /api/desktops': return await registerDesktop(request, env, fetchGitHub);
+      case 'POST /api/desktops': return await registerDesktop(request, env, fetchUpstream);
       case 'POST /api/links': return await issueLink(request, env, now);
       case 'POST /api/browsers': return await redeemBrowser(request, env, now);
+      case 'GET /api/browsers/updates': return await browserUpdates(request, env);
       case 'GET /api/desktops': {
         const { desktops } = result(await withCredential(request, env, desktopToken, 'listDesktops'), 'loaded');
         return json(200, { desktops });
@@ -290,7 +345,11 @@ export class Workspace {
     const status = (success, name) => success ? { status: name } : NOT_AUTHORIZED;
     switch (operation) {
       case 'register': return { status: store.registerDesktop(args[0], hash) ? 'registered' : 'too_many_desktops' };
-      case 'upload': return store.acceptSnapshot(args[0], hash, args[1], args[2]);
+      case 'upload': {
+        const receipt = store.acceptSnapshot(args[0], hash, args[1], args[2]);
+        if (receipt.status === 'stored') this.#notify(args[0]);
+        return receipt;
+      }
       case 'desktopState': return loaded(store.desktopState(args[0], hash));
       case 'listDesktops': {
         const desktops = store.listDesktops(hash);
@@ -300,11 +359,43 @@ export class Workspace {
       case 'redeemLink': return store.redeemLink(hash, ...args);
       case 'browserState': return loaded(store.browserState(hash));
       case 'browserSnapshot': return store.browserSnapshot(args[0], hash);
-      case 'revokeDesktop': return status(store.revokeDesktop(args[0], hash), 'revoked');
-      case 'revokeBrowser': return status(store.revokeBrowser(hash), 'revoked');
-      case 'revokeBrowserFromDesktop': return status(store.revokeBrowserFromDesktop(args[0], hash, args[1]), 'revoked');
+      case 'revokeDesktop': return this.#revoked(store.revokeDesktop(args[0], hash));
+      case 'revokeBrowser': return this.#revoked(store.revokeBrowser(hash));
+      case 'revokeBrowserFromDesktop': return this.#revoked(store.revokeBrowserFromDesktop(args[0], hash, args[1]));
       case 'deleteAccount': return this.#deleteAccount(hash);
       default: return NOT_AUTHORIZED;
+    }
+  }
+
+  subscribe(hash, pair, upgrade) {
+    if (!this.request('browserState', [hash]).browserId) return json(401, { error: 'not_authorized' });
+    if (this.#state.getWebSockets().length >= MAX_BROWSER_SOCKETS) return json(429, { error: 'rate_limited' });
+    const { 0: client, 1: server } = pair();
+    this.#state.acceptWebSocket(server);
+    server.serializeAttachment(hash);
+    return upgrade(client);
+  }
+
+  #revoked(success) {
+    if (!success) return NOT_AUTHORIZED;
+    this.#notify();
+    return { status: 'revoked' };
+  }
+
+  #notify(desktopId) {
+    for (const socket of this.#state.getWebSockets?.() ?? []) {
+      try {
+        const view = this.#store?.browserState(socket.deserializeAttachment());
+        if (!view) {
+          socket.send('ended');
+          socket.close(1008, 'Session ended');
+        } else if (!desktopId || view.desktops.some(row => row.desktopId === desktopId)) {
+          socket.send('changed');
+        }
+      } catch {
+        // The storage transaction already committed. A dropped socket reconnects independently.
+        try { socket.close(1011, 'Updates unavailable'); } catch { /* peer already closed */ }
+      }
     }
   }
 
@@ -313,6 +404,7 @@ export class Workspace {
       if (!this.#store?.hasDesktop(hash)) return NOT_AUTHORIZED;
       await this.#state.storage.deleteAll();
       this.#store = undefined;
+      this.#notify();
       return { status: 'deleted' };
     });
   }

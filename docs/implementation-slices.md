@@ -78,7 +78,7 @@ Adopted November 7, 2026 (SRS Section 0.6, SC-016). The owner wants a working pr
 | L-5 | Leaderboard client: join with GitHub, dry run, sync, leave | S-22 | CLI and Settings complete within synthetic Linux scope. Hosted setup remains |
 | L-6 | Packaging: Linux packages, Windows and macOS preview builds in CI, the npm package | S-18, part of S-15 | L-6a and L-6b built. Preview builds and platform pins remain open under L-6c |
 | L-7 | Release documents and the launch checklist | S-20 | References exist. Identity approval, live evidence, and release measurements remain open under L-7e |
-| L-8 | Web workspace: end-to-end encrypted private sync, Link website, a responsive website with the private dashboard, opt-in public profiles, and website Refresh | 14B, 14C, OU-BOARD-012 | Snapshot writer, Worker API, native HTTPS client, and encrypted desktop storage pass locally. Desktop controls and the background worker remain open. See the [build checklist](#build-checklist) |
+| L-8 | Web workspace: end-to-end encrypted private sync, Link website, a responsive website with the private dashboard, opt-in public profiles, and website Refresh | 14B, 14C, OU-BOARD-012 | The website and encrypted snapshot path pass local synthetic checks. Desktop controls, complete parity, and the background worker remain open. See the [build checklist](#build-checklist) |
 | G-L | Owner: claim the npm name (OQ-2), create the Cloudflare account and GitHub OAuth App, approve L-8a, run the real-account tests, buy the domain, publish | G-1, G-2, G-3 | Not started |
 
 On November 26, 2026 the owner added L-8 to the launch track (SC-033). The first public download includes the website.
@@ -257,7 +257,8 @@ Each item stops when its tests pass on synthetic data and its docs are updated. 
   - [ ] Desktop sign-in, field consent, QR and copy controls, and the upload worker with backoff.
 - [ ] L-8e: build the website (OU-WEB-001 to OU-WEB-008, OU-BOARD-012). The private dashboard reuses the desktop's chart components and definitions. The site also has the install-and-link page and the opt-in public profile. Tests: AT-100, AT-105, and AT-110 in Chromium and WebKit, at 320 pixels and at laptop width.
   - [x] Public standings and public profile routes pass local browser and Worker tests.
-  - [ ] Private dashboard, install and link flow, and the desktop public profile control.
+  - [x] Browser installation and linking, Overview usage, Accounts quota and subscriptions, and public Rank Field and Board pass local synthetic checks at 320 and 1366 pixels. A browser opens a newer encrypted snapshot after a change notification.
+  - [ ] Complete the private dashboard parity check and add the desktop public profile control.
 - [ ] L-8f: relay website refresh requests to the desktop (OU-SYNC-017). Tests: AT-107 and AT-101.
 - [ ] L-8g: run the end-to-end Linux journey (AT-109) and the two-device test (AT-104) on a test origin. This is the website launch gate.
 

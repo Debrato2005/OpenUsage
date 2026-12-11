@@ -63,7 +63,8 @@ The [open historical conflict](srs-clarifications.md#sc-031-evidence-for-histori
 | `crates/openusage-board/` | Bounded public transport, origin-bound enrollment, and departure sessions |
 | `crates/openusage-sync/` | Native private HTTPS client, browser link fragments, and sealed snapshot uploads |
 | `website/leaderboard/` | The opt-in leaderboard Worker and its D1 schema |
-| `website/private-sync/` | Private sync Worker, account credentials, and each user's encrypted snapshots |
+| `website/private-sync/` | Private sync Worker, account credentials, browser notifications, and each user's encrypted snapshots |
+| `apps/web/` | Browser workspace and client-side snapshot reader |
 | `packaging/` | The npm launcher, its README, and third-party notices for the packages |
 | `tests/contract/` | IPC contract checks |
 | `tests/renderer/` | Playwright in Chromium and WebKit with synthetic IPC |
@@ -259,7 +260,7 @@ The read does not replace the last enrollment receipt or persist a rank snapshot
 - **Processes:** the Rust supervisor owns every child process. At most two collections run at once.
 - **Numbers:** Rust does exact arithmetic. Token counts cross IPC as decimal strings. A missing value stays missing.
 - **Renderer:** React calls only registered typed commands. It has no direct file or process access. Its content security policy allows `blob:` images only so that a share preview can show the Rust-made SVG as an image, which runs no script, and draw it as PNG.
-- **Network:** The official Codex child process makes provider requests. The separate [leaderboard client](../crates/openusage-board/README.md) uses the approved [HTTP policy](decisions/2026-11-13-leaderboard-http-client.md). Missing build settings leave it inert. Explicit CLI, Settings, and Overview actions use it. Private website sync remains unbuilt.
+- **Network:** The official Codex child process makes provider requests. The separate [leaderboard client](../crates/openusage-board/README.md) uses the approved [HTTP policy](decisions/2026-11-13-leaderboard-http-client.md). Missing build settings leave it inert. Explicit CLI, Settings, and Overview actions use it. The private sync client reads and writes through the [separate web service](../website/private-sync/README.md). Desktop integration remains open.
 - **Storage:** one service coordinates all writes. Current state and history are separate.
 - **Read snapshots:** `Storage::leaderboard_upload` owns the complete saved-data upload transaction on read-write and query-only connections. Concurrent writes cannot mix source, scope, and row generations. The method returns owned bytes and ends the transaction before transport. The separate generic `read_snapshot` still accepts query-only callbacks.
 
@@ -270,6 +271,6 @@ The read does not replace the last enrollment receipt or persist a rank snapshot
 | Source adapters and evidence | `crates/openusage-sources/` | 5A, 5B, 5D |
 | Local logs through bundled `ccusage` | An adapter in the same crate | 5C |
 | One-command install | npm packages | 16A |
-| Private sync, the website, and public profiles | Not built. The L-8a architecture decision comes first | 14B, 14C, OU-BOARD-012 |
+| Private sync, the website, and public profiles | [Private sync service](../website/private-sync/README.md) and [public profile service](../website/leaderboard/README.md#public-profiles) | 14B, 14C, OU-BOARD-012 |
 
 Adding a tool shall take one adapter module, its fixtures, and its declaration (OU-DES-011).

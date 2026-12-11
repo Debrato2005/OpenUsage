@@ -8,15 +8,12 @@ import { localLogToolNames } from './local-logs';
 import './local-usage.css';
 import { localLogToolTints as toolTint, providerConnectionFor, providerConnectionNames, type LocalLogTool } from './local-tools';
 import { useUnit } from './stage/measure';
+import { dollars } from './usage-format';
 import { ChartPatterns, Segmented, TipRow, TipTitle, hatch, matches, percentText, svgId, useHighlight, usePin, useTall, useTooltip } from './viz';
 
 const exact = new Intl.NumberFormat('en-US');
 const count = (value: string | null) => value === null ? 'Not available' : exact.format(BigInt(value));
-// Rounds millionths of a dollar to cents for display. The stored value keeps every digit.
-export const dollars = (micros: string | bigint) => {
-  const cents = (BigInt(micros) + 5_000n) / 10_000n;
-  return `$${exact.format(cents / 100n)}.${String(cents % 100n).padStart(2, '0')}`;
-};
+export { dollars } from './usage-format';
 const day = (date: string) => new Date(`${date}T00:00:00Z`);
 const iso = (value: Date) => value.toISOString().slice(0, 10);
 export const monthDay = (date: string) => day(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });

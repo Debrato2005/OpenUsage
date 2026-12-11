@@ -1,0 +1,194 @@
+import { allTools, type LocalLogTool } from '../../../desktop/src/local-tools';
+
+const MAX_U64 = 18_446_744_073_709_551_615n;
+const MAX_PACKET = 1024 * 1024;
+const MAX_JSON = 4 * 1024 * 1024;
+const HEADER = 22;
+const BODY_OFFSET = HEADER + 12;
+const OVERHEAD = BODY_OFFSET + 16;
+
+export const desktopId = (value: unknown): value is string => typeof value === 'string'
+  && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
+export const decimal = (value: unknown): value is string => typeof value === 'string'
+  && /^(0|[1-9][0-9]{0,38})$/.test(value);
+export const counter = (value: unknown): value is string => decimal(value)
+  && value !== '0' && value.length <= 20 && BigInt(value) <= MAX_U64;
+const utc = (value: unknown): value is string => typeof value === 'string'
+  && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(value) && Number.isFinite(Date.parse(value));
+export const date = (value: unknown): value is string => typeof value === 'string'
+  && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value))
+  && new Date(value).toISOString().slice(0, 10) === value;
+const label = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9._:+-]{1,128}$/.test(value);
+const alias = (value: unknown): value is string => typeof value === 'string'
+  && /^[A-Za-z0-9 ._-]{1,48}$/.test(value) && value.trim() === value;
+const tool = (value: unknown): value is LocalLogTool => allTools.some(item => item === value);
+const int = (value: unknown, max: number): value is number => typeof value === 'number'
+  && Number.isSafeInteger(value) && value >= 0 && value <= max;
+const zone = (value: unknown): value is string => {
+  if (typeof value !== 'string' || value.length > 100) return false;
+  try { new Intl.DateTimeFormat('en', { timeZone: value }); return true; } catch { return false; }
+};
+export const record = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function invalid(): never { throw new Error('Invalid snapshot'); }
+function check<T>(value: unknown, valid: (value: unknown) => value is T): T {
+  if (!valid(value)) invalid();
+  return value;
+}
+function optional<T>(value: unknown, read: (value: unknown) => T): T | null {
+  return value === null ? null : read(value);
+}
+function list<T>(value: unknown, read: (value: unknown) => T, max = 131_072): T[] {
+  if (!Array.isArray(value) || value.length > max) invalid();
+  return value.map(read);
+}
+
+function amount(value: unknown) { return check(value, decimal); }
+function instant(value: unknown) { return check(value, utc); }
+function day(value: unknown) { return check(value, date); }
+function text(value: unknown) { return check(value, label); }
+function windowReading(value: unknown) {
+  const row = check(value, record);
+  if (!int(row.usedPercent, 100)) invalid();
+  return {
+    used: row.usedPercent, minutes: optional(row.windowDurationMins, amount),
+    reset: optional(row.resetsAtUtc, instant), resetState: optional(row.resetState, text),
+  };
+}
+
+function profile(value: unknown) {
+  const row = check(value, record);
+  if (row.provider !== 'codex' || typeof row.archived !== 'boolean') invalid();
+  return {
+    id: check(row.accountId, desktopId), alias: optional(row.alias, value => check(value, alias)),
+    state: text(row.connectionState), archived: row.archived,
+    quota: optional(row.quota, value => {
+      const data = check(value, record);
+      if (data.sourceMethod !== 'account/rateLimits/read') invalid();
+      return {
+        observed: instant(data.observedAtUtc), method: data.sourceMethod, scope: text(data.scope),
+        windows: list(data.limits, value => {
+          const limit = check(value, record);
+          return [optional(limit.primary, windowReading), optional(limit.secondary, windowReading)];
+        }).flatMap(pair => pair.filter(item => item !== null)),
+      };
+    }),
+    subscriptions: list(row.subscriptions, value => {
+      const plan = check(value, record);
+      if (typeof plan.currency !== 'string' || !/^[A-Z]{3}$/.test(plan.currency)
+        || !int(plan.currencyScale, 6) || typeof plan.archived !== 'boolean') invalid();
+      return {
+        currency: plan.currency, scale: plan.currencyScale, amount: optional(plan.amountMinor, amount),
+        cadence: optional(plan.intervalUnit, text), interval: optional(plan.intervalCount, amount),
+        renewal: optional(plan.renewalDate, day), observed: instant(plan.observedAtUtc), archived: plan.archived,
+      };
+    }),
+  };
+}
+
+function totals(row: Record<string, unknown>) {
+  return { tokens: amount(row.totalTokens), micros: optional(row.estimatedValueMicros, amount) };
+}
+
+function source(value: unknown) {
+  const row = check(value, record);
+  return {
+    tool: check(row.tool, tool), zone: check(row.timeZone, zone),
+    observed: optional(row.observedAtUtc, instant),
+  };
+}
+
+function grouped(value: unknown) {
+  const row = check(value, record);
+  return {
+    ...source(row),
+    dated: list(row.dated, value => {
+      const period = check(value, record);
+      if (typeof period.retained !== 'boolean') invalid();
+      return { date: day(period.date), retained: period.retained, observed: instant(period.observedAtUtc), ...totals(period) };
+    }),
+    total: optional(row.datedTotal, value => totals(check(value, record))),
+    unplaced: optional(row.unplacedTotal, value => totals(check(value, record))),
+  };
+}
+
+function legacy(value: unknown) {
+  const row = check(value, record);
+  return {
+    ...source(row), id: check(row.sourceId, desktopId),
+    days: list(row.days, value => {
+      const item = check(value, record);
+      if (item.coverage !== 'complete' && item.coverage !== 'logs_gone') invalid();
+      return { date: day(item.date), model: optional(item.model, text), retained: item.coverage === 'logs_gone', ...totals(item) };
+    }),
+  };
+}
+
+function projection(input: unknown, id: string, revision: string) {
+  const row = check(input, record);
+  if (row.schemaVersion !== 1 || row.deviceId !== id || row.revision !== revision) invalid();
+  return {
+    captured: instant(row.capturedAtUtc), zone: check(row.timeZone, zone),
+    profiles: list(row.profiles, profile),
+    usage: optional(row.localUsage, value => {
+      const usage = check(value, record);
+      const from = day(usage.fromDate), to = day(usage.toDate);
+      if (from > to) invalid();
+      return { from, to, grouped: list(usage.grouped, grouped, allTools.length), legacy: list(usage.legacy, legacy) };
+    }),
+  };
+}
+
+export type Snapshot = ReturnType<typeof projection>;
+export type QuotaWindow = ReturnType<typeof windowReading>;
+
+export async function readLimited(stream: ReadableStream<Uint8Array> | null, cap: number) {
+  if (!stream) invalid();
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value.byteLength > cap - size) invalid();
+      chunks.push(value);
+      size += value.byteLength;
+    }
+  } catch (error) {
+    void reader.cancel().catch(() => {});
+    throw error;
+  } finally { reader.releaseLock(); }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return bytes;
+}
+
+export async function openPacket(stream: ReadableStream<Uint8Array> | null, key: CryptoKey, id: string, epoch: string) {
+  const packet = await readLimited(stream, MAX_PACKET);
+  const padded = packet.length - OVERHEAD;
+  if (padded < 4096 || padded % 4096 !== 0 || !desktopId(id) || !counter(epoch)) invalid();
+  const view = new DataView(packet.buffer);
+  if (view.getUint32(0) !== 0x4f55534e || packet[4] !== 1 || packet[21] !== 1
+    || view.getBigUint64(5).toString() !== epoch || view.getBigUint64(13) === 0n) invalid();
+
+  const aad = new Uint8Array(HEADER + 16);
+  aad.set(packet.subarray(0, HEADER));
+  const hex = id.replaceAll('-', '');
+  for (let index = 0; index < 16; index++) aad[HEADER + index] = parseInt(hex.slice(index * 2, index * 2 + 2), 16);
+
+  const body = new Uint8Array(await crypto.subtle.decrypt({
+    name: 'AES-GCM', iv: packet.subarray(HEADER, BODY_OFFSET), additionalData: aad, tagLength: 128,
+  }, key, packet.subarray(BODY_OFFSET)));
+  const end = 4 + new DataView(body.buffer).getUint32(0);
+  if (end === 4 || end > body.length || body.length - end >= 4096 || body.subarray(end).some(byte => byte !== 0)) invalid();
+
+  const decoded = await readLimited(
+    new Blob([body.subarray(4, end)]).stream().pipeThrough(new DecompressionStream('gzip')), MAX_JSON,
+  );
+  const revision = view.getBigUint64(13).toString();
+  const snapshot = projection(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(decoded)), id, revision);
+  return { revision, snapshot };
+}

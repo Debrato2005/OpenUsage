@@ -178,6 +178,8 @@ jobs:
       # Both engines, with axe accessibility checks in light and dark themes.
       - name: Test renderer
         run: bun run test:renderer
+      - name: Build and test web workspace
+        run: bun run build:web && bun run test:web
 
   cli-preview:
     name: CLI preview (${{ matrix.target }})
