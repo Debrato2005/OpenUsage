@@ -1,6 +1,6 @@
 # Data contracts
 
-Updated: November 26, 2026. The [evidence record](reviews/2026-11-16-durable-reading-evidence.md) covers the schema-14 change. This document describes
+Updated: December 12, 2026. The [evidence record](reviews/2026-11-16-durable-reading-evidence.md) covers the schema-14 change. This document describes
 implemented records and interfaces. [SRS Sections 12 and 17](SRS.md#17-data-contracts-and-numeric-rules)
 remain normative. Planned fields stay explicit below. This document adds no API,
 migration, adapter support, or acceptance result.
@@ -430,3 +430,17 @@ It reads no provider reading or credential.
 It starts no scanner and makes no network request.
 The CLI maps typed errors to its existing codes and messages.
 Settings can use this storage boundary, but its caller remains unbuilt.
+
+## Workbench derivations for review
+
+Proposed for [WB-05 through WB-14](workbench-requirements.md#capacity). No change to schema 15, IPC, CLI JSON, public uploads or private snapshot v1 is implied.
+
+- **Scope.** Bind a rule to the local profile, current provider association, limit ID, role and duration. Rebinding or a material scope change suspends it until reconfirmed. Keep confirmed window generation on observations and events. Compare only like scopes. Use the [input rules](provider-capabilities.md#workbench-inputs-for-review).
+- **Reserve.** Accept whole percentages from 0 through 99. An unset reserve disables its rule. A reserve of 100 would make recovery impossible. Compute remaining under OU-NUM-002 and subtract the reserve using checked arithmetic in Rust. Preserve negative margins. Exactly zero means the reserve is reached. Reject invalid inputs before rounding.
+- **Crossing.** The first eligible sample after setup or editing establishes state silently. A later move from positive to nonpositive in the same confirmed generation can warn once. A new generation starts a new baseline. Deduplicate by scope, generation and event kind across restart. A changed expected reset time cannot rearm a warning.
+- **Recovery watch.** Arm only with at least one selected margin at or below zero. Require a later eligible reading for every selected window, all above zero. For a window that was at or below zero require a confirmed new generation. Persist a unique watch ID and its delivery state. Recheck at delivery, including after quiet hours. Cancel on removal of the rule or source. An edit requires a new watch.
+- **Observation pair.** For each bookmark use the last eligible observation at or before the boundary and strictly less than ten minutes old at that boundary. Require two distinct samples, no gap of ten minutes or more between consecutive eligible samples and the same generation. Subtract starting used percentage from ending used percentage. A decrease, gap, changed scope or unconfirmed reset suppresses the delta. Keep each raw observation accessible. Split confirmed generations rather than subtracting across them.
+- **Local usage.** Count only source intervals wholly inside the block with sufficient coverage. If only daily buckets exist, do not allocate part of a day. Never translate quota points to tokens. Treat project, session and account links under OU-LOG-015/018 and OQ-1.
+- **Period comparisons.** Match device, unit, source, zone, duration and coverage. Use nonoverlapping half-open periods. Derive the absolute difference from complete inputs and relative change only for a positive baseline. Preserve both originals. Use only exact stored values. A missing price cannot contribute a zero estimate.
+
+A bookmark references retained evidence. Expired or deleted evidence makes the derived result unavailable. Any proposal to persist rules, bookmarks or delivery state must specify migration, restore, export and deletion behavior before implementation.

@@ -2,9 +2,11 @@
 
 # Implementation status
 
-Updated: December 11, 2026. This page holds the current state only. [History](implementation-history.md) holds past work, and [traceability](acceptance-traceability.md) holds exact evidence.
+Updated: December 12, 2026. This page holds the current state only. [History](implementation-history.md) holds past work, and [traceability](acceptance-traceability.md) holds exact evidence.
 
 OpenUsage is in development against [SRS baseline 3.2](SRS.md), authorized on November 26, 2026. There is no release. [Not built](#not-built) lists what is missing, and [Current assignment](#current-assignment) gives the launch state. The new website and private-sync requirements do not establish implemented support.
+
+The [workbench requirements](workbench-requirements.md) are for owner review. The new reserve, work block and recovery features are proposals. [SC-038](srs-clarifications.md#sc-038-workbench-and-website-scope) records their relationship to the current baseline.
 
 ## What works
 
@@ -27,7 +29,7 @@ Verified combined totals stay unavailable, because no approved identity contract
 
 Real accounts: two authorized Codex accounts signed in and saved readings on Linux on an earlier build. The formal real-account test, AT-60, has not run.
 
-Latest scanner result, November 15, 2026. The isolated L-1f11au candidate
+Historical scanner candidate, November 15, 2026. The isolated L-1f11au candidate
 preserves ordinary report routing and selectors. Its two strict reports share
 one captured event set. The [review](reviews/2026-11-15-legacy-snapshot-compatibility.md)
 records twenty-five passing tests and 314 scanner commands on private synthetic
@@ -51,7 +53,7 @@ The wider native results below are from L-1g2 and earlier. They do not certify t
 
 New in baseline 3.2:
 
-- The web workspace, now in the first release: end-to-end encrypted private sync, Link website, the private dashboard, opt-in public profiles, and website Refresh. See Sections 14B and 14C, OU-BOARD-012, and [SC-033](srs-clarifications.md#sc-033-website-workspace-in-the-first-release). Checklist item L-8 covers it.
+- Desktop linking, source selection, background uploads, public profile controls and website Refresh remain open under L-8. See the [local website and service results](#current-assignment) and [SC-033](srs-clarifications.md#sc-033-website-workspace-in-the-first-release).
 
 New in baseline 3.1:
 
@@ -61,7 +63,7 @@ New in baseline 3.0:
 
 - Source adapters (5A), complete audit support (5B), and duplicates (5D).
 - Customizable dashboard, Start at login, and graphs: OU-UI-026, OU-UI-027, OU-MON-017.
-- The other 16 tools that the pinned `ccusage` reads (L-1f, AT-65), and session quota movement (L-1g4, OU-LOG-018).
+- Session quota movement (L-1g4, OU-LOG-018). [Scanner qualification](provider-capabilities.md#source-matrix) remains incomplete for enabled tools.
 
 Kept from baseline 2.0:
 
@@ -130,7 +132,7 @@ Kept from baseline 2.0:
 
 - Local logs (5C), L-1f3, November 8, 2026: record daily and session outputs for synthetic inputs from all 16 remaining tools. Three tests ran the real pinned binary 98 times. Reports repeated exactly, empty roots returned no rows, and source files stayed unchanged. A copied Amp thread doubled 162 tokens to 324. This is a known AT-65 failure, not completed tool support. See [SC-023](srs-clarifications.md#sc-023-copied-amp-usage-in-the-pinned-scanner).
 
-- Local logs (5C), L-1f2, November 8, 2026: one catalog now defines all 18 tools for Rust, the CLI, and the renderer. Only Claude Code and Codex are enabled. Consent and every report runner reject disabled entries. The owner approved reliable totals with unavailable fields under [SC-022](srs-clarifications.md#sc-022-incomplete-metrics-from-the-other-local-tools). The remaining adapters, storage changes, and fixtures are not complete.
+- Local logs (5C), L-1f2, November 8, 2026: one catalog now defines all 18 tools for Rust, the CLI, and the renderer. At that date only Claude Code and Codex were enabled. Consent and every report runner reject disabled entries. The owner approved reliable totals with unavailable fields under [SC-022](srs-clarifications.md#sc-022-incomplete-metrics-from-the-other-local-tools). The remaining adapters, storage changes, and fixtures are not complete.
 
 - Local logs (5C), L-1f1, November 8, 2026: the runner rejects commas, trailing whitespace, non-UTF-8 paths, and roots that no longer equal the resolved path saved with consent. The regression first reproduced a read of synthetic decoy logs through a comma in an empty root's name. After the fix, invalid paths never start the scanner. The native journey passed with spaces and Unicode in its home path. A saved root replaced with a link to an unselected folder then failed safely and preserved saved usage. The other 16 tools remain unfinished.
 
@@ -160,7 +162,7 @@ Kept from baseline 2.0:
 
 - Local logs (5C), L-1b, November 8, 2026: schema 10 stores consented log sources, daily totals and differences (SRS Section 13). A scan can raise a saved total but never lowers it, and a lower result is saved as a difference. The first saved scan pins the zone of each source. Backup, checkpoint, restore and application export carry the new tables. [SC-017](srs-clarifications.md#sc-017-local-usage-store) records how the store reads these rules.
 
-- Local logs (5C), L-1c, November 8, 2026: the desktop app detects the Claude Code and Codex folders by existence only, saves the consent per tool, and scans each granted folder after start, after consent and every 10 minutes. Each run gets an empty private `HOME` and only the folder variable of its tool, so `ccusage` cannot see a tool that the user did not choose. Runs happen outside the workspace lock, and a failed run keeps the saved totals. `load_local_logs` and `save_local_log_consent` are the IPC commands. The other 16 tools that `ccusage` reads are not scanned yet.
+- Local logs (5C), L-1c, November 8, 2026: the desktop app detects the Claude Code and Codex folders by existence only, saves the consent per tool, and scans each granted folder after start, after consent and every 10 minutes. Each run gets an empty private `HOME` and only the folder variable of its tool, so `ccusage` cannot see a tool that the user did not choose. Runs happen outside the workspace lock, and a failed run keeps the saved totals. `load_local_logs` and `save_local_log_consent` are the IPC commands. At that date the other 16 tools were not scanned.
 
 - Local logs (5C), L-1d, November 8, 2026, changed November 21 by SC-032: launch creates the workspace and grants every detected tool with no screen. The Local logs dialog appears only when that automatic save fails. Settings, Privacy and data, changes the choice and shows a failed scan. Privacy details state that the bundled `ccusage` is not sandboxed.
 
@@ -188,6 +190,8 @@ Kept from baseline 2.0:
 - Sleep and wake, packaging, and the full reference performance gate remain unmeasured. Local Linux measurements are in the [performance report](performance-report.md).
 
 ## Failing or stale tests
+
+- December 12, 2026, web Rank at `d641b59`. The [local integration check](acceptance-traceability.md#evidence-log) found that the React website rejects numeric leaderboard entries and an empty value distribution with listed rows. The standalone public standings page is a separate path.
 
 - The December 11 native Rank journey stops at its initial Settings check. Its helper opens Rank, where [SC-035](srs-clarifications.md#sc-035-public-leaderboard-before-joining) permits a public standings request. The assertion still expects zero requests. The rest of the journey remains unverified.
 
@@ -229,7 +233,7 @@ The public standings page is available locally. Visitors can choose a period and
 
 The leaderboard Worker now serves opt-in public profiles locally. The desktop control and hosted routing remain open. [Public profiles](../website/leaderboard/README.md#public-profiles)
 
-The private web workspace serves Overview, Accounts, and the public Rank Field and Board. A linked browser decrypts the selected desktop's snapshot and opens newer revisions when the Worker signals a change. Phone and laptop checks pass on synthetic Linux. Desktop linking and upload controls, website Refresh, full desktop parity, and hosted acceptance remain open. [Private sync service](../website/private-sync/README.md)
+The private web workspace serves Overview, Accounts, and the public Rank Field and Board. A linked browser decrypts the selected desktop's snapshot and opens newer revisions when the Worker signals a change. Phone and laptop fixture checks pass on synthetic Linux. [Rank integration fails](#failing-or-stale-tests). Desktop linking and upload controls, website Refresh, full desktop parity, and hosted acceptance remain open. [Private sync service](../website/private-sync/README.md)
 
 The native private sync client connects to the local Worker. The encrypted workspace keeps enrollment and one pending packet across restart. Desktop controls and the background worker remain open. [Desktop state](data-contracts.md#desktop-private-sync-state)
 
@@ -249,7 +253,7 @@ The current [Linux package check](reviews/2026-11-19-linux-package-acceptance.md
 Preview builds, companion qualification, release measurements, real-account comparisons, and publication remain open.
 S-04 remains open. The owner requires complete evidence for historical readings. Recovery and release acceptance remain open. See [SC-031](srs-clarifications.md#sc-031-evidence-for-historical-readings).
 Identity proof and new adapters keep their separate gates.
-Scanner activation and private website sync keep their separate gates.
+Scanner qualification and private website sync keep their separate gates.
 Live service configuration, deployment, and release remain under owner control.
 
 The repository inventory covers 980 tracked files at base `34b69f0`. Graphify maps the application, storage, provider, CLI, service, and test boundaries. The source review follows the current assignment. Real-provider, real-machine, and production scanner gates remain open.
@@ -263,7 +267,7 @@ S-08a1 storage checks passed within their synthetic Linux scope. L-1f11aq's nati
 remains separate from production activation. The [gate review](reviews/2026-11-12-additional-tool-gates.md)
 links the additional-tool records and their remaining source and capture gaps.
 
-L-1f0 through L-1f10 are complete within their recorded scope. Only Claude Code and Codex are enabled. The Amp patch is a local candidate, and the production scanner pin is unchanged.
+L-1f0 through L-1f10 are complete within their recorded scope. [SC-036](srs-clarifications.md#sc-036-all-scanner-tools-on-before-at-65) supersedes the earlier two-tool restriction. The Amp patch is a local candidate, and the production scanner pin is unchanged.
 
 The [build checklist](implementation-slices.md#build-checklist) defines L-1f11 and the remaining launch work. [SC-022](srs-clarifications.md#sc-022-incomplete-metrics-from-the-other-local-tools) governs missing metrics. The [storage proposal](reviews/2026-11-08-incomplete-local-metrics.md) remains design input. The implemented storage boundary is in [architecture](architecture.md). [SC-023](srs-clarifications.md#sc-023-copied-amp-usage-in-the-pinned-scanner) holds the Amp qualification limits. OQ-1 and the owner release gates remain open.
 

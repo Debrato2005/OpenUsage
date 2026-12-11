@@ -1,6 +1,6 @@
 # Compatibility matrix
 
-Updated: November 19, 2026. No production release exists.
+Updated: December 12, 2026. No production release exists.
 This matrix separates executed platform evidence from required support.
 [Implementation status](implementation-status.md) owns current results. [Traceability](acceptance-traceability.md) binds each result to its artifact and scope.
 [Release notes](release-notes/0.1.0.md) own package contents, signing, dependencies, and recorded runtime versions.
@@ -28,7 +28,7 @@ OU-DIST-007 requires a real Mac test and an ad-hoc-signed app bundle if a plain 
 | Component | Current tested contract or artifact | Boundary |
 |---|---|---|
 | Codex companion | [0.163.0, Linux x86_64 musl pin](../crates/openusage-codex/provider-sources/codex-0.163.0-linux-x86_64.json) | Synthetic protocol/native evidence. Earlier authorized real sign-ins do not complete AT-60 |
-| Local scanner | [`ccusage` 20.0.48, Linux x86_64 GNU pin](../crates/openusage-locallogs/sources/ccusage-20.0.48-linux-x86_64.json) | Enabled Claude Code and Codex fixtures only. Additional-tool AT-65 remains open |
+| Local scanner | [`ccusage` 20.0.48, Linux x86_64 GNU pin](../crates/openusage-locallogs/sources/ccusage-20.0.48-linux-x86_64.json) | [Enabled catalog and current limits](provider-capabilities.md#source-matrix). Additional-tool AT-65 remains open |
 | Scanner candidates | [Qualification checklist](implementation-slices.md#build-checklist) | Isolated experiments and qualification features. Production pins remain unchanged |
 
 The [preview archive check](reviews/2026-11-19-preview-archive-check.md) records matching upstream digests and executable headers for Windows x64 and both Mac architectures. These companions and scanners still need source and runtime qualification.

@@ -274,3 +274,18 @@ The read does not replace the last enrollment receipt or persist a rank snapshot
 | Private sync, the website, and public profiles | [Private sync service](../website/private-sync/README.md) and [public profile service](../website/leaderboard/README.md#public-profiles) | 14B, 14C, OU-BOARD-012 |
 
 Adding a tool shall take one adapter module, its fixtures, and its declaration (OU-DES-011).
+
+## Workbench lifecycle for review
+
+Proposed boundary for [local monitoring](workbench-requirements.md#local-monitor). One running desktop instance owns collection. The window, tray and shortcut are ways to reach that instance. No second scheduler, resident CLI loop or browser connection to a local listening port is needed.
+
+| Event | Proposed behavior |
+|---|---|
+| First launch or opt-in login start | Acquire one instance. Start only eligible work. A second launch presents the existing window. |
+| Close window with tray monitoring enabled | Hide the window. Keep the scheduler and opted-in sync active. If the tray is unavailable, keep the window recoverable or offer explicit Quit. |
+| Open tray, shortcut or dashboard | Read cached views through typed IPC. Do not request a provider read on focus. |
+| Pause monitoring | Stop scheduled provider reads. Keep saved views. Reject remote collection while paused. Show separate local scan and sync states. |
+| Sleep, disconnect or wake | Retain the last accepted readings. Apply OU-MON-012–014 on recovery. Do not replay missed ticks. |
+| Quit | Stop accepting work. Stop owned children through the existing shutdown path. Preserve the pending encrypted packet for the next eligible start. No background collection survives exit. |
+
+Rust derives [workbench values](data-contracts.md#workbench-derivations-for-review) from the existing store. The website consumes approved snapshots and public standings through separate interfaces. The CLI remains an optional client. New desktop-only rules do not extend the cloud schema.

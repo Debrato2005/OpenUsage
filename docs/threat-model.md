@@ -50,3 +50,15 @@ OpenUsage does not protect against an attacker with full control of your unlocke
 ## Review
 
 Review this model before each release, and when a new source, process, network path or file format joins the app.
+
+## Workbench risks for review
+
+Proposed controls for the [workbench draft](workbench-requirements.md). None of these controls has been qualified for the new workflows.
+
+| Risk | Required check |
+|---|---|
+| Hidden app keeps collecting after an intended exit | Distinguish hiding from Quit, keep Quit reachable without a tray and verify termination during active work. |
+| A shortcut intercepts unrelated input | Register only the selected combination. Reject conflicts and verify removal without installing a general keyboard listener. |
+| A notification or preview reveals the wrong account | Recheck lock state, display policy and current association at delivery and activation. Drop stale actions after deletion or rebinding. |
+| An old reading prompts an unsafe capacity decision | Suppress guidance on stale, disputed or incomplete evidence. Test time changes, rebindings and a second limiting window. |
+| A bookmark reveals work patterns remotely | Check serialized outputs against the [local-only boundary](security-and-privacy.md#workbench-privacy-for-review) using unique synthetic canaries. |

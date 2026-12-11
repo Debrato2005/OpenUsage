@@ -43,6 +43,19 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-035 | Public leaderboard before joining | Owner decision. OU-BOARD-001 needs the owner's amendment |
 | SC-036 | All scanner tools on before AT-65 | Owner decision. OU-LOG-009 needs the owner's amendment |
 | SC-037 | Dollars on Overview, uploads for every tool, and the Rank field | Owner decisions. SRS unchanged. Implementation open |
+| SC-038 | Workbench and website scope | Proposed. Owner review pending. Baseline 3.2 stays in force |
+
+## SC-038: workbench and website scope
+
+December 12, 2026. The owner requested product recommendations and requirements before deciding how to proceed. The [draft](workbench-requirements.md) proposes the following interpretation and amendments.
+
+- Keep the website in the first release under Section 0.9. Approve moving the existing tray and wake requirements forward with it. Closing to tray leaves the app running. Section 1.3 still rules out a separate collector that survives Quit.
+- Add the draft's personal reserves, recovery watches, work blocks and display controls to Sections 6, 10 and 11 if adopted. Keep OU-ALERT-001 thresholds and OU-RESET-001–006. A personal margin changes no provider limit.
+- Keep account comparison within OU-UI-004. Do not rotate accounts or submit test workloads. Keep subscription review within OU-SHARE-009. No paid-spend projections or savings claims.
+- Keep WB-18/19 outside launch. Section 1.3 excludes projections. Require explicit owner clarification of any narrow exception for quota forecasts, with validation, before exposing one.
+- Keep local planning data out of the approved sync payload. Any future web access to that data needs a separate scope and privacy decision under OU-SYNC-004–006.
+
+The draft adds no OU or AT numbers. The owner controls changes to [SRS 3.2](SRS.md).
 
 ## SC-037: dollars on Overview, uploads for every tool, and the Rank field
 

@@ -1,6 +1,6 @@
 # Implementation slices
 
-Updated: November 19, 2026. This page owns the order and boundaries of planned work. The [SRS](SRS.md) owns what each requirement says, and [status](implementation-status.md) owns what works today.
+Updated: December 12, 2026. This page owns the order and boundaries of planned work. The [SRS](SRS.md) owns what each requirement says, and [status](implementation-status.md) owns what works today.
 
 ## Run a slice
 
@@ -1178,3 +1178,15 @@ Run AT-38 and AT-80 on a real Windows PC and Mac, including OU-DIST-007. Claim t
 - Verified identity and verified totals need an approved identity contract: OU-ACCT-008, OU-ID-*.
 - Browser sign-in waits on SC-005.
 - Credential renewal and revocation need live accounts.
+
+## Workbench priorities for review
+
+December 12, 2026. Recommended dependencies for the [workbench draft](workbench-requirements.md). These do not change the approved launch track or start an assignment.
+
+1. **Trust the inputs.** Preserve S-04 evidence and S-05 source gates. Resolve L-1f duplicate cases and test L-8 Rank through the actual leaderboard Worker. Require AT-60 and AT-65 for their respective claims. Keep unsupported measurements unavailable.
+2. **Make the download useful.** Bring S-06b/c forward for review. Prioritize WB-01–08 and WB-10. The first demonstration should work with one provider, a closed window, a reserve crossing and a confirmed recovery. A second demonstration should work with local logs alone.
+3. **Complete the website.** L-8 remains in the first release. WB-15/16 need desktop linking, background upload, revocation, website Refresh and hosted checks. The web dashboard must remain useful without public enrollment.
+4. **Extend review after launch.** WB-09 and WB-11–14/17 depend on stable attribution and coverage. Qualify each independently. Never gate basic offline use on these additions.
+5. **Research gate.** Keep WB-18/19 off the shipping path. Before evaluating a forecast, define comparable cohorts, minimum sample size, prediction horizon, interval coverage, useful width, abstention rate and a simple recent-pace baseline. Freeze targets before inspecting later windows. Use earlier windows for fitting only. Report false reassurance separately. Reject a model that misses a target or fails to improve on the baseline. Synthetic tests alone cannot establish predictive value.
+
+[Draft acceptance cases](acceptance-traceability.md#workbench-acceptance-proposal) describe the required proof. [SC-038](srs-clarifications.md#sc-038-workbench-and-website-scope) records the scope decision still needed.

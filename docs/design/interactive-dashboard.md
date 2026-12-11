@@ -176,3 +176,18 @@ Git history keeps each one.
 | 3b | Accounts page and movement of saved provider readings | Built on December 7, 2026 |
 | 4 | Dialogs: the same segmented controls and hairline sections | Built on December 7, 2026 |
 | 5 | Owner feedback: round session marks, the Rank board before joining, Settings as a list, and account views on Accounts | Built on December 11, 2026, on synthetic data |
+
+## Workbench interactions for review
+
+Proposed interactions for the [workbench requirements](../workbench-requirements.md). Retain the current navigation. The fast path should work without opening a chart.
+
+| Entry | First view | Action |
+|---|---|---|
+| Tray or shortcut | Lowest remaining quota and its mark, then separate window rows | Open the selected window in Accounts. Escape restores prior focus. |
+| Accounts | Remaining, reserve and signed margin for the selected window | Set a reserve, arm a recovery watch or check a work block. |
+| Overview | Existing usage views and a bookmark action | Select a saved interval and inspect its observations. |
+| Notification | One actionable event | Open the exact account and window or a safe unavailable state after deletion. |
+| Website | Last permitted device summary, observation and sync times | Select a device, compare periods or request Refresh. |
+| Rank | Public Field and Board | Keep the Board usable with an empty value chart. |
+
+Use the same detail panel for observation times, evidence, exclusions and arithmetic. Show a signed margin in points, never as a second Remaining percentage. Use one state mark and one short context line at most. A screen reader must announce the window and whether the margin is above, at or below the reserve. No color-only warning, hover-only action, always-on-top widget or new primary page.

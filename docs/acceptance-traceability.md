@@ -1,8 +1,8 @@
 # Acceptance traceability
 
-Updated: November 19, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
+Updated: December 12, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
 
-## Baseline 3.1 coverage
+## Baseline 3.2 coverage
 
 OU-DES, OU-LOG, OU-SHARE, OU-CLI and OU-DIST have evidence. OU-DATA-027 has storage evidence only. See the log.
 
@@ -35,6 +35,7 @@ Newest first. Rows keep the requirement text of their date. [SRS Section 22.1](S
 
 | Requirement or check | Implementation and executed evidence | Status |
 |---|---|---|
+| December 12, 2026 · Web Rank integration at `d641b59`, OU-BOARD-008/014 | A temporary Chromium laptop test connected the website proxy to the local leaderboard Worker with the SQLite stand-in. One synthetic 1,000-token row returned HTTP 200 but displayed Rank unavailable. Converting v1 entry numbers to decimal strings in the temporary adapter displayed the row. With conversion, a missing estimate and empty value distribution still failed. Measured zero rendered. | Failed on synthetic Linux. Existing website fixtures supply strings. No product fix or hosted test. |
 | Web Rank, OU-WEB-005 and part of AT-105 | The website suite passes in Chromium and WebKit at 320 and 1366 CSS pixels. Rank checks cover keyboard navigation, selection of a range with no listed rows, Board range filtering, URL persistence, login search, sorted column labels, and exact values in the details dialog. The focused desktop Rank suite passes with the shared chart. | Synthetic Linux. Public standings and browser routes use local fixtures. |
 | Web workspace, parts of AT-100 and AT-105 | Twelve Chromium and WebKit checks at 320 and 1366 CSS pixels cover installation and linking, exact counts above the safe integer limit, missing estimates, quota, subscriptions, rejection of an altered packet, automatic revision updates, Forget, revocation, and Rank keyboard navigation. The 19 Worker tests cover credential isolation, subscription scope, revocation, and storage. Local `workerd` with Miniflare 4.20260730.0 upgraded a socket, signaled a stored revision and revocation, and refused a revoked session. | Synthetic Linux. Browser HTTP uses local HTTPS and SQLite. The browser suite uses a WebSocket stand-in. Desktop GUI uploads and hosted Cloudflare remain open. |
 | Private sync storage, part of L-8d and OU-SYNC-003/008/009/020 | SQLCipher tests cover migration, exact packet recovery after restart, stale receipts, key rotation, and the backup, checkpoint, export, and restore boundaries. | Synthetic Linux. Desktop controls, background scheduling, and hosted acceptance remain open. |
@@ -354,3 +355,31 @@ See [the checkpoint](implementation-status.md) and [the archived rejected amendm
 | OU-ACCT-005, OU-AUTH-010: official persistent authentication review | Pinned quota/activity handlers use managed renewal. An actual official-companion probe reproduced cancellation of an occupied owned browser callback. Browser enablement remains deferred pending isolation. SIWC usage-read compatibility, protected provider storage, and real-session acceptance remain open. See [the decision](reviews/2026-10-21-official-authentication.md). | source confirmed and callback conflict reproduced; real authentication unverified |
 
 | Publication privacy and native harness portability | Two harnesses remove personal paths and use a private discovery HOME with an explicit pinned executable. Syntax and six path/setup checks pass. Exact SQLCipher/OpenSSL notices added. No native application, official executable or authentication flow was run for this change. | source/setup checks passed; publication review open |
+
+## Workbench acceptance proposal
+
+December 12, 2026. These are unexecuted cases for the [draft](workbench-requirements.md), separate from the evidence log and normative AT numbers. Where a row extends an existing test, both must pass.
+
+| Draft | Case | Required result |
+|---|---|---|
+| WB-01 | AT-90 and AT-101. Launch twice, hide, sleep, wake and Quit during collection. Repeat without a tray. | One scheduler, one eligible wake read at most per profile, recoverable controls and no owned process collecting after exit. Login start defaults off. |
+| WB-02 | Register a free and an occupied shortcut, then disable it. Use only the keyboard. | The same window opens, focus returns, the occupied binding survives and no focus action makes a provider request. |
+| WB-03 | Pause one source, fail another and leave a third current. Try Refresh in cooldown. | Distinct reasons, timestamps and recovery actions. Healthy data remains usable. No extra collection. |
+| WB-04 | Use synthetic identifying labels, lock the screen, enable presentation mode and deliver a queued event. | No identifying content or values on protected surfaces. Collection count is unchanged. |
+| WB-05 | Supply 42% and 8% remaining, with respective reserves of 20% and 10%. Then remove one reading. | Margins are +22 and −2 points. The missing input shows Not available. The other result stands. |
+| WB-06 | Cross a 20% reserve and the 80% used threshold together. Repeat, restart and edit the rule. | One notification, both events retained. No duplicate or edit-triggered alert. A stale or disputed reading produces no reserve alert. |
+| WB-07 | Arm a watch on two low windows. Advance time, confirm one reset, then the other. Repeat during quiet hours and cancel. | No clock-only or partial recovery alert. One delivery after all conditions pass. A cancelled watch stays silent. |
+| WB-08 | Choose a block spanning a scheduled reset. Repeat with a missing reset time. | No future quota is credited. The missing time remains unknown. No workload starts. |
+| WB-09 | Present different durations, identities and a logs-only tool. | Separate incompatible windows, no invented capacity or combined score, no automatic account action. |
+| WB-10 | Start at 31% used and end at 43% in the same generation. Repeat with a gap and daily-only logs. | First result is 12 points. A gap suppresses movement. Partial days supply no invented token total. |
+| WB-11 | Replay a reset, deleted evidence and a retained total. | Separate segments, explicit gaps and retained state. Deletion leaves no cached personal summary. |
+| WB-12 | Combine an undated row, an unknown price and an unresolved copy. | No false date, zero price, project association or distinct total. |
+| WB-13 | Use a renewal date with incomplete data and different currencies. | One reminder. The review preserves currency and coverage. No ratio, savings or cancellation advice. |
+| WB-14 | Compare weeks with different sampling gaps and restart during a crossing. | Counts and exclusions reconcile to stored observations. No duplicate event or inferred hours. |
+| WB-15 | AT-98–105 and AT-107–110. Link two synthetic desktops, sleep one, Refresh it and revoke the browser. | Exact selected-device values, stale state, no remote wake, no access after revocation. Private linking never joins Rank. |
+| WB-16 | Send actual local leaderboard Worker responses through the web proxy in Chromium and WebKit for all periods and metrics. Include rows with all estimates missing, measured zero and the safe integer limit. | Numeric v1 entries render exactly. A valid empty distribution preserves listed rows. Missing values stay unavailable. Public browsing sends no private credentials. |
+| WB-17 | Compare adjacent periods across DST, a zero baseline and incomplete coverage. | Use the selected day zone. No invalid ratio or double-counted boundary. |
+| WB-18 | Replay matched and mismatched blocks, including a plan change and overlapping work. | Show eligible counts and exclusions. Suppress results with insufficient comparable evidence. No task classification. |
+| WB-19 | Evaluate chronological holdouts with a sudden pace change, early reset and missing samples. | Suppress ineligible forecasts. Require the [research gate](implementation-slices.md#workbench-priorities-for-review) before considering exposure. |
+
+Use private synthetic homes, native tray and notification journeys on each claimed OS, Rust boundary tests, and browser keyboard and accessibility checks at 320 and 1366 CSS pixels. Retain OU-NFR-001–009 and OU-NFR-021. Record each result separately by platform, source and fixture type.

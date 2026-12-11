@@ -8,6 +8,7 @@ One fact has one home. Change it there, and link to it from anywhere else.
 |---|---|
 | What is OpenUsage? | [README](../README.md) |
 | What must it do? | [SRS](SRS.md) |
+| What would the desktop add to the website? | [Workbench requirements for owner review](workbench-requirements.md) |
 | How is it built? | [Architecture](architecture.md) |
 | What do stored and exported values mean? | [Data contracts](data-contracts.md) |
 | How are identity, local bindings, and duplicate limits handled? | [Draft identity contract](identity-contract.md) |

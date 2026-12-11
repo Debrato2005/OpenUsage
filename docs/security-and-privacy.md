@@ -1,6 +1,6 @@
 # Security and privacy
 
-Updated: November 22, 2026. OpenUsage is unreleased. This reference describes current boundaries and their limits.
+Updated: December 12, 2026. OpenUsage is unreleased. This reference describes current boundaries and their limits.
 [SRS Section 14](SRS.md#14-security-and-privacy) is normative.
 The [threat model](threat-model.md) owns threats, controls, and open gaps. [Traceability](acceptance-traceability.md) owns executed evidence.
 
@@ -10,7 +10,7 @@ The [threat model](threat-model.md) owns threats, controls, and open gaps. [Trac
 |---|---|---|
 | Provider sign-in | Separate managed homes for profiles. Rust owns sessions and child processes. Browser sign-in remains blocked | [Codex contract](../crates/openusage-codex/README.md), [status](implementation-status.md#blocked) |
 | Database and keys | SQLCipher with WAL. The OS credential store holds the database key. Without one, a private key file next to the database holds it (SC-032) | [Data contracts](data-contracts.md), [keys contract](../crates/openusage-keys/README.md) |
-| Local log access | At first launch the desktop enables detected Claude Code and Codex folders. Settings can turn either tool off. `openusage report` asks on each run or accepts `--yes` and saves nothing | [Local logs contract](../crates/openusage-locallogs/README.md), [CLI reference](../crates/openusage-cli/README.md#commands) |
+| Local log access | At first launch the desktop enables detected tools from the [catalog](provider-capabilities.md#source-matrix). Settings can turn off individual tools. `openusage report` asks on each run or accepts `--yes` and saves nothing | [Local logs contract](../crates/openusage-locallogs/README.md), [CLI reference](../crates/openusage-cli/README.md#commands) |
 | Retained local usage | Counts, dates, tools, models, estimates, session identifiers/times, and Claude Code project folders. No prompts, responses, code, or tool output | [Local records](data-contracts.md#local-usage-and-subscriptions) |
 | Reading evidence | Versioned redacted hashes, checks, and observation context. Historical gaps remain explicit | [Evidence contract](data-contracts.md#reading-evidence) |
 | Export and backup | Explicit user actions. Selected exports control identifying fields. Backups use authenticated encryption | [Export contract](data-contracts.md#exports-backups-and-privacy), [backup codec](../crates/openusage-import/src/lib.rs) |
@@ -48,3 +48,13 @@ A lost encryption key or password can make stored data unrecoverable.
 An attacker with full control of an unlocked OS account remains outside the threat model.
 Linux synthetic tests qualify only their recorded boundaries. Windows/macOS, live accounts, and full release acceptance remain open.
 Report vulnerabilities through the [security policy](../SECURITY.md#report-a-concern). Keep raw captures and secrets private.
+
+## Workbench privacy for review
+
+Proposed boundaries for [WB-01 through WB-19](workbench-requirements.md). Existing product behavior is described above.
+
+- Keep personal reserves, watches, bookmarks, local project breakdowns and experimental results inside the encrypted local workspace. Exclude them from public profiles, Rank, private snapshot v1, shared images, diagnostics and telemetry. No task text, editor contents, clipboard history or keystroke stream is needed.
+- Use an OS shortcut registration only after opt-in. A collision must leave existing bindings intact. Remove the registration when disabled or on Quit.
+- Deliver a generic notification on a locked screen or when lock state is unknown. Resolve the event to its current record after unlock. Presentation mode also suppresses identifying content in visible surfaces and queued deliveries. No claim of protection against OS-level recording.
+- Local monitoring, launch at login, browser linking and publishing remain separate choices. Revoking a browser cannot delete local history. A user must be able to clear workbench rules and watches without deleting provider readings. Profile deletion removes associated local settings, derived records and queued alerts.
+- Keep experimental evaluation local and explicitly enabled. Use synthetic fixtures by default. Any real-account comparison needs separate authorization. Do not upload examples to train a service.

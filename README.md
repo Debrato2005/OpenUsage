@@ -10,9 +10,9 @@ OpenUsage is in development, and there is no release yet.
 
 | | Today | Planned |
 |---|---|---|
-| Tools | Codex, and local logs from Claude Code and Codex | Many tools, through provider sources and local logs |
+| Tools | Codex quotas and 18 enabled local log tools, with [known counting gaps](docs/provider-capabilities.md#source-matrix) | More qualified quota sources |
 | Platforms | Linux development builds | Windows, macOS, and Linux |
-| Interface | Desktop app and `openusage` CLI | Desktop, CLI, and a private responsive website in the first release |
+| Interface | Desktop app, `openusage` CLI and a local web prototype | Desktop linking, private web access and opt-in public profiles |
 | Install | Build from source, or build the npm and Debian packages | `npm install -g openusage` |
 
 Testing so far mostly uses synthetic data. [Implementation status](docs/implementation-status.md) shows what works and how far each result reaches.
@@ -25,6 +25,7 @@ See [Install, upgrade and remove](docs/install.md). To build it yourself, see [B
 
 - [Documentation map](docs/README.md)
 - [Requirements](docs/SRS.md)
+- [Proposed workbench and website features](docs/workbench-requirements.md)
 - [Architecture](docs/architecture.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security](SECURITY.md)
