@@ -1183,7 +1183,7 @@ Run AT-38 and AT-80 on a real Windows PC and Mac, including OU-DIST-007. Claim t
 
 ## Workbench priorities for review
 
-December 12, 2026. The owner wants one coordinated build and one release for [WB-01–29](workbench-requirements.md). This replaces the earlier proposal to defer parts of the workbench. These rows describe concurrent responsibilities and the checks at their boundaries. [SC-039](srs-clarifications.md#sc-039-playful-workbench-and-community-scope) records baseline conflicts. The build awaits the owner's start signal.
+December 12, 2026. The owner wants one coordinated build and one release for [WB-01–29](workbench-requirements.md). This replaces the earlier proposal to defer parts of the workbench. These rows describe concurrent responsibilities and the checks at their boundaries. [SC-039](srs-clarifications.md#sc-039-playful-workbench-and-community-scope) records baseline conflicts. The owner authorized local implementation on December 12.
 
 | Work in the same build | Scope | Required integration |
 |---|---|---|

@@ -10,24 +10,34 @@ const periods = { '7d': '7 days', '30d': '30 days', all: 'All time' } satisfies 
 const metrics = { tokens: 'Tokens', value: 'Estimated value' } satisfies Record<LeaderboardMetric, string>;
 type Standings = { entries: LeaderboardRow[]; field: LeaderboardFieldBin[] };
 
+// v1 sends numeric row values and decimal-string bins. Validate before conversion.
+function rowNumber(value: unknown): string {
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return String(value);
+  if (decimal(value) && BigInt(value) <= BigInt(Number.MAX_SAFE_INTEGER)) return value;
+  throw new Error('Invalid rank number');
+}
+
 function board(payload: unknown, period: LeaderboardPeriod, metric: LeaderboardMetric): Standings {
   if (!record(payload) || payload.title !== 'Self-reported' || payload.period !== period || payload.metric !== metric
     || !Array.isArray(payload.entries) || payload.entries.length > 100 || !Array.isArray(payload.field)
     || payload.field.length > 64) throw new Error('Invalid standings');
   const entries = payload.entries.map((row: unknown, index): LeaderboardRow => {
-    if (!record(row) || row.rank !== String(index + 1) || typeof row.login !== 'string'
+    if (!record(row) || rowNumber(row.rank) !== String(index + 1) || typeof row.login !== 'string'
       || !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(row.login)
-      || !decimal(row.totalTokens) || (row.estimatedValueMicros !== null && !decimal(row.estimatedValueMicros))
-      || (!decimal(row.activeDays) || row.activeDays === '0') || !date(row.lastActive)) throw new Error('Invalid rank');
-    return { rank: row.rank, login: row.login, totalTokens: row.totalTokens, estimatedValueMicros: row.estimatedValueMicros,
-      activeDays: row.activeDays, lastActive: row.lastActive };
+      || !date(row.lastActive)) throw new Error('Invalid rank');
+    const activeDays = rowNumber(row.activeDays);
+    if (activeDays === '0') throw new Error('Invalid activity');
+    return { rank: String(index + 1), login: row.login, totalTokens: rowNumber(row.totalTokens),
+      estimatedValueMicros: row.estimatedValueMicros === null ? null : rowNumber(row.estimatedValueMicros),
+      activeDays, lastActive: row.lastActive };
   });
   const field = payload.field.map((bin: unknown): LeaderboardFieldBin => {
     if (!record(bin) || !decimal(bin.low) || !decimal(bin.high) || !decimal(bin.count)
       || BigInt(bin.low) >= BigInt(bin.high)) throw new Error('Invalid field');
     return { low: bin.low, high: bin.high, count: bin.count };
   });
-  if ((entries.length && !field.length) || field.some((bin, index) => index > 0 && field[index - 1]?.high !== bin.low)) {
+  const eligible = entries.some(entry => score(entry, metric) !== null);
+  if (eligible !== (field.length > 0) || field.some((bin, index) => index > 0 && field[index - 1]?.high !== bin.low)) {
     throw new Error('Invalid field order');
   }
   return { entries, field };
@@ -281,8 +291,12 @@ export function Rank() {
         <p role="status">Rank unavailable</p>
         <button className="outline" type="button" onClick={() => { setResult(undefined); retry(attempt + 1); }}>Retry</button>
       </div>
-      : !current.entries.length || !activeBand ? <p className="panel-state">No entries in this period</p>
-      : view === 'field' ? <RankField key={key} results={current} people={people} metric={metric} band={activeBand}
+      : !current.entries.length ? <p className="panel-state">No entries in this period</p>
+      : view === 'field' && !activeBand ? <div className="rank-error">
+        <p role="status">No estimates in this period</p>
+        <button className="outline" type="button" onClick={() => showBoard(null)}>View Board</button>
+      </div>
+      : view === 'field' && activeBand ? <RankField key={key} results={current} people={people} metric={metric} band={activeBand}
         choose={low => setSelection({ key, low })} showBoard={showBoard} pick={select} />
       : <RankBoard key={key} results={current} metric={metric} band={filteredBand}
         clearBand={() => showBoard(null)} pick={select} />}

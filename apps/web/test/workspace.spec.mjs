@@ -11,6 +11,9 @@ import { gzipSync } from 'node:zlib';
 import { handle, Workspace } from '../../../website/private-sync/src/worker.mjs';
 import { sqliteFixture } from '../../../website/private-sync/test/support/sqlite.mjs';
 
+import { handle as publicWorker } from '../../../website/leaderboard/src/worker.mjs';
+import { d1 } from '../../../website/leaderboard/test/d1.mjs';
+
 const board = 'https://board.invalid';
 const syntheticToken = 'gho_' + 'a'.repeat(36);
 const root = Buffer.alloc(32, 7);
@@ -64,7 +67,7 @@ function standings(period, metric) {
   return { title: 'Self-reported', period, metric, entries, field };
 }
 
-async function fixture(page) {
+async function fixture(page, publicService) {
   const directory = await mkdtemp(join(tmpdir(), 'openusage-web-'));
   const certFile = join(directory, 'test.pem'), keyFile = join(directory, 'test.key');
   let tls;
@@ -96,10 +99,11 @@ async function fixture(page) {
       },
     },
   };
-  const request = (path, init = {}, time = now) => handle(new Request(new URL(path, web), init), env, async url => {
+  const request = (path, init = {}, time = now) => handle(new Request(new URL(path, web), init), env, async (url, options) => {
     if (String(url) === 'https://api.github.com/user') return Response.json({ id: 101, login: 'synthetic' });
     const endpoint = new URL(url);
     if (endpoint.origin === board && endpoint.pathname === '/v1/leaderboard') {
+      if (publicService) return publicService(new Request(url, options));
       return Response.json(standings(endpoint.searchParams.get('period'), endpoint.searchParams.get('metric')));
     }
     return new Response(null, { status: 404 });
@@ -296,5 +300,51 @@ test('renders the public Field and Board at the viewport width with keyboard acc
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(member).toBeFocused();
+  expect(privateCalls).toEqual([]);
+});
+
+test('serves numeric v1 standings through both Workers, including unpriced and measured zero', async ({ page }) => {
+  const DB = d1();
+  const db = DB.raw;
+  page.once('close', () => db.close());
+  const publicHeaders = [];
+  const { web, privateCalls } = await fixture(page, request => {
+    publicHeaders.push([...request.headers.keys()]);
+    return publicWorker(request, { DB }, {}, new Date(now));
+  });
+  // The aggregate reaches MAX_SAFE_INTEGER without exceeding the per-row ceiling.
+  db.exec(`INSERT INTO users(id,github_id,login,created_at) VALUES(1,1,'boundary','2026-01-01');
+    INSERT INTO devices VALUES(1,'11111111-1111-4111-8111-111111111111',printf('%064d',1),'2026-01-01');
+    WITH RECURSIVE seq(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM seq WHERE i < 9007)
+    INSERT INTO days(user_id,device_id,date,tool,model,total_tokens)
+    SELECT 1,'11111111-1111-4111-8111-111111111111','${usageDate}','codex','model-'||i,
+      min(1000000000000,9007199254740991-i*1000000000000) FROM seq;`);
+  await page.context().addCookies([{ name: 'private-test', value: 'synthetic', url: web }]);
+  const requests = [];
+  page.on('request', request => {
+    if (request.url().includes('/api/public/')) requests.push(request);
+  });
+  for (const period of ['7d', '30d', 'all']) {
+    for (const metric of ['tokens', 'value']) {
+      await page.goto(web + '/rank?period=' + period + '&metric=' + metric);
+      if (metric === 'value') await expect(page.getByText('No estimates in this period')).toBeVisible();
+      else await expect(page.getByRole('heading', { name: 'People in the field' })).toBeVisible();
+      await page.getByRole('button', { name: 'Board', exact: true }).click();
+      await page.getByRole('table').getByRole('button', { name: 'boundary' }).click();
+      const details = page.getByRole('dialog');
+      await expect(details.getByText('9,007,199,254,740,991')).toBeVisible();
+      await expect(details.getByText('Not available')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await fits(page);
+    }
+  }
+  db.exec('UPDATE days SET estimated_value_micros = 0');
+  await page.goto(web + '/rank?metric=value');
+  await expect(page.getByRole('heading', { name: 'People in the field' })).toBeVisible();
+  await page.getByRole('button', { name: 'Board', exact: true }).click();
+  await page.getByRole('table').getByRole('button', { name: 'boundary' }).click();
+  await expect(page.getByRole('dialog').getByText('$0.000000')).toBeVisible();
+  expect(publicHeaders).toEqual(Array(7).fill(['accept']));
+  for (const request of requests) expect(Object.keys(await request.allHeaders())).not.toContain('cookie');
   expect(privateCalls).toEqual([]);
 });

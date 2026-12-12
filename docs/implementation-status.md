@@ -4,7 +4,7 @@ December 12, 2026. Unreleased, [SRS 3.2](SRS.md). Evidence is synthetic Linux un
 
 ## Current assignment
 
-The [workbench and website](workbench-requirements.md) are specified for [one release](implementation-slices.md#workbench-priorities-for-review). WB-01–29 are proposals or existing obligations. The ten additions are documented only. [SC-039](srs-clarifications.md#sc-039-playful-workbench-and-community-scope) records open decisions. Implementation awaits the owner's signal.
+The owner authorized a [coordinated build](implementation-slices.md#workbench-priorities-for-review) on December 12. The [requirement matrix](acceptance-traceability.md#coordinated-build-matrix) tracks implementation and remaining gates. [SC-039](srs-clarifications.md#sc-039-playful-workbench-and-community-scope) still applies. No release decision.
 
 ## What works
 
@@ -17,7 +17,7 @@ The [workbench and website](workbench-requirements.md) are specified for [one re
 | Alerts and plans | Threshold, reset, failure and sign-in alerts, quiet hours, history and user-entered subscriptions. |
 | CLI and sharing | [Reports, status, diagnostics and leaderboard commands](../crates/openusage-cli/README.md). Local share images, period summaries and personal records. |
 | Public service | Local [standings and opt-in profiles](../website/leaderboard/README.md). Desktop Rank supports public reads under SC-035. Uploads omit unavailable token types and undated totals under SC-037. Hosted deployment remains open. |
-| Private website | Local [Overview, Accounts and Rank](../website/private-sync/README.md). A linked browser decrypts snapshots and receives revision signals. The [native client](../crates/openusage-sync/README.md) connects locally. Enrollment and one queued packet survive restart. See [Rank failures](#failing-or-stale-tests). |
+| Private website | Local [Overview, Accounts and Rank](../website/private-sync/README.md). A linked browser decrypts snapshots and receives revision signals. The [native client](../crates/openusage-sync/README.md) connects locally. Enrollment and one queued packet survive restart. See [Rank checks](#rank-checks). |
 
 ## Not built
 
@@ -64,11 +64,9 @@ Kept from baseline 2.0:
 - Hosted Windows and macOS preview checks cover specific CLI, compilation and scanner paths. See the [compatibility matrix](compatibility-matrix.md) for remaining companion, packaging and real-machine gates.
 - Current full native acceptance, sleep and wake, hosted services and [reference performance](performance-report.md) remain open.
 
-## Failing or stale tests
+## Rank checks
 
-- December 12, 2026, web Rank at `d641b59`. The [local integration check](acceptance-traceability.md#evidence-log) found that the React website rejects numeric leaderboard entries and an empty value distribution with listed rows. The standalone public standings page is a separate path.
-
-- The December 11 native Rank journey stops at its initial Settings check. Its helper opens Rank, where [SC-035](srs-clarifications.md#sc-035-public-leaderboard-before-joining) permits a public standings request. The assertion still expects zero requests. The rest of the journey remains unverified.
+The React website now accepts safe numeric v1 entries and keeps unpriced rows on the Board. See [WB-16](acceptance-traceability.md#coordinated-build-matrix) for test scope and open gates.
 
 ## Release documents and evidence
 

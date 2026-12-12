@@ -29,12 +29,49 @@ OU-DES, OU-LOG, OU-SHARE, OU-CLI and OU-DIST have evidence. OU-DATA-027 has stor
 | OU-SYNC, OU-WEB, OU-BOARD-012 | AT-98 to AT-105, AT-107 to AT-110 | First release. Local Worker, storage, and browser parts pass. Desktop integration and hosted acceptance remain open (L-8) |
 | OU-SHARE-007 to OU-SHARE-010, OU-UI-028 | AT-106 and native Overview acceptance | Period receipts, independent local Overview summaries, and joined-rank access passed on synthetic Linux. Subscription comparisons remain open |
 
+## Coordinated build matrix
+
+Started December 12 at `ca986bb`. Each row inherits its [acceptance case](#workbench-acceptance-proposal), the relevant [baseline checks](#baseline-32-coverage) and combined candidate gate. Paths identify the implementation or integration point. Open means the current build lacks end-to-end proof. Partial results apply only to their stated scope. SRS decisions stay with the owner under [SC-039](srs-clarifications.md#sc-039-playful-workbench-and-community-scope).
+
+| ID | Implementation or integration point | Evidence and outstanding gate |
+|---|---|---|
+| WB-01 | Desktop monitoring and shutdown | Open. Tray, login, wake and duplicate launch |
+| WB-02 | Native shortcut and compact view | Open. Occupied binding and focus |
+| WB-03 | Monitoring status and source actions | Open. Independent pause, cooldown and recovery |
+| WB-04 | Presentation mode | Open. Window, tray and queued delivery |
+| WB-05 | Per-window reserves | Open. Signed margins and missing input |
+| WB-06 | Threshold and reserve events | Open. Coalescing and restart |
+| WB-07 | Recovery watch | Open. All selected generations and cancellation |
+| WB-08 | Pre-task check | Open. Unknown and scheduled resets |
+| WB-09 | Account comparison | Open. Scope and duration alignment |
+| WB-10 | Work bookmarks | Open. Boundary and gap checks |
+| WB-11 | Changes since visit | Open. Reset, deletion and retained data |
+| WB-12 | Usage investigation | Open. Unpriced, undated and duplicate rows |
+| WB-13 | Renewal review | Open. One reminder and comparable terms |
+| WB-14 | Weekly report | Open. Crossing reconciliation |
+| WB-15 | Private sync, website and desktop | Open. Enrollment, uploads, refresh, revocation and hosted gates |
+| WB-16 | apps/web/src/rank.tsx and both Workers | Partial. Local web test passed. Native Rank, desktop profile controls and hosting open |
+| WB-17 | Period comparison | Open. Day zones, coverage and zero baseline |
+| WB-18 | Historical feasibility | Open. Matched intervals and exclusions |
+| WB-19 | Forecast validation | Blocked for product use by Section 1.3. Holdouts require authorized evidence |
+| WB-20 | desktop/src/stage | Baseline captured at 1366 × 900 in both themes. Live revision and human comparison open |
+| WB-21 | Ghost Mode | Open. Comparable generations and suppression |
+| WB-22 | Personal Replay | Open. Stable frames and drill-down |
+| WB-23 | Capacity Planner | Open. Direct manipulation and keyboard |
+| WB-24 | Subscription Coverage | Open. Ten-check reconciliation and reversible hiding |
+| WB-25 | Subscription Review | Open. Billing intervals and replay |
+| WB-26 | Personal Records | Open. Ties, deletions and milestone replay |
+| WB-27 | Usage Fingerprint | Open. Redacted PNG and SVG, interaction and parity |
+| WB-28 | Friends and Leagues | Service blocked by membership, reporting and deletion decisions |
+| WB-29 | Capacity Weather | Personal validation open. Community service blocked by privacy and cohort decisions |
+
 ## Evidence log
 
 Newest first. Rows keep the requirement text of their date. [SRS Section 22.1](SRS.md) lists removed requirements.
 
 | Requirement or check | Implementation and executed evidence | Status |
 |---|---|---|
+| WB-16, OU-BOARD-007/008/014 | December 12. Reproduced numeric rejection before the change. `engineering.py verify --run` passed leaderboard tests, web build and browser suite. `apps/web/test/workspace.spec.mjs` drives the React app through the private proxy and public Worker with SQLite on synthetic Linux at 320 and 1366 CSS pixels in Chromium and WebKit. All periods and metrics, 9,007,199,254,740,991 tokens, all estimates absent, measured zero and anonymous requests. | Local web regression passed. No hosted D1 or native claim. |
 | December 12, 2026 · Web Rank integration at `d641b59`, OU-BOARD-008/014 | A temporary Chromium laptop test connected the website proxy to the local leaderboard Worker with the SQLite stand-in. One synthetic 1,000-token row returned HTTP 200 but displayed Rank unavailable. Converting v1 entry numbers to decimal strings in the temporary adapter displayed the row. With conversion, a missing estimate and empty value distribution still failed. Measured zero rendered. | Failed on synthetic Linux. Existing website fixtures supply strings. No product fix or hosted test. |
 | Web Rank, OU-WEB-005 and part of AT-105 | The website suite passes in Chromium and WebKit at 320 and 1366 CSS pixels. Rank checks cover keyboard navigation, selection of a range with no listed rows, Board range filtering, URL persistence, login search, sorted column labels, and exact values in the details dialog. The focused desktop Rank suite passes with the shared chart. | Synthetic Linux. Public standings and browser routes use local fixtures. |
 | Web workspace, parts of AT-100 and AT-105 | Twelve Chromium and WebKit checks at 320 and 1366 CSS pixels cover installation and linking, exact counts above the safe integer limit, missing estimates, quota, subscriptions, rejection of an altered packet, automatic revision updates, Forget, revocation, and Rank keyboard navigation. The 19 Worker tests cover credential isolation, subscription scope, revocation, and storage. Local `workerd` with Miniflare 4.20260730.0 upgraded a socket, signaled a stored revision and revocation, and refused a revoked session. | Synthetic Linux. Browser HTTP uses local HTTPS and SQLite. The browser suite uses a WebSocket stand-in. Desktop GUI uploads and hosted Cloudflare remain open. |

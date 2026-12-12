@@ -8,6 +8,12 @@ These entries preserve earlier implementation and test scopes. See [implementati
 
 Moved from the status page. Dates, instructions and claims below describe their original checkpoints.
 
+### Rank before the coordinated build
+
+- December 12, 2026, web Rank at `d641b59`. The [local integration check](acceptance-traceability.md#evidence-log) found that the React website rejects numeric leaderboard entries and an empty value distribution with listed rows. The standalone public standings page is a separate path.
+
+- The December 11 native Rank journey stops at its initial Settings check. Its helper opens Rank, where [SC-035](srs-clarifications.md#sc-035-public-leaderboard-before-joining) permits a public standings request. The assertion still expects zero requests. The rest of the journey remains unverified.
+
 ### Earlier scanner and CI results
 
 Historical scanner candidate, November 15, 2026. The isolated L-1f11au candidate
