@@ -1,6 +1,8 @@
 # Bounded engineering workflow
 
-Use one primary agent and one bounded assignment. Name the user outcome, acceptance criteria and stopping condition before edits. Add another agent only for independent work with separate file ownership. Stop after verification, a local commit and the results report. Do not start another feature automatically.
+Follow [AGENTS.md](../AGENTS.md) for scope, permissions and stopping. Name the outcome and checks before editing. When delegation is authorized, the primary agent owns shared contracts, migrations, storage, security and review. Assign independent files only. Workers do not delegate or interpret requirements. The primary agent serializes Cargo builds with `CARGO_TARGET_DIR=.tools/build-target`, `CARGO_HOME=.tools/cargo-home` and `CARGO_INCREMENTAL=0`.
+
+Prefer end-to-end tests of behavior. For UI changes, run the full Chromium and WebKit renderer suite and inspect light and dark screenshots at 720 px height with empty, populated and error states. Check for clipping, repeated content, keyboard access, visible focus and reduced motion. Rust changes require full workspace tests. Run affected native and security checks separately.
 
 ## Commands
 

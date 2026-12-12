@@ -1,74 +1,20 @@
 # Implementation slices
 
-Updated: December 12, 2026. This page owns the order and boundaries of planned work. The [SRS](SRS.md) owns what each requirement says, and [status](implementation-status.md) owns what works today.
-
-## Run a slice
-
-Start Codex:
-
-```sh
-codex --no-daemon -C /home/debrato/Projects/OpenUsage -m gpt-6-astra \
-  -c 'model_reasoning_effort="xhigh"' \
-  -c 'agents.default_subagent_model="gpt-6-luna"' \
-  -c 'agents.default_subagent_reasoning_effort="medium"' \
-  -s workspace-write -a on-request
-```
-
-Then send:
-
-```text
-Do slice S-01 in docs/implementation-slices.md. Follow its rules. Stop at its stopping condition.
-```
-
-These results come from `codex-cli` 0.166.0 on the Linux host on November 3, 2026:
-
-| Check | Result |
-|---|---|
-| Model, effort, and both subagent settings | Accepted in `codex --no-daemon exec` |
-| Astra subagent tool | Takes a model and an effort |
-| Writes inside the repository | Allowed in the sandbox |
-| TypeScript check | Passes in the sandbox |
-| Writes to `.git` and the home folder | Blocked |
-| Network, including loopback | Blocked, so Playwright cannot start in the sandbox |
-| Cargo in the sandbox | Not tested |
-| The interactive command above and its approval flow | Not tested |
-
-Renderer tests, native journeys, and the local commit therefore need approval to run outside the sandbox.
+December 13, 2026. This plan owns work order and acceptance criteria. See [current status](implementation-status.md#current-assignment) for the active assignment and [the SRS](SRS.md) for requirements.
 
 ## Rules for every slice
 
-[AGENTS.md](../AGENTS.md) applies, including OU-DES-001 and OU-ENG-012. These rules add to it.
+Follow [project instructions](../AGENTS.md) and the [engineering workflow](engineering-workflow.md). Preserve behavior, data and safeguards (OU-DES-001, OU-DES-002). Read the selected item, its dependencies and checks. The checklist cannot authorize another assignment or publication (OU-ENG-012).
 
-- Use bounded slices with separate worker ownership. The November 15 instruction authorizes continued implementation, verified local commits, and periodic pushes. Check the GitHub login before each push.
-- Keep existing behavior, stored data, and safety rules (OU-DES-002).
-- Add a setting, screen, state, or dependency only under OU-DES-013.
-- Reuse local caches where practical. Download required source and build dependencies from official sources at pinned revisions or locked versions. Check published digests when available. New dependencies still need the architecture review above. The owner approved these downloads on November 8, 2026.
-- Use synthetic data and private temporary homes. Never point a test at real logs, real credentials, or the owner's accounts.
-- Make each schema change a tested forward migration. Older backups shall still restore.
-- Record conflicts in [SRS clarifications](srs-clarifications.md). SRS edits require explicit owner authorization. The November 13 instruction authorizes baseline 3.1.
-
-## Subagents
-
-- Astra owns design, shared contracts, Rust storage and security code, migrations, and review of every diff.
-- For the current authorized pass, implementation workers use `gpt-6.1-sol` with `xhigh` effort. The primary agent owns shared contracts and reviews every result.
-- One agent owns each file. Two agents never edit the same file.
-- Subagents do not start subagents, and they do not decide what a requirement means.
-- Serialize Cargo builds through the primary agent. Set `CARGO_TARGET_DIR` to `.tools/build-target`, `CARGO_HOME` to `.tools/cargo-home`, and disable incremental builds.
-- Prefer CLI, service, storage, and native end-to-end checks. Do not add brittle tests that mirror helpers. Required safety and milestone checks still apply.
-
-## Done
-
-- The slice's tests pass, or the report names each one that did not run and why.
-- The [workflow](engineering-workflow.md) checks pass. UI changes also need the full renderer suite in Chromium and WebKit. Rust changes also need the full workspace tests.
-- UI changes are checked by eye in screenshots: light, dark, a 720-pixel window, and empty, populated, and error states. Empty fixtures hide layout problems, so always check real-looking data. Each screen answers one question, its main action is obvious, and nothing is clipped or repeated.
-- Docs are updated as the [documentation map](README.md) lists, and the slice is marked Done below.
-- Commit each verified slice. Continue to the next authorized checklist item. The November 15 instruction replaces the earlier stop condition.
+- Prefer a good default to a new setting, screen, state or dependency (OU-DES-013). Review new dependencies against the architecture. Reuse caches and verify available digests for pinned or locked downloads from official sources.
+- Test forward migrations and restore older backups.
+- Mark work done only after its checks pass. Record skipped or failed checks and reasons. Keep the item open until verified.
 
 ## Launch track
 
 For WB-01–29, use the [combined release proposal](#workbench-priorities-for-review) alongside the existing launch obligations. All workbench areas share one release decision.
 
-Adopted November 7, 2026 (SRS Section 0.6, SC-016). The owner wants a working product to launch for feedback, with the leaderboard in the first release. These slices come first, in this order. Each still follows the rules above and ends with one local commit.
+Adopted November 7, 2026 (SRS Section 0.6, SC-016). The owner wants a working product to launch for feedback, with the leaderboard in the first release. These slices come first, in this order.
 
 | Slice | Goal | Existing slices it covers | State |
 |---|---|---|---|
@@ -299,7 +245,7 @@ Acceptance:
 - Reject unknown shapes, malformed dates and counts, and inconsistent totals. Keep unavailable buckets, times, projects, and estimates absent.
 - Pass focused fixtures and the full Rust workspace checks. Update the owning documents with the executed scope.
 
-Stopping condition: the contract and checks are complete, with one local commit and a Graphify update. Storage integration starts in L-1f8. This slice enables no tool and changes no production pin.
+**Stop.** Verify the contract without enabling a tool or changing a production pin. Storage follows in L-1f8.
 
 ### L-1f8 storage contract (complete)
 
@@ -314,7 +260,7 @@ Acceptance:
 - Keep one unplaced period per accounting scope. Never assign it an activity date or include it in dated views.
 - Pass migration, backup, restore, full Rust workspace, and affected native checks.
 
-Stopping condition: one verified storage slice, owning docs, a local commit, and a Graphify update. Grouped scans start in L-1f9.
+**Stop.** Verify storage before L-1f9.
 
 ### L-1f9: grouped scans (complete)
 
@@ -330,7 +276,7 @@ Acceptance:
 - Test copied roots, empty reports, malformed data, revoked consent, changed paths, and zones with synthetic inputs.
 - Pass the selected Rust and native checks. Enable no extra tool in this slice.
 
-Stopping condition: one verified scanner slice, owning docs, a local commit, and a Graphify update. Consumer integration follows in L-1f10.
+**Stop.** Verify scans before L-1f10.
 
 ### L-1f10: consumer integration
 
@@ -344,7 +290,7 @@ Acceptance:
 - Preserve working Claude Code and Codex session and hourly views. Show missing fields as unavailable. Infer no account identity.
 - Pass affected Rust, renderer, contract, and native checks. Verify export, backup, restore, and share privacy. Enable no extra tool.
 
-Stopping condition: one verified consumer slice, owning docs, a local commit, and a Graphify update. AT-65 qualification follows in L-1f11.
+**Stop.** Verify consumers before AT-65 qualification in L-1f11.
 
 ### L-1f10a: shared read contract (complete)
 
@@ -358,7 +304,7 @@ Acceptance:
 - Preserve lower-scan differences, root membership, legacy source zones, and reported zero. Read all parts in one transaction, including through a read-only connection.
 - Pass the focused and full Rust checks and the affected native read-only journey. Keep consumer integration open.
 
-Stopping condition: one verified read-contract slice, owning docs, a local commit, and a Graphify update. Desktop and sharing integration follows in L-1f10b.
+**Stop.** Verify the read contract before L-1f10b.
 
 ### L-1f10b: desktop and sharing (complete)
 
@@ -372,7 +318,7 @@ Acceptance:
 - Exclude unplaced usage from dated charts, records, heatmaps, and shares. Preserve missing days and share privacy.
 - Pass affected Rust and contract checks, the full renderer milestone, and the affected native journeys. Enable no extra tool.
 
-Stopping condition: one verified desktop and sharing slice, owning docs, a local commit, and a Graphify update. CLI integration follows in L-1f10c.
+**Stop.** Verify desktop and sharing before L-1f10c.
 
 ### L-1f10c: CLI and round trips (complete)
 
@@ -386,7 +332,7 @@ Acceptance:
 - Round trips preserve independent totals, nullable details, retained records, scan evidence, and legacy history in shared read results.
 - Pass the selected verification plan and affected native CLI, export, backup, and restore checks with private homes and synthetic data.
 
-Stopping condition: one verified CLI and round-trip slice, owning docs, a local commit, and a Graphify update. Per-tool qualification follows in L-1f11.
+**Stop.** Verify CLI round trips before per-tool qualification in L-1f11.
 
 ### R-1: executable fixture reliability (complete)
 
@@ -399,7 +345,7 @@ Acceptance:
 - Fix the proven cause and add a focused regression. Keep deadlines, child ownership, cleanup assertions, and security checks intact.
 - Run doctor, the selected verification plan, and affected native checks. Record all diagnostic trials and any unexecuted gates.
 
-Stopping condition: one verified reliability fix, owning docs, a local commit, and a Graphify update. Then continue L-1f11 with bounded per-tool qualification.
+**Stop.** Verify the reliability fix before L-1f11.
 
 ### L-1f11a: Kilo qualification record (complete, AT-65 failed)
 
@@ -413,7 +359,7 @@ Acceptance:
 - Fix defects within OpenUsage's boundary with focused regressions. Record upstream defects and candidate fixes without changing the production pin or enabling a tool that fails AT-65.
 - Run doctor, the selected verification plan, and affected acceptance checks. Record failures and unexecuted gates with their platform and data scope.
 
-Stopping condition: one bounded Kilo qualification result, owning docs, a local commit, and a Graphify update. Then continue the next candidate.
+**Stop.** Record the Kilo qualification result.
 
 ### L-1f11b: ZCode project correction and qualification record (complete, enablement failed)
 
@@ -427,7 +373,7 @@ Acceptance:
 - Fix defects within OpenUsage's boundary. Record upstream gaps and required candidate fixes. Keep unqualified tools disabled and the production pin unchanged.
 - Run doctor, the selected verification plan, and affected acceptance checks. Record failures and unexecuted gates.
 
-Stopping condition: one bounded ZCode qualification result, owning docs, a local commit, and a Graphify update. Then continue the next open slice.
+**Stop.** Record the ZCode qualification result.
 
 ### L-1f11c: Pi qualification record (complete, AT-65 failed)
 
@@ -441,7 +387,7 @@ Acceptance:
 - Fix defects within OpenUsage's boundary. Record upstream gaps and required candidate fixes. Keep unqualified tools disabled and the production pin unchanged.
 - Run doctor, the selected verification plan, and affected acceptance checks. Record failures and unexecuted gates.
 
-Stopping condition: one bounded Pi qualification result, owning docs, a local commit, and a Graphify update. Then continue the next open slice.
+**Stop.** Record the Pi qualification result.
 
 ### L-1f11d: local Pi usage candidate (complete within scope)
 
@@ -455,7 +401,7 @@ Acceptance:
 - Keep the Amp candidate and production pin unchanged. Record remaining identity, lineage, incomplete-read, and format gates.
 - Run doctor, the selected verification plan, and affected acceptance checks. Record failures and unexecuted checks.
 
-Stopping condition: one verified local candidate change, owning docs, a local commit, and a Graphify update. Then continue the next unresolved qualification issue.
+**Stop.** Verify the local candidate.
 
 ### L-1f11e: local Pi identity candidate (complete within scope)
 
@@ -469,7 +415,7 @@ Acceptance:
 - Preserve missing metrics, source isolation, and saved history after a rejected scan. Keep all candidates disabled and the production scanner pin and the Amp patch unchanged.
 - Run doctor, focused adapter and CLI comparisons, the selected OpenUsage verification plan, and affected acceptance checks.
 
-Stopping condition: one verified local identity correction, owning docs, a local commit, and a Graphify update. Then continue the next unresolved qualification issue.
+**Stop.** Verify the identity correction.
 
 ### L-1f11f: Pi completeness and format corrections (complete within scope)
 
@@ -483,7 +429,7 @@ Acceptance:
 - Test escaped JSON fields, unsupported versions and shapes, absent times, and missing metrics. Use explicit unavailable outcomes where the contract lacks reliable data.
 - Keep all candidates disabled, the production scanner pin unchanged, and the Amp patch unpublished. Run doctor, focused checks, the selected verification plan, and affected native acceptance.
 
-Stopping condition: one verified local completeness change, owning docs, a local commit, and a Graphify update. Then continue the next unresolved qualification issue.
+**Stop.** Verify completeness.
 
 ### L-1f11f0: Pi format candidate (complete within scope)
 
@@ -496,7 +442,7 @@ Acceptance:
 - Preserve source IDs, explicit unavailable times, nullable OpenUsage details, and all prior valid copy/fork results.
 - Keep candidates disabled, the production pin unchanged, and the Amp patch unpublished. Run doctor, focused adapter/CLI checks, the selected OpenUsage plan, and native consent.
 
-Stopping condition: one verified local format correction, owning docs, a local commit, and a Graphify update. Then start L-1f11f1 for discovery, coherent reads, and input bounds.
+**Stop.** Verify the format correction. Discovery, coherent reads and input bounds belong to L-1f11f1.
 
 ### L-1f11f1: Pi filesystem candidate (complete within scope)
 
@@ -510,7 +456,7 @@ Acceptance:
 - Keep absent timestamps unavailable and preserve the last saved usage on failed scans. Document supported platform scope and any remaining acceptance gates.
 - Keep candidates disabled, the production pin unchanged, and the Amp patch unpublished. Run doctor, focused adapter/CLI checks, the selected OpenUsage plan, and affected native acceptance.
 
-Stopping condition: one verified local filesystem correction, owning docs, a local commit, and a Graphify update. Then continue the next unresolved qualification issue.
+**Stop.** Verify the filesystem correction.
 
 ### L-1f11g: Pi report consistency (complete within scope)
 
@@ -524,7 +470,7 @@ Acceptance:
 - Correct the boundary where the existing contract permits it. Record any remaining snapshot requirement explicitly before candidate enablement.
 - Keep candidates disabled, the production pin unchanged, and the Amp patch unpublished. Run doctor, focused checks, the selected verification plan, and affected native acceptance.
 
-Stopping condition: one verified report-consistency result, owning docs, a local commit, and a Graphify update. Then continue the next unresolved qualification issue.
+**Stop.** Verify report consistency.
 
 ### L-1f11h: Pi observation semantics (complete within scope)
 
@@ -538,7 +484,7 @@ Acceptance:
 - Preserve valid copy/fork results and the single-capture report boundary. Keep the other twelve tools unplaced, all candidates disabled, the production pin unchanged, and the Amp patch unpublished.
 - Run doctor, focused adapter/parser comparisons, the selected verification plan, and affected native acceptance. Record failures, interruptions, and unexecuted checks.
 
-Stopping condition: one bounded observation-semantics result, updated owning docs and handoffs, a local commit, and a Graphify update. Report the next open slice and stop.
+**Stop.** Record observation semantics in the handoff.
 
 ### L-1f11i: Pi producer qualification (investigation complete, capture scope clarified by SC-025)
 
@@ -552,7 +498,7 @@ Acceptance:
 - Keep Pi disabled, the other twelve tools unplaced, the production scanner pin unchanged, and the Amp patch unpublished. Record any unresolved contract or runtime gap.
 - Run doctor, focused comparisons, the selected verification plan, and affected native checks. Record failures and unexecuted checks without automatic retries.
 
-Stopping condition: one bounded producer-execution result, updated owning docs and handoffs, one local commit, and a Graphify update. Report the next open slice and stop.
+**Stop.** Record the producer execution result in the handoff.
 
 ### L-1f11j: Pi capture boundary (decision complete)
 
@@ -566,7 +512,7 @@ Acceptance:
 - Preserve source isolation, exact counts, unavailable measurements, and saved history. Keep Pi disabled, the other twelve tools unplaced, and all production pins unchanged.
 - Record the supported path or remaining dependency. Run doctor, relevant focused checks, the selected verification plan, and affected native checks for any correction.
 
-Stopping condition: one supported-boundary decision with executed evidence, updated docs and handoffs, one local commit, and a Graphify update. Report and stop.
+**Stop.** Record the supported boundary in the handoff.
 
 ### L-1f11k: Pi grouped scanner and storage integration (complete within scope)
 
@@ -580,7 +526,7 @@ Acceptance:
 - Preserve copy/fork handling, source isolation, and the shared input for required reports. Keep Pi disabled, the other twelve tools unplaced, the production pin unchanged, and Amp unpublished.
 - Run doctor, focused integration checks, the selected verification plan, and affected native acceptance. Record remaining qualification and release gates accurately.
 
-Stopping condition: one verified scanner/storage integration result, updated docs and handoffs, one local commit, and a Graphify update. Report and stop.
+**Stop.** Record the verified scanner and storage integration in the handoff.
 
 ### L-1f11l: Pi scale test (complete on synthetic Linux)
 
@@ -596,8 +542,7 @@ Acceptance:
 - Preserve higher saved history after a failed scan. Keep Pi disabled and the
   production pin unchanged.
 
-Stopping condition: one Linux performance record, an updated handoff, and one
-local commit. Report and stop.
+**Stop.** Record Linux performance in the handoff.
 
 ### L-1f11m: Pi large histories (complete)
 
@@ -613,8 +558,7 @@ Acceptance:
 - Test the deciding assumption with private synthetic input. Record the limits
   of the result. Keep Pi disabled and preserve the production pin.
 
-Stopping condition: one evidence-backed decision, an updated handoff, and one
-local commit. Report and stop.
+**Stop.** Record the decision and its evidence in the handoff.
 
 ### L-1f11n: Pi bounded capture prototype (complete)
 
@@ -643,8 +587,7 @@ Acceptance:
 - Run doctor, the staged plan, full affected Rust and renderer checks, and the
   rebuilt native journey. Record platform scope and every remaining gate.
 
-Stopping condition: one verified native candidate result, updated owning docs,
-a local commit, and an AST Graphify update. Report before the next bounded step.
+**Stop.** Verify native candidate behavior.
 
 ### L-1f11al: shared candidate regression qualification
 
@@ -662,8 +605,7 @@ Acceptance:
 - Run doctor and the selected verification plan. Keep native and platform
   claims within their executed source scope.
 
-Stopping condition: one comparison result, updated owning docs, one local
-commit, and an AST Graphify update. Report before the next bounded step.
+**Stop.** Record the comparison.
 
 ### L-1f11am: Codex captured-event identity
 
@@ -683,9 +625,7 @@ Acceptance:
 - Run doctor and the selected verification plan. Run affected native and
   workspace checks for application changes. Record unexecuted gates.
 
-Stopping condition: one verified producer-boundary result or isolated candidate
-correction, updated owning docs, one local commit, and an AST Graphify update.
-Report before the next bounded step.
+**Stop.** Verify the producer boundary or an isolated candidate correction.
 
 ### L-1f11an: Codex record-identity candidate
 
@@ -708,9 +648,7 @@ Acceptance:
 - Run focused candidate tests, producer comparisons, and the selected project
   checks. Run affected workspace and native checks for application changes.
 
-Stopping condition: one isolated candidate correction with executed evidence,
-updated owning docs, one local commit, and an AST Graphify update. Report before
-the next bounded step.
+**Stop.** Verify the isolated candidate correction.
 
 ### L-1f11ao: Codex combined capture
 
@@ -730,9 +668,7 @@ Acceptance:
 - Build with the shared target and pinned inputs. Run focused source and
   candidate regressions, doctor, and the selected project checks.
 
-Stopping condition: one isolated combined-capture candidate with executed
-evidence, updated owning docs, one local commit, and an AST Graphify update.
-Report before the next bounded step.
+**Stop.** Verify the isolated combined capture.
 
 ### L-1f11ap: Codex combined report consumer
 
@@ -753,8 +689,7 @@ Acceptance:
 - Run focused parser tests, doctor, and affected project checks. Record native
   and application integration as later gates.
 
-Stopping condition: one Rust report contract with executed evidence, owning
-docs, one local commit, and an AST Graphify update. Report before the next step.
+**Stop.** Verify the Rust report contract.
 
 ### L-1f11aq: native Codex candidate qualification
 
@@ -778,8 +713,7 @@ Acceptance:
   Record source, build, executable, and platform scope. Keep release activation
   and reference-scale performance as separate gates.
 
-Stopping condition: one native qualification result with evidence, owning docs,
-one local commit, and an AST Graphify update. Report before the next step.
+**Stop.** Record native qualification evidence.
 
 ### R-6 and R-7: CLI state accuracy
 
@@ -796,8 +730,7 @@ Acceptance:
 - Run doctor, affected crate and project checks, and the native CLI journey.
   Record scope and preserve all unrelated work.
 
-Stopping condition: executed evidence, owning docs, one commit, an AST Graphify
-update, and the authorized push. Report before the next assignment.
+**Stop.** Record the CLI checks.
 
 ### R-8: CLI connection-state display
 
@@ -814,9 +747,7 @@ Acceptance:
 - Run affected project checks and the native CLI journey for changed behavior.
   Keep the production scanner pin and catalog unchanged.
 
-Stopping condition: one bounded review or correction with executed evidence,
-owning docs, one commit, an AST Graphify update, and the authorized push.
-Report before the next assignment.
+**Stop.** Verify the review or correction.
 
 ### L-7e1: data-contract documentation
 
@@ -836,19 +767,17 @@ Acceptance:
 - Record planned evidence and DTO gaps. Leave the SRS unchanged.
 - Check references, the current catalog, examples, and prose. Update owning docs.
 
-Stopping condition: one reviewed document, current CI attribution, selected checks,
-one local commit, and the authorized push. Report before the next assignment.
-L-7e stays open for its other documents and acceptance evidence.
+**Stop.** Review the document, CI attribution and selected checks. L-7e stays open for its other documents and acceptance evidence.
 
 ## Order
 
 | Slice | Goal | Before it starts | State |
 |---|---|---|---|
 | S-01 | Simple screens | | Done, with one exception in [status](implementation-status.md#partial) |
-| S-02 | Native journeys | S-01 | Done, with two recorded reasons in [status](implementation-status.md#failing-or-stale-tests) |
+| S-02 | Native journeys | S-01 | Done within the [recorded Linux scope](implementation-history.md#earlier-native-and-renderer-results) |
 | S-03 | CI | S-02 | Hosted Linux and Renderer passed for `cd99e35`. Other platforms follow in S-15 |
 | S-03b | Rich dashboard | S-03 | Done |
-| S-03d | Modern Overview | S-03b | Done, with two recorded reasons in [status](implementation-status.md#failing-or-stale-tests) |
+| S-03d | Modern Overview | S-03b | Done within the [recorded Linux scope](implementation-history.md#earlier-native-and-renderer-results) |
 | S-03c | Keychain by default | S-03b | New workspaces use the key store (L-0). The move of a password workspace follows the launch |
 | S-04 | Reading status and evidence | S-03b | S-04a through S-04e2 cover new-reading evidence, Overview access, selected exports, desktop current and history reads, and CLI quota. Historical evidence recovery and other status clients remain open |
 | S-05 | Adapter layer | S-04 | Not started |
@@ -882,7 +811,7 @@ Every screen meets Section 2.3. Later slices reuse its one mark and one detail p
 - **Requirements:** OU-DES-003 to OU-DES-008.
 - **Tests:** AT-85.
 - **Build:** Inventory the visible text in `desktop/src/`. Remove taglines, helper text, and secondary labels, and keep what OU-DES-008 protects. Add one mark component and one detail panel, and open the panel from every number. Show only facts the app already has.
-- **Subagents:** One Luna agent per renderer spec updates its text assertions. The specs hold 432 of them. Change only text removed on purpose, and never weaken a check on a missing, stale, or error state.
+- Update only intentional text changes. Preserve checks for missing, stale and error states.
 - **Stop:** AT-85 is recorded for every screen, the renderer suite passes in both engines, and contract checks pass. Native journeys wait for S-02.
 
 These layout decisions come from screenshots of the app on November 3, 2026. OU-UI-001 to OU-UI-006 still hold.
@@ -902,9 +831,9 @@ These layout decisions come from screenshots of the app on November 3, 2026. OU-
 Native acceptance is mandatory, and S-01 changes the screens these journeys drive.
 
 - **Tests:** Every journey in `tests/native/`, on Linux.
-- **Build:** Fix `profiles` and `restore-checkpoint`. Update the stale journeys that [status](implementation-status.md#failing-or-stale-tests) lists. Run the journeys not yet run on this build.
-- **Notes:** `.tools/build-target` is absent, so the first build is a full one. The `verifierDigest` pin is host-specific: swap it for a run and restore it. `heatmap-window` needs a window manager.
-- **Subagents:** Luna updates one journey at a time. Astra diagnoses failures. Run journeys one after another.
+- **Build:** Check the [recorded results](implementation-history.md#earlier-native-and-renderer-results) before diagnosing failures. Run the journeys missing from the current build.
+- Use the [native test instructions](../tests/native/README.md) for verifier digests. `heatmap-window` needs a window manager.
+- Run native journeys serially.
 - **Stop:** Every journey passes or has a recorded reason, and each failure that remains names an app defect.
 
 ### S-03 CI
@@ -959,7 +888,7 @@ Every number can say where it came from.
 - **Requirements:** OU-STATE-010, OU-STATE-011, OU-AUD-001 to OU-AUD-003, OU-AUD-009, OU-AUD-010, OU-ALERT-019, OU-RESET-005, OU-RESET-006, OU-DATA-027 for evidence.
 - **Tests:** AT-56 to AT-59.
 - **Build:** Add a new schema with `reading_evidence`, and add status and source to the typed readings. Codex readings are `official`. Show status and evidence in the S-01 detail panel, and carry them through exports and backups. Preserve historical values and provenance while checking original evidence. Gap markers fail the first-release requirement under SC-031.
-- **Subagents:** Luna writes fixtures for each status. Astra owns the migration and the evidence writer.
+- Cover every status with a fixture. Verify both the migration and evidence writer.
 - **Stop:** The tests pass, and an older database and an older backup both open with their numbers unchanged.
 
 ### S-05 Adapter layer
@@ -969,7 +898,7 @@ One data path holds every source. Codex behavior does not change.
 - **Requirements:** OU-SRC-001 to OU-SRC-004, OU-SRC-006, OU-SRC-009, OU-SRC-010, OU-AUD-008, OU-DES-009, OU-DES-011, OU-ENG-011.
 - **Tests:** AT-61 with a synthetic Unofficial adapter, AT-62.
 - **Build:** Add `crates/openusage-sources/` with the adapter declaration, and put the existing Codex path behind it. Create `docs/provider-evidence.md` with an empty summary format.
-- **Subagents:** Luna writes the synthetic adapter and its fixtures.
+- Use a synthetic adapter and fixtures.
 - **Stop:** All existing Rust tests pass unchanged, and adding the synthetic adapter touched no UI or storage code.
 
 ### G-1 Owner: real-account test on Codex
@@ -1031,9 +960,7 @@ Acceptance:
   Run doctor and the selected project checks. Mark app and native integration
   explicitly unverified until their later slice.
 
-Stopping condition: one reviewed storage contract with executed evidence,
-owning docs, one commit, an AST Graphify update, and the authorized push.
-Report before app integration.
+**Stop.** Review and verify the storage contract before app integration.
 
 ### S-08a2: profile removal in the app
 
@@ -1063,9 +990,7 @@ Acceptance:
   and the changed native journeys. Keep other platforms and real-provider
   acceptance open unless executed.
 
-Stopping condition: one reviewed app flow with executed native evidence,
-owning docs, one commit, an AST Graphify update, and the authorized push.
-Report the result before the next feature.
+**Stop.** Review the app flow with native evidence.
 
 ## Many tools
 
@@ -1075,7 +1000,7 @@ Report the result before the next feature.
 - **Requirements:** OU-LOG-005 to OU-LOG-009, OU-DUP-004. This closes OQ-4 for synthetic logs.
 - **Tests:** AT-65, AT-70, AT-71.
 - **Build:** Rust runs the checked binary with fixed arguments, no shell, and a minimal environment. Set the home and log folders to fixtures in every test, so it can never read real logs.
-- **Subagents:** Luna writes forked, replayed, compacted, and copied log fixtures.
+- Include forked, replayed, compacted and copied logs.
 - **Stop:** The tests pass, and the arguments and offline behavior are recorded.
 
 ### S-10 Local usage store
@@ -1154,7 +1079,7 @@ Repeat this slice once per provider, from the OQ-3 list.
 Write these last, so they describe what exists.
 
 - **Build:** Data contracts, identity contract, provider capabilities, threat model, security and privacy, compatibility matrix, and performance report. OU-SEC-022 stays stated in [SECURITY.md](../SECURITY.md).
-- **Subagents:** Luna drafts from the code. Astra reviews each draft against the code and writes the threat model.
+- Check each draft against the code, including the threat model.
 - **Stop:** All seven exist. The identity contract stays a draft until the owner approves it.
 
 ### G-3 Owner: real machines and first release

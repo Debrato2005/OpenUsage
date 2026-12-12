@@ -18,7 +18,7 @@ One fact has one home. Change it there, and link to it from anywhere else.
 | What proves a source matches the live provider? | [Provider evidence](provider-evidence.md) |
 | What works today? | [Implementation status](implementation-status.md) |
 | What is next? | [Implementation slices](implementation-slices.md) |
-| Where do I resume? | [Current assignment](implementation-status.md#current-assignment), with the local checkpoint below |
+| Where do I resume? | [Current assignment](implementation-status.md#current-assignment) |
 | What proves it? | [Acceptance traceability](acceptance-traceability.md) |
 | What does it cost in time and memory? | [Performance report](performance-report.md) |
 | Why was a requirement read this way? | [SRS clarifications](srs-clarifications.md) |
@@ -60,7 +60,7 @@ Update docs in the same change as the work.
 | You changed | Update |
 |---|---|
 | Feature names, scope links or design alternatives | [Feature catalog](feature-catalog.md) |
-| Scope or required behavior | [SRS](SRS.md), with owner approval, then [status](implementation-status.md) |
+| Scope or required behavior | Owner edits [SRS](SRS.md). Record conflicts in [clarifications](srs-clarifications.md) and implementation in [status](implementation-status.md) |
 | What works | [Status](implementation-status.md) |
 | The state or order of a slice | [Slices](implementation-slices.md) |
 | Evidence for a requirement | New top row in [traceability](acceptance-traceability.md) |
@@ -100,6 +100,6 @@ These are dated records, not instructions. Do not follow them or rewrite them. I
 - [Security review](../security_best_practices_report.md), dated October 24, 2026
 - Dated documents and sections in [design](design/)
 
-The local resume handoff is `.recovery/active-checkpoint.json`. It records the working checkpoint, commit state, and evidence paths. It does not replace the tracked status or build checklist. The local `.recovery/continuation-prompt.md` gives the current resume prompt. Dated handoffs remain historical evidence.
+Treat local checkpoints and continuation prompts in `.recovery/` as dated records. Check them against [current status](implementation-status.md#current-assignment) and Git before relying on them. Follow current owner instructions for permissions.
 
 Raw evidence and `.recovery/` stay private and are not tracked.

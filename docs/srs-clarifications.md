@@ -33,7 +33,7 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-025 | Captured local records and producer completion | Implementation reading recorded; SRS unchanged |
 | SC-026 | Profile removal and retained delivery controls | Implementation reading recorded, native Linux scope passed |
 | SC-027 | Section 17 and current DTOs | Open implementation gap, SRS unchanged |
-| SC-028 | Desktop and private website companion | Owner-authorized baseline 3.1. SC-033 replaces its Stage 3 placement. Implementation open |
+| SC-028 | Desktop and private website companion | Owner-authorized baseline 3.1. SC-033 replaces Stage 3. [Execution note](#execution-note) supersedes earlier push guidance |
 | SC-029 | Local deletion and public enrollment | Implemented and accepted within synthetic Linux scope |
 | SC-030 | Explicit public departure after credential loss | Implemented within synthetic Linux scope |
 | SC-031 | Evidence for historical readings | Owner requires complete evidence. Release acceptance remains open |
@@ -205,6 +205,10 @@ The [acceptance record](reviews/2026-11-15-local-enrollment-erasure.md) covers a
 Full renderer and workspace checks pass within the recorded synthetic Linux scope.
 Other-platform enrollment and hosted recovery after credential loss remain separate gates.
 No new normative requirement or deployment authority is added.
+
+## Execution note
+
+December 13, 2026. OU-ENG-012 reserves publication for the owner. SC-028 records an earlier exception for reviewed pushes. The November permission does not carry forward. Follow [current project instructions](../AGENTS.md) for the assignment and any explicit owner request. No SRS change or standing GitHub authorization.
 
 ## SC-028: desktop and private website companion
 

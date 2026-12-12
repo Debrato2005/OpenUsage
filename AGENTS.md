@@ -1,36 +1,34 @@
-OpenUsage shows what you have used and what you have left across your AI coding tools.
-Use Linux commands directly. Check the executor and working directory first.
-Push a branch only when the owner explicitly asks, as Debrato2005 after confirming `gh api user --jq .login`. Never publish releases, create pull requests or call other GitHub write APIs without explicit owner approval.
-Before edits, check Git status and preserve unrelated work. Read docs/implementation-status.md and the SRS IDs that the task names, not the entire history. docs/README.md maps every document.
-docs/SRS.md is normative, and only the owner changes it. Record conflicts in docs/srs-clarifications.md. The user controls execution.
-Follow SRS Section 2.3. Every decision improves user, developer and agent experience together and breaks nothing. Add no taglines or helper text; a number may carry one short context line (OU-DES-003, OU-DES-005). If a screen needs more, fix the layout.
-Use one bounded assignment with acceptance criteria and a stopping condition. One primary agent is the default. Delegate only independent, authorized work with separate ownership. Report and stop after the local commit.
-Use scripts/engineering.py doctor and verify; follow docs/engineering-workflow.md. Use deadlines, targeted checks and no automatic retries. Run full renderer/workspace checks at applicable milestones. Native acceptance and affected security-critical checks remain mandatory.
-Keep secrets, provider sessions, processes, storage and exact arithmetic in Rust with narrow typed IPC. Never inspect existing credential homes, browser cookies or other tools' logs without explicit approval. Test with private temporary homes and synthetic data.
-Missing metrics are not zero. Email is not verified identity. Time alone does not confirm a reset. Claim only executed evidence, with its real/synthetic and platform scope.
-One fact has one home. Update the doc that owns it in the same change, as docs/README.md lists. Treat the records listed there as history, not instructions.
-Use the project root, ordinary Git commits and one shared Cargo target. Preserve secret-check hooks and review staged paths. Never publish all refs or create publication mirrors. Keep unfinished work explicitly unverified.
-Follow docs/artifact-retention.md and reuse scripts/storage.py. Normal verification retains metadata, not binaries. Preserve source, history, active work, credentials, databases, backups and unique evidence. Remove only integrated clean worktrees after preserving unique work.
+# OpenUsage
 
-## graphify
+Show what people have used and what they have left across AI coding tools.
 
-This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
+## Start
 
-When the user types `/graphify`, use the installed graphify skill or instructions before doing anything else.
+- Check the executor, project root and Git status first. Use Linux commands. Preserve unrelated work.
+- Read `docs/implementation-status.md` and named requirements. Update the owning doc from `docs/README.md` alongside the change. Records are history only.
+- The owner controls execution and alone edits normative `docs/SRS.md`. Log conflicts in `docs/srs-clarifications.md`.
+- Define one outcome, acceptance criteria and stopping point. Use one agent unless authorized independent work has separate ownership.
 
-Rules:
-- For codebase questions, first run `graphify query "<question>"` when graphify-out/graph.json exists. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
-- Dirty graphify-out/ files are expected after hooks or incremental updates; dirty graph files are not a reason to skip graphify. Only skip graphify if the task is about stale or incorrect graph output, or the user explicitly says not to use it.
-- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
-- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
-- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
+## Build
+
+- Follow SRS §2.3. Improve user, developer and agent experience without regressions. Fix layout. No taglines or helper text. One short context line per number (OU-DES-003, OU-DES-005).
+- Rust owns secrets, provider sessions, processes, storage and exact arithmetic behind narrow typed IPC. Missing differs from zero. Email cannot verify identity. Time alone cannot confirm resets.
+- Test with synthetic data in private temporary homes. Never inspect credential homes, browser cookies or other tools’ logs without explicit approval.
+- Follow `docs/engineering-workflow.md`. Run `python3 scripts/engineering.py doctor` and `verify`. Use deadlines, targeted checks, one shared Cargo target and no automatic retries. Run milestone suites and mandatory native and security checks.
+- Follow `docs/artifact-retention.md` using `scripts/storage.py`. Retain metadata by default. Protect source, history, active work, credentials, databases, backups and unique evidence. Remove only integrated clean worktrees after preserving unique work.
+
+## Finish
+
+Review staged paths, preserve secret checks and make an ordinary local commit. Report executed checks, platform, real or synthetic data and unverified work. Stop.
+
+GitHub writes, PRs and releases require explicit owner approval. Push only a requested branch after `gh api user --jq .login` confirms `Debrato2005`. Never publish all refs or create publication mirrors.
+
+## Graphify
+
+For `/graphify`, use the installed skill first. With `graphify-out/graph.json`, start codebase questions with `graphify query "<question>"` even when dirty. Skip only for graph defects or explicit opt-out. Use `graphify path` for relationships, `graphify explain` for concepts and `graphify-out/wiki/index.md` when available for navigation. Reserve `GRAPH_REPORT.md` for architecture reviews or insufficient results. After code changes run `graphify update .`.
 
 <!-- local-research:start -->
-## Local research tools
+## Research
 
-For public web and paper research, prefer the installed `local-research` skill and MCP tools.
-Read the [shared workspace guide](../LOCAL_RESEARCH.md) when a task needs research. It includes CLI fallback, limits, and current evidence.
-
-Keep this project's source, privacy, validation, and authorization rules. This tooling does not establish application support or scientific qualification.
-Honor explicit user requests for another provider. Do not claim universal access or proven superiority over Firecrawl.
+For public web and paper research, read [the workspace guide](../LOCAL_RESEARCH.md). Prefer `local-research` and its MCP tools unless the user specifies another provider. Preserve source, privacy, authorization and validation rules. Tool access proves neither product support nor scientific qualification. Avoid universal access or superiority claims.
 <!-- local-research:end -->
