@@ -79,7 +79,11 @@ async function visibleText(text) {
 // A joined user reads the own rank when the page opens, and the service reads one rank at a time.
 async function rankRest() { await waitFor(() => driver.execute('return document.querySelector("[data-rank]")?.getAttribute("aria-busy")!=="true";'), 'rank page at rest'); }
 async function settings() {
-  await driver.navigate('rank');
+  if (!await driver.execute('return Boolean(document.querySelector("[data-rank]"));')) await driver.navigate('rank');
+  await rankRest();
+  if (!await driver.execute('return Boolean(document.querySelector(".rank-member[open]"));')) {
+    await driver.click('[data-rank-strip="profile"] button');
+  }
   if (!await driver.execute('return document.querySelector("[data-leaderboard-toggle]").parentElement.open;')) await driver.click('[data-leaderboard-toggle]');
   await waitFor(() => driver.execute('return !document.querySelector("[data-leaderboard]").textContent.includes("Please wait");'), 'board status loaded');
   await rankRest();
@@ -208,7 +212,9 @@ try {
   fixture.environment.OPENUSAGE_NATIVE_BOARD_ORIGIN = origin;
   await start();
   await driver.navigate('settings'); assert.equal(requests.length, 0);
-  await settings(); assert.equal((await view()).enrollment, 'not_joined'); assert.equal(requests.length, 0);
+  await settings(); assert.equal((await view()).enrollment, 'not_joined');
+  const publicRead = ['/v1/leaderboard?period=30d&metric=tokens'];
+  assert.deepEqual(requests, publicRead);
   await rejected('load_leaderboard', { token: 'synthetic-only' }, 'invalid_arguments');
   await rejected('load_leaderboard_rank', { period: '30d', metric: 'tokens', token: 'synthetic-only' }, 'invalid_arguments');
   await rejected('load_leaderboard_rank', { period: 'yesterday', metric: 'tokens' }, 'invalid_arguments');
@@ -218,8 +224,8 @@ try {
   await rejected('begin_leaderboard', { kind: 'sync', days: 0, confirmed: true }, 'invalid_arguments');
   await rejected('begin_leaderboard', { kind: 'join', days: 1, confirmed: true }, 'invalid_arguments');
   await rejected('open_leaderboard_login_page', { operationId: '../other', url: 'https://outside.invalid' }, 'invalid_arguments');
-  assert.equal(requests.length, 0);
-  evidence.checks.push('Launch, local status, invalid input, and refused consent made no service request.');
+  assert.deepEqual(requests, publicRead);
+  evidence.checks.push('Only opening Rank read public standings without authorization. Launch, Settings, invalid input and refused consent made no requests.');
   hold = '/login/oauth/access_token';
   await button('Join with GitHub');
   let current; await waitFor(async () => { current = await view(); return current.operation?.phase === 'authorizing'; }, 'public GitHub challenge');
@@ -233,7 +239,8 @@ try {
   const joinReceipt = current.operation;
   const mutations = () => requests.filter(path => ['/v1/join', '/v1/sync', '/v1/leave', '/v1/leave/github'].includes(path)).length;
   const writesBeforeRank = mutations();
-  await driver.navigate('rank');
+  await driver.click('.rank-member-bar button');
+  await rankRest();
   // The Field is the default, so the rows need the Board.
   const showBoard = () => driver.execute('[...document.querySelectorAll("[data-rank] [role=group][aria-label=Views] button")].find(node=>node.textContent.trim()==="Board")?.click();return true;');
   await showBoard();

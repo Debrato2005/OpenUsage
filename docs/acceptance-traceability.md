@@ -50,7 +50,7 @@ Started December 12 at `ca986bb`. Each row inherits its [acceptance case](#workb
 | WB-13 | Renewal review | Open. One reminder and comparable terms |
 | WB-14 | Weekly report | Open. Crossing reconciliation |
 | WB-15 | Private sync, website and desktop | Open. Enrollment, uploads, refresh, revocation and hosted gates |
-| WB-16 | apps/web/src/rank.tsx and both Workers | Partial. Local web test passed. Native Rank, desktop profile controls and hosting open |
+| WB-16 | apps/web/src/rank.tsx and both Workers | Partial. Web and native Rank passed locally. Desktop profile controls and hosting open |
 | WB-17 | Period comparison | Open. Day zones, coverage and zero baseline |
 | WB-18 | Historical feasibility | Open. Matched intervals and exclusions |
 | WB-19 | Forecast validation | Blocked for product use by Section 1.3. Holdouts require authorized evidence |
@@ -71,6 +71,7 @@ Newest first. Rows keep the requirement text of their date. [SRS Section 22.1](S
 
 | Requirement or check | Implementation and executed evidence | Status |
 |---|---|---|
+| WB-16, SC-035, AT-95 | December 12. `tests/native/leaderboard.mjs` passed with the compiled Linux native-test desktop, private Xvfb, GNOME Secret Service, SQLCipher and synthetic HTTPS. Opening Rank made one anonymous public read. Opened Membership through the visible control and checked joining, own rank beyond the first 100, upload preview, departure and restart. | Synthetic Linux. No hosted or real-account evidence. |
 | WB-16, OU-BOARD-007/008/014 | December 12. Reproduced numeric rejection before the change. `engineering.py verify --run` passed leaderboard tests, web build and browser suite. `apps/web/test/workspace.spec.mjs` drives the React app through the private proxy and public Worker with SQLite on synthetic Linux at 320 and 1366 CSS pixels in Chromium and WebKit. All periods and metrics, 9,007,199,254,740,991 tokens, all estimates absent, measured zero and anonymous requests. | Local web regression passed. No hosted D1 or native claim. |
 | December 12, 2026 · Web Rank integration at `d641b59`, OU-BOARD-008/014 | A temporary Chromium laptop test connected the website proxy to the local leaderboard Worker with the SQLite stand-in. One synthetic 1,000-token row returned HTTP 200 but displayed Rank unavailable. Converting v1 entry numbers to decimal strings in the temporary adapter displayed the row. With conversion, a missing estimate and empty value distribution still failed. Measured zero rendered. | Failed on synthetic Linux. Existing website fixtures supply strings. No product fix or hosted test. |
 | Web Rank, OU-WEB-005 and part of AT-105 | The website suite passes in Chromium and WebKit at 320 and 1366 CSS pixels. Rank checks cover keyboard navigation, selection of a range with no listed rows, Board range filtering, URL persistence, login search, sorted column labels, and exact values in the details dialog. The focused desktop Rank suite passes with the shared chart. | Synthetic Linux. Public standings and browser routes use local fixtures. |
