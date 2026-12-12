@@ -169,3 +169,7 @@
 /* The Overview starts with its data. Its heading stays for assistive technology. */
 main:has(> [data-workspace-view]:not([hidden], dialog)) > .page-heading { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .workspace > main:has(> [data-workspace-view]:not([hidden], dialog)) { padding: 0; }
+@media (max-width: 380px) {
+  .workspace-nav { grid-template-columns: 1.2fr 1.2fr .72fr 1fr; }
+  .workspace-nav a { font-size: .8125rem; padding-inline: 1px; }
+}

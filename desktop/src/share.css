@@ -92,3 +92,4 @@
   .share-details dt { padding: .5rem 0 .125rem; border-bottom: 0; }
   .share-details dd { padding: 0 0 .5rem; }
 }
+.share-preview[data-share-preview='fingerprint'] img { max-width: min(100%, 52dvh); }

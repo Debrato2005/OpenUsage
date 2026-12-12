@@ -149,7 +149,7 @@ The pane beside the list shows the open section. General is open at first, and o
 
 Modal dialogs (`ShareDialog`, profile removal, account sign-out, local deletion, subscription record deletion, leaderboard confirmation and preview, and local log consent) and the `DetailPanel` side drawer share square Matte Noir framing (`border-radius: 0`), full-bleed bottom-ruled header bands, hairline `1px solid var(--line)` section and definition-row dividers, and square buttons and checkboxes.
 
-Inside `ShareDialog`, `Image` (`Wrapped`, `Heatmap`, `Badge`) and `Period` (`Last 365 days`, `Last 7 days`, `Last 30 days`, `This month`) use the shared `Segmented` control rather than pill chips or `<select>`, and `ProfileRemoval` styles its `Archive History` / `Delete History` radiogroup choices as joined square segments while preserving `[role="radiogroup"]` and `[role="radio"]` keyboard navigation.
+Inside `ShareDialog`, `Image` (`Wrapped`, `Heatmap`, `Fingerprint`, `Badge`) and `Period` (`Last 365 days`, `Last 7 days`, `Last 30 days`, `This month`) use the shared `Segmented` control rather than pill chips or `<select>`, and `ProfileRemoval` styles its `Archive History` / `Delete History` radiogroup choices as joined square segments while preserving `[role="radiogroup"]` and `[role="radio"]` keyboard navigation.
 
 ## Rejected builds
 
@@ -176,6 +176,10 @@ Git history keeps each one.
 | 3b | Accounts page and movement of saved provider readings | Built on December 7, 2026 |
 | 4 | Dialogs: the same segmented controls and hairline sections | Built on December 7, 2026 |
 | 5 | Owner feedback: round session marks, the Rank board before joining, Settings as a list, and account views on Accounts | Built on December 11, 2026, on synthetic data |
+
+### Days and personal history
+
+Fingerprint and Records share the Days filters and kinetic field. Select a spoke or use the day list to unfold a date. Back restores the prior range. Records shows first recorded use, active days and longest runs within the selected period. The timeline is recomputed from the observations and never queues an achievement notification. See [artwork](../data-contracts.md#local-share-images).
 
 ## Workbench interactions for review
 

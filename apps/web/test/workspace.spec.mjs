@@ -22,7 +22,7 @@ const usageDate = new Date(now).toISOString().slice(0, 10);
 const follow = new Date(now + 60 * 60 * 1000).toISOString();
 const exact = '9007199254740993';
 
-function sealed(device, revision, count) {
+function sealed(device, revision, count, edit) {
   const timestamp = new Date(now).toISOString();
   const common = { observedAtUtc: timestamp, totalTokens: count, estimatedValueMicros: null };
   const content = {
@@ -38,6 +38,7 @@ function sealed(device, revision, count) {
       grouped: [{ tool: 'codex', timeZone: 'UTC', observedAtUtc: timestamp,
         dated: [{ ...common, date: usageDate, retained: false }], datedTotal: common, unplacedTotal: null }], legacy: [] },
   };
+  edit?.(content);
   const zip = gzipSync(JSON.stringify(content));
   const padded = Buffer.alloc(4096);
   padded.writeUInt32BE(zip.byteLength);
@@ -173,8 +174,8 @@ async function fixture(page, publicService) {
         });
         expect(result.status).toBe(204);
       },
-      async upload(revision, count = exact, corrupt = false) {
-        const packet = sealed(desktop.desktopId, revision, count);
+      async upload(revision, count = exact, corrupt = false, edit) {
+        const packet = sealed(desktop.desktopId, revision, count, edit);
         if (corrupt) packet[packet.byteLength - 1] ^= 1;
         const response = await request(`/api/desktops/${desktop.desktopId}/snapshot`, {
           method: 'PUT', headers: { 'content-type': 'application/octet-stream', authorization: `Bearer ${desktop.token}` },
@@ -347,4 +348,53 @@ test('serves numeric v1 standings through both Workers, including unpriced and m
   expect(publicHeaders).toEqual(Array(7).fill(['accept']));
   for (const request of requests) expect(Object.keys(await request.allHeaders())).not.toContain('cookie');
   expect(privateCalls).toEqual([]);
+});
+
+test('compares source days across DST, unfolds artwork and suppresses gaps', async ({ page }, testInfo) => {
+  const { enroll } = await fixture(page);
+  const desktop = await enroll();
+  await page.goto(desktop.url);
+  await expect(page.getByText('Waiting for the desktop to sync')).toBeVisible();
+  const send = (revision, overrides = {}) => desktop.upload(revision, exact, false, snapshot => {
+    const usage = snapshot.localUsage;
+    usage.fromDate = '2026-03-02';
+    usage.toDate = '2026-03-15';
+    const source = usage.grouped[0];
+    source.timeZone = 'America/New_York';
+    source.dated = Array.from({ length: 14 }, (_, i) => ({
+      ...source.dated[0], date: '2026-03-' + String(i + 2).padStart(2, '0'),
+      totalTokens: String(i < 7 ? i === 0 ? exact : 0 : i === 7 ? '18014398509481986' : 0),
+      ...overrides[i],
+    }));
+    source.datedTotal = { ...source.datedTotal, totalTokens: String(source.dated.reduce((n, d) => n + BigInt(d.totalTokens), 0n)) };
+  });
+  await send(1);
+  const tab = name => page.getByRole('button', { name, exact: true });
+  await tab('Compare').click();
+  const comparison = page.getByRole('region', { name: 'Period comparison' });
+  await expect(comparison.getByText('100.0%', { exact: false })).toBeVisible();
+  await expect(comparison.getByText('+9,007,199,254,740,993', { exact: false })).toBeVisible();
+  await expect(comparison.getByText('7 of 7 days · America/New_York')).toHaveCount(2);
+  await fits(page);
+  await screenshot(page, testInfo, 'compare');
+  await tab('Fingerprint').click();
+  await expect(page.getByRole('img', { name: 'Usage fingerprint' })).toBeVisible();
+  await fits(page);
+  await page.getByLabel('Fingerprint day').selectOption({ index: 1 });
+  await tab('Open day').press('Enter');
+  await expect(page.getByLabel('Token history').getByText('9,007,199,254,740,993')).toBeVisible();
+  await tab('Back to Fingerprint').click();
+  await tab('Records').click();
+  await expect(page.getByLabel('Personal record', { exact: true })).toBeVisible();
+  await tab('Compare').click();
+  await send(2, { 0: { totalTokens: '0' } });
+  await expect(comparison.getByText('+18,014,398,509,481,986')).toBeVisible();
+  await expect(comparison.getByText(/%/)).toHaveCount(0);
+  await send(3, { 3: { retained: true } });
+  await expect(comparison.getByText('6 of 7 days · America/New_York')).toBeVisible();
+  await expect(comparison.getByText('Not available')).toBeVisible();
+  await expect(comparison.getByText(/%/)).toHaveCount(0);
+  await comparison.getByLabel('Duration').selectOption('1');
+  await comparison.getByLabel('Earlier start').fill('2026-03-15');
+  await expect(comparison.getByText('Two separate periods required')).toBeVisible();
 });

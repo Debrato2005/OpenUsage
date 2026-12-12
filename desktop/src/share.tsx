@@ -43,10 +43,10 @@ function ReceiptDetails({ details }: { details: ShareDetails }) {
 }
 
 /** A preview of each image and an explicit save, made on this device (OU-SHARE-001, OU-SHARE-003). */
-function ShareDialog({ onClose, scope }: { onClose: () => void; scope: string }) {
+function ShareDialog({ onClose, scope, fingerprint }: { fingerprint: ShareRange | undefined; onClose: () => void; scope: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [kind, setKind] = useState<ShareKind>('wrapped');
-  const [range, setRange] = useState<ShareRange>('year');
+  const [kind, setKind] = useState<ShareKind>(fingerprint ? 'fingerprint' : 'wrapped');
+  const [range, setRange] = useState<ShareRange>(fingerprint ?? 'year');
   const [branding, setBranding] = useState(true);
   const [image, setImage] = useState<ShareImage | null>(null);
   const [url, setUrl] = useState<string | null>(null);
@@ -58,7 +58,7 @@ function ShareDialog({ onClose, scope }: { onClose: () => void; scope: string })
     let current = true;
     let objectUrl: string | null = null;
     setImage(null); setUrl(null); setReceipt(null); setError(null);
-    void invoke('load_share_image', { kind, branding, ...(kind === 'wrapped' && range !== 'year' ? { range } : {}), ...(scope === 'combined' ? {} : { scope }) }).then(value => {
+    void invoke('load_share_image', { kind, branding, ...((kind === 'wrapped' || kind === 'fingerprint') && range !== 'year' ? { range } : {}), ...(scope === 'combined' ? {} : { scope }) }).then(value => {
       if (!current) return;
       objectUrl = URL.createObjectURL(new Blob([value.svg], { type: 'image/svg+xml' }));
       setImage(value); setUrl(objectUrl);
@@ -70,7 +70,7 @@ function ShareDialog({ onClose, scope }: { onClose: () => void; scope: string })
     setBusy(true); setReceipt(null); setError(null);
     try {
       const bytes = format === 'png' ? await png(url, image.width, image.height) : null;
-      setReceipt(await invoke('save_share_image', { kind, branding, format, png: bytes, ...(kind === 'wrapped' && range !== 'year' ? { range } : {}), ...(scope === 'combined' ? {} : { scope }) }));
+      setReceipt(await invoke('save_share_image', { kind, branding, format, png: bytes, ...((kind === 'wrapped' || kind === 'fingerprint') && range !== 'year' ? { range } : {}), ...(scope === 'combined' ? {} : { scope }) }));
     } catch {
       setError(format === 'png' ? 'OpenUsage could not save the PNG. Try the SVG.' : 'OpenUsage could not save the image. Try again.');
     } finally { setBusy(false); }
@@ -80,9 +80,9 @@ function ShareDialog({ onClose, scope }: { onClose: () => void; scope: string })
     <div className="noir-dialog-section share-controls">
       <div className="share-control-row">
         <span className="share-control-label" aria-hidden="true">Image</span>
-        <Segmented label="Image" value={kind} disabled={busy} options={[['wrapped', 'Wrapped'], ['heatmap', 'Heatmap'], ['badge', 'Badge']]} onChange={setKind} />
+        <Segmented label="Image" value={kind} disabled={busy} options={[['wrapped', 'Wrapped'], ['heatmap', 'Heatmap'], ['fingerprint', 'Fingerprint'], ['badge', 'Badge']]} onChange={setKind} />
       </div>
-      {kind === 'wrapped' && <div className="share-control-row">
+      {(kind === 'wrapped' || kind === 'fingerprint') && <div className="share-control-row">
         <span className="share-control-label" aria-hidden="true">Period</span>
         <Segmented label="Period" value={range} disabled={busy} data-share-period="" options={[['year', 'Last 365 days'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['month', 'This month']]} onChange={setRange} />
       </div>}
@@ -101,10 +101,10 @@ function ShareDialog({ onClose, scope }: { onClose: () => void; scope: string })
   </dialog>;
 }
 
-export function ShareButton({ scope = 'combined' }: { scope?: string }) {
+export function ShareButton({ scope = 'combined', fingerprint }: { scope?: string; fingerprint?: ShareRange }) {
   const [open, setOpen] = useState(false);
   return <>
     <Button variant="outline" onClick={() => setOpen(true)} data-share-open><ShareIcon />Share</Button>
-    {open && <ShareDialog scope={scope} onClose={() => setOpen(false)} />}
+    {open && <ShareDialog fingerprint={fingerprint} scope={scope} onClose={() => setOpen(false)} />}
   </>;
 }

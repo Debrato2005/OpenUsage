@@ -34,6 +34,8 @@ import { narrow, span, useFacts } from './stage/facts';
 import { useRange } from './stage/range';
 import { type By, type MapColumn, type MapRow, type SceneId, type Scope } from './stage/scenes';
 import { Side } from './stage/side';
+import { calendar, milestones } from './stage/calendar';
+import { radial, recordName, recordPicture } from './stage/art';
 import { Stage } from './stage/stage';
 import { YearStrip } from './stage/strip';
 import './stage/stage.css';
@@ -50,7 +52,7 @@ function YearAndMonths({ active, tool, priced }: { active: boolean; tool: LocalL
 type View = Exclude<SceneId, 'timeline' | 'accounts'>;
 const sceneNames: Record<View, string> = { total: 'Total', parts: 'Parts', days: 'Days', sessions: 'Sessions', map: 'Map', clock: 'Clock', week: 'Week', year: 'Year', table: 'Table', left: 'Left' };
 const sceneOptions: Record<View, readonly (readonly [string, string])[]> = {
-  total: [['squares', 'Squares']], parts: [['model', 'Model'], ['tool', 'Tool'], ['project', 'Project'], ['type', 'Type'], ['weekday', 'Weekday'], ['waffle', 'Waffle'], ['sunburst', 'Sunburst']], days: [['squares', 'Squares'], ['bars', 'Bars'], ['models', 'Models']],
+  total: [['squares', 'Squares']], parts: [['model', 'Model'], ['tool', 'Tool'], ['project', 'Project'], ['type', 'Type'], ['weekday', 'Weekday'], ['waffle', 'Waffle'], ['sunburst', 'Sunburst']], days: [['squares', 'Squares'], ['fingerprint', 'Fingerprint'], ['records', 'Records'], ['bars', 'Bars'], ['models', 'Models']],
   sessions: [['timeline', 'Timeline'], ['tokens', 'Tokens'], ['duration', 'Duration']], map: [['model', 'Model'], ['project', 'Project'], ['tool', 'Tool']], table: [['rows', 'Rows']], clock: [['squares', 'Squares']], week: [['squares', 'Squares'], ['average', 'Average']],
   year: [['squares', 'Squares'], ['months', 'Months']], left: [['squares', 'Squares'], ['time', 'Over time'], ['compare', 'Compare']]
 };
@@ -58,8 +60,8 @@ const sceneOptions: Record<View, readonly (readonly [string, string])[]> = {
 const place: { choice: View | null; picked: Partial<Record<View, string>>; column: MapColumn; measure: 'tokens' | 'value' } = { choice: null, picked: {}, column: 'weekday', measure: 'tokens' };
 const measures = [['tokens', 'Tokens'], ['value', 'Estimated value']] as const;
 // Hours and token types have no price, so those pictures count tokens only.
-const tokensOnly = (scene: View | null, option: string) => scene === 'clock' || scene === 'week' || scene === 'left' || scene === 'parts' && (option === 'type' || option === 'waffle');
-const drawn = ['squares', 'model', 'tool', 'project', 'type', 'weekday'];
+const tokensOnly = (scene: View | null, option: string) => option === 'fingerprint' || option === 'records' || scene === 'clock' || scene === 'week' || scene === 'left' || scene === 'parts' && (option === 'type' || option === 'waffle');
+const drawn = ['squares', 'fingerprint', 'records', 'model', 'tool', 'project', 'type', 'weekday'];
 const usageScenes: View[] = ['total', 'parts', 'days', 'sessions', 'map', 'clock', 'week', 'year', 'table'];
 const dayBefore = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
 
@@ -193,7 +195,35 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   const step = (by: number) => { const next = scenes[scenes.indexOf(scene ?? scenes[0]!) + by]; if (next) goTo(next); };
   const [stageNode, setStageNode] = useState<HTMLElement | null>(null);
   useWheel(stageNode, step);
-  const reset = () => { if (pin !== null) { setFocus(null); setPin(null); return true; } if (custom || toolChoice) { setCustom(null); setToolChoice(null); return true; } return false; };
+  const art = scene === 'days' && (option === 'fingerprint' || option === 'records');
+  const days = useMemo(() => {
+    if (!art || !stageView) return [];
+    const retained = new Set(stageView.tools.filter(t => t.logsGone).map(t => t.tool));
+    return calendar(stageView.startDate, stageView.endDate, stageView.buckets.map(row => ({ ...row, retained: retained.has(row.tool) })));
+  }, [art, stageView]);
+  const timeline = useMemo(() => milestones(days), [days]);
+  const [moment, setMoment] = useState('');
+  const [returnTo, setReturnTo] = useState<{ range: typeof custom; mode: string } | null>(null);
+  const selectedDay = days.findIndex(day => day.date === moment);
+  const selectedRecord = timeline.findIndex(m => m.name + m.date === moment);
+  const recordIndex = selectedRecord < 0 ? timeline.length - 1 : selectedRecord;
+  const milestone = timeline[recordIndex];
+  const unfold = (since: string, until = since) => {
+    setReturnTo({ range: custom, mode: option });
+    select(since, until);
+    goTo('days', 'squares');
+  };
+  const restoreArt = () => {
+    if (!returnTo) return;
+    setCustom(returnTo.range);
+    goTo('days', returnTo.mode);
+    setReturnTo(null);
+  };
+  const makeArt = useMemo(() => !art ? undefined : (w: number, h: number) =>
+    option === 'records' ? recordPicture(w, h, timeline, recordIndex)
+      : radial(w, h, days, selectedDay, day => unfold(day.date)),
+    [art, option, timeline, recordIndex, days, selectedDay, custom]);
+  const reset = () => { if (returnTo && scene === 'days' && option === 'squares') { restoreArt(); return true; } if (pin !== null) { setFocus(null); setPin(null); return true; } if (custom || toolChoice) { setCustom(null); setToolChoice(null); return true; } return false; };
   const slot = useAccountSlot('workspace-tools');
   const rangeName = custom ? custom.since === custom.until ? monthDay(custom.since) : `${monthDay(custom.since)} – ${monthDay(custom.until)}` : periodDays === 365 ? 'Last year' : `Last ${periodDays} days`;
   const tabs = scenes.map(id => ({ id, name: sceneNames[id] }));
@@ -224,7 +254,8 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   const strip = showReport && yearView?.dated && localView?.dated && <YearStrip year={yearView} tool={tool} from={custom?.since ?? localView.startDate} to={custom?.until ?? localView.endDate} onRange={select} onDrag={setDragging} onReset={() => setCustom(null)} />;
   const stats = useMemo(() => showStats && <div className="deck-stats"><StatStrip view={shownView} previous={deep ? null : previousView && scopeView(previousView, tool)} periodName={custom ? `${length} ${length === 1 ? 'day' : 'days'}` : periodName} profiles={activeProfiles} quotas={loadedQuotas} /></div>, [showStats, shownView, deep, previousView, tool, custom, length, periodName, profileKey, loadedQuotas]);
   return <section className="overview-dashboard deck" aria-label="Usage overview" data-overview data-overview-scene={scene ?? undefined} data-facts={facts.daysReady ? 'ready' : undefined} data-has-side={showReport || undefined} data-has-strip={showReport && !!yearView?.dated || undefined} aria-busy={pending}>
-    {slot && active && createPortal(<><Find world={world} sections={tabs} active={active} onSection={id => goTo(id as View)} onEntity={kind => kind === 'Account' ? onAccounts() : goTo(kind === 'Window' ? 'left' : kind === 'Session' ? 'sessions' : kind === 'Weekday' || kind === 'Token type' ? 'parts' : 'map', kind === 'Weekday' ? 'weekday' : kind === 'Token type' ? 'type' : kind === 'Project' ? 'project' : kind === 'Model' ? 'model' : undefined)} />{localView?.available && localView.tools.length > 0 && <ShareButton />}</>, slot)}
+    {slot && active && createPortal(<><Find world={world} sections={tabs} active={active} onSection={id => goTo(id as View)} onEntity={kind => kind === 'Account' ? onAccounts() : goTo(kind === 'Window' ? 'left' : kind === 'Session' ? 'sessions' : kind === 'Weekday' || kind === 'Token type' ? 'parts' : 'map', kind === 'Weekday' ? 'weekday' : kind === 'Token type' ? 'type' : kind === 'Project' ? 'project' : kind === 'Model' ? 'model' : undefined)} />{localView?.available && localView.tools.length > 0 && <ShareButton {...(art && option === 'fingerprint' && !tool && !deep && !custom && localDays !== 90
+      ? { fingerprint: localDays === 365 ? 'year' : localDays === 7 ? '7d' : '30d' } as const : {})} />}</>, slot)}
     <SceneBar scenes={tabs} scene={scene} active={active} onScene={id => goTo(id as View)} onReset={reset}>
       {synthetic && <p className="overview-fixture-label">Synthetic test data</p>}
       {custom && <button type="button" className="deck-chip" data-range-chip aria-label={`Remove ${rangeName}`} onClick={() => setCustom(null)}><span>{rangeName}</span><span aria-hidden="true">×</span></button>}
@@ -235,7 +266,27 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
     </SceneBar>
     <div className="deck-stage" ref={setStageNode}>
       {notices}
-      <Stage id={hasPicture ? scene as Exclude<View, 'table'> : null} scope={scope} hidden={!hasPicture} drag={dragging} option={option} options={options} onOption={value => scene && pick(scene, value)}>
+      <Stage {...(makeArt ? { make: makeArt } : {})} id={hasPicture ? scene as Exclude<View, 'table'> : null} scope={scope} hidden={!hasPicture} drag={dragging} option={option} options={options} onOption={value => scene && pick(scene, value)}>
+        {returnTo && scene === 'days' && option === 'squares' && <div className="stage-tools">
+          <Button variant="outline" onClick={restoreArt}>Back to {returnTo.mode === 'fingerprint' ? 'Fingerprint' : 'Records'}</Button>
+        </div>}
+        {art && days.length > 0 && <div className="art-dock">
+          {option === 'fingerprint' ? <>
+            <select aria-label="Fingerprint day" value={selectedDay < 0 ? '' : moment} onChange={event => setMoment(event.target.value)}>
+              <option value="">All days</option>
+              {days.map(day => <option key={day.date} value={day.date}>{day.date} · {day.total?.toLocaleString('en-US') ?? 'Not available'}</option>)}
+            </select>
+            <Button variant="outline" disabled={selectedDay < 0} onClick={() => unfold(moment)}>Open day</Button>
+          </> : milestone && <>
+            <select aria-label="Personal record" value={milestone.name + milestone.date} onChange={event => setMoment(event.target.value)}>
+              {timeline.map(m => <option key={m.name + m.date} value={m.name + m.date}>{recordName(m)} · {m.date}</option>)}
+            </select>
+            <Button variant="outline" onClick={() => unfold(milestone.from, milestone.date)}>Open days</Button>
+            {milestone.ties.length > 0 && <Button variant="outline" onClick={() => openDetail({
+              title: recordName(milestone), label: 'Tied dates', content: <ul>{[milestone.date, ...milestone.ties].map(date => <li key={date}>{date}</li>)}</ul>
+            })}>Ties</Button>}
+          </>}
+        </div>}
         {scene === 'map' && hasPicture && columns.length > 1 && <div className="stage-tools"><Segmented label="Columns" value={column} options={columns} onChange={setColumn} /></div>}
         {records && <div className="stage-panel records" key="records" data-stage-panel={`${scene}:${option}`} data-options={options.length > 1 || undefined}><Ledger active={active} mode={scene === 'table' ? 'rows' : 'picture'} picture={option} range={range} view={localView} failed={localFailed} facts={facts} tool={tool} value={value} /></div>}
         {scene === null && !waiting && <div className="stage-panel" key="welcome" data-stage-panel="welcome">{welcome}</div>}

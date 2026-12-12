@@ -171,3 +171,28 @@ dialog::backdrop { background: rgb(0 0 0 / .65); }
   .metrics-strip > div:nth-child(n + 3) { border-top: 1px solid var(--line); }
   .account-heading, .quota-windows { padding-inline: .9rem; }
 }
+
+.view-bar [aria-label="Usage view"] { max-width: 100%; overflow-x: auto; }
+.web-art { position: relative; min-height: 27rem; flex: 1; }
+.web-art canvas { position: absolute; width: 100%; height: 100%; cursor: pointer; }
+.web-art-center, .web-art-caption, .web-art-actions { position: absolute; width: 100%; text-align: center; bottom: 0; }
+.web-art-center { top: 50%; bottom: auto; transform: translateY(-50%); display: grid; pointer-events: none; }
+.web-art-center b { font: 650 2rem/1 var(--font-display); }
+.web-art-caption { color: var(--muted); bottom: 3.4rem; }
+.web-art-actions, .period-inputs { display: flex; align-items: center; gap: .5rem; justify-content: center; }
+.web-art-actions select, .period-inputs :is(select,input) { background: var(--bg); border: 1px solid var(--control-border); font: inherit; color: var(--text); min-height: 44px; padding: .4rem; min-width: 0; }
+.web-art-actions button { flex: none; }
+.web-art-actions button:disabled { color: var(--muted); cursor: default; }
+.periods { display: grid; align-content: center; gap: 1.75rem; flex: 1; padding-block: 1.5rem; }
+.period-inputs { justify-content: flex-start; flex-wrap: wrap; }
+.period-inputs label { display: grid; gap: .35rem; color: var(--muted); min-width: 0; }
+.period-values { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(16rem,100%),1fr)); gap: 1rem; }
+.period-values > div { border-top: 1px solid var(--control-border); padding-block: 1rem; }
+.period-values dd { margin-top: 1rem; overflow-wrap: anywhere; color: var(--text-strong); font: 640 clamp(1.25rem,2.3vw,2rem)/1.2 var(--font-display); }
+.period-values small { display: block; color: var(--muted); font: 400 .9rem/1.7 var(--font-ui); }
+.usage-stage summary { padding-block: .85rem; }
+.usage-stage table { width: 100%; text-align: left; }
+@media (max-width: 740px) {
+  .view-bar [aria-label="Usage view"] { order: 2; width: 100%; }
+  .period-inputs label { flex: 1 1 8rem; }
+}

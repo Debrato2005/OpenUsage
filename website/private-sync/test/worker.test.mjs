@@ -110,6 +110,10 @@ test('the public board and static site carry no private credential into their up
   assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
   assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);
   assert.equal(page.headers.get('cache-control'), 'no-store');
+  assert.doesNotMatch(page.headers.get('content-security-policy'), /unsafe-eval/);
+  const overview = await handle(new Request(ORIGIN + '/', { headers: cookie }), env);
+  assert.match(overview.headers.get('content-security-policy'), /script-src 'self' 'wasm-unsafe-eval';/);
+  assert.doesNotMatch(overview.headers.get('content-security-policy'), /'unsafe-eval'|'unsafe-inline'/);
   assert.equal((await handle(new Request(ORIGIN + '/secret'), env)).status, 404);
   const leaderboard = await handle(new Request(ORIGIN + '/api/public/leaderboard?period=30d&metric=tokens', { headers: cookie }),
     env, async (url, init) => {

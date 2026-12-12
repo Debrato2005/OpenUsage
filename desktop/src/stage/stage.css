@@ -113,3 +113,7 @@ button.stage-label:is(:hover, [aria-pressed='true']) b { text-decoration: underl
 }
 @media (max-width: 559px) { .deck-tools .viz-segmented { flex-wrap: wrap; } .side { grid-template-columns: minmax(0, 1fr); } .side-list + .side-list { border-left: 0; border-top: 1px solid var(--line); } .stage-options { left: 1rem; right: 1rem; overflow-x: auto; scrollbar-width: none; } .stage-options .viz-segmented { flex-wrap: nowrap; } }
 @media (prefers-reduced-motion: reduce) { .deck, .deck *, .deck *::before { transition: none !important; animation: none !important; } }
+.art-dock { position: absolute; display: flex; align-items: center; gap: .5rem; bottom: 2.75rem; left: 50%; transform: translateX(-50%); max-width: calc(100% - 2rem); z-index: 3; }
+.art-dock select { color: var(--text); background: var(--bg); font: inherit; font-size: .8125rem; min-width: 0; border: 1px solid var(--control-border); padding: .45rem; }
+.art-dock select:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.art-dock button { flex: none; }

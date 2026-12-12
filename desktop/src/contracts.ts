@@ -570,7 +570,7 @@ function isLocalUsageView(value: unknown): value is LocalUsageView {
     && v.differences.every(d => exactKeys(d, ['date', 'tool', 'model', 'savedTotalTokens', 'newTotalTokens', 'scanAtUtc']) && (d.date === null || isProviderDate(d.date)) && localTool(d.tool) && (d.model === null || localModel(d.model))
       && localCount(d.savedTotalTokens) && localCount(d.newTotalTokens) && BigInt(d.newTotalTokens) < BigInt(d.savedTotalTokens) && isUtcTimestamp(d.scanAtUtc));
 }
-export type ShareKind = 'wrapped' | 'heatmap' | 'badge';
+export type ShareKind = 'fingerprint' | 'wrapped' | 'heatmap' | 'badge';
 export type ShareRange = 'year' | '7d' | '30d' | 'month';
 export type ShareComponent = 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheWriteTokens' | 'reasoningTokens';
 export type ShareDetails = {
@@ -583,7 +583,7 @@ export type ShareDetails = {
 };
 export type ShareImage = { svg: string; width: number; height: number; summary: string; details: ShareDetails | null };
 export type ShareReceipt = { fileName: string; directory: string; format: 'svg' | 'png'; byteCount: string };
-export const shareSizes: Record<Exclude<ShareKind, 'badge'>, [number, number]> = { wrapped: [1200, 630], heatmap: [1000, 230] };
+export const shareSizes: Record<Exclude<ShareKind, 'badge'>, [number, number]> = { fingerprint: [960, 960], wrapped: [1200, 630], heatmap: [1000, 230] };
 function isShareDetails(value: unknown, range: ShareRange): value is ShareDetails {
   if (!exactKeys(value, ['range', 'startDate', 'endDate', 'timeZone', 'totalTokens', 'estimatedValueUsdMicros', 'estimatedValueDisplay', 'estimateComplete', 'activeDays', 'savedDays', 'missingDays', 'missingComponents', 'logsGone', 'pricingBasis', 'sourceScope'])) return false;
   const v = value as ShareDetails;

@@ -34,6 +34,10 @@ export class Field {
   /** A wave crosses the pool from left to right, so a change reads as one movement. */
   show(picture: Picture, stagger: number, changed: boolean) {
     const now = performance.now(), still = prefersReducedMotion(), shape = JSON.stringify(picture.lines), same = !changed && shape === this.shape;
+    // Long fingerprints can exceed the normal pool. Grow only on demand.
+    while (this.squares.length < picture.targets.length) {
+      this.squares.push({ x: this.w / 2, y: this.h / 2, vx: 0, vy: 0, s: 0, w: 0, a: 0, rot: 0, r: 0, c: [0, 0, 0], lit: 1, on: true, hold: 0, t: null });
+    }
     this.picture = picture; this.shape = shape; this.hover = -1;
     if (!same) this.wave = still || stagger === 0 ? 1 : 0;
     this.squares.forEach((p, i) => { const t = picture.targets[i] ?? null;
@@ -66,14 +70,14 @@ export class Field {
       const t = p.t;
       const tx = t ? t.x : p.x, ty = t ? t.y : p.y, ta = t ? t.a ?? 1 : 0;
       const ts = t ? t.s : 0, tw = t ? t.w ?? t.s : 0, tr = t?.rot ?? 0, tround = t?.round ? 1 : 0, tc = t ? this.ink(t.ink) : REST;
-      if (now < p.hold) moving = true;
+      if (!still && now < p.hold) moving = true;
       else if (still) { p.x = tx; p.y = ty; p.s = ts; p.w = tw; p.a = ta; p.rot = tr; p.r = tround; if (t) p.c = [...tc]; p.lit = p.on ? 1 : .14; }
       else {
         for (let q = 0; q < 2; q++) { p.vx += ((tx - p.x) * 92 - p.vx * 16.5) * half; p.vy += ((ty - p.y) * 92 - p.vy * 16.5) * half; p.x += p.vx * half; p.y += p.vy * half; }
         p.s += (ts - p.s) * k; p.w += (tw - p.w) * k; p.a += (ta - p.a) * k; p.rot += (tr - p.rot) * k; p.r += (tround - p.r) * k;
         if (t) { p.c[0] += (tc[0] - p.c[0]) * k; p.c[1] += (tc[1] - p.c[1]) * k; p.c[2] += (tc[2] - p.c[2]) * k; }
         const lit = p.on ? 1 : .14; p.lit += (lit - p.lit) * fade;
-        if (Math.abs(tx - p.x) + Math.abs(ty - p.y) > .12 || Math.abs(p.vx) + Math.abs(p.vy) > 1.5 || Math.abs(ta - p.a) > .008 || Math.abs(ts - p.s) > .04 || Math.abs(tw - p.w) > .2 || Math.abs(tround - p.r) > .01 || Math.abs(lit - p.lit) > .01 || t && Math.abs(tc[0] - p.c[0]) + Math.abs(tc[1] - p.c[1]) + Math.abs(tc[2] - p.c[2]) > 2) moving = true;
+        if (Math.abs(tx - p.x) + Math.abs(ty - p.y) > .12 || Math.abs(p.vx) + Math.abs(p.vy) > 1.5 || Math.abs(ta - p.a) > .008 || Math.abs(ts - p.s) > .04 || Math.abs(tw - p.w) > .2 || Math.abs(tr - p.rot) > .002 || Math.abs(tround - p.r) > .01 || Math.abs(lit - p.lit) > .01 || t && Math.abs(tc[0] - p.c[0]) + Math.abs(tc[1] - p.c[1]) + Math.abs(tc[2] - p.c[2]) > 2) moving = true;
       }
       if (p.a < .01 || p.s < .2) continue;
       g.globalAlpha = p.a * p.lit;

@@ -67,10 +67,10 @@ try {
   driver = new NativeDriver(application, fixture.environment, join(output, 'driver.log')); await driver.start();
   await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'ready share workspace');
   await waitFor(async () => (await call('load_local_logs')).scan.lastScanAtUtc !== null, 'the first local log scan', 90000);
-  await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-local-overview] [data-share-open]"));'), 'the This device section', 30000);
-  evidence.steps.push('The app scanned the synthetic Claude Code logs, and Overview showed This device with Share.');
+  await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-share-open]"));'), 'Share on Overview', 30000);
+  evidence.steps.push('The app scanned the synthetic Claude Code logs, and Overview showed Share.');
 
-  await activate('[data-local-overview] [data-share-open]');
+  await activate('[data-share-open]');
   await waitFor(() => driver.execute('const i=document.querySelector("[data-share-dialog] img");return Boolean(i&&i.complete&&i.naturalWidth===1200);'), 'the Wrapped preview');
   assert.deepEqual(await saved(), [], 'A preview saves nothing.');
   const annual = await call('load_share_image', { kind: 'wrapped', branding: true });
@@ -129,6 +129,24 @@ try {
   assert.ok(!png.includes(Buffer.from('dev-alpha')) && !png.includes(Buffer.from(fixture.root)));
   for (const name of names) evidence.files.push({ name, bytes: (await readFile(join(shareDir(), name))).length, sha256: await hash(join(shareDir(), name)) });
   evidence.steps.push('The PNG is 2400 by 1260 pixels. The SVG retains the seven-day total and no path or project name.');
+  await activate('[data-share-dialog] [role=group][aria-label=Image] button:nth-child(3)');
+  await waitFor(() => driver.execute('const img=document.querySelector("[data-share-preview=fingerprint] img");return Boolean(img?.complete && img.naturalWidth===960);'), 'fingerprint preview');
+  const artwork = await call('load_share_image', { kind: 'fingerprint', range: '7d', branding: true });
+  assert.equal(artwork.svg, (await call('load_share_image', { kind: 'fingerprint', range: '7d', branding: true })).svg);
+  assert.deepEqual(await saved(), names);
+  await driver.screenshot(join(output, 'fingerprint.png'));
+  for (const format of ['png', 'svg']) {
+    await activate(saveButton(format));
+    const find = async () => (await saved()).find(n => n.startsWith('openusage-fingerprint-') && n.endsWith('.' + format));
+    await waitFor(find, 'saved fingerprint ' + format);
+    const name = await find();
+    const contents = await readFile(join(shareDir(), name));
+    if (format === 'svg') assert.equal(contents.toString(), artwork.svg);
+    else assert.deepEqual([contents.readUInt32BE(16), contents.readUInt32BE(20)], [1920, 1920]);
+    for (const secret of [logs, fixture.root, 'dev-alpha', '/home/', 'synthetic share workspace']) assert.ok(!contents.includes(secret));
+    evidence.files.push({ name, bytes: contents.length, sha256: await hash(join(shareDir(), name)) });
+  }
+  evidence.steps.push('Fingerprint is deterministic, redacted and saved separately as PNG and SVG.');
   const usage = await call('load_local_usage', { days: 365, period: 'day' });
   const claudeScope = usage.scopes.find(s => s.kind === 'legacy' && s.tool === 'claude');
   assert.ok(claudeScope);

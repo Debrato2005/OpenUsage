@@ -20,6 +20,7 @@ const MAX_PNG_BYTES: usize = 8 * 1024 * 1024;
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 enum Kind {
+    Fingerprint,
     Wrapped,
     Heatmap,
     /// A README badge. It is SVG only, because a README shows SVG (OU-SHARE-006).
@@ -29,6 +30,7 @@ impl Kind {
     /// The fixed size of a PNG-capable image. A badge sets its own width from its text.
     fn size(self) -> (u32, u32) {
         match self {
+            Kind::Fingerprint => (960, 960),
             Kind::Wrapped => (1200, 630),
             Kind::Heatmap => (1000, 230),
             Kind::Badge => (0, 20),
@@ -36,6 +38,7 @@ impl Kind {
     }
     fn prefix(self) -> &'static str {
         match self {
+            Kind::Fingerprint => "openusage-fingerprint-",
             Kind::Wrapped => "openusage-wrapped-",
             Kind::Heatmap => "openusage-heatmap-",
             Kind::Badge => "openusage-badge-",
@@ -148,6 +151,7 @@ pub(crate) struct ShareReceipt {
 /// Exact statistics for the dates `start..=end` from saved local days only.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Stats {
+    bands: BTreeMap<String, BTreeMap<(u8, u8), u128>>,
     start: String,
     end: String,
     days: Vec<(String, Option<u128>)>,
@@ -173,8 +177,20 @@ fn stats(view: &crate::local_usage::LocalUsageView) -> Result<Stats, CommandErro
             .map_err(|_| CommandError::StorageUnavailable)
     };
     let mut by_day: BTreeMap<String, u128> = BTreeMap::new();
+    let mut bands = BTreeMap::<String, BTreeMap<(u8, u8), u128>>::new();
     for bucket in &view.buckets {
-        *by_day.entry(bucket.start_date.clone()).or_default() += number(&bucket.total_tokens)?;
+        let tokens = number(&bucket.total_tokens)?;
+        let sum = by_day.entry(bucket.start_date.clone()).or_default();
+        *sum = sum
+            .checked_add(tokens)
+            .ok_or(CommandError::StorageUnavailable)?;
+        let color = openusage_locallogs::tools::tool(&bucket.tool)
+            .map_or((255, 255), |t| (t.order, t.tint));
+        *bands
+            .entry(bucket.start_date.clone())
+            .or_default()
+            .entry(color)
+            .or_default() += tokens;
     }
     let start = view
         .start_date
@@ -251,6 +267,7 @@ fn stats(view: &crate::local_usage::LocalUsageView) -> Result<Stats, CommandErro
         })
         .flatten();
     Ok(Stats {
+        bands,
         start: view.start_date.clone(),
         end: view.end_date.clone(),
         days,
@@ -602,6 +619,101 @@ fn badge(stats: &Stats, branding: bool) -> String {
     )
 }
 
+// Fingerprint v1 matches stage/calendar.ts. Only date labels and catalog colors
+// reach the image. Tool identifiers, paths and model labels never enter markup.
+fn fingerprint(stats: &Stats, branding: bool) -> Result<String, CommandError> {
+    use std::f64::consts::TAU;
+    let count = stats.days.len();
+    if !(1..=366).contains(&count) {
+        return Err(CommandError::InvalidArguments);
+    }
+    let peak = stats
+        .days
+        .iter()
+        .filter_map(|(_, value)| *value)
+        .max()
+        .unwrap_or_default();
+    let lanes = (52 / count).clamp(1, 6);
+    let step = TAU / count as f64;
+    let pitch = 0.6 / 16.;
+    let colors = [
+        "#b8893f", "#4d86c4", "#cc6a3a", "#8478d0", "#9a9a3a", "#b0688a",
+    ];
+    let mut svg = String::from(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="960" height="960" viewBox="0 0 960 960"><rect width="960" height="960" fill="#151412"/><g transform="translate(480 466)"><g fill="none" stroke="#393836"><circle r="141"/><circle r="427"/></g>"##,
+    );
+    for (index, (date, total)) in stats.days.iter().enumerate() {
+        let angle = step * index as f64;
+        let Some(value) = total.filter(|n| *n > 0) else {
+            let fill = if total.is_none() { "none" } else { INK };
+            let size = (step * 142.).clamp(2., 13.);
+            let _ = write!(
+                svg,
+                r#"<rect x="{:.2}" y="{:.2}" width="{size:.2}" height="{size:.2}" stroke="{MUTED}" fill="{fill}"/>"#,
+                166. * angle.sin() - size / 2.,
+                -166. * angle.cos() - size / 2.
+            );
+            continue;
+        };
+        let layers = value
+            .checked_mul(16)
+            .ok_or(CommandError::StorageUnavailable)?
+            .div_ceil(peak);
+        let bands = stats
+            .bands
+            .get(date)
+            .ok_or(CommandError::StorageUnavailable)?;
+        for layer in 0..layers {
+            let radius = 0.4 + layer as f64 * pitch;
+            let width = pitch.min(step * radius * 0.85 / lanes as f64);
+            let midpoint = value
+                .checked_mul(layer * 2 + 1)
+                .ok_or(CommandError::StorageUnavailable)?
+                / (layers * 2);
+            let mut edge = 0;
+            let mut ink = MUTED;
+            for ((_, tint), tokens) in bands {
+                edge += tokens;
+                if edge > midpoint {
+                    ink = colors.get(usize::from(*tint)).copied().unwrap_or(MUTED);
+                    break;
+                }
+            }
+            let size = width * 415. * 0.84;
+            for lane in 0..lanes {
+                let rotation = angle + (lane as f64 - (lanes - 1) as f64 / 2.) * width / radius;
+                let _ = write!(
+                    svg,
+                    r#"<rect transform="rotate({:.4})" x="{:.2}" y="{:.2}" width="{size:.2}" height="{size:.2}" fill="{ink}"/>"#,
+                    rotation.to_degrees(),
+                    -size / 2.,
+                    -radius * 415. - size / 2.
+                );
+            }
+        }
+    }
+    let active = stats
+        .days
+        .iter()
+        .filter(|(_, n)| n.is_some_and(|v| v > 0))
+        .count();
+    let missing = stats.days.iter().filter(|(_, n)| n.is_none()).count();
+    let _ = write!(
+        svg,
+        r#"</g><g text-anchor="middle" font-family="{FONT}" fill="{INK}"><text x="480" y="455" font-size="80">{active}</text><text x="480" y="492" font-size="22">active days</text><text x="480" y="526" font-size="18" fill="{MUTED}">{missing} missing</text><text x="480" y="36" font-size="19">{} – {}</text>"#,
+        escape(&stats.start),
+        escape(&stats.end)
+    );
+    if branding {
+        let _ = write!(
+            svg,
+            r#"<text x="480" y="932" font-size="18">OpenUsage · {REPOSITORY}</text>"#
+        );
+    }
+    svg.push_str("</g></svg>");
+    Ok(svg)
+}
+
 fn summary(kind: Kind, stats: &Stats) -> String {
     match kind {
         Kind::Badge => format!(
@@ -621,7 +733,7 @@ fn summary(kind: Kind, stats: &Stats) -> String {
                 .active_days
                 .map_or("Not available".into(), |n| n.to_string())
         ),
-        Kind::Heatmap => format!(
+        Kind::Fingerprint | Kind::Heatmap => format!(
             "Tokens per day from local logs, {} to {}",
             stats.start, stats.end
         ),
@@ -635,7 +747,7 @@ fn image(
     scope: Option<String>,
     range: ShareRange,
 ) -> Result<(Stats, String, Option<ShareDetails>), CommandError> {
-    if kind != Kind::Wrapped && range != ShareRange::Year {
+    if !matches!(kind, Kind::Wrapped | Kind::Fingerprint) && range != ShareRange::Year {
         return Err(CommandError::InvalidArguments);
     }
     let view = crate::local_usage::share_view(workspace, scope, range)?;
@@ -646,6 +758,7 @@ fn image(
     let svg = match kind {
         Kind::Wrapped => wrapped(&stats, branding),
         Kind::Heatmap => heatmap(&stats, branding),
+        Kind::Fingerprint => fingerprint(&stats, branding)?,
         Kind::Badge => badge(&stats, branding),
     };
     let details = (kind == Kind::Wrapped).then(|| details(&view, &stats, range));
@@ -810,6 +923,36 @@ mod tests {
             hours: Vec::new(),
             window: None,
         }
+    }
+
+    #[test]
+    fn fingerprint_uses_only_dates_counts_and_catalog_colors() {
+        let input = range(vec![
+            day("2026-11-02", "codex", "private@example.test", 0, None),
+            day("2026-11-04", "claude", "/home/private", 100, None),
+            day("2026-11-04", "codex", "/home/private", 100, None),
+        ]);
+        let stats = legacy_stats(
+            &input,
+            "2026-11-02".parse().unwrap(),
+            "2026-11-04".parse().unwrap(),
+        );
+        let image = fingerprint(&stats, false).unwrap();
+        assert_eq!(image, fingerprint(&stats, false).unwrap());
+        for label in ["private", "example.test", "home", "OpenUsage", "href="] {
+            assert!(!image.contains(label));
+        }
+        for label in [
+            "1 missing",
+            "1</text>",
+            "#cc6a3a",
+            "#4d86c4",
+            "fill=\"none\"",
+            "2026-11-04",
+        ] {
+            assert!(image.contains(label), "{label}");
+        }
+        assert!(fingerprint(&stats, true).unwrap().contains(REPOSITORY));
     }
 
     #[test]

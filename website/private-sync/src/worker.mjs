@@ -248,6 +248,9 @@ async function staticAsset(request, url, env) {
   }));
   const headers = new Headers(upstream.headers);
   for (const [key, value] of Object.entries(WEB_HEADERS)) headers.set(key, value);
+  // Only Overview needs the bundled Rust calculator. Keep JS eval blocked.
+  if (url.pathname === '/') headers.set('content-security-policy',
+    WEB_HEADERS['content-security-policy'].replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'"));
   if (asset && upstream.ok) headers.set('cache-control', 'public, max-age=31536000, immutable');
   return new Response(upstream.body, { status: upstream.status, headers });
 }

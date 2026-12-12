@@ -10,14 +10,14 @@ The owner authorized a [coordinated build](implementation-slices.md#workbench-pr
 
 | Area | Current scope |
 |---|---|
-| Desktop | Linux development builds. [Overview, Accounts, Rank and Settings](design/interactive-dashboard.md) in light and dark themes. Latest layout checks used synthetic IPC. |
+| Desktop | Linux development builds. [Overview, Accounts, Rank and Settings](design/interactive-dashboard.md) in light and dark themes. Days includes Fingerprint and Records. Layout checks used synthetic IPC. |
 | Storage | SQLCipher 4, WAL, schema 15. OS key store or [workspace key file](../crates/openusage-keys/README.md#workspace-key-file). Export, encrypted backup, restore, checkpoints and local deletion. |
 | Codex | Up to ten profiles, device sign-in, sign-out, archive and deletion. Quota windows, reset confirmation, history, daily activity and heatmaps. Compare matching limit ID, role and duration only. |
 | Local logs | [18 enabled tools](provider-capabilities.md#source-matrix). Dated daily rows and a separate undated total. Duplicate counting and AT-65 qualification remain open. |
 | Alerts and plans | Threshold, reset, failure and sign-in alerts, quiet hours, history and user-entered subscriptions. |
-| CLI and sharing | [Reports, status, diagnostics and leaderboard commands](../crates/openusage-cli/README.md). Local share images, period summaries and personal records. |
+| CLI and sharing | [Reports, status, diagnostics and leaderboard commands](../crates/openusage-cli/README.md). Local share images including Fingerprint, period summaries and personal records. |
 | Public service | Local [standings and opt-in profiles](../website/leaderboard/README.md). Desktop Rank supports public reads under SC-035. Uploads omit unavailable token types and undated totals under SC-037. Hosted deployment remains open. |
-| Private website | Local [Overview, Accounts and Rank](../website/private-sync/README.md). A linked browser decrypts snapshots and receives revision signals. The [native client](../crates/openusage-sync/README.md) connects locally. Enrollment and one queued packet survive restart. See [Rank checks](#rank-checks). |
+| Private website | Local [Overview, Accounts and Rank](../website/private-sync/README.md). A linked browser decrypts snapshots, compares source periods, displays Fingerprint and Records, and receives revision signals. The [native client](../crates/openusage-sync/README.md) connects locally. Enrollment and one queued packet survive restart. See [Rank checks](#rank-checks). |
 
 ## Not built
 

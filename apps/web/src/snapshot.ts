@@ -100,13 +100,17 @@ function source(value: unknown) {
 }
 
 function grouped(value: unknown) {
+  const seen = new Set<string>();
   const row = check(value, record);
   return {
     ...source(row),
     dated: list(row.dated, value => {
       const period = check(value, record);
       if (typeof period.retained !== 'boolean') invalid();
-      return { date: day(period.date), retained: period.retained, observed: instant(period.observedAtUtc), ...totals(period) };
+      const date = day(period.date);
+      if (seen.has(date)) invalid();
+      seen.add(date);
+      return { date, retained: period.retained, observed: instant(period.observedAtUtc), ...totals(period) };
     }),
     total: optional(row.datedTotal, value => totals(check(value, record))),
     unplaced: optional(row.unplacedTotal, value => totals(check(value, record))),

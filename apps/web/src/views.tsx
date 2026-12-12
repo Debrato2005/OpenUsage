@@ -1,3 +1,5 @@
+import { Art } from './art';
+import { Periods } from './periods';
 import { useState } from 'react';
 import { localLogToolNames } from '../../../desktop/src/local-tools';
 import { compactCount } from '../../../desktop/src/usage-format';
@@ -35,7 +37,8 @@ function DayChart({ rows }: { rows: Group['dated'] }) {
 
 export function Overview({ snapshot }: { snapshot: Snapshot }) {
   const [source, choose] = useState('');
-  const [view, setView] = useState<'total' | 'days'>('total');
+  const [view, setView] = useState<'total' | 'days' | 'Compare' | 'Records' | 'Fingerprint'>('total');
+  const [cut, select] = useState<{ from: string; to: string } | null>(null);
   const usage = snapshot.usage;
   const choices = usage ? [
     ...usage.grouped.map(row => ({ key: row.tool, name: localLogToolNames[row.tool], grouped: row, legacy: null })),
@@ -44,14 +47,18 @@ export function Overview({ snapshot }: { snapshot: Snapshot }) {
   const selected = choices.find(row => row.key === source) ?? choices[0];
   const group = selected?.grouped;
   const saved = group ?? selected?.legacy;
+  const history = group?.dated ?? selected?.legacy?.days ?? [];
+  const filtered = cut ? history.filter(d => d.date >= cut.from && d.date <= cut.to) : history;
+  const buckets = saved ? history.map(d => ({ startDate: d.date, tool: saved.tool, totalTokens: d.tokens, retained: d.retained })) : [];
   return <>
     <header className="view-bar">
       <h1>Overview</h1>
-      <div className="tab-group" role="group" aria-label="Usage view">
+      <div className="tab-group" role="group" aria-label="Usage view" onClick={e => { if (e.target instanceof HTMLButtonElement) select(null); }}>
         <button type="button" aria-pressed={view === 'total'} onClick={() => setView('total')}>Total</button>
         <button type="button" aria-pressed={view === 'days'} onClick={() => setView('days')}>Days</button>
+        {(['Fingerprint', 'Records', 'Compare'] as const).map(id => <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}>{id}</button>)}
       </div>
-      {selected && <label className="select-label">Source <select value={selected.key} onChange={event => choose(event.target.value)}>
+      {selected && <label className="select-label">Source <select value={selected.key} onChange={event => { choose(event.target.value); select(null); }}>
         {choices.map(choice => <option key={choice.key} value={choice.key}>{choice.name}</option>)}
       </select></label>}
     </header>
@@ -59,17 +66,20 @@ export function Overview({ snapshot }: { snapshot: Snapshot }) {
       <div className="overview-layout">
         <section className="usage-stage" aria-label={view === 'total' ? 'Token total' : 'Token history'}>
           <div className="stage-heading"><h2>{selected.name}</h2><span>{usage.from} – {usage.to}</span></div>
-          {view === 'total' && group ? <div className="metric-hero">
+          {view === 'Compare' ? <Periods key={selected.key + usage.to} rows={history} from={usage.from} to={usage.to} zone={saved.zone} />
+            : !cut && (view === 'Fingerprint' || view === 'Records') ? <Art key={selected.key + usage.from + view} mode={view} from={usage.from} to={usage.to} rows={buckets} open={(from, to) => select({ from, to })} />
+            : view === 'total' && group ? <div className="metric-hero">
             {group.total && <PixelNumber value={compactCount(BigInt(group.total.tokens))} />}
             <div><strong>{group.total ? whole(group.total.tokens) : 'Unavailable'}</strong> <span>tokens</span></div>
           </div> : <>
-            {!!group?.dated.length && <DayChart rows={group.dated} />}
+            {cut && <button type="button" className="outline" onClick={() => select(null)}>Back to {view}</button>}
+            {!cut && !!group?.dated.length && <DayChart rows={group.dated} />}
             <ul className="reading-list">
-              {(group?.dated ?? selected.legacy?.days ?? []).slice().reverse().map((row, index) =>
+              {filtered.slice().reverse().map((row, index) =>
                 <li key={index}><span>{row.date}{'model' in row && row.model && <small>{row.model}</small>}
                   {row.retained && <small>Retained</small>}</span><strong>{whole(row.tokens)} <small>tokens</small></strong></li>)}
             </ul>
-            {!group?.dated.length && !selected.legacy?.days.length && <p className="panel-state">No saved days</p>}
+            {!filtered.length && <p className="panel-state">No saved days</p>}
           </>}
         </section>
         <aside className="facts-side">

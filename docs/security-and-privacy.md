@@ -71,3 +71,8 @@ Proposed controls for the [combined release](workbench-requirements.md#optional-
 | Linked website | Select the desktop and permitted summaries, inspect last sync and revoke a browser | Use the encrypted snapshot contract. Public profiles, league participation and community reports confer no private access. |
 
 The community design must define retention, erasure, rate limits, abuse reporting and small-group protections before any service is built. Test each permission alone and in combination. With every option off, all personal features remain usable within their source limits.
+
+
+### Local website calculations
+
+The website compares civil days from one decrypted source on one selected device. The [Overview policy](../website/private-sync/src/worker.mjs) permits only same-origin scripts plus [WebAssembly compilation](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/script-src) for the bundled Rust calculator. No JavaScript eval, remote scripts, new snapshot fields or network calls are needed for comparisons. Link, Accounts and Rank keep their original policy. Each calculation uses a fresh instance with no external imports.

@@ -51,7 +51,7 @@ Started December 12 at `ca986bb`. Each row inherits its [acceptance case](#workb
 | WB-14 | Weekly report | Open. Crossing reconciliation |
 | WB-15 | Private sync, website and desktop | Open. Enrollment, uploads, refresh, revocation and hosted gates |
 | WB-16 | apps/web/src/rank.tsx and both Workers | Partial. Web and native Rank passed locally. Desktop profile controls and hosting open |
-| WB-17 | Period comparison | Open. Day zones, coverage and zero baseline |
+| WB-17 | apps/web/periods.rs and src/periods.tsx | Partial. DST, gaps and zero baseline passed locally. Desktop comparison and joint parity open |
 | WB-18 | Historical feasibility | Open. Matched intervals and exclusions |
 | WB-19 | Forecast validation | Blocked for product use by Section 1.3. Holdouts require authorized evidence |
 | WB-20 | desktop/src/stage | Baseline captured at 1366 × 900 in both themes. Live revision and human comparison open |
@@ -60,8 +60,8 @@ Started December 12 at `ca986bb`. Each row inherits its [acceptance case](#workb
 | WB-23 | Capacity Planner | Open. Direct manipulation and keyboard |
 | WB-24 | Subscription Coverage | Open. Ten-check reconciliation and reversible hiding |
 | WB-25 | Subscription Review | Open. Billing intervals and replay |
-| WB-26 | Personal Records | Open. Ties, deletions and milestone replay |
-| WB-27 | Usage Fingerprint | Open. Redacted PNG and SVG, interaction and parity |
+| WB-26 | stage/calendar.ts, art.tsx and Days | Partial. Tie and deletion tests passed. Replay and combined acceptance open |
+| WB-27 | stage/art.tsx, share.rs and web Art | Partial. Desktop PNG and SVG and browser interaction passed. Matching-revision and filtered export checks open |
 | WB-28 | Friends and Leagues | Service blocked by membership, reporting and deletion decisions |
 | WB-29 | Capacity Weather | Personal validation open. Community service blocked by privacy and cohort decisions |
 
@@ -71,6 +71,7 @@ Newest first. Rows keep the requirement text of their date. [SRS Section 22.1](S
 
 | Requirement or check | Implementation and executed evidence | Status |
 |---|---|---|
+| WB-17/26/27 | December 12. Linux synthetic data. `tests/renderer/art.spec.ts` passed in Chromium and WebKit at 320 and 1366 with reduced motion and stage axe checks. Inspected both themes. `tests/native/share-images.mjs` passed in private Linux WebKitGTK with pinned scanner, synthetic logs, SQLCipher, preview, separate saves, deterministic SVG, redaction checks and PNG dimensions. Desktop build, contract, Rust tests and Clippy passed. Browser suite and private Worker tests passed locally. Encrypted website fixtures exercise DST, a zero baseline, a retained day and exact counts above 2^53. | Local only. No human preference, live account, hosted or cross-platform result. |
 | WB-16, SC-035, AT-95 | December 12. `tests/native/leaderboard.mjs` passed with the compiled Linux native-test desktop, private Xvfb, GNOME Secret Service, SQLCipher and synthetic HTTPS. Opening Rank made one anonymous public read. Opened Membership through the visible control and checked joining, own rank beyond the first 100, upload preview, departure and restart. | Synthetic Linux. No hosted or real-account evidence. |
 | WB-16, OU-BOARD-007/008/014 | December 12. Reproduced numeric rejection before the change. `engineering.py verify --run` passed leaderboard tests, web build and browser suite. `apps/web/test/workspace.spec.mjs` drives the React app through the private proxy and public Worker with SQLite on synthetic Linux at 320 and 1366 CSS pixels in Chromium and WebKit. All periods and metrics, 9,007,199,254,740,991 tokens, all estimates absent, measured zero and anonymous requests. | Local web regression passed. No hosted D1 or native claim. |
 | December 12, 2026 · Web Rank integration at `d641b59`, OU-BOARD-008/014 | A temporary Chromium laptop test connected the website proxy to the local leaderboard Worker with the SQLite stand-in. One synthetic 1,000-token row returned HTTP 200 but displayed Rank unavailable. Converting v1 entry numbers to decimal strings in the temporary adapter displayed the row. With conversion, a missing estimate and empty value distribution still failed. Measured zero rendered. | Failed on synthetic Linux. Existing website fixtures supply strings. No product fix or hosted test. |
