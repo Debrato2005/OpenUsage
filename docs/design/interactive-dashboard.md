@@ -65,6 +65,8 @@ On November 30, 2026 the owner chose a prototype for the Overview. They wanted t
 | Table | | Exact saved rows by session, hour, day, week, month, model, project or tool |
 | Left | One square for each percent left, and the next resets on a time axis | Over time (resets, and left over time on request) and Compare (a donut for each account, and windows that match) |
 
+Overview keeps every view name visible. When space runs out, filters move below the views and the tabs wrap. Keyboard selection moves focus and the underline together within the view bar.
+
 A chart on the stage grows to fill it. A window under 560 by 700 pixels scrolls as a page. In such a window the wheel does not change the view.
 
 **Motion.** Squares fly by springs in one wave from left to right. Digits roll, ranked rows move to their new rank, and the underline slides to its tab. Map squares settle in their cells. The frame loop stops when the squares rest. With reduced motion, the final state shows at once. There is no glow, blur or gradient.
@@ -103,7 +105,7 @@ Accounts replaces the temporary Usage page and the Settings account modal dialog
 | Activity | The account activity that Overview held until December 11, 2026: one account, all accounts or verified only, a period, tokens per day, the week, two periods side by side and token activity |
 | Inspector | Account header and rename, active device-code sign-in challenge, interactive **Left over time** step chart (Day, Week or Saved), 8 summary facts (Freshness, Expected reset, Reset credits, Plan, Lifetime tokens, Peak day, Streak, Longest task), Reading details, View usage (opens Activity for the account), Saved quotas and activity readings, Quota and Activity histories with CSV/JSON exports, background monitoring control, and secondary diagnostics |
 
-Overview has no account view. With no logs and no account, Overview shows No accounts and Add account. A Find result of kind Account opens Accounts.
+Overview has no account view. With no logs and no account, Overview shows No accounts and one account action. With saved usage, that action moves to the toolbar. When Codex logs are enabled and detected but no profile is connected, Connect OpenAI opens Accounts without creating or signing into a profile. A Find result of kind Account opens Accounts.
 
 On viewports of `1180px` or less, Accounts opens on the list first and slides the selected account inspector into view when an account is opened or acted on. Missing metrics and absent windows render explicitly as Not available and never invent readings or reset projections.
 

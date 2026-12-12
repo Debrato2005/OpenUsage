@@ -104,7 +104,7 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
     return () => window.clearInterval(timer);
   }, [active, ids]);
   const act = (action: AccountAction) => onAccountAction ? onAccountAction(action) : onAccounts();
-  const suggestion = connections[0];
+  const suggestion = activeProfiles.some(profile => profile.connectionState === 'connected') ? undefined : connections[0];
   const accountAction = () => suggestion ? onAccounts() : act({ kind: 'add' });
   const connectionLabel = suggestion ? `Connect ${providerConnectionNames[suggestion.connection]}` : null;
   const loadedQuotas = useMemo(() => Object.fromEntries(activeProfiles.map(profile => [profile.id, readings[profile.id]?.quota])), [ids, readings]);
@@ -227,13 +227,16 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   const slot = useAccountSlot('workspace-tools');
   const rangeName = custom ? custom.since === custom.until ? monthDay(custom.since) : `${monthDay(custom.since)} – ${monthDay(custom.until)}` : periodDays === 365 ? 'Last year' : `Last ${periodDays} days`;
   const tabs = scenes.map(id => ({ id, name: sceneNames[id] }));
-  const connect = <Button disabled={busy} variant="outline" onClick={accountAction} data-overview-add-account data-connection-suggestion={suggestion?.connection}>{connectionLabel ?? 'Add account'}</Button>;
+  const connect = <Button disabled={busy} variant={scene === null ? 'default' : 'outline'} onClick={accountAction}
+    data-overview-add-account data-connection-suggestion={suggestion?.connection}>
+    {scene === null && (suggestion ? <ArrowIcon /> : <PlusIcon />)}{connectionLabel ?? 'Add OpenAI account'}
+  </Button>;
 
   // A first run has no logs and no accounts: one calm state with the one action.
   const welcome = expectedProfiles > 0 ? <p className="overview-meta" role="status">Loading accounts…</p> : <section className="overview-welcome" aria-labelledby="overview-welcome-heading" data-overview-welcome>
     <h2 id="overview-welcome-heading">No accounts</h2>
     {localFailed && <p className="overview-meta" role="alert">OpenUsage could not read saved local usage. Try again.</p>}
-    <Button disabled={busy} onClick={accountAction} data-overview-add-account data-connection-suggestion={suggestion?.connection}>{suggestion ? <ArrowIcon /> : <PlusIcon />}{connectionLabel ?? 'Add OpenAI account'}</Button>
+    {connect}
   </section>;
   const panel = (): ReactNode => {
     if (scene === 'left') return option === 'compare' ? <div className="stage-stack"><div className="left-donuts">{activeProfiles.map(profile => { const limit = loadedQuotas[profile.id]?.limits[0]; return <AccountDonut key={profile.id} label={profile.label} window={limit?.primary ?? limit?.secondary ?? null} />; })}</div><QuotaCompare profiles={activeProfiles} revision={revision} /></div> : <div className="explore-pair"><ResetTrack profiles={activeProfiles} quotas={loadedQuotas} tool={accountTool} /><QuotaLines profiles={activeProfiles} revision={revision} active={active} tool={accountTool} /></div>;
@@ -250,7 +253,7 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   };
   const showStats = activeProfiles.length > 0 || showReport;
   // A view change leaves these parts as they are, so only the stage renders again.
-  const side = useMemo(() => showReport && usedView && <Side view={usedView} profiles={activeProfiles} quotas={loadedQuotas} gate={gate} ink={ink} onScene={goTo}>{activeProfiles.length === 0 ? connect : undefined}</Side>, [showReport, usedView, profileKey, loadedQuotas, gate, ink, busy, connectionLabel]);
+  const side = useMemo(() => showReport && usedView && <Side view={usedView} profiles={activeProfiles} quotas={loadedQuotas} gate={gate} ink={ink} onScene={goTo} />, [showReport, usedView, profileKey, loadedQuotas, gate, ink]);
   const strip = showReport && yearView?.dated && localView?.dated && <YearStrip year={yearView} tool={tool} from={custom?.since ?? localView.startDate} to={custom?.until ?? localView.endDate} onRange={select} onDrag={setDragging} onReset={() => setCustom(null)} />;
   const stats = useMemo(() => showStats && <div className="deck-stats"><StatStrip view={shownView} previous={deep ? null : previousView && scopeView(previousView, tool)} periodName={custom ? `${length} ${length === 1 ? 'day' : 'days'}` : periodName} profiles={activeProfiles} quotas={loadedQuotas} /></div>, [showStats, shownView, deep, previousView, tool, custom, length, periodName, profileKey, loadedQuotas]);
   return <section className="overview-dashboard deck" aria-label="Usage overview" data-overview data-overview-scene={scene ?? undefined} data-facts={facts.daysReady ? 'ready' : undefined} data-has-side={showReport || undefined} data-has-strip={showReport && !!yearView?.dated || undefined} aria-busy={pending}>
@@ -263,6 +266,7 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
       {(scene !== null || waiting) && <Segmented label="Period" value={custom ? 0 : periodDays} options={periods} onChange={days => { setCustom(null); setPeriodDays(days); }} />}
       {savedTools.length > 0 && <Segmented label="Tool" value={tool ?? 'all'} options={[['all', <><span className="deck-long">All tools</span><span className="deck-short" aria-hidden="true">All</span></>], ...savedTools.map(t => [t, <><i data-tint={localLogToolTints[t]} aria-hidden="true" />{localLogToolNames[t]}</>] as const)]} onChange={value => setToolChoice(value === 'all' ? null : value)} />}
       {localView?.dated && from && to && lastDay && <DateRange from={from} to={to} lastDay={lastDay} onRange={select} />}
+      {scene !== null && (suggestion || !activeProfiles.length) && connect}
     </SceneBar>
     <div className="deck-stage" ref={setStageNode}>
       {notices}

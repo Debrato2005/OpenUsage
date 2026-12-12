@@ -12,9 +12,16 @@ export function SceneBar({ scenes, scene, active, onScene, onReset, children }: 
   useLayoutEffect(() => {
     const node = list.current, mark = line.current;
     if (!node || !mark) return;
-    const place = () => { const on = node.querySelector<HTMLElement>('[aria-pressed="true"]'); mark.style.width = `${on?.offsetWidth ?? 0}px`; mark.style.transform = `translateX(${on?.offsetLeft ?? 0}px)`; if (on && node.scrollWidth > node.clientWidth) node.scrollTo({ left: on.offsetLeft - node.clientWidth / 3, behavior: 'smooth' }); };
+    const on = node.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!on) { mark.style.width = '0'; return; }
+    const place = () => {
+      mark.style.width = `${on.offsetWidth}px`;
+      mark.style.transform = `translate(${on.offsetLeft}px, ${on.offsetTop + on.offsetHeight - mark.offsetHeight}px)`;
+    };
     place();
-    const observer = new ResizeObserver(place); observer.observe(node);
+    const observer = new ResizeObserver(place);
+    observer.observe(node);
+    observer.observe(on);
     return () => observer.disconnect();
   }, [scene, ids]);
   const latest = useRef({ scenes, scene, onScene, onReset }); latest.current = { scenes, scene, onScene, onReset };
@@ -26,7 +33,9 @@ export function SceneBar({ scenes, scene, active, onScene, onReset, children }: 
       if (key === 'escape') { if (onReset()) event.preventDefault(); return; }
       const next = key === 'arrowright' || key === 'j' ? scenes[at + 1] : key === 'arrowleft' || key === 'k' ? scenes[at - 1] : /^\d$/.test(key) ? scenes[key === '0' ? 9 : Number(key) - 1] : undefined;
       if (!next) return;
-      event.preventDefault(); onScene(next.id);
+      event.preventDefault();
+      if (list.current?.contains(document.activeElement)) list.current.querySelector<HTMLElement>(`[data-scene="${next.id}"]`)?.focus();
+      onScene(next.id);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);

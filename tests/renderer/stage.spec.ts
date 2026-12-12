@@ -23,6 +23,37 @@ const value = (text: string) => /^[\d,]+$/.test(text) ? BigInt(text.replaceAll('
 const opus = 'model:claude:claude-opus-5-5';
 const exact = new Intl.NumberFormat('en-US');
 
+test('all ten views fit without scrolling and the underline follows the keyboard across rows', async ({ page }) => {
+  await open(page, { width: 1360, height: 840 });
+  const views = page.getByRole('group', { name: 'Views', exact: true });
+  const tabs = views.locator('[data-scene]');
+  await expect(tabs).toHaveCount(10);
+  await page.evaluate(() => document.fonts.ready);
+  await tabs.first().focus();
+  for (const width of [1360, 1280, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 840 });
+    await expect.poll(() => views.evaluate(node => {
+      const box = node.getBoundingClientRect();
+      return [...node.querySelectorAll('button')].filter(tab => {
+        const rect = tab.getBoundingClientRect();
+        return rect.left < Math.max(0, box.left) || rect.right > Math.min(innerWidth, box.right);
+      }).map(tab => tab.textContent);
+    }), { message: `Clipped views at ${width}px` }).toEqual([]);
+    for (const key of ['0', '1']) {
+      await page.keyboard.press(key);
+      const active = key === '0' ? tabs.last() : tabs.first();
+      await expect(active).toHaveAttribute('aria-pressed', 'true');
+      await expect(active).toBeFocused();
+      await expect(active).toHaveCSS('outline-style', 'solid');
+      await expect.poll(() => active.evaluate(tab => {
+        const mark = tab.parentElement!.querySelector('i')!.getBoundingClientRect();
+        const rect = tab.getBoundingClientRect();
+        return Math.max(Math.abs(mark.left - rect.left), Math.abs(mark.right - rect.right), Math.abs(mark.bottom - rect.bottom));
+      })).toBeLessThan(1.1);
+    }
+  }
+});
+
 test('each squares view names its exact values beside the canvas', async ({ page }) => {
   await open(page);
   const usage = await read(page, { days: 30, period: 'day' }), all = total(usage);
