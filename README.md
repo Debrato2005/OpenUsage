@@ -25,6 +25,7 @@ See [Install, upgrade and remove](docs/install.md). To build it yourself, see [B
 
 - [Documentation map](docs/README.md)
 - [Requirements](docs/SRS.md)
+- [Full feature catalog](docs/feature-catalog.md)
 - [Proposed workbench and website features](docs/workbench-requirements.md)
 - [Architecture](docs/architecture.md)
 - [Contributing](CONTRIBUTING.md)

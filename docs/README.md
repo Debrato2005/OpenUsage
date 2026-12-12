@@ -7,6 +7,7 @@ One fact has one home. Change it there, and link to it from anywhere else.
 | Question | Home |
 |---|---|
 | What is OpenUsage? | [README](../README.md) |
+| Where can I find a feature by name or trace an earlier idea? | [Feature catalog](feature-catalog.md) |
 | What must it do? | [SRS](SRS.md) |
 | What belongs in the combined workbench and website release? | [Workbench requirements](workbench-requirements.md) and [ten additions](workbench-requirements.md#playful-workbench) |
 | How must the design improve on the current workbench? | [Design baseline and comparison](design/interactive-dashboard.md#workbench-design-baseline) |
@@ -58,6 +59,7 @@ Update docs in the same change as the work.
 
 | You changed | Update |
 |---|---|
+| Feature names, scope links or design alternatives | [Feature catalog](feature-catalog.md) |
 | Scope or required behavior | [SRS](SRS.md), with owner approval, then [status](implementation-status.md) |
 | What works | [Status](implementation-status.md) |
 | The state or order of a slice | [Slices](implementation-slices.md) |

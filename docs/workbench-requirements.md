@@ -2,6 +2,8 @@
 
 December 12, 2026 · Draft for owner review against [SRS 3.2](SRS.md). The WB identifiers belong to this draft. [SC-038](srs-clarifications.md#sc-038-workbench-and-website-scope) records the original proposal. The release scope below supersedes its timing. No new feature or acceptance result is claimed.
 
+See the [full feature catalog](feature-catalog.md) for existing capabilities, all 29 requirements by name and the disposition of earlier ideas.
+
 ## Product decision
 
 Build the workbench and companion website together for one release. The desktop sets the interaction standard. The daily reason to open it is to see which limit is tight, how today compares with a normal day and when capacity actually returns. The website should offer the same visual interactions for approved synced data. Both must work for someone who never joins Rank.
