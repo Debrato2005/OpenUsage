@@ -5,6 +5,8 @@ desktop/src-tauri/gen/
 desktop/src-tauri/binaries/
 .tools/
 .recovery/
+# Local graph, generated wiki, snapshots and extraction cache.
+/graphify-out/
 .npm-cache/
 .vite/
 .pnpm-store/
