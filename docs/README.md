@@ -10,6 +10,7 @@ One fact has one home. Change it there, and link to it from anywhere else.
 | What must it do? | [SRS](SRS.md) |
 | What belongs in the combined workbench and website release? | [Workbench requirements](workbench-requirements.md) and [ten additions](workbench-requirements.md#playful-workbench) |
 | How must the design improve on the current workbench? | [Design baseline and comparison](design/interactive-dashboard.md#workbench-design-baseline) |
+| What did the owner ask for, and what has been built and verified? | [Workbench build checklist](workbench-build-checklist.md) |
 | How is it built? | [Architecture](architecture.md) |
 | What do stored and exported values mean? | [Data contracts](data-contracts.md) |
 | How are identity, local bindings, and duplicate limits handled? | [Draft identity contract](identity-contract.md) |
