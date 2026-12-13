@@ -48,8 +48,8 @@ For each checkpoint write the date/commit, implemented items, test command and r
 | Full clone and initial repository survey | Done | `ed8b6a3`; 1,112 tracked paths. Found existing CI, Rank and private-sync gaps. |
 | Scope, owner requirements and review ownership | Done | This checklist; five streams assigned with an independent quality reviewer. |
 | Baseline collection | Captured | Ran the `05a1140` renderer and captured public Tokenmaxxing pages; [observations and limits](reviews/2026-12-13-workbench-baseline.md). |
-| Accounts and shared Capacity Planner | Local candidate | `c8649d4`: limiting-window cues, saved age, history inspection and shared schedule-only planner. Native/provider acceptance and independent focus review remain open. |
-| Overview / Left | Local candidate | `7294fd6`: visible scene controls, exact selected windows, reset timing, aligned comparison and shared planner. A live Ghost comparison is not implemented. |
-| Rank | Local candidate | `d68fce3`: linked distribution and Board, local Find, both amount columns and null/zero semantics. Suite and independent check still in progress. |
-| Owner preview and feedback | Pending | Launch the verified slice and pause before extras. |
-| GitHub checkpoint | Local branch only | `workbench-refinement`; connected GitHub identity has read but not write access. |
+| Accounts and shared Capacity Planner | Local candidate | `c8649d4`: limiting-window cues, saved age, history inspection and shared schedule-only planner. Independent reviewer passed narrow Enter/Escape and restored the exact inspected timestamp after the focus follow-up. Native/provider acceptance remains open. |
+| Overview / Left | Local candidate | `7294fd6`: visible scene controls, exact selected windows, reset timing, aligned comparison and shared planner. Independent pin and account-switch planning checks passed; the reset-axis geometry sweep kept at least 13.96px of title clearance. A live Ghost comparison is not implemented. |
+| Rank | Local candidate | `d68fce3`: linked distribution and Board, local Find, both amount columns and null/zero semantics. Independent review passed range, search, detail/focus return and null/zero checks. The wider renderer suite is not a release verdict. |
+| Owner preview and feedback | Ready for review | Chromium fixture review passed on the first slice; standard native app, WebKit, live data, and exact original HTML not verified. Launch the integrated preview and wait for feedback before extras. |
+| GitHub checkpoint | Local branch only | `workbench-refinement`; GitHub write access verified on the owner’s account, with publication restricted to this dedicated branch. |
