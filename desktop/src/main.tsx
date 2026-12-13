@@ -21,6 +21,7 @@ import { Subscriptions } from './subscriptions';
 import { ResetNotifications } from './reset-notifications';
 import { ProviderSettings } from './provider';
 import { Overview } from './overview';
+import { useWorkbenchGuide, WorkbenchGuide, WorkbenchGuidePrompt } from './workbench/guide';
 import type { AccountAction, AccountActionRequest } from './account-actions';
 // The styles of these pages build on the styles of Overview, so they come after it.
 import { Rank } from './rank/rank';
@@ -45,6 +46,10 @@ function App() {
   const [scaleError, setScaleError] = useState(false);
   useEffect(() => { let current = true; void invoke('get_display_scale').then(value => { if (current) setDisplayScale(value.percent); }).catch(() => {}); return () => { current = false; }; }, []);
   const [view, setView] = useState<WorkspaceView>('overview');
+  const guide = useWorkbenchGuide();
+  const guideNav = useRef<HTMLAnchorElement>(null);
+  const guideSettings = useRef<HTMLButtonElement>(null);
+  const restoreGuideFocus = () => requestAnimationFrame(() => (view === 'settings' ? guideSettings.current : guideNav.current)?.focus({ preventScroll: true }));
   const [settingsPane, setSettingsPane] = useState<SettingsPaneId>('general');
   const [alertPreferences, setAlertPreferences] = useState<NotificationPreferences | null>(null);
   const [selectedAccount, setSelectedAccount] = useState<string | null>(null);
@@ -300,7 +305,7 @@ function App() {
     <a className="skip-link" href="#main">Skip to dashboard</a>
     <header className="workspace-header" hidden={!ready}>
       <a className="brand" href="#main" onClick={() => navigate('overview')} aria-label="OpenUsage dashboard"><span className="brand-wordmark"><img src={openusageLogo} alt="OpenUsage" /></span></a>
-      <nav className="workspace-nav" aria-label="Main">{(Object.keys(titles) as WorkspaceView[]).map(name => <a key={name} href={`#${name}`} data-workspace-nav={name} aria-current={view === name ? 'page' : undefined} onClick={event => { event.preventDefault(); navigate(name); }}><NavIcon view={name} /><span>{titles[name]}</span></a>)}</nav>
+      <nav className="workspace-nav" aria-label="Main">{(Object.keys(titles) as WorkspaceView[]).map(name => <a key={name} ref={name === 'overview' ? guideNav : undefined} href={`#${name}`} data-workspace-nav={name} aria-current={view === name ? 'page' : undefined} onClick={event => { event.preventDefault(); navigate(name); }}><NavIcon view={name} /><span>{titles[name]}</span></a>)}</nav>
       <div id="workspace-tools" className="workspace-tools" />
       {ready && <div className="workspace-appearance"><span className={monitoringQuiet ? 'sr-only' : 'status-pill'} data-global-monitoring={!monitoring.unavailable ? monitoring.status?.state : undefined}><span className="status-dot" aria-hidden="true" />{monitoring.unavailable ? 'Monitoring status unavailable' : monitoring.status ? `Monitoring ${monitoring.status.state}` : 'Loading monitoring status…'}</span></div>}
     </header>
@@ -325,6 +330,7 @@ function App() {
         {ready && readyLogs?.consentRequired && consentFailed && <LocalLogConsentDialog view={readyLogs} busy={busy} onSaved={setReadyLogs} />}
         {deletionPending && <LocalDataDeletion key="pending" pending busy={busy} setBusy={setBusy} onChanged={applyLocalDataState} />}
         {!ready && privacyControls}
+        {ready && view === 'overview' && <WorkbenchGuidePrompt guide={guide} restore={restoreGuideFocus} />}
         {ready && <section data-workspace-view="overview" hidden={view !== 'overview'} inert={view !== 'overview'} aria-label="Overview"><Overview key={profileRevision} notices={overviewNotices} active={view === 'overview'} profiles={profiles} revision={readingRevision} onAccounts={() => { setSelectedAccount(null); navigate('accounts'); }} onAccountAction={requestAccountAction} connections={readyLogs?.connections ?? []} busy={busy} expectedProfiles={data?.activeProfiles ?? 0} /></section>}
         {ready && <section data-workspace-view="accounts" hidden={view !== 'accounts'} inert={view !== 'accounts'} aria-label="Accounts">
           <ProfileManager key={profileRevision} active={view === 'accounts'} readingRevision={readingRevision} localLogs={readyLogs} selectedProfileId={selectedAccount} onSelectProfile={setSelectedAccount} onAccountOperation={reportAccountOperation} busy={busy} setBusy={setBusy} onCount={updateProfileCount} requestedAction={accountAction} onActionHandled={handledAccountAction} providerApproval={providerApproval} onProfilesChange={updateProfiles} onReadingsChanged={readingsChanged} monitoring={monitoring.status} monitoringUnavailable={monitoring.unavailable} onMonitoringAction={monitoring.action} onConnectAccount={() => setConnectionRequest(value => value + 1)} connectionPreparing={connectionPreparing} connectionError={connectionError} onRetryConnection={() => setConnectionRequest(value => value + 1)} onOpenSettings={pane => { setSettingsPane(pane); navigate('settings'); }} />
@@ -332,7 +338,7 @@ function App() {
         {ready && <section data-workspace-view="rank" hidden={view !== 'rank'} inert={view !== 'rank'} aria-label="Rank">{view === 'rank' && <Rank busy={busy} />}</section>}
         <section data-workspace-view="settings" hidden={!ready || view !== 'settings'} inert={!ready || view !== 'settings'} aria-label="Workspace settings">
         {ready && <SettingsBoard open={settingsPane} onOpen={setSettingsPane} active={view === 'settings'} states={settingsStates}>
-            <SettingsPane id="general" open={settingsPane}>{appearance}{scaleControl}</SettingsPane>
+            <SettingsPane id="general" open={settingsPane}>{appearance}{scaleControl}<div><Button ref={guideSettings} variant="outline" aria-haspopup="dialog" onClick={guide.show}>Open quick guide</Button></div></SettingsPane>
             <SettingsPane id="time" open={settingsPane}><TimeSettings /></SettingsPane>
             <SettingsPane id="accounts" open={settingsPane}>
                 <section className="account-settings"><h2>Accounts</h2><Button data-account-manager-open variant="outline" onClick={() => { setSelectedAccount(null); navigate('accounts'); }}>Manage accounts</Button></section>
@@ -371,6 +377,7 @@ function App() {
         </section>
       </main>
     </div>
+    {ready && <WorkbenchGuide guide={guide} connected={profiles.some(profile => !profile.archived && profile.connectionState === 'connected')} onFinish={restoreGuideFocus} />}
   </div></DetailProvider></TimeDisplay>;
 }
 

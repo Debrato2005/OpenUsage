@@ -1,0 +1,18 @@
+.workbench-guide-prompt {
+  display: flex;
+  flex: none;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: .55rem;
+  min-width: 0;
+  padding: .125rem clamp(.875rem, 2vw, 1.5rem);
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: .8125rem;
+}
+.workbench-guide-prompt > span { margin-inline-end: auto; }
+.workbench-guide-prompt > button { min-height: 2.75rem; min-width: 2.75rem; }
+.workbench-guide-steps { display: grid; gap: 1.125rem; padding-inline-start: 1.25rem; margin: 0 0 1.2rem; }
+.workbench-guide-steps li { padding-inline-start: .35rem; }
+.workbench-guide-steps li::marker { color: var(--muted); }
+.workbench-guide-steps p { margin: .25rem 0 0; color: var(--muted); }

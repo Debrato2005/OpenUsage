@@ -1,0 +1,72 @@
+import { test, expect } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { mockIpc } from './explore-fixture';
+
+test('the optional guide can be skipped, stays dismissed, and reopens from Settings', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(mockIpc, { theme: 'dark' });
+  await page.goto('/');
+  const prompt = page.getByRole('complementary', { name: 'Getting started' });
+  const dialog = page.getByRole('dialog', { name: 'Quick guide to OpenUsage' });
+  const overview = page.getByRole('link', { name: 'Overview', exact: true });
+  await expect(prompt).toBeVisible();
+  await expect(dialog).toBeHidden();
+  const action = page.getByRole('button', { name: 'Plan a work block', exact: true });
+  await expect(action).toBeVisible();
+  const box = await action.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.y + box!.height).toBeLessThanOrEqual(800);
+  await page.setViewportSize({ width: 320, height: 690 });
+  const shortCut = await prompt.getByRole('button', { name: 'Quick guide' }).boundingBox();
+  const skipButton = prompt.getByRole('button', { name: 'Skip', exact: true });
+  const skipArea = await skipButton.boundingBox();
+  expect(shortCut).not.toBeNull();
+  expect(skipArea).not.toBeNull();
+  expect(Math.abs(shortCut!.y - skipArea!.y)).toBeLessThan(2);
+  await skipButton.press('Enter');
+  await expect(prompt).toHaveCount(0);
+  await expect(overview).toBeFocused();
+  await page.reload();
+  await expect(action).toBeVisible();
+  await expect(prompt).toHaveCount(0);
+  await page.getByRole('link', { name: 'Settings', exact: true }).click();
+  const settings = page.getByRole('button', { name: 'Open quick guide' });
+  await settings.press('Enter');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText('Check a limit before you start.')).toBeVisible();
+  await expect(dialog.getByText('Plan a block or look back.')).toBeVisible();
+  expect((await new AxeBuilder({ page }).include('[data-detail-panel][open]').analyze()).violations).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(settings).toBeFocused();
+});
+
+test('a logs-only guide starts with usage and does not request a provider connection', async ({ page }) => {
+  await page.addInitScript(mockIpc, { theme: 'light' });
+  await page.addInitScript(() => {
+    const core = (window as unknown as { __TAURI__: { core: { invoke: (command: string, args: unknown) => Promise<unknown> } } }).__TAURI__.core;
+    const invoke = core.invoke;
+    core.invoke = async (command, args) => {
+      if (command === 'list_profiles') return { activeProfiles: 0, profiles: [] };
+      const result = await invoke(command, args);
+      return command === 'bootstrap' ? { ...(result as object), activeProfiles: 0 } : result;
+    };
+  });
+  await page.goto('/');
+  const prompt = page.getByRole('complementary', { name: 'Getting started' });
+  const launch = prompt.getByRole('button', { name: 'Quick guide' });
+  const dialog = page.getByRole('dialog', { name: 'Quick guide to OpenUsage' });
+  await expect(page.locator('[data-overview-scene="total"]')).toBeVisible();
+  await launch.click();
+  await expect(dialog.getByRole('listitem').first()).toContainText('See where your usage went.');
+  await expect(dialog.getByText('Connect an account only if you want quota.')).toBeVisible();
+  await expect(dialog.getByText(/^In Overview, open Days/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(prompt).toHaveCount(0);
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('link', { name: 'Overview', exact: true })).toBeFocused();
+  const commands = await page.evaluate(() => (window as unknown as { exploreCalls: { command: string }[] }).exploreCalls);
+  expect(commands.some(({ command }) => command === 'bootstrap')).toBe(true);
+  expect(commands.some(({ command }) => /^(prepare_provider_connection|begin_sign_in|publish_leaderboard)/.test(command))).toBe(false);
+});
