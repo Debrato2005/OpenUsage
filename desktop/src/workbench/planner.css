@@ -5,7 +5,8 @@
 .block-plan { display: grid; grid-template-columns: minmax(0,1fr); gap: .8rem; }
 .block-heading { display: grid; grid-template-columns: minmax(0,1.26fr) minmax(0,1fr); gap: 1.75rem; align-items: start; }
 .block-heading > div { display: grid; gap: .4rem; min-width: 0; }
-.block-heading > div > span, .block-ticks { color: var(--muted); font-size: .825rem; }
+.block-heading > div > h2 { font: inherit; letter-spacing: inherit; }
+.block-heading > div > :is(span, h2), .block-ticks { color: var(--muted); font-size: .825rem; }
 .block-plan .block-heading output {
   color: var(--text-strong); font: 600 clamp(1.6rem,3.6cqi,2.65rem)/1.07 var(--font-display);
   font-variant-numeric: tabular-nums; letter-spacing: -.05em; text-wrap: balance;

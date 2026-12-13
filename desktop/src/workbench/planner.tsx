@@ -95,7 +95,7 @@ function Block({ now, windows, offset, move, length, duration }: {
   return <div className="block-plan">
     <div className="block-heading">
       <div className="block-range">
-        <span>Block start → end · {lengthText(length)}</span>
+        <h2>Block start → end · {lengthText(length)}</h2>
         <output aria-live="polite">{tomorrow(start)}{clock.format(start)} <span>→</span> {tomorrow(end)}{clock.format(end)}</output>
       </div>
       <div className="block-result" role="status">
