@@ -84,7 +84,7 @@ async function oracle(label) {
     assert.equal(await hash(fixture.database), before.database); assert.equal(await hash(key), before.key);
     if (wal !== null) assert.equal(await hash(`${fixture.database}-wal`), wal);
     const selected = Object.fromEntries(['notification_event_ids', 'operational_alert_outcomes', 'operational_alert_events', 'operational_alert_state', 'reset_notification_outbox', 'reset_notification_receipts'].map(name => [name, result.state.tables[name]]));
-    (evidence.oracles ??= []).push({ label, allNamedTables: 42, databaseWalKeyUnchanged: true, tables: Object.fromEntries(Object.entries(result.state.tables).map(([name, rows]) => [name, { count: rows.length, sha256: createHash('sha256').update(JSON.stringify(rows)).digest('hex') }])) });
+    (evidence.oracles ??= []).push({ label, allNamedTables: EXPECTED_TABLE_COUNT, databaseWalKeyUnchanged: true, tables: Object.fromEntries(Object.entries(result.state.tables).map(([name, rows]) => [name, { count: rows.length, sha256: createHash('sha256').update(JSON.stringify(rows)).digest('hex') }])) });
     return selected;
   } finally { await rm(directory, { recursive: true, force: true }); }
 }

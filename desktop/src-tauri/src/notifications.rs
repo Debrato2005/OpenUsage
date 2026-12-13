@@ -79,6 +79,35 @@ impl ResetNotification {
             body: format!("{detail}\nEvidence: {evidence_at_utc}\nOpen OpenUsage to view usage."),
         })
     }
+    pub(crate) fn workbench(
+        event: &openusage_storage::workbench::Delivery,
+    ) -> Result<Self, NotificationInputError> {
+        let label = notification_label(
+            &event.id,
+            &event.profile_id,
+            &event.label,
+            &event.observed_at,
+        )?;
+        let detail = match event.kind.as_str() {
+            "renewal" => format!(
+                "Subscription date {}",
+                event
+                    .deadline
+                    .as_deref()
+                    .ok_or(NotificationInputError::Window)?
+            ),
+            "reserve" => format!(
+                "{}% reserve reached",
+                event.reserve.ok_or(NotificationInputError::Threshold)?
+            ),
+            "recovered" => "All watched limits recovered".into(),
+            _ => return Err(NotificationInputError::Window),
+        };
+        Ok(Self {
+            title: format!("{label} · {detail}"),
+            body: format!("{}\nOpen Overview to review.", event.observed_at),
+        })
+    }
     pub(crate) fn operational(
         event: &openusage_storage::OperationalNotification,
     ) -> Result<Self, NotificationInputError> {

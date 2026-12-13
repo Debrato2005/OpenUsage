@@ -30,6 +30,45 @@ One name for one thing:
 
 A chart never invents a relation. The logs give models by day and projects by session, but no models by project. A pinned model therefore leaves the projects of its tool lit, because the data cannot tell them apart.
 
+### Three nouns, one time axis, five gestures
+
+Draft for owner review, December 12, 2026. The owner asked for abstraction and ontology first, so that a user needs no documentation and can find every feature. A debate with Gemini 4 Hydrogen (xhigh) on a sanitized summary shaped this model. The user learns three nouns and five gestures. Each feature is one noun seen through one gesture, so the app has no separate feature menus. The [idea ledger](../idea-ledger.md) maps every idea from the chats to this model.
+
+| Noun | Question | Page |
+|---|---|---|
+| Used | What did I do? | Overview |
+| Plans | Which account can I use, and what does each plan give me? | Accounts, with a Left chapter on Overview and the rings in the side column |
+| Others | How do I compare? | Rank |
+
+**Time** is one shared axis: the year strip. The past is history, the hatched zone on the right is the future, and the playhead marks now.
+
+| Gesture | What it does | How the user sees it without help text |
+|---|---|---|
+| Scroll | Shows the next picture of the same squares. A chapter has at most three pictures. | Step pips at the edge of the stage. The pips can take a click. |
+| Scrub | Moves the playhead or selects a range on the time strip, in the past or the future. A drag only reads. | A bone playhead, a Now mark and a hatched future |
+| Pin | Focuses one tool, model, project, account or day. Every picture and fact follows it. | Hover dims the other marks. A click adds a chip in the corner. |
+| Ghost | Shows your usual value: the rolling median at the same elapsed point. It has one meaning only. | The difference between the current and usual boundaries on the same grid |
+| Share | Prints the current picture as a 1080 × 1920 card with the period, the handle and one number. Project names are hidden by default. | A 9:16 crop icon. Hover shows the crop. |
+
+**Features as noun and gesture.**
+
+| Feature | Noun and gesture |
+|---|---|
+| Live Workbench | Plans at now. Only the marks that change move. |
+| Ghost Mode | Ghost on Plans |
+| Race | Play on the strip. A period runs against a second pinned slice, such as last week or another model, in lanes. |
+| Predicted usage | Scrub into the future zone of a limit. A P20 to P80 cone shows. It hides with fewer than three active sessions, when the window is fresh or idle, or when the range is wider than the time to reset. SRS 1.3 still excludes projections (SC-040). |
+| Capacity Planner | Plans in Accounts. The Plan block has its own control, so a drag on the strip never changes state. |
+| Capacity Weather | Plans detail. First "you against your usual" (Ghost), then the conditions on your plan today from others. Averages of others go to Rank. |
+| Personal Replay | Scrub and Play on Used |
+| Personal Records | Ticks on the strip. A click pins the day. |
+| Usage Fingerprint | The Ring picture in the Time chapter of Used |
+| Subscription Coverage and Review | Plans in Accounts, each over the billing period of its own plan |
+| Friends, Leagues, leaderboard | Others in Rank |
+| Prints | Share on any picture |
+
+**Overview chapters.** Total (Total, Parts, Map), Time (Days, Year, Ring), Rhythm (Clock, Week, Sessions) and Left (Now). A unit choice, such as Tokens or Estimated value, stays a small control and never becomes a scroll step. The facts row keeps four facts that follow Pin and Scrub: Tokens or Estimated value, Active days, Record day, and the period against your usual. The streak and the least-left value stay live in the side column.
+
 ## Interaction grammar
 
 1. **Change the view** with a tab, the wheel over the stage, the arrow keys, J and K, or a digit key. The wheel belongs to a panel that can scroll.

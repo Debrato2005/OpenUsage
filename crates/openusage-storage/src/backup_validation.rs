@@ -188,7 +188,7 @@ pub(crate) fn with_validated_snapshot<T, E: From<BackupValidationError>>(
 
 pub(crate) fn supported_schema_version(version: u32) -> bool {
     // A later migration must add explicit content/copy support before becoming restorable.
-    matches!(version, 1..=15) && version <= CURRENT_SCHEMA_VERSION
+    (1..=CURRENT_SCHEMA_VERSION).contains(&version)
 }
 
 fn require_no_sync_state(connection: &Connection, schema: &str) -> Result<()> {
@@ -374,6 +374,9 @@ pub(crate) fn validate_schema_connection(
     if manifest_version >= 14 {
         crate::reading_evidence::validate_snapshot(connection, schema)
             .map_err(|_| BackupValidationError::InvalidDatabase)?;
+    }
+    if manifest_version >= 16 {
+        crate::workbench::validate(connection, schema)?;
     }
     if !settings_supported || !accounts_supported {
         return Err(BackupValidationError::UnsupportedContent);
@@ -701,6 +704,14 @@ pub(crate) fn copy_activity_records(
     if version >= 14 {
         for (table, columns) in crate::reading_evidence::TABLES {
             copy_fields(source, target, schema, table, columns, columns)?;
+        }
+    }
+    if version >= 16 {
+        for (table, columns) in crate::workbench::TABLES {
+            copy_fields(source, target, schema, table, columns, columns)?;
+        }
+        if restore {
+            crate::workbench::remove(target, None, true).map_err(sql_error)?;
         }
     }
     if version >= 6 {

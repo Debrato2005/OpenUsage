@@ -1,0 +1,79 @@
+.workbench, .workbench :is(button, select, input) { color: var(--text); font-variant-numeric: tabular-nums; font-size: .875rem; }
+.workbench { max-width: 72rem; margin: 0 auto; padding: 0 .25rem 2rem; }
+.workbench :is(h2,h3,h4,p), .review-stats, .review-stats dd { margin: 0; }
+.workbench h2 { font: 640 clamp(1.4rem, 3.5cqi, 2rem)/1.2 var(--font-display); letter-spacing: -.04em; }
+.workbench h3 { font-size: 1rem; margin-right: auto; }
+.workbench h4 { font-weight: 550; }
+.workbench :is(button, select, input:not([type=range],[type=checkbox])), .ghost-detail button { border: 1px solid var(--control-border); min-height: 2.2rem; padding: .32rem .64rem; background: var(--bg); font-family: inherit; min-width: 0; max-width: 100%; }
+.workbench :is(button, select), .workbench input:is([type=range],[type=checkbox]), .ghost-detail button { cursor: pointer; }
+.workbench button:enabled:hover, .ghost-detail button:is(:hover, [aria-pressed=true]) { background: var(--hover); }
+.workbench :disabled { opacity: .6; cursor: default; }
+.workbench :is(input,select,button,summary):focus-visible, .ghost-detail button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.workbench :is(.work-row,label), .capacity-pair, .ghost-detail button { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.work-row { justify-content: space-between; }
+.work-row input[type=range], .block-length input { min-width: 4rem; flex: 1; }
+.work-account { justify-content: start; margin-bottom: 1rem; }
+.workbench output { font-weight: 560; color: var(--text-strong); font-size: 1rem; }
+.workbench :is(.capacity-planner,.work-replay,.review) { display: grid; grid-template-columns: minmax(0,1fr); gap: 1.15rem; }
+.workbench input { accent-color: var(--text-strong); }
+.workbench input[type=range] { margin: 0; height: 2.25rem; }
+.workbench input[type=checkbox] { width: 1.05rem; height: 1.05rem; margin: 0; }
+.reset-ruler { position: relative; min-height: 5rem; }
+.reset-ruler svg, .frame-strip svg { width: 100%; height: 5rem; display: block; }
+.reset-ruler input[type=range] { position: absolute; bottom: -.68rem; width: 100%; }
+.ruler-legend, .capacity-pair span, .workbench small, .review-stats dt, .workbench time { color: var(--muted); font-size: .8125rem; }
+.ruler-legend { margin-top: -.65rem; }
+.workbench .work-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,22rem),1fr)); gap: 1.25rem; }
+.quota-rule { display: grid; grid-template-columns: 1fr 1fr; row-gap: .9rem; padding-block: 1rem; border-block: 1px solid var(--line); min-width: 0; }
+.workbench button.rule-name, .margin { display: flex; align-items: center; gap: .625rem; border: 0; padding: 0; text-align: start; }
+.margin { justify-content: end; }
+.quota-rule strong, .plan-terms strong { font: 630 clamp(1.65rem, 4cqi, 3rem)/1 var(--font-display); letter-spacing: -.045em; color: var(--text-strong); }
+.margin[data-low] strong { color: var(--error); }
+.workbench small { display: block; margin-top: .125rem; }
+.quota-rule > :is(form,.capacity-meter,.capacity-pair) { grid-column: 1 / -1; }
+.capacity-meter { display: flex; height: 1.5rem; gap: 1px; }
+.capacity-meter i { flex: 1; min-width: 0; background: var(--stage-empty); }
+.capacity-meter i[data-on] { background: var(--text-strong); }
+.capacity-meter i[data-reserve] { position: relative; }
+.capacity-meter i[data-reserve]::before { position: absolute; inset: -4px auto -4px -1px; width: 2px; content: ''; background: var(--warning-chart); outline: 1px solid var(--bg); }
+.quota-rule form { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; }
+.quota-rule form input[type=number] { width: 4.4rem; }
+.quota-rule form button { margin-left: auto; }
+.capacity-pair, .ghost-detail button { justify-content: space-between; }
+.capacity-pair b { font-size: .8125rem; font-weight: 550; }
+.workbench .frame { display: flex; align-items: center; justify-content: center; gap: 1.5rem; flex-wrap: wrap; border: 0; min-height: 13rem; }
+.frame strong { font: 600 clamp(4rem,16cqi,10rem)/.96 var(--font-display); letter-spacing: -.07em; }
+.frame span { text-align: start; display: grid; row-gap: .25rem; }
+.frame-strip svg { height: 7rem; }
+.workbench summary { cursor: pointer; min-height: 2.25rem; padding-block: .5rem; border-bottom: 1px solid var(--line); }
+.workbench .work-list button, .ghost-detail button { width: 100%; padding: .625rem; display: flex; justify-content: space-between; gap: .45rem; flex-wrap: wrap; border: 0; color: var(--text); border-bottom: 1px solid var(--line); }
+.weekly, .coverage, .plan-terms { display: grid; gap: .8rem; padding-top: .875rem; border-top: 1px solid var(--line); }
+.review-stats { display: grid; grid-template-columns: repeat(auto-fit,minmax(6rem,1fr)); gap: .7rem; }
+.review-stats dt::first-letter { text-transform: uppercase; }
+.review-stats dd { font: 620 1.85rem/1.2 var(--font-display); }
+.coverage-ribbon { display: grid; grid-template-columns: repeat(144,minmax(0,1fr)); gap: 1px; }
+.coverage-ribbon i { height: 5px; background: var(--control-border); }
+.coverage-ribbon [data-check=both] { background: var(--text-strong); }
+.coverage-ribbon [data-check=a] { background: #cc6a3a; }
+.coverage-ribbon [data-check=b] { background: #4d86c4; }
+.coverage-ribbon [data-check=unknown] { background: var(--stage-empty); }
+.coverage-ribbon[data-hidden=a] :not([data-check=a]), .coverage-ribbon[data-hidden=b] :not([data-check=b]) { opacity: .23; }
+.stage-label .ghost-caption { color: var(--text); border-bottom: 1px dotted currentColor; font-size: .765625rem; }
+.ghost-bracket { display:block; position:absolute; inset: -1px; border: 2px solid var(--focus); box-shadow: inset 0 0 0 1px var(--bg); }
+@container (max-width: 43rem) {
+  .workbench { padding-inline: 0; }
+  .workbench :is(button, select) { min-height: 2.75rem; }
+  .quota-rule .rule-name,.quota-rule .margin { flex-direction: column; align-items: flex-start; }
+  .quota-rule .margin { align-items: flex-end; }
+  .quota-rule .margin span { text-align: end; }
+  .capacity-meter { gap: 0; }
+  .coverage-ribbon { grid-template-columns: repeat(72,minmax(0,1fr)); }
+}
+
+.deck-stage { scroll-margin-top: 4rem; }
+.deck-stage:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+@container (max-width: 25rem) {
+  .workbench output { font-size: .875rem; letter-spacing: -.025em; }
+  .workbench .work-grid { grid-template-columns: minmax(0, 1fr); }
+  .quota-rule form { gap: .5rem; }
+}

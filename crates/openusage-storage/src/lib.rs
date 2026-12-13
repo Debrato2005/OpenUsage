@@ -5,6 +5,7 @@ use zeroize::Zeroizing;
 mod backup_validation;
 mod checkpoint;
 pub mod keywrap;
+pub mod workbench;
 pub use backup_validation::{
     BackupContentSummary, BackupValidationError, validate_backup_snapshot,
     validate_native_restore_snapshot,
@@ -113,6 +114,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("schema_v13.sql"),
     include_str!("schema_v14.sql"),
     include_str!("schema_v15.sql"),
+    include_str!("schema_v16.sql"),
 ];
 pub const CURRENT_SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 const MAX_BACKUP_SNAPSHOT_SIZE: u64 = 5 * 1024 * 1024 * 1024;

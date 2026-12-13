@@ -29,6 +29,7 @@ mod reading_evidence;
 mod reset_notifications;
 mod sign_out;
 pub(crate) mod subscriptions;
+pub(crate) mod workbench;
 pub(crate) use activity_storage::{
     ActivityDashboard, CombinedHeatmapEligibility, ProfileActivityHistory, ProfileHeatmap,
     ReadAssociationReview, SavedProfileActivity,

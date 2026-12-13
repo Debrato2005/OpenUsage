@@ -605,3 +605,6 @@ mod threshold_alert_tests;
 
 #[path = "operational_alert_tests.rs"]
 mod operational_alert_tests;
+
+#[path = "workbench/tests.rs"]
+mod workbench_tests;

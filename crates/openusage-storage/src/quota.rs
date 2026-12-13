@@ -304,6 +304,7 @@ pub(crate) fn accept_live_in_transaction(
         let mut packet = packet;
         packet.reset_assessments = crate::quota_resets::load(tx, "main", &reading.run_id)?;
         crate::threshold_alerts::record(tx, &packet, &reading.completed_at_utc, now_utc)?;
+        crate::workbench::record(tx, &packet, &reading.completed_at_utc, now_utc)?;
     }
     let commit = QuotaCommit {
         profile_id: reading.binding.profile_id,

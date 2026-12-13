@@ -179,6 +179,8 @@ impl Storage {
                         r.get(0)
                     })
                     .map_err(|_| RestoreError::WriteFailed)?;
+                crate::workbench::remove(&transaction, None, false)
+                    .map_err(|_| RestoreError::WriteFailed)?;
                 transaction
                     .execute_batch(crate::local_periods::DELETE_RECORDS)
                     .map_err(|_| RestoreError::WriteFailed)?;

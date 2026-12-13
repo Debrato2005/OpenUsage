@@ -209,6 +209,7 @@ fn schema_four_migration_and_archive_normalization_do_not_replay_reset_history()
     let confirmed = next(&original, 1);
     storage.accept_quota(confirmed.clone(), None).unwrap();
     // Reproduce an exact v4 catalog with real encrypted quota proof, before alert recording existed.
+    crate::workbench::drop_tables_for_legacy_fixture(&storage.connection, "main");
     crate::local_periods::drop_tables_for_legacy_fixture(&storage.connection, "main");
     storage
         .connection
