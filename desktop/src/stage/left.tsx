@@ -146,7 +146,7 @@ export function left(s: Scope): Layout {
 
   const cols = Math.min(across, visible.length), rows = Math.ceil(visible.length / cols);
   const axis = rows === 1 && h >= 500 && w >= 680 && resetAxis(s, picture, visible);
-  const room = h - head - foot - (axis ? 170 : 0);
+  const room = h - head - foot - (axis ? 172 : 0);
   const pad = w < 660 ? 14 : 24, gap = w < 660 ? 14 : Math.min(36, w * .035);
   const cell = Math.min(270, (w - 2 * pad - (cols - 1) * gap) / cols);
   const x0 = (w - cols * cell - (cols - 1) * gap) / 2;
