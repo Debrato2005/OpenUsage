@@ -1,12 +1,14 @@
+import { useDateFormat } from '../time-display';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { invoke, type ProfileRecord, type SubscriptionRecord } from '../contracts';
 import type { Report, Coverage } from './contract';
 import { keyOf, labelOf } from './planner';
-import { day, na, stamp, type Capacity } from './use-capacity';
+import { day, na, type Capacity } from './use-capacity';
 
 type Plan = { account: string; terms: SubscriptionRecord };
 const title = ({ account, terms }: Plan) => account + ' · ' + terms.plan;
 function Terms({ plan }: { plan: Plan }) {
+  const stamp = useDateFormat().format;
   const p = plan.terms;
   return <div className="plan-terms">
     <h3>{title(plan)}</h3>
@@ -20,6 +22,7 @@ function Terms({ plan }: { plan: Plan }) {
 
 type PairProps = { first: Plan; second: Plan; end: number; replay: (from: number, to: number) => void };
 function Comparison({ first, second, end, replay }: PairProps) {
+  const stamp = useDateFormat().format;
   const [hidden, hide] = useState<'a' | 'b' | null>(null);
   const [counts, set] = useState<Coverage | null>();
   const [cursor, pick] = useState(0);
@@ -56,6 +59,7 @@ function Comparison({ first, second, end, replay }: PairProps) {
 export function Review({ state, report, profiles, now, replay }: {
   state: Capacity; report: Report; profiles: ProfileRecord[]; now: number; replay: PairProps['replay'];
 }) {
+  const stamp = useDateFormat().format;
   const [left, choose] = useState('');
   const [right, compare] = useState('');
   const plans = profiles.flatMap(profile => state.data[profile.id]?.subscriptions?.map(terms => ({ account: profile.label, terms })) ?? []);

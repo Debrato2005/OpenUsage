@@ -14,11 +14,7 @@
 .workbench :is(input,select,button,summary):focus-visible, .ghost-detail button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .workbench :is(.work-row,label), .capacity-pair, .ghost-detail button { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
 .work-row { justify-content: space-between; }
-.block-controls { justify-content: flex-start; gap: 1rem; }
-.work-presets { display: flex; gap: .375rem; }
-.work-presets button { min-width: 2.75rem; min-height: 2rem; padding: .2rem .55rem; }
-.work-row input[type=range], .block-length input { min-width: 6rem; flex: 1; }
-.block-length { flex: 1; min-width: min(100%, 14rem); }
+.work-row input[type=range] { min-width: 6rem; flex: 1; }
 .work-account { justify-content: start; margin-bottom: 1rem; }
 .workbench output { font-weight: 560; color: var(--text-strong); font-size: 1rem; }
 .workbench :is(.capacity-planner,.work-replay,.review,.work-history) { display: grid; grid-template-columns: minmax(0,1fr); gap: 1.15rem; }
@@ -30,11 +26,8 @@
 .workbench input[type=range]::-moz-range-track { height: 3px; border-radius: 2px; background: var(--control-border); }
 .workbench input[type=range]::-moz-range-thumb { width: 10px; height: 20px; border-radius: 3px; background: var(--text-strong); border: 1.5px solid var(--bg); }
 .workbench input[type=checkbox] { width: 1.05rem; height: 1.05rem; margin: 0; }
-.reset-ruler { position: relative; min-height: 5rem; }
-.reset-ruler svg, .frame-strip svg { width: 100%; height: 5rem; display: block; }
-.reset-ruler input[type=range] { position: absolute; bottom: -.62rem; width: 100%; }
-.ruler-legend, .capacity-pair span, .workbench small, .review-stats dt, .workbench time { color: var(--muted); font-size: .8125rem; }
-.ruler-legend { margin-top: -.65rem; }
+.frame-strip svg { width: 100%; height: 5rem; display: block; }
+.capacity-pair span, .workbench small, .review-stats dt, .workbench time { color: var(--muted); font-size: .8125rem; }
 .workbench .work-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,22rem),1fr)); gap: 1.25rem; }
 .quota-rule { display: grid; grid-template-columns: 1fr 1fr; row-gap: .9rem; padding-block: 1rem; border-block: 1px solid var(--line); min-width: 0; }
 .workbench button.rule-name, .margin { display: flex; align-items: center; gap: .625rem; border: 0; padding: 0; background: transparent; text-align: start; }

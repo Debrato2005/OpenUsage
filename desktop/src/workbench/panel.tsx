@@ -8,7 +8,7 @@ import './workbench.css';
 
 export function Workbench({ state, profiles, quotas, option, now, change, usage, inspect, pin }: {
   state: Capacity; profiles: ProfileRecord[]; quotas: Record<string, SavedProfileQuota | null | undefined>;
-  option: string; now: number; change: (mode: string) => void; usage: LocalUsageView | null; inspect: (date: string) => void; pin: string | null;
+  option: 'plan' | 'history'; now: number; change: (mode: string) => void; usage: LocalUsageView | null; inspect: (date: string) => void; pin: string | null;
 }) {
   const [picked, choose] = useState('');
   const profile = profiles.find(p => p.id === picked) ?? profiles.find(p => pin?.includes(p.id)) ?? profiles[0];
@@ -23,13 +23,10 @@ export function Workbench({ state, profiles, quotas, option, now, change, usage,
       </select>
       {state.error && <span role="alert">{state.error}</span>}
     </div>
-    {!report ? <p role="status">{state.data[id] === undefined ? 'Loading…' : 'History unavailable'}</p>
-      : option === 'planner' || option === 'plan' ? <Planner key={id} report={report} state={state} now={now} quota={quota} />
-      : option === 'replay' ? <Replay key={id + report.bindingId} report={report} state={state} now={now} quota={quota} usage={usage} inspect={inspect} />
-      : option === 'history' ? <div className="work-history">
-          <Replay key={id + report.bindingId} report={report} state={state} now={now} quota={quota} usage={usage} inspect={inspect} />
-          <Review key={id} report={report} state={state} now={now} profiles={profiles} replay={replay} />
-        </div>
-      : <Review key={id} report={report} state={state} now={now} profiles={profiles} replay={replay} />}
+    {option === 'history' && (report || quota && state.data[id] !== null) ? <div className="work-history">
+      <Replay key={JSON.stringify([id, quota?.bindingId, state.block])} report={report} state={state} now={now} quota={quota} usage={usage} inspect={inspect} />
+      {report && <Review key={id} report={report} state={state} now={now} profiles={profiles} replay={replay} />}
+    </div> : report && option === 'plan' ? <Planner key={id} report={report} state={state} now={now} quota={quota} />
+      : <p role="status">{state.data[id] === undefined ? 'Loading…' : 'History unavailable'}</p>}
   </section>;
 }

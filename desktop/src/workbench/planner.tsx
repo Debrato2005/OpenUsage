@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState, type PointerEvent } from 'react';
+import './planner.css';
 import type { Report, WindowReport } from './contract';
-import { minute, nameOf, signed, stamp, na, type Capacity } from './use-capacity';
+import { minute, nameOf, signed, useLimitTimes, na, type Capacity } from './use-capacity';
+import { useDateFormat } from '../time-display';
 import { useOpenDetail } from '../detail-panel';
 import { Evidence } from './comparison';
 import type { SavedProfileQuota } from '../contracts';
@@ -10,20 +12,25 @@ export const labelOf = (row: WindowReport) => row.window.limitId + ' · ' + name
 type Props = { report: Report; state: Capacity; quota: SavedProfileQuota | null; now: number };
 function Rule({ report, state, row, quota, inside }: Omit<Props, 'now'> & { row: WindowReport; inside: boolean }) {
   const open = useOpenDetail();
+  const dates = useDateFormat({ hour: 'numeric', timeZoneName: undefined });
   const sample = row.current;
   const [draft, edit] = useState(row.reserve?.toString() ?? '');
   const [alerts, warn] = useState(row.alerts);
   const changed = draft !== (row.reserve?.toString() ?? '') || alerts !== row.alerts;
   const name = labelOf(row);
+  const ready = state.data[report.profileId]?.minutes === state.minutes;
+  const direction = row.margin === null ? 'No margin' : row.margin === 0 ? 'At reserve' : row.margin > 0 ? 'Above reserve' : 'Below reserve';
   const duration = nameOf(row.window.minutes);
-  return <section className="quota-rule" aria-label={name}>
+  return <section className="quota-rule" data-reset-inside={inside || undefined} aria-label={name}>
     <button type="button" className="rule-name" disabled={!sample || !quota} onClick={() => {
       if (sample && quota) open({ title: name, label: 'Current capacity', content: <Evidence sample={sample} quota={quota} /> });
     }}><strong>{sample ? sample.remaining + '%' : '—'}</strong>
-      <span>{duration} left<small>{row.window.limitId} · {row.available ? 'Current' : 'Unconfirmed'}</small></span></button>
+      <span>{duration} left now<small>{row.window.limitId} · {row.available ? 'Current' : 'Unconfirmed'}</small></span></button>
     <div className="margin" data-low={row.margin !== null && row.margin <= 0 || undefined}>
-      <strong>{row.margin === null ? '—' : signed(row.margin)}</strong><span>Margin<small>Percentage points</small></span>
+      <strong>{row.margin === null ? '—' : signed(row.margin)}</strong><span>{direction}<small>Percentage points</small></span>
     </div>
+    <div className="capacity-pair rule-reset"><span>{inside ? 'Reset in block' : row.available ? 'Scheduled reset' : 'Last schedule'}</span>
+      <b>{sample?.reset != null ? dates.format(sample.reset) : na}</b></div>
     <div className="capacity-meter" aria-hidden="true">
       {Array.from({ length: 100 }, (_, i) => <i key={i} data-on={i < (sample?.remaining ?? 0) || undefined} data-reserve={i === row.reserve || undefined} />)}
     </div>
@@ -38,12 +45,91 @@ function Rule({ report, state, row, quota, inside }: Omit<Props, 'now'> & { row:
       <label><input type="checkbox" checked={alerts} disabled={!draft} onChange={e => warn(e.target.checked)} /> Alert</label>
       <button disabled={!changed || state.pending || (!row.available && !!draft)} type="submit">{draft || row.reserve === null ? 'Save' : 'Remove'}</button>
     </form>
-    <div className="capacity-pair"><span>{inside ? 'Reset in block' : 'Scheduled reset'}</span>
-      <b>{sample?.reset ? stamp(sample.reset) : na}</b></div>
-    <div className="capacity-pair"><span>Past blocks above {row.reserve ?? 0}%</span>
-      <b>{row.history.above === null || state.minutes !== state.length ? na : row.history.above + ' of ' + row.history.eligible}</b></div>
-    <div className="capacity-pair"><span>Excluded blocks</span><b>{row.history.excluded}</b></div>
+    <div className="capacity-pair rule-history">
+      <span>Past {lengthText(state.minutes)} blocks above {row.reserve ?? 0}%</span>
+      <b>{!ready ? 'Updating…' : row.history.above === null ? na : row.history.above + ' of ' + row.history.eligible}
+        {ready && row.history.excluded > 0 && ' · ' + row.history.excluded + ' excluded'}</b>
+    </div>
   </section>;
+}
+
+const horizon = 24 * 60;
+const pct = (minutes: number) => (100 * minutes / horizon) + '%';
+const lengthText = (m: number) => [m >= 60 ? Math.floor(m / 60) + 'h' : '', m % 60 ? m % 60 + 'm' : ''].filter(Boolean).join(' ');
+
+/** One linear 24-hour scale. Drag the whole block with a stable grab point.
+ * The native slider owns keyboard steps and first/last valid starts. */
+function Block({ now, windows, offset, move, length, duration }: {
+  now: number; windows: WindowReport[]; offset: number; move: (offset: number) => void;
+  length: number; duration: (length: number) => void;
+}) {
+  const { clock, weekday, sameDay } = useLimitTimes();
+  const dates = useDateFormat();
+  const start = now + offset * minute, end = start + length * minute;
+  const scheduled = windows.flatMap(w => {
+    const reset = w.current?.reset;
+    return !w.available || reset == null || reset <= now ? [] : [{ w, reset, inside: reset >= start && reset < end }];
+  }).sort((a, b) => a.reset - b.reset);
+  const inBlock = scheduled.filter(event => event.inside);
+  const unresolved = windows.length - scheduled.length;
+  const tomorrow = (t: number) => sameDay(now, t) ? '' : weekday.format(t) + ' ';
+  const first = inBlock[0];
+  const answer = first ? `${nameOf(first.w.window.minutes)} reset expected ${tomorrow(first.reset)}${clock.format(first.reset)}`
+    : !scheduled.length ? 'Reset schedule unavailable' : 'No scheduled reset in this block';
+  const grip = useRef<number | null>(null);
+  function drag(e: PointerEvent<HTMLInputElement>, start: boolean) {
+    const rail = e.currentTarget.getBoundingClientRect();
+    const at = (e.clientX - rail.left) / rail.width * horizon;
+    if (start) {
+      if (e.button !== 0 || !e.isPrimary) return;
+      e.preventDefault();
+      e.currentTarget.focus({ preventScroll: true });
+      e.currentTarget.setPointerCapture(e.pointerId);
+      grip.current = at >= offset && at <= offset + length ? at - offset : length / 2;
+    }
+    if (grip.current !== null && e.currentTarget.hasPointerCapture(e.pointerId)) {
+      move(Math.min(horizon - length, Math.max(0, Math.round((at - grip.current) / 5) * 5)));
+    }
+  }
+  const resize = (value: number) => { duration(value); move(Math.min(offset, horizon - value)); };
+  return <div className="block-plan">
+    <div className="block-heading">
+      <div className="block-range">
+        <h2>Block start → end · {lengthText(length)}</h2>
+        <output aria-live="polite">{tomorrow(start)}{clock.format(start)} <span>→</span> {tomorrow(end)}{clock.format(end)}</output>
+      </div>
+      <div className="block-result" role="status">
+        <span>{inBlock.length === 1 ? 'Reset in block' : inBlock.length + ' resets in block'}</span>
+        <strong>{answer}{inBlock.length > 1 && ` +${inBlock.length - 1}`}</strong>
+        {unresolved > 0 && <span>{unresolved} unconfirmed</span>}
+      </div>
+    </div>
+    <div className="block-rail">
+      <div className="block-track">
+        <div className="block-band" aria-hidden="true" style={{ left: pct(offset), width: pct(length) }} />
+        {scheduled.map(({ w, reset, inside }) => {
+          const distance = (reset - now) / minute;
+          return distance <= horizon && <i key={keyOf(w)} className="block-event" data-in-block={inside || undefined}
+            aria-hidden="true" style={{ left: pct(distance) }} />;
+        })}
+        <input type="range" min={0} max={horizon - length} step={5} value={offset} aria-label="Block start"
+          aria-valuetext={dates.format(start)} onChange={e => move(Number(e.target.value))}
+          onPointerDown={e => drag(e, true)} onPointerMove={e => drag(e, false)}
+          onLostPointerCapture={() => { grip.current = null; }} />
+      </div>
+      <div className="block-ticks" aria-hidden="true">{[0, 6, 12, 18, 24].map(hour =>
+        <span key={hour} style={{ left: pct(hour * 60) }}>{hour ? '+' + hour + 'h' : 'Now'}</span>)}</div>
+    </div>
+    <div className="block-controls">
+      <button type="button" onClick={() => move(0)} disabled={offset === 0}>Start now</button>
+      <label>Duration<input type="range" min={15} max={480} step={15} value={length}
+        aria-valuetext={lengthText(length)} onChange={e => resize(Number(e.target.value))} /></label>
+      <div className="block-presets" aria-label="Block duration" role="group">
+        {[60, 120, 240, 480].map(value => <button type="button" key={value} aria-pressed={length === value}
+          onClick={() => resize(value)}>{lengthText(value)}</button>)}
+      </div>
+    </div>
+  </div>;
 }
 
 export function Planner({ state, report, quota, now }: Props) {
@@ -54,42 +140,13 @@ export function Planner({ state, report, quota, now }: Props) {
   const watching = windows.some(w => w.watched);
   const selected = eligible.filter(w => chosen === null || chosen.includes(keyOf(w)));
   const start = now + offset * minute, end = start + state.minutes * minute;
-  const inside = (row: WindowReport) => row.current?.reset != null && row.current.reset >= start && row.current.reset < end;
-  const horizon = 24 * 60;
-  const width = 1000;
-  const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const x = (minutes: number) => minutes * width / horizon;
-  const presets = [60, 120, 240, 480];
+  const inside = (row: WindowReport) => row.available && row.current?.reset != null && row.current.reset > now && row.current.reset >= start && row.current.reset < end;
   return <div className="capacity-planner">
-    <div className="work-row">
-      <h2>Work block planner</h2>
-      <output aria-live="polite">{clock(start)} – {clock(end)} · {state.minutes} min</output>
-    </div>
-    <div className="reset-ruler">
-      <svg aria-hidden="true" viewBox="0 0 1000 70" preserveAspectRatio="none">
-        <rect x={x(offset)} y="2" width={x(state.minutes)} height="64" fill="var(--text-strong)" opacity=".13" />
-        {Array.from({ length: 97 }, (_, i) => <path key={i} d={'M' + (width * i / 96) + ' 62v-' + (i % 4 ? 6 : 18)} stroke="var(--control-border)" />)}
-        {windows.map(w => w.current?.reset && <path key={keyOf(w)} d={'M' + x((w.current.reset - now) / minute) + ' 4v58'}
-          stroke={inside(w) ? 'var(--warning-chart)' : 'var(--text-strong)'} strokeWidth="3" />)}
-      </svg>
-      <input type="range" aria-label="Block start" min={0} max={horizon - state.minutes} step={5} value={offset}
-        aria-valuetext={stamp(start)} onChange={e => move(Number(e.target.value))} />
-    </div>
-    <div className="work-row ruler-legend"><span>Now</span><span>+6h</span><span>+12h</span><span>+18h</span><span>+24h</span></div>
-    <div className="work-row block-controls">
-      <div className="work-presets" role="group" aria-label="Block duration presets">
-        {presets.map(mins => <button key={mins} type="button" aria-pressed={state.minutes === mins}
-          onClick={() => { state.duration(mins); move(Math.min(offset, horizon - mins)); }}>{mins / 60}h</button>)}
-      </div>
-      <label className="block-length">Length<input type="range" aria-label="Duration" min={15} max={480} step={15} value={state.minutes}
-        aria-valuetext={state.minutes + ' minutes'} onChange={e => {
-          const length = Number(e.target.value); state.duration(length); move(Math.min(offset, horizon - length));
-        }} /></label>
-    </div>
+    <Block now={now} windows={windows} offset={offset} move={move} length={state.minutes} duration={state.duration} />
     <div className="work-grid">{windows.map(row => <Rule key={keyOf(row) + ':' + row.reserve + ':' + row.alerts}
       row={row} report={report} state={state} quota={quota} inside={inside(row)} />)}</div>
     {!windows.length && <p role="status">No measured limits</p>}
-    <div className="work-row">
+    <div className="work-row watch-controls">
       <h3>Alert when recovered</h3>
       {windows.filter(w => watching ? w.watched : eligible.includes(w)).map(w =>
         <label key={keyOf(w)}><input type="checkbox" checked={watching || selected.includes(w)} disabled={watching}
@@ -100,5 +157,6 @@ export function Planner({ state, report, quota, now }: Props) {
           else if (report.runId) void state.change(report.profileId, { kind: 'watch', runId: report.runId, windows: selected.map(w => w.window) });
         }}>{watching ? 'Cancel watch' : 'Notify once'}</button>
     </div>
+    <label><input type="checkbox" checked={report.ghost} disabled={state.pending} onChange={e => void state.change(report.profileId, { kind: 'ghost', enabled: e.target.checked })} /> Ghost Mode</label>
   </div>;
 }

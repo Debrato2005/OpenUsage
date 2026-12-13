@@ -16,7 +16,7 @@ export function GhostBar({ profiles, work, openDetail }: {
   return <div className="ghost-bar" data-ghost-bar>
     <div className="ghost-bar-group">
       <button type="button" className="ghost-toggle" disabled={!primary || work.pending} aria-pressed={ghostOn}
-        onClick={() => primary && void Promise.all(reports.map(r => work.change(r.profileId, { kind: 'ghost', enabled: !ghostOn })))}>
+        onClick={() => primary && void work.change(reports.map(r => r.profileId), { kind: 'ghost', enabled: !ghostOn })}>
         Ghost Mode: {ghostOn ? 'On' : 'Off'}
       </button>
       <ul className="ghost-key" aria-label="Ghost Mode key">

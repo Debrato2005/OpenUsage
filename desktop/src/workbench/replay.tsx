@@ -1,8 +1,9 @@
+import { useDateFormat } from '../time-display';
 import { useEffect, useMemo, useState } from 'react';
 import type { Report, Sample } from './contract';
 import type { LocalUsageView, SavedProfileQuota } from '../contracts';
 import { useOpenDetail } from '../detail-panel';
-import { nameOf, signed, stamp, day, minute, na, type Capacity } from './use-capacity';
+import { nameOf, signed, day, minute, na, type Capacity } from './use-capacity';
 import { keyOf, labelOf } from './planner';
 import { Evidence } from './comparison';
 import { localLogToolNames } from '../local-tools';
@@ -22,7 +23,7 @@ function describe({ sample, gap, previous }: Frame) {
   if (gap) return 'Evidence gap';
   if (!previous) return 'Observation';
   const change = sample.remaining - previous.remaining;
-  return change === 0 ? 'Unchanged' : signed(change) + ' points left';
+  return change === 0 ? 'Unchanged' : signed(change) + (Math.abs(change) === 1 ? ' point left' : ' points left');
 }
 
 function LocalDays({ usage, start, end, inspect }: {
@@ -40,25 +41,29 @@ function LocalDays({ usage, start, end, inspect }: {
     </button>) : <p>No complete recorded days</p>}</div>;
 }
 
-type Props = { state: Capacity; report: Report; quota: SavedProfileQuota | null; now: number;
+type Props = { state: Capacity; report: Report | undefined; quota: SavedProfileQuota | null; now: number;
   usage: LocalUsageView | null; inspect: (date: string) => void };
 export function Replay({ state, report, quota, now, usage, inspect }: Props) {
-  const { blocks, profileId } = report;
+  const stamp = useDateFormat().format;
   const open = useOpenDetail();
-  const active = blocks.find(b => !b.end);
-  const live = useMemo(() => frames(report), [report]);
-  const [paused, pause] = useState<{ items: Frame[]; at: number } | null>(null);
+  // Only a deliberately paused/playback revision can outlive a report refresh.
+  // The parent remounts this component on account, binding or scope changes.
+  const live = useMemo(() => report ? { items: frames(report), quota, partial: report.truncated } : null, [report, quota]);
+  const [paused, pause] = useState<(NonNullable<typeof live> & { at: number }) | null>(null);
   const [playing, play] = useState(false);
-  const items = paused?.items ?? live;
+  const source = paused ?? live;
+  const items = source?.items ?? [];
   const index = paused?.at ?? items.length - 1;
   const frame = items[index];
-  const seek = (at: number) => { play(false); pause({ items, at }); };
+  const seek = (at: number) => { play(false); if (source) pause({ ...source, at }); };
   useEffect(() => {
     if (!playing) return;
-    if (!frame || index === items.length - 1) { play(false); return; }
-    const id = window.setTimeout(() => pause({ items, at: index + 1 }), 850);
+    if (!source || !frame || index === items.length - 1) { play(false); return; }
+    const id = window.setTimeout(() => pause({ ...source, at: index + 1 }), 850);
     return () => clearTimeout(id);
-  }, [playing, frame, index, items]);
+  }, [playing, source, frame, index, items]);
+  if (!source) return <p role="status">Loading observations…</p>;
+  const active = report?.blocks.find(b => !b.end);
   const liveNow = () => { play(false); pause(null); };
   const range = (from: number, to: number) => { liveNow(); state.select({ from, to }); };
   const dates = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -73,16 +78,16 @@ export function Replay({ state, report, quota, now, usage, inspect }: Props) {
         range(from, start.getTime());
       }} />
       <button type="button" onClick={() => range(now - 7 * day, now + 1)}>7 days</button>
-      {report.visitedAt && <button type="button" onClick={() => range(report.visitedAt!, now + 1)}>Since visit</button>}
+      {report?.visitedAt && <button type="button" onClick={() => range(report.visitedAt!, now + 1)}>Since visit</button>}
       <button type="button" onClick={() => { state.select(null); liveNow(); }}>Now</button>
     </div>
     {frame ? <>
-      <button type="button" className="frame" disabled={!quota} onClick={() => {
+      <button type="button" className="frame" disabled={!source.quota} onClick={() => {
         play(false);
-        if (quota) open({ title: frame.name, label: 'Replay observation', content: <Evidence quota={quota} sample={frame.sample} /> });
+        if (source.quota) open({ title: frame.name, label: 'Replay observation', content: <Evidence quota={source.quota} sample={frame.sample} /> });
       }}>
         <strong>{frame.sample.remaining}%</strong><span><b>{frame.name}</b>{describe(frame)}<time>{stamp(frame.sample.at)}</time></span>
-        {quota && <small className="frame-action">Inspect reading</small>}
+        {source.quota && <small className="frame-action">Inspect reading</small>}
       </button>
       <div className="frame-strip" aria-hidden="true">
         <svg viewBox="0 0 1000 102" preserveAspectRatio="none">
@@ -94,7 +99,7 @@ export function Replay({ state, report, quota, now, usage, inspect }: Props) {
       </div>
       <div className="work-row">
         <button type="button" onClick={() => {
-          if (index === items.length - 1) pause({ items, at: 0 });
+          if (index === items.length - 1) pause({ ...source, at: 0 });
           play(!playing);
         }}>{playing ? 'Pause' : 'Play'}</button>
         <input type="range" aria-label="Replay observation" value={index} min={0} max={items.length - 1}
@@ -102,27 +107,29 @@ export function Replay({ state, report, quota, now, usage, inspect }: Props) {
           onChange={e => seek(Number(e.target.value))} />
         <output>{index + 1} / {items.length}</output>
       </div>
-      {report.truncated && <p role="status">Partial history</p>}
+      {source.partial && <p role="status">Partial history</p>}
       <details><summary>Observed changes</summary>
         <div className="work-list">{items.map((f, i) => <button key={i} type="button" onClick={() => seek(i)}>
           <time>{stamp(f.sample.at)}</time><span>{f.name}</span><b>{describe(f)}</b></button>)}</div>
       </details>
     </> : <p role="status">No observations</p>}
+    {report && <>
     <div className="work-row">
       <h3>Work blocks</h3>
       <button type="button" disabled={state.pending || !report.bindingId} onClick={() => {
-        if (active) void state.change(profileId, { kind: 'end', id: active.id });
-        else if (report.bindingId) void state.change(profileId, { kind: 'start', bindingId: report.bindingId });
+        if (active) void state.change(report.profileId, { kind: 'end', id: active.id });
+        else if (report.bindingId) void state.change(report.profileId, { kind: 'start', bindingId: report.bindingId });
       }}>{active ? 'End block' : 'Start block'}</button>
     </div>
-    {blocks.map(b => <div className="work-row" key={b.id}>
+    {report.blocks.map(b => <div className="work-row" key={b.id}>
       <button type="button" onClick={() => range(b.start, b.end ?? now + 1)}>{stamp(b.start)} – {b.end ? stamp(b.end) : 'Now'}</button>
-      <button type="button" onClick={() => void state.change(profileId, { kind: 'delete', id: b.id })}>Remove bookmark</button>
+      <button type="button" onClick={() => void state.change(report.profileId, { kind: 'delete', id: b.id })}>Remove bookmark</button>
     </div>)}
     {state.block && <div className="work-grid">{report.windows.map(w => <div key={keyOf(w)}>
       <h3>{nameOf(w.window.minutes)} used</h3>
       {w.movement ? <><b>{signed(w.movement.points)} points</b><small>{stamp(w.movement.start)} – {stamp(w.movement.end)}</small></> : na}
     </div>)}</div>}
+    </>}
     <details><summary>Local usage · {usage?.timeZone}</summary>
       <LocalDays usage={usage} start={state.range.from} end={state.range.to} inspect={inspect} />
     </details>
