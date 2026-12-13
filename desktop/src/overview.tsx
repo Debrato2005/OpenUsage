@@ -16,7 +16,7 @@ import { TokenTypes } from './report/token-types';
 import { Rhythm } from './report/rhythm';
 import { YearHeatmap } from './report/year-heatmap';
 import { Monthly } from './report/monthly';
-import { gatedTool } from './report/flow-map';
+import { accountKey, gatedTool, windowKey, windowsOf } from './report/flow-map';
 import { Ledger } from './ledger/ledger';
 import { ModelRiver } from './report/model-river';
 import { Sunburst, sessionKey } from './report/session-field';
@@ -26,6 +26,7 @@ import { DayClock } from './report/day-clock';
 import { QuotaLines, ResetTrack } from './report/limit-charts';
 import { EntityDock, Find, type World } from './entity';
 import { useAccountSlot } from './account-slots';
+import { CapacityPlanner } from './accounts/planner';
 import { useAccountReadings } from './accounts/readings';
 import { HighlightProvider, Segmented, Tall, TooltipProvider, useHighlight, usePin, useTooltip } from './viz';
 import { SceneBar, useWheel } from './stage/bar';
@@ -52,7 +53,7 @@ const sceneNames: Record<View, string> = { total: 'Total', parts: 'Parts', days:
 const sceneOptions: Record<View, readonly (readonly [string, string])[]> = {
   total: [['squares', 'Squares']], parts: [['model', 'Model'], ['tool', 'Tool'], ['project', 'Project'], ['type', 'Type'], ['weekday', 'Weekday'], ['waffle', 'Waffle'], ['sunburst', 'Sunburst']], days: [['squares', 'Squares'], ['bars', 'Bars'], ['models', 'Models']],
   sessions: [['timeline', 'Timeline'], ['tokens', 'Tokens'], ['duration', 'Duration']], map: [['model', 'Model'], ['project', 'Project'], ['tool', 'Tool']], table: [['rows', 'Rows']], clock: [['squares', 'Squares']], week: [['squares', 'Squares'], ['average', 'Average']],
-  year: [['squares', 'Squares'], ['months', 'Months']], left: [['squares', 'Squares'], ['time', 'Over time'], ['compare', 'Compare']]
+  year: [['squares', 'Squares'], ['months', 'Months']], left: [['squares', 'Squares'], ['time', 'Over time'], ['compare', 'Compare'], ['planner', 'Planner']]
 };
 // A change of the accounts mounts the Overview again. The chosen view stays.
 const place: { choice: View | null; picked: Partial<Record<View, string>>; column: MapColumn; measure: 'tokens' | 'value' } = { choice: null, picked: {}, column: 'weekday', measure: 'tokens' };
@@ -129,6 +130,7 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
 
   // The views that have data. The first one opens, and a chosen one stays.
   const [choice, setChoice] = useState(place.choice);
+  const [windowStart, setWindowStart] = useState(0);
   const [picked, setPicked] = useState(place.picked);
   const [wish, setColumn] = useState(place.column);
   const [measure, setMeasure] = useState(place.measure);
@@ -178,7 +180,15 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
     const mates = all.filter(s => s.tool === own.tool && s.project === own.project), k = mates.indexOf(own);
     return { ...rest, view: { ...usedView, sessions: mates.slice(Math.max(0, k - 24), k + 25) } };
   }, [usedView, facts, pin, profileKey, loadedQuotas]);
-  const gate = gatedTool(usedView) ?? accountTool;
+  // Match the dock and search keys even when the current local filter
+  // excludes the tool for which these saved windows were observed.
+  const gate = gatedTool(usedView);
+  useEffect(() => {
+    if (!pin?.startsWith('window:')) return;
+    const keys = activeProfiles.flatMap(profile => windowsOf(loadedQuotas[profile.id]).map(({ limit, window }) => windowKey(gate, profile.id, limit, window.label)));
+    const index = keys.indexOf(pin);
+    if (index >= 0) setWindowStart(index);
+  }, [pin, gate, profileKey, loadedQuotas]);
   const acts = useRef({ toggle, openDetail, dates }); acts.current = { toggle, openDetail, dates };
   const select = (since: string, until: string) => setCustom({ since, until });
   const from = custom?.since ?? localView?.startDate;
@@ -188,8 +198,13 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   const stageView = showReport ? priced?.view ?? shownView : empty;
   const scope = useMemo<Omit<Scope, 'w' | 'h'> | null>(() => stageView && ({
     view: stageView, year: pricedYear?.view ?? yearView, facts: pricedYear?.facts ?? priced?.facts ?? (scene === 'year' ? yearFacts : facts), missing: (priced ?? pricedYear)?.missing ?? false, gaps: (priced ?? pricedYear)?.gaps ?? new Set<string>(), pin, tool, by: (scene === 'parts' && drawn.includes(option) ? option : 'model') as By, side: 'model', row: (scene === 'map' ? option : 'model') as MapRow, column, measure: option === 'duration' && scene === 'sessions' ? 'duration' : value ? 'value' : 'tokens',
+    windowPage: { start: windowStart, pending, failed: new Set(activeProfiles.filter(profile => readings[profile.id]?.quotaFailed).map(profile => profile.id)), show: start => {
+      if (pin?.startsWith('window:')) setPin(null);
+      setFocus(null);
+      setWindowStart(start);
+    } },
     today: yearView?.endDate ?? null, ink, profiles: activeProfiles, quotas: loadedQuotas, gate, now: minute, when: time => acts.current.dates.format(time), toggle: key => acts.current.toggle(key), select, open: detail => acts.current.openDetail(detail),
-  }), [stageView, yearView, facts, yearFacts, priced, pricedYear, value, pin, tool, scene, option, column, ink, profileKey, loadedQuotas, gate, minute]);
+  }), [stageView, yearView, facts, yearFacts, priced, pricedYear, value, pin, tool, scene, option, column, ink, profileKey, loadedQuotas, gate, minute, windowStart, pending, readings]);
   const step = (by: number) => { const next = scenes[scenes.indexOf(scene ?? scenes[0]!) + by]; if (next) goTo(next); };
   const [stageNode, setStageNode] = useState<HTMLElement | null>(null);
   useWheel(stageNode, step);
@@ -206,7 +221,31 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
     <Button disabled={busy} onClick={accountAction} data-overview-add-account data-connection-suggestion={suggestion?.connection}>{suggestion ? <ArrowIcon /> : <PlusIcon />}{connectionLabel ?? 'Add OpenAI account'}</Button>
   </section>;
   const panel = (): ReactNode => {
-    if (scene === 'left') return option === 'compare' ? <div className="stage-stack"><div className="left-donuts">{activeProfiles.map(profile => { const limit = loadedQuotas[profile.id]?.limits[0]; return <AccountDonut key={profile.id} label={profile.label} window={limit?.primary ?? limit?.secondary ?? null} />; })}</div><QuotaCompare profiles={activeProfiles} revision={revision} /></div> : <div className="explore-pair"><ResetTrack profiles={activeProfiles} quotas={loadedQuotas} tool={accountTool} /><QuotaLines profiles={activeProfiles} revision={revision} active={active} tool={accountTool} /></div>;
+    if (scene === 'left' && option === 'planner') {
+      const selected = pin?.startsWith('window:') || pin?.startsWith('account:') ? pin.split(':')[2] : null;
+      return <CapacityPlanner visible={active} onAccountChange={id => {
+        setFocus(null);
+        if (selected) setPin(accountKey(gate, id));
+      }} profiles={activeProfiles} quotas={loadedQuotas} initialProfileId={selected} />;
+    }
+    if (scene === 'left' && option === 'compare') {
+      const summaries = <div className="left-donuts">{activeProfiles.map(profile => {
+        const quota = loadedQuotas[profile.id];
+        const windows = windowsOf(quota);
+        const least = windows.reduce<typeof windows[number] | null>((lowest, item) => !lowest || item.window.derivedRemainingPercent < lowest.window.derivedRemainingPercent ? item : lowest, null);
+        const note = profile.connectionState !== 'connected' ? 'Not connected' : quota?.freshness === 'stale' ? 'Stale' : quota?.freshness === 'unknown' ? 'Age unknown' : null;
+        const label = note ? `${profile.label} · ${note}` : profile.label;
+        if (activeProfiles.length === 1 && windows.length > 1) return windows.map(({ limit, name, window }) =>
+          <AccountDonut key={`${limit}:${window.label}`} label={quota!.limits.length > 1 ? `${label} · ${name}` : label} window={window} />);
+        return <AccountDonut key={profile.id} label={label} window={least?.window ?? null} />;
+      })}</div>;
+      if (activeProfiles.length === 1) return summaries;
+      return <div className="stage-stack left-compare">
+        <QuotaCompare profiles={activeProfiles} readings={readings} />
+        <details><summary>Least remaining per account</summary>{summaries}</details>
+      </div>;
+    }
+    if (scene === 'left') return <div className="explore-pair"><ResetTrack profiles={activeProfiles} quotas={loadedQuotas} tool={accountTool} /><QuotaLines profiles={activeProfiles} revision={revision} active={active} tool={accountTool} /></div>;
     if (!usedView) return null;
     switch (`${scene}:${option}`) {
       case 'parts:waffle': return <TokenTypes view={usedView} />;
@@ -220,11 +259,11 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   };
   const showStats = activeProfiles.length > 0 || showReport;
   // A view change leaves these parts as they are, so only the stage renders again.
-  const side = useMemo(() => showReport && usedView && <Side view={usedView} profiles={activeProfiles} quotas={loadedQuotas} gate={gate} ink={ink} onScene={goTo}>{activeProfiles.length === 0 ? connect : undefined}</Side>, [showReport, usedView, profileKey, loadedQuotas, gate, ink, busy, connectionLabel]);
+  const side = useMemo(() => showReport && usedView && <Side view={usedView} profiles={activeProfiles} quotas={loadedQuotas} gate={gate} ink={ink} onScene={goTo} showingWindows={scene === 'left' && option === 'squares'}>{activeProfiles.length === 0 ? connect : undefined}</Side>, [showReport, usedView, profileKey, loadedQuotas, gate, ink, busy, connectionLabel, scene, option]);
   const strip = showReport && yearView?.dated && localView?.dated && <YearStrip year={yearView} tool={tool} from={custom?.since ?? localView.startDate} to={custom?.until ?? localView.endDate} onRange={select} onDrag={setDragging} onReset={() => setCustom(null)} />;
   const stats = useMemo(() => showStats && <div className="deck-stats"><StatStrip view={shownView} previous={deep ? null : previousView && scopeView(previousView, tool)} periodName={custom ? `${length} ${length === 1 ? 'day' : 'days'}` : periodName} profiles={activeProfiles} quotas={loadedQuotas} /></div>, [showStats, shownView, deep, previousView, tool, custom, length, periodName, profileKey, loadedQuotas]);
   return <section className="overview-dashboard deck" aria-label="Usage overview" data-overview data-overview-scene={scene ?? undefined} data-facts={facts.daysReady ? 'ready' : undefined} data-has-side={showReport || undefined} data-has-strip={showReport && !!yearView?.dated || undefined} aria-busy={pending}>
-    {slot && active && createPortal(<><Find world={world} sections={tabs} active={active} onSection={id => goTo(id as View)} onEntity={kind => kind === 'Account' ? onAccounts() : goTo(kind === 'Window' ? 'left' : kind === 'Session' ? 'sessions' : kind === 'Weekday' || kind === 'Token type' ? 'parts' : 'map', kind === 'Weekday' ? 'weekday' : kind === 'Token type' ? 'type' : kind === 'Project' ? 'project' : kind === 'Model' ? 'model' : undefined)} />{localView?.available && localView.tools.length > 0 && <ShareButton />}</>, slot)}
+    {slot && active && createPortal(<><Find world={world} sections={tabs} active={active} onSection={id => goTo(id as View)} onEntity={kind => kind === 'Account' ? onAccounts() : kind === 'Window' ? goTo('left', 'squares') : goTo(kind === 'Session' ? 'sessions' : kind === 'Weekday' || kind === 'Token type' ? 'parts' : 'map', kind === 'Weekday' ? 'weekday' : kind === 'Token type' ? 'type' : kind === 'Project' ? 'project' : kind === 'Model' ? 'model' : undefined)} />{localView?.available && localView.tools.length > 0 && <ShareButton />}</>, slot)}
     <SceneBar scenes={tabs} scene={scene} active={active} onScene={id => goTo(id as View)} onReset={reset}>
       {synthetic && <p className="overview-fixture-label">Synthetic test data</p>}
       {custom && <button type="button" className="deck-chip" data-range-chip aria-label={`Remove ${rangeName}`} onClick={() => setCustom(null)}><span>{rangeName}</span><span aria-hidden="true">×</span></button>}

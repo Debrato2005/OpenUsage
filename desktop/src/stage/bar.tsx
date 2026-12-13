@@ -12,9 +12,14 @@ export function SceneBar({ scenes, scene, active, onScene, onReset, children }: 
   useLayoutEffect(() => {
     const node = list.current, mark = line.current;
     if (!node || !mark) return;
-    const place = () => { const on = node.querySelector<HTMLElement>('[aria-pressed="true"]'); mark.style.width = `${on?.offsetWidth ?? 0}px`; mark.style.transform = `translateX(${on?.offsetLeft ?? 0}px)`; if (on && node.scrollWidth > node.clientWidth) node.scrollTo({ left: on.offsetLeft - node.clientWidth / 3, behavior: 'smooth' }); };
+    const on = node.querySelector<HTMLElement>('[aria-pressed="true"]');
+    const place = () => {
+      mark.style.width = `${on?.offsetWidth ?? 0}px`;
+      mark.style.transform = `translate(${on?.offsetLeft ?? 0}px, ${on ? on.offsetTop + on.offsetHeight : 0}px)`;
+    };
     place();
     const observer = new ResizeObserver(place); observer.observe(node);
+    if (on) observer.observe(on);
     return () => observer.disconnect();
   }, [scene, ids]);
   const latest = useRef({ scenes, scene, onScene, onReset }); latest.current = { scenes, scene, onScene, onReset };

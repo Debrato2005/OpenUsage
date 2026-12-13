@@ -73,6 +73,7 @@ export function Stage({ id, scope, hidden, drag, option, options, onOption, chil
     <span ref={probe} hidden aria-hidden="true" />
     <canvas ref={canvas} role="img" aria-label={layout && !hidden ? layout.summary || 'Not available' : undefined} aria-hidden={layout && !hidden ? undefined : true} />
     {layout && !hidden && <>
+      {layout.tools}
       <div className="stage-labels" key={id}>{layout.labels.map(label)}</div>
       <p className="stage-caption">{layout.square && <i aria-hidden="true" />}<span>{layout.caption}</span></p>
       {layout.rows.length > 0 && <div className="sr-only"><table><caption>{layout.summary}</caption><thead><tr>{layout.head.map(n => <th key={n} scope="col">{n}</th>)}</tr></thead><tbody>{layout.rows.map(([n, v], i) => <tr key={i}><th scope="row">{n}</th><td>{v}</td></tr>)}</tbody></table></div>}

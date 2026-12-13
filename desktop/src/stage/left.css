@@ -1,0 +1,81 @@
+/* The grid has its own header lane. The layout function reserves the
+   same space so the view switcher never covers a number. */
+.stage[data-stage='left'] { container: quota-grid / inline-size; }
+.left-tools {
+  position: absolute;
+  display: flex;
+  gap: .5rem;
+  align-items: center;
+  inset: .75rem auto auto 1.5rem;
+  color: var(--muted);
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+  min-height: 1.875rem;
+}
+.left-tools strong { font-weight: 500; color: var(--text); }
+.left-tools button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 1.875rem;
+  min-width: 1.875rem;
+  gap: .5rem;
+  border-radius: 0;
+  border: 1px solid transparent;
+  padding-inline: .375rem;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.left-tools button[aria-label] { border-color: var(--control-border); font-size: 1rem; }
+.left-tools button:disabled { color: var(--muted); opacity: .45; cursor: default; }
+.left-tools button:enabled:hover { background: var(--hover); color: var(--text-strong); }
+.left-tools button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.left-tools button[aria-haspopup] { text-decoration: underline; text-underline-offset: 3px; }
+.stage[data-stage='left'] [data-stage-label^='v:'] { line-height: 36px; }
+.stage[data-stage='left'] [data-stage-label^='v:'] b { font-family: var(--font-display); font-size: 32px; letter-spacing: -.04em; line-height: 1; }
+.stage[data-stage='left'] [data-stage-label^='v:']:hover b { text-decoration: none; }
+.stage[data-stage='left'] [data-stage-label^='v:']:hover span { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.stage[data-stage='left'] [data-stage-label^='r:'] { color: var(--muted); font-size: .75rem; }
+.stage[data-stage='left'] [data-stage-label^='t:'] { padding-inline: .25rem; background: var(--bg); }
+.stage[data-stage='left'] .stage-caption { left: 1.5rem; right: 1.25rem; max-width: none; }
+.stage[data-stage='left'] .stage-caption > span { width: 100%; }
+.left-key, .left-legend, .left-legend b { display: flex; align-items: center; gap: .375rem; }
+.left-key { width: 100%; justify-content: space-between; }
+.left-legend { gap: 1rem; }
+.left-legend b::before { content: ''; width: .625rem; height: .625rem; background: var(--text-strong); }
+.left-legend b + b::before { background: none; border: 1px solid var(--muted); }
+@container quota-grid (width < 660px) {
+  .left-hint { display: none; }
+  .left-tools { top: 3.125rem; left: .875rem; }
+  .stage[data-stage='left'] .stage-caption { left: .875rem; right: .625rem; }
+  .left-legend { gap: .625rem; }
+}
+@container (max-width: 36rem) {
+  [data-overview-scene='left'] .stage-options { inset-inline: .625rem; }
+  [data-overview-scene='left'] .stage-options .viz-segmented .coss-button { padding-inline: .5rem; }
+}
+@container quota-grid (max-width: 389px) {
+  .left-key { font-size: .75rem; }
+  .left-legend { gap: .5rem; }
+}
+@media (min-width: 560px) and (max-width: 999px) and (min-height: 700px) {
+  /* The full-width rankings below the plot are unrelated to account quota. */
+  .deck[data-overview-scene='left'] .side { display: none; }
+}
+@media (max-width: 559px), (max-height: 699px) {
+  .deck[data-overview-scene='left'] .deck-stage:has([data-stage='left']) { min-height: 35rem; }
+}
+.stage[data-stage='left'] [data-stage-label^='n:'] { display: flex; gap: .25rem; }
+.stage[data-stage='left'] [data-stage-label^='n:'] > * { overflow: hidden; text-overflow: ellipsis; }
+.stage[data-stage='left'] [data-stage-label^='n:'] > b { flex-shrink: 2; }
+.stage[data-stage='left'] [data-stage-label^='v:'] > span { margin-left: .25rem; font-size: .75rem; }
+@media (min-width: 560px) and (max-width: 999px) and (min-height: 700px) {
+  /* At tablet sizes let the exact details and filters keep their height
+     rather than squeezing the picture into a strip. */
+  main > [data-workspace-view] > .deck.overview-dashboard[data-overview-scene='left'] {
+    grid-template-rows: auto minmax(20rem, 1fr) auto auto auto auto;
+    overflow-y: auto;
+  }
+}

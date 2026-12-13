@@ -113,3 +113,34 @@ button.stage-label:is(:hover, [aria-pressed='true']) b { text-decoration: underl
 }
 @media (max-width: 559px) { .deck-tools .viz-segmented { flex-wrap: wrap; } .side { grid-template-columns: minmax(0, 1fr); } .side-list + .side-list { border-left: 0; border-top: 1px solid var(--line); } .stage-options { left: 1rem; right: 1rem; overflow-x: auto; scrollbar-width: none; } .stage-options .viz-segmented { flex-wrap: nowrap; } }
 @media (prefers-reduced-motion: reduce) { .deck, .deck *, .deck *::before { transition: none !important; animation: none !important; } }
+
+
+/* Leave enough room for every view. Tool count and the date selection
+   can change independently of the viewport, so wrap at intrinsic width. */
+.overview-dashboard .deck-bar { flex-wrap: wrap; justify-content: space-between; row-gap: 0; }
+.overview-dashboard .deck-scenes { flex-wrap: wrap; overflow: visible; max-width: 100%; }
+.overview-dashboard .deck-scenes > i { bottom: auto; top: -2px; }
+.overview-dashboard .deck-tools { margin-left: 0; max-width: 100%; padding-block: .375rem; }
+.overview-dashboard .deck-tools .viz-segmented { max-width: 100%; flex-wrap: wrap; }
+@container (max-width: 1290px) {
+  .overview-dashboard .deck-bar { gap: 0; padding: 0; }
+  .overview-dashboard .deck-scenes { flex: 1 1 100%; padding: 0 .625rem; border-bottom: 1px solid var(--line); }
+  .overview-dashboard .deck-scenes button { min-height: 2.75rem; padding: 0 .75rem; }
+  .overview-dashboard .deck-tools { flex: 1 1 100%; padding-inline: 1.25rem; }
+}
+@container (max-width: 42rem) {
+  .overview-dashboard .deck-scenes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 0 .25rem; }
+  .overview-dashboard .deck-scenes button { min-height: 2rem; padding-inline: .125rem; font-size: .8125rem; }
+  .overview-dashboard .deck-tools { gap: .375rem; padding-inline: .625rem; }
+}
+
+/* Keep the quota list reachable when filters wrap, especially at 720p. */
+@media (min-width: 1000px) and (min-height: 700px) and (max-height: 855px) {
+  .overview-dashboard .side-list { padding-block: .5rem; }
+  .overview-dashboard .side-rows { --row: 1.625rem; }
+}
+@media (min-width: 1000px) and (min-height: 700px) and (max-height: 769px) {
+  .overview-dashboard .side-list { padding-block: .375rem; }
+  .overview-dashboard .side-rows { --row: 1.5rem; }
+  .overview-dashboard .side-gauge { padding-block: .125rem; min-height: 2.375rem; }
+}

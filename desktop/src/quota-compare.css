@@ -20,3 +20,22 @@
 .quota-compare-reading[data-attention='low'] [data-slot='meter-indicator'] { background: var(--error); }
 .quota-compare-reading[data-attention='warn'] strong { color: var(--warning); }
 .quota-compare-reading[data-attention='warn'] [data-slot='meter-indicator'] { background: var(--warning-chart); }
+
+/* Keep the complete matrix and reset statuses in the first viewport.
+   The individual rings remain available by explicitly opening them. */
+.stage-panel .left-compare .quota-compare { border-top: 0; padding-top: 0; }
+.left-compare .quota-compare h2 { margin: 0 0 .25rem; font-size: 1.125rem; }
+.left-compare .quota-compare td, .left-compare .quota-compare tbody th { padding-block: 1rem; }
+.left-compare .quota-compare-reading strong { font-family: var(--font-display); font-size: 1rem; }
+.left-compare .quota-compare-reading .quota-reset-countdown { margin-top: .25rem; }
+.left-compare .quota-compare-scroll { border-radius: 0; min-width: 0; }
+.left-compare .quota-compare-scroll th:first-child { position: sticky; left: 0; z-index: 1; background: var(--bg); }
+.left-compare .quota-compare-scroll thead th:first-child { background: var(--surface-2); }
+.left-compare details { border-top: 1px solid var(--line); }
+.left-compare summary { padding-block: .875rem; font-size: .875rem; color: var(--text); cursor: pointer; }
+.left-compare summary:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+@container (max-width: 32rem) {
+  .left-compare .quota-compare td, .left-compare .quota-compare th { padding-inline: .5rem; }
+  .left-compare .quota-compare tbody th { min-width: 6rem; }
+  .left-compare .quota-compare-reading { grid-template-columns: 1fr; min-width: 7.5rem; }
+}
