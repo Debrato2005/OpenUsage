@@ -906,6 +906,12 @@ export function ProfileManager({
   const selectAccount = (profileId: string) => {
     reportSelection.current?.(profileId);
     setNarrowInspectorOpen(true);
+    if (narrowLayout) requestAnimationFrame(() => {
+      // The row becomes inert on narrow screens. Move keyboard focus with the selection.
+      section.current?.querySelector<HTMLButtonElement>(
+        `[data-profile-id="${CSS.escape(profileId)}"]:not([hidden]) [data-inspector-close]`,
+      )?.focus();
+    });
   };
 
   const viewUsage = (profileId: string) => {

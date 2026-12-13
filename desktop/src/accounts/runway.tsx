@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import type { ProfileRecord, QuotaHistoryEntry, SavedProfileQuota, SavedQuotaWindow } from '../contracts';
 import { useOpenDetail } from '../detail-panel';
 import { useWidth } from '../local-usage';
@@ -258,6 +258,7 @@ export function LeftOverTimeChart({
   const [readingId, setReadingId] = useState<string | null>(null);
   const [frameRef, measured] = useWidth<HTMLDivElement>(340);
   const openDetail = useOpenDetail();
+  const keyId = useId();
   const dates = useDateFormat();
   const day = useDateFormat({ year: undefined, hour: undefined, minute: undefined, timeZoneName: undefined });
   const { points, primaryLabel, secondaryLabel } = useMemo(() => extractSeries(entries, quota), [entries, quota]);
@@ -294,6 +295,7 @@ export function LeftOverTimeChart({
   const inspectPoint = (index: number) => {
     const point = shown[index];
     if (!point) return;
+    setReadingId(point.entry.collectionRunId);
     openDetail({
       label: 'Saved reading',
       title: dates.format(new Date(point.timeMs)),
@@ -319,13 +321,13 @@ export function LeftOverTimeChart({
       : error && !entries ? <p className="accounts-muted">Not available</p>
       : !current || shown.length < 2 ? <p className="accounts-muted">{entries && entries.length > 0 ? 'Need two matching readings in this range.' : 'No saved quota history yet.'}</p>
       : <>
-      <div className="inspector-chart-key">
+      <div className="inspector-chart-key" id={keyId}>
         {primaryLabel && <span><i aria-hidden="true" />{primaryLabel} <b>{current.primary === null ? 'Not available' : `${current.primary}%`}</b></span>}
         {secondaryLabel && <span><i aria-hidden="true" className="secondary" />{secondaryLabel} <b>{current.secondary === null ? 'Not available' : `${current.secondary}%`}</b></span>}
       </div>
       <div ref={frameRef} className="inspector-chart-frame"
         onMouseMove={event => setReadingId(shown[nearestIndex(event.clientX, event.currentTarget.getBoundingClientRect())]!.entry.collectionRunId)}
-        onMouseLeave={event => { if (!event.currentTarget.contains(document.activeElement)) setReadingId(null); }}
+        onMouseLeave={event => { if (!event.currentTarget.contains(document.activeElement) && !document.querySelector('[data-detail-panel][open]')) setReadingId(null); }}
       >
         <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${profile.label} quota left over time`}>
           {[0, 50, 100].map(v => <g key={v}>
@@ -351,6 +353,8 @@ export function LeftOverTimeChart({
           className="inspector-chart-hit"
           aria-label={`Inspect saved reading for ${profile.label} · ${dates.format(current.timeMs)}`}
           aria-keyshortcuts="ArrowLeft ArrowRight Home End"
+          aria-describedby={keyId}
+          aria-haspopup="dialog"
           onKeyDown={event => {
             let next = index;
             if (event.key === 'ArrowLeft') next = Math.max(0, index - 1);
@@ -361,7 +365,6 @@ export function LeftOverTimeChart({
             event.preventDefault();
             setReadingId(shown[next]!.entry.collectionRunId);
           }}
-          onBlur={() => setReadingId(null)}
           onClick={event => inspectPoint(event.detail ? nearestIndex(event.clientX, event.currentTarget.getBoundingClientRect()) : index)}
         />
       </div>

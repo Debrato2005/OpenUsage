@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Button } from '../components/ui/button';
 import { Collapsible, CollapsiblePanel } from '../components/ui/collapsible';
 import { Field, FieldLabel } from '../components/ui/field';
@@ -334,13 +334,22 @@ export function AccountPlanner({ profile, quota, nowSec }: {
   nowSec: number;
 }) {
   const [open, setOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
   const { limit, lowest } = quotaLimitWindows(quota);
   if (!limit || !lowest) return null;
   const reset = resetLabel(lowest, nowSec);
   const upcoming = lowest.resetsAtUnix !== null && lowest.resetsAtUnix > nowSec
     && lowest.resetState !== 'unconfirmed' && lowest.resetState !== 'due';
   const freshness = quotaFreshness(quota, nowSec * 1000);
-  return <section className="account-planner" data-tint={CODEX_TINT} aria-label="Limiting window">
+  return <section className="account-planner" data-tint={CODEX_TINT} aria-label="Limiting window"
+    onKeyDown={event => {
+      if (event.key !== 'Escape' || !open) return;
+      event.stopPropagation();
+      event.preventDefault();
+      setOpen(false);
+      toggle.current?.focus();
+    }}
+  >
     <div className="account-planner-head">
       <div>
         <strong data-level={remainingLevel(lowest.derivedRemainingPercent)}>
@@ -350,7 +359,7 @@ export function AccountPlanner({ profile, quota, nowSec }: {
         <span>{freshness !== 'fresh' && FRESHNESS_LABELS[freshness] + ' · '}
           {upcoming ? 'Expected reset in ' + reset : reset === 'Unknown' ? 'Reset time unknown' : reset}</span>
       </div>
-      <button type="button" data-account-planner-toggle aria-expanded={open}
+      <button ref={toggle} type="button" data-account-planner-toggle aria-expanded={open}
         onClick={() => setOpen(value => !value)}>{open ? 'Close planner' : 'Plan a block'} <span aria-hidden="true">{open ? '−' : '+'}</span>
       </button>
     </div>

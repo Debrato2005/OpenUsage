@@ -331,6 +331,31 @@ test('Keyboard history inspection keeps prior bindings and other window duration
   await expect(detail).not.toContainText('89%');
   await page.keyboard.press('Escape');
   await expect(hit).toBeFocused();
+  await expect(chart.locator('.inspector-chart-key')).toContainText('79%');
   await hit.press('End');
   await expect(chart.locator('.inspector-chart-key')).toContainText('8%');
+});
+
+test('Narrow keyboard drill-down returns from planner to inspector and then to the same row', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openAccounts(page);
+  const row = page.locator(`[data-account-row="${ids[1]}"]`);
+  await row.press('Enter');
+  const back = page.getByRole('button', { name: 'Back to accounts' });
+  await expect(back).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(row).toBeFocused();
+  await row.press('Enter');
+  await expect(back).toBeFocused();
+  const toggle = page.locator('[data-account-planner-toggle]:visible');
+  await toggle.press('Enter');
+  await page.getByRole('button', { name: '15 minutes later' }).click();
+  const slider = page.getByRole('slider', { name: 'Work block start' });
+  await expect(slider).toHaveValue('15');
+  await slider.press('Escape');
+  await expect(toggle).toBeFocused();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.press('Escape');
+  await expect(row).toBeFocused();
 });
