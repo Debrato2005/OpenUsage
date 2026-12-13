@@ -76,6 +76,9 @@ pub fn parse_agent_periods(
             return Err(shape("day metadata or order"));
         }
         let agent = &day.agents[0];
+        // ccusage can order the same model names differently at the two levels.
+        // Validate both lists independently so duplicates still fail.
+        let used = model_names(&agent.models_used, policy)?;
         if agent.agent != id
             || agent.input_tokens != day.input_tokens
             || agent.output_tokens != day.output_tokens
@@ -84,7 +87,7 @@ pub fn parse_agent_periods(
             || agent.total_tokens != day.total_tokens
             || agent.total_cost != day.total_cost
             || agent.model_breakdowns != day.model_breakdowns
-            || agent.models_used != day.models_used
+            || used != model_names(&day.models_used, policy)?
         {
             return Err(inconsistent("day and tool details disagree"));
         }
@@ -96,7 +99,6 @@ pub fn parse_agent_periods(
         )?;
         bounded(agent.total_tokens, stated)?;
         micros(agent.total_cost)?;
-        let used = model_names(&agent.models_used, policy)?;
         let mut seen = BTreeSet::new();
         let mut subtotal = Sum::default();
         let mut details = Vec::new();

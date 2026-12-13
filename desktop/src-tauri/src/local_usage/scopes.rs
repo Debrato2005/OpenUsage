@@ -178,9 +178,8 @@ fn load_selected_view(
     let since = day_start_utc(start, &tz).ok_or(CommandError::StorageUnavailable)?;
     let until = day_start_utc(next, &tz).ok_or(CommandError::StorageUnavailable)?;
     let mut read = workspace.local_usage_read(&start.to_string(), &end.to_string())?;
-    // A selected saved source can have no rows in a shorter receipt period.
-    if share_range.is_some()
-        && let Some(id) = selection.strip_prefix("legacy:")
+    // A selected saved source can have no rows in a shorter period.
+    if let Some(id) = selection.strip_prefix("legacy:")
         && !read.legacy.iter().any(|legacy| legacy.source.id == id)
         && let Some(source) = sources.iter().find(|source| source.id == id)
     {

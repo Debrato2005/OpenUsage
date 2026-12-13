@@ -30,10 +30,10 @@ const dayFact = (date: string, read: LocalUsageView): DayFact => ({
 const dayCache = new Map<string, DayFact>(), hourCache = new Map<string, HourFact[]>();
 const latest = new Map<string, DayFact>();
 /** The models of these days from reads that the stage already has. Null when a day is missing or its saved total changed. */
-export function modelsFrom(days: Map<string, bigint>) {
+export function modelsFrom(days: Map<string, bigint>, scope: string) {
   const out = new Map<string, { tool: LocalLogTool; model: string; tokens: bigint; value: bigint | null }>();
   for (const [date, total] of days) {
-    const fact = latest.get(date);
+    const fact = latest.get(`${scope}:${date}`);
     if (!fact || fact.tools.reduce((s, t) => s + t.tokens, 0n) !== total) return null;
     for (const m of fact.models) { const seen = out.get(m.key) ?? { tool: m.tool, model: named(m.key), tokens: 0n, value: 0n as bigint | null }; seen.tokens += m.tokens; seen.value = seen.value === null || m.value === null ? null : seen.value + m.value; out.set(m.key, seen); }
   }
@@ -48,12 +48,12 @@ export function useFacts(active: boolean, range: LocalUsageView | null, year: Lo
   const plan = useMemo(() => {
     if (!range?.available || !range.dated) return { days: [], weeks: [] };
     const own = sums(range), all = year?.available ? sums(year) : own, zone = range.timeZone;
-    const days = [...own.keys()].filter(d => d >= range.startDate && d <= range.endDate).sort().reverse().map(date => ({ date, key: `${date}:${zone}:${own.get(date)}` }));
+    const days = [...own.keys()].filter(d => d >= range.startDate && d <= range.endDate).sort().reverse().map(date => ({ date, key: `${range.scope}:${date}:${zone}:${own.get(date)}` }));
     // Weeks start on fixed days, so two ranges share the same reads.
     const weeks: { since: string; until: string; key: string }[] = [], last = year?.available && year.endDate > range.endDate ? year.endDate : range.endDate;
     for (let since = iso(Math.floor(at(range.startDate) / DAY / 7) * 7 * DAY); since <= range.endDate; since = addDays(since, 7)) {
       const until = addDays(since, 6) > last ? last : addDays(since, 6), dates = [...all.keys()].filter(d => d >= since && d <= until).sort();
-      if (dates.length) weeks.push({ since, until, key: `${since}:${until}:${zone}:${dates.map(d => all.get(d)).join('|')}` });
+      if (dates.length) weeks.push({ since, until, key: `${range.scope}:${since}:${until}:${zone}:${dates.map(d => all.get(d)).join('|')}` });
     }
     return { days, weeks: weeks.reverse() };
   }, [range, year]);
@@ -64,14 +64,15 @@ export function useFacts(active: boolean, range: LocalUsageView | null, year: Lo
     if (!active || !range) return;
     let current = true, dirty = false, paint = 0;
     const zone = range.timeZone;
+    const source = range.scope === 'combined' ? {} : { scope: range.scope };
     // A drag changes the range for each frame, so the reads start when the hand rests. The newest day comes first.
     const timer = window.setTimeout(() => {
       const days = need.days ? plan.days.filter(d => !dayCache.has(d.key)) : [], weeks = need.hours ? plan.weeks.filter(w => !hourCache.has(w.key)) : [];
       if (!days.length && !weeks.length) { setFailed(false); return; }
       const parts = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
       paint = window.setInterval(() => { if (dirty) { dirty = false; setVersion(v => v + 1); } }, 160);
-      const readDays = async () => { for (let d = days.shift(); d && current; d = days.shift()) { const read = await invoke('load_local_usage', { since: d.date, until: d.date, period: 'day' }); if (!read.available || read.startDate !== d.date || read.endDate !== d.date) throw new Error('Mismatched saved day'); const fact = dayFact(d.date, read); dayCache.set(d.key, fact); latest.set(d.date, fact); dirty = true; } };
-      const readHours = async () => { for (let w = weeks.shift(); w && current; w = weeks.shift()) { const read = await invoke('load_local_usage', { since: w.since, until: w.until, period: 'hour' });
+      const readDays = async () => { for (let d = days.shift(); d && current; d = days.shift()) { const read = await invoke('load_local_usage', { ...source, since: d.date, until: d.date, period: 'day' }); if (!read.available || read.startDate !== d.date || read.endDate !== d.date) throw new Error('Mismatched saved day'); const fact = dayFact(d.date, read); dayCache.set(d.key, fact); latest.set(`${range.scope}:${d.date}`, fact); dirty = true; } };
+      const readHours = async () => { for (let w = weeks.shift(); w && current; w = weeks.shift()) { const read = await invoke('load_local_usage', { ...source, since: w.since, until: w.until, period: 'hour' });
         hourCache.set(w.key, read.hours.map(h => { const p = Object.fromEntries(parts.formatToParts(new Date(h.startUtc)).map(x => [x.type, x.value])), date = `${p.year}-${p.month}-${p.day}`; return { date, weekday: weekdayOf(date), hour: Number(p.hour) % 24, tool: h.tool, tokens: BigInt(h.totalTokens) }; })); dirty = true; } };
       void Promise.all([readDays(), readDays(), readDays(), readHours(), readHours()]).then(() => { if (current) setFailed(false); }).catch(() => { if (current) setFailed(true); }).finally(() => { window.clearInterval(paint); if (current) setVersion(v => v + 1); });
     }, 120);

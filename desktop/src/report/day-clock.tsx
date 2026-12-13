@@ -13,7 +13,7 @@ const clock = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
 /** The last seven days folded onto one clock face. Only tools that report hours take part (SC-021). */
 export function DayClock({ active, tool }: { active: boolean; tool: LocalLogTool | null }) {
   const [card, seen] = useInView<HTMLElement>();
-  const { view, failed } = useLocalUsage(active && seen, { days: 7 }, 'hour', 'combined', true);
+  const { view, failed } = useLocalUsage(active && seen, { days: 7 }, 'hour', undefined, true);
   const { focus } = useHighlight();
   const tip = useTooltip();
   const heading = useId();

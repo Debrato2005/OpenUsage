@@ -10,10 +10,10 @@
   },
   "scripts": {
     "dev": "vite --config desktop/vite.config.ts",
-    "dev:native": "bun run build && CARGO_TARGET_DIR=.tools/build-target cargo run --locked -p openusage-desktop",
+    "dev:native": "bun run build && python3 scripts/engineering.py native",
     "build": "vite build --config desktop/vite.config.ts",
     "build:web": "tsc -p apps/web/tsconfig.json && vite build --config apps/web/vite.config.ts",
-    "build:native": "bun run typecheck && bun run build && CARGO_TARGET_DIR=.tools/build-target cargo build --release --locked -p openusage-desktop",
+    "build:native": "bun run typecheck && bun run build && python3 scripts/engineering.py native --release",
     "prepare:companion": "python3 scripts/provision-companion.py",
     "prepare:ccusage": "python3 scripts/provision-ccusage.py",
     "typecheck": "tsc --noEmit",

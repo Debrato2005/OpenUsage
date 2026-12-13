@@ -34,7 +34,8 @@ function instant(date: string, zone: string) {
 type Props = { active: boolean; mode: 'picture' | 'rows'; picture: string; range: LocalUsageRange; view: LocalUsageView | null; failed: boolean; facts: Facts; tool: LocalLogTool | null; value?: boolean };
 /** The records of this device: every session on one timeline, and the exact rows under it. */
 export function Ledger({ active, mode, picture, range, view: saved, failed: broken, facts, tool, value = false }: Props) {
-  const [scope, setScope] = useState('combined');
+  const [choiceScope, setScope] = useState('combined');
+  const scope = saved && saved.scope !== 'combined' ? saved.scope : choiceScope;
   const [choice, setChoice] = useState<Rows>('sessions');
   const [query, setQuery] = useState('');
   const [floor, setFloor] = useState(0);
@@ -42,7 +43,7 @@ export function Ledger({ active, mode, picture, range, view: saved, failed: brok
   const [moving, setMoving] = useState(false);
   const length = 'days' in range ? range.days : Math.round((at(range.until) - at(range.since)) / 86_400_000) + 1;
   // Hours cover at most 7 days. A longer range falls back to days (SC-021).
-  const hourly = length > 0 && length <= 7, combined = scope === 'combined', asked = choice === 'hours' && !hourly ? 'days' : choice, period = periods[asked] ?? 'day';
+  const hourly = length > 0 && length <= 7, combined = scope === (saved?.scope ?? 'combined'), asked = choice === 'hours' && !hourly ? 'days' : choice, period = periods[asked] ?? 'day';
   const own = useMemo(() => saved && scopeView(saved, tool), [saved, tool]), one = useLocalUsage(active && !combined, range, 'day', scope);
   const view = combined ? own : one.view, failed = combined ? broken : one.failed, dated = !!view?.available && view.dated;
   const grouped = useLocalUsage(active && period !== 'day', range, period, scope), listing = period === 'day' ? view : grouped.view && scopeView(grouped.view, combined ? tool : null);
@@ -85,7 +86,7 @@ export function Ledger({ active, mode, picture, range, view: saved, failed: brok
   // The stage moves with the hand. The rows follow it when there is time.
   const listed = useDeferredValue(visible);
   const total = listed.reduce((sum, s) => sum + BigInt(s.totalTokens), 0n);
-  const choose = view && (view.scopes.length > 1 || !combined) ? <ScopeChoice view={view} scope={scope} onChange={setScope} /> : null;
+  const choose = saved?.scope === 'combined' && view && (view.scopes.length > 1 || !combined) ? <ScopeChoice view={view} scope={scope} onChange={setScope} /> : null;
   const search = all.length > 0 && <label className="ledger-search"><SearchIcon /><span className="sr-only">Filter sessions</span><input type="search" placeholder="Project, tool or day" autoComplete="off" value={query} onChange={event => setQuery(event.target.value)} /></label>;
   const sessions = mode === 'picture' || rows === 'sessions';
   const summary = (mode === 'rows' || seen) && <p data-ledger-where>{sessions && <b>{listed.length} {listed.length === 1 ? 'session' : 'sessions'}, {compactCount(total)} tokens</b>} {sessions && seen ? where : ''}</p>;

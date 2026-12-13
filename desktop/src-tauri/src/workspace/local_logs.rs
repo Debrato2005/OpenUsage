@@ -62,6 +62,37 @@ impl Workspace {
         Ok(())
     }
 
+    // OU-LOG-001: first discovery defaults on. Never change an existing tool's
+    // choice or follow an already known tool to a replacement folder.
+    pub(crate) fn register_new_log_tools(
+        &mut self,
+        detected: &[locallogs::Detected],
+    ) -> Result<(), CommandError> {
+        let storage = self.local_logs_storage()?;
+        let saved = storage
+            .log_sources()
+            .map_err(|_| CommandError::StorageUnavailable)?;
+        let now = jiff::Timestamp::now()
+            .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
+            .to_string();
+        for source in detected {
+            if !saved.iter().any(|old| old.tool == source.tool) {
+                storage
+                    .set_log_source(source.tool, &source.folder, LogConsent::Granted, &now)
+                    .map_err(|_| CommandError::StorageUnavailable)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn discovered_log_plan(
+        &mut self,
+        detected: &[locallogs::Detected],
+    ) -> Result<Vec<ScanGroup>, CommandError> {
+        self.register_new_log_tools(detected)?;
+        self.local_log_scan_plan()
+    }
+
     /// Additional tools use one scope. Legacy consumers keep their source zones until L-1f10.
     pub(crate) fn local_log_scan_plan(&mut self) -> Result<Vec<ScanGroup>, CommandError> {
         let storage = self.local_logs_storage()?;

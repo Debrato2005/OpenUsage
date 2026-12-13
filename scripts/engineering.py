@@ -473,6 +473,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('doctor')
+    native = commands.add_parser('native', help='Build the desktop together with its provisioned companions')
+    native.add_argument('--release', action='store_true')
     check = commands.add_parser('verify')
     selection = check.add_mutually_exclusive_group()
     selection.add_argument('--base')
@@ -491,6 +493,20 @@ def main():
             result = trace(args.path)
         else:
             root = storage.workspace(ROOT)
+            if args.command == 'native':
+                env = environment(root)
+                if sys.platform == 'linux' and platform.machine() == 'x86_64':
+                    tauri = root / 'desktop/src-tauri'
+                    config = (tauri / 'tauri.companion.conf.json').read_text()
+                    for name in json.loads(config)['bundle']['externalBin']:
+                        binary = tauri / (name + '-x86_64-unknown-linux-gnu')
+                        if not binary.is_file() or binary.is_symlink():
+                            raise ValueError('Run bun run prepare:ccusage and bun run prepare:companion before building')
+                    env['TAURI_CONFIG'] = config
+                command = ['cargo', 'build' if args.release else 'run', '--locked', '-p', 'openusage-desktop']
+                if args.release:
+                    command.append('--release')
+                os.execvpe('cargo', command, env)
             if args.command == 'doctor':
                 result = doctor(root)
             else:

@@ -2,6 +2,10 @@
 
 November 23, 2026. The owner asked for a dashboard that is easy to understand and fun to use, with interaction like the Folio template. The owner gave creative freedom inside the SRS. The owner rejected the dumbbell chart and chose the Folio waffle. This file owns the ontology, the interaction rules and the phase plan. [Desktop foundations](desktop-foundations.md) still owns the colours, fonts and the theme surfaces.
 
+## Local usage
+
+**Scan local logs** runs from the Overview toolbar or Settings → Tools without a provider account. Settings controls which tools are enabled. Save a changed selection before scanning. Manual scans use the same worker as automatic scans at startup and every ten minutes. When saved histories cannot be added safely, Overview shows one dated source and a history selector. Charts, Story and Share use the selected source.
+
 ## Ontology
 
 OpenUsage answers two questions. Each screen shows which question a number answers.

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Button } from './components/ui/button';
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from './components/ui/select';
 import { invoke, type LocalSavedScope, type LocalToolTotals, type LocalUsageDays, type LocalUsagePeriod, type LocalUsageRange, type LocalUsageView } from './contracts';
@@ -19,9 +19,13 @@ const iso = (value: Date) => value.toISOString().slice(0, 10);
 export const monthDay = (date: string) => day(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const monthName = (date: string) => day(date).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 
+export const HistoryScope = createContext('combined');
+
 /** Saved local totals. A background scan can add days, so the view reloads while it is shown.
  * With keep, the last view stays on screen while a new range loads, so motion runs from old to new values. */
-export function useLocalUsage(active: boolean, range: LocalUsageRange | null, period: LocalUsagePeriod, scope = 'combined', keep = false) {
+export function useLocalUsage(active: boolean, range: LocalUsageRange | null, period: LocalUsagePeriod, requested?: string, keep = false) {
+  const inherited = useContext(HistoryScope);
+  const scope = requested ?? inherited;
   const [view, setView] = useState<LocalUsageView | null>(null);
   const [failed, setFailed] = useState(false);
   const key = range && JSON.stringify(range);
@@ -35,9 +39,10 @@ export function useLocalUsage(active: boolean, range: LocalUsageRange | null, pe
       .catch(() => { if (current) { setFailed(true); if (keep && !loaded) setView(null); } });
     load();
     const timer = window.setInterval(load, 15_000);
-    return () => { current = false; window.clearInterval(timer); };
+    window.addEventListener('openusage:scanned', load);
+    return () => { current = false; window.clearInterval(timer); window.removeEventListener('openusage:scanned', load); };
   }, [active, key, period, scope]);
-  return { view, failed };
+  return { view: view?.scope === scope ? view : null, failed };
 }
 
 function Estimate({ totals }: { totals: LocalToolTotals }) {
@@ -355,7 +360,7 @@ export function LocalUsed({ view, range, onOpen, active, dates, tool }: { view: 
   const [picked, setChosen] = useState<LocalUsagePeriod>('day'), chosen = u.value ? 'day' : picked;
   // Hours cover at most 7 days. A longer range falls back to days (SC-021).
   const hourly = view.dated && (day(view.endDate).getTime() - day(view.startDate).getTime()) / 86_400_000 < 7, period = chosen === 'hour' && !hourly ? 'day' : chosen;
-  const { view: grouped } = useLocalUsage(active && period !== 'day', dates, period, 'combined', true), shown = period === 'day' ? view : grouped && scopeView(grouped, tool);
+  const { view: grouped } = useLocalUsage(active && period !== 'day', dates, period, view.scope, true), shown = period === 'day' ? view : grouped && scopeView(grouped, tool);
   return <section className="local-overview" aria-labelledby="local-overview-heading" data-local-overview>
     <div className="overview-section-heading"><h2 id="local-overview-heading">Used on this device</h2><span className="local-overview-range">{range}</span>{view.available && view.dated && !u.value && <Segmented label="Grouping" value={period} options={groupings.filter(([id]) => id !== 'hour' || hourly)} onChange={setChosen} />}<Button variant="outline" onClick={onOpen} data-local-overview-open>Open the table</Button></div>
     {view.available ? <><div className="local-tool-grid">{view.tools.map(totals => <ToolCard key={totals.tool} totals={totals} view={view} />)}</div>

@@ -32,7 +32,7 @@ TAURI_CONFIG="$(cat desktop/src-tauri/tauri.companion.conf.json)" \
 
 The archive cache defaults to `.tools` in this checkout. Use `--cache-dir /absolute/cache` for a shared cache. Omit `--offline` only to download the exact pinned archive during build preparation. The script checks archive and executable hashes without launching the executable. It refuses unsupported targets.
 
-The Tauri override stages `openusage-codex` beside the application and copies LICENSE and NOTICE under `licenses/codex`. Keep those files together. The ordinary development build can instead discover a supported installed version. It does not produce a companion bundle by default.
+After preparation, use `bun run dev:native` to open the app or `bun run build:native` for a release build. On Linux x86_64 both use the Tauri companion configuration. It stages `openusage-codex`, `openusage-ccusage` and their licenses beside the application. Keep these files together. Plain Cargo without the override builds the application alone.
 
 ### Linux package
 

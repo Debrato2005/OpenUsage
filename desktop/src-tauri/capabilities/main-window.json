@@ -20,6 +20,7 @@
     "allow-set-subscription-archived",
     "allow-delete-subscription",
     "allow-load-local-logs",
+    "allow-scan-local-logs",
     "allow-save-local-log-consent",
     "allow-load-local-usage",
     "allow-load-share-image",

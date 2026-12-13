@@ -40,14 +40,14 @@ export function slicesOf(view: LocalUsageView): { start: string; end: string }[]
 // Rust gives the models of any range. Each slice is one exact read, kept while the saved total of its days is the same.
 const cache = new Map<string, ModelRow[]>();
 // The stage reads whole days. A scope of one tool has a smaller total, so it never takes them.
-const saved = (buckets: LocalUsageView['buckets']) => { const days = new Map<string, bigint>(); for (const b of buckets) days.set(b.startDate, (days.get(b.startDate) ?? 0n) + BigInt(b.totalTokens)); return modelsFrom(days); };
+const saved = (buckets: LocalUsageView['buckets'], scope: string) => { const days = new Map<string, bigint>(); for (const b of buckets) days.set(b.startDate, (days.get(b.startDate) ?? 0n) + BigInt(b.totalTokens)); return modelsFrom(days, scope); };
 export function useModelSeries(view: LocalUsageView, active: boolean) {
   const [, render] = useState(0);
   const [failed, setFailed] = useState(false);
   const slices: (Slice & { key: string })[] = slicesOf(view).map(slice => {
     const buckets = view.buckets.filter(b => b.startDate >= slice.start && b.startDate <= slice.end);
-    const total = buckets.reduce((sum, b) => sum + BigInt(b.totalTokens), 0n), key = `${slice.start}:${slice.end}:${view.tools.map(t => t.tool).join()}:${total}`;
-    return { ...slice, key, saved: buckets.length > 0, total, models: buckets.length ? cache.get(key) ?? saved(buckets) : [] };
+    const total = buckets.reduce((sum, b) => sum + BigInt(b.totalTokens), 0n), key = `${view.scope}:${slice.start}:${slice.end}:${view.tools.map(t => t.tool).join()}:${total}`;
+    return { ...slice, key, saved: buckets.length > 0, total, models: buckets.length ? cache.get(key) ?? saved(buckets, view.scope) : [] };
   });
   const wanted = slices.filter(slice => slice.models === null).map(slice => slice.key).join('|');
   const [attempt, setAttempt] = useState(0);
@@ -60,7 +60,7 @@ export function useModelSeries(view: LocalUsageView, active: boolean) {
     const work = async () => {
       for (let next = queue.shift(); next && current; next = queue.shift()) {
         try {
-          const read = await invoke('load_local_usage', { since: next.start, until: next.end, period: 'day' });
+          const read = await invoke('load_local_usage', { ...(view.scope === 'combined' ? {} : { scope: view.scope }), since: next.start, until: next.end, period: 'day' });
           if (!read.available || read.startDate !== next.start || read.endDate !== next.end) throw new Error('Mismatched saved range');
           if (cache.size > 600) cache.clear();
           cache.set(next.key, read.models.filter(m => tools.has(m.tool)));

@@ -38,3 +38,6 @@
   border-radius: 0;
 }
 .local-log-dialog .operation-error { margin: 0 1.25rem 1rem; }
+
+[data-scan-logs] { min-width: 7rem; }
+[data-scan-logs]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

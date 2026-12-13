@@ -2134,6 +2134,7 @@ fn main() {
             subscriptions::set_subscription_archived,
             subscriptions::delete_subscription,
             local_logs::load_local_logs,
+            local_logs::scan_local_logs,
             local_logs::save_local_log_consent,
             local_usage::load_local_usage,
             share::load_share_image,

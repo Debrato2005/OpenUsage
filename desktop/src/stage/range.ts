@@ -20,8 +20,10 @@ export function useRange(active: boolean, range: LocalUsageRange) {
   useEffect(() => {
     if (!active) return;
     read.current();
-    const timer = window.setInterval(() => read.current(), 15_000);
-    return () => window.clearInterval(timer);
+    const reload = () => read.current();
+    const timer = window.setInterval(reload, 15_000);
+    window.addEventListener('openusage:scanned', reload);
+    return () => { window.clearInterval(timer); window.removeEventListener('openusage:scanned', reload); };
   }, [active, key]);
   return { view: state.view, failed: state.failed, settled: state.key === key };
 }

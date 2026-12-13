@@ -53,9 +53,9 @@ fn empty_scan_home() -> std::io::Result<tempfile::TempDir> {
 
 fn detect_user_home() -> Vec<Detected> {
     // A native-test build never looks at the real home: a journey names a synthetic one.
-    #[cfg(feature = "native-test")]
+    #[cfg(any(test, feature = "native-test"))]
     let home = std::env::var_os("OPENUSAGE_NATIVE_LOG_HOME");
-    #[cfg(not(feature = "native-test"))]
+    #[cfg(not(any(test, feature = "native-test")))]
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
     let home = home.map(PathBuf::from).filter(|home| home.is_absolute());
     home.map(|home| {
@@ -182,10 +182,11 @@ fn scan_all_controlled(
     scanner: &Scanner,
     cancellation: &locallogs::ScanCancellation,
 ) -> Outcome {
+    let detected = detect_user_home();
     let plan = workspace
         .lock()
         .ok()
-        .and_then(|mut state| state.as_mut().map(Workspace::local_log_scan_plan));
+        .and_then(|mut state| state.as_mut().map(|w| w.discovered_log_plan(&detected)));
     let Some(Ok(groups)) = plan else {
         return Outcome::Locked;
     };
@@ -441,6 +442,18 @@ impl LocalLogWorker {
         self.shared.signal.notify_all();
     }
 
+    // Coalesce clicks with an active scan. Consent changes still use wake() to
+    // queue another pass if a scan was already running with different settings.
+    fn scan_now(&self) -> ScanStatus {
+        let mut guard = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
+        if guard.1.state != "running" {
+            guard.0 = true;
+            guard.1.state = "running";
+            self.shared.signal.notify_one();
+        }
+        guard.1.clone()
+    }
+
     pub(crate) fn status(&self) -> ScanStatus {
         self.shared
             .state
@@ -578,6 +591,21 @@ pub async fn load_local_logs(
     let _: LoadArgs = arguments(&request)?;
     let scan = service.4.status();
     crate::subscriptions::access(service, move |w| view(w, &detect_user_home(), scan)).await
+}
+
+#[tauri::command]
+pub async fn scan_local_logs(
+    request: tauri::ipc::Request<'_>,
+    service: State<'_, WorkspaceService>,
+) -> Result<LocalLogsView, CommandError> {
+    let _: LoadArgs = arguments(&request)?;
+    let worker = Arc::clone(&service.4);
+    crate::subscriptions::access(service, move |w| {
+        let detected = detect_user_home();
+        w.register_new_log_tools(&detected)?;
+        view(w, &detected, worker.scan_now())
+    })
+    .await
 }
 
 /// Saves the chosen tools, then starts a scan (OU-LOG-001, OU-LOG-002).

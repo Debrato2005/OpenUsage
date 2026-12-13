@@ -73,6 +73,21 @@ try {
   await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-share-open]"));'), 'Share on Overview', 30000);
   evidence.steps.push('The app scanned the synthetic Claude Code logs, and Overview showed Share.');
 
+  assert.equal((await call('bootstrap')).activeProfiles, 0);
+  for (const location of ['overview', 'settings']) {
+    if (location === 'settings') await driver.navigate('settings', 'tools');
+    const selector = `[data-workspace-view="${location}"] [data-scan-logs]`;
+    const before = (await call('load_local_logs')).scan.lastScanAtUtc;
+    await activate(selector);
+    await waitFor(async () => {
+      const { scan } = await call('load_local_logs');
+      return scan.state === 'idle' && scan.lastScanAtUtc !== before;
+    }, `manual scan from ${location}`, 60000);
+    await waitFor(() => driver.execute('return document.querySelector(arguments[0])?.textContent === "Scanned";', [selector]), 'scan feedback');
+    await driver.screenshot(join(output, `scan-${location}.png`));
+  }
+  await driver.navigate('overview');
+  evidence.steps.push('Overview and Settings scanned enabled logs without an account.');
   await activate('[data-story-open]');
   for (let i = 0; i < 4; i++) await activate('.story-foot button:last-child');
   await activate('.story-cta-row button:first-child');
@@ -284,6 +299,18 @@ try {
     assert.ok(image.svg.includes(kind === 'heatmap' ? annual.details.startDate : '365 days'));
   }
   evidence.steps.push('The selected Claude Code folder produced 15,090 annual tokens without a path. The empty recent Codex period stayed unavailable. Invalid ranges and non-year Heatmap/Badge requests saved nothing.');
+  // Discover an additional tool after setup. Its daily accounting cannot be added to legacy counts.
+  await key('\uE00C');
+  const chat = 'project/chats/session-a.json';
+  const gemini = JSON.parse(await readFile(join(fixtures, 'remaining-tools/inputs.json'), 'utf8')).gemini.files[chat];
+  const path = join(logs, '.gemini/tmp', chat);
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  await writeFile(path, JSON.stringify(gemini), { mode: 0o600 });
+  await activate('[data-overview-header] [data-scan-logs]');
+  await waitFor(() => driver.execute(`return Boolean(document.querySelector('[data-overview-header] [aria-label="Saved history"]') &&
+    document.querySelector('[data-overview-strip="tokens"] [data-exact-value]'));`), 'separate history with visible usage', 35000);
+  await driver.screenshot(join(output, 'scan-mixed.png'));
+  evidence.steps.push('A newly discovered accounting source kept visible totals and a history selector.');
   assert.equal(await hash(application), evidence.applicationSha256);
   evidence.result = 'passed';
 } catch (error) { evidence.error = error.stack ?? String(error); process.exitCode = 1; }

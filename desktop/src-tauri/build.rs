@@ -14,6 +14,7 @@ fn main() {
             "set_subscription_archived",
             "delete_subscription",
             "load_local_logs",
+            "scan_local_logs",
             "save_local_log_consent",
             "load_local_usage",
             "load_share_image",

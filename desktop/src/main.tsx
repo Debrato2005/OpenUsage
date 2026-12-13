@@ -9,7 +9,7 @@ import { Select, SelectTrigger, SelectValue, SelectPopup, SelectItem } from './c
 import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DesktopUnavailable, invoke, type BackupReceipt, type Bootstrap, type Theme, type NotificationPreferences, type ProviderExecutableApproval, type ProfileRecord } from './contracts';
-import { LocalLogConsentDialog, LocalLogSettings, orderedTools, useLocalLogs } from './local-logs';
+import { LocalLogConsentDialog, LocalLogSettings, ScanLogsButton, orderedTools, useLocalLogs, useLogScan } from './local-logs';
 import { ProfileManager } from './profiles';
 import { BackupInspection } from './backup-inspection';
 import { DataExport } from './data-export';
@@ -164,6 +164,7 @@ function App() {
   const recovery = data?.storage === 'recovery_required';
   const deletionPending = recovery && data?.storageIssue === 'local_deletion_incomplete';
   const [readyLogs, setReadyLogs] = useLocalLogs(ready, view);
+  const logScan = useLogScan(setReadyLogs);
   const setupWorkspace = () => invoke('setup_workspace', {});
   // Launch needs no input: OpenUsage creates its workspace at once (SC-032).
   // After local data deletion in the same session, the button waits for the user.
@@ -325,7 +326,7 @@ function App() {
         {ready && readyLogs?.consentRequired && consentFailed && <LocalLogConsentDialog view={readyLogs} busy={busy} onSaved={setReadyLogs} />}
         {deletionPending && <LocalDataDeletion key="pending" pending busy={busy} setBusy={setBusy} onChanged={applyLocalDataState} />}
         {!ready && privacyControls}
-        {ready && <section data-workspace-view="overview" hidden={view !== 'overview'} inert={view !== 'overview'} aria-label="Overview"><Overview key={profileRevision} notices={overviewNotices} active={view === 'overview'} profiles={profiles} revision={readingRevision} onAccounts={() => { setSelectedAccount(null); navigate('accounts'); }} onAccountAction={requestAccountAction} connections={readyLogs?.connections ?? []} busy={busy} expectedProfiles={data?.activeProfiles ?? 0} /></section>}
+        {ready && <section data-workspace-view="overview" hidden={view !== 'overview'} inert={view !== 'overview'} aria-label="Overview"><Overview scanButton={<ScanLogsButton scan={logScan} disabled={busy} />} key={profileRevision} notices={overviewNotices} active={view === 'overview'} profiles={profiles} revision={readingRevision} onAccounts={() => { setSelectedAccount(null); navigate('accounts'); }} onAccountAction={requestAccountAction} connections={readyLogs?.connections ?? []} busy={busy} expectedProfiles={data?.activeProfiles ?? 0} /></section>}
         {ready && <section data-workspace-view="accounts" hidden={view !== 'accounts'} inert={view !== 'accounts'} aria-label="Accounts">
           <ProfileManager key={profileRevision} active={view === 'accounts'} readingRevision={readingRevision} localLogs={readyLogs} selectedProfileId={selectedAccount} onSelectProfile={setSelectedAccount} onAccountOperation={reportAccountOperation} busy={busy} setBusy={setBusy} onCount={updateProfileCount} requestedAction={accountAction} onActionHandled={handledAccountAction} providerApproval={providerApproval} onProfilesChange={updateProfiles} onReadingsChanged={readingsChanged} monitoring={monitoring.status} monitoringUnavailable={monitoring.unavailable} onMonitoringAction={monitoring.action} onConnectAccount={() => setConnectionRequest(value => value + 1)} connectionPreparing={connectionPreparing} connectionError={connectionError} onRetryConnection={() => setConnectionRequest(value => value + 1)} onOpenSettings={pane => { setSettingsPane(pane); navigate('settings'); }} />
         </section>}
@@ -338,7 +339,7 @@ function App() {
                 <section className="account-settings"><h2>Accounts</h2><Button data-account-manager-open variant="outline" onClick={() => { setSelectedAccount(null); navigate('accounts'); }}>Manage accounts</Button></section>
                 {view === 'settings' && <Subscriptions profiles={profiles} revision={String(profileRevision)} busy={busy} setBusy={setBusy} />}
             </SettingsPane>
-            <SettingsPane id="tools" open={settingsPane}>{view === 'settings' && <LocalLogSettings busy={busy} setBusy={setBusy} onSaved={setReadyLogs} />}</SettingsPane>
+            <SettingsPane id="tools" open={settingsPane}>{view === 'settings' && <LocalLogSettings view={readyLogs} scan={logScan} busy={busy} setBusy={setBusy} onSaved={setReadyLogs} />}</SettingsPane>
             <SettingsPane id="notifications" open={settingsPane}>
                 {view === 'settings' && <ResetNotifications onLoaded={setAlertPreferences} profiles={profiles} revision={String(profileRevision)} busy={busy} setBusy={setBusy} />}
                 <AlertHistory revision={`${profileRevision}:${readingRevision}`} onViewUsage={profileId => requestAccountAction({ kind: 'usage', profileId })} onViewAccount={profileId => requestAccountAction({ kind: 'manage', profileId })} />

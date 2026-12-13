@@ -7,7 +7,7 @@ import './overview.css';
 import { useOpenDetail } from './detail-panel';
 import { useDateFormat } from './time-display';
 import { ArrowIcon, PlusIcon } from './icons';
-import { LocalUsed, customRange, monthDay, scopeView, useLocalUsage } from './local-usage';
+import { HistoryScope, ScopeChoice, LocalUsed, customRange, monthDay, scopeView, useLocalUsage } from './local-usage';
 import { allTools, localLogToolNames, localLogToolTints, providerConnectionFor, providerConnectionNames, type LocalLogTool } from './local-tools';
 import type { LocalUsageDays, LocalUsageRange, LocalUsageView } from './contracts';
 import { ShareButton, ShareDialog } from './share';
@@ -45,7 +45,7 @@ import { Stage } from './stage/stage';
 import { YearStrip } from './stage/strip';
 import './stage/stage.css';
 
-type Props = { profiles: ProfileRecord[]; revision: number; onAccounts: () => void; onAccountAction?: (action: AccountAction) => void; connections?: LocalLogsView['connections']; busy?: boolean; active?: boolean; expectedProfiles?: number; notices?: ReactNode };
+type Props = { scanButton: ReactNode; profiles: ProfileRecord[]; revision: number; onAccounts: () => void; onAccountAction?: (action: AccountAction) => void; connections?: LocalLogsView['connections']; busy?: boolean; active?: boolean; expectedProfiles?: number; notices?: ReactNode };
 const periods = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [365, '1 year']] as const;
 // The tool that its provider connection gates.
 const accountTool = allTools.find(tool => providerConnectionFor(tool) === 'codex') ?? null;
@@ -96,7 +96,7 @@ export function Overview(props: Props) {
   return <TooltipProvider><HighlightProvider><Dashboard {...props} /></HighlightProvider></TooltipProvider>;
 }
 
-function Dashboard({ profiles, revision, onAccounts, onAccountAction, connections = [], busy = false, active = true, expectedProfiles = 0, notices }: Props) {
+function Dashboard({ scanButton, profiles, revision, onAccounts, onAccountAction, connections = [], busy = false, active = true, expectedProfiles = 0, notices }: Props) {
   const activeProfiles = profiles.filter(profile => !profile.archived);
   const ids = activeProfiles.map(profile => profile.id).join(',');
   const profileKey = activeProfiles.map(profile => `${profile.id}:${profile.connectionState}:${profile.label}`).join('|');
@@ -123,11 +123,20 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   const [dragging, setDragging] = useState(false);
   const [storyShare, setStoryShare] = useState(false);
   const range: LocalUsageRange = custom ?? { days: localDays };
-  const { view: localView, failed: localFailed, settled } = useRange(active, range);
-  const { view: yearView } = useLocalUsage(active, { days: 365 }, 'day', 'combined', true);
+  const { view: combined, failed, settled } = useRange(active, range);
+  const [selection, selectScope] = useState<string | null>(null);
+  // Different accounting generations cannot be added. Open a named dated
+  // source with saved usage instead of hiding every dashboard chart.
+  const separate = combined && !combined.available ? combined.scopes.filter(s => s.timeZone !== null) : [];
+  const source = separate.find(s => s.id === selection) ?? separate.find(s => s.totalTokens !== null && s.totalTokens !== '0') ?? separate[0];
+  const history = source?.id ?? 'combined';
+  const individual = useLocalUsage(active && !!source, range, 'day', history);
+  const localView = source ? individual.view : combined;
+  const localFailed = failed || (!!source && individual.failed);
+  const { view: yearView } = useLocalUsage(active, { days: 365 }, 'day', history, true);
   const length = localView?.dated ? span(localView.startDate, localView.endDate) : localDays;
   const previousRange = localView?.dated && settled && !dragging ? { since: dayBefore(localView.startDate, length), until: dayBefore(localView.startDate, 1) } : null;
-  const { view: previousView } = useLocalUsage(active, previousRange, 'day', 'combined', true);
+  const { view: previousView } = useLocalUsage(active, previousRange, 'day', history, true);
   const [toolChoice, setToolChoice] = useState<LocalLogTool | null>(null);
   const savedTools = yearView?.available && yearView.tools.length ? yearView.tools.map(t => t.tool) : localView?.available ? localView.tools.map(t => t.tool) : [];
   const tool = toolChoice && savedTools.includes(toolChoice) ? toolChoice : null;
@@ -282,10 +291,10 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   const capacity = scene === 'left';
   const strip = !capacity && showReport && yearView?.dated && localView?.dated && <YearStrip year={yearView} tool={tool} from={custom?.since ?? localView.startDate} to={custom?.until ?? localView.endDate} onRange={select} onDrag={setDragging} onReset={() => setCustom(null)} />;
   const stats = useMemo(() => showStats && <div className="deck-stats"><StatStrip view={shownView} previous={deep ? null : previousView && scopeView(previousView, tool)} periodName={custom ? `${length} ${length === 1 ? 'day' : 'days'}` : periodName} profiles={activeProfiles} quotas={loadedQuotas} /></div>, [showStats, shownView, deep, previousView, tool, custom, length, periodName, profileKey, loadedQuotas]);
-  return <section className="overview-dashboard deck" aria-label="Usage overview" data-overview data-overview-scene={scene ?? undefined} data-facts={facts.daysReady ? 'ready' : undefined} data-has-side={!capacity && showReport || undefined} data-has-strip={!!strip || undefined} aria-busy={pending}>
+  return <HistoryScope.Provider value={history}><section className="overview-dashboard deck" aria-label="Usage overview" data-overview data-overview-scene={scene ?? undefined} data-facts={facts.daysReady ? 'ready' : undefined} data-has-side={!capacity && showReport || undefined} data-has-strip={!!strip || undefined} aria-busy={pending}>
     {slot && active && createPortal(<><Find world={world} sections={tabs} active={active} onSection={id => goTo(id as View)} onEntity={kind => kind === 'Account' ? onAccounts() : goTo(kind === 'Window' ? 'left' : kind === 'Session' ? 'sessions' : kind === 'Weekday' || kind === 'Token type' ? 'parts' : 'map', kind === 'Weekday' ? 'weekday' : kind === 'Token type' ? 'type' : kind === 'Project' ? 'project' : kind === 'Model' ? 'model' : undefined)} />{localView?.available && localView.tools.length > 0 && <><StoryButton custom={!!custom} view={localView} rangeName={rangeName} profiles={activeProfiles} quotas={loadedQuotas} onShare={() => setStoryShare(true)} />
-      {storyShare && <ShareDialog story={custom ? 'month' : localDays === 365 ? 'year' : `${localDays}d`} onClose={() => setStoryShare(false)} />}
-      <ShareButton {...(art && option === 'fingerprint' && !tool && !deep && !custom
+      {storyShare && <ShareDialog scope={history} story={custom ? 'month' : localDays === 365 ? 'year' : `${localDays}d`} onClose={() => setStoryShare(false)} />}
+      <ShareButton scope={history} {...(art && option === 'fingerprint' && !tool && !deep && !custom
       ? { fingerprint: localDays === 365 ? 'year' : `${localDays}d` } as const : {})} /></>}</>, slot)}
     <SceneBar scenes={tabs} scene={scene} active={active} onScene={id => goTo(id as View)} onReset={reset}>
       {synthetic && <p className="overview-fixture-label">Synthetic test data</p>}
@@ -295,9 +304,12 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
         {custom && <button type="button" className="deck-chip" data-range-chip aria-label={`Remove ${rangeName}`} onClick={() => setCustom(null)}><span>{rangeName}</span><span aria-hidden="true">×</span></button>}
         {(scene !== null || waiting) && <Segmented label="Measure" value={value ? 'value' : 'tokens'} options={measures} off={off ? ['value'] : []} onChange={setMeasure} data-overview-measure="" />}
         {(scene !== null || waiting) && <Segmented label="Period" value={custom ? 0 : periodDays} options={periods} onChange={days => { setCustom(null); setPeriodDays(days); }} />}
-        {savedTools.length > 0 && <Segmented label="Tool" value={tool ?? 'all'} options={[['all', <><span className="deck-long">All tools</span><span className="deck-short" aria-hidden="true">All</span></>], ...savedTools.map(t => [t, <><i data-tint={localLogToolTints[t]} aria-hidden="true" />{localLogToolNames[t]}</>] as const)]} onChange={value => setToolChoice(value === 'all' ? null : value)} />}
+        {source && combined && <ScopeChoice view={{ ...combined, scopes: separate }} scope={history}
+          onChange={id => { selectScope(id); setToolChoice(null); setPin(null); }} />}
+        {!source && savedTools.length > 0 && <Segmented label="Tool" value={tool ?? 'all'} options={[['all', <><span className="deck-long">All tools</span><span className="deck-short" aria-hidden="true">All</span></>], ...savedTools.map(t => [t, <><i data-tint={localLogToolTints[t]} aria-hidden="true" />{localLogToolNames[t]}</>] as const)]} onChange={value => setToolChoice(value === 'all' ? null : value)} />}
         {localView?.dated && from && to && lastDay && <DateRange from={from} to={to} lastDay={lastDay} onRange={select} />}
       </>}
+      {scanButton}
       {scene !== null && (suggestion || !activeProfiles.length) && connect}
     </SceneBar>
     <div className="deck-stage" tabIndex={-1} ref={setStageNode}>
@@ -334,5 +346,5 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
     {!capacity && side}
     {strip}
     {(!capacity || !showReport) && stats}
-  </section>;
+  </section></HistoryScope.Provider>;
 }
