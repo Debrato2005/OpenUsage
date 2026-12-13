@@ -1,0 +1,68 @@
+.limits-history {
+  width: min(100%, 75rem); margin: 0 auto; min-width: 0; display: grid;
+  grid-template-columns: minmax(0, 2.2fr) minmax(17rem, 1fr); gap: clamp(1.5rem, 4cqi, 4rem); color: var(--text);
+}
+.measured-limits { display: grid; align-content: start; grid-template-columns: minmax(0,1fr); min-width: 0; container-type: inline-size; }
+.limits-history :is(h2,h3) { color: var(--text-strong); margin: 0; font-weight: 580; letter-spacing: -.035em; }
+.measured-header h2 { font-family: var(--font-display); font-size: clamp(1.25rem, 4.4cqi, 2.1rem); }
+.measured-header, .measured-actions, .observed-label, .observed-position, .observed-axis { display: flex; align-items: center; flex-wrap: wrap; }
+.measured-header { gap: .65rem; justify-content: space-between; }
+.limits-history :is(select,button) {
+  color: inherit; border: 1px solid var(--control-border); padding: .32rem .6rem; border-radius: 0;
+  min-height: 2.1rem; max-width: 100%; background: none; cursor: pointer; font: inherit; font-size: .85rem;
+}
+.limits-history select { background: var(--bg); }
+.limits-history button:disabled { opacity: .5; cursor: default; }
+.limits-history button:not(:disabled,.quota-lines-hit):hover { background: var(--hover); }
+.limits-history :is(select,button):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.measured-actions { gap: .5rem; margin-top: 1rem; font-size: .825rem; }
+.measured-actions span, .observed-label small, .observed-axis, .observed-position button { color: var(--muted); font-size: .8rem; }
+.observed-position { margin: .65rem 0 1rem; }
+.observed-position button { font-variant-numeric: tabular-nums; }
+.observed-position button + button { margin-left: -1px; }
+.observed-position button:last-child { margin-left: auto; }
+.observed-lines { position: relative; width: 100%; display: grid; gap: 1.2rem; }
+.observed-lines .quota-lines-hit {
+  position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; opacity: 1; cursor: crosshair;
+  background: transparent; border: 0; border-radius: 0;
+}
+.limits-history .observed-lines .quota-lines-hit:focus-visible { outline-offset: 5px; }
+.observed-label { gap: .55rem .75rem; font-weight: 500; font-size: 1rem; }
+.observed-label strong { color: var(--text-strong); font: 600 clamp(1.35rem, 4cqi, 2rem)/1 var(--font-display); letter-spacing: -.04em; }
+.observed-label small { margin-left: auto; font-weight: 400; }
+.observed-line svg { width: 100%; display: block; }
+.observed-line svg text { fill: var(--muted); font-size: .72rem; }
+.observed-line svg line { stroke: var(--line); }
+.observed-line .quota-lines-path { fill: none; stroke: var(--text-strong); stroke-width: 1.8; }
+.observed-line svg .observed-cursor { stroke: var(--focus); stroke-dasharray: 3 3; }
+.observed-line circle { fill: var(--text-strong); }
+.observed-line circle.observed-point { fill: var(--focus); stroke: var(--bg); stroke-width: 1.5; }
+.observed-axis { margin: .2rem .5rem 0 2.45rem; justify-content: space-between; }
+.schedule-list h3 { font-size: 1.2rem; margin: .325rem 0 1rem; }
+.schedule-list ol { margin: 0; padding: 0; list-style: none; }
+.schedule-list li { border-top: 1px solid var(--line); }
+.schedule-list li:last-child { border-bottom: 1px solid var(--line); }
+.schedule-list button {
+  display: grid; width: 100%; grid-template-columns: minmax(0,1fr) auto; text-align: left; align-items: baseline;
+  gap: .3rem .55rem; border: 0; min-width: 0; padding: .9rem .55rem;
+}
+.schedule-list button[aria-pressed=true] { box-shadow: inset 2px 0 var(--text-strong); background: var(--surface); }
+.schedule-list button > span { overflow-wrap: anywhere; }
+.schedule-list button b { text-align: right; color: var(--text-strong); font: 620 1.45rem/1 var(--font-display); letter-spacing: -.04em; }
+.schedule-list button[data-attention=low] b { color: var(--error); }
+.schedule-list :is(time, small, .quota-reset-countdown) { font-size: .79rem; color: var(--muted); }
+.schedule-list time { text-align: right; }
+@container (max-width: 770px) {
+  .limits-history { grid-template-columns: minmax(0,1fr); }
+}
+@container (max-width: 420px) {
+  .observed-position button { padding: .25rem .45rem; font-size: .76rem; }
+  .observed-label { gap: .35rem; }
+  .observed-label small { font-size: .72rem; }
+  .observed-axis { font-size: .72rem; }
+  .schedule-list button { padding-inline: .2rem; }
+}
+
+.observed-current { display: flex; flex-wrap: wrap; gap: .75rem 2.5rem; margin-top: 1.5rem; }
+.observed-current p { flex-basis: 100%; margin: 0; color: var(--muted); font-size: .875rem; }
+.observed-current strong { display: block; color: var(--text-strong); font: 600 clamp(2rem,6cqi,3.5rem)/1.1 var(--font-display); letter-spacing: -.04em; }

@@ -1,4 +1,4 @@
-import type { LeaderboardMetric, LeaderboardRow, LocalUsageView } from '../contracts';
+import type { LeaderboardFieldBin, LeaderboardMetric, LeaderboardRow, LocalUsageView } from '../contracts';
 import { allTools, type LocalLogTool } from '../local-tools';
 import { compactCount, dollars } from '../usage-format';
 
@@ -9,9 +9,21 @@ export const whole = (value: string) => exact.format(BigInt(value));
 export const money = (micros: string | null) => { if (micros === null) return 'Not available'; const digits = micros.padStart(7, '0'); return `$${whole(digits.slice(0, -6))}.${digits.slice(-6)}`; };
 /** The value that the board ranks. A row without an estimate has none. */
 export const score = (row: LeaderboardRow, metric: LeaderboardMetric) => metric === 'tokens' ? BigInt(row.totalTokens) : row.estimatedValueMicros === null ? null : BigInt(row.estimatedValueMicros);
+/** The upper edge belongs to the next range, and a missing estimate belongs to none. */
+export const includesScore = (bin: LeaderboardFieldBin, value: bigint | null) => value !== null && value >= BigInt(bin.low) && value < BigInt(bin.high);
 export const brief = (value: bigint | null, metric: LeaderboardMetric) => value === null ? 'Not available' : metric === 'tokens' ? compactCount(value) : `$${exact.format((value + 500_000n) / 1_000_000n)}`;
+/** Keep measured zero distinct from sub-cent estimates. Exact figures stay in the detail panel. */
+export function displayScore(value: bigint | null, metric: LeaderboardMetric) {
+  if (metric === 'tokens' || value === null) return brief(value, metric);
+  if (value > 0n && value < 5_000n) return '<$0.01';
+  if (value < 1_000_000_000n && value % 1_000_000n !== 0n) return dollars(value);
+  return unitText(value, metric);
+}
 /** One square, in the unit of the metric. A value below one dollar shows its cents. */
 export const unitText = (value: bigint, metric: LeaderboardMetric) => metric === 'tokens' ? compactCount(value) : value >= 1_000_000n ? `$${compactCount(value / 1_000_000n)}` : dollars(value);
+// Thousandths and millionths of a dollar are distinct scale marks, even when both round to $0.00.
+export const scaleText = (value: bigint, metric: LeaderboardMetric) => metric === 'value' && value < 10_000n
+  ? money(String(value)).replace(/\.?0+$/, '') : unitText(value, metric);
 /** A round unit (1, 2 or 5 times a power of ten) that is not below the value. */
 export function nice(value: bigint) { let unit = 1n; for (;;) { for (const step of [1n, 2n, 5n]) if (unit * step >= value) return unit * step; unit *= 10n; } }
 

@@ -16,12 +16,11 @@ import { TokenTypes } from './report/token-types';
 import { Rhythm } from './report/rhythm';
 import { YearHeatmap } from './report/year-heatmap';
 import { Monthly } from './report/monthly';
-import { gatedTool } from './report/flow-map';
+import { accountKey, gatedTool } from './report/flow-map';
 import { Ledger } from './ledger/ledger';
 import { ModelRiver } from './report/model-river';
 import { Sunburst, sessionKey } from './report/session-field';
 import { QuotaCompare } from './quota-compare';
-import { AccountDonut } from './account-donut';
 import { DayClock } from './report/day-clock';
 import { QuotaLines, ResetTrack } from './report/limit-charts';
 import { EntityDock, Find, type World } from './entity';
@@ -36,7 +35,7 @@ import { type By, type MapColumn, type MapRow, type SceneId, type Scope } from '
 import { Side } from './stage/side';
 import { calendar, milestones } from './stage/calendar';
 import { radial, recordName, recordPicture } from './stage/art';
-import { comparisonFor } from './workbench/comparison';
+import { leading, savedLimits } from './workbench/limits';
 import { Workbench } from './workbench/panel';
 import { useCapacity } from './workbench/use-capacity';
 import { Stage } from './stage/stage';
@@ -57,7 +56,7 @@ const sceneNames: Record<View, string> = { total: 'Total', parts: 'Parts', days:
 const sceneOptions: Record<View, readonly (readonly [string, string])[]> = {
   total: [['squares', 'Squares']], parts: [['model', 'Model'], ['tool', 'Tool'], ['project', 'Project'], ['type', 'Type'], ['weekday', 'Weekday'], ['waffle', 'Waffle'], ['sunburst', 'Sunburst']], days: [['squares', 'Squares'], ['fingerprint', 'Fingerprint'], ['records', 'Records'], ['bars', 'Bars'], ['models', 'Models']],
   sessions: [['timeline', 'Timeline'], ['tokens', 'Tokens'], ['duration', 'Duration']], map: [['model', 'Model'], ['project', 'Project'], ['tool', 'Tool']], table: [['rows', 'Rows']], clock: [['squares', 'Squares']], week: [['squares', 'Squares'], ['average', 'Average']],
-  year: [['squares', 'Squares'], ['months', 'Months']], left: [['squares', 'Squares'], ['planner', 'Planner'], ['replay', 'Replay'], ['review', 'Review'], ['time', 'Over time'], ['compare', 'Compare']]
+  year: [['squares', 'Squares'], ['months', 'Months']], left: [['squares', 'Squares'], ['time', 'Over time'], ['compare', 'Compare'], ['planner', 'Planner'], ['replay', 'Replay'], ['review', 'Review']]
 };
 // A change of the accounts mounts the Overview again. The chosen view stays.
 const place: { choice: View | null; picked: Partial<Record<View, string>>; column: MapColumn; measure: 'tokens' | 'value' } = { choice: null, picked: {}, column: 'weekday', measure: 'tokens' };
@@ -192,11 +191,25 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   const empty = useMemo<LocalUsageView | null>(() => showReport ? null : { scope: 'combined', scopes: [], available: false, dated: false, startDate: '', endDate: '', timeZone: 'UTC', scannerVersions: [], tools: [], models: [], buckets: [], differences: [], activeDays: null, longestStreakDays: null, busiestDay: null, sessions: [], projects: [], startUtc: null, endUtc: null, hours: [], hourTools: [] }, [showReport]);
   const stageView = showReport ? priced?.view ?? shownView : empty;
   const work = useCapacity(active && scene === 'left', activeProfiles, loadedQuotas, revision, minute, option === 'review');
+  const limits = scene === 'left' ? savedLimits(activeProfiles, loadedQuotas, gate) : [];
+  const selected = leading(limits, pin, minute);
+  const pinnedAccount = activeProfiles.find(p => accountKey(gate, p.id) === pin)?.id ?? (pin && selected?.key === pin ? selected.profile.id : null);
+  // Don't move the currently edited plan or paused replay to another account when
+  // an unrelated limit becomes lower. Narrow layouts also keep their opening order.
+  const [entry, setEntry] = useState<{ mode: string; id: string } | null>(null);
+  const first = scene !== 'left' ? null : entry?.mode === option && activeProfiles.some(p => p.id === entry.id)
+    ? entry.id : pinnedAccount ?? selected?.profile.id ?? null;
+  useEffect(() => {
+    if (!first) setEntry(null);
+    else if (entry?.mode !== option || entry.id !== first) setEntry({ mode: option, id: first });
+  }, [first, option, entry]);
+  const chosen = pinnedAccount ?? first ?? undefined;
+  const chooseAccount = (id: string) => { setFocus(null); setPin(accountKey(gate, id)); work.select(null); };
   const scope = useMemo<Omit<Scope, 'w' | 'h'> | null>(() => stageView && ({
     view: stageView, year: pricedYear?.view ?? yearView, facts: pricedYear?.facts ?? priced?.facts ?? (scene === 'year' ? yearFacts : facts), missing: (priced ?? pricedYear)?.missing ?? false, gaps: (priced ?? pricedYear)?.gaps ?? new Set<string>(), pin, tool, by: (scene === 'parts' && drawn.includes(option) ? option : 'model') as By, side: 'model', row: (scene === 'map' ? option : 'model') as MapRow, column, measure: option === 'duration' && scene === 'sessions' ? 'duration' : value ? 'value' : 'tokens',
-    comparison: (quota, limit, role, minutes) => comparisonFor(work.reports[quota.profileId], quota, limit, role, minutes),
+    firstAccount: first, capacity: { reports: work.reports, pending: work.pending, change: work.change, error: work.error },
     today: yearView?.endDate ?? null, ink, profiles: activeProfiles, quotas: loadedQuotas, gate, now: minute, when: time => acts.current.dates.format(time), toggle: key => acts.current.toggle(key), select, open: detail => acts.current.openDetail(detail),
-  }), [stageView, yearView, facts, yearFacts, priced, pricedYear, value, pin, tool, scene, option, column, ink, profileKey, loadedQuotas, gate, minute, work.reports]);
+  }), [stageView, yearView, facts, yearFacts, priced, pricedYear, value, pin, tool, scene, option, column, ink, profileKey, loadedQuotas, gate, minute, first, work.reports, work.pending, work.change, work.error]);
   const step = (by: number) => { const next = scenes[scenes.indexOf(scene ?? scenes[0]!) + by]; if (next) goTo(next); };
   const [stageNode, setStageNode] = useState<HTMLElement | null>(null);
   useWheel(stageNode, step);
@@ -246,9 +259,19 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   const panel = (): ReactNode => {
     if (scene === 'left' && ['planner', 'replay', 'review'].includes(option)) {
       return <Workbench state={work} profiles={activeProfiles} quotas={loadedQuotas} option={option} now={Math.floor(minute * 1000)}
-        change={mode => pick('left', mode)} usage={yearView} inspect={date => { select(date, date); goTo('days', 'squares'); }} pin={pin} />;
+        change={mode => pick('left', mode)} usage={yearView} inspect={date => { select(date, date); goTo('days', 'squares'); }} selected={chosen} choose={chooseAccount} />;
     }
-    if (scene === 'left') return option === 'compare' ? <div className="stage-stack"><div className="left-donuts">{activeProfiles.map(profile => { const limit = loadedQuotas[profile.id]?.limits[0]; return <AccountDonut key={profile.id} label={profile.label} window={limit?.primary ?? limit?.secondary ?? null} />; })}</div><QuotaCompare profiles={activeProfiles} revision={revision} /></div> : <div className="explore-pair"><ResetTrack profiles={activeProfiles} quotas={loadedQuotas} tool={accountTool} /><QuotaLines profiles={activeProfiles} revision={revision} active={active} tool={accountTool} /></div>;
+    if (scene === 'left') {
+      if (option === 'compare') return <QuotaCompare profiles={activeProfiles} readings={readings} now={minute}
+        selection={selected?.window} plan={id => { chooseAccount(id); pick('left', 'planner'); }} />;
+      const profile = activeProfiles.find(p => p.id === chosen) ?? activeProfiles[0];
+      const quota = profile && loadedQuotas[profile.id] || null;
+      return <div className="limits-history">
+        {profile && <QuotaLines key={profile.id + quota?.bindingId} profiles={activeProfiles} profile={profile}
+          quota={quota} revision={revision} active={active} report={work.reports[profile.id]} choose={chooseAccount} />}
+        <ResetTrack limits={limits} now={minute} />
+      </div>;
+    }
     if (!usedView) return null;
     switch (`${scene}:${option}`) {
       case 'parts:waffle': return <TokenTypes view={usedView} />;
@@ -279,7 +302,7 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
       ? { fingerprint: localDays === 365 ? 'year' : localDays === 7 ? '7d' : '30d' } as const : {})} />}</>, slot)}
     <SceneBar scenes={tabs} scene={scene} active={active} onScene={id => goTo(id as View)} onReset={reset}>
       {synthetic && <p className="overview-fixture-label">Synthetic test data</p>}
-      {capacity ? <div className="stage-options">
+      {capacity ? <div className="stage-options"><span className="limits-title">Account limits</span>
         <Segmented label="Show as" value={option} options={options} onChange={value => pick('left', value)} />
       </div> : <>
         {custom && <button type="button" className="deck-chip" data-range-chip aria-label={`Remove ${rangeName}`} onClick={() => setCustom(null)}><span>{rangeName}</span><span aria-hidden="true">×</span></button>}
@@ -319,7 +342,7 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
         {scene !== null && !hasPicture && !records && <div className="stage-panel" key={`${scene}:${option}`} data-stage-panel={`${scene}:${option}`} data-options={!capacity && options.length > 1 || undefined}><UnitContext.Provider value={unit}>{panel()}</UnitContext.Provider></div>}
       </Stage>
     </div>
-    {(!capacity || !['planner', 'replay', 'review'].includes(option)) && <div className="deck-dock"><EntityDock world={world} active={active} /></div>}
+    {(!capacity || option === 'time' && pin?.startsWith('window:')) && <div className="deck-dock"><EntityDock world={world} active={active} /></div>}
     {!capacity && side}
     {strip}
     {(!capacity || !showReport) && stats}

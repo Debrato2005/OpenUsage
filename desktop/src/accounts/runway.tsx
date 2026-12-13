@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useMemo, useState } from 'react';
 import type { ProfileRecord, QuotaHistoryEntry, SavedProfileQuota, SavedQuotaWindow } from '../contracts';
 import { useOpenDetail } from '../detail-panel';
 import { useWidth } from '../local-usage';
 import { useDateFormat } from '../time-display';
-import { Segmented, TipRow, TipTitle, useTooltip } from '../viz';
+import { Segmented } from '../viz';
 
 const HOUR = 3600;
 const PAST_SHARE = 0.42;
@@ -20,28 +20,44 @@ export const AXIS_TICKS = [
 
 export const FUTURE_LINES = [0, 1, 5, 24, 72] as const;
 
-export function quotaLimitWindows(quota: SavedProfileQuota | null | undefined): {
-  primary: SavedQuotaWindow | null;
-  secondary: SavedQuotaWindow | null;
-  all: SavedQuotaWindow[];
-} {
-  const limit = quota?.limits.find(item => item.primary || item.secondary);
-  const all = (quota?.limits ?? []).flatMap(item => [item.primary, item.secondary].filter((w): w is SavedQuotaWindow => w !== null));
-  return { primary: limit?.primary ?? null, secondary: limit?.secondary ?? null, all };
+/** The headline, bars and history must all refer to the same reported limit. */
+export function quotaLimitWindows(quota: SavedProfileQuota | null | undefined) {
+  let limit: SavedProfileQuota['limits'][number] | undefined;
+  let lowest: SavedQuotaWindow | null = null;
+  let next: { label: string; at: number } | null = null;
+  for (const item of quota?.limits ?? []) {
+    for (const window of [item.primary, item.secondary]) {
+      if (!window) continue;
+      const at = window.resetsAtUnix;
+      if (at !== null && window.resetState !== 'unconfirmed' && (!next || at < next.at)) {
+        next = { label: window.label, at };
+      }
+      if (!lowest || window.derivedRemainingPercent < lowest.derivedRemainingPercent) {
+        lowest = window;
+        limit = item;
+      }
+    }
+  }
+  return { limit, lowest, primary: limit?.primary ?? null, secondary: limit?.secondary ?? null, next };
 }
 
-/** Lowest derived remaining percentage across reported quota windows, or null if absent. */
 export function usablePercent(quota: SavedProfileQuota | null | undefined): number | null {
-  const { all } = quotaLimitWindows(quota);
-  if (all.length === 0) return null;
-  return all.reduce((lowest, window) => Math.min(lowest, window.derivedRemainingPercent), Infinity);
+  return quotaLimitWindows(quota).lowest?.derivedRemainingPercent ?? null;
 }
 
-/** Soonest expected reset timestamp in Unix seconds across reported windows, or null if absent. */
-export function nextResetUnix(quota: SavedProfileQuota | null | undefined): number | null {
-  const { all } = quotaLimitWindows(quota);
-  const resets = all.map(window => window.resetsAtUnix).filter((v): v is number => v !== null);
-  return resets.length ? Math.min(...resets) : null;
+/** Mirror the native ten-minute ceiling. Never upgrade a stale or session-unknown reading. */
+export function quotaFreshness(quota: SavedProfileQuota, nowMs: number): SavedProfileQuota['freshness'] {
+  if (quota.freshness !== 'fresh') return quota.freshness;
+  const age = nowMs - Date.parse(quota.observedAtUtc);
+  if (!Number.isFinite(age) || age < 0) return 'unknown';
+  return age >= 600_000 ? 'stale' : 'fresh';
+}
+
+export function resetLabel(window: SavedQuotaWindow, nowSec: number): string {
+  if (window.resetState === 'unconfirmed') return 'Unconfirmed';
+  if (window.resetState === 'due') return 'Reset due';
+  if (window.resetsAtUnix === null) return 'Unknown';
+  return formatDurationShort(window.resetsAtUnix - nowSec);
 }
 
 export function remainingLevel(remaining: number | null): 'none' | 'low' | 'warn' | 'ok' {
@@ -54,8 +70,8 @@ export function remainingLevel(remaining: number | null): 'none' | 'low' | 'warn
 export function formatRelativeObserved(isoUtc: string | null | undefined, nowMs: number): string | null {
   if (!isoUtc) return null;
   const atMs = Date.parse(isoUtc);
-  if (!Number.isFinite(atMs)) return null;
-  const mins = Math.max(0, Math.round((nowMs - atMs) / 60_000));
+  if (!Number.isFinite(atMs) || atMs > nowMs) return null;
+  const mins = Math.max(0, Math.floor((nowMs - atMs) / 60_000));
   if (mins < 1) return 'just now';
   if (mins < 60) return `${mins}m ago`;
   if (mins < 24 * 60) return `${Math.round(mins / 60)}h ago`;
@@ -64,7 +80,7 @@ export function formatRelativeObserved(isoUtc: string | null | undefined, nowMs:
 
 export function formatDurationShort(seconds: number): string {
   if (seconds <= 0) return 'Reset due';
-  const totalMinutes = Math.max(1, Math.round(seconds / 60));
+  const totalMinutes = Math.max(1, Math.ceil(seconds / 60));
   if (totalMinutes < 60) return `${totalMinutes}m`;
   const totalHours = Math.floor(totalMinutes / 60);
   if (totalHours < 24) {
@@ -82,38 +98,36 @@ type HistorySeriesPoint = {
   entry: QuotaHistoryEntry;
   primary: number | null;
   secondary: number | null;
-  primaryLabel: string;
-  secondaryLabel: string;
+  gapBefore: boolean;
 };
 
-function extractSeries(entries: QuotaHistoryEntry[]): {
-  points: HistorySeriesPoint[];
-  primaryLabel: string;
-  secondaryLabel: string;
-} {
-  const sorted = [...entries].sort((a, b) => Date.parse(a.observedAtUtc) - Date.parse(b.observedAtUtc));
-  let primaryLabel = 'Primary', secondaryLabel = 'Secondary';
-  for (const item of sorted) {
-    const limit = item.limits.find(entry => entry.primary || entry.secondary);
-    if (limit?.primary && primaryLabel === 'Primary') primaryLabel = limit.primary.label;
-    if (limit?.secondary && secondaryLabel === 'Secondary') secondaryLabel = limit.secondary.label;
-  }
+function extractSeries(entries: QuotaHistoryEntry[] | undefined, quota: SavedProfileQuota | null | undefined) {
+  const sorted = [...(entries ?? [])].sort((a, b) => Date.parse(a.observedAtUtc) - Date.parse(b.observedAtUtc));
+  const reference = quota ?? sorted.at(-1);
+  const limit = quota ? quotaLimitWindows(quota).limit : reference?.limits.find(item => item.primary || item.secondary);
   const points: HistorySeriesPoint[] = [];
-  for (const item of sorted) {
-    const timeMs = Date.parse(item.observedAtUtc);
-    if (!Number.isFinite(timeMs)) continue;
-    const limit = item.limits.find(entry => entry.primary || entry.secondary);
-    if (!limit) continue;
-    points.push({
-      timeMs,
-      entry: item,
-      primary: limit.primary ? limit.primary.derivedRemainingPercent : null,
-      secondary: limit.secondary ? limit.secondary.derivedRemainingPercent : null,
-      primaryLabel: limit.primary?.label ?? primaryLabel,
-      secondaryLabel: limit.secondary?.label ?? secondaryLabel,
-    });
+  let gapBefore = false;
+  if (reference && limit) {
+    for (const entry of sorted) {
+      const timeMs = Date.parse(entry.observedAtUtc);
+      const reading = entry.limits.find(item => item.limitId === limit.limitId);
+      if (!Number.isFinite(timeMs) || entry.profileId !== reference.profileId || entry.bindingId !== reference.bindingId
+        || entry.sourceKind !== reference.sourceKind || entry.providerVersion !== reference.providerVersion || !reading) {
+        gapBefore = true;
+        continue;
+      }
+      const value = (role: 'primary' | 'secondary') => {
+        const duration = limit[role]?.windowDurationMins;
+        const sample = reading[role];
+        return duration != null && sample?.windowDurationMins === duration ? sample.derivedRemainingPercent : null;
+      };
+      const primary = value('primary'), secondary = value('secondary');
+      if (primary === null && secondary === null) { gapBefore = true; continue; }
+      points.push({ timeMs, entry, primary, secondary, gapBefore });
+      gapBefore = false;
+    }
   }
-  return { points, primaryLabel, secondaryLabel };
+  return { points, primaryLabel: limit?.primary?.label, secondaryLabel: limit?.secondary?.label };
 }
 
 function stepPath(
@@ -141,7 +155,7 @@ function stepPath(
       continue;
     }
     const px = xAt(point.timeMs), py = yAt(val);
-    if (lastTime === null || point.timeMs - lastTime > silenceMs) {
+    if (point.gapBefore || lastTime === null || point.timeMs - lastTime > silenceMs) {
       closeSegment();
       const move = `M${px.toFixed(1)},${py.toFixed(1)}`;
       line += move;
@@ -182,7 +196,7 @@ export function RunwayTrack({
 }) {
   const nowMs = nowSec * 1000;
   const fromMs = nowMs - 24 * 3600_000;
-  const { points } = history ? extractSeries(history) : { points: [] };
+  const { points } = useMemo(() => extractSeries(history, quota), [history, quota]);
   const recent = points.filter(point => point.timeMs >= fromMs && point.timeMs <= nowMs);
   const silenceMs = medianSilenceMs(recent);
   const width = 1000;
@@ -192,8 +206,9 @@ export function RunwayTrack({
   const secondarySteps = recent.length >= 2 ? stepPath(recent, p => p.secondary, xAt, yAt, silenceMs) : { line: '', fills: [] };
   const { primary, secondary } = quotaLimitWindows(quota);
 
-  return <div className="accounts-runway" data-tint={tintSlot}>
-    <svg viewBox={`0 0 ${width} 84`} preserveAspectRatio="none" aria-hidden="true">
+  const observed = Date.parse(quota?.observedAtUtc ?? '');
+  return <span className="accounts-runway" data-tint={tintSlot} aria-hidden="true">
+    <svg viewBox={`0 0 ${width} 84`} preserveAspectRatio="none">
       {FUTURE_LINES.map(h => {
         const x = timelineX(h) * width;
         return <line key={h} className={h === 0 ? 'accounts-runway-now' : 'accounts-runway-grid'} x1={x} x2={x} y1={0} y2={84} vectorEffect="non-scaling-stroke" />;
@@ -202,22 +217,18 @@ export function RunwayTrack({
       {secondarySteps.line && <path className="accounts-runway-secondary" d={secondarySteps.line} vectorEffect="non-scaling-stroke" />}
       {primarySteps.line && <path className="accounts-runway-primary" d={primarySteps.line} vectorEffect="non-scaling-stroke" />}
     </svg>
-    {connected && primary && primary.resetsAtUnix !== null && <ResetMarker window={primary} role="primary" nowSec={nowSec} />}
-    {connected && secondary && secondary.resetsAtUnix !== null && <ResetMarker window={secondary} role="secondary" nowSec={nowSec} />}
-  </div>;
-}
-
-function ResetMarker({ window, role, nowSec }: { window: SavedQuotaWindow; role: 'primary' | 'secondary'; nowSec: number }) {
-  if (window.resetsAtUnix === null) return null;
-  const hoursAhead = Math.max(0, Math.min(168, (window.resetsAtUnix - nowSec) / HOUR));
-  const frac = timelineX(hoursAhead);
-  const flip = frac > 0.72;
-  return <span
-    className={`accounts-reset-pin${role === 'secondary' ? ' secondary' : ''}${flip ? ' flip' : ''}`}
-    style={{ left: `${frac * 100}%`, top: role === 'primary' ? '26px' : '58px' }}
-  >
-    <b>{formatDurationShort(window.resetsAtUnix - nowSec)}</b>
-    <span className="accounts-reset-pin-label">{window.label}</span>
+    {[primary, secondary].map((window, index) => {
+      if (!window) return null;
+      const reset = window.resetsAtUnix;
+      const validReset = connected && reset !== null && reset > nowSec && reset <= nowSec + 168 * HOUR
+        && window.resetState !== 'unconfirmed' && window.resetState !== 'due';
+      return <span key={index} data-role={index === 0 ? 'primary' : 'secondary'}>
+        {observed >= fromMs && observed <= nowMs && <i className="accounts-runway-point" style={{
+          left: `${xAt(observed) / width * 100}%`, top: `${yAt(window.derivedRemainingPercent) / 84 * 100}%`,
+        }} />}
+        {validReset && <i className="accounts-reset-pin" style={{ left: `${timelineX((reset - nowSec) / HOUR) * 100}%` }} />}
+      </span>;
+    })}
   </span>;
 }
 
@@ -226,30 +237,32 @@ type SpanMode = 'day' | 'week' | 'saved';
 /** Interactive "Left over time" step-chart rendered from real saved quota history for the selected account. */
 export function LeftOverTimeChart({
   profile,
+  quota,
   entries,
   tintSlot,
   loading,
   error,
 }: {
   profile: ProfileRecord;
+  quota: SavedProfileQuota | null | undefined;
   entries: QuotaHistoryEntry[] | undefined;
   tintSlot: number;
   loading: boolean;
   error: boolean;
 }) {
   const [chosenSpan, setChosenSpan] = useState<SpanMode | null>(null);
-  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  const [readingId, setReadingId] = useState<string | null>(null);
   const [frameRef, measured] = useWidth<HTMLDivElement>(340);
-  const tip = useTooltip();
   const openDetail = useOpenDetail();
+  const keyId = useId();
   const dates = useDateFormat();
-  const shortDate = (ms: number) => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-
-  const { points, primaryLabel, secondaryLabel } = entries ? extractSeries(entries) : { points: [], primaryLabel: 'Primary', secondaryLabel: 'Secondary' };
+  const day = useDateFormat({ year: undefined, hour: undefined, minute: undefined, timeZoneName: undefined });
+  const { points, primaryLabel, secondaryLabel } = useMemo(() => extractSeries(entries, quota), [entries, quota]);
   const nowMs = Date.now();
   const dayPoints = points.filter(point => point.timeMs >= nowMs - 24 * 3600_000 && point.timeMs <= nowMs);
   const weekPoints = points.filter(point => point.timeMs >= nowMs - 7 * 24 * 3600_000 && point.timeMs <= nowMs);
-  const autoSpan: SpanMode = dayPoints.length >= 2 ? 'day' : weekPoints.length >= 2 ? 'week' : 'saved';
+  const extent = (points.at(-1)?.timeMs ?? 0) - (points[0]?.timeMs ?? 0);
+  const autoSpan: SpanMode = extent < 6 * 3600_000 ? 'saved' : dayPoints.length >= 2 ? 'day' : weekPoints.length >= 2 ? 'week' : 'saved';
   const span = chosenSpan ?? autoSpan;
   const shown = span === 'day' ? dayPoints : span === 'week' ? weekPoints : points;
   const fromMs = span === 'day' ? nowMs - 24 * 3600_000 : span === 'week' ? nowMs - 7 * 24 * 3600_000 : (shown[0]?.timeMs ?? nowMs - 24 * 3600_000);
@@ -266,32 +279,26 @@ export function LeftOverTimeChart({
   const primarySteps = shown.length >= 2 ? stepPath(shown, p => p.primary, xAt, yAt, silenceMs) : { line: '', fills: [] };
   const secondarySteps = shown.length >= 2 ? stepPath(shown, p => p.secondary, xAt, yAt, silenceMs) : { line: '', fills: [] };
 
-  const leftAxisLabel = span === 'day' ? '24h ago' : shortDate(fromMs);
-  const rightAxisLabel = span === 'saved' && shown.length > 0 ? shortDate(toMs) : profile.connectionState === 'connected' ? 'Now' : (formatRelativeObserved(entries?.[0]?.observedAtUtc, nowMs) ?? 'Not connected');
+  const time = useDateFormat({ year: undefined, month: undefined, day: undefined, timeZoneName: undefined });
+  const label = span === 'saved' && day.format(fromMs) === day.format(toMs) ? time : day;
+  const leftAxisLabel = span === 'day' ? '24h ago' : label.format(fromMs);
+  const rightAxisLabel = span === 'saved' ? label.format(toMs) : 'Now';
+  const selected = shown.findIndex(point => point.entry.collectionRunId === readingId);
+  const index = selected < 0 ? shown.length - 1 : selected;
+  const current = shown[index];
 
-  const spanOptions: readonly (readonly [SpanMode, string])[] = points.some(p => p.timeMs < nowMs - 7 * 24 * 3600_000) || (points.length >= 2 && dayPoints.length < 2 && weekPoints.length < 2)
-    ? [['day', 'Day'], ['week', 'Week'], ['saved', 'Saved']]
-    : [['day', 'Day'], ['week', 'Week']];
-
-  const renderTooltip = (index: number): ReactNode => {
-    const point = shown[index];
-    if (!point) return null;
-    return <>
-      <TipTitle>{dates.format(new Date(point.timeMs))}</TipTitle>
-      <TipRow name={point.primaryLabel} value={point.primary !== null ? `${point.primary}%` : 'Not available'} />
-      {point.secondary !== null && <TipRow name={point.secondaryLabel} value={`${point.secondary}%`} />}
-    </>;
-  };
+  const spanOptions = [['day', 'Day'], ['week', 'Week'], ['saved', 'Saved']] as const;
 
   const inspectPoint = (index: number) => {
     const point = shown[index];
     if (!point) return;
+    setReadingId(point.entry.collectionRunId);
     openDetail({
       label: 'Saved reading',
       title: dates.format(new Date(point.timeMs)),
       content: <dl className="detail-rows">
-        <dt>{point.primaryLabel} left</dt><dd>{point.primary !== null ? `${point.primary}%` : 'Not available'}</dd>
-        {point.secondary !== null && <><dt>{point.secondaryLabel} left</dt><dd>{point.secondary}%</dd></>}
+        {primaryLabel && <><dt>{primaryLabel} left</dt><dd>{point.primary !== null ? `${point.primary}%` : 'Not available'}</dd></>}
+        {secondaryLabel && <><dt>{secondaryLabel} left</dt><dd>{point.secondary !== null ? `${point.secondary}%` : 'Not available'}</dd></>}
         <dt>Source</dt><dd>{point.entry.sourceKind === 'test_fixture' ? 'Synthetic test data' : 'Official OpenAI companion'} {point.entry.providerVersion}</dd>
       </dl>,
     });
@@ -305,22 +312,19 @@ export function LeftOverTimeChart({
   return <section className="inspector-section inspector-history-chart" data-tint={tintSlot}>
     <div className="inspector-section-head">
       <h3>Left over time</h3>
-      <Segmented label="History range" value={span} options={spanOptions} onChange={next => { tip.hide(); setHoverIndex(null); setChosenSpan(next); }} />
+      <Segmented label="History range" value={span} options={spanOptions} onChange={next => { setReadingId(null); setChosenSpan(next); }} />
     </div>
     {loading && !entries ? <p className="accounts-muted" role="status">Loading saved readings…</p>
       : error && !entries ? <p className="accounts-muted">Not available</p>
-      : shown.length < 2 ? <p className="accounts-muted">{entries && entries.length > 0 ? 'Need at least two readings in this range.' : 'No saved quota history yet.'}</p>
-      : <div
-        ref={frameRef}
-        className="inspector-chart-frame"
-        onMouseMove={event => {
-          const rect = event.currentTarget.getBoundingClientRect();
-          const index = nearestIndex(event.clientX, rect);
-          setHoverIndex(index);
-          const content = renderTooltip(index);
-          if (content) tip.show(content, { x: event.clientX, y: event.clientY });
-        }}
-        onMouseLeave={() => { setHoverIndex(null); tip.hide(); }}
+      : !current || shown.length < 2 ? <p className="accounts-muted">{entries && entries.length > 0 ? 'Need two matching readings in this range.' : 'No saved quota history yet.'}</p>
+      : <>
+      <div className="inspector-chart-key" id={keyId}>
+        {primaryLabel && <span><i aria-hidden="true" />{primaryLabel} <b>{current.primary === null ? 'Not available' : `${current.primary}%`}</b></span>}
+        {secondaryLabel && <span><i aria-hidden="true" className="secondary" />{secondaryLabel} <b>{current.secondary === null ? 'Not available' : `${current.secondary}%`}</b></span>}
+      </div>
+      <div ref={frameRef} className="inspector-chart-frame"
+        onMouseMove={event => setReadingId(shown[nearestIndex(event.clientX, event.currentTarget.getBoundingClientRect())]!.entry.collectionRunId)}
+        onMouseLeave={event => { if (!event.currentTarget.contains(document.activeElement) && !document.querySelector('[data-detail-panel][open]')) setReadingId(null); }}
       >
         <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${profile.label} quota left over time`}>
           {[0, 50, 100].map(v => <g key={v}>
@@ -331,26 +335,46 @@ export function LeftOverTimeChart({
           {primarySteps.fills.map((d, index) => <path key={index} d={d} className="inspector-chart-fill" />)}
           {secondarySteps.line && <path d={secondarySteps.line} className="inspector-chart-secondary" />}
           {primarySteps.line && <path d={primarySteps.line} className="inspector-chart-primary" />}
-          {hoverIndex !== null && shown[hoverIndex] && <>
-            <line x1={xAt(shown[hoverIndex]!.timeMs)} x2={xAt(shown[hoverIndex]!.timeMs)} y1={top} y2={height - bottom} className="inspector-chart-crosshair" />
-            {shown[hoverIndex]!.primary !== null && <circle cx={xAt(shown[hoverIndex]!.timeMs)} cy={yAt(shown[hoverIndex]!.primary!)} r={3.5} className="inspector-chart-dot" />}
-          </>}
+          {shown.map(point => <g key={point.entry.collectionRunId}>
+            {point.primary !== null && <circle cx={xAt(point.timeMs)} cy={yAt(point.primary)} r={2.25} className="inspector-chart-dot" />}
+            {point.secondary !== null && <circle cx={xAt(point.timeMs)} cy={yAt(point.secondary)} r={2.25} className="inspector-chart-dot secondary" />}
+          </g>)}
+          <line x1={xAt(current.timeMs)} x2={xAt(current.timeMs)} y1={top} y2={height - bottom} className="inspector-chart-crosshair" />
+          {current.primary !== null && <circle cx={xAt(current.timeMs)} cy={yAt(current.primary)} r={4} className="inspector-chart-dot" />}
+          {current.secondary !== null && <circle cx={xAt(current.timeMs)} cy={yAt(current.secondary)} r={4} className="inspector-chart-dot secondary" />}
           <text x={left} y={height - 5} className="inspector-chart-axis">{leftAxisLabel}</text>
           <text x={width - right} y={height - 5} textAnchor="end" className="inspector-chart-axis">{rightAxisLabel}</text>
         </svg>
         <button
           type="button"
           className="inspector-chart-hit"
-          aria-label={`Inspect ${primaryLabel}${secondaryLabel ? ` and ${secondaryLabel}` : ''} reading for ${profile.label}`}
-          onFocus={event => {
-            const last = shown.length - 1;
-            setHoverIndex(last);
-            const content = renderTooltip(last);
-            if (content) tip.show(content, event.currentTarget.getBoundingClientRect());
+          aria-label={`Inspect saved reading for ${profile.label} · ${dates.format(current.timeMs)}`}
+          aria-keyshortcuts="ArrowLeft ArrowRight Home End"
+          aria-describedby={keyId}
+          aria-haspopup="dialog"
+          onKeyDown={event => {
+            let next = index;
+            if (event.key === 'ArrowLeft') next = Math.max(0, index - 1);
+            else if (event.key === 'ArrowRight') next = Math.min(shown.length - 1, index + 1);
+            else if (event.key === 'Home') next = 0;
+            else if (event.key === 'End') next = shown.length - 1;
+            else return;
+            event.preventDefault();
+            setReadingId(shown[next]!.entry.collectionRunId);
           }}
-          onBlur={() => { setHoverIndex(null); tip.hide(); }}
-          onClick={() => inspectPoint(hoverIndex ?? shown.length - 1)}
+          onClick={event => inspectPoint(event.detail ? nearestIndex(event.clientX, event.currentTarget.getBoundingClientRect()) : index)}
         />
-      </div>}
+      </div>
+      <div className="inspector-chart-cursor">
+        <time dateTime={current.entry.observedAtUtc}>{dates.format(current.timeMs)}</time>
+        <span className="inspector-chart-nav">
+          <button type="button" aria-label="Previous reading" aria-disabled={index === 0}
+            onClick={() => setReadingId(shown[Math.max(0, index - 1)]!.entry.collectionRunId)}>←</button>
+          <button type="button" aria-label="Inspect saved reading" onClick={() => inspectPoint(index)}>Inspect</button>
+          <button type="button" aria-label="Next reading" aria-disabled={index === shown.length - 1}
+            onClick={() => setReadingId(shown[Math.min(shown.length - 1, index + 1)]!.entry.collectionRunId)}>→</button>
+        </span>
+      </div>
+    </>}
   </section>;
 }

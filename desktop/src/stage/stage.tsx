@@ -71,10 +71,11 @@ export function Stage({ id, scope, hidden, drag, option, options, onOption, chil
   };
   return <div className="stage" ref={host} data-stage={id ?? (make ? option : 'none')} data-stage-option={option} data-stage-squares={layout && !hidden ? layout.targets.filter(Boolean).length : 0} data-flat={hidden || undefined} style={{ minHeight: layout?.minHeight, '--tall': `${tall ?? 420}px` } as CSSProperties} onMouseMove={point} onMouseLeave={() => { field.current?.pointer(null); tip.hide(); }} onClick={press}>
     <span ref={probe} hidden aria-hidden="true" />
-    <canvas ref={canvas} role="img" aria-label={layout && !hidden ? layout.summary || 'Not available' : undefined} aria-hidden={layout && !hidden ? undefined : true} />
+    <canvas ref={canvas} style={{ clipPath: layout?.mask }} role="img" aria-label={layout && !hidden ? layout.summary || 'Not available' : undefined} aria-hidden={layout && !hidden ? undefined : true} />
     {layout && !hidden && <>
       <div className="stage-labels" key={id}>{layout.labels.map(label)}</div>
-      <p className="stage-caption">{layout.square && <i aria-hidden="true" />}<span>{layout.caption}</span></p>
+      {layout.overlay}
+      {layout.caption != null && <p className="stage-caption">{layout.square && <i aria-hidden="true" />}<span>{layout.caption}</span></p>}
       {layout.rows.length > 0 && <div className="sr-only"><table><caption>{layout.summary}</caption><thead><tr>{layout.head.map(n => <th key={n} scope="col">{n}</th>)}</tr></thead><tbody>{layout.rows.map(([n, v], i) => <tr key={i}><th scope="row">{n}</th><td>{v}</td></tr>)}</tbody></table></div>}
     </>}
     <Tall.Provider value={tall}>{children}</Tall.Provider>

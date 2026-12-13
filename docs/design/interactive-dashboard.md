@@ -102,11 +102,11 @@ On November 30, 2026 the owner chose a prototype for the Overview. They wanted t
 | Week | Weekday by hour | Average (average weekday, and the clock of the last seven days) |
 | Year | One square for each day | Months (calendar with a threshold, and 12 months) |
 | Table | | Exact saved rows by session, hour, day, week, month, model, project or tool |
-| Left | Filled squares show remaining capacity. The caption gives the percentage per square. Upcoming resets share an axis when there is room. | Over time and Compare. The workbench also includes Planner, Replay and Review. |
+| Left | One filled square is 1% remaining. The selected window, or the lowest current reading, leads with its expected reset. | Over time and Compare. The workbench also includes Planner, Replay and Review. |
 
-**Left.** Start with the remaining percentages and reset times. Usage filters, model and project lists, the year strip and usage totals return when the user leaves Left. Keep the capacity summary if local usage is unavailable. A pinned window stays underlined while every other window retains its contrast. The six workbench choices wrap on narrow screens. Extra rows scroll into view.
+**Left.** Start with the remaining percentages and reset times. Usage filters, model and project lists, the year strip and usage totals return when the user leaves Left. Keep the capacity summary if local usage is unavailable. A line marks the selected window without dimming the others. Show up to four windows per page. The six workbench choices wrap on narrow screens. Over time separates saved observations from the chronological reset list. Compare aligns matching limit IDs, roles and durations. Planner shows scheduled boundaries inside a movable block, not a forecast of the balance.
 
-**Ghost Mode.** A filled comparison square is capacity above usual. An outlined comparison square is the shortfall. “Usually” opens the matched windows, exact difference and exclusions. Enter opens the same panel and Escape restores focus. Only the backend supplies a comparison. Keep the current reading when history is insufficient. A linked browser gets a segmented remaining bar for each synced window and no inferred history.
+**Ghost Mode.** Blue outlines mark the difference from usual. An outlined square is filled above usual and hollow below it. “Usually” opens the matched windows, exact difference and exclusions. Enter opens the same panel and Escape restores focus. Only the backend supplies a comparison. Keep the current reading when history is insufficient. A linked browser gets a segmented remaining bar for each synced window and no inferred history.
 
 Overview keeps every view name visible. When space runs out, filters move below the views and the tabs wrap. Keyboard selection moves focus and the underline together within the view bar.
 
@@ -162,17 +162,17 @@ The owner rejected the first build on December 1, 2026, because it ranked the ow
 
 | Part | Content |
 |---|---|
-| Field | One column for each range of totals and one square for each person. The service gives the counts for all people. The column that holds the own total lights up and shows You. A click on a column opens the Board at the first public person in that range. |
-| Board | One row for each person: rank, picture, login, a bar of squares, exact tokens and value, active days and last active day. Narrow windows drop the last two columns. One square stands for a stated number of tokens. Rows slide to their new place. |
-| Own row | Before joining, "You, not joined" stands at the place of the local total for the same period and metric, outlined in the tool colours. After joining, the own row has the place that the service gives. |
+| Field | One column per range of totals. The key says how many people a square represents. Hover or focus a range to see its count and highlight matching names. Select it to open the first listed person in that range, or your row if the column says You. A range can include people outside the published Board. |
+| Board | Rank, picture, login, a bar of squares, tokens, estimated value, active days and last active day share one row. The key gives the unit for the selected measure. Narrow windows shorten amounts and keep dates and active days in the detail panel. An empty estimate Field still offers the Board. |
+| Own row | Before joining, the local projection for the same period and metric appears as `~N` beside "You, not joined". It never renumbers public rows. After joining, the service gives the rank. |
 | Place | The big number above the Field: "You would be #N" before joining, the own rank after, and the distance to the next person. All time, or an incomplete estimate, gives Not available. A total below the published board gives "Below #100". |
-| Self-reported list | The list keeps the board order. On Board it shows the other measure when available, so tokens and estimated dollars can be read together. The own row has an accent bar. A click opens the Board at that row. |
+| Self-reported list | Field shows the list. Find on Board opens the same list with the other measure when available. Searching by login filters only the loaded list, sends nothing and keeps the Board in its original order. Choosing a person focuses their Board row. |
 | Strip | Eight numbers in the Overview strip style: rank, people, ahead of, to pass, ahead of the person behind, tokens, estimated value and public profile. People is the sum of the Field counts. Each number opens its details. |
 | Membership | A dialog that the header button or the Public profile number opens: Join with GitHub, what an upload has and never has (OU-BOARD-003, OU-BOARD-004), reconnect, upload, leave and clear |
 
 **Head to head.** Open a person to compare their total with yours when both entries exist. Each side of the field occupies its share of the combined total. The centre line means a tie. Switch between tokens and estimated USD without reordering the board or fetching new data. The lead is the difference between totals, independent of rounding in the squares. If either amount is unknown, omit the field and lead. Two measured zeros tie. Estimates use public API rates and do not establish what anyone paid.
 
-The arrow, Home and End keys move between rows. A click opens the exact values of a person. With reduced motion, rows do not slide.
+Left and Right move between Field columns. Up and Down move between rows. Home and End go to the first and last item. Enter on a Board row opens exact values. Escape returns to that row. With reduced motion, columns appear immediately and rows do not slide.
 
 **Before joining,** the page reads the public standings only when Rank opens, or when its period or metric changes. The read sends no credential and no usage. The public standings carry no snapshot time and no number of people, so the page does not show "of N people" or "Ahead of". With no service, or after a failed read, the page shows Leaderboard not available with the local numbers, and no stand-in people.
 

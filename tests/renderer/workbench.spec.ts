@@ -101,3 +101,115 @@ for (const [theme, width] of [['dark',1366],['light',320]] as const) {
     await expect(page.locator('[data-check=unknown]')).toHaveCount(1);
   });
 }
+
+test('Left keeps the selected limit readable and follows its account between tasks', async ({ page }) => {
+  await open(page, 'light', 360);
+  await openScene(page, 'left', 'Squares');
+  const lead = page.locator('[data-leading-window]');
+  await expect(lead).toContainText('Personal');
+  await expect(lead).toContainText('8%');
+  await expect(lead).toContainText('51 points below usual');
+  await expect(page.locator('.limits-window').first()).toContainText('Personal');
+  await expect(page.locator('.limits-key')).toBeInViewport();
+  const work = page.getByRole('button', { name: 'Select Work, Codex Weekly' });
+  await work.press('Enter');
+  await expect(work).toBeFocused();
+  await expect(lead).toContainText('41%');
+  await expect(lead).not.toContainText('Lowest remaining');
+  await work.press('Tab');
+  const exact = page.getByRole('button', { name: 'Work, Weekly: 41% left' });
+  await expect(exact).toBeFocused();
+  await exact.press('Enter');
+  await expect(page.getByText('41%, derived from 59% used')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(exact).toBeFocused();
+  await openScene(page, 'left', 'Over time');
+  await expect(page.locator('[aria-label="History account"] option:checked')).toHaveText('Work');
+  await expect(page.locator('[data-quota-lines] .quota-lines-path')).toHaveCount(2);
+  await openScene(page, 'left', 'Compare');
+  await expect(page.locator('.spread-heading')).toContainText('36 points');
+  await page.getByLabel('Compare window').selectOption({ index: 0 });
+  await expect(page.locator('.spread-heading')).toContainText('54 points');
+  await expect(page.locator('[data-spread-row] bdi')).toHaveText(['Work', 'Personal']);
+  await page.getByRole('button', { name: 'Plan with Personal' }).click();
+  const account = page.locator('select[aria-label="Workbench account"]');
+  await expect(account.locator('option:checked')).toHaveText('Personal');
+  await expect(page.locator('.block-result')).toContainText('Five-hour reset expected');
+  await page.getByRole('button', { name: '3h', exact: true }).click();
+  const start = page.getByLabel('Block start');
+  await start.press('End');
+  await expect(start).toHaveValue('1260');
+  await expect(page.locator('.block-result')).toContainText('No scheduled reset');
+  await start.press('Home');
+  await expect(page.locator('.block-result')).toContainText('Five-hour reset expected');
+  await openScene(page, 'left', 'Review');
+  await account.selectOption({ label: 'Work' });
+  await account.selectOption({ label: 'Personal' });
+  await page.getByRole('button', { name: 'Replay week' }).click();
+  await expect(page.locator('.work-replay output')).toHaveText('48 / 48');
+  await expect(account.locator('option:checked')).toHaveText('Personal');
+});
+
+test('a paused Replay retains its evidence while a newer run is accepted on that binding', async ({ page }) => {
+  await open(page, 'dark', 1360);
+  await page.locator('[data-side-window]').first().click();
+  await openScene(page, 'left', 'Replay');
+  await page.getByRole('slider', { name: 'Replay observation' }).press('Home');
+  const position = page.locator('.work-replay output');
+  await expect(position).toHaveText('1 / 48');
+  await expect(page.locator('.work-replay .frame')).toContainText('86%');
+  type Session = {
+    __TAURI__: { core: { invoke: (command: string, args: Record<string, unknown>) => Promise<unknown> } };
+    refresh: { quota: boolean; waiting: boolean; done: boolean; release: () => void };
+  };
+  await page.evaluate(() => {
+    const browser = window as unknown as Session;
+    const core = browser.__TAURI__.core, invoke = core.invoke;
+    const run = '00000930-4444-4444-8444-444444444444';
+    const at = Date.now() - 30_000;
+    const wait = new Promise<void>(release => {
+      browser.refresh = { quota: false, waiting: false, done: false, release };
+    });
+    core.invoke = async (command, args) => {
+      const response = await invoke(command, args);
+      if (command === 'load_monitoring') return { ...response as object, readingRevision: '00000931-4444-4444-8444-444444444444' };
+      if (!String(args?.profileId).startsWith('2')) return response;
+      if (command === 'load_profile_quota') {
+        const quota = response as import('../../desktop/src/contracts').SavedProfileQuota;
+        quota.collectionRunId = run;
+        quota.observedAtUtc = new Date(at).toISOString();
+        for (const w of [quota.limits[0]!.primary!, quota.limits[0]!.secondary!]) {
+          w.usedPercent++; w.derivedRemainingPercent--;
+        }
+        browser.refresh.quota = true;
+      }
+      if (command === 'load_workbench') {
+        const report = response as import('../../desktop/src/workbench/contract').Report;
+        report.runId = run;
+        for (const w of report.windows) {
+          const sample = { ...w.current!, run, at, remaining: w.current!.remaining - 1 };
+          w.current = sample; w.changes.push(sample);
+          if (w.margin !== null) w.margin--;
+          if (w.ghost?.differenceTwice != null) w.ghost.differenceTwice -= 2;
+        }
+        browser.refresh.waiting = true;
+        await wait;
+        browser.refresh.done = true;
+      }
+      return response;
+    };
+    window.dispatchEvent(new Event('focus'));
+  });
+  await page.waitForFunction(() => {
+    const { refresh } = window as unknown as Session;
+    return refresh.quota && refresh.waiting;
+  });
+  await expect(position).toHaveText('1 / 48');
+  await page.evaluate(() => (window as unknown as Session).refresh.release());
+  await page.waitForFunction(() => (window as unknown as Session).refresh.done);
+  await expect(position).toHaveText('1 / 48');
+  await expect(page.locator('.work-replay .frame')).toContainText('86%');
+  await page.getByRole('button', { name: 'Now', exact: true }).click();
+  await expect(position).toHaveText('50 / 50');
+  await expect(page.locator('.work-replay .frame')).toContainText('40%');
+});

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AccountActionRequest } from './account-actions';
 import {
   AccountRow,
+  InspectorWindows,
   AccountsBar,
   AccountsFooter,
   AccountsTableHead,
@@ -105,6 +106,7 @@ function errorMessage(error: unknown): string {
 
 type RuntimeProps = {
   profile: ProfileRecord;
+  nowSec: number;
   selected: boolean;
   active: boolean;
   readingRevision: number;
@@ -159,6 +161,7 @@ type RuntimeProps = {
 
 function ProfileRuntime({
   profile,
+  nowSec,
   selected,
   active,
   readingRevision,
@@ -295,6 +298,11 @@ function ProfileRuntime({
     />}
   </div>;
 
+  const settingsLinks = onOpenSettings && <div className="inspector-links">
+    <Button type="button" variant="ghost" onClick={() => onOpenSettings('notifications')}>Alerts in Settings</Button>
+    <Button type="button" variant="ghost" onClick={() => onOpenSettings('accounts')}>Plans in Settings</Button>
+  </div>;
+
   const managementTrigger = <CollapsibleTrigger
     render={<Button variant="ghost" className="text-button row-disclosure" />}
     type="button"
@@ -341,8 +349,14 @@ function ProfileRuntime({
     </header>
 
     <div className="inspector-scroll">
+      {selected && active && !profile.archived && quotaSnapshot?.value && <InspectorWindows
+        profile={profile}
+        quota={quotaSnapshot.value}
+        nowSec={nowSec}
+      />}
       <LeftOverTimeChart
         profile={profile}
+        quota={quotaSnapshot?.value}
         entries={historyEntries}
         tintSlot={CODEX_TINT}
         loading={historyLoading}
@@ -350,6 +364,7 @@ function ProfileRuntime({
       />
       <InspectorFacts
         profile={profile}
+        nowSec={nowSec}
         onViewUsage={() => onViewUsage(profile.id)}
         quota={quotaSnapshot?.value}
         activity={activitySnapshot?.value}
@@ -448,10 +463,6 @@ function ProfileRuntime({
           }}
           renderInspectorControls={({ collectionAction, cancelActions, quotaAction, activityAction, checkAction, monitoringControls }) => <>
             {monitoringControls}
-            {onOpenSettings && <div className="inspector-links">
-              <Button type="button" variant="ghost" onClick={() => onOpenSettings('notifications')}>Alerts in Settings</Button>
-              <Button type="button" variant="ghost" onClick={() => onOpenSettings('accounts')}>Plans in Settings</Button>
-            </div>}
             <div className="profile-actions">
               {collectionAction}
               {cancelActions}
@@ -462,6 +473,7 @@ function ProfileRuntime({
               {activityAction}
               {checkAction}
               {managementActions}
+              {settingsLinks}
             </CollapsiblePanel>
           </>}
         /> : <>
@@ -473,10 +485,6 @@ function ProfileRuntime({
             busy={busy || loading || currentRename}
             onAction={onMonitoringAction}
           />
-          {onOpenSettings && <div className="inspector-links">
-            <Button type="button" variant="ghost" onClick={() => onOpenSettings('notifications')}>Alerts in Settings</Button>
-            <Button type="button" variant="ghost" onClick={() => onOpenSettings('accounts')}>Plans in Settings</Button>
-          </div>}
           <div className="profile-actions">
             <Button
               type="button"
@@ -494,10 +502,12 @@ function ProfileRuntime({
                 }
               }}
             >{needsSignIn ? profile.connectionState === 'unauthorized' ? 'Reconnect' : 'Sign in' : 'Refresh'}</Button>
-            {managementActions}
             {managementTrigger}
           </div>
-          <CollapsiblePanel keepMounted className="profile-management" />
+          <CollapsiblePanel keepMounted className="profile-management">
+            {managementActions}
+            {settingsLinks}
+          </CollapsiblePanel>
         </>}
         {rowError && !currentRename && renderError()}
       </Collapsible>
@@ -556,6 +566,7 @@ export function ProfileManager({
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
   const [narrowLayout, setNarrowLayout] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 1180px)').matches);
   const [narrowInspectorOpen, setNarrowInspectorOpen] = useState(false);
+  const listPosition = useRef<{ id: string; page: number; list: number } | null>(null);
   const section = useRef<HTMLElement>(null);
   const createInput = useRef<HTMLInputElement>(null);
   const createToggle = useRef<HTMLButtonElement>(null);
@@ -765,14 +776,15 @@ export function ProfileManager({
   useEffect(() => {
     const becameNarrow = !previousNarrow.current && narrowLayout;
     previousNarrow.current = narrowLayout;
-    if (!active) {
+    if (!active || !selectedId) {
+      listPosition.current = null;
       setNarrowInspectorOpen(false);
       return;
     }
     if (becameNarrow && section.current?.querySelector('[data-account-inspector]')?.contains(document.activeElement)) {
       setNarrowInspectorOpen(true);
     }
-  }, [active, narrowLayout]);
+  }, [active, narrowLayout, selectedId]);
 
   useEffect(() => {
     if (!requestedAction || handledAction.current === requestedAction.sequence || busy || loading || !view) return;
@@ -893,20 +905,40 @@ export function ProfileManager({
     });
   }, []);
 
-  const selectAccount = (profileId: string) => {
+  const openRow = (profileId: string) => {
     reportSelection.current?.(profileId);
+    if (!narrowLayout) return;
+    // Hiding the list toolbar can temporarily shorten both scroll containers.
+    listPosition.current = {
+      id: profileId,
+      page: window.scrollY,
+      list: section.current?.querySelector('.accounts-scroll')?.scrollTop ?? 0,
+    };
     setNarrowInspectorOpen(true);
+  };
+
+  const focusBack = (profileId: string) => {
+    requestAnimationFrame(() => section.current?.querySelector<HTMLButtonElement>(
+      `[data-profile-id="${CSS.escape(profileId)}"]:not([hidden]) [data-inspector-close]`,
+    )?.focus());
+  };
+
+  const selectAccount = (profileId: string) => {
+    openRow(profileId);
+    if (narrowLayout) focusBack(profileId);
   };
 
   const viewUsage = (profileId: string) => {
     reportSelection.current?.(profileId);
     setUsageOwn(true);
     setPageView('activity');
+    requestAnimationFrame(() => section.current?.querySelector<HTMLButtonElement>(
+      `[data-activity-account="${CSS.escape(profileId)}"]`,
+    )?.focus());
   };
 
   const quickSignIn = (profileId: string) => {
-    reportSelection.current?.(profileId);
-    setNarrowInspectorOpen(true);
+    openRow(profileId);
     connectingProfile.current = profileId;
     startRequestedProfile.current = profileId;
     setFocusIntent(value => value + 1);
@@ -922,12 +954,18 @@ export function ProfileManager({
   };
 
   const closeNarrowInspector = () => {
+    const position = listPosition.current;
+    listPosition.current = null;
     setNarrowInspectorOpen(false);
-    if (selectedId) {
-      requestAnimationFrame(() => {
-        section.current?.querySelector<HTMLButtonElement>(`[data-account-row="${CSS.escape(selectedId)}"]`)?.focus();
-      });
-    }
+    if (!selectedId) return;
+    requestAnimationFrame(() => {
+      const row = section.current?.querySelector<HTMLButtonElement>(`[data-account-row="${CSS.escape(selectedId)}"]`);
+      row?.focus();
+      if (position?.id !== selectedId) return;
+      const list = section.current?.querySelector('.accounts-scroll');
+      if (list) list.scrollTop = position.list;
+      window.scrollTo(0, position.page);
+    });
   };
 
   const activeCount = view?.activeProfiles ?? 0;
@@ -940,10 +978,11 @@ export function ProfileManager({
   return <section
     ref={section}
     className="deck accounts accounts-section"
+    data-inspecting={narrowLayout && narrowInspectorOpen && pageView === 'accounts' && !createOpen || undefined}
     aria-labelledby="accounts-heading"
     aria-busy={busy || loading}
     onKeyDown={event => {
-      if (event.key === 'Escape' && narrowLayout && narrowInspectorOpen && !editing && !document.querySelector('dialog[open]')) {
+      if (event.key === 'Escape' && pageView === 'accounts' && narrowLayout && narrowInspectorOpen && !editing && !document.querySelector('dialog[open]')) {
         event.preventDefault();
         closeNarrowInspector();
       }
@@ -952,7 +991,11 @@ export function ProfileManager({
     <h2 id="accounts-heading" className="sr-only">Accounts</h2>
     <AccountsBar
       pageView={pageView}
-      onPageView={next => { setUsageOwn(false); setPageView(next); }}
+      onPageView={next => {
+        setUsageOwn(false);
+        setPageView(next);
+        if (next === 'accounts' && narrowLayout && narrowInspectorOpen && selectedId) focusBack(selectedId);
+      }}
       sort={sort}
       onSort={setSort}
       activeCount={activeCount}
@@ -1061,6 +1104,7 @@ export function ProfileManager({
             profile={profile}
             selected={selectedId === profile.id}
             active={active}
+            nowSec={nowSec}
             readingRevision={readingRevision}
             monitoringRevision={monitoring?.readingRevision}
             busy={busy}
@@ -1071,7 +1115,7 @@ export function ProfileManager({
             reconnectRequested={!!reconnectProfiles[profile.id]}
             onReconnectRequested={handleReconnectRequested}
             monitoringStatus={monitoring?.profiles.find(value => value.profileId === profile.id) ?? null}
-            monitoringUnavailable={monitoringUnavailable}
+            monitoringUnavailable={monitoringUnavailable || !!monitoring && !monitoring.profiles.some(value => value.profileId === profile.id)}
             onMonitoringAction={onMonitoringAction}
             editing={editing}
             setEditing={setEditing}

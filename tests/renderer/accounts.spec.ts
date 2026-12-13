@@ -14,8 +14,8 @@ const ids = [
 const bindingId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const approvalId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
-async function openAccounts(page: Page) {
-  await page.addInitScript(({ ids, bindingId, approvalId }) => {
+async function openAccounts(page: Page, scenario: 'default' | 'limits' | 'gaps' = 'default') {
+  await page.addInitScript(({ ids, bindingId, approvalId, scenario }) => {
     const nowSec = Math.floor(Date.now() / 1000);
     const nowIso = (offsetSec: number) => new Date((nowSec + offsetSec) * 1000).toISOString();
     const profiles: ProfileRecord[] = [
@@ -107,6 +107,25 @@ async function openAccounts(page: Page) {
       ],
       [ids[3]]: [],
     };
+    if (scenario === 'limits') {
+      const work = quotas[ids[0]]!;
+      work.limits.push({
+        ...work.limits[0]!, limitId: 'second', limitName: 'Research',
+        primary: { usedPercent: 58, derivedRemainingPercent: 42, windowDurationMins: 300, resetsAtUnix: nowSec + 30 * 60, label: 'Five-hour', resetState: 'expected' },
+        secondary: { usedPercent: 92, derivedRemainingPercent: 8, windowDurationMins: 10080, resetsAtUnix: nowSec + 72 * 3600, label: 'Weekly', resetState: 'expected' },
+      });
+      const personal = quotas[ids[1]]!;
+      personal.freshness = 'stale';
+      personal.observedAtUtc = nowIso(-3600);
+      personal.limits[0]!.primary!.resetsAtUnix = null;
+      personal.limits[0]!.secondary = null;
+      quotas[ids[2]]!.limits[0]!.primary!.resetState = 'unconfirmed';
+    }
+    if (scenario === 'gaps') {
+      // This binding and this other duration must not silently become one continuous history.
+      histories[ids[1]]![1]!.bindingId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+      histories[ids[1]]![2]!.limits[0]!.primary!.windowDurationMins = 600;
+    }
     const calls: { command: string; args: Record<string, unknown> }[] = [];
     Object.assign(window, { accountsFixtureCalls: calls });
     let theme = 'light';
@@ -135,7 +154,7 @@ async function openAccounts(page: Page) {
         default: throw new Error(`Unexpected accounts fixture command ${command}`);
       }
     } } };
-  }, { ids, bindingId, approvalId });
+  }, { ids, bindingId, approvalId, scenario });
   await page.goto('/');
   await navigate(page, 'accounts');
 }
@@ -236,3 +255,110 @@ for (const theme of ['light', 'dark'] as const) {
     expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations, `${theme} 360 list`).toEqual([]);
   });
 }
+
+test('Accounts shows the actual limiting pair and opens its exact reset without provider work', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-10T15:00:00Z'));
+  await openAccounts(page, 'limits');
+  const row = page.locator(`[data-account-row="${ids[0]}"]`);
+  await expect(row.locator('.account-row-usable')).toHaveText('8%');
+  await expect(row.locator('.account-row-limit')).toContainText('Weekly');
+  await expect(row.locator('.account-row-scope')).toContainText('Research');
+  await expect(row.locator('.account-row-win').first()).toContainText('42%');
+  await expect(row.locator('.account-row-win').last()).toContainText('3d');
+  await row.click();
+  const current = page.getByRole('region', { name: 'Saved windows' });
+  await expect(current).toContainText('Research');
+  const weekly = current.getByRole('button', { name: /Weekly, 8% left/ });
+  await expect(weekly).toContainText('Reset in 3d');
+  await expect(current.getByRole('button', { name: /Five-hour, 42% left/ })).toContainText('Reset in 30m');
+  await weekly.press('Enter');
+  const details = page.locator('[data-detail-panel][open]');
+  await expect(details).toContainText('8%, derived from 92% used');
+  await expect(details).toContainText('Research');
+  await expect(details.locator('time').first()).toHaveAttribute('datetime', '2026-12-13T15:00:00.000Z');
+  await page.keyboard.press('Escape');
+  await expect(weekly).toBeFocused();
+  const calls = await page.evaluate(() => (window as unknown as { accountsFixtureCalls: { command: string }[] }).accountsFixtureCalls);
+  expect(calls.some(call => call.command === 'begin_profile_collection_read')).toBe(false);
+});
+
+test('Absent and unconfirmed resets stay distinct from zero and never appear as upcoming markers', async ({ page }) => {
+  await openAccounts(page, 'limits');
+  const personal = page.locator(`[data-account-row="${ids[1]}"]`);
+  await expect(personal.locator('.account-row-age')).toContainText('Stale');
+  await expect(personal.locator('.account-row-win').last()).toContainText('Not available');
+  await expect(personal.locator('.accounts-reset-pin')).toHaveCount(0);
+  await personal.click();
+  const current = page.getByRole('region', { name: 'Saved windows' });
+  await expect(current).toContainText('Stale');
+  await expect(current).toContainText('Reset unknown');
+  await expect(current.locator('svg')).toHaveCount(1);
+  const client = page.locator(`[data-account-row="${ids[2]}"]`);
+  await client.click();
+  await expect(current).toContainText('Unconfirmed');
+  await expect(client.locator('[data-role="primary"] .accounts-reset-pin')).toHaveCount(0);
+  await expect(client.locator('[data-role="secondary"] .accounts-reset-pin')).toHaveCount(1);
+});
+
+test('Keyboard history inspection keeps prior bindings and other window durations out of the series', async ({ page }) => {
+  await openAccounts(page, 'gaps');
+  await page.locator(`[data-account-row="${ids[1]}"]`).click();
+  const chart = page.locator(`[data-profile-id="${ids[1]}"] .inspector-history-chart`);
+  const hit = chart.locator('.inspector-chart-hit');
+  await hit.press('Home');
+  await expect(chart.locator('.inspector-chart-key')).toContainText('Not available');
+  await expect(chart.locator('.inspector-chart-key')).toContainText('79%');
+  await hit.press('ArrowRight');
+  await expect(chart.locator('.inspector-chart-key')).toContainText('77%');
+  await hit.press('ArrowLeft');
+  await hit.press('Enter');
+  const detail = page.locator('[data-detail-panel][open]');
+  await expect(detail).toContainText('79%');
+  await expect(detail).not.toContainText('89%');
+  await page.keyboard.press('Escape');
+  await expect(hit).toBeFocused();
+  await expect(chart.locator('.inspector-chart-key')).toContainText('79%');
+  await hit.press('End');
+  await expect(chart.locator('.inspector-chart-key')).toContainText('8%');
+  await chart.getByRole('button', { name: 'Previous reading' }).click();
+  await expect(chart.locator('.inspector-chart-key')).toContainText('79%');
+  await chart.getByRole('button', { name: 'Next reading' }).click();
+  await expect(chart.locator('.inspector-chart-key')).toContainText('77%');
+});
+
+test('A narrow keyboard journey keeps the limiting window and returns to the same account', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openAccounts(page);
+  const row = page.locator(`[data-account-row="${ids[1]}"]`);
+  await row.focus();
+  const scroll = await page.evaluate(() => { window.scrollTo(0, 130); return window.scrollY; });
+  expect(scroll).toBeGreaterThan(0);
+  await row.press('Enter');
+  const back = page.getByRole('button', { name: 'Back to accounts' });
+  await expect(back).toBeFocused();
+  await expect(page.locator('[data-accounts-bar]')).toBeHidden();
+  await expect(page.getByRole('link', { name: 'Accounts', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(row).toBeFocused();
+  await expect(page.locator('[data-accounts-bar]')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scroll);
+  await row.press('Enter');
+  await expect(back).toBeFocused();
+  const current = page.getByRole('region', { name: 'Saved windows' });
+  const short = current.getByRole('button', { name: /Five-hour, 8% left/ });
+  await expect(short).toBeInViewport();
+  await expect(short).toContainText('Reset in 40m');
+  await expect(current.getByRole('button', { name: /Weekly, 77% left/ })).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Manage profile', exact: true })).toBeInViewport({ ratio: 1 });
+  await short.press('Enter');
+  await expect(page.locator('[data-detail-panel][open]')).toContainText('8%, derived from 92% used');
+  await page.keyboard.press('Escape');
+  await expect(short).toBeFocused();
+  await page.locator(`[data-account-view-usage="${ids[1]}"]`).click();
+  await expect(page.locator(`[data-activity-account="${ids[1]}"]`)).toBeFocused();
+  await page.getByRole('group', { name: 'Accounts view' }).getByRole('button', { name: 'Accounts', exact: true }).click();
+  await expect(back).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(row).toBeFocused();
+});

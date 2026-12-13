@@ -3,7 +3,7 @@ import { prefersReducedMotion } from '../viz';
 // One pool of squares draws every view. A change gives each square a new target, and a spring takes it there.
 export const POOL = 640;
 /** A wide target is a bar from x - s / 2. Every other target is a square around x and y. A round target is a circle, or a bar with round ends. */
-export type Target = { x: number; y: number; s: number; w?: number; ink: string; a?: number; rot?: number; hollow?: boolean; round?: boolean; hit?: number; group?: string; key?: string | null; tool?: string | null };
+export type Target = { x: number; y: number; s: number; w?: number; ink: string; a?: number; rot?: number; hollow?: boolean; outline?: string; round?: boolean; hit?: number; group?: string; key?: string | null; tool?: string | null };
 export type Line = { kind: 'line' | 'ring'; a: [number, number]; b: [number, number]; strong?: boolean };
 export type Picture = { targets: Target[]; lines: Line[] };
 type Rgb = [number, number, number];
@@ -87,6 +87,8 @@ export class Field {
       // A square turns into a circle while it moves, so the change of shape reads as one movement.
       else if (p.r > .01) { g.fillStyle = css(p.c); g.beginPath(); g.roundRect(p.x - s / 2, p.y - s / 2, Math.max(s, p.w), s, p.r * s / 2); g.fill(); }
       else { g.fillStyle = css(p.c); g.fillRect(p.x - s / 2, p.y - s / 2, Math.max(s, p.w), s); }
+      // A limit can be above its usual value: the actual cell stays filled.
+      if (t?.outline) { g.strokeStyle = css(this.ink(t.outline)); g.strokeRect(p.x - s / 2 - .5, p.y - s / 2 - .5, s + 1, s + 1); }
       if (this.mouse && t?.hit !== undefined) { const d = Math.hypot(Math.max(0, p.x - this.mouse[0], this.mouse[0] - (p.x + Math.max(0, p.w - s))), p.y - this.mouse[1]); if (d < Math.max(9, s * .75) && d < distance) { distance = d; near = t.hit; } }
     }
     g.globalAlpha = 1;

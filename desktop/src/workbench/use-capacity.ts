@@ -1,16 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke, type ProfileRecord, type SavedProfileQuota, type SubscriptionRecord, type SubscriptionsView } from '../contracts';
+import { useDateFormat } from '../time-display';
 import type { Change, Report } from './contract';
 
 export const minute = 60_000;
 export const day = 1440 * minute;
 export const na = 'Not available';
 export const signed = (points: number) => (points > 0 ? '+' : points < 0 ? '−' : '') + Math.abs(points);
-const formatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-export const stamp = (time: number) => formatter.format(time);
 export const nameOf = (minutes: number) => minutes === 300 ? 'Five-hour' : minutes === 10080 ? 'Weekly' : minutes + ' min';
+// Short labels use the same workspace zone as the exact reading drawer.
+export function useLimitTimes() {
+  const short = { year: undefined, month: undefined, day: undefined, timeZoneName: undefined };
+  const clock = useDateFormat({ ...short, hour: 'numeric' });
+  const weekday = useDateFormat({ ...short, hour: undefined, minute: undefined, weekday: 'short' });
+  const calendar = useDateFormat({ year: undefined, hour: 'numeric', timeZoneName: undefined });
+  const date = useDateFormat({ hour: undefined, minute: undefined, timeZoneName: undefined });
+  const sameDay = (a: number, b: number) => date.format(a) === date.format(b);
+  const when = (t: number, origin: number) => sameDay(t, origin) ? clock.format(t) : calendar.format(t);
+  return { clock, weekday, calendar, sameDay, when };
+}
+
 export type Range = { from: number; to: number };
-type Data = { from: number; to: number; report: Report; subscriptions: SubscriptionRecord[] | null };
+type Data = { minutes: number; from: number; to: number; report: Report; subscriptions: SubscriptionRecord[] | null };
 export type Capacity = ReturnType<typeof useCapacity>;
 
 async function plans(profileId: string) {
@@ -33,7 +44,7 @@ export function useCapacity(active: boolean, profiles: ProfileRecord[], quotas: 
   const [data, set] = useState<Record<string, Data | null>>({});
   const saving = useRef(false);
   const ids = profiles.map(p => p.id).join(',');
-  const runs = profiles.map(p => quotas[p.id]?.collectionRunId ?? '').join(',');
+  const runs = profiles.map(p => [quotas[p.id]?.bindingId, quotas[p.id]?.collectionRunId].join(':')).join(',');
   const to = Math.floor(clock * 1000);
   const range = useMemo(() => block ?? { from: to - 7 * day, to: to + 1 }, [block, to]);
   const [length, lookup] = useState(minutes);
@@ -48,7 +59,7 @@ export function useCapacity(active: boolean, profiles: ProfileRecord[], quotas: 
     const load = async (profileId: string) => {
       const report = await invoke('load_workbench', { profileId, ...range, minutes: length });
       const subscriptions = review ? await plans(profileId).catch(() => null) : null;
-      return { report, ...range, subscriptions };
+      return { report, ...range, subscriptions, minutes: length };
     };
     for (const id of ids.split(',')) {
       void load(id).catch(() => null).then(result => {
@@ -70,7 +81,7 @@ export function useCapacity(active: boolean, profiles: ProfileRecord[], quotas: 
   // Never place an old ghost over a newer accepted reading.
   const reports = useMemo(() => Object.fromEntries(profiles.flatMap(({ id }) => {
     const item = data[id];
-    if (!item || block && (item.from !== block.from || item.to !== block.to) || item.report.runId !== (quotas[id]?.collectionRunId ?? null)) return [];
+    if (!item || quotas[id] && item.report.bindingId !== quotas[id]?.bindingId || block && (item.from !== block.from || item.to !== block.to) || item.report.runId !== (quotas[id]?.collectionRunId ?? null)) return [];
     return [[id, item.report] as const];
   })), [ids, runs, data, block]);
   return { data, reports, minutes, duration, length, range, block, select, change, error, pending };
