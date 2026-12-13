@@ -10,10 +10,10 @@
   },
   "scripts": {
     "dev": "vite --config desktop/vite.config.ts",
-    "dev:native": "bun run build && cargo run -p openusage-desktop",
-    "build": "tsc --noEmit && vite build --config desktop/vite.config.ts",
+    "dev:native": "bun run build && CARGO_TARGET_DIR=.tools/build-target cargo run --locked -p openusage-desktop",
+    "build": "vite build --config desktop/vite.config.ts",
     "build:web": "tsc -p apps/web/tsconfig.json && vite build --config apps/web/vite.config.ts",
-    "build:native": "bun run build && cargo build --release -p openusage-desktop",
+    "build:native": "bun run typecheck && bun run build && CARGO_TARGET_DIR=.tools/build-target cargo build --release --locked -p openusage-desktop",
     "prepare:companion": "python3 scripts/provision-companion.py",
     "prepare:ccusage": "python3 scripts/provision-ccusage.py",
     "typecheck": "tsc --noEmit",
@@ -24,7 +24,8 @@
     "test:native": "node tests/native/smoke.mjs",
     "test:native:storage": "node tests/native/persistence.mjs",
     "test:native:backup": "node tests/native/backup.mjs",
-    "check": "bun run build && bun run test:contract && bun run test:renderer"
+    "check": "python3 scripts/engineering.py verify --desktop --run",
+    "check:renderer": "bun run typecheck && bun run build && bun run test:contract && bun run test:renderer"
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",

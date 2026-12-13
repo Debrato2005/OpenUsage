@@ -131,7 +131,7 @@
   "hermes": {
     "name": "Hermes",
     "order": 6,
-    "tint": 1,
+    "tint": 0,
     "enabled": true,
     "folderVariable": "HERMES_HOME",
     "roots": [
@@ -152,7 +152,7 @@
   "pi": {
     "name": "Pi",
     "order": 7,
-    "tint": 2,
+    "tint": 9,
     "enabled": true,
     "folderVariable": "PI_AGENT_DIR",
     "roots": [{ "path": ".pi/agent/sessions", "marker": ".", "kind": "directory" }],
@@ -255,7 +255,7 @@
   "antigravity": {
     "name": "Antigravity",
     "order": 12,
-    "tint": 1,
+    "tint": 7,
     "enabled": true,
     "folderVariable": "ANTIGRAVITY_DATA_DIR",
     "roots": [
@@ -281,7 +281,7 @@
   "kimi": {
     "name": "Kimi",
     "order": 13,
-    "tint": 2,
+    "tint": 8,
     "enabled": true,
     "folderVariable": "KIMI_DATA_DIR",
     "roots": [

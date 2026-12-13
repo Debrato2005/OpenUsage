@@ -102,6 +102,7 @@ pub enum CommandError {
     ExportUnavailable,
     ExportTooLarge,
     ExportUnsafeText,
+    StaleSharePreview,
     InvalidExportSelection,
     BackupNotFound,
     InvalidBackup,

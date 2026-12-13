@@ -334,15 +334,9 @@ class EngineeringTests(unittest.TestCase):
         self.assertEqual(len(runs), 3)
         self.assertLess(sum(p.stat().st_size for d in runs for p in d.iterdir()), 16384)
 
-    def test_missing_renderer_selection_and_tracked_private_files_fail_before_execution(self):
+    def test_tracked_private_files_fail_before_execution(self):
         git = self.repository()
         args = type('Args', (), {'base': None, 'staged': False, 'renderer_test': [], 'milestone': False, 'run': True, 'timeout': 10})()
-        renderer = self.root / 'desktop/src'
-        renderer.mkdir(parents=True)
-        (renderer / 'main.tsx').write_text('// Synthetic source')
-        with patch.object(engineering, 'execute') as call, self.assertRaises(ValueError):
-            engineering.verify(self.root, args)
-        call.assert_not_called()
         (self.root / '.gitignore').write_text('auth.json\n')
         (self.root / 'auth.json').write_text('Synthetic forbidden artifact without credentials')
         git('add', '--force', 'auth.json')

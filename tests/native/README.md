@@ -549,7 +549,7 @@ the locked workspace after private key-store shutdown.
 
 Run `node tests/native/share-images.mjs` with the private display and drivers above.
 
-`NATIVE-SHARE-IMAGES-001` creates a key file workspace with synthetic Claude Code and Codex logs in a private home, and scans them with the real pinned `ccusage`. It opens Share from This device on Overview. A preview must save nothing. Save PNG and Save SVG must each write one file in the private Downloads/OpenUsage folder. The PNG must be 2400 by 1260 pixels, and the SVG must hold the exact total and no path, project name or password text.
+`NATIVE-SHARE-IMAGES-001` creates a key file workspace with synthetic Claude Code and Codex logs in a private home, and scans them with the real pinned `ccusage`. It opens Share from This device on Overview. A preview must save nothing. Save PNG and Save SVG must each write one file in the private Downloads/OpenUsage folder. The receipt PNG must be 2400 by 1260 pixels. Story opens the 30-day Grid card. The three portrait styles and a customized Grid must export 1080 by 1920 PNGs and SVGs matching their previews. A changed or missing portrait fingerprint must block saving.
 
 The native share journey also selects one saved folder and checks its exact total. Unknown and undated scopes must fail. The selected image must contain no folder path or project name.
 

@@ -13,12 +13,11 @@ for (const name of ['OPENUSAGE_NATIVE_BINARY', 'OPENUSAGE_NATIVE_EVIDENCE']) ass
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY), output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE);
 const ccusage = join(repository, 'desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu');
-const password = 'OpenUsage synthetic share workspace 2026';
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
 const evidence = {
   requirement: 'NATIVE-SHARE-IMAGES-001', result: 'failed', startedAt: new Date().toISOString(),
   scope: 'Actual Linux Tauri native-test build, a private SQLCipher 4 key file workspace, synthetic Claude Code and Codex logs in a private home, and the real pinned ccusage 20.0.48. No network check, no real logs and no account.',
-  expectedResult: ['Share shows a preview and saves nothing before an explicit save.', 'The PNG is a PNG at twice the image size.', 'The SVG holds the exact total and no path, project name or account label.'],
+  expectedResult: ['Share shows a preview and saves nothing before an explicit save.', 'The PNG is a PNG at twice the image size.', 'Only the receipt shows the exact total. All three portraits omit private labels and require their own preview.'],
   steps: [], files: [],
 };
 let fixture, driver;
@@ -27,10 +26,10 @@ async function key(value) {
   await driver.request('POST', `/session/${driver.session}/actions`, { actions: [{ type: 'key', id: 'share-keyboard', actions: [{ type: 'keyDown', value }, { type: 'keyUp', value }] }] });
   await driver.request('DELETE', `/session/${driver.session}/actions`);
 }
-async function activate(selector) {
+async function activate(selector, value = '\uE007') {
   await waitFor(() => driver.execute('const n=document.querySelector(arguments[0]);return Boolean(n&&!n.disabled&&n.getClientRects().length);', [selector]), `available ${selector}`);
   assert.equal(await driver.execute('const n=document.querySelector(arguments[0]);n.scrollIntoView({block:"nearest"});n.focus({preventScroll:true});return document.activeElement===n;', [selector]), true);
-  await key('');
+  await key(value);
 }
 const shareDir = () => join(fixture.dirs.downloads, 'OpenUsage');
 async function saved() { try { return (await readdir(shareDir())).sort(); } catch (error) { if (error.code !== 'ENOENT') throw error; return []; } }
@@ -40,7 +39,11 @@ try {
   evidence.applicationSha256 = await hash(application);
   fixture = await createFixture('share-images');
   const logs = join(fixture.root, 'logs-home');
-  await cp(join(repository, 'crates/openusage-locallogs/tests/fixtures/home'), logs, { recursive: true });
+  const fixtures = join(repository, 'crates/openusage-locallogs/tests/fixtures');
+  await cp(join(fixtures, 'home', '.claude'), join(logs, '.claude'), { recursive: true });
+  // Codex samples are tracked without a leading dot; copy them into the private
+  // test home instead of relying on ignored files in the source checkout.
+  await cp(join(fixtures, 'codex'), join(logs, '.codex'), { recursive: true, force: false, errorOnExist: true });
   const shifted = offset => { const d = new Date(); d.setUTCDate(d.getUTCDate() - offset); return d.toISOString().slice(0, 10); };
   const [older, newer, codexDate] = [shifted(2), shifted(1), shifted(40)];
   const claudeLogs = join(logs, '.claude/projects/-home-dev-alpha');
@@ -62,7 +65,7 @@ try {
   const codexFolder = join(logs, '.codex/sessions', ...codexDate.split('-'));
   await mkdir(codexFolder, { recursive: true, mode: 0o700 });
   await rename(codexOriginal, join(codexFolder, `rollout-${codexDate}T12-00-00-22222222-bbbb-4bbb-8bbb-222222222222.jsonl`));
-  Object.assign(fixture.environment, { OPENUSAGE_NATIVE_LOG_HOME: logs, OPENUSAGE_NATIVE_CCUSAGE: ccusage, TZ: 'UTC' });
+  Object.assign(fixture.environment, { HOME: fixture.root, OPENUSAGE_NATIVE_LOG_HOME: logs, OPENUSAGE_NATIVE_CCUSAGE: ccusage, TZ: 'UTC' });
 
   driver = new NativeDriver(application, fixture.environment, join(output, 'driver.log')); await driver.start();
   await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'ready share workspace');
@@ -70,6 +73,15 @@ try {
   await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-share-open]"));'), 'Share on Overview', 30000);
   evidence.steps.push('The app scanned the synthetic Claude Code logs, and Overview showed Share.');
 
+  await activate('[data-story-open]');
+  for (let i = 0; i < 4; i++) await activate('.story-foot button:last-child');
+  await activate('.story-cta-row button:first-child');
+  await waitFor(() => driver.execute(`const img=document.querySelector('[data-share-portrait] img');
+    return img?.complete && img.naturalWidth===540 &&
+      document.querySelector('[data-share-style] [aria-pressed=true]')?.textContent.includes('Grid') &&
+      document.querySelector('[data-share-period] [aria-pressed=true]')?.textContent.includes('30 days');`), 'Story opens a thirty-day Grid portrait');
+  await key('\uE00C');
+  await waitFor(() => driver.execute('return !document.querySelector("[data-share-dialog]");'), 'Share closes with Escape');
   await activate('[data-share-open]');
   await waitFor(() => driver.execute('const i=document.querySelector("[data-share-dialog] img");return Boolean(i&&i.complete&&i.naturalWidth===1200);'), 'the Wrapped preview');
   assert.deepEqual(await saved(), [], 'A preview saves nothing.');
@@ -81,7 +93,7 @@ try {
     if (range === 'month') date.setUTCDate(1); else date.setUTCDate(date.getUTCDate() - (range === '7d' ? 6 : 29));
     const start = date.toISOString().slice(0, 10), included = events.filter(event => event.date >= start && event.date <= end);
     const savedDays = new Set(included.map(event => event.date)).size;
-    return { start, end, tokens: String(included.reduce((sum, event) => sum + event.tokens, 0)), savedDays,
+    return { start, end, tokens: savedDays ? String(included.reduce((sum, event) => sum + event.tokens, 0)) : null, savedDays,
       missingDays: (new Date(`${end}T00:00:00Z`) - date) / 86400_000 + 1 - savedDays };
   };
   for (const range of ['7d', '30d', 'month']) {
@@ -93,8 +105,12 @@ try {
     assert.equal(image.details.totalTokens, wanted.tokens);
     assert.equal(image.details.savedDays, wanted.savedDays);
     assert.equal(image.details.missingDays, wanted.missingDays);
-    assert.equal(image.details.activeDays, wanted.savedDays);
+    assert.equal(image.details.activeDays, wanted.savedDays || null);
     assert.equal(image.details.estimateComplete, false);
+    if (!wanted.savedDays) {
+      assert.equal(image.details.estimatedValueUsdMicros, null);
+      assert.ok(image.svg.includes('Not available') && !image.svg.includes('0 tokens'));
+    }
     assert.equal(image.details.pricingBasis, 'Stored scanner estimates at public API prices');
     assert.ok(image.svg.includes('Estimated API value') && image.svg.includes(`${wanted.start} to ${wanted.end}`));
     assert.ok(image.svg.includes(`${wanted.missingDays} days without saved usage`));
@@ -129,11 +145,102 @@ try {
   assert.ok(!png.includes(Buffer.from('dev-alpha')) && !png.includes(Buffer.from(fixture.root)));
   for (const name of names) evidence.files.push({ name, bytes: (await readFile(join(shareDir(), name))).length, sha256: await hash(join(shareDir(), name)) });
   evidence.steps.push('The PNG is 2400 by 1260 pixels. The SVG retains the seven-day total and no path or project name.');
+
+  const portraitArgs = { kind: 'wrapped', layout: 'portrait', branding: true, range: '7d' };
+  const legacy = await call('load_share_image', portraitArgs);
+  const defaults = { palette: 'original', showTokens: true, showStreak: true };
+  const styles = ['orbit', 'signal', 'grid'], previews = [];
+  for (const style of styles) {
+    const args = { ...portraitArgs, style };
+    const image = await call('load_share_image', args);
+    assert.deepEqual([image.width, image.height], [540, 960]);
+    assert.match(image.previewFingerprint, /^[a-f0-9]{64}$/);
+    assert.equal(image.details.totalTokens, expected('7d').tokens);
+    assert.deepEqual(image.details, legacy.details);
+    assert.deepEqual(image, await call('load_share_image', { ...args, ...defaults }));
+    if (style === 'orbit') assert.deepEqual(image, legacy);
+    for (const privateText of [logs, fixture.root, 'dev-alpha', 'totally-unknown-model-x', '/home/']) {
+      assert.ok(!image.svg.includes(privateText) && !image.summary.includes(privateText) && !svg.includes(privateText));
+    }
+    for (const text of [image.details.totalTokens, Number(image.details.totalTokens).toLocaleString('en-US'), 'Estimated API value', '<title>']) {
+      assert.ok(!image.svg.includes(text) && !image.summary.includes(text), 'Portrait and alt text omit exact receipt data.');
+    }
+    previews.push(image);
+  }
+  assert.equal(new Set(previews.map(p => p.svg)).size, styles.length);
+  assert.equal(new Set(previews.map(p => p.previewFingerprint)).size, styles.length);
+  const customArgs = { ...portraitArgs, style: 'grid', palette: 'warm', showTokens: false, showStreak: false };
+  const custom = await call('load_share_image', customArgs);
+  assert.deepEqual(custom.details, legacy.details);
+  assert.doesNotMatch(custom.summary, /tokens|streak/i);
+  assert.doesNotMatch(custom.svg, /tokens|streak|15K|2 days/i);
+  assert.notEqual(custom.previewFingerprint, previews[2].previewFingerprint);
+  for (const args of [
+    ...['unknown', 'Orbit', '', null, 1, { grid: null }].map(style => ({ ...portraitArgs, style })),
+    ...[{ palette: null }, { palette: 'Cool' }, { showTokens: null }, { showTokens: 1 }, { showStreak: 'false' }]
+      .map(invalid => ({ ...portraitArgs, ...invalid })),
+    ...['wrapped', 'fingerprint', 'heatmap', 'badge'].flatMap(kind =>
+      [{ style: 'orbit' }, { palette: 'original' }, { showTokens: true }, { showStreak: false }]
+        .map(option => ({ kind, branding: false, ...option }))),
+    { kind: 'fingerprint', branding: false, layout: 'portrait', style: 'grid' },
+  ]) {
+    const rejected = { ok: false, error: 'invalid_arguments' };
+    assert.deepEqual(await driver.invoke('load_share_image', args), rejected);
+    assert.deepEqual(await driver.invoke('save_share_image', { ...args, format: 'svg', png: null }), rejected);
+  }
+  for (const args of [
+    portraitArgs,
+    { ...portraitArgs, previewFingerprint: '0'.repeat(64) },
+    { ...portraitArgs, range: '30d', previewFingerprint: legacy.previewFingerprint },
+    { ...portraitArgs, branding: false, previewFingerprint: legacy.previewFingerprint },
+    ...styles.map((style, i) => ({ ...portraitArgs, style, previewFingerprint: previews[(i + 1) % styles.length].previewFingerprint })),
+    ...[{ palette: 'cool' }, { showTokens: true }, { showStreak: true }]
+      .map(change => ({ ...customArgs, ...change, previewFingerprint: custom.previewFingerprint })),
+  ]) {
+    assert.deepEqual(await driver.invoke('save_share_image', { ...args, format: 'svg', png: null }), { ok: false, error: 'stale_share_preview' });
+  }
+  assert.deepEqual(await saved(), names);
+  async function savePortrait(before, style, preview) {
+    assert.deepEqual(await saved(), before);
+    for (const format of ['png', 'svg']) {
+      await activate(saveButton(format));
+      const find = async () => (await saved()).find(n => !before.includes(n) && n.endsWith('.' + format));
+      await waitFor(find, `saved ${style} portrait ${format}`);
+      const name = await find();
+      const contents = await readFile(join(shareDir(), name));
+      if (format === 'svg') assert.equal(contents.toString(), preview.svg);
+      else assert.deepEqual([contents.readUInt32BE(16), contents.readUInt32BE(20)], [1080, 1920]);
+      evidence.files.push({ name, bytes: contents.length, sha256: await hash(join(shareDir(), name)) });
+    }
+    assert.equal((await saved()).length, before.length + 2);
+  }
+  await activate('[data-share-dialog] [role=group][aria-label=Layout] button:nth-child(2)');
+  for (const [i, style] of styles.entries()) {
+    const before = await saved();
+    const selector = `[data-share-style] button:nth-child(${i + 1})`;
+    if (i > 0) await activate(selector);
+    await waitFor(() => driver.execute('const i=document.querySelector("[data-share-portrait] img"); return document.querySelector(arguments[0])?.getAttribute("aria-pressed")==="true" && Boolean(i?.complete && i.naturalWidth===540 && i.naturalHeight===960);', [selector]), style + ' portrait preview');
+    await driver.screenshot(join(output, i === 0 ? 'share-wrapped-portrait.png' : `share-wrapped-${style}.png`));
+    await savePortrait(before, style, previews[i]);
+  }
+  const beforeCustomize = await saved();
+  await activate('[data-share-customize]');
+  await activate('[data-share-palette] button:nth-child(3)');
+  for (const toggle of ['[data-share-tokens]', '[data-share-streak]']) {
+    await activate(toggle, ' ');
+    await waitFor(() => driver.execute('return document.querySelector(arguments[0])?.getAttribute("aria-checked")==="false"', [toggle]), 'hidden ' + toggle);
+  }
+  await waitFor(() => driver.execute('const img=document.querySelector("[data-share-portrait] img"); return Boolean(img?.complete && img.naturalWidth===540 && !/tokens|streak/i.test(img.alt));'), 'custom portrait with both figures hidden');
+  await driver.screenshot(join(output, 'share-wrapped-grid-warm.png'));
+  await savePortrait(beforeCustomize, 'warm grid', custom);
+  const withPortrait = await saved();
+  evidence.steps.push('Orbit, Stripes, Grid and warm Grid with both optional figures hidden retained the selected scope. Invalid or stale options wrote nothing. Explicit saves preserved the preview SVG and produced 1080 × 1920 PNGs.');
+
   await activate('[data-share-dialog] [role=group][aria-label=Image] button:nth-child(3)');
   await waitFor(() => driver.execute('const img=document.querySelector("[data-share-preview=fingerprint] img");return Boolean(img?.complete && img.naturalWidth===960);'), 'fingerprint preview');
   const artwork = await call('load_share_image', { kind: 'fingerprint', range: '7d', branding: true });
   assert.equal(artwork.svg, (await call('load_share_image', { kind: 'fingerprint', range: '7d', branding: true })).svg);
-  assert.deepEqual(await saved(), names);
+  assert.deepEqual(await saved(), withPortrait);
   await driver.screenshot(join(output, 'fingerprint.png'));
   for (const format of ['png', 'svg']) {
     await activate(saveButton(format));

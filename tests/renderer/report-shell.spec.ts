@@ -133,7 +133,7 @@ test('Personal Replay interactive story steps across slides and hands off to Sha
   await expect(dialog.locator('.story-fingerprint')).toBeVisible();
   await dialog.getByRole('button', { name: 'Next', exact: true }).click();
   await expect(dialog).toContainText('Ready to share your card');
-  await dialog.getByRole('button', { name: 'Export Wrapped PNG', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Preview Wrapped card', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.locator('dialog[open]')).toBeVisible();
 });

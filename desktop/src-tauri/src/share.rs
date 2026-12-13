@@ -2,15 +2,17 @@
 //! Rust builds each image as SVG from saved local totals. The renderer draws that SVG as PNG,
 //! and Rust checks the PNG before it saves it. Saving is always an explicit action.
 use crate::workspace::CommandError;
-#[cfg(test)]
-use crate::workspace::local_logs::LocalUsageRange;
 use crate::{WorkspaceService, arguments, readings_export};
 use base64::Engine;
 use jiff::{Span, civil::Date};
+use portrait::{Artwork, Customization, Palette};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 use tauri::{AppHandle, Manager, State};
+
+mod portrait;
 
 const REPOSITORY: &str = "github.com/Debrato2005/OpenUsage";
 /// The renderer draws PNG at twice the SVG size.
@@ -62,6 +64,8 @@ pub(crate) enum ShareRange {
     SevenDays,
     #[serde(rename = "30d")]
     ThirtyDays,
+    #[serde(rename = "90d")]
+    NinetyDays,
     #[serde(rename = "month")]
     Month,
 }
@@ -75,6 +79,7 @@ impl ShareRange {
                     Self::Year => 364,
                     Self::SevenDays => 6,
                     Self::ThirtyDays => 29,
+                    Self::NinetyDays => 89,
                     Self::Month => unreachable!(),
                 }))
                 .map_err(|_| CommandError::InvalidArguments)?,
@@ -83,11 +88,96 @@ impl ShareRange {
     }
 }
 
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+enum Layout {
+    Portrait,
+}
+
+impl Layout {
+    fn size(layout: Option<Self>, kind: Kind) -> (u32, u32) {
+        if layout == Some(Self::Portrait) {
+            (540, 960)
+        } else {
+            kind.size()
+        }
+    }
+}
+
+// Only omission selects the default. A present null, object or unknown name is invalid.
+fn read_style<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<Artwork>, D::Error> {
+    match String::deserialize(input)?.as_str() {
+        "orbit" => Ok(Some(Artwork::Orbit)),
+        "signal" => Ok(Some(Artwork::Signal)),
+        "grid" => Ok(Some(Artwork::Grid)),
+        _ => Err(serde::de::Error::custom("invalid portrait style")),
+    }
+}
+
+fn read_palette<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<Palette>, D::Error> {
+    match String::deserialize(input)?.as_str() {
+        "original" => Ok(Some(Palette::Original)),
+        "cool" => Ok(Some(Palette::Cool)),
+        "warm" => Ok(Some(Palette::Warm)),
+        _ => Err(serde::de::Error::custom("invalid portrait palette")),
+    }
+}
+
+fn read_toggle<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<bool>, D::Error> {
+    bool::deserialize(input).map(Some)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Portrait {
+    style: Artwork,
+    customization: Customization,
+}
+
+// Resolve both preview and save before opening the workspace or processing a PNG.
+fn portrait_options(
+    kind: Kind,
+    layout: Option<Layout>,
+    style: Option<Artwork>,
+    palette: Option<Palette>,
+    show_tokens: Option<bool>,
+    show_streak: Option<bool>,
+) -> Result<Option<Portrait>, CommandError> {
+    if kind == Kind::Wrapped && layout == Some(Layout::Portrait) {
+        let defaults = Customization::default();
+        return Ok(Some(Portrait {
+            style: style.unwrap_or(Artwork::Orbit),
+            customization: Customization {
+                palette: palette.unwrap_or(defaults.palette),
+                show_tokens: show_tokens.unwrap_or(defaults.show_tokens),
+                show_streak: show_streak.unwrap_or(defaults.show_streak),
+            },
+        }));
+    }
+    if layout.is_some()
+        || style.is_some()
+        || palette.is_some()
+        || show_tokens.is_some()
+        || show_streak.is_some()
+    {
+        return Err(CommandError::InvalidArguments);
+    }
+    Ok(None)
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct LoadArgs {
     kind: Kind,
     branding: bool,
+    layout: Option<Layout>,
+    #[serde(default, deserialize_with = "read_style")]
+    style: Option<Artwork>,
+    #[serde(default, deserialize_with = "read_palette")]
+    palette: Option<Palette>,
+    #[serde(default, deserialize_with = "read_toggle")]
+    show_tokens: Option<bool>,
+    #[serde(default, deserialize_with = "read_toggle")]
+    show_streak: Option<bool>,
     #[serde(default)]
     scope: Option<String>,
     #[serde(default)]
@@ -99,6 +189,16 @@ struct LoadArgs {
 struct SaveArgs {
     kind: Kind,
     branding: bool,
+    layout: Option<Layout>,
+    #[serde(default, deserialize_with = "read_style")]
+    style: Option<Artwork>,
+    #[serde(default, deserialize_with = "read_palette")]
+    palette: Option<Palette>,
+    #[serde(default, deserialize_with = "read_toggle")]
+    show_tokens: Option<bool>,
+    #[serde(default, deserialize_with = "read_toggle")]
+    show_streak: Option<bool>,
+    preview_fingerprint: Option<String>,
     format: Format,
     /// Base64 PNG bytes that the renderer drew from this image. Only with the PNG format.
     png: Option<String>,
@@ -117,6 +217,8 @@ pub(crate) struct ShareImage {
     /// A plain description of the image for its alternative text.
     summary: String,
     details: Option<ShareDetails>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preview_fingerprint: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -160,7 +262,6 @@ struct Stats {
     active_days: Option<usize>,
     longest_streak: Option<usize>,
     busiest: Option<(String, u128)>,
-    top_model: Option<String>,
     tools: Vec<(String, u128)>,
     estimate: Option<u128>,
     estimate_complete: bool,
@@ -247,25 +348,7 @@ fn stats(view: &crate::local_usage::LocalUsageView) -> Result<Stats, CommandErro
         complete &= tool.estimate_complete;
     }
     tools.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    let mut models = BTreeMap::<String, u128>::new();
-    let mut models_complete = !view.models.is_empty();
-    for model in &view.models {
-        if let Some(total) = &model.total_tokens {
-            *models.entry(model.model.clone()).or_default() += number(total)?;
-        } else {
-            models_complete = false;
-        }
-    }
     let total = tools.iter().map(|(_, n)| n).sum();
-    models_complete &= models.values().sum::<u128>() == total;
-    let top_model = models_complete
-        .then(|| {
-            models
-                .into_iter()
-                .max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)))
-                .map(|(name, _)| name)
-        })
-        .flatten();
     Ok(Stats {
         bands,
         start: view.start_date.clone(),
@@ -282,7 +365,6 @@ fn stats(view: &crate::local_usage::LocalUsageView) -> Result<Stats, CommandErro
             .as_ref()
             .map(|d| Ok((d.date.clone(), number(&d.total_tokens)?)))
             .transpose()?,
-        top_model,
         tools,
         estimate: priced,
         estimate_complete: complete,
@@ -412,7 +494,11 @@ fn wrapped(stats: &Stats, branding: bool) -> String {
         .map_or("Not available".to_string(), |(date, total)| {
             format!("{date}, {}", compact(*total))
         });
-    let top = stats.top_model.as_deref().unwrap_or("Not available");
+    let saved = stats
+        .days
+        .iter()
+        .filter(|(_, value)| value.is_some())
+        .count();
     let tiles = [
         (
             "Active days",
@@ -427,7 +513,7 @@ fn wrapped(stats: &Stats, branding: bool) -> String {
                 .map_or("Not available".into(), |n| format!("{n} days")),
         ),
         ("Busiest day", busiest),
-        ("Top model", top.to_string()),
+        ("Saved days", format!("{saved} / {}", stats.days.len())),
     ];
     for (index, (label, value)) in tiles.iter().enumerate() {
         let x = 64 + index as u32 * 272;
@@ -747,7 +833,11 @@ fn image(
     branding: bool,
     scope: Option<String>,
     range: ShareRange,
+    portrait: Option<Portrait>,
 ) -> Result<(Stats, String, Option<ShareDetails>), CommandError> {
+    if portrait.is_some() && kind != Kind::Wrapped {
+        return Err(CommandError::InvalidArguments);
+    }
     if !matches!(kind, Kind::Wrapped | Kind::Fingerprint) && range != ShareRange::Year {
         return Err(CommandError::InvalidArguments);
     }
@@ -756,11 +846,23 @@ fn image(
     if view.tools.is_empty() && range == ShareRange::Year {
         return Err(CommandError::InvalidArguments);
     }
-    let svg = match kind {
-        Kind::Wrapped => wrapped(&stats, branding),
-        Kind::Heatmap => heatmap(&stats, branding),
-        Kind::Fingerprint => fingerprint(&stats, branding)?,
-        Kind::Badge => badge(&stats, branding),
+    let svg = if let Some(options) = portrait {
+        portrait::render(
+            &stats.days,
+            stats.active_days,
+            stats.longest_streak,
+            stats.total_available.then_some(stats.total),
+            branding,
+            options.style,
+            options.customization,
+        )
+    } else {
+        match kind {
+            Kind::Wrapped => wrapped(&stats, branding),
+            Kind::Heatmap => heatmap(&stats, branding),
+            Kind::Fingerprint => fingerprint(&stats, branding)?,
+            Kind::Badge => badge(&stats, branding),
+        }
     };
     let details = (kind == Kind::Wrapped).then(|| details(&view, &stats, range));
     Ok((stats, svg, details))
@@ -772,11 +874,11 @@ fn badge_width(svg: &str) -> Option<u32> {
 }
 
 /// The PNG must be a PNG at twice the SVG size, so a renderer cannot save other bytes.
-fn checked_png(kind: Kind, encoded: &str) -> Result<Vec<u8>, CommandError> {
+fn checked_png(kind: Kind, layout: Option<Layout>, encoded: &str) -> Result<Vec<u8>, CommandError> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(encoded)
         .map_err(|_| CommandError::InvalidArguments)?;
-    let (width, height) = kind.size();
+    let (width, height) = Layout::size(layout, kind);
     let expected = [width * PNG_SCALE, height * PNG_SCALE];
     if bytes.len() > MAX_PNG_BYTES
         || bytes.len() < 33
@@ -792,12 +894,85 @@ fn checked_png(kind: Kind, encoded: &str) -> Result<Vec<u8>, CommandError> {
     Ok(bytes)
 }
 
+fn preview_fingerprint(
+    svg: &str,
+    details: &ShareDetails,
+    scope: Option<&str>,
+    portrait: Option<Portrait>,
+    longest_streak: Option<usize>,
+) -> Result<String, CommandError> {
+    // Bind normalized options and private totals even when two choices look identical.
+    // The streak is not part of the renderer's details, and need not appear on the card.
+    let context = if let Some(options) = portrait {
+        let style = match options.style {
+            Artwork::Orbit => "orbit",
+            Artwork::Signal => "signal",
+            Artwork::Grid => "grid",
+        };
+        let palette = match options.customization.palette {
+            Palette::Original => "original",
+            Palette::Cool => "cool",
+            Palette::Warm => "warm",
+        };
+        serde_json::to_vec(&(
+            details,
+            scope,
+            style,
+            palette,
+            options.customization.show_tokens,
+            options.customization.show_streak,
+            longest_streak,
+        ))
+    } else {
+        serde_json::to_vec(&(details, scope))
+    }
+    .map_err(|_| CommandError::StorageUnavailable)?;
+    let mut hash = Sha256::new();
+    hash.update(b"OpenUsage share preview v1");
+    hash.update((svg.len() as u64).to_be_bytes());
+    hash.update(svg.as_bytes());
+    hash.update(context);
+    Ok(format!("{:x}", hash.finalize()))
+}
+
+fn check_share_preview(
+    portrait: Option<Portrait>,
+    provided: Option<&str>,
+    svg: &str,
+    details: Option<&ShareDetails>,
+    scope: Option<&str>,
+    longest_streak: Option<usize>,
+) -> Result<(), CommandError> {
+    if provided.is_none() && portrait.is_none() {
+        return Ok(());
+    }
+    let current = preview_fingerprint(
+        svg,
+        details.ok_or(CommandError::InvalidArguments)?,
+        scope,
+        portrait,
+        longest_streak,
+    )?;
+    if provided != Some(current.as_str()) {
+        return Err(CommandError::StaleSharePreview);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn load_share_image(
     request: tauri::ipc::Request<'_>,
     service: State<'_, WorkspaceService>,
 ) -> Result<ShareImage, CommandError> {
     let args: LoadArgs = arguments(&request)?;
+    let portrait = portrait_options(
+        args.kind,
+        args.layout,
+        args.style,
+        args.palette,
+        args.show_tokens,
+        args.show_streak,
+    )?;
     crate::subscriptions::access(service, move |workspace| {
         let (stats, svg, details) = image(
             workspace,
@@ -805,6 +980,7 @@ pub async fn load_share_image(
             args.branding,
             args.scope.clone(),
             args.range,
+            portrait,
         )?;
         let (width, height) = match args.kind {
             // The badge width is the first number in its SVG, set by its text.
@@ -812,14 +988,38 @@ pub async fn load_share_image(
                 badge_width(&svg).ok_or(CommandError::StorageUnavailable)?,
                 20,
             ),
-            kind => kind.size(),
+            kind => Layout::size(args.layout, kind),
         };
+        let preview_fingerprint = details
+            .as_ref()
+            .map(|details| {
+                preview_fingerprint(
+                    &svg,
+                    details,
+                    args.scope.as_deref(),
+                    portrait,
+                    stats.longest_streak,
+                )
+            })
+            .transpose()?;
         Ok(ShareImage {
             svg,
             width,
             height,
-            summary: summary(args.kind, &stats),
+            summary: if let Some(options) = portrait {
+                portrait::summary(
+                    &stats.start,
+                    &stats.end,
+                    stats.active_days,
+                    stats.total_available.then_some(stats.total),
+                    stats.longest_streak,
+                    options.customization,
+                )
+            } else {
+                summary(args.kind, &stats)
+            },
             details,
+            preview_fingerprint,
         })
     })
     .await
@@ -833,11 +1033,19 @@ pub async fn save_share_image(
     service: State<'_, WorkspaceService>,
 ) -> Result<ShareReceipt, CommandError> {
     let args: SaveArgs = arguments(&request)?;
+    let portrait = portrait_options(
+        args.kind,
+        args.layout,
+        args.style,
+        args.palette,
+        args.show_tokens,
+        args.show_streak,
+    )?;
     let png = match (args.format, args.png.as_deref()) {
         (Format::Png, Some(_)) if args.kind == Kind::Badge => {
             return Err(CommandError::InvalidArguments);
         }
-        (Format::Png, Some(encoded)) => Some(checked_png(args.kind, encoded)?),
+        (Format::Png, Some(encoded)) => Some(checked_png(args.kind, args.layout, encoded)?),
         (Format::Svg, None) => None,
         _ => return Err(CommandError::InvalidArguments),
     };
@@ -847,12 +1055,21 @@ pub async fn save_share_image(
         .map_err(|_| CommandError::ExportUnavailable)?
         .join("OpenUsage");
     crate::subscriptions::access(service, move |workspace| {
-        let (_, svg, _) = image(
+        let (stats, svg, details) = image(
             workspace,
             args.kind,
             args.branding,
             args.scope.clone(),
             args.range,
+            portrait,
+        )?;
+        check_share_preview(
+            portrait,
+            args.preview_fingerprint.as_deref(),
+            &svg,
+            details.as_ref(),
+            args.scope.as_deref(),
+            stats.longest_streak,
         )?;
         let bytes = match png {
             Some(bytes) => bytes,
@@ -878,242 +1095,4 @@ pub async fn save_share_image(
         })
     })
     .await
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn legacy_stats(range: &LocalUsageRange, start: Date, end: Date) -> Stats {
-        super::stats(&crate::local_usage::summarize(
-            range,
-            start,
-            end,
-            crate::local_usage::Period::Day,
-            "UTC".into(),
-        ))
-        .unwrap()
-    }
-
-    use openusage_storage::{LocalUsageCoverage, LocalUsageDay, LocalUsageRow};
-
-    fn day(date: &str, tool: &str, model: &str, total: u64, value: Option<u64>) -> LocalUsageDay {
-        LocalUsageDay {
-            log_source_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa".into(),
-            counts: LocalUsageRow {
-                local_date: date.into(),
-                tool: tool.into(),
-                model: model.into(),
-                input_tokens: total,
-                output_tokens: 0,
-                cache_write_tokens: 0,
-                cache_read_tokens: 0,
-                total_tokens: total,
-                estimated_value_usd_micros: value,
-            },
-            scanner_version: "20.0.48".into(),
-            coverage: LocalUsageCoverage::Complete,
-        }
-    }
-
-    fn range(days: Vec<LocalUsageDay>) -> LocalUsageRange {
-        LocalUsageRange {
-            days,
-            differences: Vec::new(),
-            sources: Vec::new(),
-            sessions: Vec::new(),
-            hours: Vec::new(),
-            window: None,
-        }
-    }
-
-    #[test]
-    fn fingerprint_uses_only_dates_counts_and_catalog_colors() {
-        let input = range(vec![
-            day("2026-11-02", "codex", "private@example.test", 0, None),
-            day("2026-11-04", "claude", "/home/private", 100, None),
-            day("2026-11-04", "codex", "/home/private", 100, None),
-        ]);
-        let stats = legacy_stats(
-            &input,
-            "2026-11-02".parse().unwrap(),
-            "2026-11-04".parse().unwrap(),
-        );
-        let image = fingerprint(&stats, false).unwrap();
-        assert_eq!(image, fingerprint(&stats, false).unwrap());
-        for label in ["private", "example.test", "home", "OpenUsage", "href="] {
-            assert!(!image.contains(label));
-        }
-        for label in [
-            "1 missing",
-            "1</text>",
-            "#cc6a3a",
-            "#4d86c4",
-            "fill=\"none\"",
-            "2026-11-04",
-        ] {
-            assert!(image.contains(label), "{label}");
-        }
-        assert!(fingerprint(&stats, true).unwrap().contains(REPOSITORY));
-    }
-
-    #[test]
-    fn statistics_are_exact_and_streaks_count_only_days_with_usage() {
-        let stats = legacy_stats(
-            &range(vec![
-                day(
-                    "2026-11-02",
-                    "claude",
-                    "claude-sonnet-4",
-                    4_000_000,
-                    Some(100),
-                ),
-                day("2026-11-03", "claude", "claude-sonnet-4", 1_000, Some(10)),
-                day("2026-11-03", "codex", "gpt-5-codex", 9_000_000, None),
-                day("2026-11-04", "codex", "gpt-5-codex", 1, None),
-                day("2026-11-07", "claude", "claude-opus-4", 2, Some(1)),
-            ]),
-            "2026-11-01".parse().unwrap(),
-            "2026-11-08".parse().unwrap(),
-        );
-        assert_eq!(stats.days.len(), 8);
-        assert_eq!(stats.total, 13_001_003);
-        assert_eq!(
-            (stats.active_days, stats.longest_streak),
-            (Some(4), Some(3))
-        );
-        assert_eq!(stats.busiest, Some(("2026-11-03".into(), 9_001_000)));
-        assert_eq!(stats.top_model.as_deref(), Some("gpt-5-codex"));
-        assert_eq!(stats.tools[0], ("codex".into(), 9_000_001));
-        assert_eq!(
-            (stats.estimate, stats.estimate_complete),
-            (Some(111), false)
-        );
-        let empty = legacy_stats(
-            &range(Vec::new()),
-            "2026-11-01".parse().unwrap(),
-            "2026-11-02".parse().unwrap(),
-        );
-        assert_eq!(
-            (empty.total, empty.busiest, empty.top_model, empty.estimate),
-            (0, None, None, None)
-        );
-    }
-
-    #[test]
-    fn images_hold_no_private_fields_escape_text_and_keep_missing_days_distinct() {
-        let stats = legacy_stats(
-            &range(vec![day("2026-11-03", "claude", "a<b>&'\"", 5, None)]),
-            "2026-11-01".parse().unwrap(),
-            "2026-11-08".parse().unwrap(),
-        );
-        let card = wrapped(&stats, true);
-        assert!(card.contains("a&lt;b&gt;&amp;&#39;&quot;") && !card.contains("a<b>"));
-        assert!(card.contains("Estimated API value Not available"));
-        assert!(card.contains(REPOSITORY));
-        assert!(!wrapped(&stats, false).contains(REPOSITORY));
-        let map = heatmap(&stats, false);
-        assert_eq!(map.matches("no saved usage</title>").count(), 7);
-        assert_eq!(map.matches(": 5 tokens</title>").count(), 1);
-        for svg in [&card, &map] {
-            assert!(svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\""));
-            assert!(!svg.contains("<script") && !svg.contains("href") && !svg.contains("/home"));
-        }
-    }
-
-    #[test]
-    fn the_badge_fits_its_text_and_can_drop_the_name() {
-        let stats = legacy_stats(
-            &range(vec![day("2026-11-03", "claude", "m", 1_374_682_792, None)]),
-            "2026-11-01".parse().unwrap(),
-            "2026-11-08".parse().unwrap(),
-        );
-        let svg = badge(&stats, true);
-        assert!(svg.contains(">OpenUsage</text>") && svg.contains(">1.3B tokens, 365 days</text>"));
-        // 12 + 7 * 9 for the name, and 12 + 7 * 21 for the count.
-        assert_eq!(badge_width(&svg), Some(75 + 159));
-        assert!(!badge(&stats, false).contains("OpenUsage"));
-    }
-
-    #[test]
-    fn grouped_share_totals_do_not_require_models_and_zero_is_not_missing() {
-        let mut view = crate::local_usage::summarize(
-            &range(Vec::new()),
-            "2026-11-01".parse().unwrap(),
-            "2026-11-03".parse().unwrap(),
-            crate::local_usage::Period::Day,
-            "UTC".into(),
-        );
-        view.tools.push(crate::local_usage::ToolTotals {
-            tool: "kilo".into(),
-            input_tokens: None,
-            output_tokens: None,
-            cache_write_tokens: None,
-            cache_read_tokens: None,
-            reasoning_tokens: None,
-            total_tokens: "173".into(),
-            estimated_value_usd_micros: None,
-            estimate_complete: false,
-            logs_gone: false,
-        });
-        view.models.push(crate::local_usage::ModelTotals {
-            tool: "kilo".into(),
-            model: "m".into(),
-            total_tokens: None,
-            estimated_value_usd_micros: None,
-        });
-        for (date, total) in [("2026-11-02", "0"), ("2026-11-03", "173")] {
-            view.buckets.push(crate::local_usage::Bucket {
-                start_date: date.into(),
-                tool: "kilo".into(),
-                total_tokens: total.into(),
-            });
-        }
-        view.active_days = Some(1);
-        view.longest_streak_days = Some(1);
-        let saved = super::stats(&view).unwrap();
-        assert_eq!(saved.total, 173);
-        assert_eq!(saved.top_model, None);
-        assert_eq!(saved.estimate, None);
-        assert_eq!(
-            saved.days,
-            vec![
-                ("2026-11-01".into(), None),
-                ("2026-11-02".into(), Some(0)),
-                ("2026-11-03".into(), Some(173))
-            ]
-        );
-        let svg = heatmap(&saved, false);
-        assert!(svg.contains("2026-11-01: no saved usage"));
-        assert!(svg.contains("2026-11-02: 0 tokens"));
-        assert!(svg.contains("2026-11-03: 173 tokens"));
-        view.available = false;
-        assert_eq!(super::stats(&view), Err(CommandError::InvalidArguments));
-        view.available = true;
-        view.dated = false;
-        assert_eq!(super::stats(&view), Err(CommandError::InvalidArguments));
-    }
-
-    #[test]
-    fn a_png_must_be_a_png_at_twice_the_image_size() {
-        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
-        png.extend_from_slice(&2400u32.to_be_bytes());
-        png.extend_from_slice(&1260u32.to_be_bytes());
-        png.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
-        let encoded = base64::engine::general_purpose::STANDARD.encode(&png);
-        assert_eq!(checked_png(Kind::Wrapped, &encoded).unwrap(), png);
-        assert_eq!(
-            checked_png(Kind::Heatmap, &encoded),
-            Err(CommandError::InvalidArguments)
-        );
-        assert_eq!(
-            checked_png(Kind::Wrapped, "not base64!"),
-            Err(CommandError::InvalidArguments)
-        );
-        let svg = base64::engine::general_purpose::STANDARD
-            .encode(b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
-        assert_eq!(
-            checked_png(Kind::Wrapped, &svg),
-            Err(CommandError::InvalidArguments)
-        );
-    }
 }

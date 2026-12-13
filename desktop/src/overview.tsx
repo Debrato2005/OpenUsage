@@ -10,7 +10,7 @@ import { ArrowIcon, PlusIcon } from './icons';
 import { LocalUsed, customRange, monthDay, scopeView, useLocalUsage } from './local-usage';
 import { allTools, localLogToolNames, localLogToolTints, providerConnectionFor, providerConnectionNames, type LocalLogTool } from './local-tools';
 import type { LocalUsageDays, LocalUsageRange, LocalUsageView } from './contracts';
-import { ShareButton } from './share';
+import { ShareButton, ShareDialog } from './share';
 import { StatStrip } from './overview-strip';
 import { TokenTypes } from './report/token-types';
 import { Rhythm } from './report/rhythm';
@@ -121,7 +121,7 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   const localDays = ([7, 30, 90, 365].includes(periodDays) ? periodDays : 30) as LocalUsageDays;
   const [custom, setCustom] = useState<{ since: string; until: string } | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [shareOpen, setShareOpen] = useState(false);
+  const [storyShare, setStoryShare] = useState(false);
   const range: LocalUsageRange = custom ?? { days: localDays };
   const { view: localView, failed: localFailed, settled } = useRange(active, range);
   const { view: yearView } = useLocalUsage(active, { days: 365 }, 'day', 'combined', true);
@@ -283,8 +283,10 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   const strip = !capacity && showReport && yearView?.dated && localView?.dated && <YearStrip year={yearView} tool={tool} from={custom?.since ?? localView.startDate} to={custom?.until ?? localView.endDate} onRange={select} onDrag={setDragging} onReset={() => setCustom(null)} />;
   const stats = useMemo(() => showStats && <div className="deck-stats"><StatStrip view={shownView} previous={deep ? null : previousView && scopeView(previousView, tool)} periodName={custom ? `${length} ${length === 1 ? 'day' : 'days'}` : periodName} profiles={activeProfiles} quotas={loadedQuotas} /></div>, [showStats, shownView, deep, previousView, tool, custom, length, periodName, profileKey, loadedQuotas]);
   return <section className="overview-dashboard deck" aria-label="Usage overview" data-overview data-overview-scene={scene ?? undefined} data-facts={facts.daysReady ? 'ready' : undefined} data-has-side={!capacity && showReport || undefined} data-has-strip={!!strip || undefined} aria-busy={pending}>
-    {slot && active && createPortal(<><Find world={world} sections={tabs} active={active} onSection={id => goTo(id as View)} onEntity={kind => kind === 'Account' ? onAccounts() : goTo(kind === 'Window' ? 'left' : kind === 'Session' ? 'sessions' : kind === 'Weekday' || kind === 'Token type' ? 'parts' : 'map', kind === 'Weekday' ? 'weekday' : kind === 'Token type' ? 'type' : kind === 'Project' ? 'project' : kind === 'Model' ? 'model' : undefined)} />{localView?.available && localView.tools.length > 0 && <><StoryButton view={localView} rangeName={rangeName} profiles={activeProfiles} quotas={loadedQuotas} onShare={() => setShareOpen(true)} /><ShareButton open={shareOpen} onOpenChange={setShareOpen} {...(art && option === 'fingerprint' && !tool && !deep && !custom && localDays !== 90
-      ? { fingerprint: localDays === 365 ? 'year' : localDays === 7 ? '7d' : '30d' } as const : {})} /></>}</>, slot)}
+    {slot && active && createPortal(<><Find world={world} sections={tabs} active={active} onSection={id => goTo(id as View)} onEntity={kind => kind === 'Account' ? onAccounts() : goTo(kind === 'Window' ? 'left' : kind === 'Session' ? 'sessions' : kind === 'Weekday' || kind === 'Token type' ? 'parts' : 'map', kind === 'Weekday' ? 'weekday' : kind === 'Token type' ? 'type' : kind === 'Project' ? 'project' : kind === 'Model' ? 'model' : undefined)} />{localView?.available && localView.tools.length > 0 && <><StoryButton custom={!!custom} view={localView} rangeName={rangeName} profiles={activeProfiles} quotas={loadedQuotas} onShare={() => setStoryShare(true)} />
+      {storyShare && <ShareDialog story={custom ? 'month' : localDays === 365 ? 'year' : `${localDays}d`} onClose={() => setStoryShare(false)} />}
+      <ShareButton {...(art && option === 'fingerprint' && !tool && !deep && !custom
+      ? { fingerprint: localDays === 365 ? 'year' : `${localDays}d` } as const : {})} /></>}</>, slot)}
     <SceneBar scenes={tabs} scene={scene} active={active} onScene={id => goTo(id as View)} onReset={reset}>
       {synthetic && <p className="overview-fixture-label">Synthetic test data</p>}
       {capacity ? <div className="stage-options">

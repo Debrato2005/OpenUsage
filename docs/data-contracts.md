@@ -353,17 +353,41 @@ never become application database records or renderer responses.
 ## Local share images
 
 The [share commands](../desktop/src-tauri/src/share.rs) accept an optional
-`range`: `year`, `7d`, `30d`, or `month`. Omission preserves the 365-day view.
+`range`: `year`, `7d`, `30d`, `90d`, or `month`. Omission preserves the 365-day view.
 Wrapped and Fingerprint accept shorter ranges. Rust selects dates in the saved source
 zone before it reads and aggregates history. A calendar month means its first
 day through the current source day.
 
 Wrapped returns exact decimal token and estimate values in `details`, with
 dates, zone, saved/missing day counts, and estimate coverage. No-data returns
-null values, not measured zero. The image retains the Estimated label and
+null values, not measured zero. The landscape receipt retains the Estimated label and
 an Incomplete mark when only part of saved usage has an estimate. Provider
 identifiers, paths, project names, and account labels do not enter images.
 The [typed renderer contract](../desktop/src/contracts.ts) owns validation.
+
+Only Wrapped with `layout: "portrait"` accepts these optional fields on preview
+and save. A missing field uses its default. Unknown values, explicit null,
+non-boolean toggles and these fields on any other image or layout are rejected
+before workspace access.
+
+| Field | Values | Default |
+|---|---|---|
+| `style` | `orbit`, `signal` (Stripes), `grid` | `orbit` |
+| `palette` | `original`, `cool`, `warm` | `original` |
+| `showTokens` | Boolean | `true` |
+| `showStreak` | Boolean | `true` |
+
+The 540 × 960 SVG and 1080 × 1920 PNG show the selected dates and active
+days, with optional longest streak, compact token total and branding. Hidden
+figures affect neither the artwork nor its description. No daily sequence,
+model name, estimate or exact-count breakdown enters the art or alt text.
+
+On save the renderer returns the preview fingerprint. Portrait requires it.
+It binds the effective style, palette and toggles, SVG bytes, source scope,
+dates, time zone, exact totals, streak and coverage from the local preview.
+Explicit defaults and omitted fields are equivalent. Changes require a fresh
+preview even if a figure is hidden or its rounded display is identical. A
+mismatch writes nothing. Preview does not upload or publish.
 
 Fingerprint v1 uses 16 radial levels, scaled to the largest saved day. Each level takes the catalog tint of the tool at its midpoint in cumulative catalog order. Zero is a solid neutral square and missing is a hollow square. No label other than counts, dates and optional branding is serialized. Saving PNG uses a 1920 × 1920 raster of the local 960 × 960 SVG.
 

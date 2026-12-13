@@ -1,20 +1,154 @@
-.share-controls { gap: .625rem; }
+/* Inter 4.1 (rsms/inter); unmodified roman variable face, OFL in public/fonts.
+   It is requested only when the Share dialog mounts, never by exported art. */
+@font-face {
+  font-family: 'Inter';
+  src: url('/fonts/InterVariable.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+/* Only the artwork carries color. The active image is underlined; one filled
+   segment per setting separates choices from the independent checkboxes. */
+dialog.share-dialog {
+  --font-display: 'Inter', var(--font-ui);
+  --bg: light-dark(#f5f5f5, #0c0c0c);
+  --surface: light-dark(#fff, #141414);
+  --text: light-dark(#272727, #e2e2e2);
+  --text-strong: light-dark(#161616, #fafafa);
+  --line: light-dark(#e5e5e5, #303030);
+  --muted: light-dark(#545454, #bcbcbc);
+  --control-border: light-dark(#808080, #777);
+  --focus: light-dark(#000, #fff);
+  --hover: light-dark(#e2e2e2, #313131);
+  --track: light-dark(#f0f0f0, #202020);
+  --selected: light-dark(#fff, #505050);
+  --button: light-dark(#121212, #fafafa);
+  --on-button: light-dark(#fff, #101010);
+  --button-hover: light-dark(#333, #e3e3e3);
+  --share-gutter: 24px;
+  --share-choice: 38px;
+  border-radius: 16px;
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+  font-variant-numeric: tabular-nums;
+}
+/* Keep the workspace's hover transition off the opener and Share controls. */
+.coss-button[data-share-open]:hover:not(:disabled),
+.share-dialog .coss-button:hover:not(:disabled) { transition: none; }
+.coss-button[data-share-open]:hover:not(:disabled) { --hover: light-dark(#eee, #222); --text-strong: light-dark(#161616, #fafafa); }
+.share-dialog .share-head { padding-inline: var(--share-gutter) 18px; }
+.share-dialog .share-head h2 { font-size: 1.3125rem; letter-spacing: -.035em; }
+.share-dialog .share-head .coss-button { border-radius: 50%; }
+.share-dialog .coss-button::before { border-radius: inherit; }
+.share-dialog .share-controls { gap: 1rem; padding: 0 var(--share-gutter) 1rem; }
 .share-control-row {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
-  gap: .5rem 1rem;
+  gap: 8px 12px;
   min-width: 0;
 }
 .share-control-label {
-  color: var(--muted);
-  font-size: .75rem;
-  font-weight: 500;
+  color: var(--text);
+  font-size: .875rem;
+  font-weight: 600;
+  letter-spacing: -.02em;
+  white-space: nowrap;
 }
-.share-control-row .viz-segmented { max-width: 100%; }
-.share-control-row .viz-segmented .coss-button { white-space: nowrap; }
-
+.share-dialog .viz-segmented {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 2px;
+  padding: 3px;
+  background: var(--track);
+  border-radius: 12px;
+}
+.share-dialog .share-controls .viz-segmented .coss-button {
+  height: var(--share-choice);
+  min-height: var(--share-choice);
+  min-width: 0;
+  margin: 0;
+  padding: 0 2px;
+  gap: 8px;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  font-size: .8125rem;
+  line-height: 1.25;
+  letter-spacing: -.012em;
+  white-space: nowrap;
+}
+.share-dialog .viz-segmented .coss-button > span { pointer-events: none; }
+.share-dialog .share-controls .viz-segmented .coss-button[aria-pressed='false']:hover:not(:disabled) { color: var(--text-strong); }
+.share-dialog .share-controls .viz-segmented .coss-button[aria-pressed='true'] {
+  color: var(--text-strong);
+  background: var(--selected);
+  box-shadow: 0 1px 3px rgb(0 0 0 / .14);
+  font-weight: 650;
+}
+.share-dialog .share-controls [data-share-image] {
+  grid-template-columns: 1.05fr 1fr 1.18fr .8fr;
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+}
+.share-dialog .share-controls [data-share-image] .coss-button { height: 50px; }
+.share-dialog .share-controls [data-share-image] .coss-button[aria-pressed='true'] {
+  background: transparent;
+  box-shadow: none;
+}
+.share-dialog [data-share-image] .coss-button[aria-pressed='true'] > span::after {
+  content: "";
+  position: absolute;
+  inset: auto 10% -1px;
+  border-bottom: 2px solid currentColor;
+}
+.share-dialog [data-share-period] { grid-template-columns: 1.05fr .8fr .92fr .92fr 1.35fr; }
+.share-dialog .share-controls [data-share-customize] {
+  width: 100%;
+  justify-content: flex-start;
+  min-height: 42px;
+  padding: 0 2px;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  font-size: .875rem;
+  font-weight: 600;
+  letter-spacing: -.02em;
+}
+#share-custom-summary { margin-left: auto; color: var(--muted); font-size: .8125rem; font-weight: 400; white-space: normal; text-align: right; }
+.share-option-link, .share-details summary [aria-hidden] { text-decoration: underline; text-decoration-color: var(--control-border); text-underline-offset: 4px; }
+.share-stat-options { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-top: .5rem; }
+.share-stat-options label { display: flex; align-items: center; gap: .5rem; min-height: 2.5rem; font-size: .8125rem; cursor: pointer; }
+.share-dialog .share-foot { padding: 14px var(--share-gutter) 20px; gap: 10px; }
+.share-dialog .share-branding { color: var(--text); letter-spacing: -.01em; }
+dialog.share-dialog :is([data-slot='checkbox'], [data-slot='checkbox-indicator']) { border-radius: 5px; }
+.share-actions { display: flex; gap: 8px; }
+.share-dialog .share-foot .coss-button,
+.share-dialog .share-preview-tools .coss-button {
+  color: var(--text);
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font-size: .875rem;
+  line-height: 1.2;
+}
+.share-dialog .share-actions .coss-button { height: 44px; margin: 0; padding-inline: 18px; letter-spacing: -.015em; font-weight: 600; }
+.share-dialog .share-foot .primary-button { flex: 1; color: var(--on-button); background: var(--button); }
+.share-dialog .share-foot .primary-button:hover:not(:disabled) { background: var(--button-hover); }
+.share-dialog :is(.share-foot, .share-preview-tools) .coss-button:not(.primary-button):hover:not(:disabled) { background: var(--hover); }
+.share-dialog .share-controls [data-share-customize]:hover:not(:disabled) { color: var(--text-strong); }
+.share-dialog [data-share-customize]:hover .share-option-link, .share-details summary:hover [aria-hidden] { text-decoration-color: currentColor; }
+dialog.share-dialog :is(button, summary):focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  z-index: 4;
+}
 .share-preview {
   display: grid;
   place-items: center;
@@ -45,10 +179,15 @@
 .share-details summary {
   min-height: 44px;
   padding-block: .75rem;
-  display: list-item;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  list-style: none;
   cursor: pointer;
   font-weight: 600;
 }
+.share-details summary::-webkit-details-marker { display: none; }
+.share-details[open] .share-show, .share-details:not([open]) .share-hide { display: none; }
 .share-details[open] { padding-bottom: 1rem; }
 .share-details dl {
   display: grid;
@@ -80,16 +219,131 @@
   font-size: var(--text-sm);
   cursor: pointer;
 }
-.share-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
-.share-actions .primary-button { margin: 0; }
 .share-receipt { margin: 0; color: var(--muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
 
 @media (max-width: 480px) {
-  .share-control-row { justify-content: flex-start; }
-  .share-control-row .viz-segmented { row-gap: .25rem; }
   .share-details { padding-inline: 1rem; }
   .share-details dl { grid-template-columns: 1fr; }
   .share-details dt { padding: .5rem 0 .125rem; border-bottom: 0; }
   .share-details dd { padding: 0 0 .5rem; }
 }
 .share-preview[data-share-preview='fingerprint'] img { max-width: min(100%, 52dvh); }
+/* Keep the portrait and its controls in view together. All styles share one frame. */
+.share-preview[data-share-portrait] {
+  gap: .5rem;
+  padding-block: .75rem;
+  background: var(--bg);
+}
+.share-preview[data-share-portrait] > :is(img, [role='status']) {
+  width: min(100%, 24rem, max(11.25rem, calc(56.25dvh - 6.1875rem)));
+  height: auto;
+  aspect-ratio: 9 / 16;
+  display: grid;
+  place-items: center;
+  border: 0;
+}
+.share-preview[data-share-large] > :is(img, [role='status']) { width: min(100%, 540px); }
+.share-preview-tools { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: .5rem; color: var(--muted); font-size: .8125rem; }
+
+.share-card-scope { line-height: 1.4; }
+#share-dates { display: block; }
+.share-preview[data-share-large] .share-preview-tools { grid-row: 1; }
+.share-dialog .share-preview-tools .coss-button { min-height: 38px; flex: none; font-size: .8125rem; }
+@media (min-width: 800px) {
+  /* The dates are already legible on the large portrait. Keep exact dates
+     available to assistive technology and repeat them beside small previews. */
+  #share-dates { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .share-dialog[data-portrait-mode][open] {
+    display: grid;
+    width: min(56rem, calc(100vw - 2rem));
+    grid-template-columns: 26.5rem minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto;
+  }
+  .share-dialog[data-portrait-mode]:has([data-share-large]) { width: min(63rem, calc(100vw - 2rem)); }
+  .share-dialog[data-portrait-mode] .share-head { grid-column: 1 / -1; }
+  .share-dialog[data-portrait-mode] .share-controls { align-content: start; gap: 24px; padding-block: 4px 12px; }
+  .share-dialog[data-portrait-mode] .share-control-row { grid-template-columns: minmax(0, 1fr); }
+  .share-dialog[data-portrait-mode] #share-custom-options { margin-top: -12px; }
+  .share-preview[data-share-portrait] { grid-column: 2; grid-row: 2 / 4; align-content: safe center; border-top: 0; border-left: 1px solid var(--line); }
+}
+@media (min-width: 800px) and (max-height: 830px) {
+  .share-dialog[data-portrait-mode] .share-controls { gap: 16px; }
+  .share-dialog[data-portrait-mode] .share-controls:has([aria-expanded='true']) { gap: 12px; padding-bottom: 4px; }
+  .share-dialog[data-portrait-mode] .share-foot { padding-block: 8px 10px; gap: 4px; }
+}
+/* A wider modal cannot grow the preview when the two columns fill the screen. */
+@media (min-width: 800px) and (max-width: 960px) {
+  .share-dialog[data-portrait-mode][open]:has([data-share-large]) { display: block; }
+  .share-preview[data-share-large] { border-left: none; }
+}
+@media (max-width: 799px) {
+  dialog.share-dialog { --share-gutter: 12px; --share-choice: 34px; }
+  .share-dialog .share-head { padding: .375rem var(--share-gutter); }
+  .share-dialog .share-controls { gap: 8px; padding-block: 0 8px; }
+  .share-dialog .share-control-row { grid-template-columns: 2.75rem minmax(0, 1fr); column-gap: 8px; }
+  .share-dialog .share-control-label { font-size: .75rem; letter-spacing: -.01em; }
+  .share-dialog .share-controls .viz-segmented .coss-button { font-size: .75rem; gap: 5px; }
+  .share-dialog .share-controls [data-share-image] .coss-button { height: 42px; }
+  .share-dialog .share-controls [data-share-customize] { font-size: .8125rem; min-height: 36px; }
+  .share-dialog .share-foot { gap: 6px; padding: 8px var(--share-gutter); }
+  .share-dialog .share-preview-tools .coss-button { min-width: 0; padding-inline: 6px; font-size: .75rem; }
+  .share-dialog .share-branding { min-height: 36px; font-size: .8125rem; }
+  .share-dialog[data-portrait-mode][open]:not(:has([data-share-large])) {
+    display: grid;
+    grid-template-rows: auto auto minmax(14rem, 1fr) auto;
+    block-size: min(calc(100dvh - 2rem), 65rem);
+  }
+  .share-preview-tools { min-height: 44px; font-size: .75rem; }
+  .share-preview[data-share-portrait] { padding: .5rem .75rem; gap: .25rem; }
+  .share-preview[data-share-portrait]:not([data-share-large]) {
+    min-height: 0;
+    container-type: size;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .share-preview[data-share-portrait]:not([data-share-large]) > :is(img, [role='status']) {
+    width: min(100%, 21rem, calc(56.25cqh - 27px));
+    height: auto;
+    max-height: 100%;
+    object-fit: contain;
+  }
+}
+.share-last { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.share-short-unit { display: none; }
+@media (max-width: 487px) {
+  /* Keep the full ranges in the accessible names on small screens. */
+  .share-day-unit { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .share-short-unit { display: inline; }
+  .share-dialog [data-share-period] { grid-template-columns: 1fr .73fr .82fr .82fr 1.75fr; }
+  .share-stat-options { column-gap: .75rem; margin-top: 2px; }
+  .share-stat-options label { font-size: .75rem; gap: .375rem; }
+  .share-dialog .share-controls [data-share-style] { grid-template-columns: 1fr 1.2fr 1fr; }
+}
+@media (max-width: 376px) {
+  .share-dialog .share-controls [data-share-style] .share-motif { width: 14px; height: 14px; }
+  .share-dialog .share-preview-tools .coss-button { padding-inline: 2px; gap: 5px; }
+  #share-custom-summary { font-size: .75rem; }
+}
+@media (max-width: 348px) {
+  .share-dialog .share-period-row { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
+  .share-dialog .share-controls [data-share-style] .share-motif { display: none; }
+  .share-dialog .share-preview-tools svg { display: none; }
+  .share-dialog .share-branding { font-size: .75rem; }
+}
+@media (max-width: 799px) and (max-height: 720px) {
+  .share-dialog .share-head { padding-block: 2px; }
+  .share-dialog .share-controls { gap: 5px; }
+  .share-dialog .share-foot { gap: 3px; padding: 4px 10px 8px; }
+  .share-dialog .share-branding { min-height: 30px; font-size: .75rem; letter-spacing: -.025em; gap: 7px; }
+  .share-preview[data-share-portrait] { padding-block: 5px; }
+}
+@media (forced-colors: active) {
+  dialog.share-dialog .share-controls .viz-segmented .coss-button { color: ButtonText; background: ButtonFace; }
+  dialog.share-dialog .share-controls .viz-segmented .coss-button[aria-pressed='true'] {
+    forced-color-adjust: none;
+    color: HighlightText;
+    background: Highlight;
+    box-shadow: none;
+  }
+  dialog.share-dialog :is(button, summary):focus-visible { outline-color: Highlight; }
+}

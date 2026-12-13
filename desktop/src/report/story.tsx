@@ -59,8 +59,8 @@ function StoryFingerprint({ view }: { view: LocalUsageView }) {
   </svg>;
 }
 
-function StorySlideBody({ slide, view, quotas, profiles, onShare, onReplay, onClose }: {
-  slide: number; view: LocalUsageView; profiles: ProfileRecord[]; quotas: Record<string, SavedProfileQuota | null | undefined>;
+function StorySlideBody({ slide, view, quotas, profiles, onShare, onReplay, onClose, custom }: {
+  slide: number; custom: boolean; view: LocalUsageView; profiles: ProfileRecord[]; quotas: Record<string, SavedProfileQuota | null | undefined>;
   onShare: () => void; onReplay: () => void; onClose: () => void;
 }) {
   const { present, total, value, complete, topModel } = useMemo(() => sumTools(view), [view]);
@@ -100,13 +100,13 @@ function StorySlideBody({ slide, view, quotas, profiles, onShare, onReplay, onCl
     <p className="story-eyebrow">Live standing & export</p>
     <h2 className="story-title">Ready to share your card</h2>
     {windowSummary.length > 0 ? <ul className="story-quota-list">{windowSummary.map(({ profile, window }) => <li key={profile.id}><b><bdi>{profile.label}</bdi></b><span>{window.label} · {window.derivedRemainingPercent}% left</span></li>)}</ul> : <p className="story-muted">All metrics are exact saved local totals on this device.</p>}
-    <div className="story-cta-row"><Button type="button" onClick={() => { onClose(); onShare(); }}>Export Wrapped PNG</Button><Button type="button" variant="outline" onClick={onReplay}>Replay from start</Button></div>
+    <div className="story-cta-row"><Button type="button" onClick={() => { onClose(); onShare(); }}>{custom ? 'Preview this month’s card' : 'Preview Wrapped card'}</Button><Button type="button" variant="outline" onClick={onReplay}>Replay from start</Button></div>
   </section>;
 }
 
 /** Interactive multi-slide Personal Replay story ("Spotify Wrapped" experience) over verified Rust data. */
-export function PersonalReplayStory({ open, view, rangeName, profiles, quotas, onClose, onShare }: {
-  open: boolean; view: LocalUsageView; rangeName: string; profiles: ProfileRecord[];
+export function PersonalReplayStory({ open, view, rangeName, profiles, quotas, onClose, onShare, custom }: {
+  open: boolean; custom: boolean; view: LocalUsageView; rangeName: string; profiles: ProfileRecord[];
   quotas: Record<string, SavedProfileQuota | null | undefined>; onClose: () => void; onShare: () => void;
 }) {
   const [slide, setSlide] = useState(0);
@@ -132,7 +132,7 @@ export function PersonalReplayStory({ open, view, rangeName, profiles, quotas, o
     onKeyDown={e => {
       if (e.key === 'ArrowRight') { e.preventDefault(); setPlaying(false); setSlide(s => Math.min(SLIDES - 1, s + 1)); }
       else if (e.key === 'ArrowLeft') { e.preventDefault(); setPlaying(false); setSlide(s => Math.max(0, s - 1)); }
-      else if (e.key === ' ') { e.preventDefault(); setPlaying(p => !p); }
+      else if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); setPlaying(p => !p); }
     }}>
     <div className="story-frame">
       <div className="story-progress" role="tablist" aria-label="Replay slides">{Array.from({ length: SLIDES }, (_, idx) => (
@@ -141,15 +141,15 @@ export function PersonalReplayStory({ open, view, rangeName, profiles, quotas, o
           onClick={() => { setPlaying(false); setSlide(idx); }} />
       ))}</div>
       <div className="story-topbar"><span className="story-kicker">Personal Replay · {rangeName}</span><div className="story-top-actions"><button type="button" className="story-pill" onClick={() => setPlaying(p => !p)}>{playing ? 'Pause' : 'Auto-play'}</button><Button type="button" variant="ghost" className="story-close" aria-label="Close replay" onClick={onClose}><CloseIcon /></Button></div></div>
-      <div className="story-body" key={slide}><StorySlideBody slide={slide} view={view} profiles={profiles} quotas={quotas} onClose={onClose} onShare={onShare} onReplay={() => { setSlide(0); setPlaying(true); }} /></div>
+      <div className="story-body" key={slide}><StorySlideBody custom={custom} slide={slide} view={view} profiles={profiles} quotas={quotas} onClose={onClose} onShare={onShare} onReplay={() => { setSlide(0); setPlaying(true); }} /></div>
       <footer className="story-foot"><Button type="button" variant="outline" disabled={slide === 0} onClick={() => { setPlaying(false); setSlide(s => Math.max(0, s - 1)); }}>Previous</Button><span className="story-counter">{slide + 1} / {SLIDES}</span>{slide < SLIDES - 1 ? <Button type="button" onClick={() => { setPlaying(false); setSlide(s => Math.min(SLIDES - 1, s + 1)); }}>Next</Button> : <Button type="button" onClick={onClose}>Done</Button>}</footer>
     </div>
   </dialog>;
 }
 
 /** Toolbar trigger opening the interactive Personal Replay story modal. */
-export function StoryButton({ view, rangeName, profiles, quotas, onShare }: {
-  view: LocalUsageView; rangeName: string; profiles: ProfileRecord[];
+export function StoryButton({ view, rangeName, profiles, quotas, onShare, custom }: {
+  custom: boolean; view: LocalUsageView; rangeName: string; profiles: ProfileRecord[];
   quotas: Record<string, SavedProfileQuota | null | undefined>; onShare: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -157,6 +157,6 @@ export function StoryButton({ view, rangeName, profiles, quotas, onShare }: {
     <Button type="button" variant="outline" data-story-open onClick={() => setOpen(true)}>
       <svg className="ui-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><polygon points="4 3 13 8 4 13 4 3" /></svg>Story
     </Button>
-    <PersonalReplayStory open={open} view={view} rangeName={rangeName} profiles={profiles} quotas={quotas} onClose={() => setOpen(false)} onShare={onShare} />
+    <PersonalReplayStory custom={custom} open={open} view={view} rangeName={rangeName} profiles={profiles} quotas={quotas} onClose={() => setOpen(false)} onShare={onShare} />
   </>;
 }

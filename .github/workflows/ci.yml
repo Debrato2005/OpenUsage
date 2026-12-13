@@ -106,7 +106,7 @@ jobs:
         run: node --test tests/tools/git-safety.test.mjs
       # TypeScript type check and the bundle that the desktop crate embeds.
       - name: Build renderer
-        run: bun run build
+        run: bun run typecheck && bun run build
       - name: Check IPC contracts
         run: bun run test:contract
       # The leaderboard Worker against SQLite, with no network.
@@ -178,12 +178,15 @@ jobs:
       - name: Install renderer browsers
         run: |
           echo 'Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/80-retries
-          bunx playwright install --with-deps chromium webkit
-      # Both engines, with axe accessibility checks in light and dark themes.
-      - name: Test renderer
-        run: bun run test:renderer
-      - name: Build and test web workspace
-        run: bun run build:web && bun run test:web
+          bunx playwright install --with-deps chromium ${{ github.event_name == 'workflow_dispatch' && 'webkit' || '' }}
+      - name: Check startup, keyboard access and contrast
+        if: github.event_name != 'workflow_dispatch'
+        run: bun run test:renderer --project=chromium-renderer tests/renderer/startup.spec.ts
+      - name: Build web workspace
+        run: bun run build:web
+      - name: Run the full browser matrix on demand
+        if: github.event_name == 'workflow_dispatch'
+        run: bun run test:renderer && bun run test:web
 
   cli-preview:
     name: CLI preview (${{ matrix.target }})

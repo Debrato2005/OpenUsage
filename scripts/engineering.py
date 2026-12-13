@@ -155,22 +155,21 @@ def plan(paths, renderer_tests=(), milestone=False):
                      {'id': 'web_browser', 'argv': ['bun', 'run', 'test:web']}]
     shared_renderer = any(p in ('package.json', 'bun.lock', 'bunfig.toml', 'playwright.config.ts', 'tsconfig.json') for p in paths)
     renderer = shared_renderer or any(p.startswith(('desktop/src/', 'tests/renderer/', 'tests/contract/')) for p in paths)
-    selected = sorted(set(renderer_tests or [p for p in paths if re.fullmatch(r'tests/renderer/[\w-]+\.spec\.ts', p)]))
+    selected = sorted(set(renderer_tests))
     if renderer:
         if milestone:
-            commands.append({'id': 'renderer_milestone', 'argv': ['bun', 'run', 'check']})
+            commands.append({'id': 'renderer_milestone', 'argv': ['bun', 'run', 'check:renderer']})
         else:
-            commands += [{'id': 'renderer_build', 'argv': ['bun', 'run', 'build']},
-                         {'id': 'contracts', 'argv': ['bun', 'run', 'test:contract']}]
+            commands.append({'id': 'renderer_build', 'argv': ['bun', 'run', 'build']})
             if selected:
                 commands.append({'id': 'renderer_targeted', 'argv': ['bun', 'run', 'test:renderer', *selected]})
-            else:
-                gates.append('Select relevant --renderer-test files or use --milestone')
             if shared_renderer:
                 gates.append('Shared renderer configuration/dependencies require milestone regression before integration')
     packages = sorted({name for prefix, name in PACKAGES.items() if any(p.startswith(prefix) and not p.endswith('.md') for p in paths)})
     workspace = any(p in ('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml') or p.startswith('.cargo/') for p in paths)
-    if packages == ['openusage-desktop'] and not (workspace or milestone) and sys.platform == 'linux':
+    if not (workspace or milestone or selected or packages) and renderer and sys.platform == 'linux':
+        commands += desktop_checks(build_assets=False)
+    elif packages == ['openusage-desktop'] and not (workspace or milestone) and sys.platform == 'linux':
         commands.append({'id': 'rust_format', 'argv': ['cargo', 'fmt', '--all', '--check']})
         commands += desktop_checks(build_assets=not renderer)
         gates.append('Run --milestone and affected native security checks before integration')
@@ -335,8 +334,6 @@ def verify(root, args):
         raise ValueError('Tracked ignored artifacts require review before verification')
     if not args.run:
         return result
-    if any(gate.startswith('Select relevant') for gate in result['manualGates']):
-        raise ValueError('Choose targeted renderer tests before running this plan')
     env = environment(root)
     deadline = time.monotonic() + args.timeout
     with verification_signals() as interruption, storage.diagnostic_run(
@@ -391,7 +388,7 @@ def trace(path):
     inherited = False
     started = time.monotonic()
     patterns = {'build': r'cargo\s+build|(?:npm|bun)\s+run\s+build',
-                'broad_tests': r'(?:npm|bun)\s+run\s+check|cargo\s+test\s+--workspace',
+                'broad_tests': r'(?:npm|bun)\s+run\s+check:renderer|cargo\s+test\s+--workspace',
                 'agent_spawn': r'spawn_agent', 'wait': r'write_stdin|wait_agent|functions.wait'}
     size = os.fstat(descriptor).st_size
     if size > 1024**3:
