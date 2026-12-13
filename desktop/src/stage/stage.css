@@ -11,7 +11,7 @@
 .deck-scenes button:hover, .deck-scenes button[aria-pressed='true'] { color: var(--text-strong); } .deck-scenes button:focus-visible { outline: 2px solid var(--focus); outline-offset: -4px; }
 .deck-scenes > i { position: absolute; bottom: 0; left: 0; height: 2px; background: var(--text-strong); transition: transform 520ms var(--stage-ease), width 520ms var(--stage-ease); }
 .deck-tools { display: flex; flex: none; align-items: center; gap: .625rem; min-width: 0; margin-left: auto; }
-.deck-tools .viz-segmented { flex-wrap: nowrap; } .deck .viz-segmented .coss-button { transition: color 240ms, background-color 240ms, border-color 240ms; }
+.deck-tools .viz-segmented { flex-wrap: nowrap; } .deck .viz-segmented .coss-button { transition: border-color 240ms; }
 .deck-short { display: none; }
 .deck-chip { display: inline-flex; align-items: center; gap: .5rem; min-height: 2rem; padding: 0 .75rem; border: 1px solid var(--text-strong); background: none; color: var(--text-strong); font: inherit; font-size: .8125rem; white-space: nowrap; cursor: pointer; animation: deck-in 320ms var(--stage-ease); } .deck-chip:hover { background: var(--hover); }
 .deck-dates { position: static; }
@@ -131,3 +131,16 @@ button.stage-label:is(:hover, [aria-pressed='true']) b { text-decoration: underl
 .art-dock select { color: var(--text); background: var(--bg); font: inherit; font-size: .8125rem; min-width: 0; border: 1px solid var(--control-border); padding: .45rem; }
 .art-dock select:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .art-dock button { flex: none; }
+
+/* Capacity views share the space normally occupied by usage filters. */
+.deck-tools .stage-options { position: static; min-width: 0; overflow: visible; }
+.deck-tools .stage-options .viz-segmented { flex-wrap: wrap; }
+[data-overview-scene="left"] .deck-stage { overflow: auto; }
+@media (max-width: 559px) {
+  .deck-tools .stage-options { width: 100%; }
+  .deck-tools .stage-options .viz-segmented { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .deck-tools .stage-options .coss-button { min-height: 2.25rem; padding-inline: .25rem; }
+}
+@container (max-width: 40rem) {
+  .deck:is([data-overview-scene="sessions"], [data-overview-scene="table"]) .year-strip { height: 3rem; }
+}

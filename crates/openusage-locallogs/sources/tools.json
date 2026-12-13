@@ -234,7 +234,7 @@
   "gemini": {
     "name": "Gemini CLI",
     "order": 11,
-    "tint": 0,
+    "tint": 6,
     "enabled": true,
     "folderVariable": "GEMINI_DATA_DIR",
     "roots": [

@@ -1,6 +1,4 @@
-/* Matte noir. Loads after every other sheet and recolours the S-03d layout without changing it.
-   Flat, solid surfaces: no glass, no glow, no gloss gradients. Film grain gives the grit.
-   Dark is near-black with bone text. Light is the same idea on parchment. Green is not used. */
+/* Solid black for dark views. Parchment keeps its paper texture. */
 :root {
   --bg: #e8e2d6; --surface: #f2ede4; --surface-2: #e2dbce;
   --text: #24211d; --text-strong: #0f0e0c; --muted: #5a544b; --line: #d0c7b7;
@@ -15,38 +13,36 @@
   color-scheme: light;
 }
 :root[data-theme='dark'] {
-  --bg: #0b0b0c; --surface: #131314; --surface-2: #161617;
-  --text: #d6d0c4; --text-strong: #ece6da; --muted: #9a948a; --line: #262628;
+  --bg: #000000; --surface: #101010; --surface-2: #151515;
+  --text: #dad9d6; --text-strong: #f5f4f1; --muted: #a5a5a7; --line: #262628;
   --control-border: #6b6862; --hover: #1b1b1d; --selected: #222224;
-  --button: #ece6da; --button-hover: #fffaf0; --on-button: #0b0b0c;
+  --button: #ece6da; --button-hover: #fffaf0; --on-button: #000000;
   --accent: #a9bfd6; --accent-soft: #171c22; --chart: #6f8aa6;
   --warning: #d9a650; --warning-chart: #b8893f;
   --focus: #8fb4e0; --error: #ef7a68; --error-soft: #2a1513;
   --elevation-panel: none; --elevation-popover: 0 16px 40px -8px rgb(0 0 0 / .8);
-  --noir-grain-opacity: .08; --noir-grain-blend: screen;
-  --noir-vignette: radial-gradient(ellipse 120% 90% at 50% 35%, transparent 50%, rgb(0 0 0 / .55));
+  --noir-texture: none;
   color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']):not([data-theme='dark']) {
-    --bg: #0b0b0c; --surface: #131314; --surface-2: #161617;
-    --text: #d6d0c4; --text-strong: #ece6da; --muted: #9a948a; --line: #262628;
+    --bg: #000000; --surface: #101010; --surface-2: #151515;
+    --text: #dad9d6; --text-strong: #f5f4f1; --muted: #a5a5a7; --line: #262628;
     --control-border: #6b6862; --hover: #1b1b1d; --selected: #222224;
-    --button: #ece6da; --button-hover: #fffaf0; --on-button: #0b0b0c;
+    --button: #ece6da; --button-hover: #fffaf0; --on-button: #000000;
     --accent: #a9bfd6; --accent-soft: #171c22; --chart: #6f8aa6;
     --warning: #d9a650; --warning-chart: #b8893f;
     --focus: #8fb4e0; --error: #ef7a68; --error-soft: #2a1513;
     --elevation-panel: none; --elevation-popover: 0 16px 40px -8px rgb(0 0 0 / .8);
-    --noir-grain-opacity: .08; --noir-grain-blend: screen;
-    --noir-vignette: radial-gradient(ellipse 120% 90% at 50% 35%, transparent 50%, rgb(0 0 0 / .55));
+    --noir-texture: none;
     color-scheme: dark;
   }
 }
 
 /* Grain and a soft vignette over a flat page. Neither catches pointer events. */
 body { position: relative; isolation: isolate; }
-body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--noir-vignette); }
-body::after { content: ''; position: fixed; inset: -50%; z-index: 40; pointer-events: none; opacity: var(--noir-grain-opacity); mix-blend-mode: var(--noir-grain-blend);
+body::before { content: var(--noir-texture, ''); position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--noir-vignette); }
+body::after { content: var(--noir-texture, ''); position: fixed; inset: -50%; z-index: 40; pointer-events: none; opacity: var(--noir-grain-opacity); mix-blend-mode: var(--noir-grain-blend);
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.95' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
 @media (forced-colors: active) { body::before, body::after { display: none; } }
 
@@ -65,6 +61,12 @@ body::after { content: ''; position: fixed; inset: -50%; z-index: 40; pointer-ev
   :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='3'] { --tint: #8478d0; --pastel: #2a2740; }
   :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='4'] { --tint: #9a9a3a; --pastel: #2d2e22; }
   :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='5'] { --tint: #b0688a; --pastel: #382130; }
+}
+
+[data-tint='6'] { --tint: #19774b; --pastel: #c7e4d4; }
+:root[data-theme='dark'] [data-tint='6'] { --tint: #53bd87; --pastel: #122c20; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='6'] { --tint: #53bd87; --pastel: #122c20; }
 }
 
 /* Card ink follows the theme: near-black on parchment cards, bone on night cards. */

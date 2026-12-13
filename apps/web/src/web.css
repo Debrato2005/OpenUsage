@@ -13,11 +13,11 @@
 
 :root {
   color-scheme: dark;
-  --bg: #0b0b0c;
-  --surface: #131314;
+  --bg: #000000;
+  --surface: #101010;
   --hover: #222224;
-  --text: #d6d0c4;
-  --text-strong: #ece6da;
+  --text: #dad9d6;
+  --text-strong: #f5f4f1;
   --muted: #a19a90;
   --line: #29282a;
   --control-border: #716a61;
@@ -124,14 +124,15 @@ button { background: none; border: 0; }
 .account-heading h2 { font: 640 1.35rem var(--font-display); overflow-wrap: anywhere; }
 .account-heading span { text-transform: capitalize; }
 .quota-windows { padding: .5rem 1.5rem; }
-.quota-reading { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; align-items: center; gap: .85rem; padding-block: .65rem; }
-.quota-reading svg { width: 42px; height: 42px; fill: none; stroke: var(--line); stroke-width: 4; transform: rotate(-90deg); }
-.quota-reading .progress { stroke: var(--text-strong); }
-.quota-reading[data-low] .progress { stroke: var(--low); }
+.quota-reading { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .85rem; padding-block: .65rem; }
+.quota-reading svg { grid-column: 1 / -1; width: 100%; height: .875rem; fill: var(--line); }
+.quota-reading path { stroke: var(--bg); }
+.quota-reading .progress { fill: var(--text-strong); }
+.quota-reading[data-low] .progress { fill: var(--low); }
 .quota-reading[data-low] strong { color: var(--low); }
 .quota-reading span, .reading-list small { display: block; color: var(--muted); }
 .quota-reading strong { display: block; font: 630 1.9rem/1.15 var(--font-display); }
-.quota-reading > :last-child { text-align: end; }
+.quota-value { text-align: end; }
 .account-panel details { border-top: 1px solid var(--line); }
 .account-panel summary { min-height: 44px; padding: .85rem 1.5rem; }
 .reading-list { list-style: none; padding: 0; }

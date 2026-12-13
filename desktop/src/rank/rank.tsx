@@ -10,6 +10,7 @@ import { apportion } from '../report/groups';
 import { useDateFormat } from '../time-display';
 import { Segmented } from '../viz';
 import { compactCount } from '../overview-charts';
+import { Duel } from './duel';
 import { FieldChart } from './chart';
 import { brief, localTotals, money, nice, score, unitText, whole, wouldBe, type Mine } from './field';
 import '../ledger/ledger.css';
@@ -90,6 +91,8 @@ function Page({ busy }: { busy: boolean }) {
   const youAt = entries.findIndex(entry => entry.kind !== 'row');
 
   const place = own ? BigInt(own.rank) : spot ? BigInt(spot.index + 1) : null, ownScore = own ? score(own, scope) : mineScore;
+  const otherMetric = scope === 'tokens' ? 'value' : 'tokens';
+  const listMetric = shape === 'board' && entries.some(e => pointOf(e, otherMetric) !== null) ? otherMetric : scope;
   const people = rank?.totalParticipants ? BigInt(rank.totalParticipants) : null;
   const percent = own && place !== null && people !== null && people > 1n ? (people - place) * 1000n / (people - 1n) : null;
   // Exact distances. A row without an estimate gives none.
@@ -106,7 +109,11 @@ function Page({ busy }: { busy: boolean }) {
       return;
     }
     const row = entry.row!, mineRow = entry.kind === 'me';
-    openDetail({ label: mineRow ? 'Self-reported rank' : `${row.login} details`, title: mineRow ? 'Self-reported rank' : <bdi>{row.login}</bdi>, content: <dl className="detail-rows"><dt>Rank</dt><dd>{whole(row.rank)}</dd><dt>Account</dt><dd><bdi>@{row.login}</bdi></dd><dt>Total tokens</dt><dd>{whole(row.totalTokens)}</dd><dt>Estimated value</dt><dd>{money(row.estimatedValueMicros)}</dd>{!mineRow && ownScore !== null && <><dt>From you</dt><dd>{full(away(row))}</dd></>}{mineRow && people !== null && <><dt>Participants</dt><dd>{exact.format(people)}</dd></>}{scopeRows}</dl> });
+    const you = entries[youAt];
+    const rival = mineRow ? entries.find(e => e.kind === 'row') : you;
+    openDetail({ label: mineRow ? 'Self-reported rank' : `${row.login} details`, title: mineRow ? 'Self-reported rank' : <bdi>{row.login}</bdi>, content: <>
+      {rival && <Duel first={mineRow ? entry : { ...rival, personal: true, login: 'You' }} second={mineRow ? rival : entry} initial={scope} />}
+      <dl className="detail-rows"><dt>Rank</dt><dd>{whole(row.rank)}</dd><dt>Account</dt><dd><bdi>@{row.login}</bdi></dd><dt>Total tokens</dt><dd>{whole(row.totalTokens)}</dd><dt>Estimated value</dt><dd>{money(row.estimatedValueMicros)}</dd>{!mineRow && ownScore !== null && <><dt>From you</dt><dd>{full(away(row))}{scope === 'tokens' && ' tokens'}</dd></>}{mineRow && people !== null && <><dt>Participants</dt><dd>{exact.format(people)}</dd></>}{scopeRows}</dl></> });
   };
 
   // Rows and bars. One square is a round number that lets the longest bar fit.
@@ -133,7 +140,7 @@ function Page({ busy }: { busy: boolean }) {
   const squares = (entry: Entry): ReactNode => {
     const value = pointOf(entry, scope) ?? 0n, n = value === 0n ? 0 : Math.max(1, Number((value + one / 2n) / one));
     const split = entry.kind === 'ghost' ? mine : entry.kind === 'me' ? localTotals(localOf(rank?.period ?? period)) : null;
-    if (split && n > 0) {
+    if (scope === 'tokens' && split && n > 0) {
       const counts = apportion(split.tools.map(t => t.tokens), n);
       return <span className="rank-sq" data-squares={n}>{split.tools.flatMap((t, i) => Array.from({ length: counts[i]! }, (_, k) => <i key={`${t.tool}${k}`} data-tint={localLogToolTints[t.tool]} />))}</span>;
     }
@@ -199,9 +206,9 @@ function Page({ busy }: { busy: boolean }) {
         <ol aria-label="Leaderboard" data-rank-board style={{ '--n': message || read?.error ? 0 : entries.length } as CSSProperties} onKeyDown={arrows}>{message || read?.error ? null : entries.map(rowOf)}</ol>
       </div>
     </div>}
-    <aside className="rank-list" aria-label="Self-reported"><h3>Self-reported</h3>
+    <aside className="rank-list" aria-label="Self-reported"><h3>Self-reported · {listMetric === 'tokens' ? 'Tokens' : 'Estimated value'}</h3>
       <ol data-rank-list>{message || read?.error ? null : entries.map(entry => <li key={entry.key} data-list-row={entry.rank ?? 'below'} data-you={entry.kind === 'row' ? undefined : entry.kind === 'ghost' ? 'local' : 'joined'}>
-        <button type="button" onClick={() => pickList(entry)}><span>{entry.rank === null ? '–' : whole(entry.rank)}</span><i aria-hidden="true">{initials(entry.login)}</i><bdi>{entry.login}</bdi><b>{pointOf(entry, scope) === null ? na : brief(pointOf(entry, scope), scope)}</b></button></li>)}</ol>
+        <button type="button" onClick={() => pickList(entry)}><span>{entry.rank === null ? '–' : whole(entry.rank)}</span><i aria-hidden="true">{initials(entry.login)}</i><bdi>{entry.login}</bdi><b>{listMetric === 'value' && entry.value !== null ? dollars(entry.value) : brief(pointOf(entry, listMetric), listMetric)}</b></button></li>)}</ol>
     </aside>
     <div className="overview-strip rank-strip" role="group" aria-label="Summary" data-cells="8">
       {cell('rank', 'Rank', placeText === null ? <bdi>{na}</bdi> : /\d/.test(placeText) ? <Roll text={placeText} /> : <bdi>{placeText}</bdi>, placeText && name,

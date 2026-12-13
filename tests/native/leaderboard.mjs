@@ -341,6 +341,9 @@ try {
   await startSecretService(fixture);
   const repaired = await begin('reconnect'); current = await terminal(repaired); assert.equal(current.operation.outcome.state, 'joined'); assert.equal(joins.at(-1), firstDevice);
   evidence.checks.push('Confirmed public departure plus failed cleanup reports a partial result. Fresh GitHub departure still works with no credential service, adds no enrollment slot, and reports local status unavailable.');
+  // Direct fixture commands changed enrollment while the membership panel was idle. Reopen it for an up-to-date read.
+  await button('Close', '.rank-member-bar');
+  await driver.navigate('overview');
   current = await confirmDestructive('leave'); assert.equal(current.operation.outcome.state, 'left'); assert.equal(current.enrollment, 'not_joined');
   const joinAgain = await begin('join'); current = await terminal(joinAgain); assert.equal(current.operation.outcome.state, 'joined');
   await closeNormally(); delete fixture.environment.OPENUSAGE_NATIVE_BOARD_ORIGIN;

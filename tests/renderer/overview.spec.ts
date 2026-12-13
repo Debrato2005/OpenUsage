@@ -470,7 +470,7 @@ test('renderer Overview remains accessible in both themes at 360 pixels and enla
     await page.getByRole('combobox', { name: 'Appearance', exact: true }).click();
     await page.getByRole('option', { name: theme === 'light' ? 'Light' : 'Dark', exact: true }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-    if (theme === 'dark') expect(await page.evaluate(() => ({ background: getComputedStyle(document.documentElement).backgroundColor, header: getComputedStyle(document.querySelector('.workspace-header')!).backgroundColor }))).toEqual({ background: 'rgb(11, 11, 12)', header: 'rgb(11, 11, 12)' });
+    if (theme === 'dark') expect(await page.evaluate(() => ({ background: getComputedStyle(document.documentElement).backgroundColor, header: getComputedStyle(document.querySelector('.workspace-header')!).backgroundColor }))).toEqual({ background: 'rgb(0, 0, 0)', header: 'rgb(0, 0, 0)' });
     await navigate(page, 'overview');
     await choose(page, 'Large fixture');
     for (const scale of [1, 2]) {

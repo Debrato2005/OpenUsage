@@ -1,0 +1,19 @@
+.duel { margin-block: 1rem 1.5rem; color: var(--text-strong); font-size: .875rem; font-variant-numeric: tabular-nums; }
+.duel button { border: 1px solid var(--control-border, var(--line)); padding: .45rem .75rem; font: inherit; background: none; color: inherit; cursor: pointer; }
+.duel button[aria-pressed=true] { background: var(--text-strong); color: var(--bg); }
+.duel button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.duel-scores { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin-top: 1.25rem; }
+.duel-scores > :last-child { text-align: end; }
+.duel-scores bdi { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.duel-scores strong { display: block; font: 620 1.5rem/1.25 var(--font-display); letter-spacing: -.035em; overflow-wrap: anywhere; }
+.duel-scores > :first-child strong { color: var(--focus); }
+.duel-field { position: relative; display: grid; gap: 2px; margin-block: 1rem; }
+.duel-field > div { height: 8px; background: var(--text-strong); mask: repeating-linear-gradient(90deg, black 0 8px, transparent 8px 10px); }
+.duel-field i { display: block; height: 100%; background: var(--focus); box-shadow: 3px 0 var(--bg); }
+.duel-field::after { content: ''; position: absolute; left: 50%; inset-block: -5px; width: 1px; background: var(--text-strong); box-shadow: 0 0 0 1px var(--bg); }
+.duel p { margin: .875rem 0 0; text-align: center; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: no-preference) {
+  .duel-field i { transition: width 340ms cubic-bezier(.2,.8,.2,1) 70ms; }
+  .duel-field > div:nth-child(even) i { transition-delay: 35ms; }
+  .duel-field > div:nth-child(3) i { transition-delay: 0ms; }
+}

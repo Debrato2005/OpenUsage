@@ -13,7 +13,7 @@ This is the scope map for one coordinated desktop, CLI and website release. Use 
 | Work without opening the dashboard | Background collection while running, manual refresh, retry limits, quiet hours, alerts, CLI reports, status line and diagnostics | [Monitoring](SRS.md#10-monitoring-refresh-and-alerts), [CLI](../crates/openusage-cli/README.md) |
 | Control personal data | Encrypted storage, key handling, export, backup, restore, checkpoints, consent and removal | [Security and privacy](security-and-privacy.md), [data contracts](data-contracts.md) |
 | Use other devices | Desktop enrollment, QR or link pairing, encrypted snapshots, updates, device selection, stale states, remote refresh and revocation | [Private sync](SRS.md#14b-private-sync), [website](SRS.md#14c-website-companion) |
-| Share by choice | Wrapped summaries, heatmap images, README badge, period receipts, public standings, own rank, public profiles, upload preview, moderation and departure | [Sharing](SRS.md#8a-sharing), [Rank](../website/leaderboard/README.md) |
+| Share by choice | Wrapped summaries, heatmap images, README badge, period receipts, public standings, own rank, [head-to-head token and dollar comparisons](design/interactive-dashboard.md#web-rank), public profiles, upload preview, moderation and departure | [Sharing](SRS.md#8a-sharing), [Rank](../website/leaderboard/README.md) |
 
 ## Workbench features by name
 

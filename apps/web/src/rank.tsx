@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { LeaderboardFieldBin, LeaderboardMetric, LeaderboardPeriod, LeaderboardRow } from '../../../desktop/src/contracts';
+import { Duel } from '../../../desktop/src/rank/duel';
 import { FieldChart } from '../../../desktop/src/rank/chart';
 import { brief, Face, money, nice, score, unitText, whole } from '../../../desktop/src/rank/field';
 import { dollars } from '../../../desktop/src/usage-format';
@@ -255,6 +256,8 @@ export function Rank() {
   const key = `${period}:${metric}`;
   const filteredBand = current?.field.find(item => item.low === band);
   const leader = current?.entries[0];
+  const rival = current?.entries.find(row => row.login !== picked?.login);
+  const player = (row: LeaderboardRow) => ({ login: row.login, tokens: score(row, 'tokens'), value: score(row, 'value') });
   const activeBand = filteredBand ?? current?.field.find(item => selection?.key === key && item.low === selection.low)
     ?? (leader && current?.field.find(item => inRange(leader, metric, item))) ?? current?.field[0];
 
@@ -303,6 +306,7 @@ export function Rank() {
     <dialog ref={dialog} id="rank-person" aria-labelledby="rank-person-name" onClose={() => select(null)}>
       <div className="dialog-bar"><h2 id="rank-person-name">{picked?.login ?? 'Rank details'}</h2>
         <form method="dialog"><button className="outline" type="submit">Close</button></form></div>
+      {picked && rival && <Duel first={player(picked)} second={player(rival)} initial={metric} />}
       {picked && <dl className="details-list">
         <div><dt>Rank</dt><dd>#{picked.rank}</dd></div>
         <div><dt>Tokens</dt><dd>{whole(picked.totalTokens)}</dd></div>

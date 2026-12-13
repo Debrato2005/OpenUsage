@@ -637,7 +637,7 @@ fn fingerprint(stats: &Stats, branding: bool) -> Result<String, CommandError> {
     let step = TAU / count as f64;
     let pitch = 0.6 / 16.;
     let colors = [
-        "#b8893f", "#4d86c4", "#cc6a3a", "#8478d0", "#9a9a3a", "#b0688a",
+        "#b8893f", "#4d86c4", "#cc6a3a", "#8478d0", "#9a9a3a", "#b0688a", "#53bd87",
     ];
     let mut svg = String::from(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="960" height="960" viewBox="0 0 960 960"><rect width="960" height="960" fill="#151412"/><g transform="translate(480 466)"><g fill="none" stroke="#393836"><circle r="141"/><circle r="427"/></g>"##,

@@ -2,7 +2,7 @@
 
 # Desktop design foundations
 
-Updated: November 3, 2026. These foundations cover the native workspace, account overview, backup controls, and provisional quota preview. The user selected coss/ui for all components. The [adoption record](coss-ui-adoption.md) controls the incremental migration. Charts and accepted history need further native qualification.
+Updated December 13, 2026. These foundations cover the native workspace, account overview, backup controls, and provisional quota preview. The user selected coss/ui for all components. The [adoption record](coss-ui-adoption.md) controls the incremental migration. Charts and accepted history need further native qualification.
 
 ## Design rules
 
@@ -16,18 +16,21 @@ Updated: November 3, 2026. These foundations cover the native workspace, account
 
 The sections below are dated records. Where they describe explanatory text or repeated labels, these rules win.
 
-## Matte noir — November 13, 2026
+## Theme and tool colours
 
-On November 13, 2026 the owner asked for the S-03d layout in a gritty, dark, matte noir style, with no gloss and no green. A glass version with a city backdrop and blur motion was rejected the same day. `desktop/src/noir.css` loads after every other sheet and owns these values. Layout, type, data and accessible names stay as S-03d describes.
+December 13, 2026. The dark desktop and web canvas is solid black (`#000000`). Dark desktop panels use `#101010`, strong text uses `#f5f4f1` and the paper texture is off. Light desktop views keep parchment and ink. System follows the desktop preference. Use DM Sans for controls, Bricolage Grotesque for display numbers and tabular figures for changing values.
 
-- **Dark** is near-black (`#0b0b0c`) with bone text (`#ece6da`). **Light** is parchment (`#e8e2d6`) with ink text. Light, Dark and System stay available (OU-UI-007).
-- **Matte.** Surfaces are solid. There is no glass, blur, glow, shine or gradient fill. Film grain and a soft vignette give the grit and never take pointer events. Forced colours remove both.
-- **Account cards** keep the stacked colour-block shape. At night each card is a dark muted colour (umber, steel, oxblood, dusk, olive ash, plum) with bone ink. On parchment the cards are dusty pastels with near-black ink.
-- **Chart tints** are six muted hues. Dark: `#b8893f`, `#4d86c4`, `#cc6a3a`, `#8478d0`, `#9a9a3a`, `#b0688a`. Light: `#9a6c22`, `#2f66a3`, `#b85a22`, `#6457b8`, `#76761c`, `#9a4672`. Adjacent pairs pass every dataviz check against their surfaces.
-- **Tool colors** follow the brands: Claude Code uses the orange slot and Codex uses the blue slot (November 21, 2026). `crates/openusage-locallogs/sources/tools.json` assigns each tool its slot.
-- **Colour** carries identity or state only. Red marks a low quota and amber marks a warning. Green is not used. The heatmap uses one ramp: ink on parchment and bone at night.
+| Tool | Dark | Light |
+|---|---|---|
+| Claude Code | `#cc6a3a` | `#b85a22` |
+| Codex | `#4d86c4` | `#2f66a3` |
+| Gemini CLI | `#53bd87` | `#19774b` |
+
+[Tool definitions](../../crates/openusage-locallogs/sources/tools.json) assign the slots used by desktop, web artwork and exported fingerprints. Green identifies Gemini. Low capacity stays red and warnings stay amber. Keep tool names next to colours. A comparison uses position, fill and text so the lead can be read without colour.
 
 ## Overview and the detail panel
+
+The following account layout is an earlier design. The [interactive dashboard](interactive-dashboard.md) owns the current Overview and Rank interactions.
 
 Overview is a fuel gauge for AI coding plans: how much of each account's windows is left, and how hard they have been used. The owner approved this direction on November 6, 2026 (SC-013, SC-015). Top to bottom:
 

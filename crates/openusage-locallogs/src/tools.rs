@@ -136,7 +136,7 @@ mod tests {
             assert!(tool.id.bytes().all(|b| b.is_ascii_lowercase()));
             assert!(orders.insert(tool.order));
             assert!(!tool.name.is_empty() && !tool.name.chars().any(char::is_control));
-            assert!(tool.tint < 6);
+            assert!(tool.tint < 7);
             assert_eq!(
                 tool.agent_report.is_some(),
                 tool.session_shape == Some(SessionShape::Agent)

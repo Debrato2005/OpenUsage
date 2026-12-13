@@ -6,12 +6,16 @@ December 13, 2026. **Unreleased.** [SRS 3.2](SRS.md). Evidence covers synthetic 
 
 The owner authorized the [coordinated build](implementation-slices.md#workbench-priorities-for-review) on December 12. Check the [WB-01–29 matrix](acceptance-traceability.md#coordinated-build-matrix) for implementation and remaining gates. [SC-039](srs-clarifications.md#sc-039-playful-workbench-and-community-scope) remains open. No release decision.
 
+## Interface review
+
+December 13, 2026. [Left and Rank](design/interactive-dashboard.md) use a solid black canvas in dark mode, separate tool colours and keyboard-accessible comparisons. The workbench in the working tree adds Ghost, Planner, Replay and Review to Left. The linked website shows saved capacity, without the desktop comparison history. The [acceptance matrix](acceptance-traceability.md#coordinated-build-matrix) separates renderer checks from end-to-end acceptance. Repeat use and preference over the earlier design remain unmeasured.
+
 ## What works
 
 | Area | Verified scope and limits |
 |---|---|
 | Linux desktop | [Overview, Accounts, Rank and Settings](design/interactive-dashboard.md), both themes. Days includes Fingerprint and Records. Layout tests used synthetic IPC. |
-| Storage | SQLCipher 4, WAL, schema 15 in committed source. OS key store or [workspace key file](../crates/openusage-keys/README.md#workspace-key-file). Export, encrypted backup, restore, checkpoints and local deletion. |
+| Storage | SQLCipher 4, WAL, schema 15 in committed storage, 16 in the pending workbench changes. OS key store or [workspace key file](../crates/openusage-keys/README.md#workspace-key-file). Export, encrypted backup, restore, checkpoints and local deletion. |
 | Codex | Ten profiles maximum. Device sign-in, sign-out, archive, deletion, quota history, reset confirmation, daily activity and heatmaps. Compare only matching limit IDs, roles and durations. |
 | Local logs | [18 enabled tools](provider-capabilities.md#source-matrix), daily rows and separate undated totals. Duplicate counts and AT-65 qualification remain open. |
 | Plans and alerts | User-entered subscriptions, threshold, reset, failure and sign-in alerts, quiet hours and history. |

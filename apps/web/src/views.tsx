@@ -110,13 +110,14 @@ function Quota({ window, zone, stale, now }: { window: QuotaWindow; zone: string
   const percent = 100 - window.used;
   const expired = window.reset !== null && Date.parse(window.reset) <= now;
   return <div className="quota-reading" data-low={percent <= 10 || undefined}>
-    <svg className="gauge" viewBox="0 0 44 44" aria-hidden="true">
-      <circle cx="22" cy="22" r="17" pathLength="100" />
-      <circle className="progress" cx="22" cy="22" r="17" pathLength="100" strokeDasharray={`${percent} 100`} />
-    </svg>
     <div><b>{name}</b><span>{window.reset === null ? 'Reset unavailable' :
       `${expired ? 'Scheduled reset' : 'Reset'} · ${dateTime(window.reset, zone)}`}</span></div>
-    <div><strong>{percent}%</strong><span>{stale ? 'Stale' : 'Remaining'}</span></div>
+    <div className="quota-value"><strong>{percent}%</strong><span>{stale ? 'Stale' : 'Remaining'}</span></div>
+    <svg viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true">
+      <rect width="100" height="4" />
+      <rect className="progress" width={percent} height="4" />
+      <path d="M0 2H100" strokeDasharray="0.45 4.55" strokeWidth="4" />
+    </svg>
   </div>;
 }
 

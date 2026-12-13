@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { localLogToolTints } from '../../desktop/src/local-tools';
 import { mockIpc } from './explore-fixture';
 import { openScene } from './navigation';
 
@@ -70,6 +71,7 @@ test('each squares view names its exact values beside the canvas', async ({ page
   await expect(page.locator('[data-stage="year"]')).toHaveAttribute('data-stage-squares', '365');
   await openScene(page, 'left');
   await expect(page.locator('[data-stage="left"]')).toHaveAttribute('data-stage-squares', '400');
+  await expect(page.locator('.side, .deck-stats, [data-overview-measure]')).toHaveCount(0);
   expect(await cells(page)).toEqual(['62%', '41%', '8%', '77%']);
 });
 
@@ -267,4 +269,20 @@ test('tokens that name no project have their own row, so the map loses nothing',
   await openScene(page, 'map', 'Project');
   await expect(page.locator('[data-stage-label="project:unit:unknown:codex"]')).toContainText('Project not available');
   await expect(page.locator('button[data-stage-label="project:unit:unknown:codex"]')).toHaveCount(0);
+});
+
+
+test('dark charts use solid black and separate tool colours', async ({ page }) => {
+  await open(page);
+  const palette = await page.evaluate(slots => {
+    const sample = document.createElement('i');
+    document.body.append(sample);
+    const colours = slots.map(slot => {
+      sample.dataset.tint = String(slot);
+      return getComputedStyle(sample).getPropertyValue('--tint').trim();
+    });
+    sample.remove();
+    return [getComputedStyle(document.documentElement).backgroundColor, getComputedStyle(document.body, '::after').content, ...colours];
+  }, [localLogToolTints.claude, localLogToolTints.codex, localLogToolTints.gemini]);
+  expect(palette).toEqual(['rgb(0, 0, 0)', 'none', '#cc6a3a', '#4d86c4', '#53bd87']);
 });

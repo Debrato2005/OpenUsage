@@ -233,6 +233,7 @@ test('links, opens encrypted revisions, preserves exact counts and forgets the b
   await page.getByRole('link', { name: 'Accounts' }).click();
   await expect(page.getByRole('heading', { name: 'Work' })).toBeVisible();
   await expect(page.getByText('69%')).toBeVisible();
+  await expect(page.locator('.quota-reading .progress')).toHaveAttribute('width', '69');
   await page.getByText('Subscriptions', { exact: true }).click();
   await expect(page.getByText('USD 20.00')).toBeVisible();
   await fits(page);
@@ -296,6 +297,11 @@ test('renders the public Field and Board at the viewport width with keyboard acc
   await expect(table.getByRole('columnheader', { name: 'Estimated value' })).toHaveAttribute('aria-sort', 'descending');
   await expect(table.getByRole('cell', { name: '$812.56', exact: true })).toBeVisible();
   await member.press('Enter');
+  const duel = page.getByRole('region', { name: 'Head to head' });
+  await duel.getByRole('button', { name: 'Tokens' }).press('Enter');
+  await expect(duel).toContainText('tokens');
+  await fits(page);
+  await screenshot(page, testInfo, 'duel');
   await expect(page.getByRole('dialog', { name: 'fixture-top' })).toBeVisible();
   await expect(page.getByRole('dialog').getByText('$812.560000', { exact: true })).toBeVisible();
   await page.keyboard.press('Escape');

@@ -5,7 +5,7 @@ import { Field } from './field';
 import { draw, lit, type Label, type Layout, type Scope, type SceneId } from './scenes';
 
 type Rgb = [number, number, number];
-const vars: Record<string, string> = { strong: '--text-strong', other: '--control-border', empty: '--stage-empty', low: '--error', warn: '--warning-chart', line: '--line', edge: '--control-border' };
+const vars: Record<string, string> = { usual: '--focus', strong: '--text-strong', other: '--control-border', empty: '--stage-empty', low: '--error', warn: '--warning-chart', line: '--line', edge: '--control-border' };
 // The canvas takes its colours from the same tokens as the page, so the theme has one home.
 function resolver(probe: HTMLElement) {
   return (ink: string): Rgb => {
@@ -52,7 +52,7 @@ export function Stage({ id, scope, hidden, drag, option, options, onOption, chil
     if (layout) shown.current = key;
     if (changed) tip.hide();
   }, [layout, hidden]);
-  useEffect(() => { field.current?.light(lit(focus)); }, [focus]);
+  useEffect(() => { field.current?.light(id === 'left' ? null : lit(focus)); }, [id, focus]);
   const point = (event: { clientX: number; clientY: number; target: EventTarget | null }) => { const rect = canvas.current!.getBoundingClientRect(); field.current?.pointer(hidden || event.target instanceof Element && event.target.closest('button:not([data-look="cover"])') ? null : [event.clientX - rect.left, event.clientY - rect.top]); };
   const press = (event: React.MouseEvent) => {
     if (hidden || event.target instanceof Element && event.target.closest('button') || !layout) return;
@@ -69,7 +69,7 @@ export function Stage({ id, scope, hidden, drag, option, options, onOption, chil
     return run ? <button key={l.id} type="button" {...shared} {...hover} aria-label={l.name} aria-haspopup={l.run ? 'dialog' : undefined} aria-pressed={l.pin && !l.run ? pin === l.pin : undefined} onClick={() => { setFocus(null); tip.hide(); run(); }}>{l.node}</button>
       : <div key={l.id} {...shared} {...hover} aria-hidden={l.look === 'axis' || undefined}>{l.node}</div>;
   };
-  return <div className="stage" ref={host} data-stage={id ?? (make ? option : 'none')} data-stage-option={option} data-stage-squares={layout && !hidden ? layout.targets.filter(Boolean).length : 0} data-flat={hidden || undefined} style={{ '--tall': `${tall ?? 420}px` } as CSSProperties} onMouseMove={point} onMouseLeave={() => { field.current?.pointer(null); tip.hide(); }} onClick={press}>
+  return <div className="stage" ref={host} data-stage={id ?? (make ? option : 'none')} data-stage-option={option} data-stage-squares={layout && !hidden ? layout.targets.filter(Boolean).length : 0} data-flat={hidden || undefined} style={{ minHeight: layout?.minHeight, '--tall': `${tall ?? 420}px` } as CSSProperties} onMouseMove={point} onMouseLeave={() => { field.current?.pointer(null); tip.hide(); }} onClick={press}>
     <span ref={probe} hidden aria-hidden="true" />
     <canvas ref={canvas} role="img" aria-label={layout && !hidden ? layout.summary || 'Not available' : undefined} aria-hidden={layout && !hidden ? undefined : true} />
     {layout && !hidden && <>

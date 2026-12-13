@@ -4,7 +4,7 @@ import { calendar, milestones, type Bucket } from '../../../desktop/src/stage/ca
 import { Field } from '../../../desktop/src/stage/field';
 import { whole } from '../../../desktop/src/rank/field';
 
-const inks = ['#b8893f', '#4d86c4', '#cc6a3a', '#8478d0', '#9a9a3a', '#b0688a'];
+const inks = ['#b8893f', '#4d86c4', '#cc6a3a', '#8478d0', '#9a9a3a', '#b0688a', '#53bd87'];
 function rgb(ink: string): [number, number, number] {
   const value = inks[Number(ink.split(':')[0])] ?? (ink === 'line' ? '#393836' : ink === 'strong' ? '#ece6da' : '#898581');
   return [1, 3, 5].map(start => parseInt(value.slice(start, start + 2), 16)) as [number, number, number];

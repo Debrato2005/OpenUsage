@@ -303,6 +303,18 @@ fn current_schema_is_explicit_and_mismatch_refusal_preserves_the_synthetic_works
             }
             assert_eq!(report["plaintextDiskStaging"], false);
             let mut tables = report["state"]["tables"].as_object().unwrap().clone();
+            // These private workbench tables must start empty in both projections.
+            if CURRENT_SCHEMA_VERSION == 16 {
+                for name in [
+                    "reserves",
+                    "recovery_watches",
+                    "work_blocks",
+                    "workbench_preferences",
+                    "workbench_events",
+                ] {
+                    assert_eq!(tables.remove(name), Some(json!([])), "{name}");
+                }
+            }
             if flag.is_none() {
                 assert_eq!(tables.len(), 41);
                 assert_eq!(tables["log_sources"].as_array().unwrap().len(), 1);

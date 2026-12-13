@@ -1,6 +1,6 @@
 # Interactive dashboard
 
-November 23, 2026. The owner asked for a dashboard that is easy to understand and fun to use, with interaction like the Folio template. The owner gave creative freedom inside the SRS. The owner rejected the dumbbell chart and chose the Folio waffle. This file owns the ontology, the interaction rules and the phase plan. [Desktop foundations](desktop-foundations.md) still owns the colours, fonts and the matte noir surface.
+November 23, 2026. The owner asked for a dashboard that is easy to understand and fun to use, with interaction like the Folio template. The owner gave creative freedom inside the SRS. The owner rejected the dumbbell chart and chose the Folio waffle. This file owns the ontology, the interaction rules and the phase plan. [Desktop foundations](desktop-foundations.md) still owns the colours, fonts and the theme surfaces.
 
 ## Ontology
 
@@ -50,7 +50,7 @@ On November 30, 2026 the owner chose a prototype for the Overview. They wanted t
 
 **One material.** A pool of 640 squares draws each view. A change gives each square a new target, and a spring takes it there. One square is a fixed number of tokens: 1, 2 or 5 times a power of ten, so that there are at most 600. The caption gives the value of one square.
 
-**Measure.** The Overview bar has one switch with two choices: Tokens and Estimated value ([SC-037](../srs-clarifications.md#sc-037-dollars-on-overview-uploads-for-every-tool-and-the-rank-field)). The choice stays when the user goes to another page and comes back. With Estimated value, each view that has dated estimates draws in US dollars. Clock, Week, Left, and the token types in Parts have no price, so they keep tokens and the Estimated value choice is off. A part with tokens and no estimate is not drawn, and it never shows as zero dollars. The caption shows Incomplete when a part in view has no estimate.
+**Measure.** The Overview bar has one switch with two choices: Tokens and Estimated value ([SC-037](../srs-clarifications.md#sc-037-dollars-on-overview-uploads-for-every-tool-and-the-rank-field)). The choice stays when the user goes to another page and comes back. With Estimated value, each view that has dated estimates draws in US dollars. Clock, Week and the token types in Parts have no price, so they keep tokens and the Estimated value choice is off. A part with tokens and no estimate is not drawn, and it never shows as zero dollars. The caption shows Incomplete when a part in view has no estimate.
 
 | View | Squares | Other pictures of the same data |
 |---|---|---|
@@ -63,7 +63,11 @@ On November 30, 2026 the owner chose a prototype for the Overview. They wanted t
 | Week | Weekday by hour | Average (average weekday, and the clock of the last seven days) |
 | Year | One square for each day | Months (calendar with a threshold, and 12 months) |
 | Table | | Exact saved rows by session, hour, day, week, month, model, project or tool |
-| Left | One square for each percent left, and the next resets on a time axis | Over time (resets, and left over time on request) and Compare (a donut for each account, and windows that match) |
+| Left | Filled squares show remaining capacity. The caption gives the percentage per square. Upcoming resets share an axis when there is room. | Over time and Compare. The workbench also includes Planner, Replay and Review. |
+
+**Left.** Start with the remaining percentages and reset times. Usage filters, model and project lists, the year strip and usage totals return when the user leaves Left. Keep the capacity summary if local usage is unavailable. A pinned window stays underlined while every other window retains its contrast. The six workbench choices wrap on narrow screens. Extra rows scroll into view.
+
+**Ghost Mode.** A filled comparison square is capacity above usual. An outlined comparison square is the shortfall. “Usually” opens the matched windows, exact difference and exclusions. Enter opens the same panel and Escape restores focus. Only the backend supplies a comparison. Keep the current reading when history is insufficient. A linked browser gets a segmented remaining bar for each synced window and no inferred history.
 
 Overview keeps every view name visible. When space runs out, filters move below the views and the tabs wrap. Keyboard selection moves focus and the underline together within the view bar.
 
@@ -123,9 +127,11 @@ The owner rejected the first build on December 1, 2026, because it ranked the ow
 | Board | One row for each person: rank, picture, login, a bar of squares, exact tokens and value, active days and last active day. Narrow windows drop the last two columns. One square stands for a stated number of tokens. Rows slide to their new place. |
 | Own row | Before joining, "You, not joined" stands at the place of the local total for the same period and metric, outlined in the tool colours. After joining, the own row has the place that the service gives. |
 | Place | The big number above the Field: "You would be #N" before joining, the own rank after, and the distance to the next person. All time, or an incomplete estimate, gives Not available. A total below the published board gives "Below #100". |
-| Self-reported list | A compact list of the board at the right: rank, initials, login and value. The own row has an accent bar. A click opens the Board at that row. |
+| Self-reported list | The list keeps the board order. On Board it shows the other measure when available, so tokens and estimated dollars can be read together. The own row has an accent bar. A click opens the Board at that row. |
 | Strip | Eight numbers in the Overview strip style: rank, people, ahead of, to pass, ahead of the person behind, tokens, estimated value and public profile. People is the sum of the Field counts. Each number opens its details. |
 | Membership | A dialog that the header button or the Public profile number opens: Join with GitHub, what an upload has and never has (OU-BOARD-003, OU-BOARD-004), reconnect, upload, leave and clear |
+
+**Head to head.** Open a person to compare their total with yours when both entries exist. Each side of the field occupies its share of the combined total. The centre line means a tie. Switch between tokens and estimated USD without reordering the board or fetching new data. The lead is the difference between totals, independent of rounding in the squares. If either amount is unknown, omit the field and lead. Two measured zeros tie. Estimates use public API rates and do not establish what anyone paid.
 
 The arrow, Home and End keys move between rows. A click opens the exact values of a person. With reduced motion, rows do not slide.
 
@@ -139,7 +145,7 @@ The arrow, Home and End keys move between rows. A click opens the exact values o
 
 Field shows the public distribution. Each square has the population unit in the chart legend. Select a range in the chart or in the range control to see its population. Show on Board opens the public rows in that range and keeps their original ranks.
 
-Board presents tokens and estimated value together. Wide screens also show square bars, active days, and the last active date. Opening a person shows the exact amounts and activity on every screen. Find a person searches the listed GitHub logins in the browser. Field or Board, period, rank metric, and the Board range travel in the URL. The search text stays in the current view.
+Board presents tokens and estimated value together. Wide screens also show square bars, active days, and the last active date. Opening a person shows the exact amounts and activity. The public comparison uses the highest-ranked other person in the loaded standings. It never reads a linked device. Find a person searches the listed GitHub logins in the browser. Field or Board, period, rank metric, and the Board range travel in the URL. The search text stays in the current view.
 
 ## Settings
 
@@ -207,8 +213,8 @@ Keep the matte ink and parchment themes, compact rail, moving square field, roun
 ### A first visit and a return visit
 
 1. **First visit.** Keep Total as the opening scene. The large digits resolve into tool shares. A logs-only user can pin a tool, move through Days and inspect a session with no account setup. A connected user can select a remaining limit directly in the side column. No empty forecast panel.
-2. **Return visit.** In Left, a five-hour window has 42% remaining and usually has 59% at this point. Keep the 42 filled squares. Mark the historical boundary at 59 with a fine bracket and a single context line, “Usually 59%”. This example uses a one-point grid. A weekly limit of 8% keeps its own low mark. The short window never masks it.
-3. **Explore.** Select the bracket or focus it and press Enter. The same panel shows the 17-point difference, the historical observations and omissions. Select a past window to explore it. Escape restores the same account, scene, time range and focus. No settings visit.
+2. **Return visit.** In Left, a five-hour window has 42% remaining and usually has 59% at this point. Keep the 42 filled squares. Outline the 17 missing squares and show “Usually 59%”. This example uses a one-point grid. A weekly limit of 8% keeps its own low mark. The short window never masks it.
+3. **Explore.** Select “Usually” or focus it and press Enter. The same panel shows the 17-point difference, the historical observations and omissions. Select a past window to explore it. Escape restores the same account, scene, time range and focus. No settings visit.
 4. **Come back after a reset.** A scheduled time moving past the cursor shows Reset due. Only confirmation starts a new generation. The affected window moves to the newly observed value, which can already be below 100%. Other windows stay still.
 
 ### Motion and interaction
@@ -221,7 +227,7 @@ Keep the matte ink and parchment themes, compact rail, moving square field, roun
 | Scrub Replay or Planner | The picture follows the pointer directly. Arrow keys step between observations. A visible control returns to now. | Playback stays on one saved revision. Future space contains scheduled markers only. |
 | Open a record or fingerprint | The same day unfolds into its local history. Returning restores the original composition. | The selection, exact table and date boundaries agree throughout. |
 
-Use the same shape vocabulary across scenes. Keep hollow cells for existing empty states. Give Ghost its own bracket, accessible name and value. Preserve the current square unit when multiple windows compress the grid. The exact text wins when two boundaries land on the same pixel. Changing direction mid-transition must retarget from the current positions. Settle to idle, suspend hidden views and render final states immediately under reduced motion. No looping ornament, hover-only action, explanatory overlay or extra dashboard row.
+Use the same shape vocabulary across scenes. Keep hollow cells for existing empty states. Keep the Ghost comparison distinct with its own accessible name and value. Preserve the current square unit when multiple windows compress the grid. The exact text wins when two boundaries land on the same pixel. Changing direction mid-transition must retarget from the current positions. Settle to idle, suspend hidden views and render final states immediately under reduced motion. No looping ornament, hover-only action, explanatory overlay or extra dashboard row.
 
 ### How to judge an improvement
 
