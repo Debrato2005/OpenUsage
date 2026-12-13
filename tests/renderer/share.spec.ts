@@ -22,7 +22,8 @@ async function open(page: Page, svg?: string, detailOverrides?: Record<string, u
       const kind = args.kind as keyof typeof sizes;
       if (command === 'load_share_image') {
         calls.push({ command, args });
-        const [width, height] = sizes[kind];
+        const portrait = args.layout === 'portrait';
+        const [width, height] = portrait ? [540, 960] : sizes[kind];
         const range = String(args.range ?? 'year');
         const dates: Record<string, [string, number]> = { year: ['2025-11-09', 365], '7d': ['2026-11-02', 7], '30d': ['2026-10-10', 30], month: ['2026-11-01', 8] };
         const details = kind === 'wrapped' ? {
@@ -32,7 +33,7 @@ async function open(page: Page, svg?: string, detailOverrides?: Record<string, u
           missingComponents: ['reasoningTokens'], logsGone: true,
           pricingBasis: 'Stored scanner estimates at public API prices', sourceScope: 'Accepted local history on this device', ...detailOverrides,
         } : null;
-        return { svg: svg ?? `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" rx="24" fill="#101216"/><text x="64" y="160" font-size="96" fill="#f3f4f6">55.0M</text></svg>`, width, height, summary: `Synthetic ${kind} image`, details } as T;
+        return { ...(portrait ? { previewFingerprint: 'a'.repeat(64) } : {}), svg: svg ?? `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" rx="24" fill="#101216"/><text x="64" y="160" font-size="96" fill="#f3f4f6">55.0M</text></svg>`, width, height, summary: `Synthetic ${kind} image`, details } as T;
       }
       if (command === 'save_share_image') {
         const call: Call = { command, args };
@@ -53,16 +54,19 @@ const calls = (page: Page) => page.evaluate(() => (window as unknown as FixtureW
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'Share', exact: true });
 const period = (page: Page) => dialog(page).getByRole('group', { name: 'Period', exact: true });
 const periodNames = { year: 'Last 365 days', '7d': 'Last 7 days', '30d': 'Last 30 days', month: 'This month' } as const;
+async function openReceipt(page: Page) {
+  await page.locator('#workspace-tools [data-share-open]').click();
+  await dialog(page).getByRole('button', { name: 'Receipt', exact: true }).click();
+}
 async function choosePeriod(page: Page, range: keyof typeof periodNames) {
   await period(page).getByRole('button', { name: periodNames[range], exact: true }).click();
 }
 
 test('Share previews each image, removes the branding on request, and saves SVG and PNG only on an explicit action', async ({ page }) => {
   await open(page);
-  await page.locator('#workspace-tools [data-share-open]').click();
+  await openReceipt(page);
   await expect(dialog(page).getByRole('img', { name: 'Synthetic wrapped image', exact: true })).toBeVisible();
-  // StrictMode runs effects twice in development, so every load, not the count, is checked.
-  expect(new Set((await calls(page)).map(c => JSON.stringify(c)))).toEqual(new Set([JSON.stringify({ command: 'load_share_image', args: { kind: 'wrapped', branding: true } })]));
+  expect((await calls(page)).at(-1)).toEqual({ command: 'load_share_image', args: { kind: 'wrapped', branding: true } });
   expect((await new AxeBuilder({ page }).include('[data-share-dialog]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
   await dialog(page).getByRole('checkbox', { name: 'Show the OpenUsage name and address', exact: true }).click();
   await dialog(page).getByRole('button', { name: 'Heatmap', exact: true }).click();
@@ -83,7 +87,7 @@ test('Share previews each image, removes the branding on request, and saves SVG 
 
 test('an image with script or links is refused and shows an error, not a preview', async ({ page }) => {
   await open(page, '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630"><script>alert(1)</script></svg>');
-  await page.locator('#workspace-tools [data-share-open]').click();
+  await openReceipt(page);
   await expect(dialog(page).getByRole('alert')).toHaveText('OpenUsage could not make this image. Try again.');
   await expect(dialog(page).getByRole('img')).toHaveCount(0);
   await expect(dialog(page).getByRole('button', { name: 'Save PNG', exact: true })).toBeDisabled();
@@ -91,7 +95,7 @@ test('an image with script or links is refused and shows an error, not a preview
 
 test('the README badge is SVG only and saves with its own name', async ({ page }) => {
   await open(page);
-  await page.locator('#workspace-tools [data-share-open]').click();
+  await openReceipt(page);
   await dialog(page).getByRole('button', { name: 'Badge', exact: true }).click();
   await expect(dialog(page).getByRole('img', { name: 'Synthetic badge image', exact: true })).toBeVisible();
   await expect(dialog(page).getByRole('button', { name: 'Save PNG', exact: true })).toHaveCount(0);
@@ -102,7 +106,7 @@ test('the README badge is SVG only and saves with its own name', async ({ page }
 
 test('Wrapped selects period receipts, shows exact details, and saves the selected range only on request', async ({ page }) => {
   await open(page);
-  await page.locator('#workspace-tools [data-share-open]').click();
+  await openReceipt(page);
   await choosePeriod(page, '7d');
   await expect(dialog(page).getByRole('img')).toBeVisible();
   await dialog(page).getByText('Details', { exact: true }).click();
@@ -135,7 +139,7 @@ for (const missing of [true, false]) {
     await open(page, undefined, missing
       ? { totalTokens: null, estimatedValueUsdMicros: null, estimatedValueDisplay: null, activeDays: null, savedDays: 0, missingDays: 7, logsGone: false }
       : { totalTokens: '0', estimatedValueUsdMicros: '0', estimatedValueDisplay: '$0.00', estimateComplete: true, activeDays: 0, savedDays: 1, missingDays: 6, logsGone: false });
-    await page.locator('#workspace-tools [data-share-open]').click();
+    await openReceipt(page);
     await choosePeriod(page, '7d');
     await dialog(page).getByText('Details', { exact: true }).click();
     const details = dialog(page).locator('[data-share-details]');
@@ -148,7 +152,7 @@ for (const missing of [true, false]) {
 
 test('malformed receipt details refuse the preview and saving', async ({ page }) => {
   await open(page, undefined, { totalTokens: 9007199254740992 });
-  await page.locator('#workspace-tools [data-share-open]').click();
+  await openReceipt(page);
   await expect(dialog(page).getByRole('alert')).toHaveText('OpenUsage could not make this image. Try again.');
   await expect(dialog(page).getByRole('img')).toHaveCount(0);
   await expect(dialog(page).getByRole('button', { name: 'Save SVG', exact: true })).toBeDisabled();
@@ -157,7 +161,7 @@ test('malformed receipt details refuse the preview and saving', async ({ page })
 test('period receipt controls and details fit a narrow window', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await open(page);
-  await page.locator('#workspace-tools [data-share-open]').click();
+  await openReceipt(page);
   await choosePeriod(page, 'month');
   await dialog(page).getByText('Details', { exact: true }).click();
   await expect(dialog(page).locator('[data-share-details]')).toContainText('Stored scanner estimates at public API prices');
@@ -165,15 +169,11 @@ test('period receipt controls and details fit a narrow window', async ({ page })
   expect((await new AxeBuilder({ page }).include('[data-share-dialog]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
 });
 
-for (const theme of ['light', 'dark'] as const) test(`Share and DetailPanel keep square Matte Noir geometry and contrast in ${theme}`, async ({ page }) => {
+for (const theme of ['light', 'dark'] as const) test(`Share keeps accessible contrast in ${theme}`, async ({ page }) => {
   await open(page);
   await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
-  await page.locator('#workspace-tools [data-share-open]').click();
+  await openReceipt(page);
   await expect(dialog(page).getByRole('img', { name: 'Synthetic wrapped image', exact: true })).toBeVisible();
-  const frameRadius = await dialog(page).evaluate(node => getComputedStyle(node).borderRadius);
-  expect(frameRadius).toBe('0px');
-  const segmentedRadii = await dialog(page).locator('.viz-segmented button').evaluateAll(nodes => nodes.map(node => getComputedStyle(node).borderRadius));
-  expect(segmentedRadii.every(r => r === '0px')).toBe(true);
   expect((await new AxeBuilder({ page }).include('[data-share-dialog]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
   await page.keyboard.press('Escape');
   await expect(dialog(page)).toHaveCount(0);

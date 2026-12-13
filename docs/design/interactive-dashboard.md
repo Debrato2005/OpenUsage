@@ -64,7 +64,7 @@ Draft for owner review, December 12, 2026. The owner asked for abstraction and o
 | Predicted usage | Scrub into the future zone of a limit. A P20 to P80 cone shows. It hides with fewer than three active sessions, when the window is fresh or idle, or when the range is wider than the time to reset. SRS 1.3 still excludes projections (SC-040). |
 | Capacity Planner | Plans in Accounts. The Plan block has its own control, so a drag on the strip never changes state. |
 | Capacity Weather | Plans detail. First "you against your usual" (Ghost), then the conditions on your plan today from others. Averages of others go to Rank. |
-| Personal Replay | Story opens five slides. Preview Wrapped card opens Grid for the selected 7, 30, 90 or 365 days. A custom interval offers this month explicitly. Share opens Receipt by default. Orbit, Stripes and Grid offer palette, token, streak and branding controls. Only Save PNG or Save SVG writes a file. |
+| Personal Replay | Story opens five slides. Preview Wrapped card opens Grid for the selected 7, 30, 90 or 365 days. A custom interval offers this month explicitly. Share opens the last 365 days as a Cool Grid portrait with customization expanded. Receipt stays available under Layout. Orbit, Stripes and Grid offer palette, token, streak and branding controls. Only Save PNG or Save SVG writes a file. |
 | Personal Records | Ticks on the strip. A click pins the day. |
 | Usage Fingerprint | The Ring picture in the Time chapter of Used |
 | Subscription Coverage and Review | Plans in Accounts, each over the billing period of its own plan |

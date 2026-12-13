@@ -16,7 +16,7 @@ const ccusage = join(repository, 'desktop/src-tauri/binaries/openusage-ccusage-x
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
 const evidence = {
   requirement: 'NATIVE-SHARE-IMAGES-001', result: 'failed', startedAt: new Date().toISOString(),
-  scope: 'Actual Linux Tauri native-test build, a private SQLCipher 4 key file workspace, synthetic Claude Code and Codex logs in a private home, and the real pinned ccusage 20.0.48. No network check, no real logs and no account.',
+  scope: 'Actual Linux Tauri desktop build, a private SQLCipher 4 key file workspace, synthetic Claude Code and Codex logs in a private home, and the real pinned ccusage 20.0.48. No network check, no real logs and no account.',
   expectedResult: ['Share shows a preview and saves nothing before an explicit save.', 'The PNG is a PNG at twice the image size.', 'Only the receipt shows the exact total. All three portraits omit private labels and require their own preview.'],
   steps: [], files: [],
 };
@@ -65,7 +65,7 @@ try {
   const codexFolder = join(logs, '.codex/sessions', ...codexDate.split('-'));
   await mkdir(codexFolder, { recursive: true, mode: 0o700 });
   await rename(codexOriginal, join(codexFolder, `rollout-${codexDate}T12-00-00-22222222-bbbb-4bbb-8bbb-222222222222.jsonl`));
-  Object.assign(fixture.environment, { HOME: fixture.root, OPENUSAGE_NATIVE_LOG_HOME: logs, OPENUSAGE_NATIVE_CCUSAGE: ccusage, TZ: 'UTC' });
+  Object.assign(fixture.environment, { HOME: logs, OPENUSAGE_NATIVE_LOG_HOME: logs, OPENUSAGE_NATIVE_CCUSAGE: ccusage, TZ: 'UTC' });
 
   driver = new NativeDriver(application, fixture.environment, join(output, 'driver.log')); await driver.start();
   await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'ready share workspace');
@@ -98,6 +98,14 @@ try {
   await key('\uE00C');
   await waitFor(() => driver.execute('return !document.querySelector("[data-share-dialog]");'), 'Share closes with Escape');
   await activate('[data-share-open]');
+  await waitFor(() => driver.execute(`const img=document.querySelector('[data-share-portrait] img');
+    return img?.complete && img.naturalWidth===540 &&
+      document.querySelector('[data-share-style] [aria-pressed=true]')?.textContent.includes('Grid') &&
+      document.querySelector('[data-share-palette] [aria-pressed=true]')?.textContent.includes('Cool') &&
+      document.querySelector('[data-share-period] [aria-pressed=true]')?.textContent.includes('365 days') &&
+      document.querySelector('[data-share-customize]')?.getAttribute('aria-expanded')==='true';`), 'annual Cool Grid default');
+  await driver.screenshot(join(output, 'share-default.png'));
+  await activate('[data-share-dialog] [role=group][aria-label=Layout] button:first-child');
   await waitFor(() => driver.execute('const i=document.querySelector("[data-share-dialog] img");return Boolean(i&&i.complete&&i.naturalWidth===1200);'), 'the Wrapped preview');
   assert.deepEqual(await saved(), [], 'A preview saves nothing.');
   const annual = await call('load_share_image', { kind: 'wrapped', branding: true });
@@ -230,16 +238,16 @@ try {
     assert.equal((await saved()).length, before.length + 2);
   }
   await activate('[data-share-dialog] [role=group][aria-label=Layout] button:nth-child(2)');
+  await activate('[data-share-palette] button:first-child');
   for (const [i, style] of styles.entries()) {
     const before = await saved();
     const selector = `[data-share-style] button:nth-child(${i + 1})`;
-    if (i > 0) await activate(selector);
+    await activate(selector);
     await waitFor(() => driver.execute('const i=document.querySelector("[data-share-portrait] img"); return document.querySelector(arguments[0])?.getAttribute("aria-pressed")==="true" && Boolean(i?.complete && i.naturalWidth===540 && i.naturalHeight===960);', [selector]), style + ' portrait preview');
     await driver.screenshot(join(output, i === 0 ? 'share-wrapped-portrait.png' : `share-wrapped-${style}.png`));
     await savePortrait(before, style, previews[i]);
   }
   const beforeCustomize = await saved();
-  await activate('[data-share-customize]');
   await activate('[data-share-palette] button:nth-child(3)');
   for (const toggle of ['[data-share-tokens]', '[data-share-streak]']) {
     await activate(toggle, ' ');
