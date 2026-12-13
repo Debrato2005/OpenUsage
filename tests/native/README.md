@@ -1,6 +1,6 @@
 # Native startup smoke
 
-See [implementation status](../../docs/implementation-status.md#failing-or-stale-tests) for which journeys currently pass.
+Run `python3 scripts/engineering.py verify --desktop --run` on Linux for startup and [persistence](#native-persistence). The runner builds the application once and starts both journeys on separate Xvfb displays. It uses the shared Cargo target and detects the local driver in `.tools/native-tools/bin` and the GNOME tools in `.tools/secret-service-sdk`. Results are under the reported diagnostic directory.
 
 Run `node tests/native/smoke.mjs` after the native binary build.
 
@@ -15,13 +15,13 @@ If that binary comes from another checkout, also set `OPENUSAGE_NATIVE_SOURCE_RO
 Set `TAURI_DRIVER` or `WEBKIT_WEBDRIVER` when a driver is outside `PATH`.
 
 The driver receives fresh XDG directories and a synthetic `CODEX_HOME`.
-The test leaves `HOME` unchanged.
+The driver uses the private fixture as `HOME`.
 All native tests use a private D-Bus configuration without service activation directories.
 The smoke starts no Secret Service.
 The persistence test starts only its isolated GNOME Secret Service.
 The test removes only its temporary fixture and closes its own session and processes.
 
-`NATIVE-SMOKE-001` checks real bootstrap IPC, command rejection, setup guidance, missing metrics, and keyboard access to privacy details.
+`NATIVE-SMOKE-001` checks real bootstrap IPC, command rejection, key file permissions and an empty Overview.
 It does not establish provider login, encrypted storage, or AT-01 acceptance.
 
 Each run prints its evidence directory.
@@ -198,7 +198,7 @@ The SDK layout must contain `runtime/usr/bin` and `runtime/usr/lib/x86_64-linux-
 
 The test creates a private D-Bus session and synthetic XDG directories.
 It starts only the GNOME secrets component and unlocks its temporary keyring with a synthetic passphrase.
-It leaves `HOME` unchanged and never queries the user's Secret Service.
+The application and keyring use a private `HOME` and never query the user's Secret Service.
 
 `NATIVE-STORAGE-001` checks workspace creation with no input, saved appearance, application and keyring restarts, the private key file without a keyring, damaged-key recovery, and missing-key recovery (SC-032).
 It also checks the native database, active WAL, wrapped-key file, private file modes, and rejection by unkeyed SQLite.

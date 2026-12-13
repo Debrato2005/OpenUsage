@@ -2,7 +2,7 @@
 
 Follow [AGENTS.md](../AGENTS.md) for scope, permissions and stopping. Name the outcome and checks before editing. When delegation is authorized, the primary agent owns shared contracts, migrations, storage, security and review. Assign independent files only. Workers do not delegate or interpret requirements. The primary agent serializes Cargo builds with `CARGO_TARGET_DIR=.tools/build-target`, `CARGO_HOME=.tools/cargo-home` and `CARGO_INCREMENTAL=0`.
 
-Prefer end-to-end tests of behavior. For UI changes, run the full Chromium and WebKit renderer suite and inspect light and dark screenshots at 720 px height with empty, populated and error states. Check for clipping, repeated content, keyboard access, visible focus and reduced motion. Rust changes require full workspace tests. Run affected native and security checks separately.
+Prefer end-to-end tests of behavior. For UI changes, run the full Chromium and WebKit renderer suite and inspect light and dark screenshots at 720 px height with empty, populated and error states. Check for clipping, repeated content, keyboard access, visible focus and reduced motion. Run the full Rust workspace at the integration milestone. Run affected native and security checks separately.
 
 ## Commands
 
@@ -11,6 +11,7 @@ Use Python 3.12 and Git on Linux, macOS or Windows. Windows uses `python` instea
 ```sh
 python3 scripts/engineering.py doctor
 python3 scripts/engineering.py verify
+python3 scripts/engineering.py verify --desktop --run
 python3 scripts/engineering.py verify --run --timeout 600
 python3 scripts/engineering.py verify --renderer-test tests/renderer/overview.spec.ts --run
 python3 scripts/engineering.py verify --base main --milestone
@@ -18,6 +19,8 @@ python3 scripts/engineering.py trace /absolute/path/to/selected-session.jsonl
 ```
 
 `doctor` reports tool versions, the pinned Node match, Linux native dependencies and configuration flags. It does not install software, inspect credentials or prove native readiness. Activate the required Node version before renderer checks.
+
+For routine Linux desktop work, `verify --desktop --run` builds the embedded assets and one Tauri binary with `native-test`. It runs [startup and persistence](../tests/native/README.md) under Xvfb, using private homes and a private session bus. It skips unrelated changes and unit suites. The same two journeys run by default when the desktop is the only Rust package changed. Use `--milestone` separately for workspace tests, formatting and Clippy.
 
 The runner uses `.tools/cargo-home` for Cargo downloads and `.tools/build-target` for build output. It puts the bundled Rust tools first on PATH. Direct Cargo commands must use the same environment. Shared build and cache directories cannot be links.
 

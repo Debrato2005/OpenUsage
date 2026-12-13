@@ -1498,11 +1498,11 @@ mod quota_tests;
 mod tests {
     use super::*;
     use crate::keyvault::DatabaseKey;
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
 
     struct FakeVault {
         key: RefCell<Option<DatabaseKey>>,
-        available: Cell<bool>,
+        available: bool,
         database: PathBuf,
     }
 
@@ -1510,7 +1510,7 @@ mod tests {
         fn new(directory: &Path, available: bool) -> Self {
             Self {
                 key: RefCell::new(None),
-                available: Cell::new(available),
+                available,
                 database: directory.join(DATABASE_FILE),
             }
         }
@@ -1518,14 +1518,14 @@ mod tests {
 
     impl KeyVault for FakeVault {
         fn load(&self) -> Result<Option<DatabaseKey>, VaultError> {
-            if !self.available.get() {
+            if !self.available {
                 return Err(VaultError::Unavailable);
             }
             Ok(self.key.borrow().as_ref().map(|key| Zeroizing::new(**key)))
         }
 
         fn protect(&self, key: &[u8; 32]) -> Result<(), VaultError> {
-            if !self.available.get() {
+            if !self.available {
                 return Err(VaultError::Unavailable);
             }
             assert!(
@@ -1537,7 +1537,7 @@ mod tests {
         }
 
         fn remove(&self, expected: &[u8; 32]) -> Result<(), VaultError> {
-            if !self.available.get() {
+            if !self.available {
                 return Err(VaultError::Unavailable);
             }
             let mut key = self.key.borrow_mut();
@@ -1550,7 +1550,7 @@ mod tests {
     }
 
     #[test]
-    fn os_key_precedes_encrypted_database_and_saved_theme_survives_restart() {
+    fn locked_workspace_refuses_backup_and_restore_without_creating_directories() {
         let temporary = tempfile::tempdir().unwrap();
         let directory = temporary.path().join("workspace");
         let vault = FakeVault::new(&directory, true);
@@ -1583,37 +1583,6 @@ mod tests {
         );
         assert!(!directory.join("restore-staging").exists());
         assert!(!directory.join("restore-checkpoints").exists());
-        assert_eq!(
-            workspace.setup(Ok(&vault)).unwrap().storage,
-            StorageState::Ready
-        );
-        assert_eq!(
-            workspace.backup_inspection_directory().unwrap(),
-            directory.join("backup-inspection")
-        );
-        assert!(!directory.join("backup-inspection").exists());
-        assert!(vault.key.borrow().is_some());
-        assert!(
-            !fs::read(&vault.database)
-                .unwrap()
-                .starts_with(b"SQLite format 3\0")
-        );
-        assert_eq!(workspace.set_theme(Theme::Dark).unwrap().theme, "dark");
-        drop(workspace);
-        let mut restarted = Workspace::new(directory).unwrap();
-        assert_eq!(
-            restarted.backup_inspection_directory(),
-            Err(CommandError::WorkspaceLocked)
-        );
-        let ready = restarted.bootstrap(Ok(&vault));
-        assert_eq!(ready.storage, StorageState::Ready);
-        assert_eq!(ready.theme, "dark");
-        assert_eq!(ready.active_profiles, Some(0));
-        assert_eq!(
-            ready.schema_version,
-            Some(openusage_storage::CURRENT_SCHEMA_VERSION)
-        );
-        assert_eq!(ready.monitoring, "stopped");
     }
 
     #[test]
@@ -1693,94 +1662,6 @@ mod tests {
                 .count(),
             0
         );
-    }
-
-    #[test]
-    fn missing_key_or_database_requires_recovery_without_reset_or_replacement() {
-        let temporary = tempfile::tempdir().unwrap();
-        let directory = temporary.path().join("workspace");
-        let vault = FakeVault::new(&directory, true);
-        let mut workspace = Workspace::new(directory.clone()).unwrap();
-        workspace.setup(Ok(&vault)).unwrap();
-        drop(workspace);
-        let saved_key = vault.key.borrow_mut().take().unwrap();
-        let before = fs::read(&vault.database).unwrap();
-        let mut restarted = Workspace::new(directory.clone()).unwrap();
-        let state = restarted.bootstrap(Ok(&vault));
-        assert_eq!(state.storage, StorageState::RecoveryRequired);
-        assert_eq!(
-            restarted.backup_inspection_directory(),
-            Err(CommandError::WorkspaceLocked)
-        );
-        assert_eq!(state.storage_issue, Some(StorageIssue::MissingKey));
-        assert!(matches!(
-            restarted.setup(Ok(&vault)),
-            Err(CommandError::AlreadyInitialized)
-        ));
-        assert_eq!(fs::read(&vault.database).unwrap(), before);
-        drop(restarted);
-
-        let missing_directory = temporary.path().join("missing-database");
-        let protected = FakeVault::new(&missing_directory, true);
-        *protected.key.borrow_mut() = Some(saved_key);
-        let mut missing = Workspace::new(missing_directory).unwrap();
-        assert_eq!(
-            missing.bootstrap(Ok(&protected)).storage_issue,
-            Some(StorageIssue::MissingDatabase)
-        );
-        assert!(matches!(
-            missing.setup(Ok(&protected)),
-            Err(CommandError::AlreadyInitialized)
-        ));
-        assert!(!protected.database.exists());
-    }
-
-    #[test]
-    fn key_file_fallback_preserves_encryption_and_opens_after_restart() {
-        let temporary = tempfile::tempdir().unwrap();
-        let directory = temporary.path().join("workspace");
-        let vault = FakeVault::new(&directory, false);
-        let mut workspace = Workspace::new(directory.clone()).unwrap();
-        let unavailable = workspace.bootstrap(Ok(&vault));
-        assert_eq!(unavailable.storage, StorageState::SetupRequired);
-        assert_eq!(unavailable.key_protection, KeyProtection::KeyFile);
-        let ready = workspace.setup(Ok(&vault)).unwrap();
-        assert_eq!(ready.storage, StorageState::Ready);
-        assert_eq!(ready.key_protection, KeyProtection::KeyFile);
-        workspace.set_theme(Theme::Light).unwrap();
-        drop(workspace);
-        let key_path = directory.join(KEY_FILE);
-        let key = fs::read(&key_path).unwrap();
-        let database = fs::read(&vault.database).unwrap();
-        assert_eq!(key.len(), 32);
-        assert!(vault.key.borrow().is_none());
-        assert!(!database.starts_with(b"SQLite format 3\0"));
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            assert_eq!(
-                fs::metadata(&key_path).unwrap().permissions().mode() & 0o777,
-                0o600
-            );
-        }
-        let mut restarted = Workspace::new(directory.clone()).unwrap();
-        let reopened =
-            restarted.bootstrap_with_key(|| panic!("a file key does not use the OS store"));
-        assert_eq!(reopened.storage, StorageState::Ready);
-        assert_eq!(reopened.key_protection, KeyProtection::KeyFile);
-        assert_eq!(reopened.theme, "light");
-        assert!(matches!(
-            restarted.setup(Ok(&vault)),
-            Err(CommandError::AlreadyInitialized)
-        ));
-        drop(restarted);
-
-        fs::write(&key_path, [0_u8; 31]).unwrap();
-        let mut damaged = Workspace::new(directory).unwrap();
-        let state = damaged.bootstrap(Ok(&vault));
-        assert_eq!(state.storage, StorageState::RecoveryRequired);
-        assert_eq!(state.storage_issue, Some(StorageIssue::InvalidKey));
-        assert_eq!(fs::read(&vault.database).unwrap(), database);
     }
 
     #[test]
@@ -1866,31 +1747,6 @@ mod tests {
         assert_eq!(state.storage_issue, Some(StorageIssue::StorageUnavailable));
         assert_eq!(fs::read(&database).unwrap(), before);
         assert_eq!(fs::read(directory.join(KEY_FILE)).unwrap(), key);
-    }
-
-    #[test]
-    fn available_os_store_is_used_instead_of_a_key_file() {
-        let temporary = tempfile::tempdir().unwrap();
-        let directory = temporary.path().join("workspace");
-        let vault = FakeVault::new(&directory, true);
-        let mut workspace = Workspace::new(directory.clone()).unwrap();
-        let setup = workspace.bootstrap(Ok(&vault));
-        assert_eq!(setup.storage, StorageState::SetupRequired);
-        assert_eq!(setup.key_protection, KeyProtection::OsStore);
-        assert_eq!(
-            workspace.setup(Ok(&vault)).unwrap().key_protection,
-            KeyProtection::OsStore
-        );
-        assert!(vault.key.borrow().is_some());
-        assert!(!directory.join(KEY_FILE).exists());
-        drop(workspace);
-        vault.available.set(false);
-        let mut locked = Workspace::new(directory.clone()).unwrap();
-        let state = locked.bootstrap(Ok(&vault));
-        assert_eq!(state.storage, StorageState::Locked);
-        assert_eq!(state.key_protection, KeyProtection::OsStore);
-        assert_eq!(state.storage_issue, Some(StorageIssue::KeyStoreUnavailable));
-        assert!(!directory.join(KEY_FILE).exists());
     }
 
     #[test]

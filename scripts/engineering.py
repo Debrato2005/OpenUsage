@@ -125,6 +125,15 @@ DEPENDENCY_FILES = ('Cargo.toml', 'Cargo.lock', 'package.json', 'bun.lock', 'bun
                         prefix + 'Cargo.toml' for prefix in PACKAGES)
 
 
+def desktop_checks(build_assets=True):
+    assets = [{'id': 'desktop_assets', 'argv': ['bun', 'run', 'build']}] if build_assets else []
+    return assets + [
+        {'id': 'desktop_build', 'argv': ['cargo', 'build', '--locked', '-p', 'openusage-desktop', '--features', 'native-test']},
+        {'id': 'desktop_launch', 'argv': ['xvfb-run', '-a', 'node', 'tests/native/smoke.mjs']},
+        {'id': 'desktop_storage', 'argv': ['xvfb-run', '-a', 'node', 'tests/native/persistence.mjs']},
+    ]
+
+
 def plan(paths, renderer_tests=(), milestone=False):
     commands = [{'id': 'whitespace', 'argv': ['git', 'diff', '--check']}]
     gates = []
@@ -161,7 +170,11 @@ def plan(paths, renderer_tests=(), milestone=False):
                 gates.append('Shared renderer configuration/dependencies require milestone regression before integration')
     packages = sorted({name for prefix, name in PACKAGES.items() if any(p.startswith(prefix) and not p.endswith('.md') for p in paths)})
     workspace = any(p in ('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml') or p.startswith('.cargo/') for p in paths)
-    if packages or workspace:
+    if packages == ['openusage-desktop'] and not (workspace or milestone) and sys.platform == 'linux':
+        commands.append({'id': 'rust_format', 'argv': ['cargo', 'fmt', '--all', '--check']})
+        commands += desktop_checks(build_assets=not renderer)
+        gates.append('Run --milestone and affected native security checks before integration')
+    elif packages or workspace:
         scope = ['--workspace'] if milestone or workspace else [arg for p in packages for arg in ('-p', p)]
         commands += [{'id': 'rust_format', 'argv': ['cargo', 'fmt', '--all', '--check']},
                      {'id': 'rust_tests', 'argv': ['cargo', 'test', '--locked', *scope]},
@@ -300,7 +313,14 @@ def verify(root, args):
         if not re.fullmatch(r'tests/renderer/[\w-]+\.spec\.ts', path) or not (root / path).is_file() or any(
                 storage.linked(p) for p in (root / 'tests', root / 'tests/renderer', root / path)):
             raise ValueError('Select an existing regular renderer spec inside tests/renderer')
-    result = plan(paths, args.renderer_test, args.milestone)
+    if getattr(args, 'desktop', False):
+        if sys.platform != 'linux' or args.milestone or args.renderer_test:
+            raise ValueError('Use --desktop on Linux separately from --milestone and --renderer-test')
+        result = plan([])
+        result.update(changedFiles=len(paths), scope='Linux desktop launch and persistence only')
+        result['commands'] += desktop_checks()
+    else:
+        result = plan(paths, args.renderer_test, args.milestone)
     # A deleted journey still keeps its native gate, but has no file to syntax-check.
     result['commands'] = [c for c in result['commands'] if c['id'] != 'native_syntax' or (root / c['argv'][-1]).is_file()]
     if args.base:
@@ -331,7 +351,17 @@ def verify(root, args):
             result['activeCommand'] = command['id']
             save_checks(directory, result)
             remaining = deadline - time.monotonic()
-            outcome = execute(command['argv'], root, env, remaining, interruption) if remaining > 0 else {'status': 'timeout', 'elapsedSeconds': 0}
+            step_env = env
+            if command['id'] in ('desktop_launch', 'desktop_storage'):
+                step_env = dict(env, OPENUSAGE_NATIVE_BINARY=str(root / '.tools/build-target/debug/openusage-desktop'),
+                                OPENUSAGE_NATIVE_SOURCE_ROOT=str(root),
+                                OPENUSAGE_NATIVE_EVIDENCE=str(directory / command['id']))
+                for key, path in [('TAURI_DRIVER', 'native-tools/bin/tauri-driver'),
+                                  ('OPENUSAGE_SECRET_SERVICE_SDK', 'secret-service-sdk')]:
+                    local = root / '.tools' / path
+                    if local.exists():
+                        step_env.setdefault(key, str(local))
+            outcome = execute(command['argv'], root, step_env, remaining, interruption) if remaining > 0 else {'status': 'timeout', 'elapsedSeconds': 0}
             steps.append({'id': command['id'], **outcome})
             del result['activeCommand']
             save_checks(directory, result)
@@ -451,6 +481,7 @@ def main():
     selection.add_argument('--base')
     selection.add_argument('--staged', action='store_true')
     check.add_argument('--renderer-test', action='append', default=[])
+    check.add_argument('--desktop', action='store_true', help='Only build and exercise the Linux Tauri application')
     check.add_argument('--milestone', action='store_true')
     check.add_argument('--run', action='store_true')
     check.add_argument('--timeout', type=int, default=600)

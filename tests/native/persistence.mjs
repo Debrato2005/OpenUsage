@@ -137,6 +137,7 @@ try {
     try { evidence.sourceHashes[path] = await hash(join(repository, path)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
   fixture = await createFixture('os-store');
+  fixture.environment.HOME = fixture.root;
   await startSecretService(fixture);
   // Launch creates the workspace with no input (SC-032).
   await openApp();
@@ -167,6 +168,7 @@ try {
   await stopSecretService(fixture);
   await openApp();
   await state({ storage: 'locked', storageIssue: 'key_store_unavailable' });
+  await assert.rejects(stat(join(dirname(fixture.database), 'database-key.file.v1')), { code: 'ENOENT' });
   assert.equal(await hash(fixture.database), savedHash);
   await closeApp();
   await startSecretService(fixture);
@@ -174,6 +176,7 @@ try {
   await rename(fixture.database, preserved);
   await openApp();
   await state({ storage: 'recovery_required', storageIssue: 'missing_database' });
+  assert.deepEqual(await driver.invoke('setup_workspace'), { ok: false, error: 'already_initialized' });
   await heading('Your local data needs recovery');
   const recoveryActions = await driver.execute('return [...document.querySelectorAll(".startup-content button")].map(button=>button.textContent.trim());');
   assert.ok(recoveryActions.includes('Check workspace'));
@@ -187,12 +190,14 @@ try {
   await run(secretTool, ['clear', 'service', testService, 'username', keyAccount], { env: toolEnvironment, timeout: 5000 });
   await openApp();
   await state({ storage: 'recovery_required', storageIssue: 'missing_key' });
+  assert.deepEqual(await driver.invoke('setup_workspace'), { ok: false, error: 'already_initialized' });
   await heading('Your local data needs recovery');
   assert.equal(await hash(fixture.database), savedHash);
   await screenshot('os-missing-key-recovery.png');
   await disposeFixture();
 
   fixture = await createFixture('key-file');
+  fixture.environment.HOME = fixture.root;
   await openApp();
   await ready('system', 'key_file');
   await darkTheme();

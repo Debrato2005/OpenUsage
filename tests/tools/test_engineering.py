@@ -97,6 +97,10 @@ class EngineeringTests(unittest.TestCase):
                 with self.subTest(member=member, changed=changed):
                     result = engineering.plan([f'{member}/{changed}'])
                     commands = {c['id']: c['argv'] for c in result['commands']}
+                    if package == 'openusage-desktop' and sys.platform == 'linux':
+                        self.assertEqual(list(commands)[-4:], ['desktop_assets', 'desktop_build', 'desktop_launch', 'desktop_storage'])
+                        self.assertEqual('dependency_policy' in commands, changed == 'Cargo.toml')
+                        continue
                     self.assertEqual(commands['rust_tests'], ['cargo', 'test', '--locked', '-p', package])
                     self.assertEqual(commands['rust_clippy'], ['cargo', 'clippy', '--locked', '-p', package, '--all-targets', '--', '-D', 'warnings'])
                     self.assertIn('rust_format', commands)
