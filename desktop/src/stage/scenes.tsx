@@ -304,19 +304,33 @@ function left(s: Scope): Layout {
     const comparison = o.quota.freshness === 'fresh' && o.window.resetState !== 'due' && (reset === null || reset > now)
       ? s.comparison?.(o.quota, o.limit, role, o.window.windowDurationMins) : null;
     let reference = full;
+    let ghosted = false;
     if (comparison) {
       const { usual, difference, content } = comparison;
-      reference = Math.round(usual / percent);
-      const inspect = () => s.open({ label: 'Usual remaining', title: <>{o.profile.label} · {o.window.label}</>, content });
+      reference = Math.max(0, Math.min(each, Math.round(usual / percent)));
+      ghosted = true;
+      const inspect = () => s.open({ label: 'Usual remaining (Ghost Mode)', title: <>{o.profile.label} · {o.window.label}</>, content });
+      const signWord = difference > 0 ? `+${difference} pts ahead` : difference < 0 ? `−${Math.abs(difference)} pts below` : 'on usual pace';
       labels.push({ id: 'ghost:' + o.key, x, y: y + 76, width: cell + gap - 6, run: inspect, focus: o.key,
         name: o.profile.label + ' ' + o.window.label + ' usually ' + usual + '%',
-        node: <span className="ghost-caption">Usually {usual}%{cell >= 138 && <> · {difference > 0 ? '+' : difference < 0 ? '−' : ''}{Math.abs(difference)} pts</>}</span> });
+        node: <span className="ghost-caption">Usually {usual}%{cell >= 138 && <> · {signWord}</>}</span> });
+      if (reference > 0) {
+        const mark = reference - 1;
+        const bx = x + (mark % gridW + .5) * c, by = y + head + (gridH - 1 - Math.floor(mark / gridW) + .5) * c;
+        lines.push({ kind: 'bracket', a: [bx, by], b: [c * .51, Math.max(2.5, c * .22)], strong: true });
+      }
     }
     const hit = hits.push({ run: () => s.toggle(o.key), tip: <><TipTitle><bdi>{o.profile.label}</bdi></TipTitle><TipRow name="Limit" value={<bdi>{o.name}</bdi>} /><TipRow name={`${o.window.label} left`} value={`${v}%`} /><TipRow name="Resets" value={reset === null ? na : s.when(new Date(reset * 1000))} /></> }) - 1;
     for (let j = 0; j < each; j++) {
-      const changed = (j < full) !== (j < reference);
-      targets.push({ x: x + (j % gridW + .5) * c, y: y + head + (gridH - 1 - Math.floor(j / gridW) + .5) * c,
-        s: c * .84, hit, key: o.key, tool: gate, ink: changed ? 'usual' : j < full ? level : 'empty', hollow: j >= full });
+      const aboveUsual = ghosted && j < full && j >= reference;
+      const belowUsual = ghosted && j >= full && j < reference;
+      targets.push({
+        x: x + (j % gridW + .5) * c, y: y + head + (gridH - 1 - Math.floor(j / gridW) + .5) * c,
+        s: c * .84, hit, key: o.key, tool: gate,
+        ink: aboveUsual || belowUsual ? 'usual' : j < full ? level : 'empty',
+        hollow: j >= full,
+        ...(belowUsual ? { dashed: true } : {}),
+      });
     }
     labels.push({ id: `v:${o.key}`, x, y: y - 2, look: 'center', anchor: 0, low: v <= 10, node: <b>{v}%</b>, focus: o.key, name: `${o.profile.label}, ${o.window.label}: ${v}% left`, run: () => s.open({ label: `${o.window.label} details`, title: <bdi>{o.profile.label}</bdi>, content: <dl className="detail-rows"><dt>Limit</dt><dd><bdi>{o.name}</bdi></dd><dt>Window</dt><dd>{o.window.label}</dd><dt>Left</dt><dd>{v}%, derived from {o.window.usedPercent}% used</dd><dt>Resets</dt><dd>{reset === null ? na : s.when(new Date(reset * 1000))}</dd><ReadingDetails quota={o.quota} /></dl> }) },
       { id: `n:${o.key}`, x, y: y + 37, width: cell + gap - 8, focus: o.key, pin: o.key, node: <><b><bdi>{o.profile.label}</bdi></b> <span>{o.window.label}</span></> }, { id: `r:${o.key}`, x, y: y + 57, look: 'axis', width: cell + gap - 8, node: reset === null ? na : <ResetCountdown phrase resetsAtUnix={reset} /> });

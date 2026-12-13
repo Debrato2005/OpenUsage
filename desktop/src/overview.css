@@ -8,18 +8,8 @@
 .overview-error { margin: 0; color: var(--error); font-size: .8125rem; }
 .overview-dim { color: var(--muted); }
 
-/* Account colours. --tint marks an account in charts (validated categorical order); --pastel is its card. */
+/* Account colours live in noir.css so every chart shares one source of truth. */
 .overview-dashboard [data-tint], .detail-panel [data-tint] { --on-tint: #ffffff; }
-[data-tint='0'] { --tint: #7c6cf2; --pastel: #dcd5fd; } [data-tint='1'] { --tint: #f0701e; --pastel: #ffdcc7; }
-[data-tint='2'] { --tint: #1ea56a; --pastel: #cdefdb; } [data-tint='3'] { --tint: #d39b00; --pastel: #f7e7a8; }
-[data-tint='4'] { --tint: #e0528f; --pastel: #fad3e3; } [data-tint='5'] { --tint: #3f78e6; --pastel: #d3e0fc; }
-:root[data-theme='dark'] [data-tint='0'] { --tint: #7b6bef; } :root[data-theme='dark'] [data-tint='1'] { --tint: #de6420; } :root[data-theme='dark'] [data-tint='2'] { --tint: #1b9c65; }
-:root[data-theme='dark'] [data-tint='3'] { --tint: #bf8b00; } :root[data-theme='dark'] [data-tint='4'] { --tint: #d44f88; } :root[data-theme='dark'] [data-tint='5'] { --tint: #4a7ee4; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='0'] { --tint: #7b6bef; } :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='1'] { --tint: #de6420; }
-  :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='2'] { --tint: #1b9c65; } :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='3'] { --tint: #bf8b00; }
-  :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='4'] { --tint: #d44f88; } :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='5'] { --tint: #4a7ee4; }
-}
 
 /* Welcome */
 .overview-welcome { display: grid; justify-items: center; text-align: center; align-content: center; gap: 1rem; min-height: 60%; padding: clamp(2rem, 9vh, 5rem) clamp(1rem, 4cqi, 2.5rem); border: 1px solid var(--line); background: var(--surface); }

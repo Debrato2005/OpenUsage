@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { invoke, type ProfileRecord, type SubscriptionRecord } from '../contracts';
 import type { Report, Coverage } from './contract';
 import { keyOf, labelOf } from './planner';
@@ -39,7 +39,7 @@ function Comparison({ first, second, end, replay }: PairProps) {
         : <>{[first, second].map((plan, i) => <button key={plan.terms.id} type="button" onClick={() => hide(i === 0 ? 'a' : 'b')}>Hide {plan.account}</button>)}</>}
     </div>
     {counts ? <>
-      <div className="coverage-ribbon" data-hidden={hidden ?? undefined} aria-hidden="true">
+      <div className="coverage-ribbon" data-hidden={hidden ?? undefined} style={{ '--cols': Math.max(1, counts.checks.length) } as CSSProperties} aria-hidden="true">
         {counts.checks.map(([time, key]) => <i key={time} data-check={key} />)}
       </div>
       <dl className="review-stats">{Object.entries({ both: counts.both, a: counts.onlyA, b: counts.onlyB, neither: counts.neither, unknown: counts.unknown }).map(([k, count]) =>
@@ -64,7 +64,7 @@ export function Review({ state, report, profiles, now, replay }: {
   const first = own.find(p => p.terms.id === left) ?? own[0];
   const second = others.find(p => p.terms.id === right);
   return <div className="review">
-    <div className="work-row"><h2>Subscription Review</h2>
+    <div className="work-row"><h2>Plans & Weekly Review</h2>
       <label><input type="checkbox" checked={report.renewal} disabled={state.pending}
         onChange={e => void state.change(report.profileId, { kind: 'renewal', enabled: e.target.checked })} /> Renewal reminder</label></div>
     {first ? <>
@@ -84,7 +84,7 @@ export function Review({ state, report, profiles, now, replay }: {
     {report.windows.map(w => <section key={keyOf(w)} className="weekly">
       <h4>{labelOf(w)} · {w.reserve ?? 0}%</h4>
       <dl className="review-stats">{Object.entries(w.weekly).map(([label, n]) => <div key={label}><dt>{label}</dt><dd>{n}</dd></div>)}</dl>
-      {w.weather && <p>Capacity Weather · {w.weather.points} points in 30 min · Usually {w.weather.usualTwice / 2} across {w.weather.compared} windows</p>}
+      {w.weather && <p className="capacity-weather"><strong>Capacity Weather</strong> · Last 30 min moved {w.weather.points} pts (your usual pace {w.weather.usualTwice / 2} pts across {w.weather.compared} windows)</p>}
     </section>)}
     <h3>Alert history</h3>
     {report.events.length === 0 && <p>No recorded alerts</p>}

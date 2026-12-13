@@ -64,9 +64,18 @@ body::after { content: var(--noir-texture, ''); position: fixed; inset: -50%; z-
 }
 
 [data-tint='6'] { --tint: #19774b; --pastel: #c7e4d4; }
+[data-tint='7'] { --tint: #147585; --pastel: #c5e3e8; }
+[data-tint='8'] { --tint: #8f6714; --pastel: #ecdcb8; }
+[data-tint='9'] { --tint: #325cb8; --pastel: #cdd9f2; }
 :root[data-theme='dark'] [data-tint='6'] { --tint: #53bd87; --pastel: #122c20; }
+:root[data-theme='dark'] [data-tint='7'] { --tint: #38b2c4; --pastel: #122d33; }
+:root[data-theme='dark'] [data-tint='8'] { --tint: #d4a644; --pastel: #332914; }
+:root[data-theme='dark'] [data-tint='9'] { --tint: #6d9cf5; --pastel: #1a2740; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='6'] { --tint: #53bd87; --pastel: #122c20; }
+  :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='7'] { --tint: #38b2c4; --pastel: #122d33; }
+  :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='8'] { --tint: #d4a644; --pastel: #332914; }
+  :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='9'] { --tint: #6d9cf5; --pastel: #1a2740; }
 }
 
 /* Card ink follows the theme: near-black on parchment cards, bone on night cards. */

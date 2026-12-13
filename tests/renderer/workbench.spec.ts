@@ -62,21 +62,25 @@ async function inspect(page: Page, label: string, width: number) {
   const issues = (await new AxeBuilder({ page }).include('.stage').analyze()).violations;
   expect(issues.map(v => [v.id, v.nodes.map(n => n.target)])).toEqual([]);
 }
-for (const [theme, width] of [['dark',1366],['light',320]] as const) {
+for (const [theme, width] of [['dark', 1366], ['light', 320]] as const) {
   test('Left, ghost evidence, margin, watch, replay and coverage at ' + width, async ({ page }) => {
     await open(page, theme, width);
     await page.locator('[data-side-window]').first().click();
     const ghost = page.getByRole('button', { name: 'Work Five-hour usually 59%' });
     await expect(ghost).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Ghost Mode: On' })).toBeVisible();
+    await page.getByRole('button', { name: 'How Ghost Mode works' }).click();
+    await expect(page.getByText('Marks the square where your remaining quota usually sits right now.')).toBeVisible();
+    await page.keyboard.press('Escape');
     await inspect(page, 'left', width);
     await ghost.press('Enter');
     await expect(page.getByText('+3 percentage points')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(ghost).toBeFocused();
-    await openScene(page, 'left', 'Planner');
+    await openScene(page, 'left', 'Plan');
     const reserve = page.getByLabel('Five-hour reserve');
     await expect(reserve).toHaveValue('20');
-    await inspect(page, 'planner', width);
+    await inspect(page, 'plan', width);
     await reserve.fill('70');
     await reserve.press('Enter');
     await expect(page.getByText('−8', { exact: true })).toBeVisible();
@@ -84,19 +88,17 @@ for (const [theme, width] of [['dark',1366],['light',320]] as const) {
     await expect(page.getByRole('button', { name: 'Cancel watch' })).toBeVisible();
     await page.getByLabel('Block start').press('End');
     await expect(page.getByText('Reset in block')).toHaveCount(0);
-    await openScene(page, 'left', 'Replay');
+    await openScene(page, 'left', 'History');
     await page.getByRole('slider', { name: 'Replay observation' }).press('Home');
     await expect(page.locator('.work-replay output')).toHaveText('1 / 48');
-    await inspect(page, 'replay', width);
     await page.locator('.work-replay .frame').click();
     await page.keyboard.press('Escape');
     await expect(page.locator('.work-replay output')).toHaveText('1 / 48');
-    await openScene(page, 'left', 'Review');
     await page.getByLabel('Compare plan').selectOption({ index: 1 });
     await page.getByRole('button', { name: 'Hide Work' }).click();
     await expect(page.getByText('2 checks lose their only qualifying plan')).toBeVisible();
     await expect(page.locator('[data-check]')).toHaveCount(10);
-    await inspect(page, 'review', width);
+    await inspect(page, 'history', width);
     await page.getByRole('button', { name: 'Restore both' }).click();
     await expect(page.locator('[data-check=unknown]')).toHaveCount(1);
   });

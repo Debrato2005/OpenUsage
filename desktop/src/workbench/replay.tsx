@@ -64,7 +64,7 @@ export function Replay({ state, report, quota, now, usage, inspect }: Props) {
   const dates = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' });
   return <div className="work-replay">
     <div className="work-row">
-      <h2>Personal Replay</h2>
+      <h2>Sample replay</h2>
       <input type="date" aria-label="Replay date" max={dates.format(now)} value={dates.format(state.range.from)} onChange={e => {
         if (!e.target.value) return;
         const start = new Date(e.target.value + 'T00:00:00');
@@ -81,7 +81,8 @@ export function Replay({ state, report, quota, now, usage, inspect }: Props) {
         play(false);
         if (quota) open({ title: frame.name, label: 'Replay observation', content: <Evidence quota={quota} sample={frame.sample} /> });
       }}>
-        <strong>{frame.sample.remaining}%</strong><span>{frame.name}<b>{describe(frame)}</b><time>{stamp(frame.sample.at)}</time></span>
+        <strong>{frame.sample.remaining}%</strong><span><b>{frame.name}</b>{describe(frame)}<time>{stamp(frame.sample.at)}</time></span>
+        {quota && <small className="frame-action">Inspect reading</small>}
       </button>
       <div className="frame-strip" aria-hidden="true">
         <svg viewBox="0 0 1000 102" preserveAspectRatio="none">

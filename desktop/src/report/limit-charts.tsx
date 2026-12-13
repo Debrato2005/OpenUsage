@@ -30,7 +30,7 @@ export function ResetTrack({ profiles, quotas, tool }: { profiles: ProfileRecord
     .sort((a, b) => (a.reset ?? Infinity) - (b.reset ?? Infinity));
   if (rows.length === 0) return null;
   return <section className="explore-card reset-track" aria-labelledby={heading} data-reset-track>
-    <div className="charts-chart-head"><h3 id={heading}>Next resets</h3></div>
+    <div className="charts-chart-head"><h2 id={heading}>Next resets</h2></div>
     <div className="reset-track-axis" aria-hidden="true">{marks.map(([at, text]) => <span key={text} style={{ left: `${place(at)}%` }}>{text}</span>)}</div>
     <ul>{rows.map((row, index) => { const left = row.window.derivedRemainingPercent, ahead = row.reset === null ? null : row.reset - now, clear = () => { setFocus(null); tip.hide(); };
       const content = <><TipTitle><bdi>{row.profile.label}</bdi></TipTitle><TipRow name="Limit" value={<bdi>{row.name}</bdi>} /><TipRow name="Window" value={row.window.label} /><TipRow name="Left" value={`${left}%`} /><TipRow name="Resets" value={row.reset === null ? 'Not available' : dates.format(new Date(row.reset * 1000))} /></>;
@@ -45,9 +45,9 @@ export function ResetTrack({ profiles, quotas, tool }: { profiles: ProfileRecord
 
 const PAGES = 6;
 /** What was left over time. Every step is a saved reading, and the line claims nothing between two readings. */
-export function QuotaLines({ profiles, revision, active, tool }: { profiles: ProfileRecord[]; revision: number; active: boolean; tool: LocalLogTool | null }) {
-  // Saved history loads only when a person asks for it.
-  const [asked, setAsked] = useState(false);
+export function QuotaLines({ profiles, revision, active, tool, autoLoad = false }: { profiles: ProfileRecord[]; revision: number; active: boolean; tool: LocalLogTool | null; autoLoad?: boolean }) {
+  // Saved history loads only on request (opening History or pressing Show history).
+  const [asked, setAsked] = useState(autoLoad);
   const [chosen, setChosen] = useState<string | null>(null);
   const profile = profiles.find(p => p.id === chosen) ?? profiles[0];
   const [pages, setPages] = useState<{ id: string; entries: QuotaHistoryEntry[] } | null>(null);
@@ -63,7 +63,7 @@ export function QuotaLines({ profiles, revision, active, tool }: { profiles: Pro
   useEffect(() => {
     if (!active || !asked || !id) return;
     let current = true;
-    void (async () => {
+    const load = async () => {
       const entries: QuotaHistoryEntry[] = [];
       let before: string | null = null;
       for (let page = 0; page < PAGES; page++) {
@@ -73,8 +73,10 @@ export function QuotaLines({ profiles, revision, active, tool }: { profiles: Pro
         if (!current || !before) break;
       }
       if (current) { setPages({ id, entries: entries.reverse() }); setFailed(false); }
-    })().catch(() => { if (current) setFailed(true); });
-    return () => { current = false; };
+    };
+    // Defer initial fetch so development StrictMode mount probes do not issue extra history reads.
+    const timer = window.setTimeout(() => { void load().catch(() => { if (current) setFailed(true); }); }, 0);
+    return () => { current = false; window.clearTimeout(timer); };
   }, [id, revision, active, asked]);
   if (!profile) return null;
   const entries = pages?.id === id ? pages!.entries : null;
@@ -91,7 +93,7 @@ export function QuotaLines({ profiles, revision, active, tool }: { profiles: Pro
   const details = () => { const i = hover ?? times.length - 1; open({ label: 'Saved reading', title: dates.format(new Date(times[i]!)), content: <dl className="detail-rows">{names.map(n => { const w = value(entries![i]!, n); return <span className="detail-row-pair" key={`${n.limit}:${n.label}`}><dt><bdi>{n.name}</bdi>, {n.label} left</dt><dd>{w ? `${w.derivedRemainingPercent}%, derived from ${w.usedPercent}% used` : 'Not available'}</dd></span>; })}<dt>Source</dt><dd>Saved provider reading, Codex {entries![i]!.providerVersion}</dd></dl> }); };
   const at = (i: number) => { const box = plotRef.current!.getBoundingClientRect(); setHover(i); tip.show(tipFor(i), { x: box.left + x(times[i]!) - left, y: box.top + 40 }); };
   return <section className="explore-card quota-lines" aria-labelledby={heading} data-quota-lines={id}>
-    <div className="charts-chart-head"><h3 id={heading}>Left over time</h3>{asked && profiles.length > 1 && profiles.length < 5 && <Segmented label="Account" value={profile.id} options={profiles.map(p => [p.id, <bdi>{p.label}</bdi>] as const)} onChange={value => { tip.hide(); setHover(null); setChosen(value); }} />}</div>
+    <div className="charts-chart-head"><h2 id={heading}>Left over time</h2>{asked && profiles.length > 1 && profiles.length < 5 && <Segmented label="Account" value={profile.id} options={profiles.map(p => [p.id, <bdi>{p.label}</bdi>] as const)} onChange={value => { tip.hide(); setHover(null); setChosen(value); }} />}</div>
     {!asked ? <div className="quota-lines-ask"><Button variant="outline" onClick={() => setAsked(true)} data-quota-lines-load>Show history</Button></div> : failed && !entries ? <p className="overview-meta">Not available</p> : !entries ? <p className="overview-dim" role="status">Loading…</p> : entries.length < 2 || names.length === 0 ? <p className="overview-meta">Not available</p> : <>
       <ul className="explore-key" aria-label="Windows">{names.map((n, i) => <li key={`${n.limit}:${n.label}`} data-tint={tool ? localLogToolTints[tool] : undefined} data-step={step(i)}><i aria-hidden="true" />{n.label}</li>)}</ul>
       <div className="viz-plot" ref={frame}><svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Percent left for ${profile.label}`}>

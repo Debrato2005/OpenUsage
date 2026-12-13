@@ -59,9 +59,10 @@ export function Planner({ state, report, quota, now }: Props) {
   const width = 1000;
   const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const x = (minutes: number) => minutes * width / horizon;
+  const presets = [60, 120, 240, 480];
   return <div className="capacity-planner">
     <div className="work-row">
-      <h2>Capacity Planner</h2>
+      <h2>Work block planner</h2>
       <output aria-live="polite">{clock(start)} – {clock(end)} · {state.minutes} min</output>
     </div>
     <div className="reset-ruler">
@@ -75,15 +76,21 @@ export function Planner({ state, report, quota, now }: Props) {
         aria-valuetext={stamp(start)} onChange={e => move(Number(e.target.value))} />
     </div>
     <div className="work-row ruler-legend"><span>Now</span><span>+6h</span><span>+12h</span><span>+18h</span><span>+24h</span></div>
-    <label className="block-length">Duration<input type="range" min={15} max={480} step={15} value={state.minutes}
-      aria-valuetext={state.minutes + ' minutes'} onChange={e => {
-        const length = Number(e.target.value); state.duration(length); move(Math.min(offset, horizon - length));
-      }} /></label>
+    <div className="work-row block-controls">
+      <div className="work-presets" role="group" aria-label="Block duration presets">
+        {presets.map(mins => <button key={mins} type="button" aria-pressed={state.minutes === mins}
+          onClick={() => { state.duration(mins); move(Math.min(offset, horizon - mins)); }}>{mins / 60}h</button>)}
+      </div>
+      <label className="block-length">Length<input type="range" aria-label="Duration" min={15} max={480} step={15} value={state.minutes}
+        aria-valuetext={state.minutes + ' minutes'} onChange={e => {
+          const length = Number(e.target.value); state.duration(length); move(Math.min(offset, horizon - length));
+        }} /></label>
+    </div>
     <div className="work-grid">{windows.map(row => <Rule key={keyOf(row) + ':' + row.reserve + ':' + row.alerts}
       row={row} report={report} state={state} quota={quota} inside={inside(row)} />)}</div>
     {!windows.length && <p role="status">No measured limits</p>}
     <div className="work-row">
-      <h3>Recovery watch</h3>
+      <h3>Alert when recovered</h3>
       {windows.filter(w => watching ? w.watched : eligible.includes(w)).map(w =>
         <label key={keyOf(w)}><input type="checkbox" checked={watching || selected.includes(w)} disabled={watching}
           onChange={() => choose(selected.includes(w) ? selected.filter(s => s !== w).map(keyOf) : [...selected, w].map(keyOf))} /> {nameOf(w.window.minutes)}</label>)}
@@ -93,6 +100,5 @@ export function Planner({ state, report, quota, now }: Props) {
           else if (report.runId) void state.change(report.profileId, { kind: 'watch', runId: report.runId, windows: selected.map(w => w.window) });
         }}>{watching ? 'Cancel watch' : 'Notify once'}</button>
     </div>
-    <label><input type="checkbox" checked={report.ghost} disabled={state.pending} onChange={e => void state.change(report.profileId, { kind: 'ghost', enabled: e.target.checked })} /> Ghost Mode</label>
   </div>;
 }

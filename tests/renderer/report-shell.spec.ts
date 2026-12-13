@@ -117,3 +117,23 @@ for (const theme of ['light', 'dark'] as const) {
     }
   });
 }
+
+test('Personal Replay interactive story steps across slides and hands off to Share without Axe violations', async ({ page }) => {
+  await open(page, 'dark');
+  await page.locator('[data-story-open]').click();
+  const dialog = page.locator('.story-dialog[open]');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('Estimated API value');
+  expect((await new AxeBuilder({ page }).include('.story-dialog').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
+  await dialog.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(dialog).toContainText('Your coding stack');
+  await dialog.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(dialog).toContainText('Rhythm & peak output');
+  await dialog.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(dialog.locator('.story-fingerprint')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(dialog).toContainText('Ready to share your card');
+  await dialog.getByRole('button', { name: 'Export Wrapped PNG', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('dialog[open]')).toBeVisible();
+});

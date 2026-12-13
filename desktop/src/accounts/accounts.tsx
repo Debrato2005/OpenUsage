@@ -376,41 +376,41 @@ export function InspectorFacts({
     <dl className="inspector-facts">
       <div>
         <dt>Freshness</dt>
-        <dd>{quota ? FRESHNESS_LABELS[quota.freshness] : loadingQuota ? 'Loading…' : 'Not available'}</dd>
+        <dd data-empty={!quota || undefined}>{quota ? FRESHNESS_LABELS[quota.freshness] : loadingQuota ? 'Loading…' : 'Not available'}</dd>
       </div>
       <div>
         <dt>Expected reset</dt>
-        <dd>{reset !== null ? <ResetCountdown detached resetsAtUnix={reset} /> : 'Not available'}</dd>
+        <dd data-empty={reset === null || undefined}>{reset !== null ? <ResetCountdown detached resetsAtUnix={reset} /> : 'Not available'}</dd>
       </div>
       <div>
         <dt>Reset credits</dt>
-        <dd>{quota ? quota.availableResetCredits === null || quota.availableResetCredits === undefined ? 'Not available' : <DetailLink
+        <dd data-empty={!quota || quota.availableResetCredits === null || quota.availableResetCredits === undefined || undefined}>{quota ? quota.availableResetCredits === null || quota.availableResetCredits === undefined ? 'Not available' : <DetailLink
           label="Reset credits details"
           details={<dl className="detail-rows"><dt>Reset credits</dt><dd>{quota.availableResetCredits}</dd><ReadingDetails quota={quota} /></dl>}
         >{quota.availableResetCredits}</DetailLink> : 'Not available'}</dd>
       </div>
       <div>
         <dt>Plan</dt>
-        <dd>{plan ?? 'Not available'}</dd>
+        <dd data-empty={!plan || undefined}>{plan ?? 'Not available'}</dd>
       </div>
       <div>
         <dt>Lifetime tokens</dt>
-        <dd data-account-fact="lifetime" data-exact-value={lifetime ?? undefined}>{count('Lifetime', lifetime)}</dd>
+        <dd data-account-fact="lifetime" data-exact-value={lifetime ?? undefined} data-empty={lifetime === null || undefined}>{count('Lifetime', lifetime)}</dd>
       </div>
       <div>
         <dt>Peak day</dt>
-        <dd data-account-fact="peak" data-exact-value={peak ?? undefined}>{count('Peak day', peak)}</dd>
+        <dd data-account-fact="peak" data-exact-value={peak ?? undefined} data-empty={peak === null || undefined}>{count('Peak day', peak)}</dd>
       </div>
       <div>
         <dt>Streak</dt>
-        <dd data-account-fact="streak"><DetailLink
+        <dd data-account-fact="streak" data-empty={!streak || undefined}><DetailLink
           label="Streak details"
           details={<dl className="detail-rows"><dt>Current streak</dt><dd>{streak ?? 'Not available'}</dd><dt>Longest streak</dt><dd>{dayCount(summary?.longestStreakDays) ?? 'Not available'}</dd>{provenance}</dl>}
         >{streak ?? none}</DetailLink></dd>
       </div>
       <div>
         <dt>Longest task</dt>
-        <dd data-account-fact="task"><DetailLink
+        <dd data-account-fact="task" data-empty={!task || undefined}><DetailLink
           label="Longest task details"
           details={<dl className="detail-rows"><dt>Longest task</dt><dd>{task ?? 'Not available'}</dd>{provenance}</dl>}
         >{task ?? none}</DetailLink></dd>
@@ -423,35 +423,26 @@ export function InspectorFacts({
   </section>;
 }
 
-/** Bottom summary strip showing Codex/detected tool counts and the active account slot capacity button. */
+/** Bottom summary strip showing Codex and detected local log tools with their categorical colors. */
 export function AccountsFooter({
   activeCount,
   localLogs,
-  disabled,
-  onAddAccount,
 }: {
   activeCount: number;
   localLogs: LocalLogsView | null;
-  disabled: boolean;
-  onAddAccount: () => void;
 }) {
   const nonQuotaTools = localLogs
     ? orderedTools(localLogs.tools.filter(item => item.tool !== 'codex' && (item.detected || item.granted)).map(item => item.tool))
     : [];
-  const otherTool = nonQuotaTools[0] ?? null;
 
   return <footer className="accounts-foot">
     <div className="accounts-foot-item" data-tint={CODEX_TINT}>
       <i aria-hidden="true" />
-      <span><b>{localLogToolNames.codex}</b>{activeCount} {activeCount === 1 ? 'account' : 'accounts'}</span>
+      <span><b>{localLogToolNames.codex}</b>{activeCount} {activeCount === 1 ? 'account' : 'accounts'} · Live quota</span>
     </div>
-    {otherTool && <div className="accounts-foot-item" data-tint={localLogToolTints[otherTool]}>
+    {nonQuotaTools.map(tool => <div key={tool} className="accounts-foot-item" data-tint={localLogToolTints[tool]}>
       <i aria-hidden="true" />
-      <span><b>{localLogToolNames[otherTool]}</b>Quota unsupported · Local logs in Overview</span>
-    </div>}
-    <button type="button" className="accounts-foot-item accounts-foot-button" disabled={disabled || activeCount >= 10} onClick={onAddAccount}>
-      <span className="accounts-foot-plus" aria-hidden="true">+</span>
-      <span><b>Add account</b>{activeCount} of 10</span>
-    </button>
+      <span><b>{localLogToolNames[tool]}</b>Local logs in Overview</span>
+    </div>)}
   </footer>;
 }

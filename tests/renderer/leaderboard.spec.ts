@@ -128,8 +128,6 @@ test('before joining the page shows the public board with the own total at its p
   await strip(page, 'pass').getByRole('button').click();
   await expect(detail(page).locator('[data-rank-target]')).toHaveCount(3);
   await page.keyboard.press('Escape');
-  await page.locator('[data-list-row="10"] button').click();
-  await expect(rowOf(page, 10)).toHaveAttribute('data-flash', 'true');
   await rowOf(page, 10).getByRole('button').click();
   await expect(detail(page)).toContainText('From you1,000,003');
   await page.keyboard.press('Escape');
@@ -478,16 +476,20 @@ test('the Board shows active days and the last active day for each person', asyn
 });
 
 const fieldBins = [bin('0', '1000000000000000', '40'), bin('1000000000000000', '2000000000000000', '7'), bin('2000000000000000', '5000000000000000', '1'), bin('5000000000000000', '10000000000000000', '3')];
-test('the Field is the default, draws one column per bin and marks the joined user', async ({ page }) => {
+test('Board is the default, shows pixel avatars and dollars, and Field draws one column per bin', async ({ page }) => {
   await open(page, true, false, true);
-  await setRank(page, { field: fieldBins, board: [row(1, '9000000000000000'), row(2, '3000000000000000')] });
+  await setRank(page, { field: fieldBins, board: [row(1, '9000000000000000', '2500000'), row(2, '3000000000000000', '1500000')] });
   await go(page, 'rank');
+  await expect(view(page, 'Board')).toHaveAttribute('aria-pressed', 'true');
+  await expect(rowOf(page, 1).locator('.rank-person svg')).toBeVisible();
+  await expect(rowOf(page, 1)).toContainText('$3');
+  await view(page, 'Field').click();
   await expect(view(page, 'Field')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('[data-field-col]')).toHaveCount(4);
   await expect(page.locator('[data-field-col][data-you]')).toHaveCount(1);
   await expect(page.locator('[data-field-col="3"]')).toHaveAttribute('data-you', 'true');
   await expect(page.locator('[data-field-col="0"] .rank-stack i')).toHaveCount(8);
-  await expect(page.locator('.rank-youtag')).toContainText('You');
+  await expect(page.locator('.rank-field .rank-youtag')).toContainText('You');
   await expect(page.locator('[data-field-place]')).toHaveText('#105');
   await page.locator('[data-field-col="1"]').hover();
   await expect(page.getByRole('tooltip')).toContainText('7 people');
@@ -499,14 +501,16 @@ test('the Field is the default, draws one column per bin and marks the joined us
   await expect(view(page, 'Board')).toHaveAttribute('aria-pressed', 'true');
   await expect(rowOf(page, 2)).toHaveAttribute('data-flash', 'true');
   // The choice stays when the page closes and opens again.
+  await view(page, 'Field').click();
   await go(page, 'overview'); await go(page, 'rank');
-  await expect(view(page, 'Board')).toHaveAttribute('aria-pressed', 'true');
+  await expect(view(page, 'Field')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('clicking You on the Field opens the Board at the own row', async ({ page }) => {
   await open(page, true, false, true);
   await setRank(page, { field: fieldBins, board: [row(1, '9000000000000000')] });
   await go(page, 'rank');
+  await view(page, 'Field').click();
   await page.locator('[data-field-col][data-you]').click();
   await expect(rowOf(page, 105)).toBeVisible();
   await expect(rowOf(page, 105)).toHaveAttribute('data-you', 'joined');
@@ -517,6 +521,7 @@ test('the Field marks the local total of a user who has not joined', async ({ pa
   const own = BigInt(await localTokens(page, 30));
   await setRank(page, { board: [row(1, String(own + 5n))], field: [bin('0', String(own + 1n), '9'), bin(String(own + 1n), String(own * 3n), '2')] });
   await go(page, 'rank');
+  await view(page, 'Field').click();
   await expect(page.locator('[data-field-col]')).toHaveCount(2);
   await expect(page.locator('[data-field-col="0"]')).toHaveAttribute('data-you', 'true');
   await expect(page.locator('[data-field-col="0"] .rank-stack i')).toHaveCount(10);
@@ -528,6 +533,7 @@ test('a missing field says so and keeps the Board', async ({ page }) => {
   await open(page, true, false, true);
   await setRank(page, { field: null, board: [row(1, '500')] });
   await go(page, 'rank');
+  await view(page, 'Field').click();
   await expect(page.locator('.rank-field')).toContainText('Field not available');
   await expect(page.locator('[data-field-col]')).toHaveCount(0);
   await view(page, 'Board').click();
@@ -540,30 +546,25 @@ test('the Field and the Board do not overflow at 360 pixels', async ({ page }) =
   await setRank(page, { field: fieldBins, board: [row(1, '9000000000000000'), row(2, '3000000000000000')] });
   await go(page, 'rank');
   const wide = () => page.evaluate(() => [document.scrollingElement!.scrollWidth <= innerWidth, [...document.querySelectorAll('.rank-stage')].every(n => n.scrollWidth <= n.clientWidth)]);
-  await expect(page.locator('[data-field-col]')).toHaveCount(4);
-  expect(await wide()).toEqual([true, true]);
-  await view(page, 'Board').click();
   await expect(rowOf(page, 1)).toBeVisible();
+  expect(await wide()).toEqual([true, true]);
+  await view(page, 'Field').click();
+  await expect(page.locator('[data-field-col]')).toHaveCount(4);
   expect(await wide()).toEqual([true, true]);
 });
 
-test('the tabs, the right list and the eight cells follow the Field and the board', async ({ page }) => {
+test('the tabs, unified standing sidebar and mini field follow the board', async ({ page }) => {
   await page.setViewportSize({ width: 1538, height: 938 });
   await open(page, true, false, true);
   await setRank(page, { field: fieldBins, board: [row(1, '9000000000000000'), row(2, '3000000000000000')] });
   await go(page, 'rank');
-  await expect(page.locator('[data-rank]').getByRole('group', { name: 'Views', exact: true }).getByRole('button')).toHaveText(['Field', 'Board']);
+  await expect(page.locator('[data-rank]').getByRole('group', { name: 'Views', exact: true }).getByRole('button')).toHaveText(['Board', 'Field']);
   await expect(page.locator('[data-rank] .deck-scenes > i')).toBeAttached();
-  await expect(page.locator('[data-rank]').getByRole('group', { name: 'View', exact: true })).toHaveCount(0);
-  // The list shows every board row and marks the own row.
-  await expect(page.locator('[data-rank-list] li')).toHaveCount(3);
-  await expect(page.locator('[data-rank-list] [data-you="joined"]')).toHaveAttribute('data-list-row', '105');
-  await expect(page.locator('[data-rank-list] [data-list-row="1"] i')).toHaveText('SY');
-  await page.locator('[data-rank-list] [data-list-row="2"] button').click();
-  await expect(view(page, 'Board')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-rank-list]')).toHaveCount(0);
+  await expect(page.locator('[data-rank-side]')).toBeVisible();
+  await expect(page.locator('[data-rank-side] [data-field-col]')).toHaveCount(4);
+  await page.locator('[data-rank-side] [data-field-col="2"]').click();
   await expect(rowOf(page, 2)).toHaveAttribute('data-flash', 'true');
-  // Eight cells. People is the sum of the field, and the missing cells say so.
-  await expect(page.locator('[data-rank-strip]')).toHaveCount(8);
   const total = fieldBins.reduce((sum, b) => sum + Number(b.count), 0);
   await expect(strip(page, 'people').locator('.overview-strip-value')).toHaveText(String(total));
   await expect(strip(page, 'rank').locator('.overview-strip-value')).toHaveText('#105');
@@ -575,14 +576,14 @@ test('the tabs, the right list and the eight cells follow the Field and the boar
   await expect(strip(page, 'people').locator('.overview-strip-value')).toHaveText('Not available');
 });
 
-test('the strip stays inside the page at 200 percent text', async ({ page }) => {
+test('the standing summary stays inside the page at 200 percent text', async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 740 });
   await open(page, true, false, true);
   await setRank(page, { field: fieldBins, board: [row(1, '9000000000000000'), row(2, '3000000000000000')] });
   await go(page, 'rank');
   await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
-  await expect(page.locator('[data-rank-strip]')).toHaveCount(8);
+  await expect(page.locator('[data-rank-side]')).toBeVisible();
   expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth)).toBe(true);
-  await view(page, 'Board').click();
+  await view(page, 'Field').click();
   expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth)).toBe(true);
 });

@@ -101,8 +101,15 @@ function ShareDialog({ onClose, scope, fingerprint }: { fingerprint: ShareRange 
   </dialog>;
 }
 
-export function ShareButton({ scope = 'combined', fingerprint }: { scope?: string; fingerprint?: ShareRange }) {
-  const [open, setOpen] = useState(false);
+export function ShareButton({ scope = 'combined', fingerprint, open: controlledOpen, onOpenChange }: {
+  scope?: string;
+  fingerprint?: ShareRange;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = (next: boolean) => { onOpenChange ? onOpenChange(next) : setInternalOpen(next); };
   return <>
     <Button variant="outline" onClick={() => setOpen(true)} data-share-open><ShareIcon />Share</Button>
     {open && <ShareDialog fingerprint={fingerprint} scope={scope} onClose={() => setOpen(false)} />}

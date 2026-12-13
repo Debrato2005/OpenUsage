@@ -24,6 +24,7 @@ import { QuotaCompare } from './quota-compare';
 import { AccountDonut } from './account-donut';
 import { DayClock } from './report/day-clock';
 import { QuotaLines, ResetTrack } from './report/limit-charts';
+import { StoryButton } from './report/story';
 import { EntityDock, Find, type World } from './entity';
 import { useAccountSlot } from './account-slots';
 import { useAccountReadings } from './accounts/readings';
@@ -37,6 +38,7 @@ import { Side } from './stage/side';
 import { calendar, milestones } from './stage/calendar';
 import { radial, recordName, recordPicture } from './stage/art';
 import { comparisonFor } from './workbench/comparison';
+import { GhostBar } from './workbench/ghost-bar';
 import { Workbench } from './workbench/panel';
 import { useCapacity } from './workbench/use-capacity';
 import { Stage } from './stage/stage';
@@ -57,7 +59,7 @@ const sceneNames: Record<View, string> = { total: 'Total', parts: 'Parts', days:
 const sceneOptions: Record<View, readonly (readonly [string, string])[]> = {
   total: [['squares', 'Squares']], parts: [['model', 'Model'], ['tool', 'Tool'], ['project', 'Project'], ['type', 'Type'], ['weekday', 'Weekday'], ['waffle', 'Waffle'], ['sunburst', 'Sunburst']], days: [['squares', 'Squares'], ['fingerprint', 'Fingerprint'], ['records', 'Records'], ['bars', 'Bars'], ['models', 'Models']],
   sessions: [['timeline', 'Timeline'], ['tokens', 'Tokens'], ['duration', 'Duration']], map: [['model', 'Model'], ['project', 'Project'], ['tool', 'Tool']], table: [['rows', 'Rows']], clock: [['squares', 'Squares']], week: [['squares', 'Squares'], ['average', 'Average']],
-  year: [['squares', 'Squares'], ['months', 'Months']], left: [['squares', 'Squares'], ['planner', 'Planner'], ['replay', 'Replay'], ['review', 'Review'], ['time', 'Over time'], ['compare', 'Compare']]
+  year: [['squares', 'Squares'], ['months', 'Months']], left: [['squares', 'Squares'], ['plan', 'Plan'], ['history', 'History'], ['compare', 'Compare']]
 };
 // A change of the accounts mounts the Overview again. The chosen view stays.
 const place: { choice: View | null; picked: Partial<Record<View, string>>; column: MapColumn; measure: 'tokens' | 'value' } = { choice: null, picked: {}, column: 'weekday', measure: 'tokens' };
@@ -119,6 +121,7 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   const localDays = ([7, 30, 90, 365].includes(periodDays) ? periodDays : 30) as LocalUsageDays;
   const [custom, setCustom] = useState<{ since: string; until: string } | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const range: LocalUsageRange = custom ?? { days: localDays };
   const { view: localView, failed: localFailed, settled } = useRange(active, range);
   const { view: yearView } = useLocalUsage(active, { days: 365 }, 'day', 'combined', true);
@@ -146,7 +149,7 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   // The estimated value redraws every picture that has prices. The size of a session follows the switch.
   const off = tokensOnly(scene, option), value = measure === 'value' && !off;
   const options = listed.map(([id, name]) => id === 'tokens' && scene === 'sessions' && value ? [id, 'Value'] as const : [id, name] as const);
-  const pick = (id: View, value: string) => { tip.hide(); setPicked(now => ({ ...now, [id]: value })); };
+  const pick = (id: View, value: string) => { tip.hide(); setFocus(null); setPicked(now => ({ ...now, [id]: value })); };
   const goTo = (id: View, value?: string) => { tip.hide(); setFocus(null); setChoice(id); if (value) pick(id, value); };
   const hasPicture = scene !== null && drawn.includes(option), records = scene === 'sessions' || scene === 'table';
   // A column of the Map must have room, so a long range has no weeks and one month has no months.
@@ -191,7 +194,7 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   const lastDay = yearView?.endDate || localView?.endDate;
   const empty = useMemo<LocalUsageView | null>(() => showReport ? null : { scope: 'combined', scopes: [], available: false, dated: false, startDate: '', endDate: '', timeZone: 'UTC', scannerVersions: [], tools: [], models: [], buckets: [], differences: [], activeDays: null, longestStreakDays: null, busiestDay: null, sessions: [], projects: [], startUtc: null, endUtc: null, hours: [], hourTools: [] }, [showReport]);
   const stageView = showReport ? priced?.view ?? shownView : empty;
-  const work = useCapacity(active && scene === 'left', activeProfiles, loadedQuotas, revision, minute, option === 'review');
+  const work = useCapacity(active && scene === 'left', activeProfiles, loadedQuotas, revision, minute, option === 'history');
   const scope = useMemo<Omit<Scope, 'w' | 'h'> | null>(() => stageView && ({
     view: stageView, year: pricedYear?.view ?? yearView, facts: pricedYear?.facts ?? priced?.facts ?? (scene === 'year' ? yearFacts : facts), missing: (priced ?? pricedYear)?.missing ?? false, gaps: (priced ?? pricedYear)?.gaps ?? new Set<string>(), pin, tool, by: (scene === 'parts' && drawn.includes(option) ? option : 'model') as By, side: 'model', row: (scene === 'map' ? option : 'model') as MapRow, column, measure: option === 'duration' && scene === 'sessions' ? 'duration' : value ? 'value' : 'tokens',
     comparison: (quota, limit, role, minutes) => comparisonFor(work.reports[quota.profileId], quota, limit, role, minutes),
@@ -244,11 +247,16 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
     {connect}
   </section>;
   const panel = (): ReactNode => {
-    if (scene === 'left' && ['planner', 'replay', 'review'].includes(option)) {
-      return <Workbench state={work} profiles={activeProfiles} quotas={loadedQuotas} option={option} now={Math.floor(minute * 1000)}
-        change={mode => pick('left', mode)} usage={yearView} inspect={date => { select(date, date); goTo('days', 'squares'); }} pin={pin} />;
+    if (scene === 'left' && option === 'plan') {
+      return <Workbench state={work} profiles={activeProfiles} quotas={loadedQuotas} option="plan" now={Math.floor(minute * 1000)}
+        change={mode => pick('left', mode === 'replay' ? 'history' : mode)} usage={yearView} inspect={date => { select(date, date); goTo('days', 'squares'); }} pin={pin} />;
     }
-    if (scene === 'left') return option === 'compare' ? <div className="stage-stack"><div className="left-donuts">{activeProfiles.map(profile => { const limit = loadedQuotas[profile.id]?.limits[0]; return <AccountDonut key={profile.id} label={profile.label} window={limit?.primary ?? limit?.secondary ?? null} />; })}</div><QuotaCompare profiles={activeProfiles} revision={revision} /></div> : <div className="explore-pair"><ResetTrack profiles={activeProfiles} quotas={loadedQuotas} tool={accountTool} /><QuotaLines profiles={activeProfiles} revision={revision} active={active} tool={accountTool} /></div>;
+    if (scene === 'left') return option === 'compare' ? <div className="stage-stack"><div className="left-donuts">{activeProfiles.map(profile => { const limit = loadedQuotas[profile.id]?.limits[0]; return <AccountDonut key={profile.id} label={profile.label} window={limit?.primary ?? limit?.secondary ?? null} />; })}</div><QuotaCompare profiles={activeProfiles} revision={revision} /></div>
+      : <div className="stage-stack">
+          <div className="explore-pair"><ResetTrack profiles={activeProfiles} quotas={loadedQuotas} tool={accountTool} /><QuotaLines profiles={activeProfiles} revision={revision} active={active} tool={accountTool} autoLoad /></div>
+          <Workbench state={work} profiles={activeProfiles} quotas={loadedQuotas} option="history" now={Math.floor(minute * 1000)}
+            change={mode => pick('left', mode === 'replay' ? 'history' : mode)} usage={yearView} inspect={date => { select(date, date); goTo('days', 'squares'); }} pin={pin} />
+        </div>;
     if (!usedView) return null;
     switch (`${scene}:${option}`) {
       case 'parts:waffle': return <TokenTypes view={usedView} />;
@@ -275,8 +283,8 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   const strip = !capacity && showReport && yearView?.dated && localView?.dated && <YearStrip year={yearView} tool={tool} from={custom?.since ?? localView.startDate} to={custom?.until ?? localView.endDate} onRange={select} onDrag={setDragging} onReset={() => setCustom(null)} />;
   const stats = useMemo(() => showStats && <div className="deck-stats"><StatStrip view={shownView} previous={deep ? null : previousView && scopeView(previousView, tool)} periodName={custom ? `${length} ${length === 1 ? 'day' : 'days'}` : periodName} profiles={activeProfiles} quotas={loadedQuotas} /></div>, [showStats, shownView, deep, previousView, tool, custom, length, periodName, profileKey, loadedQuotas]);
   return <section className="overview-dashboard deck" aria-label="Usage overview" data-overview data-overview-scene={scene ?? undefined} data-facts={facts.daysReady ? 'ready' : undefined} data-has-side={!capacity && showReport || undefined} data-has-strip={!!strip || undefined} aria-busy={pending}>
-    {slot && active && createPortal(<><Find world={world} sections={tabs} active={active} onSection={id => goTo(id as View)} onEntity={kind => kind === 'Account' ? onAccounts() : goTo(kind === 'Window' ? 'left' : kind === 'Session' ? 'sessions' : kind === 'Weekday' || kind === 'Token type' ? 'parts' : 'map', kind === 'Weekday' ? 'weekday' : kind === 'Token type' ? 'type' : kind === 'Project' ? 'project' : kind === 'Model' ? 'model' : undefined)} />{localView?.available && localView.tools.length > 0 && <ShareButton {...(art && option === 'fingerprint' && !tool && !deep && !custom && localDays !== 90
-      ? { fingerprint: localDays === 365 ? 'year' : localDays === 7 ? '7d' : '30d' } as const : {})} />}</>, slot)}
+    {slot && active && createPortal(<><Find world={world} sections={tabs} active={active} onSection={id => goTo(id as View)} onEntity={kind => kind === 'Account' ? onAccounts() : goTo(kind === 'Window' ? 'left' : kind === 'Session' ? 'sessions' : kind === 'Weekday' || kind === 'Token type' ? 'parts' : 'map', kind === 'Weekday' ? 'weekday' : kind === 'Token type' ? 'type' : kind === 'Project' ? 'project' : kind === 'Model' ? 'model' : undefined)} />{localView?.available && localView.tools.length > 0 && <><StoryButton view={localView} rangeName={rangeName} profiles={activeProfiles} quotas={loadedQuotas} onShare={() => setShareOpen(true)} /><ShareButton open={shareOpen} onOpenChange={setShareOpen} {...(art && option === 'fingerprint' && !tool && !deep && !custom && localDays !== 90
+      ? { fingerprint: localDays === 365 ? 'year' : localDays === 7 ? '7d' : '30d' } as const : {})} /></>}</>, slot)}
     <SceneBar scenes={tabs} scene={scene} active={active} onScene={id => goTo(id as View)} onReset={reset}>
       {synthetic && <p className="overview-fixture-label">Synthetic test data</p>}
       {capacity ? <div className="stage-options">
@@ -318,8 +326,9 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
         {scene === null && !waiting && <div className="stage-panel" key="welcome" data-stage-panel="welcome">{welcome}</div>}
         {scene !== null && !hasPicture && !records && <div className="stage-panel" key={`${scene}:${option}`} data-stage-panel={`${scene}:${option}`} data-options={!capacity && options.length > 1 || undefined}><UnitContext.Provider value={unit}>{panel()}</UnitContext.Provider></div>}
       </Stage>
+      {capacity && option === 'squares' && activeProfiles.length > 0 && <GhostBar profiles={activeProfiles} work={work} openDetail={openDetail} />}
     </div>
-    {(!capacity || !['planner', 'replay', 'review'].includes(option)) && <div className="deck-dock"><EntityDock world={world} active={active} /></div>}
+    {(!capacity || option !== 'plan') && <div className="deck-dock"><EntityDock world={world} active={active} /></div>}
     {!capacity && side}
     {strip}
     {(!capacity || !showReport) && stats}

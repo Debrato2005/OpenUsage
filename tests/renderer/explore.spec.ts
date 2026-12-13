@@ -141,10 +141,11 @@ test('the clock marks a tool that reports no hours, and the arrow keys read it',
 test('quota history loads only on request, and each step is a saved reading', async ({ page }) => {
   await open(page);
   const lines = page.locator('[data-quota-lines]');
-  await openScene(page, 'left', 'Over time');
   const asked = async () => (await calls(page)).filter(call => call.command === 'load_profile_quota_history').length;
   expect(await asked()).toBe(0);
-  await lines.getByRole('button', { name: 'Show history', exact: true }).click();
+  await openScene(page, 'left', 'Squares');
+  expect(await asked()).toBe(0);
+  await openScene(page, 'left', 'History');
   await expect(lines.locator('.quota-lines-path')).toHaveCount(2);
   expect(await asked()).toBe(6);
   // The missing readings break the line. Two move commands mean two separate pieces.
@@ -157,7 +158,7 @@ test('quota history loads only on request, and each step is a saved reading', as
 
 test('the reset track lists every window, soonest first', async ({ page }) => {
   await open(page);
-  await openScene(page, 'left', 'Over time');
+  await openScene(page, 'left', 'History');
   const rows = page.locator('[data-reset-row]');
   await expect(rows).toHaveCount(4);
   await expect(rows.first()).toContainText('Personal Five-hour');
@@ -197,7 +198,7 @@ for (const theme of ['light', 'dark'] as const) for (const width of [1280, 360])
       expect((await new AxeBuilder({ page }).include('[data-overview]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations, name).toEqual([]);
       expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1), name).toBe(true);
     };
-    for (const [scene, option, ready] of [['days', 'Models', '[data-model-rank]'], ['days', 'Bars', '[data-local-bars]'], ['week', 'Average', '[data-day-clock] svg'], ['year', 'Months', '[data-year-heatmap]'], ['parts', 'Waffle', '[data-token-square]'], ['parts', 'Sunburst', '[data-sunburst]'], ['left', 'Over time', '[data-reset-row]']] as const) {
+    for (const [scene, option, ready] of [['days', 'Models', '[data-model-rank]'], ['days', 'Bars', '[data-local-bars]'], ['week', 'Average', '[data-day-clock] svg'], ['year', 'Months', '[data-year-heatmap]'], ['parts', 'Waffle', '[data-token-square]'], ['parts', 'Sunburst', '[data-sunburst]'], ['left', 'History', '[data-reset-row]']] as const) {
       await openScene(page, scene, option);
       // A chart with many reads waits until it is in view.
       await page.locator('.stage-panel > *').last().evaluate(node => (node.lastElementChild ?? node).scrollIntoView({ block: 'end' }));
