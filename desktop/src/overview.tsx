@@ -36,6 +36,9 @@ import { type By, type MapColumn, type MapRow, type SceneId, type Scope } from '
 import { Side } from './stage/side';
 import { calendar, milestones } from './stage/calendar';
 import { radial, recordName, recordPicture } from './stage/art';
+import { comparisonFor } from './workbench/comparison';
+import { Workbench } from './workbench/panel';
+import { useCapacity } from './workbench/use-capacity';
 import { Stage } from './stage/stage';
 import { YearStrip } from './stage/strip';
 import './stage/stage.css';
@@ -54,7 +57,7 @@ const sceneNames: Record<View, string> = { total: 'Total', parts: 'Parts', days:
 const sceneOptions: Record<View, readonly (readonly [string, string])[]> = {
   total: [['squares', 'Squares']], parts: [['model', 'Model'], ['tool', 'Tool'], ['project', 'Project'], ['type', 'Type'], ['weekday', 'Weekday'], ['waffle', 'Waffle'], ['sunburst', 'Sunburst']], days: [['squares', 'Squares'], ['fingerprint', 'Fingerprint'], ['records', 'Records'], ['bars', 'Bars'], ['models', 'Models']],
   sessions: [['timeline', 'Timeline'], ['tokens', 'Tokens'], ['duration', 'Duration']], map: [['model', 'Model'], ['project', 'Project'], ['tool', 'Tool']], table: [['rows', 'Rows']], clock: [['squares', 'Squares']], week: [['squares', 'Squares'], ['average', 'Average']],
-  year: [['squares', 'Squares'], ['months', 'Months']], left: [['squares', 'Squares'], ['time', 'Over time'], ['compare', 'Compare']]
+  year: [['squares', 'Squares'], ['months', 'Months']], left: [['squares', 'Squares'], ['planner', 'Planner'], ['replay', 'Replay'], ['review', 'Review'], ['time', 'Over time'], ['compare', 'Compare']]
 };
 // A change of the accounts mounts the Overview again. The chosen view stays.
 const place: { choice: View | null; picked: Partial<Record<View, string>>; column: MapColumn; measure: 'tokens' | 'value' } = { choice: null, picked: {}, column: 'weekday', measure: 'tokens' };
@@ -188,10 +191,12 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   const lastDay = yearView?.endDate || localView?.endDate;
   const empty = useMemo<LocalUsageView | null>(() => showReport ? null : { scope: 'combined', scopes: [], available: false, dated: false, startDate: '', endDate: '', timeZone: 'UTC', scannerVersions: [], tools: [], models: [], buckets: [], differences: [], activeDays: null, longestStreakDays: null, busiestDay: null, sessions: [], projects: [], startUtc: null, endUtc: null, hours: [], hourTools: [] }, [showReport]);
   const stageView = showReport ? priced?.view ?? shownView : empty;
+  const work = useCapacity(active && scene === 'left', activeProfiles, loadedQuotas, revision, minute, option === 'review');
   const scope = useMemo<Omit<Scope, 'w' | 'h'> | null>(() => stageView && ({
     view: stageView, year: pricedYear?.view ?? yearView, facts: pricedYear?.facts ?? priced?.facts ?? (scene === 'year' ? yearFacts : facts), missing: (priced ?? pricedYear)?.missing ?? false, gaps: (priced ?? pricedYear)?.gaps ?? new Set<string>(), pin, tool, by: (scene === 'parts' && drawn.includes(option) ? option : 'model') as By, side: 'model', row: (scene === 'map' ? option : 'model') as MapRow, column, measure: option === 'duration' && scene === 'sessions' ? 'duration' : value ? 'value' : 'tokens',
+    comparison: (quota, limit, role, minutes) => comparisonFor(work.reports[quota.profileId], quota, limit, role, minutes),
     today: yearView?.endDate ?? null, ink, profiles: activeProfiles, quotas: loadedQuotas, gate, now: minute, when: time => acts.current.dates.format(time), toggle: key => acts.current.toggle(key), select, open: detail => acts.current.openDetail(detail),
-  }), [stageView, yearView, facts, yearFacts, priced, pricedYear, value, pin, tool, scene, option, column, ink, profileKey, loadedQuotas, gate, minute]);
+  }), [stageView, yearView, facts, yearFacts, priced, pricedYear, value, pin, tool, scene, option, column, ink, profileKey, loadedQuotas, gate, minute, work.reports]);
   const step = (by: number) => { const next = scenes[scenes.indexOf(scene ?? scenes[0]!) + by]; if (next) goTo(next); };
   const [stageNode, setStageNode] = useState<HTMLElement | null>(null);
   useWheel(stageNode, step);
@@ -239,6 +244,10 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
     {connect}
   </section>;
   const panel = (): ReactNode => {
+    if (scene === 'left' && ['planner', 'replay', 'review'].includes(option)) {
+      return <Workbench state={work} profiles={activeProfiles} quotas={loadedQuotas} option={option} now={Math.floor(minute * 1000)}
+        change={mode => pick('left', mode)} usage={yearView} inspect={date => { select(date, date); goTo('days', 'squares'); }} pin={pin} />;
+    }
     if (scene === 'left') return option === 'compare' ? <div className="stage-stack"><div className="left-donuts">{activeProfiles.map(profile => { const limit = loadedQuotas[profile.id]?.limits[0]; return <AccountDonut key={profile.id} label={profile.label} window={limit?.primary ?? limit?.secondary ?? null} />; })}</div><QuotaCompare profiles={activeProfiles} revision={revision} /></div> : <div className="explore-pair"><ResetTrack profiles={activeProfiles} quotas={loadedQuotas} tool={accountTool} /><QuotaLines profiles={activeProfiles} revision={revision} active={active} tool={accountTool} /></div>;
     if (!usedView) return null;
     switch (`${scene}:${option}`) {

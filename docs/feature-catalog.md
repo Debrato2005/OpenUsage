@@ -1,6 +1,6 @@
 # OpenUsage feature catalog
 
-This is the scope map for one coordinated desktop, CLI and website release. Use it to find a feature by name. [SRS 3.2](SRS.md) owns baseline behavior. [Workbench requirements](workbench-requirements.md) cover WB-01–29. [Implementation status](implementation-status.md) distinguishes working software from proposals. An entry here does not establish support.
+This is the scope map for one coordinated desktop, CLI and website release. Use it to find a feature by name. [SRS 3.2](SRS.md) owns baseline behavior. [Workbench requirements](workbench-requirements.md) cover WB-01–29. [Implementation status](implementation-status.md) distinguishes working software from proposals. The [idea ledger](idea-ledger.md) lists every idea from the chats as done, open or rejected. An entry here does not establish support.
 
 ## Product scope
 

@@ -1247,3 +1247,25 @@ test('local scanner versions preserve legacy values and accept bounded tagged pr
     await assert.rejects(invoke('load_local_usage', { days: 30, period: 'day' }), /desktop response is incompatible/, JSON.stringify(version));
   }
 });
+
+test('workbench refuses mismatched scope, unapproved fields and non-reconciling coverage', async () => {
+  const profileId = '22222222-2222-4222-8222-222222222222';
+  const args = { profileId, from: 1, to: 2, minutes: 60 };
+  const report = { profileId, bindingId: null, runId: null, windows: [], blocks: [], events: [],
+    visitedAt: null, ghost: true, renewal: false, truncated: false };
+  desktopResponse(report);
+  assert.deepEqual(await invoke('load_workbench', args), report);
+  for (const bad of [{ profileId: '33333333-3333-4333-8333-333333333333' }, { email: 'private@example.invalid' },
+    { blocks: [{ id: profileId, start: 2, end: 1 }] }, { windows: [{ current: null }] }]) {
+    desktopResponse({ ...report, ...bad });
+    await assert.rejects(invoke('load_workbench', args), /desktop response is incompatible/);
+  }
+  const compare = { first: profileId, second: '33333333-3333-4333-8333-333333333333', from: 0, to: 600000 };
+  const coverage = { both: 0, onlyA: 1, onlyB: 0, neither: 0, unknown: 1, checks: [[0,'a'],[300000,'unknown']] };
+  desktopResponse(coverage);
+  assert.deepEqual(await invoke('subscription_coverage', compare), coverage);
+  for (const bad of [{ unknown: 0 }, { onlyB: 1 }, { checks: [[0,'a'],[0,'unknown']] }]) {
+    desktopResponse({ ...coverage, ...bad });
+    await assert.rejects(invoke('subscription_coverage', compare), /desktop response is incompatible/);
+  }
+});

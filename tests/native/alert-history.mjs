@@ -1,4 +1,4 @@
-import { EXPECTED_SCHEMA_VERSION } from './schema.mjs';
+import { EXPECTED_SCHEMA_VERSION, EXPECTED_TABLE_COUNT } from './schema.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -81,7 +81,7 @@ async function oracle(mode, input, label, full = false) {
     const report = JSON.parse(execFileSync(verifier, [mode, source, join(workspace, 'database-key.file.v1'), ...(full ? ['--profile-state'] : [])], { input: JSON.stringify({ backupPassword }), encoding: 'utf8', timeout: 60000, maxBuffer: 16 * 1024 * 1024, env: fixture.environment }));
     for (const field of ['verified', 'readOnly', 'inputUnchanged', 'keyEnvelopeUnchanged', 'walRecordsUnchanged']) assert.equal(report[field], true, field);
     assert.equal(report.schemaVersion, EXPECTED_SCHEMA_VERSION); assert.equal(report.plaintextDiskStaging, false);
-    assert.equal(Object.keys(report.state.tables).length, full ? 34 : 31);
+    assert.equal(Object.keys(report.state.tables).length, full ? EXPECTED_TABLE_COUNT : EXPECTED_TABLE_COUNT - 3);
     const rows = report.state.tables.alert_events; assert.equal(rows.length, 1); assert.equal(Object.keys(rows[0]).length, 12);
     assert.equal(rows[0].id, event.eventId); assert.equal(rows[0].generation_run_id, event.generationRunId);
     assert.deepEqual(await liveHashes(), before); assert.equal(await hash(input), original);
@@ -103,6 +103,25 @@ try {
   await close(); event = seed('seed'); assert.equal(event.eventCount, 1); assert.equal(event.productionStorageApi, true);
   await open(); const expected = await history('initial reopen');
   for (const args of [{ extra: true }, { profileId: selected.id }, { limit: 1 }, []]) await refused(args, 'invalid_arguments');
+  // A reopened synthetic profile cannot become current from the wall clock.
+  const query = { profileId: selected.id, from: Date.now() - 360 * 86400000, to: Date.now(), minutes: 45 };
+  const beforeWorkbench = await liveHashes();
+  const report = await call('load_workbench', query);
+  assert.equal(report.profileId, selected.id);
+  assert.ok(report.windows.length);
+  for (const limit of report.windows) {
+    assert.equal(limit.current.run, report.runId);
+    assert.equal(limit.available, false);
+    assert.equal(limit.ghost, null);
+    assert.equal(limit.margin, null);
+  }
+  for (const input of [{ ...query, unexpected: true }, { ...query, minutes: 0 }, { ...query, to: query.from }]) {
+    assert.deepEqual(await driver.invoke('load_workbench', input), { ok: false, error: 'invalid_arguments' });
+  }
+  assert.deepEqual(await driver.invoke('change_workbench', { profileId: selected.id,
+    action: { kind: 'reserve', runId: report.runId, window: report.windows[0].window, reserve: 20, alerts: true } }),
+    { ok: false, error: 'invalid_arguments' });
+  assert.deepEqual(await liveHashes(), beforeWorkbench);
   const originalAlertRows = await oracle('database', fixture.database, 'all columns after controlled reset and follow-up', true);
   await driver.navigate('settings', 'notifications'); await driver.click('[data-alert-history] > button');
   await waitFor(() => driver.execute('return document.querySelectorAll("[data-alert-history-event]").length===1;'), 'visible saved reset history');

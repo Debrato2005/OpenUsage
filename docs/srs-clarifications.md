@@ -44,7 +44,19 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-036 | All scanner tools on before AT-65 | Owner decision. OU-LOG-009 needs the owner's amendment |
 | SC-037 | Dollars on Overview, uploads for every tool, and the Rank field | Owner decisions. SRS unchanged. Implementation open |
 | SC-038 | Workbench and website scope | Proposed. SC-039 supersedes the proposed release split |
-| SC-039 | Playful workbench and community scope | One release requested. Baseline amendments and implementation pending |
+| SC-039 | Playful workbench and community scope | One release requested. Local implementation started. Baseline amendments pending |
+
+## SC-040: predicted usage, a print for each feature, and a simpler Overview
+
+December 12, 2026. The owner asked for predicted usage ("My predicted usage and everything. Those are such a good feature"), a shareable 1080 × 1920 print for each feature, and an Overview that is less cluttered but not sparse. The [ontology draft](design/interactive-dashboard.md#three-nouns-one-time-axis-five-gestures) and the [idea ledger](idea-ledger.md) hold the proposal.
+
+| Requirement in conflict | Proposal for the owner |
+|---|---|
+| Section 1.3 excludes projections. WB-19 needs validation. | Show a P20 to P80 range for the time to exhaustion, only in the future zone of the time strip. Hide it under the conditions in the ontology draft. Never put it in notifications, account choice or provider readings. |
+| OU-SHARE-001–010 list the approved share fields | Add one print for each feature, built from the current picture with the period, the handle and one number. Hide project names by default. A Review print can show one ratio of estimated value to plan price, with no advice. |
+| The workbench design baseline keeps eight facts | Keep four facts that follow Pin and Scrub. Keep the streak and the least-left value live in the side column. |
+
+Until the owner amends these requirements, SRS 3.2 stays normative and the forecast stays a prototype.
 
 ## SC-039: playful workbench and community scope
 
@@ -59,6 +71,15 @@ December 12, 2026. The owner requested [all ten features](workbench-requirements
 | OU-SHARE-001–010 | Extend personal records and offline art within the approved fields. Subscription Review makes no payment or savings claim. |
 
 Until the owner amends the affected requirements, [SRS 3.2](SRS.md) remains normative. Record unresolved conflicts as launch blockers in the [same build](implementation-slices.md#workbench-priorities-for-review).
+
+### December 12 implementation decisions for owner review
+
+The owner authorized local implementation and verification in one coordinated build. The following scope changes are proposed only. They confer no permission to upload, operate a service, access a real account or change the SRS.
+
+- **WB-19.** Amend Section 1.3 only for an explicitly enabled, on-device experiment showing a separate time range to zero for one confirmed quota window. Never modify a reading, alert, account order or provider action. No production display until the [frozen validation gate](implementation-slices.md#forecast-evaluation-protocol) passes. Reject the experiment if the result does not beat recent pace.
+- **WB-28.** Permit a separate invite-only group service under Sections 14 and 22. A member accepts a one-use invitation, sees the roster, chooses a group alias and previews exactly one UTC week of self-reported daily token counts before sharing. No other fields, automatic membership, public indexing or cross-group identity. Invitations expire in 24 hours, one redemption per invited identity, 20 invitations per organizer per day, 32 members per group. Check membership and blocks on every read and write. A departure or removal revokes all access immediately and erases that member's rows and recomputes standings. Keep weekly history for 28 days. Provide leave, block and report actions, organizer removal and an appeal path. Keep reports separately for at most 30 days. No group result enters public Rank.
+- **WB-29.** Permit a separate, off-by-default service solely to compare unusual depletion with consenting peers. No raw samples, exact observation times, hardware identifiers or reuse of private keys, snapshots or public uploads. Compute 30-minute changes locally. A candidate requires 30 comparable intervals across at least ten prior confirmed generations. Flag strictly above the empirical 95th percentile. Group only by approved provider, plan version, duration, role and measurement version. Give one account one replaceable bit per nonoverlapping UTC hour using an independently authenticated single-use contribution token. Enforce issuance quotas and revocation at the issuer. Keep a separate withdrawal capability and delete reports on request or within 24 hours. Release one fixed aggregate per closed hour with at least 100 distinct participants, at least ten in each outcome, a rounded percentage, sample size and 95% Wilson interval. No arbitrary queries or small-cell differencing. Suppress suspect cohorts and withdraw the aggregate on erasure. This design requires independent privacy, bias, collusion, abuse and statistical review before collection.
+- **WB-15/20–27.** Allow a separately consented v2 encrypted summary extension for read-only parity. Permit per-window position, median, match and omission counts, coarse replay frames, milestone dates, missing-day and coverage counts only. Keep reserves, work bookmarks, watch state, account and project labels, session data and evidence identifiers local. Preserve the v1 size limit and independent revision and key-epoch checks. Require exact field preview, version negotiation and per-source withdrawal before enabling v2. Legacy readers must expose unsupported data as unavailable.
 
 ## SC-038: workbench and website scope
 

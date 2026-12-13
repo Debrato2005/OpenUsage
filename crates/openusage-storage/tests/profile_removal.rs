@@ -138,6 +138,11 @@ fn archive_preserves_records_and_survives_reopen() {
 }
 
 const OWNED: &[&str] = &[
+    "reserves",
+    "work_blocks",
+    "workbench_events",
+    "workbench_preferences",
+    "recovery_watches",
     "profiles",
     "profile_identity_events",
     "profile_bindings",
@@ -247,11 +252,12 @@ fn expected_deleted(before: &BTreeMap<String, Value>, profile: &str) -> BTreeMap
 #[test]
 fn fixture_has_every_current_table_and_retains_zero_and_missing_values() {
     let mut fixture = populated();
+    planning_history(&mut fixture.storage);
     let tables = records(&mut fixture.storage);
-    assert_eq!(tables.len(), 44);
+    assert_eq!(tables.len(), 49);
     assert_eq!(
         tables["reading_evidence"]["rows"].as_array().unwrap().len(),
-        14
+        18
     );
     assert_eq!(
         tables["reading_evidence_legacy"]["rows"]
@@ -302,6 +308,7 @@ fn fixture_has_every_current_table_and_retains_zero_and_missing_values() {
 #[test]
 fn delete_removes_exact_profile_history_and_preserves_other_owners_after_reopen() {
     let mut fixture = populated();
+    planning_history(&mut fixture.storage);
     let before = records(&mut fixture.storage);
     let revision = fixture.storage.restore_state().unwrap().revision;
     assert_eq!(
@@ -355,7 +362,7 @@ fn delete_removes_exact_profile_history_and_preserves_other_owners_after_reopen(
     drop(fixture.storage);
     let mut reopened = Storage::open(&path, &KEY).unwrap();
     assert_eq!(records(&mut reopened), after);
-    assert!(reopened.claim_notification(&time(28)).unwrap().is_some());
+    assert!(reopened.claim_notification(&time(40)).unwrap().is_some());
 }
 
 #[test]

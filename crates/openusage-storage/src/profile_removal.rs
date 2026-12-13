@@ -105,6 +105,8 @@ impl Storage {
                 if !profile.archived {
                     tx.execute("UPDATE profiles SET archived=1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1", [&request.profile_id])
                         .map_err(|_| ProfileRemovalError::WriteFailed)?;
+                    crate::workbench::remove(&tx, Some(&request.profile_id), true)
+                        .map_err(|_| ProfileRemovalError::WriteFailed)?;
                     profile.archived = true;
                 }
                 ProfileRemovalOutcome::Archived(profile)
@@ -123,6 +125,7 @@ impl Storage {
 }
 
 fn delete_records(connection: &Connection, profile_id: &str) -> rusqlite::Result<()> {
+    crate::workbench::remove(connection, Some(profile_id), false)?;
     // SQLCipher connections use MEMORY for temporary storage. The transaction owns this set.
     // Keep event IDs until constrained children are gone, without a history-sized Rust vector.
     connection.execute_batch(

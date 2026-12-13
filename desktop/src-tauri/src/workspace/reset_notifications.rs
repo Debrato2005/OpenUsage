@@ -233,8 +233,13 @@ impl Workspace {
         let Some(now) = crate::restore::timestamp(std::time::SystemTime::now()) else {
             return;
         };
-        let Ok(Some(event)) = storage.claim_notification(&now) else {
-            return;
+        let event = match storage.claim_notification(&now) {
+            Ok(Some(event)) => event,
+            Ok(None) => {
+                self.dispatch_workbench(&now, sink);
+                return;
+            }
+            Err(_) => return,
         };
         let (event_id, attempt_id, notification) = match event {
             openusage_storage::PendingNotification::Quota(event) => {

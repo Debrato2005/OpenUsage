@@ -90,6 +90,19 @@ pub(crate) struct ScheduledCollection {
 }
 
 impl Workspace {
+    pub(super) fn live_quota(&self, id: &str) -> bool {
+        self.monitoring.entries.get(id).is_some_and(|entry| {
+            entry.state == MonitoringState::Running
+                && entry.issue.is_none()
+                && entry
+                    .eligibility
+                    .as_ref()
+                    .is_some_and(|binding| self.provider.binding_is_current(binding))
+        }) && self.quota_sessions.get(id).is_some_and(|(_, instant)| {
+            instant.is_some_and(|t| t.elapsed() < Duration::from_secs(600))
+        })
+    }
+
     pub(crate) fn monitoring_state(&self) -> MonitoringState {
         if self.monitoring.entries.values().any(|e| {
             e.state == MonitoringState::Running

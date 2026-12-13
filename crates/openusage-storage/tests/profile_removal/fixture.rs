@@ -422,3 +422,69 @@ pub fn assert_sentinels(fixture: &Fixture) {
         );
     }
 }
+
+pub fn planning_history(storage: &mut Storage) {
+    use openusage_storage::workbench::{Action, Window};
+    for n in 1..=2 {
+        let profile = id(n);
+        let previous = storage.current_quota(&profile).unwrap().unwrap();
+        let window = Window {
+            limit_id: "codex".into(),
+            role: "primary".into(),
+            minutes: 300,
+        };
+        for second in [30, 35] {
+            let now = time(second);
+            let mut limits = previous.limits.clone();
+            let current = limits[0].primary.as_mut().unwrap();
+            current.used_percent = if second == 30 { 40 } else { 75 };
+            current.resets_at_unix =
+                Some(NOW.parse::<jiff::Timestamp>().unwrap().as_second() + 7200);
+            let run = id(n * 1000 + second);
+            let reading = evidence_fixture::quota(QuotaReading {
+                binding: previous.binding.clone(),
+                run_id: run.clone(),
+                identity_evidence: evidence(),
+                provider_version: previous.provider_version.clone(),
+                source_kind: previous.source_kind,
+                started_at_utc: now.clone(),
+                observed_at_utc: now.clone(),
+                completed_at_utc: now.clone(),
+                limits,
+                available_reset_credits: Some("0".into()),
+                reset_credit_details: None,
+                evidence: None,
+            });
+            storage.accept_live_quota(reading, None, &now).unwrap();
+            let action = if second == 30 {
+                Action::Reserve {
+                    run_id: run,
+                    window: window.clone(),
+                    reserve: Some(30),
+                    alerts: true,
+                }
+            } else {
+                Action::Watch {
+                    run_id: run,
+                    windows: vec![window.clone()],
+                }
+            };
+            storage
+                .change_workbench(&profile, action, &now, true)
+                .unwrap();
+        }
+        storage
+            .change_workbench(
+                &profile,
+                Action::Start {
+                    binding_id: previous.binding.binding_id,
+                },
+                &time(36),
+                true,
+            )
+            .unwrap();
+        storage
+            .change_workbench(&profile, Action::Visit, &time(36), true)
+            .unwrap();
+    }
+}
