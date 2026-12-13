@@ -12,7 +12,7 @@ async function open(page: Page, { theme = 'dark', failRanges = false, width = 15
   if (reduced) await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(mockIpc, { theme, failRanges });
   await page.goto('/');
-  await expect(page.locator('[data-stage="total"]')).toBeVisible();
+  await openScene(page, 'total');
 }
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { exploreCalls: Call[] }).exploreCalls);
 const read = (page: Page, args: Record<string, unknown>) => page.evaluate(args => (window as unknown as { __TAURI__: { core: { invoke: (command: string, args: unknown) => Promise<unknown> } } }).__TAURI__.core.invoke('load_local_usage', args), args) as Promise<Usage>;
@@ -42,7 +42,7 @@ test('all ten views fit without scrolling and the underline follows the keyboard
     }), { message: `Clipped views at ${width}px` }).toEqual([]);
     for (const key of ['0', '1']) {
       await page.keyboard.press(key);
-      const active = key === '0' ? tabs.last() : tabs.first();
+      const active = views.locator(`[data-scene="${key === '0' ? 'left' : 'total'}"]`);
       await expect(active).toHaveAttribute('aria-pressed', 'true');
       await expect(active).toBeFocused();
       await expect(active).toHaveCSS('outline-style', 'solid');
@@ -70,7 +70,7 @@ test('each squares view names its exact values beside the canvas', async ({ page
   await openScene(page, 'year');
   await expect(page.locator('[data-stage="year"]')).toHaveAttribute('data-stage-squares', '365');
   await openScene(page, 'left');
-  await expect(page.locator('[data-stage="left"]')).toHaveAttribute('data-stage-squares', '400');
+  await expect(page.locator('[data-stage="left"]')).toHaveAttribute('data-stage-squares', '100');
   await expect(page.locator('.side, .deck-stats, [data-overview-measure]')).toHaveCount(0);
   expect(await cells(page)).toEqual(['62%', '41%', '8%', '77%']);
 });
@@ -186,7 +186,8 @@ test('a click on a day of the year selects it, and Escape goes back', async ({ p
 test('a number on the stage opens its detail panel', async ({ page }) => {
   await open(page);
   await openScene(page, 'left');
-  await page.locator('[data-stage-label^="v:window:"]').first().click();
+  await page.locator('[data-limit-select]').filter({ hasText: 'Work Five-hour' }).click();
+  await page.locator('[data-stage-label^="v:window:"]').click();
   await expect(page.locator('[data-detail-panel][open]')).toContainText('62%, derived from 38% used');
   await page.keyboard.press('Escape');
   await openScene(page, 'days');

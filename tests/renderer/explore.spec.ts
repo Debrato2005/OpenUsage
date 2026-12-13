@@ -11,7 +11,7 @@ async function open(page: Page, { theme = 'dark', failRanges = false, width = 12
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(mockIpc, { theme, failRanges });
   await page.goto('/');
-  await expect(page.locator('[data-scene="total"]')).toBeVisible();
+  await openScene(page, 'total');
 }
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { exploreCalls: Call[] }).exploreCalls);
 const read = (page: Page, args: Record<string, unknown>) => page.evaluate(args => (window as unknown as { __TAURI__: { core: { invoke: (command: string, args: unknown) => Promise<unknown> } } }).__TAURI__.core.invoke('load_local_usage', args), args) as Promise<Usage>;

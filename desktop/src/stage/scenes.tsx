@@ -24,10 +24,10 @@ const formats = new Map<string, Intl.DateTimeFormat>();
 /** One formatter for each zone and shape. A new one for each mark is slow. */
 export function inZone(zone: string, options: Intl.DateTimeFormatOptions) { const key = `${zone}${JSON.stringify(options)}`; let f = formats.get(key); if (!f) { f = new Intl.DateTimeFormat('en-US', { timeZone: zone, ...options }); formats.set(key, f); } return f; }
 export type Label = { id: string; x: number; y: number; anchor?: number; look?: 'axis' | 'stack' | 'center' | 'cover'; width?: number; height?: number; node?: ReactNode; focus?: string; pin?: string; name?: string; exact?: string; low?: boolean; run?: () => void };
-export type Layout = Picture & { overlay?: ReactNode; mask?: string; minHeight?: number; labels: Label[]; hits: Hit[]; caption: ReactNode; square: boolean; summary: string; head: [string, string]; rows: [string, string][] };
+export type Layout = Picture & { overlay?: ReactNode; minHeight?: number; labels: Label[]; hits: Hit[]; caption: ReactNode; square: boolean; summary: string; head: [string, string]; rows: [string, string][] };
 type Detail = { label: string; title: ReactNode; content: ReactNode };
 export type Scope = {
-  firstAccount?: string | null;
+  openTask?: (task: 'planner' | 'compare') => void;
   capacity?: Pick<Capacity, 'reports' | 'pending' | 'change' | 'error'>;
   w: number; h: number; view: LocalUsageView; year: LocalUsageView | null; facts: Facts; pin: string | null; tool: LocalLogTool | null; by: By; side: Exclude<By, 'tool'>; row?: MapRow; column?: MapColumn; measure: Measure; /** True when a part in view has tokens and no estimate. */ missing?: boolean; /** The days with tokens and no estimate. */ gaps?: Set<string>; today: string | null;
   ink: (model: string) => string; profiles: ProfileRecord[]; quotas: Record<string, SavedProfileQuota | null | undefined>; gate: LocalLogTool | null; now: number; when: (time: Date) => string;

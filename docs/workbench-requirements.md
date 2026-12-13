@@ -74,7 +74,7 @@ These are proposed product requirements. The current desktop already has moving 
 
 ### Use it every day
 
-- **WB-20 · Live Workbench.** On opening Overview, show saved values immediately. On each accepted revision, move only the marks that changed. The side column keeps separate short and weekly readings in sight while the main stage explores usage. Selecting a low reading opens its window in Left. A sleeping collector leaves the last observation and its state visible.
+- **WB-20 · Live Workbench.** On opening Overview, put the tightest readable saved limit and expected reset in view. Give its current and usual values one visualization, while keeping the other short and weekly readings separately selectable. Usage views retain the quota links where applicable. On each accepted revision, move only the marks that changed. A sleeping collector leaves the last observation and its state visible.
 - **WB-21 · Ghost Mode.** Give each eligible limit a quiet reference showing the usual remaining percentage at the same point in earlier windows. Make the actual value readable first. Select the reference to reveal the comparison set. Keep this automatic and dismissible. A user without enough history still gets the complete current view.
 - **WB-22 · Personal Replay.** Extend WB-11 with a local replay of the selected day or week. Step through observed changes, milestones, gaps and confirmed resets. Pause on a moment, open its source and return to the same frame. A replay never sends a notification or changes the live state.
 - **WB-23 · Capacity Planner.** Extend WB-08 by dragging a work interval over the reset timeline. Show the scheduled boundaries inside that interval and the current margins for each limit. An optional comparison opens corresponding past intervals. Keep unknowns visible. WB-18/19 require validation in the same release.
@@ -99,6 +99,14 @@ These are proposed product requirements. The current desktop already has moving 
 Opt-in describes a user's choice. All community features must be ready at launch.
 
 The reward is discovering a pattern. A person can see a milestone, open the day behind it and turn the week into a picture. Each step is optional. Preserve the existing public ranking metrics. Keep quota, price and rank separate from personal milestones. Avoid daily chores, points for spending, punitive streak resets, forced sharing and interruption during work. All functional views remain available with motion disabled.
+
+## First-run guidance and a coherent personal story
+
+Owner follow-up, December 13, 2026. This is a cross-cutting usability requirement, not a replacement or renumbering of WB-20–29.
+
+- **Guide.** On first use, show a compact, optional welcome card or prompt. Explain where to check a limit and its reset, where to plan or revisit a work block, and where to explore usage history. For a logs-only workspace, start with usage and explain that connecting an account is optional. The user can skip immediately, finish, or reopen the guide on demand. Do not block the normal view, steal keyboard focus, or start account linking, sharing or publication. Support keyboard and reduced motion; remember dismissal on this device.
+- **Connect the ten features by task, not by menu count.** Overview and Ghost answer what is left and whether it is unusual. Planner and Coverage help prepare the next block. Replay and Review explain a past block without altering it. Records and Fingerprint let a person explore and optionally share an aggregate; private community features have independent entry and consent. Keep exact contexts such as period, source and selected account when navigating between compatible views. A user can operate any primary task without taking the guide.
+- **Wrapped-style recap and share cards.** Explore a short story from existing local Records, activity and Fingerprint, using one selected scope with clearly stated coverage. Reuse the in-app Share composer and show exactly what leaves the device before saving or sharing. Default to no identifiers, account quota, project/session details, prompts, payments or rank. A recap cannot require Rank, a linked device or community consent. Label the actual period (a rolling 365 days is not a calendar year). Use the same saved scope, source zone and data revision from story through preview and export; ask for a refreshed preview if they change. Do not include uncontrolled raw model names in a share card. Validate existing inputs and export support before treating this as implemented.
 
 ## Success criteria
 

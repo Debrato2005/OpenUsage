@@ -15,9 +15,26 @@ export const atRest = (page: Page) => page.evaluate(() => Promise.all(document.g
 export async function openScene(page: Page, scene: string, option?: string) {
   await closeDetail(page);
   const tab = page.locator(`[data-scene="${scene}"]`);
+  // Limits keeps the usage pictures under one Usage entry.
+  if (scene !== 'left' && scene !== 'total') {
+    const usage = page.locator('[data-scene="total"]');
+    await expect(tab.or(usage).first()).toBeVisible();
+    if (!await tab.isVisible()) await usage.click();
+  }
   await tab.click();
   await expect(tab).toHaveAttribute('aria-pressed', 'true');
-  if (option) { const choice = page.locator('.stage-options').getByRole('button', { name: option, exact: true }); await choice.click(); await expect(choice).toHaveAttribute('aria-pressed', 'true'); }
+  if (scene === 'total') await expect(page.locator('[data-stage="total"]')).toBeVisible();
+  if (scene === 'left' && option) {
+    const mode = ({ Squares: 'squares', 'Over time': 'time', Compare: 'compare', Planner: 'planner', Replay: 'replay', Review: 'review' } as Record<string, string>)[option];
+    if (!mode) throw new Error('Unknown limit task: ' + option);
+    if (mode !== 'squares') {
+      await page.locator('[data-limits-more] summary').click();
+      const task = page.locator(`[data-limit-view="${mode}"]`);
+      await task.click();
+      await expect(task).toHaveAttribute('aria-pressed', 'true');
+    }
+    await expect(page.locator('[data-overview]')).toHaveAttribute('data-limits-task', mode);
+  } else if (option) { const choice = page.locator('.stage-options').getByRole('button', { name: option, exact: true }); await choice.click(); await expect(choice).toHaveAttribute('aria-pressed', 'true'); }
   await atRest(page);
 }
 // Opens one view of the Accounts page.

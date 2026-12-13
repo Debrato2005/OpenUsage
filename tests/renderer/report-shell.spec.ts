@@ -36,17 +36,17 @@ async function open(page: Page, theme: 'light' | 'dark' = 'light') {
     } } };
   }, { id, month: localUsage(30), theme });
   await page.goto('/');
-  await expect(page.locator('[data-scene="total"]')).toBeVisible();
+  await openScene(page, 'total');
 }
 const tabs = (page: Page) => page.getByRole('group', { name: 'Views', exact: true });
 const current = (page: Page) => tabs(page).locator('[aria-pressed="true"]');
 
 test('the tabs list every view, and the arrow keys, J, K and the digits change it', async ({ page }) => {
   await open(page);
-  await expect(tabs(page).getByRole('button')).toHaveText(scenes);
+  await expect(tabs(page).getByRole('button')).toHaveText([...scenes.slice(0, -1), 'Limits']);
   await expect(current(page)).toHaveText('Total');
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  for (const [key, name] of [['ArrowRight', 'Parts'], ['j', 'Days'], ['ArrowLeft', 'Parts'], ['k', 'Total'], ['ArrowLeft', 'Total'], ['4', 'Sessions'], ['8', 'Year'], ['9', 'Table'], ['ArrowRight', 'Left'], ['ArrowRight', 'Left'], ['1', 'Total']] as const) {
+  for (const [key, name] of [['ArrowRight', 'Parts'], ['j', 'Days'], ['ArrowLeft', 'Parts'], ['k', 'Total'], ['ArrowLeft', 'Total'], ['4', 'Sessions'], ['8', 'Year'], ['9', 'Table'], ['ArrowRight', 'Limits'], ['ArrowRight', 'Limits'], ['1', 'Total']] as const) {
     await page.keyboard.press(key);
     await expect(current(page), key).toHaveText(name);
   }

@@ -38,9 +38,11 @@ export function Stage({ id, scope, hidden, drag, option, options, onOption, chil
       if (over) tip.show(typeof over.tip === 'function' ? over.tip() : over.tip, { x: rect.left + x, y: rect.top + y }); else tip.hide();
     }, pool);
     field.current = engine; if (handle) handle.current = engine;
-    const measure = () => { const w = node.clientWidth, h = node.clientHeight; if (w > 0 && h > 0) { engine.size(w, h); setBox(now => now[0] === w && now[1] === h ? now : [w, h]); } };
+    // Limits puts the same field beside its verdict. Measure the drawable
+    // area, not the combined height of the chart, text and account rows.
+    const measure = () => { const w = c.clientWidth, h = c.clientHeight; if (w > 0 && h > 0) { engine.size(w, h); setBox(now => now[0] === w && now[1] === h ? now : [w, h]); } };
     measure();
-    const observer = new ResizeObserver(measure); observer.observe(node);
+    const observer = new ResizeObserver(measure); observer.observe(c);
     const recolour = () => engine.recolour(), theme = new MutationObserver(recolour), scheme = matchMedia('(prefers-color-scheme: dark)');
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }); scheme.addEventListener('change', recolour);
     return () => { observer.disconnect(); theme.disconnect(); scheme.removeEventListener('change', recolour); engine.destroy(); field.current = null; if (handle) handle.current = null; };
@@ -71,7 +73,7 @@ export function Stage({ id, scope, hidden, drag, option, options, onOption, chil
   };
   return <div className="stage" ref={host} data-stage={id ?? (make ? option : 'none')} data-stage-option={option} data-stage-squares={layout && !hidden ? layout.targets.filter(Boolean).length : 0} data-flat={hidden || undefined} style={{ minHeight: layout?.minHeight, '--tall': `${tall ?? 420}px` } as CSSProperties} onMouseMove={point} onMouseLeave={() => { field.current?.pointer(null); tip.hide(); }} onClick={press}>
     <span ref={probe} hidden aria-hidden="true" />
-    <canvas ref={canvas} style={{ clipPath: layout?.mask }} role="img" aria-label={layout && !hidden ? layout.summary || 'Not available' : undefined} aria-hidden={layout && !hidden ? undefined : true} />
+    <canvas ref={canvas} role="img" aria-label={layout && !hidden ? layout.summary || 'Not available' : undefined} aria-hidden={layout && !hidden ? undefined : true} />
     {layout && !hidden && <>
       <div className="stage-labels" key={id}>{layout.labels.map(label)}</div>
       {layout.overlay}

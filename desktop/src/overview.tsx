@@ -35,7 +35,8 @@ import { type By, type MapColumn, type MapRow, type SceneId, type Scope } from '
 import { Side } from './stage/side';
 import { calendar, milestones } from './stage/calendar';
 import { radial, recordName, recordPicture } from './stage/art';
-import { leading, savedLimits } from './workbench/limits';
+import { leading, savedLimits, unavailable } from './workbench/limits';
+import { LimitMenu } from './stage/left';
 import { Workbench } from './workbench/panel';
 import { useCapacity } from './workbench/use-capacity';
 import { Stage } from './stage/stage';
@@ -52,7 +53,7 @@ function YearAndMonths({ active, tool, priced }: { active: boolean; tool: LocalL
 }
 // Each view is one picture of the squares. Its other pictures are the charts that show the same data in full.
 type View = Exclude<SceneId, 'timeline' | 'accounts'>;
-const sceneNames: Record<View, string> = { total: 'Total', parts: 'Parts', days: 'Days', sessions: 'Sessions', map: 'Map', clock: 'Clock', week: 'Week', year: 'Year', table: 'Table', left: 'Left' };
+const sceneNames: Record<View, string> = { total: 'Total', parts: 'Parts', days: 'Days', sessions: 'Sessions', map: 'Map', clock: 'Clock', week: 'Week', year: 'Year', table: 'Table', left: 'Limits' };
 const sceneOptions: Record<View, readonly (readonly [string, string])[]> = {
   total: [['squares', 'Squares']], parts: [['model', 'Model'], ['tool', 'Tool'], ['project', 'Project'], ['type', 'Type'], ['weekday', 'Weekday'], ['waffle', 'Waffle'], ['sunburst', 'Sunburst']], days: [['squares', 'Squares'], ['fingerprint', 'Fingerprint'], ['records', 'Records'], ['bars', 'Bars'], ['models', 'Models']],
   sessions: [['timeline', 'Timeline'], ['tokens', 'Tokens'], ['duration', 'Duration']], map: [['model', 'Model'], ['project', 'Project'], ['tool', 'Tool']], table: [['rows', 'Rows']], clock: [['squares', 'Squares']], week: [['squares', 'Squares'], ['average', 'Average']],
@@ -110,7 +111,6 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   const accountAction = () => suggestion ? onAccounts() : act({ kind: 'add' });
   const connectionLabel = suggestion ? `Connect ${providerConnectionNames[suggestion.connection]}` : null;
   const loadedQuotas = useMemo(() => Object.fromEntries(activeProfiles.map(profile => [profile.id, readings[profile.id]?.quota])), [ids, readings]);
-  const synthetic = Object.values(readings).some(reading => reading.activity?.sourceKind === 'test_fixture' || reading.quota?.sourceKind === 'test_fixture');
   const pending = activeProfiles.some(profile => readings[profile.id]?.loading ?? active);
   const openDetail = useOpenDetail();
   const periodName = periodDays === 365 ? 'year' : `${periodDays} days`;
@@ -139,7 +139,17 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   useEffect(() => { place.choice = choice; place.picked = picked; place.column = wish; place.measure = measure; }, [choice, picked, wish, measure]);
   const scenes = [...(showReport ? usageScenes : showUsed ? ['days' as const, 'sessions' as const, 'table' as const] : localFailed || (localView && activeProfiles.length > 0) ? ['table' as const] : []), ...(activeProfiles.length > 0 ? ['left' as const] : [])];
   const waiting = localView === null && !localFailed;
-  const scene: View | null = choice && scenes.includes(choice) ? choice : waiting ? null : showUsed ? scenes[0]! : activeProfiles.length > 0 ? 'left' : null;
+  // Choose once, from actual accepted readings. A late response may reveal
+  // a limit but must never redirect someone already interacting with Usage.
+  const [landing, setLanding] = useState<View | null>(null);
+  const preferred = choice && scenes.includes(choice) ? choice : landing && scenes.includes(landing) ? landing : null;
+  const capacityReady = !preferred && savedLimits(activeProfiles, loadedQuotas, accountTool)
+    .some(row => row.quota.accepted && !unavailable(row, Date.now() / 1000));
+  const scene: View | null = preferred ?? (capacityReady ? 'left' : waiting ? null : showUsed ? scenes[0]! : activeProfiles.length > 0 ? 'left' : null);
+  const keepLanding = () => { if (scene && !choice && !landing) setLanding(scene); };
+  useEffect(() => {
+    if (!pending && !waiting && scene && !choice && !landing && active) setLanding(scene);
+  }, [pending, waiting, scene, choice, landing, active]);
   const listed = scene === null ? [] : !showReport && scene === 'days' ? sceneOptions.days.filter(([id]) => id === 'bars') : sceneOptions[scene];
   const option = scene === null ? '' : listed.find(([id]) => id === picked[scene])?.[0] ?? listed[0]?.[0] ?? '';
   // The estimated value redraws every picture that has prices. The size of a session follows the switch.
@@ -195,7 +205,7 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   const selected = leading(limits, pin, minute);
   const pinnedAccount = activeProfiles.find(p => accountKey(gate, p.id) === pin)?.id ?? (pin && selected?.key === pin ? selected.profile.id : null);
   // Don't move the currently edited plan or paused replay to another account when
-  // an unrelated limit becomes lower. Narrow layouts also keep their opening order.
+  // an unrelated limit becomes lower.
   const [entry, setEntry] = useState<{ mode: string; id: string } | null>(null);
   const first = scene !== 'left' ? null : entry?.mode === option && activeProfiles.some(p => p.id === entry.id)
     ? entry.id : pinnedAccount ?? selected?.profile.id ?? null;
@@ -205,14 +215,24 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   }, [first, option, entry]);
   const chosen = pinnedAccount ?? first ?? undefined;
   const chooseAccount = (id: string) => { setFocus(null); setPin(accountKey(gate, id)); work.select(null); };
+  const [stageNode, setStageNode] = useState<HTMLElement | null>(null);
+  const openTask = (task: string) => {
+    pick('left', task);
+    requestAnimationFrame(() => {
+      if (!stageNode) return;
+      stageNode.scrollTo(0, 0);
+      const first = stageNode.querySelector<HTMLElement>('.stage-panel select, .stage-panel button:not(:disabled)');
+      (first ?? stageNode).focus({ preventScroll: true });
+      if (stageNode.getBoundingClientRect().top < 0) stageNode.scrollIntoView({ block: 'start' });
+    });
+  };
   const scope = useMemo<Omit<Scope, 'w' | 'h'> | null>(() => stageView && ({
     view: stageView, year: pricedYear?.view ?? yearView, facts: pricedYear?.facts ?? priced?.facts ?? (scene === 'year' ? yearFacts : facts), missing: (priced ?? pricedYear)?.missing ?? false, gaps: (priced ?? pricedYear)?.gaps ?? new Set<string>(), pin, tool, by: (scene === 'parts' && drawn.includes(option) ? option : 'model') as By, side: 'model', row: (scene === 'map' ? option : 'model') as MapRow, column, measure: option === 'duration' && scene === 'sessions' ? 'duration' : value ? 'value' : 'tokens',
-    firstAccount: first, capacity: { reports: work.reports, pending: work.pending, change: work.change, error: work.error },
+    openTask, capacity: { reports: work.reports, pending: work.pending, change: work.change, error: work.error },
     today: yearView?.endDate ?? null, ink, profiles: activeProfiles, quotas: loadedQuotas, gate, now: minute, when: time => acts.current.dates.format(time), toggle: key => acts.current.toggle(key), select, open: detail => acts.current.openDetail(detail),
-  }), [stageView, yearView, facts, yearFacts, priced, pricedYear, value, pin, tool, scene, option, column, ink, profileKey, loadedQuotas, gate, minute, first, work.reports, work.pending, work.change, work.error]);
+  }), [stageView, yearView, facts, yearFacts, priced, pricedYear, value, pin, tool, scene, option, column, ink, profileKey, loadedQuotas, gate, minute, stageNode, work.reports, work.pending, work.change, work.error]);
   const step = (by: number) => { const next = scenes[scenes.indexOf(scene ?? scenes[0]!) + by]; if (next) goTo(next); };
-  const [stageNode, setStageNode] = useState<HTMLElement | null>(null);
-  useWheel(stageNode, step);
+  useWheel(scene === 'left' ? null : stageNode, step);
   const art = scene === 'days' && (option === 'fingerprint' || option === 'records');
   const days = useMemo(() => {
     if (!art || !stageView) return [];
@@ -245,6 +265,14 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   const slot = useAccountSlot('workspace-tools');
   const rangeName = custom ? custom.since === custom.until ? monthDay(custom.since) : `${monthDay(custom.since)} – ${monthDay(custom.until)}` : periodDays === 365 ? 'Last year' : `Last ${periodDays} days`;
   const tabs = scenes.map(id => ({ id, name: sceneNames[id] }));
+  const insideTask = scene === 'left' && option !== 'squares';
+  const navigate = (id: View) => {
+    goTo(id, id === 'left' ? 'squares' : undefined);
+    if (insideTask && id === 'left') requestAnimationFrame(() => {
+      const origin = option === 'planner' ? '[data-limit-plan]' : '.leading-number';
+      stageNode?.querySelector<HTMLElement>(origin)?.focus({ preventScroll: true });
+    });
+  };
   const connect = <Button disabled={busy} variant={scene === null ? 'default' : 'outline'} onClick={accountAction}
     data-overview-add-account data-connection-suggestion={suggestion?.connection}>
     {scene === null && (suggestion ? <ArrowIcon /> : <PlusIcon />)}{connectionLabel ?? 'Add OpenAI account'}
@@ -259,11 +287,11 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   const panel = (): ReactNode => {
     if (scene === 'left' && ['planner', 'replay', 'review'].includes(option)) {
       return <Workbench state={work} profiles={activeProfiles} quotas={loadedQuotas} option={option} now={Math.floor(minute * 1000)}
-        change={mode => pick('left', mode)} usage={yearView} inspect={date => { select(date, date); goTo('days', 'squares'); }} selected={chosen} choose={chooseAccount} />;
+        change={openTask} usage={yearView} inspect={date => { select(date, date); goTo('days', 'squares'); }} selected={chosen} choose={chooseAccount} />;
     }
     if (scene === 'left') {
       if (option === 'compare') return <QuotaCompare profiles={activeProfiles} readings={readings} now={minute}
-        selection={selected?.window} plan={id => { chooseAccount(id); pick('left', 'planner'); }} />;
+        selection={selected?.window} plan={id => { chooseAccount(id); openTask('planner'); }} />;
       const profile = activeProfiles.find(p => p.id === chosen) ?? activeProfiles[0];
       const quota = profile && loadedQuotas[profile.id] || null;
       return <div className="limits-history">
@@ -297,14 +325,12 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
   const capacity = scene === 'left';
   const strip = !capacity && showReport && yearView?.dated && localView?.dated && <YearStrip year={yearView} tool={tool} from={custom?.since ?? localView.startDate} to={custom?.until ?? localView.endDate} onRange={select} onDrag={setDragging} onReset={() => setCustom(null)} />;
   const stats = useMemo(() => showStats && <div className="deck-stats"><StatStrip view={shownView} previous={deep ? null : previousView && scopeView(previousView, tool)} periodName={custom ? `${length} ${length === 1 ? 'day' : 'days'}` : periodName} profiles={activeProfiles} quotas={loadedQuotas} /></div>, [showStats, shownView, deep, previousView, tool, custom, length, periodName, profileKey, loadedQuotas]);
-  return <section className="overview-dashboard deck" aria-label="Usage overview" data-overview data-overview-scene={scene ?? undefined} data-facts={facts.daysReady ? 'ready' : undefined} data-has-side={!capacity && showReport || undefined} data-has-strip={!!strip || undefined} aria-busy={pending}>
-    {slot && active && createPortal(<><Find world={world} sections={tabs} active={active} onSection={id => goTo(id as View)} onEntity={kind => kind === 'Account' ? onAccounts() : goTo(kind === 'Window' ? 'left' : kind === 'Session' ? 'sessions' : kind === 'Weekday' || kind === 'Token type' ? 'parts' : 'map', kind === 'Weekday' ? 'weekday' : kind === 'Token type' ? 'type' : kind === 'Project' ? 'project' : kind === 'Model' ? 'model' : undefined)} />{localView?.available && localView.tools.length > 0 && <ShareButton {...(art && option === 'fingerprint' && !tool && !deep && !custom && localDays !== 90
+  return <section className="overview-dashboard deck" onPointerDownCapture={keepLanding} onKeyDownCapture={keepLanding} onFocusCapture={keepLanding} aria-label="Usage overview" data-overview data-overview-scene={scene ?? undefined} data-limits-task={capacity ? option : undefined} data-facts={facts.daysReady ? 'ready' : undefined} data-has-side={!capacity && showReport || undefined} data-has-strip={!!strip || undefined} aria-busy={pending}>
+    {slot && active && createPortal(<><Find world={world} sections={tabs} active={active} onSection={id => navigate(id as View)} onEntity={kind => kind === 'Account' ? onAccounts() : goTo(kind === 'Window' ? 'left' : kind === 'Session' ? 'sessions' : kind === 'Weekday' || kind === 'Token type' ? 'parts' : 'map', kind === 'Window' ? 'squares' : kind === 'Weekday' ? 'weekday' : kind === 'Token type' ? 'type' : kind === 'Project' ? 'project' : kind === 'Model' ? 'model' : undefined)} />{localView?.available && localView.tools.length > 0 && <ShareButton {...(art && option === 'fingerprint' && !tool && !deep && !custom && localDays !== 90
       ? { fingerprint: localDays === 365 ? 'year' : localDays === 7 ? '7d' : '30d' } as const : {})} />}</>, slot)}
-    <SceneBar scenes={tabs} scene={scene} active={active} onScene={id => goTo(id as View)} onReset={reset}>
-      {synthetic && <p className="overview-fixture-label">Synthetic test data</p>}
-      {capacity ? <div className="stage-options"><span className="limits-title">Account limits</span>
-        <Segmented label="Show as" value={option} options={options} onChange={value => pick('left', value)} />
-      </div> : <>
+    <SceneBar scenes={tabs} scene={scene} active={active} onScene={id => navigate(id as View)} onReset={reset} back={insideTask}>
+      {capacity ? <LimitMenu mode={option} title={option === 'squares' ? 'More views' : listed.find(([id]) => id === option)![1]}
+        selected={selected} state={work} open={openTask} /> : <>
         {custom && <button type="button" className="deck-chip" data-range-chip aria-label={`Remove ${rangeName}`} onClick={() => setCustom(null)}><span>{rangeName}</span><span aria-hidden="true">×</span></button>}
         {(scene !== null || waiting) && <Segmented label="Measure" value={value ? 'value' : 'tokens'} options={measures} off={off ? ['value'] : []} onChange={setMeasure} data-overview-measure="" />}
         {(scene !== null || waiting) && <Segmented label="Period" value={custom ? 0 : periodDays} options={periods} onChange={days => { setCustom(null); setPeriodDays(days); }} />}
@@ -345,6 +371,6 @@ function Dashboard({ profiles, revision, onAccounts, onAccountAction, connection
     {(!capacity || option === 'time' && pin?.startsWith('window:')) && <div className="deck-dock"><EntityDock world={world} active={active} /></div>}
     {!capacity && side}
     {strip}
-    {(!capacity || !showReport) && stats}
+    {!capacity && stats}
   </section>;
 }

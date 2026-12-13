@@ -12,7 +12,7 @@ async function open(page: Page, { theme = 'dark', width = 1538, height = 938, re
   if (reduced) await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(mockIpc, { theme, failRanges, many });
   await page.goto('/');
-  await expect(page.locator('[data-stage="total"]')).toBeVisible();
+  await openScene(page, 'total');
   await openScene(page, 'table');
   if (!failRanges) await expect(page.locator('[data-ledger][data-facts="ready"]')).toBeVisible();
 }

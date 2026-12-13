@@ -37,7 +37,7 @@ async function open(page: Page, theme: 'light' | 'dark' = 'light') {
     } } };
   }, { id, month: localUsage(30), week: { ...localUsage(7), busiestDay: { date: '2026-11-07', totalTokens: '6912345' } }, theme });
   await page.goto('/');
-  await expect(page.locator('[data-scene="total"]')).toBeVisible();
+  await openScene(page, 'total');
 }
 const strip = (page: Page, cell: string) => page.locator(`[data-overview-strip="${cell}"]`);
 const total = (usage: ReturnType<typeof localUsage>) => usage.tools.reduce((sum, tool) => sum + BigInt(tool.totalTokens), 0n);

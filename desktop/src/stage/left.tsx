@@ -1,14 +1,56 @@
+import { useEffect, useRef } from 'react';
 import { ReadingDetails } from '../overview-glance';
 import { ResetCountdown } from '../reset-countdown';
 import { TipRow, TipTitle } from '../viz';
 import { comparisonFor } from '../workbench/comparison';
 import { leading, savedLimits, unavailable, type SavedLimit } from '../workbench/limits';
-import { signed, useLimitTimes } from '../workbench/use-capacity';
+import { useLimitTimes, type Capacity } from '../workbench/use-capacity';
 import type { Layout, Scope } from './scenes';
 import './left.css';
 
-const pageSize = 4;
 const tone = (n: number) => n <= 10 ? 'low' : n <= 25 ? 'warn' : 'strong';
+const tasks = [
+  ['time', 'See changes over time'], ['compare', 'Compare limits'],
+  ['planner', 'Plan a work block'], ['replay', 'Replay past readings'], ['review', 'Review plan coverage']
+] as const;
+
+/** The overview answers the daily question first. Keep specialist tools available
+ * by task, without presenting six parallel choices before any reading. */
+export function LimitMenu({ mode, title, open, selected, state }: {
+  mode: string; title: string; open: (value: string) => void; selected: SavedLimit | undefined; state: Capacity;
+}) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  const report = selected && state.reports[selected.profile.id];
+  const close = () => {
+    const node = ref.current;
+    if (!node) return;
+    node.open = false;
+    node.querySelector('summary')?.focus({ preventScroll: true });
+  };
+  useEffect(() => {
+    const outside = (event: PointerEvent) => {
+      const node = ref.current;
+      if (node?.open && !node.contains(event.target as Node)) node.open = false;
+    };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, []);
+  return <details ref={ref} className="limits-more" data-limits-more
+    onBlur={e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}
+    onKeyDown={e => { if (e.key === 'Escape' && e.currentTarget.open) { e.preventDefault(); close(); } }}>
+    <summary>{title} <span aria-hidden="true">⌄</span></summary>
+    <div className="limits-actions">
+      {tasks.map(([id, label]) => <button type="button" key={id} data-limit-view={id} aria-pressed={mode === id}
+        onClick={() => { close(); open(id); }}>{label}</button>)}
+      {mode === 'squares' && report && selected && <label>
+        <input type="checkbox" checked={report.ghost} disabled={state.pending}
+          onChange={e => void state.change(selected.profile.id, { kind: 'ghost', enabled: e.target.checked })} />
+        <span>Ghost Mode <bdi>{selected.profile.label}</bdi></span>
+      </label>}
+    </div>
+  </details>;
+}
+
 function reference(s: Scope, row: SavedLimit) {
   if (unavailable(row, s.now)) return null;
   return comparisonFor(s.capacity?.reports[row.profile.id], row.quota, row.limit, row.role, row.window.windowDurationMins);
@@ -33,147 +75,127 @@ function Schedule({ row, now }: { row: SavedLimit; now: number }) {
   return due === null ? <>Reset unknown</> : <ResetCountdown phrase resetsAtUnix={due} />;
 }
 
-function Lead({ s, row }: { s: Scope; row: SavedLimit }) {
-  const { clock, weekday, when } = useLimitTimes();
-  const { profile, window } = row;
-  const report = s.capacity?.reports[profile.id];
-  const ghost = reference(s, row);
+function Reading({ s, row }: { s: Scope; row: SavedLimit }) {
+  const { when } = useLimitTimes();
+  const { profile, window, quota, key } = row;
   const status = unavailable(row, s.now);
-  const active = s.pin === row.key || s.pin === row.account;
+  const active = s.pin === key || s.pin === row.account;
   const reset = window.resetsAtUnix;
   const percent = window.derivedRemainingPercent;
   const pastDue = status === 'Reset due' || status === 'Reset unconfirmed';
-  const observed = Date.parse(row.quota.observedAtUtc);
-  return <div className="limits-lead" data-leading-window={row.key}>
-    <div className="limits-subject">
-      <div className="limits-context">
-        <span>{status ?? (active ? 'Selected' : 'Lowest remaining')}</span>
-        {active && <button type="button" className="unpin-limit" onClick={() => s.toggle(s.pin!)}>Unpin</button>}
-      </div>
-      <h2><bdi>{profile.label}</bdi> <span>{window.label}</span></h2>
-      <button type="button" className="leading-number" data-tone={tone(percent)} aria-haspopup="dialog"
-        aria-label={`${profile.label} ${window.label} details, ${percent}% left`} onClick={() => showReading(s, row)}>
-        <b>{percent}%</b> {status ? 'last saved' : 'left'}
-      </button>
+  const observed = Date.parse(quota.observedAtUtc);
+  return <div className="limits-lead" data-leading-window={key} data-tone={tone(percent)}>
+    <div className="limits-context">
+      <bdi>{row.name}</bdi>
+      {status && !pastDue && <span>{status}</span>}
+      {active ? <button type="button" onClick={() => s.toggle(s.pin!)}>Show lowest</button>
+        : !status && <span>Lowest remaining</span>}
     </div>
+    <h2><bdi>{profile.label}</bdi> <span>· {window.label} limit</span></h2>
+    <button type="button" className="leading-number" data-stage-label={'v:' + key} aria-haspopup="dialog"
+      aria-label={`${profile.label}, ${window.label}: ${percent}% ${status ? 'last saved' : 'left'}`} onClick={() => showReading(s, row)}>
+      <b>{percent}<span>%</span></b> {status ? 'last saved' : 'left'}
+    </button>
     <div className="limits-deadline">
       <strong><Schedule row={row} now={s.now} /></strong>
-      {reset !== null && !pastDue && <time dateTime={new Date(reset * 1000).toISOString()}>{weekday.format(reset * 1000)} {clock.format(reset * 1000)} expected</time>}
-      {Number.isFinite(observed) && <span>Saved {when(observed, s.now * 1000)}</span>}
+      {reset !== null && !pastDue && <time dateTime={new Date(reset * 1000).toISOString()}>Expected {when(reset * 1000, s.now * 1000)}</time>}
     </div>
-    {report && <div className="limits-reference">
-      <label><input type="checkbox" checked={report.ghost} disabled={s.capacity?.pending}
-        aria-label={`Ghost Mode for ${profile.label}`} onChange={e => void s.capacity?.change(profile.id, { kind: 'ghost', enabled: e.target.checked })} />Ghost Mode</label>
-      {ghost ? <button type="button" aria-haspopup="dialog"
-        onClick={() => s.open({ label: 'Usual remaining', title: <>{profile.label} · {window.label}</>, content: ghost.content })}>
-        <strong>{ghost.usual}% usual</strong>
-        <span>{ghost.difference === 0 ? 'At your usual level' : `${Math.abs(ghost.difference)} points ${ghost.difference < 0 ? 'below' : 'above'} usual`} ↗</span>
-      </button> : <span>{!report.ghost ? 'Off for ' + profile.label : 'No comparison for this window'}</span>}
-      {s.capacity?.error && <span role="alert">{s.capacity.error}</span>}
-    </div>}
+    {Number.isFinite(observed) && <button type="button" className="limits-saved" aria-haspopup="dialog" onClick={() => showReading(s, row)}>
+      Saved {when(observed, s.now * 1000)} <span aria-hidden="true">↗</span>
+    </button>}
+    {s.openTask && <button type="button" data-limit-plan onClick={() => s.openTask!('planner')}>Plan a work block <span aria-hidden="true">→</span></button>}
+    {s.capacity?.error && <span role="alert">{s.capacity.error}</span>}
   </div>;
 }
 
-/** One stable grid per measured window. Selecting it changes the headline, not the
- * positions of its neighbours. Every page keeps the same one-point square unit. */
+function Key({ row, s, ghost }: { row: SavedLimit; s: Scope; ghost: ReturnType<typeof reference> }) {
+  const gap = Math.abs(ghost?.difference ?? 0);
+  return <div className="limits-key" data-tone={tone(row.window.derivedRemainingPercent)}>
+    <span><i aria-hidden="true" />1 filled square = 1% {unavailable(row, s.now) ? 'when saved' : 'left'}</span>
+    {ghost && <button type="button" className="limits-usual" aria-haspopup="dialog" data-stage-label={'ghost:' + row.key}
+      aria-label={`${row.profile.label} ${row.window.label} usually ${ghost.usual}%, Ghost Mode`}
+      onClick={() => s.open({ label: 'Ghost Mode', title: <>{row.profile.label} · {row.window.label}</>, content: ghost.content })}>
+      {gap > 0 && <span><i aria-hidden="true" />{gap} {gap === 1 ? 'point' : 'points'} {ghost.difference < 0 ? 'below' : 'above'} usual</span>}
+      <span>Usually {ghost.usual}% at this point <span aria-hidden="true">↗</span></span>
+    </button>}
+  </div>;
+}
+
+function OtherLimits({ rows, missing, s }: { rows: SavedLimit[]; missing: string[]; s: Scope }) {
+  const list = useRef<HTMLDivElement>(null);
+  const choose = (key: string) => {
+    s.toggle(key);
+    // Let the new reading render before announcing it. Keep the task menu
+    // reachable when a lower row was selected on a scrolling phone.
+    requestAnimationFrame(() => {
+      const deck = list.current?.closest('[data-overview]');
+      deck?.querySelector<HTMLElement>('.leading-number')?.focus({ preventScroll: true });
+      deck?.querySelector('.deck-stage')?.scrollTo(0, 0);
+      deck?.querySelector('[data-scene-bar]')?.scrollIntoView({ block: 'nearest' });
+    });
+  };
+  if (!rows.length && !missing.length) return null;
+  return <div className="limits-others" ref={list}>
+    <header><h3>Other limits</h3>
+      {s.openTask && s.profiles.length > 1 && <button type="button" data-limit-compare
+        onClick={() => s.openTask!('compare')}>Compare limits <span aria-hidden="true">→</span></button>}
+    </header>
+    {rows.map(row => {
+      const status = unavailable(row, s.now);
+      return <button type="button" key={row.key} data-limit-select={row.key} data-stage-label={'n:' + row.key}
+        onClick={() => choose(row.key)}>
+        <span><bdi>{row.profile.label}</bdi> {row.quota.limits.length > 1 && <bdi>{row.name}</bdi>} {row.window.label}</span>
+        <b>{row.window.derivedRemainingPercent}% {status ? 'saved' : 'left'}</b>
+        <small>{status ?? <Schedule row={row} now={s.now} />}</small>
+        <span aria-hidden="true">→</span>
+      </button>;
+    })}
+    {missing.length > 0 && <p>No saved reading: {missing.join(', ')}</p>}
+  </div>;
+}
+
+/** A single one-point grid. Selecting a different limit retargets these same 100
+ * marks. Filled cells always mean the saved value, never the comparison. */
 export function left(s: Scope): Layout {
   const all = savedLimits(s.profiles, s.quotas, s.gate);
-  const selected = leading(all, s.pin, s.now);
+  const row = leading(all, s.pin, s.now);
   const result: Layout = {
     targets: [], hits: [], labels: [], lines: [], caption: null, square: false,
-    summary: 'Left on each account', head: ['Window', 'Left'],
+    summary: 'Remaining limits', head: ['Window', 'Left'],
     rows: all.map(({ profile, name, window }) => [`${profile.label}, ${name}, ${window.label}`, `${window.derivedRemainingPercent}%`])
   };
-  const missing = s.profiles.filter(p => !all.some(row => row.profile.id === p.id));
-  if (!selected) {
-    result.caption = 'No saved quota readings';
+  if (!row) {
     result.summary = 'No saved quota readings';
+    result.overlay = <p className="limits-empty" role="status">{result.summary}</p>;
     return result;
   }
-  const start = Math.floor(all.indexOf(selected) / pageSize) * pageSize;
-  const rows = all.slice(start, start + pageSize);
-  const narrow = s.w < 680, tiny = s.w < 480;
-  if (s.w < 810) rows.sort((a, b) => Number(b.profile.id === s.firstAccount) - Number(a.profile.id === s.firstAccount));
-  const columns = Math.min(rows.length, s.w < 304 ? 1 : s.w < 810 ? 2 : 4);
-  const levels = Math.ceil(rows.length / columns);
-  const gap = Math.max(14, Math.min(42, s.w * .034));
-  const width = Math.min(1190, s.w - (narrow ? 32 : 88));
-  const lead = tiny ? 185 : narrow ? 178 : 146;
-  const foot = (missing.length ? 32 : 0) + (all.length > pageSize ? 48 : 0) + (tiny ? 58 : 40);
-  const head = tiny ? 94 : 90, bottom = tiny ? 74 : 72;
-  const cell = Math.floor(Math.min((width - gap * (columns - 1)) / columns, 360,
-    Math.max(Math.min(190, width), (s.h - lead - foot - 32) / levels - head - bottom)));
-  const step = cell / 10;
-  const rowHeight = head + cell + bottom;
-  result.minHeight = lead + rowHeight * levels + foot + 20;
-  const y0 = Math.max(10, Math.min(62, (s.h - result.minHeight) / 3 + 12));
-  const full = columns * cell + (columns - 1) * gap;
-  const x0 = Math.round((s.w - full) / 2);
-  const outer = Math.min(width, Math.max(full, 990));
-  const mask: string[] = [];
-  const cards = rows.map((row, index) => {
-    const { window, profile, key, name } = row;
-    const raw = window.derivedRemainingPercent;
-    const status = unavailable(row, s.now);
-    const ghost = reference(s, row);
-    const usual = Math.round(ghost?.usual ?? raw);
-    const col = index % columns, line = Math.floor(index / columns);
-    const x = Math.round(x0 + col * (cell + gap));
-    const top = Math.round(y0 + lead + line * rowHeight);
-    const base = top + head;
-    mask.push(`M${x - 2} ${base - 2}h${cell + 4}v${cell + 4}h-${cell + 4}Z`);
-    const hit = result.hits.push({ run: () => s.toggle(key), tip: <>
-      <TipTitle><bdi>{profile.label}</bdi></TipTitle>
-      <TipRow name={name + ' · ' + window.label} value={raw + '% left'} />
-      {ghost && <TipRow name="Usually" value={ghost.usual + '%'} />}
-      {status && <TipRow name="Status" value={status} />}
-      <TipRow name="Expected reset" value={window.resetsAtUnix === null ? 'Not available' : s.when(new Date(window.resetsAtUnix * 1000))} />
-    </> }) - 1;
-    for (let i = 0; i < 100; i++) {
-      const filled = i < raw, different = filled !== (i < usual);
-      result.targets.push({ x: x + (i % 10 + .5) * step, y: base + (9.5 - Math.floor(i / 10)) * step,
-        s: step * .82, key, tool: s.gate, hit, hollow: !filled,
-        ink: filled ? tone(raw) : different ? 'usual' : 'empty',
-        ...(different && filled ? { outline: 'usual' } : {}) });
-    }
-    return <div className="limits-window" key={key} data-selected={row === selected || undefined} data-tone={tone(raw)}
-      style={{ left: x, top, width: cell }}>
-      <button type="button" className="limits-select" data-stage-label={'n:' + key} aria-pressed={s.pin === key}
-        aria-label={`Select ${profile.label}, ${name} ${window.label}`} onClick={() => s.toggle(key)}>
-        <bdi>{profile.label}</bdi> <span>{window.label}</span>
-      </button>
-      <button type="button" className="limits-amount" data-stage-label={'v:' + key} aria-haspopup="dialog"
-        aria-label={`${profile.label}, ${window.label}: ${raw}% left`} onClick={() => showReading(s, row)}>
-        <b>{raw}%</b> {status ? 'saved' : 'left'}
-      </button>
-      <div className="limits-window-notes" style={{ top: head + cell + 7 }}>
-        <span>{status ?? <Schedule row={row} now={s.now} />}</span>
-        {ghost && <button type="button" className="limits-usual" aria-haspopup="dialog" data-stage-label={'ghost:' + key}
-          aria-label={`${profile.label} ${window.label} usually ${ghost.usual}%`}
-          onClick={() => s.open({ label: 'Usual remaining', title: <>{profile.label} · {window.label}</>, content: ghost.content })}>
-          Usually {ghost.usual}%{cell >= 194 && <> · {signed(ghost.difference)} pts</>} ↗
-        </button>}
-      </div>
-    </div>;
-  });
-  const go = (offset: number) => { const next = all[start + offset]; if (next) s.toggle(next.key); };
-  result.mask = `path("${mask.join(' ')}")`;
-  const legend = <div className="limits-key">
-    <span><i />1 filled square = 1% left</span>
-    {rows.some(row => reference(s, row)) && <span><i />Blue edge = difference from usual</span>}
-  </div>;
-  result.overlay = <section className="limits-field" aria-label="Remaining limits">
-    <div className="limits-heading" style={{ width: outer, top: y0 }}><Lead s={s} row={selected} />{narrow && legend}</div>
-    {cards}
-    <div className="limits-foot" style={{ width: outer, top: y0 + lead + rowHeight * levels }}>
-      {!narrow && legend}
-      {all.length > pageSize && <div className="limits-pages">
-        <button type="button" disabled={!start} aria-label="Previous windows" onClick={() => go(-pageSize)}>←</button>
-        {start + 1}–{start + rows.length} of {all.length}
-        <button type="button" disabled={start + pageSize >= all.length} aria-label="Next windows" onClick={() => go(pageSize)}>→</button>
-      </div>}
-      {missing.length > 0 && <span className="limits-missing">Not available: {missing.map(p => p.label).join(', ')}</span>}
-    </div>
+  const { window, profile, key, name } = row;
+  const raw = window.derivedRemainingPercent;
+  const status = unavailable(row, s.now);
+  const ghost = reference(s, row);
+  const usual = Math.round(ghost?.usual ?? raw);
+  const step = Math.min(s.w, s.h) / 10;
+  result.summary = `${profile.label}, ${name} ${window.label}: ${raw}% ${status ? 'last saved' : 'left'}`;
+  result.hits.push({ run: () => showReading(s, row), tip: <>
+    <TipTitle><bdi>{profile.label}</bdi></TipTitle>
+    <TipRow name={name + ' · ' + window.label} value={raw + (status ? '% saved' : '% left')} />
+    {ghost && <TipRow name="Usually" value={ghost.usual + '%'} />}
+    {status && <TipRow name="Status" value={status} />}
+    <TipRow name="Expected reset" value={window.resetsAtUnix === null ? 'Not available' : s.when(new Date(window.resetsAtUnix * 1000))} />
+  </> });
+  for (let i = 0; i < 100; i++) {
+    const filled = i < raw, different = filled !== (i < usual);
+    result.targets.push({ x: (i % 10 + .5) * step, y: (9.5 - Math.floor(i / 10)) * step,
+      s: step * .81, key, tool: s.gate, hit: 0, hollow: !filled,
+      ink: filled ? tone(raw) : different ? 'usual' : 'empty',
+      ...(different && filled ? { outline: 'usual' } : {}) });
+  }
+  result.overlay = <section className="limits-field" aria-label="Account limits">
+    <Reading row={row} s={s} />
+    <Key row={row} s={s} ghost={ghost} />
+    <OtherLimits s={s} rows={all.filter(other => other !== row).sort((a, b) =>
+      Number(b.profile.id === profile.id) - Number(a.profile.id === profile.id))}
+      missing={s.profiles.filter(p => !all.some(item => item.profile.id === p.id)).map(p => p.label)} />
   </section>;
   return result;
 }

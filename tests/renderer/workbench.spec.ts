@@ -7,9 +7,7 @@ async function open(page: Page, theme: string, width: number) {
   await page.setViewportSize({ width, height: 900 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(mockIpc, { theme });
-  await page.goto('/');
-  await expect(page.locator('[data-side-window]').first()).toBeVisible();
-  await page.evaluate(() => {
+  await page.addInitScript(() => {
     const core = (window as unknown as { __TAURI__: { core: { invoke: (command: string, args: Record<string, unknown>) => Promise<unknown> } } }).__TAURI__.core;
     const invoke = core.invoke;
     const id = (n: number) => String(n).padStart(8, '0') + '-4444-4444-8444-444444444444';
@@ -55,6 +53,8 @@ async function open(page: Page, theme: string, width: number) {
       return { profileId, bindingId: id(1), runId: id(2), windows, blocks: [], events: [], visitedAt: null, ghost, renewal: false, truncated: false };
     };
   });
+  await page.goto('/');
+  await expect(page.locator('[data-leading-window]')).toBeVisible();
 }
 async function inspect(page: Page, label: string, width: number) {
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -65,6 +65,7 @@ async function inspect(page: Page, label: string, width: number) {
 for (const [theme, width] of [['dark',1366],['light',320]] as const) {
   test('Left, ghost evidence, margin, watch, replay and coverage at ' + width, async ({ page }) => {
     await open(page, theme, width);
+    await openScene(page, 'total');
     await page.locator('[data-side-window]').first().click();
     const ghost = page.getByRole('button', { name: 'Work Five-hour usually 59%' });
     await expect(ghost).toBeVisible();
@@ -104,21 +105,18 @@ for (const [theme, width] of [['dark',1366],['light',320]] as const) {
 
 test('Left keeps the selected limit readable and follows its account between tasks', async ({ page }) => {
   await open(page, 'light', 360);
-  await openScene(page, 'left', 'Squares');
   const lead = page.locator('[data-leading-window]');
   await expect(lead).toContainText('Personal');
   await expect(lead).toContainText('8%');
-  await expect(lead).toContainText('51 points below usual');
-  await expect(page.locator('.limits-window').first()).toContainText('Personal');
+  await expect(page.locator('.limits-usual')).toContainText('Usually 59% at this point');
   await expect(page.locator('.limits-key')).toBeInViewport();
-  const work = page.getByRole('button', { name: 'Select Work, Codex Weekly' });
+  const work = page.locator('[data-limit-select]').filter({ hasText: 'Work Weekly' });
   await work.press('Enter');
-  await expect(work).toBeFocused();
   await expect(lead).toContainText('41%');
   await expect(lead).not.toContainText('Lowest remaining');
-  await work.press('Tab');
   const exact = page.getByRole('button', { name: 'Work, Weekly: 41% left' });
   await expect(exact).toBeFocused();
+  await expect(page.locator('[data-limits-more] summary')).toBeInViewport();
   await exact.press('Enter');
   await expect(page.getByText('41%, derived from 59% used')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -152,7 +150,7 @@ test('Left keeps the selected limit readable and follows its account between tas
 
 test('a paused Replay retains its evidence while a newer run is accepted on that binding', async ({ page }) => {
   await open(page, 'dark', 1360);
-  await page.locator('[data-side-window]').first().click();
+  await page.locator('[data-limit-select]').filter({ hasText: 'Work Five-hour' }).click();
   await openScene(page, 'left', 'Replay');
   await page.getByRole('slider', { name: 'Replay observation' }).press('Home');
   const position = page.locator('.work-replay output');
@@ -213,3 +211,110 @@ test('a paused Replay retains its evidence while a newer run is accepted on that
   await expect(position).toHaveText('50 / 50');
   await expect(page.locator('.work-replay .frame')).toContainText('40%');
 });
+
+test('first use shows one limit, keeps the reset and planner in view, and returns by keyboard', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-13T13:34:00.000Z'));
+  await open(page, 'dark', 1280);
+  await expect(page.locator('[data-scene-bar] [data-scene]')).toHaveText(['Limits', 'Usage']);
+  const hero = page.locator('[data-leading-window]');
+  const plan = page.getByRole('button', { name: 'Plan a work block', exact: true });
+  const menu = page.locator('[data-limits-more] summary');
+  const back = page.getByRole('button', { name: 'Back to Limits' });
+  await expect(hero).toContainText('Personal');
+  await expect(hero).toContainText('Five-hour limit');
+  await expect(hero.locator('.leading-number')).toContainText('8% left');
+  await expect(hero.locator('.limits-deadline')).toContainText('Resets in 40m');
+  await expect(hero.locator('time')).toContainText('7:44 PM');
+  await expect(page.locator('.limits-usual')).toContainText('51 points below usual');
+  await expect(page.locator('[data-limit-select]')).toHaveCount(3);
+  await expect(page.locator('[data-limit-select]').first()).toContainText('Personal Weekly');
+  await expect(page.locator('[data-stage=left]')).toHaveAttribute('data-stage-squares', '100');
+  await expect(page.locator('[data-limit-view=review]')).toBeHidden();
+  for (const width of [1280, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const item of [hero, plan, page.locator('.limits-key'), page.locator('[data-stage=left] canvas')]) {
+      await expect(item).toBeInViewport({ ratio: .99 });
+    }
+    // A large Ghost gap must not turn its hollow cells into extra capacity.
+    await expect.poll(() => page.locator('[data-stage=left] canvas').evaluate(node => {
+      const canvas = node as HTMLCanvasElement;
+      const { width, height } = canvas;
+      const pixels = canvas.getContext('2d')!.getImageData(0, 0, width, height).data;
+      let filled = 0;
+      for (let i = 0; i < 100; i++) {
+        const x = Math.floor((i % 10 + .5) * width / 10);
+        const y = Math.floor((Math.floor(i / 10) + .5) * height / 10);
+        if (pixels[(y * width + x) * 4 + 3]! > 128) filled++;
+      }
+      return filled;
+    })).toBe(8);
+    if (process.env.ART_OUT) await page.screenshot({ path: process.env.ART_OUT + '/start-' + width + '.png' });
+  }
+
+  await plan.press('Enter');
+  const picker = page.getByRole('combobox', { name: 'Workbench account' });
+  await expect(picker).toBeFocused();
+  await expect(picker.locator('option:checked')).toHaveText('Personal');
+  await expect(page.locator('.block-result')).toContainText('Five-hour reset expected');
+  await back.press('Enter');
+  await expect(plan).toBeFocused();
+  await menu.press('Enter');
+  await expect(page.locator('[data-limit-view=time]')).toBeVisible();
+  await menu.press('Escape');
+  await expect(menu).toBeFocused();
+  await expect(page.locator('[data-limit-view=time]')).toBeHidden();
+  await menu.press('Enter');
+  await page.locator('[data-limit-view=time]').press('Enter');
+  await expect(page.getByRole('combobox', { name: 'History account' })).toBeFocused();
+  await back.press('Enter');
+  await expect(hero.locator('.leading-number')).toBeFocused();
+  await page.locator('[data-limit-compare]').press('Enter');
+  await expect(page.locator('.spread-heading')).toContainText('54 points');
+  await back.press('Enter');
+  await menu.press('Enter');
+  await page.getByRole('checkbox', { name: /Ghost Mode/ }).uncheck();
+  await expect(page.locator('.limits-usual')).toHaveCount(0);
+  await expect(hero.locator('.leading-number')).toContainText('8% left');
+  await page.getByRole('checkbox', { name: /Ghost Mode/ }).check();
+  await expect(page.locator('.limits-usual')).toContainText('Usually 59% at this point');
+  await menu.press('Escape');
+  await page.locator('[data-scene="left"]').press('ArrowRight');
+  await expect(page.locator('[data-scene="total"]')).toBeFocused();
+  await expect(page.locator('[data-stage="total"]')).toBeVisible();
+});
+
+for (const scenario of ['stale', 'delayed'] as const) {
+  test('the opening scene respects ' + (scenario === 'stale' ? 'stale or unverified readings' : 'Usage interaction before limits arrive'), async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript(mockIpc, { theme: 'light' });
+    await page.addInitScript(scenario => {
+      const core = (window as unknown as { __TAURI__: { core: { invoke: (cmd: string, args: Record<string, unknown>) => Promise<unknown> } } }).__TAURI__.core;
+      const invoke = core.invoke;
+      const release = new Promise<void>(resolve => window.addEventListener('show-readings', () => resolve(), { once: true }));
+      core.invoke = async (cmd, args) => {
+        const value = await invoke(cmd, args);
+        if (cmd !== 'load_profile_quota') return value;
+        if (scenario === 'delayed') { await release; return value; }
+        // An unmatched Work reading must not mask a stale Personal reading.
+        return String(args.profileId).startsWith('2')
+          ? { ...value as object, profileId: '33333333-3333-4333-8333-333333333333' }
+          : { ...value as object, freshness: 'stale' };
+      };
+    }, scenario);
+    await page.goto('/');
+    const dashboard = page.locator('[data-overview]');
+    if (scenario === 'delayed') {
+      await expect(dashboard).toHaveAttribute('aria-busy', 'true');
+      await page.getByRole('group', { name: 'Period', exact: true }).getByRole('button', { name: '7 days' }).click();
+      await page.evaluate(() => window.dispatchEvent(new Event('show-readings')));
+    }
+    await expect(dashboard).toHaveAttribute('aria-busy', 'false');
+    await expect(dashboard).toHaveAttribute('data-overview-scene', 'total');
+    if (scenario === 'delayed') await expect(page.getByRole('button', { name: '7 days', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await openScene(page, 'left');
+    const hero = page.locator('[data-leading-window]');
+    await expect(hero).toContainText('Personal');
+    await expect(hero.locator('.leading-number')).toContainText(scenario === 'stale' ? '8% last saved' : '8% left');
+    await expect(page.locator('.limits-usual')).toHaveCount(0);
+  });
+}

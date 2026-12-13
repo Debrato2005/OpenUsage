@@ -236,7 +236,7 @@ Proposed interactions for the [workbench requirements](../workbench-requirements
 |---|---|---|
 | Tray or shortcut | Lowest remaining quota and its mark, then separate window rows | Open the selected window in Accounts. Escape restores prior focus. |
 | Accounts | Remaining, reserve and signed margin for the selected window | Set a reserve, arm a recovery watch or check a work block. |
-| Overview | Existing usage views and a bookmark action | Select a saved interval and inspect its observations. |
+| Overview | Remaining quota and the next reset when a saved limit is available; usage otherwise | Read the tightest limit, plan a work block, or open the other usage views. |
 | Notification | One actionable event | Open the exact account and window or a safe unavailable state after deletion. |
 | Website | Last permitted device summary, observation and sync times | Select a device, compare periods or request Refresh. |
 | Rank | Public Field and Board | Keep the Board usable with an empty value chart. |
@@ -251,7 +251,7 @@ Keep the matte ink and parchment themes, compact rail, moving square field, roun
 
 ### A first visit and a return visit
 
-1. **First visit.** Keep Total as the opening scene. The large digits resolve into tool shares. A logs-only user can pin a tool, move through Days and inspect a session with no account setup. A connected user can select a remaining limit directly in the side column. No empty forecast panel.
+1. **First visit.** If there is a readable saved quota, lead with the remaining percentage for the tightest limit, the account and window, and when it is expected to reset. Give that answer one square chart and one primary next step. Offer usage views without making the user pick a chart before seeing the answer. Without a readable saved quota, keep Total as the opening scene: a logs-only user can pin a tool, move through Days and inspect a session with no account setup. Honor saved views and direct entry points. No empty forecast panel.
 2. **Return visit.** In Left, a five-hour window has 42% remaining and usually has 59% at this point. Keep the 42 filled squares. Outline the 17 missing squares and show “Usually 59%”. This example uses a one-point grid. A weekly limit of 8% keeps its own low mark. The short window never masks it.
 3. **Explore.** Select “Usually” or focus it and press Enter. The same panel shows the 17-point difference, the historical observations and omissions. Select a past window to explore it. Escape restores the same account, scene, time range and focus. No settings visit.
 4. **Come back after a reset.** A scheduled time moving past the cursor shows Reset due. Only confirmation starts a new generation. The affected window moves to the newly observed value, which can already be below 100%. Other windows stay still.
@@ -275,6 +275,26 @@ Use the same [synthetic fixture](../../tests/renderer/explore-fixture.ts), fixed
 - Time finding the tightest window, identifying its reset state and opening the exact value behind a day. Count actions and wrong answers. Reject a regression on any existing task.
 - Proposed formative test with five people, alternating which build they see first. At least four should distinguish current from usual without coaching, and at least four should prefer the new experience for daily use after trying both. Record what made it enjoyable or confusing. Treat this as design feedback, never a population estimate.
 - Require one demonstrated gain in task time, actions or accuracy alongside that preference. Check OU-ACC-001–005, OU-NFR-001/002/014/017/018/021 and idle redraws. Use local observation with consent, without product telemetry. Keep the previous design if the evidence is missing or mixed.
+
+### First-use checklist after owner review
+
+The December 13 checkpoint preserved the tools, but the owner still could not tell where to start. The acceptance task is now to understand Overview before learning its modes.
+
+- **Read the answer.** At desktop and 360 px width, find the relevant account, window, percentage left, and expected reset without clicking or scrolling. A stale or unavailable reading must say so, and an elapsed expected reset is not a refill.
+- **Read the chart.** The square field has one clear unit and reinforces the headline rather than competing with it. If Ghost has enough history, make the actual versus usual distinction readable in words and marks, and keep the evidence one deliberate step away. Never infer history for windows with insufficient coverage.
+- **Take the next step.** Make the work-block entry easy to recognize. Keep other limits, prior readings, comparisons, and the full usage views reachable without giving them equal weight on the first screen. Test keyboard, touch-sized layout, and reduced motion. Keep the dense specialist views for the task that needs them.
+- **Make orientation optional.** Offer a small first-run guide with Skip and an on-demand way back. Show the normal app behind it; explain capabilities using the same words as the controls. It must clarify the paths between tools, not be the only way to find them.
+- **Review in the running app.** Compare the same tasks in the late-November and December Git renderers and the previous published checkpoint; a static screen is not proof of discoverability or correctness. Do not describe a fixture as a connected account. Use “Sample data” in the preview title and reserve detailed source terminology for provenance, not a banner across the working area.
+
+### Candidate directions to compare in a design sprint
+
+The owner liked these three references on December 13 and asked for a wider 10–15-reference sprint before shortlisting. Liking a reference is not a requirement to use it. Keep only what measurably clarifies a task or makes exploration more enjoyable without obscuring the values. These are candidates, not imported assets or completed work.
+
+| View | Reference | OpenUsage behavior to verify |
+|---|---|---|
+| Wrapped and Fingerprint | [The Rhythm of Food](https://truth-and-beauty.net/projects/the-rhythm-of-food) | Use the same dated marks in the usage story and ring, keep the headline and date stable, and let a selection reopen its days. Share an explicit local, redacted preview. |
+| Compare | [Linear Insights](https://linear.app/docs/insights) | A chart selection identifies the same exact row, and selecting a row highlights the same mark. Support touch and keyboard. Never match incompatible windows or hide missing evidence. |
+| Replay | [A Day in the Life of Americans](https://flowingdata.com/2015/12/15/a-day-in-the-life-of-americans/) | Regroup only the marks changed at an observed sample; keep time and exact values still and preserve gaps. No automatic loop, interpolation through gaps, or loss of meaning with reduced motion. |
 
 ### Where the ten features fit
 

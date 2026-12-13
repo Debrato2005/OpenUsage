@@ -18,7 +18,7 @@ async function open(page: Page) {
     };
   });
   await page.goto('/');
-  await expect(page.locator('[data-stage="total"]')).toBeVisible();
+  await openScene(page, 'total');
 }
 const measure = (page: Page) => page.getByRole('group', { name: 'Measure', exact: true });
 const choose = async (page: Page, name: 'Tokens' | 'Estimated value') => { await measure(page).getByRole('button', { name, exact: true }).click(); await expect(measure(page).getByRole('button', { name, exact: true })).toHaveAttribute('aria-pressed', 'true'); };

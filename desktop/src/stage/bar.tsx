@@ -7,13 +7,21 @@ const typing = (target: EventTarget | null) => target instanceof HTMLElement && 
 const dialogOpen = () => !!document.querySelector('dialog[open]') || [...document.querySelectorAll('[role="dialog"]')].some(node => node.getClientRects().length > 0);
 
 /** The view tabs. One line slides to the current view. Arrow keys, J, K and the digits change it. */
-export function SceneBar({ scenes, scene, active, onScene, onReset, children }: { scenes: { id: SceneId; name: string }[]; scene: SceneId | null; active: boolean; onScene: (id: SceneId) => void; onReset: () => boolean; children: ReactNode }) {
+export function SceneBar({ scenes, scene, active, onScene, onReset, children, back }: { back?: boolean; scenes: { id: SceneId; name: string }[]; scene: SceneId | null; active: boolean; onScene: (id: SceneId) => void; onReset: () => boolean; children: ReactNode }) {
+  // The other usage pictures are one step from Limits, via Usage. Keep the
+  // full set for shortcuts and Find even when only these two tabs are shown.
+  const visible = scene === 'left' ? [
+    ...scenes.filter(s => s.id === 'left'),
+    ...scenes.filter(s => s.id !== 'left').slice(0, 1).map(s => ({ ...s, name: s.id === 'total' ? 'Usage' : s.name }))
+  ] : scenes;
+  const restore = useRef(false);
   const list = useRef<HTMLDivElement>(null), line = useRef<HTMLElement>(null), ids = scenes.map(s => s.id).join();
   useLayoutEffect(() => {
     const node = list.current, mark = line.current;
     if (!node || !mark) return;
     const on = node.querySelector<HTMLElement>('[aria-pressed="true"]');
     if (!on) { mark.style.width = '0'; return; }
+    if (restore.current) { on.focus(); restore.current = false; }
     const place = () => {
       mark.style.width = `${on.offsetWidth}px`;
       mark.style.transform = `translate(${on.offsetLeft}px, ${on.offsetTop + on.offsetHeight - mark.offsetHeight}px)`;
@@ -24,24 +32,34 @@ export function SceneBar({ scenes, scene, active, onScene, onReset, children }: 
     observer.observe(on);
     return () => observer.disconnect();
   }, [scene, ids]);
-  const latest = useRef({ scenes, scene, onScene, onReset }); latest.current = { scenes, scene, onScene, onReset };
+  const latest = useRef({ scenes, visible, scene, onScene, onReset }); latest.current = { scenes, visible, scene, onScene, onReset };
   useEffect(() => {
     if (!active) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typing(event.target) || dialogOpen()) return;
-      const { scenes, scene, onScene, onReset } = latest.current, key = event.key.toLowerCase(), at = scenes.findIndex(s => s.id === scene);
+      const { scenes, visible, scene, onScene, onReset } = latest.current, key = event.key.toLowerCase();
+      // Arrow keys on the bar follow the visible tabs. Global shortcuts still
+      // follow the original ten-view sequence, even from a compact header.
+      const focused = list.current?.contains(event.target as Node) ? (event.target as HTMLElement).dataset.scene : null;
+      const arrow = focused && (key === 'arrowleft' || key === 'arrowright');
+      const order = arrow ? visible : scenes;
+      const at = order.findIndex(s => s.id === (arrow ? focused : scene));
       if (key === 'escape') { if (onReset()) event.preventDefault(); return; }
-      const next = key === 'arrowright' || key === 'j' ? scenes[at + 1] : key === 'arrowleft' || key === 'k' ? scenes[at - 1] : /^\d$/.test(key) ? scenes[key === '0' ? 9 : Number(key) - 1] : undefined;
+      const next = key === 'arrowright' || key === 'j' ? order[at + 1] : key === 'arrowleft' || key === 'k' ? order[at - 1] : /^\d$/.test(key) ? scenes[key === '0' ? 9 : Number(key) - 1] : undefined;
       if (!next) return;
       event.preventDefault();
-      if (list.current?.contains(document.activeElement)) list.current.querySelector<HTMLElement>(`[data-scene="${next.id}"]`)?.focus();
+      if (focused && next.id === scene) {
+        list.current?.querySelector<HTMLElement>(`[data-scene="${scene}"]`)?.focus();
+        return;
+      }
+      restore.current = !!focused;
       onScene(next.id);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [active]);
   return <header className="deck-bar" data-overview-header data-scene-bar>
-    <div className="deck-scenes" role="group" aria-label="Views" ref={list}>{scenes.map(s => <button key={s.id} type="button" aria-pressed={s.id === scene} data-scene={s.id} onClick={() => onScene(s.id)}>{s.name}</button>)}<i ref={line} aria-hidden="true" /></div>
+    <div className="deck-scenes" role="group" aria-label="Views" ref={list}>{visible.map(s => <button key={s.id} type="button" aria-pressed={s.id === scene} data-scene={s.id} onClick={() => onScene(s.id)}>{back && s.id === 'left' && <><span aria-hidden="true">← </span><span className="sr-only">Back to </span></>}{s.name}</button>)}<i ref={line} aria-hidden="true" /></div>
     <div className="deck-tools">{children}</div>
   </header>;
 }

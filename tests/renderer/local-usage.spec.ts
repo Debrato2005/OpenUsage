@@ -124,7 +124,7 @@ test('empty local history keeps provider capacity available without a local zero
   await page.setViewportSize({ width: 720, height: 900 });
   const empty = { ...localUsage(), tools: [], models: [], buckets: [], differences: [], sessions: [], projects: [], activeDays: 0, longestStreakDays: 0, busiestDay: null };
   await open(page, empty, {}, { account: true, providerAvailable: true });
-  await expect(page.locator('[data-overview-strip="left"]')).toContainText('75%');
+  await expect(page.locator('.leading-number')).toContainText('75%');
   await expect(page.locator('[data-local-overview]')).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('empty-local-provider-capacity.png'), fullPage: true, animations: 'disabled' });
   await openScene(page, 'table');
@@ -135,12 +135,13 @@ test('empty local history keeps provider capacity available without a local zero
 test('a local read failure keeps provider capacity and its detail panel available', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 720, height: 900 });
   await open(page, localUsage(), {}, { account: true, providerAvailable: true, failLocal: true, theme: 'dark' });
-  const capacity = page.locator('[data-overview-strip="left"]');
+  const capacity = page.locator('.leading-number');
   await expect(capacity).toContainText('75%');
   await expect(page.locator('[data-local-overview]')).toHaveCount(0);
-  await capacity.getByRole('button').click();
-  await expect(page.locator('[data-detail-panel][open]')).toContainText('AccountAccount A');
-  await expect(page.locator('[data-detail-panel][open]')).toContainText('Calculation100% − 25% used');
+  await capacity.click();
+  const detail = page.getByRole('dialog', { name: 'Five-hour details', exact: true });
+  await expect(detail.getByRole('heading')).toHaveText('Account A');
+  await expect(detail.locator('dt:has-text("Left") + dd')).toHaveText('75%, derived from 25% used');
   await page.keyboard.press('Escape');
   await page.screenshot({ path: testInfo.outputPath('local-unavailable-provider-capacity.png'), fullPage: true, animations: 'disabled' });
   await openScene(page, 'table');
