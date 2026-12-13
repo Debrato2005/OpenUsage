@@ -120,6 +120,9 @@ test('before joining the page shows the public board with the own total at its p
   await expect(listed(page)).toHaveCount(41);
   await expect(page.locator('[data-rank-board] [data-you="local"]')).toContainText('You, not joined');
   await expect(page.locator('[data-rank-board] li:nth-child(11)')).toHaveAttribute('data-you', 'local');
+  await expect(page.locator('[data-rank-board] [data-you="local"] .rank-place')).toHaveText('~11');
+  await expect(rowOf(page, 11).locator('.rank-place')).toHaveText('11');
+  await expect(page.locator('[data-list-row="11"] button > span')).toHaveText('11');
   await expect(page.locator('[data-rank-board] [data-you="local"] .rank-sq i').first()).toBeVisible();
   await expect(ownRank(page)).toHaveText('#11');
   await expect(strip(page, 'rank')).toContainText('#11');
@@ -312,6 +315,9 @@ test('a public read that fails shows the same plain state and invents nobody', a
   await expect(page.locator('.rank-stage')).toContainText('Leaderboard not available');
   await expect(listed(page)).toHaveCount(0);
   await expect(ownRank(page)).toHaveText('Not available');
+  await expect(strip(page, 'tokens')).not.toContainText('Not available');
+  await choose(page, 'Period', 'All time').click();
+  await expect(strip(page, 'tokens')).toContainText('Not available');
 });
 
 test('leaderboard status stays local and unavailable configuration never means absent enrollment', async ({ page }) => {
@@ -536,6 +542,8 @@ test('the Field and the Board do not overflow at 360 pixels', async ({ page }) =
   expect(await wide()).toEqual([true, true]);
   await view(page, 'Board').click();
   await expect(rowOf(page, 1)).toBeVisible();
+  await expect(rowOf(page, 1).locator('.rank-amount').first()).toBeVisible();
+  await expect(rowOf(page, 1).locator('.rank-amount').last()).toBeVisible();
   expect(await wide()).toEqual([true, true]);
 });
 
@@ -576,5 +584,90 @@ test('the strip stays inside the page at 200 percent text', async ({ page }) => 
   await expect(page.locator('[data-rank-strip]')).toHaveCount(8);
   expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth)).toBe(true);
   await view(page, 'Board').click();
+  expect(await page.locator('.rank-scroll').evaluate(node => node.clientHeight)).toBeGreaterThan(100);
   expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('Field links a range to the listed people and hands keyboard focus to the exact Board row', async ({ page }) => {
+  await open(page, true);
+  await setRank(page, { field: [bin('10', '20', '5'), bin('20', '50', '2'), bin('50', '100', '1')],
+    board: [row(1, '50'), row(2, '49'), row(3, '20')] });
+  await go(page, 'rank');
+  const first = page.locator('[data-field-col="0"]');
+  await page.locator('[data-list-row="1"] button').focus();
+  await expect(page.locator('[data-field-col="2"]')).toHaveAttribute('data-inspected', 'true');
+  await page.keyboard.press('End');
+  await expect(page.locator('[data-field-col="1"]')).toHaveAttribute('data-inspected', 'true');
+  await first.focus();
+  await expect(page.getByRole('tooltip')).toContainText('5 people');
+  await expect(page.getByRole('tooltip')).toContainText('No listed people');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('[data-rank-list] [data-in-range]')).toHaveCount(2);
+  await expect(page.locator('[data-list-row="1"]')).not.toHaveAttribute('data-in-range');
+  await page.keyboard.press('Enter');
+  await expect(rowOf(page, 2).getByRole('button')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(detail(page)).toContainText('Active days3');
+  await expect(detail(page)).toContainText('Last activeNov 14, 2026');
+  await page.keyboard.press('Escape');
+  await expect(rowOf(page, 2).getByRole('button')).toBeFocused();
+  expect(await rankCalls(page)).toHaveLength(1);
+});
+
+test('Find jumps to the original rank without changing standings or sending a search', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page, true);
+  await setRank(page, { field: [bin('0', '1000', '100')], board: Array.from({ length: 100 }, (_, i) => row(i + 1, String(100 - i))) });
+  await go(page, 'rank');
+  const search = page.getByRole('searchbox', { name: 'Find a person' });
+  await search.fill('nobody');
+  await expect(page.locator('.rank-list')).toContainText('No matching people');
+  await search.press('Escape');
+  await expect(search).toHaveValue('');
+  await search.fill(' SYNTHETIC-87 ');
+  await expect(page.locator('[data-rank-list] li')).toHaveCount(1);
+  await search.press('Enter');
+  await expect(rowOf(page, 87).getByRole('button')).toBeFocused();
+  await expect(listed(page)).toHaveCount(100);
+  await expect(page.locator('[data-rank-board] button[tabindex="0"]')).toHaveCount(1);
+  await page.keyboard.press('Tab');
+  await expect(search).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(rowOf(page, 87).getByRole('button')).toBeFocused();
+  expect(await rankCalls(page)).toHaveLength(1);
+});
+
+test('an empty estimate Field keeps the Board reachable; real zero and small estimates stay distinct', async ({ page }) => {
+  await open(page, true);
+  await setRank(page, { board: [row(1, '500')], field: [] });
+  await go(page, 'rank');
+  await choose(page, 'Rank by', 'Estimated value').click();
+  await expect(page.locator('.rank-field')).toContainText('No estimates');
+  await page.getByRole('button', { name: 'Show Board', exact: true }).click();
+  await expect(rowOf(page, 1)).toContainText('500');
+  await expect(rowOf(page, 1)).toContainText('Not available');
+  await setRank(page, { board: [row(1, '500', '175000'), row(2, '60', '1'), row(3, '50', '0'), row(4, '4')],
+    field: [bin('0', '1', '1'), bin('1', '200000', '2')] });
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(rowOf(page, 1)).toContainText('$0.18');
+  await expect(rowOf(page, 2)).toContainText('<$0.01');
+  await expect(rowOf(page, 3)).toContainText('$0');
+  await expect(rowOf(page, 4)).toContainText('Not available');
+  await expect(rowOf(page, 4).locator('[data-squares]')).toHaveCount(0);
+  await rowOf(page, 2).getByRole('button').click();
+  await expect(detail(page)).toContainText('$0.000001 at public API prices, not money paid');
+});
+
+test('the Field marks a measured zero, then keeps a tab stop when a refresh shortens it', async ({ page }) => {
+  await open(page, true, false, true);
+  const own = { ...row(2, '15', '0'), login: 'synthetic-user' };
+  await setRank(page, { people: '2', own, board: [row(1, '30', '10000'), own], field: [bin('0', '1', '1'), bin('1', '100000', '1')] });
+  await go(page, 'rank');
+  await choose(page, 'Rank by', 'Estimated value').click();
+  await expect(page.locator('[data-field-col="0"]')).toHaveAttribute('data-you', 'true');
+  await page.locator('[data-field-col="1"]').focus();
+  await setRank(page, { field: [bin('0', '200000', '2')] });
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(page.locator('[data-field-col]')).toHaveCount(1);
+  await expect(page.locator('[data-field-col]')).toHaveAttribute('tabindex', '0');
 });
