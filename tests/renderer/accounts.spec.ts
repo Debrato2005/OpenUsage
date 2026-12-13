@@ -362,3 +362,31 @@ test('A narrow keyboard journey keeps the limiting window and returns to the sam
   await page.keyboard.press('Escape');
   await expect(row).toBeFocused();
 });
+
+test('A sliding account inspector accepts focus from the first frame and Escape returns to its row', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await openAccounts(page);
+  const panel = page.locator('[data-account-inspector]');
+  await expect(panel).toHaveCSS('visibility', 'hidden');
+
+  // Sample the opening style at the class change, before an animation frame can mask the race.
+  const opening = await panel.evaluateHandle(element => {
+    const frame = { visibility: '' };
+    const observer = new MutationObserver(() => {
+      if (!element.classList.contains('open')) return;
+      frame.visibility = getComputedStyle(element).visibility;
+      observer.disconnect();
+    });
+    observer.observe(element, { attributeFilter: ['class'] });
+    return frame;
+  });
+  const row = page.locator(`[data-account-row="${ids[1]}"]`);
+  await row.press('Enter');
+  await expect(panel).toHaveClass(/\bopen\b/);
+  expect(await opening.jsonValue()).toEqual({ visibility: 'visible' });
+  await expect(page.getByRole('button', { name: 'Back to accounts' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(row).toBeFocused();
+  await expect(panel).toHaveAttribute('aria-hidden', 'true');
+});

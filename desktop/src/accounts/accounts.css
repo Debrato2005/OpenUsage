@@ -228,7 +228,8 @@
 @media (max-width: 1180px) {
   .accounts-workspace { grid-template-columns: minmax(0, 1fr); }
   .accounts-inspector { position: absolute; inset: 0 0 0 auto; z-index: 6; width: min(26rem, 100%); background: var(--bg); transform: translateX(100%); visibility: hidden; pointer-events: none; transition: transform 280ms var(--stage-ease), visibility 280ms; }
-  .accounts-inspector.open { transform: none; visibility: visible; pointer-events: auto; }
+  /* Back must be focusable on the first frame. Delay visibility only when closing. */
+  .accounts-inspector.open { transform: none; visibility: visible; pointer-events: auto; transition-property: transform; }
   .inspector-back.coss-button { display: inline-flex; }
 }
 @container account-list (max-width: 49rem) {
