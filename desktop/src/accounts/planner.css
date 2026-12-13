@@ -1,0 +1,63 @@
+/* One relative time ruler for both the full-width Left stage and the narrow account inspector. */
+.capacity-planner { container-type: inline-size; width: 100%; min-width: 0; color: var(--text); font-size: .8125rem; line-height: 1.4; }
+.planner-controls, .planner-summary { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; }
+.planner-account { overflow-wrap: anywhere; }
+.account-planner .planner-account { display: none; }
+.planner-controls label { display: flex; align-items: center; gap: .5rem; min-width: 0; color: var(--muted); }
+.planner-controls select { min-width: 0; max-width: 14rem; padding: .375rem .5rem; border: 1px solid var(--control-border); border-radius: 0; background: var(--bg); color: var(--text-strong); font: inherit; cursor: pointer; }
+.planner-time { flex: 1 1 auto; color: var(--text-strong); text-align: end; font-weight: 600; }
+.planner-axis { position: relative; margin-top: 1rem; }
+.planner-ticks { display: flex; justify-content: space-between; color: var(--muted); font-size: .75rem; }
+.planner-axis input { appearance: none; display: block; width: 100%; height: 2rem; margin: .25rem 0; padding: 0; border: 0; border-radius: 0; background: var(--hover); box-shadow: inset 0 0 0 1px var(--line); cursor: grab; }
+.planner-axis input:active { cursor: grabbing; }
+.planner-axis input:focus-visible, .planner-controls select:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.planner-axis input::-webkit-slider-thumb { appearance: none; width: var(--block-span); height: 2rem; background: var(--pastel); border-inline: 2px solid var(--tint); }
+.planner-axis input::-moz-range-thumb { box-sizing: border-box; width: var(--block-span); height: 2rem; border: none; border-inline: 2px solid var(--tint); border-radius: 0; background: var(--pastel); }
+.planner-hours { position: absolute; inset: auto 0 0; height: 2rem; display: flex; justify-content: space-evenly; align-items: end; pointer-events: none; }
+.planner-hours span { width: 0; height: .3125rem; border-inline-start: 1px solid var(--control-border); }
+.planner-hours span:nth-child(6n) { height: .625rem; }
+.planner-axis i { position: absolute; bottom: .6875rem; width: .625rem; height: .625rem; transform: translateX(-50%) rotate(45deg); border: 1.5px solid var(--text-strong); background: var(--bg); pointer-events: none; }
+.planner-axis i[data-within=true] { background: var(--text-strong); }
+.planner-summary { justify-content: space-between; gap: .125rem .5rem; color: var(--muted); font-size: .75rem; }
+.planner-step { display: flex; flex-wrap: wrap; align-items: center; }
+.planner-step button { color: var(--text-strong); font: inherit; font-weight: 600; background: transparent; border: 0; min-height: 1.875rem; padding: .25rem .5rem; cursor: pointer; }
+.planner-step button + button { border-inline-start: 1px solid var(--line); }
+.planner-step button[aria-disabled=true] { color: var(--muted); cursor: default; }
+.planner-step button:hover:not([aria-disabled=true]) { background: var(--hover); }
+.planner-step button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.planner-summary b { color: var(--text-strong); font-weight: 600; }
+.planner-readings { margin-top: .875rem; border-top: 1px solid var(--line); }
+.planner-row { display: grid; grid-template-columns: minmax(0, 1fr) 6rem 7.25rem 12rem; gap: .125rem .75rem; align-items: baseline; padding: .625rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.planner-row strong { font-weight: 600; color: var(--text-strong); font-size: .9375rem; }
+.planner-row[data-level=low] strong { color: var(--error); }
+.planner-row[data-level=warn] strong { text-decoration: underline var(--warning-chart) 2px; text-underline-offset: .2em; }
+.planner-date, .planner-status, .capacity-planner .planner-note { color: var(--muted); font-size: .75rem; }
+.planner-date { text-align: end; }
+.planner-row[data-within=true] .planner-status { font-weight: 600; color: var(--text-strong); }
+.planner-status::before { content: ''; display: inline-block; width: .4375rem; height: .4375rem; border: 1px solid currentColor; transform: rotate(45deg); margin: 0 .5rem .0625rem .125rem; }
+.planner-row[data-within=true] .planner-status::before { background: currentColor; }
+.capacity-planner .planner-note { margin: .75rem 0 0; line-height: 1.5; }
+.planner-note strong { color: var(--text-strong); }
+.planner-margin { display: none; }
+@container (min-width: 42rem) {
+  .planner-row { grid-template-columns: 8rem minmax(0, 1fr) 5.5rem 7rem 12rem; padding-block: .875rem; gap: .875rem; font-size: .9375rem; }
+  .planner-row strong { text-align: end; }
+  .planner-time { font: 600 1.125rem var(--font-display); letter-spacing: -.02em; }
+  .planner-margin { display: flex; align-self: center; height: .5rem; }
+  .planner-margin:not(:empty) { background: var(--line); }
+  .planner-margin i { background: var(--tint); }
+  .planner-row[data-level=low] .planner-margin i { background: var(--error); }
+  .planner-row[data-level=warn] .planner-margin i { background: var(--warning-chart); }
+  .planner-axis { margin-top: 1.375rem; }
+}
+@container (max-width: 37rem) {
+  .planner-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .planner-row strong { text-align: end; }
+  .planner-time { text-align: start; }
+  .planner-controls { gap: .5rem .75rem; }
+  .planner-controls label { flex: 1 1 auto; }
+}
+@container (max-width: 19rem) {
+  .planner-row { grid-template-columns: minmax(0, 1fr); }
+  .planner-row strong, .planner-date { text-align: start; }
+}

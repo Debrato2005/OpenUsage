@@ -14,8 +14,8 @@ const ids = [
 const bindingId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const approvalId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
-async function openAccounts(page: Page) {
-  await page.addInitScript(({ ids, bindingId, approvalId }) => {
+async function openAccounts(page: Page, scenario: 'default' | 'limits' | 'gaps' = 'default') {
+  await page.addInitScript(({ ids, bindingId, approvalId, scenario }) => {
     const nowSec = Math.floor(Date.now() / 1000);
     const nowIso = (offsetSec: number) => new Date((nowSec + offsetSec) * 1000).toISOString();
     const profiles: ProfileRecord[] = [
@@ -107,6 +107,25 @@ async function openAccounts(page: Page) {
       ],
       [ids[3]]: [],
     };
+    if (scenario === 'limits') {
+      const work = quotas[ids[0]]!;
+      work.limits.push({
+        ...work.limits[0]!, limitId: 'second', limitName: 'Research',
+        primary: { usedPercent: 58, derivedRemainingPercent: 42, windowDurationMins: 300, resetsAtUnix: nowSec + 30 * 60, label: 'Five-hour', resetState: 'expected' },
+        secondary: { usedPercent: 92, derivedRemainingPercent: 8, windowDurationMins: 10080, resetsAtUnix: nowSec + 72 * 3600, label: 'Weekly', resetState: 'expected' },
+      });
+      const personal = quotas[ids[1]]!;
+      personal.freshness = 'stale';
+      personal.observedAtUtc = nowIso(-3600);
+      personal.limits[0]!.primary!.resetsAtUnix = null;
+      personal.limits[0]!.secondary = null;
+      quotas[ids[2]]!.limits[0]!.primary!.resetState = 'unconfirmed';
+    }
+    if (scenario === 'gaps') {
+      // This binding and this other duration must not silently become one continuous history.
+      histories[ids[1]]![1]!.bindingId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+      histories[ids[1]]![2]!.limits[0]!.primary!.windowDurationMins = 600;
+    }
     const calls: { command: string; args: Record<string, unknown> }[] = [];
     Object.assign(window, { accountsFixtureCalls: calls });
     let theme = 'light';
@@ -135,7 +154,7 @@ async function openAccounts(page: Page) {
         default: throw new Error(`Unexpected accounts fixture command ${command}`);
       }
     } } };
-  }, { ids, bindingId, approvalId });
+  }, { ids, bindingId, approvalId, scenario });
   await page.goto('/');
   await navigate(page, 'accounts');
 }
@@ -236,3 +255,82 @@ for (const theme of ['light', 'dark'] as const) {
     expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations, `${theme} 360 list`).toEqual([]);
   });
 }
+
+test('Accounts and Planner agree on the limiting window without granting a future reset', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-10T15:00:00Z'));
+  await openAccounts(page, 'limits');
+  const row = page.locator(`[data-account-row="${ids[0]}"]`);
+  await expect(row.locator('.account-row-usable')).toHaveText('8%');
+  await expect(row.locator('.account-row-limit')).toContainText('Weekly');
+  await expect(row.locator('.account-row-scope')).toContainText('Research');
+  await expect(row.locator('.account-row-win').first()).toContainText('42%');
+  await expect(row.locator('.account-row-win').last()).toContainText('3d');
+  await row.click();
+  await page.locator('[data-account-planner-toggle]:visible').click();
+  const planner = page.getByRole('region', { name: 'Capacity planner' });
+  await expect(planner.locator('.planner-row')).toHaveCount(4);
+  await expect(planner.locator('.planner-row').nth(2)).toContainText('During block');
+  await expect(planner.locator('.planner-row').last()).toContainText('8% left');
+  await expect(planner.locator('.planner-row').last()).toContainText('After block');
+
+  const slider = planner.getByRole('slider', { name: 'Work block start' });
+  const first = planner.locator('.planner-row').first();
+  await expect(first).toContainText('After block'); // A reset at the exact end is outside [start, end).
+  await slider.press('ArrowRight');
+  await expect(first).toContainText('During block');
+  await expect(planner.locator('[role="status"]')).toHaveText('2 scheduled resets in this block');
+  for (let i = 0; i < 7; i++) await slider.press('ArrowRight');
+  await expect(slider).toHaveValue('120');
+  await expect(first).toContainText('During block'); // A reset at the exact start is inside.
+  await slider.press('ArrowRight');
+  await expect(first).toContainText('Before block');
+  await slider.press('End');
+  await expect(planner.locator('.planner-row').last()).toContainText('8% left');
+  const now = planner.getByRole('button', { name: 'Start now' });
+  await now.click();
+  await expect(now).toBeFocused();
+  await expect(slider).toHaveValue('0');
+  await planner.getByRole('combobox', { name: 'Work block duration' }).selectOption('240');
+  await expect(first).toContainText('During block');
+  const calls = await page.evaluate(() => (window as unknown as { accountsFixtureCalls: { command: string }[] }).accountsFixtureCalls);
+  expect(calls.some(call => call.command === 'begin_profile_collection_read')).toBe(false);
+});
+
+test('Unknown, absent and unconfirmed reset times stay distinct from zero', async ({ page }) => {
+  await openAccounts(page, 'limits');
+  const personal = page.locator(`[data-account-row="${ids[1]}"]`);
+  await expect(personal.locator('.account-row-age')).toContainText('Stale');
+  await expect(personal.locator('.account-row-win').last()).toContainText('Not available');
+  await expect(personal.locator('.accounts-reset-pin')).toHaveCount(0);
+  await personal.click();
+  await page.locator('[data-account-planner-toggle]:visible').click();
+  const planner = page.getByRole('region', { name: 'Capacity planner' });
+  await expect(planner.locator('.planner-row').first()).toContainText('Time unknown');
+  await expect(planner.locator('.planner-row').last()).toContainText('Not available');
+  await expect(planner.locator('.planner-note')).toContainText('Stale reading.');
+  await page.locator(`[data-account-row="${ids[2]}"]`).click();
+  await page.locator('[data-account-planner-toggle]:visible').click();
+  await expect(planner.locator('.planner-row').first()).toContainText('Unconfirmed');
+  await expect(planner.locator('.planner-axis i')).toHaveCount(0);
+});
+
+test('Keyboard history inspection keeps prior bindings and other window durations out of the series', async ({ page }) => {
+  await openAccounts(page, 'gaps');
+  await page.locator(`[data-account-row="${ids[1]}"]`).click();
+  const chart = page.locator(`[data-profile-id="${ids[1]}"] .inspector-history-chart`);
+  const hit = chart.locator('.inspector-chart-hit');
+  await hit.press('Home');
+  await expect(chart.locator('.inspector-chart-key')).toContainText('Not available');
+  await expect(chart.locator('.inspector-chart-key')).toContainText('79%');
+  await hit.press('ArrowRight');
+  await expect(chart.locator('.inspector-chart-key')).toContainText('77%');
+  await hit.press('ArrowLeft');
+  await hit.press('Enter');
+  const detail = page.locator('[data-detail-panel][open]');
+  await expect(detail).toContainText('79%');
+  await expect(detail).not.toContainText('89%');
+  await page.keyboard.press('Escape');
+  await expect(hit).toBeFocused();
+  await hit.press('End');
+  await expect(chart.locator('.inspector-chart-key')).toContainText('8%');
+});

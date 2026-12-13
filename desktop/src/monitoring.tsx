@@ -74,8 +74,7 @@ export function ProfileMonitoringControls({ profileId, status, unavailable, appr
     catch (failure) { if (alive.current && operation === generation.current) setError(providerFailure(failure)); }
     finally { if (alive.current && operation === generation.current) setPending(false); }
   }
-  const guidance = unavailable ? 'Monitoring status is unavailable.'
-    : !status ? 'Loading monitoring status…'
+  const guidance = unavailable || !status ? null
     : status.issue === 'account_changed' ? 'Review the current sign-in before starting monitoring.'
     : status.issue === 'source_changed' ? 'Review Codex and sign in again before starting monitoring.'
     : status.issue === 'profile_unavailable' ? 'Reload this profile before starting monitoring.'
@@ -83,7 +82,7 @@ export function ProfileMonitoringControls({ profileId, status, unavailable, appr
     : status.issue === 'storage_unavailable' ? 'Monitoring cannot save readings. Check the workspace before starting again.'
     : status.issue === 'provider_error' ? 'Codex could not finish the reading. Check the connection before starting again.'
     : !status.eligible ? 'Sign in again to enable monitoring for this session.'
-    : !approval ? 'Review Codex before starting monitoring.' : null;
+    : !approval && status.state !== 'running' ? 'Review Codex before starting monitoring.' : null;
   return <div className="profile-monitoring" data-monitoring-profile={profileId} data-monitoring-state={unavailable ? undefined : status?.state}>
     <p className="provider-help">{unavailable ? 'Monitoring status unavailable' : !status ? 'Loading monitoring status…' : `Monitoring ${status.state}`}{!unavailable && status?.state === 'running' && status.nextReadInSeconds !== null ? ` · Next read in ${status.nextReadInSeconds}s` : ''}{!unavailable && status?.readingActive ? ' · Reading in progress' : ''}</p>
     {status?.state === 'running' ? <Button type="button" variant="ghost" data-monitoring-pause={profileId} aria-disabled={pending} onClick={() => { void change('pause'); }}>{pending ? 'Pausing monitoring…' : 'Pause monitoring'}</Button>

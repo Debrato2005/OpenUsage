@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AccountActionRequest } from './account-actions';
 import {
   AccountRow,
+  AccountPlanner,
   AccountsBar,
   AccountsFooter,
   AccountsTableHead,
@@ -105,6 +106,7 @@ function errorMessage(error: unknown): string {
 
 type RuntimeProps = {
   profile: ProfileRecord;
+  nowSec: number;
   selected: boolean;
   active: boolean;
   readingRevision: number;
@@ -159,6 +161,7 @@ type RuntimeProps = {
 
 function ProfileRuntime({
   profile,
+  nowSec,
   selected,
   active,
   readingRevision,
@@ -295,6 +298,11 @@ function ProfileRuntime({
     />}
   </div>;
 
+  const settingsLinks = onOpenSettings && <div className="inspector-links">
+    <Button type="button" variant="ghost" onClick={() => onOpenSettings('notifications')}>Alerts in Settings</Button>
+    <Button type="button" variant="ghost" onClick={() => onOpenSettings('accounts')}>Plans in Settings</Button>
+  </div>;
+
   const managementTrigger = <CollapsibleTrigger
     render={<Button variant="ghost" className="text-button row-disclosure" />}
     type="button"
@@ -341,8 +349,14 @@ function ProfileRuntime({
     </header>
 
     <div className="inspector-scroll">
+      {selected && active && !profile.archived && quotaSnapshot?.value && <AccountPlanner
+        profile={profile}
+        quota={quotaSnapshot.value}
+        nowSec={nowSec}
+      />}
       <LeftOverTimeChart
         profile={profile}
+        quota={quotaSnapshot?.value}
         entries={historyEntries}
         tintSlot={CODEX_TINT}
         loading={historyLoading}
@@ -350,6 +364,7 @@ function ProfileRuntime({
       />
       <InspectorFacts
         profile={profile}
+        nowSec={nowSec}
         onViewUsage={() => onViewUsage(profile.id)}
         quota={quotaSnapshot?.value}
         activity={activitySnapshot?.value}
@@ -448,10 +463,6 @@ function ProfileRuntime({
           }}
           renderInspectorControls={({ collectionAction, cancelActions, quotaAction, activityAction, checkAction, monitoringControls }) => <>
             {monitoringControls}
-            {onOpenSettings && <div className="inspector-links">
-              <Button type="button" variant="ghost" onClick={() => onOpenSettings('notifications')}>Alerts in Settings</Button>
-              <Button type="button" variant="ghost" onClick={() => onOpenSettings('accounts')}>Plans in Settings</Button>
-            </div>}
             <div className="profile-actions">
               {collectionAction}
               {cancelActions}
@@ -462,6 +473,7 @@ function ProfileRuntime({
               {activityAction}
               {checkAction}
               {managementActions}
+              {settingsLinks}
             </CollapsiblePanel>
           </>}
         /> : <>
@@ -473,10 +485,6 @@ function ProfileRuntime({
             busy={busy || loading || currentRename}
             onAction={onMonitoringAction}
           />
-          {onOpenSettings && <div className="inspector-links">
-            <Button type="button" variant="ghost" onClick={() => onOpenSettings('notifications')}>Alerts in Settings</Button>
-            <Button type="button" variant="ghost" onClick={() => onOpenSettings('accounts')}>Plans in Settings</Button>
-          </div>}
           <div className="profile-actions">
             <Button
               type="button"
@@ -494,10 +502,12 @@ function ProfileRuntime({
                 }
               }}
             >{needsSignIn ? profile.connectionState === 'unauthorized' ? 'Reconnect' : 'Sign in' : 'Refresh'}</Button>
-            {managementActions}
             {managementTrigger}
           </div>
-          <CollapsiblePanel keepMounted className="profile-management" />
+          <CollapsiblePanel keepMounted className="profile-management">
+            {managementActions}
+            {settingsLinks}
+          </CollapsiblePanel>
         </>}
         {rowError && !currentRename && renderError()}
       </Collapsible>
@@ -1061,6 +1071,7 @@ export function ProfileManager({
             profile={profile}
             selected={selectedId === profile.id}
             active={active}
+            nowSec={nowSec}
             readingRevision={readingRevision}
             monitoringRevision={monitoring?.readingRevision}
             busy={busy}

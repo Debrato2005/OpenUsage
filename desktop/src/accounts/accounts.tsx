@@ -10,14 +10,17 @@ import { ActivityDetails, ReadingDetails } from '../overview-glance';
 import { DetailLink } from '../detail-panel';
 import { ResetCountdown } from '../reset-countdown';
 import { Segmented } from '../viz';
+import { CapacityPlanner } from './planner';
 import { planNames as PLAN_NAMES } from './readings';
 import {
   AXIS_TICKS,
   RunwayTrack,
   formatRelativeObserved,
   nextResetUnix,
+  quotaFreshness,
   quotaLimitWindows,
   remainingLevel,
+  resetLabel,
   timelineX,
   usablePercent,
 } from './runway';
@@ -200,27 +203,30 @@ export function AccountsTableHead() {
   return <div className="accounts-head" aria-hidden="true">
     <span>Account</span>
     <span>Least left</span>
-    <span>Windows</span>
+    <span className="accounts-window-titles"><span>Window</span><span>Left</span><span>Reset in</span></span>
     <span className="accounts-axis">
-      {AXIS_TICKS.map(([h, name]) => <span key={name} style={{ left: `${timelineX(h) * 100}%` }}>{name}</span>)}
+      {AXIS_TICKS.map(([h, name]) => <span key={name} data-hour={h} style={{ left: `${timelineX(h) * 100}%` }}>{name}</span>)}
     </span>
   </div>;
 }
 
-function WindowMeter({ window, slack }: { window: SavedQuotaWindow | null; slack: boolean }) {
+function WindowMeter({ window, role, nowSec }: { window: SavedQuotaWindow | null; role: 'primary' | 'secondary'; nowSec: number }) {
   if (!window) {
-    return <span className="account-row-win slack">
-      <span>Window</span>
-      <b>Not available</b>
-      <i className="account-row-win-bar" aria-hidden="true" />
+    return <span className="account-row-win missing">
+      <span>{role === 'primary' ? 'Primary' : 'Secondary'}</span>
+      <span>Not available</span>
     </span>;
   }
-  const level = remainingLevel(window.derivedRemainingPercent);
-  return <span className={`account-row-win${slack ? ' slack' : ''}`} data-level={level}>
-    <span>{window.label}</span>
-    <b>{window.derivedRemainingPercent}%</b>
+  return <span className="account-row-win" data-level={remainingLevel(window.derivedRemainingPercent)} data-role={role}>
+    <span className="account-win-name"><i aria-hidden="true" /><bdi>{window.label}</bdi></span>
+    <b>{window.derivedRemainingPercent}%<span className="sr-only"> left</span></b>
+    <span className="account-win-reset" data-upcoming={window.resetsAtUnix !== null && window.resetsAtUnix > nowSec && window.resetState !== 'unconfirmed' && window.resetState !== 'due'}><span className="sr-only">Expected reset: </span>{resetLabel(window, nowSec)}</span>
     <i className="account-row-win-bar" style={{ '--v': `${window.derivedRemainingPercent}%` } as React.CSSProperties} aria-hidden="true" />
   </span>;
+}
+
+function monogram(name: string) {
+  return name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase();
 }
 
 /** One account row displaying capacity left, window meters, saved 24h runway, next reset markers, and quick sign-in. */
@@ -247,30 +253,21 @@ export function AccountRow({
   onQuickSignIn: () => void;
   onKeyMove: (direction: -1 | 1) => void;
 }) {
-  const usable = usablePercent(quota);
+  const { limit, primary, secondary, lowest } = quotaLimitWindows(quota);
+  const usable = lowest?.derivedRemainingPercent ?? null;
   const level = remainingLevel(usable);
   const connected = profile.connectionState === 'connected' && !profile.archived;
-  const needsSignIn = !profile.archived && profile.connectionState !== 'connected';
+  const needsSignIn = !profile.archived && !connected;
   const ago = formatRelativeObserved(quota?.observedAtUtc, nowSec * 1000);
-  const statusText = working
-    ? 'Refreshing…'
-    : connected && ago
-      ? `Connected, ${ago}`
-      : ago && needsSignIn
-        ? `${connectionLabel(profile)}, ${ago}`
-        : connectionLabel(profile);
-
-  const { primary, secondary } = quotaLimitWindows(quota);
-  const tighter = primary && secondary
-    ? primary.derivedRemainingPercent <= secondary.derivedRemainingPercent ? 'primary' : 'secondary'
-    : primary ? 'primary' : secondary ? 'secondary' : null;
+  const freshness = quota && quotaFreshness(quota, nowSec * 1000);
+  const multiple = quota && quota.limits.length > 1;
 
   function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
     if (event.key === 'ArrowDown') { event.preventDefault(); onKeyMove(1); }
     else if (event.key === 'ArrowUp') { event.preventDefault(); onKeyMove(-1); }
   }
 
-  return <li className="account-row" data-selected={selected || undefined} data-level={level}>
+  return <li className="account-row" data-tint={CODEX_TINT} data-selected={selected || undefined} data-level={level}>
     <button
       type="button"
       className="account-row-button"
@@ -280,23 +277,28 @@ export function AccountRow({
       onKeyDown={handleKeyDown}
     >
       <span className="account-row-meta">
+        <span className="account-monogram" data-off={!connected || undefined} aria-hidden="true">{monogram(profile.label)}</span>
         <strong className="account-row-name"><bdi>{profile.label}</bdi></strong>
-        {profile.environment !== 'native' && <span className="account-row-sub">WSL profile</span>}
-        <span className="account-row-status" data-off={!connected || undefined}>
-          <span className="account-row-dot" aria-hidden="true" />
-          <span>{statusText}</span>
+        <span className="account-row-status">
+          {working ? 'Refreshing…' : connectionLabel(profile)}
+          {profile.environment !== 'native' && ' · WSL'}
         </span>
+        {quota && <span className="account-row-age" data-freshness={freshness}>
+          {freshness === 'fresh' ? 'Saved' : freshness === 'stale' ? 'Stale' : 'Freshness unknown'}{ago && ` · ${ago}`}
+        </span>}
       </span>
-      <span className="account-row-usable">{usable === null ? 'Not available' : `${usable}%`}</span>
-      <span className="account-row-windows">
-        {primary || secondary ? <>
-          {primary && <WindowMeter window={primary} slack={tighter !== 'primary'} />}
-          {secondary && <WindowMeter window={secondary} slack={tighter !== 'secondary'} />}
-        </> : <WindowMeter window={null} slack />}
+      <span className="account-row-lowest">
+        <span className="account-row-usable">{usable === null ? 'Not available' : `${usable}%`}</span>
+        {lowest && <span className="account-row-limit"><bdi>{lowest.label}</bdi> left</span>}
       </span>
-      <span className="account-row-right">
+      {limit && <span className="account-row-windows">
+        {multiple && <span className="account-row-scope"><bdi>{limit.limitName ?? limit.limitId}</bdi> · +{quota.limits.length - 1} more</span>}
+        <WindowMeter window={primary} role="primary" nowSec={nowSec} />
+        <WindowMeter window={secondary} role="secondary" nowSec={nowSec} />
+      </span>}
+      {limit && !needsSignIn && <span className="account-row-right">
         <RunwayTrack quota={quota} history={history} connected={connected} nowSec={nowSec} tintSlot={CODEX_TINT} />
-      </span>
+      </span>}
     </button>
     {needsSignIn && <div className="account-row-quick">
       <Button
@@ -325,9 +327,41 @@ function taskDuration(seconds: string | null | undefined) {
 
 const dayCount = (days: string | null | undefined) => days === null || days === undefined ? null : `${days} ${days === '1' ? 'day' : 'days'}`;
 
+/** Keep the constraining window visible when a narrow inspector covers the list. */
+export function AccountPlanner({ profile, quota, nowSec }: {
+  profile: ProfileRecord;
+  quota: SavedProfileQuota;
+  nowSec: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const { limit, lowest } = quotaLimitWindows(quota);
+  if (!limit || !lowest) return null;
+  const reset = resetLabel(lowest, nowSec);
+  const upcoming = lowest.resetsAtUnix !== null && lowest.resetsAtUnix > nowSec
+    && lowest.resetState !== 'unconfirmed' && lowest.resetState !== 'due';
+  const freshness = quotaFreshness(quota, nowSec * 1000);
+  return <section className="account-planner" data-tint={CODEX_TINT} aria-label="Limiting window">
+    <div className="account-planner-head">
+      <div>
+        <strong data-level={remainingLevel(lowest.derivedRemainingPercent)}>
+          {quota.limits.length > 1 && <bdi>{limit.limitName ?? limit.limitId} · </bdi>}
+          <bdi>{lowest.label}</bdi> · {lowest.derivedRemainingPercent}% left
+        </strong>
+        <span>{freshness !== 'fresh' && FRESHNESS_LABELS[freshness] + ' · '}
+          {upcoming ? 'Expected reset in ' + reset : reset === 'Unknown' ? 'Reset time unknown' : reset}</span>
+      </div>
+      <button type="button" data-account-planner-toggle aria-expanded={open}
+        onClick={() => setOpen(value => !value)}>{open ? 'Close planner' : 'Plan a block'} <span aria-hidden="true">{open ? '−' : '+'}</span>
+      </button>
+    </div>
+    {open && <CapacityPlanner profiles={[profile]} quotas={{ [profile.id]: quota }} />}
+  </section>;
+}
+
 /** Factual summary figures for the selected account inspector, with the reading details and the usage view. */
 export function InspectorFacts({
   profile,
+  nowSec,
   quota,
   activity,
   loadingQuota,
@@ -335,6 +369,7 @@ export function InspectorFacts({
   onViewUsage,
 }: {
   profile: ProfileRecord;
+  nowSec: number;
   quota: SavedProfileQuota | null | undefined;
   activity: SavedProfileActivity | null | undefined;
   loadingQuota: boolean;
@@ -376,7 +411,7 @@ export function InspectorFacts({
     <dl className="inspector-facts">
       <div>
         <dt>Freshness</dt>
-        <dd>{quota ? FRESHNESS_LABELS[quota.freshness] : loadingQuota ? 'Loading…' : 'Not available'}</dd>
+        <dd>{quota ? FRESHNESS_LABELS[quotaFreshness(quota, nowSec * 1000)] : loadingQuota ? 'Loading…' : 'Not available'}</dd>
       </div>
       <div>
         <dt>Expected reset</dt>
