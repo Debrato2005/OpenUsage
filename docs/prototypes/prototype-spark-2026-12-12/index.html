@@ -1,0 +1,583 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenUsage</title>
+<style>
+@font-face { font-family: 'Bricolage'; src: url('BricolageGrotesque-Variable.ttf') format('truetype'); font-weight: 200 800; }
+@font-face { font-family: 'DM Sans'; src: url('DMSans-Variable.ttf') format('truetype'); font-weight: 100 1000; }
+:root { --bg: #0b0b0c; --text: #d6d0c4; --strong: #ece6da; --muted: #8f897f; --faint: #5d5953; --line: #1f1f21; --edge: #3a3936; --low: #ef7a68; --ex: #d9a650; --ease: cubic-bezier(.2, .8, .2, 1); color-scheme: dark; }
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font: 13px/1.4 'DM Sans', sans-serif; -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: start; }
+:focus-visible { outline: 2px solid #8fb4e0; outline-offset: 2px; }
+body::after { content: ''; position: fixed; inset: 0; pointer-events: none; opacity: .07; mix-blend-mode: overlay; z-index: 9; background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"); }
+#app { display: grid; height: 100%; grid-template-columns: 56px minmax(0, 1fr); grid-template-rows: 60px minmax(0, 1fr) 64px; }
+.rail { grid-row: 1 / 4; border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; padding: 18px 0 14px; gap: 4px; }
+.rail .logo { width: 22px; height: 22px; margin-bottom: 22px; }
+.rail button { width: 44px; padding: 7px 0 5px; display: grid; justify-items: center; gap: 3px; color: var(--faint); font-size: 10px; }
+.rail button svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.5; }
+.rail button[aria-current] { color: var(--strong); }
+.rail button:hover { color: var(--text); }
+.rail .sp { flex: 1; }
+.live { display: grid; justify-items: center; gap: 5px; color: var(--faint); font-size: 10px; text-align: center; line-height: 1.15; }
+.live i { width: 6px; height: 6px; background: var(--strong); animation: beat 2.4s infinite; }
+.live.hit i { animation: hit .6s; }
+@keyframes beat { 0%, 100% { opacity: .3 } 50% { opacity: 1 } }
+@keyframes hit { 0% { transform: scale(2.4); opacity: 1 } 100% { transform: scale(1); } }
+header { display: flex; align-items: stretch; justify-content: space-between; padding: 0 28px 0 32px; gap: 16px; }
+.lens { position: relative; display: flex; gap: 26px; }
+.lens button { color: var(--faint); font: 500 17px 'DM Sans', sans-serif; letter-spacing: -.01em; transition: color 220ms; }
+.lens button[aria-selected='true'] { color: var(--strong); }
+.lens button:hover { color: var(--text); }
+.lens > i { position: absolute; bottom: 14px; height: 2px; background: var(--strong); left: 0; width: 0; }
+.ctl { display: flex; align-items: center; gap: 18px; transition: opacity 260ms; }
+.ctl.off { opacity: 0; pointer-events: none; }
+.seg { position: relative; display: flex; border: 1px solid var(--edge); }
+.seg button { position: relative; z-index: 1; padding: 4px 10px; color: var(--muted); white-space: nowrap; transition: color 240ms; font-size: 12px; }
+.seg button[aria-pressed='true'] { color: var(--bg); }
+.seg button:hover:not([aria-pressed='true']) { color: var(--strong); }
+.seg > i { position: absolute; top: 0; bottom: 0; left: 0; background: var(--strong); transition: transform 380ms var(--ease), width 380ms var(--ease); }
+.tools { display: flex; gap: 14px; }
+.tools button { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12.5px; transition: color 200ms, opacity 200ms; }
+.tools button b { width: 8px; height: 8px; }
+.tools button[aria-pressed='false'] { opacity: .35; }
+.dock { display: flex; gap: 14px; align-items: center; transition: opacity 260ms; }
+.dock.off { opacity: 0; pointer-events: none; }
+.dock button { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.dock button i { width: 5px; height: 18px; background: #2a2a2c; position: relative; display: block; }
+.dock button i u { position: absolute; left: 0; right: 0; bottom: 0; display: block; }
+.dock button b { font: 600 14px 'Bricolage', sans-serif; color: var(--strong); font-variant-numeric: tabular-nums; }
+.dock button b.low { color: var(--low); }
+.dock button:hover span { color: var(--strong); }
+main { position: relative; overflow: hidden; touch-action: none; }
+main canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#hero { position: absolute; left: 32px; top: 26px; width: 300px; z-index: 2; transition: opacity 200ms, transform 320ms var(--ease); }
+#hero.fade { opacity: 0; transform: translateY(6px); }
+#hero .k { color: var(--muted); font-size: 13px; }
+#hero .k.ex { color: var(--ex); }
+#hero .v { font: 600 64px/1 'Bricolage', sans-serif; color: var(--strong); letter-spacing: -.035em; margin-top: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#hero .v i { font-style: normal; color: var(--faint); }
+#hero .v.low { color: var(--low); }
+#hero .l { color: var(--text); margin-top: 10px; font-size: 13.5px; }
+#hero .l .low { color: var(--low); }
+.facts { margin-top: 34px; display: grid; gap: 0; }
+.facts div { border-top: 1px solid var(--line); padding: 12px 0; display: grid; grid-template-columns: 1fr auto; align-items: baseline; column-gap: 12px; }
+.facts span { color: var(--muted); font-size: 12.5px; }
+.facts b { font: 600 22px/1.1 'Bricolage', sans-serif; color: var(--strong); font-variant-numeric: tabular-nums; text-align: right; letter-spacing: -.01em; }
+.facts b.low { color: var(--low); }
+.facts em { grid-column: 1 / 3; font-style: normal; color: var(--faint); font-size: 11.5px; margin-top: 2px; }
+.forms { margin-top: 22px; display: inline-flex; }
+.act { margin-top: 14px; margin-left: 10px; border: 1px solid var(--edge); padding: 4px 10px; color: var(--strong); font-size: 12px; }
+.act:hover { background: var(--strong); color: var(--bg); }
+#tip { position: absolute; pointer-events: none; background: #050505; border: 1px solid var(--edge); padding: 7px 10px; font-size: 12px; color: var(--text); white-space: nowrap; opacity: 0; transition: opacity 120ms; z-index: 4; }
+#tip b { color: var(--strong); font-weight: 600; }
+#toast { position: absolute; left: 50%; top: 14px; transform: translate(-50%, -8px); background: var(--strong); color: var(--bg); padding: 6px 12px; font-weight: 600; opacity: 0; transition: opacity 260ms, transform 360ms var(--ease); pointer-events: none; z-index: 4; }
+#toast.on { opacity: 1; transform: translate(-50%, 0); }
+.strip { position: relative; border-top: 1px solid var(--line); display: grid; grid-template-columns: 52px 1fr 60px; align-items: stretch; min-height: 0; overflow: hidden; }
+.strip button.play { display: grid; place-items: center; color: var(--strong); }
+.strip button.play svg { width: 13px; height: 13px; fill: currentColor; }
+.strip button.now { color: var(--faint); font-size: 12px; text-align: center; }
+.strip button.now.on { color: var(--strong); }
+.tw { position: relative; min-width: 0; } #t { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: ew-resize; touch-action: none; }
+#fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
+@media (max-width: 900px) { #hero { position: relative; left: auto; top: auto; width: auto; padding: 20px 20px 0; } #hero .v { font-size: 46px; } .facts { grid-template-columns: repeat(3, 1fr); column-gap: 14px; margin-top: 18px; } .facts b { text-align: left; } .facts div { grid-template-columns: 1fr; } .lens { gap: 16px; } .lens button { font-size: 15px; } .dock, .ctl .tools { display: none; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style></head>
+<body>
+<div id="app">
+  <nav class="rail" aria-label="Pages">
+    <svg class="logo" viewBox="0 0 26 26"><rect x="3" y="13" width="5" height="10" fill="#ece6da"/><rect x="10.5" y="7" width="5" height="16" fill="#ece6da"/><rect x="18" y="3" width="5" height="20" fill="#ece6da"/></svg>
+    <button aria-current="page"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Overview</button>
+    <button><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>Accounts</button>
+    <button><svg viewBox="0 0 24 24"><path d="M5 20V12M12 20V5M19 20v-6"/></svg>Rank</button>
+    <button><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Settings</button>
+    <div class="sp"></div>
+    <div class="live" id="live" title="Monitoring runs in the background"><i></i><span id="liveT">Live</span></div>
+  </nav>
+  <header>
+    <div class="lens" id="lens" role="tablist"><i></i></div>
+    <div class="ctl">
+      <div class="dock" id="dock" aria-label="Left on your accounts"></div>
+      <div class="tools" id="tools"></div>
+      <div class="seg" id="period"><i></i></div>
+    </div>
+  </header>
+  <main id="stage" aria-live="polite"><canvas id="c" role="img"></canvas><section id="hero"></section><div id="tip"></div><div id="toast"></div></main>
+  <div class="strip">
+    <button class="play" id="play" aria-label="Play"><svg viewBox="0 0 14 14"><path d="M3 1.5l9 5.5-9 5.5z"/></svg></button>
+    <div class="tw"><canvas id="t" aria-label="Time"></canvas></div>
+    <button class="now" id="nowB">Now</button>
+  </div>
+</div>
+<canvas id="fx"></canvas>
+<script src="data.js"></script>
+<script>
+'use strict';
+// ---------- palette and helpers
+const BONE = [236, 230, 218], CL = [204, 106, 58], CX = [77, 134, 196], LOW = [239, 122, 104], EMPTY = [52, 52, 54], MUT = [143, 137, 127];
+const TOOLC = [CL, CX], TOOLN = ['Claude Code', 'Codex'];
+const $ = s => document.querySelector(s);
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const ease = t => t * t * t * (t * (t * 6 - 15) + 10);
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const rgb = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+const short = v => v >= 1e9 ? (v / 1e9).toFixed(1) + 'B' : v >= 1e6 ? Math.round(v / 1e6) + 'M' : v >= 1e3 ? Math.round(v / 1e3) + 'K' : String(Math.round(v));
+const shortP = v => v >= 1e9 ? (v / 1e9).toFixed(v >= 1e10 ? 1 : 2) + 'B' : v >= 1e6 ? (v / 1e6).toFixed(v >= 1e8 ? 0 : 1) + 'M' : short(v);
+const dimDec = s => s.replace(/(\.\d+)/, '<i>$1</i>');
+const median = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : 0; };
+const q = (a, p) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : 0; };
+
+// ---------- real data: data.js holds aggregates of local Claude Code and Codex logs
+let RD = window.OU_DATA, GEN = RD.generated;
+const DAYS = 365, FUT = 7, HRS = (DAYS + FUT) * 24, [YY, MM, DD] = RD.day0.split('-').map(Number);
+let NOWH = RD.now;
+const dayDate = d => new Date(YY, MM - 1, DD + d);
+const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], WDL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const fd = d => { const t = dayDate(d); return `${MON[t.getMonth()]} ${t.getDate()}`; };
+const clock = h => { const m = Math.round((h - Math.floor(h / 24) * 24) * 60); return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+const fh = h => `${fd(Math.floor(h / 24))}, ${clock(h)}`;
+const dur = h => h < 1 ? Math.max(1, Math.round(h * 60)) + 'm' : h < 24 ? `${Math.floor(h)}h ${Math.round((h % 1) * 60)}m` : `${Math.floor(h / 24)}d ${Math.round(h % 24)}h`;
+const U = [new Float64Array(HRS), new Float64Array(HRS)], missing = new Uint8Array(DAYS);
+let PRE, CACHE;
+function prefix() { PRE = [new Float64Array(HRS + 1), new Float64Array(HRS + 1)]; for (const p of [0, 1]) for (let i = 0; i < HRS; i++) PRE[p][i + 1] = PRE[p][i] + U[p][i]; }
+const at = (A, t) => { t = clamp(t, 0, HRS - 1e-6); const i = Math.floor(t); return A[i] + (A[i + 1] - A[i]) * (t - i); };
+const used = (p, t0, t1) => at(PRE[p], t1) - at(PRE[p], t0);
+const tokens = (t0, t1, tf = S.tool) => (tf !== 1 ? used(0, t0, t1) : 0) + (tf !== 0 ? used(1, t0, t1) : 0);
+
+// accounts: Codex windows chained by plan and reset time; Claude has no local quota readings
+const ACOL = [[77, 134, 196], [134, 178, 226], [56, 104, 168], [104, 154, 210], [44, 84, 140], [160, 196, 236]];
+const PLAN = { plus: 'Plus', pro: 'Pro', prolite: 'Pro Lite', team: 'Team', go: 'Go', free: 'Free' };
+let ACC = [];
+const lastPt = (pts, t) => { let r = null; for (const q2 of pts) { if (q2[0] <= t) r = q2; else break; } return r; };
+function loadAccounts(R) {
+  const live = R.codex.filter(a => NOWH - a.wins[a.wins.length - 1].pts[0][0] < 14 * 24), n = {}, k = {};
+  live.forEach(a => { const nm = PLAN[a.plan] || 'Unknown plan'; n[nm] = (n[nm] || 0) + 1; });
+  ACC = live.map((a, i) => { const nm = PLAN[a.plan] || 'Unknown plan'; k[nm] = (k[nm] || 0) + 1; const drain = {}; for (const w of a.wins) { let prev = 0; for (const [t, u] of w.pts) { if (u > prev) drain[Math.floor(t / 24)] = (drain[Math.floor(t / 24)] || 0) + u - prev; prev = u; } } const short2 = n[nm] > 1 ? `${nm} ${'ABCDEFG'[k[nm] - 1]}` : nm; return { ...a, name: 'ChatGPT ' + short2, short: short2, col: ACOL[i % ACOL.length], drain, id: i }; });
+}
+function lastRead(a, t) { let r = -1e9; for (const w of a.wins) { const q2 = lastPt(w.pts, t); if (q2) r = q2[0]; } return r; }
+function winAt(a, t) { for (const w of a.wins) if (t < w.reset && t >= w.reset - a.len) return w; return null; }
+function accState(a, t) {
+  const w = winAt(a, t); let wk = null, h5 = null, r5 = null;
+  if (w) { const q2 = lastPt(w.pts, t); if (q2) wk = 100 - q2[1]; for (const [r, pts] of w.h5) if (t < r && t >= r - 5) { const q3 = lastPt(pts, t); if (q3) { h5 = 100 - q3[1]; r5 = r; } } }
+  let ended = null; if (wk === null) for (const x of a.wins) if (x.reset <= t) ended = x.reset;
+  return { wk, h5, r5, reset: w && wk !== null ? w.reset : null, read: lastRead(a, t), ended, bind: Math.min(wk ?? 101, h5 ?? 101) };
+}
+function usualWk(a, t) { const w = winAt(a, t); if (!w) return null; const e = t - (w.reset - a.len), v = []; for (const w2 of a.wins) { if (w2.reset >= w.reset) break; const q2 = lastPt(w2.pts, w2.reset - a.len + e); v.push(q2 ? 100 - q2[1] : 100); } return v.length >= 2 ? median(v.slice(-8)) : null; }
+function load(R) { RD = R; GEN = R.generated; NOWH = R.now; for (const p of [0, 1]) { U[p].fill(0); R.hourly[p].forEach((v, i) => { U[p][i] = v; }); } CACHE = R.cache; prefix(); loadAccounts(R); }
+load(RD);
+const MODELS = () => Object.entries(RD.models).map(([n, m]) => { let v = 0; for (const [d, x] of Object.entries(m.days)) if (+d >= d0() && +d <= tDay()) v += x; return [n, m.tool, v]; }).filter(m => m[2] > 0 && (S.tool < 0 || m[1] === S.tool)).sort((a, b) => b[2] - a[2]);
+
+// ---------- four lenses, each with two or three forms of the same squares
+const F = [['left', 0, 'Now'], ['cover', 0, '7 days'], ['total', 1, 'Total'], ['models', 1, 'Models'], ['days', 1, 'Days'], ['rhythm', 2, 'Week'], ['print', 2, 'Ring'], ['league', 3, 'Friends'], ['weather', 3, 'Weather']];
+const LENS = ['Left', 'Used', 'Rhythm', 'League'];
+const S = { pos: 0, posT: 0, period: 30, tool: -1, T: NOWH, playing: false, hover: -1, focus: -1, started: 0 };
+const qp = new URLSearchParams(location.search); if (qp.has('f')) S.pos = S.posT = Math.max(0, F.findIndex(c => c[0] === qp.get('f'))); if (qp.has('t')) S.T = NOWH - +qp.get('t'); if (qp.has('p')) S.period = +qp.get('p'); if (qp.has('pos')) S.pos = S.posT = +qp.get('pos');
+const d0 = () => DAYS - S.period;
+const tDay = () => Math.min(364, Math.floor(Math.min(S.T, NOWH) / 24));
+const formAt = () => F[Math.round(S.posT)][0];
+
+// ---------- canvas and view region (the hero owns the left 360px)
+const cv = $('#c'), g = cv.getContext('2d'); let W = 0, H = 0, X0 = 0, X1 = 0, Y0 = 0, Y1 = 0;
+function size() { const r = devicePixelRatio || 1; W = cv.clientWidth; H = cv.clientHeight; cv.width = W * r; cv.height = H * r; g.setTransform(r, 0, 0, r, 0, 0); const wide = W > 900; X0 = wide ? 380 : 20; X1 = W - 36; Y0 = wide ? 26 : 250; Y1 = H - 22; fxSize(); dirty(); strip(); }
+const txt = (s, x, y, o = {}) => { g.font = `${o.w || 400} ${o.s || 12}px ${o.f || "'DM Sans'"}`; g.fillStyle = o.c || '#8f897f'; g.textAlign = o.a || 'left'; g.textBaseline = o.b || 'alphabetic'; g.fillText(s, x, y); return g.measureText(s).width; };
+const line = (x0, y0, x1, y1, c = '#232325') => { g.strokeStyle = c; g.lineWidth = 1; g.beginPath(); g.moveTo(Math.round(x0) + .5, Math.round(y0) + .5); g.lineTo(Math.round(x1) + .5, Math.round(y1) + .5); g.stroke(); };
+const corners = (x, y, w, h, c = '#ece6da', k = 7) => { g.strokeStyle = c; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, y + k); g.lineTo(x, y); g.lineTo(x + k, y); g.moveTo(x + w - k, y); g.lineTo(x + w, y); g.lineTo(x + w, y + k); g.moveTo(x + w, y + h - k); g.lineTo(x + w, y + h); g.lineTo(x + w - k, y + h); g.moveTo(x + k, y + h); g.lineTo(x, y + h); g.lineTo(x, y + h - k); g.stroke(); };
+
+// particle pool: every form is a list of squares {x,y,s,c,a,o,tip}; forms morph by index
+const N = 760, P = Array.from({ length: N }, () => ({ x: 0, y: 0, s: 0, vx: 0, vy: 0, vs: 0, c: [...EMPTY], a: 0, o: 0, fl: 0, on: 0 }));
+const L = {}; let dirt = true; function dirty() { dirt = true; }
+const sq = (x, y, s, c, a = 1, o = 0, tip, extra) => ({ x, y, s, c, a, o, tip, ...extra });
+const V = {};
+
+// LEFT · Now: one cell per account, one square per percent, filled from the bottom
+function leftCards(tt) {
+  const cs = ACC.map(a => { const st = accState(a, tt), u = usualWk(a, tt); return { a, st, v: st.wk === null ? null : Math.round(st.wk), u: u === null ? null : Math.round(u) }; });
+  const use = f => f.v === null ? -1 : Math.min(f.v, f.st.h5 ?? 101); cs.sort((p, r) => use(r) - use(p));
+  return [...cs, { claude: true, a: { name: 'Claude', short: 'Claude', col: CL, id: -1 } }];
+}
+V.left = () => {
+  const tt = Math.min(S.T, NOWH), fut = S.T > NOWH + .01, cards = leftCards(tt), n = cards.length, gap = n > 5 ? 30 : 44;
+  const c = Math.max(7, Math.min((X1 - X0 - gap * (n - 1)) / (5 * n), (Y1 - Y0 - 190) / 20, 30)), cw = 5 * c, ch = 20 * c;
+  const x0 = X0 + Math.max(0, (X1 - X0 - (n * cw + (n - 1) * gap)) / 2), y0 = Y0 + 96 + Math.max(0, (Y1 - Y0 - 190 - ch) * .35), ps = [], hits = [];
+  cards.forEach((f, k) => {
+    f.x = x0 + k * (cw + gap); const dim = S.focus >= 0 && S.focus !== f.a.id ? .28 : 1;
+    if (f.claude) { for (let j = 0; j < 100; j++) ps.push(sq(f.x + (j % 5 + .5) * c, y0 + (19 - Math.floor(j / 5) + .5) * c, c * .22, CL, .45 * dim, 0, '<b>Claude</b><br>No quota reading on this device')); }
+    else {
+      const resetBefore = fut && f.st.reset !== null && f.st.reset < S.T, low = f.v !== null && f.v <= 10, col = low ? LOW : f.a.col;
+      f.resetBefore = resetBefore;
+      for (let j = 0; j < 100; j++) {
+        const x = f.x + (j % 5 + .5) * c, y = y0 + (19 - Math.floor(j / 5) + .5) * c;
+        const tip = `<b>${f.a.name} · Weekly</b><br>${f.v === null ? 'No reading' : f.v + '% left'}${f.u !== null ? ` · usually ${f.u}% at this point` : ''}`;
+        if (f.v === null) ps.push(sq(x, y, c * .22, f.a.col, .45 * dim, 0, f.st.ended ? `<b>${f.a.name}</b><br>Reset due ${fh(f.st.ended)}, no reading since` : `<b>${f.a.name}</b><br>No reading`));
+        else if (resetBefore) ps.push(sq(x, y, c * .8, f.a.col, .55 * dim, 1, `<b>${f.a.name}</b><br>Scheduled reset ${fh(f.st.reset)}`));
+        else if (j < f.v) ps.push(sq(x, y, c * .8, col, dim, 0, tip, { on: 1, acc: f.a.id, j }));
+        else if (f.u !== null && j < f.u) ps.push(sq(x, y, c * .8, BONE, .55 * dim, 1, `<b>Ghost</b><br>Usually ${f.u}% left at this point of the week`, { acc: f.a.id, j }));
+        else ps.push(sq(x, y, c * .8, EMPTY, dim, 1, tip, { acc: f.a.id, j }));
+      }
+      const h5 = f.st.h5; if (f.v !== null) for (let j = 0; j < 5; j++) { const on = h5 !== null && j < Math.round(h5 / 20); ps.push(sq(f.x + (j + .5) * c, y0 + ch + 36, c * .5, on ? (h5 <= 10 ? LOW : f.a.col) : EMPTY, dim, on ? 0 : 1, `<b>${f.a.name} · Five-hour</b><br>${h5 === null ? 'No reading in this window' : Math.round(h5) + '% left · resets ' + clock(f.st.r5)}`)); }
+    }
+    hits.push({ x: f.x - gap / 2, y: y0 - 96, w: cw + gap, h: ch + 160, id: f.a.id });
+  });
+  return { ps, hits, cards, y0, c, draw(al) {
+    g.globalAlpha = al;
+    for (const [k, f] of cards.entries()) {
+      const dim = S.focus >= 0 && S.focus !== f.a.id ? .35 : 1; g.globalAlpha = al * dim;
+      txt(f.a.short, f.x, y0 - 74, { c: '#8f897f', s: 12.5 });
+      if (f.claude) { txt('–', f.x, y0 - 22, { f: 'Bricolage', s: Math.min(42, c * 1.8), w: 600, c: '#5d5953' }); txt('No quota reading', f.x, y0 + ch + 20, { s: 11.5, c: '#5d5953' }); continue; }
+      const low = f.v !== null && f.v <= 10;
+      txt(f.v === null ? '–' : f.resetBefore ? '100' : String(f.v), f.x, y0 - 22, { f: 'Bricolage', s: Math.min(42, c * 1.8), w: 600, c: f.v === null ? '#5d5953' : low ? '#ef7a68' : '#ece6da' });
+      txt(f.v === null ? (f.st.ended ? `Reset due ${dur(Math.min(S.T, NOWH) - f.st.ended)} ago` : 'No reading') : f.resetBefore ? 'After reset' : `Resets in ${dur(f.st.reset - Math.min(S.T, NOWH))}`, f.x, y0 + ch + 20, { s: 11.5, c: '#8f897f' });
+      if (f.v !== null) txt(f.st.h5 === null ? 'Five-hour, no reading' : `Five-hour ${Math.round(f.st.h5)}%`, f.x, y0 + ch + 36 + c * .25 + 18, { s: 11, c: f.st.h5 !== null && f.st.h5 <= 10 ? '#ef7a68' : '#5d5953' });
+      if (f.v !== null && f.u !== null && !f.resetBefore) { const gy = y0 + (20 - f.u / 5) * c; line(f.x - 6, gy, f.x - 2, gy, '#ece6da'); }
+      if (k === 0 && f.v !== null) corners(f.x - 8, y0 - 98, cw + 16, ch + 150, 'rgba(236,230,218,.55)');
+    }
+    g.globalAlpha = 1;
+  } };
+};
+
+// LEFT · 7 days: which account had room, hour by hour
+function coverage() {
+  const end = Math.floor(Math.min(S.T, NOWH)), start = end - 168, cells = [], sole = ACC.map(() => 0); let cov = 0, out = 0, unk = 0, ok = 0;
+  for (let i = 0; i < 168; i++) {
+    const t = start + i + 1, b = ACC.map(a => accState(a, t).bind), known = b.filter(x => x <= 100).length, av = b.map(x => x <= 100 && x > 0), nAv = av.filter(Boolean).length, nOut = b.filter(x => x <= 0).length;
+    let s; if (!known) { s = 4; unk++; } else if (!nAv) { s = 3; out++; } else if (nOut) { s = 1; cov++; if (nAv === 1) sole[av.indexOf(true)]++; } else { s = 0; ok++; }
+    cells.push({ s, b, by: av.indexOf(true) });
+  }
+  return { cells, start, cov, out, unk, ok, sole };
+}
+const COVN = ['Every account with a reading had room', 'One account out, another had room', '', 'Every account with a reading was out', 'No reading'];
+V.cover = () => {
+  const cv2 = coverage(), c = Math.min((X1 - X0 - 70) / 24, (Y1 - Y0 - 80) / 7, 40), x0 = X0 + 60 + (X1 - X0 - 60 - 24 * c) / 2, y0 = Y0 + 40 + (Y1 - Y0 - 60 - 7 * c) / 2;
+  const ps = cv2.cells.map((e, i) => { const x = x0 + (i % 24 + .5) * c, y = y0 + (Math.floor(i / 24) + .5) * c, t = cv2.start + i + 1, tip = `<b>${fh(t)}</b><br>${COVN[e.s]}<br>${ACC.map((a, k) => `${a.short} ${e.b[k] > 100 ? '–' : Math.round(Math.max(0, e.b[k])) + '%'}`).join(' · ')}`;
+    return e.s === 0 ? sq(x, y, c * .42, BONE, .25, 0, tip) : e.s === 1 ? sq(x, y, c * .84, ACC[e.by].col, 1, 0, tip) : e.s === 3 ? sq(x, y, c * .8, LOW, 1, 1, tip) : sq(x, y, c * .3, MUT, .6, 1, tip); });
+  return { ps, cv2, draw(al) { g.globalAlpha = al; for (let r = 0; r < 7; r++) { const d = Math.floor((cv2.start + r * 24 + 1) / 24); txt(`${WD[dayDate(d).getDay()]} ${dayDate(d).getDate()}`, x0 - 12, y0 + (r + .5) * c + 4, { a: 'right', s: 11 }); } [0, 6, 12, 18, 23].forEach(h => txt(clock(cv2.start + h + 1), x0 + (h + .5) * c, y0 - 12, { a: 'center', s: 11 }));
+    let lx = x0; for (const [col, a2, o, s2, n] of [[BONE, .25, 0, .42, 'All had room'], [CX, 1, 0, .84, 'Covered by another'], [LOW, 1, 1, .8, 'All out'], [MUT, .6, 1, .3, 'No reading']]) { const z = 10 * s2 + 2; if (o) { g.strokeStyle = rgb(col, a2); g.strokeRect(lx + .5, y0 + 7 * c + 26 - z / 2 + .5, z, z); } else { g.fillStyle = rgb(col, a2); g.fillRect(lx, y0 + 7 * c + 26 - z / 2, z, z); } lx += 18 + txt(n, lx + 16, y0 + 7 * c + 30, { s: 11.5 }) + 14; }
+    g.globalAlpha = 1; } };
+};
+
+// USED · Total: the period total drawn in squares, split by tool
+const GLYPH = { 0: '01110100011000110001100011000101110', 1: '00100011000010000100001000010001110', 2: '01110100010000100110010001000011111', 3: '11110000010000101110000010000111110', 4: '00010001100101010010111110001000010', 5: '11111100001111000001000011000101110', 6: '00110010001000011110100011000101110', 7: '11111000010001000100010000100001000', 8: '01110100011000101110100011000101110', 9: '01110100011000101111000010001001100', B: '11110100011000111110100011000111110', M: '10001110111010110101100011000110001', K: '10001100101010011000101001001010001' };
+function periodSums() { const t0 = d0() * 24, t1 = Math.min(S.T, NOWH), a = used(0, t0, t1), b = used(1, t0, t1); return { a, b, tot: (S.tool !== 1 ? a : 0) + (S.tool !== 0 ? b : 0), prev: tokens(t0 - S.period * 24, t1 - S.period * 24) }; }
+V.total = () => {
+  const { a, b, tot } = periodSums(), s = short(tot), px = []; let cx = 0;
+  for (const ch of s) { if (ch === '.') { for (const [x, y] of [[0, 5], [1, 5], [0, 6], [1, 6]]) px.push([cx + x, y]); cx += 3; } else { for (let i = 0; i < 35; i++) if (GLYPH[ch]?.[i] === '1') px.push([cx + i % 5, Math.floor(i / 5)]); cx += 6; } }
+  cx -= 1; const c = Math.min((X1 - X0) / (cx * 2), (Y1 - Y0 - 60) / 14, 34), x0 = X0 + (X1 - X0 - cx * 2 * c) / 2, y0 = Y0 + (Y1 - Y0 - 14 * c) / 2 - 10;
+  const cells = []; for (const [x, y] of px) for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) cells.push([x * 2 + dx, y * 2 + dy]);
+  cells.sort((p, q2) => p[0] - q2[0] || p[1] - q2[1]);
+  const shareA = S.tool === 0 ? 1 : S.tool === 1 ? 0 : a / Math.max(1, a + b), cut = Math.round(cells.length * shareA);
+  const ps = cells.map(([x, y], i) => { const tl = i < cut ? 0 : 1; return sq(x0 + (x + .5) * c, y0 + (y + .5) * c, c * .84, TOOLC[tl], 1, 0, `<b>${TOOLN[tl]}</b><br>${shortP(tl ? b : a)} tokens · ${Math.round((tl ? 1 - shareA : shareA) * 1000) / 10}%`); });
+  return { ps, draw(al) { g.globalAlpha = al; txt(`${Math.round(tot).toLocaleString('en-US')} tokens · ${fd(d0())} to ${fd(tDay())}`, x0, y0 + 14 * c + 30, { s: 12, c: '#5d5953' }); g.globalAlpha = 1; } };
+};
+
+// USED · Models: the same squares regroup into one row per model
+V.models = () => {
+  const ms = MODELS().slice(0, 9), all = ms.reduce((s2, m) => s2 + m[2], 0), max = ms[0] ? ms[0][2] : 1, lw = 170, rw = 110, rows = ms.length || 1;
+  const rh = Math.min(52, (Y1 - Y0 - 40) / rows), cols = 40, c = Math.min(rh * .62, (X1 - X0 - lw - rw) / cols), x0 = X0 + lw, y0 = Y0 + (Y1 - Y0 - rows * rh) / 2, ps = [];
+  ms.forEach(([n, tl, v], i) => { const k = Math.max(1, Math.round(v / max * cols)), y = y0 + (i + .5) * rh; for (let j = 0; j < k; j++) ps.push(sq(x0 + (j + .5) * c, y, c * .84, TOOLC[tl], i === 0 ? 1 : .55 + .45 * (1 - i / rows), 0, `<b>${n}</b><br>${shortP(v)} tokens · ${(v / all * 100).toFixed(1)}%`)); });
+  return { ps, draw(al) { g.globalAlpha = al; ms.forEach(([n, tl, v], i) => { const y = y0 + (i + .5) * rh + 4; txt(n, X0, y, { s: 13, c: i === 0 ? '#ece6da' : '#d6d0c4' }); txt(shortP(v), X1, y, { a: 'right', f: 'Bricolage', s: 16, w: 600, c: '#ece6da' }); txt((v / all * 100).toFixed(1) + '%', X1 - 62, y, { a: 'right', s: 11.5, c: '#5d5953' }); }); g.globalAlpha = 1; } };
+};
+
+// USED · Days: calendar, busiest day marked
+function dayStats() {
+  const d1 = tDay(), vals = [];
+  for (let d = d0(); d <= 364; d++) vals.push(d > d1 ? null : missing[d] ? undefined : tokens(d * 24, Math.min((d + 1) * 24, S.T, NOWH)));
+  let rec = -1, active = 0, streak = 0, bestS = 0, run = 0;
+  vals.forEach((v, i) => { if (v > 0) { active++; run++; bestS = Math.max(bestS, run); if (rec < 0 || v > vals[rec]) rec = i; } else if (v !== null) run = 0; });
+  for (let i = d1 - d0(); i >= 0; i--) { if (vals[i] > 0) streak++; else if (vals[i] === undefined) continue; else break; }
+  let allRec = 0, allD = 0; for (let d = 0; d <= d1; d++) { const v = missing[d] ? 0 : tokens(d * 24, Math.min((d + 1) * 24, S.T, NOWH)); if (v > allRec) { allRec = v; allD = d; } }
+  return { vals, rec, active, streak, bestS, allRec, allD, today: vals[d1 - d0()] };
+}
+V.days = () => {
+  const st = dayStats(), n = S.period, cal = n <= 31, ps = [], off = dayDate(d0()).getDay();
+  const cols = cal ? 7 : Math.ceil((n + off) / 7), rows = cal ? Math.ceil((n + off) / 7) : 7;
+  const c = Math.min((X1 - X0 - 40) / cols, (Y1 - Y0 - 50) / rows, cal ? 72 : 40), x0 = X0 + 30 + (X1 - X0 - 30 - cols * c) / 2, y0 = Y0 + 30 + (Y1 - Y0 - 40 - rows * c) / 2;
+  const max = Math.max(1, ...st.vals.filter(v => v > 0)), pos = [];
+  st.vals.forEach((v, i) => {
+    const d = d0() + i, k = i + off, cx = cal ? k % 7 : Math.floor(k / 7), cy = cal ? Math.floor(k / 7) : k % 7, x = x0 + (cx + .5) * c, y = y0 + (cy + .5) * c; pos.push([x, y]);
+    const sh = d * 24, a = used(0, sh, sh + 24), b = used(1, sh, sh + 24), tl = S.tool >= 0 ? S.tool : a >= b ? 0 : 1, hl = S.hover === d;
+    if (v === null) ps.push(sq(x, y, c * .2, EMPTY, .5, 1, `<b>${fd(d)}</b><br>Not reached`, { day: d }));
+    else if (v === undefined) ps.push(sq(x, y, c * .4, MUT, .7, 1, `<b>${fd(d)}</b><br>No reading`, { day: d }));
+    else if (v <= 0) ps.push(sq(x, y, c * .12, MUT, .7, 0, `<b>${fd(d)}</b><br>No sessions on this device`, { day: d }));
+    else ps.push(sq(x, y, c * (.28 + .58 * Math.sqrt(v / max)), hl ? BONE : TOOLC[tl], .5 + .5 * Math.sqrt(v / max), 0, `<b>${fd(d)}</b><br>${shortP(v)} tokens${S.tool < 0 ? ` · Claude ${Math.round(a / (a + b) * 100)}%` : ''}${i === st.rec ? '<br>Busiest in period' : ''}`, { day: d }));
+  });
+  return { ps, draw(al) {
+    g.globalAlpha = al;
+    if (cal) ['S', 'M', 'T', 'W', 'T', 'F', 'S'].forEach((w, i) => txt(w, x0 + (i + .5) * c, y0 - 12, { a: 'center', s: 11 }));
+    else { ['Mon', 'Wed', 'Fri'].forEach((w, i) => txt(w, x0 - 10, y0 + (i * 2 + 1.5) * c + 4, { a: 'right', s: 11 })); let lm = -1; st.vals.forEach((v, i) => { const t = dayDate(d0() + i); if (t.getMonth() !== lm && t.getDate() <= 7) { lm = t.getMonth(); txt(MON[lm], pos[i][0] - c / 2, y0 - 10, { s: 11 }); } }); }
+    if (st.rec >= 0) { const [x, y] = pos[st.rec]; corners(x - c * .5, y - c * .5, c, c, '#ece6da', 6); }
+    const ti = tDay() - d0(); if (ti >= 0 && pos[ti]) { const [x, y] = pos[ti]; g.strokeStyle = '#5d5953'; g.lineWidth = 1; g.strokeRect(x - c * .46, y - c * .46, c * .92, c * .92); }
+    g.globalAlpha = 1;
+  } };
+};
+
+// RHYTHM · Week and Ring: the same 168 hours as a grid, then wrapped into a fingerprint
+function rhythmData() {
+  const M = Array.from({ length: 168 }, () => [0, 0]), t1 = Math.min(S.T, NOWH);
+  for (let d = d0(); d <= Math.min(364, Math.floor(t1 / 24)); d++) { if (missing[d]) continue; const wd = (dayDate(d).getDay() + 6) % 7; for (let h = 0; h < 24; h++) { const i = d * 24 + h; if (i > t1) break; M[wd * 24 + h][0] += U[0][i]; M[wd * 24 + h][1] += U[1][i]; } }
+  const val = m => (S.tool !== 1 ? m[0] : 0) + (S.tool !== 0 ? m[1] : 0), max = Math.max(1, ...M.map(val));
+  let pk = 0; M.forEach((m, i) => { if (val(m) > val(M[pk])) pk = i; });
+  return { M, val, max, pk };
+}
+const WDM = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], WDML = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const cellTip = (r, i) => { const m = r.M[i], v = r.val(m); return `<b>${WDM[Math.floor(i / 24)]} ${String(i % 24).padStart(2, '0')}:00</b><br>${shortP(v / Math.max(1, S.period / 7))} tokens on average${v ? ` · Claude ${Math.round(m[0] / (m[0] + m[1]) * 100)}%` : ''}`; };
+const cellCol = m => S.tool >= 0 ? TOOLC[S.tool] : m[0] >= m[1] ? CL : CX;
+V.rhythm = () => {
+  const r = rhythmData(), c = Math.min((X1 - X0 - 50) / 24, (Y1 - Y0 - 40) / 7, 44), x0 = X0 + 44 + (X1 - X0 - 44 - 24 * c) / 2, y0 = Y0 + 20 + (Y1 - Y0 - 20 - 7 * c) / 2;
+  const ps = r.M.map((m, i) => { const v = Math.sqrt(r.val(m) / r.max); return sq(x0 + (i % 24 + .5) * c, y0 + (Math.floor(i / 24) + .5) * c, c * Math.max(.1, .9 * v), v ? cellCol(m) : EMPTY, v ? .45 + .55 * v : .6, 0, cellTip(r, i)); });
+  return { ps, draw(al) { g.globalAlpha = al; WDM.forEach((w, i) => txt(w, x0 - 12, y0 + (i + .5) * c + 4, { a: 'right', s: 11 })); [0, 6, 12, 18, 23].forEach(h => txt(String(h).padStart(2, '0') + ':00', x0 + (h + .5) * c, y0 - 12, { a: 'center', s: 11 })); const x = x0 + (r.pk % 24 + .5) * c, y = y0 + (Math.floor(r.pk / 24) + .5) * c; corners(x - c * .55, y - c * .55, c * 1.1, c * 1.1, '#ece6da', 5); g.globalAlpha = 1; } };
+};
+function archetype(r) {
+  const hrs = Array(24).fill(0); r.M.forEach((m, i) => hrs[i % 24] += r.val(m)); const tot = hrs.reduce((a, b) => a + b) || 1;
+  const part = [['Night', [23, 0, 1, 2, 3, 4]], ['Morning', [5, 6, 7, 8, 9, 10, 11]], ['Afternoon', [12, 13, 14, 15, 16, 17]], ['Evening', [18, 19, 20, 21, 22]]].map(([n, h]) => [n, h.reduce((a, x) => a + hrs[x], 0) / tot]).sort((a, b) => b[1] - a[1]);
+  const wk = r.M.slice(120).reduce((a, m) => a + r.val(m), 0) / tot, cl = r.M.reduce((a, m) => a + m[0], 0) / Math.max(1, r.M.reduce((a, m) => a + m[0] + m[1], 0));
+  return { first: part[0][0], firstShare: part[0][1], wk, tool: cl > .58 ? 'Claude-first' : cl < .42 ? 'Codex-first' : 'Two-tool', cl, night: part.find(p => p[0] === 'Night')[1] };
+}
+V.print = () => {
+  const r = rhythmData(), cx = (X0 + X1) / 2, cy = (Y0 + Y1) / 2, R1 = Math.min(X1 - X0, Y1 - Y0) * .46, R0 = R1 * .3, ring = (R1 - R0) / 7, ar = archetype(r);
+  const ps = r.M.map((m, i) => { const wd = Math.floor(i / 24), h = i % 24, rr = R0 + (wd + .5) * ring, an = -Math.PI / 2 + (h + .5) / 24 * Math.PI * 2, v = Math.sqrt(r.val(m) / r.max), cs = Math.min(ring * .9, rr * Math.PI * 2 / 24 * .9); return sq(cx + Math.cos(an) * rr, cy + Math.sin(an) * rr, cs * Math.max(.12, v), v ? cellCol(m) : EMPTY, v ? .45 + .55 * v : .6, 0, cellTip(r, i)); });
+  return { ps, draw(al) {
+    g.globalAlpha = al; g.strokeStyle = '#1c1c1e'; g.lineWidth = 1; for (const rr of [R0, R1]) { g.beginPath(); g.arc(cx, cy, rr, 0, 7); g.stroke(); }
+    [0, 6, 12, 18].forEach(h => { const an = -Math.PI / 2 + h / 24 * Math.PI * 2; txt(String(h).padStart(2, '0'), cx + Math.cos(an) * (R1 + 16), cy + Math.sin(an) * (R1 + 16) + 4, { a: 'center', s: 11 }); });
+    txt(ar.first, cx, cy + 4, { a: 'center', f: 'Bricolage', s: Math.max(16, R0 * .34), w: 600, c: '#ece6da' }); txt(ar.tool, cx, cy + 24, { a: 'center', s: 11.5 });
+    g.globalAlpha = 1;
+  } };
+};
+
+// LEAGUE · Friends: real own row against example friends, last week as a ghost
+const FRIENDS = [['mara', 1.31, 3], ['you', 1, 5], ['dev.kim', .96, 2], ['orbit', 1.12, 1], ['tsuki', .71, 4], ['loam', .55, 7], ['jpark', .62, 6], ['nil', .38, 8]];
+function league() {
+  const t1 = Math.min(S.T, NOWH), me = used(0, t1 - 168, t1) + used(1, t1 - 168, t1), meShare = used(0, t1 - 168, t1) / Math.max(1, me), lastMe = used(0, t1 - 336, t1 - 168) + used(1, t1 - 336, t1 - 168);
+  const rows = FRIENDS.map(([n, f, last], i) => ({ n, v: n === 'you' ? me : me * f * (1 + .03 * Math.sin(t1 / 9 + i)), share: n === 'you' ? meShare : clamp(.3 + ((i * 37) % 50) / 100), last, me: n === 'you' })).sort((a, b) => b.v - a.v);
+  rows.forEach((r, i) => r.rank = i + 1); return { rows, lastMe, mine: rows.find(r => r.me) };
+}
+V.league = () => {
+  const lg = league(), ps = [], rh = Math.min(50, (Y1 - Y0 - 40) / 8), max = Math.max(lg.rows[0].v, lg.lastMe), cols = 36, unit = Math.ceil(max / cols / 1e7) * 1e7, lw = 150, c = Math.min(rh * .6, (X1 - X0 - lw - 90) / (cols * 1.15)), x0 = X0 + lw, y0 = Y0 + (Y1 - Y0 - rh * 8) / 2;
+  lg.rows.forEach((r, i) => { const n = Math.round(r.v / unit), y = y0 + (i + .5) * rh, cut = Math.round(n * r.share); for (let j = 0; j < n; j++) ps.push(sq(x0 + (j + .5) * c * 1.15, y, c, j < cut ? CL : CX, r.me ? 1 : .32, 0, `<b>${r.me ? 'You' : r.n}</b><br>${shortP(r.v)} tokens in 7 days${r.me ? '' : '<br>Example'}`)); if (r.me) { const ln = Math.round(lg.lastMe / unit); for (let j = n; j < ln; j++) ps.push(sq(x0 + (j + .5) * c * 1.15, y, c, BONE, .7, 1, `<b>Your ghost</b><br>${shortP(lg.lastMe)} last week`)); } });
+  return { ps, draw(al) { g.globalAlpha = al; lg.rows.forEach((r, i) => { const y = y0 + (i + .5) * rh + 5, mv = r.last - r.rank; txt(String(r.rank), X0 + 18, y, { f: 'Bricolage', s: 19, w: 600, c: r.me ? '#ece6da' : '#5d5953', a: 'right' }); txt(r.me ? 'You' : r.n, X0 + 34, y, { s: 13.5, c: r.me ? '#ece6da' : '#8f897f', w: r.me ? 600 : 400 }); if (mv) txt(`${mv > 0 ? '↑' : '↓'}${Math.abs(mv)}`, X0 + 112, y, { s: 11.5, c: mv > 0 ? '#d6d0c4' : '#5d5953' }); txt(shortP(r.v), X1, y, { a: 'right', f: 'Bricolage', s: 15, w: 600, c: r.me ? '#ece6da' : '#5d5953' }); }); g.globalAlpha = 1; } };
+};
+
+// LEAGUE · Weather: quota per token on one account against its own usual range
+function weather() {
+  const d1 = tDay(); if (!ACC.length) return null;
+  const tok = {}; for (let d = d1 - 70; d <= d1; d++) tok[d] = used(1, d * 24, d * 24 + 24);
+  const hist = a2 => Object.keys(a2.drain).filter(d => +d < d1 - 2 && +d >= d1 - 63).length, a = [...ACC].sort((x, y) => hist(y) - hist(x))[0];
+  const ratio = d => (tok[d] || 0) > 5e6 && a.drain[d] ? a.drain[d] / tok[d] * 1e8 : null, base = [];
+  for (let d = d1 - 63; d < d1 - 2; d++) { const r = ratio(d); if (r !== null) base.push(r); }
+  const lo = q(base, .25), hi = q(base, .75), md = median(base), days = [];
+  for (let d = d1 - 29; d <= d1; d++) { const r = ratio(d); days.push({ d, m: r === null, dr: r ?? 0 }); }
+  const last = days.filter(x => !x.m).slice(-3), mean = last.reduce((s2, x) => s2 + x.dr, 0) / Math.max(1, last.length);
+  return { a, days, lo, hi, plan: a.name, n: base.length, drain: base.length >= 5 && last.length ? Math.round((mean / md - 1) * 100) : 0 };
+}
+const EX = { share: 72, lo: 62, hi: 81 };
+V.weather = () => {
+  const wt = weather(), ps = []; if (!wt) return { ps, draw() {} };
+  const cw0 = (X1 - X0) * .62, top = Y0 + 50, ch = Y1 - top - 60, cw = cw0 / 30, c = Math.min(cw * .7, 16), max = Math.max(wt.hi * 2.2, q(wt.days.filter(x => !x.m).map(x => x.dr), .8) * 1.3) || 1, yv = v => top + ch - Math.min(v, max) / max * ch;
+  wt.days.forEach((x, i) => { const X = X0 + (i + .5) * cw, out = x.dr > wt.hi * 1.05; ps.push(x.m ? sq(X, top + ch - 4, c * .45, MUT, .6, 1, `<b>${fd(x.d)}</b><br>No reading or under 5M tokens`) : sq(X, yv(x.dr), c, out ? LOW : BONE, out ? 1 : .85, 0, `<b>${fd(x.d)}</b><br>${x.dr.toFixed(1)}% weekly quota per 100M tokens<br>Usual ${wt.lo.toFixed(1)} to ${wt.hi.toFixed(1)}`)); });
+  const g0 = X0 + cw0 + 50, gc = Math.min((X1 - g0) / 10, ch / 10);
+  for (let i = 0; i < 100; i++) { const on = i < EX.share; ps.push(sq(g0 + (i % 10 + .5) * gc, top + (Math.floor(i / 10) + .5) * gc, gc * .7, on ? LOW : EMPTY, on ? .5 : 1, on ? 0 : 1, '<b>Example</b><br>Community readings start after launch')); }
+  return { ps, draw(al) {
+    g.globalAlpha = al; txt('Weekly quota per 100M tokens', X0, top - 22, { s: 12, c: '#d6d0c4' }); g.fillStyle = 'rgba(236,230,218,.06)'; g.fillRect(X0, yv(wt.hi), cw0, Math.max(2, yv(wt.lo) - yv(wt.hi))); txt('usual', X0 + cw0 + 6, yv(wt.hi) + 10, { s: 11, c: '#5d5953' }); line(X0, top + ch, X0 + cw0, top + ch);
+    [0, 15, 29].forEach(i => txt(fd(wt.days[i].d), X0 + (i + .5) * cw, top + ch + 20, { a: 'center', s: 11 }));
+    txt('Same plan, other people', g0, top - 22, { s: 12, c: '#d6d0c4' }); txt('Example', g0 + 10 * gc, top - 22, { s: 11, c: '#d9a650', a: 'right' }); txt(`${EX.share} of 100 saw faster use`, g0, top + 10 * gc + 26, { s: 12, c: '#5d5953' });
+    g.globalAlpha = 1;
+  } };
+};
+
+// ---------- hero: one answer, one context line, three facts, the forms of this lens
+const fact = (n, v, e = '', cls = '') => `<div><span>${n}</span><b class="${cls}">${v}</b>${e ? `<em>${e}</em>` : ''}</div>`;
+function heroData(id) {
+  const tt = Math.min(S.T, NOWH);
+  if (id === 'left') {
+    const cards = leftCards(tt).filter(f => !f.claude), best = cards[0], rs = cards.flatMap(f => [[f.st.r5, f.a, 'five-hour'], [f.st.reset, f.a, 'weekly']]).filter(r => r[0] && r[0] > tt).sort((a, b) => a[0] - b[0]), nx = rs[0];
+    const mid = Math.floor(tt / 24) * 24; let spent = 0; for (const f of cards) { if (f.v === null) continue; const m = accState(f.a, mid); if (m.wk !== null && m.reset === f.st.reset) spent += Math.max(0, Math.round(m.wk - f.v)); }
+    if (!best || best.v === null) return { k: 'Most left', v: '–', l: 'No reading in the last 7 days', f: [] };
+    const del = best.u !== null ? best.v - best.u : null;
+    return { k: S.T > NOWH + .01 ? `Most left at ${fh(S.T)}` : 'Most left', v: best.a.short, l: `${best.v}% weekly${best.st.h5 !== null ? ` · five-hour ${Math.round(best.st.h5)}%` : ''} · resets in ${dur(best.st.reset - tt)}${del !== null && Math.abs(del) >= 3 ? ` · <span class="${del < -8 ? 'low' : ''}">${del > 0 ? '+' : '−'}${Math.abs(del)} vs usual</span>` : ''}`,
+      f: [fact('Next reset', nx ? dur(nx[0] - tt) : '–', nx ? `${nx[1].short}, ${nx[2]}` : ''), fact('Spent today', `${spent}<small style="font-size:13px;color:#8f897f"> pts</small>`, 'Weekly quota, all accounts'), fact('Claude', '–', 'Sign in to read its quota')] };
+  }
+  if (id === 'cover') { const c2 = coverage(), bi = c2.sole.indexOf(Math.max(...c2.sole)); return { k: 'All accounts out', v: `${c2.out}<i> h</i>`, l: 'Last 7 days', f: [fact('Covered by another', `${c2.cov} h`, 'One out, another had room'), fact('Only one with room', ACC[bi] && c2.sole[bi] ? ACC[bi].short : '–', ACC[bi] && c2.sole[bi] ? `${c2.sole[bi]} h` : ''), fact('No reading', `${c2.unk} h`)] }; }
+  if (id === 'total' || id === 'days') {
+    const ps2 = periodSums(), ch = Math.round((ps2.tot / Math.max(1, ps2.prev) - 1) * 100), st = dayStats(), cacheR = (() => { let v = 0; for (let d = d0(); d <= tDay(); d++) v += (S.tool !== 1 ? CACHE[0][d] : 0) + (S.tool !== 0 ? CACHE[1][d] : 0); return ps2.tot ? Math.round(v / ps2.tot * 100) : 0; })();
+    if (id === 'days') return { k: 'Busiest day', v: dimDec(shortP(st.allRec)), l: `${WDL[dayDate(st.allD).getDay()]}, ${fd(st.allD)} · your record`, f: [fact('Active days', `${st.active}`, `of ${S.period}`), fact('Streak', `${st.streak} d`, `Best in period ${st.bestS} d`), fact('Today', shortP(st.today || 0), st.allRec ? `${Math.round((st.today || 0) / st.allRec * 100)}% of your record` : '')] };
+    return { k: `Used, last ${S.period === 365 ? 'year' : S.period + ' days'}`, v: dimDec(shortP(ps2.tot)), l: ps2.prev > 0 ? `${ch >= 0 ? '↑' : '↓'} ${Math.abs(ch)}% against the ${S.period === 365 ? 'year' : S.period + ' days'} before` : 'No earlier period on this device', f: [fact('Record day', shortP(st.allRec), fd(st.allD)), fact('Streak', `${st.streak} d`, `Best in period ${st.bestS} d`), fact('Cache reads', `${cacheR}%`, 'Of all tokens')] };
+  }
+  if (id === 'models') { const ms = MODELS(), all = ms.reduce((s2, m) => s2 + m[2], 0), ps2 = periodSums(); return { k: 'Top model', v: ms[0] ? ms[0][0] : '–', l: ms[0] ? `${(ms[0][2] / all * 100).toFixed(1)}% of tokens` : '', f: [fact('Models', String(ms.length), 'Used in this period'), fact('Claude Code', shortP(ps2.a)), fact('Codex', shortP(ps2.b))] }; }
+  if (id === 'rhythm' || id === 'print') { const r = rhythmData(), ar = archetype(r); return id === 'rhythm' ? { k: 'Busiest hour', v: `${String(r.pk % 24).padStart(2, '0')}:00`, l: `On ${WDML[Math.floor(r.pk / 24)]}s`, f: [fact(ar.first, `${Math.round(ar.firstShare * 100)}%`, 'Your biggest part of the day'), fact('Weekend', `${Math.round(ar.wk * 100)}%`), fact('Claude Code', `${Math.round(ar.cl * 100)}%`, `Codex ${Math.round((1 - ar.cl) * 100)}%`)] }
+    : { k: 'Fingerprint', v: ar.first, l: `${ar.tool} · ${Math.round(ar.wk * 100)}% on weekends`, f: [fact('Peak hour', `${String(r.pk % 24).padStart(2, '0')}:00`, WDML[Math.floor(r.pk / 24)]), fact('Night', `${Math.round(ar.night * 100)}%`, '23:00 to 05:00'), fact('Rings', 'Mon → Sun', 'Inside to outside, midnight on top')], act: 'Copy image' }; }
+  if (id === 'league') { const lg = league(), m = lg.mine, up = lg.rows[m.rank - 2]; return { k: 'League, 7 days', ex: 'Example friends', v: `#${m.rank}`, l: m.last - m.rank > 0 ? `Up ${m.last - m.rank} since last week` : m.last - m.rank < 0 ? `Down ${m.rank - m.last} since last week` : 'Same place as last week', f: [up ? fact(`To pass ${up.n}`, shortP(up.v - m.v)) : fact('Place', 'First'), fact('You', shortP(m.v), 'Last 7 days'), fact('Your ghost', shortP(lg.lastMe), 'The 7 days before')] }; }
+  if (id === 'weather') { const wt = weather(); return wt ? { k: wt.plan, v: `${wt.drain >= 0 ? '+' : '−'}${Math.abs(wt.drain)}%`, low: wt.drain > 15, l: 'Quota per token, last 3 active days', f: [fact('Your history', `${wt.n} d`, 'Days with enough tokens'), fact('Same plan, others', `${EX.share}%`, 'Example, starts after launch')], note: 'A pattern, not proof of a provider change' } : { k: 'Capacity weather', v: '–', l: 'No quota readings', f: [] }; }
+  return { k: '', v: '', l: '', f: [] };
+}
+let heroKey = '';
+function hero(force) {
+  const el = $('#hero'), k = Math.round(S.posT), [id, li] = F[k], d = heroData(id), forms = F.map((f, i) => [f, i]).filter(([f]) => f[1] === li);
+  const html = `<div class="k ${d.ex ? '' : ''}">${d.k}${d.ex ? ` · <span style="color:var(--ex)">${d.ex}</span>` : ''}</div><div class="v ${d.low ? 'low' : ''}">${d.v}</div><div class="l">${d.l}</div><div class="facts">${d.f.join('')}</div>${d.note ? `<div class="l" style="color:var(--faint);font-size:12px;margin-top:4px">${d.note}</div>` : ''}<div><div class="seg forms" id="forms"><i></i></div>${d.act ? `<button class="act" id="act">${d.act}</button>` : ''}</div>`;
+  const apply = () => { el.innerHTML = html; const fe = $('#forms'); for (const [f, i] of forms) { const b = document.createElement('button'); b.textContent = f[2]; b.onclick = () => go(i); b.setAttribute('aria-pressed', i === k); fe.append(b); } requestAnimationFrame(() => { const on = fe.querySelector('[aria-pressed=true]'), ii = fe.querySelector('i'); if (on) { ii.style.width = on.offsetWidth + 'px'; ii.style.transform = `translateX(${on.offsetLeft}px)`; } }); const a = $('#act'); if (a) a.onclick = () => toast('Fingerprint copied as an image'); heroKey = id; };
+  if (heroKey === id && !force) return apply();
+  el.classList.add('fade'); setTimeout(() => { apply(); el.classList.remove('fade'); }, reduce ? 0 : 170);
+}
+
+// ---------- render loop
+let lastRound = -1, mx = -1, my = -1;
+function getL(k) { if (dirt) { for (const key in L) delete L[key]; dirt = false; } if (!L[k]) L[k] = V[F[k][0]](); return L[k]; }
+function frame() {
+  S.pos += (S.posT - S.pos) * (reduce ? 1 : .13); if (Math.abs(S.posT - S.pos) < .0005) S.pos = S.posT;
+  const a = Math.floor(S.pos), b = Math.min(F.length - 1, a + 1), f = S.pos - a, A = getL(a), B = f > 0 ? getL(b) : A;
+  g.clearRect(0, 0, W, H);
+  A.draw(clamp(1 - f * 2.2)); if (f > 0) B.draw(clamp(f * 2.2 - 1.2));
+  if (!S.started) { S.started = 1; A.ps.forEach((t, i) => { const p = P[i]; if (!p) return; p.x = t.x; p.y = t.y + 120 + (t.j ?? i % 100) * 2.2; p.s = t.s * .4; p.a = 0; p.c = [...t.c]; }); }
+  for (let i = 0; i < N; i++) {
+    const p = P[i]; let ta = A.ps[i], tb = B.ps[i];
+    if (!ta && !tb) { p.a += (0 - p.a) * .2; if (p.a > .01) draw(p); continue; }
+    if (!ta) ta = { ...tb, a: 0, s: 0 }; if (!tb) tb = { ...ta, a: 0, s: 0 };
+    const d = clamp((tb.x - X0) / Math.max(1, X1 - X0)), fi = ease(clamp((f * 1.5 - d * .5))), x = ta.x + (tb.x - ta.x) * fi, y = ta.y + (tb.y - ta.y) * fi, s = ta.s + (tb.s - ta.s) * fi;
+    if (reduce || p.a < .02 && p.s < .5 && S.started > 1) { p.x = x; p.y = y; p.s = s; p.vx = p.vy = p.vs = 0; }
+    else { p.vx = (p.vx + (x - p.x) * .16) * .62; p.vy = (p.vy + (y - p.y) * .16) * .62; p.vs = (p.vs + (s - p.s) * .16) * .62; p.x += p.vx; p.y += p.vy; p.s += p.vs; }
+    for (let k = 0; k < 3; k++) p.c[k] += (ta.c[k] + (tb.c[k] - ta.c[k]) * fi - p.c[k]) * (reduce ? 1 : .2);
+    p.a += (ta.a + (tb.a - ta.a) * fi - p.a) * (reduce ? 1 : .2); p.o += (ta.o + (tb.o - ta.o) * fi - p.o) * (reduce ? 1 : .2);
+    p.fl *= .93; draw(p);
+  }
+  if (S.started === 1) S.started = 2;
+  const r = Math.round(S.pos);
+  if (r !== lastRound) { lastRound = r; chrome(); }
+  else if (Math.abs(S.pos - r) > .02) lensBar();
+  fxFrame();
+  requestAnimationFrame(frame);
+}
+function draw(p) {
+  const s = Math.max(0, p.s) * (1 + p.fl * .5), h = s / 2; if (s < .3) return;
+  if (p.o < .99) { g.fillStyle = rgb(p.c, p.a * (1 - p.o)); g.fillRect(p.x - h, p.y - h, s, s); }
+  if (p.o > .01) { g.strokeStyle = rgb(p.c, p.a * p.o); g.lineWidth = 1; g.strokeRect(Math.round(p.x - h) + .5, Math.round(p.y - h) + .5, Math.max(1, Math.round(s) - 1), Math.max(1, Math.round(s) - 1)); }
+  if (p.fl > .05) { g.strokeStyle = rgb(BONE, p.fl); g.lineWidth = 1.5; g.strokeRect(p.x - h - 3, p.y - h - 3, s + 6, s + 6); }
+}
+
+// ---------- spent quota flies into today's bar: quota turns into work
+const fx = $('#fx'), xg = fx.getContext('2d'); let FX = [];
+function fxSize() { const r = devicePixelRatio || 1; fx.width = innerWidth * r; fx.height = innerHeight * r; xg.setTransform(r, 0, 0, r, 0, 0); }
+function todayBar() { const tr = tc.getBoundingClientRect(), bw = TW / (S.period + FUT), i = Math.floor(NOWH / 24) - d0(); return [tr.left + (i + .5) * bw, tr.top + TH - 22]; }
+function flyToday(drops) {
+  if (reduce || F[Math.round(S.pos)][0] !== 'left') return;
+  const Lk = getL(Math.round(S.pos)), sr = cv.getBoundingClientRect(), [tx2, ty2] = todayBar(); let k = 0;
+  for (const [id, from, to] of drops) for (let j = Math.max(0, from); j < Math.min(100, to); j++) {
+    const t = Lk.ps.find(p => p.acc === id && p.j === j); if (!t || k > 90) continue; const a = ACC.find(x => x.id === id);
+    FX.push({ x0: sr.left + t.x, y0: sr.top + t.y, x1: tx2 + (Math.random() - .5) * 6, y1: ty2, s: t.s, c: a.col, t0: performance.now() + 500 + k * 38, d: 900 + Math.random() * 300 }); k++;
+  }
+}
+let flash = 0;
+function fxFrame() {
+  xg.clearRect(0, 0, innerWidth, innerHeight); if (!FX.length) return; const now = performance.now();
+  FX = FX.filter(p => { const k = (now - p.t0) / p.d; if (k < 0) { xg.fillStyle = rgb(p.c, 1); xg.fillRect(p.x0 - p.s / 2, p.y0 - p.s / 2, p.s, p.s); return true; } if (k >= 1) { flash = 1; return false; }
+    const e = ease(k), x = p.x0 + (p.x1 - p.x0) * e, y = p.y0 + (p.y1 - p.y0) * (k * k) - Math.sin(k * Math.PI) * 60, s = p.s * (1 - .75 * e); xg.fillStyle = rgb(p.c, 1 - .3 * k); xg.fillRect(x - s / 2, y - s / 2, s, s); return true; });
+  if (flash > .02) { flash *= .9; strip(); }
+}
+function todayDrops() { const tt = NOWH, mid = Math.floor(tt / 24) * 24; return ACC.map(a => { const st = accState(a, tt), m = accState(a, mid); return st.wk !== null && m.wk !== null && m.reset === st.reset ? [a.id, Math.round(st.wk), Math.round(m.wk)] : null; }).filter(Boolean); }
+
+// ---------- wheel and keys move through forms; the lens bar follows
+let snapT = 0;
+const stage = $('#stage');
+stage.addEventListener('wheel', e => { e.preventDefault(); S.posT = clamp(S.posT + (Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX) * .0024, 0, F.length - 1); clearTimeout(snapT); snapT = setTimeout(() => { S.posT = Math.round(S.posT); chrome(); }, 140); }, { passive: false });
+let ty = null; stage.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') ty = e.clientY; });
+stage.addEventListener('pointermove', e => { if (ty !== null) { S.posT = clamp(S.posT + (ty - e.clientY) * .006, 0, F.length - 1); ty = e.clientY; } });
+addEventListener('pointerup', () => { if (ty !== null) { ty = null; S.posT = Math.round(S.posT); } });
+addEventListener('keydown', e => {
+  if (['ArrowDown', 'ArrowRight', 'PageDown', 'j'].includes(e.key)) { e.preventDefault(); go(Math.round(S.posT) + 1); }
+  if (['ArrowUp', 'ArrowLeft', 'PageUp', 'k'].includes(e.key)) { e.preventDefault(); go(Math.round(S.posT) - 1); }
+  if (e.key === ' ') { e.preventDefault(); play(); }
+  if (e.key === 'Escape' || e.key === 'Home') { stopPlay(); setT(NOWH); }
+  if (/^[1-4]$/.test(e.key)) go(F.findIndex(f => f[1] === +e.key - 1));
+});
+const go = k => { S.posT = clamp(k, 0, F.length - 1); chrome(); };
+
+// ---------- hover: tooltip, and an account column lights its days in the strip
+stage.addEventListener('mousemove', e => { const r = stage.getBoundingClientRect(); mx = e.clientX - r.left; my = e.clientY - r.top; hover(); });
+stage.addEventListener('mouseleave', () => { mx = -1; $('#tip').style.opacity = 0; if (S.hover >= 0) { S.hover = -1; dirty(); strip(); } setFocus(-1); });
+function setFocus(id) { if (id !== S.focus) { S.focus = id; dirty(); strip(); } }
+function hover() {
+  const tip = $('#tip'), k = Math.round(S.pos); if (Math.abs(S.pos - k) > .03 || mx < 0) { tip.style.opacity = 0; return; }
+  const Lk = getL(k); let hit = null;
+  for (let i = Lk.ps.length - 1; i >= 0; i--) { const p = Lk.ps[i], h = Math.max(p.s, 8) / 2 + 1; if (Math.abs(mx - p.x) <= h && Math.abs(my - p.y) <= h) { hit = p; break; } }
+  stage.style.cursor = hit && hit.day !== undefined ? 'pointer' : 'default';
+  const day = hit && hit.day !== undefined ? hit.day : -1; if (day !== S.hover) { S.hover = day; dirty(); strip(); }
+  if (Lk.hits) setFocus((Lk.hits.find(h => mx >= h.x && mx <= h.x + h.w && my >= h.y && my <= h.y + h.h) || { id: -1 }).id);
+  if (!hit || !hit.tip) { tip.style.opacity = 0; return; }
+  tip.innerHTML = hit.tip; tip.style.opacity = 1; const tw = tip.offsetWidth; tip.style.left = clamp(mx + 14, 4, W - tw - 4) + 'px'; tip.style.top = clamp(my + 16, 4, H - 50) + 'px';
+}
+stage.addEventListener('click', () => { if (S.hover >= 0) setT(Math.min(NOWH, S.hover * 24 + 23.99)); });
+
+// ---------- time strip: drag back to replay, drag forward to see scheduled resets
+const tc = $('#t'), tg = tc.getContext('2d'); let TW = 0, TH = 0;
+const t0s = () => d0() * 24, t1s = () => HRS, tx = t => (t - t0s()) / (t1s() - t0s()) * TW, xt = x => t0s() + x / TW * (t1s() - t0s());
+function strip() {
+  const r = devicePixelRatio || 1; TW = tc.clientWidth; TH = tc.clientHeight; if (!TW) return; tc.width = TW * r; tc.height = TH * r; tg.setTransform(r, 0, 0, r, 0, 0); tg.clearRect(0, 0, TW, TH);
+  const n = S.period, bw = TW / (n + FUT), base = TH - 18, vals = []; let max = 1;
+  for (let d = d0(); d < DAYS; d++) { const a = S.tool !== 1 ? used(0, d * 24, d * 24 + 24) : 0, b = S.tool !== 0 ? used(1, d * 24, d * 24 + 24) : 0; vals.push([a, b]); max = Math.max(max, a + b); }
+  const foc = S.focus >= 0 ? ACC.find(a => a.id === S.focus) : null, fmax = foc ? Math.max(1, ...Object.values(foc.drain)) : 1, today = Math.floor(NOWH / 24);
+  vals.forEach(([a, b], i) => { const d = d0() + i, x = i * bw, past = d * 24 <= S.T, al = (past ? 1 : .28) * (foc ? .25 : 1), ha = Math.sqrt((a + b) / max) * (base - 10), hb = ha * (b / Math.max(1, a + b)), hl = S.hover === d || (d === today && flash > .05);
+    tg.fillStyle = hl ? '#ece6da' : rgb(CL, al); tg.fillRect(x + .5, base - ha, Math.max(1, bw - 1.2), ha - hb); tg.fillStyle = hl ? '#ece6da' : rgb(CX, al); tg.fillRect(x + .5, base - hb, Math.max(1, bw - 1.2), hb);
+    if (foc && foc.drain[d]) { const hf = Math.sqrt(foc.drain[d] / fmax) * (base - 10); tg.fillStyle = rgb(foc.col, 1); tg.fillRect(x + .5, base - hf, Math.max(1, bw - 1.2), hf); } });
+  const fx0 = tx(DAYS * 24); tg.fillStyle = '#0f0f10'; tg.fillRect(fx0, 0, TW - fx0, base);
+  tg.strokeStyle = '#1b1b1d'; tg.lineWidth = 1; for (let x = fx0 - TH; x < TW; x += 6) { tg.beginPath(); tg.moveTo(Math.max(x, fx0), base - Math.max(0, fx0 - x)); tg.lineTo(x + base, 0); tg.stroke(); }
+  for (const a of ACC) { const st = accState(a, NOWH); if (st.reset) { const x = tx(st.reset); tg.fillStyle = rgb(a.col, foc && foc !== a ? .25 : 1); tg.fillRect(x, 6, 1.5, base - 6); tg.fillRect(x - 2.5, 3, 6, 6); } }
+  tg.font = "11px 'DM Sans'"; tg.fillStyle = '#5d5953'; tg.textBaseline = 'alphabetic';
+  const step = n <= 7 ? 1 : n <= 30 ? 7 : n <= 90 ? 14 : 61; for (let d = d0(); d < DAYS; d += step) { tg.textAlign = 'left'; tg.fillText(fd(d), tx(d * 24) + 2, TH - 4); }
+  tg.textAlign = 'right'; tg.fillText('Resets ahead', TW - 4, TH - 4);
+  const px = tx(S.T); tg.fillStyle = '#ece6da'; tg.fillRect(px - .5, 0, 1.5, base); tg.fillRect(px - 4, 0, 9, 4);
+  const lab = Math.abs(S.T - NOWH) < .02 ? 'Now' : fh(S.T); tg.font = "600 11.5px 'DM Sans'"; const lw = tg.measureText(lab).width + 12, lx = clamp(px + 6, 0, TW - lw); tg.fillStyle = '#0b0b0c'; tg.fillRect(lx, 5, lw, 17); tg.fillStyle = S.T > NOWH + .01 ? '#d9a650' : '#ece6da'; tg.textAlign = 'left'; tg.fillText(lab, lx + 6, 18);
+  $('#nowB').classList.toggle('on', Math.abs(S.T - NOWH) > .02);
+}
+function setT(t) { S.T = clamp(t, t0s(), HRS - 1); if (Math.abs(S.T - NOWH) < .3) S.T = NOWH; dirty(); strip(); hero(); dock(); }
+let drag = false; tc.addEventListener('pointerdown', e => { drag = true; tc.setPointerCapture(e.pointerId); stopPlay(); setT(xt(e.offsetX)); });
+tc.addEventListener('pointermove', e => { if (drag) setT(xt(e.offsetX)); });
+tc.addEventListener('pointerup', () => { drag = false; });
+$('#nowB').onclick = () => { stopPlay(); setT(NOWH); };
+let playRaf = 0;
+function play() {
+  if (S.playing) return stopPlay(); S.playing = true; $('#play').innerHTML = '<svg viewBox="0 0 14 14"><path d="M3 2h3v10H3zM8 2h3v10H8z"/></svg>';
+  const lens = F[Math.round(S.posT)][1], from = lens === 0 ? NOWH - 168 : lens === 3 ? NOWH - 7 * 24 * 3 : t0s() + 24, start = performance.now(), len = lens === 0 ? 7000 : Math.min(9000, 2400 + S.period * 120);
+  const step = now => { const k = clamp((now - start) / len); setT(from + (NOWH - from) * ease(k)); if (k < 1 && S.playing) playRaf = requestAnimationFrame(step); else stopPlay(); }; setT(from); playRaf = requestAnimationFrame(step);
+}
+function stopPlay() { S.playing = false; cancelAnimationFrame(playRaf); $('#play').innerHTML = '<svg viewBox="0 0 14 14"><path d="M3 1.5l9 5.5-9 5.5z"/></svg>'; }
+$('#play').onclick = play;
+
+// ---------- chrome: lens bar, contextual controls, account dock
+function seg(id, items, get, set) { const el = $(id); for (const [v, label] of items) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { set(v); syncSeg(el, get); }; b.dataset.v = v; el.append(b); } syncSeg(el, get); el.sync = () => syncSeg(el, get); }
+function syncSeg(el, get) { for (const b of el.querySelectorAll('button')) { const on = String(get()) === b.dataset.v; b.setAttribute('aria-pressed', on); if (on) { const i = el.querySelector('i'); i.style.width = b.offsetWidth + 'px'; i.style.transform = `translateX(${b.offsetLeft}px)`; } } }
+seg('#period', [[7, '7D'], [30, '30D'], [90, '90D'], [365, '1Y']], () => S.period, v => { S.period = v; setT(Math.max(S.T, t0s())); hero(); });
+const toolsEl = $('#tools'); [[0, 'Claude Code', CL], [1, 'Codex', CX]].forEach(([v, n, col]) => { const b = document.createElement('button'); b.innerHTML = `<b style="background:${rgb(col, 1)}"></b>${n}`; b.onclick = () => { S.tool = S.tool === v ? -1 : v; syncTools(); dirty(); strip(); hero(); }; b.dataset.v = v; toolsEl.append(b); });
+function syncTools() { for (const b of toolsEl.children) b.setAttribute('aria-pressed', S.tool < 0 || S.tool === +b.dataset.v); }
+syncTools();
+const lensEl = $('#lens'); LENS.forEach((n, i) => { const b = document.createElement('button'); b.textContent = n; b.setAttribute('role', 'tab'); b.onclick = () => go(F.findIndex(f => f[1] === i)); lensEl.append(b); });
+function lensBar() {
+  const bs = [...lensEl.querySelectorAll('button')], a = Math.floor(S.pos), f = S.pos - a, la = F[a][1], lb = F[Math.min(F.length - 1, a + 1)][1], A = bs[la], B = bs[lb];
+  const x = A.offsetLeft + (B.offsetLeft - A.offsetLeft) * f, w = A.offsetWidth + (B.offsetWidth - A.offsetWidth) * f, i = lensEl.querySelector('i'); i.style.transform = `translateX(${x}px)`; i.style.width = w + 'px';
+  bs.forEach((el, k) => el.setAttribute('aria-selected', k === F[Math.round(S.pos)][1]));
+}
+function chrome() {
+  lensBar(); const k = Math.round(S.posT), lens = F[k][1];
+  $('#period').style.display = lens === 1 || lens === 2 ? '' : 'none'; $('#tools').style.display = lens === 1 || lens === 2 ? '' : 'none'; $('#dock').classList.toggle('off', lens === 0);
+  $('#period').sync(); cv.setAttribute('aria-label', `${LENS[lens]}, ${F[k][2]}`); hero();
+}
+function dock() {
+  const t = Math.min(S.T, NOWH), cs = leftCards(t).filter(f => !f.claude && f.v !== null);
+  $('#dock').innerHTML = cs.map(f => `<button data-id="${f.a.id}" title="${f.a.name}"><i><u style="height:${f.v ?? 0}%;background:${f.v !== null && f.v <= 10 ? '#ef7a68' : rgb(f.a.col, 1)}"></u></i><span>${f.a.short}</span><b class="${f.v !== null && f.v <= 10 ? 'low' : ''}">${f.v ?? '–'}</b></button>`).join('');
+  for (const b of $('#dock').children) b.onclick = () => go(0);
+}
+let toastT = 0; function toast(s) { const t = $('#toast'); t.textContent = s; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
+
+// ---------- live: reload data.js; run extract.py on a timer to feed it
+function poll() {
+  const el = document.createElement('script'); el.src = 'data.js?' + Date.now();
+  el.onload = () => { el.remove(); const R = window.OU_DATA; if (!R || R.generated === GEN) return; const atNow = Math.abs(S.T - NOWH) < .05, before = new Map(ACC.map(a => [a.wins.at(-1).reset + a.plan, Math.round(accState(a, NOWH).wk ?? -1)]));
+    load(R); if (atNow) S.T = NOWH; dirty(); const drops = ACC.map(a => { const b0 = before.get(a.wins.at(-1).reset + a.plan), v = Math.round(accState(a, NOWH).wk ?? -1); return b0 > v && v >= 0 ? [a.id, v, b0] : null; }).filter(Boolean);
+    if (drops.length) flyToday(drops); toast('New readings'); $('#live').classList.remove('hit'); void $('#live').offsetWidth; $('#live').classList.add('hit'); strip(); hero(); dock(); };
+  el.onerror = () => el.remove(); document.head.append(el);
+}
+if (!qp.has('still')) setInterval(poll, 20000);
+setInterval(() => { const m = Math.round((Date.now() - new Date(GEN).getTime()) / 60000); $('#liveT').innerHTML = m < 1 ? 'Live<br>now' : m < 60 ? `Live<br>${m}m` : `Read<br>${dur(m / 60)}`; }, 1000);
+
+// ---------- start
+document.fonts.load("600 20px 'Bricolage'").then(() => document.fonts.load("13px 'DM Sans'")).finally(() => {
+  new ResizeObserver(() => { size(); $('#period').sync(); lensBar(); }).observe(stage); size(); dock(); chrome(); requestAnimationFrame(frame);
+  if (!qp.has('still')) setTimeout(() => flyToday(todayDrops()), 700);
+});
+</script>
+</body></html>

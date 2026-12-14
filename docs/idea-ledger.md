@@ -9,7 +9,7 @@ This ledger lists every idea from every chat about OpenUsage, so the owner can t
 - A commit hash in backticks means the app has the idea. The words no commit named mean the app shows the idea but no commit is on record. The row stays open until someone finds the commit.
 - `WB-xx` IDs sit in the [workbench requirements](workbench-requirements.md). `SC-xxx` IDs sit in the [SRS clarifications](srs-clarifications.md). Working tree means uncommitted and unverified code.
 - Doc only means a project document names the idea. Chat only means only a chat names it. The ledger sets `[x]` from the commit record, so verify each tick in the app.
-- Prototype folders sit in the git-ignored `.tools/` folder. `P1129` is `prototype-2026-11-29`. `P1201` is `prototype-accounts-2026-12-01`. `P12-12` is `prototype-2026-12-12`.
+- Sanitized static copies of the prototype folders sit in [prototypes](prototypes/README.md); local working copies in `.tools/` stay git-ignored. `P1129` is `prototype-2026-11-29`. `P1201` is `prototype-accounts-2026-12-01`. `P12-12` is `prototype-2026-12-12`.
 - `PCALM` is `prototype-calm-2026-12-12`. `PSPARK` is `prototype-spark-2026-12-12`. `PBASE+` is `prototype-baseline-plus-2026-12-12`.
 - Dates are in 2026, as month and day. Bulk means the owner liked a group of ideas on 12-11. Via D-01 means the owner liked the whole one-screen build.
 - A question mark after a place means the ontology draft does not place the idea yet.

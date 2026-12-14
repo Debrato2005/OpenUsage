@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OpenUsage prototype 2026-12-12</title>
+<style>
+@font-face { font-family: 'DM Sans'; src: url('DMSans-Variable.ttf'); font-weight: 100 1000; }
+@font-face { font-family: 'Bricolage Grotesque'; src: url('BricolageGrotesque-Variable.ttf'); font-weight: 200 800; }
+:root { --bg: #0b0b0c; --surface: #131314; --raise: #1a1a1c; --text: #d6d0c4; --strong: #ece6da; --muted: #9a948a; --faint: #5d5a54; --line: #242426; --edge: #4a4843; --err: #ef7a68; --warn: #d9a650; --claude: #cc6a3a; --codex: #4d86c4; --ease: cubic-bezier(.2,.8,.2,1); color-scheme: dark; }
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font: 13px/1.4 'DM Sans', sans-serif; -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; } button:focus-visible, [tabindex]:focus-visible { outline: 1px solid var(--strong); outline-offset: 2px; }
+.big, .num { font-family: 'Bricolage Grotesque', 'DM Sans', sans-serif; font-variant-numeric: tabular-nums; }
+.app { display: grid; height: 100dvh; grid-template-columns: 64px minmax(0,1fr) 248px; grid-template-rows: 54px minmax(0,1fr) 66px 62px; grid-template-areas: 'nav bar bar' 'nav stage side' 'nav strip side' 'nav stats side'; }
+.app.noside { grid-template-columns: 64px minmax(0,1fr) 0; } .app.noside .side { display: none; }
+nav { grid-area: nav; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 14px 0; border-right: 1px solid var(--line); }
+nav .logo { width: 26px; height: 26px; fill: var(--strong); margin-bottom: 16px; }
+nav button { width: 52px; padding: 9px 0 7px; display: grid; justify-items: center; gap: 4px; color: var(--muted); font-size: 11px; position: relative; transition: color 200ms; }
+nav button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+nav button:hover, nav button[aria-current] { color: var(--strong); } nav button[aria-current]::before { content: ''; position: absolute; left: -6px; top: 10px; bottom: 10px; width: 2px; background: var(--strong); }
+.bar { grid-area: bar; display: flex; align-items: center; gap: 18px; padding: 0 20px; border-bottom: 1px solid var(--line); min-width: 0; }
+.scenes { position: relative; display: flex; align-self: stretch; } .scenes button { padding: 0 13px; color: var(--muted); font-weight: 500; transition: color 200ms; } .scenes button:hover, .scenes [aria-current] { color: var(--strong); }
+.scenes .ink { position: absolute; bottom: -1px; height: 2px; background: var(--strong); transition: transform 460ms var(--ease), width 460ms var(--ease); left: 0; }
+.chips { display: flex; gap: 6px; margin-left: 6px; } .chips button { display: flex; align-items: center; gap: 8px; padding: 4px 9px; border: 1px solid var(--edge); animation: in 320ms var(--ease); } .chips i { width: 8px; height: 8px; display: block; }
+.tools { margin-left: auto; display: flex; gap: 10px; align-items: center; }
+.seg { position: relative; display: flex; border: 1px solid var(--edge); } .seg button { position: relative; z-index: 1; padding: 5px 11px; color: var(--muted); white-space: nowrap; transition: color 240ms; } .seg button[aria-pressed=true] { color: var(--bg); } .seg .pill { position: absolute; top: -1px; bottom: -1px; background: var(--strong); transition: transform 360ms var(--ease), width 360ms var(--ease); left: 0; }
+.kbd { padding: 4px 9px; border: 1px solid var(--edge); color: var(--muted); } .kbd:hover { color: var(--strong); }
+.stage { grid-area: stage; position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+#c { position: absolute; inset: 0; width: 100%; height: 100%; }
+.layer { position: absolute; inset: 0; pointer-events: none; animation: in 420ms 120ms var(--ease) both; } .layer.out { animation: out 220ms ease forwards; } .layer svg.full { position: absolute; inset: 0; overflow: visible; } .layer svg text { font: 12px 'DM Sans'; fill: var(--muted); }
+.layer [data-hit], .layer button, .layer .hit { pointer-events: auto; } .layer [data-hit] { cursor: pointer; }
+.abs { position: absolute; white-space: nowrap; } .cap { position: absolute; left: 22px; bottom: 12px; color: var(--muted); display: flex; gap: 8px; align-items: center; } .cap i { width: 9px; height: 9px; background: var(--strong); display: block; }
+.lbl { color: var(--muted); font-size: 12px; } .lbl b { color: var(--strong); font-weight: 600; }
+.big { color: var(--strong); letter-spacing: -.02em; line-height: 1; } .low { color: var(--err); }
+@keyframes in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } } @keyframes out { to { opacity: 0; } }
+.side { grid-area: side; border-left: 1px solid var(--line); padding: 16px 18px; display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
+.side h2 { font-size: 12px; font-weight: 500; color: var(--muted); margin-bottom: 4px; }
+.lim { width: 100%; text-align: left; padding: 11px 0 12px; border-bottom: 1px solid var(--line); display: grid; gap: 7px; } .lim:hover .nm { color: var(--strong); }
+.lim .top { display: flex; justify-content: space-between; align-items: baseline; } .lim .nm { color: var(--muted); transition: color 200ms; } .lim .v { font-size: 26px; } .lim .meta { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; }
+.meter { position: relative; height: 8px; display: grid; grid-template-columns: repeat(25, 1fr); gap: 2px; } .meter i { background: #26262a; } .meter i.on { background: var(--c); } .meter i.lo { background: var(--err); }
+.meter u { position: absolute; top: -3px; bottom: -3px; width: 8px; margin-left: -4px; border: solid var(--strong); border-width: 0 0 0 0; } .meter u::before, .meter u::after { content: ''; position: absolute; left: 3px; width: 6px; border-top: 1px solid var(--strong); } .meter u::before { top: 0; } .meter u::after { bottom: 0; } .meter u { border-left: 1px solid var(--strong); margin-left: -1px; }
+.wx { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; } .wx b { color: var(--strong); font-weight: 600; display: block; margin-bottom: 3px; }
+.strip { grid-area: strip; position: relative; border-top: 1px solid var(--line); cursor: crosshair; touch-action: none; user-select: none; } .strip canvas { position: absolute; inset: 6px 20px 4px; width: calc(100% - 40px); height: calc(100% - 10px); }
+.stats { grid-area: stats; display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--line); } .stats > div { padding: 10px 14px 10px 20px; border-left: 1px solid var(--line); } .stats > div:first-child { border-left: 0; }
+.stats .k { color: var(--muted); font-size: 12px; } .stats .v { font-size: 24px; margin-top: 2px; color: var(--strong); display: inline-block; } .stats .v.t { animation: in 360ms var(--ease); } .stats small { color: var(--muted); margin-left: 8px; font-size: 12px; }
+.tip { position: fixed; z-index: 30; top: 0; left: 0; min-width: 160px; max-width: 280px; padding: 9px 12px; border: 1px solid var(--edge); background: var(--surface); pointer-events: none; opacity: 0; transition: opacity 120ms; } .tip.on { opacity: 1; } .tip b { color: var(--strong); display: block; font-weight: 600; } .tip span { color: var(--muted); display: block; }
+.pal { position: fixed; inset: 0; z-index: 40; background: rgba(5,5,6,.72); display: grid; justify-items: center; padding-top: 14vh; } .pal[hidden] { display: none; } .pal > div { width: min(520px, 92vw); border: 1px solid var(--edge); background: var(--surface); align-self: start; } .pal input { width: 100%; padding: 14px 16px; background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--strong); font: inherit; font-size: 15px; outline: none; } .pal ul { list-style: none; padding: 6px 0; max-height: 46vh; overflow: auto; } .pal li { padding: 8px 16px; display: flex; justify-content: space-between; color: var(--text); cursor: pointer; } .pal li small { color: var(--muted); } .pal li[aria-selected=true] { background: var(--raise); color: var(--strong); }
+.panel { position: absolute; right: 18px; top: 18px; width: 320px; border: 1px solid var(--edge); background: var(--surface); padding: 16px 18px; pointer-events: auto; animation: in 320ms var(--ease); z-index: 3; } .panel h3 { font-size: 13px; font-weight: 600; color: var(--strong); } .panel .x { position: absolute; right: 12px; top: 10px; color: var(--muted); } .panel p { color: var(--muted); margin-top: 6px; }
+.btn { padding: 6px 12px; border: 1px solid var(--edge); color: var(--text); } .btn:hover { border-color: var(--strong); color: var(--strong); } .btn.solid { background: var(--strong); color: var(--bg); border-color: var(--strong); }
+.chip { padding: 4px 10px; border: 1px solid var(--edge); color: var(--muted); display: inline-flex; align-items: center; gap: 8px; } .chip[aria-pressed=true] { color: var(--strong); border-color: var(--strong); } .chip i { width: 8px; height: 8px; display: block; } .chip[aria-pressed=false] i { opacity: .3; }
+.rowbtn { display: grid; gap: 2px; text-align: left; padding: 10px 12px; border-left: 2px solid var(--line); width: 100%; transition: border-color 200ms, background 200ms; } .rowbtn:hover { background: var(--surface); } .rowbtn[aria-pressed=true] { border-color: var(--strong); background: var(--surface); } .rowbtn b { color: var(--strong); font-weight: 600; } .rowbtn span { color: var(--muted); font-size: 12px; }
+.mod { position: fixed; inset: 0; z-index: 35; background: rgba(5,5,6,.78); display: grid; place-items: center; } .mod[hidden] { display: none; } .mod > div { border: 1px solid var(--edge); background: var(--surface); padding: 18px; display: grid; gap: 14px; justify-items: center; } .mod svg { width: min(70vh, 80vw); height: min(70vh, 80vw); background: #0b0b0c; }
+@media (max-width: 1100px) { .app { grid-template-columns: 64px minmax(0,1fr) 0; } .side { display: none; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style></head><body>
+<div class="app" id="app">
+<nav aria-label="Pages" id="nav"></nav>
+<header class="bar"><div class="scenes" id="scenes" role="group" aria-label="Views"><span class="ink"></span></div><div class="chips" id="chips"></div><div class="tools"><div class="seg" id="period" role="group" aria-label="Period"></div><button class="kbd" id="k" aria-label="Command palette">Ctrl K</button></div></header>
+<main class="stage" id="stage"><canvas id="c"></canvas></main>
+<aside class="side" id="side"></aside>
+<div class="strip" id="strip" role="slider" tabindex="0" aria-label="Selected days"><canvas id="t"></canvas></div>
+<footer class="stats" id="stats"></footer>
+</div>
+<div class="tip" id="tip" role="status"></div>
+<div class="pal" id="pal" hidden><div><input id="pin" placeholder="Jump to a view or filter" aria-label="Command"><ul id="pl"></ul></div></div>
+<div class="mod" id="mod" hidden><div><svg id="fps" viewBox="-300 -300 600 600"></svg><div style="display:flex;gap:8px"><button class="btn solid" id="fpsave">Save SVG</button><button class="btn" id="fpx">Close</button></div></div></div>
+<script>
+'use strict';
+const $ = s => document.querySelector(s), el = (t, c, h) => { const n = document.createElement(t); if (c) n.className = c; if (h !== undefined) n.innerHTML = h; return n; };
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let seed = 20261212; const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(6.2832 * rnd());
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), sum = (l, f) => l.reduce((a, x) => a + f(x), 0);
+const short = v => v >= 1e12 ? (v / 1e12).toFixed(1) + 'T' : v >= 1e9 ? (v / 1e9).toFixed(1) + 'B' : v >= 1e6 ? (v / 1e6).toFixed(v < 1e7 ? 1 : 0) + 'M' : v >= 1e3 ? Math.round(v / 1e3) + 'K' : String(Math.round(v));
+const full = v => Math.round(v).toLocaleString('en-US');
+// ---------- Synthetic data. One list of sessions gives every number on the screen. ----------
+const DAY = 864e5, END = Date.UTC(2026, 11, 12), NDAY = 365, START = END - 364 * DAY;
+const dateOf = (d, o) => new Date(START + d * DAY).toLocaleDateString('en-US', { ...o, timeZone: 'UTC' }), sd = d => dateOf(d, { month: 'short', day: 'numeric' });
+const TOOLS = [['Claude Code', '#cc6a3a'], ['Codex', '#4d86c4']];
+const MODELS = [['claude-opus-5-5', 0, '#f5b68a', 30], ['claude-sonnet-5-5', 0, '#cc6a3a', 28], ['claude-fable-5-2', 0, '#8a3c18', 13], ['claude-haiku-5-5', 0, '#5f4637', 6], ['gpt-6-astra', 1, '#9fcaf8', 22], ['gpt-6.1-sol', 1, '#4d86c4', 21], ['gpt-5.6-luna', 1, '#285389', 11]].map(([name, tool, color, w], i) => ({ i, name, tool, color, w }));
+const PROJECTS = ['openusage', 'folio-site', 'compiler-lab', 'dotfiles', 'ray-tracer'], PW = [38, 24, 18, 12, 8], WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const HW = [5, 4, 2, 1, 0, 0, 0, 0, 1, 3, 5, 7, 8, 9, 11, 13, 12, 10, 8, 6, 6, 7, 9, 8];
+const pick = (w, from = 0, to = w.length) => { let r = rnd() * sum(w.slice(from, to), x => x); for (let i = from; i < to; i++) if ((r -= w[i]) < 0) return i; return to - 1; };
+const sessions = [];
+for (let d = 0; d < NDAY; d++) {
+  const wd = (new Date(START + d * DAY).getUTCDay() + 6) % 7, season = .6 + .4 * Math.cos((d - 330) / 365 * 6.283) ** 2, n = rnd() < .08 ? 0 : Math.max(0, Math.round((wd > 4 ? 1.4 : 4.2) * season * (.5 + rnd()) * 1.2));
+  for (let k = 0; k < n; k++) { const tool = rnd() < .58 ? 0 : 1, model = tool ? pick(MODELS.map(m => m.w), 4, 7) : pick(MODELS.map(m => m.w), 0, 4); sessions.push({ id: sessions.length, d, wd, tool, model, project: pick(PW), hour: pick(HW), tokens: Math.round(Math.exp(gauss() * .8 + 18.6)) }); }
+}
+const dayTot = Array(NDAY).fill(0), dayTool = [Array(NDAY).fill(0), Array(NDAY).fill(0)]; sessions.forEach(s => { dayTot[s.d] += s.tokens; dayTool[s.tool][s.d] += s.tokens; });
+const LIM = [
+  { acct: 'Work', plan: 'ChatGPT Pro', tool: 1, name: 'Five-hour', left: 42, usual: 59, reserve: 20, reset: '2h 14m', rm: 134, per: 300, hist: [66, 52, 71, 48, 59, 63, 44, 57, 68, 61, 55, 50] },
+  { acct: 'Work', plan: 'ChatGPT Pro', tool: 1, name: 'Weekly', left: 8, usual: 31, reserve: 10, reset: '4d 4h', rm: 6000, per: 10080, hist: [38, 27, 35, 22, 30, 41, 29, 33, 26, 34, 31, 24] },
+  { acct: 'Personal', plan: 'Claude Max', tool: 0, name: 'Five-hour', left: 88, usual: 80, reserve: 20, reset: '40m', rm: 40, per: 300, hist: [82, 75, 90, 78, 70, 85, 77, 88, 72, 81, 79, 84] },
+  { acct: 'Personal', plan: 'Claude Max', tool: 0, name: 'Weekly', left: 64, usual: 52, reserve: 10, reset: '5d', rm: 7200, per: 10080, hist: [50, 58, 47, 55, 49, 53, 60, 44, 52, 56, 48, 51] },
+];
+const margin = l => l.left - l.reserve, mtxt = m => (m >= 0 ? '+' : '−') + Math.abs(m) + ' pts';
+const NOW_MIN = 14 * 60 + 20, clock = m => { m = ((Math.round(m) % 1440) + 1440) % 1440; const h = Math.floor(m / 60); return (h % 12 || 12) + ':' + String(m % 60).padStart(2, '0') + (h < 12 ? ' AM' : ' PM'); };
+// ---------- State ----------
+const PAGES = [
+  ['overview', 'Overview', 'M3 9.5 10 3l7 6.5V17h-4.5v-5h-5v5H3Z', [['total', 'Total'], ['days', 'Days'], ['flow', 'Flow'], ['rhythm', 'Rhythm'], ['left', 'Left']]],
+  ['time', 'Time', 'M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm0 3.5V10l2.8 1.8', [['replay', 'Replay'], ['plan', 'Plan'], ['coverage', 'Coverage']]],
+  ['me', 'Me', 'M10 10a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4ZM3.8 17c.6-3.2 3-4.8 6.2-4.8s5.6 1.6 6.2 4.8', [['print', 'Fingerprint'], ['records', 'Records']]],
+  ['rank', 'Rank', 'M4 17V10M10 17V4M16 17v-5', [['league', 'League'], ['weather', 'Weather']]],
+];
+const ORDER = PAGES.flatMap(p => p[3].map(s => s[0])), pageOf = id => PAGES.find(p => p[3].some(s => s[0] === id));
+const S = { scene: 'total', from: 275, to: 364, tool: null, model: null, pin: null, rh: 'clock', sel: null, play: false, comm: true, hide: null, coding: false, pl: { s: 120, len: 240 }, day: 6, rec: 0, idx: -1 };
+const inDays = s => s.d >= S.from && s.d <= S.to, match = s => (S.tool === null || s.tool === S.tool) && (S.model === null || s.model === S.model);
+let sel = [], total = 0, unit = 1, units = [];
+const NICE = []; for (let e = 6; e <= 11; e++) for (const m of [1, 2, 3, 5]) NICE.push(m * 10 ** e);
+function compute() {
+  sel = sessions.filter(s => inDays(s) && match(s)); total = sum(sel, s => s.tokens); const cap = S.scene === 'days' ? 1300 : 560; unit = NICE.find(n => total / n <= cap) ?? 1e11; units = [];
+  if (S.scene === 'days' && W) { const len = S.to - S.from + 1, step = len > 100 ? 7 : 1, nb = Math.ceil(len / step), cw = Math.min((W - 92) / nb * .88, 40), bins = Array(nb).fill(0); sel.forEach(s => bins[Math.floor((s.d - S.from) / step)] += s.tokens); const mx = Math.max(1, ...bins), allowed = (H - 142) / cw; unit = NICE.find(n => total / n <= cap && Math.ceil(mx / n) <= allowed) ?? unit; }
+  let run = 0, next = unit / 2; for (const s of [...sel].sort((a, b) => a.tool - b.tool || a.model - b.model || a.d - b.d)) { run += s.tokens; while (next < run && units.length < cap + 60) { units.push(s); next += unit; } }
+}
+// ---------- Squares: one spring-driven pool flies between all views ----------
+const POOL = 1400, canvas = $('#c'), g = canvas.getContext('2d'), stage = $('#stage'); let W = 0, H = 0, dirty = true, hoverP = null, mouse = null, hot = null;
+const rgb = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+const P = Array.from({ length: POOL }, (_, i) => ({ i, x: 0, y: -60, s: 0, a: 0, c: [90, 90, 90], o: 0, vx: 0, vy: 0, tx: 0, ty: 0, ts: 0, ta: 0, tc: [90, 90, 90], to: 0, wait: 0, n: null, grp: null, tip: '', act: null }));
+const aim = (p, x, y, s, hex, a = 1, o = 0, grp = null, tip = '', act = null) => { p.n = { x, y, s, a, c: rgb(hex), o }; p.grp = grp; p.tip = tip; p.act = act; };
+const apply = p => { const n = p.n; if (!n) return; p.tx = n.x; p.ty = n.y; p.ts = n.s; p.ta = n.a; p.tc = n.c; p.to = n.o; };
+const GL = { 0: '01110100011000110001100011000101110', 1: '00100011000010000100001000010001110', 2: '01110100010000100110010001000011111', 3: '11110000010000101110000010000111110', 4: '00010001100101010010111110001000010', 5: '11111100001111000001000011000101110', 6: '00110010001000011110100011000101110', 7: '11111000010001000100010000100001000', 8: '01110100011000101110100011000101110', 9: '01110100011000101111000010001001100', B: '11110100011000111110100011000111110', M: '10001110111010110101100011000110001', K: '10001100101010011000101001001010001', T: '11111001000010000100001000010000100' };
+function dotText(text, x, y, w, h, k = 2) {
+  const gw = [...text].map(c => c === '.' ? 2 : 5), cols = sum(gw, v => v + 1) - 1, p = Math.min(w / cols, h / 7), x0 = x + (w - cols * p) / 2, y0 = y + (h - 7 * p) / 2, pts = []; let cx = 0;
+  for (const ch of text) { if (ch === '.') for (const [dx, dy] of [[0, 5], [1, 5], [0, 6], [1, 6]]) pts.push([cx + dx, dy]); else for (let i = 0; i < 35; i++) if (GL[ch]?.[i] === '1') pts.push([cx + i % 5, Math.floor(i / 5)]); cx += (ch === '.' ? 2 : 5) + 1; }
+  const fine = pts.flatMap(([a, b]) => Array.from({ length: k * k }, (_, i) => [x0 + (a + (i % k + .5) / k) * p, y0 + (b + (Math.floor(i / k) + .5) / k) * p])).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  return { fine, size: p / k * .84, x0, y0, p, cols };
+}
+const hide = p => { p.n = { x: p.x, y: p.y, s: 0, a: 0, c: p.tc, o: 0 }; p.grp = null; p.tip = ''; p.act = null; };
+// ---------- Layer (labels, lines, panels) ----------
+let layer = null;
+function setLayer(html, after) { if (layer) { const o = layer; o.classList.add('out'); setTimeout(() => o.remove(), 240); } layer = el('div', 'layer', html); stage.appendChild(layer); after?.(layer); }
+const svgOpen = () => `<svg class="full" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`;
+const tipAttr = h => `data-tip="${h.replace(/"/g, '&quot;')}"`;
+const T = (b, s = '') => `<b>${b}</b>${s ? `<span>${s}</span>` : ''}`;
+// ---------- Scenes ----------
+const L = {};
+L.total = () => {
+  const d = dotText(short(total), 40, 40, W - 80, H - 170), share = TOOLS.map((_, i) => total ? sum(sel.filter(s => s.tool === i), s => s.tokens) / total : 0), cut = share[0] * d.fine.length;
+  P.forEach((p, i) => { if (i < d.fine.length) { const t = i < cut ? 0 : 1; aim(p, d.fine[i][0], d.fine[i][1], d.size, TOOLS[t][1], 1, 0, 'tool' + t, T(TOOLS[t][0], `${(share[t] * 100).toFixed(0)}% of tokens`)); } else hide(p); });
+  const bt = TOOLS.map((t, i) => [t[0], sum(sel.filter(s => s.tool === i), s => s.tokens), i, t[1]]).filter(t => t[1]);
+  return { html: `<div class="abs lbl" style="left:24px;top:20px">Tokens, ${sd(S.from)} to ${sd(S.to)}</div><div class="abs" style="left:0;right:0;bottom:30px;display:flex;justify-content:center;gap:56px">${bt.map(([n, v, i, c]) => `<button class="lbl" data-tool="${i}" style="text-align:center"><i style="display:inline-block;width:9px;height:9px;background:${c};margin-right:8px"></i><b class="big" style="font-size:22px">${short(v)}</b><br>${n}</button>`).join('')}</div><p class="cap"><i></i><span>One square, ${short(unit)} tokens</span></p>`, after: n => n.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => togglePin('tool', +b.dataset.tool)) };
+};
+L.days = () => {
+  const len = S.to - S.from + 1, step = len > 100 ? 7 : 1, nb = Math.ceil(len / step), x0 = 64, pw = W - x0 - 28, top = 64, base = H - 78, ph = base - top, cw = pw / nb, bins = Array.from({ length: nb }, () => []);
+  units.forEach((s, i) => bins[Math.floor((s.d - S.from) / step)]?.push(i)); const most = Math.max(1, ...bins.map(b => b.length)); let m = 1, c = 0;
+  for (let k = 1; k <= 12; k++) { const rows = Math.ceil(most / k), cc = Math.min(cw * .88 / k, ph / rows, 40); if (cc * Math.sqrt(k) > c * Math.sqrt(m) * .999 || k === 1) { m = k; c = cc; } }
+  P.forEach(hide); bins.forEach((b, bi) => b.forEach((ui, j) => { const s = units[ui], dim = S.pin !== null && s.d !== S.pin, tot = sum(b, u => units[u] ? unit : 0); aim(P[ui], x0 + (bi + .5) * cw + (j % m - (m - 1) / 2) * c, base - (Math.floor(j / m) + .5) * c, c * .86, MODELS[s.model].color, dim ? .2 : 1, 0, 'b' + bi, T(step > 1 ? `${sd(S.from + bi * step)} to ${sd(Math.min(S.to, S.from + bi * step + 6))}` : dateOf(S.from + bi, { weekday: 'short', month: 'short', day: 'numeric' }), `${short(tot)} tokens`) + `<span>${MODELS[s.model].name}</span>`, () => { S.pin = S.pin === s.d ? null : s.d; go(0); }); }));
+  const rowT = unit * m, rows = ph / c, tk = NICE.find(n => n * 1 >= rows * rowT / 5 && n >= 1e6) ?? rowT, marks = Array.from({ length: Math.floor(rows * rowT / tk) + 1 }, (_, i) => i * tk / rowT); let svg = svgOpen(); marks.forEach(r => { const y = base - r * c; svg += `<line x1="${x0}" x2="${W - 24}" y1="${y}" y2="${y}" stroke="${r ? '#1d1d1f' : '#4a4843'}"/><text x="${x0 - 12}" y="${y + 4}" text-anchor="end">${r ? short(Math.round(r * rowT)) : '0'}</text>`; });
+  [0, .5, 1].forEach(f => { const d = Math.round(S.from + f * (len - 1)); svg += `<text x="${x0 + f * (pw - 40) + 20}" y="${base + 24}" text-anchor="${f === 0 ? 'start' : f === 1 ? 'end' : 'middle'}">${sd(d)}</text>`; });
+  const pk = bins.reduce((a, b, i) => b.length > bins[a].length ? i : a, 0); if (bins[pk].length) svg += `<text x="${clamp(x0 + (pk + .5) * cw, 80, W - 80)}" y="${base - Math.ceil(bins[pk].length / m) * c - 12}" text-anchor="middle" style="fill:var(--strong)">Peak ${short(bins[pk].length * unit)}</text>`; svg += '</svg>';
+  const used = MODELS.filter(mm => units.some(s => s.model === mm.i));
+  return { html: svg + `<div class="abs" style="left:24px;top:20px;display:flex;gap:14px;flex-wrap:wrap">${used.map(mm => `<button class="lbl" data-model="${mm.i}"><i style="display:inline-block;width:9px;height:9px;background:${mm.color};margin-right:7px;opacity:${S.model === null || S.model === mm.i ? 1 : .3}"></i>${mm.name}</button>`).join('')}</div><p class="cap"><i></i><span>One square, ${short(unit * m)} tokens per row</span></p>`, after: n => n.querySelectorAll('[data-model]').forEach(b => b.onclick = () => togglePin('model', +b.dataset.model)) };
+};
+L.flow = () => {
+  P.forEach(hide); const x1 = 150, x2 = W / 2 - 8, x3 = W - 210, nw = 14, top = 54, AH = H - top - 56, gap = 10;
+  const tt = TOOLS.map((_, i) => sum(sel.filter(s => s.tool === i), s => s.tokens)), mm = MODELS.map(m => sum(sel.filter(s => s.model === m.i), s => s.tokens)), pp = PROJECTS.map((_, i) => sum(sel.filter(s => s.project === i), s => s.tokens));
+  const col = (vals, ids) => { const n = ids.filter(i => vals[i] > 0), k = (AH - gap * (n.length - 1)) / (total || 1); let y = top; const o = {}; n.forEach(i => { o[i] = { y, h: vals[i] * k, used: 0, k }; y += vals[i] * k + gap; }); return o; };
+  const A = col(tt, [0, 1]), B = col(mm, MODELS.map(m => m.i)), C = col(pp, PROJECTS.map((_, i) => i)); let rib = '';
+  const band = (xa, ya, ha, xb, yb, hb, color, tip) => { const mx = (xa + xb) / 2; return `<path data-hit data-tip="${tip.replace(/"/g, '&quot;')}" class="rb" d="M${xa},${ya} C${mx},${ya} ${mx},${yb} ${xb},${yb} L${xb},${yb + hb} C${mx},${yb + hb} ${mx},${ya + ha} ${xa},${ya + ha}Z" fill="${color}" opacity=".38"/>`; };
+  for (const m of MODELS) { const v = mm[m.i]; if (!B[m.i]) continue; const a = A[m.tool], b = B[m.i], h = v * a.k; rib += band(x1 + nw, a.y + a.used, h, x2, b.y, b.h, m.color, T(`${TOOLS[m.tool][0]} to ${m.name}`, short(v) + ' tokens')); a.used += h; }
+  for (const m of MODELS) for (let p = 0; p < PROJECTS.length; p++) { const v = sum(sel.filter(s => s.model === m.i && s.project === p), s => s.tokens); if (!v || !B[m.i] || !C[p]) continue; const b = B[m.i], c = C[p], hb = v * b.k, hc = v * c.k; rib += band(x2 + nw, b.y + b.used, hb, x3, c.y + c.used, hc, m.color, T(`${m.name} to ${PROJECTS[p]}`, short(v) + ' tokens')); b.used += hb; c.used += hc; }
+  let nodes = ''; const node = (o, x, label, anchor, color, v) => Object.entries(o).forEach(([i, n]) => nodes += `<rect x="${x}" y="${n.y}" width="${nw}" height="${n.h}" fill="${color(i)}"/><text x="${anchor === 'l' ? x - 10 : x + nw + 10}" y="${n.y + n.h / 2 + 4}" text-anchor="${anchor === 'l' ? 'end' : 'start'}" style="fill:var(--text)">${label(i)} <tspan style="fill:var(--muted)">${short(v[i])}</tspan></text>`);
+  node(A, x1, i => TOOLS[i][0], 'l', i => TOOLS[i][1], tt); node(B, x2, i => MODELS[i].name.replace('claude-', '').replace('gpt-', ''), 'r', i => MODELS[i].color, mm); node(C, x3, i => PROJECTS[i], 'r', () => '#9a948a', pp);
+  return { html: svgOpen() + rib + nodes + `</svg><style>.rb{transition:opacity 160ms}.rb:hover{opacity:.7}</style><div class="abs lbl" style="left:${x1}px;top:20px">Tool</div><div class="abs lbl" style="left:${x2}px;top:20px">Model</div><div class="abs lbl" style="left:${x3}px;top:20px">Project</div>` };
+};
+L.rhythm = () => {
+  const seg = `<div class="seg abs hit" id="rh" style="right:22px;top:18px">${[['clock', 'Clock'], ['week', 'Week']].map(([k, n]) => `<button aria-pressed="${S.rh === k}" data-rh="${k}">${n}</button>`).join('')}<span class="pill"></span></div>`, after = n => { n.querySelectorAll('[data-rh]').forEach(b => b.onclick = () => { S.rh = b.dataset.rh; go(1); }); pills(n); };
+  P.forEach(hide);
+  if (S.rh === 'clock') {
+    const cx = W / 2, cy = H / 2 + 6, R = Math.min(W, H) / 2 - 48, r0 = R * .3, bins = Array.from({ length: 24 }, () => []); units.forEach((s, i) => bins[s.hour].push(i)); let c = 3;
+    for (let cc = 30; cc >= 3; cc -= .5) { const lanes = Math.max(1, Math.floor(6.283 * (r0 + (R - r0) * .3) / 24 * .92 / cc)); if (bins.every(b => Math.ceil(b.length / lanes) * cc <= R - r0)) { c = cc; break; } }
+    const lanes = Math.max(1, Math.floor(6.283 * (r0 + (R - r0) * .3) / 24 * .92 / c));
+    bins.forEach((b, h) => b.forEach((ui, j) => { const lane = j % lanes, ring = Math.floor(j / lanes), r = r0 + (ring + .5) * c, a = (h + .5) / 24 * 6.2832 - 1.5708 + (lane - (lanes - 1) / 2) * c / r, s = units[ui]; aim(P[ui], cx + Math.cos(a) * r, cy + Math.sin(a) * r, c * .84, MODELS[s.model].color, 1, 0, 'h' + h, T(`${h}:00 to ${h + 1}:00`, short(b.length * unit) + ' tokens')); }));
+    const hrs = bins.map(b => b.length), pk = hrs.indexOf(Math.max(...hrs)); let svg = svgOpen(); [r0 - 6, (R + r0) / 2, R].forEach(r => svg += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#1d1d1f"/>`);
+    [0, 6, 12, 18].forEach(h => { const a = h / 24 * 6.2832 - 1.5708; svg += `<text x="${cx + Math.cos(a) * (R + 22)}" y="${cy + Math.sin(a) * (R + 22) + 4}" text-anchor="middle">${h}:00</text>`; });
+    return { html: svg + `</svg><div class="abs" style="left:${cx}px;top:${cy}px;transform:translate(-50%,-50%);text-align:center"><div class="big" style="font-size:30px">${pk}:00</div><div class="lbl">busiest hour</div></div>` + seg + `<p class="cap"><i></i><span>One square, ${short(unit)} tokens</span></p>`, after };
+  }
+  const x0 = 70, y0 = 62, cw = (W - x0 - 28) / 24, ch = (H - y0 - 74) / 7, cells = new Map(); units.forEach((s, i) => { const k = s.wd * 24 + s.hour; cells.has(k) || cells.set(k, []); cells.get(k).push(i); });
+  const most = Math.max(1, ...[...cells.values()].map(v => v.length)); let m = 1, c = 0; for (let k = 1; k <= 8; k++) { const rows = Math.ceil(most / k), cc = Math.min(cw * .9 / k, ch * .9 / rows); if (cc > c) { c = cc; m = k; } }
+  for (const [k, list] of cells) list.forEach((ui, j) => { const n = list.length, cols = Math.min(m, n), rows = Math.ceil(n / m), s = units[ui]; aim(P[ui], x0 + (k % 24 + .5) * cw + (j % m - (cols - 1) / 2) * c, y0 + (Math.floor(k / 24) + .5) * ch + (Math.floor(j / m) - (rows - 1) / 2) * c, c * .84, MODELS[s.model].color, 1, 0, 'c' + k, T(`${WD[s.wd]} ${s.hour}:00`, short(n * unit) + ' tokens')); });
+  let svg = svgOpen(); for (let i = 0; i <= 7; i++) svg += `<line x1="${x0}" x2="${W - 28}" y1="${y0 + i * ch}" y2="${y0 + i * ch}" stroke="#1d1d1f"/>`; WD.forEach((d, i) => svg += `<text x="${x0 - 12}" y="${y0 + (i + .5) * ch + 4}" text-anchor="end">${d}</text>`); [0, 6, 12, 18].forEach(h => svg += `<text x="${x0 + (h + .5) * cw}" y="${y0 - 10}" text-anchor="middle">${h}:00</text>`);
+  return { html: svg + '</svg>' + seg + `<p class="cap"><i></i><span>One square, ${short(unit)} tokens</span></p>`, after };
+};
+// Left: Ghost Mode. Solid squares are what is left, the bracket marks what is usual.
+const winCols = () => W < 760 ? 2 : 4;
+function leftGrid(k, x, y, c, live) { const l = LIM[k], dim = S.sel !== null && S.sel !== k, low = l.left <= l.reserve, col = TOOLS[l.tool][1]; for (let j = 0; j < 100; j++) { const cx = j % 10, cy = Math.floor(j / 10), on = j < l.left, ref = j < l.usual, px = x + (cx + .5) * c, py = y + (9 - cy + .5) * c; const p = P[k * 100 + j]; const fn = live ? aimNow : aim; fn(p, px, py, c * .8, on ? (low ? '#ef7a68' : col) : ref ? '#a39d92' : '#3a3835', dim ? .22 : on ? 1 : ref ? .95 : .7, on ? 0 : 1, 'w' + k, T(`${l.acct} ${l.name}`, `${l.left}% left, usually ${l.usual}%`), () => { S.sel = S.sel === k ? null : k; go(0); }); } }
+L.left = () => {
+  const gc = winCols(), gr = Math.ceil(4 / gc), gap = W < 760 ? 24 : 52, c = Math.min((W - 96 - gap * (gc - 1)) / gc / 10, (H - 70 - gr * 130) / gr / 10), bw = 10 * c, x0 = (W - 30 - (gc * bw + (gc - 1) * gap)) / 2, bh = bw + 112, y0 = Math.max(8, (H - gr * bh - 30) / 2 - (S.sel !== null ? 60 : 0)); let html = '', svg = svgOpen(); P.forEach(hide);
+  LIM.forEach((l, k) => { const x = x0 + (k % gc) * (bw + gap), y = y0 + Math.floor(k / gc) * bh + 62, low = l.left <= l.reserve, m = margin(l), uy = y + bw - l.usual / 100 * bw, ry = y + bw - l.reserve / 100 * bw; leftGrid(k, x, y, c);
+    svg += `<path d="M${x + bw + 7},${uy - 5} L${x + bw + 12},${uy - 5} L${x + bw + 12},${uy + 5} L${x + bw + 7},${uy + 5}" fill="none" stroke="#ece6da" stroke-width="1.3"/><path d="M${x - 8},${ry - 4} L${x - 2},${ry} L${x - 8},${ry + 4}Z" fill="${low ? '#ef7a68' : '#9a948a'}"/>`;
+    html += `<button class="abs" data-k="${k}" style="left:${x}px;top:${y - 62}px;text-align:left;pointer-events:auto"><span class="lbl">${l.acct} · ${l.name}</span><br><b class="big num ${low ? 'low' : ''}" style="font-size:52px">${l.left}%</b></button><div class="abs lbl" style="left:${x + bw + 16}px;top:${uy - 8}px;color:var(--strong)">${l.usual}</div><div class="abs lbl" style="left:${x + bw - 90}px;top:${y - 46}px;width:90px;text-align:right">Usually ${l.usual}%</div><div class="abs lbl" style="left:${x}px;top:${y + bw + 12}px"><span ${low ? 'class="low"' : ''}>${mtxt(m)} ${low ? 'below reserve' : 'above reserve'}</span><br>Resets in ${l.reset}</div>`; });
+  if (S.sel === null) html += `<button class="abs" id="wxl" style="left:50%;transform:translateX(-50%);bottom:18px;pointer-events:auto;color:var(--muted)"><b style="color:var(--strong);font-weight:600">Claude Max \u00b7 Weekly is unusual</b> \u00a0 38% below your usual range \u00b7 72% of 100 comparable participants see it \u2192</button>`;
+  return { html: svg + '</svg>' + html + (S.sel !== null ? ghostPanel(S.sel) : ''), after: n => { n.querySelector('#wxl')?.addEventListener('click', () => setScene('weather')); n.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { S.sel = S.sel === +b.dataset.k ? null : +b.dataset.k; go(0); }); n.querySelector('.x')?.addEventListener('click', () => { S.sel = null; go(0); }); } };
+};
+function ghostPanel(k) {
+  const l = LIM[k], d = l.left - l.usual, w = 276, xs = i => 8 + i / 11 * (w - 16), ys = v => 70 - v / 100 * 62; let dots = l.hist.map((v, i) => `<circle cx="${xs(i)}" cy="${ys(v)}" r="3.5" fill="none" stroke="#9a948a"/>`).join('');
+  return `<div class="panel" role="dialog" aria-label="Ghost comparison" style="left:50%;right:auto;transform:translateX(-50%);top:auto;bottom:14px;width:min(660px,calc(100% - 48px));display:grid;grid-template-columns:1fr ${w}px;gap:6px 28px;animation:none"><button class="x" aria-label="Close">×</button><div><h3>${l.acct} · ${l.name}</h3><div class="big num" style="font-size:34px;margin-top:8px">${Math.abs(d)} pts <span class="lbl" style="font-size:13px">${d < 0 ? 'under' : 'over'} your usual</span></div><p>Reserve ${l.reserve}%, margin ${mtxt(margin(l))}.</p></div><div><svg width="${w}" height="80" style="display:block"><line x1="0" x2="${w}" y1="${ys(l.usual)}" y2="${ys(l.usual)}" stroke="#6b6862" stroke-dasharray="3 4"/>${dots}<circle cx="${w - 8}" cy="${ys(l.left)}" r="5" fill="${TOOLS[l.tool][1]}"/></svg><p style="margin-top:2px">12 earlier windows at this point. 3 omitted for missing readings.</p></div></div>`;
+}
+// Replay: scrub the week; the same squares rebuild the Left grids at the playhead.
+const RP = (() => { const n = 336, a = [], b = [], per = 10, w = i => .3 + HW[Math.floor((i % 48) / 2)] / 13; let wk = 100; const segs = []; for (let i = 0; i < n; i++) { const pos = i % per, seg = Math.floor(i / per); if (pos === 0) a[i] = 100; else a[i] = Math.max(3, a[i - 1] - w(i) * (3 + rnd() * 8)); wk -= w(i) * .5 * (.5 + rnd()); b[i] = wk; }
+  const last = n - 1, segStart = last - last % per, k = (100 - 42) / (100 - a[last]); for (let i = segStart + 1; i <= last; i++) a[i] = 100 - (100 - a[i]) * k; const kb = (100 - 8) / (100 - b[last]); for (let i = 0; i < n; i++) b[i] = 100 - (100 - b[i]) * kb;
+  const gapA = 150, gapB = 164, ghost = Array.from({ length: per }, (_, p) => { let s = 0, c = 0; for (let i = p; i < n - per; i += per) { s += a[i]; c++; } return s / c; });
+  const ev = []; for (let i = per; i < n; i += per) ev.push(i); return { n, a: a.map((v, i) => i >= gapA && i < gapB ? null : v), b: b.map((v, i) => i >= gapA && i < gapB ? null : v), ghost: i => ghost[i % per], gapA, gapB, ev, per }; })();
+RP.at = i => { const m = NOW_MIN - (RP.n - 1 - i) * 30, day = Math.floor(m / 1440); return `${dateOf(NDAY - 1 + day, { weekday: 'short' })} ${clock(m)}`; };
+let rpX, rpY, rpIdx = RP.n - 1;
+function rpSet(i, live) {
+  rpIdx = clamp(i, 0, RP.n - 1); const a = RP.a[rpIdx], b = RP.b[rpIdx], x = rpX(rpIdx), $ = id => layer.querySelector(id), ph = layer && $('#rph');
+  if (!ph) return; ph.setAttribute('x1', x); ph.setAttribute('x2', x); $('#rda').setAttribute('cx', x); $('#rdb').setAttribute('cx', x); $('#rda').setAttribute('cy', a == null ? -20 : rpY(a)); $('#rdb').setAttribute('cy', b == null ? -20 : rpY(b)); $('#rdb').setAttribute('opacity', b == null ? 0 : 1); $('#rda').setAttribute('opacity', a == null ? 0 : 1);
+  const isReset = RP.ev.includes(rpIdx), gap = a == null; $('#rpread').innerHTML = `<div class="lbl">${RP.at(rpIdx)}</div>` + (gap ? `<div class="big" style="font-size:22px;margin-top:6px">No reading</div><div class="lbl">Laptop was asleep</div>` : `<div style="display:flex;gap:26px;margin-top:6px"><div><div class="big num" style="font-size:34px">${Math.round(a)}%</div><div class="lbl">Five-hour</div></div><div><div class="big num" style="font-size:34px">${Math.round(b)}%</div><div class="lbl">Weekly</div></div></div>` + (isReset ? `<div class="lbl" style="margin-top:6px"><b>Reset confirmed</b></div>` : `<div class="lbl" style="margin-top:6px">Usually ${Math.round(RP.ghost(rpIdx))}% here</div>`));
+  [[a, 0], [b, 1]].forEach(([v, q]) => { for (let j = 0; j < 100; j++) { const p = P[q * 100 + j], cx = j % 10, cy = Math.floor(j / 10), on = v != null && j < v; aimNow(p, rpGX + q * (rpC * 10 + 26) + (cx + .5) * rpC, rpGY + (9 - cy + .5) * rpC, rpC * .8, on ? (q ? '#9fcaf8' : '#ece6da') : '#34322f', v == null ? .25 : on ? 1 : .6, on ? 0 : 1, 'r' + q, ''); } });
+}
+const aimNow = (p, x, y, s, hex, a = 1, o = 0, grp = null, tip = '', act = null) => { aim(p, x, y, s, hex, a, o, grp, tip, act); apply(p); p.wait = 0; };
+let rpGX = 0, rpGY = 0, rpC = 10, rpTimer = null;
+L.replay = () => {
+  P.forEach(hide); const x0 = 64, x1 = W - 300, top = 150, bot = H - 70; rpX = i => x0 + i / (RP.n - 1) * (x1 - x0); rpY = v => bot - v / 100 * (bot - top); rpC = Math.min(10, (bot - top - 60) / 10 | 0); rpGX = W - 262; rpGY = bot - rpC * 10 - 20; let svg = svgOpen();
+  const path = (arr, color, wd, dash) => { let d = '', open = false; arr.forEach((v, i) => { if (v == null) { open = false; return; } d += (open ? 'L' : 'M') + rpX(i).toFixed(1) + ',' + rpY(v).toFixed(1); open = true; }); return `<path d="${d}" fill="none" stroke="${color}" stroke-width="${wd}" ${dash ? 'stroke-dasharray="3 4"' : ''} stroke-linejoin="round"/>`; };
+  [0, 50, 100].forEach(v => svg += `<line x1="${x0}" x2="${x1}" y1="${rpY(v)}" y2="${rpY(v)}" stroke="#1d1d1f"/><text x="${x0 - 10}" y="${rpY(v) + 4}" text-anchor="end">${v}%</text>`);
+  svg += `<rect x="${rpX(RP.gapA)}" y="${top}" width="${rpX(RP.gapB) - rpX(RP.gapA)}" height="${bot - top}" fill="url(#hatch)"/><defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#34322f" stroke-width="2"/></pattern></defs>`;
+  svg += path(RP.a.map((_, i) => RP.a[i] == null ? null : RP.ghost(i)), '#6b6862', 1.3, true) + path(RP.b, '#9fcaf8', 1.6) + path(RP.a, '#ece6da', 1.8);
+  RP.ev.forEach(i => svg += `<line x1="${rpX(i)}" x2="${rpX(i)}" y1="${bot}" y2="${bot + 8}" stroke="#6b6862"/>`);
+  for (let d = 0; d < 7; d++) svg += `<text x="${x0 + (d + .5) / 7 * (x1 - x0)}" y="${bot + 26}" text-anchor="middle">${dateOf(NDAY - 7 + d, { weekday: 'short' })}</text>`;
+  svg += `<text x="${(rpX(RP.gapA) + rpX(RP.gapB)) / 2}" y="${top + 16}" text-anchor="middle">No readings</text><line id="rph" y1="${top - 10}" y2="${bot}" stroke="#ece6da" stroke-width="1"/><circle id="rda" r="5" fill="#ece6da" stroke="#0b0b0c" stroke-width="2"/><circle id="rdb" r="5" fill="#9fcaf8" stroke="#0b0b0c" stroke-width="2"/><rect data-hit id="rpz" x="${x0}" y="${top - 20}" width="${x1 - x0}" height="${bot - top + 30}" fill="transparent" style="cursor:ew-resize"/></svg>`;
+  const html = svg + `<div class="abs" id="rpread" style="left:${x0}px;top:20px"></div><div class="abs" style="left:${W - 262}px;top:${rpGY - 40}px;display:flex;gap:${rpC * 10 + 26 - 90}px"><span class="lbl">Five-hour</span><span class="lbl">Weekly</span></div><div class="abs hit" style="left:${x1 - 150}px;top:20px;display:flex;gap:8px"><button class="btn" id="rpp">${S.play ? 'Pause' : 'Play'}</button><button class="btn" id="rpn">Now</button></div><div class="abs lbl" style="left:${x0 + 150}px;top:${top - 28}px;display:flex;gap:16px"><span><i style="display:inline-block;width:14px;border-top:2px solid #ece6da;margin-right:6px;vertical-align:middle"></i>Five-hour</span><span><i style="display:inline-block;width:14px;border-top:2px solid #9fcaf8;margin-right:6px;vertical-align:middle"></i>Weekly</span><span><i style="display:inline-block;width:14px;border-top:1px dashed #9a948a;margin-right:6px;vertical-align:middle"></i>Usual</span></div>`;
+  return { html, after: n => { const z = n.querySelector('#rpz'), mv = e => { const r = n.getBoundingClientRect(), i = Math.round((e.clientX - r.left - x0) / (x1 - x0) * (RP.n - 1)); stopPlay(); rpStep(i, 0); }; z.onpointerdown = e => { z.setPointerCapture(e.pointerId); mv(e); z.onpointermove = mv; }; z.onpointerup = () => z.onpointermove = null; n.querySelector('#rpp').onclick = () => S.play ? stopPlay() : startPlay(); n.querySelector('#rpn').onclick = () => { stopPlay(); rpStep(RP.n - 1, 0); }; setTimeout(() => rpSet(rpIdx), 0); } };
+};
+const rpStep = (i, dir) => { i = clamp(i, 0, RP.n - 1); while (RP.a[i] == null && i > 0 && i < RP.n - 1) i += dir || (i > rpIdx ? 1 : -1); rpSet(i); };
+function startPlay() { S.play = true; const b = layer?.querySelector('#rpp'); if (b) b.textContent = 'Pause'; if (rpIdx >= RP.n - 1) rpIdx = 0; clearInterval(rpTimer); rpTimer = setInterval(() => { if (rpIdx >= RP.n - 1) return stopPlay(); rpStep(rpIdx + 2, 1); }, 45); }
+function stopPlay() { S.play = false; clearInterval(rpTimer); const b = layer?.querySelector('#rpp'); if (b) b.textContent = 'Play'; }
+// Plan: drag a work block over the reset axis.
+const PL_MAX = 1440; let plX;
+L.plan = () => {
+  P.forEach(hide); const x0 = 200, x1 = W - 330, top = 96, lh = Math.min(100, (H - 250) / 4), bot = top + lh * 4; plX = m => x0 + m / PL_MAX * (x1 - x0); let svg = svgOpen();
+  for (let h = 0; h <= 24; h += 3) svg += `<line x1="${plX(h * 60)}" x2="${plX(h * 60)}" y1="${top - 8}" y2="${bot}" stroke="#1d1d1f"/><text x="${plX(h * 60)}" y="${top - 16}" text-anchor="middle">${h ? clock(NOW_MIN + h * 60).replace(':00', '') : 'Now'}</text>`;
+  LIM.forEach((l, k) => { const y = top + k * lh + lh / 2; svg += `<line x1="${x0}" x2="${x1}" y1="${y}" y2="${y}" stroke="#2a2a2c"/>`; for (let r = l.rm; r <= PL_MAX; r += l.per) svg += `<path d="M${plX(r)},${y - 7} l7,7 l-7,7 l-7,-7Z" fill="#0b0b0c" stroke="#9a948a" stroke-width="1.4"/>`; });
+  svg += `<g id="plb"><rect id="plr" y="${top - 4}" height="${bot - top + 8}" fill="#ece6da" opacity=".08"/><rect id="plb0" y="${top - 4}" width="2" height="${bot - top + 8}" fill="#ece6da"/><rect id="plb1" y="${top - 4}" width="2" height="${bot - top + 8}" fill="#ece6da"/><rect data-hit id="plbody" y="${top - 4}" height="${bot - top + 8}" fill="transparent" style="cursor:grab"/><rect data-hit id="plh0" y="${top - 4}" width="10" height="${bot - top + 8}" fill="#ece6da" fill-opacity=".001" style="cursor:ew-resize"/><rect data-hit id="plh1" y="${top - 4}" width="10" height="${bot - top + 8}" fill="#ece6da" fill-opacity=".001" style="cursor:ew-resize"/></g></svg>`;
+  const labels = LIM.map((l, k) => `<div class="abs" style="left:24px;top:${top + k * lh + lh / 2 - 20}px"><span class="lbl">${l.acct}</span><br><b style="color:var(--strong);font-weight:600">${l.name}</b></div><div class="abs" id="plm${k}" style="left:${x1 + 28}px;top:${top + k * lh + lh / 2 - 22}px"></div>`).join('');
+  return { html: svg + labels + `<div class="abs lbl" style="left:24px;top:20px"><b class="big" style="font-size:26px" id="plt"></b></div><div class="abs" id="plp" style="left:24px;top:${bot + 28}px"></div>`, after: n => { planUpdate(n); const drag = (id, mode) => { const e = n.querySelector(id); e.onpointerdown = ev => { e.setPointerCapture(ev.pointerId); const sx = ev.clientX, s0 = S.pl.s, l0 = S.pl.len, k = (x1 - x0) / PL_MAX; e.onpointermove = mv => { const dm = Math.round((mv.clientX - sx) / k / 15) * 15; if (mode === 'b') S.pl.s = clamp(s0 + dm, 0, PL_MAX - l0); else if (mode === 'l') { const ns = clamp(s0 + dm, 0, s0 + l0 - 30); S.pl.len = l0 + s0 - ns; S.pl.s = ns; } else S.pl.len = clamp(l0 + dm, 30, PL_MAX - s0); planUpdate(n); }; e.onpointerup = () => e.onpointermove = null; }; }; drag('#plbody', 'b'); drag('#plh0', 'l'); drag('#plh1', 'r'); } };
+};
+function planUpdate(n) {
+  const { s, len } = S.pl, e = s + len, x0 = plX(0), q = id => n.querySelector(id); q('#plr').setAttribute('x', plX(s)); q('#plr').setAttribute('width', plX(e) - plX(s)); q('#plbody').setAttribute('x', plX(s)); q('#plbody').setAttribute('width', plX(e) - plX(s)); q('#plb0').setAttribute('x', plX(s) - 1); q('#plb1').setAttribute('x', plX(e) - 1); q('#plh0').setAttribute('x', plX(s) - 5); q('#plh1').setAttribute('x', plX(e) - 5);
+  q('#plt').textContent = `${clock(NOW_MIN + s)} to ${clock(NOW_MIN + e)}, ${len >= 60 ? Math.floor(len / 60) + 'h ' + (len % 60 ? len % 60 + 'm' : '') : len + 'm'}`;
+  LIM.forEach((l, k) => { const m = margin(l), ins = []; for (let r = l.rm; r <= PL_MAX; r += l.per) if (r >= s && r <= e) ins.push(r); q('#plm' + k).innerHTML = `<b class="big num ${m < 0 ? 'low' : ''}" style="font-size:24px">${mtxt(m)}</b><br><span class="lbl">${m < 0 ? 'Below reserve now' : 'Margin now'}${ins.length ? ` · reset ${clock(NOW_MIN + ins[0])} adds nothing` : ''}</span>`; });
+  const tot = 12, ok = clamp(Math.round(11 - len / 40), 0, 11), unk = len > 360 ? 2 : 1, cmp = tot - unk;
+  P.forEach((p, i) => { if (i >= tot) return; const st = i < ok ? 0 : i < cmp ? 1 : 2, bx = 24 + i * 40, by = H - 40; aimNow(p, bx + 14, by, 28, st === 0 ? '#ece6da' : '#6b6862', st === 2 ? .35 : 1, st === 0 ? 0 : 1, 'pb' + i, T(st === 0 ? 'Stayed above reserve' : st === 1 ? 'Reached reserve' : 'Unknown, missing readings', 'Comparable past block')); });
+  q('#plp').innerHTML = `<span class="lbl"><b>${ok} of ${cmp}</b> comparable past blocks stayed above your reserve · ${unk} unknown</span>`; q('#plp').style.top = (H - 98) + 'px';
+}
+// Coverage: do your subscriptions cover each other?
+const CV = (() => { const days = 14, per = 6, rows = []; for (let d = 0; d < days; d++) for (let c = 0; c < per; c++) { const unk = rnd() < .05, a = !unk && rnd() < .72, b = !unk && rnd() < (a ? .55 : .62); rows.push({ d, c, unk, a, b, code: rnd() < .6 }); } return rows; })();
+L.coverage = () => {
+  P.forEach(hide); const lanes = [['ChatGPT Pro', 1, 'b'], ['Claude Max', 0, 'a']], x0 = 170, lw = W - x0 - 330, cw = lw / 14, c = Math.min(cw * .4, (H - 330) / 2 / 3.6, 30), laneH = c * 3 * 1.2, top = Math.max(120, (H - 2 * laneH - 150) / 2); let svg = svgOpen(), html = '';
+  const rows = CV.filter(r => !S.coding || r.code), cnt = { both: 0, a: 0, b: 0, none: 0, unk: 0 }; rows.forEach(r => r.unk ? cnt.unk++ : r.a && r.b ? cnt.both++ : r.a ? cnt.a++ : r.b ? cnt.b++ : cnt.none++);
+  let pi = 0; lanes.forEach(([name, tool, key], li) => { const ly = top + li * (laneH + 56), other = key === 'a' ? 'b' : 'a', hid = S.hide === key, ohid = S.hide === other; html += `<div class="abs" style="left:24px;top:${ly + laneH / 2 - 10}px"><b style="color:var(--strong);font-weight:600">${name}</b></div>`;
+    CV.forEach(r => { if (S.coding && !r.code) return; const px = x0 + (r.d + .5) * cw + ((r.c % 2) - .5) * c * 1.2, py = ly + (Math.floor(r.c / 2) + .5) * c * 1.2, mine = r[key], both = r.a && r.b, p = P[pi++]; if (!p) return; const alone = mine && !r.b === (key === 'a') && !r[other]; const st = r.unk ? 'u' : mine ? (both && ohid ? 'd' : 'f') : 'h'; const al = hid ? .12 : st === 'f' ? (both ? .55 : 1) : st === 'd' ? .3 : st === 'u' ? .3 : .6;
+      aim(p, px, py, c * (st === 'f' && !both ? 1 : .8), st === 'h' || st === 'u' ? '#6b6862' : TOOLS[tool][1], al, st === 'h' || st === 'u' ? 1 : 0, 'cv' + r.d, T(`${sd(NDAY - 14 + r.d)}, check ${r.c + 1}`, r.unk ? 'Unknown, no reading' : mine ? (both ? 'Both cleared their reserve' : 'Only this plan cleared') : 'Below reserve')); }); });
+  for (let d = 0; d < 14; d += 2) svg += `<text x="${x0 + (d + .5) * cw}" y="${top - 18}" text-anchor="middle">${sd(NDAY - 14 + d)}</text>`;
+  const seg = [['Both', cnt.both, '#ece6da'], ['Only Pro', cnt.b, TOOLS[1][1]], ['Only Max', cnt.a, TOOLS[0][1]], ['Neither', cnt.none, '#6b6862'], ['Unknown', cnt.unk, '#3a3835']], tot = sum(seg, x => x[1]) || 1;
+  const bar = `<div class="abs" style="left:24px;right:${W - x0 - lw - 4}px;top:${H - 92}px"><div style="display:flex;height:10px;gap:2px">${seg.map(([n, v, col]) => `<div style="flex:${v};background:${col};min-width:${v ? 2 : 0}px;transition:flex 500ms var(--ease)" ${tipAttr(T(n, v + ' checks'))} data-hit></div>`).join('')}</div><div style="display:flex;gap:22px;margin-top:10px">${seg.map(([n, v, col]) => `<span class="lbl"><i style="display:inline-block;width:9px;height:9px;background:${col};margin-right:7px"></i><b>${v}</b> ${n}</span>`).join('')}</div></div>`;
+  const ctl = `<div class="abs hit" style="left:24px;top:20px;display:flex;gap:8px"><button class="chip" aria-pressed="${S.hide !== 'b'}" data-hide="b"><i style="background:${TOOLS[1][1]}"></i>Pro</button><button class="chip" aria-pressed="${S.hide !== 'a'}" data-hide="a"><i style="background:${TOOLS[0][1]}"></i>Max</button><button class="chip" aria-pressed="${S.coding}" data-coding>While coding</button></div>`;
+  const rev = `<div class="panel" style="top:70px;width:290px"><h3>Max renews in 6 days</h3><div class="big num" style="font-size:34px;margin:10px 0 2px">$200</div><p>12 of 14 days active</p><p>Pro alone cleared ${cnt.b} checks. Max alone cleared ${cnt.a}.</p><p>${cnt.unk} unknown checks stay unknown.</p></div>`;
+  return { html: svg + '</svg>' + html + bar + ctl + rev, after: n => { n.querySelectorAll('[data-hide]').forEach(b => b.onclick = () => { S.hide = S.hide === b.dataset.hide ? null : b.dataset.hide; go(0); }); n.querySelector('[data-coding]').onclick = () => { S.coding = !S.coding; go(1); }; } };
+};
+// Fingerprint: every day is a spoke; the length is the volume and the squares are the models.
+let FP = [];
+L.print = () => {
+  P.forEach(hide); const len = S.to - S.from + 1, cx = W / 2, cy = H / 2 + 6, R = Math.min(W, H) / 2 - 34, r0 = R * .2, per = Array.from({ length: len }, () => []); units.forEach((s, i) => per[s.d - S.from]?.push(i)); const most = Math.max(1, ...per.map(p => p.length)), c0 = Math.min(22, (R - r0) / most); FP = [];
+  per.forEach((list, d) => { const a = d / len * 6.2832 - 1.5708; list.forEach((ui, j) => { const r = r0 + (j + .5) * c0, size = Math.min(c0 * .86, 6.2832 * r / len * .86), s = units[ui], x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r; FP.push({ x: x - cx, y: y - cy, s: size, c: MODELS[s.model].color, a }); aim(P[ui], x, y, size, MODELS[s.model].color, S.pin !== null && s.d !== S.pin ? .2 : 1, 0, 'f' + d, T(dateOf(S.from + d, { weekday: 'short', month: 'short', day: 'numeric' }), short(list.length * unit) + ' tokens'), () => { S.pin = S.from + d; S.from = Math.max(0, S.from + d - 6); S.to = Math.min(364, S.from + 12); S.scene = 'days'; refresh(1); }); }); });
+  const html = svgOpen() + `<circle cx="${cx}" cy="${cy}" r="${r0 - 6}" fill="none" stroke="#1d1d1f"/><line x1="${cx}" x2="${cx}" y1="${cy - r0 + 4}" y2="${cy - R - 6}" stroke="#34322f" stroke-dasharray="2 4"/></svg><div class="abs" style="left:${cx}px;top:${cy}px;transform:translate(-50%,-50%);text-align:center"><div class="big num" style="font-size:${Math.max(22, r0 * .5)}px">${short(total)}</div><div class="lbl">${len} days</div></div><div class="abs hit" style="right:22px;top:18px"><button class="btn" id="fps2">Share preview</button></div><p class="cap"><i></i><span>Each spoke is one day, clockwise from the top</span></p>`;
+  return { html, after: n => n.querySelector('#fps2').onclick = openFp };
+};
+function fpSvg() { return `<rect x="-300" y="-300" width="600" height="600" fill="#0b0b0c"/>` + FP.map(q => `<rect x="${(q.x * .92 - q.s * .46).toFixed(1)}" y="${(q.y * .92 - q.s * .46).toFixed(1)}" width="${(q.s * .92).toFixed(1)}" height="${(q.s * .92).toFixed(1)}" fill="${q.c}"/>`).join('') + `<text x="0" y="285" text-anchor="middle" fill="#9a948a" font-family="DM Sans" font-size="14">OpenUsage · ${S.to - S.from + 1} days</text>`; }
+function openFp() { $('#fps').innerHTML = fpSvg(); $('#mod').hidden = false; $('#fpx').focus(); }
+$('#fpx').onclick = () => $('#mod').hidden = true; $('#fpsave').onclick = () => { const b = new Blob([`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-300 -300 600 600" width="1080" height="1080">${fpSvg()}</svg>`], { type: 'image/svg+xml' }), a = el('a'); a.href = URL.createObjectURL(b); a.download = 'openusage-fingerprint.svg'; a.click(); };
+// Records: the milestone assembles from the squares.
+const RECS = (() => { const act = dayTot.map((v, i) => v ? i : -1).filter(i => i >= 0); let best = [0, 0, 0], run = 0, st = 0; for (let i = 0; i < NDAY; i++) { if (dayTot[i]) { if (!run) st = i; run++; if (run > best[0]) best = [run, st, i]; } else run = 0; }
+  const bd = dayTot.indexOf(Math.max(...dayTot)), wk = Array.from({ length: 52 }, (_, w) => sum(dayTot.slice(w * 7, w * 7 + 7), x => x)), bw = wk.indexOf(Math.max(...wk)), first = dayTot.findIndex(v => v >= 1e9), mm = Array.from({ length: NDAY }, (_, d) => new Set(sessions.filter(s => s.d === d).map(s => s.model)).size), md = mm.indexOf(Math.max(...mm));
+  return [['Longest streak', String(best[0]), `${best[0]} days in a row`, sd(best[1]) + ' to ' + sd(best[2]), best[1], best[2]], ['Busiest day', short(dayTot[bd]), 'Most tokens in one day', sd(bd), bd, bd], ['100th active day', '100', 'Active days so far', sd(act[99]), act[99], act[99]], ['Best week', short(wk[bw]), 'Most tokens in a week', sd(bw * 7) + ' week', bw * 7, bw * 7 + 6], ['First billion-token day', '1.0B', 'A day above 1B tokens', sd(first), first, first], ['Most models in a day', String(mm[md]), 'Models used in one day', sd(md), md, md]]; })();
+L.records = () => {
+  P.forEach(hide); const r = RECS[S.rec], colW = Math.min(330, W * .36), d = dotText(r[1], 40, 70, W - colW - 120, H - 190), share = .5;
+  d.fine.slice(0, POOL).forEach((pt, i) => aim(P[i], pt[0], pt[1], d.size, '#ece6da', 1, 0, 'rec', T(r[0], r[3])));
+  return { html: `<div class="abs" style="left:40px;top:24px"><div class="lbl">${r[0]}</div></div><div class="abs lbl" style="left:40px;bottom:30px">${r[2]} · ${r[3]}</div><div class="abs hit" style="right:22px;top:20px;width:${colW}px;display:grid;gap:2px">${RECS.map((q, i) => `<button class="rowbtn" data-r="${i}" aria-pressed="${S.rec === i}"><b>${q[0]}</b><span>${q[3]}</span></button>`).join('')}<button class="btn" id="rop" style="margin-top:12px;justify-self:start">Open the days</button></div>`, after: n => { n.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { S.rec = +b.dataset.r; go(1); }); n.querySelector('#rop').onclick = () => { S.from = Math.max(0, r[4] - (r[4] === r[5] ? 6 : 0)); S.to = Math.min(364, r[5] + (r[4] === r[5] ? 6 : 0)); S.pin = r[4] === r[5] ? r[4] : null; S.scene = 'days'; refresh(1); }; } };
+};
+// League: one tile per active day, regardless of volume.
+const MEMBERS = [['You', '1111011'], ['Mira', '1101111'], ['Dev', '0111101'], ['Sol', '1110110'], ['Kai', '0101101']].map(([n, p]) => ({ n, a: [...p].map(Number) }));
+const ranked = day => MEMBERS.map(m => ({ m, c: sum(m.a.slice(0, day + 1), x => x) })).sort((a, b) => b.c - a.c || MEMBERS.indexOf(a.m) - MEMBERS.indexOf(b.m));
+let lgRows;
+L.league = () => {
+  P.forEach(hide); const rh = Math.min(96, (H - 170) / 5), top = 104, c = Math.min(rh * .5, (W * .52 - 330) / 9.8), x0 = 190, bx0 = W * .62, bx1 = W - 96, rk = Array.from({ length: 7 }, (_, d) => ranked(d).map(q => MEMBERS.indexOf(q.m)));
+  const pos = (i, d) => [bx0 + d / 6 * (bx1 - bx0), top + rk[d].indexOf(i) * rh + rh / 2]; lgRows = { rh, top, x0, c, pitch: c * 1.4, pos, bx0, bx1 };
+  let svg = svgOpen(); MEMBERS.forEach((m, i) => { const pts = Array.from({ length: 7 }, (_, d) => pos(i, d)); svg += `<path d="M${pts.map(p => p.join(',')).join('L')}" fill="none" stroke="#2a2927" stroke-width="2"/><path id="bp${i}" fill="none" stroke="${i ? '#8a857b' : '#ece6da'}" stroke-width="${i ? 1.6 : 3}" stroke-linejoin="round"/><circle id="bd${i}" r="${i ? 4.5 : 6}" fill="${i ? '#8a857b' : '#ece6da'}" stroke="#0b0b0c" stroke-width="2"/><text x="${bx1 + 14}" y="${pts[6][1] + 4}" style="fill:var(--text)">${m.n}</text>`; });
+  WD.forEach((d, k) => svg += `<text x="${pos(0, k)[0]}" y="${top - 18}" text-anchor="middle">${d}</text>`); svg += `<line id="bmk" y1="${top - 6}" y2="${top + 5 * rh - 6}" stroke="#34322f"/></svg>`;
+  const html = svg + `<div class="abs hit" style="left:24px;top:20px;display:flex;gap:8px;align-items:center"><div class="seg" id="lgd">${WD.map((d, i) => `<button aria-pressed="${S.day === i}" data-d="${i}">${d}</button>`).join('')}<span class="pill"></span></div><button class="btn" id="lgp">Replay week</button></div>` + MEMBERS.map((m, i) => `<div class="abs lg" data-m="${i}" style="left:24px;top:0;width:${x0 - 40}px"><b class="big" style="font-size:24px">${m.n}</b></div><div class="abs lg" data-c="${i}" style="left:${x0 + 7 * c * 1.4 + 14}px;top:0;white-space:nowrap"></div>`).join('') + `<p class="cap"><i></i><span>One tile per active day, at any volume</span></p>`;
+  return { html, after: n => { pills(n); const sync = () => { n.querySelectorAll('[data-d]').forEach(x => x.setAttribute('aria-pressed', +x.dataset.d === S.day)); pills(n); }; n.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { S.day = +b.dataset.d; leagueUpdate(); sync(); }); n.querySelector('#lgp').onclick = () => { S.day = 0; let k = 0; leagueUpdate(); sync(); const t = setInterval(() => { S.day = ++k; if (k > 6) clearInterval(t); leagueUpdate(); sync(); }, 700); }; leagueUpdate(); } };
+};
+function leagueUpdate() {
+  if (!lgRows || !layer || S.scene !== 'league') return; const { rh, top, x0, c, pitch, pos } = lgRows, now = ranked(S.day), prev = S.day ? ranked(S.day - 1) : now, q = id => layer.querySelector(id);
+  now.forEach(({ m, c: cnt }, r) => { const i = MEMBERS.indexOf(m), y = top + r * rh, pr = prev.findIndex(z => z.m === m), d = pr - r, nm = q(`[data-m="${i}"]`), ct = q(`[data-c="${i}"]`); if (!nm) return; nm.style.transition = ct.style.transition = 'transform 560ms var(--ease)'; nm.style.transform = `translateY(${y + rh / 2 - 15}px)`; ct.style.transform = `translateY(${y + rh / 2 - 15}px)`; ct.innerHTML = `<b class="big num" style="font-size:24px">${cnt}</b> <span class="lbl">${cnt === 1 ? 'day' : 'days'}</span> <span class="lbl" style="margin-left:8px;color:${d > 0 ? 'var(--strong)' : 'var(--muted)'}">${d > 0 ? '▲' + d : d < 0 ? '▼' + -d : ''}</span>`;
+    m.a.forEach((on, k) => { const past = k <= S.day; aimNow(P[i * 7 + k], x0 + (k + .5) * pitch, y + rh / 2, c, on && past ? (i === 0 ? '#ece6da' : '#9a948a') : '#4a4843', past ? 1 : .35, on && past ? 0 : 1, 'm' + i, T(m.n, `${WD[k]}: ${on ? 'active' : 'no activity'}`)); });
+    const pts = Array.from({ length: S.day + 1 }, (_, k) => pos(i, k)); q('#bp' + i).setAttribute('d', 'M' + pts.map(p => p.join(',')).join('L')); const e = pts[S.day]; q('#bd' + i).setAttribute('cx', e[0]); q('#bd' + i).setAttribute('cy', e[1]); });
+  const mx = pos(0, S.day)[0], mk = q('#bmk'); mk.setAttribute('x1', mx); mk.setAttribute('x2', mx);
+}
+// Weather: is it just me?
+L.weather = () => {
+  P.forEach(hide); const x0 = 64, x1 = W * .56, top = 100, bot = H - 90, n = 30, xs = i => x0 + i / (n - 1) * (x1 - x0), ys = v => bot - v / 100 * (bot - top), band = Array.from({ length: n }, (_, i) => [34 + 10 * Math.sin(i / 5), 62 + 8 * Math.sin(i / 5)]), line = Array.from({ length: n }, (_, i) => i < 26 ? (band[i][0] + band[i][1]) / 2 + 6 * Math.sin(i * 1.7) : [44, 36, 24, 15][i - 26] - (i === 29 ? 7 : 0));
+  let svg = svgOpen(); [0, 50, 100].forEach(v => svg += `<line x1="${x0}" x2="${x1}" y1="${ys(v)}" y2="${ys(v)}" stroke="#1d1d1f"/><text x="${x0 - 10}" y="${ys(v) + 4}" text-anchor="end">${v}%</text>`);
+  svg += `<path d="M${band.map((b, i) => `${xs(i)},${ys(b[1])}`).join('L')}L${band.map((b, i) => `${xs(n - 1 - i)},${ys(band[n - 1 - i][0])}`).join('L')}Z" fill="#9a948a" opacity=".16"/><path d="M${line.map((v, i) => `${xs(i)},${ys(v)}`).join('L')}" fill="none" stroke="#ece6da" stroke-width="1.8"/>`;
+  [0, 15, 29].forEach(i => svg += `<text x="${xs(i)}" y="${bot + 24}" text-anchor="${i ? i === 29 ? 'end' : 'middle' : 'start'}">${sd(NDAY - 30 + i)}</text>`); svg += `<circle cx="${xs(29)}" cy="${ys(line[29])}" r="5" fill="#ef7a68"/><text x="${xs(29) - 12}" y="${ys(line[29]) - 12}" text-anchor="end" style="fill:#ef7a68">Below your usual range</text></svg>`;
+  const cx0 = W * .66, cs = Math.min(26, (W - cx0 - 40) / 10 * .9, (H - 300) / 10 * .9), gy = 130; for (let j = 0; j < 100; j++) { const flagged = j < 72, hot = S.comm; aim(P[j], cx0 + (j % 10 + .5) * cs * 1.12, gy + (Math.floor(j / 10) + .5) * cs * 1.12, cs * .86, hot ? (flagged ? '#ece6da' : '#8a857b') : '#4a4843', hot ? 1 : .3, hot && !flagged ? 1 : 0, 'wx' + (flagged ? 1 : 0), T(flagged ? 'Lower than usual' : 'Within usual range', 'One comparable participant')); }
+  const html = svg + `<div class="abs" style="left:24px;top:20px"><div class="lbl">Claude Max · Weekly</div><div class="big" style="font-size:30px;margin-top:6px">38% below your usual range</div></div><div class="abs hit" style="left:${cx0}px;top:20px"><button class="chip" aria-pressed="${S.comm}" id="wxc">Community</button></div><div class="abs" style="left:${cx0}px;top:${gy + 10 * cs * 1.12 + 16}px;width:${W - cx0 - 24}px"><div class="big num" style="font-size:34px;color:${S.comm ? 'var(--strong)' : 'var(--faint)'}">${S.comm ? '72%' : 'Off'}</div><div class="lbl" style="margin-top:6px">${S.comm ? 'of 100 comparable participants see a similar drop · Dec 10 to 12 · 62% to 81%' : 'Personal view only'}</div></div>`;
+  return { html, after: n => n.querySelector('#wxc').onclick = () => { S.comm = !S.comm; go(1); } };
+};
+// ---------- Engine ----------
+function pills(root) { root.querySelectorAll('.seg').forEach(sg => { const on = sg.querySelector('[aria-pressed=true]'), pl = sg.querySelector('.pill'); if (on && pl) { pl.style.width = on.offsetWidth + 'px'; pl.style.transform = `translateX(${on.offsetLeft}px)`; } }); }
+function go(stag = 1) {
+  if (!W) return; hot = null; P.forEach(p => { p.n = null; p.grp = null; p.act = null; }); const out = L[S.scene](); P.forEach(p => { if (!p.n) hide(p); });
+  P.forEach(p => { p.wait = stag && !still ? p.n.x / W * .34 * stag + rnd() * .14 * stag : 0; if (!p.wait) apply(p); }); setLayer(out.html, out.after); if (S.scene === 'replay') rpIdx = rpIdx; dirty = true; chrome();
+}
+let last = performance.now(), idle = 0;
+function frame(now) {
+  const dt = Math.min(.033, (now - last) / 1000); last = now; let moving = false;
+  for (const p of P) {
+    if (p.wait > 0) { p.wait -= dt; if (p.wait <= 0) apply(p); moving = true; continue; }
+    const k = 190, d = 19, ax = (p.tx - p.x) * k - p.vx * d, ay = (p.ty - p.y) * k - p.vy * d; p.vx += ax * dt; p.vy += ay * dt; p.x += p.vx * dt; p.y += p.vy * dt; const e = 1 - Math.exp(-13 * dt); p.s += (p.ts - p.s) * e; p.a += (p.ta - p.a) * e; p.o += (p.to - p.o) * e; for (let q = 0; q < 3; q++) p.c[q] = (p.c[q] ?? 0) + (p.tc[q] - p.c[q]) * e;
+    if (Math.abs(p.vx) + Math.abs(p.vy) > .05 || Math.abs(p.tx - p.x) + Math.abs(p.ty - p.y) > .05 || Math.abs(p.ts - p.s) > .03 || Math.abs(p.ta - p.a) > .005) moving = true;
+  }
+  if (moving || dirty) { dirty = false; draw(); } requestAnimationFrame(frame);
+}
+function draw() {
+  g.clearRect(0, 0, W, H); const lit = p => !hot || p.grp === hot;
+  for (const p of P) { if (p.a < .01 || p.s < .2) continue; const a = p.a * (lit(p) ? 1 : .22), s = p.s * (hoverP === p ? 1.18 : 1), col = `rgb(${p.c[0] | 0},${p.c[1] | 0},${p.c[2] | 0})`; g.globalAlpha = a * (1 - p.o); g.fillStyle = col; g.fillRect(p.x - s / 2, p.y - s / 2, s, s); if (p.o > .02) { g.globalAlpha = a * p.o; g.strokeStyle = col; g.lineWidth = 1.2; g.strokeRect(p.x - s / 2 + .6, p.y - s / 2 + .6, s - 1.2, s - 1.2); g.globalAlpha = a * p.o * .1; g.fillRect(p.x - s / 2, p.y - s / 2, s, s); } }
+  g.globalAlpha = 1;
+}
+function resize() { const r = stage.getBoundingClientRect(), dpr = devicePixelRatio || 1; W = Math.round(r.width); H = Math.round(r.height); canvas.width = W * dpr; canvas.height = H * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0); dirty = true; }
+// pointer: nearest square gives the tooltip and lights its group
+const tip = $('#tip'); let tipFor = null;
+function showTip(html, x, y) { tip.innerHTML = html; tip.style.left = Math.min(x + 16, innerWidth - 300) + 'px'; tip.style.top = Math.min(y + 14, innerHeight - 100) + 'px'; tip.classList.add('on'); }
+stage.addEventListener('pointermove', e => {
+  const r = stage.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, dom = e.target.closest?.('[data-tip]'); let best = null, bd = 1e9;
+  for (const p of P) { if (p.a < .3 || !p.tip) continue; const d = Math.max(Math.abs(p.x - x), Math.abs(p.y - y)); if (d < Math.max(p.s * .62, 5) && d < bd) { bd = d; best = p; } }
+  if (dom) { showTip(dom.dataset.tip, e.clientX, e.clientY); } else if (best) showTip(best.tip, e.clientX, e.clientY); else tip.classList.remove('on');
+  const nh = best?.grp ?? null; if (best !== hoverP || nh !== hot) { hoverP = best; hot = nh; dirty = true; } stage.style.cursor = best?.act ? 'pointer' : '';
+});
+stage.addEventListener('pointerleave', () => { hoverP = null; hot = null; dirty = true; tip.classList.remove('on'); });
+stage.addEventListener('click', e => { if (hoverP?.act) hoverP.act(); });
+let wheelAt = 0; stage.addEventListener('wheel', e => { if (e.ctrlKey || e.target.closest('.panel') || Math.abs(e.deltaY) < 24 || performance.now() - wheelAt < 760) return; wheelAt = performance.now(); setScene(ORDER[clamp(ORDER.indexOf(S.scene) + (e.deltaY > 0 ? 1 : -1), 0, ORDER.length - 1)]); }, { passive: true });
+// ---------- Chrome: nav, tabs, chips, period, side, strip, stats ----------
+function setScene(id) { if (id === S.scene) return; stopPlay(); S.scene = id; compute(); go(1); }
+function togglePin(k, v) { S[k] = S[k] === v ? null : v; refresh(1); }
+function chrome() {
+  const pg = pageOf(S.scene); $('#nav').innerHTML = `<svg class="logo" viewBox="0 0 32 32"><path d="M16 3a13 13 0 1 0 13 13h-4.4A8.6 8.6 0 1 1 16 7.4Z"/><rect x="14" y="17" width="3.6" height="9"/><rect x="19.4" y="13" width="3.6" height="13"/></svg>` + PAGES.map(p => `<button data-p="${p[0]}" ${p === pg ? 'aria-current="page"' : ''}><svg viewBox="0 0 20 20"><path d="${p[2]}"/></svg>${p[1]}</button>`).join(''); $('#nav').querySelectorAll('button').forEach(b => b.onclick = () => setScene(PAGES.find(p => p[0] === b.dataset.p)[3][0][0]));
+  const sc = $('#scenes'), ink = sc.querySelector('.ink'); if (sc.dataset.page !== pg[0]) { sc.dataset.page = pg[0]; sc.innerHTML = '<span class="ink"></span>' + pg[3].map(([id, n]) => `<button data-s="${id}">${n}</button>`).join(''); sc.querySelectorAll('button').forEach(b => b.onclick = () => setScene(b.dataset.s)); }
+  sc.querySelectorAll('button').forEach(b => b.toggleAttribute('aria-current', b.dataset.s === S.scene)); const on = sc.querySelector('[aria-current]'), ik = sc.querySelector('.ink'); if (on) { ik.style.width = on.offsetWidth - 26 + 'px'; ik.style.transform = `translateX(${on.offsetLeft + 13}px)`; }
+  $('#chips').innerHTML = [S.tool !== null && ['tool', TOOLS[S.tool][0], TOOLS[S.tool][1]], S.model !== null && ['model', MODELS[S.model].name, MODELS[S.model].color], S.pin !== null && ['pin', sd(S.pin), '#ece6da']].filter(Boolean).map(([k, n, c]) => `<button data-x="${k}"><i style="background:${c}"></i>${n} ×</button>`).join(''); $('#chips').querySelectorAll('button').forEach(b => b.onclick = () => { S[b.dataset.x] = null; refresh(1); });
+  const len = S.to - S.from + 1; $('#period').innerHTML = [[7, '7D'], [30, '30D'], [90, '90D'], [365, '1Y']].map(([n, l]) => `<button data-n="${n}" aria-pressed="${len === n && S.to === 364}">${l}</button>`).join('') + '<span class="pill"></span>'; $('#period').querySelectorAll('button').forEach(b => b.onclick = () => { S.to = 364; S.from = 365 - +b.dataset.n; S.pin = null; refresh(1); }); pills($('#period').parentNode);
+  $('#app').classList.toggle('noside', !['total', 'days', 'flow', 'rhythm'].includes(S.scene)); setTimeout(resizeSoft, 0); side(); stats(); strip();
+}
+let lastSize = ''; function resizeSoft() { const r = stage.getBoundingClientRect(), k = Math.round(r.width) + 'x' + Math.round(r.height); if (k !== lastSize) { lastSize = k; resize(); go(0); } }
+function side() {
+  $('#side').innerHTML = `<h2>Left</h2>` + LIM.map((l, k) => { const low = l.left <= l.reserve, on = Math.round(l.left / 4); return `<button class="lim" data-l="${k}" style="--c:${TOOLS[l.tool][1]}"><div class="top"><span class="nm">${l.acct} · ${l.name}</span><b class="big num ${low ? 'low' : ''} v">${l.left}%</b></div><div class="meter">${Array.from({ length: 25 }, (_, i) => `<i class="${i < on ? (low ? 'lo' : 'on') : ''}"></i>`).join('')}<u style="left:${l.usual / 100 * 100}%"></u></div><div class="meta"><span>Usually ${l.usual}%</span><span>${l.reset}</span></div></button>`; }).join('') + `<div class="wx"><b>Claude Max · Unusual</b>38% below your usual range. 72% of comparable participants see it.</div>`;
+  $('#side').querySelectorAll('[data-l]').forEach(b => b.onclick = () => { S.sel = +b.dataset.l; if (S.scene === 'left') go(0); else { S.scene = 'left'; go(1); } });
+}
+let lastStats = ''; function stats() {
+  let streak = 0; for (let d = NDAY - 1; d >= 0 && dayTot[d]; d--) streak++; const rng = dayTot.slice(S.from, S.to + 1), act = rng.filter(Boolean).length, bd = rng.indexOf(Math.max(...rng)), cells = [['Tokens', short(total), full(total)], ['Active days', String(act), `of ${rng.length}`], ['Busiest day', short(rng[bd] ?? 0), sd(S.from + bd)], ['Streak', String(streak), 'days']], key = JSON.stringify(cells);
+  if (key === lastStats) return; const old = lastStats ? JSON.parse(lastStats) : []; lastStats = key; $('#stats').innerHTML = cells.map(([k, v, s], i) => `<div><div class="k">${k}</div><span class="v big num ${old[i]?.[1] !== v ? 't' : ''}">${v}</span><small>${s}</small></div>`).join('');
+}
+// Year strip with brush
+const tc = $('#t'), tg = tc.getContext('2d'); let drag = null;
+function strip() {
+  const r = tc.getBoundingClientRect(), dpr = devicePixelRatio || 1; if (!r.width) return; tc.width = r.width * dpr; tc.height = r.height * dpr; tg.setTransform(dpr, 0, 0, dpr, 0, 0); const w = r.width, h = r.height, cw = w / NDAY, mx = Math.max(...dayTot), fh = h - 14; tg.clearRect(0, 0, w, h);
+  for (let d = 0; d < NDAY; d++) { const inw = d >= S.from && d <= S.to, hh0 = dayTool[0][d] / mx * fh, hh1 = dayTool[1][d] / mx * fh; tg.globalAlpha = inw ? 1 : .28; tg.fillStyle = TOOLS[0][1]; tg.fillRect(d * cw, fh - hh0, Math.max(1, cw - 1), hh0); tg.fillStyle = TOOLS[1][1]; tg.fillRect(d * cw, fh - hh0 - hh1, Math.max(1, cw - 1), hh1); if (!dayTot[d]) { tg.fillStyle = '#34322f'; tg.fillRect(d * cw, fh - 2, Math.max(1, cw - 1), 2); } }
+  tg.globalAlpha = 1; tg.strokeStyle = '#ece6da'; tg.lineWidth = 1; tg.strokeRect(S.from * cw + .5, 0, (S.to - S.from + 1) * cw - 1, fh); if (S.pin !== null) { tg.fillStyle = '#ece6da'; tg.fillRect(S.pin * cw - 1, 0, 3, fh); }
+  tg.fillStyle = '#9a948a'; tg.font = '11px DM Sans'; for (let m = 0; m < 12; m++) { const d = Math.round((Date.UTC(2026, 0, 1) - START) / DAY) + 0; const t = Date.UTC(2025, 11 + m, 1); const dd = Math.round((t - START) / DAY); if (dd >= 0 && dd < NDAY) tg.fillText(new Date(t).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' }), dd * cw + 2, h - 1); }
+}
+const dayAt = e => { const r = tc.getBoundingClientRect(); return clamp(Math.floor((e.clientX - r.left) / r.width * NDAY), 0, NDAY - 1); };
+$('#strip').addEventListener('pointerdown', e => { const d = dayAt(e); $('#strip').setPointerCapture(e.pointerId); const edge = 3; drag = Math.abs(d - S.from) <= edge ? { m: 'f' } : Math.abs(d - S.to) <= edge ? { m: 't' } : d > S.from && d < S.to ? { m: 'm', o: d - S.from, len: S.to - S.from } : { m: 'n', a: d }; if (drag.m === 'n') { S.from = S.to = d; } });
+$('#strip').addEventListener('pointermove', e => { const d = dayAt(e); if (!drag) { showTip(T(dateOf(d, { weekday: 'short', month: 'short', day: 'numeric' }), short(dayTot[d]) + ' tokens'), e.clientX, e.clientY - 70); return; } if (drag.m === 'f') S.from = Math.min(d, S.to); else if (drag.m === 't') S.to = Math.max(d, S.from); else if (drag.m === 'm') { S.from = clamp(d - drag.o, 0, NDAY - 1 - drag.len); S.to = S.from + drag.len; } else { S.from = Math.min(d, drag.a); S.to = Math.max(d, drag.a); } S.pin = null; schedule(); });
+$('#strip').addEventListener('pointerup', () => drag = null); $('#strip').addEventListener('pointerleave', () => tip.classList.remove('on'));
+let pend = false; function schedule() { if (pend) return; pend = true; requestAnimationFrame(() => { pend = false; refresh(0); }); }
+function refresh(stag) { compute(); go(stag); }
+// ---------- Command palette and keys ----------
+const ACTIONS = () => [...PAGES.flatMap(p => p[3].map(([id, n]) => [n, p[1], () => setScene(id)])), ['Pin Claude Code', 'Filter', () => togglePin('tool', 0)], ['Pin Codex', 'Filter', () => togglePin('tool', 1)], ['Clear filters', 'Filter', () => { S.tool = S.model = S.pin = null; refresh(1); }], ['Last 7 days', 'Period', () => { S.from = 358; S.to = 364; refresh(1); }], ['Last 30 days', 'Period', () => { S.from = 335; S.to = 364; refresh(1); }], ['Last 90 days', 'Period', () => { S.from = 275; S.to = 364; refresh(1); }], ['Whole year', 'Period', () => { S.from = 0; S.to = 364; refresh(1); }], ['Share fingerprint', 'Me', () => { setScene('print'); setTimeout(openFp, 700); }]];
+let palSel = 0, palList = []; function palRender() { const q = $('#pin').value.toLowerCase(); palList = ACTIONS().filter(a => (a[0] + ' ' + a[1]).toLowerCase().includes(q)); palSel = clamp(palSel, 0, Math.max(0, palList.length - 1)); $('#pl').innerHTML = palList.map((a, i) => `<li data-i="${i}" aria-selected="${i === palSel}">${a[0]}<small>${a[1]}</small></li>`).join(''); $('#pl').querySelectorAll('li').forEach(li => li.onclick = () => palRun(+li.dataset.i)); }
+const palRun = i => { const a = palList[i]; closePal(); a?.[2](); }; const closePal = () => { $('#pal').hidden = true; }; const openPal = () => { $('#pal').hidden = false; $('#pin').value = ''; palSel = 0; palRender(); $('#pin').focus(); };
+$('#k').onclick = openPal; $('#pal').addEventListener('click', e => { if (e.target === $('#pal')) closePal(); }); $('#pin').addEventListener('input', () => { palSel = 0; palRender(); });
+addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#pal').hidden ? openPal() : closePal(); return; }
+  if (!$('#pal').hidden) { if (e.key === 'Escape') closePal(); else if (e.key === 'ArrowDown') { palSel = Math.min(palList.length - 1, palSel + 1); palRender(); e.preventDefault(); } else if (e.key === 'ArrowUp') { palSel = Math.max(0, palSel - 1); palRender(); e.preventDefault(); } else if (e.key === 'Enter') palRun(palSel); return; }
+  if (!$('#mod').hidden) { if (e.key === 'Escape') $('#mod').hidden = true; return; }
+  if (e.key === 'Escape') { if (S.sel !== null) { S.sel = null; go(0); } else if (S.pin !== null || S.tool !== null || S.model !== null) { S.tool = S.model = S.pin = null; refresh(1); } return; }
+  if (S.scene === 'replay' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { stopPlay(); rpStep(rpIdx + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 12 : 1), e.key === 'ArrowRight' ? 1 : -1); e.preventDefault(); return; }
+  if (e.key === '[' || e.key === ']') setScene(ORDER[clamp(ORDER.indexOf(S.scene) + (e.key === ']' ? 1 : -1), 0, ORDER.length - 1)]);
+  if (/^[1-5]$/.test(e.key)) { const pg = pageOf(S.scene), t = pg[3][+e.key - 1]; if (t) setScene(t[0]); }
+});
+new ResizeObserver(() => { resizeSoft(); strip(); }).observe(stage); addEventListener('resize', () => { lastSize = ''; resizeSoft(); strip(); });
+// ---------- Start: squares rain into the number ----------
+document.fonts.ready.then(() => {
+  resize(); compute(); P.forEach(p => { p.x = rnd() * W; p.y = -40 - rnd() * 300; p.vy = 0; }); const q = new URLSearchParams(location.search); if (q.get('scene')) S.scene = q.get('scene'); if (q.get('tool')) S.tool = +q.get('tool'); if (q.get('sel')) S.sel = +q.get('sel'); if (q.get('rh')) S.rh = q.get('rh'); if (q.get('rec')) S.rec = +q.get('rec'); if (q.get('hide')) S.hide = q.get('hide'); if (q.get('day')) S.day = +q.get('day'); if (q.get('comm')) S.comm = q.get('comm') === '1'; if (q.get('from')) { S.from = +q.get('from'); S.to = +q.get('to'); } compute(); lastSize = Math.round(W) + 'x' + Math.round(H); go(1.6); requestAnimationFrame(frame);
+});
+</script></body></html>
