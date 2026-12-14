@@ -67,7 +67,7 @@ export function CheckpointRecovery({ busy, setBusy, onRestored }: Props) {
             if (typeof next === 'string' && list?.checkpoints.some(item => item.id === next)) setSelected(next);
           }}>
             <SelectTrigger ref={select} id="restore-checkpoint" style={{ width: '100%' }} aria-describedby="checkpoint-file-help"><SelectValue /></SelectTrigger>
-            <SelectPopup alignItemWithTrigger={false}>
+            <SelectPopup data-backup-picker="" alignItemWithTrigger={false}>
               {list?.checkpoints.map(item => <SelectItem key={item.id} value={item.id} data-option-value={item.id}>{checkpointDate(item.modifiedAt)} · {item.id}</SelectItem>)}
             </SelectPopup>
           </Select>

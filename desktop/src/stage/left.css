@@ -1,0 +1,64 @@
+/* The lead, names and quota cells share the same center line. Controls and
+   grid highlights still use the active desktop theme and canvas tokens. */
+.stage[data-stage="left"] { container-type: inline-size; }
+.limits-lead {
+  display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
+  align-items: center; gap: 2rem; font-size: .875rem; line-height: 1.3; white-space: normal;
+}
+.limits-lead button {
+  display: block; pointer-events: auto; cursor: pointer; max-width: 100%; min-width: 0; min-height: 0;
+  margin: 0; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; text-align: start;
+}
+.limits-lead button:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.limits-lead button:hover:not(:disabled) { text-decoration: underline; text-underline-offset: .18em; }
+.limits-subject { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: end; column-gap: 1.5rem; }
+.limits-context { grid-column: 2; display: flex; align-items: center; gap: .75rem; font-size: .82rem; color: var(--muted); }
+.limits-lead .unpin-limit { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.limits-subject h2 {
+  grid-column: 2; grid-row: 2; align-self: start; margin: 0; min-width: 0; line-height: 1.15;
+  color: var(--text-strong); font-size: clamp(1.1rem,2.45cqi,2.1rem); letter-spacing: -.04em; font-weight: 600;
+}
+.limits-subject h2 > *, .limits-select b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.limits-subject h2 span { font-weight: 450; font-size: .78em; letter-spacing: -.02em; }
+.limits-lead .leading-number {
+  grid-area: 1 / 1 / 3 / 2; font-size: 1.1rem; color: var(--muted); align-self: center;
+  letter-spacing: -.03em; white-space: nowrap;
+}
+.leading-number b, .limits-amount b, .limits-deadline strong, .limits-reference strong {
+  color: var(--text-strong); font-family: var(--font-display); letter-spacing: -.045em; line-height: 1;
+  font-weight: 580; font-variant-numeric: tabular-nums;
+}
+.leading-number b { margin-right: .38rem; font-size: clamp(3.4rem,7.35cqi,6.2rem); }
+:is(.leading-number, .limits-amount)[data-tone=low] b { color: var(--error); }
+:is(.leading-number, .limits-amount)[data-tone=warn] b { color: var(--warning-chart); }
+.limits-deadline, .limits-reference { display: grid; gap: .3rem; color: var(--muted); font-size: .82rem; }
+.limits-deadline strong, .limits-reference strong { font-size: clamp(1rem,2cqi,1.75rem); }
+.limits-deadline .quota-reset-countdown, [data-stage-label^="r:window:"] .quota-reset-countdown { color: inherit; font: inherit; margin: 0; }
+.limits-reference { width: 14rem; padding-left: 1.5rem; border-left: 1px solid var(--line); }
+.limits-reference button { display: grid; justify-self: start; gap: .3rem; color: var(--text); }
+.limits-reference button span { color: var(--text); }
+.stage-label .limits-select { display: flex; align-items: baseline; gap: .4rem; border-top: 1px solid var(--line); padding-top: .6rem; }
+.limits-select[data-selected] { border-color: var(--text-strong); }
+.limits-select[data-selected][data-tone=low] { border-color: var(--error); }
+.limits-select b { min-width: 0; font-weight: 560; color: var(--text); }
+.limits-select span { font-weight: 440; }
+.limits-amount { display: block; font-size: .875rem; line-height: 1.3; }
+.limits-amount b { margin-right: .16rem; }
+.stage-label[data-stage-label^="r:window:"] { font-size: .75rem; line-height: 1.3; }
+@container (max-width: 920px) {
+  .limits-subject { gap: .25rem .75rem; }
+  .limits-lead { gap: .75rem; }
+  .limits-reference { width: 10.5rem; padding-left: .8rem; }
+  .limits-context { gap: .4rem; flex-wrap: wrap; }
+  .leading-number b { font-size: 3rem; }
+  .limits-lead .leading-number { font-size: .85rem; }
+}
+@container (max-width: 679px) {
+  .limits-lead { grid-template-columns: 1fr 1fr; gap: .7rem .55rem; }
+  .limits-subject { grid-column: 1 / -1; gap: 0 .9rem; }
+  .limits-subject h2 { font-size: 1.2rem; }
+  .limits-lead .leading-number b { font-size: clamp(2.5rem, 13cqi, 3.35rem); }
+  .limits-reference { width: auto; }
+  .limits-deadline, .limits-reference, .limits-context { font-size: .75rem; }
+  .limits-select, .limits-amount { font-size: .75rem; }
+}

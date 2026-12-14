@@ -10,7 +10,7 @@ import { ArrowIcon, PlusIcon } from './icons';
 import { HistoryScope, ScopeChoice, LocalUsed, customRange, monthDay, scopeView, useLocalUsage } from './local-usage';
 import { allTools, localLogToolNames, localLogToolTints, providerConnectionFor, providerConnectionNames, type LocalLogTool } from './local-tools';
 import type { LocalUsageDays, LocalUsageRange, LocalUsageView } from './contracts';
-import { ShareButton, ShareDialog } from './share';
+import { ShareButton } from './share';
 import { StatStrip } from './overview-strip';
 import { TokenTypes } from './report/token-types';
 import { Rhythm } from './report/rhythm';
@@ -24,7 +24,6 @@ import { QuotaCompare } from './quota-compare';
 import { AccountDonut } from './account-donut';
 import { DayClock } from './report/day-clock';
 import { QuotaLines, ResetTrack } from './report/limit-charts';
-import { StoryButton } from './report/story';
 import { EntityDock, Find, type World } from './entity';
 import { useAccountSlot } from './account-slots';
 import { useAccountReadings } from './accounts/readings';
@@ -38,7 +37,7 @@ import { Side } from './stage/side';
 import { calendar, milestones } from './stage/calendar';
 import { radial, recordName, recordPicture } from './stage/art';
 import { comparisonFor } from './workbench/comparison';
-import { GhostBar } from './workbench/ghost-bar';
+import { ghostControls } from './workbench/ghost-bar';
 import { Workbench } from './workbench/panel';
 import { useCapacity } from './workbench/use-capacity';
 import { Stage } from './stage/stage';
@@ -121,7 +120,6 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onAccountAction
   const localDays = ([7, 30, 90, 365].includes(periodDays) ? periodDays : 30) as LocalUsageDays;
   const [custom, setCustom] = useState<{ since: string; until: string } | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [storyShare, setStoryShare] = useState(false);
   const range: LocalUsageRange = custom ?? { days: localDays };
   const { view: combined, failed, settled } = useRange(active, range);
   const [selection, selectScope] = useState<string | null>(null);
@@ -204,11 +202,15 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onAccountAction
   const empty = useMemo<LocalUsageView | null>(() => showReport ? null : { scope: 'combined', scopes: [], available: false, dated: false, startDate: '', endDate: '', timeZone: 'UTC', scannerVersions: [], tools: [], models: [], buckets: [], differences: [], activeDays: null, longestStreakDays: null, busiestDay: null, sessions: [], projects: [], startUtc: null, endUtc: null, hours: [], hourTools: [] }, [showReport]);
   const stageView = showReport ? priced?.view ?? shownView : empty;
   const work = useCapacity(active && scene === 'left', activeProfiles, loadedQuotas, revision, minute, option === 'history');
+  const ghost = useMemo(() => scene === 'left' && option === 'squares' && activeProfiles.length
+    ? ghostControls({ profiles: activeProfiles, work, openDetail: detail => acts.current.openDetail(detail) }) : null,
+  [scene, option, profileKey, work.reports, work.pending, work.change]);
   const scope = useMemo<Omit<Scope, 'w' | 'h'> | null>(() => stageView && ({
     view: stageView, year: pricedYear?.view ?? yearView, facts: pricedYear?.facts ?? priced?.facts ?? (scene === 'year' ? yearFacts : facts), missing: (priced ?? pricedYear)?.missing ?? false, gaps: (priced ?? pricedYear)?.gaps ?? new Set<string>(), pin, tool, by: (scene === 'parts' && drawn.includes(option) ? option : 'model') as By, side: 'model', row: (scene === 'map' ? option : 'model') as MapRow, column, measure: option === 'duration' && scene === 'sessions' ? 'duration' : value ? 'value' : 'tokens',
+    ghostToggle: ghost?.toggle,
     comparison: (quota, limit, role, minutes) => comparisonFor(work.reports[quota.profileId], quota, limit, role, minutes),
     today: yearView?.endDate ?? null, ink, profiles: activeProfiles, quotas: loadedQuotas, gate, now: minute, when: time => acts.current.dates.format(time), toggle: key => acts.current.toggle(key), select, open: detail => acts.current.openDetail(detail),
-  }), [stageView, yearView, facts, yearFacts, priced, pricedYear, value, pin, tool, scene, option, column, ink, profileKey, loadedQuotas, gate, minute, work.reports]);
+  }), [stageView, yearView, facts, yearFacts, priced, pricedYear, value, pin, tool, scene, option, column, ink, profileKey, loadedQuotas, gate, minute, work.reports, ghost]);
   const step = (by: number) => { const next = scenes[scenes.indexOf(scene ?? scenes[0]!) + by]; if (next) goTo(next); };
   const [stageNode, setStageNode] = useState<HTMLElement | null>(null);
   useWheel(stageNode, step);
@@ -292,10 +294,11 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onAccountAction
   const strip = !capacity && showReport && yearView?.dated && localView?.dated && <YearStrip year={yearView} tool={tool} from={custom?.since ?? localView.startDate} to={custom?.until ?? localView.endDate} onRange={select} onDrag={setDragging} onReset={() => setCustom(null)} />;
   const stats = useMemo(() => showStats && <div className="deck-stats"><StatStrip view={shownView} previous={deep ? null : previousView && scopeView(previousView, tool)} periodName={custom ? `${length} ${length === 1 ? 'day' : 'days'}` : periodName} profiles={activeProfiles} quotas={loadedQuotas} /></div>, [showStats, shownView, deep, previousView, tool, custom, length, periodName, profileKey, loadedQuotas]);
   return <HistoryScope.Provider value={history}><section className="overview-dashboard deck" aria-label="Usage overview" data-overview data-overview-scene={scene ?? undefined} data-facts={facts.daysReady ? 'ready' : undefined} data-has-side={!capacity && showReport || undefined} data-has-strip={!!strip || undefined} aria-busy={pending}>
-    {slot && active && createPortal(<><Find world={world} sections={tabs} active={active} onSection={id => goTo(id as View)} onEntity={kind => kind === 'Account' ? onAccounts() : goTo(kind === 'Window' ? 'left' : kind === 'Session' ? 'sessions' : kind === 'Weekday' || kind === 'Token type' ? 'parts' : 'map', kind === 'Weekday' ? 'weekday' : kind === 'Token type' ? 'type' : kind === 'Project' ? 'project' : kind === 'Model' ? 'model' : undefined)} />{localView?.available && localView.tools.length > 0 && <><StoryButton custom={!!custom} view={localView} rangeName={rangeName} profiles={activeProfiles} quotas={loadedQuotas} onShare={() => setStoryShare(true)} />
-      {storyShare && <ShareDialog scope={history} story={custom ? 'month' : localDays === 365 ? 'year' : `${localDays}d`} onClose={() => setStoryShare(false)} />}
-      <ShareButton scope={history} {...(art && option === 'fingerprint' && !tool && !deep && !custom
-      ? { fingerprint: localDays === 365 ? 'year' : `${localDays}d` } as const : {})} /></>}</>, slot)}
+    {slot && active && createPortal(<>
+      <Find world={world} sections={tabs} active={active} onSection={id => goTo(id as View)} onEntity={kind => kind === 'Account' ? onAccounts() : goTo(kind === 'Window' ? 'left' : kind === 'Session' ? 'sessions' : kind === 'Weekday' || kind === 'Token type' ? 'parts' : 'map', kind === 'Weekday' ? 'weekday' : kind === 'Token type' ? 'type' : kind === 'Project' ? 'project' : kind === 'Model' ? 'model' : undefined)} />
+      {localView?.available && localView.tools.length > 0 && <ShareButton label="Share Story" scope={history} {...(art && option === 'fingerprint' && !tool && !deep && !custom
+        ? { fingerprint: localDays === 365 ? 'year' : `${localDays}d` } as const : {})} />}
+    </>, slot)}
     <SceneBar scenes={tabs} scene={scene} active={active} onScene={id => goTo(id as View)} onReset={reset}>
       {synthetic && <p className="overview-fixture-label">Synthetic test data</p>}
       {capacity ? <div className="stage-options">
@@ -340,7 +343,7 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onAccountAction
         {scene === null && !waiting && <div className="stage-panel" key="welcome" data-stage-panel="welcome">{welcome}</div>}
         {scene !== null && !hasPicture && !records && <div className="stage-panel" key={`${scene}:${option}`} data-stage-panel={`${scene}:${option}`} data-options={!capacity && options.length > 1 || undefined}><UnitContext.Provider value={unit}>{panel()}</UnitContext.Provider></div>}
       </Stage>
-      {capacity && option === 'squares' && activeProfiles.length > 0 && <GhostBar profiles={activeProfiles} work={work} openDetail={openDetail} />}
+      {ghost?.legend}
     </div>
     {(!capacity || option !== 'plan') && <div className="deck-dock"><EntityDock world={world} active={active} /></div>}
     {!capacity && side}

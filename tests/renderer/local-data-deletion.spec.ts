@@ -46,8 +46,11 @@ async function publish(page: Page, index: number, value: Bootstrap = fresh, chan
 
 test('opening, cancelling and Escape never delete data or preserve confirmation', async ({ page }) => {
   await open(page); expect(await deletionCalls(page)).toEqual([]);
+  await expect(page.locator('#settings-privacy .privacy-protection')).toContainText('The system key store protects your database key.');
+  await expect(page.locator('#settings-privacy .privacy-facts')).toContainText('Permissions unavailable');
   await trigger(page).focus(); await page.keyboard.press('Enter'); await expect(dialog(page)).toBeVisible();
   await expect(dialog(page).getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+  await expect(dialog(page)).toContainText('This cannot be undone');
   await expect(dialog(page)).toContainText('account sessions, leaderboard credentials, saved readings, alerts, account settings and managed recovery data');
   await expect(dialog(page)).toContainText('Display size, exported files and external backups remain.');
   await expect(dialog(page)).toContainText('This does not delete your OpenAI records or data in other Codex installations.');

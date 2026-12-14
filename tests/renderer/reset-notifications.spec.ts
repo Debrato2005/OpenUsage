@@ -70,11 +70,17 @@ test('notification preferences save all four alert types atomically and preserve
   await expect(collectionFailureEnabled(page)).not.toBeChecked();
   await enabled(page).check(); await usageEnabled(page).check(); await authenticationEnabled(page).check(); await collectionFailureEnabled(page).check();
   expect(await calls(page, 'save_notification_preferences')).toHaveLength(0);
-  await panel(page).getByRole('button', { name: 'Quiet hours', exact: true }).click();
+  await expect(toggle(page)).toHaveAccessibleDescription('4 of 4 on by default · Not saved');
+  await expect(page.locator('[data-settings-tile="notifications"]')).toContainText('0 of 4 on');
+  const preview = panel(page).getByRole('button', { name: 'Edit quiet hours', exact: true });
+  await expect(preview).toHaveAccessibleDescription('22:00–08:00, Asia/Kolkata');
+  await preview.press('Enter');
+  await expect(panel(page).getByRole('button', { name: 'Quiet hours', exact: true })).toHaveAttribute('aria-expanded', 'true');
   await expect(panel(page).getByLabel('Start time', { exact: true })).toHaveValue('22:00');
   await expect(panel(page).getByLabel('End time', { exact: true })).toHaveValue('08:00');
   await panel(page).getByLabel('Start time', { exact: true }).fill('23:30');
   await panel(page).getByLabel('Time zone', { exact: true }).fill('Europe/London');
+  await expect(preview).toHaveAccessibleDescription('23:30–08:00, Europe/London');
   await panel(page).getByRole('button', { name: 'Account overrides', exact: true }).click();
   await panel(page).getByRole('combobox', { name: 'Reset alerts for Second account', exact: true }).click();
   await page.getByRole('option', { name: 'Off', exact: true }).click();
@@ -86,6 +92,8 @@ test('notification preferences save all four alert types atomically and preserve
   await page.getByRole('option', { name: 'Off', exact: true }).click();
   await panel(page).getByRole('button', { name: 'Save preferences', exact: true }).click();
   await expect(panel(page).getByRole('status')).toHaveText('Notification preferences saved.');
+  await expect(toggle(page)).toHaveAccessibleDescription('4 of 4 on by default');
+  await expect(page.locator('[data-settings-tile="notifications"]')).toContainText('4 of 4 on');
   const expected = { reset: { ...defaults.reset, enabled: true, quietStart: '23:30', timeZone: 'Europe/London', profileOverrides: [{ profileId: archived, enabled: true }, { profileId: second, enabled: false }] }, usage: { enabled: true, profileOverrides: [{ profileId: archived, enabled: false }, { profileId: first, enabled: true }] }, authentication: { enabled: true, profileOverrides: [{ profileId: archived, enabled: true }, { profileId: second, enabled: true }] }, collectionFailure: { enabled: true, profileOverrides: [{ profileId: archived, enabled: false }, { profileId: first, enabled: false }] } };
   expect(await calls(page, 'save_notification_preferences')).toEqual([{ command: 'save_notification_preferences', args: { preferences: expected } }]);
   await toggle(page).click(); await toggle(page).click();
@@ -121,6 +129,9 @@ test('notification preference failures retain the draft and give an actionable r
   await expect(collectionFailureEnabled(page)).toBeChecked();
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).resetNotificationFixture.value)).toEqual(defaults);
   await expect(panel(page).getByRole('status')).toHaveCount(0);
+  await toggle(page).click(); await toggle(page).click();
+  await expect(toggle(page)).toHaveAccessibleDescription('4 of 4 on by default · Not saved');
+  await expect(usageEnabled(page)).toBeChecked();
   await page.evaluate(() => { (window as unknown as FixtureWindow).resetNotificationFixture.saveError = null; });
   await panel(page).getByRole('button', { name: 'Save preferences', exact: true }).click();
   await expect(panel(page).getByRole('status')).toHaveText('Notification preferences saved.');

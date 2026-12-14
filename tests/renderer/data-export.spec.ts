@@ -92,6 +92,7 @@ test('profile and JSON identifier choices require fresh consent and match the sa
   await expect(consent(page)).not.toBeChecked();
   await panel(page).getByRole('combobox', { name: 'File format', exact: true }).click();
   await page.getByRole('option', { name: 'JSON', exact: true }).click();
+  await expect(panel(page).locator('[data-export-toggle]')).toHaveAccessibleDescription('Latest quota and activity · 1 profile selected. JSON, not encrypted.');
   await panel(page).getByRole('checkbox', { name: 'Include profile names and email addresses', exact: true }).check();
   await expect(save(page)).toBeDisabled(); await consent(page).check(); await save(page).click();
   await publish(page, { ...receipt, fileName: 'openusage-readings-0123456789abcdef.json', format: 'json', profileCount: 1, identifiersIncluded: true, rowCount: 12 });
@@ -104,9 +105,12 @@ test('late completion keeps navigation focus and the receipt available when Sett
   await open(page); await consent(page).check(); await save(page).click();
   await navigate(page, 'accounts'); await publish(page);
   await expect(page.locator('[data-workspace-nav="accounts"]')).toBeFocused();
-  await navigate(page, 'settings', 'data');
-  await expect(panel(page).locator('[data-export-result]')).toContainText('Saved readings exported.');
+  await navigate(page, 'settings');
   await expect(page.locator('[data-workspace-nav="settings"]')).toBeFocused();
+  const tile = page.locator('[data-settings-tile="data"]');
+  await tile.press('Enter');
+  await expect(panel(page).locator('[data-export-result]')).toContainText('Saved readings exported.');
+  await expect(tile).toBeFocused();
 });
 
 test('invalid and mismatched native receipts cannot produce a success message and failures require renewed consent', async ({ page }) => {

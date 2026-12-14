@@ -83,14 +83,18 @@ export function LocalDataDeletion({ busy, setBusy, onChanged, pending = false }:
 
   return <section className="backup-panel" data-local-data-deletion aria-label="Local data">
     {pending && <p role="alert">Deletion is incomplete. Some local data may remain. Finish deleting it before creating another workspace.</p>}
+    {!pending && <div className="privacy-delete-summary">
+      <h3>Permanent deletion</h3>
+      <p>Removing this workspace and its account sessions cannot be undone. Exported files and external backups remain.</p>
+    </div>}
     <Button ref={trigger} variant="destructive-outline" disabled={busy} data-local-data-deletion-open onClick={() => { setConfirmed(false); setError(null); setOpen(true); }}>{title}</Button>
     <dialog ref={dialog} className="noir-dialog" role="alertdialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-scope ${id}-retained`} data-local-data-deletion-dialog onCancel={event => { event.preventDefault(); dismiss(); }} onClose={dismiss}>
       <div className="noir-dialog-head"><h2 id={`${id}-title`}>{title}</h2></div>
       <form className="unlock-form noir-dialog-form" aria-label="Delete local data confirmation" aria-busy={saving} onSubmit={event => { event.preventDefault(); void remove(); }}>
         <div className="noir-dialog-section">
           {pending && <p>Some local data may remain from the previous deletion. Confirm again to finish removing it.</p>}
-          <p id={`${id}-scope`}>This removes OpenUsage account sessions, leaderboard credentials, saved readings, alerts, account settings and managed recovery data from this device.</p>
-          <p id={`${id}-retained`}>Display size, exported files and external backups remain. This does not delete your OpenAI records or data in other Codex installations. Public leaderboard data remains.</p>
+          <p id={`${id}-scope`}>{!pending && <strong>This cannot be undone</strong>}This removes OpenUsage account sessions, leaderboard credentials, saved readings, alerts, account settings and managed recovery data from this device.</p>
+          <p id={`${id}-retained`}>{!pending && <strong>What stays</strong>}Display size, exported files and external backups remain. This does not delete your OpenAI records or data in other Codex installations. Public leaderboard data remains.{!pending && ' Other tools keep their own logs.'}</p>
         </div>
         <div className="noir-dialog-section">
           <Field disabled={busy}><FieldLabel className="backup-selection"><Checkbox nativeButton render={<button type="button" />} checked={confirmed} disabled={busy} data-local-data-deletion-confirm onCheckedChange={checked => setConfirmed(checked === true)} />Delete my local OpenUsage data and account sessions.</FieldLabel></Field>

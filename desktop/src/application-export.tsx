@@ -24,6 +24,7 @@ export function ApplicationExport({ busy, setBusy }: Props) {
   const [receipt, setReceipt] = useState<ApplicationExportReceipt | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [focus, setFocus] = useState(false);
+  const choices = useRef<HTMLDivElement>(null);
   const result = useRef<HTMLDivElement>(null);
   const failure = useRef<HTMLParagraphElement>(null);
   const pending = useRef(false);
@@ -65,8 +66,17 @@ export function ApplicationExport({ busy, setBusy }: Props) {
   }
 
   return <section className="backup-panel" aria-label="Export all application data" data-application-export style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-    <Collapsible onOpenChange={() => setConfirmed(false)}>
-      <h2><CollapsibleTrigger render={<Button variant="outline" className="row-disclosure" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }} />} type="button" disabled={busy} data-application-export-toggle>Export all application data</CollapsibleTrigger></h2>
+    <Collapsible ref={choices} onOpenChange={open => {
+      setConfirmed(false);
+      if (open) requestAnimationFrame(() => choices.current?.scrollIntoView({ block: 'nearest' }));
+    }}>
+      <h2>
+        <CollapsibleTrigger render={<Button variant="outline" className="row-disclosure" />} type="button" disabled={busy}
+          data-application-export-toggle aria-label="Export all application data" aria-description="Unencrypted JSON, including names, email addresses and history.">
+          <span>Export all application data<small>Includes names, email addresses and history</small></span>
+          <b aria-hidden="true">JSON</b>
+        </CollapsibleTrigger>
+      </h2>
       <CollapsiblePanel keepMounted>
         <form className="unlock-form" aria-label="Application data export" aria-busy={saving} onSubmit={event => { event.preventDefault(); void save(); }}>
           <p>Save all application records as JSON, including archived accounts, names, email addresses, saved readings and history, settings, alerts and local references.</p>

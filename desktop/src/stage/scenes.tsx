@@ -5,11 +5,10 @@ import { dollars, monthDay } from '../local-usage';
 import { tokenUnit, valueUnit, type Unit as Fmt } from './measure';
 import { allTools, localLogToolNames, localLogToolTints, type LocalLogTool } from '../local-tools';
 import { compactCount } from '../overview-charts';
-import { ReadingDetails } from '../overview-glance';
-import { typeGroups, windowKey, windowsOf } from '../report/flow-map';
+import { left } from './left';
+import { typeGroups } from '../report/flow-map';
 import { duration, minutesOf, sessionKey } from '../report/session-field';
 import { apportion, groupsOf, isOther, squareUnit, tokensOf, type Group } from '../report/groups';
-import { ResetCountdown } from '../reset-countdown';
 import { TipRow, TipTitle, percentText, relates } from '../viz';
 import { addDays, at, span, toolOf, weekdayOf, type Facts } from './facts';
 import { pixels } from './glyphs';
@@ -27,6 +26,7 @@ export type Label = { id: string; x: number; y: number; anchor?: number; look?: 
 export type Layout = Picture & { minHeight?: number; labels: Label[]; hits: Hit[]; caption: ReactNode; square: boolean; summary: string; head: [string, string]; rows: [string, string][] };
 type Detail = { label: string; title: ReactNode; content: ReactNode };
 export type Scope = {
+  ghostToggle?: ReactNode;
   comparison?: (quota: SavedProfileQuota, limit: string, role: 'primary' | 'secondary', minutes: number | null) =>
     { usual: number; difference: number; content: ReactNode } | null;
   w: number; h: number; view: LocalUsageView; year: LocalUsageView | null; facts: Facts; pin: string | null; tool: LocalLogTool | null; by: By; side: Exclude<By, 'tool'>; row?: MapRow; column?: MapColumn; measure: Measure; /** True when a part in view has tokens and no estimate. */ missing?: boolean; /** The days with tokens and no estimate. */ gaps?: Set<string>; today: string | null;
@@ -281,70 +281,6 @@ function sessions(s: Scope): Layout {
   for (const v of marks) if (Math.log10(v) >= lo && Math.log10(v) <= hi) { lines.push({ kind: 'line', a: [x0, Y(v)], b: [w - 24, Y(v)] }); labels.push({ id: `y${v}`, x: x0 - 12, y: Y(v) - 9, anchor: 1, look: 'axis', node: text(v) }); }
   const ticks = Math.max(2, Math.min(6, Math.floor(w / 170))); for (let i = 0; i < ticks; i++) labels.push({ id: `x${i}`, x: X(t0 + reach * i / (ticks - 1)), y: base + 9, anchor: i / (ticks - 1), look: 'axis', node: when(new Date(t0 + reach * i / (ticks - 1)).toISOString(), reach > 4 * 86_400_000 ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', hour: 'numeric' }) });
   return { targets, hits, labels, lines, square: false, caption, summary: `${points.length} sessions by end time and ${measure}`, head: ['Session', measure === 'tokens' ? 'Tokens' : measure === 'value' ? 'Estimated value' : 'Duration'], rows: points.slice(0, 100).map(p => [`${localLogToolNames[p.x.tool]}, ${when(p.x.endUtc!, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`, text(p.v)]) };
-}
-
-function left(s: Scope): Layout {
-  const { w, h, profiles, quotas, gate, now } = s, own = profiles.flatMap(profile => windowsOf(quotas[profile.id]).map(x => ({ profile, quota: quotas[profile.id]!, ...x, key: windowKey(gate, profile.id, x.limit, x.window.label) }))).slice(0, 32), n = own.length;
-  if (!n) return none('Not available');
-  // One square is the smallest whole percent that the pool can draw for every window.
-  const each = [100, 50, 25, 20, 10].find(v => v * n <= POOL) ?? 10;
-  const percent = 100 / each, gridW = each >= 50 ? 10 : 5, gridH = each / gridW;
-  const head = 104, top = 22, gapX = Math.min(40, w * .035);
-  // Keep a readable grid even when several accounts need a scrolling stage.
-  const across = Math.max(1, Math.floor((w - 48 + gapX) / (104 + gapX)));
-  const minHeight = top + Math.ceil(n / across) * (head + 10 + gridH * 9) + 48;
-  const axis = n <= 8 && h >= Math.max(420, minHeight + 136);
-  const foot = axis ? 150 : 14, room = h - top - foot - 34;
-  let best: { c: number; cols: number } | null = null;
-  for (let cols = 1; cols <= n; cols++) { const gap = cols > 1 ? gapX : 0, rows = Math.ceil(n / cols), c = Math.min((w - 48 - gap * (cols - 1)) / cols / gridW, (room / rows - head - 10) / gridH, 46); if ((!best || c > best.c) && (w - 48 - gap * (cols - 1)) / cols > 96) best = { c, cols }; }
-  const { c, cols } = { c: Math.max(3, best?.c ?? 8), cols: best?.cols ?? Math.min(n, 2) }, gap = cols > 1 ? gapX : 0, rows = Math.ceil(n / cols), cell = Math.max(gridW * c, 96), bw = cols * cell + (cols - 1) * gap, bh = gridH * c + head + 10, x0 = Math.max(24, (w - bw) / 2), y0 = Math.max(top, top + (room - rows * bh) / 2), targets: Target[] = [], hits: Hit[] = [], labels: Label[] = [], lines: Line[] = [];
-  own.forEach((o, k) => {
-    const x = x0 + k % cols * (cell + gap), y = y0 + Math.floor(k / cols) * bh, v = o.window.derivedRemainingPercent, level = v <= 10 ? 'low' : v <= 25 ? 'warn' : 'strong', full = v === 0 ? 0 : Math.max(1, Math.round(v / percent)), reset = o.window.resetsAtUnix;
-    const role = o.quota.limits.find(l => l.limitId === o.limit)?.primary === o.window ? 'primary' : 'secondary';
-    const comparison = o.quota.freshness === 'fresh' && o.window.resetState !== 'due' && (reset === null || reset > now)
-      ? s.comparison?.(o.quota, o.limit, role, o.window.windowDurationMins) : null;
-    let reference = full;
-    let ghosted = false;
-    if (comparison) {
-      const { usual, difference, content } = comparison;
-      reference = Math.max(0, Math.min(each, Math.round(usual / percent)));
-      ghosted = true;
-      const inspect = () => s.open({ label: 'Usual remaining (Ghost Mode)', title: <>{o.profile.label} · {o.window.label}</>, content });
-      const signWord = difference > 0 ? `+${difference} pts ahead` : difference < 0 ? `−${Math.abs(difference)} pts below` : 'on usual pace';
-      labels.push({ id: 'ghost:' + o.key, x, y: y + 76, width: cell + gap - 6, run: inspect, focus: o.key,
-        name: o.profile.label + ' ' + o.window.label + ' usually ' + usual + '%',
-        node: <span className="ghost-caption">Usually {usual}%{cell >= 138 && <> · {signWord}</>}</span> });
-      if (reference > 0) {
-        const mark = reference - 1;
-        const bx = x + (mark % gridW + .5) * c, by = y + head + (gridH - 1 - Math.floor(mark / gridW) + .5) * c;
-        lines.push({ kind: 'bracket', a: [bx, by], b: [c * .51, Math.max(2.5, c * .22)], strong: true });
-      }
-    }
-    const hit = hits.push({ run: () => s.toggle(o.key), tip: <><TipTitle><bdi>{o.profile.label}</bdi></TipTitle><TipRow name="Limit" value={<bdi>{o.name}</bdi>} /><TipRow name={`${o.window.label} left`} value={`${v}%`} /><TipRow name="Resets" value={reset === null ? na : s.when(new Date(reset * 1000))} /></> }) - 1;
-    for (let j = 0; j < each; j++) {
-      const aboveUsual = ghosted && j < full && j >= reference;
-      const belowUsual = ghosted && j >= full && j < reference;
-      targets.push({
-        x: x + (j % gridW + .5) * c, y: y + head + (gridH - 1 - Math.floor(j / gridW) + .5) * c,
-        s: c * .84, hit, key: o.key, tool: gate,
-        ink: aboveUsual || belowUsual ? 'usual' : j < full ? level : 'empty',
-        hollow: j >= full,
-        ...(belowUsual ? { dashed: true } : {}),
-      });
-    }
-    labels.push({ id: `v:${o.key}`, x, y: y - 2, look: 'center', anchor: 0, low: v <= 10, node: <b>{v}%</b>, focus: o.key, name: `${o.profile.label}, ${o.window.label}: ${v}% left`, run: () => s.open({ label: `${o.window.label} details`, title: <bdi>{o.profile.label}</bdi>, content: <dl className="detail-rows"><dt>Limit</dt><dd><bdi>{o.name}</bdi></dd><dt>Window</dt><dd>{o.window.label}</dd><dt>Left</dt><dd>{v}%, derived from {o.window.usedPercent}% used</dd><dt>Resets</dt><dd>{reset === null ? na : s.when(new Date(reset * 1000))}</dd><ReadingDetails quota={o.quota} /></dl> }) },
-      { id: `n:${o.key}`, x, y: y + 37, width: cell + gap - 8, focus: o.key, pin: o.key, node: <><b><bdi>{o.profile.label}</bdi></b> <span>{o.window.label}</span></> }, { id: `r:${o.key}`, x, y: y + 57, look: 'axis', width: cell + gap - 8, node: reset === null ? na : <ResetCountdown phrase resetsAtUnix={reset} /> });
-  });
-  const ahead = own.flatMap(o => o.window.resetsAtUnix === null ? [] : [{ o, hours: (o.window.resetsAtUnix - now) / 3600 }]).filter(r => r.hours > 0).sort((a, b) => a.hours - b.hours);
-  if (axis && ahead.length) {
-    const ay = h - 66, last = Math.max(168, ...ahead.map(r => r.hours)), px = (hours: number) => 40 + Math.log10(1 + hours * 2) / Math.log10(1 + last * 2) * (w - 80);
-    lines.push({ kind: 'line', a: [40, ay], b: [w - 40, ay] });
-    for (const [hours, name] of [[0, 'Now'], [1, '1h'], [5, '5h'], [24, '1d'], [72, '3d'], [168, '7d']] as const) { lines.push({ kind: 'line', a: [px(hours), ay - 3], b: [px(hours), ay + 3] }); labels.push({ id: `x${hours}`, x: px(hours), y: ay + 8, anchor: hours === 0 ? 0 : hours === 168 && last === 168 ? 1 : .5, look: 'axis', node: name }); }
-    // A name takes the lowest level where it meets no other name and no other line.
-    const taken: { l: number; r: number; x: number; level: number }[] = [];
-    ahead.forEach(r => { const x = px(r.hours), side = x > w - 150 ? 1 : x < 110 ? 0 : .5, wide = 16 + (r.o.profile.label.length + r.o.window.label.length) * 6.6, l = x - wide * side, e = x + wide * (1 - side), clash = (level: number) => taken.some(t => t.level === level && l < t.r && t.l < e || t.level > level && t.x > l && t.x < e || level > t.level && x > t.l && x < t.r), level = [0, 1, 2, 3].find(v => !clash(v)) ?? 3, up = 18 + level * 19; taken.push({ l, r: e, x, level }); lines.push({ kind: 'line', a: [x, ay - up], b: [x, ay], strong: true }); labels.push({ id: `t:${r.o.key}`, x, y: ay - up - 19, anchor: side, focus: r.o.key, pin: r.o.key, low: r.o.window.derivedRemainingPercent <= 10, node: <><b><bdi>{r.o.profile.label}</bdi></b> <span>{r.o.window.label}</span></> }); });
-  }
-  return { minHeight, targets, hits, labels, lines, square: true, caption: <>One square, <b>{percent}%</b> left</>, summary: 'Left on each account', head: ['Window', 'Left'], rows: own.map(o => [`${o.profile.label}, ${o.name}, ${o.window.label}`, `${o.window.derivedRemainingPercent}%`]) };
 }
 
 /** Gives each session a square and keeps it while the window moves, so a zoom stretches the same squares. */

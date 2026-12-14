@@ -67,19 +67,24 @@
 .coverage-ribbon[data-hidden=a] :not([data-check=a]), .coverage-ribbon[data-hidden=b] :not([data-check=b]) { opacity: .23; }
 .stage-label .ghost-caption { color: var(--text); border-bottom: 1px dotted currentColor; font-size: .75rem; }
 .ghost-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .625rem 1.25rem; padding: .625rem 1rem; border-top: 1px solid var(--line); background: var(--surface); font-size: .8125rem; }
-.ghost-bar-group { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .875rem; }
-.ghost-toggle { border: 1px solid var(--control-border); border-radius: 4px; padding: .3rem .65rem; background: var(--bg); color: var(--text); font: inherit; font-weight: 500; cursor: pointer; }
-.ghost-toggle[aria-pressed=true] { background: var(--selected); border-color: var(--focus); color: var(--text-strong); }
-.ghost-toggle:hover, .ghost-help:hover { background: var(--hover); }
+.ghost-toggle { position: relative; display: inline-flex; align-items: center; gap: .5rem; color: var(--text); font: inherit; background: none; border: 0; cursor: pointer; }
+.limits-reference .ghost-toggle { display: flex; }
+.ghost-toggle::before { content: ''; width: 1rem; height: 1rem; border: 1px solid var(--control-border); border-radius: 4px; }
+.ghost-toggle[aria-pressed=true]::before {
+  content: ''; background: var(--focus); border-color: var(--focus);
+}
+.ghost-toggle[aria-pressed=true]::after {
+  content: ''; position: absolute; width: .42rem; height: .7rem; margin-left: .29rem;
+  border: solid var(--bg); border-width: 0 .14rem .14rem 0; transform: translateY(-.07rem) rotate(45deg);
+}
+.ghost-toggle:disabled { opacity: .48; cursor: default; }
 .ghost-help { border: 0; padding: .25rem .4rem; background: transparent; color: var(--muted); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .ghost-help:hover { color: var(--text-strong); }
 .ghost-key { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .375rem .875rem; color: var(--muted); list-style: none; margin: 0; padding: 0; }
 .ghost-key li { display: inline-flex; align-items: center; gap: .375rem; }
 .ghost-swatch { display: inline-flex; align-items: center; justify-content: center; width: 11px; height: 11px; flex: none; }
 .ghost-swatch-solid { background: var(--text-strong); }
-.ghost-swatch-ahead { background: var(--focus); }
-.ghost-swatch-dashed { border: 1.5px dashed var(--focus); }
-.ghost-swatch-bracket { width: 13px; border-left: 2px solid var(--focus); border-right: 2px solid var(--focus); box-shadow: inset 0 2px 0 -1px var(--focus), inset 0 -2px 0 -1px var(--focus); }
+.ghost-swatch-edge { border: 1.5px solid var(--focus); }
 @container (max-width: 43rem) {
   .workbench { padding-inline: 0; }
   .workbench :is(button, select) { min-height: 2.75rem; }

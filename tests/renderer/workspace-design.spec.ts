@@ -247,19 +247,32 @@ test('an empty workspace offers one action instead of unavailable tiles', async 
   await expect(page.locator('.overview-panels')).toHaveCount(0);
 });
 
-test('Settings lists every section, opens General, and the arrow keys move between sections', async ({ page }) => {
+test('Settings finds a section, retains focus on return and supports arrow navigation', async ({ page }) => {
   await open(page);
   await page.locator('[data-workspace-nav="settings"]').click();
   const index = page.getByRole('navigation', { name: 'Settings sections', exact: true });
   await expect(index.getByRole('button').locator('b')).toHaveText(['General', 'Date and time', 'Accounts and plans', 'Tools', 'Alerts', 'Backups and exports', 'Connection', 'Privacy and data']);
-  // A row gives the state of its section, and General is open at first.
+  await expect(page.locator('[data-settings-pane]:visible')).toHaveCount(0);
+  await atRest(page);
+  expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
+  const search = page.getByRole('searchbox', { name: 'Find a setting' });
+  await search.fill('display scale');
+  await expect(index.locator('[data-match="true"] b')).toHaveText(['General']);
+  await expect(page.locator('.settings-find [role="status"]')).toContainText('General');
+  await search.press('Enter');
   await expect(page.locator('[data-settings-tile="accounts"]')).toContainText(/\d of \d connected/);
   await expect(page.locator('[data-settings-tile="privacy"]')).toContainText('Encrypted, key file');
   await expect(page.locator('[data-settings-pane]:visible')).toHaveCount(1);
   await expect(page.locator('#settings-general')).toBeVisible();
   await expect(page.locator('[data-settings-tile="general"]')).toHaveAttribute('aria-current', 'true');
   const general = page.locator('[data-settings-tile="general"]');
-  await general.focus();
+  await page.getByRole('button', { name: 'All settings', exact: true }).click();
+  await expect(general).toBeFocused();
+  await expect(search).toHaveValue('');
+  await general.press('ArrowRight');
+  await expect(page.locator('[data-settings-tile="time"]')).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Enter');
   await page.keyboard.press('ArrowDown');
   await expect(page.locator('#settings-time')).toBeVisible();
   await expect(page.locator('[data-settings-tile="time"]')).toBeFocused();
@@ -269,11 +282,36 @@ test('Settings lists every section, opens General, and the arrow keys move betwe
   await expect(page.locator('#settings-privacy')).toBeVisible();
   await page.locator('[data-settings-tile="data"]').click();
   await expect(page.locator('#settings-data')).toContainText('Encrypted backups');
+  await page.getByRole('button', { name: 'Create a backup', exact: true }).click();
+  await page.locator('#backup-password').fill('synthetic draft');
+  await page.getByRole('button', { name: 'All settings', exact: true }).click();
+  await page.locator('[data-settings-tile="data"]').click();
+  await expect(page.locator('#backup-password')).toHaveValue('synthetic draft');
   for (const [pane, control] of [['privacy', 'button'], ['connection', '[data-provider-settings]'], ['accounts', '[data-subscriptions]'], ['tools', '.local-log-settings']] as const) {
     await page.locator(`[data-settings-tile="${pane}"]`).click();
     await expect(page.locator(`#settings-${pane}`).locator(control).first()).toBeVisible();
     await expect(page.locator('[data-settings-pane]:visible')).toHaveCount(1);
   }
+});
+
+test('Accounts and plans separates connection state, recorded usage and local subscriptions', async ({ page }) => {
+  await open(page);
+  await navigate(page, 'settings');
+  const tile = page.locator('[data-settings-tile="accounts"]');
+  await expect(tile).toHaveText('Accounts and plans');
+  await expect(tile).toHaveAccessibleDescription('2 of 4 connected. Activity not available');
+  await expect(tile.locator('rect[data-cell="off"]')).toHaveCount(100);
+  await tile.press('Enter');
+  const pane = page.locator('#settings-accounts');
+  await expect(pane.getByText('Session expired', { exact: true })).toBeVisible();
+  const meters = pane.getByRole('figure', { name: 'Saved quota left' });
+  // Charlie has a saved limit but is signed out. It must not appear as a usable quota.
+  await expect(meters.locator('b')).toHaveText(['Alpha', 'Bravo']);
+  await expect(meters.locator('strong')).toHaveText(['60%', '80%', '8%', '70%']);
+  await pane.getByRole('button', { name: 'View usage for Bravo' }).focus();
+  await expect(meters.locator('[data-related] b')).toHaveText('Bravo');
+  const calls = await page.evaluate(() => (window as unknown as { designCalls: string[] }).designCalls);
+  expect(calls.filter(name => /^(list_subscriptions|begin_|complete_|prepare_)/.test(name))).toEqual([]);
 });
 
 test('a control brought into view stays clear of the sticky sidebar', async ({ page }) => {

@@ -156,6 +156,7 @@
   .workspace-header .brand { justify-content: center; padding: 0; } .workspace-header .brand-wordmark { width: 34px; height: 32px; flex-shrink: 0; } .workspace-header .brand-wordmark img { width: 128px; max-width: none; object-position: 0 50%; }
   .workspace-nav a { flex-direction: column; justify-content: center; gap: .125rem; min-height: 3.25rem; padding: .375rem 0; border-radius: 0; font-size: .6875rem; text-align: center; }
   .workspace-tools { flex-direction: column; align-items: stretch; margin-top: auto; }
+  .workspace-tools > .coss-button[data-share-open] { padding-inline: 0; letter-spacing: -.01em; }
   :is(.workspace-tools, .workspace-tools > .leaderboard-actions) > .coss-button { display: flex; flex-direction: column; justify-content: center; gap: .125rem; width: 100%; height: auto; min-height: 3rem; padding: .375rem .125rem; border: 0; border-radius: 0; background: none; color: var(--muted); box-shadow: none; font-size: .625rem; font-weight: 500; line-height: 1.15; text-align: center; white-space: normal; }
   :is(.workspace-tools, .workspace-tools > .leaderboard-actions) > .coss-button:hover { background: var(--hover); color: var(--text-strong); } :is(.workspace-tools, .workspace-tools > .leaderboard-actions) > .coss-button > .ui-icon { width: 18px; height: 18px; }
   .workspace-appearance { margin: 0; padding: 0; } .workspace-tools:empty + .workspace-appearance { margin-top: auto; }

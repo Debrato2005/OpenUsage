@@ -128,7 +128,7 @@ export function BackupInspection({ busy, setBusy, onRestored }: Props) {
   return <div aria-busy={loading || inspecting}>
     <p id="backup-inspection-help">Listed files are not authenticated. Choose a file and enter its backup password.</p>
     <Button ref={refreshButton} variant="ghost" className="text-button" type="button" disabled={busy || loading} onClick={refresh}>Refresh backups</Button>
-    <p className="backup-inspection-status" role="status">{loading ? 'Loading backup files…' : inspecting ? 'Authenticating archive…' : status}</p>
+    <p className={`backup-inspection-status${!loading && !inspecting && !attempt ? ' sr-only' : ''}`} role="status">{loading ? 'Loading backup files…' : inspecting ? 'Authenticating archive…' : status}</p>
     {list?.truncated && <p className="backup-inspection-limit">The backup list reached its limit. Other backup files may be present.</p>}
     {list && !available && <p className="backup-inspection-empty">No available backup archives were found. Create a backup, then refresh this list.</p>}
     {available && <form className="unlock-form backup-inspection-form" noValidate onSubmit={event => { event.preventDefault(); void inspect(); }}>
@@ -139,7 +139,7 @@ export function BackupInspection({ busy, setBusy, onRestored }: Props) {
           setFileName(next); setPassword(''); setReceipt(null); setFailure(null); setStatus(null);
         }}>
           <SelectTrigger ref={fileInput} id="backup-file" style={{ width: '100%' }} aria-describedby="backup-inspection-help"><SelectValue /></SelectTrigger>
-          <SelectPopup alignItemWithTrigger={false}>
+          <SelectPopup data-backup-picker="" alignItemWithTrigger={false}>
             {list.backups.map(file => <SelectItem key={file.fileName} value={file.fileName} data-option-value={file.fileName}>{file.fileName}</SelectItem>)}
           </SelectPopup>
         </Select>

@@ -31,6 +31,9 @@ export function DataExport({ profiles, busy, setBusy, quotaHistory = false, acti
   const profileKey = active.map(profile => profile.id).join(',');
   const [excluded, setExcluded] = useState<string[]>([]);
   const selected = active.filter(profile => !excluded.includes(profile.id));
+  const summary = active.length
+    ? `Latest quota and activity · ${selected.length} ${selected.length === 1 ? 'profile' : 'profiles'} selected`
+    : 'No active profiles';
   const [format, setFormat] = useState<ReadingExportFormat>('csv');
   const [identifiers, setIdentifiers] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
@@ -38,6 +41,7 @@ export function DataExport({ profiles, busy, setBusy, quotaHistory = false, acti
   const [receipt, setReceipt] = useState<ReadingExportReceipt | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [focus, setFocus] = useState(false);
+  const choices = useRef<HTMLDivElement>(null);
   const result = useRef<HTMLDivElement>(null);
   const failure = useRef<HTMLParagraphElement>(null);
   const pending = useRef(false);
@@ -98,11 +102,19 @@ export function DataExport({ profiles, busy, setBusy, quotaHistory = false, acti
   }
 
   return <section className="backup-panel" aria-label={title} data-reading-export>
-    <Collapsible>
-      <Heading><CollapsibleTrigger render={<Button variant="outline" className="row-disclosure" />} type="button" disabled={busy} data-export-toggle>{title}</CollapsibleTrigger></Heading>
+    <Collapsible ref={choices} onOpenChange={open => {
+      if (open && !history) requestAnimationFrame(() => choices.current?.scrollIntoView({ block: 'nearest' }));
+    }}>
+      <Heading>
+        <CollapsibleTrigger render={<Button variant="outline" className="row-disclosure" />} type="button"
+          disabled={busy} data-export-toggle aria-label={history ? undefined : title}
+          aria-description={history ? undefined : `${summary}. ${format.toUpperCase()}, not encrypted.`}>
+          {history ? title : <><span>{title}<small>{summary}</small></span><b aria-hidden="true">CSV or JSON</b></>}
+        </CollapsibleTrigger>
+      </Heading>
       <CollapsiblePanel keepMounted>
         <form className="unlock-form" aria-label={activityHistory ? 'Activity history export' : quotaHistory ? 'Quota history export' : 'Saved readings export'} aria-busy={saving} onSubmit={event => { event.preventDefault(); void save(); }}>
-          <p>{activityHistory ? 'Export all saved activity summaries and retained daily observations for this profile. This includes all history pages and earlier connections. Snapshots are separate observations, not usage events or deltas.' : quotaHistory ? 'Export every saved quota snapshot for this profile, including earlier connections. This includes all history pages, with no aggregation.' : 'Export the latest saved quota and activity summaries and daily buckets for selected active profiles. This does not include reading history or all application records.'}</p>
+          <p>{activityHistory ? 'Export all saved activity summaries and retained daily observations for this profile. This includes all history pages and earlier connections. Snapshots are separate observations, not usage events or deltas.' : quotaHistory ? 'Export every saved quota snapshot for this profile, including earlier connections. This includes all history pages, with no aggregation.' : 'Latest quota, activity summaries and daily figures only. No reading history.'}</p>
           <p id={`${prefix}-privacy`}>{history ? 'Exports are not encrypted. Activity may identify an account even without its name. Email and credentials are never included. Profile aliases are used by default.' : 'Exports are not encrypted. Activity may identify an account even when names and email are omitted.'}</p>
           {active.length === 0 && <p>No active profiles are available. Add an account profile before you export readings.</p>}
           {!history && <fieldset disabled={busy || active.length === 0}>
@@ -122,7 +134,7 @@ export function DataExport({ profiles, busy, setBusy, quotaHistory = false, acti
               if (next === 'csv' || next === 'json') { setFormat(next); changeSelection(); }
             }}>
               <SelectTrigger id={`${prefix}-format`} aria-labelledby={`${prefix}-format-label`}><SelectValue /></SelectTrigger>
-              <SelectPopup alignItemWithTrigger={false}><SelectItem value="csv">CSV</SelectItem><SelectItem value="json">JSON</SelectItem></SelectPopup>
+              <SelectPopup data-backup-picker={history ? undefined : ''} alignItemWithTrigger={false}><SelectItem value="csv">CSV</SelectItem><SelectItem value="json">JSON</SelectItem></SelectPopup>
             </Select>
           </Field>
           <Field disabled={busy || active.length === 0}>

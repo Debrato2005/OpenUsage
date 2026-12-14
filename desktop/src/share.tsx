@@ -82,8 +82,8 @@ function ReceiptDetails({ details }: { details: ShareDetails }) {
 }
 
 /** A preview of each image and an explicit save, made on this device (OU-SHARE-001, OU-SHARE-003). */
-export function ShareDialog({ onClose, scope = 'combined', fingerprint, story }: {
-  fingerprint?: ShareRange | undefined; story?: ShareRange; onClose: () => void; scope?: string;
+function ShareDialog({ onClose, scope = 'combined', fingerprint }: {
+  fingerprint?: ShareRange | undefined; onClose: () => void; scope?: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const refreshControl = useRef<HTMLButtonElement>(null);
@@ -98,7 +98,7 @@ export function ShareDialog({ onClose, scope = 'combined', fingerprint, story }:
   const [palette, setPalette] = useState<SharePalette>('cool');
   const [showTokens, setShowTokens] = useState(true);
   const [showStreak, setShowStreak] = useState(true);
-  const [range, setRange] = useState<ShareRange>(story ?? fingerprint ?? 'year');
+  const [range, setRange] = useState<ShareRange>(fingerprint ?? 'year');
   const [branding, setBranding] = useState(true);
   const [preview, setPreview] = useState<{ key: string; image: ShareImage; url: string } | null>(null);
   const [refresh, setRefresh] = useState(0);
@@ -219,10 +219,11 @@ export function ShareDialog({ onClose, scope = 'combined', fingerprint, story }:
   </dialog>;
 }
 
-export function ShareButton({ scope = 'combined', fingerprint }: { scope?: string; fingerprint?: ShareRange }) {
+export function ShareButton({ scope = 'combined', fingerprint, label = 'Share' }: { scope?: string; fingerprint?: ShareRange; label?: string }) {
+  const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   return <>
-    <Button variant="outline" onClick={() => setOpen(true)} data-share-open><ShareIcon />Share</Button>
-    {open && <ShareDialog fingerprint={fingerprint} scope={scope} onClose={() => setOpen(false)} />}
+    <Button ref={trigger} variant="outline" aria-haspopup="dialog" onClick={() => setOpen(true)} data-share-open><ShareIcon />{label}</Button>
+    {open && <ShareDialog fingerprint={fingerprint} scope={scope} onClose={() => { setOpen(false); trigger.current?.focus({ preventScroll: true }); }} />}
   </>;
 }

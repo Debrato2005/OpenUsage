@@ -5,11 +5,11 @@ import { Button } from './components/ui/button';
 import { Input } from './components/ui/input';
 import { Checkbox } from './components/ui/checkbox';
 import { Field, FieldLabel } from './components/ui/field';
-import { Select, SelectTrigger, SelectValue, SelectPopup, SelectItem } from './components/ui/select';
+import { GeneralSettings } from './settings/general';
 import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DesktopUnavailable, invoke, type BackupReceipt, type Bootstrap, type Theme, type NotificationPreferences, type ProviderExecutableApproval, type ProfileRecord } from './contracts';
-import { LocalLogConsentDialog, LocalLogSettings, ScanLogsButton, orderedTools, useLocalLogs, useLogScan } from './local-logs';
+import { LocalLogConsentDialog, LocalLogSettings, ScanLogsButton, orderedTools, usedTools, useLocalLogs, useLogScan, useToolUsage } from './local-logs';
 import { ProfileManager } from './profiles';
 import { BackupInspection } from './backup-inspection';
 import { DataExport } from './data-export';
@@ -17,7 +17,8 @@ import { ApplicationExport } from './application-export';
 import { LocalDataDeletion } from './local-data-deletion';
 import { CheckpointRecovery } from './checkpoint-recovery';
 import { AlertHistory } from './alert-history';
-import { Subscriptions } from './subscriptions';
+import { AccountSettings } from './settings/accounts';
+import { PrivacySummary } from './settings/privacy';
 import { ResetNotifications } from './reset-notifications';
 import { ProviderSettings } from './provider';
 import { Overview } from './overview';
@@ -26,7 +27,7 @@ import type { AccountAction, AccountActionRequest } from './account-actions';
 import { Rank } from './rank/rank';
 import { useMonitoring } from './monitoring';
 import { providerFailure } from './provider-errors';
-import { SettingsBoard, SettingsPane, type SettingsPaneId, accounts as accountsTile, connection as connectionTile, data as dataTile, general as generalTile, notifications as notificationsTile, privacy as privacyTile, tools as toolsTile } from './settings/board';
+import { SettingsBoard, SettingsPane, type SettingsPaneId, useAccountsTile, connection as connectionTile, data as dataTile, general as generalTile, notifications as notificationsTile, privacy as privacyTile, tools as toolsTile } from './settings/board';
 import './styles.css';
 import './workspace-layout.css';
 import './dialog.css';
@@ -45,7 +46,7 @@ function App() {
   const [scaleError, setScaleError] = useState(false);
   useEffect(() => { let current = true; void invoke('get_display_scale').then(value => { if (current) setDisplayScale(value.percent); }).catch(() => {}); return () => { current = false; }; }, []);
   const [view, setView] = useState<WorkspaceView>('overview');
-  const [settingsPane, setSettingsPane] = useState<SettingsPaneId>('general');
+  const [settingsPane, setSettingsPane] = useState<SettingsPaneId | null>(null);
   const [alertPreferences, setAlertPreferences] = useState<NotificationPreferences | null>(null);
   const [selectedAccount, setSelectedAccount] = useState<string | null>(null);
   const manualRefreshes = useRef(new Set<string>());
@@ -165,6 +166,8 @@ function App() {
   const deletionPending = recovery && data?.storageIssue === 'local_deletion_incomplete';
   const [readyLogs, setReadyLogs] = useLocalLogs(ready, view);
   const logScan = useLogScan(setReadyLogs);
+  const toolUsage = useToolUsage(ready && view === 'settings' ? readyLogs : null);
+  const accountsTile = useAccountsTile(profiles, readingRevision, ready && view === 'settings' && !settingsPane);
   const setupWorkspace = () => invoke('setup_workspace', {});
   // Launch needs no input: OpenUsage creates its workspace at once (SC-032).
   // After local data deletion in the same session, the button waits for the user.
@@ -264,7 +267,6 @@ function App() {
     ? 'The protected key exists, but its database is missing. Keep your database and key files. Recover your original encrypted database before you try again.'
     : 'OpenUsage cannot open the existing database. Keep your database and key files. Recover the original database and its protected key before you try again.';
 
-  const appearance = <div className="theme-control"><label id="theme-label" htmlFor="theme">Appearance</label><Select modal={false} value={theme} disabled={busy} items={{ system: 'System', light: 'Light', dark: 'Dark' }} onValueChange={next => { if (next === 'system' || next === 'light' || next === 'dark') changeTheme(next); }}><SelectTrigger ref={themeControl} id="theme" aria-labelledby="theme-label"><SelectValue /></SelectTrigger><SelectPopup alignItemWithTrigger={false}><SelectItem value="system">System</SelectItem><SelectItem value="light">Light</SelectItem><SelectItem value="dark">Dark</SelectItem></SelectPopup></Select></div>;
   function navigate(next: WorkspaceView) {
     setView(next);
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -282,7 +284,8 @@ function App() {
     catch { setScaleError(true); }
     finally { setScaleBusy(false); }
   }
-  const scaleControl = <div className="display-scale-control"><label htmlFor="display-scale">Display scale</label><Select modal={false} value={displayScale} disabled={scaleBusy} items={Object.fromEntries([90, 100, 110, 125, 150, 175, 200].map(value => [value, `${value}%`]))} onValueChange={value => { if (value !== null) void changeScale(value); }}><SelectTrigger id="display-scale" aria-label="Display scale"><SelectValue /></SelectTrigger><SelectPopup alignItemWithTrigger={false}>{[90, 100, 110, 125, 150, 175, 200].map(value => <SelectItem key={value} value={value}>{value}%</SelectItem>)}</SelectPopup></Select></div>;
+  const scaleAlert = scaleError && <p id="display-scale-error" role="alert" className="operation-error">Display size could not be saved. Try again.</p>;
+  const generalOpen = ready && view === 'settings' && settingsPane === 'general';
   const monitoringQuiet = !monitoring.unavailable && (!monitoring.status || monitoring.status.state === 'running');
   const overviewNotices = <>
     {ready && view === 'overview' && connectionError && <div className="account-refresh-feedback" role="alert" data-overview-connection-error><p>{connectionError}</p><Button variant="outline" onClick={() => { setSettingsPane('connection'); navigate('settings'); }}>Connection details</Button><Button variant="ghost" onClick={() => setConnectionError(null)}>Dismiss</Button></div>}
@@ -290,18 +293,20 @@ function App() {
   </>;
   const titles = { overview: 'Overview', accounts: 'Accounts', rank: 'Rank', settings: 'Settings' };
   const settingsStates = {
-    general: generalTile(theme, displayScale), accounts: accountsTile(profiles), tools: toolsTile(readyLogs ? readyLogs.tools.filter(t => t.granted).map(t => t.tool) : null), notifications: notificationsTile(alertPreferences),
+    general: generalTile(theme, displayScale), accounts: accountsTile,
+    tools: toolsTile(usedTools(readyLogs, toolUsage), readyLogs?.tools.map(t => t.tool) ?? [], toolUsage === 'loading'),
+    notifications: notificationsTile(alertPreferences),
     data: dataTile(backupReceipt !== null), connection: connectionTile(providerApproval !== null), privacy: privacyTile(data?.keyProtection ?? 'unavailable'),
   };
   const privacyControls = <>
     <Button variant="ghost" className={`row-disclosure ${ready ? 'settings-privacy' : 'onboarding-privacy'}`} onClick={() => setPrivacy(!privacy)} aria-expanded={privacy} aria-controls="privacy-details">Privacy details</Button>
-    {privacy && <section className="privacy-details" id="privacy-details" aria-labelledby="privacy-heading"><h2 id="privacy-heading">Privacy and local storage</h2><p>OpenUsage has no hosted account or telemetry. Account connections require your approval. Provider credentials stay with Codex.</p><p>Encrypted storage protects application records. It does not encrypt provider credential files or operating-system swap.</p><p>Codex handles approved sign-in requests, connection checks, and readings. Monitoring runs only while OpenUsage is open and your workspace is unlocked.</p><p>OpenUsage reads token counts from the local logs of the tools you choose and never saves prompts, responses, or code. Its bundled ccusage reader runs with your user rights and is not sandboxed.</p></section>}
+    {privacy && <section className="privacy-details" id="privacy-details" aria-labelledby="privacy-heading"><h2 id="privacy-heading">Privacy and local storage</h2><p>OpenUsage has no hosted account or telemetry. Account connections require your approval. Provider credentials stay with Codex.</p><p>Encrypted storage protects application records. It does not encrypt provider credential files or operating-system swap.</p><p>Codex handles approved sign-in requests, connection checks, and readings. Monitoring runs only while OpenUsage is open and your workspace is unlocked.</p><p>OpenUsage reads token counts from the local logs of {ready ? 'enabled tools' : 'the tools you choose'} and never saves prompts, responses, or code. Its bundled ccusage reader runs with your user rights and is not sandboxed.</p></section>}
   </>;
   return <TimeDisplay ready={ready} revision={profileRevision}><DetailProvider><div className={`app-shell${ready ? '' : ' onboarding-shell'}`}>
     <a className="skip-link" href="#main">Skip to dashboard</a>
     <header className="workspace-header" hidden={!ready}>
       <a className="brand" href="#main" onClick={() => navigate('overview')} aria-label="OpenUsage dashboard"><span className="brand-wordmark"><img src={openusageLogo} alt="OpenUsage" /></span></a>
-      <nav className="workspace-nav" aria-label="Main">{(Object.keys(titles) as WorkspaceView[]).map(name => <a key={name} href={`#${name}`} data-workspace-nav={name} aria-current={view === name ? 'page' : undefined} onClick={event => { event.preventDefault(); navigate(name); }}><NavIcon view={name} /><span>{titles[name]}</span></a>)}</nav>
+      <nav className="workspace-nav" aria-label="Main">{(Object.keys(titles) as WorkspaceView[]).map(name => <a key={name} href={`#${name}`} data-workspace-nav={name} aria-current={view === name ? 'page' : undefined} onClick={event => { event.preventDefault(); if (name === 'settings') setSettingsPane(null); navigate(name); }}><NavIcon view={name} /><span>{titles[name]}</span></a>)}</nav>
       <div id="workspace-tools" className="workspace-tools" />
       {ready && <div className="workspace-appearance"><span className={monitoringQuiet ? 'sr-only' : 'status-pill'} data-global-monitoring={!monitoring.unavailable ? monitoring.status?.state : undefined}><span className="status-dot" aria-hidden="true" />{monitoring.unavailable ? 'Monitoring status unavailable' : monitoring.status ? `Monitoring ${monitoring.status.state}` : 'Loading monitoring status…'}</span></div>}
     </header>
@@ -309,7 +314,7 @@ function App() {
       {!ready && <header className="onboarding-header"><a className="brand" href="#main" aria-label="OpenUsage"><span className="brand-wordmark"><img src={openusageLogo} alt="OpenUsage" /></span></a></header>}
       <main id="main" tabIndex={-1}>
         {ready && <div className="page-heading"><h1>{titles[view]}</h1></div>}
-        {scaleError && <p role="alert" className="operation-error">Display size could not be saved. Try again.</p>}
+        {!generalOpen && scaleAlert}
         {!ready && <section className="startup-panel" data-storage={data?.storage ?? startup.kind} aria-labelledby="startup-heading" aria-busy={startup.kind === 'loading' || busy}>
           <div className="startup-content"><h1 id="startup-heading" role="status">{message}</h1>
             {(startup.kind === 'unavailable' || startup.kind === 'failed' || recovery) && <p>{startup.kind === 'unavailable' ? 'This browser view cannot access encrypted storage or connect an account. Open the desktop application to continue.'
@@ -333,20 +338,28 @@ function App() {
         {ready && <section data-workspace-view="rank" hidden={view !== 'rank'} inert={view !== 'rank'} aria-label="Rank">{view === 'rank' && <Rank busy={busy} />}</section>}
         <section data-workspace-view="settings" hidden={!ready || view !== 'settings'} inert={!ready || view !== 'settings'} aria-label="Workspace settings">
         {ready && <SettingsBoard open={settingsPane} onOpen={setSettingsPane} active={view === 'settings'} states={settingsStates}>
-            <SettingsPane id="general" open={settingsPane}>{appearance}{scaleControl}</SettingsPane>
-            <SettingsPane id="time" open={settingsPane}><TimeSettings /></SettingsPane>
-            <SettingsPane id="accounts" open={settingsPane}>
-                <section className="account-settings"><h2>Accounts</h2><Button data-account-manager-open variant="outline" onClick={() => { setSelectedAccount(null); navigate('accounts'); }}>Manage accounts</Button></section>
-                {view === 'settings' && <Subscriptions profiles={profiles} revision={String(profileRevision)} busy={busy} setBusy={setBusy} />}
+            <SettingsPane id="general" open={settingsPane}>
+              <GeneralSettings theme={theme} themeControl={themeControl} busy={busy} onThemeChange={changeTheme}
+                scale={displayScale} scaleBusy={scaleBusy} scaleAlert={generalOpen && scaleAlert} onScaleChange={changeScale} />
             </SettingsPane>
-            <SettingsPane id="tools" open={settingsPane}>{view === 'settings' && <LocalLogSettings view={readyLogs} scan={logScan} busy={busy} setBusy={setBusy} onSaved={setReadyLogs} />}</SettingsPane>
+            <SettingsPane id="time" open={settingsPane}><TimeSettings active={view === 'settings' && settingsPane === 'time'} /></SettingsPane>
+            <SettingsPane id="accounts" open={settingsPane}>
+              {view === 'settings' && <AccountSettings profiles={profiles} active={settingsPane === 'accounts'}
+                revision={readingRevision} profileRevision={profileRevision} busy={busy} setBusy={setBusy}
+                onAccount={requestAccountAction} onManage={() => { setSelectedAccount(null); navigate('accounts'); }} />}
+            </SettingsPane>
+            <SettingsPane id="tools" open={settingsPane}>{view === 'settings' && <LocalLogSettings view={readyLogs} usage={toolUsage} scan={logScan} busy={busy} setBusy={setBusy} onSaved={setReadyLogs} />}</SettingsPane>
             <SettingsPane id="notifications" open={settingsPane}>
                 {view === 'settings' && <ResetNotifications onLoaded={setAlertPreferences} profiles={profiles} revision={String(profileRevision)} busy={busy} setBusy={setBusy} />}
                 <AlertHistory revision={`${profileRevision}:${readingRevision}`} onViewUsage={profileId => requestAccountAction({ kind: 'usage', profileId })} onViewAccount={profileId => requestAccountAction({ kind: 'manage', profileId })} />
             </SettingsPane>
             <SettingsPane id="data" open={settingsPane}>
                 <section className="backup-panel" aria-labelledby="backup-heading">
-                  <div className="section-heading"><h2 id="backup-heading">Encrypted backups</h2><div className="backup-actions"><Button ref={backupToggle} variant="outline" className="secondary-button" disabled={busy} onClick={() => toggleBackup('create')} aria-expanded={backupOpen} aria-controls="backup-form">{backupOpen ? 'Hide backup form' : 'Create a backup'}</Button><Button variant="outline" className="secondary-button" disabled={busy} onClick={() => toggleBackup('inspect')} aria-expanded={backupAction === 'inspect'} aria-controls="backup-inspection">{backupAction === 'inspect' ? 'Hide backup inspection' : 'Inspect a backup'}</Button><Button variant="outline" className="secondary-button" disabled={busy} onClick={() => toggleBackup('recover')} aria-expanded={backupAction === 'recover'} aria-controls="checkpoint-recovery">{backupAction === 'recover' ? 'Hide saved copies' : 'Undo a restore'}</Button></div></div>
+                  <h2 className="archive-heading" id="backup-heading">Encrypted backups</h2>
+                  <div className="archive-row">
+                    <div><h3>Workspace records</h3><p>Protected by a separate password. Provider credentials are excluded.</p></div>
+                    <Button ref={backupToggle} variant="outline" className="secondary-button" disabled={busy} onClick={() => toggleBackup('create')} aria-expanded={backupOpen} aria-controls="backup-form">{backupOpen ? 'Hide backup form' : 'Create a backup'}</Button>
+                  </div>
                   {backupOpen && <form id="backup-form" className="unlock-form backup-form" onSubmit={event => { event.preventDefault(); void saveBackup(); }}>
                     <p id="backup-records-help">Application records can include account names, email addresses, and activity. Provider credentials and local evidence are excluded.</p>
                     <Field disabled={busy}><FieldLabel className="backup-selection"><Checkbox nativeButton render={<button type="button" />} id="backup-records" name="backup-records" required checked={backupRecords} disabled={busy} aria-describedby="backup-records-help" onCheckedChange={checked => setBackupRecords(checked === true)} />Application records</FieldLabel></Field>
@@ -357,15 +370,28 @@ function App() {
                     {backupError && <p id="backup-error" className="operation-error" role="alert">{backupError}</p>}
                   </form>}
                   {backupReceipt && <div className="backup-receipt" role="status"><p>Backup saved and authenticated.</p><p><strong>{backupReceipt.fileName}</strong><br />{backupReceipt.directory}</p></div>}
+                  <div className="archive-row">
+                    <div><h3>Restore from a backup</h3><p>Review what will change before replacing your records.</p></div>
+                    <Button variant="outline" className="secondary-button" disabled={busy} onClick={() => toggleBackup('inspect')} aria-expanded={backupAction === 'inspect'} aria-controls="backup-inspection">{backupAction === 'inspect' ? 'Hide backup inspection' : 'Inspect a backup'}</Button>
+                  </div>
                   {backupAction === 'inspect' && <section id="backup-inspection" className="backup-inspection" aria-labelledby="backup-inspection-heading"><h3 id="backup-inspection-heading">Inspect a backup</h3><BackupInspection busy={busy} setBusy={setBusy} onRestored={refreshRestoredWorkspace} /></section>}
+                  <div className="archive-row">
+                    <div><h3>Saved copies</h3><p>Preview a local copy of your records from before a restore.</p></div>
+                    <Button variant="outline" className="secondary-button" disabled={busy} onClick={() => toggleBackup('recover')} aria-expanded={backupAction === 'recover'} aria-controls="checkpoint-recovery">{backupAction === 'recover' ? 'Hide saved copies' : 'Undo a restore'}</Button>
+                  </div>
                   {backupAction === 'recover' && <CheckpointRecovery busy={busy} setBusy={setBusy} onRestored={refreshRestoredWorkspace} />}
                 </section>
+                <h2 className="export-heading">Unencrypted exports</h2>
                 <DataExport key={profileRevision} profiles={profiles} busy={busy} setBusy={setBusy} />
                 {view === 'settings' && <ApplicationExport busy={busy} setBusy={setBusy} />}
             </SettingsPane>
-            <SettingsPane id="connection" open={settingsPane}><ProviderSettings busy={busy} setBusy={setBusy} approval={providerApproval} onApproved={setProviderApproval} /></SettingsPane>
+            <SettingsPane id="connection" open={settingsPane}><ProviderSettings busy={busy} setBusy={setBusy} approval={providerApproval} onApproved={setProviderApproval} onOpenAccounts={() => navigate('accounts')} /></SettingsPane>
             <SettingsPane id="privacy" open={settingsPane}>
-                {view === 'settings' && <div className="settings-privacy-row">{privacyControls}</div>}
+                {view === 'settings' && <div className="settings-privacy-row">
+                  <PrivacySummary protection={data?.keyProtection ?? 'unavailable'}
+                    permitted={readyLogs?.tools.filter(t => t.granted).length ?? null} onTools={() => setSettingsPane('tools')} />
+                  {privacyControls}
+                </div>}
                 {view === 'settings' && <LocalDataDeletion key="ready" busy={busy} setBusy={setBusy} onChanged={applyLocalDataState} />}
             </SettingsPane>
         </SettingsBoard>}

@@ -8,6 +8,8 @@ The owner authorized the [coordinated build](implementation-slices.md#workbench-
 
 ## Interface review
 
+December 14, 2026. One [Share Story](design/interactive-dashboard.md) action on Overview opens the customizable Cool Grid portrait directly. Unfiltered Fingerprint periods keep their matching preview. WebKit checks cover keyboard and pointer access, explicit saving and focus return using synthetic IPC. Native file output still needs rechecking.
+
 December 13, 2026. [Left and Rank](design/interactive-dashboard.md) use a solid black canvas in dark mode, separate tool colours and keyboard-accessible comparisons. The workbench in the working tree adds Ghost, Planner, Replay and Review to Left. The linked website shows saved capacity, without the desktop comparison history. The [acceptance matrix](acceptance-traceability.md#coordinated-build-matrix) separates renderer checks from end-to-end acceptance. Repeat use and preference over the earlier design remain unmeasured.
 
 ## What works

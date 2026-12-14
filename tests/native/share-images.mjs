@@ -88,15 +88,17 @@ try {
   }
   await driver.navigate('overview');
   evidence.steps.push('Overview and Settings scanned enabled logs without an account.');
-  await activate('[data-story-open]');
-  for (let i = 0; i < 4; i++) await activate('.story-foot button:last-child');
-  await activate('.story-cta-row button:first-child');
+  await waitFor(() => driver.execute(`const labels = [...document.querySelectorAll('#workspace-tools button')].map(b => b.textContent.trim());
+    return labels.filter(label => label === 'Share Story').length === 1 && !labels.includes('Story') && !labels.includes('Share');`), 'single Share Story action');
+  await activate('#workspace-tools [data-share-open]');
+  await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-share-portrait] img"));'), 'Share Story opens the portrait directly');
+  await activate('[data-share-period] button:nth-child(3)');
   await waitFor(() => driver.execute(`const img=document.querySelector('[data-share-portrait] img');
     return img?.complete && img.naturalWidth===540 &&
       document.querySelector('[data-share-style] [aria-pressed=true]')?.textContent.includes('Grid') &&
-      document.querySelector('[data-share-period] [aria-pressed=true]')?.textContent.includes('30 days');`), 'Story opens a thirty-day Grid portrait');
+      document.querySelector('[data-share-period] [aria-pressed=true]')?.textContent.includes('30 days');`), 'Share Story lets you select a thirty-day Grid portrait');
   await key('\uE00C');
-  await waitFor(() => driver.execute('return !document.querySelector("[data-share-dialog]");'), 'Share closes with Escape');
+  await waitFor(() => driver.execute('return !document.querySelector("[data-share-dialog]") && document.activeElement.matches("[data-share-open]");'), 'Escape returns focus to Share Story');
   await activate('[data-share-open]');
   await waitFor(() => driver.execute(`const img=document.querySelector('[data-share-portrait] img');
     return img?.complete && img.naturalWidth===540 &&

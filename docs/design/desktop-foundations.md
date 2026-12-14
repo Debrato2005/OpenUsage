@@ -16,6 +16,18 @@ Updated December 13, 2026. These foundations cover the native workspace, account
 
 The sections below are dated records. Where they describe explanatory text or repeated labels, these rules win.
 
+## General settings
+
+Appearance and Display scale use the existing keyboard pickers. Each label sits above its control. The pair stacks in a narrow pane. Each rectangular picker has a fixed offset edge and a white end cap for the existing dropdown indicator. The entire picker remains one target. A square check on the right marks the saved value, independently of keyboard focus. The read-only type sample uses the app fonts and current palette. The sun and moon follow the effective theme, including changes from the operating system when System is selected. The webview scales the whole pane once. A failed scale save leaves the previous value selected and shows the alert by the picker while General is open.
+
+## Date and time
+
+The display-zone picker and Use system time sit together. The pane shows the same instant as a clock and a calendar date in the selected zone and, when different, the system zone. Matching zones collapse to one clock. Use system time copies the current system zone, not a future preference to follow the device. The clock updates on the minute only while the pane is active. It disappears on an unconfirmed load or save. Saved activity days do not change.
+
+## Connection settings
+
+Find Codex searches for a local companion. If several files match, choose by location or show paths explicitly. A single match opens the source review, never an approval. Approval still requires a verified source, a checked consent box and Continue. Open Accounts only navigates: approving a companion does not sign in or establish account identity. File paths and source details stay behind disclosures; entering a path manually uses the same inspection gate.
+
 ## Theme and tool colours
 
 December 13, 2026. The dark desktop and web canvas is solid black (`#000000`). Dark desktop panels use `#101010`, strong text uses `#f5f4f1` and the paper texture is off. Light desktop views keep parchment and ink. System follows the desktop preference. Use DM Sans for controls, Bricolage Grotesque for display numbers and tabular figures for changing values.

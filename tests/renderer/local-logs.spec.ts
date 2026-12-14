@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import type { Bootstrap, LocalLogsView } from '../../desktop/src/contracts';
+import { mockIpc } from './explore-fixture';
 import { navigate } from './navigation';
 
 // Synthetic renderer IPC only. Native tests must establish detection, consent storage and scans.
@@ -151,16 +152,43 @@ test('a failed automatic save shows the Local logs dialog, and Escape does not s
   ]);
 });
 
+test('Tools keeps the same bands on the Settings grid and rail', async ({ page }) => {
+  await page.addInitScript(mockIpc, { theme: 'dark' });
+  await page.goto('/');
+  await navigate(page, 'settings');
+  const tile = page.locator('[data-settings-tile="tools"]');
+  await expect(tile).toHaveText('Tools');
+  await expect(tile).toHaveAccessibleDescription('Used in 30 days: Claude Code, Codex');
+  const bands = () => tile.locator('rect').evaluateAll(cells => cells.map(c => c.getAttribute('data-tint')));
+  const expected = [...Array(50).fill('2'), ...Array(50).fill('1')];
+  expect(await bands()).toEqual(expected);
+  await tile.press('Enter');
+  const tools = page.locator('#settings-tools');
+  await expect(tools).toBeVisible();
+  expect(await bands()).toEqual(expected);
+  const volume = tools.getByRole('figure', { name: 'Tokens · Last 30 days' });
+  await expect(volume.locator('rect')).toHaveCount(100);
+  await expect(volume.locator('g[data-dim]')).toHaveCount(0);
+  const codex = tools.getByRole('checkbox', { name: 'Codex' });
+  await codex.focus();
+  await expect(volume.locator('g[data-dim]')).toHaveAttribute('data-tint', '2');
+  await codex.press('Space');
+  await expect(volume.locator('dt')).toHaveText(['Claude Code', 'Codex']);
+});
+
 test('Settings changes the choice and shows a failed scan', async ({ page }) => {
   await open(page, ready, { consentRequired: false, tools: detected({ claude: true }), scan: { state: 'failed', lastScanAtUtc: null } });
   await navigate(page, 'settings', 'tools');
   const settings = page.getByRole('region', { name: 'Local logs', exact: true });
   await expect(settings.getByRole('checkbox', { name: 'Claude Code', exact: true })).toBeChecked();
   await expect(settings.getByRole('checkbox', { name: 'Codex', exact: true })).not.toBeChecked();
-  await expect(settings.getByRole('alert')).toHaveText('The last local log scan failed. Saved totals stay unchanged.');
+  await expect(page.locator('[data-settings-tile="tools"]')).toHaveAccessibleName('Tools');
+  await expect(settings.getByRole('alert')).toHaveText('Some local logs could not be read. Previously saved totals are still available.');
   const save = settings.getByRole('button', { name: 'Save', exact: true });
   await expect(save).toBeDisabled();
-  await settings.getByRole('checkbox', { name: 'Codex', exact: true }).click();
+  await settings.getByRole('checkbox', { name: 'Codex', exact: true }).press('Space');
+  await expect(settings.getByRole('status')).toContainText('Unsaved changes');
+  await expect(settings.getByRole('button', { name: 'Scan local logs' })).toBeDisabled();
   await expect(save).toBeEnabled();
   await save.click();
   await expect(save).toBeDisabled();

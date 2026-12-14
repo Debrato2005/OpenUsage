@@ -62,6 +62,26 @@ async function choosePeriod(page: Page, range: keyof typeof periodNames) {
   await period(page).getByRole('button', { name: periodNames[range], exact: true }).click();
 }
 
+test('Share Story opens the annual Cool Grid portrait directly and edits stay local until Save', async ({ page }) => {
+  await open(page);
+  const launch = page.getByRole('button', { name: 'Share Story', exact: true });
+  await launch.click();
+  const editor = dialog(page);
+  await expect(editor.getByRole('img', { name: /^Wrapped portrait · Grid/ })).toBeVisible();
+  const args = { kind: 'wrapped', branding: true, layout: 'portrait', style: 'grid', palette: 'cool', showTokens: true, showStreak: true };
+  expect(await calls(page)).toEqual([{ command: 'load_share_image', args }]);
+  await expect(editor.getByRole('button', { name: 'Hide options' })).toHaveAttribute('aria-expanded', 'true');
+  await expect(period(page).getByRole('button', { name: periodNames.year, exact: true })).toHaveAttribute('aria-pressed', 'true');
+  expect((await new AxeBuilder({ page }).include('[data-share-dialog]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
+  await choosePeriod(page, '30d');
+  await editor.getByRole('checkbox', { name: 'Show tokens', exact: true }).click();
+  await expect(editor.getByRole('img')).toBeVisible();
+  expect((await calls(page)).at(-1)).toEqual({ command: 'load_share_image', args: { ...args, range: '30d', showTokens: false } });
+  await editor.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(launch).toBeFocused();
+  expect((await calls(page)).every(c => c.command === 'load_share_image')).toBe(true);
+});
+
 test('Share previews each image, removes the branding on request, and saves SVG and PNG only on an explicit action', async ({ page }) => {
   await open(page);
   await openReceipt(page);

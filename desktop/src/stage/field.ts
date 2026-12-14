@@ -3,8 +3,8 @@ import { prefersReducedMotion } from '../viz';
 // One pool of squares draws every view. A change gives each square a new target, and a spring takes it there.
 export const POOL = 640;
 /** A wide target is a bar from x - s / 2. Every other target is a square around x and y. A round target is a circle, or a bar with round ends. */
-export type Target = { x: number; y: number; s: number; w?: number; ink: string; a?: number; rot?: number; hollow?: boolean; dashed?: boolean; round?: boolean; hit?: number; group?: string; key?: string | null; tool?: string | null };
-export type Line = { kind: 'line' | 'ring' | 'bracket'; a: [number, number]; b: [number, number]; strong?: boolean };
+export type Target = { x: number; y: number; s: number; w?: number; ink: string; a?: number; rot?: number; hollow?: boolean; outline?: string; round?: boolean; hit?: number; group?: string; key?: string | null; tool?: string | null };
+export type Line = { kind: 'line' | 'ring'; a: [number, number]; b: [number, number]; strong?: boolean };
 export type Picture = { targets: Target[]; lines: Line[] };
 type Rgb = [number, number, number];
 type Square = { x: number; y: number; vx: number; vy: number; s: number; w: number; a: number; rot: number; r: number; c: Rgb; lit: number; on: boolean; hold: number; t: Target | null };
@@ -64,18 +64,6 @@ export class Field {
     const css = (c: Rgb) => `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
     g.lineWidth = 1; g.globalAlpha = this.wave;
     for (const l of picture.lines) {
-      if (l.kind === 'bracket') {
-        const [cx, cy] = l.a, [r, arm] = l.b;
-        g.save();
-        g.lineWidth = 1.75;
-        g.strokeStyle = css(this.ink(l.strong ? 'usual' : 'edge'));
-        g.beginPath();
-        g.moveTo(cx - r + arm, cy - r); g.lineTo(cx - r, cy - r); g.lineTo(cx - r, cy + r); g.lineTo(cx - r + arm, cy + r);
-        g.moveTo(cx + r - arm, cy - r); g.lineTo(cx + r, cy - r); g.lineTo(cx + r, cy + r); g.lineTo(cx + r - arm, cy + r);
-        g.stroke();
-        g.restore();
-        continue;
-      }
       g.strokeStyle = css(this.ink(l.strong ? 'edge' : 'line')); g.beginPath();
       if (l.kind === 'ring') g.arc(l.a[0], l.a[1], l.b[0], 0, Math.PI * 2);
       else { const x = l.a[0] + (l.b[0] - l.a[0]) * this.wave; g.moveTo(Math.round(l.a[0]) + .5, Math.round(l.a[1]) + .5); g.lineTo(Math.round(x) + .5, Math.round(l.b[1]) + .5); }
@@ -101,15 +89,17 @@ export class Field {
       const s = p.s;
       if (p.rot > .01 || p.rot < -.01) { g.save(); g.translate(p.x, p.y); g.rotate(p.rot); g.fillStyle = css(p.c); g.fillRect(-s / 2, -s / 2, s, s); g.restore(); }
       else if (t?.hollow) {
-        g.save();
-        if (t.dashed) g.setLineDash([Math.max(2, s * .18), Math.max(2, s * .16)]);
         g.strokeStyle = css(p.c);
         g.strokeRect(p.x - s / 2 + .5, p.y - s / 2 + .5, s - 1, s - 1);
-        g.restore();
       }
       // A square turns into a circle while it moves, so the change of shape reads as one movement.
       else if (p.r > .01) { g.fillStyle = css(p.c); g.beginPath(); g.roundRect(p.x - s / 2, p.y - s / 2, Math.max(s, p.w), s, p.r * s / 2); g.fill(); }
       else { g.fillStyle = css(p.c); g.fillRect(p.x - s / 2, p.y - s / 2, Math.max(s, p.w), s); }
+      // Ghost comparison outlines a filled cell without replacing its actual quota colour.
+      if (t?.outline) {
+        g.strokeStyle = css(this.ink(t.outline));
+        g.strokeRect(p.x - s / 2 - .5, p.y - s / 2 - .5, s + 1, s + 1);
+      }
       if (this.mouse && t?.hit !== undefined) { const d = Math.hypot(Math.max(0, p.x - this.mouse[0], this.mouse[0] - (p.x + Math.max(0, p.w - s))), p.y - this.mouse[1]); if (d < Math.max(9, s * .75) && d < distance) { distance = d; near = t.hit; } }
     }
     g.globalAlpha = 1;

@@ -70,7 +70,7 @@ for (const [theme, width] of [['dark', 1366], ['light', 320]] as const) {
     await expect(ghost).toBeVisible();
     await expect(page.getByRole('button', { name: 'Ghost Mode: On' })).toBeVisible();
     await page.getByRole('button', { name: 'How Ghost Mode works' }).click();
-    await expect(page.getByText('Marks the square where your remaining quota usually sits right now.')).toBeVisible();
+    await expect(page.getByText('A filled square with a blue edge is above usual. An empty one with a blue edge is below usual.')).toBeVisible();
     await page.keyboard.press('Escape');
     await inspect(page, 'left', width);
     await ghost.press('Enter');
@@ -103,3 +103,29 @@ for (const [theme, width] of [['dark', 1366], ['light', 320]] as const) {
     await expect(page.locator('[data-check=unknown]')).toHaveCount(1);
   });
 }
+
+test('Left follows the tightest window until the user pins a different one', async ({ page }) => {
+  await open(page, 'dark', 1538);
+  await openScene(page, 'left', 'Squares');
+  const lead = page.locator('[data-leading-window]');
+  const grids = page.locator('[data-stage-label^="n:window:"]');
+  await expect(grids).toHaveCount(4);
+  await expect(lead).toContainText('Lowest remaining');
+  await expect(lead).toContainText('Personal');
+  await expect(lead).toContainText('8% left');
+  await expect(lead).toContainText('59% usual');
+  await lead.getByRole('button', { name: /59% usual/ }).press('Enter');
+  await expect(page.getByText('−51 percentage points')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await grids.first().press('Enter');
+  await expect(lead).toContainText('Work');
+  await expect(lead).toContainText('62% left');
+  await lead.getByRole('button', { name: 'Ghost Mode: On' }).click();
+  await expect(page.locator('[data-stage-label^="ghost:"]')).toHaveCount(0);
+  await expect(lead).not.toContainText('59% usual');
+  await lead.getByRole('button', { name: 'Unpin' }).click();
+  await expect(lead).toContainText('8% left');
+  await lead.getByRole('button', { name: 'Ghost Mode: Off' }).click();
+  await expect(page.locator('[data-stage-label^="ghost:"]')).toHaveCount(2);
+  await expect(page.locator('[data-stage="left"]')).toHaveAttribute('data-stage-squares', '400');
+});

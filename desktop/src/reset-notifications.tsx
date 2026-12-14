@@ -8,8 +8,46 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from './c
 import { invoke, type ProfileRecord, type NotificationPreferences } from './contracts';
 import './reset-notifications.css';
 
-type Props = { profiles: ProfileRecord[]; revision: string; busy: boolean; setBusy: (busy: boolean) => void; onLoaded?: (preferences: NotificationPreferences) => void };
-type Loaded = { key: string; preferences: NotificationPreferences | null; error: boolean };
+type Props = { profiles: ProfileRecord[]; revision: string; busy: boolean; setBusy: (busy: boolean) => void; onLoaded?: (preferences: NotificationPreferences | null) => void };
+type Loaded = { key: string; preferences: NotificationPreferences | null; original: NotificationPreferences | null; error: boolean };
+
+const rules = [
+  { kind: 'reset', id: 'reset', label: 'Notify me when a quota reset is confirmed', short: 'Reset' },
+  { kind: 'usage', id: 'usage', label: 'Notify me at 80%, 90% and 100% quota used', short: 'Usage' },
+  { kind: 'authentication', id: 'authentication', label: 'Sign-in is required', short: 'Sign-in' },
+  { kind: 'collectionFailure', id: 'collection-failure', label: 'Three readings fail in a row', short: 'Reading failure' },
+] as const;
+
+function minutes(time: string) {
+  return time ? Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) : NaN;
+}
+
+function quietRange({ quietEnabled, quietStart, quietEnd }: NotificationPreferences['reset']) {
+  if (!quietEnabled) return 'Off';
+  return quietStart && quietEnd && quietStart !== quietEnd ? `${quietStart}–${quietEnd}` : 'Check times';
+}
+
+// One turn is a local calendar day. The highlighted sector can cross midnight.
+function QuietHours({ value, onEdit }: { value: NotificationPreferences['reset']; onEdit: () => void }) {
+  const { quietStart, quietEnd, quietEnabled, timeZone } = value;
+  const start = minutes(quietStart);
+  const span = (minutes(quietEnd) - start + 1440) % 1440;
+  const label = quietRange(value);
+  return <button type="button" className="quiet-preview" onClick={onEdit}
+    aria-label="Edit quiet hours" aria-description={quietEnabled ? `${label}, ${timeZone}` : label}>
+    <svg aria-hidden="true" viewBox="0 0 252 252">
+      <circle className="quiet-track" cx="126" cy="126" r="94" />
+      {quietEnabled && span > 0 && <circle className="quiet-arc" cx="126" cy="126" r="94" pathLength="1440"
+        strokeDasharray={`${span} ${1440 - span}`} transform={`rotate(${start / 4 - 90} 126 126)`} />}
+      {Array.from({ length: 24 }, (_, hour) => <rect key={hour} x="125" y="24" width="2" height="16" transform={`rotate(${15 * hour} 126 126)`} />)}
+      <text x="126" y="14">00</text><text x="241" y="130">06</text>
+      <text x="126" y="247">12</text><text x="11" y="130">18</text>
+      <text x="126" y="116">Quiet hours</text>
+      <text className="quiet-range" x="126" y="145">{label}</text>
+    </svg>
+    {quietEnabled && <span>{timeZone}</span>}
+  </button>;
+}
 
 function saveFailure(error: unknown) {
   if (error === 'notification_permission_denied') return 'Allow OpenUsage notifications in your system settings, then try again.';
@@ -23,6 +61,8 @@ export function ResetNotifications({ profiles, revision, busy, setBusy, onLoaded
   const activeProfiles = profiles.filter(profile => !profile.archived);
   const profileKey = activeProfiles.map(profile => profile.id).join(',');
   const [open, setOpen] = useState(true);
+  const [quietOpen, setQuietOpen] = useState(false);
+  const quietTrigger = useRef<HTMLButtonElement>(null);
   const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [saving, setSaving] = useState(false);
@@ -35,15 +75,26 @@ export function ResetNotifications({ profiles, revision, busy, setBusy, onLoaded
   const current = loaded?.key === key ? loaded : null;
   const preferences = current?.preferences;
   const loading = open && current === null;
+  const changed = preferences && JSON.stringify(preferences) !== JSON.stringify(current?.original);
+  const enabled = rules.filter(rule => preferences?.[rule.kind].enabled).length;
+  const summary = preferences ? `${enabled} of ${rules.length} on by default${changed ? ' · Not saved' : ''}` : undefined;
+  const custom = activeProfiles.filter(profile => rules.some(({ kind }) =>
+    preferences?.[kind].profileOverrides.some(item => item.profileId === profile.id))).length;
+
+  const overrideSummary = custom ? `${custom} of ${activeProfiles.length} customized` : 'All use defaults';
 
   useEffect(() => {
     const epoch = ++generation.current;
     setSaved(false); setError(null); setSaving(false); pending.current = false;
-    if (open) {
+    // Reopening this disclosure keeps an unsaved draft, never a stale revision.
+    if (open && !current?.preferences) {
       void invoke('load_notification_preferences').then(preferences => {
-        if (generation.current === epoch) { setLoaded({ key, preferences, error: false }); onLoaded?.(preferences); }
+        if (generation.current === epoch) { setLoaded({ key, preferences, original: preferences, error: false }); onLoaded?.(preferences); }
       }).catch(() => {
-        if (generation.current === epoch) setLoaded({ key, preferences: null, error: true });
+        if (generation.current === epoch) {
+          setLoaded({ key, preferences: null, original: null, error: true });
+          onLoaded?.(null);
+        }
       });
     }
     return () => {
@@ -53,8 +104,8 @@ export function ResetNotifications({ profiles, revision, busy, setBusy, onLoaded
   }, [open, key, setBusy]);
 
   function edit(update: Partial<NotificationPreferences>) {
-    if (!preferences || busy || pending.current) return;
-    setLoaded({ key, preferences: { ...preferences, ...update }, error: false });
+    if (!current || !preferences || busy || pending.current) return;
+    setLoaded({ ...current, preferences: { ...preferences, ...update } });
     setSaved(false); setError(null);
   }
   async function save() {
@@ -65,7 +116,7 @@ export function ResetNotifications({ profiles, revision, busy, setBusy, onLoaded
     try {
       const result = await invoke('save_notification_preferences', { preferences });
       if (generation.current !== epoch) return;
-      setLoaded({ key, preferences: result, error: false }); setSaved(true); onLoaded?.(result);
+      setLoaded({ key, preferences: result, original: result, error: false }); setSaved(true); onLoaded?.(result);
     } catch (error: unknown) {
       if (generation.current === epoch) setError(saveFailure(error));
     } finally {
@@ -76,50 +127,69 @@ export function ResetNotifications({ profiles, revision, busy, setBusy, onLoaded
     }
   }
 
-  return <Collapsible className="reset-notifications" data-reset-notifications open={open} onOpenChange={next => { setLoaded(null); setOpen(next); }}>
-    <CollapsibleTrigger render={<Button variant="outline" className="row-disclosure" />} disabled={saving}>Notifications</CollapsibleTrigger>
+  return <Collapsible className="reset-notifications" data-reset-notifications open={open} onOpenChange={next => {
+    if (!next && !changed) setLoaded(null);
+    setQuietOpen(false); setOpen(next);
+  }}>
+    <CollapsibleTrigger render={<Button variant="outline" className="row-disclosure" />} disabled={saving}
+      aria-label="Notifications" aria-description={summary}>
+      Notifications<span className="alert-summary" aria-hidden="true">{summary}</span>
+    </CollapsibleTrigger>
     <CollapsiblePanel>
       {loading && <p className="reset-notifications-note" role="status">Loading notification preferences…</p>}
       {current?.error && <div className="reset-notifications-error" role="alert"><p>Notification preferences could not be loaded.</p><Button variant="outline" onClick={() => setAttempt(value => value + 1)}>Retry notification preferences</Button></div>}
-      {preferences && <form className="reset-notifications-form" onSubmit={event => { event.preventDefault(); void save(); }} aria-busy={saving}>
-        <Field disabled={busy}><FieldLabel className="reset-notifications-check"><Checkbox nativeButton render={<button type="button" />} id="reset-notifications-enabled" checked={preferences.reset.enabled} disabled={busy} onCheckedChange={checked => edit({ reset: { ...preferences.reset, enabled: checked === true } })} />Notify me when a quota reset is confirmed</FieldLabel></Field>
-        <Field disabled={busy}><FieldLabel className="reset-notifications-check"><Checkbox nativeButton render={<button type="button" />} id="usage-notifications-enabled" checked={preferences.usage.enabled} disabled={busy} onCheckedChange={checked => edit({ usage: { ...preferences.usage, enabled: checked === true } })} />Notify me at 80%, 90% and 100% quota used</FieldLabel></Field>
-        <Field disabled={busy}><FieldLabel className="reset-notifications-check"><Checkbox nativeButton render={<button type="button" />} id="authentication-notifications-enabled" checked={preferences.authentication.enabled} disabled={busy} onCheckedChange={checked => edit({ authentication: { ...preferences.authentication, enabled: checked === true } })} />Sign-in is required</FieldLabel></Field>
-        <Field disabled={busy}><FieldLabel className="reset-notifications-check"><Checkbox nativeButton render={<button type="button" />} id="collection-failure-notifications-enabled" checked={preferences.collectionFailure.enabled} disabled={busy} onCheckedChange={checked => edit({ collectionFailure: { ...preferences.collectionFailure, enabled: checked === true } })} />Three readings fail in a row</FieldLabel></Field>
-        <Collapsible className="reset-notifications-details">
-          <CollapsibleTrigger render={<Button variant="ghost" />}>Quiet hours</CollapsibleTrigger>
-          <CollapsiblePanel>
-            <Field disabled={busy}><FieldLabel className="reset-notifications-check"><Checkbox nativeButton render={<button type="button" />} id="reset-notifications-quiet" checked={preferences.reset.quietEnabled} disabled={busy} onCheckedChange={checked => edit({ reset: { ...preferences.reset, quietEnabled: checked === true } })} />Use quiet hours</FieldLabel></Field>
-            <div className="reset-notifications-times">
-              <Field disabled={busy || !preferences.reset.quietEnabled}><FieldLabel htmlFor="reset-notifications-start">Start time</FieldLabel><Input nativeInput id="reset-notifications-start" type="time" required step={60} value={preferences.reset.quietStart} disabled={busy || !preferences.reset.quietEnabled} onChange={event => edit({ reset: { ...preferences.reset, quietStart: event.target.value } })} /></Field>
-              <Field disabled={busy || !preferences.reset.quietEnabled}><FieldLabel htmlFor="reset-notifications-end">End time</FieldLabel><Input nativeInput id="reset-notifications-end" type="time" required step={60} value={preferences.reset.quietEnd} disabled={busy || !preferences.reset.quietEnabled} onChange={event => edit({ reset: { ...preferences.reset, quietEnd: event.target.value } })} /></Field>
-            </div>
-            <Field disabled={busy || !preferences.reset.quietEnabled}><FieldLabel htmlFor="reset-notifications-zone">Time zone</FieldLabel><Input nativeInput id="reset-notifications-zone" required maxLength={128} value={preferences.reset.timeZone} disabled={busy || !preferences.reset.quietEnabled} autoCapitalize="none" spellCheck={false} onChange={event => edit({ reset: { ...preferences.reset, timeZone: event.target.value } })} /></Field>
-          </CollapsiblePanel>
-        </Collapsible>
-        {activeProfiles.length > 0 && <Collapsible className="reset-notifications-details">
-          <CollapsibleTrigger render={<Button variant="ghost" />}>Account overrides</CollapsibleTrigger>
-          <CollapsiblePanel>
-            <ul className="reset-notifications-overrides">{activeProfiles.map(profile => <li key={profile.id}>
-              <strong><bdi>{profile.label}</bdi></strong>
-              <div className="reset-notifications-account-options">{(['reset', 'usage', 'authentication', 'collectionFailure'] as const).map(kind => {
-                const selected = preferences[kind];
-                const override = selected.profileOverrides.find(item => item.profileId === profile.id);
-                const value = override ? override.enabled ? 'on' : 'off' : 'default';
-                const label = { reset: 'Reset alerts', usage: 'Usage alerts', authentication: 'Sign-in alerts', collectionFailure: 'Reading failure alerts' }[kind];
-                return <Field key={kind} disabled={busy}><FieldLabel htmlFor={`${kind}-notifications-${profile.id}`}>{label}<span className="sr-only"> for {profile.label}</span></FieldLabel><Select modal={false} value={value} disabled={busy} items={{ default: 'Default', on: 'On', off: 'Off' }} onValueChange={next => {
-                  if (!['default', 'on', 'off'].includes(String(next))) return;
-                  const profileOverrides = selected.profileOverrides.filter(item => item.profileId !== profile.id);
-                  if (next !== 'default') profileOverrides.push({ profileId: profile.id, enabled: next === 'on' });
-                  edit({ [kind]: { ...selected, profileOverrides } });
-                }}><SelectTrigger id={`${kind}-notifications-${profile.id}`}><SelectValue /></SelectTrigger><SelectPopup alignItemWithTrigger={false}><SelectItem value="default">Default</SelectItem><SelectItem value="on">On</SelectItem><SelectItem value="off">Off</SelectItem></SelectPopup></Select></Field>;
-              })}</div>
-            </li>)}</ul>
-          </CollapsiblePanel>
-        </Collapsible>}
-        <div className="reset-notifications-actions"><Button type="submit" disabled={busy}>{saving ? 'Saving preferences…' : 'Save preferences'}</Button>{saved && <p role="status">Notification preferences saved.</p>}</div>
-        {error && <p className="operation-error" role="alert">{error}</p>}
-      </form>}
+      {preferences && <div className="alert-editor">
+        <form className="reset-notifications-form" onSubmit={event => { event.preventDefault(); void save(); }} aria-busy={saving}>
+          {rules.map(({ kind, id, label }) => <Field key={kind} disabled={busy}>
+            <FieldLabel className="reset-notifications-check">
+              <Checkbox nativeButton render={<button type="button" />} id={`${id}-notifications-enabled`} checked={preferences[kind].enabled}
+                disabled={busy} onCheckedChange={checked => edit({ [kind]: { ...preferences[kind], enabled: checked === true } })} />
+              {label}
+            </FieldLabel>
+          </Field>)}
+          <Collapsible className="reset-notifications-details" open={quietOpen} onOpenChange={setQuietOpen}>
+            <CollapsibleTrigger ref={quietTrigger} render={<Button variant="ghost" />} aria-label="Quiet hours" aria-description={quietRange(preferences.reset)}>
+              Quiet hours<span className="alert-summary">{quietRange(preferences.reset)}</span>
+            </CollapsibleTrigger>
+            <CollapsiblePanel>
+              <Field disabled={busy}><FieldLabel className="reset-notifications-check"><Checkbox nativeButton render={<button type="button" />} id="reset-notifications-quiet" checked={preferences.reset.quietEnabled} disabled={busy} onCheckedChange={checked => edit({ reset: { ...preferences.reset, quietEnabled: checked === true } })} />Use quiet hours</FieldLabel></Field>
+              <div className="reset-notifications-times">
+                <Field disabled={busy || !preferences.reset.quietEnabled}><FieldLabel htmlFor="reset-notifications-start">Start time</FieldLabel><Input nativeInput id="reset-notifications-start" type="time" required step={60} value={preferences.reset.quietStart} disabled={busy || !preferences.reset.quietEnabled} onChange={event => edit({ reset: { ...preferences.reset, quietStart: event.target.value } })} /></Field>
+                <Field disabled={busy || !preferences.reset.quietEnabled}><FieldLabel htmlFor="reset-notifications-end">End time</FieldLabel><Input nativeInput id="reset-notifications-end" type="time" required step={60} value={preferences.reset.quietEnd} disabled={busy || !preferences.reset.quietEnabled} onChange={event => edit({ reset: { ...preferences.reset, quietEnd: event.target.value } })} /></Field>
+              </div>
+              <Field disabled={busy || !preferences.reset.quietEnabled}><FieldLabel htmlFor="reset-notifications-zone">Time zone</FieldLabel><Input nativeInput id="reset-notifications-zone" required maxLength={128} value={preferences.reset.timeZone} disabled={busy || !preferences.reset.quietEnabled} autoCapitalize="none" spellCheck={false} onChange={event => edit({ reset: { ...preferences.reset, timeZone: event.target.value } })} /></Field>
+            </CollapsiblePanel>
+          </Collapsible>
+          {activeProfiles.length > 0 && <Collapsible className="reset-notifications-details">
+            <CollapsibleTrigger render={<Button variant="ghost" />} aria-label="Account overrides" aria-description={overrideSummary}>
+              Account overrides<span className="alert-summary">{overrideSummary}</span>
+            </CollapsibleTrigger>
+            <CollapsiblePanel>
+              <ul className="reset-notifications-overrides">{activeProfiles.map(profile => <li key={profile.id}>
+                <strong><bdi>{profile.label}</bdi></strong>
+                <div className="reset-notifications-account-options">{rules.map(({ kind, short: label }) => {
+                  const selected = preferences[kind];
+                  const override = selected.profileOverrides.find(item => item.profileId === profile.id);
+                  const value = override ? override.enabled ? 'on' : 'off' : 'default';
+                  return <Field key={kind} disabled={busy}><FieldLabel htmlFor={`${kind}-notifications-${profile.id}`}>{label}<span className="sr-only"> alerts for {profile.label}</span></FieldLabel><Select modal={false} value={value} disabled={busy} items={{ default: 'Default', on: 'On', off: 'Off' }} onValueChange={next => {
+                    if (!['default', 'on', 'off'].includes(String(next))) return;
+                    const profileOverrides = selected.profileOverrides.filter(item => item.profileId !== profile.id);
+                    if (next !== 'default') profileOverrides.push({ profileId: profile.id, enabled: next === 'on' });
+                    edit({ [kind]: { ...selected, profileOverrides } });
+                  }}><SelectTrigger id={`${kind}-notifications-${profile.id}`}><SelectValue /></SelectTrigger><SelectPopup data-alert-picker="" alignItemWithTrigger={false}><SelectItem value="default">Default</SelectItem><SelectItem value="on">On</SelectItem><SelectItem value="off">Off</SelectItem></SelectPopup></Select></Field>;
+                })}</div>
+              </li>)}</ul>
+            </CollapsiblePanel>
+          </Collapsible>}
+          <div className="reset-notifications-actions">
+            {error ? <p className="operation-error" role="alert">{error}</p>
+              : saved ? <p role="status">Notification preferences saved.</p>
+              : <p>Desktop alerts require system permission.</p>}
+            <Button type="submit" disabled={busy}>{saving ? 'Saving preferences…' : 'Save preferences'}</Button>
+          </div>
+        </form>
+        <QuietHours value={preferences.reset} onEdit={() => { setQuietOpen(true); quietTrigger.current?.focus(); }} />
+      </div>}
     </CollapsiblePanel>
   </Collapsible>;
 }

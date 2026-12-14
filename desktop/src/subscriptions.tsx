@@ -25,7 +25,7 @@ function Choice({ label, value, items, disabled, onChange, name }: {
     <FieldLabel nativeLabel={false} render={<div id={`${id}-label`} />}>{label}</FieldLabel>
     <Select modal={false} value={value} items={items} disabled={disabled} onValueChange={next => { if (next !== null) onChange(next); }}>
       <SelectTrigger id={id} aria-labelledby={`${id}-label`} data-subscription-select={name}><SelectValue /></SelectTrigger>
-      <SelectPopup alignItemWithTrigger={false}>{Object.entries(items).map(([key, text]) => <SelectItem key={key} value={key}>{text}</SelectItem>)}</SelectPopup>
+      <SelectPopup data-subscription-picker="" alignItemWithTrigger={false}>{Object.entries(items).map(([key, text]) => <SelectItem key={key} value={key}>{text}</SelectItem>)}</SelectPopup>
     </Select>
   </Field>;
 }
@@ -36,7 +36,9 @@ export function Subscriptions({ profiles, revision, busy, setBusy }: Props) {
   const profile = profiles.find(item => item.id === selected) ?? profiles.find(item => !item.archived) ?? profiles[0];
   return <section className="backup-panel subscriptions-panel" aria-label="Subscriptions" data-subscriptions>
     <Collapsible open={open} onOpenChange={setOpen}>
-      <h2><CollapsibleTrigger render={<Button variant="outline" className="row-disclosure" />} type="button" data-subscriptions-toggle>Subscriptions</CollapsibleTrigger></h2>
+      <h2><CollapsibleTrigger render={<Button variant="outline" className="row-disclosure" />} type="button" data-subscriptions-toggle>
+        Local subscriptions<span className="subscription-visibility">{open ? 'Hide records' : 'Show records'}</span>
+      </CollapsibleTrigger></h2>
       <CollapsiblePanel>
         {open && <>
           <p>Local records you confirm. They do not prove payment or change a provider subscription.</p>
@@ -83,7 +85,13 @@ function AccountSubscriptions({ profile, busy, setBusy }: Pick<Props, 'busy' | '
     // Each account and workspace revision owns a separate mounted instance.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => { if (draft) plan.current?.focus(); }, [draft !== null]);
+  useEffect(() => {
+    if (!draft) return;
+    const input = plan.current;
+    input?.closest('[data-subscriptions]')?.scrollIntoView({ block: 'start' });
+    input?.form?.scrollIntoView({ block: 'nearest' });
+    input?.focus();
+  }, [draft !== null]);
   useEffect(() => {
     const node = dialog.current;
     if (!node) return;
@@ -175,7 +183,7 @@ function AccountSubscriptions({ profile, busy, setBusy }: Pick<Props, 'busy' | '
     <div className="subscription-records">{view?.records.map(record => <article key={record.id} data-subscription-record={record.id} aria-label={record.plan}>
       <p><strong>{record.plan}</strong>{record.archived ? ' · Archived' : ''}<br />
         {record.price === null ? 'Price not entered' : `${record.currency} ${record.price}`}
-        {record.intervalUnit ? ` · ${record.intervalUnit === 'once' ? 'Once' : `Every ${record.intervalCount} ${record.intervalUnit}${record.intervalCount === 1 ? '' : 's'}`}` : ''}
+        {record.intervalUnit ? ` · ${record.intervalUnit === 'once' ? 'Once' : record.intervalCount === 1 ? `Every ${record.intervalUnit}` : `Every ${record.intervalCount} ${record.intervalUnit}s`}` : ''}
         {record.renewalDate && <><br />Renews <time dateTime={record.renewalDate}>{record.renewalDate}</time></>}
       </p>
       <div className="profile-actions">

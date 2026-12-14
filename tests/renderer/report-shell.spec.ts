@@ -32,6 +32,7 @@ async function open(page: Page, theme: 'light' | 'dark' = 'light') {
         if ('until' in args) throw 'local_usage_unavailable';
         return month as T;
       }
+      if (command === 'load_share_image') throw 'share_image_unavailable';
       throw new Error(`Unexpected synthetic command ${command}`);
     } } };
   }, { id, month: localUsage(30), theme });
@@ -118,22 +119,17 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
-test('Personal Replay interactive story steps across slides and hands off to Share without Axe violations', async ({ page }) => {
+test('Overview has one Share Story action and restores focus when a preview fails', async ({ page }) => {
   await open(page, 'dark');
-  await page.locator('[data-story-open]').click();
-  const dialog = page.locator('.story-dialog[open]');
-  await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText('Estimated API value');
-  expect((await new AxeBuilder({ page }).include('.story-dialog').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
-  await dialog.getByRole('button', { name: 'Next', exact: true }).click();
-  await expect(dialog).toContainText('Your coding stack');
-  await dialog.getByRole('button', { name: 'Next', exact: true }).click();
-  await expect(dialog).toContainText('Rhythm & peak output');
-  await dialog.getByRole('button', { name: 'Next', exact: true }).click();
-  await expect(dialog.locator('.story-fingerprint')).toBeVisible();
-  await dialog.getByRole('button', { name: 'Next', exact: true }).click();
-  await expect(dialog).toContainText('Ready to share your card');
-  await dialog.getByRole('button', { name: 'Preview Wrapped card', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  await expect(page.locator('dialog[open]')).toBeVisible();
+  const tools = page.locator('#workspace-tools');
+  const launch = tools.getByRole('button', { name: 'Share Story', exact: true });
+  await expect(launch).toHaveCount(1);
+  await expect(tools.getByRole('button', { name: /^(Story|Share)$/ })).toHaveCount(0);
+  await launch.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Share', exact: true });
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Save PNG' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await expect(launch).toBeFocused();
 });
