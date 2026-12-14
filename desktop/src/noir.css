@@ -103,7 +103,7 @@ body::after { content: var(--noir-texture, ''); position: fixed; inset: -50%; z-
   border-radius: 0;
   box-shadow: none;
 }
-:is(.deck.accounts, .settings-pane) :is([data-slot='input-control'], [data-slot='textarea-control'], [data-slot='select-trigger'], [data-slot='select-popup'] > div:not([data-slot]), [data-slot='checkbox'], [data-slot='checkbox-indicator'], .coss-checkbox, .coss-checkbox-indicator, .local-log-tool, .backup-receipt, .provider-panel, .login-panel) {
+:is(.deck.accounts, .settings-pane) :is([data-slot='input-control'], [data-slot='select-trigger'], [data-slot='select-popup'] > div:not([data-slot]), [data-slot='checkbox'], [data-slot='checkbox-indicator'], .coss-checkbox, .coss-checkbox-indicator, .local-log-tool, .backup-receipt, .provider-panel, .login-panel) {
   border-radius: 0;
 }
 :is(.deck.accounts, .settings-pane) .primary-button {

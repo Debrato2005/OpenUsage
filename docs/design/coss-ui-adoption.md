@@ -14,7 +14,7 @@ The adapters use Base UI 1.9.0, class-variance-authority 0.7.1, clsx 2.1.1, and 
 
 Local component files preserve coss composition and use OpenUsage theme tokens. JetBrains Mono, tabular numerals, readable density, 44-pixel control targets, and visible focus remain mandatory. The token bridge distinguishes muted text from muted surfaces. Explicit themes and the system theme use the same semantic colors.
 
-Button variants distinguish primary, outline, and ghost actions. Existing request ownership and form handlers remain in workflow modules. The Input native branch retains HTML validation, password autocomplete, labels, and focus references. One small adapter property keeps sign-in code typography on the actual input. The Textarea adapter retains selectable read-only address text.
+Button variants distinguish primary, outline, and ghost actions. Existing request ownership and form handlers remain in workflow modules. The Input native branch retains HTML validation, password autocomplete, labels, and focus references. One small adapter property keeps sign-in code typography on the actual input. Sign-in now uses a read-only Input for the code and a button for the address. Only the Field and Select adapters used by the desktop are retained.
 
 The [coss Meter](https://coss.com/ui/docs/components/meter) presents quota remaining. Its visible label and tabular value sit above the track. Rust supplies the derived percentage. The UI does not calculate usage or infer missing values. The track uses the coss eight-pixel geometry and neutral theme colors. It has no gradient or animated fill. System colors preserve the track and indicator in forced-color mode. Native Windows contrast qualification remains open.
 

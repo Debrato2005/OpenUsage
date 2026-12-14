@@ -122,12 +122,15 @@ function ShareDialog({ onClose, scope = 'combined', fingerprint }: {
     let objectUrl: string | null = null;
     setPreview(null); setReceipt(null); setError(null); setStale(false);
     if (!portrait) setLarge(false);
-    void invoke('load_share_image', args).then(value => {
-      if (!current) return;
-      objectUrl = URL.createObjectURL(new Blob([value.svg], { type: 'image/svg+xml' }));
-      setPreview({ image: value, url: objectUrl, key });
-    }).catch(() => { if (current) setError('OpenUsage could not make this image. Try again.'); });
-    return () => { current = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+    // Cancel superseded previews before starting IPC, including StrictMode's mount probe.
+    const timer = window.setTimeout(() => {
+      void invoke('load_share_image', args).then(value => {
+        if (!current) return;
+        objectUrl = URL.createObjectURL(new Blob([value.svg], { type: 'image/svg+xml' }));
+        setPreview({ image: value, url: objectUrl, key });
+      }).catch(() => { if (current) setError('OpenUsage could not make this image. Try again.'); });
+    }, 0);
+    return () => { current = false; window.clearTimeout(timer); if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [key]);
   useEffect(() => {
     if (stale || error && !image) {

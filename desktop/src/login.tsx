@@ -24,7 +24,7 @@ type Props = {
 
 type Outcome = { kind: 'success' | 'cancelled' | 'error' | 'incomplete'; message: string };
 
-function selectField(field: HTMLInputElement | HTMLTextAreaElement) {
+function selectField(field: HTMLInputElement) {
   field.select();
   requestAnimationFrame(() => { if (document.activeElement === field) field.select(); });
 }

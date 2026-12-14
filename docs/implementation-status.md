@@ -1,37 +1,36 @@
 # Implementation status
 
-December 17, 2026. **Unreleased.** [SRS 3.2](SRS.md). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
+December 13, 2026. **Unreleased.** [SRS 3.2](SRS.md). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
 ## Current assignment
 
-The owner authorized the [coordinated build](implementation-slices.md#workbench-priorities-for-review) on December 12. Main at `732dc23` includes the Workbench, merged on December 14. Check the [WB-01–29 matrix](acceptance-traceability.md#coordinated-build-matrix) for implementation and remaining gates. [SC-039](srs-clarifications.md#sc-039-playful-workbench-and-community-scope) remains open. On December 17 the owner put the whole specification in the first launch and settled predicted usage, Ghost Mode, Leagues and Capacity Weather ([SC-041](srs-clarifications.md#sc-041-launch-scope-and-limit-insights)). No release decision.
+The owner authorized the [coordinated build](implementation-slices.md#workbench-priorities-for-review) on December 12. Check the [WB-01–29 matrix](acceptance-traceability.md#coordinated-build-matrix) for implementation and remaining gates. [SC-039](srs-clarifications.md#sc-039-playful-workbench-and-community-scope) remains open. No release decision.
 
 ## Interface review
 
-December 14, 2026. One [Share Story](design/interactive-dashboard.md) action on Overview opens the customizable Cool Grid portrait directly. Unfiltered Fingerprint periods keep their matching preview. WebKit checks cover keyboard and pointer access, explicit saving and focus return using synthetic IPC. Native file output still needs rechecking.
+December 14, 2026. One [Share Story](design/interactive-dashboard.md) action on Overview opens the customizable Cool Grid portrait directly. Opening the dialog requests one preview, including in development. Unfiltered Fingerprint periods keep their matching preview. WebKit checks cover keyboard and pointer access, explicit saving and focus return using synthetic IPC. The Linux native check verified PNG and SVG output from synthetic logs.
 
-December 13, 2026. [Left and Rank](design/interactive-dashboard.md) use a solid black canvas in dark mode, separate tool colours and keyboard-accessible comparisons. The Workbench adds Ghost, Planner, Replay and Review to Left. The linked website shows saved capacity, without the desktop comparison history. The [acceptance matrix](acceptance-traceability.md#coordinated-build-matrix) separates renderer checks from end-to-end acceptance. Repeat use and preference over the earlier design remain unmeasured.
+December 13, 2026. [Left and Rank](design/interactive-dashboard.md) use a solid black canvas in dark mode, separate tool colours and keyboard-accessible comparisons. Left groups Squares, Plan, History and Compare. History includes Replay and Review. The linked website shows saved capacity, without the desktop comparison history. The [acceptance matrix](acceptance-traceability.md#coordinated-build-matrix) separates renderer checks from end-to-end acceptance. Repeat use and preference over the earlier design remain unmeasured.
 
 ## What works
 
 | Area | Verified scope and limits |
 |---|---|
 | Linux desktop | [Overview, Accounts, Rank and Settings](design/interactive-dashboard.md), both themes. Days includes Fingerprint and Records. Layout tests used synthetic IPC. |
-| Storage | SQLCipher 4, WAL, schema 17: five Workbench tables in 16, private sync sharing choices in 17. OS key store or [workspace key file](../crates/openusage-keys/README.md#workspace-key-file). Export, encrypted backup, restore, checkpoints and local deletion. |
+| Storage | SQLCipher 4, WAL, schema 15 in committed storage, 16 in the pending workbench changes. OS key store or [workspace key file](../crates/openusage-keys/README.md#workspace-key-file). Export, encrypted backup, restore, checkpoints and local deletion. |
 | Codex | Ten profiles maximum. Device sign-in, sign-out, archive, deletion, quota history, reset confirmation, daily activity and heatmaps. Compare only matching limit IDs, roles and durations. |
-| Local logs | [18 enabled tools](provider-capabilities.md#source-matrix), daily rows and separate undated totals. Duplicate counts and AT-65 qualification remain open. An unpinned [Codex candidate](reviews/2026-12-17-codex-thread-identity.md) fixes both ordinary Codex count defects. |
-| Plans and alerts | User-entered subscriptions, threshold, reset, failure, sign-in and renewal alerts, quiet hours and history. Alerts keep arriving while OpenUsage runs in the tray. |
-| Tray and bar widgets | [Tray meter, menu and compact panel](decisions/2026-12-17-tray-and-bar-widgets.md), close to tray, start at login, `--panel` shortcut command and `openusage widget` for Waybar, KDE and GNOME. Linux only. The tray journey runs in CI with a synthetic tray host. Tray-only memory meets the 80 MiB target only after a release measurement. |
+| Local logs | [18 enabled tools](provider-capabilities.md#source-matrix), daily rows and separate undated totals. Duplicate counts and AT-65 qualification remain open. |
+| Plans and alerts | User-entered subscriptions, threshold, reset, failure and sign-in alerts, quiet hours and history. |
 | CLI and sharing | [Reports, status, diagnostics and leaderboard](../crates/openusage-cli/README.md). Local images for Fingerprint, periods and records. |
 | Public service | Local [standings and opt-in profiles](../website/leaderboard/README.md). Desktop public reads (SC-035). Uploads exclude unavailable token types and undated totals (SC-037). |
-| Private website | Local [Overview, Accounts and Rank](../website/private-sync/README.md). Linked browsers decrypt snapshots, compare periods, show Fingerprint and Records and receive revision signals. [Native client](../crates/openusage-sync/README.md) enrollment and one queued packet survive restart. December 17: Settings has a plain Website pane for GitHub sign-in, QR and copy links, pause, browser removal and unlink. The desktop uploads every five minutes with backoff. Website Refresh reaches a running desktop within 30 seconds. Nothing uploads until the user chooses which accounts and tools the website gets, and excluded sources stay on the desktop. Synthetic IPC, local Worker and storage tests only. |
+| Private website | Local [Overview, Accounts and Rank](../website/private-sync/README.md). Linked browsers decrypt snapshots, compare periods, show Fingerprint and Records and receive revision signals. [Native client](../crates/openusage-sync/README.md) enrollment and one queued packet survive restart. |
 
 ## Not built
 
-- Public profile controls and hosted or real-account tests of private sync (L-8, [SC-033](srs-clarifications.md#sc-033-website-workspace-in-the-first-release)).
-- Subscription price comparison (OU-SHARE-009). Wake rechecks for overdue deadlines (OU-ALERT-014, OU-ALERT-015).
+- Desktop linking, source selection, background uploads, public profile controls and website Refresh (L-8, [SC-033](srs-clarifications.md#sc-033-website-workspace-in-the-first-release)).
+- Subscription price comparison (OU-SHARE-009), renewal alert (OU-ALERT-005, OU-ALERT-014, OU-ALERT-015).
 - Additional adapters (5A), complete auditing (5B), duplicates (5D), session quota movement (L-1g4, OU-LOG-018).
-- Dashboard customization and remaining graphs (OU-UI-026, OU-UI-027), WSL profiles (OU-ACCT-011, OU-ENV-006, AT-39), wake handling (OU-PROC-013, OU-MON-013).
+- Dashboard customization and remaining graphs (OU-UI-026, OU-UI-027), login start (OU-MON-017), tray (OU-UI-008, OU-UI-021, OU-UI-024, OU-MON-016), WSL profiles (OU-ACCT-011, OU-ENV-006, AT-39), wake handling (OU-PROC-013, OU-MON-013).
 
 ## Partial
 
@@ -47,18 +46,11 @@ Live identity, credential renewal and revocation need authorized accounts. Brows
 ## Not yet run
 
 - Formal AT-60. Two authorized Codex accounts saved readings on an earlier Linux build.
-- Share Story native file output since the Cool Grid portrait change. `tests/native/share-images.mjs` last passed on December 12.
-- Full native acceptance on this build. Routine desktop checks run only the startup and persistence journeys.
-- Workbench end-to-end acceptance. Renderer, storage and schema checks passed; preference and repeat use are unmeasured.
-- Sleep/wake, hosted services and [reference performance](performance-report.md). See [Windows and macOS coverage](compatibility-matrix.md) for preview CLI, compilation, scanner and outstanding real-machine checks.
-
-## Leagues
-
-December 17, 2026. [Friends and Leagues](../website/leaderboard/README.md#leagues) (WB-28) run on the Rank service and its uploads. A Leagues view sits beside Board and Field on the desktop Rank page. Sign in for Leagues only keeps a new account off public Rank. The native journey passed on Linux under Xvfb with synthetic data and the real Worker on SQLite. Not yet on the private website, and not deployed.
+- Full native acceptance on this build, sleep/wake, hosted services and [reference performance](performance-report.md). See [Windows and macOS coverage](compatibility-matrix.md) for preview CLI, compilation, scanner and outstanding real-machine checks.
 
 ## Rank checks
 
-Web Rank accepts safe numeric v1 entries and keeps unpriced rows on the Board. [WB-16](acceptance-traceability.md#coordinated-build-matrix) lists remaining gates.
+Desktop Rank opens on Board with Tokens and Estimated value side by side. Web Rank accepts safe numeric v1 entries and keeps unpriced rows on the Board. [WB-16](acceptance-traceability.md#coordinated-build-matrix) lists remaining gates.
 
 ## Release documents and evidence
 
