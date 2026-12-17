@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { Button } from '../components/ui/button';
 import { invoke, type LeaderboardMetric, type LeaderboardPeriod, type LeaderboardRank, type LeaderboardRow, type LeaderboardView, type LocalUsageView } from '../contracts';
 import { useOpenDetail } from '../detail-panel';
+import { SearchIcon } from '../icons';
+import { compactCount } from '../usage-format';
 import { LeaderboardSettings, failure } from '../leaderboard';
 import { dollars, useLocalUsage } from '../local-usage';
 import { localLogToolTints } from '../local-tools';
@@ -10,7 +12,7 @@ import { useDateFormat } from '../time-display';
 import { Segmented } from '../viz';
 import { Duel } from './duel';
 import { FieldChart } from './chart';
-import { Face, brief, localTotals, money, nice, score, unitText, whole, wouldBe, type Mine } from './field';
+import { Face, brief, displayScore, localTotals, money, nice, scaleText, score, whole, wouldBe, type Mine } from './field';
 import { StandingSide } from './standing';
 import '../ledger/ledger.css';
 import '../overview-strip.css';
@@ -54,6 +56,9 @@ const entryOf = (row: LeaderboardRow, kind: 'row' | 'me'): Entry => ({
   value: row.estimatedValueMicros === null ? null : BigInt(row.estimatedValueMicros), row,
 });
 const pointOf = (entry: Entry, metric: LeaderboardMetric) => metric === 'tokens' ? entry.tokens : entry.value;
+// A local projection never renumbers the public standings or claims a second public row at that rank.
+const placeKey = (entry: Entry) => entry.kind === 'ghost' ? 'local' : entry.rank ?? 'below';
+const placeLabel = (entry: Entry) => entry.rank === null ? '–' : (entry.kind === 'ghost' ? '~' : '') + whole(entry.rank);
 const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function Rank({ busy }: { busy: boolean }) {
@@ -62,7 +67,8 @@ export function Rank({ busy }: { busy: boolean }) {
 
 function Squares({ entry, scope, one, split }: { entry: Entry; scope: LeaderboardMetric; one: bigint; split: Mine | null }) {
   const v = pointOf(entry, scope);
-  const n = v === null || v === 0n ? 0 : Math.max(1, Number((v + one - 1n) / one));
+  if (v === null) return null;
+  const n = v === 0n ? 0 : Math.max(1, Number((v + one - 1n) / one));
   if (entry.kind === 'ghost' && scope === 'tokens' && split && n > 0) {
     const counts = apportion(split.tools.map(t => t.tokens), n);
     return <span className="rank-sq" data-squares={n}>{split.tools.flatMap((t, i) => Array.from({ length: counts[i]! }, (_, k) => <i key={`${t.tool}${k}`} data-tint={localLogToolTints[t.tool]} />))}</span>;
@@ -80,13 +86,14 @@ function Page({ busy }: { busy: boolean }) {
   const [jump, setJump] = useState<{ row: LeaderboardRow | null } | null>(null);
   const chooseShape = (next: typeof prefs.view) => { prefs.view = next; setShape(next); };
   const [room, setRoom] = useState(300);
+  const [find, setFind] = useState('');
   const joined = view?.configured === true && view.enrollment === 'joined';
   const unavailable = view !== null && (!view.configured || !['not_joined', 'pending', 'joined'].includes(view.enrollment));
   const { read, loading } = useRank(view !== null && !unavailable, joined, period, metric, again);
   const week = useLocalUsage(true, { days: 7 }, 'day', 'combined', true).view;
   const month = useLocalUsage(true, { days: 30 }, 'day', 'combined', true).view;
-  const year = useLocalUsage(true, { days: 365 }, 'day', 'combined', true).view;
-  const localOf = (p: LeaderboardPeriod): LocalUsageView | null => p === '7d' ? week : p === '30d' ? month : year;
+  // A year of local history is not an all-time total.
+  const localOf = (p: LeaderboardPeriod): LocalUsageView | null => p === '7d' ? week : p === '30d' ? month : null;
   const upload = view?.operation?.phase === 'finished' && view.operation.kind === 'sync' && view.operation.outcome.state === 'synced' ? view.operation.id : null;
   useEffect(() => { if (upload) setAgain(n => n + 1); }, [upload]);
   const dates = useDateFormat(), openDetail = useOpenDetail();
@@ -95,9 +102,10 @@ function Page({ busy }: { busy: boolean }) {
   const mine: Mine | null = !joined && rank && rank.period !== 'all' ? localTotals(localOf(rank.period)) : null;
   const mineScore = mine ? scope === 'tokens' ? mine.tokens : mine.value : null;
   const spot = !joined && board && mineScore !== null ? wouldBe(board, scope, mineScore) : null;
-  const entries: Entry[] = listed.map(row => entryOf(row, own?.rank === row.rank ? 'me' : 'row'));
-  if (own && !listed.some(row => row.rank === own.rank)) entries.push(entryOf(own, 'me'));
-  if (spot && mine) entries.splice(spot.index, 0, { key: 'you', kind: 'ghost', rank: spot.below ? null : String(spot.index + 1), login: 'You, not joined', tokens: mine.tokens, value: mine.value, row: null });
+  // The public board and own rank arrive from separate reads. A place alone cannot identify the person.
+  const entries: Entry[] = listed.map(row => entryOf(row, own?.login === row.login ? 'me' : 'row'));
+  if (own && !listed.some(row => row.login === own.login)) entries.push(entryOf(own, 'me'));
+  if (spot && mine) entries.splice(spot.index, 0, { key: ':local', kind: 'ghost', rank: spot.below ? null : String(spot.index + 1), login: 'You, not joined', tokens: mine.tokens, value: mine.value, row: null });
   const youAt = entries.findIndex(entry => entry.kind !== 'row');
 
   const place = own ? BigInt(own.rank) : spot ? BigInt(spot.index + 1) : null, ownScore = own ? score(own, scope) : mineScore;
@@ -105,7 +113,7 @@ function Page({ busy }: { busy: boolean }) {
   const percent = own && place !== null && people !== null && people > 1n ? (people - place) * 1000n / (people - 1n) : null;
   const away = (row: LeaderboardRow | null) => { if (!row || ownScore === null) return null; const a = score(row, scope); return a === null ? null : a > ownScore ? a - ownScore : ownScore - a; };
   const full = (value: bigint | null) => value === null ? na : scope === 'tokens' ? exact.format(value) : money(String(value));
-  const targets = place === null ? [] : [place - 1n, ...targetPlaces].filter((r, i, all) => r > 0n && r < place && all.indexOf(r) === i).flatMap(r => listed.filter(row => BigInt(row.rank) === r));
+  const targets = place === null ? [] : [place - 1n, ...targetPlaces].filter((r, i, all) => r > 0n && r < place && all.indexOf(r) === i).flatMap(r => listed.filter(row => row.login !== own?.login && BigInt(row.rank) === r));
   const placeText = loading ? 'Loading…' : own ? `#${whole(own.rank)}` : spot ? spot.below ? `Below #${listed.length}` : `#${spot.index + 1}` : null;
   const periodName = periods.find(([id]) => id === (rank?.period ?? period))![1];
   const scopeRows = rank && <><dt>Period</dt><dd>{periodName}</dd><dt>Rank by</dt><dd>{metrics.find(([id]) => id === rank.metric)![1]}</dd>{rank.snapshotAt && <><dt>Snapshot</dt><dd><time dateTime={rank.snapshotAt} title={rank.snapshotAt}>{dates.format(new Date(rank.snapshotAt))}</time></dd></>}<dt>Source</dt><dd>Self-reported. The service cannot prove a total.</dd></>;
@@ -123,12 +131,12 @@ function Page({ busy }: { busy: boolean }) {
 
   const head = useRef<HTMLSpanElement>(null), scroll = useRef<HTMLDivElement>(null), join = useRef<HTMLButtonElement>(null), step = useRef(44);
   useLayoutEffect(() => { const node = head.current; if (!node) return; const watch = new ResizeObserver(() => setRoom(node.getBoundingClientRect().width)); watch.observe(node); return () => watch.disconnect(); }, [shape]);
-  const columns = Math.max(4, Math.floor((room - 56) / 10)), top = entries.reduce((m, e) => { const v = pointOf(e, scope) ?? 0n; return v > m ? v : m; }, 1n), one = nice((top + BigInt(columns * 2) - 1n) / BigInt(columns * 2));
+  const columns = Math.max(4, Math.floor((room - 56) / 10)), top = entries.reduce((m, e) => { const v = pointOf(e, scope); return v !== null && v > m ? v : m; }, 0n), one = nice((top + BigInt(columns * 2) - 1n) / BigInt(columns * 2));
   const reveal = (index: number, smooth: boolean, always = true) => { const box = scroll.current; if (!box || index < 0 || !always && (index + 1) * step.current <= box.clientHeight) return; box.scrollTo({ top: Math.max(0, index * step.current - box.clientHeight / 2 + step.current / 2), behavior: smooth && !still() ? 'smooth' : 'auto' }); };
   useEffect(() => { reveal(youAt, true, false); }, [rank]);
   const goTo = (row: LeaderboardRow) => { reveal(entries.findIndex(entry => entry.key === row.login), true); setFlash(row.login); };
   useEffect(() => { if (shape !== 'board' || !jump) return; setJump(null); if (jump.row) goTo(jump.row); else if (youAt >= 0) { reveal(youAt, true); setFlash(entries[youAt]!.key); } }, [shape, jump]);
-  const pickField = (you: boolean, row: LeaderboardRow | null) => { setJump(you ? { row: null } : row ? { row } : null); chooseShape('board'); };
+  const pickField = (you: boolean, row: LeaderboardRow | null) => { setFind(''); setJump(you ? { row: null } : row ? { row } : null); chooseShape('board'); };
   useEffect(() => { if (flash === null) return; const timer = window.setTimeout(() => setFlash(null), 1600); return () => window.clearTimeout(timer); }, [flash]);
   const arrows = (event: KeyboardEvent<HTMLOListElement>) => {
     const keys: Record<string, number> = { ArrowDown: 1, ArrowUp: -1, Home: -Infinity, End: Infinity };
@@ -144,11 +152,14 @@ function Page({ busy }: { busy: boolean }) {
   const fieldBins = rank?.field && rank.field.length > 0 ? rank.field : null;
   const split = localTotals(localOf(rank?.period ?? period)), lead = split?.tools.reduce((a, t) => t.tokens > a.tokens ? t : a, split.tools[0]!);
   const next = targets[0] ?? null, local = localTotals(localOf(period)), canJoin = view?.configured && !view.busy && ['not_joined', 'pending'].includes(view.enrollment);
-  const behind = place === null ? null : own ? listed.find(row => BigInt(row.rank) === place + 1n) ?? null : spot && !spot.below ? listed[spot.index] ?? null : null;
+  const behind = place === null ? null : own ? listed.find(row => row.login !== own.login && BigInt(row.rank) === place + 1n) ?? null : spot && !spot.below ? listed[spot.index] ?? null : null;
   const crowd = fieldBins ? fieldBins.reduce((sum, bin) => sum + BigInt(bin.count), 0n) : null;
   const shownMine = mine ?? (unavailable ? local : null);
   const tokensNow = own ? BigInt(own.totalTokens) : shownMine?.tokens ?? null;
   const valueNow = own ? (own.estimatedValueMicros === null ? null : BigInt(own.estimatedValueMicros)) : shownMine?.value ?? null;
+  const gap = (row: LeaderboardRow | null) => { const distance = away(row); return distance === null ? null : displayScore(distance, scope); };
+  const needle = find.trim().toLowerCase().replace(/^@/, '');
+  const shown = needle ? entries.filter(entry => entry.login.toLowerCase().includes(needle)) : entries;
   const member = useRef<HTMLDialogElement>(null), openMember = () => { if (member.current && !member.current.open) member.current.showModal(); };
   const tabs = useRef<HTMLDivElement>(null), line = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -161,28 +172,45 @@ function Page({ busy }: { busy: boolean }) {
   return <section className="deck rank" aria-label="Self-reported leaderboard" data-rank={joined ? 'joined' : 'local'} aria-busy={loading}>
     <header className="deck-bar rank-bar" data-scene-bar><h2>Rank</h2>
       <div className="deck-scenes" role="group" aria-label="Views" ref={tabs}>{views.map(([id, label]) => <button key={id} type="button" aria-pressed={id === shape} data-scene={id} onClick={() => chooseShape(id)}>{label}</button>)}<i ref={line} aria-hidden="true" /></div>
-      <div className="deck-tools"><Segmented label="Period" value={period} options={periods} onChange={setPeriod} /><Segmented label="Rank by" value={metric} options={metrics} onChange={setMetric} /><Button variant="ghost" className="rank-refresh" disabled={loading || view === null || unavailable} onClick={() => setAgain(n => n + 1)}>Refresh</Button>
+      <div className="deck-tools">{shape === 'board' && entries.length > 0 && <label className="ledger-search rank-find"><SearchIcon />
+          <input type="search" value={find} onChange={event => setFind(event.target.value)} placeholder="Find a person" aria-label="Find a person" /></label>}
+        <Segmented label="Period" value={period} options={periods} onChange={setPeriod} /><Segmented label="Rank by" value={metric} options={metrics} onChange={setMetric} /><Button variant="ghost" className="rank-refresh" disabled={loading || view === null || unavailable} onClick={() => setAgain(n => n + 1)}>Refresh</Button>
         {canJoin && <Button className="rank-refresh" disabled={busy} onClick={() => { openMember(); join.current?.click(); }} data-rank-join>{view.enrollment === 'pending' ? 'Continue with GitHub' : 'Join with GitHub'}</Button>}
         {joined && <Button className="rank-refresh" onClick={openMember} data-rank-member>Membership</Button>}</div>
     </header>
     {shape === 'field' ? <div className="rank-stage rank-field" data-loading={loading || undefined}>
-      {read?.error && joined ? <p className="operation-error ledger-message" role="alert">{read.error}</p> : message && !fieldBins ? <p className="overview-dim ledger-message" role={message === 'Loading…' ? 'status' : undefined}>{message}</p> : !fieldBins ? <p className="overview-dim ledger-message" role="status">{rank ? 'Field not available' : 'Loading…'}</p> : <>
-        <div className="rank-field-head">{!joined && placeText && <small>You would be</small>}<strong data-field-place>{placeText ?? na}</strong>{next && <p><b>{brief(away(next), scope)}</b> to pass <bdi>{next.login}</bdi></p>}</div>
-        <FieldChart bins={fieldBins} metric={scope} mark={ownScore !== null && ownScore > 0n ? ownScore : null} joined={own !== null} tint={lead ? localLogToolTints[lead.tool] : undefined} listed={listed} onPick={pickField} />
+      {read?.error && joined ? <p className="operation-error ledger-message" role="alert">{read.error}</p>
+        : message && !fieldBins ? <p className="overview-dim ledger-message" role={message === 'Loading…' ? 'status' : undefined}>{message}</p>
+        : !fieldBins ? <div className="rank-empty">
+          <p role="status">{!rank ? 'Loading…' : rank.field?.length === 0 && scope === 'value' && listed.every(row => row.estimatedValueMicros === null) ? 'No estimates for this period' : 'Field not available'}</p>
+          {entries.length > 0 && <Button variant="ghost" className="rank-refresh" onClick={() => chooseShape('board')}>Show Board</Button>}
+        </div> : <>
+        <div className="rank-field-head">
+          <small>{placeText ? joined ? 'Your rank' : 'You would be' : scope === 'value' ? 'People with estimates' : 'People in the Field'}</small>
+          <strong data-field-place>{placeText ?? (crowd !== null ? compactCount(crowd) : na)}</strong>
+          {!placeText && <p>Your rank is not available</p>}
+          {next && gap(next) !== null && <button type="button" onClick={() => pickField(false, next)}>
+            {away(next) === 0n ? 'Tied with ' : <><b>{gap(next)}{scope === 'tokens' && ' tokens'}</b> behind </>}<bdi>{next.login}</bdi> <span aria-hidden="true">↗</span>
+          </button>}
+        </div>
+        <FieldChart bins={fieldBins} metric={scope} mark={ownScore} joined={own !== null}
+          tint={scope === 'tokens' && lead ? localLogToolTints[lead.tool] : undefined}
+          listed={listed} onPick={pickField} />
       </>}
     </div> : <div className="rank-stage" data-loading={loading || undefined}>
-      <div className="rank-head" aria-hidden="true"><span>#</span><span>Person</span><span ref={head}>{entries.length > 0 && <>One square, <b>{unitText(one, scope)}</b></>}</span><span>Tokens</span><span>Est. value</span><span>Active days</span><span>Last active</span></div>
+      <div className="rank-head" aria-hidden="true"><span>#</span><span>Person</span><span ref={head}>{top > 0n && <>One square, <b>{scaleText(one, scope)}</b></>}</span><span>Tokens</span><span>Est. value</span><span>Active days</span><span>Last active</span></div>
       <div className="rank-scroll" ref={scroll}>
         {read?.error && joined ? <p className="operation-error ledger-message" role="alert">{read.error}</p> : message ? <p className="overview-dim ledger-message" role={message === 'Loading…' ? 'status' : undefined}>{message}</p> : null}
         {rank && !board && joined && <p className="overview-dim ledger-message" role="status">Board not available</p>}
-        <ol aria-label="Leaderboard" data-rank-board style={{ '--n': message || read?.error ? 0 : entries.length } as CSSProperties} onKeyDown={arrows}>{message || read?.error ? null : entries.map((entry, i) => (
-          <li key={entry.key} ref={i === 0 ? node => { if (node?.offsetHeight) step.current = node.offsetHeight; } : null} data-rank-row={entry.rank ?? 'below'} data-you={entry.kind === 'row' ? undefined : entry.kind === 'ghost' ? 'local' : 'joined'} data-flash={flash === entry.key || undefined} data-top={entry.rank !== null && Number(entry.rank) <= 3 && entry.kind !== 'ghost' || undefined} style={{ '--i': i } as CSSProperties}>
+        {!message && !read?.error && needle && shown.length === 0 && <p className="overview-dim ledger-message" role="status">No one matches</p>}
+        <ol aria-label="Leaderboard" data-rank-board style={{ '--n': message || read?.error ? 0 : entries.length } as CSSProperties} onKeyDown={arrows}>{message || read?.error ? null : shown.map((entry, i) => (
+          <li key={entry.key} ref={i === 0 ? node => { if (node?.offsetHeight) step.current = node.offsetHeight; } : null} data-rank-row={placeKey(entry)} data-you={entry.kind === 'row' ? undefined : entry.kind === 'ghost' ? 'local' : 'joined'} data-flash={flash === entry.key || undefined} data-top={entry.rank !== null && Number(entry.rank) <= 3 && entry.kind !== 'ghost' || undefined} style={{ '--i': i } as CSSProperties}>
             <button type="button" aria-haspopup="dialog" onClick={() => openEntry(entry)}>
-              <span className="rank-place">{entry.rank === null ? '–' : whole(spot && !spot.below && entry.kind === 'row' && i > spot.index ? String(BigInt(entry.rank) + 1n) : entry.rank)}</span>
+              <span className="rank-place">{placeLabel(entry)}</span>
               <span className="rank-person"><Face login={entry.login} /><bdi>{entry.login}</bdi></span>
               <span className="rank-barcell"><Squares entry={entry} scope={scope} one={one} split={split} /></span>
               <span className="rank-metric-col" data-primary={scope === 'tokens' || undefined}>{brief(entry.tokens, 'tokens')}</span>
-              <span className="rank-metric-col" data-primary={scope === 'value' || undefined}>{entry.value === null ? na : brief(entry.value, 'value')}</span>
+              <span className="rank-metric-col" data-primary={scope === 'value' || undefined}>{displayScore(entry.value, 'value')}</span>
               <span>{entry.row ? whole(entry.row.activeDays) : '–'}</span>
               <span>{entry.row ? day(entry.row.lastActive) : '–'}</span>
             </button>

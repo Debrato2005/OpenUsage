@@ -1,23 +1,23 @@
 # Implementation status
 
-December 13, 2026. **Unreleased.** [SRS 3.2](SRS.md). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
+December 17, 2026. **Unreleased.** [SRS 3.2](SRS.md). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
 ## Current assignment
 
-The owner authorized the [coordinated build](implementation-slices.md#workbench-priorities-for-review) on December 12. Check the [WB-01–29 matrix](acceptance-traceability.md#coordinated-build-matrix) for implementation and remaining gates. [SC-039](srs-clarifications.md#sc-039-playful-workbench-and-community-scope) remains open. No release decision.
+The owner authorized the [coordinated build](implementation-slices.md#workbench-priorities-for-review) on December 12. Main at `732dc23` includes the Workbench, merged on December 14. Check the [WB-01–29 matrix](acceptance-traceability.md#coordinated-build-matrix) for implementation and remaining gates. [SC-039](srs-clarifications.md#sc-039-playful-workbench-and-community-scope) remains open. No release decision.
 
 ## Interface review
 
 December 14, 2026. One [Share Story](design/interactive-dashboard.md) action on Overview opens the customizable Cool Grid portrait directly. Unfiltered Fingerprint periods keep their matching preview. WebKit checks cover keyboard and pointer access, explicit saving and focus return using synthetic IPC. Native file output still needs rechecking.
 
-December 13, 2026. [Left and Rank](design/interactive-dashboard.md) use a solid black canvas in dark mode, separate tool colours and keyboard-accessible comparisons. The workbench in the working tree adds Ghost, Planner, Replay and Review to Left. The linked website shows saved capacity, without the desktop comparison history. The [acceptance matrix](acceptance-traceability.md#coordinated-build-matrix) separates renderer checks from end-to-end acceptance. Repeat use and preference over the earlier design remain unmeasured.
+December 13, 2026. [Left and Rank](design/interactive-dashboard.md) use a solid black canvas in dark mode, separate tool colours and keyboard-accessible comparisons. The Workbench adds Ghost, Planner, Replay and Review to Left. The linked website shows saved capacity, without the desktop comparison history. The [acceptance matrix](acceptance-traceability.md#coordinated-build-matrix) separates renderer checks from end-to-end acceptance. Repeat use and preference over the earlier design remain unmeasured.
 
 ## What works
 
 | Area | Verified scope and limits |
 |---|---|
 | Linux desktop | [Overview, Accounts, Rank and Settings](design/interactive-dashboard.md), both themes. Days includes Fingerprint and Records. Layout tests used synthetic IPC. |
-| Storage | SQLCipher 4, WAL, schema 17. OS key store or [workspace key file](../crates/openusage-keys/README.md#workspace-key-file). Export, encrypted backup, restore, checkpoints and local deletion. |
+| Storage | SQLCipher 4, WAL, schema 17: five Workbench tables in 16, private sync sharing choices in 17. OS key store or [workspace key file](../crates/openusage-keys/README.md#workspace-key-file). Export, encrypted backup, restore, checkpoints and local deletion. |
 | Codex | Ten profiles maximum. Device sign-in, sign-out, archive, deletion, quota history, reset confirmation, daily activity and heatmaps. Compare only matching limit IDs, roles and durations. |
 | Local logs | [18 enabled tools](provider-capabilities.md#source-matrix), daily rows and separate undated totals. Duplicate counts and AT-65 qualification remain open. |
 | Plans and alerts | User-entered subscriptions, threshold, reset, failure and sign-in alerts, quiet hours and history. |
@@ -46,7 +46,10 @@ Live identity, credential renewal and revocation need authorized accounts. Brows
 ## Not yet run
 
 - Formal AT-60. Two authorized Codex accounts saved readings on an earlier Linux build.
-- Full native acceptance on this build, sleep/wake, hosted services and [reference performance](performance-report.md). See [Windows and macOS coverage](compatibility-matrix.md) for preview CLI, compilation, scanner and outstanding real-machine checks.
+- Share Story native file output since the Cool Grid portrait change. `tests/native/share-images.mjs` last passed on December 12.
+- Full native acceptance on this build. Routine desktop checks run only the startup and persistence journeys.
+- Workbench end-to-end acceptance. Renderer, storage and schema checks passed; preference and repeat use are unmeasured.
+- Sleep/wake, hosted services and [reference performance](performance-report.md). See [Windows and macOS coverage](compatibility-matrix.md) for preview CLI, compilation, scanner and outstanding real-machine checks.
 
 ## Rank checks
 
