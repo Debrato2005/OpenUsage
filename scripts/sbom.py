@@ -58,7 +58,7 @@ def cargo_components(linked: list[str], everything: list[str], lock: dict) -> li
         if not match:
             raise SbomError(f"unexpected cargo tree line: {line[:80]}")
         name, version = match["name"], match["version"]
-        paths = [mark for mark in re.findall(r"\(([^)]+)\)", match["marks"]) if mark.startswith("/")]
+        paths = [mark for mark in re.findall(r"\(([^)]+)\)", match["marks"]) if Path(mark).is_absolute()]
         properties = []
         if paths:
             path = Path(paths[0])

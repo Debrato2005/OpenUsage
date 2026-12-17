@@ -205,6 +205,8 @@ def stop_process(process):
         subprocess.run([str(taskkill), '/PID', str(process.pid), '/T', '/F'],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
     else:
+        # macOS reports EPERM for a group whose leader is already a zombie,
+        # yet still signals the other members, so keep going.
         try:
             os.killpg(process.pid, signal.SIGTERM)
             process.wait(timeout=2)
@@ -212,9 +214,11 @@ def stop_process(process):
             pass
         except ProcessLookupError:
             return
+        except PermissionError:
+            pass
         try:
             os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):
             pass
     process.wait(timeout=5)
 
