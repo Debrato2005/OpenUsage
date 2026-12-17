@@ -31,6 +31,10 @@ See [Install, upgrade and remove](docs/install.md). To build it yourself, see [B
 - [Contributing](CONTRIBUTING.md)
 - [Security](SECURITY.md)
 
+## Credits
+
+Local log reading is built on [ccusage](https://github.com/ryoppippi/ccusage) by ryoppippi, used under the [MIT License](packaging/licenses/ccusage/LICENSE). OpenUsage builds it with its own [patches](patches/ccusage/), which are offered upstream. Codex sign-in and quota readings use the [Codex app server](https://github.com/openai/codex) under the Apache License 2.0. Release builds include both licenses.
+
 ## License
 
 [Apache License 2.0](LICENSE)

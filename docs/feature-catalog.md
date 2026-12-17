@@ -39,7 +39,7 @@ Each ID links to its owning section. The first nineteen requirements are part of
 | [WB-16](workbench-requirements.md#web) | Public leaderboard and profiles | Browse independently of participation and control publication. |
 | [WB-17](workbench-requirements.md#web) | Period comparison | Compare equivalent intervals with their coverage. |
 | [WB-18](workbench-requirements.md#historical-comparisons-and-forecasts) | Historical task feasibility | See how often comparable work blocks stayed above a reserve. |
-| [WB-19](workbench-requirements.md#historical-comparisons-and-forecasts) | Predictive quota exhaustion | See a validated range only when the evidence and scope permit it. |
+| [WB-19](workbench-requirements.md#historical-comparisons-and-forecasts) | Predictive quota exhaustion | See when a limit runs out: a pace line, then a range once it beats pace. |
 | [WB-20](workbench-requirements.md#use-it-every-day) | Live Workbench | Follow measured changes through linked particle views. |
 | [WB-21](workbench-requirements.md#use-it-every-day) | Ghost Mode | Compare current capacity with the same point in prior windows. |
 | [WB-22](workbench-requirements.md#use-it-every-day) | Personal Replay | Scrub saved observations, pause and open their evidence. |
@@ -49,7 +49,7 @@ Each ID links to its owning section. The first nineteen requirements are part of
 | [WB-26](workbench-requirements.md#make-progress-personal) | Personal Records | Revisit milestones and the days behind them. |
 | [WB-27](workbench-requirements.md#make-progress-personal) | Usage Fingerprint | Unfold a radial picture into daily history or preview it for sharing. |
 | [WB-28](workbench-requirements.md#optional-community-features) | Friends and Leagues | Join an invited group, compare standings and explore a shared activity mosaic. |
-| [WB-29](workbench-requirements.md#optional-community-features) | Capacity Weather | Compare a personal anomaly with eligible voluntary reports when available. |
+| [WB-29](workbench-requirements.md#optional-community-features) | Capacity Weather | See whether comparable opted-in people also see unusual drain. |
 
 ## Where the other recommendations went
 
