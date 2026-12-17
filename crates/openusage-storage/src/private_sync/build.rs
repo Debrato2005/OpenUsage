@@ -245,7 +245,10 @@ mod tests {
         let pending = storage.pending_private_sync().unwrap().unwrap();
         let state = storage.private_sync_enrollment().unwrap().unwrap();
         assert_eq!(pending.packet.revision(), 1);
-        let plaintext = state.key().open_test_packet(pending.packet.as_bytes()).unwrap();
+        let plaintext = state
+            .key()
+            .open_test_packet(pending.packet.as_bytes())
+            .unwrap();
         let json: Value = serde_json::from_slice(&plaintext).unwrap();
         assert_eq!(json["deviceId"], id().to_string());
         assert_eq!(json["localUsage"]["toDate"], "2026-12-17");

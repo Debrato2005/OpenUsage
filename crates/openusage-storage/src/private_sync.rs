@@ -8,13 +8,13 @@ use aes_gcm::{
     Aes256Gcm, Nonce,
     aead::{AeadInOut, KeyInit},
 };
+pub use build::BuildError;
 use flate2::{Compression, GzBuilder};
 pub use projection::{SnapshotActivity, SnapshotInput, SnapshotLocalUsage, SnapshotProfile};
 use std::{
     fmt,
     io::{self, Write},
 };
-pub use build::BuildError;
 pub use stored::{LocalSyncError, PendingSync, StoredPrivateSync};
 use uuid::{Uuid, Variant};
 use zeroize::Zeroizing;

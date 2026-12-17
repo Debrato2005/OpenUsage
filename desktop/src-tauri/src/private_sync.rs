@@ -1,0 +1,1033 @@
+//! Private website sync. One owned worker runs GitHub sign-in, uploads and website refresh
+//! requests. HTTP never runs under the workspace lock, and no credential crosses IPC.
+use crate::{WorkspaceService, arguments, workspace::Workspace};
+use openusage_board::{BoardClient, PollOutcome};
+use openusage_storage::private_sync::{BuildError, LocalSyncError};
+use openusage_sync::{DesktopCredential, Error as SyncError, PrivateSyncClient};
+use serde::{Deserialize, Serialize};
+use std::{
+    sync::{Arc, Condvar, Mutex, MutexGuard},
+    thread::JoinHandle,
+    time::{Duration, Instant},
+};
+use tauri::{AppHandle, State};
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+/// A new snapshot at most this often while the desktop runs.
+const UPLOAD_INTERVAL: Duration = Duration::from_secs(300);
+/// How often a linked desktop asks the service for website refresh requests.
+const REFRESH_POLL: Duration = Duration::from_secs(30);
+const FIRST_BACKOFF_MS: u64 = 30_000;
+const MAX_BACKOFF_MS: u64 = 3_600_000;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Issue {
+    Unavailable,
+    InvalidArguments,
+    WorkspaceLocked,
+    Busy,
+    Stopped,
+    Unconfigured,
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    Unsupported,
+    NotLinked,
+    AlreadyLinked,
+    AuthorizationDenied,
+    AuthorizationExpired,
+    NotAuthorized,
+    RateLimited,
+    TooManyDesktops,
+    RemoteUnavailable,
+    RemoteRefused,
+    SaveFailed,
+    TooLarge,
+    InvalidData,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum LinkState {
+    NotLinked,
+    Linking,
+    Linked,
+    Paused,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Challenge {
+    user_code: String,
+    verification_uri: &'static str,
+    expires_in_seconds: u32,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum RefreshResult {
+    Ran,
+    Deferred,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RefreshNote {
+    result: RefreshResult,
+    at_ms: u64,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct View {
+    configured: bool,
+    state: LinkState,
+    authorizing: Option<Challenge>,
+    last_sync_at_ms: Option<u64>,
+    pending: bool,
+    retry_at_ms: Option<u64>,
+    browsers: Option<Vec<String>>,
+    issue: Option<Issue>,
+    last_refresh: Option<RefreshNote>,
+}
+
+#[derive(Default)]
+struct Control {
+    stopping: bool,
+    closed: bool,
+    link_requested: bool,
+    cancel: bool,
+    linking: bool,
+    challenge: Option<Challenge>,
+    sync_requested: bool,
+    issue: Option<Issue>,
+    browsers: Option<Vec<String>>,
+    last_refresh: Option<RefreshNote>,
+    backoff_ms: u64,
+}
+
+struct Shared {
+    control: Mutex<Control>,
+    signal: Condvar,
+    /// Serializes requests that change remote or local sync state.
+    network: Mutex<()>,
+    client: Option<PrivateSyncClient>,
+}
+
+pub(crate) struct Worker {
+    shared: Arc<Shared>,
+    thread: Mutex<Option<JoinHandle<()>>>,
+}
+
+type SharedWorkspace = Arc<Mutex<Option<Workspace>>>;
+
+fn remote_issue(error: SyncError) -> Issue {
+    match error {
+        SyncError::InvalidOrigin => Issue::Unconfigured,
+        SyncError::InvalidRequest => Issue::InvalidArguments,
+        SyncError::Transport
+        | SyncError::Timeout
+        | SyncError::RedirectRefused
+        | SyncError::ResponseTooLarge
+        | SyncError::UnexpectedResponse
+        | SyncError::ServiceUnavailable => Issue::RemoteUnavailable,
+        SyncError::NotAuthorized => Issue::NotAuthorized,
+        SyncError::GithubRefused => Issue::AuthorizationDenied,
+        SyncError::RateLimited => Issue::RateLimited,
+        SyncError::TooManyDesktops => Issue::TooManyDesktops,
+        SyncError::WrongEpoch | SyncError::RevisionConflict | SyncError::Refused => {
+            Issue::RemoteRefused
+        }
+    }
+}
+
+fn now_ms() -> u64 {
+    u64::try_from(jiff::Timestamp::now().as_millisecond()).unwrap_or(1)
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Reads the saved enrollment as a credential, without holding the lock afterward.
+fn credential(workspace: &SharedWorkspace) -> Result<(DesktopCredential, u64, bool), Issue> {
+    let guard = workspace.lock().map_err(|_| Issue::Unavailable)?;
+    let storage = guard
+        .as_ref()
+        .and_then(Workspace::private_sync_storage)
+        .ok_or(Issue::WorkspaceLocked)?;
+    let state = storage
+        .private_sync_enrollment()
+        .map_err(|_| Issue::Unavailable)?
+        .ok_or(Issue::NotLinked)?;
+    let id = state.key().device_id();
+    let epoch = state.key().browser_link_key().0;
+    let credential =
+        DesktopCredential::restore(state.origin(), id, Zeroizing::new(state.token().to_owned()))
+            .map_err(|_| Issue::InvalidData)?;
+    Ok((credential, epoch, state.enabled))
+}
+
+fn with_storage<T>(
+    workspace: &SharedWorkspace,
+    operation: impl FnOnce(&mut openusage_storage::Storage) -> Result<T, Issue>,
+) -> Result<T, Issue> {
+    let mut guard = workspace.lock().map_err(|_| Issue::Unavailable)?;
+    let storage = guard
+        .as_mut()
+        .and_then(Workspace::private_sync_storage_mut)
+        .ok_or(Issue::WorkspaceLocked)?;
+    operation(storage)
+}
+
+fn local_issue(error: LocalSyncError) -> Issue {
+    match error {
+        LocalSyncError::Inactive => Issue::NotLinked,
+        LocalSyncError::Pending | LocalSyncError::Stale => Issue::Busy,
+        LocalSyncError::Invalid | LocalSyncError::RevisionExhausted => Issue::InvalidData,
+        LocalSyncError::Unavailable => Issue::Unavailable,
+    }
+}
+
+/// Moves this desktop to the service's current key epoch. Every browser then needs a new link.
+fn follow_epoch(
+    shared: &Shared,
+    workspace: &SharedWorkspace,
+    credential: &DesktopCredential,
+    current: u64,
+) -> Result<(), Issue> {
+    let client = shared.client.as_ref().ok_or(Issue::Unconfigured)?;
+    let state = client.desktop_state(credential).map_err(remote_issue)?;
+    lock(&shared.control).browsers = Some(
+        state
+            .browsers
+            .iter()
+            .map(|browser| browser.browser_id.to_string())
+            .collect(),
+    );
+    let required = state.key_epoch.get();
+    if required > current {
+        with_storage(workspace, |storage| {
+            storage
+                .rotate_private_sync_key(credential.device_id(), current, required)
+                .map_err(local_issue)
+        })?;
+    }
+    Ok(())
+}
+
+impl Worker {
+    pub(crate) fn start(
+        workspace: SharedWorkspace,
+        scanner: Arc<crate::local_logs::LocalLogWorker>,
+    ) -> Self {
+        let client = PrivateSyncClient::from_build_config().ok().flatten();
+        let shared = Arc::new(Shared {
+            control: Mutex::new(Control::default()),
+            signal: Condvar::new(),
+            network: Mutex::new(()),
+            client,
+        });
+        let owned = shared.clone();
+        let thread = std::thread::spawn(move || {
+            let mut next_upload = Instant::now();
+            let mut next_refresh_poll = Instant::now();
+            loop {
+                let (link, forced) = {
+                    let control = lock(&owned.control);
+                    let due = next_upload.min(next_refresh_poll);
+                    let wait = due.saturating_duration_since(Instant::now());
+                    let (mut control, _) = owned
+                        .signal
+                        .wait_timeout_while(control, wait, |state| {
+                            !state.stopping && !state.link_requested && !state.sync_requested
+                        })
+                        .unwrap_or_else(|p| p.into_inner());
+                    if control.stopping {
+                        break;
+                    }
+                    let link = std::mem::take(&mut control.link_requested);
+                    let forced = std::mem::take(&mut control.sync_requested);
+                    (link, forced)
+                };
+                if owned.client.is_none() {
+                    next_upload = Instant::now() + UPLOAD_INTERVAL;
+                    next_refresh_poll = next_upload;
+                    continue;
+                }
+                if link {
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        run_link(&owned, &workspace)
+                    }))
+                    .unwrap_or(Err(Issue::Unavailable));
+                    let mut control = lock(&owned.control);
+                    control.linking = false;
+                    control.challenge = None;
+                    control.cancel = false;
+                    control.issue = result.err();
+                    if control.issue.is_none() {
+                        next_upload = Instant::now();
+                    }
+                    owned.signal.notify_all();
+                    continue;
+                }
+                let now = Instant::now();
+                if now >= next_refresh_poll {
+                    next_refresh_poll = now + REFRESH_POLL;
+                    let refresh = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        poll_refresh(&owned, &workspace, &scanner)
+                    }))
+                    .unwrap_or(false);
+                    if refresh {
+                        // The collection and scan finish first. Then the next pass uploads.
+                        next_upload = now + Duration::from_secs(45);
+                    }
+                }
+                if forced || now >= next_upload {
+                    let wait = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        run_upload(&owned, &workspace)
+                    }))
+                    .unwrap_or(UPLOAD_INTERVAL);
+                    next_upload = Instant::now() + wait;
+                }
+            }
+            let mut control = lock(&owned.control);
+            control.closed = true;
+            owned.signal.notify_all();
+        });
+        Self {
+            shared,
+            thread: Mutex::new(Some(thread)),
+        }
+    }
+
+    fn view(&self, workspace: &SharedWorkspace) -> Result<View, Issue> {
+        let configured = self.shared.client.is_some();
+        let saved = {
+            let mut guard = workspace.lock().map_err(|_| Issue::Unavailable)?;
+            let storage = guard
+                .as_mut()
+                .and_then(Workspace::private_sync_storage_mut)
+                .ok_or(Issue::WorkspaceLocked)?;
+            match storage.private_sync_enrollment() {
+                Ok(Some(state)) => {
+                    let pending = storage.pending_private_sync().ok().flatten();
+                    Some((
+                        state.enabled,
+                        state.last_sync_at_ms,
+                        pending.is_some(),
+                        pending.and_then(|p| p.retry_at_ms),
+                    ))
+                }
+                Ok(None) => None,
+                Err(_) => return Err(Issue::InvalidData),
+            }
+        };
+        let control = lock(&self.shared.control);
+        let state = match saved {
+            _ if control.linking => LinkState::Linking,
+            Some((true, ..)) => LinkState::Linked,
+            Some((false, ..)) => LinkState::Paused,
+            None => LinkState::NotLinked,
+        };
+        let (last_sync_at_ms, pending, retry_at_ms) = saved
+            .map(|(_, last, pending, retry)| (last, pending, retry))
+            .unwrap_or((None, false, None));
+        Ok(View {
+            configured,
+            state,
+            authorizing: control.challenge.clone(),
+            last_sync_at_ms,
+            pending,
+            retry_at_ms,
+            browsers: if saved.is_some() {
+                control.browsers.clone()
+            } else {
+                None
+            },
+            issue: control.issue,
+            last_refresh: control.last_refresh.clone(),
+        })
+    }
+
+    fn begin_link(&self) -> Result<(), Issue> {
+        if self.shared.client.is_none() {
+            return Err(Issue::Unconfigured);
+        }
+        let mut control = lock(&self.shared.control);
+        if control.stopping || control.closed {
+            return Err(Issue::Stopped);
+        }
+        if control.linking {
+            return Err(Issue::Busy);
+        }
+        control.linking = true;
+        control.link_requested = true;
+        control.cancel = false;
+        control.issue = None;
+        self.shared.signal.notify_all();
+        Ok(())
+    }
+
+    fn cancel_link(&self) {
+        let mut control = lock(&self.shared.control);
+        if control.linking {
+            control.cancel = true;
+            self.shared.signal.notify_all();
+        }
+    }
+
+    fn request_sync(&self) {
+        let mut control = lock(&self.shared.control);
+        control.sync_requested = true;
+        control.backoff_ms = 0;
+        self.shared.signal.notify_all();
+    }
+
+    pub(crate) fn request_stop(&self) {
+        let mut control = lock(&self.shared.control);
+        control.stopping = true;
+        control.cancel = true;
+        self.shared.signal.notify_all();
+    }
+
+    pub(crate) fn close(&self) -> Result<(), Issue> {
+        self.request_stop();
+        let thread = lock(&self.thread).take();
+        thread.map_or(Ok(()), |thread| {
+            thread.join().map_err(|_| Issue::Unavailable)
+        })
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        let _ = self.close();
+    }
+}
+
+fn cancelled(shared: &Shared) -> bool {
+    let control = lock(&shared.control);
+    control.cancel || control.stopping
+}
+
+fn run_link(shared: &Shared, workspace: &SharedWorkspace) -> Result<(), Issue> {
+    let client = shared.client.as_ref().ok_or(Issue::Unconfigured)?;
+    let board = BoardClient::from_build_config().map_err(|_| Issue::Unconfigured)?;
+    if !board.is_configured() {
+        return Err(Issue::Unconfigured);
+    }
+    match credential(workspace) {
+        Err(Issue::NotLinked) => {}
+        Ok(_) => return Err(Issue::AlreadyLinked),
+        Err(issue) => return Err(issue),
+    }
+    let clock = Instant::now();
+    let mut flow = board
+        .device_start(clock.elapsed())
+        .map_err(|_| Issue::RemoteUnavailable)?;
+    let publish = |flow: &openusage_board::DeviceFlow| {
+        lock(&shared.control).challenge = Some(Challenge {
+            user_code: flow.user_code().into(),
+            verification_uri: flow.verification_uri(),
+            expires_in_seconds: flow
+                .expires_at()
+                .saturating_sub(clock.elapsed())
+                .as_secs()
+                .clamp(1, 900) as u32,
+        });
+    };
+    publish(&flow);
+    let token = loop {
+        let due = flow.retry_at().min(flow.expires_at());
+        {
+            let control = lock(&shared.control);
+            let delay = due.saturating_sub(clock.elapsed());
+            let (control, _) = shared
+                .signal
+                .wait_timeout_while(control, delay, |state| {
+                    !state.cancel && !state.stopping && clock.elapsed() < due
+                })
+                .unwrap_or_else(|p| p.into_inner());
+            if control.cancel || control.stopping {
+                return Err(Issue::Stopped);
+            }
+        }
+        match board.device_poll(&mut flow, clock.elapsed()) {
+            Ok(PollOutcome::Authorized(token)) => break token,
+            Ok(PollOutcome::Pending { .. } | PollOutcome::SlowDown { .. }) => publish(&flow),
+            Ok(PollOutcome::Denied) => return Err(Issue::AuthorizationDenied),
+            Ok(PollOutcome::Expired) => return Err(Issue::AuthorizationExpired),
+            Err(openusage_board::Error::PollTooEarly { .. }) => publish(&flow),
+            Err(_) => return Err(Issue::RemoteUnavailable),
+        }
+    };
+    drop(flow);
+    if cancelled(shared) {
+        return Err(Issue::Stopped);
+    }
+    let _network = lock(&shared.network);
+    let enrollment = client.enroll(token.into_secret()).map_err(remote_issue)?;
+    let saved = with_storage(workspace, |storage| {
+        storage
+            .enroll_private_sync(
+                enrollment.credential.origin(),
+                enrollment.credential.device_id(),
+                enrollment.credential.token_for_storage(),
+                enrollment.key_epoch.get(),
+            )
+            .map_err(|_| Issue::SaveFailed)
+    });
+    if let Err(issue) = saved {
+        // Do not leave a desktop on the service that this workspace cannot use.
+        let _ = client.revoke_desktop(&enrollment.credential, enrollment.credential.device_id());
+        return Err(issue);
+    }
+    lock(&shared.control).browsers = Some(Vec::new());
+    Ok(())
+}
+
+/// Returns how long to wait before the next pass.
+fn run_upload(shared: &Shared, workspace: &SharedWorkspace) -> Duration {
+    let client = match shared.client.as_ref() {
+        Some(client) => client,
+        None => return UPLOAD_INTERVAL,
+    };
+    let _network = lock(&shared.network);
+    let (credential, epoch, enabled) = match credential(workspace) {
+        Ok(found) => found,
+        Err(_) => return UPLOAD_INTERVAL,
+    };
+    if !enabled {
+        return UPLOAD_INTERVAL;
+    }
+    let now = jiff::Timestamp::now();
+    let built = with_storage(workspace, |storage| {
+        let zone = storage.time_zone().unwrap_or_else(|_| "UTC".into());
+        let today = now
+            .in_tz(&zone)
+            .map(|zoned| zoned.date().to_string())
+            .map_err(|_| Issue::InvalidData)?;
+        let captured = now.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
+        match storage.queue_private_sync_snapshot(&captured, &zone, &today) {
+            Ok(_) | Err(BuildError::Pending) => {}
+            Err(BuildError::Inactive) => return Err(Issue::NotLinked),
+            Err(BuildError::TooLarge) => return Err(Issue::TooLarge),
+            Err(_) => return Err(Issue::InvalidData),
+        }
+        storage
+            .pending_private_sync()
+            .map_err(|_| Issue::InvalidData)
+    });
+    let pending = match built {
+        Ok(Some(pending)) => pending,
+        Ok(None) => return UPLOAD_INTERVAL,
+        Err(issue) => {
+            lock(&shared.control).issue = Some(issue);
+            return UPLOAD_INTERVAL;
+        }
+    };
+    let now_ms = now_ms();
+    if let Some(retry) = pending.retry_at_ms.filter(|retry| *retry > now_ms) {
+        return Duration::from_millis(retry - now_ms).min(UPLOAD_INTERVAL);
+    }
+    let revision = pending.packet.revision();
+    match client.upload(&credential, &pending.packet) {
+        Ok(receipt) => {
+            let saved = with_storage(workspace, |storage| {
+                storage
+                    .accept_private_sync(
+                        credential.device_id(),
+                        receipt.revision.get(),
+                        receipt.received_at_ms,
+                    )
+                    .map_err(local_issue)
+            });
+            let mut control = lock(&shared.control);
+            control.backoff_ms = 0;
+            control.issue = saved.err();
+            UPLOAD_INTERVAL
+        }
+        Err(SyncError::WrongEpoch) => {
+            // A browser was revoked. The pending packet uses the old key and is discarded.
+            let result = follow_epoch(shared, workspace, &credential, epoch);
+            lock(&shared.control).issue = result.err();
+            Duration::from_secs(1)
+        }
+        Err(error) => {
+            let issue = remote_issue(error);
+            let mut control = lock(&shared.control);
+            control.issue = Some(issue);
+            control.backoff_ms = control
+                .backoff_ms
+                .saturating_mul(2)
+                .clamp(FIRST_BACKOFF_MS, MAX_BACKOFF_MS);
+            let backoff = if issue == Issue::NotAuthorized {
+                MAX_BACKOFF_MS
+            } else {
+                control.backoff_ms
+            };
+            drop(control);
+            let _ = with_storage(workspace, |storage| {
+                storage
+                    .defer_private_sync(credential.device_id(), revision, now_ms + backoff)
+                    .map_err(local_issue)
+            });
+            Duration::from_millis(backoff).min(UPLOAD_INTERVAL)
+        }
+    }
+}
+
+/// Asks the service for a website refresh request and runs it as Refresh Now plus one scan.
+/// Returns true when a refresh ran.
+fn poll_refresh(
+    shared: &Shared,
+    workspace: &SharedWorkspace,
+    scanner: &crate::local_logs::LocalLogWorker,
+) -> bool {
+    let Some(client) = shared.client.as_ref() else {
+        return false;
+    };
+    let _network = lock(&shared.network);
+    let Ok((credential, _, enabled)) = credential(workspace) else {
+        return false;
+    };
+    let requested = match client.take_refresh_request(&credential) {
+        Ok(requested) => requested,
+        Err(_) => return false,
+    };
+    if !requested {
+        return false;
+    }
+    // A paused desktop runs nothing. A running one collects due accounts and scans once.
+    let result = if enabled {
+        if let Ok(mut guard) = workspace.lock()
+            && let Some(workspace) = guard.as_mut()
+        {
+            workspace.request_refresh_now();
+        }
+        scanner.wake();
+        RefreshResult::Ran
+    } else {
+        RefreshResult::Deferred
+    };
+    let _ = client.report_refresh(&credential, result == RefreshResult::Ran);
+    lock(&shared.control).last_refresh = Some(RefreshNote {
+        result,
+        at_ms: now_ms(),
+    });
+    enabled
+}
+
+fn network_issue_after(shared: &Shared, issue: Issue) -> Issue {
+    lock(&shared.control).issue = Some(issue);
+    issue
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoArgs {}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct BrowserArgs {
+    browser_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PauseArgs {
+    paused: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UnlinkArgs {
+    confirmed: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BrowserLinkView {
+    expires_at_ms: u64,
+    /// An SVG QR code of the link. Only present for the QR action.
+    qr_svg: Option<String>,
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, Issue> + Send + 'static,
+) -> Result<T, Issue> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|_| Issue::Unavailable)?
+}
+
+fn parts(service: &State<'_, WorkspaceService>) -> (Arc<Worker>, SharedWorkspace) {
+    (Arc::clone(&service.6), Arc::clone(&service.0))
+}
+
+#[tauri::command]
+pub(crate) async fn load_private_sync(
+    request: tauri::ipc::Request<'_>,
+    service: State<'_, WorkspaceService>,
+) -> Result<View, Issue> {
+    let _: NoArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
+    let (worker, workspace) = parts(&service);
+    blocking(move || worker.view(&workspace)).await
+}
+
+#[tauri::command]
+pub(crate) async fn begin_private_sync_link(
+    request: tauri::ipc::Request<'_>,
+    service: State<'_, WorkspaceService>,
+) -> Result<View, Issue> {
+    let _: NoArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
+    let (worker, workspace) = parts(&service);
+    blocking(move || {
+        match credential(&workspace) {
+            Err(Issue::NotLinked) => {}
+            Ok(_) => return Err(Issue::AlreadyLinked),
+            Err(issue) => return Err(issue),
+        }
+        worker.begin_link()?;
+        worker.view(&workspace)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn cancel_private_sync_link(
+    request: tauri::ipc::Request<'_>,
+    service: State<'_, WorkspaceService>,
+) -> Result<View, Issue> {
+    let _: NoArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
+    let (worker, workspace) = parts(&service);
+    blocking(move || {
+        worker.cancel_link();
+        worker.view(&workspace)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn open_private_sync_login_page(
+    request: tauri::ipc::Request<'_>,
+    service: State<'_, WorkspaceService>,
+) -> Result<(), Issue> {
+    let _: NoArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
+    let (worker, _) = parts(&service);
+    blocking(move || {
+        let uri = lock(&worker.shared.control)
+            .challenge
+            .as_ref()
+            .map(|challenge| challenge.verification_uri)
+            .ok_or(Issue::Stopped)?;
+        open::that(uri).map_err(|_| Issue::Unavailable)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn sync_private_now(
+    request: tauri::ipc::Request<'_>,
+    service: State<'_, WorkspaceService>,
+) -> Result<View, Issue> {
+    let _: NoArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
+    let (worker, workspace) = parts(&service);
+    blocking(move || {
+        credential(&workspace)?;
+        worker.request_sync();
+        worker.view(&workspace)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn set_private_sync_paused(
+    request: tauri::ipc::Request<'_>,
+    service: State<'_, WorkspaceService>,
+) -> Result<View, Issue> {
+    let args: PauseArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
+    let (worker, workspace) = parts(&service);
+    blocking(move || {
+        let _network = lock(&worker.shared.network);
+        let (credential, _, _) = credential(&workspace)?;
+        with_storage(&workspace, |storage| {
+            storage
+                .set_private_sync_enabled(credential.device_id(), !args.paused)
+                .map_err(local_issue)
+        })?;
+        drop(_network);
+        if !args.paused {
+            worker.request_sync();
+        }
+        worker.view(&workspace)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn load_private_sync_browsers(
+    request: tauri::ipc::Request<'_>,
+    service: State<'_, WorkspaceService>,
+) -> Result<View, Issue> {
+    let _: NoArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
+    let (worker, workspace) = parts(&service);
+    blocking(move || {
+        let _network = lock(&worker.shared.network);
+        let (credential, epoch, _) = credential(&workspace)?;
+        follow_epoch(&worker.shared, &workspace, &credential, epoch)
+            .map_err(|issue| network_issue_after(&worker.shared, issue))?;
+        drop(_network);
+        worker.view(&workspace)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn revoke_private_sync_browser(
+    request: tauri::ipc::Request<'_>,
+    service: State<'_, WorkspaceService>,
+) -> Result<View, Issue> {
+    let args: BrowserArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
+    let browser = Uuid::parse_str(&args.browser_id)
+        .ok()
+        .filter(|id| id.to_string() == args.browser_id)
+        .ok_or(Issue::InvalidArguments)?;
+    let (worker, workspace) = parts(&service);
+    blocking(move || {
+        let client = worker.shared.client.as_ref().ok_or(Issue::Unconfigured)?;
+        let _network = lock(&worker.shared.network);
+        let (credential, epoch, _) = credential(&workspace)?;
+        client
+            .revoke_browser(&credential, browser)
+            .map_err(|error| network_issue_after(&worker.shared, remote_issue(error)))?;
+        // The service advanced the key epoch. Rotate now so no later packet reaches that browser.
+        follow_epoch(&worker.shared, &workspace, &credential, epoch)
+            .map_err(|issue| network_issue_after(&worker.shared, issue))?;
+        drop(_network);
+        worker.request_sync();
+        worker.view(&workspace)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn unlink_private_sync(
+    request: tauri::ipc::Request<'_>,
+    service: State<'_, WorkspaceService>,
+) -> Result<View, Issue> {
+    let args: UnlinkArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
+    if !args.confirmed {
+        return Err(Issue::InvalidArguments);
+    }
+    let (worker, workspace) = parts(&service);
+    blocking(move || {
+        let client = worker.shared.client.as_ref().ok_or(Issue::Unconfigured)?;
+        let _network = lock(&worker.shared.network);
+        let (credential, _, _) = credential(&workspace)?;
+        match client.revoke_desktop(&credential, credential.device_id()) {
+            // A refused credential is already gone from the service.
+            Ok(()) | Err(SyncError::NotAuthorized) => {}
+            Err(error) => return Err(network_issue_after(&worker.shared, remote_issue(error))),
+        }
+        with_storage(&workspace, |storage| {
+            storage
+                .forget_private_sync(credential.device_id())
+                .map_err(local_issue)
+        })?;
+        drop(_network);
+        let mut control = lock(&worker.shared.control);
+        control.browsers = None;
+        control.issue = None;
+        control.last_refresh = None;
+        drop(control);
+        worker.view(&workspace)
+    })
+    .await
+}
+
+fn issue_link(
+    worker: &Worker,
+    workspace: &SharedWorkspace,
+) -> Result<openusage_sync::BrowserLink, Issue> {
+    let client = worker.shared.client.as_ref().ok_or(Issue::Unconfigured)?;
+    let _network = lock(&worker.shared.network);
+    let (credential, epoch, enabled) = credential(workspace)?;
+    if !enabled {
+        return Err(Issue::NotLinked);
+    }
+    let key = {
+        let guard = workspace.lock().map_err(|_| Issue::Unavailable)?;
+        let storage = guard
+            .as_ref()
+            .and_then(Workspace::private_sync_storage)
+            .ok_or(Issue::WorkspaceLocked)?;
+        let state = storage
+            .private_sync_enrollment()
+            .map_err(|_| Issue::Unavailable)?
+            .ok_or(Issue::NotLinked)?;
+        let (saved_epoch, bytes) = state.key().browser_link_key();
+        if saved_epoch != epoch {
+            return Err(Issue::Busy);
+        }
+        openusage_storage::private_sync::DeviceSnapshotKey::new(
+            credential.device_id(),
+            epoch,
+            bytes,
+        )
+        .map_err(|_| Issue::InvalidData)?
+    };
+    match client.issue_browser_link(&credential, &key) {
+        Err(SyncError::WrongEpoch) => {
+            follow_epoch(&worker.shared, workspace, &credential, epoch)?;
+            Err(Issue::Busy)
+        }
+        other => other.map_err(|error| network_issue_after(&worker.shared, remote_issue(error))),
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn show_private_sync_qr(
+    request: tauri::ipc::Request<'_>,
+    service: State<'_, WorkspaceService>,
+) -> Result<BrowserLinkView, Issue> {
+    let _: NoArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
+    let (worker, workspace) = parts(&service);
+    blocking(move || {
+        let link = issue_link(&worker, &workspace)?;
+        let code = qrcode::QrCode::with_error_correction_level(
+            link.url_for_qr_or_clipboard().as_bytes(),
+            qrcode::EcLevel::M,
+        )
+        .map_err(|_| Issue::TooLarge)?;
+        let svg = code
+            .render::<qrcode::render::svg::Color<'_>>()
+            .quiet_zone(true)
+            .min_dimensions(240, 240)
+            .dark_color(qrcode::render::svg::Color("#000000"))
+            .light_color(qrcode::render::svg::Color("#ffffff"))
+            .build();
+        Ok(BrowserLinkView {
+            expires_at_ms: link.expires_at_ms,
+            qr_svg: Some(svg),
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn copy_private_sync_link(
+    request: tauri::ipc::Request<'_>,
+    app: AppHandle,
+    service: State<'_, WorkspaceService>,
+) -> Result<BrowserLinkView, Issue> {
+    let _: NoArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
+    let (worker, workspace) = parts(&service);
+    blocking(move || {
+        let link = issue_link(&worker, &workspace)?;
+        copy_to_clipboard(
+            &app,
+            Zeroizing::new(link.url_for_qr_or_clipboard().to_owned()),
+        )?;
+        Ok(BrowserLinkView {
+            expires_at_ms: link.expires_at_ms,
+            qr_svg: None,
+        })
+    })
+    .await
+}
+
+#[cfg(target_os = "linux")]
+fn copy_to_clipboard(app: &AppHandle, text: Zeroizing<String>) -> Result<(), Issue> {
+    let (send, receive) = std::sync::mpsc::sync_channel(1);
+    app.run_on_main_thread(move || {
+        let clipboard = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
+        clipboard.set_text(&text);
+        let _ = send.send(());
+    })
+    .map_err(|_| Issue::Unavailable)?;
+    receive
+        .recv_timeout(Duration::from_secs(5))
+        .map_err(|_| Issue::Unavailable)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn copy_to_clipboard(_: &AppHandle, _: Zeroizing<String>) -> Result<(), Issue> {
+    Err(Issue::Unsupported)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn worker() -> (Worker, SharedWorkspace) {
+        let workspace: SharedWorkspace = Arc::new(Mutex::new(None));
+        let scanner = Arc::new(crate::local_logs::LocalLogWorker::start(workspace.clone()));
+        (Worker::start(workspace.clone(), scanner), workspace)
+    }
+
+    #[test]
+    fn an_unconfigured_build_never_starts_sign_in_and_reports_a_locked_workspace() {
+        let (worker, workspace) = worker();
+        if worker.shared.client.is_none() {
+            assert_eq!(worker.begin_link(), Err(Issue::Unconfigured));
+        }
+        assert!(matches!(
+            worker.view(&workspace),
+            Err(Issue::WorkspaceLocked)
+        ));
+        assert!(matches!(
+            credential(&workspace),
+            Err(Issue::WorkspaceLocked)
+        ));
+        worker.close().unwrap();
+    }
+
+    #[test]
+    fn service_errors_map_to_plain_issues_without_detail() {
+        assert_eq!(remote_issue(SyncError::NotAuthorized), Issue::NotAuthorized);
+        assert_eq!(remote_issue(SyncError::Timeout), Issue::RemoteUnavailable);
+        assert_eq!(remote_issue(SyncError::RateLimited), Issue::RateLimited);
+        assert_eq!(
+            remote_issue(SyncError::TooManyDesktops),
+            Issue::TooManyDesktops
+        );
+        assert_eq!(local_issue(LocalSyncError::Inactive), Issue::NotLinked);
+    }
+
+    #[test]
+    fn the_view_serializes_no_credential_fields() {
+        let view = View {
+            configured: true,
+            state: LinkState::Linked,
+            authorizing: None,
+            last_sync_at_ms: Some(1),
+            pending: false,
+            retry_at_ms: None,
+            browsers: Some(vec![]),
+            issue: None,
+            last_refresh: Some(RefreshNote {
+                result: RefreshResult::Ran,
+                at_ms: 2,
+            }),
+        };
+        let json = serde_json::to_value(view).unwrap();
+        let keys: Vec<_> = json.as_object().unwrap().keys().cloned().collect();
+        assert_eq!(
+            keys,
+            [
+                "authorizing",
+                "browsers",
+                "configured",
+                "issue",
+                "lastRefresh",
+                "lastSyncAtMs",
+                "pending",
+                "retryAtMs",
+                "state"
+            ]
+        );
+        assert_eq!(json["lastRefresh"]["result"], "ran");
+    }
+}

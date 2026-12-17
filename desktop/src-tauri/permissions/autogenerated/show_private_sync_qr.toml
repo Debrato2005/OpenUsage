@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-show-private-sync-qr"
+description = "Enables the show_private_sync_qr command without any pre-configured scope."
+commands.allow = ["show_private_sync_qr"]
+
+[[permission]]
+identifier = "deny-show-private-sync-qr"
+description = "Denies the show_private_sync_qr command without any pre-configured scope."
+commands.deny = ["show_private_sync_qr"]
