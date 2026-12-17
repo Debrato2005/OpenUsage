@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-load-private-sync"
+description = "Enables the load_private_sync command without any pre-configured scope."
+commands.allow = ["load_private_sync"]
+
+[[permission]]
+identifier = "deny-load-private-sync"
+description = "Denies the load_private_sync command without any pre-configured scope."
+commands.deny = ["load_private_sync"]

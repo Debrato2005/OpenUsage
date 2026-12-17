@@ -661,7 +661,7 @@ pub(crate) fn refresh_now(app: &AppHandle) {
     if let Ok(mut state) = service.0.lock()
         && let Some(workspace) = state.as_mut()
     {
-        workspace.refresh_monitoring_now();
+        workspace.request_refresh_now();
     }
     service.4.wake();
     app.state::<TrayService>().wake();

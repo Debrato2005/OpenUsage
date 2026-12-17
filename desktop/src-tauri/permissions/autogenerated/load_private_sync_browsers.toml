@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-load-private-sync-browsers"
+description = "Enables the load_private_sync_browsers command without any pre-configured scope."
+commands.allow = ["load_private_sync_browsers"]
+
+[[permission]]
+identifier = "deny-load-private-sync-browsers"
+description = "Denies the load_private_sync_browsers command without any pre-configured scope."
+commands.deny = ["load_private_sync_browsers"]

@@ -203,12 +203,15 @@ Each item stops when its tests pass on synthetic data and its docs are updated. 
 - [ ] L-8d: add Link website to the desktop (OU-SYNC-001, OU-SYNC-004, OU-SYNC-009, OU-SYNC-019). It shows the field preview, a QR code, a copy link, a durable send queue, and the sync state. Tests: AT-98 and the desktop part of AT-108.
   - [x] Native HTTPS client. Enrollment, browser links, exact retries, and revocation pass against the local Worker.
   - [x] Encrypted desktop enrollment and one pending packet across restart. Export, backup, checkpoint, and restore boundaries pass local storage tests.
-  - [ ] Desktop sign-in, field consent, QR and copy controls, and the upload worker with backoff.
+  - [x] Desktop sign-in, QR and copy controls, and the upload worker with backoff. December 17, synthetic checks only. The Website pane is plain and awaits design review.
+  - [x] Field consent: choose sources before the first upload (OU-SYNC-004). Each link starts with nothing sent. The Website pane lists accounts and consented tools with the fields each shares, and Start sharing saves the choice. December 17, storage tests and synthetic IPC only.
 - [ ] L-8e: build the website (OU-WEB-001 to OU-WEB-008, OU-BOARD-012). The private dashboard reuses the desktop's chart components and definitions. The site also has the install-and-link page and the opt-in public profile. Tests: AT-100, AT-105, and AT-110 in Chromium and WebKit, at 320 pixels and at laptop width.
   - [x] Public standings and public profile routes pass local browser and Worker tests.
   - [x] Browser installation and linking, Overview usage, Accounts quota and subscriptions, and public Rank Field and Board pass local synthetic checks at 320 and 1366 pixels. A browser opens a newer encrypted snapshot after a change notification.
   - [ ] Complete the private dashboard parity check and add the desktop public profile control.
 - [ ] L-8f: relay website refresh requests to the desktop (OU-SYNC-017). Tests: AT-107 and AT-101.
+  - [x] The service relays one request a minute. A running desktop claims it within 30 seconds, runs due monitored accounts and one log scan, uploads, and reports ran or deferred. The website shows the result. Local Worker, client and browser checks only.
+  - [ ] AT-107 and AT-101 on a test origin.
 - [ ] L-8g: run the end-to-end Linux journey (AT-109) and the two-device test (AT-104) on a test origin. This is the website launch gate.
 
 **Owner (G-L)**

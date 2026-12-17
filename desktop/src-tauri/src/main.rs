@@ -13,6 +13,7 @@ mod local_logs;
 mod local_usage;
 mod monitoring;
 mod notifications;
+mod private_sync;
 mod provider;
 mod provider_credentials;
 mod readings_export;
@@ -45,6 +46,7 @@ struct WorkspaceService(
     monitoring::MonitoringWorker,
     Arc<local_logs::LocalLogWorker>,
     Arc<leaderboard::Worker>,
+    Arc<private_sync::Worker>,
 );
 impl Default for WorkspaceService {
     fn default() -> Self {
@@ -53,6 +55,10 @@ impl Default for WorkspaceService {
         let worker = monitoring::MonitoringWorker::start(workspace.clone(), provider.clone());
         let local_logs = Arc::new(local_logs::LocalLogWorker::start(workspace.clone()));
         let leaderboard = Arc::new(leaderboard::Worker::start(workspace.clone()));
+        let private_sync = Arc::new(private_sync::Worker::start(
+            workspace.clone(),
+            local_logs.clone(),
+        ));
         Self(
             workspace,
             restore::RestoreCache::default(),
@@ -60,6 +66,7 @@ impl Default for WorkspaceService {
             worker,
             local_logs,
             leaderboard,
+            private_sync,
         )
     }
 }
@@ -2262,6 +2269,18 @@ fn main() {
             set_start_at_login,
             tray_action,
             leaderboard::load_leaderboard,
+            private_sync::load_private_sync,
+            private_sync::begin_private_sync_link,
+            private_sync::cancel_private_sync_link,
+            private_sync::open_private_sync_login_page,
+            private_sync::sync_private_now,
+            private_sync::set_private_sync_paused,
+            private_sync::set_private_sync_sharing,
+            private_sync::load_private_sync_browsers,
+            private_sync::revoke_private_sync_browser,
+            private_sync::unlink_private_sync,
+            private_sync::show_private_sync_qr,
+            private_sync::copy_private_sync_link,
             leaderboard::load_leaderboard_rank,
             leaderboard::refresh_leaderboard,
             leaderboard::confirm_leaderboard_sync,

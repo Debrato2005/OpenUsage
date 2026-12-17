@@ -363,21 +363,19 @@ impl Workspace {
             .filter_map(|(id, e)| e.request.as_ref().map(|r| (id.clone(), r.clone())))
             .collect()
     }
-    /// Tray Refresh Now: bring each running profile's next read forward once. A profile read in
-    /// the last minute keeps its schedule, so repeated clicks cannot flood the provider.
-    pub(crate) fn refresh_monitoring_now(&mut self) -> usize {
+    /// A website refresh request (OU-SYNC-017). Running profiles become due now. Provider
+    /// backoff and the manual-refresh cooldown still apply when the collection starts.
+    /// Returns false when no profile is running.
+    pub(crate) fn request_refresh_now(&mut self) -> bool {
         let now = Instant::now();
-        let mut moved = 0;
+        let mut any = false;
         for entry in self.monitoring.entries.values_mut() {
-            let recent = entry.previous_start.is_some_and(|start| {
-                now.saturating_duration_since(start) < Duration::from_secs(60)
-            });
-            if entry.state == MonitoringState::Running && entry.request.is_none() && !recent {
-                entry.due = Some(now);
-                moved += 1;
+            if entry.state == MonitoringState::Running && entry.request.is_none() {
+                entry.due = Some(entry.due.map_or(now, |due| due.min(now)));
+                any = true;
             }
         }
-        moved
+        any
     }
     pub(crate) fn next_scheduled_collection(&mut self) -> Option<ScheduledCollection> {
         self.next_scheduled_collection_at(Instant::now())

@@ -22,12 +22,13 @@ use std::time::{Duration, Instant};
 
 pub const CCUSAGE_VERSION: &str = "20.0.48";
 
-/// SHA-256 of the binary in the official `@ccusage/ccusage-<platform>@20.0.48` npm package.
+/// SHA-256 of OpenUsage's patched ccusage 20.0.48 build, which
+/// `scripts/build-ccusage.py` reproduces from `packaging/ccusage-build.json`.
 /// Other targets stay unsupported until their binary is provisioned and pinned.
 pub fn pinned_sha256(target: &str) -> Option<&'static str> {
     match target {
         "x86_64-unknown-linux-gnu" => {
-            Some("55a3fd41b29727672bef1242311758d1605a07765781d7a80a41d1b485d29ed1")
+            Some("30d5471bba815b76c36f80c188bb4fba8ff57ec20aba1e1f62dc57852974ac6c")
         }
         _ => None,
     }

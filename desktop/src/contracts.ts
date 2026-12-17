@@ -49,6 +49,24 @@ export interface Bootstrap {
   storageIssue: StorageIssue | null;
 }
 
+export const privateSyncIssues = ['unavailable','invalid_arguments','workspace_locked','busy','stopped','unconfigured','unsupported','not_linked','already_linked','authorization_denied','authorization_expired','not_authorized','rate_limited','too_many_desktops','remote_unavailable','remote_refused','save_failed','too_large','invalid_data'] as const;
+export type PrivateSyncIssue = typeof privateSyncIssues[number];
+export interface PrivateSyncView {
+  configured: boolean;
+  state: 'not_linked' | 'linking' | 'linked' | 'paused';
+  authorizing: { userCode: string; verificationUri: string; expiresInSeconds: number } | null;
+  lastSyncAtMs: number | null;
+  pending: boolean;
+  retryAtMs: number | null;
+  browsers: string[] | null;
+  issue: PrivateSyncIssue | null;
+  lastRefresh: { result: 'ran' | 'deferred'; atMs: number } | null;
+  sharing: PrivateSyncSharing | null;
+}
+export interface PrivateSyncChoice { id: string; label: string; shared: boolean }
+export interface PrivateSyncSharing { reviewed: boolean; accounts: PrivateSyncChoice[]; tools: PrivateSyncChoice[] }
+export interface PrivateSyncLink { expiresAtMs: number; qrSvg: string | null }
+
 export type LeaderboardKind = 'join' | 'reconnect' | 'sync' | 'leave' | 'recover_leave' | 'forget';
 export const leaderboardIssues = ['unavailable','invalid_arguments','workspace_locked','busy','unsupported','stopped','unconfigured','consent_required','stale_operation','credential_unavailable','invalid_credential','already_joined','not_joined','save_failed','authorization_denied','authorization_expired','remote_unavailable','remote_refused','rate_limited','too_many_devices','incomplete_data','invalid_data','too_large','preview_expired','local_cleanup_failed'] as const;
 export type LeaderboardIssue = typeof leaderboardIssues[number];
@@ -650,6 +668,18 @@ interface Commands {
   begin_leaderboard: { args: { kind: LeaderboardKind; days?: number; confirmed: true }; result: LeaderboardView };
   cancel_leaderboard: { args: { operationId: string }; result: LeaderboardView };
   open_leaderboard_login_page: { args: { operationId: string }; result: null };
+  load_private_sync: { args: undefined; result: PrivateSyncView };
+  begin_private_sync_link: { args: undefined; result: PrivateSyncView };
+  cancel_private_sync_link: { args: undefined; result: PrivateSyncView };
+  open_private_sync_login_page: { args: undefined; result: null };
+  sync_private_now: { args: undefined; result: PrivateSyncView };
+  set_private_sync_paused: { args: { paused: boolean }; result: PrivateSyncView };
+  set_private_sync_sharing: { args: { hiddenAccounts: string[]; hiddenTools: string[] }; result: PrivateSyncView };
+  load_private_sync_browsers: { args: undefined; result: PrivateSyncView };
+  revoke_private_sync_browser: { args: { browserId: string }; result: PrivateSyncView };
+  unlink_private_sync: { args: { confirmed: true }; result: PrivateSyncView };
+  show_private_sync_qr: { args: undefined; result: PrivateSyncLink };
+  copy_private_sync_link: { args: undefined; result: PrivateSyncLink };
   list_subscriptions: { args: { profileId: string; afterId: string | null }; result: SubscriptionsView };
   create_subscription: { args: { profileId: string; input: SubscriptionInput }; result: SubscriptionRecord };
   update_subscription: { args: { profileId: string; subscriptionId: string; expectedRevision: string; input: SubscriptionInput }; result: SubscriptionRecord };
@@ -764,6 +794,9 @@ export async function invoke<K extends keyof Commands>(
       && (command !== 'confirm_leaderboard_sync' || response.operation?.kind === 'sync')
     : command === 'load_leaderboard_rank' ? isLeaderboardRank(response) && response.period === selected?.period && response.metric === selected?.metric
     : command === 'open_leaderboard_login_page' ? response === null
+    : ['load_private_sync', 'begin_private_sync_link', 'cancel_private_sync_link', 'sync_private_now', 'set_private_sync_paused', 'set_private_sync_sharing', 'load_private_sync_browsers', 'revoke_private_sync_browser', 'unlink_private_sync'].includes(command) ? isPrivateSyncView(response)
+    : command === 'open_private_sync_login_page' ? response === null
+    : command === 'show_private_sync_qr' || command === 'copy_private_sync_link' ? isPrivateSyncLink(response, command === 'show_private_sync_qr')
     : command === 'prepare_profile_removal' ? isProfileRemovalPreview(response) && response.profileId === selected?.profileId && response.history === selected?.history
     : command === 'apply_profile_removal' ? isProfileView(response) && (selected?.history === 'archive'
       ? response.profiles.some(profile => profile.id === selected.profileId && profile.archived)
@@ -892,6 +925,37 @@ function isLeaderboardRank(value: unknown): value is LeaderboardRank {
   if (!field) return false;
   return (value.entry === null || row(value.entry) && BigInt(value.entry.rank) <= BigInt(value.totalParticipants as string))
     && (value.board === null || Array.isArray(value.board) && value.board.length <= 100 && value.board.every((entry, index) => row(entry) && entry.rank === String(index + 1)));
+}
+const safeMillis = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+const syncId = (value: unknown) => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
+function isPrivateSyncView(value: unknown): value is PrivateSyncView {
+  if (!exactKeys(value, ['authorizing', 'browsers', 'configured', 'issue', 'lastRefresh', 'lastSyncAtMs', 'pending', 'retryAtMs', 'sharing', 'state'])) return false;
+  const challenge = value.authorizing;
+  const refresh = value.lastRefresh;
+  const sharing = value.sharing;
+  const linked = value.state === 'linked' || value.state === 'paused';
+  return typeof value.configured === 'boolean' && typeof value.pending === 'boolean'
+    && ['not_linked', 'linking', 'linked', 'paused'].includes(value.state as string)
+    && (challenge === null || exactKeys(challenge, ['userCode', 'verificationUri', 'expiresInSeconds'])
+      && typeof challenge.userCode === 'string' && /^[A-Z0-9-]{4,16}$/.test(challenge.userCode)
+      && challenge.verificationUri === 'https://github.com/login/device'
+      && Number.isInteger(challenge.expiresInSeconds) && (challenge.expiresInSeconds as number) >= 1 && (challenge.expiresInSeconds as number) <= 900)
+    && (value.lastSyncAtMs === null || safeMillis(value.lastSyncAtMs))
+    && (value.retryAtMs === null || safeMillis(value.retryAtMs))
+    && (value.browsers === null || Array.isArray(value.browsers) && value.browsers.length <= 10 && value.browsers.every(syncId))
+    && (value.issue === null || (privateSyncIssues as readonly unknown[]).includes(value.issue))
+    && (refresh === null || exactKeys(refresh, ['result', 'atMs']) && ['ran', 'deferred'].includes(refresh.result as string) && safeMillis(refresh.atMs))
+    && (sharing === null ? !linked : linked && exactKeys(sharing, ['reviewed', 'accounts', 'tools']) && typeof sharing.reviewed === 'boolean'
+      && isSyncChoices(sharing.accounts) && isSyncChoices(sharing.tools));
+}
+function isSyncChoices(value: unknown): value is PrivateSyncChoice[] {
+  return Array.isArray(value) && value.length <= 256 && new Set(value.map(choice => isRecord(choice) ? choice.id : null)).size === value.length
+    && value.every(choice => exactKeys(choice, ['id', 'label', 'shared']) && typeof choice.id === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(choice.id)
+      && typeof choice.label === 'string' && choice.label.length > 0 && choice.label.length <= 400 && typeof choice.shared === 'boolean');
+}
+function isPrivateSyncLink(value: unknown, qr: boolean): value is PrivateSyncLink {
+  return exactKeys(value, ['expiresAtMs', 'qrSvg']) && safeMillis(value.expiresAtMs)
+    && (qr ? typeof value.qrSvg === 'string' && value.qrSvg.includes('<svg') && value.qrSvg.length < 400_000 : value.qrSvg === null);
 }
 function isLeaderboardView(value: unknown): value is LeaderboardView {
   const commonKeys = ['configured', 'enrollment', 'login', 'busy', 'operation'];

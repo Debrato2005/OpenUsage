@@ -40,6 +40,13 @@ macro_rules! token {
 token!(GithubToken, pub(crate), |s: &str| (20..=255).contains(&s.len())
     && s.bytes()
         .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b)));
+impl GithubToken {
+    /// Hands the GitHub token to private sync enrollment, which sends it once and drops it.
+    pub fn into_secret(self) -> Zeroizing<String> {
+        let GithubToken(secret) = self;
+        secret
+    }
+}
 token!(ServiceToken, pub, |s: &str| s.len() == 64
     && s.bytes()
         .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));

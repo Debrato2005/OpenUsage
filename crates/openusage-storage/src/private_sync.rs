@@ -1,5 +1,6 @@
 //! Native private snapshot projection and sealing. This module has no network or IPC entry point.
 
+mod build;
 mod projection;
 mod stored;
 
@@ -7,13 +8,14 @@ use aes_gcm::{
     Aes256Gcm, Nonce,
     aead::{AeadInOut, KeyInit},
 };
+pub use build::BuildError;
 use flate2::{Compression, GzBuilder};
 pub use projection::{SnapshotActivity, SnapshotInput, SnapshotLocalUsage, SnapshotProfile};
 use std::{
     fmt,
     io::{self, Write},
 };
-pub use stored::{LocalSyncError, PendingSync, StoredPrivateSync};
+pub use stored::{LocalSyncError, PendingSync, SharedSource, StoredPrivateSync};
 use uuid::{Uuid, Variant};
 use zeroize::Zeroizing;
 

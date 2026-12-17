@@ -1,7 +1,7 @@
 use super::{DeviceSnapshotKey, SealedSnapshot, sync_id};
 use crate::Storage;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use std::fmt;
+use std::{collections::BTreeSet, fmt};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -43,7 +43,73 @@ pub struct StoredPrivateSync {
     key: DeviceSnapshotKey,
     pub enabled: bool,
     pub last_sync_at_ms: Option<u64>,
+    /// The user has seen what this link shares. Nothing uploads before that.
+    pub reviewed: bool,
+    pub excluded: BTreeSet<SharedSource>,
     revision: u64,
+}
+
+/// A local account or tool that the user can keep off the website.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum SharedSource {
+    Account(String),
+    Tool(String),
+}
+
+const MAX_EXCLUDED: usize = 512;
+const MAX_SOURCE_ID: usize = 128;
+
+impl SharedSource {
+    fn encode(&self) -> String {
+        match self {
+            Self::Account(id) => format!("account:{id}"),
+            Self::Tool(id) => format!("tool:{id}"),
+        }
+    }
+
+    fn decode(text: &str) -> Option<Self> {
+        let source = match text.split_once(':')? {
+            ("account", id) => Self::Account(id.to_owned()),
+            ("tool", id) => Self::Tool(id.to_owned()),
+            _ => return None,
+        };
+        source.valid().then_some(source)
+    }
+
+    pub fn valid(&self) -> bool {
+        let (Self::Account(id) | Self::Tool(id)) = self;
+        (1..=MAX_SOURCE_ID).contains(&id.len())
+            && id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+    }
+
+    pub fn is_shared(&self, excluded: &BTreeSet<Self>) -> bool {
+        !excluded.contains(self)
+    }
+}
+
+fn encode_excluded(excluded: &BTreeSet<SharedSource>) -> Result<String, LocalSyncError> {
+    if excluded.len() > MAX_EXCLUDED || !excluded.iter().all(SharedSource::valid) {
+        return Err(LocalSyncError::Invalid);
+    }
+    let list: Vec<String> = excluded.iter().map(SharedSource::encode).collect();
+    serde_json::to_string(&list).map_err(|_| LocalSyncError::Invalid)
+}
+
+fn decode_excluded(text: &str) -> Result<BTreeSet<SharedSource>, LocalSyncError> {
+    let list: Vec<String> = serde_json::from_str(text).map_err(|_| LocalSyncError::Invalid)?;
+    if list.len() > MAX_EXCLUDED {
+        return Err(LocalSyncError::Invalid);
+    }
+    let set = list
+        .iter()
+        .map(|item| SharedSource::decode(item).ok_or(LocalSyncError::Invalid))
+        .collect::<Result<BTreeSet<_>, _>>()?;
+    if set.len() != list.len() {
+        return Err(LocalSyncError::Invalid);
+    }
+    Ok(set)
 }
 
 impl StoredPrivateSync {
@@ -76,16 +142,20 @@ pub struct PendingSync {
 
 fn read_enrollment(connection: &Connection) -> Result<Option<StoredPrivateSync>, LocalSyncError> {
     let row = connection.query_row(
-        "SELECT origin,desktop_id,desktop_token,key_epoch,snapshot_key,enabled,revision,last_sync_at_ms \
+        "SELECT origin,desktop_id,desktop_token,key_epoch,snapshot_key,enabled,revision,last_sync_at_ms,reviewed,excluded \
          FROM private_sync_state WHERE singleton=1",
         [],
-        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?,
+        |row| Ok(((row.get::<_, String>(0)?, row.get::<_, String>(1)?,
             Zeroizing::new(row.get::<_, String>(2)?),row.get::<_, String>(3)?,
             Zeroizing::new(row.get::<_, Vec<u8>>(4)?),row.get::<_, bool>(5)?,
-            row.get::<_, String>(6)?,row.get::<_, Option<i64>>(7)?)),
+            row.get::<_, String>(6)?,row.get::<_, Option<i64>>(7)?),
+            (row.get::<_, bool>(8)?, row.get::<_, String>(9)?))),
     ).optional()?;
     row.map(
-        |(origin, id, token, epoch, key, enabled, revision, last_sync_at_ms)| {
+        |(
+            (origin, id, token, epoch, key, enabled, revision, last_sync_at_ms),
+            (reviewed, excluded),
+        )| {
             let device_id = Uuid::parse_str(&id).map_err(|_| LocalSyncError::Invalid)?;
             if device_id.to_string() != id || !valid_enrollment(&origin, device_id, &token) {
                 return Err(LocalSyncError::Invalid);
@@ -104,6 +174,8 @@ fn read_enrollment(connection: &Connection) -> Result<Option<StoredPrivateSync>,
                 key,
                 enabled,
                 last_sync_at_ms: last_sync_at_ms.map(read_millis).transpose()?,
+                reviewed,
+                excluded: decode_excluded(&excluded)?,
                 revision: counter(&revision)?,
             })
         },
@@ -302,6 +374,21 @@ impl Storage {
             "UPDATE private_sync_state SET enabled=?2,packet=CASE WHEN ?2 THEN packet ELSE NULL END, \
              retry_at_ms=CASE WHEN ?2 THEN retry_at_ms ELSE NULL END WHERE singleton=1 AND desktop_id=?1",
             params![id.to_string(),enabled],
+        )?)
+    }
+
+    /// Replaces what this link shares and marks it reviewed. A waiting packet may hold a
+    /// source the user just removed, so it is discarded and the next upload is rebuilt.
+    pub fn set_private_sync_sharing(
+        &mut self,
+        id: Uuid,
+        excluded: &BTreeSet<SharedSource>,
+    ) -> Result<(), LocalSyncError> {
+        let excluded = encode_excluded(excluded)?;
+        require_change(self.connection.execute(
+            "UPDATE private_sync_state SET reviewed=1,excluded=?2,packet=NULL,retry_at_ms=NULL \
+             WHERE singleton=1 AND desktop_id=?1",
+            params![id.to_string(), excluded],
         )?)
     }
 

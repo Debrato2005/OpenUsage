@@ -1,0 +1,1047 @@
+diff --git a/rust/adapters/codex/src/aggregate.rs b/rust/adapters/codex/src/aggregate.rs
+index 03e89a1c..05adaf51 100644
+--- a/rust/adapters/codex/src/aggregate.rs
++++ b/rust/adapters/codex/src/aggregate.rs
+@@ -2,7 +2,7 @@ use std::{
+     collections::BTreeMap,
+     hash::{Hash, Hasher},
+     path::{Path, PathBuf},
+-    sync::Mutex,
++    sync::{Arc, Mutex},
+     thread,
+ };
+ 
+@@ -28,8 +28,7 @@ enum CodexEventKey {
+ 
+ #[derive(Debug, Clone, Hash, PartialEq, Eq)]
+ struct CodexUsageKey {
+-    session_hash: u64,
+-    session_len: usize,
++    identity: CodexUsageIdentity,
+     timestamp: crate::TimestampMs,
+     model_hash: u64,
+     model_len: usize,
+@@ -41,20 +40,46 @@ struct CodexUsageKey {
+     total_tokens: u64,
+ }
+ 
++/// Where equal usage counts once.
++#[derive(Debug, Clone, Hash, PartialEq, Eq)]
++enum CodexUsageIdentity {
++    /// No proven thread: equal usage anywhere is one request.
++    Unproven,
++    /// Session reports without a proven thread keep each session file apart.
++    SessionFile(u64, usize),
++    /// The recorded `session_meta` ID of a file without declared lineage.
++    Thread(Arc<str>),
++}
++
++/// The file position and recorded thread of one usage event.
++#[derive(Clone, Copy)]
++struct CodexEventSource<'a> {
++    thread: Option<&'a Arc<str>>,
++    file_index: usize,
++}
++
+ struct CodexDedupeRecord {
+     service_tier: Option<CodexServiceTier>,
+     model: CompactString,
+     session_id: Option<CompactString>,
+-    compaction: Option<Box<CodexCompactionEvent>>,
++    /// Usage added after every worker finishes, from the earliest file. Used for
++    /// compactions and for session rows of a recorded thread, so a copied
++    /// thread keeps the session label of its first file.
++    deferred: Option<Box<CodexDeferredEvent>>,
+ }
+ 
+-struct CodexCompactionEvent {
++struct CodexDeferredEvent {
+     file_index: usize,
+     timestamp: crate::TimestampMs,
+     event: CodexTokenUsageEvent,
+ }
+ 
+-type CodexDedupeMap = FxHashMap<CodexEventKey, CodexDedupeRecord>;
++#[derive(Default)]
++struct CodexDedupeMap {
++    records: FxHashMap<CodexEventKey, CodexDedupeRecord>,
++    /// The first key recorded for each usage content, ignoring identity.
++    first_by_content: FxHashMap<CodexUsageKey, CodexEventKey>,
++}
+ type CodexDedupeShards = [Mutex<CodexDedupeMap>];
+ 
+ struct CodexAggregation {
+@@ -243,6 +268,7 @@ fn aggregate_file(
+     groups: &mut BTreeMap<String, CodexGroup>,
+ ) -> Result<()> {
+     let file = &run.files[file_index];
++    let thread = run.replay_plan.thread_scope(file);
+     parser::visit_codex_session_file(
+         run.sessions_dir,
+         file,
+@@ -256,12 +282,15 @@ fn aggregate_file(
+             }
+             add_event_to_groups(
+                 &event,
++                CodexEventSource {
++                    thread,
++                    file_index: run.file_offset + file_index,
++                },
+                 run.kind,
+                 timezone,
+                 run.shared,
+                 seen,
+                 groups,
+-                run.file_offset + file_index,
+             )
+         },
+     )
+@@ -269,14 +298,14 @@ fn aggregate_file(
+ 
+ fn aggregate_files_local(run: &CodexAggregateRun<'_>) -> Result<BTreeMap<String, CodexGroup>> {
+     let CodexAggregation { mut groups, seen } = aggregate_files_local_with_seen(run)?;
+-    apply_recorded_usage_entries(&mut groups, seen.iter(), run.shared, run.kind);
++    apply_recorded_usage_entries(&mut groups, seen.records.iter(), run.shared, run.kind);
+     Ok(groups)
+ }
+ 
+ fn aggregate_files_local_with_seen(run: &CodexAggregateRun<'_>) -> Result<CodexAggregation> {
+     let mut aggregation = CodexAggregation {
+         groups: BTreeMap::new(),
+-        seen: FxHashMap::default(),
++        seen: CodexDedupeMap::default(),
+     };
+     let timezone =
+         parse_tz(run.shared.timezone.as_deref()).or_else(|| Some(JiffTimeZone::system()));
+@@ -293,6 +322,7 @@ fn aggregate_file_local(
+     aggregation: &mut CodexAggregation,
+ ) -> Result<()> {
+     let file = &run.files[file_index];
++    let thread = run.replay_plan.thread_scope(file);
+     parser::visit_codex_session_file(
+         run.sessions_dir,
+         file,
+@@ -306,6 +336,7 @@ fn aggregate_file_local(
+             }
+             add_event_to_groups_local(
+                 &event,
++                thread,
+                 run.kind,
+                 timezone,
+                 run.shared,
+@@ -318,12 +349,12 @@ fn aggregate_file_local(
+ 
+ fn add_event_to_groups(
+     event: &CodexTokenUsageEvent,
++    source: CodexEventSource<'_>,
+     kind: AgentReportKind,
+     timezone: Option<&JiffTimeZone>,
+     shared: &SharedArgs,
+     seen: &CodexDedupeShards,
+     groups: &mut BTreeMap<String, CodexGroup>,
+-    file_index: usize,
+ ) -> Result<()> {
+     let Some(model) = event.model.as_deref().filter(|model| !model.is_empty()) else {
+         return Ok(());
+@@ -331,7 +362,7 @@ fn add_event_to_groups(
+     let model = crate::model_aliases::resolve_model_name(model);
+     let timestamp = parse_ts_timestamp(&event.timestamp)
+         .ok_or_else(|| crate::cli_error(format!("Invalid Codex timestamp: {}", event.timestamp)))?;
+-    if !insert_event_key(event, timestamp, model.as_ref(), kind, seen, file_index) {
++    if !insert_event_key(event, source, timestamp, model.as_ref(), kind, seen) {
+         return Ok(());
+     }
+     add_deduped_event_to_groups(
+@@ -347,6 +378,7 @@ fn add_event_to_groups(
+ 
+ fn add_event_to_groups_local(
+     event: &CodexTokenUsageEvent,
++    thread: Option<&Arc<str>>,
+     kind: AgentReportKind,
+     timezone: Option<&JiffTimeZone>,
+     shared: &SharedArgs,
+@@ -359,7 +391,7 @@ fn add_event_to_groups_local(
+     let model = crate::model_aliases::resolve_model_name(model);
+     let timestamp = parse_ts_timestamp(&event.timestamp)
+         .ok_or_else(|| crate::cli_error(format!("Invalid Codex timestamp: {}", event.timestamp)))?;
+-    let key = codex_event_key(event, timestamp, model.as_ref(), kind);
++    let key = codex_event_key(event, thread, timestamp, model.as_ref(), kind);
+     if !insert_dedupe_record(
+         &mut aggregation.seen,
+         key,
+@@ -592,8 +624,8 @@ fn apply_recorded_usage_from_shards(
+     kind: AgentReportKind,
+ ) {
+     for shard in seen {
+-        let records = shard.lock().unwrap();
+-        apply_recorded_usage_entries(groups, records.iter(), shared, kind);
++        let shard = shard.lock().unwrap();
++        apply_recorded_usage_entries(groups, shard.records.iter(), shared, kind);
+     }
+ }
+ 
+@@ -605,8 +637,8 @@ fn apply_recorded_usage_entries<'a>(
+ ) {
+     let timezone = parse_tz(shared.timezone.as_deref()).or_else(|| Some(JiffTimeZone::system()));
+     for (key, record) in records {
+-        if let Some(compaction) = &record.compaction {
+-            // Workers may encounter a later file first. Compaction usage is
++        if let Some(compaction) = &record.deferred {
++            // Workers may encounter a later file first. Deferred usage is
+             // added only after every worker has selected the first file's copy.
+             let mut event = compaction.event.clone();
+             event.service_tier = record.service_tier;
+@@ -687,21 +719,26 @@ fn create_dedupe_shards() -> Vec<Mutex<CodexDedupeMap>> {
+         .map(usize::from)
+         .unwrap_or(1);
+     (0..shard_count.max(1))
+-        .map(|_| Mutex::new(FxHashMap::default()))
++        .map(|_| Mutex::new(CodexDedupeMap::default()))
+         .collect()
+ }
+ 
+ fn insert_event_key(
+     event: &CodexTokenUsageEvent,
++    source: CodexEventSource<'_>,
+     timestamp: crate::TimestampMs,
+     model: &str,
+     kind: AgentReportKind,
+     seen: &CodexDedupeShards,
+-    file_index: usize,
+ ) -> bool {
+-    let key = codex_event_key(event, timestamp, model, kind);
++    let key = codex_event_key(event, source.thread, timestamp, model, kind);
++    // Every identity of one usage content shares a shard, so the content
++    // fallback in `insert_dedupe_record` sees all of them under one lock.
+     let mut hasher = FxHasher::default();
+-    key.hash(&mut hasher);
++    match &key {
++        CodexEventKey::Usage(usage) => usage_content(usage).hash(&mut hasher),
++        CodexEventKey::Response(_) => key.hash(&mut hasher),
++    }
+     let shard_index = hasher.finish() as usize % seen.len();
+     insert_dedupe_record(
+         &mut seen[shard_index].lock().unwrap(),
+@@ -710,10 +747,41 @@ fn insert_event_key(
+         model,
+         kind,
+         timestamp,
+-        file_index,
++        source.file_index,
+     )
+ }
+ 
++fn usage_content(key: &CodexUsageKey) -> CodexUsageKey {
++    CodexUsageKey {
++        identity: CodexUsageIdentity::Unproven,
++        ..key.clone()
++    }
++}
++
++/// Finds an earlier record of the same request.
++///
++/// Equal keys always match. An unproven record also matches equal usage in a
++/// recorded thread, and unproven usage matches the first equal usage in any
++/// thread, as the content-only rule did before thread identity. Two different
++/// recorded threads never match, so distinct threads with equal usage stay
++/// separate. Session files without a proven thread only match themselves.
++fn find_dedupe_record(seen: &CodexDedupeMap, key: &CodexEventKey) -> Option<CodexEventKey> {
++    if seen.records.contains_key(key) {
++        return Some(key.clone());
++    }
++    let CodexEventKey::Usage(usage) = key else {
++        return None;
++    };
++    match usage.identity {
++        CodexUsageIdentity::SessionFile(..) => None,
++        CodexUsageIdentity::Unproven => seen.first_by_content.get(usage).cloned(),
++        CodexUsageIdentity::Thread(_) => {
++            let unproven = CodexEventKey::Usage(usage_content(usage));
++            seen.records.contains_key(&unproven).then_some(unproven)
++        }
++    }
++}
++
+ fn insert_dedupe_record(
+     seen: &mut CodexDedupeMap,
+     key: CodexEventKey,
+@@ -723,29 +791,48 @@ fn insert_dedupe_record(
+     timestamp: crate::TimestampMs,
+     file_index: usize,
+ ) -> bool {
+-    if let Some(record) = seen.get_mut(&key) {
++    if let Some(existing) = find_dedupe_record(seen, &key) {
++        let record = seen
++            .records
++            .get_mut(&existing)
++            .expect("a found dedupe key has a record");
+         record.service_tier = merge_codex_service_tiers(record.service_tier, event.service_tier);
+-        if let Some(compaction) = record.compaction.as_mut()
+-            && file_index < compaction.file_index
++        if let Some(deferred) = record.deferred.as_mut()
++            && file_index < deferred.file_index
+         {
+-            compaction.file_index = file_index;
+-            compaction.timestamp = timestamp;
+-            compaction.event = event.clone();
++            deferred.file_index = file_index;
++            deferred.timestamp = timestamp;
++            deferred.event = event.clone();
+             record.model = CompactString::new(model);
+             record.session_id =
+                 (kind == AgentReportKind::Session).then(|| CompactString::new(&event.session_id));
+         }
+         return false;
+     }
+-    seen.insert(
++    let deferred = event.response_id.is_some()
++        || matches!(
++            &key,
++            CodexEventKey::Usage(CodexUsageKey {
++                identity: CodexUsageIdentity::Thread(_),
++                ..
++            })
++        ) && kind == AgentReportKind::Session;
++    if let CodexEventKey::Usage(usage) = &key
++        && !matches!(usage.identity, CodexUsageIdentity::SessionFile(..))
++    {
++        seen.first_by_content
++            .entry(usage_content(usage))
++            .or_insert_with(|| key.clone());
++    }
++    seen.records.insert(
+         key,
+         CodexDedupeRecord {
+             service_tier: event.service_tier,
+             model: CompactString::new(model),
+             session_id: (kind == AgentReportKind::Session)
+                 .then(|| CompactString::new(&event.session_id)),
+-            compaction: event.response_id.as_ref().map(|_| {
+-                Box::new(CodexCompactionEvent {
++            deferred: deferred.then(|| {
++                Box::new(CodexDeferredEvent {
+                     file_index,
+                     timestamp,
+                     event: event.clone(),
+@@ -753,11 +840,12 @@ fn insert_dedupe_record(
+             }),
+         },
+     );
+-    event.response_id.is_none()
++    !deferred
+ }
+ 
+ fn codex_event_key(
+     event: &CodexTokenUsageEvent,
++    thread: Option<&Arc<str>>,
+     timestamp: crate::TimestampMs,
+     model: &str,
+     kind: AgentReportKind,
+@@ -765,14 +853,15 @@ fn codex_event_key(
+     if let Some(response_id) = &event.response_id {
+         return CodexEventKey::Response(CompactString::new(response_id));
+     }
+-    let (session_hash, session_len) = if kind == AgentReportKind::Session {
+-        (hash_text(&event.session_id), event.session_id.len())
+-    } else {
+-        (0, 0)
++    let identity = match thread {
++        Some(thread) => CodexUsageIdentity::Thread(Arc::clone(thread)),
++        None if kind == AgentReportKind::Session => {
++            CodexUsageIdentity::SessionFile(hash_text(&event.session_id), event.session_id.len())
++        }
++        None => CodexUsageIdentity::Unproven,
+     };
+     CodexEventKey::Usage(CodexUsageKey {
+-        session_hash,
+-        session_len,
++        identity,
+         timestamp,
+         model_hash: hash_text(model),
+         model_len: model.len(),
+@@ -981,12 +1070,15 @@ mod tests {
+         for (event, file_index) in [(&copied, 1), (&first, 0)] {
+             add_event_to_groups(
+                 event,
++                CodexEventSource {
++                    thread: None,
++                    file_index,
++                },
+                 AgentReportKind::Session,
+                 None,
+                 &shared,
+                 &seen,
+                 &mut groups,
+-                file_index,
+             )
+             .unwrap();
+         }
+@@ -1864,4 +1956,234 @@ mod tests {
+             assert_eq!(groups["2026-05-13"].input_tokens, 222);
+         }
+     }
++
++    fn recorded_thread_rollout(thread_id: &str, input_tokens: u64) -> String {
++        [
++            json!({
++                "timestamp": "2026-05-29T08:00:00.000Z",
++                "type": "session_meta",
++                "payload": { "id": thread_id },
++            })
++            .to_string(),
++            json!({
++                "timestamp": "2026-05-29T08:01:00.000Z",
++                "type": "event_msg",
++                "payload": {
++                    "type": "token_count",
++                    "info": {
++                        "model": "gpt-5.2",
++                        "last_token_usage": {
++                            "input_tokens": input_tokens,
++                            "cached_input_tokens": 100,
++                            "output_tokens": 200,
++                            "reasoning_output_tokens": 20,
++                            "total_tokens": input_tokens + 200,
++                        },
++                    },
++                },
++            })
++            .to_string(),
++        ]
++        .join("\n")
++    }
++
++    fn report_kinds() -> [AgentReportKind; 4] {
++        [
++            AgentReportKind::Daily,
++            AgentReportKind::Weekly,
++            AgentReportKind::Monthly,
++            AgentReportKind::Session,
++        ]
++    }
++
++    #[test]
++    fn counts_a_renamed_copy_of_one_recorded_thread_once_in_every_report() {
++        let rollout = recorded_thread_rollout("thread-a", 1_000);
++        let fixture = fs_fixture!({
++            "sessions/a-original.jsonl": &rollout,
++            "sessions/z-renamed-copy.jsonl": &rollout,
++        });
++        for kind in report_kinds() {
++            for single_thread in [true, false] {
++                let shared = SharedArgs {
++                    single_thread,
++                    timezone: Some("UTC".to_string()),
++                    ..SharedArgs::default()
++                };
++                let groups =
++                    load_groups_from_directory(&fixture.path("sessions"), &shared, kind).unwrap();
++
++                assert_eq!(groups.len(), 1, "{kind:?}");
++                let group = groups.values().next().unwrap();
++                assert_eq!(group.total_tokens, 1_200, "{kind:?}");
++                if kind == AgentReportKind::Session {
++                    assert!(groups.contains_key("a-original"));
++                }
++            }
++        }
++    }
++
++    #[test]
++    fn keeps_distinct_recorded_threads_with_equal_usage_in_every_report() {
++        let fixture = fs_fixture!({
++            "sessions/first.jsonl": recorded_thread_rollout("thread-a", 1_000),
++            "sessions/second.jsonl": recorded_thread_rollout("thread-b", 1_000),
++        });
++        for kind in report_kinds() {
++            for single_thread in [true, false] {
++                let shared = SharedArgs {
++                    single_thread,
++                    timezone: Some("UTC".to_string()),
++                    ..SharedArgs::default()
++                };
++                let groups =
++                    load_groups_from_directory(&fixture.path("sessions"), &shared, kind).unwrap();
++
++                let total = groups.values().map(|group| group.total_tokens).sum::<u64>();
++                assert_eq!(total, 2_400, "{kind:?}");
++                let expected_groups = if kind == AgentReportKind::Session {
++                    2
++                } else {
++                    1
++                };
++                assert_eq!(groups.len(), expected_groups, "{kind:?}");
++            }
++        }
++    }
++
++    #[test]
++    fn keeps_distinct_recorded_threads_apart_across_roots_and_json_routing() {
++        let fixture = fs_fixture!({
++            "first/sessions/one.jsonl": recorded_thread_rollout("thread-a", 1_000),
++            "second/sessions/one-copy.jsonl": recorded_thread_rollout("thread-a", 1_000),
++            "second/sessions/two.jsonl": recorded_thread_rollout("thread-b", 1_000),
++        });
++        let sources = vec![
++            CodexUsageSource::new_for_test(fixture.path("first/sessions"), fixture.path("first")),
++            CodexUsageSource::new_for_test(fixture.path("second/sessions"), fixture.path("second")),
++        ];
++        for single_thread in [true, false] {
++            let shared = SharedArgs {
++                single_thread,
++                timezone: Some("UTC".to_string()),
++                ..SharedArgs::default()
++            };
++            let daily =
++                load_groups_from_sources(&sources, &shared, AgentReportKind::Daily).unwrap();
++            assert_eq!(daily["2026-05-29"].total_tokens, 2_400);
++
++            let sessions =
++                load_groups_from_sources(&sources, &shared, AgentReportKind::Session).unwrap();
++            assert_eq!(sessions.len(), 2);
++            assert_eq!(sessions["one"].total_tokens, 1_200);
++            assert_eq!(sessions["two"].total_tokens, 1_200);
++        }
++    }
++
++    #[test]
++    fn unproven_copies_still_match_equal_usage_in_a_recorded_thread() {
++        let recorded = recorded_thread_rollout("thread-a", 1_000);
++        let unproven = recorded.lines().nth(1).unwrap().to_string();
++        for (first, second) in [(&recorded, &unproven), (&unproven, &recorded)] {
++            let fixture = fs_fixture!({
++                "sessions/a.jsonl": first,
++                "sessions/b.jsonl": second,
++            });
++            for single_thread in [true, false] {
++                let shared = SharedArgs {
++                    single_thread,
++                    timezone: Some("UTC".to_string()),
++                    ..SharedArgs::default()
++                };
++                let groups = load_groups_from_directory(
++                    &fixture.path("sessions"),
++                    &shared,
++                    AgentReportKind::Daily,
++                )
++                .unwrap();
++                assert_eq!(groups["2026-05-29"].total_tokens, 1_200);
++            }
++        }
++    }
++
++    #[test]
++    fn declared_lineage_keeps_the_content_only_rule() {
++        let parent = recorded_thread_rollout("parent", 1_000);
++        let fork = parent.replacen(
++            r#""payload":{"id":"parent"}"#,
++            r#""payload":{"forked_from_id":"unselected-parent","id":"child"}"#,
++            1,
++        );
++        assert_ne!(fork, parent);
++        let fixture = fs_fixture!({
++            "sessions/a-parent.jsonl": &parent,
++            "sessions/b-fork.jsonl": &fork,
++        });
++        for single_thread in [true, false] {
++            let shared = SharedArgs {
++                single_thread,
++                timezone: Some("UTC".to_string()),
++                ..SharedArgs::default()
++            };
++            let groups = load_groups_from_directory(
++                &fixture.path("sessions"),
++                &shared,
++                AgentReportKind::Daily,
++            )
++            .unwrap();
++            assert_eq!(groups["2026-05-29"].total_tokens, 1_200);
++        }
++    }
++
++    #[test]
++    fn recorded_thread_session_label_uses_file_order_when_workers_finish_in_reverse() {
++        let first = CodexTokenUsageEvent {
++            session_id: "first-file".into(),
++            response_id: None,
++            timestamp: "2026-09-01T00:00:01Z".into(),
++            model: Some("gpt-5".into()),
++            input_tokens: 300,
++            cached_input_tokens: 0,
++            cache_creation_tokens: 0,
++            output_tokens: 20,
++            reasoning_output_tokens: 0,
++            total_tokens: 320,
++            is_fallback_model: false,
++            service_tier: Some(CodexServiceTier::Standard),
++        };
++        let mut copied = first.clone();
++        copied.session_id = "renamed-copy".into();
++        copied.service_tier = Some(CodexServiceTier::Fast);
++        let thread: Arc<str> = Arc::from("thread-a");
++        let shared = SharedArgs {
++            timezone: Some("UTC".into()),
++            ..SharedArgs::default()
++        };
++        let seen = create_dedupe_shards();
++        let mut groups = BTreeMap::new();
++        for (event, file_index) in [(&copied, 1), (&first, 0)] {
++            add_event_to_groups(
++                event,
++                CodexEventSource {
++                    thread: Some(&thread),
++                    file_index,
++                },
++                AgentReportKind::Session,
++                None,
++                &shared,
++                &seen,
++                &mut groups,
++            )
++            .unwrap();
++        }
++        apply_recorded_usage_from_shards(&mut groups, &seen, &shared, AgentReportKind::Session);
++
++        assert_eq!(groups.len(), 1);
++        let group = &groups["first-file"];
++        assert_eq!(group.total_tokens, 320);
++        assert_eq!(
++            group.models["gpt-5"].recorded_standard_usage.input_tokens,
++            300
++        );
++    }
+ }
+diff --git a/rust/adapters/codex/src/loader.rs b/rust/adapters/codex/src/loader.rs
+index c41d9765..4f3f6c93 100644
+--- a/rust/adapters/codex/src/loader.rs
++++ b/rust/adapters/codex/src/loader.rs
+@@ -1,5 +1,6 @@
+ use std::{
+     path::{Path, PathBuf},
++    sync::Arc,
+     thread,
+ };
+ 
+@@ -26,9 +27,12 @@ pub fn load_codex_events_from_directory(
+ ) -> Result<Vec<CodexTokenUsageEvent>> {
+     let files = collect_codex_usage_files(sessions_dir);
+     let replay_plan = CodexReplayPlan::new([(sessions_dir, files.as_slice())], single_thread);
+-    let mut events =
+-        read_codex_events_from_files(sessions_dir, &files, single_thread, &replay_plan);
+-    dedupe_codex_events(&mut events);
++    let events = dedupe_scoped_codex_events(read_codex_events_from_files(
++        sessions_dir,
++        &files,
++        single_thread,
++        &replay_plan,
++    ));
+     Ok(events)
+ }
+ 
+@@ -70,9 +74,12 @@ fn load_codex_events_from_sources_with_files(
+         let files = collect_codex_usage_files(&source.dir);
+         let replay_plan =
+             CodexReplayPlan::new([(source.dir.as_path(), files.as_slice())], single_thread);
+-        let mut events =
+-            read_codex_events_from_files(&source.dir, &files, single_thread, &replay_plan);
+-        dedupe_codex_events(&mut events);
++        let events = dedupe_scoped_codex_events(read_codex_events_from_files(
++            &source.dir,
++            &files,
++            single_thread,
++            &replay_plan,
++        ));
+         return Ok((events, false));
+     }
+ 
+@@ -112,7 +119,7 @@ fn load_codex_events_from_sources_with_files(
+             read_codex_events_from_files(&group.dir, &files, single_thread, &replay_plan);
+         events.append(&mut source_events);
+     }
+-    dedupe_codex_events(&mut events);
++    let events = dedupe_scoped_codex_events(events);
+     let detected = if shared.is_some_and(has_date_bounds) {
+         detected_before_filter
+     } else {
+@@ -136,9 +143,12 @@ fn load_codex_events_from_directory_with_shared(
+     } else {
+         CodexReplayPlan::new([(sessions_dir, all_files.as_slice())], shared.single_thread)
+     };
+-    let mut events =
+-        read_codex_events_from_files(sessions_dir, &files, shared.single_thread, &replay_plan);
+-    dedupe_codex_events(&mut events);
++    let events = dedupe_scoped_codex_events(read_codex_events_from_files(
++        sessions_dir,
++        &files,
++        shared.single_thread,
++        &replay_plan,
++    ));
+     let detected = if has_date_bounds(shared) {
+         !all_files.is_empty()
+     } else {
+@@ -147,12 +157,15 @@ fn load_codex_events_from_directory_with_shared(
+     Ok((events, detected))
+ }
+ 
++/// A usage event and the recorded thread of the file that held it.
++type ScopedCodexEvent = (Option<Arc<str>>, CodexTokenUsageEvent);
++
+ fn read_codex_events_from_files(
+     sessions_dir: &Path,
+     files: &[PathBuf],
+     single_thread: bool,
+     replay_plan: &CodexReplayPlan,
+-) -> Vec<CodexTokenUsageEvent> {
++) -> Vec<ScopedCodexEvent> {
+     if single_thread {
+         files
+             .iter()
+@@ -171,7 +184,7 @@ fn read_codex_session_files_parallel(
+     sessions_dir: &Path,
+     files: &[PathBuf],
+     replay_plan: &CodexReplayPlan,
+-) -> Vec<CodexTokenUsageEvent> {
++) -> Vec<ScopedCodexEvent> {
+     let worker_count = thread::available_parallelism()
+         .map(usize::from)
+         .unwrap_or(1)
+@@ -220,8 +233,9 @@ fn read_codex_session_file(
+     sessions_dir: &Path,
+     path: &Path,
+     replay_plan: &CodexReplayPlan,
+-) -> Vec<CodexTokenUsageEvent> {
++) -> Vec<ScopedCodexEvent> {
+     let mut events = Vec::new();
++    let thread = replay_plan.thread_scope(path);
+     let _ = visit_codex_session_file(
+         sessions_dir,
+         path,
+@@ -230,57 +244,97 @@ fn read_codex_session_file(
+             if replay_plan.is_replayed_compaction(path, event.response_id.as_deref()) {
+                 return Ok(());
+             }
+-            events.push(event);
++            events.push((thread.cloned(), event));
+             Ok(())
+         },
+     );
+     events
+ }
+ 
++#[cfg(test)]
+ fn dedupe_codex_events(events: &mut Vec<CodexTokenUsageEvent>) {
+-    let mut indexes = FxHashMap::<_, usize>::default();
++    let scoped = events.drain(..).map(|event| (None, event)).collect();
++    *events = dedupe_scoped_codex_events(scoped);
++}
++
++/// Counts each request once.
++///
++/// Compaction requests match by response ID. Other usage matches by timestamp,
++/// model, and counts inside one recorded thread, so a renamed copy of a thread
++/// counts once and distinct threads with equal usage stay separate. Usage from
++/// a file without a proven thread keeps the content-only rule and matches
++/// equal usage in any thread, as before.
++fn dedupe_scoped_codex_events(events: Vec<ScopedCodexEvent>) -> Vec<CodexTokenUsageEvent> {
++    let mut indexes = FxHashMap::<CodexEventDeduplicationKey, usize>::default();
++    let mut by_content = FxHashMap::<CodexEventDeduplicationKey, usize>::default();
+     let mut deduped = Vec::<CodexTokenUsageEvent>::with_capacity(events.len());
+-    for event in events.drain(..) {
+-        let key = event.response_id.as_deref().map_or_else(
+-            || {
+-                CodexEventDeduplicationKey::Usage(
+-                    CompactString::new(&event.timestamp),
+-                    event.model.as_deref().map(CompactString::new),
+-                    event.input_tokens,
+-                    event.cached_input_tokens,
+-                    event.cache_creation_tokens,
+-                    event.output_tokens,
+-                    event.reasoning_output_tokens,
+-                    event.total_tokens,
++    for (thread, event) in events {
++        let (key, content) = match event.response_id.as_deref() {
++            Some(response_id) => (
++                CodexEventDeduplicationKey::Response(CompactString::new(response_id)),
++                None,
++            ),
++            None => {
++                let content = codex_usage_content(&event);
++                (
++                    CodexEventDeduplicationKey::Usage(thread, content.clone()),
++                    Some(CodexEventDeduplicationKey::Usage(None, content)),
+                 )
+-            },
+-            |response_id| CodexEventDeduplicationKey::Response(CompactString::new(response_id)),
+-        );
+-        if let Some(index) = indexes.get(&key).copied() {
++            }
++        };
++        let existing = indexes.get(&key).copied().or_else(|| {
++            let content = content.as_ref()?;
++            if matches!(&key, CodexEventDeduplicationKey::Usage(None, _)) {
++                // Unproven identity: equal usage in any thread is a copy.
++                by_content.get(content).copied()
++            } else {
++                // Proven identity: only unproven equal usage is a copy.
++                indexes.get(content).copied()
++            }
++        });
++        if let Some(index) = existing {
+             let retained = &mut deduped[index];
+             retained.service_tier =
+                 merge_codex_service_tiers(retained.service_tier, event.service_tier);
+         } else {
++            if let Some(content) = content {
++                by_content.entry(content).or_insert(deduped.len());
++            }
+             indexes.insert(key, deduped.len());
+             deduped.push(event);
+         }
+     }
+-    *events = deduped;
++    deduped
+ }
+ 
++fn codex_usage_content(event: &CodexTokenUsageEvent) -> CodexUsageContent {
++    (
++        CompactString::new(&event.timestamp),
++        event.model.as_deref().map(CompactString::new),
++        event.input_tokens,
++        event.cached_input_tokens,
++        event.cache_creation_tokens,
++        event.output_tokens,
++        event.reasoning_output_tokens,
++        event.total_tokens,
++    )
++}
++
++type CodexUsageContent = (
++    CompactString,
++    Option<CompactString>,
++    u64,
++    u64,
++    u64,
++    u64,
++    u64,
++    u64,
++);
++
+ #[derive(Hash, PartialEq, Eq)]
+ enum CodexEventDeduplicationKey {
+     Response(CompactString),
+-    Usage(
+-        CompactString,
+-        Option<CompactString>,
+-        u64,
+-        u64,
+-        u64,
+-        u64,
+-        u64,
+-        u64,
+-    ),
++    Usage(Option<Arc<str>>, CodexUsageContent),
+ }
+ 
+ #[cfg(test)]
+@@ -558,6 +612,85 @@ mod tests {
+         assert_eq!(events[0].session_id, "session-a");
+     }
+ 
++    #[test]
++    fn counts_recorded_threads_once_per_thread_without_merging_distinct_threads() {
++        let rollout = |thread_id: &str| {
++            [
++                json!({
++                    "timestamp": "2026-05-29T08:00:00.000Z",
++                    "type": "session_meta",
++                    "payload": { "id": thread_id },
++                })
++                .to_string(),
++                json!({
++                    "timestamp": "2026-05-29T08:01:00.000Z",
++                    "type": "event_msg",
++                    "payload": {
++                        "type": "token_count",
++                        "info": {
++                            "model": "gpt-5.2",
++                            "last_token_usage": {
++                                "input_tokens": 1_000,
++                                "output_tokens": 200,
++                                "total_tokens": 1_200,
++                            },
++                        },
++                    },
++                })
++                .to_string(),
++            ]
++            .join("\n")
++        };
++        let unproven = rollout("thread-a").lines().nth(1).unwrap().to_string();
++        let fixture = fs_fixture!({
++            "a-original.jsonl": rollout("thread-a"),
++            "b-renamed-copy.jsonl": rollout("thread-a"),
++            "c-distinct.jsonl": rollout("thread-b"),
++            "d-unproven-copy.jsonl": unproven,
++        });
++
++        for single_thread in [true, false] {
++            let events = load_codex_events_from_directory(fixture.root(), single_thread).unwrap();
++
++            let sessions = events
++                .iter()
++                .map(|event| event.session_id.as_str())
++                .collect::<Vec<_>>();
++            assert_eq!(sessions, ["a-original", "c-distinct"]);
++        }
++    }
++
++    #[test]
++    fn scoped_dedupe_matches_unproven_usage_in_either_order() {
++        let thread: Option<Arc<str>> = Some(Arc::from("thread-a"));
++        let other: Option<Arc<str>> = Some(Arc::from("thread-b"));
++        for events in [
++            vec![
++                (None, codex_event("unproven")),
++                (thread.clone(), codex_event("a")),
++                (other.clone(), codex_event("b")),
++            ],
++            vec![
++                (thread.clone(), codex_event("a")),
++                (other.clone(), codex_event("b")),
++                (None, codex_event("unproven")),
++            ],
++        ] {
++            let first = events[0].1.session_id.clone();
++            let deduped = dedupe_scoped_codex_events(events);
++            let kept = deduped
++                .iter()
++                .map(|event| event.session_id.as_str())
++                .collect::<Vec<_>>();
++            if first == "unproven" {
++                // Unproven usage first claims the content for every thread.
++                assert_eq!(kept, ["unproven"]);
++            } else {
++                assert_eq!(kept, ["a", "b"]);
++            }
++        }
++    }
++
+     #[test]
+     fn dedupes_compaction_usage_by_response_id() {
+         let mut first = codex_event("session-a");
+diff --git a/rust/adapters/codex/src/replay.rs b/rust/adapters/codex/src/replay.rs
+index f6ac0652..5241e915 100644
+--- a/rust/adapters/codex/src/replay.rs
++++ b/rust/adapters/codex/src/replay.rs
+@@ -1,6 +1,7 @@
+ use std::{
+     collections::{HashMap, HashSet},
+     path::{Path, PathBuf},
++    sync::Arc,
+     thread,
+ };
+ 
+@@ -76,6 +77,9 @@ fn observe_parent_usage(path: &Path) {
+ pub(super) struct CodexReplayPlan {
+     parent_by_child: HashMap<PathBuf, ParentReplay>,
+     usage_by_parent: HashMap<PathBuf, ParentUsage>,
++    /// Recorded thread IDs of files that open with their own `session_meta`
++    /// and declare no parent. Equal usage only counts once inside one thread.
++    thread_by_file: HashMap<PathBuf, Arc<str>>,
+ }
+ 
+ struct ParentReplay {
+@@ -98,6 +102,7 @@ impl CodexReplayPlan {
+         let files = collect_replay_files(groups);
+         let metadata = read_session_metadata(&files, single_thread);
+         let files_by_session_id = index_session_paths(&files, &metadata);
++        let thread_by_file = index_thread_scopes(&files, &metadata);
+         let parent_by_child = build_parent_replays(&files, metadata, &files_by_session_id);
+         let parent_paths = parent_by_child
+             .values()
+@@ -112,6 +117,7 @@ impl CodexReplayPlan {
+         Self {
+             parent_by_child,
+             usage_by_parent: read_parent_usage(&parents, single_thread),
++            thread_by_file,
+         }
+     }
+ 
+@@ -124,6 +130,7 @@ impl CodexReplayPlan {
+         let available_files = collect_replay_files(available_files);
+         let available_metadata = read_session_metadata(&available_files, single_thread);
+         let files_by_session_id = index_session_paths(&available_files, &available_metadata);
++        let thread_by_file = index_thread_scopes(&available_files, &available_metadata);
+         let mut metadata_by_path = HashMap::with_capacity(available_files.len());
+         for ((path, _), metadata) in available_files.iter().zip(available_metadata) {
+             metadata_by_path.entry(path.clone()).or_insert(metadata);
+@@ -148,9 +155,19 @@ impl CodexReplayPlan {
+         Self {
+             parent_by_child,
+             usage_by_parent: read_parent_usage(&parents, single_thread),
++            thread_by_file,
+         }
+     }
+ 
++    /// The recorded thread that owns every usage event in `path`.
++    ///
++    /// `None` when the file has no leading `session_meta` ID or declares a
++    /// forked or spawned parent. Those files keep the content-only duplicate
++    /// rule, because they can replay usage that another thread recorded.
++    pub(super) fn thread_scope(&self, path: &Path) -> Option<&Arc<str>> {
++        self.thread_by_file.get(path)
++    }
++
+     /// Usage history that `child` replayed from the session it forked from.
+     ///
+     /// Returns `None` for sessions that are not forks. Forked sessions whose
+@@ -216,6 +233,23 @@ fn index_session_paths(
+     files_by_session_id
+ }
+ 
++fn index_thread_scopes(
++    files: &[(PathBuf, &Path)],
++    metadata: &[CodexSessionMetadata],
++) -> HashMap<PathBuf, Arc<str>> {
++    files
++        .iter()
++        .zip(metadata)
++        .filter_map(|((path, _), metadata)| {
++            if metadata.parent_id.is_some() || metadata.has_lineage {
++                return None;
++            }
++            let thread = metadata.session_id.as_deref()?;
++            (!thread.is_empty()).then(|| (path.clone(), Arc::from(thread)))
++        })
++        .collect()
++}
++
+ fn build_parent_replays(
+     children: &[(PathBuf, &Path)],
+     metadata: impl IntoIterator<Item = CodexSessionMetadata>,
+@@ -386,6 +420,8 @@ fn read_usage_events(sessions_dir: &Path, path: &Path) -> ParentUsage {
+ struct CodexSessionMetadata {
+     session_id: Option<String>,
+     parent_id: Option<String>,
++    /// Any fork or subagent declaration, including an empty parent ID.
++    has_lineage: bool,
+     timestamp: Option<TimestampMs>,
+ }
+ 
+@@ -407,7 +443,16 @@ fn read_codex_session_metadata(path: &Path) -> CodexSessionMetadata {
+     let payload = (value.get("type").and_then(Value::as_str) == Some("session_meta"))
+         .then_some(value.get("payload"))
+         .flatten();
++    let has_lineage = payload.is_some_and(|payload| {
++        payload
++            .get("forked_from_id")
++            .is_some_and(|value| !value.is_null())
++            || payload
++                .pointer("/source/subagent")
++                .is_some_and(|value| !value.is_null())
++    });
+     CodexSessionMetadata {
++        has_lineage,
+         timestamp: codex_value_timestamp(value.get("timestamp")),
+         session_id: payload
+             .and_then(|payload| payload.get("id"))

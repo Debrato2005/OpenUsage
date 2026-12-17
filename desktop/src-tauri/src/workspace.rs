@@ -469,6 +469,15 @@ impl Workspace {
         Ok(self.ready())
     }
 
+    /// Private sync reads and writes only its own rows. Callers never hold this during HTTP.
+    pub(crate) fn private_sync_storage(&self) -> Option<&Storage> {
+        self.storage.as_ref()
+    }
+
+    pub(crate) fn private_sync_storage_mut(&mut self) -> Option<&mut Storage> {
+        self.storage.as_mut()
+    }
+
     pub fn leaderboard_ready(&self) -> bool {
         self.storage.is_some()
     }

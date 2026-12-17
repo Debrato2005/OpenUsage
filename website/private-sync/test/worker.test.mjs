@@ -317,3 +317,35 @@ test('unproven account identifiers allocate no persistent tables', async t => {
   assert.equal((await request('/api/desktops', { token: 'ou1.303.' + 'a'.repeat(43) })).status, 401);
   assert.deepEqual(accounts.get('303').db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all(), []);
 });
+
+test('a linked browser asks its desktop to refresh, and the desktop claims it once and reports', async t => {
+  const { request, enroll, link } = fixture(t);
+  const desktop = await enroll(), stranger = await enroll(SECOND);
+  const browser = await link(desktop);
+  const route = path(desktop) + '/refresh';
+  const ask = (opts = {}) => request(route, { method: 'POST', cookie: browser.cookie, origin: ORIGIN, ...opts });
+
+  assert.equal((await request(route + '/claim', { method: 'POST', token: desktop.token })).status, 200);
+  assert.deepEqual(await (await request(route + '/claim', { method: 'POST', token: desktop.token })).json(), { requested: false });
+  assert.equal((await ask({ origin: 'https://else.invalid' })).status, 403);
+  assert.equal((await request(route, { method: 'POST', origin: ORIGIN })).status, 401);
+  assert.equal((await request(path(stranger) + '/refresh', { method: 'POST', cookie: browser.cookie, origin: ORIGIN })).status, 401);
+
+  const asked = await ask();
+  assert.equal(asked.status, 202);
+  assert.deepEqual(await asked.json(), { requestedAtMs: NOW });
+  assert.equal((await ask({ now: NOW + 30_000 })).status, 429);
+  let session = await (await request('/api/browsers/session', { cookie: browser.cookie })).json();
+  assert.deepEqual(session.desktops[0].refresh, { requestedAtMs: NOW, claimedAtMs: null, result: null });
+
+  assert.equal((await request(route + '/claim', { method: 'POST', token: stranger.token })).status, 401);
+  const claim = await request(route + '/claim', { method: 'POST', token: desktop.token, now: NOW + 1_000 });
+  assert.deepEqual(await claim.json(), { requested: true });
+  assert.deepEqual(await (await request(route + '/claim', { method: 'POST', token: desktop.token })).json(), { requested: false });
+  assert.equal((await request(route + '/result', { method: 'POST', token: desktop.token, json: { ran: 'yes' } })).status, 400);
+  assert.equal((await request(route + '/result', { method: 'POST', token: desktop.token, json: { ran: true } })).status, 204);
+  assert.equal((await request(route + '/result', { method: 'POST', token: desktop.token, json: { ran: false } })).status, 404);
+  session = await (await request('/api/browsers/session', { cookie: browser.cookie })).json();
+  assert.deepEqual(session.desktops[0].refresh, { requestedAtMs: NOW, claimedAtMs: NOW + 1_000, result: 'ran' });
+  assert.equal((await ask({ now: NOW + 60_000 })).status, 202);
+});
