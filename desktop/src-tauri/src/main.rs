@@ -7,6 +7,7 @@ mod display_scale;
 mod keyvault;
 mod leaderboard;
 mod leaderboard_credentials;
+mod leagues;
 mod local_logs;
 mod local_usage;
 mod monitoring;
@@ -2147,6 +2148,7 @@ fn main() {
             leaderboard::begin_leaderboard,
             leaderboard::cancel_leaderboard,
             leaderboard::open_leaderboard_login_page,
+            leagues::league_request,
             subscriptions::list_subscriptions,
             subscriptions::create_subscription,
             subscriptions::update_subscription,

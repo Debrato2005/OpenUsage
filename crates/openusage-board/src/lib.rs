@@ -3,6 +3,7 @@ mod configuration;
 mod departure;
 mod device;
 mod enrollment;
+mod leagues;
 mod protocol;
 mod session;
 mod transport;
@@ -11,6 +12,10 @@ pub use configuration::ClientContext;
 pub use departure::{DepartureError, DepartureReceipt, DepartureSession, LocalCredentialState};
 pub use device::{DeviceFlow, PollOutcome};
 pub use enrollment::Enrollment;
+pub use leagues::{
+    Invitation, InviteCode, InvitePreview, LeagueId, LeagueMember, LeagueName, LeagueRefusal,
+    LeagueStandings, LeagueSummary, MemberAction, ReportReason, Week, valid_text,
+};
 pub use protocol::{
     ApprovedSyncBody, AuthenticatedDeparture, DeviceId, FieldBin, GithubToken, Joined, Metric,
     OwnRank, Period, RankEntry, ServiceToken, Standings,
@@ -40,6 +45,7 @@ pub enum Error {
     TooManyDevices,
     ServiceUnavailable,
     Refused,
+    League(LeagueRefusal),
 }
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -66,6 +72,7 @@ impl fmt::Display for Error {
             Self::TooManyDevices => "The account reached the service device limit.",
             Self::ServiceUnavailable => "The leaderboard service is unavailable.",
             Self::Refused => "The service refused the request.",
+            Self::League(_) => "The service refused the league request.",
         })
     }
 }
@@ -134,7 +141,15 @@ impl BoardClient {
 
     /// The GitHub token is consumed and dropped after this one request.
     pub fn join(&self, github: GithubToken, device_id: &DeviceId) -> Result<Joined, Error> {
-        self.transport()?.join(github, device_id)
+        self.transport()?.join(github, device_id, true)
+    }
+    /// A league-only join. A new account stays off public Rank; an existing one keeps its choice.
+    pub fn join_unlisted(
+        &self,
+        github: GithubToken,
+        device_id: &DeviceId,
+    ) -> Result<Joined, Error> {
+        self.transport()?.join(github, device_id, false)
     }
     /// Sends the approved original bytes. It never rebuilds or normalizes the payload.
     pub fn sync(&self, token: &ServiceToken, body: &ApprovedSyncBody) -> Result<u16, Error> {

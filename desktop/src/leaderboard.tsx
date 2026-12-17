@@ -31,12 +31,20 @@ export const issues: Record<LeaderboardIssue, string> = {
   too_large: 'Select fewer days to reduce the upload size.',
   preview_expired: 'The upload preview expired. Open it again.',
   local_cleanup_failed: 'The service confirmed public removal. Local credential cleanup failed.',
+  league_not_found: 'This league is not available to you.',
+  invite_unavailable: 'This invitation is used, expired or not for you.',
+  already_member: 'You are already in this league.',
+  league_full: 'This league is full.',
+  alias_taken: 'Someone in this league already uses that alias.',
+  organizer_only: 'Only the organizer can do this.',
+  member_not_found: 'That member is not in this league.',
+  too_many_leagues: 'You are in the most leagues allowed.',
 };
 export const failure = (value: unknown) => typeof value === 'string' && Object.hasOwn(issues, value)
   ? issues[value as LeaderboardIssue] : 'Could not complete the leaderboard action.';
 
 /** The membership of this device. It opens with the Rank page, and the page reads the same status. */
-export function LeaderboardSettings({ busy, onView, join }: { busy: boolean; onView?: (view: LeaderboardView) => void; join?: RefObject<HTMLButtonElement | null> }) {
+export function LeaderboardSettings({ busy, onView, join, joinPrivate }: { busy: boolean; onView?: (view: LeaderboardView) => void; join?: RefObject<HTMLButtonElement | null>; joinPrivate?: RefObject<HTMLButtonElement | null> }) {
   const [view, setView] = useState<LeaderboardView | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -262,6 +270,7 @@ export function LeaderboardSettings({ busy, onView, join }: { busy: boolean; onV
           <div className="section-heading">
             <span>{outcome?.state === 'joined' && view.configured && view.enrollment === 'joined' && view.login === outcome.login ? `Joined as @${outcome.login}.` : label}</span>
             <Button ref={joinButton} variant="outline" disabled={busy || !view.configured || !['not_joined','pending','joined'].includes(view.enrollment)} onClick={() => void begin(view.enrollment === 'joined' ? 'reconnect' : 'join')}>{joinLabel}</Button>
+            {view.enrollment === 'not_joined' && <Button ref={joinPrivate} variant="outline" disabled={busy || !view.configured} onClick={() => void begin('join_private')} data-leaderboard-join-private>Join for Leagues only</Button>}
           </div>
           {view.enrollment === 'joined' && <div className="leaderboard-actions">
             <Field><FieldLabel htmlFor="leaderboard-days">Upload days</FieldLabel><Input nativeInput id="leaderboard-days" type="number" min={1} max={366} step={1} value={days} disabled={busy} onChange={event => setDays(event.target.value)} /></Field>
@@ -281,7 +290,7 @@ export function LeaderboardSettings({ busy, onView, join }: { busy: boolean; onV
         </div>}
         {view.busy && operation?.phase !== 'authorizing' && operation?.phase !== 'preview' && <p role="status">{operation?.phase === 'cancelling' ? 'This action will stop.' : 'This action is in progress.'}</p>}
         {view.busy && operation?.phase !== 'preview' && <Button variant="outline" disabled={!canCancel} onClick={() => void cancel()}>Cancel</Button>}
-        {outcome?.state === 'cancelled' && <p role="status">{operation?.kind === 'join' || operation?.kind === 'reconnect' ? 'Sign-in cancelled.' : 'Cancelled.'}</p>}
+        {outcome?.state === 'cancelled' && <p role="status">{operation?.kind === 'join' || operation?.kind === 'join_private' || operation?.kind === 'reconnect' ? 'Sign-in cancelled.' : 'Cancelled.'}</p>}
         {outcome?.state === 'synced' && <p role="status">Upload confirmed.</p>}
         {outcome?.state === 'forgotten' && <p role="status">Local enrollment cleared. Public leaderboard data remains.</p>}
         {outcome?.state === 'left' && <p role="status">{outcome.credentials === 'retained' ? 'Public departure confirmed. Saved local enrollment remains.' : outcome.credentials === 'unavailable' ? 'Public departure confirmed. Local credential status is unavailable.' : 'Public departure confirmed.'}</p>}

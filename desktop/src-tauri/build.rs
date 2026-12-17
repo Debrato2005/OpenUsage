@@ -8,6 +8,7 @@ fn main() {
             "begin_leaderboard",
             "cancel_leaderboard",
             "open_leaderboard_login_page",
+            "league_request",
             "load_private_sync",
             "begin_private_sync_link",
             "cancel_private_sync_link",
