@@ -83,6 +83,8 @@ Each limit shows one picture: the current value, a ghost mark for the usual valu
 
 **Credit for ccusage.** `ccusage` is MIT-licensed by ryoppippi. Installers and the npm package already carry its license. Before launch, the README, the desktop Settings and the website footer name `ccusage` with a link and its license. When the bundled scanner carries OpenUsage patches, say it is modified and link the patches. Offer the useful fixes upstream.
 
+**Definition of done.** A feature is done when its end-to-end journey drives the real built app and passes in CI on its pull request, with a screenshot attached. CI gives deterministic feedback: synthetic data, fixed clocks, no network, no real accounts and no model calls. Tests check what a person sees and does, not configuration snapshots. A test that fails because the product was deliberately changed, such as enabling Pi, is a test defect: fix the test in the same change. Unit tests are required only for exact arithmetic and parsers. Owner checks on real machines remain for the three proven tools and the release.
+
 Until the owner amends Sections 1.3 and 14 and OU-SHARE-001–010, [SRS 3.2](SRS.md) stays normative. These decisions direct the build.
 
 ## SC-040: predicted usage, a print for each feature, and a simpler Overview
