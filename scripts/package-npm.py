@@ -30,7 +30,7 @@ TARGETS = {
         "linux",
         "x64",
         "",
-        "crates/openusage-locallogs/sources/ccusage-20.0.48-linux-x86_64.json",
+        "packaging/ccusage-build.json",
         "crates/openusage-codex/provider-sources/codex-0.163.0-linux-x86_64.json",
     ),
 }
@@ -53,7 +53,8 @@ def pins_for(target: str, pins: Path | None) -> dict:
         return json.loads(pins.read_text())
     *_, ccusage, codex = TARGETS[target]
     return {
-        "ccusage": json.loads((ROOT / ccusage).read_text())["executableSha256"],
+        # OpenUsage's own scanner build, pinned per target.
+        "ccusage": json.loads((ROOT / ccusage).read_text())["executables"][target]["sha256"],
         "codex": json.loads((ROOT / codex).read_text())["executableSha256"],
     }
 

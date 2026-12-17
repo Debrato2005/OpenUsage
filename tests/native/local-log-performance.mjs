@@ -15,13 +15,13 @@ const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY);
 const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE);
 const scanner = join(repository, 'desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu');
 assert.equal(availableParallelism(), 4, 'Run the benchmark with four CPU affinity slots.');
-const pin = JSON.parse(await readFile(join(repository, 'crates/openusage-locallogs/sources/ccusage-20.0.48-linux-x86_64.json'), 'utf8'));
+const pin = JSON.parse(await readFile(join(repository, 'packaging/ccusage-build.json'), 'utf8')).executables['x86_64-unknown-linux-gnu'];
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
-assert.equal(await hash(scanner), pin.executableSha256);
+assert.equal(await hash(scanner), pin.sha256);
 const evidence = { requirement: 'OU-NFR-020', scope: 'Linux release native-test build, synthetic Claude Code logs, private password workspace, four CPU affinity slots. Consent-to-visible history includes workspace creation.',
   commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim(),
   kernel: release(), cpu: cpus()[0].model, cpuSlots: availableParallelism(), memoryBytes: totalmem(),
-  applicationSha256: await hash(application), scannerSha256: pin.executableSha256,
+  applicationSha256: await hash(application), scannerSha256: pin.sha256,
   result: 'failed', samples: [], startedAt: new Date().toISOString() };
 await mkdir(output, { recursive: true, mode: 0o700 });
 let fixture, driver;

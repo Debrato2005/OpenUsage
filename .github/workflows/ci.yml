@@ -344,3 +344,55 @@ jobs:
         env:
           TAURI_CONFIG: '{"build":{"devUrl":"http://127.0.0.1:1420"}}'
         run: rustup run "$RUST_VERSION" cargo check --locked --target "$RUST_TARGET" -p openusage-desktop --no-default-features
+
+  scanner-build:
+    # Rebuilds the shipped ccusage scanner from packaging/ccusage-build.json.
+    # Linux must reproduce its pinned digest. Other targets report theirs until pinned.
+    name: Scanner build (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6; official ref verified
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6; official ref verified
+        with:
+          python-version: '3.12'
+      - name: Install the scanner toolchain
+        shell: bash
+        run: |
+          toolchain=$(python -c "import json;print(json.load(open('packaging/ccusage-build.json'))['toolchain'])")
+          rustup toolchain install "$toolchain" --profile minimal --no-self-update
+      - name: Build the patched scanner
+        shell: bash
+        run: |
+          unpinned=
+          if [[ "${{ matrix.target }}" != x86_64-unknown-linux-gnu ]]; then unpinned=--allow-unpinned; fi
+          suffix=
+          if [[ "$RUNNER_OS" == Windows ]]; then suffix=.exe; fi
+          python scripts/build-ccusage.py --target "${{ matrix.target }}" $unpinned \
+            --out "$RUNNER_TEMP/openusage-ccusage-${{ matrix.target }}$suffix"
+      - name: Run the pinned scanner with synthetic logs
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        env:
+          OPENUSAGE_CCUSAGE_BIN: ${{ runner.temp }}/openusage-ccusage-x86_64-unknown-linux-gnu
+          RUST_VERSION: 1.99.1
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          rustup run "$RUST_VERSION" cargo test --locked -p openusage-locallogs --test pinned_binary

@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
-"""Prepare the pinned official ccusage binary for packaging, without running it (OU-LOG-005)."""
+"""Prepare the pinned ccusage binary for packaging, without running it (OU-LOG-005).
+
+The default builds OpenUsage's patched scanner with scripts/build-ccusage.py.
+--official stages the unmodified npm binary, which qualification tests compare against.
+"""
 import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -16,11 +21,28 @@ ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--offline', action='store_true')
 parser.add_argument('--cache-dir', type=Path, default=ROOT / '.tools')
+parser.add_argument('--official', action='store_true',
+                    help='Stage the unmodified npm binary instead of the shipped build.')
 args = parser.parse_args()
 host = subprocess.check_output(['rustc', '-vV'], text=True, timeout=5)
 target = next(line.removeprefix('host: ') for line in host.splitlines() if line.startswith('host: '))
 if target != 'x86_64-unknown-linux-gnu':
     raise SystemExit('This ccusage pin covers only Linux x86_64 so far. No substitute binary was selected.')
+directory = ROOT / 'desktop/src-tauri/binaries'
+if directory.is_symlink():
+    raise SystemExit('The build binaries directory must not be a symbolic link.')
+if not args.official:
+    if args.offline:
+        raise SystemExit('Building the shipped scanner fetches its pinned source. Use --official offline.')
+    directory.mkdir(exist_ok=True)
+    destination = directory / f'openusage-ccusage-{target}'
+    with tempfile.TemporaryDirectory(prefix='ccusage-', dir=directory) as work:
+        built = Path(work) / 'ccusage'
+        subprocess.run([sys.executable, str(ROOT / 'scripts/build-ccusage.py'), '--target', target,
+                        '--out', str(built)], check=True, timeout=3600)
+        os.chmod(built, 0o555)
+        os.replace(built, destination)
+    raise SystemExit(0)
 manifest = json.loads((ROOT / 'crates/openusage-locallogs/sources/ccusage-20.0.48-linux-x86_64.json').read_text())
 source = urllib.parse.urlsplit(manifest['sourceUrl'])
 # Defence in depth for an edited manifest: download only the official npm package over HTTPS.
