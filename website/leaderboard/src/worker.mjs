@@ -336,6 +336,95 @@ async function readProfile(env, login, now) {
   return profilePage(TITLE, results[0].login, entries);
 }
 
+// Community Capacity Weather (WB-29, SC-041). See docs/srs-clarifications.md#sc-041-launch-scope-and-limit-insights.
+const BLOCK_MS = 3 * 3600_000;
+const WEEK_BLOCKS = 56;
+export const WEATHER_MIN_PEOPLE = 25;
+export const WEATHER_MIN_ANSWER = 5;
+const WEATHER_VOTES_PER_HOUR = 12;
+const MAX_VOTES = 16;
+const PROVIDERS = ['codex', 'claude', 'gemini'];
+const PLAN = /^[a-z0-9][a-z0-9 ._+-]{0,31}$/;
+/** A share this many points above the usual share for the same hour of the week is unusual. */
+const UNUSUAL_POINTS = 20;
+export const weatherBlock = now => Math.floor(now.getTime() / BLOCK_MS);
+
+function weatherGroup(value) {
+  if (!exactKeys(value, ['provider', 'plan', 'minutes']) || !PROVIDERS.includes(value.provider) || typeof value.plan !== 'string'
+    || !PLAN.test(value.plan) || !Number.isSafeInteger(value.minutes) || value.minutes < 1 || value.minutes > 44640) return null;
+  return `${value.provider}|${value.plan}|${value.minutes}`;
+}
+const publishable = (participants, unusual) => participants >= WEATHER_MIN_PEOPLE && unusual >= WEATHER_MIN_ANSWER && participants - unusual >= WEATHER_MIN_ANSWER;
+// Rounded to 5% so that one more vote rarely changes what anyone sees.
+const share = (participants, unusual) => Math.round(unusual * 20 / participants) * 5;
+
+/** One vote per signed-in account, group and block. A repeat replaces the earlier answer. */
+async function weatherVote(request, env, now) {
+  const hash = await tokenHash(request);
+  const { github_id: githubId } = await device(hash, env.DB);
+  if (await limited(env.DB, `weather-github:${githubId}`, WEATHER_VOTES_PER_HOUR, now)) refuse(429, 'rate_limited');
+  const input = await body(request);
+  if (!exactKeys(input, ['votes']) || !Array.isArray(input.votes) || input.votes.length === 0 || input.votes.length > MAX_VOTES) refuse(400, 'invalid_request');
+  const seen = new Set();
+  const votes = input.votes.map(vote => {
+    const group = vote !== null && typeof vote === 'object' && !Array.isArray(vote) && Object.keys(vote).length === 4 && typeof vote.unusual === 'boolean'
+      ? weatherGroup({ provider: vote.provider, plan: vote.plan, minutes: vote.minutes }) : null;
+    if (!group || seen.has(group)) refuse(400, 'invalid_request');
+    seen.add(group);
+    return [group, vote.unusual ? 1 : 0];
+  });
+  const block = weatherBlock(now);
+  const statements = [env.DB.prepare('SELECT user_id FROM devices WHERE token_hash = ?1').bind(hash),
+    ...votes.map(([group, unusual]) => env.DB.prepare(
+      `INSERT INTO weather_votes (user_id, grp, block, unusual) SELECT user_id, ?2, ?3, ?4 FROM devices WHERE token_hash = ?1
+       ON CONFLICT (user_id, grp, block) DO UPDATE SET unusual = excluded.unusual`).bind(hash, group, block, unusual))];
+  if (batchRows(await env.DB.batch(statements), statements.length).length !== 1) refuse(401, 'not_joined');
+  return json(200, { accepted: votes.length, blockStart: new Date(block * BLOCK_MS).toISOString() });
+}
+
+/** The current block if it is publishable, else the one before it. Never a count below the minimums. */
+async function weatherRead(env, searchParams, now) {
+  const keys = [...searchParams.keys()];
+  if (keys.length !== 3 || new Set(keys).size !== 3) refuse(400, 'invalid_request');
+  const query = { provider: searchParams.get('provider'), plan: searchParams.get('plan'), minutes: Number(searchParams.get('minutes')) };
+  if (!/^\d{1,5}$/.test(searchParams.get('minutes') ?? '')) refuse(400, 'invalid_request');
+  const group = weatherGroup(query);
+  if (!group) refuse(400, 'invalid_request');
+  const current = weatherBlock(now);
+  const { results } = await env.DB.prepare(
+    `SELECT block, count(*) AS participants, sum(unusual) AS unusual FROM weather_votes WHERE grp = ?1 AND block IN (?2, ?3) GROUP BY block
+     UNION ALL SELECT block, participants, unusual FROM weather_blocks WHERE grp = ?1 AND block = ?3
+     ORDER BY block DESC`).bind(group, current, current - 1).all();
+  const found = results.find(row => publishable(row.participants, row.unusual));
+  if (!found) return json(200, { ...query, status: 'not_enough' });
+  const percent = share(found.participants, found.unusual);
+  // The usual share for this hour of the week, once four earlier weeks were publishable.
+  const { results: past } = await env.DB.prepare(
+    `SELECT participants, unusual FROM weather_blocks WHERE grp = ?1 AND block < ?2 AND block >= ?3 AND (?2 - block) % ?4 = 0`)
+    .bind(group, found.block, found.block - 8 * WEEK_BLOCKS, WEEK_BLOCKS).all();
+  let unusual = null;
+  if (past.length >= 4) {
+    const shares = past.map(row => share(row.participants, row.unusual)).sort((a, b) => a - b);
+    const usual = (shares[(shares.length - 1) >> 1] + shares[shares.length >> 1]) / 2;
+    unusual = percent >= usual + UNUSUAL_POINTS;
+  }
+  return json(200, { ...query, status: 'reported', blockStart: new Date(found.block * BLOCK_MS).toISOString(), sharePercent: percent, unusual });
+}
+
+/** Keep publishable totals of finished blocks, then delete raw votes before they are a day old. */
+export async function foldWeather(db, now) {
+  const current = weatherBlock(now);
+  const results = await db.batch([
+    db.prepare(`INSERT INTO weather_blocks (grp, block, participants, unusual)
+      SELECT grp, block, count(*), sum(unusual) FROM weather_votes WHERE block < ?1 GROUP BY grp, block
+      HAVING count(*) >= ?2 AND sum(unusual) >= ?3 AND count(*) - sum(unusual) >= ?3
+      ON CONFLICT (grp, block) DO NOTHING`).bind(current, WEATHER_MIN_PEOPLE, WEATHER_MIN_ANSWER),
+    // A vote in block b is gone once block b + 7 starts: at most 22 hours with an hourly schedule.
+    db.prepare('DELETE FROM weather_votes WHERE block < ?1').bind(current - 6),
+  ]);
+  if (!Array.isArray(results) || results.length !== 2 || results.some(result => result?.success !== true)) refuse(500, 'unavailable');
+}
+
 export async function fetchGitHubUser(token) {
   const response = await fetch('https://api.github.com/user', {
     headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'OpenUsage-Leaderboard' },
@@ -360,6 +449,8 @@ export async function handle(request, env, deps = { fetchGitHubUser }, now = new
       const response = await leagueRoute(request, env, pathname, searchParams, now);
       if (response) return response;
     }
+    if (route === 'POST /v1/weather') return await weatherVote(request, env, now);
+    if (route === 'GET /v1/weather') return await weatherRead(env, searchParams, now);
     if (route === 'GET /leaderboard.css' || route === 'GET /u/profile.css') {
       const css = pathname === '/leaderboard.css' ? STANDINGS_CSS : PROFILE_CSS;
       return new Response(css, { headers: { 'content-type': 'text/css; charset=utf-8', 'x-content-type-options': 'nosniff' } });
@@ -386,5 +477,6 @@ export default {
     const now = new Date(controller.scheduledTime);
     await pruneLimits(env.DB, now);
     await pruneLeagues(env.DB, now);
+    await foldWeather(env.DB, now);
   },
 };
