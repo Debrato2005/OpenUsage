@@ -100,4 +100,3 @@ export function exactNumber(text) {
   if (!Number.isSafeInteger(value)) refuse(500, 'unavailable');
   return value;
 }
-
