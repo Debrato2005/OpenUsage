@@ -47,10 +47,12 @@ async function open(page: Page, theme: string, width: number) {
         return { window: { limitId: 'codex', role: i ? 'secondary' : 'primary', minutes }, current,
           available: true, reserve: reserves[i], margin: remaining - reserves[i]!, alerts: true, watched: watch,
           ghost: !ghost || i ? null : { usualTwice: 118, differenceTwice: (remaining - 59) * 2,
-            matches: [46, 53, 59, 64, 72].map((v, j) => sample(20 + j, when - (j + 1) * 18000000, v)), unstable: 0, noSample: 2 },
+            matches: [46, 53, 59, 64, 72].map((v, j) => sample(20 + j, when - (j + 1) * 18000000, v)), unstable: 0, noSample: 2,
+            unusual: remaining < 46 ? 'below' : null },
           weekly: { samples: 24, reached: 2, gaps: 1, crossings: 1, recoveries: 1 },
           history: { above: 4, eligible: 6, excluded: 1 }, changes, movement: null,
-          weather: { points: 11, usualTwice: 12, compared: 5 } };
+          prediction: i ? { kind: 'lasts', windows: 3 } : work ? { kind: 'pace', at: when + 92 * 60000, windows: 3 }
+            : { kind: 'range', low: when + 20 * 60000, high: when + 35 * 60000, windows: 12 } };
       });
       return { profileId, bindingId: id(1), runId: id(2), windows, blocks: [], events: [], visitedAt: null, ghost, renewal: false, truncated: false };
     };
@@ -114,7 +116,12 @@ test('Left follows the tightest window until the user pins a different one', asy
   await expect(lead).toContainText('Personal');
   await expect(lead).toContainText('8% left');
   await expect(lead).toContainText('59% usual');
+  await expect(lead.locator('.unusual-badge')).toHaveText('Unusual');
+  await expect(lead.locator('[data-prediction=range]')).toContainText('Runs out');
+  await expect(page.locator('[data-stage-label^="predict:"] [data-prediction=pace]')).toHaveText('Out in ~1h30');
+  await expect(page.locator('[data-stage-label^="predict:"] [data-prediction=lasts]')).toHaveCount(2);
   await lead.getByRole('button', { name: /59% usual/ }).press('Enter');
+  await expect(page.getByText('Less left than in 9 of 10 matched windows, two readings in a row')).toBeVisible();
   await expect(page.getByText('−51 percentage points')).toBeVisible();
   await page.keyboard.press('Escape');
   await grids.first().press('Enter');

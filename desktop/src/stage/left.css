@@ -62,3 +62,6 @@
   .limits-deadline, .limits-reference, .limits-context { font-size: .75rem; }
   .limits-select, .limits-amount { font-size: .75rem; }
 }
+.unusual-badge { justify-self: start; padding: .05rem .4rem; border: 1px solid var(--warning-chart); border-radius: 999px; color: var(--text-strong); font-size: .75rem; font-weight: 560; }
+.ghost-caption .unusual-badge { padding: 0 .3rem; font-size: inherit; }
+.limits-prediction { color: var(--text); }
