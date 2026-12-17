@@ -15,7 +15,7 @@ use std::{
     fmt,
     io::{self, Write},
 };
-pub use stored::{LocalSyncError, PendingSync, StoredPrivateSync};
+pub use stored::{LocalSyncError, PendingSync, SharedSource, StoredPrivateSync};
 use uuid::{Uuid, Variant};
 use zeroize::Zeroizing;
 

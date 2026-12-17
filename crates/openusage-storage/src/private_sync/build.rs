@@ -1,6 +1,6 @@
 //! Builds, seals and queues the next private snapshot from saved readings.
 use super::{
-    LocalSyncError, PrivateSnapshot, SnapshotActivity, SnapshotError, SnapshotInput,
+    LocalSyncError, SharedSource, PrivateSnapshot, SnapshotActivity, SnapshotError, SnapshotInput,
     SnapshotLocalUsage, SnapshotProfile, sync_id,
 };
 use crate::{LogConsent, Storage, SubscriptionRecord};
@@ -17,6 +17,8 @@ pub enum BuildError {
     Inactive,
     /// A sealed packet is waiting for upload. Send it before building another.
     Pending,
+    /// The user has not yet reviewed what this link shares.
+    Unreviewed,
     ReadFailed,
     TooLarge,
     Invalid,
@@ -28,6 +30,7 @@ impl fmt::Display for BuildError {
         match self {
             Self::Inactive => f.write_str("Private sync is off."),
             Self::Pending => f.write_str("A private sync packet is already pending."),
+            Self::Unreviewed => f.write_str("Choose what the website gets first."),
             Self::ReadFailed => f.write_str("Saved readings could not be read."),
             Self::TooLarge => f.write_str("The private snapshot exceeds the size limit."),
             Self::Invalid => f.write_str("Saved readings did not pass the snapshot checks."),
@@ -81,8 +84,8 @@ fn days_before(today: &str, days: i64) -> Result<String, BuildError> {
 }
 
 impl Storage {
-    /// Projects every active account and every consented local tool, seals the packet and
-    /// queues it. Returns the queued revision. Call only while private sync is enrolled and on.
+    /// Projects every active account and consented local tool that the user left shared,
+    /// seals the packet and queues it. Returns the queued revision. Call only while private sync is enrolled and on.
     pub fn queue_private_sync_snapshot(
         &mut self,
         captured_at_utc: &str,
@@ -92,9 +95,13 @@ impl Storage {
         let state = self
             .private_sync_enrollment()?
             .ok_or(BuildError::Inactive)?;
+        if !state.reviewed {
+            return Err(BuildError::Unreviewed);
+        }
         if self.pending_private_sync()?.is_some() {
             return Err(BuildError::Pending);
         }
+        let excluded = &state.excluded;
         let revision = state.next_revision()?;
         let key = state.key();
         let device_id = key.device_id();
@@ -104,7 +111,10 @@ impl Storage {
             .list_profiles()
             .map_err(|_| BuildError::ReadFailed)?
             .into_iter()
-            .filter(|profile| !profile.archived)
+            .filter(|profile| {
+                !profile.archived
+                    && SharedSource::Account(profile.id.clone()).is_shared(excluded)
+            })
             .collect::<Vec<_>>();
         let mut quotas = Vec::with_capacity(profiles.len());
         let mut activities = Vec::with_capacity(profiles.len());
@@ -154,7 +164,10 @@ impl Storage {
             .log_sources()
             .map_err(|_| BuildError::ReadFailed)?
             .into_iter()
-            .filter(|source| source.consent == LogConsent::Granted)
+            .filter(|source| {
+                source.consent == LogConsent::Granted
+                    && SharedSource::Tool(source.tool.clone()).is_shared(excluded)
+            })
             .map(|source| source.tool)
             .collect();
         // Fewer days keep a long history within the packet limit.
@@ -175,6 +188,7 @@ impl Storage {
                 .iter()
                 .filter(|entry| {
                     entry.source.consent == LogConsent::Granted
+                        && SharedSource::Tool(entry.source.tool.clone()).is_shared(excluded)
                         && openusage_locallogs::tools::tool(&entry.source.tool).is_some()
                 })
                 .map(|entry| {
@@ -243,6 +257,13 @@ mod tests {
             Err(BuildError::Inactive)
         );
         storage.enroll_private_sync(ORIGIN, id(), TOKEN, 1).unwrap();
+        assert_eq!(
+            storage.queue_private_sync_snapshot("2026-12-17T12:00:00.000Z", "UTC", "2026-12-17"),
+            Err(BuildError::Unreviewed)
+        );
+        storage
+            .set_private_sync_sharing(id(), &Default::default())
+            .unwrap();
         let first = storage
             .queue_private_sync_snapshot("2026-12-17T12:00:00.000Z", "UTC", "2026-12-17")
             .unwrap();
@@ -282,6 +303,9 @@ mod tests {
         let directory = crate::tests::private_directory();
         let mut storage = Storage::create(&directory.path().join("w.db"), &KEY).unwrap();
         storage.enroll_private_sync(ORIGIN, id(), TOKEN, 1).unwrap();
+        storage
+            .set_private_sync_sharing(id(), &Default::default())
+            .unwrap();
         let folder = directory.path().join("private-log-folder");
         let folder = folder.to_str().unwrap();
         let now = "2026-12-17T12:00:00.000Z";
@@ -338,11 +362,68 @@ mod tests {
                 .contains("private-log-folder")
         );
 
+        let excluded = [SharedSource::Tool("codex".into())].into();
+        storage.set_private_sync_sharing(id(), &excluded).unwrap();
+        let (json, _) = snapshot(&mut storage, 2);
+        assert_eq!(json["localUsage"]["legacy"], serde_json::json!([]));
+
+        storage
+            .set_private_sync_sharing(id(), &Default::default())
+            .unwrap();
         storage
             .set_log_source("codex", folder, LogConsent::Withdrawn, now)
             .unwrap();
-        let (json, _) = snapshot(&mut storage, 2);
+        let (json, _) = snapshot(&mut storage, 3);
         assert_eq!(json["localUsage"]["legacy"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn an_excluded_account_leaves_the_snapshot_and_a_change_drops_the_waiting_packet() {
+        let directory = crate::tests::private_directory();
+        let mut storage = Storage::create(&directory.path().join("w.db"), &KEY).unwrap();
+        let kept = "12345678-1234-4abc-9def-00000000000a";
+        let left = "12345678-1234-4abc-9def-00000000000b";
+        storage.create_profile(kept, "Kept", kept).unwrap();
+        storage.create_profile(left, "Left", left).unwrap();
+        storage.enroll_private_sync(ORIGIN, id(), TOKEN, 1).unwrap();
+        storage
+            .set_private_sync_sharing(id(), &Default::default())
+            .unwrap();
+        storage
+            .queue_private_sync_snapshot("2026-12-17T12:00:00.000Z", "UTC", "2026-12-17")
+            .unwrap();
+        let excluded = [SharedSource::Account(left.into())].into();
+        storage.set_private_sync_sharing(id(), &excluded).unwrap();
+        assert!(storage.pending_private_sync().unwrap().is_none());
+        let state = storage.private_sync_enrollment().unwrap().unwrap();
+        assert!(state.reviewed);
+        assert_eq!(state.excluded, excluded);
+
+        storage
+            .queue_private_sync_snapshot("2026-12-17T12:01:00.000Z", "UTC", "2026-12-17")
+            .unwrap();
+        let pending = storage.pending_private_sync().unwrap().unwrap();
+        let json: Value = serde_json::from_slice(
+            &state
+                .key()
+                .open_test_packet(pending.packet.as_bytes())
+                .unwrap(),
+        )
+        .unwrap();
+        let key = state.key().browser_link_key().1;
+        let accounts: Vec<_> = json["profiles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|profile| profile["accountId"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(accounts, [derived_id(key, b"account", kept).to_string()]);
+
+        let bad = [SharedSource::Tool("../x".into())].into();
+        assert_eq!(
+            storage.set_private_sync_sharing(id(), &bad),
+            Err(LocalSyncError::Invalid)
+        );
     }
 
     #[test]
