@@ -27,7 +27,7 @@ PACKAGES = ("openusage-desktop", "openusage-cli")
 # A build dependency whose C source is compiled into the binary, not only run at build time.
 LINKED_BUILD_SOURCES = {"openssl-src"}
 PINS = {
-    "ccusage": ROOT / "crates/openusage-locallogs/sources/ccusage-20.0.48-linux-x86_64.json",
+    "ccusage": ROOT / "packaging/ccusage-build.json",
     "codex": ROOT / "crates/openusage-codex/provider-sources/codex-0.163.0-linux-x86_64.json",
 }
 TREE_LINE = re.compile(r"^(?P<name>[A-Za-z0-9_-]+) v(?P<version>[^ |]+)(?P<marks>[^|]*)\|(?P<license>.*)$")
@@ -146,16 +146,20 @@ def npm_components(lock: dict, modules: Path) -> list[dict]:
 def binary_components(pins: dict[str, Path]) -> list[dict]:
     ccusage = json.loads(pins["ccusage"].read_text())
     codex = json.loads(pins["codex"].read_text())
+    upstream = ccusage["repository"].removeprefix("https://github.com/").removesuffix(".git")
+    ccusage_ref = f"pkg:github/{upstream}@{ccusage['commit']}"
     return [
         {
             "type": "application",
-            "bom-ref": npm_purl(ccusage["package"], ccusage["version"]),
-            "name": ccusage["package"],
+            "bom-ref": ccusage_ref,
+            "name": "ccusage",
             "version": ccusage["version"],
-            "purl": npm_purl(ccusage["package"], ccusage["version"]),
+            "purl": ccusage_ref,
             "scope": "required",
-            "hashes": [{"alg": "SHA-256", "content": ccusage["executableSha256"]}],
+            "hashes": [{"alg": "SHA-256", "content": ccusage["executables"][TARGET]["sha256"]}],
             "licenses": spdx(ccusage["license"]),
+            "pedigree": {"patches": [{"type": "unofficial", "diff": {"url": patch["path"]}}
+                                     for patch in ccusage["patches"]]},
             "properties": [{"name": "openusage:installed-as", "value": "openusage-ccusage"}],
         },
         {
