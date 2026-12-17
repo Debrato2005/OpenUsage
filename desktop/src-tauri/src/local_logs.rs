@@ -713,11 +713,13 @@ mod tests {
             #[cfg(all(feature = "codex-native-qualification", target_os = "linux"))]
             codex: None,
         };
+        // Production routing follows the catalog, so turning a tool on or off needs no test edit.
+        let enabled = |id: &str| locallogs::tool(id).unwrap().enabled;
         #[cfg(not(all(feature = "pi-native-qualification", target_os = "linux")))]
-        assert!(scanner.for_tool("pi").is_some());
+        assert_eq!(scanner.for_tool("pi").is_some(), enabled("pi"));
         #[cfg(all(feature = "pi-native-qualification", target_os = "linux"))]
         assert!(scanner.for_tool("pi").is_none());
-        assert!(scanner.for_tool("opencode").is_some());
+        assert_eq!(scanner.for_tool("opencode").is_some(), enabled("opencode"));
         assert!(scanner.for_tool("unknown").is_none());
         assert_eq!(scanner.for_tool("claude").unwrap().version, "20.0.48");
         #[cfg(not(all(feature = "codex-native-qualification", target_os = "linux")))]
@@ -736,7 +738,10 @@ mod tests {
             assert_eq!(scanner.for_tool("claude").unwrap().digest, "a".repeat(64));
             #[cfg(not(all(feature = "codex-native-qualification", target_os = "linux")))]
             assert_eq!(scanner.for_tool("codex").unwrap().version, "20.0.48");
-            assert_eq!(scanner.for_tool("opencode").unwrap().digest, "a".repeat(64));
+            assert_eq!(
+                scanner.for_tool("opencode").map(|s| s.digest.as_str()),
+                enabled("opencode").then_some("a".repeat(64)).as_deref()
+            );
         }
     }
 

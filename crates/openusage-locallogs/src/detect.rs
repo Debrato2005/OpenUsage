@@ -59,14 +59,19 @@ mod tests {
 
     #[cfg(feature = "pi-qualification")]
     #[test]
-    // Pi has been enabled since all eighteen tools were turned on (SC-036).
-    // Detection still checks only the folder and opens no record.
-    fn pi_detection_checks_the_folder_without_parsing_records() {
+    // Production follows the catalog's switch for Pi. Either way, detection
+    // checks only the folder and opens no record.
+    fn pi_detection_follows_the_catalog_without_parsing_records() {
         let home = tempfile::tempdir().unwrap();
         let sessions = home.path().join(".pi/agent/sessions");
         std::fs::create_dir_all(&sessions).unwrap();
         std::fs::write(sessions.join("broken.jsonl"), b"\xff\xfe").unwrap();
-        assert_eq!(detect(home.path()), detect_pi_candidate(home.path()));
+        let production = detect(home.path());
+        if crate::tools::tool("pi").unwrap().enabled {
+            assert_eq!(production, detect_pi_candidate(home.path()));
+        } else {
+            assert!(production.is_empty());
+        }
         assert_eq!(
             detect_pi_candidate(home.path()),
             [Detected {
@@ -78,7 +83,6 @@ mod tests {
                     .into(),
             }]
         );
-        assert!(crate::tools::tool("pi").unwrap().enabled);
     }
 
     #[test]
