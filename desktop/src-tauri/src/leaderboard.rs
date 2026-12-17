@@ -41,6 +41,14 @@ pub(crate) enum Issue {
     TooLarge,
     PreviewExpired,
     LocalCleanupFailed,
+    LeagueNotFound,
+    InviteUnavailable,
+    AlreadyMember,
+    LeagueFull,
+    AliasTaken,
+    OrganizerOnly,
+    MemberNotFound,
+    TooManyLeagues,
 }
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -56,6 +64,8 @@ enum EnrollmentState {
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Kind {
     Join,
+    /// A join for private Leagues only. A new account stays off public Rank.
+    JoinPrivate,
     Reconnect,
     Sync,
     Leave,
@@ -64,7 +74,7 @@ pub(crate) enum Kind {
 }
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum RemoteEffect {
+pub(crate) enum RemoteEffect {
     None,
     Confirmed,
     Unknown,
@@ -227,7 +237,7 @@ struct Control {
     dispatched: bool,
     confirmed: bool,
 }
-struct Shared {
+pub(crate) struct Shared {
     control: Mutex<Control>,
     signal: Condvar,
 }
@@ -263,6 +273,10 @@ enum Work {
     Inspect(u64),
     Action(Action),
     Rank(RankArgs, mpsc::SyncSender<Result<RankView, Issue>>),
+    League(
+        crate::leagues::LeagueArgs,
+        mpsc::SyncSender<Result<serde_json::Value, Issue>>,
+    ),
 }
 impl Worker {
     pub(crate) fn start(workspace: Arc<Mutex<Option<Workspace>>>) -> Self {
@@ -309,6 +323,24 @@ impl Worker {
                     Work::Rank(args, reply) => {
                         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                             read_rank(&workspace, &owned, args)
+                        }))
+                        .unwrap_or(Err(Issue::Unavailable));
+                        let result = {
+                            let mut control =
+                                owned.control.lock().unwrap_or_else(|p| p.into_inner());
+                            control.working = false;
+                            owned.signal.notify_all();
+                            if control.stopping {
+                                Err(Issue::Stopped)
+                            } else {
+                                result
+                            }
+                        };
+                        let _ = reply.send(result);
+                    }
+                    Work::League(args, reply) => {
+                        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            crate::leagues::run(&workspace, &owned, args)
                         }))
                         .unwrap_or(Err(Issue::Unavailable));
                         let result = {
@@ -410,6 +442,39 @@ impl Worker {
     }
     pub(crate) fn refresh(&self) -> Result<View, Issue> {
         self.read(true)
+    }
+    pub(crate) fn league(
+        &self,
+        args: crate::leagues::LeagueArgs,
+    ) -> Result<serde_json::Value, Issue> {
+        let (send, receive) = mpsc::sync_channel(1);
+        self.queue_read(Work::League(args, send))?;
+        receive.recv().unwrap_or_else(|_| {
+            let control = self.shared.control.lock().map_err(|_| Issue::Unavailable)?;
+            Err(if control.stopping || control.closed {
+                Issue::Stopped
+            } else {
+                Issue::Unavailable
+            })
+        })
+    }
+    /// One read at a time, and never during an operation, an inspection or local deletion.
+    fn queue_read(&self, work: Work) -> Result<(), Issue> {
+        let mut control = self.shared.control.lock().map_err(|_| Issue::Unavailable)?;
+        if control.stopping || control.closed {
+            return Err(Issue::Stopped);
+        }
+        if control.deleting_local_data
+            || control.working
+            || control.queued.is_some()
+            || control.requested != control.completed
+        {
+            return Err(Issue::Busy);
+        }
+        control.queued = Some(work);
+        control.working = true;
+        self.shared.signal.notify_all();
+        Ok(())
     }
     fn rank(&self, args: RankArgs) -> Result<RankView, Issue> {
         let (send, receive) = mpsc::sync_channel(1);
@@ -666,7 +731,7 @@ fn apply_inspection(control: &mut Control, result: Result<View, Issue>) {
         },
     };
 }
-enum Failure {
+pub(crate) enum Failure {
     Cancelled,
     Issue(Issue, RemoteEffect),
 }
@@ -675,7 +740,7 @@ impl Failure {
         Self::Issue(issue, RemoteEffect::None)
     }
 }
-fn check_cancel(shared: &Shared) -> Result<(), Failure> {
+pub(crate) fn check_cancel(shared: &Shared) -> Result<(), Failure> {
     let control = shared
         .control
         .lock()
@@ -718,7 +783,7 @@ fn reserve(shared: &Shared, action: &Action) -> Result<(), Failure> {
     });
     Ok(())
 }
-fn update_status(shared: &Shared, session: &EnrollmentSession) {
+pub(crate) fn update_status(shared: &Shared, session: &EnrollmentSession) {
     let mut control = shared.control.lock().unwrap_or_else(|p| p.into_inner());
     let view = view_mut(&mut control);
     view.configured = true;
@@ -733,7 +798,7 @@ fn update_status(shared: &Shared, session: &EnrollmentSession) {
         }
     }
 }
-fn session_issue(error: SessionError) -> Issue {
+pub(crate) fn session_issue(error: SessionError) -> Issue {
     match error {
         SessionError::Busy => Issue::Busy,
         SessionError::Unsupported => Issue::Unsupported,
@@ -745,7 +810,7 @@ fn session_issue(error: SessionError) -> Issue {
         SessionError::Configuration => Issue::Unconfigured,
     }
 }
-fn remote_issue(error: openusage_board::Error) -> Issue {
+pub(crate) fn remote_issue(error: openusage_board::Error) -> Issue {
     match error {
         openusage_board::Error::Unconfigured | openusage_board::Error::InvalidConfiguration => {
             Issue::Unconfigured
@@ -755,6 +820,19 @@ fn remote_issue(error: openusage_board::Error) -> Issue {
         openusage_board::Error::NotJoined => Issue::NotJoined,
         openusage_board::Error::GithubRefused | openusage_board::Error::Refused => {
             Issue::RemoteRefused
+        }
+        openusage_board::Error::League(refusal) => {
+            use openusage_board::LeagueRefusal as R;
+            match refusal {
+                R::NotFound => Issue::LeagueNotFound,
+                R::InviteUnavailable => Issue::InviteUnavailable,
+                R::AlreadyMember => Issue::AlreadyMember,
+                R::LeagueFull => Issue::LeagueFull,
+                R::AliasTaken => Issue::AliasTaken,
+                R::OrganizerOnly => Issue::OrganizerOnly,
+                R::MemberNotFound => Issue::MemberNotFound,
+                R::TooManyLeagues => Issue::TooManyLeagues,
+            }
         }
         _ => Issue::RemoteUnavailable,
     }
@@ -1025,7 +1103,7 @@ fn run_action(
     ready(workspace).map_err(Failure::before)?;
     update_status(shared, &session);
     match action.kind {
-        Kind::Join | Kind::Reconnect => {
+        Kind::Join | Kind::JoinPrivate | Kind::Reconnect => {
             let id = session
                 .prepare_join(matches!(action.kind, Kind::Reconnect))
                 .map_err(|e| Failure::before(session_issue(e)))?;
@@ -1033,9 +1111,13 @@ fn run_action(
             let token = authorize(workspace, shared, action, client)?;
             ready(workspace).map_err(Failure::before)?;
             reserve(shared, action)?;
-            let joined = client
-                .join(token, &id)
-                .map_err(|e| Failure::Issue(remote_issue(e), RemoteEffect::Unknown))?;
+            let joined = if matches!(action.kind, Kind::JoinPrivate) {
+                client.join_unlisted(token, &id)
+            } else {
+                client.join(token, &id)
+            };
+            let joined =
+                joined.map_err(|e| Failure::Issue(remote_issue(e), RemoteEffect::Unknown))?;
             let saved = session.finish_join(joined);
             update_status(shared, &session);
             saved.map_err(|_| Failure::Issue(Issue::SaveFailed, RemoteEffect::Confirmed))?;
@@ -1107,7 +1189,7 @@ fn run_action(
     }
 }
 
-fn ready(workspace: &Arc<Mutex<Option<Workspace>>>) -> Result<(), Issue> {
+pub(crate) fn ready(workspace: &Arc<Mutex<Option<Workspace>>>) -> Result<(), Issue> {
     let guard = workspace.lock().map_err(|_| Issue::Unavailable)?;
     if !guard.as_ref().is_some_and(Workspace::leaderboard_ready) {
         return Err(Issue::WorkspaceLocked);
