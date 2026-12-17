@@ -135,6 +135,7 @@ li[data-top] .rank-place { color: var(--text-strong); }
 .rank-side-field-head span { color: var(--muted); font-size: .75rem; }
 .rank-side-field .rank-cols { height: calc(var(--rows) * 6px + 18px); }
 .rank-side-field .rank-stack > i { height: 5px; }
+.rank-side-field .rank-youtag { bottom: calc(var(--n) * 7px + 4px); }
 .rank-side-cta { display: grid; gap: .375rem; padding: .875rem 1rem; }
 .rank-side-cta p { margin: 0; color: var(--muted); font-size: .75rem; }
 .rank-cta-btn { border: 1px solid var(--button); border-radius: 4px; padding: .5rem .875rem; background: var(--button); color: var(--on-button); font: inherit; font-size: .8125rem; font-weight: 600; cursor: pointer; }
