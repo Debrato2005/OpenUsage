@@ -1,5 +1,6 @@
 //! Native private snapshot projection and sealing. This module has no network or IPC entry point.
 
+mod build;
 mod projection;
 mod stored;
 
@@ -13,6 +14,7 @@ use std::{
     fmt,
     io::{self, Write},
 };
+pub use build::BuildError;
 pub use stored::{LocalSyncError, PendingSync, StoredPrivateSync};
 use uuid::{Uuid, Variant};
 use zeroize::Zeroizing;
