@@ -304,7 +304,7 @@ fn current_schema_is_explicit_and_mismatch_refusal_preserves_the_synthetic_works
             assert_eq!(report["plaintextDiskStaging"], false);
             let mut tables = report["state"]["tables"].as_object().unwrap().clone();
             // These private workbench tables must start empty in both projections.
-            if CURRENT_SCHEMA_VERSION == 16 {
+            if CURRENT_SCHEMA_VERSION >= 16 {
                 for name in [
                     "reserves",
                     "recovery_watches",
