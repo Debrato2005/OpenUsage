@@ -21,7 +21,7 @@ export type Report = {
   blocks: { id: string; start: number; end: number | null }[];
   events: { id: string; kind: 'reserve' | 'recovered' | 'renewal'; observedAt: string; state: string;
     limitId: string | null; role: string | null; reserve: number | null; deadline: string | null }[];
-  visitedAt: number | null; ghost: boolean; renewal: boolean; truncated: boolean;
+  visitedAt: number | null; ghost: boolean; renewal: boolean; weather: boolean; truncated: boolean;
 };
 export type Change =
   | { kind: 'reserve'; runId: string; window: Scope; reserve: number | null; alerts: boolean }
@@ -29,7 +29,7 @@ export type Change =
   | { kind: 'cancel_watch' | 'visit' }
   | { kind: 'start'; bindingId: string }
   | { kind: 'end' | 'delete' | 'dismiss'; id: string }
-  | { kind: 'ghost' | 'renewal'; enabled: boolean };
+  | { kind: 'ghost' | 'renewal' | 'weather'; enabled: boolean };
 export type Coverage = {
   both: number; onlyA: number; onlyB: number; neither: number; unknown: number;
   checks: [number, 'both' | 'a' | 'b' | 'neither' | 'unknown'][];
@@ -76,7 +76,7 @@ function windowReport(w: unknown) {
     && (p === null || prediction(p));
 }
 export function isReport(r: unknown): r is Report {
-  return shape(r, 'profileId bindingId runId windows blocks events visitedAt ghost renewal truncated') && id(r.profileId)
+  return shape(r, 'profileId bindingId runId windows blocks events visitedAt ghost renewal weather truncated') && id(r.profileId)
     && (r.bindingId === null || id(r.bindingId)) && (r.runId === null || id(r.runId))
     && Array.isArray(r.windows) && r.windows.length <= 128 && r.windows.every(windowReport) && r.windows.every(w => w.current === null || w.current.run === r.runId)
     && Array.isArray(r.blocks) && r.blocks.length <= 100 && r.blocks.every(b => shape(b, 'id start end') && id(b.id)
@@ -86,7 +86,7 @@ export function isReport(r: unknown): r is Report {
       && typeof e.kind === 'string' && typeof e.state === 'string' && ['renewal', 'reserve', 'recovered'].includes(e.kind) && ['queued', 'combined', 'dismissed', 'uncertain', 'submitted', 'failed', 'suppressed'].includes(e.state)
       && (e.role === null || role(e.role)) && (e.reserve === null || pct(e.reserve)) && (e.limitId === null || key(e.limitId))
       && (e.deadline === null || date(e.deadline)))
-    && (r.visitedAt === null || integer(r.visitedAt)) && boolean(r.ghost) && boolean(r.renewal) && boolean(r.truncated);
+    && (r.visitedAt === null || integer(r.visitedAt)) && boolean(r.ghost) && boolean(r.renewal) && boolean(r.weather) && boolean(r.truncated);
 }
 export function isCoverage(r: unknown): r is Coverage {
   if (!shape(r, 'both onlyA onlyB neither unknown checks') || !Array.isArray(r.checks) || r.checks.length > 8928) return false;
@@ -99,4 +99,21 @@ export function isCoverage(r: unknown): r is Coverage {
     seen[item[1] as keyof typeof seen]++;
   }
   return r.both === seen.both && r.onlyA === seen.a && r.onlyB === seen.b && r.neither === seen.neither && r.unknown === seen.unknown;
+}
+
+/** Community Weather (SC-041). A report is null when the service could not be reached. */
+export type WeatherReport = { status: 'not_enough' } | { status: 'reported'; blockStart: string; sharePercent: number; unusual: boolean | null };
+export type WeatherGroupView = { provider: string; plan: string; minutes: number; profileIds: string[]; report: WeatherReport | null };
+export type WeatherView = { groups: WeatherGroupView[]; voted: boolean };
+function weatherReport(r: unknown) {
+  if (!r || typeof r !== 'object') return false;
+  const v = r as Row;
+  return v.status === 'not_enough' ? shape(v, 'status')
+    : v.status === 'reported' && shape(v, 'status blockStart sharePercent unusual') && date(v.blockStart) && integer(v.sharePercent, 0, 100)
+      && (v.sharePercent as number) % 5 === 0 && (v.unusual === null || boolean(v.unusual));
+}
+export function isWeatherView(r: unknown): r is WeatherView {
+  return shape(r, 'groups voted') && boolean(r.voted) && Array.isArray(r.groups) && r.groups.length <= 64 && r.groups.every(g =>
+    shape(g, 'provider plan minutes profileIds report') && key(g.provider) && key(g.plan) && integer(g.minutes, 1, 44640)
+    && Array.isArray(g.profileIds) && g.profileIds.length >= 1 && g.profileIds.every(id) && (g.report === null || weatherReport(g.report)));
 }

@@ -9,6 +9,7 @@
   "permissions": [
     "allow-load-leaderboard",
     "allow-load-leaderboard-rank",
+    "allow-exchange-weather",
     "allow-refresh-leaderboard",
     "allow-confirm-leaderboard-sync",
     "allow-begin-leaderboard",

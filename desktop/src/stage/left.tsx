@@ -26,6 +26,7 @@ function windows(s: Scope) {
         : quota.freshness === 'stale' ? 'Stale' : quota.freshness !== 'fresh' ? 'Freshness unknown' : null;
       const comparison = !status ? s.comparison?.(quota, limit, role, window.windowDurationMins) : null;
       const prediction = !status ? s.prediction?.(quota, limit, role, window.windowDurationMins) ?? null : null;
+      const weather = s.weather?.(quota, window.windowDurationMins) ?? null;
       const value = window.derivedRemainingPercent;
       const inspect = () => s.open({ label: window.label + ' details', title: <bdi>{profile.label}</bdi>, content: <dl className="detail-rows">
         <dt>Limit</dt><dd><bdi>{name}</bdi></dd><dt>Window</dt><dd>{window.label}</dd>
@@ -37,7 +38,7 @@ function windows(s: Scope) {
       const ghost = comparison && { ...comparison, inspect: () => s.open({
         label: 'Usual remaining (Ghost Mode)', title: <>{profile.label} · {window.label}</>, content: comparison.content
       }) };
-      return { profile, quota, name, window, key, account: accountKey(s.gate, profile.id), status, value, ghost, prediction, inspect };
+      return { profile, quota, name, window, key, account: accountKey(s.gate, profile.id), status, value, ghost, prediction, weather, inspect };
     });
   }).slice(0, 32);
 }
@@ -74,7 +75,7 @@ function leading(rows: WindowRow[], pin: string | null) {
 
 function Lead({ s, row }: { s: Scope; row: WindowRow }) {
   const { clock, weekday, when } = useLimitTimes();
-  const { profile, window, value, status, ghost, prediction } = row;
+  const { profile, window, value, status, ghost, prediction, weather } = row;
   const active = s.pin === row.key || s.pin === row.account;
   const reset = window.resetsAtUnix;
   const pastDue = status === 'Reset due' || status === 'Reset unconfirmed';
@@ -97,13 +98,14 @@ function Lead({ s, row }: { s: Scope; row: WindowRow }) {
       {Number.isFinite(observed) && <span>Saved {when(observed, s.now * 1000)}</span>}
     </div>
     <div className="limits-reference">
-      {s.ghostToggle}
+      {s.ghostToggle}{s.weatherToggle}
       {ghost && <button type="button" aria-haspopup="dialog" onClick={ghost.inspect}>
         <strong>{ghost.usual}% usual</strong>
         <span>{ghost.difference === 0 ? 'At your usual level' : `${Math.abs(ghost.difference)} points ${ghost.difference < 0 ? 'below' : 'above'} usual`}</span>
       </button>}
       {ghost?.unusual && <span className="unusual-badge" data-unusual={ghost.unusual}>Unusual</span>}
       {prediction && <span className="limits-prediction" data-prediction={prediction.kind}>{predicted(prediction, t => when(t, s.now * 1000))}</span>}
+      {weather && <span className="limits-weather" data-weather-unusual={weather.unusual}>{weather.text}{weather.unusual && <> · <b className="unusual-badge">Unusual</b></>}</span>}
     </div>
   </div>;
 }

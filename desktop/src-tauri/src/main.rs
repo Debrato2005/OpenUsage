@@ -24,6 +24,7 @@ mod subscriptions;
 #[path = "../../../crates/openusage-codex/src/test_executable.rs"]
 mod test_executable;
 mod time_zone;
+mod weather;
 mod window_chrome;
 mod workspace;
 
@@ -2143,6 +2144,7 @@ fn main() {
             private_sync::show_private_sync_qr,
             private_sync::copy_private_sync_link,
             leaderboard::load_leaderboard_rank,
+            weather::exchange_weather,
             leaderboard::refresh_leaderboard,
             leaderboard::confirm_leaderboard_sync,
             leaderboard::begin_leaderboard,

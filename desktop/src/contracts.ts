@@ -1,4 +1,4 @@
-import { isCoverage, isReport, type Report, type Coverage, type Change } from './workbench/contract.ts';
+import { isCoverage, isReport, isWeatherView, type Report, type Coverage, type Change, type WeatherView } from './workbench/contract.ts';
 import { allTools, providerConnectionFor, type LocalLogTool, type ProviderConnection } from './local-tools.ts';
 export type { LocalLogTool } from './local-tools.ts';
 
@@ -657,6 +657,7 @@ function isSubscriptionDeletion(value: unknown): boolean {
 
 interface Commands {
   load_workbench: { args: { profileId: string; from: number; to: number; minutes: number }; result: Report };
+  exchange_weather: { args: undefined; result: WeatherView };
   change_workbench: { args: { profileId: string; action: Change }; result: null };
   subscription_coverage: { args: { first: string; second: string; from: number; to: number }; result: Coverage };
   load_profile_reading_evidence: { args: ReadingEvidenceTarget; result: ProfileReadingEvidence | null };
@@ -798,6 +799,7 @@ export async function invoke<K extends keyof Commands>(
       : selected?.history === 'delete' && response.profiles.every(profile => profile.id !== selected.profileId))
     : command === 'cancel_profile_removal' ? isPreviewCancellation(response)
     : command === 'load_workbench' ? isReport(response) && response.profileId === selected?.profileId
+    : command === 'exchange_weather' ? isWeatherView(response)
     : command === 'change_workbench' ? response === null
     : command === 'subscription_coverage' ? isCoverage(response)
     : command === 'list_subscriptions' ? isSubscriptionsView(response) && response.profileId === selected?.profileId

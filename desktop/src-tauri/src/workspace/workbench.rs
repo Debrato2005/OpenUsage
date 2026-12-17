@@ -86,6 +86,26 @@ pub async fn subscription_coverage(
     .await
 }
 impl Workspace {
+    /// Opted-in live windows for Community Weather, with their answers (SC-041).
+    pub(crate) fn weather_windows(
+        &mut self,
+    ) -> Result<Vec<(String, openusage_storage::workbench::WeatherVote)>, CommandError> {
+        let now = now()?;
+        let live: Vec<_> = self
+            .quota_sessions
+            .keys()
+            .filter(|id| self.live_quota(id))
+            .cloned()
+            .collect();
+        let storage = self.storage.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+        let mut out = Vec::new();
+        for id in live {
+            for vote in storage.weather_votes(&id, &now, true).map_err(failure)? {
+                out.push((id.clone(), vote));
+            }
+        }
+        Ok(out)
+    }
     pub(super) fn dispatch_workbench(&mut self, now: &str, sink: &NotificationSink) {
         let live: Vec<_> = self
             .quota_sessions
