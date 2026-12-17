@@ -35,7 +35,7 @@ The other slices below follow the launch, unless a launch slice needs part of on
 
 ## Build checklist
 
-Updated November 26, 2026. Each completed item has one local commit and scoped evidence. L-1f11au records the latest scanner result. The remaining work stays below. Owner items wait for the owner.
+Updated November 26, 2026. Each completed item has one local commit and scoped evidence. L-1f11av records the latest scanner result. The remaining work stays below. Owner items wait for the owner.
 
 **Verification before release**
 
@@ -53,6 +53,7 @@ Updated November 26, 2026. Each completed item has one local commit and scoped e
 - [x] L-1f11as: isolate whole-report refusal for five malformed-peer cases. The [candidate record](reviews/2026-11-13-legacy-capture-candidate.md) records 422 scanner commands and both exact raw Codex comparisons. Two identity cases still fail. Production support stays unchanged.
 - [ ] L-1f11at: the [isolated experiment](reviews/2026-11-13-legacy-codex-identity.md) corrects both identity counts, but valid legacy histories regress. Qualification remains open. Preserve ordinary routing, resolve compatibility and saved-session migration, and qualify the source boundary before production use.
 - [x] L-1f11au: the [separate snapshot candidate](reviews/2026-11-15-legacy-snapshot-compatibility.md) preserves ordinary routing and selectors. Its strict reports share one capture. Twenty-five tests and 314 scanner commands pass on private synthetic Linux input. Ordinary count defects, strict compatibility limits, producer qualification, and saved-session migration remain open. Production support stays unchanged.
+- [x] L-1f11av: the [thread identity candidate](reviews/2026-12-17-codex-thread-identity.md) fixes both ordinary Codex count defects. A renamed copy counts once and distinct threads with equal usage count separately. Session keys, routing, selectors, and supported legacy shapes match the parent, so no saved-session migration is needed. Nine candidate tests and 171 adapter tests pass on private synthetic Linux input. Production support stays unchanged.
 
 - [x] L-1a: pin, provision, run and parse `ccusage` (OU-LOG-005 to OU-LOG-007).
 - [x] L-1b: store totals and differences at schema 10 (OU-LOG-003, OU-LOG-010 to OU-LOG-013).
