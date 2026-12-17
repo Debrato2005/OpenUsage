@@ -4,7 +4,7 @@ December 17, 2026. **Unreleased.** [SRS 3.2](SRS.md). Evidence covers synthetic 
 
 ## Current assignment
 
-The owner authorized the [coordinated build](implementation-slices.md#workbench-priorities-for-review) on December 12. Main at `732dc23` includes the Workbench, merged on December 14. Check the [WB-01–29 matrix](acceptance-traceability.md#coordinated-build-matrix) for implementation and remaining gates. [SC-039](srs-clarifications.md#sc-039-playful-workbench-and-community-scope) remains open. No release decision.
+The owner authorized the [coordinated build](implementation-slices.md#workbench-priorities-for-review) on December 12. Main at `732dc23` includes the Workbench, merged on December 14. Check the [WB-01–29 matrix](acceptance-traceability.md#coordinated-build-matrix) for implementation and remaining gates. [SC-039](srs-clarifications.md#sc-039-playful-workbench-and-community-scope) remains open. On December 17 the owner put the whole specification in the first launch and settled predicted usage, Ghost Mode, Leagues and Capacity Weather ([SC-041](srs-clarifications.md#sc-041-launch-scope-and-limit-insights)). No release decision.
 
 ## Interface review
 

@@ -66,7 +66,7 @@ WB-01–29 share one proposed release and one acceptance decision. **Baseline** 
 ## Historical comparisons and forecasts
 
 - **WB-18 · Addition.** Compare a proposed work duration with past blocks of the same duration, account, limit and plan. Show a count of comparable blocks whose eligible samples all stayed above today's chosen reserve, the denominator and exclusions. Never classify tasks by reading prompts. A historical frequency cannot guarantee completion.
-- **WB-19 · Addition.** Evaluate a range for time to exhaustion, separately for each supported window. Hide it when data are sparse, the pace changes abruptly, the reset comes first or the estimate fails validation. Keep forecasts out of notifications, account selection and provider measurements. Section 1.3 requires owner resolution before product use.
+- **WB-19 · Addition.** Show when each limit will run out, from the person's own readings on the device. Start with a pace line, then show a range once past windows prove it beats pace. Hide it on gaps or abrupt changes. Keep it out of notifications, account choice and provider readings. [SC-041](srs-clarifications.md#sc-041-launch-scope-and-limit-insights) sets the rules.
 
 ## Playful workbench
 
@@ -75,7 +75,7 @@ These are proposed product requirements. The current desktop already has moving 
 ### Use it every day
 
 - **WB-20 · Live Workbench.** On opening Overview, show saved values immediately. On each accepted revision, move only the marks that changed. The side column keeps separate short and weekly readings in sight while the main stage explores usage. Selecting a low reading opens its window in Left. A sleeping collector leaves the last observation and its state visible.
-- **WB-21 · Ghost Mode.** Give each eligible limit a quiet reference showing the usual remaining percentage at the same point in earlier windows. Make the actual value readable first. Select the reference to reveal the comparison set. Keep this automatic and dismissible. A user without enough history still gets the complete current view.
+- **WB-21 · Ghost Mode.** Give each eligible limit a quiet reference showing the usual remaining percentage at the same point in earlier windows. Make the actual value readable first. Select the reference to reveal the comparison set. Show an Unusual badge when the value stays outside the usual band, which replaces personal Capacity Weather ([SC-041](srs-clarifications.md#sc-041-launch-scope-and-limit-insights)). Keep this automatic and dismissible. A user without enough history still gets the complete current view.
 - **WB-22 · Personal Replay.** Extend WB-11 with a local replay of the selected day or week. Step through observed changes, milestones, gaps and confirmed resets. Pause on a moment, open its source and return to the same frame. A replay never sends a notification or changes the live state.
 - **WB-23 · Capacity Planner.** Extend WB-08 by dragging a work interval over the reset timeline. Show the scheduled boundaries inside that interval and the current margins for each limit. An optional comparison opens corresponding past intervals. Keep unknowns visible. WB-18/19 require validation in the same release.
 
@@ -91,8 +91,8 @@ These are proposed product requirements. The current desktop already has moving 
 
 ### Optional community features
 
-- **WB-28 · Friends and Leagues.** Let a user accept an invitation to compare a week with friends. Offer a shared activity mosaic where each member can light one tile per active day, regardless of token volume. Show self-reported results for a common period and let members replay changes in position. Keep personal records available outside leagues. A private group requires its own membership, visibility, reporting and departure controls.
-- **WB-29 · Capacity Weather.** Answer “Is this unusual for me, and are others seeing it too?” Show a private comparison against personal history even when community participation is off. The opt-in community view shows the share of comparable participants reporting an unusual change. Show the sample size, time range and uncertainty. Never attribute a cause to the provider or imply that another user's plan will perform the same way.
+- **WB-28 · Friends and Leagues.** Let a user accept an invitation to compare a week with friends. Members share the same numbers as public Rank, visible only to the group: weekly tokens, estimated value and one tile per active day. Standings reset each UTC week. Joining never requires a public profile. A private group requires its own membership, visibility, reporting and departure controls ([SC-041](srs-clarifications.md#sc-041-launch-scope-and-limit-insights)).
+- **WB-29 · Capacity Weather.** Answer “Are others seeing this too?” An opted-in desktop sends one yes or no per three-hour block: whether Ghost Mode marks its drain as unusual. Show the share of comparable participants answering yes once enough report, with the sample size. Never attribute a cause to the provider or imply that another user's plan will perform the same way. The personal half is Ghost Mode's Unusual badge ([SC-041](srs-clarifications.md#sc-041-launch-scope-and-limit-insights)).
 
 ### Rules for play
 
