@@ -59,24 +59,24 @@ mod tests {
 
     #[cfg(feature = "pi-qualification")]
     #[test]
-    fn candidate_detection_does_not_enable_production_or_parse_records() {
+    fn candidate_detection_matches_enabled_pi_without_parsing_records() {
+        // SC-036 enables Pi, so production detection finds the same folder.
+        // Detection still opens no record, so damaged bytes change nothing.
         let home = tempfile::tempdir().unwrap();
         let sessions = home.path().join(".pi/agent/sessions");
         std::fs::create_dir_all(&sessions).unwrap();
         std::fs::write(sessions.join("broken.jsonl"), b"\xff\xfe").unwrap();
-        assert!(detect(home.path()).is_empty());
-        assert_eq!(
-            detect_pi_candidate(home.path()),
-            [Detected {
-                tool: "pi",
-                folder: std::fs::canonicalize(&sessions)
-                    .unwrap()
-                    .to_str()
-                    .unwrap()
-                    .into(),
-            }]
-        );
-        assert!(!crate::tools::tool("pi").unwrap().enabled);
+        let expected = [Detected {
+            tool: "pi",
+            folder: std::fs::canonicalize(&sessions)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .into(),
+        }];
+        assert_eq!(detect_pi_candidate(home.path()), expected);
+        assert_eq!(detect(home.path()), expected);
+        assert!(crate::tools::tool("pi").unwrap().enabled);
     }
 
     #[test]
