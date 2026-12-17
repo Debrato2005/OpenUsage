@@ -87,6 +87,16 @@ Each limit shows one picture: the current value, a ghost mark for the usual valu
 
 **Definition of done.** A feature is done when its end-to-end journey drives the real built app and passes in CI on its pull request, with a screenshot attached. CI gives deterministic feedback: synthetic data, fixed clocks, no network, no real accounts and no model calls. Tests check what a person sees and does, not configuration snapshots. A test that fails because the product was deliberately changed, such as enabling Pi, is a test defect: fix the test in the same change. Unit tests are required only for exact arithmetic and parsers. Owner checks on real machines remain for the three proven tools and the release.
 
+**Who decides.** Agents research and make product and architecture decisions on their own, and record each with its sources. They ask the owner about visual choices only. The November 29 prototype is the visual baseline and the December 1 prototype the Rank baseline.
+
+**Resource budget.** OpenUsage is an extra tool and must not slow a computer down. Architecture decisions favour low memory and CPU over convenience. A WebKitGTK window alone costs about 125 MB, so these targets tighten OU-NFR-017 and OU-NFR-018 on the reference computer with ten profiles:
+
+- Closed to the tray: destroy the main and panel web views. Collection runs in the Rust process. At most 80 MiB resident memory, excluding `ccusage` and Codex children.
+- Window open and idle: at most 300 MiB.
+- Idle CPU below 1% of one core outside collection. No timers faster than the refresh interval while hidden.
+- Scans run at low process priority, one at a time, and read only changed files where the scanner allows.
+- CI measures memory and CPU for both states on every release candidate. A regression of more than 10% fails.
+
 Until the owner amends Sections 1.3 and 14 and OU-SHARE-001–010, [SRS 3.2](SRS.md) stays normative. These decisions direct the build.
 
 ## SC-040: predicted usage, a print for each feature, and a simpler Overview
