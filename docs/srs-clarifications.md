@@ -79,7 +79,7 @@ Each limit shows one picture: the current value, a ghost mark for the usual valu
 
 **Friends and Leagues (WB-28).** Private invite-only groups beside public Rank, which stays. Members share the same numbers as public Rank for the current UTC week: tokens, estimated value and active-day tiles. Only the group sees them. Sign-in uses GitHub and reuses the Rank upload. Joining a league never requires a public profile. Standings reset weekly. The December 12 membership, invitation, departure and reporting rules stand.
 
-**Correct numbers at launch.** Claude Code, Codex and Gemini must pass real-log acceptance on the owner's computer before release. The owner uses all three. The other fifteen tools stay on and carry the Unverified mark until they pass AT-65. Local logs continue to use the pinned, patched `ccusage`.
+**Correct numbers at launch.** Claude Code, Codex and Gemini must pass real-log acceptance on the owner's computer before release. The owner uses all three. The other fifteen tools stay on and carry the Unverified mark until they pass AT-65. Local logs continue to use the pinned `ccusage` 20.0.48.
 
 **Credit for ccusage.** `ccusage` is MIT-licensed by ryoppippi. Installers and the npm package already carry its license. Before launch, the README, the desktop Settings and the website footer name `ccusage` with a link and its license. When the bundled scanner carries OpenUsage patches, say it is modified and link the patches. Offer the useful fixes upstream.
 
