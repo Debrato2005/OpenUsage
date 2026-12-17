@@ -418,6 +418,8 @@ Before encryption, the writer places the gzip member length in four bytes, appen
 
 The encrypted workspace saves the service origin, desktop credential, current key epoch, and snapshot key. It saves one authenticated pending packet with its revision and retry time. Reopening the workspace authenticates the packet before the client can send it. A receipt clears only the matching pending revision and records the service receive time. Key rotation and a pause discard the pending packet and keep the revision counter.
 
+Schema 17 adds a reviewed flag and the accounts and tools the user left out. A new link starts unreviewed, and nothing uploads until the user chooses what the website gets. Snapshots omit excluded accounts and tools. Changing the choice discards the pending packet, so a removed source is never sent. Unlink deletes the choice with the rest of the row.
+
 JSON exports omit this table. Backups and checkpoints keep its schema with no rows. Restore pauses private sync, clears the pending packet, and keeps this desktop's credential for explicit management. It refuses an imported image that contains sync enrollment data. [Storage implementation](../crates/openusage-storage/src/private_sync/stored.rs)
 
 ## Planned contract fields and acceptance

@@ -203,7 +203,7 @@ Each item stops when its tests pass on synthetic data and its docs are updated. 
   - [x] Native HTTPS client. Enrollment, browser links, exact retries, and revocation pass against the local Worker.
   - [x] Encrypted desktop enrollment and one pending packet across restart. Export, backup, checkpoint, and restore boundaries pass local storage tests.
   - [x] Desktop sign-in, QR and copy controls, and the upload worker with backoff. December 17, synthetic checks only. The Website pane is plain and awaits design review.
-  - [ ] Field consent: choose sources before the first upload (OU-SYNC-004). Today every active account and enabled tool is sent.
+  - [x] Field consent: choose sources before the first upload (OU-SYNC-004). Each link starts with nothing sent. The Website pane lists accounts and consented tools with the fields each shares, and Start sharing saves the choice. December 17, storage tests and synthetic IPC only.
 - [ ] L-8e: build the website (OU-WEB-001 to OU-WEB-008, OU-BOARD-012). The private dashboard reuses the desktop's chart components and definitions. The site also has the install-and-link page and the opt-in public profile. Tests: AT-100, AT-105, and AT-110 in Chromium and WebKit, at 320 pixels and at laptop width.
   - [x] Public standings and public profile routes pass local browser and Worker tests.
   - [x] Browser installation and linking, Overview usage, Accounts quota and subscriptions, and public Rank Field and Board pass local synthetic checks at 320 and 1366 pixels. A browser opens a newer encrypted snapshot after a change notification.
