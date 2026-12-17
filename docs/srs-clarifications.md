@@ -45,6 +45,41 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-037 | Dollars on Overview, uploads for every tool, and the Rank field | Owner decisions. SRS unchanged. Implementation open |
 | SC-038 | Workbench and website scope | Proposed. SC-039 supersedes the proposed release split |
 | SC-039 | Playful workbench and community scope | One release requested. Local implementation started. Baseline amendments pending |
+| SC-040 | Predicted usage, prints and a simpler Overview | Predicted usage resolved by SC-041. Prints and Overview open |
+| SC-041 | Launch scope and limit insights | Owner decisions. SRS amendment pending |
+
+## SC-041: launch scope and limit insights
+
+December 17, 2026. The owner set the first-launch scope and settled four features so that agents can build without further questions. The [research record](reviews/2026-12-17-limit-insights-research.md) holds sources and trade-offs.
+
+**Scope.** The first public release includes everything in the specification: the tracker, private website and sync, public Rank, WB-01–29, Friends and Leagues, Capacity Weather and predicted usage. The owner declined a smaller core release.
+
+**Limit insights.** Pace, predicted usage, Ghost Mode and both halves of Capacity Weather answer overlapping questions from one input. Keep three:
+
+| Keep | Question | Absorbs |
+|---|---|---|
+| Predicted usage (WB-19) | When will I run out? | Pace, as its first stage |
+| Ghost Mode (WB-21) | Am I ahead of or behind my usual? | Personal Weather, as the Unusual badge |
+| Community Weather (WB-29) | Are others seeing this too? | Nothing |
+
+Each limit shows one picture: the current value, a ghost mark for the usual value, a cone ahead of now for the run-out time and a community badge when others also see unusual drain.
+
+**Predicted usage (WB-19).** Computed on the device from that person's own readings.
+
+- With fewer than 10 completed comparable windows of the limit, show a pace line labelled "At this pace" with one run-out time from the last 30 minutes.
+- With 10 or more, show a run-out range from the 10th to 90th percentile of past pace errors at a similar point in the window. Show it only if its midpoint had a lower median error than the pace line on those past windows. Otherwise keep the pace line.
+- If the range reaches the reset, show "Lasts until reset".
+- Hide both after a gap of 10 minutes or more, when pace is zero or negative, or when adjacent 15-minute rates differ more than twofold.
+- Never use a prediction in notifications, account choice or a provider reading.
+- This replaces the [frozen evaluation protocol](implementation-slices.md#forecast-evaluation-protocol) as the display gate.
+
+**Ghost Mode (WB-21).** Keep the existing comparison. Add an Unusual badge when the current value falls outside that person's 10th to 90th percentile at the same point for two consecutive readings. Personal Weather has no separate view.
+
+**Community Weather (WB-29).** Off by default. A person who opts in sends one yes or no per account, limit and three-hour UTC block: whether the Unusual badge is on. No amounts, times or identifiers beyond what rate limiting needs. Group by provider, plan and window duration. Publish a group's share only with at least 25 distinct participants and at least 5 in each answer, rounded to 5%. After four weeks of history, call it unusual only when the share clearly exceeds that group's usual share for the same hour of the week. Otherwise show "Not enough reports yet". One vote per signed-in account per group and block. Delete raw votes within 24 hours. Never attribute a cause to the provider. The owner chose these thresholds over the December 12 proposal of 100 participants per hour and an outside review.
+
+**Friends and Leagues (WB-28).** Private invite-only groups beside public Rank, which stays. Members share the same numbers as public Rank for the current UTC week: tokens, estimated value and active-day tiles. Only the group sees them. Sign-in uses GitHub and reuses the Rank upload. Joining a league never requires a public profile. Standings reset weekly. The December 12 membership, invitation, departure and reporting rules stand.
+
+Until the owner amends Sections 1.3 and 14 and OU-SHARE-001–010, [SRS 3.2](SRS.md) stays normative. These decisions direct the build.
 
 ## SC-040: predicted usage, a print for each feature, and a simpler Overview
 

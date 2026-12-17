@@ -1126,6 +1126,8 @@ December 12, 2026. The owner wants one coordinated build and one release for [WB
 
 ### Forecast evaluation protocol
 
+[SC-041](srs-clarifications.md#sc-041-launch-scope-and-limit-insights) replaced this protocol as the display gate on December 17, 2026. Kept as history.
+
 Frozen before running any holdout on December 12, 2026. Test-only under SC-039. Each stratum fixes the provider, profile binding, plan, role, duration and measurement version. Order by confirmed generation. Require at least 30 earlier comparable completed generations for calibration and 100 later eligible generation outcomes for evaluation per stratum. One origin per window at a fixed elapsed position. Never use the future outcomes when forming the interval. Record right-censored windows and count abstentions over all origins. The horizon is 120 minutes. Exclude gaps of ten minutes or more, disputed or overdue resets, unknown coverage, nonpositive pace and more than twofold change between adjacent fifteen-minute rates. Abstain if the upper bound reaches the reset or horizon.
 
 Use the previous 30 minutes' pace as the point baseline. Calibrate signed errors on past windows only, using their 5th and 95th percentiles. Require at least 90% empirical coverage, median width at most 30 minutes, at most 60% abstentions and at most 5% false reassurance (actual exhaustion before the lower bound). Require lower median absolute midpoint error than the pace baseline on the same eligible origins. Report misses, exclusions, censored cases and all denominators by stratum. No pooling to rescue a failing window. Stress tests with artificial clocks or generated observations cannot pass the release gate.

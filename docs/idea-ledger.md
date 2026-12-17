@@ -32,7 +32,7 @@ Which account can I use, and what does each plan give me?
 | [ ] | C-07 | Pre-task capacity check | Check limits before work by hotkey or CLI | Accounts? | no verdict | `WB-08` | Relay idea (C-16) folds in |
 | [ ] | C-08 | Account comparison | Two accounts side by side on limits | Accounts | 12-11 bulk: "All these ideas are very interesting" | `WB-09`, app, no commit named |  |
 | [~] | C-09 | Ghost Mode | Faint bracket shows your usual | Accounts, Ghost | 12-12 liked: "ghost mode is good" | `WB-21`, `P12-12`, `PBASE+` | Ghost race counts as play (N-02) |
-| [ ] | C-10 | Predicted usage | Range for time to run out | Accounts, future zone | 12-12 liked: "My predicted usage and everything. Those are such a good feature" | `WB-19`, `SC-039`, `SC-040`, chat | SRS 1.3 excludes projections |
+| [ ] | C-10 | Predicted usage | Range for time to run out | Accounts, future zone | 12-12 liked: "My predicted usage and everything. Those are such a good feature" | `WB-19`, `SC-039`, `SC-040`, `SC-041`, chat | 12-17 locked in SC-041 |
 | [~] | C-11 | Capacity Planner | Pick work hours, see headroom | Accounts, Plan block | 12-11 bulk: "All these ideas are very interesting" | `WB-23`, `P12-12` | Uses past ranges, not a forecast |
 | [ ] | C-12 | Horizon scrubber | Drag a handle to see headroom later | Accounts, Scrub | no verdict | folded into `WB-18`, `WB-23` | Stops at known data |
 | [ ] | C-13 | Last Call | Unspent allowance loosens toward the reset | Accounts? | no verdict | alternative in docs | No nudge to burn quota |
@@ -119,7 +119,7 @@ How do I compare?
 | [ ] | S-09 | Tool filters and weekly rankings | Filter the board by tool and week | Rank | no verdict | doc only |  |
 | [ ] | S-10 | Leaderboard hooks | Extra stats beside the rank | Rank | 11-29 asked for: "cool stats and everything that will hook the user" | partly in docs | Eighteen-panel build overdid it (X-09) |
 | [~] | S-11 | Friends and Leagues | Private groups compare, one tile per active day | Rank | 12-11 bulk: "All these ideas are very interesting" | `WB-28`, `P12-12` | Needs a league service (`SC-039`) |
-| [~] | S-12 | Capacity Weather | You against your usual, then others | Accounts, Rank averages | 12-12 liked: "most excited" | `WB-29`, `P12-12` | Needs consent and group minimum |
+| [~] | S-12 | Capacity Weather | You against your usual, then others | Accounts, Rank averages | 12-12 liked: "most excited" | `WB-29`, `P12-12`, `SC-041` | 12-17: personal half is Ghost badge; community thresholds in SC-041 |
 | [ ] | S-13 | Peer pulse check | One click asks the community weather | Rank? | no verdict | alternative to `WB-29` |  |
 | [ ] | S-14 | Provider reliability map | Provider health from reports | Rank? | no verdict | alternative to `WB-29` | Cannot prove a provider change |
 | [ ] | S-15 | Group rankings | Rank inside a group | Rank | no verdict | League in docs | Seen in a competitor |
