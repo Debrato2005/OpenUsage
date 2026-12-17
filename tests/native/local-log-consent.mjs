@@ -37,6 +37,11 @@ async function activate(selector, value = '') {
   assert.equal(await driver.execute('const n=document.querySelector(arguments[0]);n.scrollIntoView({block:"nearest",inline:"nearest"});n.focus({preventScroll:true});return document.activeElement===n;', [selector]), true);
   await key(value);
 }
+// Save waits while another request runs or until the choice changes. Click it once it is available.
+async function press(selector) {
+  await waitFor(() => driver.execute('const b=document.querySelector(arguments[0]);return Boolean(b&&!b.disabled&&b.getClientRects().length);', [selector]), `available ${selector}`);
+  await driver.click(selector);
+}
 async function open() {
   driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`)); await driver.start();
   await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'ready local log workspace');
@@ -236,7 +241,7 @@ try {
   await driver.closeDetail();
   await driver.navigate('settings', 'tools');
   await activate('.local-log-settings #local-log-codex', '');
-  await driver.click('.local-log-settings button:not([role=checkbox])');
+  await press('.local-log-settings button:not([role=checkbox])');
   await waitFor(async () => (await call('load_local_logs')).connections?.[0]?.connection === 'codex', 'saved Codex connection suggestion');
   await driver.navigate('overview');
   await waitFor(() => driver.execute('return document.querySelector("[data-connection-suggestion=codex]")?.textContent.trim()==="Connect OpenAI";'), 'one explicit connection action');
@@ -249,7 +254,7 @@ try {
   await driver.screenshot(join(output, 'connection-suggestion.png'));
   await driver.navigate('settings', 'tools');
   await activate('.local-log-settings #local-log-codex', '');
-  await driver.click('.local-log-settings button:not([role=checkbox])');
+  await press('.local-log-settings button:not([role=checkbox])');
   await waitFor(async () => (await call('load_local_logs')).connections === undefined, 'withdrawn connection suggestion');
   await driver.navigate('overview');
   await waitFor(() => driver.execute('return document.querySelectorAll("[data-connection-suggestion]").length===0;'), 'withdrawn Overview suggestion');
