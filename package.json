@@ -18,7 +18,7 @@
     "prepare:ccusage": "python3 scripts/provision-ccusage.py",
     "typecheck": "tsc --noEmit",
     "test:contract": "node tests/contract/bootstrap.test.mjs",
-    "test:leaderboard": "node --test website/leaderboard/test/worker.test.mjs",
+    "test:leaderboard": "node --test website/leaderboard/test/worker.test.mjs website/leaderboard/test/leagues.test.mjs",
     "test:renderer": "playwright test",
     "test:web": "playwright test --config apps/web/playwright.config.ts",
     "test:native": "node tests/native/smoke.mjs",

@@ -3,10 +3,11 @@
 // See docs/decisions/2026-11-07-leaderboard-service.md for every rule in this file.
 import { METRICS, PERIODS, STANDINGS_CSS, standingsPage } from './standings.mjs';
 import { PROFILE_CSS, PROFILE_DAYS, profilePage } from './profile.mjs';
+import { leagueRoute, pruneLeagues, settleLeagues } from './leagues.mjs';
+import { Refused, batchRows, body, changedOne, day, device, exactKeys, exactNumber, json, limited, newToken, pruneLimits, refuse, sha256, tokenHash } from './common.mjs';
 
 export const TITLE = 'Self-reported';
 export const TOOLS = ['claude', 'codex', 'opencode', 'amp', 'droid', 'codebuff', 'hermes', 'pi', 'goose', 'kilo', 'copilot', 'gemini', 'antigravity', 'kimi', 'qwen', 'openclaw', 'grok', 'zcode'];
-const MAX_BODY = 64 * 1024;
 const MAX_ROWS = 400;
 const MAX_COUNT = 1_000_000_000_000;
 const MAX_DEVICES = 5;
@@ -23,60 +24,8 @@ const REQUIRED_ROW_KEYS = ['date', 'tool', 'model', 'totalTokens', 'estimatedVal
 /** A tool that does not report a token type leaves it out or sends null. The Worker never reads it as zero. */
 const TYPE_KEYS = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens'];
 
-class Refused extends Error {
-  constructor(status, code) { super(code); this.status = status; this.code = code; }
-}
-
-const json = (status, body) => new Response(JSON.stringify(body), {
-  status,
-  headers: { 'content-type': 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' },
-});
-const refuse = (status, code) => { throw new Refused(status, code); };
-
-function exactKeys(value, keys) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
-}
 const count = value => Number.isSafeInteger(value) && value >= 0 && value <= MAX_COUNT;
 
-async function body(request) {
-  const declared = Number(request.headers.get('content-length') ?? '0');
-  if (declared > MAX_BODY) refuse(413, 'too_large');
-  const reader = request.body?.getReader();
-  if (!reader) refuse(400, 'invalid_json');
-  const bytes = new Uint8Array(MAX_BODY);
-  let length = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!(value instanceof Uint8Array)) refuse(500, 'unavailable');
-      if (value.byteLength > MAX_BODY - length) refuse(413, 'too_large');
-      bytes.set(value, length);
-      length += value.byteLength;
-    }
-  } catch (error) {
-    // Do not wait for the source to finish cancellation.
-    void reader.cancel().catch(() => {});
-    throw error;
-  } finally {
-    reader.releaseLock();
-  }
-  try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length))); } catch { return refuse(400, 'invalid_json'); }
-}
-
-async function sha256(text) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
-}
-
-function newToken() {
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  return [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
-}
-
-const day = date => date.toISOString().slice(0, 10);
-const hour = date => date.toISOString().slice(0, 13);
 
 /** A date within the last 400 days and not in the future, as a real calendar date. */
 function validDate(value, now) {
@@ -113,46 +62,6 @@ export function validRows(rows, now) {
   return true;
 }
 
-// Check the statement result before accepting a conditional write.
-function changedOne(result) {
-  if (result?.success !== true || ![0, 1].includes(result.meta?.changes)) refuse(500, 'unavailable');
-  return result.meta.changes === 1;
-}
-
-function batchRows(results, length) {
-  if (!Array.isArray(results) || results.length !== length
-    || results.some(result => result?.success !== true || !Array.isArray(result.results))) refuse(500, 'unavailable');
-  return results[0].results;
-}
-
-async function limited(db, key, limit, now) {
-  const window = hour(now);
-  const result = await db.prepare(
-    `INSERT INTO limits (key, hour, count) VALUES (?1, ?2, 1)
-     ON CONFLICT (key, hour) DO UPDATE SET count = count + 1 WHERE count < ?3`,
-  ).bind(key, window, limit).run();
-  if (!changedOne(result)) return true;
-  await pruneLimits(db, now);
-  return false;
-}
-
-async function pruneLimits(db, now) {
-  const result = await db.prepare('DELETE FROM limits WHERE hour < ?1').bind(hour(new Date(now.getTime() - 2 * 3600_000))).run();
-  if (result?.success !== true || !Number.isSafeInteger(result.meta?.changes) || result.meta.changes < 0) refuse(500, 'unavailable');
-}
-
-async function tokenHash(request) {
-  const header = request.headers.get('authorization') ?? '';
-  const token = /^Bearer ([0-9a-f]{64})$/.exec(header)?.[1];
-  if (!token) refuse(401, 'not_joined');
-  return sha256(token);
-}
-
-async function device(hash, db) {
-  const found = await db.prepare('SELECT d.device_id, u.github_id FROM devices d JOIN users u ON u.id = d.user_id WHERE d.token_hash = ?1').bind(hash).first();
-  return found ?? refuse(401, 'not_joined');
-}
-
 async function authLimit(request, env, prefix = '') {
   const ip = request.headers.get('cf-connecting-ip') ?? '';
   // The edge limiter sees the IP address for a moment. The database never stores it.
@@ -172,16 +81,18 @@ async function githubAccount(token, deps) {
 async function join(request, env, deps, now) {
   await authLimit(request, env);
   const input = await body(request);
-  if (!exactKeys(input, ['githubToken', 'deviceId']) || !validGitHubToken(input.githubToken)
-    || typeof input.deviceId !== 'string' || !UUID.test(input.deviceId)) refuse(400, 'invalid_request');
+  // A league-only join sends listed: false. It applies only to a new account; an existing one keeps its choice.
+  const listed = exactKeys(input, ['githubToken', 'deviceId', 'listed']) ? input.listed : true;
+  if (!(exactKeys(input, ['githubToken', 'deviceId']) || exactKeys(input, ['githubToken', 'deviceId', 'listed'])) || typeof listed !== 'boolean'
+    || !validGitHubToken(input.githubToken) || typeof input.deviceId !== 'string' || !UUID.test(input.deviceId)) refuse(400, 'invalid_request');
   const account = await githubAccount(input.githubToken, deps);
   if (await limited(env.DB, `join:${account.id}`, JOINS_PER_HOUR, now)) refuse(429, 'rate_limited');
   const token = newToken();
   const hash = await sha256(token);
   // Resolve the GitHub identity, capacity, and token write in one transaction.
   const results = await env.DB.batch([
-    env.DB.prepare('INSERT INTO users (github_id, login, created_at) VALUES (?1, ?2, ?3) ON CONFLICT (github_id) DO UPDATE SET login = excluded.login')
-      .bind(account.id, account.login, now.toISOString()),
+    env.DB.prepare('INSERT INTO users (github_id, login, created_at, listed) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (github_id) DO UPDATE SET login = excluded.login')
+      .bind(account.id, account.login, now.toISOString(), Number(listed)),
     env.DB.prepare(
       `INSERT INTO devices (user_id, device_id, token_hash, created_at) SELECT u.id, ?2, ?3, ?4 FROM users u
        WHERE u.github_id = ?1 AND (EXISTS (SELECT 1 FROM devices WHERE user_id = u.id AND device_id = ?2)
@@ -229,9 +140,10 @@ async function leave(request, env) {
   const results = await env.DB.batch([
     env.DB.prepare('SELECT user_id FROM devices WHERE token_hash = ?1').bind(hash),
     env.DB.prepare('DELETE FROM users WHERE id = (SELECT user_id FROM devices WHERE token_hash = ?1)').bind(hash),
+    ...settleLeagues(env.DB),
   ]);
-  // Foreign-key cascades remove devices, days, and flags in the same transaction.
-  if (batchRows(results, 2).length !== 1) refuse(401, 'not_joined');
+  // Foreign-key cascades remove devices, days, flags and league memberships in the same transaction.
+  if (batchRows(results, 4).length !== 1) refuse(401, 'not_joined');
   return json(200, { left: true });
 }
 
@@ -247,8 +159,9 @@ async function leaveGitHub(request, env, deps, now) {
     env.DB.prepare(`SELECT EXISTS (SELECT 1 FROM devices d JOIN users u ON u.id = d.user_id
       WHERE u.github_id = ?1 AND d.token_hash = ?2) AS local_token_revoked`).bind(account.id, hash),
     env.DB.prepare('DELETE FROM users WHERE github_id = ?1').bind(account.id),
+    ...settleLeagues(env.DB),
   ]);
-  const rows = batchRows(results, 2);
+  const rows = batchRows(results, 4);
   if (rows.length !== 1 || ![0, 1].includes(rows[0].local_token_revoked)) refuse(500, 'unavailable');
   return json(200, { left: true, login: account.login, localTokenRevoked: hash === null ? null : rows[0].local_token_revoked === 1 });
 }
@@ -262,7 +175,7 @@ function rankingQuery(metric) {
        (SELECT max(x.date) FROM days x WHERE x.user_id = u.id AND x.date <= ?2
          AND NOT EXISTS (SELECT 1 FROM flags f WHERE f.user_id = x.user_id AND f.date = x.date AND f.cleared = 0)) AS last_active
      FROM days d JOIN users u ON u.id = d.user_id
-     WHERE u.hidden = 0 AND d.date >= ?1 AND d.date <= ?2
+     WHERE u.hidden = 0 AND u.listed = 1 AND d.date >= ?1 AND d.date <= ?2
        AND NOT EXISTS (SELECT 1 FROM flags f WHERE f.user_id = d.user_id AND f.date = d.date AND f.cleared = 0)
      GROUP BY u.id
    ), ranked AS (
@@ -273,14 +186,6 @@ function rankingQuery(metric) {
 const firstDay = (days, now) => day(new Date(now.getTime() - (days - 1) * 86_400_000));
 const sinceDay = (period, now) => period === 'all' ? '0000-00-00' : firstDay(period === '7d' ? 7 : 30, now);
 const RANK_COLUMNS = 'CAST(rank AS TEXT) AS rank, login, CAST(tokens AS TEXT) AS tokens, CAST(value AS TEXT) AS value, CAST(active_days AS TEXT) AS active_days, last_active';
-
-// SQLite keeps integer sums exact. Read text before conversion so D1 cannot round an unsafe sum.
-function exactNumber(text) {
-  if (typeof text !== 'string' || !/^\d+$/.test(text)) refuse(500, 'unavailable');
-  const value = Number(text);
-  if (!Number.isSafeInteger(value)) refuse(500, 'unavailable');
-  return value;
-}
 
 function lastActive(text) {
   if (typeof text !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(text) || day(new Date(`${text}T00:00:00Z`)) !== text) refuse(500, 'unavailable');
@@ -388,6 +293,26 @@ async function setProfile(request, env) {
   return json(200, { public: input.public });
 }
 
+/** Whether the account appears on public Rank. League standings do not depend on it. */
+async function setListing(request, env) {
+  const hash = await tokenHash(request);
+  await device(hash, env.DB);
+  const input = await body(request);
+  if (!exactKeys(input, ['listed']) || typeof input.listed !== 'boolean') refuse(400, 'invalid_request');
+  const result = await env.DB.prepare(
+    'UPDATE users SET listed = ?1 WHERE id = (SELECT user_id FROM devices WHERE token_hash = ?2)',
+  ).bind(Number(input.listed), hash).run();
+  if (!changedOne(result)) refuse(401, 'not_joined');
+  return json(200, { listed: input.listed });
+}
+
+async function readListing(request, env) {
+  const hash = await tokenHash(request);
+  const found = await env.DB.prepare('SELECT u.listed, u.profile_public FROM devices d JOIN users u ON u.id = d.user_id WHERE d.token_hash = ?1').bind(hash).first();
+  if (!found) refuse(401, 'not_joined');
+  return json(200, { listed: found.listed === 1, profilePublic: found.profile_public === 1 });
+}
+
 async function readProfile(env, login, now) {
   // Consent, moderation and the public aggregates come from the same database snapshot.
   const { results } = await env.DB.prepare(`WITH matching AS (
@@ -429,6 +354,12 @@ export async function handle(request, env, deps = { fetchGitHubUser }, now = new
     if (route === 'POST /v1/leave') return await leave(request, env);
     if (route === 'POST /v1/leave/github') return await leaveGitHub(request, env, deps, now);
     if (route === 'POST /v1/profile') return await setProfile(request, env);
+    if (route === 'POST /v1/listing') return await setListing(request, env);
+    if (route === 'GET /v1/listing') return await readListing(request, env);
+    if (pathname.startsWith('/v1/leagues') || pathname.startsWith('/v1/invites/')) {
+      const response = await leagueRoute(request, env, pathname, searchParams, now);
+      if (response) return response;
+    }
     if (route === 'GET /leaderboard.css' || route === 'GET /u/profile.css') {
       const css = pathname === '/leaderboard.css' ? STANDINGS_CSS : PROFILE_CSS;
       return new Response(css, { headers: { 'content-type': 'text/css; charset=utf-8', 'x-content-type-options': 'nosniff' } });
@@ -452,6 +383,8 @@ export async function handle(request, env, deps = { fetchGitHubUser }, now = new
 export default {
   fetch: (request, env) => handle(request, env),
   async scheduled(controller, env) {
-    await pruneLimits(env.DB, new Date(controller.scheduledTime));
+    const now = new Date(controller.scheduledTime);
+    await pruneLimits(env.DB, now);
+    await pruneLeagues(env.DB, now);
   },
 };

@@ -4,12 +4,13 @@ import { DatabaseSync } from 'node:sqlite';
 export const baseSchema = readFileSync(new URL('../migrations/0001_init.sql', import.meta.url), 'utf8');
 export const profileMigration = readFileSync(new URL('../migrations/0002_public_profiles.sql', import.meta.url), 'utf8');
 export const typesMigration = readFileSync(new URL('../migrations/0003_optional_token_types.sql', import.meta.url), 'utf8');
+export const leaguesMigration = readFileSync(new URL('../migrations/0004_leagues.sql', import.meta.url), 'utf8');
 
 /** The part of the D1 binding that the Worker uses: prepare, bind, first, all, run and batch. */
 export function d1({ beforeRun, afterRun, beforeRead, beforeBatch, afterBatch } = {}) {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
-  db.exec(baseSchema + '\n' + profileMigration + '\n' + typesMigration);
+  db.exec(baseSchema + '\n' + profileMigration + '\n' + typesMigration + '\n' + leaguesMigration);
   const execute = (sql, params) => {
     const before = db.prepare('SELECT total_changes() AS n').get().n;
     const results = db.prepare(sql).all(...params);
