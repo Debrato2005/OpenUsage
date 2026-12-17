@@ -53,10 +53,17 @@ function SharingChoices({ sharing, working, onSave }: { sharing: PrivateSyncShar
         <input type="checkbox" checked={!set.has(choice.id)} disabled={working} onChange={event => toggle(set, update, choice.id, event.target.checked)} /> {choice.label}
       </label>)}
     </fieldset>;
+  const hiddenCount = accounts.size + tools.size;
+  const [open, setOpen] = useState(hiddenCount > 0);
   return <div className="website-sharing-groups">
-    <h3>{sharing.reviewed ? 'Shared with the website' : 'Choose what the website gets'}</h3>
-    {group('Accounts', accountFields, sharing.accounts, accounts, setAccounts)}
-    {group('Local tools', toolFields, sharing.tools, tools, setTools)}
+    <h3>{sharing.reviewed ? 'Shared with the website' : 'Share with the website'}</h3>
+    <p>{hiddenCount === 0 ? `Combined usage of all ${sharing.tools.length} tools and ${sharing.accounts.length} accounts`
+      : `${hiddenCount} left out`}</p>
+    <details className="website-sharing-choose" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary>Leave something out</summary>
+      {group('Accounts', accountFields, sharing.accounts, accounts, setAccounts)}
+      {group('Local tools', toolFields, sharing.tools, tools, setTools)}
+    </details>
     <div className="website-actions">
       <Button variant="outline" className="secondary-button" disabled={working || sharing.reviewed && !changed}
         onClick={() => onSave([...accounts].sort(), [...tools].sort())}>{sharing.reviewed ? 'Save' : 'Start sharing'}</Button>
