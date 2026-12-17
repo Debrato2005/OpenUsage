@@ -3,10 +3,17 @@ import { navigate } from './navigation';
 
 // Synthetic IPC only. The native worker, GitHub and the service are separate checks.
 const browser = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-const base = { configured: true, authorizing: null, lastSyncAtMs: null, pending: false, retryAtMs: null, browsers: null, issue: null, lastRefresh: null };
+const base = { configured: true, authorizing: null, lastSyncAtMs: null, pending: false, retryAtMs: null, browsers: null, issue: null, lastRefresh: null, sharing: null };
+const account = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const choices = (reviewed: boolean, hiddenAccounts: string[] = [], hiddenTools: string[] = []) => ({ reviewed,
+  accounts: [{ id: account, label: 'Work account', shared: !hiddenAccounts.includes(account) }],
+  tools: [{ id: 'codex', label: 'Codex', shared: !hiddenTools.includes('codex') }] });
 
 async function open(page: Page, configured = true) {
-  await page.addInitScript(({ base, browser, configured }) => {
+  await page.addInitScript(({ base, browser, configured, account }) => {
+    const choices = (reviewed: boolean, hiddenAccounts: string[] = [], hiddenTools: string[] = []) => ({ reviewed,
+      accounts: [{ id: account, label: 'Work account', shared: !hiddenAccounts.includes(account) }],
+      tools: [{ id: 'codex', label: 'Codex', shared: !hiddenTools.includes('codex') }] });
     const calls: { command: string; args: unknown }[] = [];
     let state: Record<string, unknown> = { ...base, configured, state: 'not_linked' };
     Object.assign(window, { websiteCalls: calls });
@@ -22,9 +29,11 @@ async function open(page: Page, configured = true) {
       if (command === 'begin_private_sync_link') state = { ...state, state: 'linking', authorizing: { userCode: 'ABCD-1234', verificationUri: 'https://github.com/login/device', expiresInSeconds: 900 } };
       if (command === 'cancel_private_sync_link') state = { ...base, state: 'not_linked' };
       if (command === 'open_private_sync_login_page') {
-        state = { ...base, state: 'linked', browsers: [browser], lastSyncAtMs: Date.UTC(2026, 11, 17, 12), lastRefresh: { result: 'ran', atMs: Date.UTC(2026, 11, 17, 12, 1) } };
+        state = { ...base, state: 'linked', browsers: [browser], sharing: choices(false) };
         return null as T;
       }
+      if (command === 'set_private_sync_sharing') state = { ...state, sharing: choices(true, args.hiddenAccounts as string[], args.hiddenTools as string[]),
+        lastSyncAtMs: Date.UTC(2026, 11, 17, 12), lastRefresh: { result: 'ran', atMs: Date.UTC(2026, 11, 17, 12, 1) } };
       if (command === 'set_private_sync_paused') state = { ...state, state: args.paused ? 'paused' : 'linked' };
       if (command === 'revoke_private_sync_browser') state = { ...state, browsers: [] };
       if (command === 'unlink_private_sync') state = { ...base, state: 'not_linked' };
@@ -34,12 +43,14 @@ async function open(page: Page, configured = true) {
       if (command in answers) return answers[command] as T;
       throw new Error(`Unexpected website fixture command: ${command}`);
     } } };
-  }, { base, browser, configured });
+  }, { base, browser, configured, account });
   await page.goto('/');
   await navigate(page, 'settings');
   await page.locator('[data-settings-tile="website"]').click();
   await expect(page.locator('#settings-website')).toBeVisible();
 }
+const sharingArgs = (page: Page) => page.evaluate(() => (window as unknown as { websiteCalls: { command: string; args: unknown }[] }).websiteCalls
+  .filter(call => call.command === 'set_private_sync_sharing').map(call => call.args));
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { websiteCalls: { command: string; args: unknown }[] }).websiteCalls.map(call => call.command));
 
 test('Website links through GitHub, shows a QR code and controls linked browsers', async ({ page }) => {
@@ -49,6 +60,19 @@ test('Website links through GitHub, shows a QR code and controls linked browsers
   await pane.getByRole('button', { name: 'Sign in with GitHub', exact: true }).click();
   await expect(pane.getByLabel('GitHub code')).toHaveText('ABCD-1234');
   await pane.getByRole('button', { name: 'Open GitHub', exact: true }).click();
+  // Nothing uploads until the user reviews what the website gets.
+  await expect(pane).toContainText('Waiting for your choice');
+  await expect(pane).toContainText('Choose what the website gets');
+  await expect(pane).toContainText('Quota used and reset times');
+  await pane.getByRole('checkbox', { name: 'Codex' }).uncheck();
+  await pane.getByRole('button', { name: 'Start sharing', exact: true }).click();
+  expect(await sharingArgs(page)).toEqual([{ hiddenAccounts: [], hiddenTools: ['codex'] }]);
+  await expect(pane).toContainText('Shared with the website');
+  await expect(pane.getByRole('checkbox', { name: 'Codex' })).not.toBeChecked();
+  await expect(pane.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await pane.getByRole('checkbox', { name: 'Work account' }).uncheck();
+  await pane.getByRole('button', { name: 'Save', exact: true }).click();
+  expect((await sharingArgs(page))[1]).toEqual({ hiddenAccounts: [account], hiddenTools: ['codex'] });
   await expect(pane.getByRole('button', { name: 'Show QR code', exact: true })).toBeVisible();
   await expect(pane).toContainText('Up to date');
   await expect(pane).toContainText('Browser 1');

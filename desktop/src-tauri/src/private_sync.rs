@@ -2,10 +2,14 @@
 //! requests. HTTP never runs under the workspace lock, and no credential crosses IPC.
 use crate::{WorkspaceService, arguments, workspace::Workspace};
 use openusage_board::{BoardClient, PollOutcome};
-use openusage_storage::private_sync::{BuildError, LocalSyncError};
+use openusage_storage::{
+    LogConsent, Storage,
+    private_sync::{BuildError, LocalSyncError, SharedSource},
+};
 use openusage_sync::{DesktopCredential, Error as SyncError, PrivateSyncClient};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeSet,
     sync::{Arc, Condvar, Mutex, MutexGuard},
     thread::JoinHandle,
     time::{Duration, Instant},
@@ -89,6 +93,70 @@ pub(crate) struct View {
     browsers: Option<Vec<String>>,
     issue: Option<Issue>,
     last_refresh: Option<RefreshNote>,
+    sharing: Option<Sharing>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SharedChoice {
+    id: String,
+    label: String,
+    shared: bool,
+}
+
+/// What a linked desktop may send. Nothing uploads until `reviewed` is true.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Sharing {
+    reviewed: bool,
+    accounts: Vec<SharedChoice>,
+    tools: Vec<SharedChoice>,
+}
+
+/// Active accounts and consented tools, each with whether this link shares it.
+fn sharing(
+    storage: &Storage,
+    reviewed: bool,
+    excluded: &BTreeSet<SharedSource>,
+) -> Result<Sharing, Issue> {
+    let accounts = storage
+        .list_profiles()
+        .map_err(|_| Issue::InvalidData)?
+        .into_iter()
+        .filter(|profile| !profile.archived)
+        .map(|profile| SharedChoice {
+            shared: SharedSource::Account(profile.id.clone()).is_shared(excluded),
+            id: profile.id,
+            label: profile.label,
+        })
+        .collect();
+    let granted: BTreeSet<String> = storage
+        .log_sources()
+        .map_err(|_| Issue::InvalidData)?
+        .into_iter()
+        .filter(|source| source.consent == LogConsent::Granted)
+        .map(|source| source.tool)
+        .collect();
+    let mut tools: Vec<(u8, SharedChoice)> = granted
+        .into_iter()
+        .filter_map(|id| {
+            let tool = openusage_locallogs::tools::tool(&id)?;
+            Some((
+                tool.order,
+                SharedChoice {
+                    shared: SharedSource::Tool(id.clone()).is_shared(excluded),
+                    label: tool.name.clone(),
+                    id,
+                },
+            ))
+        })
+        .collect();
+    tools.sort_by_key(|(order, _)| *order);
+    Ok(Sharing {
+        reviewed,
+        accounts,
+        tools: tools.into_iter().map(|(_, choice)| choice).collect(),
+    })
 }
 
 #[derive(Default)]
@@ -311,12 +379,14 @@ impl Worker {
                 .ok_or(Issue::WorkspaceLocked)?;
             match storage.private_sync_enrollment() {
                 Ok(Some(state)) => {
+                    let sharing = sharing(storage, state.reviewed, &state.excluded)?;
                     let pending = storage.pending_private_sync().ok().flatten();
                     Some((
                         state.enabled,
                         state.last_sync_at_ms,
                         pending.is_some(),
                         pending.and_then(|p| p.retry_at_ms),
+                        sharing,
                     ))
                 }
                 Ok(None) => None,
@@ -330,9 +400,10 @@ impl Worker {
             Some((false, ..)) => LinkState::Paused,
             None => LinkState::NotLinked,
         };
-        let (last_sync_at_ms, pending, retry_at_ms) = saved
-            .map(|(_, last, pending, retry)| (last, pending, retry))
-            .unwrap_or((None, false, None));
+        let linked = saved.is_some();
+        let (last_sync_at_ms, pending, retry_at_ms, sharing) = saved
+            .map(|(_, last, pending, retry, sharing)| (last, pending, retry, Some(sharing)))
+            .unwrap_or((None, false, None, None));
         Ok(View {
             configured,
             state,
@@ -340,13 +411,14 @@ impl Worker {
             last_sync_at_ms,
             pending,
             retry_at_ms,
-            browsers: if saved.is_some() {
+            browsers: if linked {
                 control.browsers.clone()
             } else {
                 None
             },
             issue: control.issue,
             last_refresh: control.last_refresh.clone(),
+            sharing,
         })
     }
 
@@ -511,6 +583,8 @@ fn run_upload(shared: &Shared, workspace: &SharedWorkspace) -> Duration {
         let captured = now.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
         match storage.queue_private_sync_snapshot(&captured, &zone, &today) {
             Ok(_) | Err(BuildError::Pending) => {}
+            // Nothing leaves this desktop until the user chooses what the website gets.
+            Err(BuildError::Unreviewed) => return Ok(None),
             Err(BuildError::Inactive) => return Err(Issue::NotLinked),
             Err(BuildError::TooLarge) => return Err(Issue::TooLarge),
             Err(_) => return Err(Issue::InvalidData),
@@ -641,6 +715,29 @@ struct PauseArgs {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SharingArgs {
+    hidden_accounts: Vec<String>,
+    hidden_tools: Vec<String>,
+}
+
+impl SharingArgs {
+    fn excluded(self) -> Result<BTreeSet<SharedSource>, Issue> {
+        let count = self.hidden_accounts.len() + self.hidden_tools.len();
+        let excluded: BTreeSet<SharedSource> = self
+            .hidden_accounts
+            .into_iter()
+            .map(SharedSource::Account)
+            .chain(self.hidden_tools.into_iter().map(SharedSource::Tool))
+            .collect();
+        if excluded.len() != count || !excluded.iter().all(SharedSource::valid) {
+            return Err(Issue::InvalidArguments);
+        }
+        Ok(excluded)
+    }
+}
+
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct UnlinkArgs {
     confirmed: bool,
@@ -759,6 +856,32 @@ pub(crate) async fn set_private_sync_paused(
         })?;
         drop(_network);
         if !args.paused {
+            worker.request_sync();
+        }
+        worker.view(&workspace)
+    })
+    .await
+}
+
+/// Saves what the website gets and starts sharing. Unchecked sources never leave this desktop.
+#[tauri::command]
+pub(crate) async fn set_private_sync_sharing(
+    request: tauri::ipc::Request<'_>,
+    service: State<'_, WorkspaceService>,
+) -> Result<View, Issue> {
+    let args: SharingArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
+    let excluded = args.excluded()?;
+    let (worker, workspace) = parts(&service);
+    blocking(move || {
+        let _network = lock(&worker.shared.network);
+        let (credential, _, enabled) = credential(&workspace)?;
+        with_storage(&workspace, |storage| {
+            storage
+                .set_private_sync_sharing(credential.device_id(), &excluded)
+                .map_err(local_issue)
+        })?;
+        drop(_network);
+        if enabled {
             worker.request_sync();
         }
         worker.view(&workspace)
@@ -1027,6 +1150,15 @@ mod tests {
                 result: RefreshResult::Ran,
                 at_ms: 2,
             }),
+            sharing: Some(Sharing {
+                reviewed: false,
+                accounts: vec![],
+                tools: vec![SharedChoice {
+                    id: "codex".into(),
+                    label: "Codex".into(),
+                    shared: true,
+                }],
+            }),
         };
         let json = serde_json::to_value(view).unwrap();
         let keys: Vec<_> = json.as_object().unwrap().keys().cloned().collect();
@@ -1041,9 +1173,32 @@ mod tests {
                 "lastSyncAtMs",
                 "pending",
                 "retryAtMs",
+                "sharing",
                 "state"
             ]
         );
         assert_eq!(json["lastRefresh"]["result"], "ran");
+        assert_eq!(json["sharing"]["tools"][0]["shared"], true);
+    }
+
+    #[test]
+    fn sharing_arguments_refuse_duplicates_and_unsafe_ids() {
+        let args = |accounts: &[&str], tools: &[&str]| SharingArgs {
+            hidden_accounts: accounts.iter().map(|id| id.to_string()).collect(),
+            hidden_tools: tools.iter().map(|id| id.to_string()).collect(),
+        };
+        let excluded = args(&["12345678-1234-4abc-9def-00000000000a"], &["codex"])
+            .excluded()
+            .unwrap();
+        assert!(excluded.contains(&SharedSource::Tool("codex".into())));
+        assert_eq!(
+            args(&[], &["codex", "codex"]).excluded(),
+            Err(Issue::InvalidArguments)
+        );
+        assert_eq!(
+            args(&["../x"], &[]).excluded(),
+            Err(Issue::InvalidArguments)
+        );
+        assert_eq!(args(&[], &[""]).excluded(), Err(Issue::InvalidArguments));
     }
 }

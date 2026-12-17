@@ -14,6 +14,7 @@ fn main() {
             "open_private_sync_login_page",
             "sync_private_now",
             "set_private_sync_paused",
+            "set_private_sync_sharing",
             "load_private_sync_browsers",
             "revoke_private_sync_browser",
             "unlink_private_sync",

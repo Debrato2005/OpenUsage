@@ -20,6 +20,7 @@
     "allow-open-private-sync-login-page",
     "allow-sync-private-now",
     "allow-set-private-sync-paused",
+    "allow-set-private-sync-sharing",
     "allow-load-private-sync-browsers",
     "allow-revoke-private-sync-browser",
     "allow-unlink-private-sync",

@@ -2135,6 +2135,7 @@ fn main() {
             private_sync::open_private_sync_login_page,
             private_sync::sync_private_now,
             private_sync::set_private_sync_paused,
+            private_sync::set_private_sync_sharing,
             private_sync::load_private_sync_browsers,
             private_sync::revoke_private_sync_browser,
             private_sync::unlink_private_sync,

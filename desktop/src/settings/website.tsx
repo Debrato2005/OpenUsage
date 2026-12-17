@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../components/ui/button';
-import { invoke, privateSyncIssues, type PrivateSyncIssue, type PrivateSyncView } from '../contracts';
+import { invoke, privateSyncIssues, type PrivateSyncIssue, type PrivateSyncSharing, type PrivateSyncView } from '../contracts';
 import type { TileState } from './board';
 import './website.css';
 
@@ -28,6 +28,41 @@ const messages: Record<PrivateSyncIssue, string> = {
 const failure = (value: unknown) => typeof value === 'string' && (privateSyncIssues as readonly string[]).includes(value)
   ? messages[value as PrivateSyncIssue] : 'Website sync is unavailable.';
 const time = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+const accountFields = 'Quota used and reset times, reset credits, daily tokens and streaks, plan price and dates';
+const toolFields = 'Daily tokens by model and kind, estimated cost';
+
+/** Checkboxes for what a linked desktop sends. Unchecked sources never leave this desktop. */
+function SharingChoices({ sharing, working, onSave }: { sharing: PrivateSyncSharing; working: boolean; onSave: (hiddenAccounts: string[], hiddenTools: string[]) => void }) {
+  const hidden = (list: PrivateSyncSharing['accounts']) => list.filter(choice => !choice.shared).map(choice => choice.id);
+  const [accounts, setAccounts] = useState(() => new Set(hidden(sharing.accounts)));
+  const [tools, setTools] = useState(() => new Set(hidden(sharing.tools)));
+  const saved = JSON.stringify([hidden(sharing.accounts), hidden(sharing.tools)]);
+  useEffect(() => { setAccounts(new Set(hidden(sharing.accounts))); setTools(new Set(hidden(sharing.tools))); }, [saved]);
+  const changed = JSON.stringify([[...accounts].sort(), [...tools].sort()]) !== JSON.stringify([hidden(sharing.accounts).sort(), hidden(sharing.tools).sort()]);
+  const toggle = (set: Set<string>, update: (next: Set<string>) => void, id: string, shared: boolean) => {
+    const next = new Set(set);
+    if (shared) next.delete(id); else next.add(id);
+    update(next);
+  };
+  const group = (title: string, fields: string, list: PrivateSyncSharing['accounts'], set: Set<string>, update: (next: Set<string>) => void) =>
+    <fieldset className="website-sharing">
+      <legend>{title}</legend>
+      <p>{fields}</p>
+      {list.length === 0 ? <p>None</p> : list.map(choice => <label key={choice.id}>
+        <input type="checkbox" checked={!set.has(choice.id)} disabled={working} onChange={event => toggle(set, update, choice.id, event.target.checked)} /> {choice.label}
+      </label>)}
+    </fieldset>;
+  return <div className="website-sharing-groups">
+    <h3>{sharing.reviewed ? 'Shared with the website' : 'Choose what the website gets'}</h3>
+    {group('Accounts', accountFields, sharing.accounts, accounts, setAccounts)}
+    {group('Local tools', toolFields, sharing.tools, tools, setTools)}
+    <div className="website-actions">
+      <Button variant="outline" className="secondary-button" disabled={working || sharing.reviewed && !changed}
+        onClick={() => onSave([...accounts].sort(), [...tools].sort())}>{sharing.reviewed ? 'Save' : 'Start sharing'}</Button>
+    </div>
+  </div>;
+}
 
 /** The tile is filled while this desktop is linked and hollow otherwise. */
 export function websiteTile(view: PrivateSyncView | null): TileState {
@@ -119,10 +154,12 @@ export function WebsiteSettings({ active, onView }: { active: boolean; onView: (
 
     {(view.state === 'linked' || view.state === 'paused') && <>
       <dl className="website-facts">
-        <div><dt>Status</dt><dd role="status">{view.state === 'paused' ? 'Paused' : view.pending ? view.retryAtMs ? `Retrying at ${time(view.retryAtMs)}` : 'Sending…' : 'Up to date'}</dd></div>
+        <div><dt>Status</dt><dd role="status">{view.state === 'paused' ? 'Paused' : view.sharing && !view.sharing.reviewed ? 'Waiting for your choice' : view.pending ? view.retryAtMs ? `Retrying at ${time(view.retryAtMs)}` : 'Sending…' : 'Up to date'}</dd></div>
         <div><dt>Last sync</dt><dd>{view.lastSyncAtMs ? time(view.lastSyncAtMs) : 'Not yet'}</dd></div>
         {view.lastRefresh && <div><dt>Website refresh</dt><dd>{view.lastRefresh.result === 'ran' ? 'Ran' : 'Deferred'} {time(view.lastRefresh.atMs)}</dd></div>}
       </dl>
+      {view.sharing && !view.sharing.reviewed && <SharingChoices sharing={view.sharing} working={working}
+        onSave={(hiddenAccounts, hiddenTools) => run(() => invoke('set_private_sync_sharing', { hiddenAccounts, hiddenTools }))} />}
       <div className="website-actions">
         <Button variant="outline" className="secondary-button" disabled={working || view.state === 'paused'} onClick={showQr}>Show QR code</Button>
         <Button variant="outline" className="secondary-button" disabled={working || view.state === 'paused'} onClick={copyLink}>Copy link</Button>
@@ -134,6 +171,9 @@ export function WebsiteSettings({ active, onView }: { active: boolean; onView: (
         <figcaption>Expires {time(qr.expiresAtMs)} <Button variant="ghost" onClick={() => setQr(null)}>Hide</Button></figcaption>
       </figure>}
       {copied && <p role="status">Link copied. It expires {time(copied)}.</p>}
+
+      {view.sharing?.reviewed && <SharingChoices sharing={view.sharing} working={working}
+        onSave={(hiddenAccounts, hiddenTools) => run(() => invoke('set_private_sync_sharing', { hiddenAccounts, hiddenTools }))} />}
 
       <h3>Linked browsers</h3>
       {view.browsers === null ? <p>Not loaded</p> : view.browsers.length === 0 ? <p>None</p> : <ul className="website-browsers">
