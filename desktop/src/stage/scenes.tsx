@@ -13,6 +13,7 @@ import { TipRow, TipTitle, percentText, relates } from '../viz';
 import { addDays, at, span, toolOf, weekdayOf, type Facts } from './facts';
 import { pixels } from './glyphs';
 import { POOL, type Line, type Picture, type Target } from './field';
+import type { Prediction } from '../workbench/contract';
 
 export type SceneId = 'total' | 'parts' | 'days' | 'map' | 'clock' | 'week' | 'year' | 'timeline' | 'sessions' | 'left' | 'accounts' | 'table';
 export type By = 'tool' | 'model' | 'project' | 'type' | 'weekday';
@@ -28,7 +29,8 @@ type Detail = { label: string; title: ReactNode; content: ReactNode };
 export type Scope = {
   ghostToggle?: ReactNode;
   comparison?: (quota: SavedProfileQuota, limit: string, role: 'primary' | 'secondary', minutes: number | null) =>
-    { usual: number; difference: number; content: ReactNode } | null;
+    { usual: number; difference: number; unusual: 'below' | 'above' | null; content: ReactNode } | null;
+  prediction?: (quota: SavedProfileQuota, limit: string, role: 'primary' | 'secondary', minutes: number | null) => Prediction | null;
   w: number; h: number; view: LocalUsageView; year: LocalUsageView | null; facts: Facts; pin: string | null; tool: LocalLogTool | null; by: By; side: Exclude<By, 'tool'>; row?: MapRow; column?: MapColumn; measure: Measure; /** True when a part in view has tokens and no estimate. */ missing?: boolean; /** The days with tokens and no estimate. */ gaps?: Set<string>; today: string | null;
   ink: (model: string) => string; profiles: ProfileRecord[]; quotas: Record<string, SavedProfileQuota | null | undefined>; gate: LocalLogTool | null; now: number; when: (time: Date) => string;
   /** The records of Usage: the sessions after the filters, the visible time and the square of each session. */

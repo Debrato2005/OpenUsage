@@ -5,12 +5,17 @@ export type Sample = {
 };
 export type WindowReport = {
   window: Scope; current: Sample | null; available: boolean; reserve: number | null; alerts: boolean; margin: number | null; watched: boolean;
-  ghost: { usualTwice: number | null; differenceTwice: number | null; matches: Sample[]; unstable: number; noSample: number } | null;
+  ghost: { usualTwice: number | null; differenceTwice: number | null; matches: Sample[]; unstable: number; noSample: number; unusual: 'below' | 'above' | null } | null;
   weekly: { samples: number; reached: number; gaps: number; crossings: number; recoveries: number };
   history: { above: number | null; eligible: number; excluded: number };
   changes: Sample[]; movement: { start: number; end: number; points: number; minimum: number } | null;
-  weather: { points: number; usualTwice: number; compared: number } | null;
+  prediction: Prediction | null;
 };
+/** Derived on the device (SC-041). Never a provider reading. */
+export type Prediction =
+  | { kind: 'pace'; at: number; windows: number }
+  | { kind: 'range'; low: number; high: number | null; windows: number }
+  | { kind: 'lasts'; windows: number };
 export type Report = {
   profileId: string; bindingId: string | null; runId: string | null; windows: WindowReport[];
   blocks: { id: string; start: number; end: number | null }[];
@@ -47,20 +52,28 @@ const sample = (s: unknown) => shape(s, 'at run remaining reset generation eligi
   && integer(s.at) && id(s.run) && pct(s.remaining) && (s.reset === null || integer(s.reset, -62135596800000))
   && (s.generation === null || id(s.generation)) && boolean(s.eligible) && boolean(s.confirmedReset);
 const counts = (v: unknown, list: string) => shape(v, list) && Object.values(v).every(n => integer(n));
+function prediction(p: unknown) {
+  if (!p || typeof p !== 'object') return false;
+  const v = p as Row;
+  return v.kind === 'pace' ? shape(v, 'kind at windows') && integer(v.at) && integer(v.windows, 0, 30)
+    : v.kind === 'range' ? shape(v, 'kind low high windows') && integer(v.low) && (v.high === null || integer(v.high, v.low as number)) && integer(v.windows, 10, 30)
+    : v.kind === 'lasts' && shape(v, 'kind windows') && integer(v.windows, 0, 30);
+}
 function windowReport(w: unknown) {
-  if (!shape(w, 'window current available reserve alerts margin watched ghost weekly history changes movement weather')) return false;
-  const { window: k, ghost: g, history: h, movement: m, weather: a } = w;
+  if (!shape(w, 'window current available reserve alerts margin watched ghost weekly history changes movement prediction')) return false;
+  const { window: k, ghost: g, history: h, movement: m, prediction: p } = w;
   return shape(k, 'limitId role minutes') && key(k.limitId) && role(k.role) && integer(k.minutes, 1)
     && (w.current === null || sample(w.current)) && boolean(w.available) && boolean(w.alerts) && boolean(w.watched)
     && (w.reserve === null || integer(w.reserve, 0, 99)) && (w.margin === null || integer(w.margin, -99, 100))
-    && (g === null || shape(g, 'usualTwice differenceTwice matches unstable noSample') && integer(g.unstable) && integer(g.noSample)
+    && (g === null || shape(g, 'usualTwice differenceTwice matches unstable noSample unusual') && integer(g.unstable) && integer(g.noSample)
+      && (g.unusual === null || g.unusual === 'below' || g.unusual === 'above') && (g.unusual === null || g.usualTwice !== null)
       && Array.isArray(g.matches) && g.matches.length <= 9 && g.matches.every(sample)
       && (g.usualTwice === null ? g.differenceTwice === null : g.matches.length >= 5 && integer(g.usualTwice, 0, 200) && integer(g.differenceTwice, -200, 200)))
     && counts(w.weekly, 'samples reached gaps crossings recoveries')
     && shape(h, 'above eligible excluded') && integer(h.eligible) && integer(h.excluded) && (h.above === null || integer(h.above, 0, h.eligible))
     && Array.isArray(w.changes) && w.changes.length <= 2048 && w.changes.every(sample)
     && (m === null || shape(m, 'start end points minimum') && integer(m.start) && integer(m.end, m.start + 1) && pct(m.points) && pct(m.minimum))
-    && (a === null || shape(a, 'points usualTwice compared') && pct(a.points) && integer(a.usualTwice, 0, 200) && integer(a.compared, 5, 9));
+    && (p === null || prediction(p));
 }
 export function isReport(r: unknown): r is Report {
   return shape(r, 'profileId bindingId runId windows blocks events visitedAt ghost renewal truncated') && id(r.profileId)

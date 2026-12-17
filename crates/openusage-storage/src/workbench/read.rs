@@ -38,15 +38,7 @@ pub struct WindowReport {
     pub history: history::HistoryFit,
     pub changes: Vec<Sample>,
     pub movement: Option<history::Movement>,
-    pub weather: Option<Weather>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Weather {
-    pub points: u8,
-    pub usual_twice: u16,
-    pub compared: usize,
+    pub prediction: Option<history::Prediction>,
 }
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -303,23 +295,7 @@ impl Storage {
             let changes = range[range.len().saturating_sub(2048)..].to_vec();
             let reference = (ghost && eligible.is_some())
                 .then(|| history::ghost(samples, now, source.known_plan));
-            let weather = reference.as_ref().and_then(|c| {
-                let t = eligible?.at;
-                let points = history::movement(samples, t - 30 * MINUTE, t)?.points;
-                let readings: Vec<_> = c
-                    .matches
-                    .iter()
-                    .filter_map(|m| {
-                        history::movement(samples, m.at - 30 * MINUTE, m.at).map(|v| v.points)
-                    })
-                    .collect();
-                let compared = readings.len();
-                Some(Weather {
-                    points,
-                    usual_twice: history::median_twice(readings)?,
-                    compared,
-                })
-            });
+            let prediction = eligible.and_then(|_| history::predict(samples, now));
             windows.push(WindowReport {
                 window: key,
                 available: eligible.is_some(),
@@ -329,7 +305,7 @@ impl Storage {
                 watched: series.watched,
                 margin,
                 ghost: reference,
-                weather,
+                prediction,
                 changes,
                 weekly: history::review(samples, now - 7 * DAY, now + 1, reserve),
                 history: history::fit(

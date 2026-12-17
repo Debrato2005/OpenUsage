@@ -53,9 +53,9 @@ Started December 12 at `ca986bb`. Each row inherits its [acceptance case](#workb
 | WB-16 | apps/web/src/rank.tsx and both Workers | Partial. Local Board comparisons switch between two measures from one reply. Hosted and public profile gates remain open. |
 | WB-17 | apps/web/periods.rs and src/periods.tsx | Partial. DST, gaps and zero baseline passed locally. Desktop comparison and joint parity open |
 | WB-18 | Historical feasibility | Open. Matched intervals and exclusions |
-| WB-19 | Predicted usage | Open. SC-041 sets the per-user display gate. Pace line, range and abstention cases need checks |
+| WB-19 | Predicted usage | Partial. Storage checks cover 9 and 12 windows, a range that beats pace, gaps, flat pace and uneven halves. NATIVE-LIMIT-INSIGHTS-001 shows a range on Left in the real app in CI. A range that loses to pace and an early reset have no end-to-end check |
 | WB-20 | desktop/src/stage | Partial. Left keeps four windows visible without dimming. Ten synthetic accounts checked at 320, 720 and 1360 pixels. Human comparison and live revision open. |
-| WB-21 | Ghost Mode | Partial. Renderer compares 62% and 8% against 59% usual. Keyboard evidence and focus return checked. Generation and suppression gates remain open. |
+| WB-21 | Ghost Mode | Partial. Renderer compares 62% and 8% against 59% usual. Keyboard evidence and focus return checked. The Unusual badge needs two readings in a row outside the matched windows' 10th to 90th percentile; NATIVE-LIMIT-INSIGHTS-001 shows it in the real app in CI. Generation and suppression gates remain open. |
 | WB-22 | Personal Replay | Partial. Keyboard seek and evidence return checked in a 48-observation fixture. Combined replay acceptance open. |
 | WB-23 | Capacity Planner | Partial. Renderer checks reserve edits, negative margins, recovery watch and block position. Native acceptance open. |
 | WB-24 | Subscription Coverage | Partial. Renderer comparison exercised. Full ten-check reconciliation and reversible hiding remain open. |

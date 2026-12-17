@@ -263,6 +263,19 @@ jobs:
         run: |
           export OPENUSAGE_LOGIN_VERIFIER_SHA256="$(sha256sum "$OPENUSAGE_LOGIN_VERIFIER" | cut -d' ' -f1)"
           OPENUSAGE_NATIVE_EVIDENCE="$OPENUSAGE_NATIVE_EVIDENCE_ROOT/local-logs" timeout 420 xvfb-run -a node tests/native/local-log-consent.mjs
+      - name: A live limit shows its predicted run-out range and the Unusual badge
+        env:
+          OPENUSAGE_NATIVE_BINARY: ${{ github.workspace }}/target/debug/openusage-desktop
+          OPENUSAGE_NATIVE_INSIGHTS_FIXTURE: ${{ github.workspace }}/target/debug/openusage-native-insights-fixture
+        run: OPENUSAGE_NATIVE_EVIDENCE="$OPENUSAGE_NATIVE_EVIDENCE_ROOT/limit-insights" timeout 420 xvfb-run -a node tests/native/limit-insights.mjs
+      - name: Keep the journey screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7; official ref verified
+        with:
+          name: launch-journey-screenshots
+          path: target/launch-evidence/**/*.png
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Print journey evidence
         if: failure()
         run: find "$OPENUSAGE_NATIVE_EVIDENCE_ROOT" -name '*.json' -size -64k -exec sh -c 'echo "== $1"; cat "$1"' _ {} \; || true

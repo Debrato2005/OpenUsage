@@ -610,3 +610,18 @@ It removes its private fixture and retains concise results and the changed confi
 The separate board-vault harness now runs seed, reopen, erasure, and unavailable phases.
 It restarts the private daemon before reopen and erasure.
 No existing user keyring, provider credential home, or live account is read.
+
+## Limit insights
+
+`NATIVE-LIMIT-INSIGHTS-001` (SC-041) creates an account in the GUI, closes the
+app and seeds thirteen finished five-hour Codex windows and the current one
+through the production storage API. It then approves the reviewed synthetic
+provider `crates/openusage-codex/tests/fixtures/synthetic-insights-provider.py`,
+signs in, starts monitoring and checks that Overview, Left shows a run-out
+range and the Unusual badge. CI runs it in the Launch journey job.
+
+```sh
+OPENUSAGE_NATIVE_BINARY=$PWD/target/debug/openusage-desktop \
+OPENUSAGE_NATIVE_INSIGHTS_FIXTURE=$PWD/target/debug/openusage-native-insights-fixture \
+timeout 420 xvfb-run -a node tests/native/limit-insights.mjs
+```
