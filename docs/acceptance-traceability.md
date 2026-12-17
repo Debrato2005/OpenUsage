@@ -62,7 +62,7 @@ Started December 12 at `ca986bb`. Each row inherits its [acceptance case](#workb
 | WB-25 | Subscription Review | Partial. Review and plan selection exercised. Billing-interval and renewal acceptance remain open. |
 | WB-26 | stage/calendar.ts, art.tsx and Days | Partial. Tie and deletion tests passed. Replay and combined acceptance open |
 | WB-27 | stage/art.tsx, share.rs and web Art | Partial. Desktop PNG and SVG and browser interaction passed. Matching-revision and filtered export checks open |
-| WB-28 | Friends and Leagues | Open. SC-041 settles shared fields. Service, isolation and deletion checks remain |
+| WB-28 | Friends and Leagues | Built December 17. Service journey (`website/leaderboard/test/leagues.test.mjs`), renderer journey against the real service (`tests/renderer/leagues.spec.ts`) and native journey (`tests/native/leagues.mjs`) run in CI on synthetic data. Hosted deployment and the website view remain |
 | WB-29 | Capacity Weather | Open. SC-041 settles votes and thresholds. Personal half moved to WB-21 |
 
 ## Evidence log

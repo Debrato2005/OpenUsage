@@ -20,6 +20,8 @@ pub(crate) const GITHUB_POLL: &str = "https://github.com/login/oauth/access_toke
 // A 255-byte token, a 36-byte device ID, and the JSON field syntax.
 const MAX_JOIN_BODY: usize = 323;
 const MAX_DEPARTURE_BODY: usize = 273;
+// The same, with `,"listed":false`.
+const MAX_UNLISTED_JOIN_BODY: usize = MAX_JOIN_BODY + 15;
 pub(crate) struct Transport {
     pub origin: Url,
     pub client_id: String,
@@ -72,14 +74,23 @@ impl Transport {
             .join(path)
             .map_err(|_| Error::InvalidConfiguration)
     }
-    pub fn join(&self, github: GithubToken, device_id: &DeviceId) -> Result<Joined, Error> {
+    pub fn join(
+        &self,
+        github: GithubToken,
+        device_id: &DeviceId,
+        listed: bool,
+    ) -> Result<Joined, Error> {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Reply {
             token: ServiceToken,
             login: String,
         }
-        let body = join_body(&github, device_id)?;
+        let body = if listed {
+            join_body(&github, device_id)?
+        } else {
+            unlisted_join_body(&github, device_id)?
+        };
         let reply: Reply = self.json(
             Method::POST,
             self.endpoint("v1/join")?,
@@ -251,6 +262,8 @@ impl Transport {
         if body.as_ref().is_some_and(|b| b.len() > MAX_BODY) {
             return Err(Error::RequestTooLarge);
         }
+        let url_is_league =
+            url.path().starts_with("/v1/leagues") || url.path().starts_with("/v1/invites/");
         let mut request = self
             .client
             .request(method, url)
@@ -341,6 +354,14 @@ impl Transport {
             }
             let failure: Failure =
                 serde_json::from_slice(&bytes).map_err(|_| Error::UnexpectedResponse)?;
+            if let Some(refusal) =
+                crate::LeagueRefusal::from_reply(status.as_u16(), failure.error.0.as_str())
+                && !(status.as_u16() == 404
+                    && failure.error.0.as_str() == "not_found"
+                    && !url_is_league)
+            {
+                return Err(Error::League(refusal));
+            }
             return Err(match (status.as_u16(), failure.error.0.as_str()) {
                 (401, "not_joined") => Error::NotJoined,
                 (401, "github_refused") => Error::GithubRefused,
@@ -369,6 +390,23 @@ fn join_body(github: &GithubToken, device_id: &DeviceId) -> Result<Zeroizing<Vec
     secret_json::<MAX_JOIN_BODY>(&Join {
         github_token: github.expose(),
         device_id: device_id.as_str(),
+    })
+}
+fn unlisted_join_body(
+    github: &GithubToken,
+    device_id: &DeviceId,
+) -> Result<Zeroizing<Vec<u8>>, Error> {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Join<'a> {
+        github_token: &'a str,
+        device_id: &'a str,
+        listed: bool,
+    }
+    secret_json::<MAX_UNLISTED_JOIN_BODY>(&Join {
+        github_token: github.expose(),
+        device_id: device_id.as_str(),
+        listed: false,
     })
 }
 fn departure_body(github: &GithubToken) -> Result<Zeroizing<Vec<u8>>, Error> {
@@ -457,7 +495,10 @@ pub(crate) fn form(fields: &[(&str, &str)]) -> Zeroizing<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_DEPARTURE_BODY, MAX_JOIN_BODY, departure_body, form, join_body};
+    use super::{
+        MAX_DEPARTURE_BODY, MAX_JOIN_BODY, MAX_UNLISTED_JOIN_BODY, departure_body, form, join_body,
+        unlisted_join_body,
+    };
     use crate::{DeviceId, Error, GithubToken};
     use zeroize::Zeroizing;
 
@@ -481,6 +522,15 @@ mod tests {
             join_body(&maximum, &device_id).unwrap().len(),
             MAX_JOIN_BODY
         );
+    }
+
+    #[test]
+    fn a_league_only_join_adds_only_the_listing_choice() {
+        let device_id = DeviceId::parse(DEVICE_ID).unwrap();
+        let maximum = GithubToken::from_secret(Zeroizing::new("A".repeat(255))).unwrap();
+        let body = unlisted_join_body(&maximum, &device_id).unwrap();
+        assert_eq!(body.len(), MAX_UNLISTED_JOIN_BODY);
+        assert!(body.ends_with(b",\"listed\":false}"));
     }
 
     #[test]

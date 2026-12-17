@@ -27,6 +27,10 @@ Maintainers make these changes with the D1 command line under their Cloudflare l
 - A GitHub account made to fill the ranks.
 - An attempt to overload the service or to get past its limits.
 
+## Leagues
+
+League members can block or report another member with a fixed reason and no free text. Organizers can remove a member, who cannot return to that league. Maintainers read reports with the D1 command line. Reports leave after 30 days. A league result never enters public Rank.
+
 ## Leaving and appeals
 
 Anyone can leave at any time with Leave in the app or `openusage board leave`. Leaving deletes the user, every device and every row at once (OU-BOARD-010). To appeal a decision, comment on its issue. A maintainer answers there.

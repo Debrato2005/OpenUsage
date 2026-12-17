@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-revoke-private-sync-browser"
+description = "Enables the revoke_private_sync_browser command without any pre-configured scope."
+commands.allow = ["revoke_private_sync_browser"]
+
+[[permission]]
+identifier = "deny-revoke-private-sync-browser"
+description = "Denies the revoke_private_sync_browser command without any pre-configured scope."
+commands.deny = ["revoke_private_sync_browser"]

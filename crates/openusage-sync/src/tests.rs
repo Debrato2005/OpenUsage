@@ -238,6 +238,23 @@ fn actual_worker_accepts_native_tls_link_upload_retry_and_revocation() {
     assert_eq!(bytes.status(), StatusCode::OK);
     assert_eq!(bytes.bytes().unwrap().as_ref(), packet.as_bytes());
 
+    assert_eq!(client.take_refresh_request(&credential), Ok(false));
+    assert_eq!(
+        client.report_refresh(&credential, true),
+        Err(Error::Refused)
+    );
+    let asked = client
+        .client
+        .post(format!("{}/api/desktops/{id}/refresh", fixture.origin))
+        .header(header::ORIGIN, &fixture.origin)
+        .header(header::COOKIE, &cookie)
+        .send()
+        .unwrap();
+    assert_eq!(asked.status(), StatusCode::ACCEPTED);
+    assert_eq!(client.take_refresh_request(&credential), Ok(true));
+    assert_eq!(client.take_refresh_request(&credential), Ok(false));
+    client.report_refresh(&credential, true).unwrap();
+
     client
         .revoke_browser(&credential, state.browsers[0].browser_id)
         .unwrap();

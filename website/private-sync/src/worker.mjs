@@ -223,6 +223,21 @@ async function desktopRoute(request, env, id, suffix, now) {
     const { revision, receivedAtMs } = result(await access('upload', [id, packet, now]), 'stored', 'duplicate');
     return json(200, { revision, receivedAtMs });
   }
+  if (request.method === 'POST' && suffix === '/refresh') {
+    sameOrigin(request, env);
+    const { requestedAtMs } = result(await withCredential(request, env, browserToken, 'requestRefresh', [id, now]), 'requested');
+    return json(202, { requestedAtMs });
+  }
+  if (request.method === 'POST' && suffix === '/refresh/claim') {
+    const { requested } = result(await access('claimRefresh', [id, now]), 'loaded');
+    return json(200, { requested });
+  }
+  if (request.method === 'POST' && suffix === '/refresh/result') {
+    const { ran } = await readJson(request, ['ran']);
+    if (typeof ran !== 'boolean') refuse(400, 'invalid_request');
+    result(await access('reportRefresh', [id, ran]), 'reported');
+    return empty();
+  }
   if (request.method === 'DELETE' && suffix === '') {
     result(await access('revokeDesktop', [id]), 'revoked');
     return empty();
@@ -366,6 +381,9 @@ export class Workspace {
       case 'revokeBrowser': return this.#revoked(store.revokeBrowser(hash));
       case 'revokeBrowserFromDesktop': return this.#revoked(store.revokeBrowserFromDesktop(args[0], hash, args[1]));
       case 'deleteAccount': return this.#deleteAccount(hash);
+      case 'requestRefresh': return this.#changed(store.requestRefresh(args[0], hash, args[1]), 'requested', args[0]);
+      case 'claimRefresh': return this.#changed(store.claimRefresh(args[0], hash, args[1]), 'loaded', args[0]);
+      case 'reportRefresh': return this.#changed(store.reportRefresh(args[0], hash, args[1]), 'reported', args[0]);
       default: return NOT_AUTHORIZED;
     }
   }
@@ -377,6 +395,11 @@ export class Workspace {
     this.#state.acceptWebSocket(server);
     server.serializeAttachment(hash);
     return upgrade(client);
+  }
+
+  #changed(value, success, desktopId) {
+    if (value.status === success) this.#notify(desktopId);
+    return value;
   }
 
   #revoked(success) {

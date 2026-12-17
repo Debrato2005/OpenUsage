@@ -49,6 +49,28 @@ Rust clients must convert counts and estimated values to decimal strings before 
 
 The service checks the device token before the aggregate query, then checks it again within the snapshot query. Leaving or token rotation before that snapshot returns `401 not_joined`. Rank reads preserve the existing hourly counters for joins and syncs.
 
+## Leagues
+
+Private invite-only groups beside public Rank (WB-28, [SC-041](../../docs/srs-clarifications.md#sc-041-launch-scope-and-limit-insights)). Migration `0004_leagues.sql` adds the tables. A league keeps no copy of usage. Standings read the same rows, flags and hidden accounts as public Rank, so leaving a league or the service removes the numbers from every view at once. Members appear only by a group alias. No login, no free text and no cross-group identity leaves the service.
+
+| Request | Result |
+|---|---|
+| `POST /v1/join` with an extra `"listed": false` | A league-only join. A new account stays off public Rank. An existing account keeps its choice |
+| `GET` or `POST /v1/listing` with `{"listed":<boolean>}` | Reads or sets whether the account appears on public Rank |
+| `GET /v1/leagues` | The viewer's leagues: `id`, `name`, `alias`, `organizer`, `members` |
+| `POST /v1/leagues` with `{"name","alias"}` | Creates a league with the viewer as organizer. Five per hour, ten memberships per account |
+| `GET /v1/leagues/<id>?week=YYYY-MM-DD` | One UTC week, Monday to Sunday: the current week or one of the three before it. Each member has `rank`, `alias`, `organizer`, `you`, `totalTokens`, `estimatedValueMicros`, `activeDays` and `tiles` |
+| `POST /v1/leagues/<id>/invites` with `{}` | Organizer only. A one-use 128-bit code that expires in 24 hours. Twenty per organizer per day. Only its hash is stored |
+| `POST /v1/invites/preview` with `{"code"}` | The league name, roster aliases, week and shared fields, before anything is shared |
+| `POST /v1/invites/accept` with `{"code","alias"}` | Joins, at most 32 members. Spends the code |
+| `POST /v1/invites/decline` with `{"code"}` | Spends the code and shares nothing |
+| `POST /v1/leagues/<id>/leave` with `{}` | Ends access at once. The earliest member leads a league with no organizer. An empty league ends |
+| `POST /v1/leagues/<id>/remove` with `{"alias"}` | Organizer only. Removes and bans the member from that league |
+| `POST /v1/leagues/<id>/block` with `{"alias"}` | Hides the two members from each other in that league |
+| `POST /v1/leagues/<id>/report` with `{"alias","reason"}` | `implausible`, `alias`, `spam` or `other`. No free text. Kept 30 days |
+
+Every read and write checks the device token, membership, bans and blocks in one database snapshot. An unknown league and a league the viewer is not in both return `404 not_found`. A used, expired, banned or unknown code returns `404 invite_unavailable`. Ranks use tokens, then a numeric estimate before a missing one, then alias in binary order. A member with no eligible rows has no rank and no invented zero. A tile needs a positive daily total, and a repeated sync replaces the day. The hourly schedule removes expired codes and reports older than 30 days.
+
 ## Public profiles
 
 The profile uses the authenticated device's account. Joining and syncing leave it private. A device can change the setting without uploading any rows. A device token must still be valid when SQLite writes the setting.

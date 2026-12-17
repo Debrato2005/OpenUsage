@@ -62,7 +62,7 @@ fn constrain(connection: &Connection) {
         .query_row("PRAGMA cipher_version", [], |r| r.get(0))
         .unwrap();
     assert!(version.starts_with("4."));
-    assert!((2..=16).contains(&schema_version(connection)));
+    assert!((2..=17).contains(&schema_version(connection)));
     assert_eq!(
         connection
             .query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
@@ -291,7 +291,7 @@ fn main() {
             free_bytes(stage),
         )
         .expect("Synthetic archive did not authenticate.");
-        assert!((2..=16).contains(&verified.manifest().schema_version));
+        assert!((2..=17).contains(&verified.manifest().schema_version));
         assert_eq!(verified.manifest().entries.len(), 1);
         assert_eq!(verified.manifest().entries[0].name, "records.sqlite");
         verified.copy_payload(&mut *payload).unwrap();
@@ -354,8 +354,8 @@ fn main() {
     }
     if include_profile_state {
         assert!(
-            (4..=16).contains(&schema_version),
-            "Profile-state verification requires schema 4 through 16."
+            (4..=17).contains(&schema_version),
+            "Profile-state verification requires schema 4 through 17."
         );
     }
     let actual = state(&connection, include_profile_state);

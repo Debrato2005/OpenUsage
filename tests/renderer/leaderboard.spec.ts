@@ -561,7 +561,7 @@ test('the tabs, unified standing sidebar and mini field follow the board', async
   await open(page, true, false, true);
   await setRank(page, { field: fieldBins, board: [row(1, '9000000000000000'), row(2, '3000000000000000')] });
   await go(page, 'rank');
-  await expect(page.locator('[data-rank]').getByRole('group', { name: 'Views', exact: true }).getByRole('button')).toHaveText(['Board', 'Field']);
+  await expect(page.locator('[data-rank]').getByRole('group', { name: 'Views', exact: true }).getByRole('button')).toHaveText(['Board', 'Field', 'Leagues']);
   await expect(page.locator('[data-rank] .deck-scenes > i')).toBeAttached();
   await expect(page.locator('[data-rank-list]')).toHaveCount(0);
   await expect(page.locator('[data-rank-side]')).toBeVisible();

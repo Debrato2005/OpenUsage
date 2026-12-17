@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cancel-private-sync-link"
+description = "Enables the cancel_private_sync_link command without any pre-configured scope."
+commands.allow = ["cancel_private_sync_link"]
+
+[[permission]]
+identifier = "deny-cancel-private-sync-link"
+description = "Denies the cancel_private_sync_link command without any pre-configured scope."
+commands.deny = ["cancel_private_sync_link"]

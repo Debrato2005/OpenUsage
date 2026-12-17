@@ -1,0 +1,60 @@
+/* Leagues: a rail of your leagues beside one week of standings. */
+.deck.rank[data-shape='leagues'] { grid-template-columns: minmax(0, 1fr) !important; grid-template-areas: 'bar' 'stage' !important; grid-template-rows: auto minmax(28rem, 1fr) !important; }
+.league-stage { grid-area: stage; position: relative; container-type: inline-size; min-width: 0; border-top: 0; display: grid; grid-template-columns: minmax(11rem, 14rem) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 0; }
+.league-stage[data-leagues='signed-out'] { grid-template-columns: minmax(0, 1fr); place-items: center; }
+.league-intro { max-width: 28rem; padding: 1.5rem; text-align: center; }
+.league-intro h3, .league-form h3, .league-head h3 { margin: 0 0 .25rem; font-family: var(--font-display); font-size: 1.0625rem; font-weight: 600; letter-spacing: -.02em; color: var(--text-strong); }
+.league-intro p { margin: 0 0 1rem; color: var(--muted); font-size: .875rem; }
+.league-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: inherit; gap: .5rem; }
+.league-intro .league-actions { justify-content: center; }
+.league-rail { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow: auto; padding: .75rem; border-inline-end: 1px solid var(--line); }
+.league-rail > button { display: grid; gap: .125rem; padding: .5rem .625rem; border: 0; border-radius: 3px; background: none; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+.league-rail > button:hover { background: var(--hover); }
+.league-rail > button[aria-pressed='true'] { background: var(--surface); box-shadow: inset 3px 0 0 var(--accent); }
+.league-rail > button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.league-rail b { overflow: hidden; color: var(--text-strong); font-size: .8125rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.league-rail small { color: var(--muted); font-size: .75rem; }
+.league-rail p { margin: .25rem .625rem; font-size: .8125rem; }
+.league-rail-tools { display: grid; gap: .375rem; margin-top: .75rem; }
+.league-listing { display: flex; align-items: center; gap: .5rem; margin-top: auto; padding: .75rem .25rem 0; color: var(--muted); font-size: .75rem; }
+.league-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: auto; scrollbar-width: thin; }
+.league-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem; padding: .875rem 1.125rem; border-bottom: 1px solid var(--line); }
+.league-head small { color: var(--muted); font-size: .75rem; }
+.league-week { display: flex; align-items: center; gap: .25rem; font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.league-step { width: 2rem; height: 2rem; border: 1px solid var(--control-border); border-radius: 3px; background: none; color: var(--text-strong); font: inherit; font-size: 1rem; cursor: pointer; }
+.league-step:disabled { opacity: .35; cursor: default; }
+.league-step:hover:not(:disabled) { background: var(--hover); }
+.league-step:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.league-week span { min-width: 7.5rem; text-align: center; color: var(--text-strong); }
+.league-invite { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .625rem 1.125rem; border-bottom: 1px solid var(--line); background: var(--surface); font-size: .8125rem; color: var(--muted); }
+.league-invite code { color: var(--text-strong); font-size: .875rem; letter-spacing: .04em; user-select: all; }
+.league-table-head, .league-table li > button { display: grid; grid-template-columns: 2.75rem minmax(7rem, 14rem) minmax(6.5rem, 1fr) 4.75rem 4.75rem 4.5rem; gap: 0 .75rem; align-items: center; padding: 0 1.125rem; }
+.league-table-head { min-height: 2.25rem; border-bottom: 1px solid var(--line); color: var(--muted); font-size: .75rem; }
+.league-table-head > :nth-child(n + 4), .league-table li > button > :nth-child(n + 4) { text-align: end; color: var(--muted); }
+.league-table { margin: 0; padding: 0; list-style: none; }
+.league-table li { position: relative; border-bottom: 1px solid var(--line); animation: league-in 420ms var(--stage-ease) both; animation-delay: calc(var(--i) * 40ms); }
+/* The bar behind each row is the member's share of the week's top total. */
+.league-table li::before { content: ''; position: absolute; inset: 0 auto 0 0; width: var(--share); background: var(--hover); pointer-events: none; transition: width 640ms var(--stage-ease); }
+.league-table li > button { position: relative; width: 100%; min-height: 2.75rem; border: 0; border-radius: 0; background: none; color: var(--text); font: inherit; font-size: .8125rem; text-align: start; cursor: pointer; }
+.league-table li > button:hover { background: var(--hover); }
+.league-table li > button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.league-table li[data-you] > button { box-shadow: inset 3px 0 0 var(--accent); }
+.league-person { display: flex; align-items: baseline; gap: .375rem; min-width: 0; }
+.league-person bdi { overflow: hidden; color: var(--text-strong); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.league-table li[data-you] .league-person bdi { color: var(--accent); }
+.league-person small { color: var(--muted); font-size: .6875rem; }
+.league-mosaic { display: grid; grid-template-columns: repeat(7, 10px); gap: 3px; }
+.league-mosaic i { width: 10px; height: 10px; border-radius: 1px; background: var(--line); }
+.league-mosaic i[data-on] { background: var(--text-strong); }
+.league-mosaic i[data-on][data-you] { background: var(--accent); }
+.league-form { display: grid; gap: .75rem; max-width: 26rem; padding: 1.25rem 1.125rem; }
+.league-form label { display: grid; gap: .25rem; color: var(--muted); font-size: .8125rem; }
+.league-member-actions { flex-wrap: wrap; }
+@keyframes league-in { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .league-table li { animation: none; } .league-table li::before { transition: none; } }
+@container (max-width: 620px) {
+  .league-stage { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .league-rail { flex-direction: row; flex-wrap: wrap; border-inline-end: 0; border-bottom: 1px solid var(--line); }
+  .league-table-head, .league-table li > button { grid-template-columns: 2.25rem minmax(0, 1fr) 6.5rem 4.25rem; }
+  .league-table-head > :nth-child(n + 5), .league-table li > button > :nth-child(n + 5) { display: none; }
+}

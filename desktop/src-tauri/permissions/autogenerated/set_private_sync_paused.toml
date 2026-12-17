@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-private-sync-paused"
+description = "Enables the set_private_sync_paused command without any pre-configured scope."
+commands.allow = ["set_private_sync_paused"]
+
+[[permission]]
+identifier = "deny-set-private-sync-paused"
+description = "Denies the set_private_sync_paused command without any pre-configured scope."
+commands.deny = ["set_private_sync_paused"]

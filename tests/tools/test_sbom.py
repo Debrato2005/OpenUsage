@@ -86,7 +86,8 @@ class SbomTests(unittest.TestCase):
         self.assertEqual(first["metadata"]["timestamp"], "2023-11-14T22:13:20Z")
         binaries = {c["name"]: c for c in first["components"] if c["type"] == "application"}
         ccusage = json.loads(sbom.PINS["ccusage"].read_text())
-        self.assertEqual(binaries["@ccusage/ccusage-linux-x64"]["hashes"][0]["content"], ccusage["executableSha256"])
+        self.assertEqual(binaries["ccusage"]["hashes"][0]["content"],
+                         ccusage["executables"]["x86_64-unknown-linux-gnu"]["sha256"])
         self.assertEqual(binaries["codex"]["purl"], "pkg:github/openai/codex@rust-v0.163.0")
         self.assertNotEqual(first["serialNumber"], sbom.document("0.1.1", 1_700_000_000, components)["serialNumber"])
 
