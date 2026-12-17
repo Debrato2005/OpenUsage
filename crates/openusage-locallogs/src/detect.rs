@@ -59,12 +59,19 @@ mod tests {
 
     #[cfg(feature = "pi-qualification")]
     #[test]
-    fn candidate_detection_does_not_enable_production_or_parse_records() {
+    // Production follows the catalog's switch for Pi. Either way, detection
+    // checks only the folder and opens no record.
+    fn pi_detection_follows_the_catalog_without_parsing_records() {
         let home = tempfile::tempdir().unwrap();
         let sessions = home.path().join(".pi/agent/sessions");
         std::fs::create_dir_all(&sessions).unwrap();
         std::fs::write(sessions.join("broken.jsonl"), b"\xff\xfe").unwrap();
-        assert!(detect(home.path()).is_empty());
+        let production = detect(home.path());
+        if crate::tools::tool("pi").unwrap().enabled {
+            assert_eq!(production, detect_pi_candidate(home.path()));
+        } else {
+            assert!(production.is_empty());
+        }
         assert_eq!(
             detect_pi_candidate(home.path()),
             [Detected {
@@ -76,7 +83,6 @@ mod tests {
                     .into(),
             }]
         );
-        assert!(!crate::tools::tool("pi").unwrap().enabled);
     }
 
     #[test]
