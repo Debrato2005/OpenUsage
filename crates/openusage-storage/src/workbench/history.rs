@@ -65,9 +65,7 @@ fn rank(percent: usize, n: usize) -> usize {
 
 /// The current reading against the 10th to 90th percentile of its matches.
 fn side(c: &Comparison, remaining: u8) -> Option<&'static str> {
-    if c.usual_twice.is_none() {
-        return None;
-    }
+    c.usual_twice?;
     let mut values: Vec<u8> = c.matches.iter().map(|s| s.remaining).collect();
     values.sort_unstable();
     let n = values.len();
