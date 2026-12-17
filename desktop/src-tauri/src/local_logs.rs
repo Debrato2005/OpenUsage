@@ -61,10 +61,16 @@ fn detect_user_home() -> Vec<Detected> {
     home.map(|home| {
         let detected = detect(&home);
         #[cfg(all(feature = "pi-native-qualification", target_os = "linux"))]
-        let detected = detected
-            .into_iter()
-            .chain(locallogs::detect::detect_pi_candidate(&home))
-            .collect();
+        let detected = {
+            // Pi is in production now, so the candidate adds only a folder not already found.
+            let mut detected = detected;
+            for candidate in locallogs::detect::detect_pi_candidate(&home) {
+                if !detected.contains(&candidate) {
+                    detected.push(candidate);
+                }
+            }
+            detected
+        };
         detected
     })
     .unwrap_or_default()
@@ -730,7 +736,7 @@ mod tests {
             assert_eq!(scanner.for_tool("claude").unwrap().digest, "a".repeat(64));
             #[cfg(not(all(feature = "codex-native-qualification", target_os = "linux")))]
             assert_eq!(scanner.for_tool("codex").unwrap().version, "20.0.48");
-            assert!(scanner.for_tool("opencode").is_none());
+            assert_eq!(scanner.for_tool("opencode").unwrap().digest, "a".repeat(64));
         }
     }
 
