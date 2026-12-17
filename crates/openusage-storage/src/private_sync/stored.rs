@@ -152,7 +152,10 @@ fn read_enrollment(connection: &Connection) -> Result<Option<StoredPrivateSync>,
             (row.get::<_, bool>(8)?, row.get::<_, String>(9)?))),
     ).optional()?;
     row.map(
-        |((origin, id, token, epoch, key, enabled, revision, last_sync_at_ms), (reviewed, excluded))| {
+        |(
+            (origin, id, token, epoch, key, enabled, revision, last_sync_at_ms),
+            (reviewed, excluded),
+        )| {
             let device_id = Uuid::parse_str(&id).map_err(|_| LocalSyncError::Invalid)?;
             if device_id.to_string() != id || !valid_enrollment(&origin, device_id, &token) {
                 return Err(LocalSyncError::Invalid);

@@ -1,6 +1,6 @@
 //! Builds, seals and queues the next private snapshot from saved readings.
 use super::{
-    LocalSyncError, SharedSource, PrivateSnapshot, SnapshotActivity, SnapshotError, SnapshotInput,
+    LocalSyncError, PrivateSnapshot, SharedSource, SnapshotActivity, SnapshotError, SnapshotInput,
     SnapshotLocalUsage, SnapshotProfile, sync_id,
 };
 use crate::{LogConsent, Storage, SubscriptionRecord};
@@ -112,8 +112,7 @@ impl Storage {
             .map_err(|_| BuildError::ReadFailed)?
             .into_iter()
             .filter(|profile| {
-                !profile.archived
-                    && SharedSource::Account(profile.id.clone()).is_shared(excluded)
+                !profile.archived && SharedSource::Account(profile.id.clone()).is_shared(excluded)
             })
             .collect::<Vec<_>>();
         let mut quotas = Vec::with_capacity(profiles.len());
