@@ -1369,3 +1369,10 @@ test('the field follows the ranking rules for period, hidden users and flagged d
   // Later than the period: no participant remains in 7 days on a later date.
   assert.deepEqual((await board(e, '?period=7d', new Date('2026-11-20T12:00:00Z'))).body.field, []);
 });
+
+test('the deployed entry exports only the handler', async () => {
+  const entry = await import('../src/index.mjs');
+  assert.deepEqual(Object.keys(entry), ['default']);
+  assert.equal(entry.default, worker);
+  assert.match(readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8'), /^main = "src\/index\.mjs"$/m);
+});
