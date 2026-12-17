@@ -1,0 +1,92 @@
+{
+  "version": "20.0.48-openusage.7",
+  "target": "x86_64-unknown-linux-gnu",
+  "executableSha256": "f4a9d337b2b152c376019d21665dbfc758f186a0a412a96963acf359266d04e5",
+  "executableBytes": 5186928,
+  "oraclePath": ".tools/qualification-oracles/ccusage-codex-thread-identity-linux-x86_64",
+  "sourceCommit": "8995f3b7fd7110b8f37564f7d0468acc7a7d6b20",
+  "parentCandidatePin": {
+    "path": "tests/tools/fixtures/codex-legacy-snapshot-candidate/pin.json",
+    "sha256": "e25eb7876bbf21fe00bb09964df1f00207221e76d8dcd61def29221b6e50b536"
+  },
+  "parentBuildSha256": "dbc4ccf900983e2d50d9a30ed0249375bcf5345d4ac3821edf2e8c7f94c01400",
+  "patches": [
+    {
+      "path": "patches/ccusage/20.0.48-pi-usage.patch",
+      "sha256": "25ecee16c212ffa19d4d9d09585be14a99389fc7a017cf482368b86e9012e311"
+    },
+    {
+      "path": "patches/ccusage/20.0.48-pi-identity.patch",
+      "sha256": "04868d7358aa572a1e6782ea94d35639bffca359f199cafd9a7359f21fd85177"
+    },
+    {
+      "path": "patches/ccusage/20.0.48-pi-format.patch",
+      "sha256": "a4f347098e7377328aa718f75e2c3bfee78ceea772409805f32a6acb5a2027cb"
+    },
+    {
+      "path": "patches/ccusage/20.0.48-pi-filesystem.patch",
+      "sha256": "526a888f9544000d2055fac86ee77d6245abfc90e3cd68fee3a4c4ea6c634254"
+    },
+    {
+      "path": "patches/ccusage/20.0.48-pi-snapshot.patch",
+      "sha256": "99f53b938ede8b7d41e597ef0d31014ce14a9841bba9521a04ab22f1f547efbd"
+    },
+    {
+      "path": "patches/ccusage/20.0.48-pi-observations.patch",
+      "sha256": "3d461fefc8bcdeaeabcd45ebbf9dd22a758276ac7cd0f2888ca2e3da8d3be199"
+    },
+    {
+      "path": "patches/ccusage/20.0.48-pi-bounded.patch",
+      "sha256": "9f12038c06fedd64beaa17040c00c9d8b8a4905021f3540436d619a8cdb7b66d"
+    },
+    {
+      "path": "patches/ccusage/20.0.48-codex-record-identity.patch",
+      "sha256": "875b6bf79c11879ef8894c42bf8df5476616b472f8ffe56e2c312351ea487250"
+    },
+    {
+      "path": "patches/ccusage/20.0.48-codex-snapshot.patch",
+      "sha256": "abe4a4ae920f3a59de551d05927418af451c844a766bf623e1b3e27af6905c4a"
+    },
+    {
+      "path": "patches/ccusage/20.0.48-claude-json.patch",
+      "sha256": "e9efca71d5cc0a38df8d5150bae01abba5ab180e705e5ef3520525b8d2900095"
+    },
+    {
+      "path": "patches/ccusage/20.0.48-claude-capture.patch",
+      "sha256": "317cec7f7ce6a9ca929d59d04c29bc67e6d11a7c960db8058d1d96a43d60727c"
+    },
+    {
+      "path": "patches/ccusage/20.0.48-codex-legacy-identity.patch",
+      "sha256": "f6b3887851a6b88b1439279213f75707d03b10ac6f22dc325f14e43edf457e5f"
+    },
+    {
+      "path": "patches/ccusage/20.0.48-codex-legacy-snapshot.patch",
+      "sha256": "858c667a9ae5580e4e6a1adf572908eac4e73ab16d0613fafa9a8dfc768833b0"
+    },
+    {
+      "path": "patches/ccusage/20.0.48-codex-thread-identity.patch",
+      "sha256": "f4f5edc92783cd43fd3267817dc9fd0986cf5a5638114ecfe1ade3b84d12d7fe"
+    }
+  ],
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--release",
+      "--manifest-path",
+      "rust/Cargo.toml",
+      "--locked",
+      "-p",
+      "ccusage"
+    ],
+    "environment": {
+      "CCUSAGE_VERSION": "20.0.48-openusage.7",
+      "CARGO_INCREMENTAL": "0",
+      "CCUSAGE_PRICING_JSON_PATH": "litellm model_prices_and_context_window.json at 1046716b6d3d45f30d5efad42becbd440d6187ee"
+    },
+    "pricingInputSha256": "8f8060d8ce7a40c91b995c74d6a27657543d49e3c1c53430dabd556f244392c6",
+    "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+    "note": "The parent build used the same toolchain, pricing input and command at version 20.0.48-openusage.6. Neither build matches the Rust 1.99.1 oracle digests recorded in earlier pins."
+  },
+  "boundary": "Ordinary Codex reports count equal usage once per recorded thread. A thread is the first-line session_meta.payload.id of a file that declares no fork or subagent parent. Files without that proof keep the content-only rule. Session rows keep path keys and the earliest file of a copied thread."
+}

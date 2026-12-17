@@ -133,3 +133,14 @@ the executed checks and reproduction commands.
 Ordinary reports retain their parent routing and known count defects. The
 explicit strict command derives both reports from one capture. Strict support
 and production activation retain the remaining gates in the review.
+
+## Codex thread identity candidate
+
+Apply `20.0.48-codex-thread-identity.patch` after the legacy snapshot patch and its
+prior layers. The [pin](../../tests/tools/fixtures/codex-thread-identity-candidate/pin.json)
+owns the patch order and build inputs. Its version is `20.0.48-openusage.7`. The
+[review](../../docs/reviews/2026-12-17-codex-thread-identity.md) owns the checks.
+
+Ordinary reports count equal usage once per recorded thread. Files without a proven
+thread keep the parent content rule. Session keys stay path-based. The production pin
+is unchanged.
