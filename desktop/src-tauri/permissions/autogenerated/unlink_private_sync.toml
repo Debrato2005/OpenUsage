@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-unlink-private-sync"
+description = "Enables the unlink_private_sync command without any pre-configured scope."
+commands.allow = ["unlink_private_sync"]
+
+[[permission]]
+identifier = "deny-unlink-private-sync"
+description = "Denies the unlink_private_sync command without any pre-configured scope."
+commands.deny = ["unlink_private_sync"]

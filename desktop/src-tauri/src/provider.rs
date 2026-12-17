@@ -90,6 +90,8 @@ fn reviewed_source(digest: &[u8; 32]) -> SourceProof {
             | "91e780f49518a25ffa75963b2856f5951c5fe6f4d1e1c9040b41a4231d0750ae"
             | "53a853b737ceca311649e9f1d9ebd1341154a5f782efd8e915f7f834c819a6dc"
             | "3f3f22fb2617d79e73bde3a1c3386f28302215f5f997326782d3d35a7f952b88"
+            // crates/openusage-codex/tests/fixtures/synthetic-insights-provider.py
+            | "e87b01a72ea5cd7d8a5e67ebedb65d83d3ba39289fb3ff3f41fb63e612313023"
     ) {
         return SourceProof {
             kind: ExecutableSourceKind::TestFixture,

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Accounts, Overview } from './views';
 import { Rank } from './rank';
-import { forget, link, readWorkspace, takeLink, Unlinked, workspaceUpdates, type WorkspaceDevice } from './sync';
+import { forget, link, readWorkspace, requestRefresh, takeLink, Unlinked, workspaceUpdates, type RefreshState, type WorkspaceDevice } from './sync';
 import './web.css';
 
 const linking = location.pathname === '/link';
@@ -141,6 +141,15 @@ function useWorkspace(stopped: boolean) {
   return view;
 }
 
+// A desktop checks for requests every 30 seconds while it runs.
+function refreshText(refresh: RefreshState, now: number) {
+  if (now - refresh.requestedAtMs > 3_600_000) return '';
+  if (refresh.result === 'ran') return 'Desktop refreshed';
+  if (refresh.result === 'deferred') return 'Desktop paused. Refresh deferred';
+  if (refresh.claimedAtMs !== null) return 'Desktop refreshing';
+  return now - refresh.requestedAtMs > 90_000 ? 'Desktop did not receive the refresh' : 'Refresh requested';
+}
+
 function Workspace() {
   const [stopped, stop] = useState(false);
   const [forgetStatus, forgot] = useState('');
@@ -151,6 +160,14 @@ function Workspace() {
     const interval = window.setInterval(() => tick(Date.now()), 15_000);
     return () => clearInterval(interval);
   }, []);
+
+  const [asking, setAsking] = useState('');
+  const askRefresh = async (desktop: string) => {
+    setAsking('Asking desktop…');
+    try {
+      setAsking(await requestRefresh(desktop) === 'rate_limited' ? 'Asked less than a minute ago' : '');
+    } catch { setAsking('Refresh unavailable'); }
+  };
 
   const forgetBrowser = async () => {
     stop(true);
@@ -177,7 +194,9 @@ function Workspace() {
       <div className="workspace-status" role="status">
         {formatted && <span>Synced {formatted}</span>}
         {stale && <span className="caution">Updates unavailable</span>}
+        {asking ? <span>{asking}</span> : active?.refresh && <span>{refreshText(active.refresh, now)}</span>}
       </div>
+      {active && <button className="outline" type="button" onClick={() => { void askRefresh(active.desktopId); }}>Refresh</button>}
       <button className="outline forget" type="button" onClick={() => { void forgetBrowser(); }}>Forget</button>
     </div>
     {!snapshot ? <p className="panel-state" role="status">{active?.status === 'waiting' ? 'Waiting for the desktop to sync'

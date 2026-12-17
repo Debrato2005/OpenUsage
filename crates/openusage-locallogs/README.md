@@ -1,14 +1,14 @@
 # Local logs crate
 
-Reads local usage totals through the pinned official `ccusage` binary (SRS Section 5C).
+Reads local usage totals through OpenUsage's pinned build of `ccusage` (SRS Section 5C).
 
 The shared catalog in `sources/tools.json` defines each tool's name, order, color, enabled state, folder variable, root mode, known roots, and report capabilities. Rust embeds this file at compile time. The renderer imports it at build time. Neither reads a catalog from the user's disk. Detection, consent, process arguments, and report selection use its enabled entries. All 18 tools are enabled (SC-036). Known gaps stay open under AT-65. Goose detects only the override layout, `data/sessions/sessions.db` under its folder, because the pinned scanner reads that layout from its folder variable.
 
 ## The pin
 
-`ccusage` 20.0.48 ships one native binary per platform in the official `@ccusage/ccusage-<platform>` npm packages. Linux x86_64 is pinned in `sources/ccusage-20.0.48-linux-x86_64.json` and in `pinned_sha256`. Other platforms stay unsupported until their binary is pinned the same way.
+OpenUsage ships its own build of `ccusage` 20.0.48. [`packaging/ccusage-build.json`](../../packaging/ccusage-build.json) names the upstream commit and tree, the LiteLLM pricing input, the Rust toolchain, the patches in order, and the executable digest per target. The only patch so far counts Codex usage once per recorded thread (see the [review](../../docs/reviews/2026-12-17-codex-thread-identity.md)). Linux x86_64 is pinned there and in `pinned_sha256`. Other platforms stay unsupported until their build is pinned the same way.
 
-`bun run prepare:ccusage` downloads the package from registry.npmjs.org, checks the archive size and SHA-256, checks that the archive holds exactly the reviewed members, and writes the executable to `desktop/src-tauri/binaries/openusage-ccusage-<target>`. It never runs the binary. `--offline` uses the cached archive in `.tools`.
+`bun run prepare:ccusage` runs `scripts/build-ccusage.py`. It fetches the pinned commit with Git, checks the commit and tree, checks the pricing input and each patch digest, applies the patches, builds with `rustup run <toolchain>` and path remapping, checks the executable digest, and writes it to `desktop/src-tauri/binaries/openusage-ccusage-<target>`. It never runs the binary. Two builds in different folders give the same digest. `--official` stages the unmodified npm binary from `sources/ccusage-20.0.48-linux-x86_64.json` instead, which qualification tests use as their reference. `--offline` works only with `--official`.
 
 ## A run
 

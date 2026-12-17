@@ -69,7 +69,17 @@ impl PrivateSyncClient {
     }
 
     pub(crate) fn delete(&self, credential: &DesktopCredential, path: &str) -> Result<(), Error> {
-        let response = self.send(Method::DELETE, path, Some(credential), None)?;
+        self.empty(Method::DELETE, path, credential, None)
+    }
+
+    pub(crate) fn empty(
+        &self,
+        method: Method,
+        path: &str,
+        credential: &DesktopCredential,
+        body: Option<Payload<'_>>,
+    ) -> Result<(), Error> {
+        let response = self.send(method, path, Some(credential), body)?;
         if response.status() == StatusCode::NO_CONTENT {
             Ok(())
         } else {

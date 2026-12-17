@@ -88,7 +88,6 @@ export function Review({ state, report, profiles, now, replay }: {
     {report.windows.map(w => <section key={keyOf(w)} className="weekly">
       <h4>{labelOf(w)} · {w.reserve ?? 0}%</h4>
       <dl className="review-stats">{Object.entries(w.weekly).map(([label, n]) => <div key={label}><dt>{label}</dt><dd>{n}</dd></div>)}</dl>
-      {w.weather && <p className="capacity-weather"><strong>Capacity Weather</strong> · Last 30 min moved {w.weather.points} pts (your usual pace {w.weather.usualTwice / 2} pts across {w.weather.compared} windows)</p>}
     </section>)}
     <h3>Alert history</h3>
     {report.events.length === 0 && <p>No recorded alerts</p>}

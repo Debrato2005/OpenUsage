@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-copy-private-sync-link"
+description = "Enables the copy_private_sync_link command without any pre-configured scope."
+commands.allow = ["copy_private_sync_link"]
+
+[[permission]]
+identifier = "deny-copy-private-sync-link"
+description = "Denies the copy_private_sync_link command without any pre-configured scope."
+commands.deny = ["copy_private_sync_link"]

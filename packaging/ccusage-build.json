@@ -1,0 +1,25 @@
+{
+  "version": "20.0.48-openusage.1",
+  "repository": "https://github.com/ryoppippi/ccusage.git",
+  "commit": "8995f3b7fd7110b8f37564f7d0468acc7a7d6b20",
+  "tree": "12144e94bbec835d8bb272ecb5410adf984651b9",
+  "toolchain": "1.97.1",
+  "license": "MIT",
+  "pricing": {
+    "url": "https://raw.githubusercontent.com/BerriAI/litellm/1046716b6d3d45f30d5efad42becbd440d6187ee/model_prices_and_context_window.json",
+    "bytes": 3176369,
+    "sha256": "8f8060d8ce7a40c91b995c74d6a27657543d49e3c1c53430dabd556f244392c6"
+  },
+  "patches": [
+    {
+      "path": "patches/ccusage/20.0.48-release-codex-thread-identity.patch",
+      "sha256": "175a0f1e2321a757cba6e1749227e22c88a4ab055dbdd90f88f5729789f5f2d9"
+    }
+  ],
+  "executables": {
+    "x86_64-unknown-linux-gnu": {
+      "sha256": "30d5471bba815b76c36f80c188bb4fba8ff57ec20aba1e1f62dc57852974ac6c",
+      "bytes": 5062800
+    }
+  }
+}

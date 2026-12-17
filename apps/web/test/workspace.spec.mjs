@@ -174,6 +174,19 @@ async function fixture(page, publicService) {
         });
         expect(result.status).toBe(204);
       },
+      async claim() {
+        const result = await request(`/api/desktops/${desktop.desktopId}/refresh/claim`, {
+          method: 'POST', headers: { authorization: `Bearer ${desktop.token}` },
+        });
+        return (await result.json()).requested;
+      },
+      async report(ran) {
+        const result = await request(`/api/desktops/${desktop.desktopId}/refresh/result`, {
+          method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${desktop.token}` },
+          body: JSON.stringify({ ran }),
+        });
+        expect(result.status).toBe(204);
+      },
       async upload(revision, count = exact, corrupt = false, edit) {
         const packet = sealed(desktop.desktopId, revision, count, edit);
         if (corrupt) packet[packet.byteLength - 1] ^= 1;
@@ -254,6 +267,25 @@ test('removes displayed readings when the desktop revokes this browser', async (
   await desktop.revoke();
   await expect(page.getByRole('heading', { name: 'Link website' })).toBeVisible();
   await expect(page.getByLabel('Token total')).toHaveCount(0);
+});
+
+test('Refresh asks the linked desktop and shows whether it ran', async ({ page }) => {
+  const { enroll, privateCalls } = await fixture(page);
+  const desktop = await enroll();
+  await page.goto(desktop.url);
+  await desktop.upload(1);
+  await expect(page.getByLabel('Token total')).toBeVisible();
+  expect(await desktop.claim()).toBe(false);
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(page.getByText('Refresh requested')).toBeVisible();
+  expect(privateCalls.filter(path => path.endsWith('/refresh'))).toHaveLength(1);
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(page.getByText('Asked less than a minute ago')).toBeVisible();
+  expect(await desktop.claim()).toBe(true);
+  await desktop.report(true);
+  await page.reload();
+  await expect(page.getByText('Desktop refreshed')).toBeVisible();
+  await expect(page.getByLabel('Token total')).toBeVisible();
 });
 
 test('renders the public Field and Board at the viewport width with keyboard access', async ({ page }, testInfo) => {

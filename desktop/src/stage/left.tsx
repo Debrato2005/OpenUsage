@@ -5,6 +5,7 @@ import { TipRow, TipTitle } from '../viz';
 import { useLimitTimes } from '../workbench/use-capacity';
 import { POOL, type Line, type Target } from './field';
 import type { Hit, Label, Layout, Scope } from './scenes';
+import type { Prediction } from '../workbench/contract';
 import './left.css';
 
 const tone = (n: number) => n <= 10 ? 'low' : n <= 25 ? 'warn' : 'strong';
@@ -24,6 +25,7 @@ function windows(s: Scope) {
         : profile.connectionState !== 'connected' ? 'Disconnected' : quota.monitoring === 'paused' ? 'Paused'
         : quota.freshness === 'stale' ? 'Stale' : quota.freshness !== 'fresh' ? 'Freshness unknown' : null;
       const comparison = !status ? s.comparison?.(quota, limit, role, window.windowDurationMins) : null;
+      const prediction = !status ? s.prediction?.(quota, limit, role, window.windowDurationMins) ?? null : null;
       const value = window.derivedRemainingPercent;
       const inspect = () => s.open({ label: window.label + ' details', title: <bdi>{profile.label}</bdi>, content: <dl className="detail-rows">
         <dt>Limit</dt><dd><bdi>{name}</bdi></dd><dt>Window</dt><dd>{window.label}</dd>
@@ -35,11 +37,30 @@ function windows(s: Scope) {
       const ghost = comparison && { ...comparison, inspect: () => s.open({
         label: 'Usual remaining (Ghost Mode)', title: <>{profile.label} · {window.label}</>, content: comparison.content
       }) };
-      return { profile, quota, name, window, key, account: accountKey(s.gate, profile.id), status, value, ghost, inspect };
+      return { profile, quota, name, window, key, account: accountKey(s.gate, profile.id), status, value, ghost, prediction, inspect };
     });
   }).slice(0, 32);
 }
 type WindowRow = ReturnType<typeof windows>[number];
+
+/** Predicted usage in words, with clock times in the lead. */
+function predicted(p: Prediction, when: (t: number) => string) {
+  if (p.kind === 'lasts') return 'Lasts until reset';
+  if (p.kind === 'pace') return `At this pace, runs out ${when(p.at)}`;
+  return `Runs out ${p.high === null ? `${when(p.low)} or at reset` : `${when(p.low)}–${when(p.high)}`}`;
+}
+/** A short time ahead of now for a grid cell, such as 45m, 2h30 or 3d. */
+function ahead(t: number, now: number) {
+  const m = Math.max(1, Math.round((t - now) / 60000));
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  return h >= 48 ? `${Math.round(h / 24)}d` : `${h}h${m % 60 ? String(m % 60).padStart(2, '0') : ''}`;
+}
+function predictedShort(p: Prediction, now: number) {
+  if (p.kind === 'lasts') return 'Lasts to reset';
+  if (p.kind === 'pace') return `Out in ~${ahead(p.at, now)}`;
+  return `Out in ${ahead(p.low, now)}${p.high === null ? '+' : `–${ahead(p.high, now)}`}`;
+}
 
 function leading(rows: WindowRow[], pin: string | null) {
   const pinned = rows.find(row => row.key === pin);
@@ -53,7 +74,7 @@ function leading(rows: WindowRow[], pin: string | null) {
 
 function Lead({ s, row }: { s: Scope; row: WindowRow }) {
   const { clock, weekday, when } = useLimitTimes();
-  const { profile, window, value, status, ghost } = row;
+  const { profile, window, value, status, ghost, prediction } = row;
   const active = s.pin === row.key || s.pin === row.account;
   const reset = window.resetsAtUnix;
   const pastDue = status === 'Reset due' || status === 'Reset unconfirmed';
@@ -81,6 +102,8 @@ function Lead({ s, row }: { s: Scope; row: WindowRow }) {
         <strong>{ghost.usual}% usual</strong>
         <span>{ghost.difference === 0 ? 'At your usual level' : `${Math.abs(ghost.difference)} points ${ghost.difference < 0 ? 'below' : 'above'} usual`}</span>
       </button>}
+      {ghost?.unusual && <span className="unusual-badge" data-unusual={ghost.unusual}>Unusual</span>}
+      {prediction && <span className="limits-prediction" data-prediction={prediction.kind}>{predicted(prediction, t => when(t, s.now * 1000))}</span>}
     </div>
   </div>;
 }
@@ -147,8 +170,10 @@ export function left(s: Scope): Layout {
       const signWord = difference > 0 ? `+${difference} pts ahead` : difference < 0 ? `−${Math.abs(difference)} pts below` : 'on usual pace';
       labels.push({ id: 'ghost:' + o.key, x, y: notes + 21, width: cell, run: inspect, focus: o.key,
         name: o.profile.label + ' ' + o.window.label + ' usually ' + usual + '%',
-        node: <span className="ghost-caption">Usually {usual}%{cell >= 194 && <> · {signWord}</>}</span> });
+        node: <span className="ghost-caption">Usually {usual}%{o.ghost.unusual ? <> · <b className="unusual-badge">Unusual</b></> : cell >= 194 && <> · {signWord}</>}</span> });
     }
+    if (o.prediction) labels.push({ id: 'predict:' + o.key, x, y: notes + (o.ghost ? 42 : 21), width: cell, look: 'axis', focus: o.key,
+      node: <span className="limits-prediction" data-prediction={o.prediction.kind}>{predictedShort(o.prediction, now * 1000)}</span> });
     const hit = hits.push({ run: () => s.toggle(o.key), tip: <>
       <TipTitle><bdi>{o.profile.label}</bdi></TipTitle><TipRow name="Limit" value={<bdi>{o.name}</bdi>} />
       <TipRow name={o.window.label + ' left'} value={v + '%'} />

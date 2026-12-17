@@ -1,0 +1,19 @@
+/* Plain controls. Visual design is pending the owner's review. */
+.website-panel { display: grid; gap: 1rem; padding-block: .5rem; }
+.website-panel h3 { margin: 0; color: var(--text-strong); font-size: .9375rem; }
+.website-panel p { margin: .25rem 0 0; color: var(--muted); }
+.website-panel .archive-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; }
+.website-panel .archive-row > div:first-child { flex: 1 1 17rem; min-width: 0; }
+.website-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.website-code output { font: 600 1.5rem var(--font-mono, monospace); letter-spacing: .1em; color: var(--text-strong); }
+.website-facts { display: grid; gap: .25rem; margin: 0; }
+.website-facts div { display: flex; gap: 1rem; } .website-facts dt { min-width: 8rem; color: var(--muted); } .website-facts dd { margin: 0; }
+.website-qr { margin: 0; display: grid; justify-items: start; gap: .5rem; }
+.website-qr img { background: #fff; padding: .5rem; }
+.website-browsers { margin: 0; padding: 0; list-style: none; display: grid; gap: .25rem; }
+.website-browsers li { display: flex; align-items: center; justify-content: space-between; max-width: 24rem; }
+.website-sharing-groups { display: grid; gap: .75rem; }
+.website-sharing { margin: 0; padding: 0; border: 0; display: grid; gap: .25rem; }
+.website-sharing legend { padding: 0; color: var(--text-strong); font-weight: 600; }
+.website-sharing p { margin: 0 0 .25rem; }
+.website-sharing label { display: flex; align-items: center; gap: .5rem; }

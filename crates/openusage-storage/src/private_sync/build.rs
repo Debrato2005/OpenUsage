@@ -1,0 +1,436 @@
+//! Builds, seals and queues the next private snapshot from saved readings.
+use super::{
+    LocalSyncError, PrivateSnapshot, SharedSource, SnapshotActivity, SnapshotError, SnapshotInput,
+    SnapshotLocalUsage, SnapshotProfile, sync_id,
+};
+use crate::{LogConsent, Storage, SubscriptionRecord};
+use sha2::{Digest, Sha256};
+use std::fmt;
+use uuid::Uuid;
+
+/// The most recent local usage days that a snapshot carries.
+const LOCAL_DAYS: [i64; 3] = [365, 90, 30];
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BuildError {
+    /// Private sync is not enrolled or is paused.
+    Inactive,
+    /// A sealed packet is waiting for upload. Send it before building another.
+    Pending,
+    /// The user has not yet reviewed what this link shares.
+    Unreviewed,
+    ReadFailed,
+    TooLarge,
+    Invalid,
+    Local(LocalSyncError),
+}
+
+impl fmt::Display for BuildError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Inactive => f.write_str("Private sync is off."),
+            Self::Pending => f.write_str("A private sync packet is already pending."),
+            Self::Unreviewed => f.write_str("Choose what the website gets first."),
+            Self::ReadFailed => f.write_str("Saved readings could not be read."),
+            Self::TooLarge => f.write_str("The private snapshot exceeds the size limit."),
+            Self::Invalid => f.write_str("Saved readings did not pass the snapshot checks."),
+            Self::Local(error) => fmt::Display::fmt(error, f),
+        }
+    }
+}
+
+impl std::error::Error for BuildError {}
+
+impl From<LocalSyncError> for BuildError {
+    fn from(error: LocalSyncError) -> Self {
+        match error {
+            LocalSyncError::Inactive => Self::Inactive,
+            LocalSyncError::Pending => Self::Pending,
+            other => Self::Local(other),
+        }
+    }
+}
+
+impl From<SnapshotError> for BuildError {
+    fn from(error: SnapshotError) -> Self {
+        match error {
+            SnapshotError::TooLarge => Self::TooLarge,
+            SnapshotError::InvalidInput | SnapshotError::EncryptionFailed => Self::Invalid,
+        }
+    }
+}
+
+/// A random-looking ID that stays stable for one key epoch and reveals no local ID.
+fn derived_id(key: &[u8; 32], label: &[u8], local: &str) -> Uuid {
+    let mut hash = Sha256::new();
+    hash.update(b"openusage-private-sync-id\0");
+    hash.update(key);
+    hash.update(label);
+    hash.update([0]);
+    hash.update(local.as_bytes());
+    let digest = hash.finalize();
+    let mut bytes = [0; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    Uuid::from_bytes(bytes)
+}
+
+fn days_before(today: &str, days: i64) -> Result<String, BuildError> {
+    let date: jiff::civil::Date = today.parse().map_err(|_| BuildError::Invalid)?;
+    date.checked_sub(jiff::Span::new().days(days - 1))
+        .map(|day| day.to_string())
+        .map_err(|_| BuildError::Invalid)
+}
+
+impl Storage {
+    /// Projects every active account and consented local tool that the user left shared,
+    /// seals the packet and queues it. Returns the queued revision. Call only while private sync is enrolled and on.
+    pub fn queue_private_sync_snapshot(
+        &mut self,
+        captured_at_utc: &str,
+        time_zone: &str,
+        today: &str,
+    ) -> Result<u64, BuildError> {
+        let state = self
+            .private_sync_enrollment()?
+            .ok_or(BuildError::Inactive)?;
+        if !state.reviewed {
+            return Err(BuildError::Unreviewed);
+        }
+        if self.pending_private_sync()?.is_some() {
+            return Err(BuildError::Pending);
+        }
+        let excluded = &state.excluded;
+        let revision = state.next_revision()?;
+        let key = state.key();
+        let device_id = key.device_id();
+        let (_, key_bytes) = key.browser_link_key();
+
+        let profiles = self
+            .list_profiles()
+            .map_err(|_| BuildError::ReadFailed)?
+            .into_iter()
+            .filter(|profile| {
+                !profile.archived && SharedSource::Account(profile.id.clone()).is_shared(excluded)
+            })
+            .collect::<Vec<_>>();
+        let mut quotas = Vec::with_capacity(profiles.len());
+        let mut activities = Vec::with_capacity(profiles.len());
+        let mut subscriptions: Vec<Vec<SubscriptionRecord>> = Vec::with_capacity(profiles.len());
+        for profile in &profiles {
+            quotas.push(
+                self.current_quota_view(&profile.id)
+                    .map_err(|_| BuildError::ReadFailed)?,
+            );
+            activities.push(
+                self.current_activity_view(&profile.id)
+                    .map_err(|_| BuildError::ReadFailed)?,
+            );
+            subscriptions.push(
+                self.list_subscriptions(&profile.id, None)
+                    .map_err(|_| BuildError::ReadFailed)?
+                    .records,
+            );
+        }
+        let snapshot_profiles = profiles
+            .iter()
+            .enumerate()
+            .map(|(index, profile)| SnapshotProfile {
+                account_id: derived_id(key_bytes, b"account", &profile.id),
+                profile,
+                alias: None,
+                quota: quotas[index]
+                    .as_ref()
+                    .map(|view| (&view.reading, Some(view.audit))),
+                activity: activities[index].as_ref().map(|view| SnapshotActivity {
+                    reading: &view.reading,
+                    audit: Some(view.audit),
+                    days: &view.days,
+                    truncated: view.truncated,
+                }),
+                subscriptions: &subscriptions[index],
+            })
+            .collect::<Vec<_>>();
+        if snapshot_profiles
+            .iter()
+            .any(|profile| !sync_id(profile.account_id) || profile.account_id == device_id)
+        {
+            return Err(BuildError::Invalid);
+        }
+
+        let granted: Vec<String> = self
+            .log_sources()
+            .map_err(|_| BuildError::ReadFailed)?
+            .into_iter()
+            .filter(|source| {
+                source.consent == LogConsent::Granted
+                    && SharedSource::Tool(source.tool.clone()).is_shared(excluded)
+            })
+            .map(|source| source.tool)
+            .collect();
+        // Fewer days keep a long history within the packet limit.
+        let mut last = BuildError::Invalid;
+        for days in LOCAL_DAYS {
+            let read = self
+                .local_usage_read(&days_before(today, days)?, today)
+                .map_err(|_| BuildError::ReadFailed)?;
+            // A tool that is now off keeps its saved rows locally but leaves the snapshot.
+            let grouped: Vec<&str> = read
+                .grouped
+                .iter()
+                .map(|group| group.scope.tool.as_str())
+                .filter(|tool| granted.iter().any(|source| source == tool))
+                .collect();
+            let legacy_ids: Vec<(Uuid, String)> = read
+                .legacy
+                .iter()
+                .filter(|entry| {
+                    entry.source.consent == LogConsent::Granted
+                        && SharedSource::Tool(entry.source.tool.clone()).is_shared(excluded)
+                        && openusage_locallogs::tools::tool(&entry.source.tool).is_some()
+                })
+                .map(|entry| {
+                    (
+                        derived_id(key_bytes, b"legacy", &entry.source.id),
+                        entry.source.id.clone(),
+                    )
+                })
+                .collect();
+            let legacy: Vec<(Uuid, &str)> = legacy_ids
+                .iter()
+                .map(|(id, source)| (*id, source.as_str()))
+                .collect();
+            let projected = PrivateSnapshot::project(
+                device_id,
+                revision,
+                SnapshotInput {
+                    captured_at_utc,
+                    time_zone,
+                    profiles: &snapshot_profiles,
+                    local_usage: Some(SnapshotLocalUsage {
+                        read: &read,
+                        grouped_tools: &grouped,
+                        legacy_sources: &legacy,
+                    }),
+                },
+            );
+            let sealed = projected.and_then(|snapshot| key.seal_for_upload(&snapshot));
+            match sealed {
+                Ok(packet) => {
+                    drop(state);
+                    self.queue_private_sync(&packet)?;
+                    return Ok(revision);
+                }
+                Err(error) => {
+                    last = error.into();
+                    if last != BuildError::TooLarge {
+                        break;
+                    }
+                }
+            }
+        }
+        Err(last)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
+
+    const ORIGIN: &str = "https://private.example.invalid/";
+    const TOKEN: &str = "ou1.101.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    const KEY: [u8; 32] = [84; 32];
+
+    fn id() -> Uuid {
+        Uuid::parse_str("12345678-1234-4abc-9def-000000000001").unwrap()
+    }
+
+    #[test]
+    fn queues_one_sealed_revision_and_refuses_a_second_until_it_is_accepted() {
+        let directory = crate::tests::private_directory();
+        let mut storage = Storage::create(&directory.path().join("w.db"), &KEY).unwrap();
+        assert_eq!(
+            storage.queue_private_sync_snapshot("2026-12-17T12:00:00.000Z", "UTC", "2026-12-17"),
+            Err(BuildError::Inactive)
+        );
+        storage.enroll_private_sync(ORIGIN, id(), TOKEN, 1).unwrap();
+        assert_eq!(
+            storage.queue_private_sync_snapshot("2026-12-17T12:00:00.000Z", "UTC", "2026-12-17"),
+            Err(BuildError::Unreviewed)
+        );
+        storage
+            .set_private_sync_sharing(id(), &Default::default())
+            .unwrap();
+        let first = storage
+            .queue_private_sync_snapshot("2026-12-17T12:00:00.000Z", "UTC", "2026-12-17")
+            .unwrap();
+        assert_eq!(first, 1);
+        assert_eq!(
+            storage.queue_private_sync_snapshot("2026-12-17T12:00:01.000Z", "UTC", "2026-12-17"),
+            Err(BuildError::Pending)
+        );
+        let pending = storage.pending_private_sync().unwrap().unwrap();
+        let state = storage.private_sync_enrollment().unwrap().unwrap();
+        assert_eq!(pending.packet.revision(), 1);
+        let plaintext = state
+            .key()
+            .open_test_packet(pending.packet.as_bytes())
+            .unwrap();
+        let json: Value = serde_json::from_slice(&plaintext).unwrap();
+        assert_eq!(json["deviceId"], id().to_string());
+        assert_eq!(json["localUsage"]["toDate"], "2026-12-17");
+        assert_eq!(json["localUsage"]["fromDate"], "2025-12-18");
+
+        storage.accept_private_sync(id(), 1, 1_000).unwrap();
+        assert_eq!(
+            storage
+                .queue_private_sync_snapshot("2026-12-17T12:01:00.000Z", "UTC", "2026-12-17")
+                .unwrap(),
+            2
+        );
+        storage.set_private_sync_enabled(id(), false).unwrap();
+        assert_eq!(
+            storage.queue_private_sync_snapshot("2026-12-17T12:02:00.000Z", "UTC", "2026-12-17"),
+            Err(BuildError::Inactive)
+        );
+    }
+
+    #[test]
+    fn granted_local_logs_enter_the_snapshot_under_a_keyed_id_and_leave_when_disabled() {
+        let directory = crate::tests::private_directory();
+        let mut storage = Storage::create(&directory.path().join("w.db"), &KEY).unwrap();
+        storage.enroll_private_sync(ORIGIN, id(), TOKEN, 1).unwrap();
+        storage
+            .set_private_sync_sharing(id(), &Default::default())
+            .unwrap();
+        let folder = directory.path().join("private-log-folder");
+        let folder = folder.to_str().unwrap();
+        let now = "2026-12-17T12:00:00.000Z";
+        let source = storage
+            .set_log_source("codex", folder, LogConsent::Granted, now)
+            .unwrap();
+        let row = crate::LocalUsageRow {
+            local_date: "2026-12-16".into(),
+            tool: "codex".into(),
+            model: "gpt-5".into(),
+            input_tokens: 8,
+            output_tokens: 4,
+            cache_write_tokens: 0,
+            cache_read_tokens: 0,
+            total_tokens: 12,
+            estimated_value_usd_micros: None,
+        };
+        storage
+            .save_local_usage_scan(&crate::LocalUsageScan {
+                log_source_ids: std::slice::from_ref(&source.id),
+                scanner_version: "20.0.48",
+                time_zone: "UTC",
+                since: None,
+                scanned_at_utc: now,
+                rows: std::slice::from_ref(&row),
+            })
+            .unwrap();
+        let snapshot = |storage: &mut Storage, revision: u64| {
+            storage
+                .queue_private_sync_snapshot(now, "UTC", "2026-12-17")
+                .unwrap();
+            let state = storage.private_sync_enrollment().unwrap().unwrap();
+            let pending = storage.pending_private_sync().unwrap().unwrap();
+            let json: Value = serde_json::from_slice(
+                &state
+                    .key()
+                    .open_test_packet(pending.packet.as_bytes())
+                    .unwrap(),
+            )
+            .unwrap();
+            storage
+                .accept_private_sync(id(), revision, 1_000 * revision)
+                .unwrap();
+            (json, state)
+        };
+        let (json, state) = snapshot(&mut storage, 1);
+        let legacy = &json["localUsage"]["legacy"][0];
+        let expected = derived_id(state.key().browser_link_key().1, b"legacy", &source.id);
+        assert_eq!(legacy["sourceId"], expected.to_string());
+        assert_eq!(legacy["days"][0]["totalTokens"], "12");
+        assert!(
+            !serde_json::to_string(&json)
+                .unwrap()
+                .contains("private-log-folder")
+        );
+
+        let excluded = [SharedSource::Tool("codex".into())].into();
+        storage.set_private_sync_sharing(id(), &excluded).unwrap();
+        let (json, _) = snapshot(&mut storage, 2);
+        assert_eq!(json["localUsage"]["legacy"], serde_json::json!([]));
+
+        storage
+            .set_private_sync_sharing(id(), &Default::default())
+            .unwrap();
+        storage
+            .set_log_source("codex", folder, LogConsent::Withdrawn, now)
+            .unwrap();
+        let (json, _) = snapshot(&mut storage, 3);
+        assert_eq!(json["localUsage"]["legacy"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn an_excluded_account_leaves_the_snapshot_and_a_change_drops_the_waiting_packet() {
+        let directory = crate::tests::private_directory();
+        let mut storage = Storage::create(&directory.path().join("w.db"), &KEY).unwrap();
+        let kept = "12345678-1234-4abc-9def-00000000000a";
+        let left = "12345678-1234-4abc-9def-00000000000b";
+        storage.create_profile(kept, "Kept", kept).unwrap();
+        storage.create_profile(left, "Left", left).unwrap();
+        storage.enroll_private_sync(ORIGIN, id(), TOKEN, 1).unwrap();
+        storage
+            .set_private_sync_sharing(id(), &Default::default())
+            .unwrap();
+        storage
+            .queue_private_sync_snapshot("2026-12-17T12:00:00.000Z", "UTC", "2026-12-17")
+            .unwrap();
+        let excluded = [SharedSource::Account(left.into())].into();
+        storage.set_private_sync_sharing(id(), &excluded).unwrap();
+        assert!(storage.pending_private_sync().unwrap().is_none());
+        let state = storage.private_sync_enrollment().unwrap().unwrap();
+        assert!(state.reviewed);
+        assert_eq!(state.excluded, excluded);
+
+        storage
+            .queue_private_sync_snapshot("2026-12-17T12:01:00.000Z", "UTC", "2026-12-17")
+            .unwrap();
+        let pending = storage.pending_private_sync().unwrap().unwrap();
+        let json: Value = serde_json::from_slice(
+            &state
+                .key()
+                .open_test_packet(pending.packet.as_bytes())
+                .unwrap(),
+        )
+        .unwrap();
+        let key = state.key().browser_link_key().1;
+        let accounts: Vec<_> = json["profiles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|profile| profile["accountId"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(accounts, [derived_id(key, b"account", kept).to_string()]);
+
+        let bad = [SharedSource::Tool("../x".into())].into();
+        assert_eq!(
+            storage.set_private_sync_sharing(id(), &bad),
+            Err(LocalSyncError::Invalid)
+        );
+    }
+
+    #[test]
+    fn derived_ids_are_version_four_stable_and_keyed() {
+        let one = derived_id(&[1; 32], b"account", "local");
+        assert_eq!(one, derived_id(&[1; 32], b"account", "local"));
+        assert_ne!(one, derived_id(&[2; 32], b"account", "local"));
+        assert_ne!(one, derived_id(&[1; 32], b"legacy", "local"));
+        assert!(sync_id(one));
+    }
+}

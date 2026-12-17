@@ -36,7 +36,7 @@ import { type By, type MapColumn, type MapRow, type SceneId, type Scope } from '
 import { Side } from './stage/side';
 import { calendar, milestones } from './stage/calendar';
 import { radial, recordName, recordPicture } from './stage/art';
-import { comparisonFor } from './workbench/comparison';
+import { comparisonFor, predictionFor } from './workbench/comparison';
 import { ghostControls } from './workbench/ghost-bar';
 import { Workbench } from './workbench/panel';
 import { useCapacity } from './workbench/use-capacity';
@@ -209,6 +209,7 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onAccountAction
     view: stageView, year: pricedYear?.view ?? yearView, facts: pricedYear?.facts ?? priced?.facts ?? (scene === 'year' ? yearFacts : facts), missing: (priced ?? pricedYear)?.missing ?? false, gaps: (priced ?? pricedYear)?.gaps ?? new Set<string>(), pin, tool, by: (scene === 'parts' && drawn.includes(option) ? option : 'model') as By, side: 'model', row: (scene === 'map' ? option : 'model') as MapRow, column, measure: option === 'duration' && scene === 'sessions' ? 'duration' : value ? 'value' : 'tokens',
     ghostToggle: ghost?.toggle,
     comparison: (quota, limit, role, minutes) => comparisonFor(work.reports[quota.profileId], quota, limit, role, minutes),
+    prediction: (quota, limit, role, minutes) => predictionFor(work.reports[quota.profileId], quota, limit, role, minutes),
     today: yearView?.endDate ?? null, ink, profiles: activeProfiles, quotas: loadedQuotas, gate, now: minute, when: time => acts.current.dates.format(time), toggle: key => acts.current.toggle(key), select, open: detail => acts.current.openDetail(detail),
   }), [stageView, yearView, facts, yearFacts, priced, pricedYear, value, pin, tool, scene, option, column, ink, profileKey, loadedQuotas, gate, minute, work.reports, ghost]);
   const step = (by: number) => { const next = scenes[scenes.indexOf(scene ?? scenes[0]!) + by]; if (next) goTo(next); };

@@ -8,7 +8,7 @@ import { Field, FieldLabel } from './components/ui/field';
 import { GeneralSettings } from './settings/general';
 import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { DesktopUnavailable, invoke, type BackupReceipt, type Bootstrap, type Theme, type NotificationPreferences, type ProviderExecutableApproval, type ProfileRecord } from './contracts';
+import { DesktopUnavailable, invoke, type BackupReceipt, type Bootstrap, type Theme, type NotificationPreferences, type ProviderExecutableApproval, type ProfileRecord, type PrivateSyncView } from './contracts';
 import { LocalLogConsentDialog, LocalLogSettings, ScanLogsButton, orderedTools, usedTools, useLocalLogs, useLogScan, useToolUsage } from './local-logs';
 import { ProfileManager } from './profiles';
 import { BackupInspection } from './backup-inspection';
@@ -19,6 +19,7 @@ import { CheckpointRecovery } from './checkpoint-recovery';
 import { AlertHistory } from './alert-history';
 import { AccountSettings } from './settings/accounts';
 import { PrivacySummary } from './settings/privacy';
+import { WebsiteSettings, websiteTile } from './settings/website';
 import { ResetNotifications } from './reset-notifications';
 import { ProviderSettings } from './provider';
 import { Overview } from './overview';
@@ -75,6 +76,7 @@ function App() {
   const backupToggle = useRef<HTMLButtonElement>(null);
   const [profileRevision, setProfileRevision] = useState(0);
   const [providerApproval, setProviderApproval] = useState<ProviderExecutableApproval | null>(null);
+  const [websiteView, setWebsiteView] = useState<PrivateSyncView | null>(null);
   const [connectionRequest, setConnectionRequest] = useState(0);
   const preparedRequest = useRef(0);
   const connectionGeneration = useRef(0);
@@ -161,6 +163,9 @@ function App() {
   const data = startup.kind === 'desktop' ? startup.data : null;
   const backupOpen = backupAction === 'create';
   const ready = data?.storage === 'ready';
+  useEffect(() => {
+    if (ready) invoke('load_private_sync').then(setWebsiteView, () => {});
+  }, [ready]);
   const monitoring = useMonitoring(ready, profileRevision, readingsChanged);
   const recovery = data?.storage === 'recovery_required';
   const deletionPending = recovery && data?.storageIssue === 'local_deletion_incomplete';
@@ -296,7 +301,7 @@ function App() {
     general: generalTile(theme, displayScale), accounts: accountsTile,
     tools: toolsTile(usedTools(readyLogs, toolUsage), readyLogs?.tools.map(t => t.tool) ?? [], toolUsage === 'loading'),
     notifications: notificationsTile(alertPreferences),
-    data: dataTile(backupReceipt !== null), connection: connectionTile(providerApproval !== null), privacy: privacyTile(data?.keyProtection ?? 'unavailable'),
+    data: dataTile(backupReceipt !== null), connection: connectionTile(providerApproval !== null), website: websiteTile(websiteView), privacy: privacyTile(data?.keyProtection ?? 'unavailable'),
   };
   const privacyControls = <>
     <Button variant="ghost" className={`row-disclosure ${ready ? 'settings-privacy' : 'onboarding-privacy'}`} onClick={() => setPrivacy(!privacy)} aria-expanded={privacy} aria-controls="privacy-details">Privacy details</Button>
@@ -386,6 +391,7 @@ function App() {
                 {view === 'settings' && <ApplicationExport busy={busy} setBusy={setBusy} />}
             </SettingsPane>
             <SettingsPane id="connection" open={settingsPane}><ProviderSettings busy={busy} setBusy={setBusy} approval={providerApproval} onApproved={setProviderApproval} onOpenAccounts={() => navigate('accounts')} /></SettingsPane>
+            <SettingsPane id="website" open={settingsPane}>{view === 'settings' && <WebsiteSettings active={settingsPane === 'website'} onView={setWebsiteView} />}</SettingsPane>
             <SettingsPane id="privacy" open={settingsPane}>
                 {view === 'settings' && <div className="settings-privacy-row">
                   <PrivacySummary protection={data?.keyProtection ?? 'unavailable'}

@@ -17,17 +17,17 @@ December 13, 2026. [Left and Rank](design/interactive-dashboard.md) use a solid 
 | Area | Verified scope and limits |
 |---|---|
 | Linux desktop | [Overview, Accounts, Rank and Settings](design/interactive-dashboard.md), both themes. Days includes Fingerprint and Records. Layout tests used synthetic IPC. |
-| Storage | SQLCipher 4, WAL, schema 16 with five Workbench tables. OS key store or [workspace key file](../crates/openusage-keys/README.md#workspace-key-file). Export, encrypted backup, restore, checkpoints and local deletion. |
+| Storage | SQLCipher 4, WAL, schema 17: five Workbench tables in 16, private sync sharing choices in 17. OS key store or [workspace key file](../crates/openusage-keys/README.md#workspace-key-file). Export, encrypted backup, restore, checkpoints and local deletion. |
 | Codex | Ten profiles maximum. Device sign-in, sign-out, archive, deletion, quota history, reset confirmation, daily activity and heatmaps. Compare only matching limit IDs, roles and durations. |
 | Local logs | [18 enabled tools](provider-capabilities.md#source-matrix), daily rows and separate undated totals. Duplicate counts and AT-65 qualification remain open. An unpinned [Codex candidate](reviews/2026-12-17-codex-thread-identity.md) fixes both ordinary Codex count defects. |
 | Plans and alerts | User-entered subscriptions, threshold, reset, failure and sign-in alerts, quiet hours and history. |
 | CLI and sharing | [Reports, status, diagnostics and leaderboard](../crates/openusage-cli/README.md). Local images for Fingerprint, periods and records. |
 | Public service | Local [standings and opt-in profiles](../website/leaderboard/README.md). Desktop public reads (SC-035). Uploads exclude unavailable token types and undated totals (SC-037). |
-| Private website | Local [Overview, Accounts and Rank](../website/private-sync/README.md). Linked browsers decrypt snapshots, compare periods, show Fingerprint and Records and receive revision signals. [Native client](../crates/openusage-sync/README.md) enrollment and one queued packet survive restart. |
+| Private website | Local [Overview, Accounts and Rank](../website/private-sync/README.md). Linked browsers decrypt snapshots, compare periods, show Fingerprint and Records and receive revision signals. [Native client](../crates/openusage-sync/README.md) enrollment and one queued packet survive restart. December 17: Settings has a plain Website pane for GitHub sign-in, QR and copy links, pause, browser removal and unlink. The desktop uploads every five minutes with backoff. Website Refresh reaches a running desktop within 30 seconds. Nothing uploads until the user chooses which accounts and tools the website gets, and excluded sources stay on the desktop. Synthetic IPC, local Worker and storage tests only. |
 
 ## Not built
 
-- Desktop linking, source selection, background uploads, public profile controls and website Refresh (L-8, [SC-033](srs-clarifications.md#sc-033-website-workspace-in-the-first-release)).
+- Public profile controls and hosted or real-account tests of private sync (L-8, [SC-033](srs-clarifications.md#sc-033-website-workspace-in-the-first-release)).
 - Subscription price comparison (OU-SHARE-009), renewal alert (OU-ALERT-005, OU-ALERT-014, OU-ALERT-015).
 - Additional adapters (5A), complete auditing (5B), duplicates (5D), session quota movement (L-1g4, OU-LOG-018).
 - Dashboard customization and remaining graphs (OU-UI-026, OU-UI-027), login start (OU-MON-017), tray (OU-UI-008, OU-UI-021, OU-UI-024, OU-MON-016), WSL profiles (OU-ACCT-011, OU-ENV-006, AT-39), wake handling (OU-PROC-013, OU-MON-013).
