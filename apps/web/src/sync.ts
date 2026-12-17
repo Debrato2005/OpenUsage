@@ -9,11 +9,18 @@ interface BrowserKey {
   revision: string | null;
 }
 
+export interface RefreshState {
+  requestedAtMs: number;
+  claimedAtMs: number | null;
+  result: 'ran' | 'deferred' | null;
+}
+
 interface Desktop {
   desktopId: string;
   keyEpoch: string;
   revision: string | null;
   receivedAtMs: number | null;
+  refresh?: RefreshState | null;
 }
 
 export interface WorkspaceDevice extends Desktop {
@@ -103,8 +110,15 @@ export async function link(fragment: string) {
   await transaction('readwrite', store => store.put({ id, browser, desktop, epoch, key, revision: null } satisfies BrowserKey));
 }
 
+const millis = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 8_640_000_000_000_000;
+function isRefresh(value: unknown): value is RefreshState | null | undefined {
+  return value === undefined || value === null || record(value) && millis(value.requestedAtMs)
+    && (value.claimedAtMs === null || millis(value.claimedAtMs))
+    && (value.result === null || value.result === 'ran' || value.result === 'deferred');
+}
+
 function isDesktop(value: unknown): value is Desktop {
-  return record(value) && desktopId(value.desktopId) && counter(value.keyEpoch)
+  return record(value) && desktopId(value.desktopId) && counter(value.keyEpoch) && isRefresh(value.refresh)
     && (value.revision === null ? value.receivedAtMs === null : counter(value.revision)
       && typeof value.receivedAtMs === 'number' && Number.isSafeInteger(value.receivedAtMs)
       && value.receivedAtMs >= 0 && value.receivedAtMs <= 8_640_000_000_000_000);
@@ -127,7 +141,7 @@ export async function readWorkspace(previous: readonly WorkspaceDevice[]): Promi
     if (!desktop.revision) return { ...desktop, status: 'waiting' };
 
     const past = previous.find(item => item.desktopId === desktop.desktopId && item.keyEpoch === desktop.keyEpoch && item.snapshot);
-    if (past?.revision === desktop.revision && past.status === 'ready') return past;
+    if (past?.revision === desktop.revision && past.status === 'ready') return { ...past, refresh: desktop.refresh ?? null };
     if (key.revision && BigInt(desktop.revision) < BigInt(key.revision)) return { ...desktop, status: 'unavailable' };
     try {
       const result = await request(`/api/desktops/${desktop.desktopId}/snapshot`);
@@ -141,6 +155,15 @@ export async function readWorkspace(previous: readonly WorkspaceDevice[]): Promi
       return past ? { ...past, status: 'unavailable' } : { ...desktop, status: 'unavailable' };
     }
   }));
+}
+
+// Asks the linked desktop to collect now (OU-SYNC-017). The service allows one request a minute.
+export async function requestRefresh(desktop: string) {
+  if (!desktopId(desktop)) throw new Error('Invalid desktop');
+  const response = await request(`/api/desktops/${desktop}/refresh`, { method: 'POST' });
+  if (response.status === 429) return 'rate_limited' as const;
+  if (!response.ok) throw new Error('Refresh unavailable');
+  return 'requested' as const;
 }
 
 export async function forget() {
