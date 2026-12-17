@@ -14,12 +14,24 @@ pub(crate) struct ScopeInfo {
     total_tokens: Option<String>,
 }
 
+/// Legacy sources that count in Combined. A tool's grouped dated scope covers the same logs,
+/// so its legacy rows stay out of Combined and remain selectable on their own.
+fn combined_legacy<'a>(sources: &'a [LogSource], groups: &[LocalToolScope]) -> Vec<&'a LogSource> {
+    sources
+        .iter()
+        .filter(|s| s.time_zone.is_some())
+        .filter(|s| {
+            !groups
+                .iter()
+                .any(|g| g.tool == s.tool && g.time_zone.is_some())
+        })
+        .collect()
+}
+
+/// Combined needs one folder per tool and one time zone.
 fn compatible(sources: &[LogSource], groups: &[LocalToolScope]) -> bool {
-    let legacy: Vec<_> = sources.iter().filter(|s| s.time_zone.is_some()).collect();
+    let legacy = combined_legacy(sources, groups);
     let dated: Vec<_> = groups.iter().filter(|s| s.time_zone.is_some()).collect();
-    if !legacy.is_empty() && !dated.is_empty() {
-        return false;
-    }
     let unique_tools: BTreeSet<_> = legacy.iter().map(|s| &s.tool).collect();
     let zones: BTreeSet<_> = legacy
         .iter()
@@ -37,7 +49,7 @@ fn scope_zone(
 ) -> Result<String, CommandError> {
     if selection == "combined" {
         return Ok(if compatible(sources, groups) {
-            sources
+            combined_legacy(sources, groups)
                 .iter()
                 .find_map(|s| s.time_zone.clone())
                 .or_else(|| groups.iter().find_map(|s| s.time_zone.clone()))
@@ -229,27 +241,26 @@ fn project(
     if !scopes.iter().any(|s| s.id == selection) {
         return Err(CommandError::InvalidArguments);
     }
-    let compatible = compatible(
-        &read
-            .legacy
-            .iter()
-            .map(|s| s.source.clone())
-            .collect::<Vec<_>>(),
-        &read
-            .grouped
-            .iter()
-            .map(|s| s.scope.clone())
-            .collect::<Vec<_>>(),
-    );
+    let saved_sources: Vec<_> = read.legacy.iter().map(|s| s.source.clone()).collect();
+    let saved_groups: Vec<_> = read.grouped.iter().map(|s| s.scope.clone()).collect();
+    let compatible = compatible(&saved_sources, &saved_groups);
     let available = selection != "combined" || compatible;
     let dated = !selection.starts_with("unplaced:");
+    let combined: BTreeSet<&str> = combined_legacy(&saved_sources, &saved_groups)
+        .into_iter()
+        .map(|s| s.id.as_str())
+        .collect();
     let legacy_ids: BTreeSet<&str> = read
         .legacy
         .iter()
         .filter(|l| {
             available
                 && l.source.time_zone.is_some()
-                && (selection == "combined" || selection == format!("legacy:{}", l.source.id))
+                && if selection == "combined" {
+                    combined.contains(l.source.id.as_str())
+                } else {
+                    selection == format!("legacy:{}", l.source.id)
+                }
         })
         .map(|l| l.source.id.as_str())
         .collect();
@@ -277,6 +288,13 @@ fn project(
     legacy
         .hours
         .retain(|s| legacy_ids.contains(s.log_source_id.as_str()));
+    let mut legacy_days: BTreeMap<Date, u128> = BTreeMap::new();
+    for day in &legacy.days {
+        if let Ok(date) = day.counts.local_date.parse::<Date>() {
+            *legacy_days.entry(date).or_default() += u128::from(day.counts.total_tokens);
+        }
+    }
+    let legacy_tools: BTreeSet<String> = legacy.sources.iter().map(|s| s.tool.clone()).collect();
     let mut view = summarize(&legacy, start, end, period, zone);
     view.scope = selection.into();
     view.scopes = scopes;
@@ -287,13 +305,15 @@ fn project(
         .iter()
         .filter(|g| {
             available
-                && (selection == "combined"
+                && ((selection == "combined" && g.scope.time_zone.is_some())
                     || selection == format!("grouped:{}", g.scope.tool)
                     || selection == format!("unplaced:{}", g.scope.tool))
         })
         .collect();
-    if !groups.is_empty() && legacy_ids.is_empty() {
-        grouped(&mut view, &groups, dated, start, end, period);
+    if !groups.is_empty() {
+        // Combined adds grouped tools to the legacy tools that have no grouped scope.
+        view.hour_tools.retain(|tool| legacy_tools.contains(tool));
+        grouped(&mut view, &groups, dated, start, end, period, legacy_days);
     }
     if !dated || !available {
         view.start_utc = None;
@@ -318,12 +338,25 @@ fn grouped(
     start: Date,
     end: Date,
     period: Period,
+    mut by_day: BTreeMap<Date, u128>,
 ) {
-    let mut by_day: BTreeMap<Date, u128> = BTreeMap::new();
+    // Start from the legacy summary already in the view, so Combined adds both.
     let mut buckets: BTreeMap<(Date, String), u128> = BTreeMap::new();
-    let mut versions = BTreeSet::new();
+    for bucket in view.buckets.drain(..) {
+        if let (Ok(date), Ok(total)) = (
+            bucket.start_date.parse::<Date>(),
+            bucket.total_tokens.parse::<u128>(),
+        ) {
+            *buckets.entry((date, bucket.tool)).or_default() += total;
+        }
+    }
+    let mut versions: BTreeSet<String> = view.scanner_versions.drain(..).collect();
     let mut projects: BTreeMap<(String, String), (usize, u128)> = BTreeMap::new();
-    view.hour_tools.clear();
+    for project in view.projects.drain(..) {
+        let entry = projects.entry((project.tool, project.project)).or_default();
+        entry.0 += project.sessions;
+        entry.1 += project.total_tokens.parse::<u128>().unwrap_or(0);
+    }
     for group in groups {
         let tool = &group.scope.tool;
         let differences = if dated {

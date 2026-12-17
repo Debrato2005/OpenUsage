@@ -29,7 +29,7 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-021 | Sessions, projects, hours and reasoning from the pinned `ccusage` | In force, amended at L-1g2; quota movement waits for OQ-1 |
 | SC-022 | Incomplete metrics from the other local tools | Owner approved; contract and consumers implemented; qualification pending |
 | SC-023 | Copied Amp usage in the pinned scanner | Confirmed AT-65 gap |
-| SC-024 | Legacy local usage during grouped migration | Resolved under owner execution direction |
+| SC-024 | Legacy local usage during grouped migration | Resolved under owner execution direction. Combined rule revised December 17 |
 | SC-025 | Captured local records and producer completion | Implementation reading recorded; SRS unchanged |
 | SC-026 | Profile removal and retained delivery controls | Implementation reading recorded, native Linux scope passed |
 | SC-027 | Section 17 and current DTOs | Open implementation gap, SRS unchanged |
@@ -428,6 +428,8 @@ Resolution:
 - Start grouped accounting separately. Never add legacy totals to grouped totals or claim that a maximum reconstructs deleted unique usage.
 - Show Not available for a combined historical total when overlap or incompatible day boundaries prevent proof. Keep the original source values accessible in the existing detail panel.
 - Pin the new accounting scope at its first grouped scan. Keep legacy dates and zones unchanged. A rescan cannot silently replace legacy history.
+
+December 17, 2026 reading, after the owner asked for one combined total by default: Combined now takes each tool's grouped dated scope when one exists and leaves that tool's legacy rows out, because both read the same logs. Legacy rows count only for tools with no grouped scope. Different tools never overlap, so their totals add. Combined still shows Not available when one tool has two legacy folders or the counted scopes use different zones. Legacy history stays saved and selectable on its own, so usage from deleted logs remains visible there, not in Combined.
 
 The main view cannot claim a combined historical total without proof of overlap and common day boundaries. SC-022 governs missing measurements. This reading extends the same rule to legacy history. No real database or logs were inspected.
 

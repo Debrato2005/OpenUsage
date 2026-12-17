@@ -187,7 +187,7 @@ fn unplaced_counts_never_enter_combined_dates_or_shares() {
 }
 
 #[test]
-fn copied_legacy_roots_and_mixed_generations_have_no_combined_total() {
+fn copied_legacy_roots_have_no_combined_total() {
     let mut read = read();
     let a = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     let b = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -205,10 +205,55 @@ fn copied_legacy_roots_and_mixed_generations_have_no_combined_total() {
         selected.tools[0].estimated_value_usd_micros.as_deref(),
         Some("0")
     );
-    read.legacy.truncate(1);
+}
+
+#[test]
+fn combined_adds_grouped_tools_to_legacy_tools_without_a_grouped_scope() {
+    let mut read = read();
+    let a = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    read.legacy = vec![legacy(a, "claude", "UTC")];
     read.grouped.push(grouped_fixture("kilo", Some("UTC")));
-    assert!(!view(&read, "combined").available);
+    let combined = view(&read, "combined");
+    assert!(combined.available);
+    let totals: Vec<_> = combined
+        .tools
+        .iter()
+        .map(|t| (t.tool.as_str(), t.total_tokens.as_str()))
+        .collect();
+    assert_eq!(totals.len(), 2);
+    assert!(totals.contains(&("claude", "100")) && totals.contains(&("kilo", "173")));
+    let buckets: u128 = combined
+        .buckets
+        .iter()
+        .map(|b| b.total_tokens.parse::<u128>().unwrap())
+        .sum();
+    assert_eq!(buckets, 273);
+    assert_eq!(combined.active_days, Some(1));
     assert_eq!(view(&read, "grouped:kilo").tools[0].total_tokens, "173");
+    assert_eq!(
+        view(&read, &format!("legacy:{a}")).tools[0].total_tokens,
+        "100"
+    );
+}
+
+#[test]
+fn a_grouped_scope_replaces_the_same_tools_legacy_rows_in_combined() {
+    let mut read = read();
+    let a = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    let b = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    // Two older folders and a different zone stop mattering once the grouped scan exists.
+    read.legacy = vec![
+        legacy(a, "claude", "UTC"),
+        legacy(b, "claude", "Asia/Kolkata"),
+    ];
+    read.grouped.push(grouped_fixture("claude", Some("UTC")));
+    let combined = view(&read, "combined");
+    assert!(combined.available);
+    assert_eq!(combined.tools.len(), 1);
+    assert_eq!(combined.tools[0].total_tokens, "173");
+    assert_eq!(combined.buckets.len(), 1);
+    assert_eq!(combined.buckets[0].total_tokens, "173");
+    assert!(combined.hour_tools.is_empty());
     assert_eq!(
         view(&read, &format!("legacy:{a}")).tools[0].total_tokens,
         "100"
