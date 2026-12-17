@@ -273,6 +273,10 @@ jobs:
           OPENUSAGE_NATIVE_TRAY_FIXTURE: ${{ github.workspace }}/target/debug/openusage-native-tray-fixture
           OPENUSAGE_CLI_BINARY: ${{ github.workspace }}/target/debug/openusage
         run: OPENUSAGE_NATIVE_EVIDENCE="$OPENUSAGE_NATIVE_EVIDENCE_ROOT/tray" timeout 420 xvfb-run -a node tests/native/tray-journey.mjs
+      - name: Friends compare a week in a private league
+        env:
+          OPENUSAGE_NATIVE_BINARY: ${{ github.workspace }}/target/debug/openusage-desktop
+        run: OPENUSAGE_NATIVE_EVIDENCE="$OPENUSAGE_NATIVE_EVIDENCE_ROOT/leagues" timeout 300 xvfb-run -a node tests/native/leagues.mjs
       - name: A live limit shows its predicted run-out range and the Unusual badge
         env:
           OPENUSAGE_NATIVE_BINARY: ${{ github.workspace }}/target/debug/openusage-desktop
