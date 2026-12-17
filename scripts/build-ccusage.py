@@ -128,6 +128,9 @@ def main():
             })
             env.pop('RUSTC', None)
             env.pop('RUSTUP_TOOLCHAIN', None)
+            # A missing pinned toolchain is installed from the official channel.
+            run([rustup, 'toolchain', 'install', pin['toolchain'], '--profile', 'minimal',
+                 '--no-self-update'], source, 900, env)
             run([rustup, 'run', pin['toolchain'], 'cargo', 'build', '--release', '--locked',
                  '--manifest-path', 'rust/Cargo.toml', '-p', 'ccusage', '--target', args.target],
                 source, 3600, env)
