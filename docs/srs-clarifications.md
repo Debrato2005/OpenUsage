@@ -79,6 +79,8 @@ Each limit shows one picture: the current value, a ghost mark for the usual valu
 
 **Friends and Leagues (WB-28).** Private invite-only groups beside public Rank, which stays. Members share the same numbers as public Rank for the current UTC week: tokens, estimated value and active-day tiles. Only the group sees them. Sign-in uses GitHub and reuses the Rank upload. Joining a league never requires a public profile. Standings reset weekly. The December 12 membership, invitation, departure and reporting rules stand.
 
+**Correct numbers at launch.** Claude Code, Codex and Gemini must pass real-log acceptance on the owner's computer before release. The owner uses all three. The other fifteen tools stay on and carry the Unverified mark until they pass AT-65. Local logs continue to use the pinned, patched `ccusage`.
+
 Until the owner amends Sections 1.3 and 14 and OU-SHARE-001–010, [SRS 3.2](SRS.md) stays normative. These decisions direct the build.
 
 ## SC-040: predicted usage, a print for each feature, and a simpler Overview
