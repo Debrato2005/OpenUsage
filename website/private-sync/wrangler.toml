@@ -12,6 +12,11 @@ binding = "ASSETS"
 run_worker_first = true
 html_handling = "none"
 
+# The public leaderboard Worker, reached directly (see publicBoard in src/worker.mjs).
+[[services]]
+binding = "BOARD"
+service = "openusage-leaderboard"
+
 [[durable_objects.bindings]]
 name = "PRIVATE_WORKSPACES"
 class_name = "PrivateWorkspace"
