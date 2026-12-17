@@ -6,8 +6,9 @@ import sys
 
 pid = int(sys.argv[1])
 assert pid > 1
-operation = sys.argv[2] if len(sys.argv) == 3 else 'close'
-assert operation in {'close', 'focus'}
+operation = sys.argv[2] if len(sys.argv) >= 3 else 'close'
+only = sys.argv[3] if len(sys.argv) == 4 else None
+assert operation in {'close', 'focus', 'list'}
 x = c.CDLL('libX11.so.6')
 Display = c.c_void_p
 Window = c.c_ulong
@@ -86,7 +87,7 @@ try:
             if name_data:
                 x.XFree(name_data)
         owned_windows.append({'windowId': window, 'title': title, 'mapState': attributes.map_state})
-        if attributes.map_state != 2 or title not in {'OpenUsage', 'OpenUsage — Test workspace'}:
+        if attributes.map_state != 2 or title not in {'OpenUsage', 'OpenUsage — Test workspace', 'OpenUsage panel'} or (only is not None and title != only):
             continue
         values, length = c.POINTER(Atom)(), c.c_int()
         if x.XGetWMProtocols(display, window, c.byref(values), c.byref(length)):
@@ -94,6 +95,9 @@ try:
                 matches.append(window)
             if values:
                 x.XFree(values)
+    if operation == 'list':
+        print(json.dumps({'applicationPid': pid, 'ownedWindows': owned_windows, 'closable': len(matches)}))
+        raise SystemExit(0)
     assert len(matches) == 1, f'Expected one visible owned OpenUsage window, found {len(matches)}; owned windows: {owned_windows}.'
     receipt = {'applicationPid': pid, 'windowId': matches[0],
                'display': os.environ.get('DISPLAY'), 'ownedWindows': owned_windows}
