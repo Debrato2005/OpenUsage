@@ -124,6 +124,13 @@ test('the public board and static site carry no private credential into their up
     });
   assert.equal(leaderboard.status, 200);
   assert.equal(leaderboard.headers.has('set-cookie'), false);
+  // With a service binding, the request goes to the bound Worker and never to the public fetch.
+  const bound = await handle(new Request(ORIGIN + '/api/public/leaderboard?period=7d&metric=value', { headers: cookie }),
+    { ...env, BOARD: { fetch: async url => {
+      assert.equal(String(url), 'https://board.invalid/v1/leaderboard?period=7d&metric=value');
+      return Response.json({ entries: [], field: [] });
+    } } }, async () => assert.fail('public fetch used despite a binding'));
+  assert.equal(bound.status, 200);
 });
 
 test('only the authorized origin and browser can subscribe, and changes reach linked sockets', async t => {
