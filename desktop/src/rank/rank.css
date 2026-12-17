@@ -40,12 +40,16 @@ li[data-top] .rank-place { color: var(--text-strong); }
   .rank-head > :nth-child(3), .rank-stage li > button > :nth-child(3) { display: none; }
 }
 /* Full Field mode */
-.rank-field { position: relative; display: block; overflow: auto; padding: 1.25rem; scrollbar-width: thin; }
-.rank-field-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1.25rem; margin-bottom: 1.25rem; }
+.rank-field { display: flex; flex-direction: column; overflow: auto; padding: 1.25rem; scrollbar-width: thin; }
+.rank-field-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1rem; margin-bottom: 1rem; }
 .rank-field-head small { flex: 1 0 100%; color: var(--muted); font-size: .8125rem; }
-.rank-field-head strong { color: var(--text-strong); font-family: var(--font-display); font-size: 4.5rem; font-weight: 600; letter-spacing: -.06em; line-height: 1; }
-.rank-field-head p { margin: 0; color: var(--muted); font-size: .8125rem; }
-.rank-field-head p b, .rank-field-head bdi { color: var(--text-strong); font-weight: 600; }
+.rank-field-head strong { color: var(--text-strong); font-family: var(--font-display); font-size: clamp(2.25rem, 10cqw, 4.5rem); font-weight: 600; letter-spacing: -.06em; line-height: 1; overflow-wrap: anywhere; }
+.rank-field-head p, .rank-field-head button { margin: 0; color: var(--muted); font: inherit; font-size: .875rem; }
+.rank-field-head button { padding: .375rem; border: 0; background: none; border-radius: 0; cursor: pointer; overflow-wrap: anywhere; text-align: start; }
+.rank-field-head button:hover { background: var(--hover); }
+.rank-field-head button:focus-visible { outline: 2px solid var(--focus); }
+.rank-field-head :is(b, bdi) { color: var(--text-strong); font-weight: 600; }
+.rank-empty { margin: auto; text-align: center; font-size: .875rem; color: var(--muted); }
 .rank-chart { position: relative; min-width: 0; }
 .rank-cols { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 2px; align-items: end; height: calc(var(--rows) * 10px + 28px); border-bottom: 1px solid var(--line); }
 .rank-cols > button { position: relative; display: flex; align-items: flex-end; justify-content: center; height: 100%; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; cursor: default; }
@@ -63,6 +67,55 @@ li[data-top] .rank-place { color: var(--text-strong); }
 .rank-legend b { color: var(--text-strong); font-weight: 600; }
 .rank-tip { position: absolute; top: 0; z-index: 2; padding: .375rem .625rem; border: 1px solid var(--control-border); background: var(--bg); color: var(--text-strong); font-size: .75rem; white-space: nowrap; pointer-events: none; transform: translateX(-50%); }
 .rank-tip[data-end] { transform: translateX(-90%); }
+/* The large Field. The step fits both the height of the busiest range and the width of a column. */
+.rank-stage.rank-field .rank-chart {
+  flex: 1;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: end;
+  min-height: 14rem;
+  min-width: 0;
+}
+.rank-stage.rank-field .rank-cols, .rank-stage.rank-field .rank-axis { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); }
+.rank-stage.rank-field .rank-cols { height: 100%; container-type: size; border-bottom: 1px solid var(--line); }
+.rank-stage.rank-field .rank-cols > button {
+  --step: clamp(3px, min(calc((100cqh - 2rem) / var(--rows)), calc(100cqw / var(--cols))), 36px);
+  position: relative; display: flex; align-items: flex-end; justify-content: center;
+  height: 100%; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 0;
+  background: none; cursor: default; transition: background-color 160ms;
+}
+.rank-stage.rank-field .rank-cols > button[data-hit], .rank-stage.rank-field .rank-cols > button[data-you] { cursor: pointer; }
+.rank-stage.rank-field .rank-cols > button[data-inspected], .rank-stage.rank-field .rank-cols > button:focus-visible { background: var(--hover); }
+.rank-stage.rank-field .rank-cols > button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.rank-stage.rank-field .rank-stack { display: flex; flex-direction: column-reverse; gap: 2px; width: calc(var(--step) - 2px); }
+.rank-stage.rank-field .rank-stack > i { display: block; height: calc(var(--step) - 2px); background: var(--control-border); transition: background-color 160ms; }
+.rank-stage.rank-field .rank-cols [data-hit] .rank-stack > i, .rank-stage.rank-field .rank-cols [data-you] .rank-stack > i { background: var(--muted); }
+.rank-stage.rank-field .rank-cols [data-inspected] .rank-stack > i { background: var(--text-strong); }
+.rank-stage.rank-field .rank-cols .rank-stack > i[data-me] { background: var(--tint, var(--accent)); outline: 1px solid var(--text-strong); }
+.rank-stage.rank-field .rank-cols > button[data-you] { background: linear-gradient(0deg, color-mix(in srgb, var(--accent) 16%, transparent), transparent); }
+.rank-stage.rank-field .rank-cols > button[data-you]::before { content: ''; position: absolute; top: 1.75rem; bottom: calc(var(--n) * var(--step) + 4px); border-inline-start: 1px dashed var(--accent); }
+.rank-stage.rank-field .rank-youtag { position: absolute; bottom: auto; inset-inline-start: 50%; top: .25rem; transform: translateX(-12%); color: var(--accent); font-size: .8125rem; white-space: nowrap; pointer-events: none; }
+.rank-stage.rank-field .rank-youtag[data-end] { inset-inline-start: auto; inset-inline-end: 50%; transform: translateX(12%); text-align: end; }
+.rank-stage.rank-field .rank-youtag b { color: var(--text-strong); font-weight: 600; }
+.rank-stage.rank-field .rank-axis { height: 1.25rem; margin-top: .375rem; color: var(--muted); font-size: .75rem; }
+.rank-stage.rank-field .rank-axis > span { min-width: 0; justify-self: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rank-stage.rank-field .rank-axis > span:first-child { justify-self: start; }
+.rank-stage.rank-field .rank-axis > span:last-child { justify-self: end; }
+.rank-stage.rank-field .rank-legend, .rank-stage.rank-field .rank-probe { margin: .625rem 0 0; color: var(--muted); font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.rank-stage.rank-field .rank-legend b, .rank-stage.rank-field .rank-probe b { color: var(--text-strong); font-weight: 600; }
+.rank-stage.rank-field .rank-probe { text-align: end; padding-inline-start: .625rem; }
+@container (max-width: 40rem) {
+  .rank-stage.rank-field .rank-probe, .rank-stage.rank-field .rank-legend { grid-column: 1 / -1; text-align: start; padding: 0; margin-top: .375rem; }
+  .rank-stage.rank-field .rank-probe { min-height: 2.5em; }
+  .rank-stage.rank-field .rank-chart { grid-template-rows: minmax(0, 1fr) auto auto auto; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rank-stage.rank-field .rank-stack { animation: rank-in 360ms var(--stage-ease) min(calc(var(--column) * 16ms), 250ms) backwards; }
+  @keyframes rank-in { from { opacity: .2; transform: translateY(.375rem); } }
+}
+.rank-probe { margin: .5rem 0 0; color: var(--muted); font-size: .75rem; }
+.rank-probe b { color: var(--text-strong); font-weight: 600; }
 /* Unified right sidebar */
 .rank-side { grid-area: side; display: grid; align-content: start; gap: 0; min-width: 0; border-top: 1px solid var(--line); background: var(--surface); overflow: auto; scrollbar-width: thin; }
 .rank-hero-card { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-bottom: 1px solid var(--line); }
@@ -112,3 +165,4 @@ li[data-top] .rank-place { color: var(--text-strong); }
   main > [data-workspace-view] > .deck.rank { grid-template-columns: minmax(0, 1fr) 21.5rem; grid-template-areas: 'bar bar' 'stage side'; grid-template-rows: auto minmax(0, 1fr); }
   .rank-side { border-top: 0; border-left: 1px solid var(--line); }
 }
+.rank-find input { width: 7.5rem; }
