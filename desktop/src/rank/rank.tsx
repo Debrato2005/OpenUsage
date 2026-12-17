@@ -15,6 +15,7 @@ import { FieldChart } from './chart';
 import { Face, brief, displayScore, localTotals, money, nice, scaleText, score, whole, wouldBe, type Mine } from './field';
 import { StandingSide } from './standing';
 import { Leagues } from './leagues';
+import { serial } from './queue';
 import '../ledger/ledger.css';
 import '../overview-strip.css';
 import './rank.css';
@@ -32,7 +33,6 @@ const views = [['board', 'Board'], ['field', 'Field'], ['leagues', 'Leagues']] a
 // Board is the primary interactive view; user switch persists across tab changes.
 const prefs = { view: 'board' as (typeof views)[number][0] };
 const targetPlaces = [10n, 5n, 1n];
-let tail: Promise<void> = Promise.resolve();
 
 type Read = { key: string; rank: LeaderboardRank | null; error: string | null };
 function useRank(on: boolean, joined: boolean, period: LeaderboardPeriod, metric: LeaderboardMetric, again: number) {
@@ -41,7 +41,7 @@ function useRank(on: boolean, joined: boolean, period: LeaderboardPeriod, metric
   useEffect(() => {
     if (!on) { setState(null); return; }
     let current = true;
-    tail = tail.then(async () => {
+    void serial(async () => {
       if (!current) return;
       try { const rank = await invoke('load_leaderboard_rank', { period, metric, board: true }); if (current) setState({ key, rank, error: null }); }
       catch (cause) { if (current) setState({ key, rank: null, error: failure(cause) }); }
@@ -90,7 +90,7 @@ function Page({ busy }: { busy: boolean }) {
   const [find, setFind] = useState('');
   const joined = view?.configured === true && view.enrollment === 'joined';
   const unavailable = view !== null && (!view.configured || !['not_joined', 'pending', 'joined'].includes(view.enrollment));
-  const { read, loading } = useRank(view !== null && !unavailable, joined, period, metric, again);
+  const { read, loading } = useRank(view !== null && !unavailable && shape !== 'leagues', joined, period, metric, again);
   const week = useLocalUsage(true, { days: 7 }, 'day', 'combined', true).view;
   const month = useLocalUsage(true, { days: 30 }, 'day', 'combined', true).view;
   // A year of local history is not an all-time total.

@@ -51,6 +51,10 @@ Live identity, credential renewal and revocation need authorized accounts. Brows
 - Workbench end-to-end acceptance. Renderer, storage and schema checks passed; preference and repeat use are unmeasured.
 - Sleep/wake, hosted services and [reference performance](performance-report.md). See [Windows and macOS coverage](compatibility-matrix.md) for preview CLI, compilation, scanner and outstanding real-machine checks.
 
+## Leagues
+
+December 17, 2026. [Friends and Leagues](../website/leaderboard/README.md#leagues) (WB-28) run on the Rank service and its uploads. A Leagues view sits beside Board and Field on the desktop Rank page. Sign in for Leagues only keeps a new account off public Rank. The native journey passed on Linux under Xvfb with synthetic data and the real Worker on SQLite. Not yet on the private website, and not deployed.
+
 ## Rank checks
 
 Web Rank accepts safe numeric v1 entries and keeps unpriced rows on the Board. [WB-16](acceptance-traceability.md#coordinated-build-matrix) lists remaining gates.

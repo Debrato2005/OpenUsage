@@ -241,7 +241,7 @@ jobs:
           echo 'Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/80-retries
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libdbus-1-dev build-essential pkg-config perl \
-            xvfb xauth dbus webkit2gtk-driver
+            xvfb xauth dbus webkit2gtk-driver gnome-keyring
       - name: Install tauri-driver
         run: |
           cargo install --locked --root "$RUNNER_TEMP/native-tools" tauri-driver --version "$TAURI_DRIVER_VERSION"
@@ -266,6 +266,10 @@ jobs:
         run: |
           export OPENUSAGE_LOGIN_VERIFIER_SHA256="$(sha256sum "$OPENUSAGE_LOGIN_VERIFIER" | cut -d' ' -f1)"
           OPENUSAGE_NATIVE_EVIDENCE="$OPENUSAGE_NATIVE_EVIDENCE_ROOT/local-logs" timeout 420 xvfb-run -a node tests/native/local-log-consent.mjs
+      - name: Friends compare a week in a private league
+        env:
+          OPENUSAGE_NATIVE_BINARY: ${{ github.workspace }}/target/debug/openusage-desktop
+        run: OPENUSAGE_NATIVE_EVIDENCE="$OPENUSAGE_NATIVE_EVIDENCE_ROOT/leagues" timeout 300 xvfb-run -a node tests/native/leagues.mjs
       - name: Print journey evidence
         if: failure()
         run: find "$OPENUSAGE_NATIVE_EVIDENCE_ROOT" -name '*.json' -size -64k -exec sh -c 'echo "== $1"; cat "$1"' _ {} \; || true

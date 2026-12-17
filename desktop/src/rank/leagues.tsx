@@ -4,10 +4,17 @@ import { Input } from '../components/ui/input';
 import { invoke, type LeagueArgs, type LeagueInvitation, type LeagueMember, type LeaguePreview, type LeagueReason, type LeagueStandings, type LeagueSummary, type LeaderboardView } from '../contracts';
 import { failure } from '../leaderboard';
 import { brief, displayScore, whole } from './field';
+import { serial } from './queue';
 import './leagues.css';
 
 // Each reply is checked against its action before this cast.
-const ask = async <T,>(args: LeagueArgs) => await invoke('league_request', args) as T;
+// The worker also checks membership status. A short wait covers that check, then busy is real.
+async function ask<T>(args: LeagueArgs): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try { return await serial(async () => await invoke('league_request', args) as T); }
+    catch (cause) { if (cause !== 'busy' || attempt >= 20) throw cause; await new Promise(done => setTimeout(done, 150)); }
+  }
+}
 const DAY = 86_400_000;
 const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
 const shortDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -115,14 +122,14 @@ export function Leagues({ view, onJoin }: { view: LeaderboardView | null; onJoin
 
       {mode === 'create' && <form className="league-form" data-league-create onSubmit={event => { event.preventDefault(); void run<{ league: { id: string } }>('create', { action: 'create', name: name.trim(), alias: alias.trim() }, value => { reset(); setChosen(value.league.id); refresh(); }); }}>
         <h3>New league</h3>
-        <label>League name<Input nativeInput value={name} maxLength={40} onChange={event => setName(event.target.value)} required /></label>
-        <label>Your alias in it<Input nativeInput value={alias} maxLength={24} onChange={event => setAlias(event.target.value)} required /></label>
+        <label>League name<Input nativeInput data-league-name-input value={name} maxLength={40} onChange={event => setName(event.target.value)} required /></label>
+        <label>Your alias in it<Input nativeInput data-league-alias-input value={alias} maxLength={24} onChange={event => setAlias(event.target.value)} required /></label>
         <div className="league-actions"><Button type="submit" disabled={busy !== null || !name.trim() || !alias.trim()}>Create</Button><Button type="button" variant="ghost" onClick={reset}>Cancel</Button></div>
       </form>}
 
       {mode === 'code' && !preview && <form className="league-form" data-league-join onSubmit={event => { event.preventDefault(); void run<LeaguePreview>('preview', { action: 'preview', code: code.trim() }, setPreview); }}>
         <h3>Join with a code</h3>
-        <label>Invitation code<Input nativeInput value={code} maxLength={40} spellCheck={false} autoComplete="off" onChange={event => setCode(event.target.value)} required /></label>
+        <label>Invitation code<Input nativeInput data-league-code-input value={code} maxLength={40} spellCheck={false} autoComplete="off" onChange={event => setCode(event.target.value)} required /></label>
         <div className="league-actions"><Button type="submit" disabled={busy !== null || !/^[0-9a-f]{32}$/.test(code.trim())}>Review</Button><Button type="button" variant="ghost" onClick={reset}>Cancel</Button></div>
       </form>}
 
@@ -134,7 +141,7 @@ export function Leagues({ view, onJoin }: { view: LeaderboardView | null; onJoin
           <dt>Week</dt><dd>{span(preview.week.start, preview.week.end)}, UTC</dd>
           <dt>They never see</dt><dd>Your GitHub login, prompts, code, paths and projects</dd>
         </dl>
-        {preview.full ? <p className="operation-error">This league is full.</p> : <label>Your alias in it<Input nativeInput value={alias} maxLength={24} onChange={event => setAlias(event.target.value)} required /></label>}
+        {preview.full ? <p className="operation-error">This league is full.</p> : <label>Your alias in it<Input nativeInput data-league-alias-input value={alias} maxLength={24} onChange={event => setAlias(event.target.value)} required /></label>}
         <div className="league-actions">
           <Button type="submit" disabled={busy !== null || preview.full || !alias.trim()}>Join league</Button>
           <Button type="button" variant="outline" disabled={busy !== null} onClick={() => void run<{ declined: true }>('decline', { action: 'decline', code: code.trim() }, () => reset())}>Decline</Button>
