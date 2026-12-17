@@ -53,7 +53,7 @@ Started December 12 at `ca986bb`. Each row inherits its [acceptance case](#workb
 | WB-16 | apps/web/src/rank.tsx and both Workers | Partial. Local Board comparisons switch between two measures from one reply. Hosted and public profile gates remain open. |
 | WB-17 | apps/web/periods.rs and src/periods.tsx | Partial. DST, gaps and zero baseline passed locally. Desktop comparison and joint parity open |
 | WB-18 | Historical feasibility | Open. Matched intervals and exclusions |
-| WB-19 | Forecast validation | Blocked for product use by Section 1.3. Holdouts require authorized evidence |
+| WB-19 | Predicted usage | Open. SC-041 sets the per-user display gate. Pace line, range and abstention cases need checks |
 | WB-20 | desktop/src/stage | Partial. Left keeps four windows visible without dimming. Ten synthetic accounts checked at 320, 720 and 1360 pixels. Human comparison and live revision open. |
 | WB-21 | Ghost Mode | Partial. Renderer compares 62% and 8% against 59% usual. Keyboard evidence and focus return checked. Generation and suppression gates remain open. |
 | WB-22 | Personal Replay | Partial. Keyboard seek and evidence return checked in a 48-observation fixture. Combined replay acceptance open. |
@@ -62,8 +62,8 @@ Started December 12 at `ca986bb`. Each row inherits its [acceptance case](#workb
 | WB-25 | Subscription Review | Partial. Review and plan selection exercised. Billing-interval and renewal acceptance remain open. |
 | WB-26 | stage/calendar.ts, art.tsx and Days | Partial. Tie and deletion tests passed. Replay and combined acceptance open |
 | WB-27 | stage/art.tsx, share.rs and web Art | Partial. Desktop PNG and SVG and browser interaction passed. Matching-revision and filtered export checks open |
-| WB-28 | Friends and Leagues | Service blocked by membership, reporting and deletion decisions |
-| WB-29 | Capacity Weather | Personal validation open. Community service blocked by privacy and cohort decisions |
+| WB-28 | Friends and Leagues | Open. SC-041 settles shared fields. Service, isolation and deletion checks remain |
+| WB-29 | Capacity Weather | Open. SC-041 settles votes and thresholds. Personal half moved to WB-21 |
 
 ## Evidence log
 
@@ -421,9 +421,9 @@ December 12, 2026. These are unexecuted cases for the [draft](workbench-requirem
 | WB-16 | Send actual local leaderboard Worker responses through the web proxy in Chromium and WebKit for all periods and metrics. Include rows with all estimates missing, measured zero and the safe integer limit. | Numeric v1 entries render exactly. A valid empty distribution preserves listed rows. Missing values stay unavailable. Public browsing sends no private credentials. |
 | WB-17 | Compare adjacent periods across DST, a zero baseline and incomplete coverage. | Use the selected day zone. No invalid ratio or double-counted boundary. |
 | WB-18 | Replay matched and mismatched blocks, including a plan change and overlapping work. | Show eligible counts and exclusions. Suppress results with insufficient comparable evidence. No task classification. |
-| WB-19 | Evaluate chronological holdouts with a sudden pace change, early reset and missing samples. | Suppress ineligible forecasts. Require the [validation gate](implementation-slices.md#workbench-priorities-for-review) before considering exposure. |
+| WB-19 | Supply 9 then 10 completed windows, a range that loses to pace, a sudden pace change, an early reset and a 10-minute gap. | Pace line below 10 windows. Range only when it beat pace on past windows. "Lasts until reset" when the range reaches the reset. Hidden on gaps and abrupt changes. Never in a notification. |
 | WB-20 | Update one account during a pinned Days view. Interrupt a transition, then hide and restore the app. | Only changed observations move. No duplicate collection, stale overwrite, lost pin or idle animation. The [baseline comparison](design/interactive-dashboard.md#how-to-judge-an-improvement) passes. |
-| WB-21 | Run the [five-window example](data-contracts.md#ghost-example), then remove one match, change plan and force stale input. | 42% remains distinct from 59% usual. Details show −17 points. Suppress unsupported comparisons without hiding the reading. |
+| WB-21 | Run the [five-window example](data-contracts.md#ghost-example), then remove one match, change plan and force stale input. | 42% remains distinct from 59% usual. Details show −17 points. Suppress unsupported comparisons without hiding the reading. The Unusual badge appears only after two consecutive readings outside the usual band. |
 | WB-22 | Scrub across a gap and a confirmed reset. Open details, accept a new live revision and return. | The paused frame stays stable. No fabricated sample, alert or upload. Return to now shows the latest accepted revision. |
 | WB-23 | Drag a period across two scheduled boundaries, then repeat by keyboard with one reset missing. | Same markers and present margins in both paths. No future credit, invented reset or extra collection. |
 | WB-24 | Ten checks yield four both, two A only, one B only, two neither and one unknown. Hide A and restore. | Two checks lose their only qualifying plan. Ten checks remain represented. B's observed limits and the unknown stay unchanged. |
@@ -431,7 +431,7 @@ December 12, 2026. These are unexecuted cases for the [draft](workbench-requirem
 | WB-26 | Tie an existing record, cross a missing day and delete the earlier observation. | Stable tie handling, no invented streak, correct recalculation and no milestone repeated on restart. |
 | WB-27 | Render twice from the same week. Select a day and inspect exported PNG and SVG with synthetic private labels. | Same layout and values, distinct zero and missing days, correct drill-down and no hidden identifiers or network action. |
 | WB-28 | Invite, decline, join, compare, remove a member, replay an expired invitation and attempt a cross-group read. | Authorized members see deterministic standings and at most one lit tile per member per day, even after a repeated sync. Stale access fails. No side effects on public identity or private sync. |
-| WB-29 | Exercise opt-out, duplicate devices, small groups, incompatible plan versions, stale data and a qualified synthetic change. | No contribution before consent. Suppress unreliable groups. The eligible result exposes denominator, interval and uncertainty with no causal claim. |
+| WB-29 | Exercise opt-out, duplicate votes, 24 and 25 participants, 4 in one answer, incompatible plans, stale data and a synthetic unusual change. | No vote before consent. One vote per account, group and block. Below 25 participants or 5 in an answer shows Not enough reports yet. Shares round to 5% and show the sample size with no causal claim. Raw votes gone within 24 hours. |
 
 Use private synthetic homes, native tray and notification journeys on each claimed OS, Rust boundary tests, and browser keyboard and accessibility checks at 320 and 1366 CSS pixels. Retain OU-NFR-001–009 and OU-NFR-021. Record each result separately by platform, source and fixture type.
 

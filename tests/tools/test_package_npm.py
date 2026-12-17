@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import platform
 import subprocess
 import sys
 import tarfile
@@ -20,6 +21,8 @@ def script(path: Path, body: str) -> Path:
     return path
 
 
+# The release has one platform package, @openusage/linux-x64, packed with `npm pack` on Linux.
+@unittest.skipUnless(sys.platform == "linux" and platform.machine() == "x86_64", "npm packages are built for linux-x64 only")
 class PackageNpmTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
