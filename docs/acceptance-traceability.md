@@ -63,7 +63,7 @@ Started December 12 at `ca986bb`. Each row inherits its [acceptance case](#workb
 | WB-26 | stage/calendar.ts, art.tsx and Days | Partial. Tie and deletion tests passed. Replay and combined acceptance open |
 | WB-27 | stage/art.tsx, share.rs and web Art | Partial. Desktop PNG and SVG and browser interaction passed. Matching-revision and filtered export checks open |
 | WB-28 | Friends and Leagues | Built December 17. Service journey (`website/leaderboard/test/leagues.test.mjs`), renderer journey against the real service (`tests/renderer/leagues.spec.ts`) and native journey (`tests/native/leagues.mjs`) run in CI on synthetic data. Hosted deployment and the website view remain |
-| WB-29 | Capacity Weather | Open. SC-041 settles votes and thresholds. Personal half moved to WB-21 |
+| WB-29 | Capacity Weather | Partial. Worker tests cover 24 and 25 people, 4 in one answer, rounding, replaced votes, the 8-week baseline, folding and 24-hour deletion. NATIVE-LIMIT-INSIGHTS-001 turns Weather on in the real app and shows a published share from the real Worker, with no vote or token sent without a Rank sign-in. The app's own vote with a Rank sign-in has no end-to-end check |
 
 ## Evidence log
 

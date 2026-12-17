@@ -270,7 +270,7 @@ jobs:
         env:
           OPENUSAGE_NATIVE_BINARY: ${{ github.workspace }}/target/debug/openusage-desktop
         run: OPENUSAGE_NATIVE_EVIDENCE="$OPENUSAGE_NATIVE_EVIDENCE_ROOT/leagues" timeout 300 xvfb-run -a node tests/native/leagues.mjs
-      - name: A live limit shows its predicted run-out range and the Unusual badge
+      - name: A live limit shows its predicted run-out range, the Unusual badge and community Weather
         env:
           OPENUSAGE_NATIVE_BINARY: ${{ github.workspace }}/target/debug/openusage-desktop
           OPENUSAGE_NATIVE_INSIGHTS_FIXTURE: ${{ github.workspace }}/target/debug/openusage-native-insights-fixture

@@ -1,8 +1,11 @@
 // NATIVE-LIMIT-INSIGHTS-001 (SC-041): the real app shows predicted usage as a
 // range and Ghost Mode's Unusual badge for a live five-hour Codex limit.
-// Synthetic provider and history in a private home. No network, accounts or model calls.
+// It then turns on community Weather and reads a published share from the real leaderboard
+// Worker on a local HTTPS stand-in seeded with 30 synthetic votes.
+// Synthetic provider and history in a private home. No outside network, accounts or model calls.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createServer } from 'node:https';
 import { createHash, randomUUID } from 'node:crypto';
 import { chmod, copyFile, mkdir, readFile, readlink, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -10,6 +13,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createFixture, stopGroup } from './private-fixture.mjs';
 import { NativeDriver, waitFor } from './webdriver.mjs';
+import { handle } from '../../website/leaderboard/src/worker.mjs';
+import { d1 } from '../../website/leaderboard/test/d1.mjs';
 
 const harness = dirname(fileURLToPath(import.meta.url));
 const repository = resolve(join(harness, '../..'));
@@ -19,8 +24,41 @@ const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE ?? join(tmpdir(), `
 const providerPath = 'crates/openusage-codex/tests/fixtures/synthetic-insights-provider.py';
 const providerSha = 'e87b01a72ea5cd7d8a5e67ebedb65d83d3ba39289fb3ff3f41fb63e612313023';
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
-const evidence = { requirement: 'NATIVE-LIMIT-INSIGHTS-001', result: 'failed', startedAt: new Date().toISOString(), scope: 'Real native app with a reviewed synthetic Codex provider. Thirteen finished five-hour windows are seeded through the production storage API with the app closed. After restart, sign-in and Start monitoring, the live reading must show a predicted run-out range and the Unusual badge on Overview, Left.', steps: [], screenshots: [] };
-let fixture, driver, workspace, executable, approvalId, sequence = 0;
+const evidence = { requirement: 'NATIVE-LIMIT-INSIGHTS-001', result: 'failed', startedAt: new Date().toISOString(), scope: 'Real native app with a reviewed synthetic Codex provider. Thirteen finished five-hour windows are seeded through the production storage API with the app closed. After restart, sign-in and Start monitoring, the live reading must show a predicted run-out range and the Unusual badge on Overview, Left. Turning on Weather must read the published share for its plan and window without a token, and send no vote without a Rank sign-in.', steps: [], screenshots: [] };
+let fixture, driver, workspace, executable, approvalId, server, sequence = 0;
+
+// The real Worker and schema in memory. 30 synthetic people vote in the current block, 12 of them yes.
+async function weatherBoard() {
+  const env = { DB: d1(), JOIN_LIMITER: { limit: async () => ({ success: true }) } };
+  const accounts = new Map(), deps = { fetchGitHubUser: async token => accounts.get(token) ?? null };
+  for (let i = 0; i < 30; i++) {
+    const githubToken = `gho_synthetic_weather_${String(i).padStart(6, '0')}`;
+    accounts.set(githubToken, { id: 7000 + i, login: `weather${i}` });
+    const deviceId = `${String(i).padStart(8, '0')}-2222-4222-8222-222222222222`;
+    const join = await handle(new Request('https://board.invalid/v1/join', { method: 'POST', body: JSON.stringify({ githubToken, deviceId }), headers: { 'cf-connecting-ip': '203.0.113.9' } }), env, deps);
+    assert.equal(join.status, 200);
+    const { token } = await join.json();
+    const vote = await handle(new Request('https://board.invalid/v1/weather', { method: 'POST', headers: { authorization: `Bearer ${token}` },
+      body: JSON.stringify({ votes: [{ provider: 'codex', plan: 'plus', minutes: 300, unusual: i < 12 }] }) }), env, deps);
+    assert.equal(vote.status, 200);
+  }
+  const requests = [];
+  const certificate = join(fixture.root, 'board-ca.pem'), key = join(fixture.root, 'board-key.pem');
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-sha256', '-days', '1', '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1', '-addext', 'basicConstraints=critical,CA:TRUE', '-keyout', key, '-out', certificate], { timeout: 15000, stdio: 'ignore' });
+  server = createServer({ cert: await readFile(certificate), key: await readFile(key) }, async (request, response) => {
+    try {
+      const chunks = []; for await (const chunk of request) chunks.push(chunk);
+      requests.push({ method: request.method, url: request.url, authorization: request.headers.authorization ?? null });
+      const headers = Object.fromEntries(['authorization', 'content-type'].filter(name => request.headers[name]).map(name => [name, request.headers[name]]));
+      const body = chunks.length ? Buffer.concat(chunks) : undefined;
+      const reply = await handle(new Request(`https://127.0.0.1${request.url}`, { method: request.method, headers, body }), env, deps);
+      const bytes = Buffer.from(await reply.arrayBuffer());
+      response.writeHead(reply.status, { 'content-type': reply.headers.get('content-type'), 'content-length': bytes.length }); response.end(bytes);
+    } catch (error) { evidence.stubError = error.stack ?? String(error); response.destroy(); }
+  });
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  return { origin: `https://127.0.0.1:${server.address().port}`, requests };
+}
 
 const home = profile => join(workspace, 'profiles', profile.id);
 async function call(command, args = {}) { const reply = await driver.invoke(command, args); assert.equal(reply.ok, true, `${command}: ${JSON.stringify(reply)}`); return reply.value; }
@@ -85,6 +123,11 @@ try {
   evidence.application = { path: application, sha256: await hash(application) }; evidence.seeder = { path: seeder, sha256: await hash(seeder) };
   evidence.sourceCommit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim();
   fixture = await createFixture('limit-insights'); workspace = dirname(fixture.database); executable = join(fixture.root, 'synthetic-insights-provider');
+  // The board stand-in's certificate is trusted only inside a private fixture whose home is inside it.
+  const fixtureHome = join(fixture.root, 'home'); await mkdir(fixtureHome, { mode: 0o700 });
+  Object.assign(fixture.environment, { HOME: fixtureHome, OPENUSAGE_PRIVATE_KEYRING_FIXTURE: fixture.root });
+  const board = await weatherBoard();
+  fixture.environment.OPENUSAGE_NATIVE_BOARD_ORIGIN = board.origin;
   await copyFile(join(repository, providerPath), executable); await chmod(executable, 0o700); assert.equal(await hash(executable), providerSha);
 
   // 1. A new account with no reading. Storage refuses history older than a saved reading.
@@ -119,12 +162,26 @@ try {
   assert.equal(shown.badge, 'Unusual'); assert.match(shown.cell, /^Out in \d+m–\d+(m|h\d*)$/);
   evidence.steps.push({ shown });
   await driver.screenshot(join(output, 'limit-insights-left.png')); evidence.screenshots.push('limit-insights-left.png');
+
+  // 4. Community Weather: opt in on Left and read the published share.
+  assert.equal(report.weather, false); assert.equal(board.requests.length, 0);
+  evidence.steps.push({ weatherRequests: board.requests });
+  await driver.click('[aria-label="Community Weather: Off"]');
+  await waitFor(async () => driver.execute('return document.querySelector("[data-leading-window] .limits-weather")?.textContent ?? null;').then(text => text === 'Weather: 40% of plus users see unusual drain'), 'published Weather share on Left', 30000);
+  assert.equal((await call('load_workbench', { profileId: profile.id, from: now - 86400000, to: Date.now() + 1, minutes: 60 })).weather, true);
+  const reads = board.requests.filter(r => r.url.startsWith('/v1/weather?'));
+  assert.ok(reads.length >= 1 && reads.every(r => r.method === 'GET' && r.authorization === null), JSON.stringify(board.requests));
+  assert.deepEqual(new URL(reads[0].url, 'https://x').searchParams.toString(), 'provider=codex&plan=plus&minutes=300');
+  assert.equal(board.requests.filter(r => r.method === 'POST').length, 0, 'no vote without a Rank sign-in');
+  evidence.steps.push({ weather: { requests: board.requests } });
+  await driver.screenshot(join(output, 'limit-insights-weather.png')); evidence.screenshots.push('limit-insights-weather.png');
   await close();
   evidence.result = 'passed';
 } catch (error) {
   evidence.error = error.stack ?? String(error); process.exitCode = 1;
   if (driver?.session) try { await driver.screenshot(join(output, 'failure.png')); evidence.screenshots.push('failure.png'); } catch {}
 } finally {
+  server?.close();
   try { await driver?.stop(); } catch (error) { evidence.cleanupError = error.message; }
   if (fixture) { stopGroup(fixture.bus, 'SIGKILL'); await rm(fixture.root, { recursive: true, force: true }); }
   evidence.finishedAt = new Date().toISOString();

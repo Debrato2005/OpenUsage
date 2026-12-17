@@ -618,7 +618,10 @@ app and seeds thirteen finished five-hour Codex windows and the current one
 through the production storage API. It then approves the reviewed synthetic
 provider `crates/openusage-codex/tests/fixtures/synthetic-insights-provider.py`,
 signs in, starts monitoring and checks that Overview, Left shows a run-out
-range and the Unusual badge. CI runs it in the Launch journey job.
+range and the Unusual badge. It then turns on community Weather and reads a
+published share from the real leaderboard Worker, served on a local HTTPS
+stand-in seeded with 30 synthetic votes, and checks that no token or vote is
+sent without a Rank sign-in. CI runs it in the Launch journey job.
 
 ```sh
 OPENUSAGE_NATIVE_BINARY=$PWD/target/debug/openusage-desktop \
