@@ -52,6 +52,8 @@ This is the record of how requirements were read. Entries keep their original da
 
 December 17, 2026. The owner set the first-launch scope and settled four features so that agents can build without further questions. The [research record](reviews/2026-12-17-limit-insights-research.md) holds sources and trade-offs.
 
+**Intent.** One place that shows what a person used and has left across AI subscriptions, which account to use now and when each limit resets, with no terminal. The website mirrors the desktop from synced data and works on a phone. Three hooks guide priorities: live capacity across accounts is the reason to install, Ghost Mode, Records and Replay are the reasons to return daily, and Rank, Leagues and Wrapped cards are the reasons to invite others. Fold features into a few entry points on the November 29 screen rather than adding pages; the owner found the December 12 to 14 builds cluttered.
+
 **Scope.** The first public release includes everything in the specification: the tracker, private website and sync, public Rank, WB-01–29, Friends and Leagues, Capacity Weather and predicted usage. The owner declined a smaller core release.
 
 **Limit insights.** Pace, predicted usage, Ghost Mode and both halves of Capacity Weather answer overlapping questions from one input. Keep three:
