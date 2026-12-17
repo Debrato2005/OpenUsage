@@ -48,8 +48,8 @@ export interface Bootstrap {
   storageIssue: StorageIssue | null;
 }
 
-export type LeaderboardKind = 'join' | 'reconnect' | 'sync' | 'leave' | 'recover_leave' | 'forget';
-export const leaderboardIssues = ['unavailable','invalid_arguments','workspace_locked','busy','unsupported','stopped','unconfigured','consent_required','stale_operation','credential_unavailable','invalid_credential','already_joined','not_joined','save_failed','authorization_denied','authorization_expired','remote_unavailable','remote_refused','rate_limited','too_many_devices','incomplete_data','invalid_data','too_large','preview_expired','local_cleanup_failed'] as const;
+export type LeaderboardKind = 'join' | 'join_private' | 'reconnect' | 'sync' | 'leave' | 'recover_leave' | 'forget';
+export const leaderboardIssues = ['unavailable','invalid_arguments','workspace_locked','busy','unsupported','stopped','unconfigured','consent_required','stale_operation','credential_unavailable','invalid_credential','already_joined','not_joined','save_failed','authorization_denied','authorization_expired','remote_unavailable','remote_refused','rate_limited','too_many_devices','incomplete_data','invalid_data','too_large','preview_expired','local_cleanup_failed','league_not_found','invite_unavailable','already_member','league_full','alias_taken','organizer_only','member_not_found','too_many_leagues'] as const;
 export type LeaderboardIssue = typeof leaderboardIssues[number];
 export type LeaderboardCredentials = 'removed' | 'not_present' | 'retained' | 'unavailable';
 export type LeaderboardOutcome = { state: 'joined'; login: string } | { state: 'cancelled' } | { state: 'forgotten' }
@@ -649,6 +649,7 @@ interface Commands {
   begin_leaderboard: { args: { kind: LeaderboardKind; days?: number; confirmed: true }; result: LeaderboardView };
   cancel_leaderboard: { args: { operationId: string }; result: LeaderboardView };
   open_leaderboard_login_page: { args: { operationId: string }; result: null };
+  league_request: { args: LeagueArgs; result: unknown };
   list_subscriptions: { args: { profileId: string; afterId: string | null }; result: SubscriptionsView };
   create_subscription: { args: { profileId: string; input: SubscriptionInput }; result: SubscriptionRecord };
   update_subscription: { args: { profileId: string; subscriptionId: string; expectedRevision: string; input: SubscriptionInput }; result: SubscriptionRecord };
@@ -757,6 +758,7 @@ export async function invoke<K extends keyof Commands>(
       && (command !== 'confirm_leaderboard_sync' || response.operation?.kind === 'sync')
     : command === 'load_leaderboard_rank' ? isLeaderboardRank(response) && response.period === selected?.period && response.metric === selected?.metric
     : command === 'open_leaderboard_login_page' ? response === null
+    : command === 'league_request' ? isLeagueReply(response, args[0] as LeagueArgs)
     : command === 'prepare_profile_removal' ? isProfileRemovalPreview(response) && response.profileId === selected?.profileId && response.history === selected?.history
     : command === 'apply_profile_removal' ? isProfileView(response) && (selected?.history === 'archive'
       ? response.profiles.some(profile => profile.id === selected.profileId && profile.archived)
@@ -898,11 +900,11 @@ function isLeaderboardView(value: unknown): value is LeaderboardView {
   const op = value.operation;
   if (!op || typeof op !== 'object' || Array.isArray(op)) return false;
   const operation = op as Record<string, unknown>;
-  if (!isUuid(operation.id) || !['join','reconnect','sync','leave','recover_leave','forget'].includes(operation.kind as string)) return false;
+  if (!isUuid(operation.id) || !['join','join_private','reconnect','sync','leave','recover_leave','forget'].includes(operation.kind as string)) return false;
   const common = ['id', 'kind', 'phase'];
   if (['preparing', 'dispatching', 'settling', 'cancelling'].includes(operation.phase as string)) return exactKeys(op, common) && value.busy;
   if (operation.phase === 'authorizing') return value.busy && value.configured
-    && ['join','reconnect','recover_leave'].includes(operation.kind as string)
+    && ['join','join_private','reconnect','recover_leave'].includes(operation.kind as string)
     && exactKeys(op, [...common, 'userCode', 'verificationUri', 'expiresInSeconds'])
     && typeof operation.userCode === 'string' && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(operation.userCode)
     && operation.verificationUri === 'https://github.com/login/device'
@@ -914,7 +916,7 @@ function isLeaderboardView(value: unknown): value is LeaderboardView {
   if (!outcome || typeof outcome !== 'object' || Array.isArray(outcome)) return false;
   const result = outcome as Record<string, unknown>;
   if (result.state === 'cancelled') return exactKeys(result, ['state']);
-  if (result.state === 'joined') return ['join','reconnect'].includes(operation.kind as string) && exactKeys(result, ['state', 'login']) && login(result.login);
+  if (result.state === 'joined') return ['join','join_private','reconnect'].includes(operation.kind as string) && exactKeys(result, ['state', 'login']) && login(result.login);
   if (result.state === 'synced') return operation.kind === 'sync' && exactKeys(result, ['state','accepted'])
     && typeof result.accepted === 'string' && /^(0|[1-9]\d{0,2})$/.test(result.accepted) && (result.accepted.length < 3 || result.accepted <= '400');
   if (result.state === 'forgotten') return operation.kind === 'forget' && exactKeys(result, ['state']);
@@ -1720,4 +1722,55 @@ function isTimeZone(value: unknown): value is { timeZone: string } {
   const zone = (value as { timeZone?: unknown }).timeZone;
   if (typeof zone !== 'string' || zone.length > 128 || !/^[A-Za-z0-9_+\/-]+$/.test(zone)) return false;
   try { new Intl.DateTimeFormat('en-US', { timeZone: zone }); return true; } catch { return false; }
+}
+
+// Friends and Leagues (WB-28). Members appear only by a group alias. Counts arrive as decimal text.
+export type LeagueId = string;
+export type LeagueReason = 'implausible' | 'alias' | 'spam' | 'other';
+export type LeagueArgs =
+  | { action: 'list' } | { action: 'listing' } | { action: 'setListing'; listed: boolean }
+  | { action: 'standings'; league: LeagueId; week?: string }
+  | { action: 'create'; name: string; alias: string }
+  | { action: 'invite'; league: LeagueId } | { action: 'leave'; league: LeagueId }
+  | { action: 'preview'; code: string } | { action: 'decline'; code: string } | { action: 'accept'; code: string; alias: string }
+  | { action: 'remove' | 'block'; league: LeagueId; alias: string }
+  | { action: 'report'; league: LeagueId; alias: string; reason: LeagueReason };
+export type LeagueSummary = { id: LeagueId; name: string; alias: string; organizer: boolean; members: string };
+export type LeagueMember = { rank: string | null; alias: string; organizer: boolean; you: boolean; totalTokens: string | null; estimatedValueMicros: string | null; activeDays: string; tiles: string[] };
+export type LeagueStandings = { title: 'Self-reported'; league: { id: LeagueId; name: string }; week: { start: string; end: string }; snapshotAt: string; members: LeagueMember[] };
+export type LeagueInvitation = { code: string; expiresAt: string };
+export type LeaguePreview = { league: { id: LeagueId; name: string }; members: string; roster: string[]; expiresAt: string; week: { start: string; end: string }; shared: string[]; full: boolean };
+const leagueId = (value: unknown) => typeof value === 'string' && /^[0-9a-f]{24}$/.test(value);
+const leagueText = (value: unknown, max: number) => typeof value === 'string' && value.length > 0 && [...value].length <= max;
+const decimalText = (value: unknown) => typeof value === 'string' && /^(0|[1-9]\d{0,15})$/.test(value);
+const isoDate = (value: unknown) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+const leagueName = (value: unknown) => record(value) && exactKeys(value, ['id', 'name']) && leagueId(value.id) && leagueText(value.name, 40);
+const week = (value: unknown) => record(value) && exactKeys(value, ['start', 'end']) && isoDate(value.start) && isoDate(value.end);
+function isLeagueMember(value: unknown) {
+  return record(value) && exactKeys(value, ['rank', 'alias', 'organizer', 'you', 'totalTokens', 'estimatedValueMicros', 'activeDays', 'tiles'])
+    && (value.rank === null || decimalText(value.rank)) && leagueText(value.alias, 24) && typeof value.organizer === 'boolean' && typeof value.you === 'boolean'
+    && (value.totalTokens === null || decimalText(value.totalTokens)) && (value.estimatedValueMicros === null || decimalText(value.estimatedValueMicros))
+    && decimalText(value.activeDays) && Array.isArray(value.tiles) && value.tiles.length <= 7 && value.tiles.every(isoDate);
+}
+export function isLeagueReply(value: unknown, args: LeagueArgs | undefined): boolean {
+  if (!record(value) || !args) return false;
+  switch (args.action) {
+    case 'list': return exactKeys(value, ['leagues']) && Array.isArray(value.leagues) && value.leagues.length <= 10 && value.leagues.every(l => record(l)
+      && exactKeys(l, ['id', 'name', 'alias', 'organizer', 'members']) && leagueId(l.id) && leagueText(l.name, 40) && leagueText(l.alias, 24) && typeof l.organizer === 'boolean' && decimalText(l.members));
+    case 'standings': return exactKeys(value, ['title', 'league', 'week', 'snapshotAt', 'members']) && value.title === 'Self-reported' && leagueName(value.league)
+      && (value.league as { id: string }).id === args.league && week(value.week) && typeof value.snapshotAt === 'string'
+      && Array.isArray(value.members) && value.members.length <= 32 && value.members.every(isLeagueMember);
+    case 'create': case 'accept': return exactKeys(value, ['league']) && leagueName(value.league);
+    case 'invite': return exactKeys(value, ['code', 'expiresAt']) && typeof value.code === 'string' && /^[0-9a-f]{32}$/.test(value.code) && typeof value.expiresAt === 'string';
+    case 'preview': return exactKeys(value, ['league', 'members', 'roster', 'expiresAt', 'week', 'shared', 'full']) && leagueName(value.league) && decimalText(value.members)
+      && Array.isArray(value.roster) && value.roster.every(a => leagueText(a, 24)) && typeof value.expiresAt === 'string' && week(value.week)
+      && Array.isArray(value.shared) && typeof value.full === 'boolean';
+    case 'decline': return exactKeys(value, ['declined']) && value.declined === true;
+    case 'leave': return exactKeys(value, ['left']) && value.left === true;
+    case 'remove': return exactKeys(value, ['removed']) && value.removed === true;
+    case 'block': return exactKeys(value, ['blocked']) && value.blocked === true;
+    case 'report': return exactKeys(value, ['reported']) && value.reported === true;
+    case 'listing': case 'setListing': return exactKeys(value, ['listed']) && typeof value.listed === 'boolean' && (args.action !== 'setListing' || value.listed === args.listed);
+  }
 }

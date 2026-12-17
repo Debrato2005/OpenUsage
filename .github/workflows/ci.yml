@@ -182,6 +182,9 @@ jobs:
       - name: Check startup, keyboard access and contrast
         if: github.event_name != 'workflow_dispatch'
         run: bun run test:renderer --project=chromium-renderer tests/renderer/startup.spec.ts
+      - name: Leagues journey against the real Rank service
+        timeout-minutes: 5
+        run: bun run test:renderer --project=chromium-renderer tests/renderer/leagues.spec.ts
       - name: Build web workspace
         run: bun run build:web
       - name: Run the full browser matrix on demand

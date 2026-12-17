@@ -14,6 +14,7 @@ import { Duel } from './duel';
 import { FieldChart } from './chart';
 import { Face, brief, displayScore, localTotals, money, nice, scaleText, score, whole, wouldBe, type Mine } from './field';
 import { StandingSide } from './standing';
+import { Leagues } from './leagues';
 import '../ledger/ledger.css';
 import '../overview-strip.css';
 import './rank.css';
@@ -27,7 +28,7 @@ const periods = [['7d', '7 days'], ['30d', '30 days'], ['all', 'All time']] as c
 const metrics = [['tokens', 'Tokens'], ['value', 'Estimated value']] as const;
 const sent = ['Date', 'Tool', 'Model', 'Token counts', 'Estimated value', 'Random device ID'];
 const kept = ['Prompts', 'Code', 'Paths', 'Project names', 'Emails', 'Account IDs'];
-const views = [['board', 'Board'], ['field', 'Field']] as const;
+const views = [['board', 'Board'], ['field', 'Field'], ['leagues', 'Leagues']] as const;
 // Board is the primary interactive view; user switch persists across tab changes.
 const prefs = { view: 'board' as (typeof views)[number][0] };
 const targetPlaces = [10n, 5n, 1n];
@@ -129,7 +130,7 @@ function Page({ busy }: { busy: boolean }) {
       <dl className="detail-rows"><dt>Rank</dt><dd>{whole(row.rank)}</dd><dt>Account</dt><dd><bdi>@{row.login}</bdi></dd><dt>Total tokens</dt><dd>{whole(row.totalTokens)}</dd><dt>Estimated value</dt><dd>{money(row.estimatedValueMicros)}</dd>{!mineRow && ownScore !== null && <><dt>From you</dt><dd>{full(away(row))}{scope === 'tokens' && ' tokens'}</dd></>}{mineRow && people !== null && <><dt>Participants</dt><dd>{exact.format(people)}</dd></>}{scopeRows}</dl></> });
   };
 
-  const head = useRef<HTMLSpanElement>(null), scroll = useRef<HTMLDivElement>(null), join = useRef<HTMLButtonElement>(null), step = useRef(44);
+  const head = useRef<HTMLSpanElement>(null), scroll = useRef<HTMLDivElement>(null), join = useRef<HTMLButtonElement>(null), joinPrivate = useRef<HTMLButtonElement>(null), step = useRef(44);
   useLayoutEffect(() => { const node = head.current; if (!node) return; const watch = new ResizeObserver(() => setRoom(node.getBoundingClientRect().width)); watch.observe(node); return () => watch.disconnect(); }, [shape]);
   const columns = Math.max(4, Math.floor((room - 56) / 10)), top = entries.reduce((m, e) => { const v = pointOf(e, scope); return v !== null && v > m ? v : m; }, 0n), one = nice((top + BigInt(columns * 2) - 1n) / BigInt(columns * 2));
   const reveal = (index: number, smooth: boolean, always = true) => { const box = scroll.current; if (!box || index < 0 || !always && (index + 1) * step.current <= box.clientHeight) return; box.scrollTo({ top: Math.max(0, index * step.current - box.clientHeight / 2 + step.current / 2), behavior: smooth && !still() ? 'smooth' : 'auto' }); };
@@ -169,16 +170,17 @@ function Page({ busy }: { busy: boolean }) {
     put(); const watch = new ResizeObserver(put); watch.observe(node); return () => watch.disconnect();
   }, [shape]);
 
-  return <section className="deck rank" aria-label="Self-reported leaderboard" data-rank={joined ? 'joined' : 'local'} aria-busy={loading}>
+  return <section className="deck rank" aria-label="Self-reported leaderboard" data-rank={joined ? 'joined' : 'local'} data-shape={shape} aria-busy={loading}>
     <header className="deck-bar rank-bar" data-scene-bar><h2>Rank</h2>
       <div className="deck-scenes" role="group" aria-label="Views" ref={tabs}>{views.map(([id, label]) => <button key={id} type="button" aria-pressed={id === shape} data-scene={id} onClick={() => chooseShape(id)}>{label}</button>)}<i ref={line} aria-hidden="true" /></div>
       <div className="deck-tools">{shape === 'board' && entries.length > 0 && <label className="ledger-search rank-find"><SearchIcon />
           <input type="search" value={find} onChange={event => setFind(event.target.value)} placeholder="Find a person" aria-label="Find a person" /></label>}
-        <Segmented label="Period" value={period} options={periods} onChange={setPeriod} /><Segmented label="Rank by" value={metric} options={metrics} onChange={setMetric} /><Button variant="ghost" className="rank-refresh" disabled={loading || view === null || unavailable} onClick={() => setAgain(n => n + 1)}>Refresh</Button>
+        {shape !== 'leagues' && <><Segmented label="Period" value={period} options={periods} onChange={setPeriod} /><Segmented label="Rank by" value={metric} options={metrics} onChange={setMetric} /><Button variant="ghost" className="rank-refresh" disabled={loading || view === null || unavailable} onClick={() => setAgain(n => n + 1)}>Refresh</Button></>}
         {canJoin && <Button className="rank-refresh" disabled={busy} onClick={() => { openMember(); join.current?.click(); }} data-rank-join>{view.enrollment === 'pending' ? 'Continue with GitHub' : 'Join with GitHub'}</Button>}
         {joined && <Button className="rank-refresh" onClick={openMember} data-rank-member>Membership</Button>}</div>
     </header>
-    {shape === 'field' ? <div className="rank-stage rank-field" data-loading={loading || undefined}>
+    {shape === 'leagues' ? <Leagues view={view} onJoin={kind => { openMember(); (kind === 'join_private' ? joinPrivate : join).current?.click(); }} />
+    : shape === 'field' ? <div className="rank-stage rank-field" data-loading={loading || undefined}>
       {read?.error && joined ? <p className="operation-error ledger-message" role="alert">{read.error}</p>
         : message && !fieldBins ? <p className="overview-dim ledger-message" role={message === 'Loading…' ? 'status' : undefined}>{message}</p>
         : !fieldBins ? <div className="rank-empty">
@@ -218,11 +220,11 @@ function Page({ busy }: { busy: boolean }) {
         ))}</ol>
       </div>
     </div>}
-    <StandingSide placeText={placeText} periodName={periodName} profile={joined ? `@${view?.login}` : 'Off'} joined={joined} unavailable={unavailable} canJoin={canJoin} busy={busy} crowd={crowd} people={people} percent={percent} next={next} behind={behind} targets={targets} tokensNow={tokensNow} valueNow={valueNow} scope={scope} scopeRows={scopeRows} away={away} full={full} fieldBins={fieldBins} ownScore={ownScore} own={own} tint={lead ? localLogToolTints[lead.tool] : undefined} listed={listed} shape={shape} onPickField={pickField} onOpenMember={openMember} onJoin={() => { openMember(); join.current?.click(); }} openDetail={openDetail} />
+    {shape !== 'leagues' && <StandingSide placeText={placeText} periodName={periodName} profile={joined ? `@${view?.login}` : 'Off'} joined={joined} unavailable={unavailable} canJoin={canJoin} busy={busy} crowd={crowd} people={people} percent={percent} next={next} behind={behind} targets={targets} tokensNow={tokensNow} valueNow={valueNow} scope={scope} scopeRows={scopeRows} away={away} full={full} fieldBins={fieldBins} ownScore={ownScore} own={own} tint={lead ? localLogToolTints[lead.tool] : undefined} listed={listed} shape={shape} onPickField={pickField} onOpenMember={openMember} onJoin={() => { openMember(); join.current?.click(); }} openDetail={openDetail} />}
     <dialog className="rank-member" ref={member} aria-label="Membership" onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
       <div className="rank-member-bar"><h2>Public profile</h2><Button variant="ghost" className="rank-refresh" onClick={() => member.current?.close()}>Close</Button></div>
       <dl className="detail-rows">{([['An upload has', sent], ['It never has', kept]] as const).map(([title, items]) => <span className="detail-row-pair" key={title}><dt>{title}</dt><dd>{items.join(', ')}</dd></span>)}</dl>
-      <LeaderboardSettings busy={busy || loading} onView={setView} join={join} />
+      <LeaderboardSettings busy={busy || loading} onView={setView} join={join} joinPrivate={joinPrivate} />
     </dialog>
   </section>;
 }
