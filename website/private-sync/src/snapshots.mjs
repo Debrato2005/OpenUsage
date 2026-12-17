@@ -12,6 +12,7 @@ const LINK_TTL_MS = 600_000;
 const MIN_UPLOAD_INTERVAL_MS = 20_000;
 const MAX_DAILY_UPLOADS = 2000;
 const DAY_MS = 86_400_000;
+const MIN_REFRESH_INTERVAL_MS = 60_000;
 
 function packetMetadata(packet) {
   if (!(packet instanceof ArrayBuffer) || packet.byteLength > MAX_PACKET_BYTES) return null;
@@ -64,6 +65,12 @@ export class SnapshotStore {
         desktop_id TEXT NOT NULL REFERENCES desktops(id) ON DELETE CASCADE,
         key_epoch TEXT NOT NULL,
         expires_at_ms INTEGER NOT NULL
+      ) STRICT`);
+      this.#sql.exec(`CREATE TABLE IF NOT EXISTS refresh_requests (
+        desktop_id TEXT PRIMARY KEY NOT NULL REFERENCES desktops(id) ON DELETE CASCADE,
+        requested_at_ms INTEGER NOT NULL,
+        claimed_at_ms INTEGER,
+        result TEXT CHECK (result IN ('ran', 'deferred'))
       ) STRICT`);
       this.#sql.exec(`CREATE TABLE IF NOT EXISTS link_limits (
         hour INTEGER PRIMARY KEY,
@@ -186,10 +193,51 @@ export class SnapshotStore {
     const browser = this.#browser(hash);
     if (!browser) return null;
     const desktops = [...this.#sql.exec(`SELECT d.id AS desktopId, d.key_epoch AS keyEpoch,
-      s.revision, s.received_at_ms AS receivedAtMs FROM browser_desktops bd
+      s.revision, s.received_at_ms AS receivedAtMs, r.requested_at_ms AS requestedAtMs,
+      r.claimed_at_ms AS claimedAtMs, r.result FROM browser_desktops bd
       JOIN desktops d ON d.id = bd.desktop_id LEFT JOIN snapshots s ON s.desktop_id = d.id
-      WHERE bd.browser_id = ? ORDER BY d.id`, browser.id)];
+      LEFT JOIN refresh_requests r ON r.desktop_id = d.id
+      WHERE bd.browser_id = ? ORDER BY d.id`, browser.id)].map(({ requestedAtMs, claimedAtMs, result, ...row }) => ({
+      ...row,
+      refresh: requestedAtMs === null ? null : { requestedAtMs, claimedAtMs, result },
+    }));
     return { browserId: browser.id, desktops };
+  }
+
+  // A linked browser asks its desktop to collect (OU-SYNC-017). Only the time is kept.
+  requestRefresh(id, hash, now) {
+    if (!validClientId(id) || !Number.isSafeInteger(now) || now < 0) return { status: 'not_authorized' };
+    return this.#storage.transactionSync(() => {
+      const browser = this.#browser(hash);
+      if (!browser || !this.#first('SELECT 1 FROM browser_desktops WHERE browser_id = ? AND desktop_id = ?', browser.id, id)) {
+        return { status: 'not_authorized' };
+      }
+      const saved = this.#first('SELECT requested_at_ms FROM refresh_requests WHERE desktop_id = ?', id);
+      if (saved && now - saved.requested_at_ms < MIN_REFRESH_INTERVAL_MS) return { status: 'rate_limited' };
+      this.#sql.exec(`INSERT INTO refresh_requests (desktop_id, requested_at_ms) VALUES (?, ?)
+        ON CONFLICT (desktop_id) DO UPDATE SET requested_at_ms = excluded.requested_at_ms,
+        claimed_at_ms = NULL, result = NULL`, id, now);
+      return { status: 'requested', requestedAtMs: now };
+    });
+  }
+
+  // The desktop takes an unclaimed request at most once.
+  claimRefresh(id, hash, now) {
+    return this.#storage.transactionSync(() => {
+      if (!this.#desktop(id, hash)) return { status: 'not_authorized' };
+      const claimed = this.#first(`UPDATE refresh_requests SET claimed_at_ms = ?
+        WHERE desktop_id = ? AND claimed_at_ms IS NULL RETURNING requested_at_ms`, now, id);
+      return { status: 'loaded', requested: Boolean(claimed) };
+    });
+  }
+
+  reportRefresh(id, hash, ran) {
+    return this.#storage.transactionSync(() => {
+      if (!this.#desktop(id, hash)) return { status: 'not_authorized' };
+      const updated = this.#first(`UPDATE refresh_requests SET result = ?
+        WHERE desktop_id = ? AND claimed_at_ms IS NOT NULL AND result IS NULL RETURNING desktop_id`, ran ? 'ran' : 'deferred', id);
+      return updated ? { status: 'reported' } : { status: 'not_found' };
+    });
   }
 
   browserSnapshot(id, hash) {
@@ -240,6 +288,7 @@ export class SnapshotStore {
 
   #removeDesktop(id) {
     this.#sql.exec('DELETE FROM snapshots WHERE desktop_id = ?', id);
+    this.#sql.exec('DELETE FROM refresh_requests WHERE desktop_id = ?', id);
     this.#sql.exec('DELETE FROM link_offers WHERE desktop_id = ?', id);
     this.#sql.exec('DELETE FROM browser_desktops WHERE desktop_id = ?', id);
     this.#sql.exec('DELETE FROM desktops WHERE id = ?', id);

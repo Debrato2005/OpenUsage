@@ -13,10 +13,13 @@ The API works at the exact configured HTTPS `WEB_ORIGIN`. Desktop calls use `Aut
 | `GET /api/desktops/<id>/state` | The named desktop reads its current key epoch and linked browser IDs. |
 | `POST /api/links` with `desktopId` and `keyEpoch` | The named desktop receives a one-time `code` and `expiresAtMs`. |
 | `POST /api/browsers` with `code` | Redeems a code and sets the browser cookie. Returns `browserId`, `desktopId`, and `keyEpoch`. |
-| `GET /api/browsers/session` | The browser lists its linked desktops, epochs, and accepted snapshot revisions and receive times. |
+| `GET /api/browsers/session` | The browser lists its linked desktops, epochs, accepted snapshot revisions and receive times, and each desktop's latest `refresh` request, claim time and result. |
 | `GET /api/browsers/updates` | A same-origin browser session opens a receive-only WebSocket. An accepted revision sends a change signal to browsers linked to that desktop. Session revocation sends an end signal. |
 | `PUT /api/desktops/<id>/snapshot` | The named desktop sends `application/octet-stream`. Returns `revision` and `receivedAtMs`. |
 | `GET /api/desktops/<id>/snapshot` | A browser linked to that desktop receives the unchanged encrypted packet. |
+| `POST /api/desktops/<id>/refresh` | A same-origin browser linked to that desktop asks it to refresh (OU-SYNC-017). One request a minute. Returns `requestedAtMs`. |
+| `POST /api/desktops/<id>/refresh/claim` | The named desktop takes an unclaimed request once. Returns `requested`. |
+| `POST /api/desktops/<id>/refresh/result` with `ran` | The named desktop reports whether the claimed request ran. |
 | `DELETE /api/desktops/<id>/browsers/<browserId>` | A desktop revokes a browser linked to it. |
 | `DELETE /api/browsers/session` | A browser revokes its own session and clears its cookie. |
 | `DELETE /api/desktops/<id>` | An enrolled desktop revokes a desktop in its account and removes its snapshot. |
@@ -42,4 +45,4 @@ Rank reads the public leaderboard through `GET /api/public/leaderboard`. The Wor
 
 Run `node --test 'website/private-sync/test/*.test.mjs'` from the project root. The tests use synthetic ciphertext, a GitHub stub, and SQLite. Run `bun run build:web` before `bun run test:web`. Browser checks use local HTTPS, Chromium, WebKit, synthetic desktop uploads, and a WebSocket bridge.
 
-The Worker configuration leaves `WEB_ORIGIN` and `BOARD_ORIGIN` unset until the owner selects HTTPS origins. Build the website before starting a Worker with its asset directory. Live Refresh and hosted acceptance remain open. [Acceptance record](../../docs/acceptance-traceability.md#evidence-log)
+The Worker configuration leaves `WEB_ORIGIN` and `BOARD_ORIGIN` unset until the owner selects HTTPS origins. Build the website before starting a Worker with its asset directory. Hosted acceptance remains open. [Acceptance record](../../docs/acceptance-traceability.md#evidence-log)

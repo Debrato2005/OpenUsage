@@ -6,7 +6,7 @@ import { pixels } from '../stage/glyphs';
 import { useZone } from '../time-display';
 import './settings.css';
 
-export const settingsPanes = { general: 'General', time: 'Date and time', accounts: 'Accounts and plans', tools: 'Tools', notifications: 'Alerts', data: 'Backups and exports', connection: 'Connection', privacy: 'Privacy and data' } as const;
+export const settingsPanes = { general: 'General', time: 'Date and time', accounts: 'Accounts and plans', tools: 'Tools', notifications: 'Alerts', data: 'Backups and exports', connection: 'Connection', website: 'Website', privacy: 'Privacy and data' } as const;
 export type SettingsPaneId = keyof typeof settingsPanes;
 const ids = Object.keys(settingsPanes) as SettingsPaneId[];
 
@@ -83,6 +83,7 @@ const keywords: Record<SettingsPaneId, string> = {
   notifications: 'notifications quiet hours reset usage authentication history',
   data: 'create encrypted backup inspect restore recover export readings',
   connection: 'companion provider approval path',
+  website: 'website browser phone link sync qr github refresh',
   privacy: 'storage encryption delete local data key file telemetry prompts',
 };
 
