@@ -34,46 +34,46 @@ const QUOTA_FRESH_SECONDS: i64 = 600;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Window {
-    limit_id: String,
-    limit_name: Option<String>,
-    role: &'static str,
-    duration_mins: Option<u64>,
-    used_percent: u8,
+pub(crate) struct Window {
+    pub(crate) limit_id: String,
+    pub(crate) limit_name: Option<String>,
+    pub(crate) role: &'static str,
+    pub(crate) duration_mins: Option<u64>,
+    pub(crate) used_percent: u8,
     /// Derived: 100 minus the used percentage (OU-NUM-002).
-    remaining_percent: u8,
-    resets_at_utc: Option<String>,
+    pub(crate) remaining_percent: u8,
+    pub(crate) resets_at_utc: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Quota {
-    state: &'static str,
-    status: Option<&'static str>,
-    source: Option<String>,
-    observed_at_utc: Option<String>,
+pub(crate) struct Quota {
+    pub(crate) state: &'static str,
+    pub(crate) status: Option<&'static str>,
+    pub(crate) source: Option<String>,
+    pub(crate) observed_at_utc: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    audit: Option<ReadingAudit>,
-    windows: Vec<Window>,
+    pub(crate) audit: Option<ReadingAudit>,
+    pub(crate) windows: Vec<Window>,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Profile {
-    id: String,
-    label: String,
-    connection_state: &'static str,
-    quota: Quota,
+pub(crate) struct Profile {
+    pub(crate) id: String,
+    pub(crate) label: String,
+    pub(crate) connection_state: &'static str,
+    pub(crate) quota: Quota,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Status {
-    schema_version: u32,
-    command: &'static str,
-    observed_at_utc: String,
-    profiles: Vec<Profile>,
-    local: local_status::Local,
+pub(crate) struct Status {
+    pub(crate) schema_version: u32,
+    pub(crate) command: &'static str,
+    pub(crate) observed_at_utc: String,
+    pub(crate) profiles: Vec<Profile>,
+    pub(crate) local: local_status::Local,
 }
 
 fn locked(message: &str) -> CliError {
@@ -150,7 +150,7 @@ fn utc(unix: i64) -> Option<String> {
         .map(|t| t.strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
 }
 
-fn snapshot(storage: &Storage, now: jiff::Timestamp) -> Result<Status, CliError> {
+pub(crate) fn snapshot(storage: &Storage, now: jiff::Timestamp) -> Result<Status, CliError> {
     let unreadable = |_| CliError {
         code: "read_failed",
         exit: 10,
