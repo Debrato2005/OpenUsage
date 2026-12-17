@@ -53,6 +53,23 @@ class BuildCcusagePinTests(unittest.TestCase):
             self.assertIn('--allow-unpinned', result.stderr)
             self.assertEqual(list(Path(directory).iterdir()), [])
 
+    def test_pinned_linux_build_uses_a_fixed_image(self):
+        # Host compilers and C startup files change the digest, so the pin names an image digest.
+        image = self.pin['images']['x86_64-unknown-linux-gnu']
+        self.assertRegex(image, r'^docker\.io/library/rust:' + re.escape(self.pin['toolchain'])
+                         + r'-[a-z]+@sha256:[0-9a-f]{64}$')
+
+    def test_host_build_of_an_image_target_is_only_a_measurement(self):
+        with tempfile.TemporaryDirectory(prefix='openusage-build-pin-') as directory:
+            result = subprocess.run([sys.executable, str(SCRIPT), '--target',
+                                     'x86_64-unknown-linux-gnu', '--native',
+                                     '--out', str(Path(directory) / 'ccusage')],
+                                    capture_output=True, text=True, timeout=30,
+                                    env={'PATH': '/usr/bin:/bin'})
+            self.assertEqual(result.returncode, 1)
+            self.assertIn('--allow-unpinned', result.stderr)
+            self.assertEqual(list(Path(directory).iterdir()), [])
+
     def test_existing_output_is_never_replaced(self):
         with tempfile.TemporaryDirectory(prefix='openusage-build-pin-') as directory:
             existing = Path(directory) / 'ccusage'
