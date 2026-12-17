@@ -16,7 +16,8 @@ for (const name of ['OPENUSAGE_NATIVE_BINARY', 'OPENUSAGE_NATIVE_EVIDENCE', 'OPE
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY), output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE), verifier = resolve(process.env.OPENUSAGE_LOGIN_VERIFIER);
 const ccusage = join(repository, 'desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu');
-const ccusageDigest = '55a3fd41b29727672bef1242311758d1605a07765781d7a80a41d1b485d29ed1';
+// OpenUsage's own scanner build (packaging/ccusage-build.json).
+const ccusageDigest = JSON.parse(await readFile(join(repository, 'packaging/ccusage-build.json'), 'utf8')).executables['x86_64-unknown-linux-gnu'].sha256;
 const verifierDigest = loginVerifierDigest();
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
 const evidence = {
