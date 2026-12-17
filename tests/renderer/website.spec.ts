@@ -5,9 +5,6 @@ import { navigate } from './navigation';
 const browser = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const base = { configured: true, authorizing: null, lastSyncAtMs: null, pending: false, retryAtMs: null, browsers: null, issue: null, lastRefresh: null, sharing: null };
 const account = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-const choices = (reviewed: boolean, hiddenAccounts: string[] = [], hiddenTools: string[] = []) => ({ reviewed,
-  accounts: [{ id: account, label: 'Work account', shared: !hiddenAccounts.includes(account) }],
-  tools: [{ id: 'codex', label: 'Codex', shared: !hiddenTools.includes('codex') }] });
 
 async function open(page: Page, configured = true) {
   await page.addInitScript(({ base, browser, configured, account }) => {
