@@ -8,6 +8,7 @@ fn main() {
             "begin_leaderboard",
             "cancel_leaderboard",
             "open_leaderboard_login_page",
+            "league_request",
             "list_subscriptions",
             "create_subscription",
             "update_subscription",
