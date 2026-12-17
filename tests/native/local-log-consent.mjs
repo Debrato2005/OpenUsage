@@ -265,5 +265,7 @@ finally {
     evidence.finishedAt = new Date().toISOString();
     await writeFile(join(output, 'result.json'), JSON.stringify(evidence, null, 2) + '\n', { mode: 0o600 });
     console.log(`${evidence.requirement}: ${evidence.result}. Evidence: ${output}`);
+    // The evidence folder stays on the runner, so the log must carry the reason.
+    if (evidence.error) console.error(evidence.error);
   }
 }
