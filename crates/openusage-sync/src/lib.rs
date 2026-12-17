@@ -6,7 +6,7 @@ mod wire;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use openusage_storage::private_sync::{DeviceSnapshotKey, SealedSnapshot};
 use reqwest::{Method, StatusCode, Url, blocking::Client};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{fmt, num::NonZeroU64};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -262,6 +262,38 @@ impl PrivateSyncClient {
             return Err(Error::UnexpectedResponse);
         }
         Ok(receipt)
+    }
+
+    /// Takes a pending website refresh request (OU-SYNC-017). A request is returned once.
+    pub fn take_refresh_request(&self, credential: &DesktopCredential) -> Result<bool, Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Reply {
+            requested: bool,
+        }
+        let reply: Reply = self.json(
+            Method::POST,
+            &format!("api/desktops/{}/refresh/claim", credential.device_id),
+            Some(credential),
+            None,
+            StatusCode::OK,
+        )?;
+        Ok(reply.requested)
+    }
+
+    /// Tells the website whether the claimed refresh ran or was deferred.
+    pub fn report_refresh(&self, credential: &DesktopCredential, ran: bool) -> Result<(), Error> {
+        #[derive(Serialize)]
+        struct Request {
+            ran: bool,
+        }
+        let body = secret_json(&Request { ran })?;
+        self.empty(
+            Method::POST,
+            &format!("api/desktops/{}/refresh/result", credential.device_id),
+            credential,
+            Some(Payload::Json(body)),
+        )
     }
 
     pub fn revoke_browser(&self, credential: &DesktopCredential, id: Uuid) -> Result<(), Error> {
