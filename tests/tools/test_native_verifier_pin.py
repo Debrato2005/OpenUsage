@@ -16,6 +16,7 @@ printf '{"verified":true}\\n'
 '''
 
 
+@unittest.skipUnless(os.name == 'posix', 'The verifier fixture is a shell script, and native journeys run on Linux')
 class NativeVerifierPinTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix='openusage-verifier-pin-')

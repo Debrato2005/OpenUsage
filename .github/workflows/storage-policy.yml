@@ -1,6 +1,9 @@
 name: Storage policy
 
 on:
+  # Also check main, so a break on macOS or Windows shows up there and not first on an unrelated PR.
+  push:
+    branches: [main]
   pull_request:
     paths:
       - 'scripts/**'

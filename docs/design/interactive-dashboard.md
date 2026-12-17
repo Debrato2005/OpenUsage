@@ -263,7 +263,7 @@ Use the same detail panel for observation times, evidence, exclusions and arithm
 
 ## Workbench design baseline
 
-Draft for [WB-20–29](../workbench-requirements.md#playful-workbench), December 12, 2026. Compare the running desktop renderer at `05a1140` and the latest accepted workbench. Use the stronger result for each task. The earlier standalone replay study is excluded from the baseline.
+Draft for [WB-20–29](../workbench-requirements.md#playful-workbench), December 12, 2026. Compare the running desktop renderer at `05a1140` and the latest accepted workbench. Use the stronger result for each task. The earlier standalone replay study is excluded from the baseline. The [December 13 benchmark](../reviews/2026-12-13-workbench-baseline.md) records the Tokenmaxxing comparison.
 
 Keep the matte ink and parchment themes, compact rail, moving square field, round session marks, ranked side lists, year strip, eight facts, Find and exact detail panels. Preserve the visual density that lets a person see the number, the comparison and the reason together. Improve hierarchy before adding controls.
 
