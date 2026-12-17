@@ -150,16 +150,25 @@ impl Storage {
             return Err(BuildError::Invalid);
         }
 
+        let granted: Vec<String> = self
+            .log_sources()
+            .map_err(|_| BuildError::ReadFailed)?
+            .into_iter()
+            .filter(|source| source.consent == LogConsent::Granted)
+            .map(|source| source.tool)
+            .collect();
         // Fewer days keep a long history within the packet limit.
         let mut last = BuildError::Invalid;
         for days in LOCAL_DAYS {
             let read = self
                 .local_usage_read(&days_before(today, days)?, today)
                 .map_err(|_| BuildError::ReadFailed)?;
+            // A tool that is now off keeps its saved rows locally but leaves the snapshot.
             let grouped: Vec<&str> = read
                 .grouped
                 .iter()
                 .map(|group| group.scope.tool.as_str())
+                .filter(|tool| granted.iter().any(|source| source == tool))
                 .collect();
             let legacy_ids: Vec<(Uuid, String)> = read
                 .legacy
@@ -266,6 +275,74 @@ mod tests {
             storage.queue_private_sync_snapshot("2026-12-17T12:02:00.000Z", "UTC", "2026-12-17"),
             Err(BuildError::Inactive)
         );
+    }
+
+    #[test]
+    fn granted_local_logs_enter_the_snapshot_under_a_keyed_id_and_leave_when_disabled() {
+        let directory = crate::tests::private_directory();
+        let mut storage = Storage::create(&directory.path().join("w.db"), &KEY).unwrap();
+        storage.enroll_private_sync(ORIGIN, id(), TOKEN, 1).unwrap();
+        let folder = directory.path().join("private-log-folder");
+        let folder = folder.to_str().unwrap();
+        let now = "2026-12-17T12:00:00.000Z";
+        let source = storage
+            .set_log_source("codex", folder, LogConsent::Granted, now)
+            .unwrap();
+        let row = crate::LocalUsageRow {
+            local_date: "2026-12-16".into(),
+            tool: "codex".into(),
+            model: "gpt-5".into(),
+            input_tokens: 8,
+            output_tokens: 4,
+            cache_write_tokens: 0,
+            cache_read_tokens: 0,
+            total_tokens: 12,
+            estimated_value_usd_micros: None,
+        };
+        storage
+            .save_local_usage_scan(&crate::LocalUsageScan {
+                log_source_ids: std::slice::from_ref(&source.id),
+                scanner_version: "20.0.48",
+                time_zone: "UTC",
+                since: None,
+                scanned_at_utc: now,
+                rows: std::slice::from_ref(&row),
+            })
+            .unwrap();
+        let snapshot = |storage: &mut Storage, revision: u64| {
+            storage
+                .queue_private_sync_snapshot(now, "UTC", "2026-12-17")
+                .unwrap();
+            let state = storage.private_sync_enrollment().unwrap().unwrap();
+            let pending = storage.pending_private_sync().unwrap().unwrap();
+            let json: Value = serde_json::from_slice(
+                &state
+                    .key()
+                    .open_test_packet(pending.packet.as_bytes())
+                    .unwrap(),
+            )
+            .unwrap();
+            storage
+                .accept_private_sync(id(), revision, 1_000 * revision)
+                .unwrap();
+            (json, state)
+        };
+        let (json, state) = snapshot(&mut storage, 1);
+        let legacy = &json["localUsage"]["legacy"][0];
+        let expected = derived_id(state.key().browser_link_key().1, b"legacy", &source.id);
+        assert_eq!(legacy["sourceId"], expected.to_string());
+        assert_eq!(legacy["days"][0]["totalTokens"], "12");
+        assert!(
+            !serde_json::to_string(&json)
+                .unwrap()
+                .contains("private-log-folder")
+        );
+
+        storage
+            .set_log_source("codex", folder, LogConsent::Withdrawn, now)
+            .unwrap();
+        let (json, _) = snapshot(&mut storage, 2);
+        assert_eq!(json["localUsage"]["legacy"], serde_json::json!([]));
     }
 
     #[test]

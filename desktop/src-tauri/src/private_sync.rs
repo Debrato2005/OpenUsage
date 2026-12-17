@@ -985,6 +985,22 @@ mod tests {
     }
 
     #[test]
+    fn a_full_length_link_fits_a_scannable_svg_qr_code() {
+        let url = format!(
+            "https://openusage.example/link#ou1.{}.18446744073709551615.{}.ou1.9007199254740991.{}",
+            Uuid::nil(),
+            "A".repeat(43),
+            "B".repeat(43)
+        );
+        let svg = qrcode::QrCode::with_error_correction_level(url.as_bytes(), qrcode::EcLevel::M)
+            .unwrap()
+            .render::<qrcode::render::svg::Color<'_>>()
+            .min_dimensions(240, 240)
+            .build();
+        assert!(svg.contains("<svg") && svg.len() < 400_000);
+    }
+
+    #[test]
     fn service_errors_map_to_plain_issues_without_detail() {
         assert_eq!(remote_issue(SyncError::NotAuthorized), Issue::NotAuthorized);
         assert_eq!(remote_issue(SyncError::Timeout), Issue::RemoteUnavailable);
