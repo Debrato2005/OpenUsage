@@ -167,6 +167,45 @@ fn credits(value: &Field<f64>) -> Result<(), ReportError> {
     }
     Ok(())
 }
+/// Details for a scope whose buckets the scanner measured (SC-022 qualification).
+/// Thinking is the gap to the total. A model has no thinking count of its own.
+pub(crate) fn measured(sum: Sum, total: Option<u64>) -> Result<TokenDetails, ReportError> {
+    Ok(TokenDetails {
+        input_tokens: Some(sum.input),
+        output_tokens: Some(sum.output),
+        cache_write_tokens: Some(sum.write),
+        cache_read_tokens: Some(sum.read),
+        reasoning_tokens: match total {
+            Some(total) => Some(
+                total
+                    .checked_sub(sum.total()?)
+                    .ok_or_else(|| inconsistent("total below its details"))?,
+            ),
+            None => None,
+        },
+    })
+}
+
+/// Adds the details and estimates of one model row to the saved row of the same model.
+pub(crate) fn merge_measured(
+    saved: &mut ModelDetail,
+    model: &ModelDetail,
+) -> Result<(), ReportError> {
+    let both = |a: Option<u64>, b: Option<u64>| match (a, b) {
+        (Some(a), Some(b)) => add(a, b).map(Some),
+        _ => Ok(None),
+    };
+    let (a, b) = (&mut saved.details, &model.details);
+    a.input_tokens = both(a.input_tokens, b.input_tokens)?;
+    a.output_tokens = both(a.output_tokens, b.output_tokens)?;
+    a.cache_write_tokens = both(a.cache_write_tokens, b.cache_write_tokens)?;
+    a.cache_read_tokens = both(a.cache_read_tokens, b.cache_read_tokens)?;
+    a.reasoning_tokens = both(a.reasoning_tokens, b.reasoning_tokens)?;
+    saved.estimated_value_micros =
+        both(saved.estimated_value_micros, model.estimated_value_micros)?;
+    Ok(())
+}
+
 pub(crate) fn model_name(value: &str, policy: &AgentReportPolicy) -> Result<String, ReportError> {
     let name = match policy.model_prefix.as_deref() {
         Some(prefix) => value
@@ -279,6 +318,7 @@ pub fn parse_agent_sessions(
         let mut seen = BTreeSet::new();
         let mut subtotal = Sum::default();
         let mut detail = Vec::new();
+        let mut session_unpriced = false;
         for model in &session.model_breakdowns {
             model_count += 1;
             if model_count > MAX_ROWS {
@@ -295,18 +335,24 @@ pub fn parse_agent_sessions(
                 model.cache_read_tokens,
             )?;
             subtotal.add(sum)?;
-            micros(model.cost)?;
+            let cost = micros(model.cost)?;
             if let Some(value) = model.stored_cost.value() {
                 micros(*value)?;
             }
             if model.missing_pricing {
                 unpriced.insert(name.clone());
+                session_unpriced = true;
             }
             detail.push(ModelDetail {
                 model: name,
                 total_tokens: Some(sum.total()?),
-                details: TokenDetails::default(),
-                estimated_value_micros: None,
+                details: if policy.measured_details {
+                    measured(sum, None)?
+                } else {
+                    TokenDetails::default()
+                },
+                estimated_value_micros: (policy.measured_details && !model.missing_pricing)
+                    .then_some(cost),
             });
         }
         if seen != used
@@ -330,6 +376,7 @@ pub fn parse_agent_sessions(
                     Some((a, b)) => Some(add(a, b)?),
                     None => None,
                 };
+                merge_measured(saved, model)?;
             } else {
                 models.insert(model.model.clone(), model.clone());
             }
@@ -361,8 +408,14 @@ pub fn parse_agent_sessions(
                 .filter(|_| policy.activity_times)
                 .map(str::to_owned),
             total_tokens: session.total_tokens,
-            details: TokenDetails::default(),
-            estimated_value_micros: None,
+            details: if policy.measured_details {
+                measured(stated, Some(session.total_tokens))?
+            } else {
+                TokenDetails::default()
+            },
+            estimated_value_micros: (policy.measured_details && !session_unpriced)
+                .then(|| micros(session.total_cost))
+                .transpose()?,
             models: detail,
         });
     }
@@ -395,8 +448,14 @@ pub fn parse_agent_sessions(
     Ok(Some(AgentSessionReport {
         tool: tool.id.as_str(),
         total_tokens: grand_total,
-        details: TokenDetails::default(),
-        estimated_value_micros: None,
+        details: if policy.measured_details {
+            measured(grand, Some(grand_total))?
+        } else {
+            TokenDetails::default()
+        },
+        estimated_value_micros: (policy.measured_details && unpriced.is_empty())
+            .then(|| micros(totals.total_cost))
+            .transpose()?,
         models: models.into_values().collect(),
         sessions,
     }))
@@ -445,8 +504,11 @@ mod tests {
         for (id, total, model_totals_available) in cases {
             let parsed = parse(id, &fixture(id)).unwrap().unwrap();
             assert_eq!((parsed.tool, parsed.total_tokens), (id, total));
-            assert_eq!(parsed.details, TokenDetails::default());
-            assert_eq!(parsed.estimated_value_micros, None);
+            // Gemini CLI and Antigravity are qualified for measured details. A test in
+            // tests/agent_periods.rs owns their details and estimates.
+            let measured = matches!(id, "gemini" | "antigravity");
+            assert_eq!(parsed.details == TokenDetails::default(), !measured);
+            assert_eq!(parsed.estimated_value_micros.is_none(), !measured);
             assert!(!parsed.models.is_empty());
             assert!(
                 parsed
@@ -465,8 +527,8 @@ mod tests {
                 );
             }
             for session in &parsed.sessions {
-                assert_eq!(session.details, TokenDetails::default());
-                assert_eq!(session.estimated_value_micros, None);
+                assert_eq!(session.details == TokenDetails::default(), !measured);
+                assert_eq!(session.estimated_value_micros.is_none(), !measured);
                 assert_eq!(
                     session.first_activity_utc.is_some(),
                     matches!(id, "pi" | "zcode")
@@ -481,8 +543,9 @@ mod tests {
                 );
                 for model in &session.models {
                     assert!(valid_model(&model.model));
-                    assert_eq!(model.details, TokenDetails::default());
-                    assert_eq!(model.estimated_value_micros, None);
+                    assert_eq!(model.details == TokenDetails::default(), !measured);
+                    assert_eq!(model.details.reasoning_tokens, None);
+                    assert_eq!(model.estimated_value_micros.is_none(), !measured);
                 }
             }
         }

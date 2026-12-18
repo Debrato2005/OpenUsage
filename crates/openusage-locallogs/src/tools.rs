@@ -59,6 +59,10 @@ pub struct AgentReportPolicy {
     pub model_prefix: Option<String>,
     pub null_empty_totals: bool,
     pub period: PeriodPolicy,
+    /// The scanner's token buckets come from logged fields, and the gap to the total is
+    /// logged thinking that its cost already prices. Then details and estimates are kept.
+    #[serde(default)]
+    pub measured_details: bool,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]

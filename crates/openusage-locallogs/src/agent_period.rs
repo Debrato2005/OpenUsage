@@ -1,7 +1,8 @@
 //! Independent period totals for the additional tools under SC-022.
 
 use crate::agent_report::{
-    ModelDetail, TokenDetails, add, bounded, inconsistent, model_name, model_names, shape,
+    ModelDetail, TokenDetails, add, bounded, inconsistent, measured, merge_measured, model_name,
+    model_names, shape,
 };
 use crate::report::{MAX_ROWS, Report, ReportError, Sum, counts, micros, valid_date};
 use crate::tools::{SessionShape, tool};
@@ -102,6 +103,7 @@ pub fn parse_agent_periods(
         let mut seen = BTreeSet::new();
         let mut subtotal = Sum::default();
         let mut details = Vec::new();
+        let mut day_unpriced = false;
         for model in &agent.model_breakdowns {
             model_count += 1;
             if model_count > MAX_ROWS {
@@ -118,15 +120,21 @@ pub fn parse_agent_periods(
                 model.cache_read_tokens,
             )?;
             subtotal.add(sum)?;
-            micros(model.cost)?;
+            let cost = micros(model.cost)?;
             if model.missing_pricing {
                 unpriced.insert(name.clone());
+                day_unpriced = true;
             }
             details.push(ModelDetail {
                 model: name,
                 total_tokens: Some(sum.total()?),
-                details: TokenDetails::default(),
-                estimated_value_micros: None,
+                details: if policy.measured_details {
+                    measured(sum, None)?
+                } else {
+                    TokenDetails::default()
+                },
+                estimated_value_micros: (policy.measured_details && !model.missing_pricing)
+                    .then_some(cost),
             });
         }
         if seen != used
@@ -160,8 +168,14 @@ pub fn parse_agent_periods(
         periods.push(AgentPeriod {
             period: UsagePeriod::Day(day.period.clone()),
             total_tokens: agent.total_tokens,
-            details: TokenDetails::default(),
-            estimated_value_micros: None,
+            details: if policy.measured_details {
+                measured(stated, Some(agent.total_tokens))?
+            } else {
+                TokenDetails::default()
+            },
+            estimated_value_micros: (policy.measured_details && !day_unpriced)
+                .then(|| micros(agent.total_cost))
+                .transpose()?,
             models: details,
         });
     }
@@ -210,8 +224,14 @@ pub fn parse_agent_periods(
     Ok(Some(AgentPeriodReport {
         tool: tool.id.as_str(),
         total_tokens: total,
-        details: TokenDetails::default(),
-        estimated_value_micros: None,
+        details: if policy.measured_details {
+            measured(grand, Some(total))?
+        } else {
+            TokenDetails::default()
+        },
+        estimated_value_micros: (policy.measured_details && unpriced.is_empty())
+            .then(|| micros(report.totals.total_cost))
+            .transpose()?,
         models: models.into_values().collect(),
         periods,
     }))
@@ -226,6 +246,7 @@ fn merge_model(
             Some((a, b)) => Some(add(a, b)?),
             None => None,
         };
+        merge_measured(saved, model)?;
     } else {
         models.insert(model.model.clone(), model.clone());
     }

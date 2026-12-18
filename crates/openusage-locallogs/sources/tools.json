@@ -248,7 +248,8 @@
       "project": "unavailable",
       "modelPrefix": null,
       "nullEmptyTotals": false,
-      "period": "day"
+      "period": "day",
+      "measuredDetails": true
     },
     "rootMode": "comma_list"
   },
@@ -274,7 +275,8 @@
       "project": "unavailable",
       "modelPrefix": null,
       "nullEmptyTotals": false,
-      "period": "day"
+      "period": "day",
+      "measuredDetails": true
     },
     "rootMode": "comma_list"
   },

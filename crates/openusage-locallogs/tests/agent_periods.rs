@@ -395,8 +395,10 @@ fn the_other_twelve_tools_use_strict_daily_reports() {
         .unwrap()
         .unwrap();
         assert_eq!(report.total_tokens, sessions.total_tokens);
-        assert_eq!(report.details, TokenDetails::default());
-        assert_eq!(report.estimated_value_micros, None);
+        // gemini_and_antigravity_keep_measured_details_thinking_and_value owns these two.
+        let measured = matches!(tool.id.as_str(), "gemini" | "antigravity");
+        assert_eq!(report.details == TokenDetails::default(), !measured);
+        assert_eq!(report.estimated_value_micros.is_none(), !measured);
         assert!(parse(&tool.id, &fixture(&tool.id, "session")).is_err());
     }
     assert_eq!(dated.len(), 12);
@@ -675,5 +677,72 @@ fn malformed_reports_reject_the_whole_result() {
         let mut raw = fixture("pi", "daily");
         change(&mut raw);
         assert!(parse("pi", &raw).is_err(), "case {i}");
+    }
+}
+
+// Gemini CLI and Antigravity log input, output, cache and thinking for each request.
+// The scanner keeps thinking out of output but in the total, so the gap is the logged
+// thinking count, and its cost already prices thinking as output.
+#[test]
+fn gemini_and_antigravity_keep_measured_details_thinking_and_value() {
+    let measured = |input, output, write, read, reasoning| TokenDetails {
+        input_tokens: Some(input),
+        output_tokens: Some(output),
+        cache_write_tokens: Some(write),
+        cache_read_tokens: Some(read),
+        reasoning_tokens: reasoning,
+    };
+    for (id, total, details, value) in [
+        ("gemini", 125, (90, 20, 0, 10, 5), 364),
+        ("antigravity", 140, (100, 20, 5, 10, 5), 384),
+    ] {
+        let (input, output, write, read, reasoning) = details;
+        let report = parse(id, &fixture(id, "daily")).unwrap().unwrap();
+        let sessions =
+            parse_agent_sessions(id, &serde_json::to_vec(&fixture(id, "session")).unwrap())
+                .unwrap()
+                .unwrap();
+        let whole = measured(input, output, write, read, Some(reasoning));
+        let model = measured(input, output, write, read, None);
+        assert_eq!(report.total_tokens, total, "{id}");
+        assert_eq!(report.details, whole, "{id}");
+        assert_eq!(report.estimated_value_micros, Some(value), "{id}");
+        assert_eq!(report.periods[0].details, whole, "{id}");
+        assert_eq!(
+            report.periods[0].estimated_value_micros,
+            Some(value),
+            "{id}"
+        );
+        assert_eq!(sessions.details, whole, "{id}");
+        assert_eq!(sessions.estimated_value_micros, Some(value), "{id}");
+        assert_eq!(sessions.sessions[0].details, whole, "{id}");
+        assert_eq!(
+            sessions.sessions[0].estimated_value_micros,
+            Some(value),
+            "{id}"
+        );
+        for detail in report
+            .models
+            .iter()
+            .chain(&report.periods[0].models)
+            .chain(&sessions.models)
+            .chain(&sessions.sessions[0].models)
+        {
+            // Thinking has no per-model count, so the model total stays unknown.
+            assert_eq!(detail.total_tokens, None, "{id}");
+            assert_eq!(detail.details, model, "{id}");
+            assert_eq!(detail.estimated_value_micros, Some(value), "{id}");
+        }
+
+        // An unpriced model keeps its tokens but gives no estimate at any level.
+        let mut raw = fixture(id, "daily");
+        raw["daily"][0]["agents"][0]["modelBreakdowns"][0]["missingPricing"] = true.into();
+        sync_day(&mut raw);
+        raw["totals"]["unpricedModels"] = json!(["gemini-2.5-pro"]);
+        let unpriced = parse(id, &raw).unwrap().unwrap();
+        assert_eq!(unpriced.details, whole, "{id}");
+        assert_eq!(unpriced.estimated_value_micros, None, "{id}");
+        assert_eq!(unpriced.periods[0].estimated_value_micros, None, "{id}");
+        assert_eq!(unpriced.models[0].estimated_value_micros, None, "{id}");
     }
 }
