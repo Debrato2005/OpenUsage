@@ -45,6 +45,8 @@ One fact has one home. Change it there, and link to it from anywhere else.
 | What is in a release, and what was it tested on? | [Release notes](release-notes/0.1.0.md) |
 | How do I report a vulnerability? | [Security](../SECURITY.md) |
 | What are the rules for agents? | [AGENTS.md](../AGENTS.md) |
+| How does the owner want work done? | [Engineering practices](engineering-practices.md) |
+| What is next, and what waits on the owner? | [Task queue](task-queue.md) |
 
 ## Reading order
 

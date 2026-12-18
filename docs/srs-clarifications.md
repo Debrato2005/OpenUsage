@@ -47,6 +47,32 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-039 | Playful workbench and community scope | One release requested. Local implementation started. Baseline amendments pending |
 | SC-040 | Predicted usage, prints and a simpler Overview | Predicted usage resolved by SC-041. Prints and Overview open |
 | SC-041 | Launch scope and limit insights | Owner decisions. SRS amendment pending |
+| SC-042 | Several accounts per tool and how tools sign in | Owner decision. Slices queued. SRS amendment pending |
+| SC-043 | Handoff-complete documentation | Owner decision. In force |
+
+## SC-042: several accounts per tool and how tools sign in
+
+December 18, 2026. The owner asked for sign-in that works like t3code: add several accounts for one tool, each with its own subscription, and track each account's limits.
+
+**Requirement.** A person can add more than one account for Codex (including browser sign-in), Claude Code, Gemini and Antigravity. Each account shows its own limits and resets. Usage read from local logs is matched to the right account wherever the log files carry enough to do so. Where they do not, the usage stays on the tool and is never guessed onto an account.
+
+**Reading.** The 2026-12-18 design keeps credentials with the tools:
+
+- Codex: the existing app-server device sign-in in a new empty `CODEX_HOME`. Browser sign-in needs a fixed callback port (SC-005), so it waits for the OU-ACCT-005 waiver.
+- Claude Code: one profile is one Claude config folder. A consented `statusLine` hook (`openusage capture claude`) chains the old command, keeps only `rate_limits` and sends them to the app over a local socket. Identity stays unverified. OpenUsage never holds Claude.ai tokens, because Anthropic's terms forbid it.
+- Antigravity: `agy usage --json` (agy 1.5.22 or later), one ambient account at launch.
+- Gemini CLI: no documented quota interface, so it stays local-log only.
+- Sign-in has its own process slot, apart from the two collection slots (OU-PROC-002).
+
+Storage must allow any provider (provisional identity, a source method that is not Codex-only, no `provider='openai'` assumption). The web snapshot parser must accept more than Codex before Claude or Antigravity data reaches the website. Build order: storage, login slot, Add account with OU-ACCT-021 suggestions, Claude adapter, records. Tests come first and stay frozen ([engineering practices](engineering-practices.md)).
+
+**Open.** OU-ACCT-005 needs the owner's waiver to defer Codex browser sign-in. SRS OU-SRC-007 still bans other tools' saved credentials, which is why the tools sign in themselves.
+
+## SC-043: handoff-complete documentation
+
+December 18, 2026. The owner asked that every requirement and working rule live in the repository, so a move to Codex or another agent needs no re-explaining of requirements, verification criteria or acceptance criteria.
+
+**Requirement.** Product facts go to the SRS (owner edits) or [srs-clarifications.md](srs-clarifications.md). Working rules go to [engineering-practices.md](engineering-practices.md). The ordered work list and open owner decisions go to [task-queue.md](task-queue.md). An agent that learns a new owner rule records it in one of these files in the same change. Chat history and private agent memory are not a source of record.
 
 ## SC-041: launch scope and limit insights
 

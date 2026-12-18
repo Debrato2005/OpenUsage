@@ -34,6 +34,13 @@ Review staged paths, preserve secret checks and make an ordinary local commit. R
 
 GitHub writes, PRs and releases require explicit owner approval. Push only a requested branch after `gh api user --jq .login` confirms `Debrato2005`. Never publish all refs or create publication mirrors.
 
+## Owner rules and queue
+
+- Working rules, tests-first practice and model routing: [docs/engineering-practices.md](docs/engineering-practices.md).
+- Ordered work list and open owner decisions: [docs/task-queue.md](docs/task-queue.md).
+- Requirement readings and owner decisions: [docs/srs-clarifications.md](docs/srs-clarifications.md) (newest entries first).
+- Record any new owner rule in one of these files in the same change.
+
 ## Graphify
 
 For `/graphify`, use the installed skill first. With `graphify-out/graph.json`, start codebase questions with `graphify query "<question>"` even when dirty. Skip only for graph defects or explicit opt-out. Use `graphify path` for relationships, `graphify explain` for concepts and `graphify-out/wiki/index.md` when available for navigation. Reserve `GRAPH_REPORT.md` for architecture reviews or insufficient results. After code changes run `graphify update .`.

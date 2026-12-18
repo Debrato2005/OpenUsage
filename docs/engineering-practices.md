@@ -1,0 +1,52 @@
+# Engineering practices
+
+The owner's working rules, kept here so any agent can follow them without being told again. Product facts live in the [SRS](SRS.md) and [clarifications](srs-clarifications.md). Commands live in the [engineering workflow](engineering-workflow.md).
+
+## Tests and proof
+
+1. **Tests first, then frozen.** Write the deterministic acceptance tests before the change. Commit them. Never edit them afterwards. Report done only when they pass, with the command output or a screenshot.
+2. **A test is the spec.** Fix the product code, never the test. Waits, retries, longer timeouts, keyboard-instead-of-click and looser assertions are not fixes. Change a test only when it is proven wrong against the SRS or an owner decision, and cite the proof.
+3. **Deterministic.** Fixed clocks, no network, no sleeps, no real accounts, no model calls. Derive version numbers and digests from one source in code.
+4. **Journeys on the real app.** Drive the real built app end to end. Check what a person sees and does. Add unit tests only for exact arithmetic and parsers (SC-041).
+5. **Evidence-based done.** A claim of done names the check that ran, the platform and whether the data was real or synthetic. Say what was not verified.
+6. **Test with synthetic data** in private temporary homes. Never read credential homes, browser cookies or other tools' logs without the owner's approval. The owner may approve a real-log check for a prototype (token counts and limits only, never message text).
+
+## Fixing
+
+7. **Root cause.** Reproduce first. Look for a product race or layout shift before blaming the test.
+8. **Three tries.** After three failed attempts at one fix, stop and report. Do not loop.
+9. **Infer the implicit requirement.** If a request leaves a gap the owner would plainly want filled, fill it and say so. Ask only about product or visual choices, never plumbing.
+10. **Simple path, fewer user steps.** No over-engineering. Ask whether `ccusage` would need a prompt before adding one to first launch (SC-032).
+
+## Cost and size
+
+11. **Lightweight.** OpenUsage must not slow the computer. Respect the memory and CPU budget in SC-041.
+12. **Token efficiency.** Short replies. Read narrowly with `graphify query` or `rg`, then line ranges. Do not re-read files you just edited. Re-run only the failing test, quietly. Run the full suite once before a milestone push.
+13. **One task per fresh thread.** Start from a brief: goal, acceptance tests, files, approaches ruled out. Do not resume idle threads, because the prompt cache expires after about an hour. Near the end, write a handoff brief and stop.
+14. **Model and effort.** Choose once and keep. Design, hard problems and orchestration use Opus 5.5 high. Routine work uses Sonnet 5.5 or Opus 5.5 medium. Workers on the owner's PC: Codex Astra 6.3 medium for implementation, AGY Helium extra high for design doubts. Ask them instead of asking the owner. No subagents or parallel builds unless the owner asks.
+
+## Delivery
+
+15. **Local first.** Commit on local `main` in the owner's checkout. Push at milestones only (a working product or something important). Fix red CI without asking. Never discard the owner's local changes. Stage exact paths, because other agents may edit the same tree.
+16. **GitHub writes** (pushes, PRs, releases) follow [AGENTS.md](../AGENTS.md): confirm the account is `Debrato2005`, push only the requested branch.
+17. **Documents.** Update the owning doc in the same change. When an owner rule is new, add it here or to an SC entry.
+
+## Explaining
+
+18. **For beginners.** Explain a diagnosis and why the fix works in plain words. Use a Mermaid diagram when a flow or architecture is easier to see than to read.
+19. **Prototype with the owner's real numbers**, labelled "Example" where data is stand-in. Show screenshots, not artifact links. Artifacts are public by the owner's wish, but the tool cannot set sharing, so point to the Share menu.
+
+## Design bar
+
+20. Matte noir. No gloss, glass, glow, gradients or green accent. Extend the 2026-11-29 baseline in place instead of redesigning. Motion must carry meaning. No taglines or helper text; one short context line per number (OU-DES-003, OU-DES-005).
+
+```mermaid
+flowchart LR
+  A[Brief] --> B[Frozen tests]
+  B --> C[Fix code]
+  C --> D{Tests pass?}
+  D -- no, under 3 tries --> C
+  D -- yes --> E[Evidence + docs]
+  E --> F[Local commit]
+  F --> G[Milestone push]
+```
