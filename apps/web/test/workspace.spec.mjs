@@ -257,6 +257,33 @@ test('links, opens encrypted revisions, preserves exact counts and forgets the b
   await expect(page.getByRole('heading', { name: 'Link website' })).toBeVisible();
 });
 
+test('Overview adds every tool together by default and keeps each tool as a filter', async ({ page }) => {
+  const { web, enroll } = await fixture(page);
+  const desktop = await enroll();
+  await page.goto(desktop.url);
+  await expect(page).toHaveURL(web + '/');
+  await desktop.upload(1, '1000', false, content => {
+    const [codex] = content.localUsage.grouped;
+    const tool = (name, tokens) => ({ ...codex, tool: name,
+      dated: [{ ...codex.dated[0], totalTokens: tokens }], datedTotal: { ...codex.datedTotal, totalTokens: tokens } });
+    content.localUsage.grouped = [codex, tool('claude', '2000'), tool('gemini', '300')];
+  });
+  const tools = page.getByRole('group', { name: 'Tools' });
+  await expect(page.getByRole('heading', { name: 'All tools' })).toBeVisible();
+  await expect(page.getByLabel('Token total').getByText('3,300')).toBeVisible();
+  await expect(page.getByText('3 sources combined')).toBeVisible();
+  // Leave Gemini out: Codex and Claude Code stay combined.
+  await tools.getByRole('button', { name: 'Gemini' }).click();
+  await expect(tools.getByRole('button', { name: 'Gemini' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByLabel('Token total').getByText('3,000')).toBeVisible();
+  // Leave Codex out too: Claude Code alone. The last tool cannot be removed.
+  await tools.getByRole('button', { name: 'Codex' }).click();
+  await expect(page.getByLabel('Token total').getByText('2,000')).toBeVisible();
+  await tools.getByRole('button', { name: 'Claude Code' }).click();
+  await expect(tools.getByRole('button', { name: 'Claude Code' })).toHaveAttribute('aria-pressed', 'true');
+  await fits(page);
+});
+
 test('removes displayed readings when the desktop revokes this browser', async ({ page }) => {
   const { enroll } = await fixture(page);
   const desktop = await enroll();

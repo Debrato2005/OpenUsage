@@ -35,16 +35,49 @@ function DayChart({ rows }: { rows: Group['dated'] }) {
   </svg>;
 }
 
+type Usage = NonNullable<Snapshot['usage']>;
+const sum = (values: (string | null)[]) => values.some(value => value === null) ? null
+  : values.reduce((total, value) => total + BigInt(value!), 0n).toString();
+
+/** Every tool and source added together by day. Undated totals and values stay unknown when any part is unknown. */
+export function combined(usage: Usage, zone: string): Group {
+  const days = new Map<string, { tokens: bigint; micros: bigint | null; retained: boolean; observed: string }>();
+  const add = (date: string, tokens: string, micros: string | null, retained: boolean, observed: string) => {
+    const day = days.get(date) ?? { tokens: 0n, micros: 0n, retained: false, observed };
+    day.tokens += BigInt(tokens);
+    day.micros = day.micros === null || micros === null ? null : day.micros + BigInt(micros);
+    day.retained ||= retained;
+    if (observed > day.observed) day.observed = observed;
+    days.set(date, day);
+  };
+  for (const group of usage.grouped) for (const row of group.dated) add(row.date, row.tokens, row.micros, row.retained, row.observed);
+  for (const source of usage.legacy) for (const row of source.days) add(row.date, row.tokens, row.micros, row.retained, source.observed ?? '');
+  const dated = [...days.entries()].sort(([a], [b]) => a < b ? -1 : 1)
+    .map(([date, day]) => ({ date, retained: day.retained, observed: day.observed, tokens: day.tokens.toString(), micros: day.micros?.toString() ?? null }));
+  const observed = [...usage.grouped, ...usage.legacy].map(row => row.observed).filter((v): v is string => v !== null).sort().at(-1) ?? null;
+  const unplaced = usage.grouped.filter(group => group.unplaced);
+  return {
+    tool: usage.grouped[0]?.tool ?? usage.legacy[0]!.tool, zone, observed, dated,
+    total: { tokens: sum(dated.map(day => day.tokens))!, micros: sum(dated.map(day => day.micros)) },
+    unplaced: unplaced.length ? { tokens: sum(unplaced.map(g => g.unplaced!.tokens))!, micros: sum(unplaced.map(g => g.unplaced!.micros)) } : null,
+  };
+}
+
 export function Overview({ snapshot }: { snapshot: Snapshot }) {
-  const [source, choose] = useState('');
+  const [hidden, setHidden] = useState<string[]>([]);
   const [view, setView] = useState<'total' | 'days' | 'Compare' | 'Records' | 'Fingerprint'>('total');
   const [cut, select] = useState<{ from: string; to: string } | null>(null);
   const usage = snapshot.usage;
-  const choices = usage ? [
+  const tools = usage ? [
     ...usage.grouped.map(row => ({ key: row.tool, name: localLogToolNames[row.tool], grouped: row, legacy: null })),
     ...usage.legacy.map((row, index) => ({ key: row.id, name: `${localLogToolNames[row.tool]} · Source ${index + 1}`, grouped: null, legacy: row })),
   ] : [];
-  const selected = choices.find(row => row.key === source) ?? choices[0];
+  // Every tool counts by default. A person can leave tools out; one left in shows that tool alone.
+  const picked = tools.filter(tool => !hidden.includes(tool.key));
+  const toggle = (key: string) => { select(null); setHidden(hidden.includes(key) ? hidden.filter(k => k !== key) : picked.length > 1 ? [...hidden, key] : hidden); };
+  const selected = !usage || !picked.length ? undefined : picked.length === 1 ? picked[0]
+    : { key: 'all', name: picked.length === tools.length ? 'All tools' : picked.map(tool => tool.name).join(' + '),
+      grouped: combined({ ...usage, grouped: picked.flatMap(t => t.grouped ? [t.grouped] : []), legacy: picked.flatMap(t => t.legacy ? [t.legacy] : []) }, snapshot.zone), legacy: null };
   const group = selected?.grouped;
   const saved = group ?? selected?.legacy;
   const history = group?.dated ?? selected?.legacy?.days ?? [];
@@ -58,16 +91,16 @@ export function Overview({ snapshot }: { snapshot: Snapshot }) {
         <button type="button" aria-pressed={view === 'days'} onClick={() => setView('days')}>Days</button>
         {(['Fingerprint', 'Records', 'Compare'] as const).map(id => <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}>{id}</button>)}
       </div>
-      {selected && <label className="select-label">Source <select value={selected.key} onChange={event => { choose(event.target.value); select(null); }}>
-        {choices.map(choice => <option key={choice.key} value={choice.key}>{choice.name}</option>)}
-      </select></label>}
+      {tools.length > 1 && <div className="tab-group tool-picker" role="group" aria-label="Tools">
+        {tools.map(tool => <button key={tool.key} type="button" aria-pressed={!hidden.includes(tool.key)} onClick={() => toggle(tool.key)}>{tool.name}</button>)}
+      </div>}
     </header>
     {!selected || !saved || !usage ? <p className="panel-state">No synced usage sources</p> : <>
       <div className="overview-layout">
         <section className="usage-stage" aria-label={view === 'total' ? 'Token total' : 'Token history'}>
           <div className="stage-heading"><h2>{selected.name}</h2><span>{usage.from} – {usage.to}</span></div>
-          {view === 'Compare' ? <Periods key={selected.key + usage.to} rows={history} from={usage.from} to={usage.to} zone={saved.zone} />
-            : !cut && (view === 'Fingerprint' || view === 'Records') ? <Art key={selected.key + usage.from + view} mode={view} from={usage.from} to={usage.to} rows={buckets} open={(from, to) => select({ from, to })} />
+          {view === 'Compare' ? <Periods key={selected.key + hidden.join() + usage.to} rows={history} from={usage.from} to={usage.to} zone={saved.zone} />
+            : !cut && (view === 'Fingerprint' || view === 'Records') ? <Art key={selected.key + hidden.join() + usage.from + view} mode={view} from={usage.from} to={usage.to} rows={buckets} open={(from, to) => select({ from, to })} />
             : view === 'total' && group ? <div className="metric-hero">
             {group.total && <PixelNumber value={compactCount(BigInt(group.total.tokens))} />}
             <div><strong>{group.total ? whole(group.total.tokens) : 'Unavailable'}</strong> <span>tokens</span></div>
@@ -85,7 +118,7 @@ export function Overview({ snapshot }: { snapshot: Snapshot }) {
         <aside className="facts-side">
           <h2>Source details</h2>
           <dl className="details-list">
-            <div><dt>Scope</dt><dd>{group ? 'Grouped local logs' : 'Legacy local logs'}</dd></div>
+            <div><dt>Scope</dt><dd>{selected.key === 'all' ? `${picked.length} sources combined` : group ? 'Grouped local logs' : 'Legacy local logs'}</dd></div>
             <div><dt>Time zone</dt><dd>{saved.zone}</dd></div>
             <div><dt>Observed</dt><dd>{dateTime(saved.observed, saved.zone)}</dd></div>
             <div><dt>Period end</dt><dd>{usage.to}</dd></div>

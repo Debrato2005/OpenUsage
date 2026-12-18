@@ -59,7 +59,10 @@ test('Website links through GitHub, shows a QR code and controls linked browsers
   await pane.getByRole('button', { name: 'Open GitHub', exact: true }).click();
   // Nothing uploads until the user reviews what the website gets.
   await expect(pane).toContainText('Waiting for your choice');
-  await expect(pane).toContainText('Choose what the website gets');
+  await expect(pane).toContainText('Share with the website');
+  await expect(pane).toContainText('Combined usage of all 1 tools and 1 accounts');
+  await expect(pane.getByRole('checkbox', { name: 'Codex' })).toBeHidden();
+  await pane.getByText('Leave something out').click();
   await expect(pane).toContainText('Quota used and reset times');
   await pane.getByRole('checkbox', { name: 'Codex' }).uncheck();
   await pane.getByRole('button', { name: 'Start sharing', exact: true }).click();
