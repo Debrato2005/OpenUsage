@@ -10,10 +10,17 @@ import type { SavedProfileQuota } from '../contracts';
 export const keyOf = (row: WindowReport) => JSON.stringify(row.window);
 export const labelOf = (row: WindowReport) => row.window.limitId + ' · ' + nameOf(row.window.minutes);
 type Props = { report: Report; state: Capacity; quota: SavedProfileQuota | null; now: number };
+function resetStateOf(quota: SavedProfileQuota | null, report: Report, row: WindowReport) {
+  if (!quota || quota.profileId !== report.profileId || quota.bindingId !== report.bindingId || quota.collectionRunId !== report.runId) return null;
+  return quota.limits.find(l => l.limitId === row.window.limitId)?.[row.window.role]?.resetState ?? null;
+}
 function Rule({ report, state, row, quota, inside }: Omit<Props, 'now'> & { row: WindowReport; inside: boolean }) {
   const open = useOpenDetail();
   const dates = useDateFormat({ hour: 'numeric', timeZoneName: undefined });
   const sample = row.current;
+  const resetState = resetStateOf(quota, report, row);
+  const pastDue = resetState === 'due' || resetState === 'unconfirmed';
+  const current = row.available && !pastDue;
   const [draft, edit] = useState(row.reserve?.toString() ?? '');
   const [alerts, warn] = useState(row.alerts);
   const changed = draft !== (row.reserve?.toString() ?? '') || alerts !== row.alerts;
@@ -25,11 +32,11 @@ function Rule({ report, state, row, quota, inside }: Omit<Props, 'now'> & { row:
     <button type="button" className="rule-name" disabled={!sample || !quota} onClick={() => {
       if (sample && quota) open({ title: name, label: 'Current capacity', content: <Evidence sample={sample} quota={quota} /> });
     }}><strong>{sample ? sample.remaining + '%' : '—'}</strong>
-      <span>{duration} left now<small>{row.window.limitId} · {row.available ? 'Current' : 'Unconfirmed'}</small></span></button>
+      <span>{duration} left now<small>{row.window.limitId} · {resetState === 'due' ? 'Reset due' : resetState === 'unconfirmed' ? 'Reset unconfirmed' : current ? 'Current' : 'Unconfirmed'}</small></span></button>
     <div className="margin" data-low={row.margin !== null && row.margin <= 0 || undefined}>
       <strong>{row.margin === null ? '—' : signed(row.margin)}</strong><span>{direction}<small>Percentage points</small></span>
     </div>
-    <div className="capacity-pair rule-reset"><span>{inside ? 'Reset in block' : row.available ? 'Scheduled reset' : 'Last schedule'}</span>
+    <div className="capacity-pair rule-reset"><span>{resetState === 'due' ? 'Reset due' : resetState === 'unconfirmed' ? 'Reset unconfirmed' : inside ? 'Reset in block' : current ? 'Scheduled reset' : 'Last schedule'}</span>
       <b>{sample?.reset != null ? dates.format(sample.reset) : na}</b></div>
     <div className="capacity-meter" aria-hidden="true">
       {Array.from({ length: 100 }, (_, i) => <i key={i} data-on={i < (sample?.remaining ?? 0) || undefined} data-reserve={i === row.reserve || undefined} />)}
@@ -59,8 +66,8 @@ const lengthText = (m: number) => [m >= 60 ? Math.floor(m / 60) + 'h' : '', m % 
 
 /** One linear 24-hour scale. Drag the whole block with a stable grab point.
  * The native slider owns keyboard steps and first/last valid starts. */
-function Block({ now, windows, offset, move, length, duration }: {
-  now: number; windows: WindowReport[]; offset: number; move: (offset: number) => void;
+function Block({ now, report, quota, windows, offset, move, length, duration }: {
+  now: number; report: Report; quota: SavedProfileQuota | null; windows: WindowReport[]; offset: number; move: (offset: number) => void;
   length: number; duration: (length: number) => void;
 }) {
   const { clock, weekday, sameDay } = useLimitTimes();
@@ -68,7 +75,8 @@ function Block({ now, windows, offset, move, length, duration }: {
   const start = now + offset * minute, end = start + length * minute;
   const scheduled = windows.flatMap(w => {
     const reset = w.current?.reset;
-    return !w.available || reset == null || reset <= now ? [] : [{ w, reset, inside: reset >= start && reset < end }];
+    const state = resetStateOf(quota, report, w);
+    return !w.available || state === 'due' || state === 'unconfirmed' || reset == null || reset <= now ? [] : [{ w, reset, inside: reset >= start && reset < end }];
   }).sort((a, b) => a.reset - b.reset);
   const inBlock = scheduled.filter(event => event.inside);
   const unresolved = windows.length - scheduled.length;
@@ -140,9 +148,12 @@ export function Planner({ state, report, quota, now }: Props) {
   const watching = windows.some(w => w.watched);
   const selected = eligible.filter(w => chosen === null || chosen.includes(keyOf(w)));
   const start = now + offset * minute, end = start + state.minutes * minute;
-  const inside = (row: WindowReport) => row.available && row.current?.reset != null && row.current.reset > now && row.current.reset >= start && row.current.reset < end;
+  const inside = (row: WindowReport) => {
+    const state = resetStateOf(quota, report, row);
+    return row.available && state !== 'due' && state !== 'unconfirmed' && row.current?.reset != null && row.current.reset > now && row.current.reset >= start && row.current.reset < end;
+  };
   return <div className="capacity-planner">
-    <Block now={now} windows={windows} offset={offset} move={move} length={state.minutes} duration={state.duration} />
+    <Block now={now} report={report} quota={quota} windows={windows} offset={offset} move={move} length={state.minutes} duration={state.duration} />
     <div className="work-grid">{windows.map(row => <Rule key={keyOf(row) + ':' + row.reserve + ':' + row.alerts}
       row={row} report={report} state={state} quota={quota} inside={inside(row)} />)}</div>
     {!windows.length && <p role="status">No measured limits</p>}

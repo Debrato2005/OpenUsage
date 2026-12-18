@@ -154,11 +154,19 @@ try {
   assert.ok(live.prediction.low > live.current.at && live.prediction.high < live.current.reset, 'The range sits between now and the reset.');
 
   // 4. What a person sees: Overview, Left.
+  const { timeZone } = await call('load_time_zone');
   await driver.navigate('overview');
   await driver.click('[data-scene="left"]');
+  const shownAt = Date.now();
   await waitFor(async () => driver.execute('const lead=document.querySelector("[data-leading-window]");return Boolean(lead?.querySelector("[data-prediction=range]")&&lead.querySelector(".unusual-badge"));'), 'prediction range and Unusual badge on Left');
   const shown = await driver.execute('const lead=document.querySelector("[data-leading-window]");return {prediction:lead.querySelector("[data-prediction]").textContent,badge:lead.querySelector(".unusual-badge").textContent,cell:document.querySelector("[data-stage-label^=\\"predict:\\"]")?.textContent??null};');
-  assert.match(shown.prediction, /^Runs out \d{1,2}:\d{2}\s?[AP]M–\d{1,2}:\d{2}\s?[AP]M$/);
+  const format = opts => new Intl.DateTimeFormat('en-US', { timeZone, ...opts });
+  const clock = format({ hour: 'numeric', minute: '2-digit' });
+  const calendar = format({ month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const day = format({ year: 'numeric', month: 'short', day: 'numeric' });
+  const endpoint = t => (day.format(t) === day.format(shownAt) ? clock : calendar).format(t);
+  const space = s => s.replace(/\s+/g, ' ');
+  assert.equal(space(shown.prediction), space(`Runs out ${endpoint(live.prediction.low)}–${endpoint(live.prediction.high)}`));
   assert.equal(shown.badge, 'Unusual'); assert.match(shown.cell, /^Out in \d+m–\d+(m|h\d*)$/);
   evidence.steps.push({ shown });
   await driver.screenshot(join(output, 'limit-insights-left.png')); evidence.screenshots.push('limit-insights-left.png');

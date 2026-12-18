@@ -12,6 +12,9 @@
 .deck-scenes > i { position: absolute; bottom: 0; left: 0; height: 2px; background: var(--text-strong); transition: transform 520ms var(--stage-ease), width 520ms var(--stage-ease); }
 .deck-tools { display: flex; flex: none; align-items: center; gap: .625rem; min-width: 0; margin-left: auto; }
 .deck-tools .viz-segmented { flex-wrap: nowrap; } .deck .viz-segmented .coss-button { transition: border-color 240ms; }
+.deck-tools :is([data-scan-logs], [data-slot='select-trigger']) { height: 2rem; min-height: 2rem; padding: 0 .625rem; border: 1px solid var(--control-border); border-radius: 0; background: transparent; color: var(--text); font-size: .8125rem; font-weight: 500; box-shadow: none; }
+.deck-tools :is([data-scan-logs], [data-slot='select-trigger'])::before { display: none; }
+.deck-tools :is([data-scan-logs], [data-slot='select-trigger']):hover:not(:disabled) { background: var(--hover); color: var(--text-strong); }
 .deck-short { display: none; }
 .deck-chip { display: inline-flex; align-items: center; gap: .5rem; min-height: 2rem; padding: 0 .75rem; border: 1px solid var(--text-strong); background: none; color: var(--text-strong); font: inherit; font-size: .8125rem; white-space: nowrap; cursor: pointer; animation: deck-in 320ms var(--stage-ease); } .deck-chip:hover { background: var(--hover); }
 .deck-dates { position: static; }

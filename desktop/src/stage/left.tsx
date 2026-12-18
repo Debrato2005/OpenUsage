@@ -74,7 +74,7 @@ function leading(rows: WindowRow[], pin: string | null) {
 }
 
 function Lead({ s, row }: { s: Scope; row: WindowRow }) {
-  const { clock, weekday, when } = useLimitTimes();
+  const { clock, weekday, calendar, when } = useLimitTimes();
   const { profile, window, value, status, ghost, prediction, weather } = row;
   const active = s.pin === row.key || s.pin === row.account;
   const reset = window.resetsAtUnix;
@@ -94,7 +94,7 @@ function Lead({ s, row }: { s: Scope; row: WindowRow }) {
     </div>
     <div className="limits-deadline">
       <strong>{pastDue ? status : reset === null ? 'Reset unknown' : <ResetCountdown phrase resetsAtUnix={reset} />}</strong>
-      {reset !== null && !pastDue && <time dateTime={new Date(reset * 1000).toISOString()}>{weekday.format(reset * 1000)} {clock.format(reset * 1000)} expected</time>}
+      {reset !== null && (!pastDue || reset > s.now) && <time dateTime={new Date(reset * 1000).toISOString()}>{pastDue ? `${calendar.format(reset * 1000)} reported` : `${weekday.format(reset * 1000)} ${clock.format(reset * 1000)} expected`}</time>}
       {Number.isFinite(observed) && <span>Saved {when(observed, s.now * 1000)}</span>}
     </div>
     <div className="limits-reference">

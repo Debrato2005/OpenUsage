@@ -146,3 +146,193 @@ test('Left follows the tightest window until the user pins a different one', asy
   await expect(page.locator('[data-stage-label^="ghost:"]')).toHaveCount(2);
   await expect(page.locator('[data-stage="left"]')).toHaveAttribute('data-stage-squares', '400');
 });
+
+type InsightsOptions = {
+  nowIso: string;
+  zone: string;
+  weeklyResetIso?: string;
+  weeklyResetState?: 'expected' | 'due' | 'unconfirmed' | 'confirmed';
+  weeklyAvailable?: boolean;
+  weatherMode?: 'empty' | 'reject';
+  predictionOffsetsMs?: [number, number];
+  multiScope?: boolean;
+};
+
+async function openFixed(page: Page, options: InsightsOptions) {
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.clock.setFixedTime(new Date(options.nowIso));
+  await page.addInitScript(mockIpc, { theme: 'dark' });
+  await page.addInitScript(opts => {
+    const core = (window as unknown as { __TAURI__: { core: { invoke: (command: string, args: Record<string, unknown>) => Promise<unknown> } } }).__TAURI__.core;
+    const invoke = core.invoke;
+    const id = (n: number) => String(n).padStart(8, '0') + '-4444-4444-8444-444444444444';
+    const profileId = '22222222-2222-4222-8222-222222222222';
+    const nowMs = Date.parse(opts.nowIso);
+    const nowSec = Math.floor(nowMs / 1000);
+    const observedMs = nowMs - 120_000;
+    const observedIso = new Date(observedMs).toISOString();
+    const primaryResetSec = nowSec + 3 * 3600;
+    const weeklyResetSec = Math.floor(Date.parse(opts.weeklyResetIso ?? new Date(nowMs + 22 * 3600_000).toISOString()) / 1000);
+    const weeklyState = opts.weeklyResetState ?? 'expected';
+    const weeklyAvailable = opts.weeklyAvailable ?? true;
+    const [lowOffset, highOffset] = opts.predictionOffsetsMs ?? [46 * 60_000, 59 * 60_000];
+    let weather = false;
+    core.invoke = async (command, args) => {
+      if (command === 'load_time_zone') return { timeZone: opts.zone };
+      if (command === 'list_profiles') return { activeProfiles: 1, profiles: [{ id: profileId, label: 'Personal', environment: 'native', archived: false, connectionState: 'connected' }] };
+      if (command === 'load_profile_quota') return {
+        profileId, bindingId: id(1), collectionRunId: id(2), providerVersion: '0.163.0', sourceKind: 'test_fixture',
+        observedAtUtc: observedIso, identityConfidence: 'provisional', verifiedIdentityKey: null, monitoring: 'running',
+        accepted: true, coverage: 'unknown', scope: 'account_quota_with_unknown_application_scope',
+        audit: { availability: 'complete', readingStatus: 'official', sourceLevel: 'official' }, freshness: 'fresh',
+        availableResetCredits: null, resetCreditDetails: null,
+        limits: [{
+          limitId: 'codex', limitName: 'Codex', reachedType: null, monthlyCreditLimit: null, spendControlReached: null,
+          primary: { usedPercent: 52, derivedRemainingPercent: 48, windowDurationMins: 300, resetsAtUnix: primaryResetSec, label: 'Five-hour', resetState: 'confirmed' },
+          secondary: { usedPercent: 40, derivedRemainingPercent: 60, windowDurationMins: 10080, resetsAtUnix: weeklyResetSec, label: 'Weekly', resetState: weeklyState },
+        }],
+      };
+      if (command === 'exchange_weather') {
+        if (opts.weatherMode === 'reject') throw new Error('unavailable');
+        return { voted: false, groups: [] };
+      }
+      if (command === 'change_workbench') {
+        const action = args.action as { kind: string; enabled: boolean };
+        if (action.kind === 'weather') weather = action.enabled;
+        return null;
+      }
+      if (command === 'load_local_usage' && opts.multiScope) {
+        const result = await invoke(command, args) as { scopes?: unknown[] };
+        return {
+          ...result,
+          scopes: [
+            { id: 'combined', kind: 'combined', tool: null, timeZone: null, folder: null, totalTokens: null },
+            { id: 'grouped:claude', kind: 'grouped', tool: 'claude', timeZone: 'Asia/Kolkata', folder: null, totalTokens: '60' },
+            { id: 'unplaced:codex', kind: 'unplaced', tool: 'codex', timeZone: null, folder: null, totalTokens: '40' },
+          ],
+        };
+      }
+      if (command === 'load_workbench') {
+        const sample = (at: number, remaining: number, reset: number) => ({ run: id(2), at, remaining, reset, generation: id(9), eligible: true, confirmedReset: false });
+        return {
+          profileId, bindingId: id(1), runId: id(2), blocks: [], events: [], visitedAt: null, ghost: true, renewal: false, weather, truncated: false,
+          windows: [
+            {
+              window: { limitId: 'codex', role: 'primary', minutes: 300 },
+              current: sample(observedMs, 48, primaryResetSec * 1000), available: true, reserve: 20, margin: 28, alerts: false, watched: false,
+              ghost: null, weekly: { samples: 1, reached: 0, gaps: 0, crossings: 0, recoveries: 0 }, history: { above: null, eligible: 0, excluded: 0 },
+              changes: [sample(observedMs, 48, primaryResetSec * 1000)], movement: null,
+              prediction: { kind: 'range', low: nowMs + lowOffset, high: nowMs + highOffset, windows: 12 },
+            },
+            {
+              window: { limitId: 'codex', role: 'secondary', minutes: 10080 },
+              current: { ...sample(observedMs, 60, weeklyResetSec * 1000), eligible: weeklyAvailable },
+              available: weeklyAvailable, reserve: null, margin: null, alerts: false, watched: false,
+              ghost: null, weekly: { samples: 1, reached: 0, gaps: 0, crossings: 0, recoveries: 0 }, history: { above: null, eligible: 0, excluded: 0 },
+              changes: [{ ...sample(observedMs, 60, weeklyResetSec * 1000), eligible: weeklyAvailable }], movement: null, prediction: null,
+            },
+          ],
+        };
+      }
+      return invoke(command, args);
+    };
+  }, options);
+  await page.goto('/');
+  await expect(page.locator('[data-side-window]').first()).toBeVisible();
+}
+
+test.describe('reset-due consistency, Weather fallback and midnight ranges', () => {
+  test.use({ timezoneId: 'Asia/Kolkata' });
+
+  for (const weeklyAvailable of [false, true]) {
+    test(`overdue unconfirmed weekly reset stays consistent between Squares and Plan (available=${weeklyAvailable})`, async ({ page }) => {
+      await openFixed(page, {
+        nowIso: '2026-12-18T23:20:00.000Z',
+        zone: 'Asia/Kolkata',
+        weeklyResetIso: '2026-12-19T21:42:00.000Z',
+        weeklyResetState: 'due',
+        weeklyAvailable,
+      });
+      await openScene(page, 'left', 'Squares');
+      await page.locator('[data-stage-label^="n:window:"]').nth(1).press('Enter');
+      const lead = page.locator('[data-leading-window]');
+      await expect(lead).toContainText('Weekly');
+      await expect(lead.locator('.limits-deadline strong')).toHaveText('Reset due');
+      await expect(lead.locator('.limits-deadline time')).toHaveText(/Dec 20, 3:12\sAM reported/);
+
+      await openScene(page, 'left', 'Plan');
+      const weekly = page.getByRole('region', { name: 'codex · Weekly' });
+      await expect(weekly.locator('.rule-reset span')).toHaveText('Reset due');
+      await expect(weekly.locator('.rule-reset b')).toHaveText(/Dec 20, 2026, 3:12\sAM/);
+      await page.getByLabel('Block duration').getByRole('button', { name: '8h' }).click();
+      await page.getByLabel('Block start').press('End');
+      await expect(page.locator('.block-result')).toContainText('0 resets in block');
+      await expect(weekly).not.toHaveAttribute('data-reset-inside', 'true');
+    });
+  }
+
+  for (const weatherMode of ['empty', 'reject'] as const) {
+    test(`opted-in Weather shows Weather unavailable when exchange returns ${weatherMode}`, async ({ page }) => {
+      await openFixed(page, { nowIso: '2026-12-18T23:20:00.000Z', zone: 'Asia/Kolkata', weatherMode });
+      await openScene(page, 'left', 'Squares');
+      const lead = page.locator('[data-leading-window]');
+      await expect(lead.locator('.limits-weather')).toHaveCount(0);
+      await lead.getByRole('button', { name: 'Community Weather: Off' }).click();
+      await expect(lead.locator('.limits-weather')).toHaveText('Weather unavailable');
+      await lead.getByRole('button', { name: 'Community Weather: On' }).click();
+      await expect(lead.locator('.limits-weather')).toHaveCount(0);
+    });
+  }
+
+  test('prediction range includes the next calendar date when crossing midnight in Asia/Kolkata', async ({ page }) => {
+    await openFixed(page, { nowIso: '2026-12-18T17:40:00.000Z', zone: 'Asia/Kolkata' });
+    await openScene(page, 'left', 'Squares');
+    await expect(page.locator('[data-leading-window] [data-prediction=range]')).toHaveText(/Runs out 11:56\sPM–Dec 19, 12:09\sAM/);
+  });
+
+  test('Scan local logs and Combined history match the square hairline toolbar geometry', async ({ page }) => {
+    await openFixed(page, { nowIso: '2026-12-18T23:20:00.000Z', zone: 'Asia/Kolkata', multiScope: true });
+    const scan = page.locator('.deck-tools [data-scan-logs]');
+    await expect(scan).toBeVisible();
+    const scanStyle = await scan.evaluate(el => {
+      const style = getComputedStyle(el);
+      const sibling = document.querySelector('.deck-tools .viz-segmented .coss-button');
+      return { radius: style.borderRadius, height: style.height, siblingHeight: sibling ? getComputedStyle(sibling).height : null };
+    });
+    expect(scanStyle.radius).toBe('0px');
+    expect(scanStyle.height).toBe(scanStyle.siblingHeight);
+
+    await openScene(page, 'sessions');
+    const trigger = page.locator('.ledger-tools [data-slot="select-trigger"]');
+    await expect(trigger).toBeVisible();
+    const triggerStyle = await trigger.evaluate(el => {
+      const style = getComputedStyle(el);
+      const search = document.querySelector('.ledger-tools .ledger-search');
+      return { radius: style.borderRadius, height: style.height, searchHeight: search ? getComputedStyle(search).height : null };
+    });
+    expect(triggerStyle.radius).toBe('0px');
+    expect(triggerStyle.height).toBe(triggerStyle.searchHeight);
+
+    await openScene(page, 'table');
+    const tableTrigger = page.locator('.ledger-rows-head [data-slot="select-trigger"]');
+    await expect(tableTrigger).toBeVisible();
+    const tableTriggerStyle = await tableTrigger.evaluate(el => {
+      const style = getComputedStyle(el);
+      const sibling = document.querySelector('.ledger-rows-head .viz-segmented .coss-button');
+      return { radius: style.borderRadius, height: style.height, siblingHeight: sibling ? getComputedStyle(sibling).height : null };
+    });
+    expect(tableTriggerStyle.radius).toBe('0px');
+    expect(tableTriggerStyle.height).toBe(tableTriggerStyle.siblingHeight);
+  });
+});
+
+test.describe('midnight range in UTC', () => {
+  test.use({ timezoneId: 'UTC' });
+
+  test('prediction range includes the next calendar date when crossing midnight in UTC', async ({ page }) => {
+    await openFixed(page, { nowIso: '2026-12-18T23:26:00.000Z', zone: 'UTC' });
+    await openScene(page, 'left', 'Squares');
+    await expect(page.locator('[data-leading-window] [data-prediction=range]')).toHaveText(/Runs out Dec 19, 12:12\sAM–Dec 19, 12:25\sAM/);
+  });
+});

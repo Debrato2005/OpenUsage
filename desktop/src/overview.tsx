@@ -207,13 +207,13 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onAccountAction
     ? ghostControls({ profiles: activeProfiles, work, openDetail: detail => acts.current.openDetail(detail) }) : null,
   [scene, option, profileKey, work.reports, work.pending, work.change]);
   const weatherOn = activeProfiles.some(p => work.reports[p.id]?.weather);
-  const weather = useWeather(active && scene === 'left', weatherOn);
+  const weather = useWeather(active && scene === 'left', weatherOn, revision);
   const weatherButton = useMemo(() => ghost ? weatherToggle(activeProfiles, work) : null, [ghost, profileKey, work.reports, work.pending, work.change]);
   const scope = useMemo<Omit<Scope, 'w' | 'h'> | null>(() => stageView && ({
     view: stageView, year: pricedYear?.view ?? yearView, facts: pricedYear?.facts ?? priced?.facts ?? (scene === 'year' ? yearFacts : facts), missing: (priced ?? pricedYear)?.missing ?? false, gaps: (priced ?? pricedYear)?.gaps ?? new Set<string>(), pin, tool, by: (scene === 'parts' && drawn.includes(option) ? option : 'model') as By, side: 'model', row: (scene === 'map' ? option : 'model') as MapRow, column, measure: option === 'duration' && scene === 'sessions' ? 'duration' : value ? 'value' : 'tokens',
     ghostToggle: ghost?.toggle,
     weatherToggle: weatherButton,
-    weather: (quota, minutes) => weatherLine(weatherFor(weather, quota.profileId, minutes)),
+    weather: (quota, minutes) => weatherLine(weatherFor(weather.view, quota.profileId, minutes), weather.settled && !!work.reports[quota.profileId]?.weather),
     comparison: (quota, limit, role, minutes) => comparisonFor(work.reports[quota.profileId], quota, limit, role, minutes),
     prediction: (quota, limit, role, minutes) => predictionFor(work.reports[quota.profileId], quota, limit, role, minutes),
     today: yearView?.endDate ?? null, ink, profiles: activeProfiles, quotas: loadedQuotas, gate, now: minute, when: time => acts.current.dates.format(time), toggle: key => acts.current.toggle(key), select, open: detail => acts.current.openDetail(detail),
