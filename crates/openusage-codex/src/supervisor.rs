@@ -2200,10 +2200,23 @@ exec /bin/sleep 60
             supervisor.start_check(&fixture.executable, &fixture.homes[0]),
             Err(SupervisorError::DuplicateProfile)
         ));
+        // A check is a read. The sign-in has its own slot, so this is the second read.
+        let checks = Fixture::new(Mode::Hang);
+        let check = supervisor
+            .start_check(&checks.executable, &fixture.homes[2])
+            .expect("A check must start as the second read beside a sign-in.");
+        let check_pid = fixture.child(2);
+        let fourth = extra_home(&fixture, 4);
         assert!(matches!(
-            supervisor.start_check(&fixture.executable, &fixture.homes[2]),
+            supervisor.start_quota_diagnostic(&fixture.executable, &fourth),
             Err(SupervisorError::CapacityReached)
         ));
+        assert_eq!(supervisor.cancel(&fixture.homes[2].profile_id), Ok(true));
+        assert!(matches!(check.wait(), Err(SupervisorError::Cancelled)));
+        gone(check_pid);
+        fixture.runtime_removed(2);
+        // Remove only a synthetic marker so the next owned child cannot be mistaken for the prior PID.
+        fs::remove_file(fixture.homes[2].directory.join("synthetic-child-pid")).unwrap();
         quota.cancel().unwrap();
         assert_eq!(quota.wait().err(), Some(SupervisorError::Cancelled));
         gone(quota_pid);
