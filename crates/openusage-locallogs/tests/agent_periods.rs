@@ -702,7 +702,8 @@ fn gemini_and_antigravity_keep_measured_details_thinking_and_value() {
             parse_agent_sessions(id, &serde_json::to_vec(&fixture(id, "session")).unwrap())
                 .unwrap()
                 .unwrap();
-        let whole = measured(input, output, write, read, Some(reasoning));
+        // Output includes thinking, as it does for Codex, so the buckets add up to the total.
+        let whole = measured(input, output + reasoning, write, read, Some(reasoning));
         let model = measured(input, output, write, read, None);
         assert_eq!(report.total_tokens, total, "{id}");
         assert_eq!(report.details, whole, "{id}");

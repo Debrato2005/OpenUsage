@@ -168,21 +168,23 @@ fn credits(value: &Field<f64>) -> Result<(), ReportError> {
     Ok(())
 }
 /// Details for a scope whose buckets the scanner measured (SC-022 qualification).
-/// Thinking is the gap to the total. A model has no thinking count of its own.
+/// Thinking is the gap to the total. Like Codex, output includes thinking, so the four
+/// buckets add up to the total. A model has no thinking count, so it keeps visible output.
 pub(crate) fn measured(sum: Sum, total: Option<u64>) -> Result<TokenDetails, ReportError> {
+    let thinking = match total {
+        Some(total) => Some(
+            total
+                .checked_sub(sum.total()?)
+                .ok_or_else(|| inconsistent("total below its details"))?,
+        ),
+        None => None,
+    };
     Ok(TokenDetails {
         input_tokens: Some(sum.input),
-        output_tokens: Some(sum.output),
+        output_tokens: Some(add(sum.output, thinking.unwrap_or(0))?),
         cache_write_tokens: Some(sum.write),
         cache_read_tokens: Some(sum.read),
-        reasoning_tokens: match total {
-            Some(total) => Some(
-                total
-                    .checked_sub(sum.total()?)
-                    .ok_or_else(|| inconsistent("total below its details"))?,
-            ),
-            None => None,
-        },
+        reasoning_tokens: thinking,
     })
 }
 
