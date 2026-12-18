@@ -256,6 +256,11 @@ export class NativeDriver {
     await writeFile(path, Buffer.from(encoded, 'base64'), { mode: 0o600 });
   }
 
+  groupAlive() {
+    if (!this.child?.pid) return false;
+    try { process.kill(-this.child.pid, 0); return true; } catch (error) { if (error.code === 'ESRCH') return false; throw error; }
+  }
+
   kill(signal) {
     if (!this.child?.pid) return;
     try { process.kill(-this.child.pid, signal); } catch (error) { if (error.code !== 'ESRCH') throw error; }
@@ -266,9 +271,10 @@ export class NativeDriver {
       if (this.session) await this.request('DELETE', `/session/${this.session}`);
     } finally {
       this.session = undefined;
+      // The driver closes the app and its WebKit helpers. A journey removes the fixture next, so wait
+      // until no process of the driver group is left. Force only a group that misses the deadline.
       this.kill('SIGTERM');
-      await delay(200);
-      this.kill('SIGKILL');
+      try { await waitFor(() => !this.groupAlive(), 'native driver group exit', 10000); } catch { this.kill('SIGKILL'); }
       await writeFile(this.logPath, Buffer.concat(this.logs), { mode: 0o600 });
     }
   }
