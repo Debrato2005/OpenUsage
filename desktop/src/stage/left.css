@@ -34,7 +34,7 @@
 .limits-deadline, .limits-reference { display: grid; gap: .3rem; color: var(--muted); font-size: .82rem; }
 .limits-deadline strong, .limits-reference strong { font-size: clamp(1rem,2cqi,1.75rem); }
 .limits-deadline .quota-reset-countdown, [data-stage-label^="r:window:"] .quota-reset-countdown { color: inherit; font: inherit; margin: 0; }
-.limits-reference { width: 14rem; padding-left: 1.5rem; border-left: 1px solid var(--line); }
+.limits-reference { width: 15.5rem; padding-left: 1.5rem; border-left: 1px solid var(--line); }
 .limits-reference button { display: grid; justify-self: start; gap: .3rem; color: var(--text); }
 .limits-reference button span { color: var(--text); }
 .stage-label .limits-select { display: flex; align-items: baseline; gap: .4rem; border-top: 1px solid var(--line); padding-top: .6rem; }

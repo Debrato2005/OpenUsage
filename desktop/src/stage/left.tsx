@@ -127,7 +127,15 @@ export function left(s: Scope): Layout {
   const capacity = Math.max(1, Math.floor((width + gap) / (134 + gap)));
   const cols = Math.min(n, capacity, w < 810 ? 2 : n === 7 || n === 8 ? 4 : 8);
   const rows = Math.ceil(n / cols);
-  const lead = narrow ? 178 : compact ? 116 : 146;
+  const refRows =
+    (s.ghostToggle ? 1 : 0) +
+    (s.weatherToggle ? 1 : 0) +
+    (selected.ghost ? 2 : 0) +
+    (selected.ghost?.unusual ? 1 : 0) +
+    (selected.prediction ? 2 : 0) +
+    (selected.weather ? 2 : 0);
+  const refHeight = refRows * 22 + (refRows > 0 ? 18 : 0);
+  const lead = Math.max(narrow ? 178 : compact ? 116 : 146, narrow ? refHeight + 92 : refHeight + 24);
   const head = compact ? 78 : 90, bottom = compact ? 64 : 72;
   const maxCell = Math.min(360, (width - gap * (cols - 1)) / cols);
   const minCell = Math.min(maxCell, 144);
