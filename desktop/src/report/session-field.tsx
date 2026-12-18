@@ -11,8 +11,6 @@ export const sessionKey = (s: LocalSession) => `session:${s.tool}:${s.key}`;
 /** Whole minutes from start to end. Null when the log has no start or no end. */
 export const minutesOf = (s: LocalSession) => s.startUtc && s.endUtc ? Math.round((Date.parse(s.endUtc) - Date.parse(s.startUtc)) / 60_000) : null;
 export const duration = (minutes: number | null) => minutes === null ? 'Not available' : minutes < 1 ? 'Under 1m' : minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-/** True when a session belongs to the entity in focus. A project knows its sessions by name. */
-export const sessionLit = (focus: string | null, s: LocalSession) => focus?.startsWith('project:') ? focus === `project:${s.tool}:${s.project ?? ''}` : relates(focus, sessionKey(s), s.tool);
 
 type Node = { key: string; name: string; tool: LocalLogTool; tokens: bigint; depth: number; children: Node[] };
 /** Tool, then project, then session. The part of a parent that has no saved child stays an empty arc. */

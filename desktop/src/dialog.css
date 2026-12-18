@@ -96,7 +96,7 @@
   box-shadow: none;
 }
 :is(.noir-dialog, .detail-panel) .coss-button::before { border-radius: 0; }
-:is(.noir-dialog, .detail-panel) :is([data-slot='input-control'], [data-slot='textarea-control'], [data-slot='checkbox'], [data-slot='checkbox-indicator'], .coss-checkbox, .coss-checkbox-indicator) { border-radius: 0; }
+:is(.noir-dialog, .detail-panel) :is([data-slot='input-control'], [data-slot='checkbox'], [data-slot='checkbox-indicator'], .coss-checkbox, .coss-checkbox-indicator) { border-radius: 0; }
 :is(.noir-dialog, .detail-panel) .primary-button {
   border: 1px solid var(--button);
   background: var(--button);

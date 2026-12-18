@@ -60,23 +60,3 @@ export function FieldDescription({
     />
   );
 }
-
-export function FieldError({
-  className,
-  ...props
-}: FieldPrimitive.Error.Props): React.ReactElement {
-  return (
-    <FieldPrimitive.Error
-      className={(state) => cn("coss-field-error text-destructive-foreground text-xs", typeof className === "function" ? className(state) : className)}
-      data-slot="field-error"
-      {...props}
-    />
-  );
-}
-
-export const FieldControl: typeof FieldPrimitive.Control =
-  FieldPrimitive.Control;
-export const FieldValidity: typeof FieldPrimitive.Validity =
-  FieldPrimitive.Validity;
-
-export { FieldPrimitive };

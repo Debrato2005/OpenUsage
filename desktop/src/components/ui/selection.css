@@ -46,9 +46,8 @@
 }
 .coss-field-label:has(.coss-checkbox), .coss-field-label:has(.coss-radio) { min-height: 44px; }
 .coss-field-label[data-disabled] { opacity: .64; }
-.coss-field-description, .coss-field-error { font-size: var(--text-sm); line-height: var(--leading-body); overflow-wrap: anywhere; }
+.coss-field-description { font-size: var(--text-sm); line-height: var(--leading-body); overflow-wrap: anywhere; }
 .coss-field-description { color: var(--muted); }
-.coss-field-error { color: var(--error); }
 @media (forced-colors: active) {
   .coss-checkbox, .coss-radio { border-color: ButtonText; background: Canvas; color: ButtonText; forced-color-adjust: none; }
   .coss-checkbox:focus-visible, .coss-radio:focus-visible { outline-color: Highlight; }

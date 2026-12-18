@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Button } from './components/ui/button';
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from './components/ui/select';
-import { invoke, type LocalSavedScope, type LocalToolTotals, type LocalUsageDays, type LocalUsagePeriod, type LocalUsageRange, type LocalUsageView } from './contracts';
+import { invoke, type LocalSavedScope, type LocalToolTotals, type LocalUsagePeriod, type LocalUsageRange, type LocalUsageView } from './contracts';
 import { DetailLink, Mark, useOpenDetail } from './detail-panel';
 import { BigNumber } from './overview-charts';
 import { localLogToolNames } from './local-logs';
@@ -344,8 +344,6 @@ export function UnavailableHistory({ view }: { view: LocalUsageView }) {
     {view.scopes.filter(s => s.kind !== 'combined').map(s => <div className="detail-row-pair" key={s.id}><dt>{scopeName(s, view.scopes)}</dt><dd>{count(s.totalTokens)}{s.timeZone && <><br />{view.startDate} to {view.endDate} · {s.timeZone}</>}{s.folder && <><br /><bdi>{s.folder}</bdi></>}</dd></div>)}
   </dl>}><span>Combined history</span><strong>Not available</strong></DetailLink>;
 }
-
-export const dateRanges: [LocalUsageDays, string][] = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [365, 'Year']];
 
 // A custom range is complete when both dates are set, in order, and at most 366 days apart.
 export function customRange(start: string, end: string): Extract<LocalUsageRange, { since: string }> | null {
