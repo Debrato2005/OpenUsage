@@ -458,9 +458,22 @@ impl Worker {
             })
         })
     }
-    /// One read at a time, and never during an operation, an inspection or local deletion.
-    fn queue_read(&self, work: Work) -> Result<(), Issue> {
-        let mut control = self.shared.control.lock().map_err(|_| Issue::Unavailable)?;
+    /// Admits one read at a time. Another read or a status check ends on its own, so a new read
+    /// waits for it. An operation or local deletion can wait for a person, so a read gets Busy.
+    /// Only blocking threads call this, never the main thread.
+    fn admit(&self) -> Result<std::sync::MutexGuard<'_, Control>, Issue> {
+        let control = self.shared.control.lock().map_err(|_| Issue::Unavailable)?;
+        let control = self
+            .shared
+            .signal
+            .wait_while(control, |c| {
+                !c.stopping
+                    && !c.closed
+                    && !c.deleting_local_data
+                    && !c.result.as_ref().is_ok_and(|view| view.busy)
+                    && (c.working || c.queued.is_some() || c.requested != c.completed)
+            })
+            .map_err(|_| Issue::Unavailable)?;
         if control.stopping || control.closed {
             return Err(Issue::Stopped);
         }
@@ -471,6 +484,11 @@ impl Worker {
         {
             return Err(Issue::Busy);
         }
+        Ok(control)
+    }
+    /// One read at a time, and never during an operation, an inspection or local deletion.
+    fn queue_read(&self, work: Work) -> Result<(), Issue> {
+        let mut control = self.admit()?;
         control.queued = Some(work);
         control.working = true;
         self.shared.signal.notify_all();
@@ -478,22 +496,7 @@ impl Worker {
     }
     fn rank(&self, args: RankArgs) -> Result<RankView, Issue> {
         let (send, receive) = mpsc::sync_channel(1);
-        {
-            let mut control = self.shared.control.lock().map_err(|_| Issue::Unavailable)?;
-            if control.stopping || control.closed {
-                return Err(Issue::Stopped);
-            }
-            if control.deleting_local_data
-                || control.working
-                || control.queued.is_some()
-                || control.requested != control.completed
-            {
-                return Err(Issue::Busy);
-            }
-            control.queued = Some(Work::Rank(args, send));
-            control.working = true;
-            self.shared.signal.notify_all();
-        }
+        self.queue_read(Work::Rank(args, send))?;
         receive.recv().unwrap_or_else(|_| {
             let control = self.shared.control.lock().map_err(|_| Issue::Unavailable)?;
             Err(if control.stopping || control.closed {

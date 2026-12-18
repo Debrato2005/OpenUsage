@@ -104,6 +104,8 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Test Git safety
         run: node --test tests/tools/git-safety.test.mjs
+      - name: Test the test hygiene rules
+        run: node --test tests/tools/test-hygiene.test.mjs tests/tools/native-driver-stop.test.mjs
       # TypeScript type check and the bundle that the desktop crate embeds.
       - name: Build renderer
         run: bun run typecheck && bun run build

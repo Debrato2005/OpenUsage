@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { waitFor } from './webdriver.mjs';
 
+// The bundled Codex companion digest. The provider source manifest is its only source.
+export const CODEX_COMPANION_SHA256 = JSON.parse(readFileSync(new URL('../../crates/openusage-codex/provider-sources/codex-0.163.0-linux-x86_64.json', import.meta.url), 'utf8')).executableSha256;
 export const CODEX_SENTINEL = 'OpenUsage synthetic Codex home. No provider credentials.\n';
 
 export function stopGroup(child, signal = 'SIGTERM') {

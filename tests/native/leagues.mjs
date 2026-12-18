@@ -35,22 +35,12 @@ async function call(method, path, token, body) {
   }), env, deps);
   return { status: response.status, body: await response.json() };
 }
-// The board worker serves one request at a time, as the page does. Wait out a status check, like the page.
-async function league(args) {
-  let result;
-  await waitFor(async () => { result = await driver.invoke('league_request', args); return result.ok || result.error !== 'busy'; }, `league ${args.action} admitted`);
-  return result;
-}
+const league = args => driver.invoke('league_request', args);
 const text = selector => driver.execute('return document.querySelector(arguments[0])?.textContent ?? null;', [selector]);
 async function shot(name) { await driver.screenshot(join(output, name)); evidence.screenshots.push(name); }
 async function button(label, scope = '[data-leagues]') {
   await waitFor(() => driver.execute('return [...document.querySelectorAll(arguments[1]+" button")].some(b=>b.textContent.trim()===arguments[0]&&!b.disabled&&b.getClientRects().length);', [label, scope]), `button ${label}`);
   await driver.execute('[...document.querySelectorAll(arguments[1]+" button")].find(b=>b.textContent.trim()===arguments[0]&&!b.disabled&&b.getClientRects().length).click();return true;', [label, scope]);
-}
-// Buttons wait while a league request runs. Click one once it is available.
-async function press(selector) {
-  await waitFor(() => driver.execute('const b=document.querySelector(arguments[0]);return Boolean(b&&!b.disabled&&b.getClientRects().length);', [selector]), `available ${selector}`);
-  await driver.click(selector);
 }
 const rows = () => driver.execute('return [...document.querySelectorAll("[data-league-row]")].map(r=>[r.dataset.leagueRow,r.querySelector(".league-person bdi").textContent,r.hasAttribute("data-you"),r.querySelector(".league-mosaic").dataset.tiles]);');
 
@@ -109,19 +99,19 @@ try {
   const friend = (await call('POST', '/v1/join', null, { githubToken: 'gho_synthetic_beta_token_0000000', deviceId: '22222222-2222-4222-8222-222222222222', listed: false })).body.token;
   assert.equal((await call('POST', '/v1/sync', friend, { deviceId: '22222222-2222-4222-8222-222222222222', rows: [{ date: today, tool: 'codex', model: 'synthetic-model', totalTokens: 3400000, estimatedValueMicros: null }] })).status, 200);
 
-  await press('[data-league-new]');
+  await driver.click('[data-league-new]');
   await driver.type('[data-league-name-input]', 'Night owls');
   await driver.type('[data-league-alias-input]', 'Deb');
   await button('Create');
   await waitFor(async () => await text('[data-league-name]') === 'Night owls', 'created league');
-  await press('[data-league-invite]');
+  await driver.click('[data-league-invite]');
   await waitFor(async () => /^[0-9a-f]{32}$/.test(await text('[data-league-invite-code]') ?? ''), 'invitation code');
   const code = await text('[data-league-invite-code]');
   const preview = await call('POST', '/v1/invites/preview', friend, { code });
   assert.deepEqual(preview.body.roster, ['Deb']);
   assert.equal((await call('POST', '/v1/invites/accept', friend, { code, alias: 'Bee' })).status, 200);
   assert.equal((await call('POST', '/v1/invites/accept', friend, { code, alias: 'Bee2' })).body.error, 'invite_unavailable');
-  await press('[data-league-refresh]');
+  await driver.click('[data-league-refresh]');
   await waitFor(async () => JSON.stringify(await rows()) === JSON.stringify([['1', 'Bee', false, '1'], ['2', 'Deb', true, '1']]), 'two members ranked by this week');
   assert.equal((await text('[data-league-standings]')).includes('synthetic'), false);
   await shot('standings.png');
@@ -132,7 +122,7 @@ try {
   assert.deepEqual(await league({ action: 'standings', league: other }), { ok: false, error: 'league_not_found' });
   const stale = (await call('POST', `/v1/leagues/${other}/invites`, friend, {})).body.code;
   env.DB.raw.prepare("UPDATE league_invites SET expires_at = '2000-01-01T00:00:00.000Z'").run();
-  await press('[data-league-code]');
+  await driver.click('[data-league-code]');
   await driver.type('[data-league-code-input]', stale);
   await button('Review');
   await waitFor(async () => (await text('[data-leagues] [role=alert]')) === 'This invitation is used, expired or not for you.', 'expired invitation refused');
@@ -143,12 +133,12 @@ try {
   // The organizer removes the friend, who loses access at once.
   const id = await driver.execute('return document.querySelector(".league-rail button[aria-pressed=true]").dataset.league;');
   await driver.execute('[...document.querySelectorAll("[data-league-row]")].find(r=>r.textContent.includes("Bee")).querySelector("button").click();return true;');
-  await press('[data-league-remove]');
+  await driver.click('[data-league-remove]');
   await waitFor(async () => (await rows()).length === 1, 'member removed');
   assert.equal((await call('GET', `/v1/leagues/${id}`, friend)).status, 404);
   // Leaving the only league ends it. Public Rank never listed this account.
   await button('Leave', '.league-head');
-  await press('[data-league-leave]');
+  await driver.click('[data-league-leave]');
   await waitFor(() => driver.execute('return document.querySelector(".league-rail")?.textContent.includes("No leagues yet");'), 'left the league');
   assert.equal((await call('GET', '/v1/leaderboard?period=7d&metric=tokens')).body.entries.length, 0);
   await shot('left.png');

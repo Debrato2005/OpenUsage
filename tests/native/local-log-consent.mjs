@@ -11,7 +11,7 @@ import { NativeDriver, waitFor } from './webdriver.mjs';
 import { loginVerifierDigest, runLoginVerifier } from './login-verifier.mjs';
 
 // First launch with synthetic Claude Code logs in a private home: no consent screen, and a real scan by the
-// pinned ccusage binary of every detected tool (SC-032). Codex logs appear later and stay off until Settings grants them.
+// pinned ccusage binary of every detected tool (SC-032). Codex logs that appear later are read by default until Settings turns them off (OU-LOG-001).
 for (const name of ['OPENUSAGE_NATIVE_BINARY', 'OPENUSAGE_NATIVE_EVIDENCE', 'OPENUSAGE_LOGIN_VERIFIER']) assert.ok(process.env[name], name);
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY), output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE), verifier = resolve(process.env.OPENUSAGE_LOGIN_VERIFIER);
@@ -23,7 +23,7 @@ const hash = async path => createHash('sha256').update(await readFile(path)).dig
 const evidence = {
   requirement: 'NATIVE-LOCAL-LOG-CONSENT-001', result: 'failed', startedAt: new Date().toISOString(),
   scope: 'Actual Linux Tauri native-test build, a private SQLCipher 4 key file workspace, synthetic Claude Code and Codex logs in a private home, and the real pinned ccusage 20.0.48. The first provider profile uses an approved synthetic executable and stays signed out. No real logs or provider account.',
-  expectedResult: ['Launch shows no consent screen and grants every detected tool.', 'Only the detected tool is scanned. A tool detected later stays off until Settings grants it.', 'With no account, Overview shows the saved Claude Code total (AT-91).', 'Adding the first signed-out provider profile preserves local totals, estimates, and their detail panel (OU-UI-028 partial).', 'The scan saves each Claude Code session with its project and times (SC-021).', 'A restart asks no second consent and a second scan gives the same totals.', 'The synthetic logs stay unchanged.'],
+  expectedResult: ['Launch shows no consent screen and grants every detected tool.', 'Only the detected tool is scanned. The next scan reads a tool detected later, and Settings turns it off for good.', 'With no account, Overview shows the saved Claude Code total (AT-91).', 'Adding the first signed-out provider profile preserves local totals, estimates, and their detail panel (OU-UI-028 partial).', 'The scan saves each Claude Code session with its project and times (SC-021).', 'A restart asks no second consent and a second scan gives the same totals.', 'The synthetic logs stay unchanged.'],
   steps: [], oracles: [],
 };
 let fixture, driver, sequence = 0;
@@ -43,11 +43,11 @@ async function open() {
   assert.equal((await call('bootstrap')).schemaVersion, EXPECTED_SCHEMA_VERSION);
   assert.equal(await driver.execute('return document.querySelector(".startup-panel")===null&&document.querySelector(".local-log-dialog")===null;'), true, 'Launch shows no setup or consent screen.');
 }
-async function scanned(after) {
+async function scanned(after, tools = [{ tool: 'claude', detected: true, granted: true }]) {
   let view;
   await waitFor(async () => { view = await call('load_local_logs'); return view.scan.state === 'idle' && view.scan.lastScanAtUtc !== null && view.scan.lastScanAtUtc > after; }, 'a finished local log scan', 90000);
   assert.equal(view.consentRequired, false);
-  assert.deepEqual(view.tools, [{ tool: 'claude', detected: true, granted: true }]);
+  assert.deepEqual(view.tools, tools);
   assert.equal(await driver.execute('return document.querySelector(".local-log-dialog")===null;'), true, 'A saved choice asks no second consent.');
   return view;
 }
@@ -221,23 +221,22 @@ try {
   evidence.steps.push('A saved root replaced with a link to an unselected folder failed. The workspace stayed ready, the saved usage stayed unchanged, and both synthetic folders stayed unchanged.');
 
   // Connection suggestions use saved consent, not a tool or model as account identity.
-  // Codex logs appear after the first launch. A new tool is on by default (OU-LOG-001), so the first load saves it on.
+  // Codex logs appear after the first launch. The launch scan reads them by default, and Settings turns them off (OU-LOG-001, OU-LOG-002).
   await rm(selected); await rename(retained, selected);
   await cp(join(repository, 'crates/openusage-locallogs/tests/fixtures/codex'), join(logs, '.codex'), { recursive: true });
   const logsWithCodex = await treeHashes(logs);
+  const both = [{ tool: 'claude', detected: true, granted: true }, { tool: 'codex', detected: true, granted: true }];
   await open();
-  assert.deepEqual((await call('load_local_logs')).tools, [{ tool: 'claude', detected: true, granted: true }, { tool: 'codex', detected: true, granted: true }]);
-  assert.deepEqual((await call('load_local_logs')).connections, [{ tool: 'codex', connection: 'codex' }]);
+  const withCodex = await scanned('', both);
+  assert.equal(withCodex.connections?.[0]?.connection, 'codex');
   await driver.openScene('days', 'Bars');
   await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-local-overview] [data-local-tool-total]"));'), 'retained local usage');
   await driver.click('[data-local-overview] [data-local-tool-total]');
   await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-detail-panel][open]"));'), 'unsupported connection details');
   assert.match(await driver.execute('return document.querySelector("[data-detail-panel][open]").textContent;'), /Quota connectionUnsupported/);
   await driver.closeDetail();
-  // Settings shows the saved choice from its first render, so a click never acts on a stale state.
   await driver.navigate('settings', 'tools');
-  await waitFor(() => driver.execute('const n=document.querySelector(".local-log-settings #local-log-codex");return n?.getAttribute("aria-checked")==="true";'), 'Codex on in Settings');
-  assert.equal(await driver.execute('return document.querySelector(".local-log-settings button:not([role=checkbox])").disabled;'), true);
+  await waitFor(() => driver.execute('return document.querySelector(".local-log-settings #local-log-codex")?.getAttribute("aria-checked")==="true";'), 'Codex on by default in Settings');
   await driver.navigate('overview');
   await waitFor(() => driver.execute('return document.querySelector("[data-connection-suggestion=codex]")?.textContent.trim()==="Connect OpenAI";'), 'one explicit connection action');
   assert.equal(await driver.execute('return document.querySelectorAll("[data-overview-add-account]").length;'), 1);
@@ -248,17 +247,27 @@ try {
   assert.equal((await call('list_profiles')).profiles[0].connectionState, 'authentication_required');
   await driver.screenshot(join(output, 'connection-suggestion.png'));
   await driver.navigate('settings', 'tools');
-  await activate('.local-log-settings #local-log-codex', '');
-  // Save stays disabled until the toggle renders as an unsaved change, and a click on a disabled button does nothing.
-  await waitFor(() => driver.execute('const n=document.querySelector(".local-log-settings button:not([role=checkbox])");return Boolean(n&&!n.disabled);'), 'an enabled Save');
+  await activate('.local-log-settings #local-log-codex', '\ue00d');
   await driver.click('.local-log-settings button:not([role=checkbox])');
-  await waitFor(async () => (await call('load_local_logs')).connections === undefined, 'withdrawn connection suggestion');
+  try {
+    await waitFor(async () => (await call('load_local_logs')).connections === undefined, 'withdrawn connection suggestion');
+  } catch (error) {
+    // Say what the app holds when the saved choice never shows, so a CI failure explains itself.
+    const view = await call('load_local_logs');
+    const page = await driver.execute('const s=document.querySelector(".local-log-settings");return {status:s?.querySelector("[role=status]")?.textContent??null,alert:s?.querySelector("[role=alert]")?.textContent??null,codex:s?.querySelector("#local-log-codex")?.getAttribute("aria-checked")??null,save:s?.querySelector("button:not([role=checkbox])")?.textContent??null};');
+    throw new Error(`${error.message}. tools=${JSON.stringify(view.tools)} scan=${JSON.stringify(view.scan)} page=${JSON.stringify(page)}`);
+  }
   await driver.navigate('overview');
   await waitFor(() => driver.execute('return document.querySelectorAll("[data-connection-suggestion]").length===0;'), 'withdrawn Overview suggestion');
   assert.deepEqual(await call('list_profiles'), profilesBeforeSuggestion);
   await close();
+  // Detection alone does not change a saved choice, so a restart and a new scan keep Codex off.
+  await open();
+  const off = await scanned('', [{ tool: 'claude', detected: true, granted: true }, { tool: 'codex', detected: true, granted: false }]);
+  assert.equal(off.connections, undefined);
+  await close();
   assert.deepEqual(await treeHashes(logs), logsWithCodex);
-  evidence.steps.push('Claude Code quota connection stayed Unsupported. Codex logs detected after launch turned on by default and offered one Connect OpenAI action. It opened the unselected account manager without changing profiles or signing in. Withdrawing consent removed it. Synthetic logs stayed unchanged.');
+  evidence.steps.push('Claude Code quota connection stayed Unsupported. The launch scan read Codex logs that appeared after the first launch, and Settings showed Codex on. Overview offered one Connect OpenAI action. It opened the unselected account manager without changing profiles or signing in. Turning Codex off in Settings removed the action, and a restart and a new scan kept Codex off. Synthetic logs stayed unchanged.');
   assert.equal(await hash(application), evidence.applicationSha256);
   evidence.result = 'passed';
 } catch (error) { evidence.error = error.stack ?? String(error); process.exitCode = 1; }
