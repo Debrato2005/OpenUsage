@@ -8,13 +8,8 @@ import { serial } from './queue';
 import './leagues.css';
 
 // Each reply is checked against its action before this cast.
-// The worker also checks membership status. A short wait covers that check, then busy is real.
-async function ask<T>(args: LeagueArgs): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
-    try { return await serial(async () => await invoke('league_request', args) as T); }
-    catch (cause) { if (cause !== 'busy' || attempt >= 20) throw cause; await new Promise(done => setTimeout(done, 150)); }
-  }
-}
+// The worker waits out a running read or status check, so busy means an operation runs.
+const ask = <T,>(args: LeagueArgs): Promise<T> => serial(async () => await invoke('league_request', args) as T);
 const DAY = 86_400_000;
 const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
 const shortDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -42,6 +37,7 @@ export function Leagues({ view, onJoin }: { view: LeaderboardView | null; onJoin
   const [listed, setListed] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<Busy>(null);
+  const [loading, setLoading] = useState<Busy>(null);
   const [again, setAgain] = useState(0);
   const [mode, setMode] = useState<'none' | 'create' | 'code'>('none');
   const [name, setName] = useState(''), [alias, setAlias] = useState(''), [code, setCode] = useState('');
@@ -53,6 +49,7 @@ export function Leagues({ view, onJoin }: { view: LeaderboardView | null; onJoin
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
+  // One action at a time. Reads queue behind it and never block a button.
   async function run<T>(label: string, args: LeagueArgs, then: (value: T) => void) {
     if (busy) return;
     setBusy(label); setError(null);
@@ -60,10 +57,16 @@ export function Leagues({ view, onJoin }: { view: LeaderboardView | null; onJoin
     catch (cause) { if (alive.current) setError(failure(cause)); }
     finally { if (alive.current) setBusy(null); }
   }
+  async function load<T>(label: string, args: LeagueArgs, then: (value: T) => void) {
+    setLoading(label);
+    try { const value = await ask<T>(args); if (alive.current) then(value); }
+    catch (cause) { if (alive.current) setError(failure(cause)); }
+    finally { if (alive.current) setLoading(now => now === label ? null : now); }
+  }
   // My leagues and the public Rank choice, after joining.
   useEffect(() => {
     if (!joined) { setList(null); setTable(null); setListed(null); return; }
-    void run<{ leagues: LeagueSummary[] }>('list', { action: 'list' }, value => {
+    void load<{ leagues: LeagueSummary[] }>('list', { action: 'list' }, value => {
       setList(value.leagues);
       setChosen(current => value.leagues.some(l => l.id === current) ? current : value.leagues[0]?.id ?? null);
       void ask<{ listed: boolean }>({ action: 'listing' }).then(v => { if (alive.current) setListed(v.listed); }, () => {});
@@ -73,8 +76,8 @@ export function Leagues({ view, onJoin }: { view: LeaderboardView | null; onJoin
   const thisWeek = (() => { const now = new Date(); const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()); return new Date(midnight - ((now.getUTCDay() + 6) % 7) * DAY).toISOString().slice(0, 10); })();
   const week = addDays(thisWeek, -7 * weeksBack);
   useEffect(() => {
-    if (!joined || !chosen || busy === 'list') { setTable(null); return; }
-    void run<LeagueStandings>('standings', { action: 'standings', league: chosen, ...(weeksBack ? { week } : {}) }, setTable);
+    if (!joined || !chosen || loading === 'list') { setTable(null); return; }
+    void load<LeagueStandings>('standings', { action: 'standings', league: chosen, ...(weeksBack ? { week } : {}) }, setTable);
   }, [joined, chosen, weeksBack, list]);
 
   const reset = () => { setMode('none'); setName(''); setAlias(''); setCode(''); setPreview(null); };
@@ -104,7 +107,7 @@ export function Leagues({ view, onJoin }: { view: LeaderboardView | null; onJoin
   const openMember = (m: LeagueMember) => { setMember(m); setNote(null); requestAnimationFrame(() => memberDialog.current?.showModal()); };
   const close = (dialog: HTMLDialogElement | null) => dialog?.close();
 
-  return <div className="league-stage" data-leagues="joined" aria-busy={busy !== null}>
+  return <div className="league-stage" data-leagues="joined" aria-busy={busy !== null || loading !== null}>
     <nav className="league-rail" aria-label="Your leagues">
       {list?.map(l => <button key={l.id} type="button" aria-pressed={l.id === chosen} onClick={() => { setChosen(l.id); setWeeksBack(0); setInvitation(null); }} data-league={l.id}>
         <b>{l.name}</b><small>{whole(l.members)} {l.members === '1' ? 'member' : 'members'}{l.organizer ? ' · Organizer' : ''}</small>
@@ -182,7 +185,7 @@ export function Leagues({ view, onJoin }: { view: LeaderboardView | null; onJoin
           </li>)}
         </ol>
         {table && ranked.length === 0 && <p className="overview-dim ledger-message" role="status">No uploads this week</p>}
-        {!table && busy === 'standings' && <p className="overview-dim ledger-message" role="status">Loading…</p>}
+        {!table && loading === 'standings' && <p className="overview-dim ledger-message" role="status">Loading…</p>}
       </>}
     </div>
 
