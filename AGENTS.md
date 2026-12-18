@@ -17,6 +17,17 @@ Show what people have used and what they have left across AI coding tools.
 - Follow `docs/engineering-workflow.md`. Run `python3 scripts/engineering.py doctor` and `verify`. Use deadlines, targeted checks, one shared Cargo target and no automatic retries. Run milestone suites and mandatory native and security checks.
 - Follow `docs/artifact-retention.md` using `scripts/storage.py`. Retain metadata by default. Protect source, history, active work, credentials, databases, backups and unique evidence. Remove only integrated clean worktrees after preserving unique work.
 
+## Token budget
+
+Usage limits are tight. Save tokens by cutting waste, never by cutting tests or quality.
+
+- One task per session, started from a short brief: goal, acceptance tests, files, ruled-out approaches. Don't resume long or idle sessions: after an hour the prompt cache is gone and the whole history is re-read. Near the end of a session, write a handoff brief and stop.
+- Choose model and effort at the start and keep them; switching rebuilds the cache. Routine work runs at medium effort.
+- Read narrowly: `graphify query` or `rg` first, then line ranges. Don't re-read files you just edited.
+- While fixing, re-run only what failed, with quiet output. Run the full suite once before the PR, and not again if nothing changed.
+- No subagents, parallel sessions or polling loops unless asked. A subagent fits only high-volume reading where just the conclusion matters.
+- After three failed attempts at the same fix, stop and report.
+
 ## Finish
 
 Review staged paths, preserve secret checks and make an ordinary local commit. Report executed checks, platform, real or synthetic data and unverified work. Stop.
