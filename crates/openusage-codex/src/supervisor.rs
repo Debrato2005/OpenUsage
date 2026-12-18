@@ -678,7 +678,14 @@ impl Supervisor {
             if registry.active.contains_key(&home.profile_id) {
                 return Err(SupervisorError::DuplicateProfile);
             }
-            if registry.active.len() >= 2 {
+            // OU-PROC-002 limits reads to two. A sign-in is not a read and has its own slot.
+            let signing_in = matches!(&operation, Operation::DeviceLogin(_));
+            let in_slot = registry
+                .active
+                .values()
+                .filter(|job| job.managed_login == signing_in)
+                .count();
+            if in_slot >= if signing_in { 1 } else { 2 } {
                 return Err(SupervisorError::CapacityReached);
             }
             if registry

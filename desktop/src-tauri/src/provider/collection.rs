@@ -142,7 +142,7 @@ impl ProviderCoordinator {
                 return Err(CommandError::ProviderCollectionReviewUnavailable);
             }
         }
-        if state.active_count() >= 2 {
+        if state.read_count() >= 2 {
             return Err(CommandError::ProviderCapacityReached);
         }
         let approved = state

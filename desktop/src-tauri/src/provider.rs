@@ -203,7 +203,11 @@ struct ProviderState {
 }
 impl ProviderState {
     fn active_count(&self) -> usize {
-        self.logins.len() + self.quotas.len() + self.activities.len() + self.collections.len()
+        self.logins.len() + self.read_count()
+    }
+    /// OU-PROC-002 limits reads to two. A sign-in is not a read and has its own slot.
+    fn read_count(&self) -> usize {
+        self.quotas.len() + self.activities.len() + self.collections.len()
     }
 }
 impl Default for ProviderState {
