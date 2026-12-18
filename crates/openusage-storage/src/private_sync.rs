@@ -10,7 +10,10 @@ use aes_gcm::{
 };
 pub use build::BuildError;
 use flate2::{Compression, GzBuilder};
-pub use projection::{SnapshotActivity, SnapshotInput, SnapshotLocalUsage, SnapshotProfile};
+pub use projection::{
+    MAX_LEAGUE_MEMBERS, MAX_SNAPSHOT_LEAGUES, SnapshotActivity, SnapshotInput, SnapshotLeague,
+    SnapshotLeagueMember, SnapshotLocalUsage, SnapshotProfile,
+};
 use std::{
     fmt,
     io::{self, Write},

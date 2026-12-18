@@ -54,6 +54,8 @@ pub struct StoredPrivateSync {
 pub enum SharedSource {
     Account(String),
     Tool(String),
+    /// The Rank account's league standings for the current week.
+    Leagues,
 }
 
 const MAX_EXCLUDED: usize = 512;
@@ -64,6 +66,7 @@ impl SharedSource {
         match self {
             Self::Account(id) => format!("account:{id}"),
             Self::Tool(id) => format!("tool:{id}"),
+            Self::Leagues => "leagues:standings".to_owned(),
         }
     }
 
@@ -71,13 +74,16 @@ impl SharedSource {
         let source = match text.split_once(':')? {
             ("account", id) => Self::Account(id.to_owned()),
             ("tool", id) => Self::Tool(id.to_owned()),
+            ("leagues", "standings") => Self::Leagues,
             _ => return None,
         };
         source.valid().then_some(source)
     }
 
     pub fn valid(&self) -> bool {
-        let (Self::Account(id) | Self::Tool(id)) = self;
+        let (Self::Account(id) | Self::Tool(id)) = self else {
+            return true;
+        };
         (1..=MAX_SOURCE_ID).contains(&id.len())
             && id
                 .bytes()

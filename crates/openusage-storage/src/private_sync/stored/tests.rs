@@ -19,6 +19,7 @@ fn packet(state: &StoredPrivateSync) -> SealedSnapshot {
             time_zone: "UTC",
             profiles: &[],
             local_usage: None,
+            leagues: None,
         },
     )
     .unwrap();

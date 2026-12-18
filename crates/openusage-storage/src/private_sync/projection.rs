@@ -15,7 +15,36 @@ pub struct SnapshotInput<'a> {
     pub time_zone: &'a str,
     pub profiles: &'a [SnapshotProfile<'a>],
     pub local_usage: Option<SnapshotLocalUsage<'a>>,
+    /// `None` leaves the field out because the user keeps Leagues off the website.
+    /// `Some(None)` sends `null`: the standings are unavailable. Missing is never an empty list.
+    pub leagues: Option<Option<&'a [SnapshotLeague]>>,
 }
+
+/// One league for the current UTC week, as the Rank service returned it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SnapshotLeague {
+    pub name: String,
+    pub week_start: String,
+    pub week_end: String,
+    pub members: Vec<SnapshotLeagueMember>,
+}
+
+/// One member, only by the group alias. Counts the service did not give stay `None`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SnapshotLeagueMember {
+    pub rank: Option<u64>,
+    pub alias: String,
+    pub organizer: bool,
+    pub you: bool,
+    pub total_tokens: Option<u64>,
+    pub estimated_value_micros: Option<u64>,
+    pub active_days: u64,
+    /// The dates in the week with tokens, as YYYY-MM-DD.
+    pub tiles: Vec<String>,
+}
+
+pub const MAX_SNAPSHOT_LEAGUES: usize = 10;
+pub const MAX_LEAGUE_MEMBERS: usize = 32;
 
 /// One explicitly selected account. Local profile and binding IDs only check provenance.
 pub struct SnapshotProfile<'a> {
@@ -73,7 +102,7 @@ pub(super) fn snapshot(
         .local_usage
         .map(|input| local_usage(input, &mut remaining))
         .transpose()?;
-    Ok(json!({
+    let mut value = json!({
         "schemaVersion": VERSION,
         "deviceId": device_id.to_string(),
         "revision": revision.to_string(),
@@ -81,7 +110,107 @@ pub(super) fn snapshot(
         "timeZone": input.time_zone,
         "profiles": profiles,
         "localUsage": local_usage,
-    }))
+    });
+    if let Some(leagues) = input.leagues {
+        let leagues = match leagues {
+            Some(list) => Value::Array(project_leagues(list, &mut remaining)?),
+            None => Value::Null,
+        };
+        value["leagues"] = leagues;
+    }
+    Ok(value)
+}
+
+/// The service's league text rule: letters and digits first, then spaces and `'’._-`.
+fn league_text(value: &str, max: usize) -> bool {
+    (1..=max).contains(&value.chars().count())
+        && value.trim() == value
+        && value
+            .chars()
+            .all(|c| c.is_alphanumeric() || " '’._-".contains(c))
+        && value.chars().next().is_some_and(char::is_alphanumeric)
+}
+
+fn project_leagues(
+    leagues: &[SnapshotLeague],
+    remaining: &mut usize,
+) -> Result<Vec<Value>, SnapshotError> {
+    require(leagues.len() <= MAX_SNAPSHOT_LEAGUES)?;
+    reserve(remaining, leagues.len())?;
+    leagues
+        .iter()
+        .map(|league| project_league(league, remaining))
+        .collect()
+}
+
+impl SnapshotLeague {
+    /// Whether this league passes the same checks as the snapshot projection.
+    pub fn is_valid(&self) -> bool {
+        project_league(self, &mut usize::MAX.clone()).is_ok()
+    }
+}
+
+fn project_league(league: &SnapshotLeague, remaining: &mut usize) -> Result<Value, SnapshotError> {
+    {
+        let start: jiff::civil::Date = league
+            .week_start
+            .parse()
+            .map_err(|_| SnapshotError::InvalidInput)?;
+        let end = start
+            .checked_add(jiff::Span::new().days(6))
+            .map_err(|_| SnapshotError::InvalidInput)?;
+        require(
+            league_text(&league.name, 40)
+                && start.weekday() == jiff::civil::Weekday::Monday
+                && start.to_string() == league.week_start
+                && end.to_string() == league.week_end
+                && (1..=MAX_LEAGUE_MEMBERS).contains(&league.members.len())
+                && league.members.iter().filter(|m| m.you).count() == 1,
+        )?;
+        reserve(remaining, league.members.len())?;
+        let mut aliases = BTreeSet::new();
+        let members = league
+            .members
+            .iter()
+            .map(|m| {
+                let mut tiles = BTreeSet::new();
+                require(
+                    league_text(&m.alias, 24)
+                        && aliases.insert(m.alias.as_str())
+                        && m.rank
+                            .is_none_or(|rank| (1..=MAX_LEAGUE_MEMBERS as u64).contains(&rank))
+                        && m.active_days <= 7
+                        && m.tiles.len() <= 7
+                        && m.tiles.iter().all(|day| {
+                            day.as_str() >= league.week_start.as_str()
+                                && day.as_str() <= league.week_end.as_str()
+                                && day
+                                    .parse::<jiff::civil::Date>()
+                                    .is_ok_and(|d| d.to_string() == *day)
+                                && tiles.insert(day.as_str())
+                        }),
+                )?;
+                let decimal =
+                    |n: Option<u64>| n.map_or(Value::Null, |n| Value::String(n.to_string()));
+                Ok(json!({
+                    "rank": decimal(m.rank),
+                    "alias": m.alias,
+                    "organizer": m.organizer,
+                    "you": m.you,
+                    "totalTokens": decimal(m.total_tokens),
+                    "estimatedValueMicros": decimal(m.estimated_value_micros),
+                    "activeDays": m.active_days.to_string(),
+                    "tiles": tiles.into_iter().collect::<Vec<_>>(),
+                }))
+            })
+            .collect::<Result<Vec<_>, SnapshotError>>()?;
+        Ok(json!({
+            "name": league.name,
+            "weekStart": league.week_start,
+            "weekEnd": league.week_end,
+            "members": members,
+        }))
+    }
 }
 
 fn project_profile(

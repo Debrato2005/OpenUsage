@@ -24,6 +24,7 @@ fn empty_input() -> SnapshotInput<'static> {
         time_zone: "Asia/Kolkata",
         profiles: &[],
         local_usage: None,
+        leagues: None,
     }
 }
 

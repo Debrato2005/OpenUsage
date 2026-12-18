@@ -1,7 +1,7 @@
 //! Builds, seals and queues the next private snapshot from saved readings.
 use super::{
     LocalSyncError, PrivateSnapshot, SharedSource, SnapshotActivity, SnapshotError, SnapshotInput,
-    SnapshotLocalUsage, SnapshotProfile, sync_id,
+    SnapshotLeague, SnapshotLocalUsage, SnapshotProfile, sync_id,
 };
 use crate::{LogConsent, Storage, SubscriptionRecord};
 use sha2::{Digest, Sha256};
@@ -92,9 +92,7 @@ impl Storage {
         time_zone: &str,
         today: &str,
     ) -> Result<u64, BuildError> {
-        self.queue_private_sync_snapshot_if_changed(captured_at_utc, time_zone, today, None)?
-            .map(|(revision, _)| revision)
-            .ok_or(BuildError::Invalid)
+        self.queue_private_sync_snapshot_with_leagues(captured_at_utc, time_zone, today, None)
     }
 
     /// Same as `queue_private_sync_snapshot`, but skips queuing when the content digest
@@ -104,6 +102,31 @@ impl Storage {
         captured_at_utc: &str,
         time_zone: &str,
         today: &str,
+        previous_digest: Option<[u8; 32]>,
+    ) -> Result<Option<(u64, [u8; 32])>, BuildError> {
+        self.queue_private_sync_snapshot_full(captured_at_utc, time_zone, today, None, previous_digest)
+    }
+
+    /// As [`Self::queue_private_sync_snapshot`], with the Rank account's league standings.
+    /// `None` means the standings are unavailable, so a shared snapshot carries `null`.
+    pub fn queue_private_sync_snapshot_with_leagues(
+        &mut self,
+        captured_at_utc: &str,
+        time_zone: &str,
+        today: &str,
+        leagues: Option<&[SnapshotLeague]>,
+    ) -> Result<u64, BuildError> {
+        self.queue_private_sync_snapshot_full(captured_at_utc, time_zone, today, leagues, None)?
+            .map(|(revision, _)| revision)
+            .ok_or(BuildError::Invalid)
+    }
+
+    pub fn queue_private_sync_snapshot_full(
+        &mut self,
+        captured_at_utc: &str,
+        time_zone: &str,
+        today: &str,
+        leagues: Option<&[SnapshotLeague]>,
         previous_digest: Option<[u8; 32]>,
     ) -> Result<Option<(u64, [u8; 32])>, BuildError> {
         let state = self
@@ -116,6 +139,7 @@ impl Storage {
             return Err(BuildError::Pending);
         }
         let excluded = &state.excluded;
+        let leagues = SharedSource::Leagues.is_shared(excluded).then_some(leagues);
         let revision = state.next_revision()?;
         let key = state.key();
         let device_id = key.device_id();
@@ -227,6 +251,7 @@ impl Storage {
                         grouped_tools: &grouped,
                         legacy_sources: &legacy,
                     }),
+                    leagues,
                 },
             );
             let digest = match &projected {
@@ -261,6 +286,7 @@ impl Storage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::private_sync::MAX_SNAPSHOT_LEAGUES;
     use serde_json::Value;
 
     const ORIGIN: &str = "https://private.example.invalid/";
@@ -446,6 +472,128 @@ mod tests {
         assert_eq!(
             storage.set_private_sync_sharing(id(), &bad),
             Err(LocalSyncError::Invalid)
+        );
+    }
+
+    fn league() -> SnapshotLeague {
+        let member = |alias: &str, rank: Option<u64>, tokens: Option<u64>, you: bool| {
+            crate::private_sync::SnapshotLeagueMember {
+                rank,
+                alias: alias.into(),
+                organizer: !you,
+                you,
+                total_tokens: tokens,
+                estimated_value_micros: None,
+                active_days: u64::from(tokens.is_some()),
+                tiles: tokens.map_or_else(Vec::new, |_| vec!["2026-12-15".into()]),
+            }
+        };
+        SnapshotLeague {
+            name: "Night owls".into(),
+            week_start: "2026-12-14".into(),
+            week_end: "2026-12-20".into(),
+            members: vec![
+                member("Bee", Some(1), Some(9_007_199_254_740_993), false),
+                member("Deb", None, None, true),
+            ],
+        }
+    }
+
+    fn queued(storage: &mut Storage, leagues: Option<&[SnapshotLeague]>) -> Value {
+        storage
+            .queue_private_sync_snapshot_with_leagues(
+                "2026-12-17T12:00:00.000Z",
+                "UTC",
+                "2026-12-17",
+                leagues,
+            )
+            .unwrap();
+        let pending = storage.pending_private_sync().unwrap().unwrap();
+        let state = storage.private_sync_enrollment().unwrap().unwrap();
+        let plaintext = state
+            .key()
+            .open_test_packet(pending.packet.as_bytes())
+            .unwrap();
+        let revision = pending.packet.revision();
+        storage.accept_private_sync(id(), revision, 1_000).unwrap();
+        serde_json::from_slice(&plaintext).unwrap()
+    }
+
+    #[test]
+    fn leagues_are_present_null_when_unavailable_and_absent_when_excluded() {
+        let directory = crate::tests::private_directory();
+        let mut storage = Storage::create(&directory.path().join("w.db"), &KEY).unwrap();
+        storage.enroll_private_sync(ORIGIN, id(), TOKEN, 1).unwrap();
+        storage
+            .set_private_sync_sharing(id(), &Default::default())
+            .unwrap();
+        let leagues = [league()];
+
+        let shared = queued(&mut storage, Some(&leagues));
+        assert_eq!(
+            shared["leagues"],
+            serde_json::json!([{
+                "name": "Night owls", "weekStart": "2026-12-14", "weekEnd": "2026-12-20",
+                "members": [
+                    { "rank": "1", "alias": "Bee", "organizer": true, "you": false,
+                      "totalTokens": "9007199254740993", "estimatedValueMicros": null,
+                      "activeDays": "1", "tiles": ["2026-12-15"] },
+                    { "rank": null, "alias": "Deb", "organizer": false, "you": true,
+                      "totalTokens": null, "estimatedValueMicros": null,
+                      "activeDays": "0", "tiles": [] },
+                ],
+            }])
+        );
+        // A failed read is unavailable, never an empty list or a zero.
+        let unavailable = queued(&mut storage, None);
+        assert!(unavailable.as_object().unwrap().contains_key("leagues"));
+        assert_eq!(unavailable["leagues"], Value::Null);
+        assert_eq!(
+            queued(&mut storage, Some(&[]))["leagues"],
+            serde_json::json!([])
+        );
+
+        let excluded = [SharedSource::Leagues].into_iter().collect();
+        storage.set_private_sync_sharing(id(), &excluded).unwrap();
+        let state = storage.private_sync_enrollment().unwrap().unwrap();
+        assert!(state.excluded.contains(&SharedSource::Leagues));
+        let hidden = queued(&mut storage, Some(&leagues));
+        assert!(!hidden.as_object().unwrap().contains_key("leagues"));
+    }
+
+    #[test]
+    fn a_league_outside_the_service_rules_is_refused() {
+        assert!(league().is_valid());
+        let mut wrong = league();
+        wrong.week_start = "2026-12-15".into();
+        assert!(!wrong.is_valid());
+        let mut wrong = league();
+        wrong.members[0].tiles = vec!["2026-12-21".into()];
+        assert!(!wrong.is_valid());
+        let mut wrong = league();
+        wrong.members[1].alias = "Bee".into();
+        assert!(!wrong.is_valid());
+        let mut wrong = league();
+        wrong.members[1].you = false;
+        assert!(!wrong.is_valid());
+        let mut wrong = league();
+        wrong.name = " spaced".into();
+        assert!(!wrong.is_valid());
+        let many = vec![league(); MAX_SNAPSHOT_LEAGUES + 1];
+        let storage_dir = crate::tests::private_directory();
+        let mut storage = Storage::create(&storage_dir.path().join("w.db"), &KEY).unwrap();
+        storage.enroll_private_sync(ORIGIN, id(), TOKEN, 1).unwrap();
+        storage
+            .set_private_sync_sharing(id(), &Default::default())
+            .unwrap();
+        assert_eq!(
+            storage.queue_private_sync_snapshot_with_leagues(
+                "2026-12-17T12:00:00.000Z",
+                "UTC",
+                "2026-12-17",
+                Some(&many),
+            ),
+            Err(BuildError::Invalid)
         );
     }
 
