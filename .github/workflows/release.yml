@@ -1,0 +1,88 @@
+name: Release (Linux)
+
+# Builds Linux desktop bundles (AppImage, deb) and the CLI binary on explicit tag or manual dispatch.
+# Never publishes a release automatically; owner reviews and publishes artifacts separately.
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  linux-release:
+    name: Build Linux packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RUST_VERSION: 1.99.1
+      NODE_VERSION: 22.23.2
+      NODE_BINARY_SHA256: 3517c2df0b2f8cd7f422b4b8450ef81c6889f08eb03e281d6de9079b15e6a327
+      BUN_VERSION: 1.3.14
+      BUN_SHA256: 951ee2aee855f08595aeec6225226a298d3fea83a3dcd6465c09cbccdf7e848f
+      BUN_BINARY_SHA256: 9fd36f87e4b90b07632b987a2e4ec81ca15a62c81bf983190cea6d715be2ad74
+      CARGO_TERM_COLOR: never
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6; official ref verified
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6; official ref verified
+        with:
+          python-version: '3.12'
+      - name: Install pinned Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$RUST_VERSION" >> "$GITHUB_ENV"
+      - name: Install pinned Node
+        run: |
+          set -euo pipefail
+          name="node-v$NODE_VERSION-linux-x64"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/$name.tar.xz" "https://nodejs.org/dist/v$NODE_VERSION/$name.tar.xz"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/SHASUMS256.txt" "https://nodejs.org/dist/v$NODE_VERSION/SHASUMS256.txt"
+          (cd "$RUNNER_TEMP" && grep " $name.tar.xz\$" SHASUMS256.txt | sha256sum -c -)
+          tar -xJf "$RUNNER_TEMP/$name.tar.xz" -C "$RUNNER_TEMP"
+          echo "$NODE_BINARY_SHA256  $RUNNER_TEMP/$name/bin/node" | sha256sum -c -
+          echo "$RUNNER_TEMP/$name/bin" >> "$GITHUB_PATH"
+      - name: Install pinned Bun
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/bun-linux-x64.zip" "https://github.com/oven-sh/bun/releases/download/bun-v$BUN_VERSION/bun-linux-x64.zip"
+          echo "$BUN_SHA256  $RUNNER_TEMP/bun-linux-x64.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/bun-linux-x64.zip" -d "$RUNNER_TEMP"
+          echo "$BUN_BINARY_SHA256  $RUNNER_TEMP/bun-linux-x64/bun" | sha256sum -c -
+          ln -s bun "$RUNNER_TEMP/bun-linux-x64/bunx"
+          echo "$RUNNER_TEMP/bun-linux-x64" >> "$GITHUB_PATH"
+      - name: Install Linux bundling libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libdbus-1-dev build-essential pkg-config perl \
+            libayatana-appindicator3-dev librsvg2-dev libssl-dev fuse libfuse2
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+      - name: Stage pinned sidecars
+        run: python scripts/provision-ccusage.py && python scripts/provision-companion.py
+      - name: Build renderer and web assets
+        run: bun run typecheck && bun run build
+      - name: Build CLI binary
+        run: cargo build --locked --release -p openusage-cli
+      - name: Build desktop bundles
+        run: bunx tauri build --config desktop/src-tauri/tauri.conf.json
+      - name: Write SHA-256 checksums
+        run: |
+          set -euo pipefail
+          mkdir -p dist-release
+          cp target/release/openusage dist-release/openusage-linux-x86_64
+          cp target/release/bundle/appimage/*.AppImage dist-release/
+          cp target/release/bundle/deb/*.deb dist-release/
+          (cd dist-release && sha256sum * > SHA256SUMS.txt)
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7; official ref verified
+        with:
+          name: openusage-linux-x86_64
+          path: dist-release/
+          retention-days: 30
