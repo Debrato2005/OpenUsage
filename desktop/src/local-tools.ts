@@ -1,11 +1,14 @@
 import catalog from '../../crates/openusage-locallogs/sources/tools.json' with { type: 'json' };
 
 export type LocalLogTool = keyof typeof catalog;
-export type ProviderConnection = 'codex';
-export const providerConnectionNames: Record<ProviderConnection, string> = { codex: 'OpenAI' };
+export type ProviderConnection = 'codex' | 'claude' | 'antigravity' | 'gemini';
+export const providerConnectionNames: Record<ProviderConnection, string> = {
+  codex: 'OpenAI', claude: 'Anthropic', antigravity: 'Antigravity', gemini: 'Gemini CLI',
+};
 export function providerConnectionFor(tool: LocalLogTool): ProviderConnection | null {
   const definition = catalog[tool];
-  return 'providerConnection' in definition && definition.providerConnection === 'codex' ? 'codex' : null;
+  const value = 'providerConnection' in definition ? definition.providerConnection : null;
+  return value === 'codex' || value === 'claude' || value === 'antigravity' || value === 'gemini' ? value : null;
 }
 export const allTools = (Object.keys(catalog) as LocalLogTool[]).sort((a, b) => catalog[a].order - catalog[b].order);
 export const localLogToolNames = Object.fromEntries(allTools.map(tool => [tool, catalog[tool].name])) as Record<LocalLogTool, string>;

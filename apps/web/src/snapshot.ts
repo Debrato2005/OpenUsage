@@ -21,6 +21,11 @@ export const date = (value: unknown): value is string => typeof value === 'strin
 const label = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9._:+-]{1,128}$/.test(value);
 const alias = (value: unknown): value is string => typeof value === 'string'
   && /^[A-Za-z0-9 ._-]{1,48}$/.test(value) && value.trim() === value;
+const providers = ['codex', 'claude', 'gemini', 'antigravity'] as const;
+export type ProfileProvider = (typeof providers)[number];
+const isProvider = (value: unknown): value is ProfileProvider => providers.some(item => item === value);
+const sourceMethod = (value: unknown): value is string => typeof value === 'string'
+  && /^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,127}$/.test(value) && !value.includes('..');
 const tool = (value: unknown): value is LocalLogTool => allTools.some(item => item === value);
 const int = (value: unknown, max: number): value is number => typeof value === 'number'
   && Number.isSafeInteger(value) && value >= 0 && value <= max;
@@ -59,15 +64,16 @@ function windowReading(value: unknown) {
 
 function profile(value: unknown) {
   const row = check(value, record);
-  if (row.provider !== 'codex' || typeof row.archived !== 'boolean') invalid();
+  if (typeof row.archived !== 'boolean') invalid();
+  const provider = check(row.provider, isProvider);
   return {
     id: check(row.accountId, desktopId), alias: optional(row.alias, value => check(value, alias)),
+    provider,
     state: text(row.connectionState), archived: row.archived,
     quota: optional(row.quota, value => {
       const data = check(value, record);
-      if (data.sourceMethod !== 'account/rateLimits/read') invalid();
       return {
-        observed: instant(data.observedAtUtc), method: data.sourceMethod, scope: text(data.scope),
+        observed: instant(data.observedAtUtc), method: check(data.sourceMethod, sourceMethod), scope: text(data.scope),
         windows: list(data.limits, value => {
           const limit = check(value, record);
           return [optional(limit.primary, windowReading), optional(limit.secondary, windowReading)];

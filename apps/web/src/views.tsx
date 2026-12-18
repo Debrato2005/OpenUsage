@@ -159,6 +159,8 @@ function planAmount(amount: string, scale: number) {
   return scale === 0 ? whole(padded) : `${whole(padded.slice(0, -scale))}.${padded.slice(-scale)}`;
 }
 
+const providerNames: Record<string, string> = { codex: 'Codex', claude: 'Claude Code', gemini: 'Gemini CLI', antigravity: 'Antigravity' };
+
 export function Accounts({ snapshot, now, offline }: { snapshot: Snapshot; now: number; offline: boolean }) {
   const active = snapshot.profiles.filter(profile => !profile.archived);
   return <>
@@ -169,9 +171,10 @@ export function Accounts({ snapshot, now, offline }: { snapshot: Snapshot; now: 
         const stale = offline || profile.state !== 'connected' || (quota !== null
           && (now - Date.parse(quota.observed) >= 600_000 || Date.parse(quota.observed) > now));
         const plans = profile.subscriptions.filter(plan => !plan.archived);
+        const provider = providerNames[profile.provider] ?? profile.provider;
         return <section className="account-panel" key={profile.id}>
-          <header className="account-heading"><h2>{profile.alias ?? `Codex ${index + 1}`}</h2>
-            <span>{profile.state.replaceAll('_', ' ')}</span></header>
+          <header className="account-heading"><h2>{profile.alias ?? `${provider} ${index + 1}`}</h2>
+            <span>{provider} · {profile.state.replaceAll('_', ' ')}</span></header>
           <div className="quota-windows">
             {quota?.windows.map((window, index) => <Quota key={index} window={window} zone={snapshot.zone} stale={stale
               || (window.reset !== null && Date.parse(window.reset) <= now)} now={now} />)}
