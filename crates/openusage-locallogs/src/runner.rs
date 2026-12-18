@@ -390,6 +390,28 @@ fn stop_owned(child: &mut Child) -> Result<(), ScanError> {
     }
 }
 
+/// Starts the scanner at the lowest CPU priority. A scan keeps every core busy for seconds,
+/// and at the session's priority it makes the whole desktop stutter.
+/// Linux keeps a nice value for each thread and a child copies it from the thread that forks.
+/// So a short-lived thread lowers only its own priority and starts the child.
+#[cfg(target_os = "linux")]
+fn spawn_idle(command: &mut Command) -> std::io::Result<Child> {
+    std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                rustix::process::setpriority_process(None, 19)?;
+                command.spawn()
+            })
+            .join()
+            .unwrap_or_else(|_| Err(std::io::ErrorKind::Other.into()))
+    })
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn spawn_idle(command: &mut Command) -> std::io::Result<Child> {
+    command.spawn()
+}
+
 #[cfg(unix)]
 fn capture(
     mut command: Command,
@@ -400,10 +422,8 @@ fn capture(
     use std::os::{fd::OwnedFd, unix::net::UnixStream};
     let (mut output, writer) = UnixStream::pair().map_err(|_| ScanError::Spawn)?;
     output.set_nonblocking(true).map_err(|_| ScanError::Spawn)?;
-    let mut child = command
-        .stdout(Stdio::from(OwnedFd::from(writer)))
-        .spawn()
-        .map_err(|_| ScanError::Spawn)?;
+    command.stdout(Stdio::from(OwnedFd::from(writer)));
+    let mut child = spawn_idle(&mut command).map_err(|_| ScanError::Spawn)?;
     // Command retains its configured stdout descriptor. Drop it before waiting for EOF.
     drop(command);
     let deadline = Instant::now() + request.timeout;
@@ -586,6 +606,33 @@ mod tests {
     }
 
     const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
+
+    // Field 19 of /proc/<pid>/stat is the nice value. The comm field holds no spaces here.
+    fn nice_of(stat: &str) -> i32 {
+        stat.split_whitespace().nth(18).unwrap().parse().unwrap()
+    }
+
+    // A scan uses every core for seconds. At normal priority it makes the whole desktop stutter.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn scanner_runs_at_idle_priority_and_the_caller_keeps_its_own() {
+        let _test = TEST_RUNS.lock().unwrap();
+        let d = dirs();
+        let before = nice_of(&std::fs::read_to_string("/proc/thread-self/stat").unwrap());
+        let (path, digest) = script(
+            &d.bin,
+            "nice",
+            &format!(
+                "cat /proc/$$/stat > {}/stat; cat {FIXTURES}/ccusage-20.0.48-daily-by-agent-claude.json",
+                d.bin.display(),
+            ),
+        );
+        assert_eq!(scan(&request(&path, &digest, &d)).unwrap().len(), 3);
+        let child = std::fs::read_to_string(d.bin.join("stat")).unwrap();
+        assert_eq!(nice_of(&child), 19);
+        let after = nice_of(&std::fs::read_to_string("/proc/thread-self/stat").unwrap());
+        assert_eq!(after, before);
+    }
 
     // One test, because scans share one process-wide lock.
     #[test]

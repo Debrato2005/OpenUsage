@@ -261,6 +261,8 @@ pub struct Workspace {
     activity_requests: std::collections::BTreeMap<String, String>,
     activity_reviews: std::collections::BTreeMap<String, activity_storage::CachedAssociationReview>,
     monitoring: monitoring::RuntimeMonitoring,
+    /// The IANA name of the system time zone, read once. A new workspace starts in it.
+    system_zone: Option<String>,
 }
 
 fn export_error(error: openusage_storage::ExportError) -> CommandError {
@@ -312,6 +314,7 @@ impl Workspace {
             quota_sessions: Default::default(),
             quota_requests: Default::default(),
             activity_reviews: Default::default(),
+            system_zone: jiff::tz::TimeZone::system().iana_name().map(str::to_owned),
         })
     }
 
@@ -440,8 +443,13 @@ impl Workspace {
                 .map_err(|_| CommandError::StorageUnavailable)?;
             self.protection = KeyProtection::KeyFile;
         }
-        let storage = Storage::create(&self.directory.join(DATABASE_FILE), &key)
+        let mut storage = Storage::create(&self.directory.join(DATABASE_FILE), &key)
             .map_err(|_| CommandError::StorageUnavailable)?;
+        // The first scan pins day boundaries to this zone (OU-LOG-010), so start where the user is.
+        // An unknown system zone keeps the stored UTC default.
+        if let Some(zone) = &self.system_zone {
+            let _ = storage.set_time_zone(zone);
+        }
         self.storage = Some(storage);
         Ok(self.ready())
     }
@@ -1559,6 +1567,25 @@ mod tests {
             }
             *key = None;
             Ok(())
+        }
+    }
+
+    // The first scan pins day boundaries to this zone (OU-LOG-010). A UTC default
+    // moved every day for users elsewhere and hid local today until UTC midnight.
+    #[test]
+    fn a_new_workspace_starts_in_the_system_time_zone() {
+        for (system, expected) in [
+            (Some("Asia/Kolkata"), "Asia/Kolkata"),
+            (Some("Not/A_Zone"), "UTC"),
+            (None, "UTC"),
+        ] {
+            let temporary = tempfile::tempdir().unwrap();
+            let directory = temporary.path().join("workspace");
+            let vault = FakeVault::new(&directory, true);
+            let mut workspace = Workspace::new(directory).unwrap();
+            workspace.system_zone = system.map(str::to_owned);
+            workspace.setup(Ok(&vault)).unwrap();
+            assert_eq!(workspace.time_zone(None).unwrap(), expected);
         }
     }
 
