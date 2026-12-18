@@ -489,12 +489,14 @@ Normal close separately sends `WM_DELETE_WINDOW`, then waits for the application
 Run `node tests/native/local-log-consent.mjs` with the private display and drivers above. Set `OPENUSAGE_LOGIN_VERIFIER` to the activity verifier.
 
 `NATIVE-LOCAL-LOG-CONSENT-001` copies synthetic Claude Code logs from `crates/openusage-locallogs/tests/fixtures/home/.claude` and Codex logs from `crates/openusage-locallogs/tests/fixtures/codex` into a private home, and names it with `OPENUSAGE_NATIVE_LOG_HOME`. A native-test build reads only that variable for detection, never the real home. `OPENUSAGE_NATIVE_CCUSAGE` names the provisioned pinned `ccusage`, and both the journey and the app check its digest.
-The journey moves the copied Claude Code log days to the two days before today in UTC, so that the 30-day Overview includes them. Only Claude Code logs exist at first launch. Launch must create a key file workspace and grant Claude Code with no screen (SC-032). The app must scan only its folder. Codex logs appear later and must stay off until Settings grants them. With no account, Overview must show the This device section with the exact Claude Code total and no Codex card (AT-91). The saved local usage must hold the two Claude Code sessions with their project, start and end times, and no reasoning count, and the three Claude Code hours (SC-021). The verifier then checks the saved sources and the exact daily totals.
+The journey moves the copied Claude Code log days to the two days before today in UTC, so that the 30-day Overview includes them. Only Claude Code logs exist at first launch. Launch must create a key file workspace and grant Claude Code with no screen (SC-032). The app must scan only its folder. Codex logs appear later. The next launch scan must read them by default (OU-LOG-001). With no account, Overview must show the This device section with the exact Claude Code total and no Codex card (AT-91). The saved local usage must hold the two Claude Code sessions with their project, start and end times, and no reasoning count, and the three Claude Code hours (SC-021). The verifier then checks the saved sources and the exact daily totals.
 A restart must ask no second consent, and a second scan must give the same totals. The synthetic logs must stay unchanged. This journey reads no real logs and does not establish other platforms.
 
-After the original consent, persistence, and root-isolation checks, the journey grants Codex through Settings.
+After the original consent, persistence, and root-isolation checks, the journey adds Codex logs and restarts.
+The journey waits for the launch scan, then Settings must show Codex on.
 One Connect OpenAI action opens the unselected account manager. The saved profile stays signed out and unchanged.
-Withdrawal removes the suggestion. Claude Code quota connection stays Unsupported. Synthetic logs stay unchanged.
+Turning Codex off in Settings removes the suggestion. A restart and a new scan keep Codex off.
+Claude Code quota connection stays Unsupported. Synthetic logs stay unchanged.
 
 ## Native local-history performance
 
