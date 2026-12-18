@@ -12,6 +12,8 @@ const LINK_TTL_MS = 600_000;
 const MIN_UPLOAD_INTERVAL_MS = 20_000;
 const MAX_DAILY_UPLOADS = 2000;
 const DAY_MS = 86_400_000;
+const RETENTION_DAYS = 90;
+const RETENTION_MS = RETENTION_DAYS * DAY_MS;
 const MIN_REFRESH_INTERVAL_MS = 60_000;
 
 function packetMetadata(packet) {
@@ -43,14 +45,20 @@ export class SnapshotStore {
         credential_hash TEXT UNIQUE NOT NULL,
         key_epoch TEXT NOT NULL DEFAULT '1',
         upload_day INTEGER,
-        daily_uploads INTEGER NOT NULL DEFAULT 0
+        daily_uploads INTEGER NOT NULL DEFAULT 0,
+        seen_day INTEGER
       ) STRICT`);
       this.#sql.exec(`CREATE TABLE IF NOT EXISTS snapshots (
         desktop_id TEXT PRIMARY KEY NOT NULL REFERENCES desktops(id) ON DELETE CASCADE,
         revision TEXT NOT NULL,
         received_at_ms INTEGER NOT NULL,
-        packet BLOB NOT NULL
+        packet BLOB NOT NULL,
+        digest TEXT,
+        checked_at_ms INTEGER
       ) STRICT`);
+      this.#ensureColumn('desktops', 'seen_day', 'INTEGER');
+      this.#ensureColumn('snapshots', 'digest', 'TEXT');
+      this.#ensureColumn('snapshots', 'checked_at_ms', 'INTEGER');
       this.#sql.exec(`CREATE TABLE IF NOT EXISTS browsers (
         id TEXT PRIMARY KEY NOT NULL,
         credential_hash TEXT UNIQUE NOT NULL
@@ -87,9 +95,10 @@ export class SnapshotStore {
       ON CONFLICT DO NOTHING RETURNING id`, id, hash, MAX_DESKTOPS)));
   }
 
-  acceptSnapshot(id, hash, packet, receivedAtMs) {
+  acceptSnapshot(id, hash, packet, receivedAtMs, digest = null) {
     const metadata = packetMetadata(packet);
     if (!metadata || !Number.isSafeInteger(receivedAtMs) || receivedAtMs < 0) return { status: 'invalid_snapshot' };
+    if (digest !== null && !validHash(digest)) return { status: 'invalid_snapshot' };
     if (!validClientId(id) || !validHash(hash)) return { status: 'not_authorized' };
     return this.#storage.transactionSync(() => {
       const device = this.#desktop(id, hash);
@@ -97,25 +106,51 @@ export class SnapshotStore {
       if (device.key_epoch !== metadata.epoch) return { status: 'wrong_epoch' };
 
       const revision = metadata.revision.toString();
-      const saved = this.#first('SELECT revision, received_at_ms FROM snapshots WHERE desktop_id = ?', id);
+      const day = Math.floor(receivedAtMs / DAY_MS);
+      const saved = this.#first('SELECT revision, received_at_ms, digest FROM snapshots WHERE desktop_id = ?', id);
       if (saved) {
         if (metadata.revision < BigInt(saved.revision)) return { status: 'revision_conflict' };
         if (revision === saved.revision) {
-          const match = this.#first('SELECT 1 FROM snapshots WHERE desktop_id = ? AND packet = ?', id, packet);
-          return match ? { status: 'duplicate', revision, receivedAtMs: saved.received_at_ms } : { status: 'revision_conflict' };
+          const match = saved.digest !== null && digest !== null
+            ? saved.digest === digest
+            : Boolean(this.#first('SELECT 1 FROM snapshots WHERE desktop_id = ? AND packet = ?', id, packet));
+          if (!match) return { status: 'revision_conflict' };
+          this.#sql.exec('UPDATE snapshots SET checked_at_ms = ?, digest = coalesce(digest, ?) WHERE desktop_id = ?', receivedAtMs, digest, id);
+          this.#sql.exec('UPDATE desktops SET seen_day = ? WHERE id = ?', day, id);
+          return { status: 'duplicate', revision, receivedAtMs: saved.received_at_ms };
         }
         if (receivedAtMs - saved.received_at_ms < MIN_UPLOAD_INTERVAL_MS) return { status: 'rate_limited' };
       }
 
-      const day = Math.floor(receivedAtMs / DAY_MS);
       const uploads = device.upload_day === day ? device.daily_uploads : 0;
       if (uploads >= MAX_DAILY_UPLOADS) return { status: 'rate_limited' };
 
-      this.#sql.exec(`INSERT INTO snapshots (desktop_id, revision, received_at_ms, packet) VALUES (?, ?, ?, ?)
+      this.#sql.exec(`INSERT INTO snapshots (desktop_id, revision, received_at_ms, packet, digest, checked_at_ms) VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT (desktop_id) DO UPDATE SET revision = excluded.revision, received_at_ms = excluded.received_at_ms,
-        packet = excluded.packet`, id, revision, receivedAtMs, packet);
-      this.#sql.exec('UPDATE desktops SET upload_day = ?, daily_uploads = ? WHERE id = ?', day, uploads + 1, id);
+        packet = excluded.packet, digest = excluded.digest, checked_at_ms = excluded.checked_at_ms`, id, revision, receivedAtMs, packet, digest, receivedAtMs);
+      this.#sql.exec('UPDATE desktops SET upload_day = ?, daily_uploads = ?, seen_day = ? WHERE id = ?', day, uploads + 1, day, id);
       return { status: 'stored', revision, receivedAtMs };
+    });
+  }
+
+  /** Deletes snapshots silent for 90 days and removes silent desktops/unlinked browsers. Returns true when empty. */
+  prune(nowMs) {
+    if (!Number.isSafeInteger(nowMs) || nowMs < 0) return false;
+    const cutoffMs = nowMs - RETENTION_MS;
+    const cutoffDay = Math.floor(nowMs / DAY_MS) - RETENTION_DAYS;
+    return this.#storage.transactionSync(() => {
+      this.#sql.exec('DELETE FROM snapshots WHERE coalesce(checked_at_ms, received_at_ms) <= ?', cutoffMs);
+      this.#sql.exec('DELETE FROM link_offers WHERE expires_at_ms <= ?', nowMs);
+      this.#sql.exec('DELETE FROM link_limits WHERE hour < ?', Math.floor(nowMs / HOUR_MS));
+      const stale = [...this.#sql.exec(
+        `SELECT d.id FROM desktops d LEFT JOIN snapshots s ON s.desktop_id = d.id
+         WHERE s.desktop_id IS NULL AND coalesce(d.seen_day, d.upload_day) IS NOT NULL
+         AND coalesce(d.seen_day, d.upload_day) <= ?`, cutoffDay,
+      )];
+      for (const row of stale) this.#removeDesktop(row.id);
+      this.#removeUnlinkedBrowsers();
+      const remaining = this.#first('SELECT count(*) AS count FROM desktops')?.count ?? 0;
+      return remaining === 0;
     });
   }
 
@@ -271,8 +306,14 @@ export class SnapshotStore {
     if (BigInt(current) === MAX_EPOCH) return null;
     const next = (BigInt(current) + 1n).toString();
     this.#sql.exec('UPDATE desktops SET key_epoch = ? WHERE id = ?', next, id);
+    this.#sql.exec('DELETE FROM snapshots WHERE desktop_id = ?', id);
     this.#sql.exec('DELETE FROM link_offers WHERE desktop_id = ?', id);
     return next;
+  }
+
+  #ensureColumn(table, name, type) {
+    const exists = [...this.#sql.exec(`PRAGMA table_info(${table})`)].some(row => row.name === name);
+    if (!exists) this.#sql.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
   }
 
   #removeBrowser(id) {

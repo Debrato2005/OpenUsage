@@ -169,14 +169,24 @@ async function leaveGitHub(request, env, deps, now) {
 function rankingQuery(metric) {
   const order = metric === 'value' ? 'value DESC, tokens DESC' : 'tokens DESC, value DESC';
   return `WITH aggregates AS (
-     SELECT u.id AS user_id, u.login AS login, sum(d.total_tokens) AS tokens,
-       CASE WHEN count(d.estimated_value_micros) = count(*) THEN sum(d.estimated_value_micros) ELSE NULL END AS value,
-       count(DISTINCT d.date) AS active_days,
-       (SELECT max(x.date) FROM days x WHERE x.user_id = u.id AND x.date <= ?2
-         AND NOT EXISTS (SELECT 1 FROM flags f WHERE f.user_id = x.user_id AND f.date = x.date AND f.cleared = 0)) AS last_active
-     FROM days d JOIN users u ON u.id = d.user_id
-     WHERE u.hidden = 0 AND u.listed = 1 AND d.date >= ?1 AND d.date <= ?2
-       AND NOT EXISTS (SELECT 1 FROM flags f WHERE f.user_id = d.user_id AND f.date = d.date AND f.cleared = 0)
+     SELECT u.id AS user_id, u.login AS login, sum(c.tokens) AS tokens,
+       CASE WHEN sum(c.valued_count) = sum(c.row_count) THEN sum(c.value) ELSE NULL END AS value,
+       count(DISTINCT c.active_date) + sum(c.active_days) AS active_days,
+       max(c.last_date) AS last_active
+     FROM (
+       SELECT d.user_id, d.total_tokens AS tokens, d.estimated_value_micros AS value,
+         1 AS row_count, CASE WHEN d.estimated_value_micros IS NULL THEN 0 ELSE 1 END AS valued_count,
+         d.date AS active_date, 0 AS active_days, d.date AS last_date
+       FROM days d JOIN users u ON u.id = d.user_id
+       WHERE u.hidden = 0 AND u.listed = 1 AND d.date >= ?1 AND d.date <= ?2
+         AND NOT EXISTS (SELECT 1 FROM flags f WHERE f.user_id = d.user_id AND f.date = d.date AND f.cleared = 0)
+       UNION ALL
+       SELECT m.user_id, m.total_tokens, m.estimated_value_micros,
+         m.row_count, m.valued_count, NULL AS active_date, m.active_days, m.last_active
+       FROM monthly_days m JOIN users u ON u.id = m.user_id
+       WHERE u.hidden = 0 AND u.listed = 1 AND m.month >= substr(?1, 1, 7) AND m.month <= substr(?2, 1, 7)
+         AND m.last_active <= ?2
+     ) c JOIN users u ON u.id = c.user_id
      GROUP BY u.id
    ), ranked AS (
      SELECT *, row_number() OVER (ORDER BY ${order}, login, user_id) AS rank FROM aggregates
@@ -471,6 +481,31 @@ export async function handle(request, env, deps = { fetchGitHubUser }, now = new
   }
 }
 
+/** Fold complete months older than PROFILE_DAYS into monthly_days, then drop raw rows and old flags. */
+export async function foldMonthlyDays(db, now) {
+  const cutoffMonth = firstDay(PROFILE_DAYS + 1, now).slice(0, 7);
+  const results = await db.batch([
+    db.prepare(`INSERT INTO monthly_days (user_id, month, total_tokens, estimated_value_micros, row_count, valued_count, active_days, last_active)
+      SELECT d.user_id, substr(d.date, 1, 7) AS month, sum(d.total_tokens),
+        CASE WHEN count(d.estimated_value_micros) = count(*) THEN sum(d.estimated_value_micros) ELSE NULL END,
+        count(*), count(d.estimated_value_micros), count(DISTINCT d.date), max(d.date)
+      FROM days d
+      WHERE substr(d.date, 1, 7) < ?1
+        AND NOT EXISTS (SELECT 1 FROM flags f WHERE f.user_id = d.user_id AND f.date = d.date AND f.cleared = 0)
+      GROUP BY d.user_id, substr(d.date, 1, 7)
+      ON CONFLICT (user_id, month) DO UPDATE SET
+        total_tokens = excluded.total_tokens,
+        estimated_value_micros = excluded.estimated_value_micros,
+        row_count = excluded.row_count,
+        valued_count = excluded.valued_count,
+        active_days = excluded.active_days,
+        last_active = excluded.last_active`).bind(cutoffMonth),
+    db.prepare('DELETE FROM days WHERE substr(date, 1, 7) < ?1').bind(cutoffMonth),
+    db.prepare('DELETE FROM flags WHERE substr(date, 1, 7) < ?1').bind(cutoffMonth),
+  ]);
+  if (!Array.isArray(results) || results.length !== 3 || results.some(result => result?.success !== true)) refuse(500, 'unavailable');
+}
+
 export default {
   fetch: (request, env) => handle(request, env),
   async scheduled(controller, env) {
@@ -478,5 +513,6 @@ export default {
     await pruneLimits(env.DB, now);
     await pruneLeagues(env.DB, now);
     await foldWeather(env.DB, now);
+    await foldMonthlyDays(env.DB, now);
   },
 };

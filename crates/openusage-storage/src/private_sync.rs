@@ -56,6 +56,7 @@ pub struct PrivateSnapshot {
     device_id: Uuid,
     revision: u64,
     plaintext: Zeroizing<Vec<u8>>,
+    content_digest: [u8; 32],
 }
 
 impl PrivateSnapshot {
@@ -67,14 +68,27 @@ impl PrivateSnapshot {
         if !sync_id(device_id) || revision == 0 {
             return Err(SnapshotError::InvalidInput);
         }
-        let value = projection::snapshot(device_id, revision, input)?;
+        let mut value = projection::snapshot(device_id, revision, input)?;
         let mut output = SnapshotBytes::with_limit(MAX_PLAINTEXT);
         serde_json::to_writer(&mut output, &value).map_err(|_| SnapshotError::TooLarge)?;
+        if let Some(object) = value.as_object_mut() {
+            object.remove("capturedAtUtc");
+            object.remove("revision");
+        }
+        let mut digest_bytes = Zeroizing::new(Vec::new());
+        serde_json::to_writer(&mut *digest_bytes, &value)
+            .map_err(|_| SnapshotError::InvalidInput)?;
+        let content_digest: [u8; 32] = <sha2::Sha256 as sha2::Digest>::digest(&*digest_bytes).into();
         Ok(Self {
             device_id,
             revision,
             plaintext: output.bytes,
+            content_digest,
         })
+    }
+
+    pub fn content_digest(&self) -> [u8; 32] {
+        self.content_digest
     }
 
     #[cfg(test)]

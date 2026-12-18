@@ -8,6 +8,7 @@ const MAX_EPOCH = (1n << 64n) - 1n;
 const MAX_JSON_BYTES = 2048;
 const MAX_BOARD_BYTES = 192 * 1024;
 const MAX_BROWSER_SOCKETS = 16;
+const DAY_MS = 86_400_000;
 const GITHUB_USER_URL = 'https://api.github.com/user';
 const RESPONSE_HEADERS = {
   'cache-control': 'no-store',
@@ -103,9 +104,13 @@ function tokenAccount(raw) {
   return match && Number.isSafeInteger(Number(match[1])) ? match[1] : null;
 }
 
+async function sha256Bytes(bytes) {
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 async function sha256(value) {
-  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
-  return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
+  return sha256Bytes(new TextEncoder().encode(value));
 }
 
 function createToken(accountId) {
@@ -220,7 +225,8 @@ async function desktopRoute(request, env, id, suffix, now) {
     if (!tokenAccount(desktopToken(request))) refuse(401, 'not_authorized');
     requireContentType(request, 'application/octet-stream');
     const packet = await readBody(request.body, MAX_PACKET_BYTES, request.headers.get('content-length'));
-    const { revision, receivedAtMs } = result(await access('upload', [id, packet, now]), 'stored', 'duplicate');
+    const digest = await sha256Bytes(packet);
+    const { revision, receivedAtMs } = result(await access('upload', [id, packet, now, digest]), 'stored', 'duplicate');
     return json(200, { revision, receivedAtMs });
   }
   if (request.method === 'POST' && suffix === '/refresh') {
@@ -233,6 +239,7 @@ async function desktopRoute(request, env, id, suffix, now) {
     return json(200, { requested });
   }
   if (request.method === 'POST' && suffix === '/refresh/result') {
+    if (!tokenAccount(desktopToken(request))) refuse(401, 'not_authorized');
     const { ran } = await readJson(request, ['ran']);
     if (typeof ran !== 'boolean') refuse(400, 'invalid_request');
     result(await access('reportRefresh', [id, ran]), 'reported');
@@ -365,10 +372,17 @@ export class Workspace {
     const loaded = value => value ? { status: 'loaded', ...value } : NOT_AUTHORIZED;
     const status = (success, name) => success ? { status: name } : NOT_AUTHORIZED;
     switch (operation) {
-      case 'register': return { status: store.registerDesktop(args[0], hash) ? 'registered' : 'too_many_desktops' };
+      case 'register': {
+        const registered = store.registerDesktop(args[0], hash);
+        if (registered) void this.#scheduleAlarm(Date.now());
+        return { status: registered ? 'registered' : 'too_many_desktops' };
+      }
       case 'upload': {
-        const receipt = store.acceptSnapshot(args[0], hash, args[1], args[2]);
-        if (receipt.status === 'stored') this.#notify(args[0]);
+        const receipt = store.acceptSnapshot(args[0], hash, args[1], args[2], args[3] ?? null);
+        if (receipt.status === 'stored') {
+          this.#notify(args[0]);
+          void this.#scheduleAlarm(args[2]);
+        }
         return receipt;
       }
       case 'desktopState': return loaded(store.desktopState(args[0], hash));
@@ -385,7 +399,12 @@ export class Workspace {
       case 'revokeBrowserFromDesktop': return this.#revoked(store.revokeBrowserFromDesktop(args[0], hash, args[1]));
       case 'deleteAccount': return this.#deleteAccount(hash);
       case 'requestRefresh': return this.#changed(store.requestRefresh(args[0], hash, args[1]), 'requested', args[0]);
-      case 'claimRefresh': return this.#changed(store.claimRefresh(args[0], hash, args[1]), 'loaded', args[0]);
+      case 'claimRefresh': {
+        const value = store.claimRefresh(args[0], hash, args[1]);
+        // Avoid notifying linked browsers on idle polls with no pending refresh.
+        if (value.status === 'loaded' && value.requested) this.#notify(args[0]);
+        return value;
+      }
       case 'reportRefresh': return this.#changed(store.reportRefresh(args[0], hash, args[1]), 'reported', args[0]);
       default: return NOT_AUTHORIZED;
     }
@@ -425,6 +444,33 @@ export class Workspace {
         // The storage transaction already committed. A dropped socket reconnects independently.
         try { socket.close(1011, 'Updates unavailable'); } catch { /* peer already closed */ }
       }
+    }
+  }
+
+  async alarm(now = Date.now()) {
+    if (!this.#store) {
+      const initialized = [...this.#state.storage.sql.exec(
+        "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'desktops'",
+      )].length > 0;
+      if (!initialized) {
+        await this.#state.storage.deleteAll();
+        return;
+      }
+      this.#store = new SnapshotStore(this.#state.storage);
+    }
+    const empty = this.#store.prune(now);
+    if (empty) {
+      await this.#state.storage.deleteAll();
+      this.#store = undefined;
+      this.#notify();
+    } else {
+      await this.#scheduleAlarm(now);
+    }
+  }
+
+  async #scheduleAlarm(now) {
+    if (typeof this.#state.storage.setAlarm === 'function') {
+      await this.#state.storage.setAlarm(now + DAY_MS);
     }
   }
 

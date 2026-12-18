@@ -159,6 +159,8 @@ fn sharing(
     })
 }
 
+const UPLOAD_KEEPALIVE_MS: u64 = 7 * 86_400_000;
+
 #[derive(Default)]
 struct Control {
     stopping: bool,
@@ -172,6 +174,8 @@ struct Control {
     browsers: Option<Vec<String>>,
     last_refresh: Option<RefreshNote>,
     backoff_ms: u64,
+    last_content_digest: Option<[u8; 32]>,
+    last_uploaded_at_ms: Option<u64>,
 }
 
 struct Shared {
@@ -280,6 +284,9 @@ fn follow_epoch(
                 .rotate_private_sync_key(credential.device_id(), current, required)
                 .map_err(local_issue)
         })?;
+        let mut control = lock(&shared.control);
+        control.last_content_digest = None;
+        control.last_uploaded_at_ms = None;
     }
     Ok(())
 }
@@ -353,7 +360,7 @@ impl Worker {
                 }
                 if forced || now >= next_upload {
                     let wait = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        run_upload(&owned, &workspace)
+                        run_upload(&owned, &workspace, forced)
                     }))
                     .unwrap_or(UPLOAD_INTERVAL);
                     next_upload = Instant::now() + wait;
@@ -555,12 +562,15 @@ fn run_link(shared: &Shared, workspace: &SharedWorkspace) -> Result<(), Issue> {
         let _ = client.revoke_desktop(&enrollment.credential, enrollment.credential.device_id());
         return Err(issue);
     }
-    lock(&shared.control).browsers = Some(Vec::new());
+    let mut control = lock(&shared.control);
+    control.browsers = Some(Vec::new());
+    control.last_content_digest = None;
+    control.last_uploaded_at_ms = None;
     Ok(())
 }
 
 /// Returns how long to wait before the next pass.
-fn run_upload(shared: &Shared, workspace: &SharedWorkspace) -> Duration {
+fn run_upload(shared: &Shared, workspace: &SharedWorkspace, forced: bool) -> Duration {
     let client = match shared.client.as_ref() {
         Some(client) => client,
         None => return UPLOAD_INTERVAL,
@@ -573,6 +583,18 @@ fn run_upload(shared: &Shared, workspace: &SharedWorkspace) -> Duration {
     if !enabled {
         return UPLOAD_INTERVAL;
     }
+    let now_ms = now_ms();
+    let previous_digest = {
+        let control = lock(&shared.control);
+        let fresh = control
+            .last_uploaded_at_ms
+            .is_some_and(|at| now_ms.saturating_sub(at) < UPLOAD_KEEPALIVE_MS);
+        if !forced && fresh {
+            control.last_content_digest
+        } else {
+            None
+        }
+    };
     let now = jiff::Timestamp::now();
     let built = with_storage(workspace, |storage| {
         let zone = storage.time_zone().unwrap_or_else(|_| "UTC".into());
@@ -581,27 +603,34 @@ fn run_upload(shared: &Shared, workspace: &SharedWorkspace) -> Duration {
             .map(|zoned| zoned.date().to_string())
             .map_err(|_| Issue::InvalidData)?;
         let captured = now.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
-        match storage.queue_private_sync_snapshot(&captured, &zone, &today) {
-            Ok(_) | Err(BuildError::Pending) => {}
+        let queued_digest = match storage.queue_private_sync_snapshot_if_changed(
+            &captured,
+            &zone,
+            &today,
+            previous_digest,
+        ) {
+            Ok(Some((_, digest))) => Some(digest),
+            Ok(None) => return Ok((None, None)),
+            Err(BuildError::Pending) => None,
             // Nothing leaves this desktop until the user chooses what the website gets.
-            Err(BuildError::Unreviewed) => return Ok(None),
+            Err(BuildError::Unreviewed) => return Ok((None, None)),
             Err(BuildError::Inactive) => return Err(Issue::NotLinked),
             Err(BuildError::TooLarge) => return Err(Issue::TooLarge),
             Err(_) => return Err(Issue::InvalidData),
-        }
-        storage
+        };
+        let pending = storage
             .pending_private_sync()
-            .map_err(|_| Issue::InvalidData)
+            .map_err(|_| Issue::InvalidData)?;
+        Ok((pending, queued_digest))
     });
-    let pending = match built {
-        Ok(Some(pending)) => pending,
-        Ok(None) => return UPLOAD_INTERVAL,
+    let (pending, queued_digest) = match built {
+        Ok((Some(pending), queued_digest)) => (pending, queued_digest),
+        Ok((None, _)) => return UPLOAD_INTERVAL,
         Err(issue) => {
             lock(&shared.control).issue = Some(issue);
             return UPLOAD_INTERVAL;
         }
     };
-    let now_ms = now_ms();
     if let Some(retry) = pending.retry_at_ms.filter(|retry| *retry > now_ms) {
         return Duration::from_millis(retry - now_ms).min(UPLOAD_INTERVAL);
     }
@@ -619,6 +648,10 @@ fn run_upload(shared: &Shared, workspace: &SharedWorkspace) -> Duration {
             });
             let mut control = lock(&shared.control);
             control.backoff_ms = 0;
+            if saved.is_ok() {
+                control.last_content_digest = queued_digest;
+                control.last_uploaded_at_ms = Some(now_ms);
+            }
             control.issue = saved.err();
             UPLOAD_INTERVAL
         }
@@ -666,6 +699,15 @@ fn poll_refresh(
     let Ok((credential, _, enabled)) = credential(workspace) else {
         return false;
     };
+    // Poll Refresh only while enabled and at least one browser may be linked.
+    if !enabled
+        || lock(&shared.control)
+            .browsers
+            .as_ref()
+            .is_some_and(Vec::is_empty)
+    {
+        return false;
+    }
     let requested = match client.take_refresh_request(&credential) {
         Ok(requested) => requested,
         Err(_) => return false,
@@ -855,6 +897,11 @@ pub(crate) async fn set_private_sync_paused(
                 .map_err(local_issue)
         })?;
         drop(_network);
+        {
+            let mut control = lock(&worker.shared.control);
+            control.last_content_digest = None;
+            control.last_uploaded_at_ms = None;
+        }
         if !args.paused {
             worker.request_sync();
         }
@@ -881,6 +928,11 @@ pub(crate) async fn set_private_sync_sharing(
                 .map_err(local_issue)
         })?;
         drop(_network);
+        {
+            let mut control = lock(&worker.shared.control);
+            control.last_content_digest = None;
+            control.last_uploaded_at_ms = None;
+        }
         if enabled {
             worker.request_sync();
         }
@@ -964,6 +1016,8 @@ pub(crate) async fn unlink_private_sync(
         control.browsers = None;
         control.issue = None;
         control.last_refresh = None;
+        control.last_content_digest = None;
+        control.last_uploaded_at_ms = None;
         drop(control);
         worker.view(&workspace)
     })

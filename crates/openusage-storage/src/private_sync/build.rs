@@ -92,6 +92,20 @@ impl Storage {
         time_zone: &str,
         today: &str,
     ) -> Result<u64, BuildError> {
+        self.queue_private_sync_snapshot_if_changed(captured_at_utc, time_zone, today, None)?
+            .map(|(revision, _)| revision)
+            .ok_or(BuildError::Invalid)
+    }
+
+    /// Same as `queue_private_sync_snapshot`, but skips queuing when the content digest
+    /// (excluding `capturedAtUtc` and `revision`) matches `previous_digest`.
+    pub fn queue_private_sync_snapshot_if_changed(
+        &mut self,
+        captured_at_utc: &str,
+        time_zone: &str,
+        today: &str,
+        previous_digest: Option<[u8; 32]>,
+    ) -> Result<Option<(u64, [u8; 32])>, BuildError> {
         let state = self
             .private_sync_enrollment()?
             .ok_or(BuildError::Inactive)?;
@@ -215,12 +229,22 @@ impl Storage {
                     }),
                 },
             );
+            let digest = match &projected {
+                Ok(snapshot) => {
+                    let digest = snapshot.content_digest();
+                    if previous_digest == Some(digest) {
+                        return Ok(None);
+                    }
+                    Some(digest)
+                }
+                Err(_) => None,
+            };
             let sealed = projected.and_then(|snapshot| key.seal_for_upload(&snapshot));
             match sealed {
                 Ok(packet) => {
                     drop(state);
                     self.queue_private_sync(&packet)?;
-                    return Ok(revision);
+                    return Ok(digest.map(|value| (revision, value)));
                 }
                 Err(error) => {
                     last = error.into();
