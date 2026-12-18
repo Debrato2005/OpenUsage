@@ -16,10 +16,15 @@ async function open(page: Page, theme: string, width: number) {
     const when = Date.now() - 120000;
     const iso = new Date(when).toISOString();
     const reserves = [20, 10];
-    let watch = false, ghost = true;
+    let watch = false, ghost = true, weather = false;
+    const seen = new Set<string>();
     core.invoke = async (command, args) => {
+      if (command === 'exchange_weather') return { voted: false, groups: weather ? [...seen].map(profileId => profileId.startsWith('2')
+        ? { provider: 'codex', plan: 'pro', minutes: 300, profileIds: [profileId], report: { status: 'not_enough' } }
+        : { provider: 'codex', plan: 'plus', minutes: 300, profileIds: [profileId], report: { status: 'reported', blockStart: new Date(when).toISOString(), sharePercent: 35, unusual: true } }) : [] };
       if (!['change_workbench', 'load_workbench', 'list_subscriptions', 'subscription_coverage'].includes(command)) return invoke(command, args);
       const profileId = String(args.profileId);
+      seen.add(profileId);
       const work = profileId.startsWith('2');
       if (command === 'list_subscriptions') {
         return { profileId, nextCursor: null, currencies: [{ code: 'USD', scale: 2 }], records: [{
@@ -36,6 +41,7 @@ async function open(page: Page, theme: string, width: number) {
         if (a.kind === 'watch' || a.kind === 'cancel_watch') watch = a.kind === 'watch';
         if (a.kind === 'reserve') reserves[a.window.role === 'primary' ? 0 : 1] = a.reserve;
         if (a.kind === 'ghost') ghost = a.enabled;
+        if (a.kind === 'weather') weather = a.enabled;
         return null;
       }
       const windows = [300, 10080].map((minutes, i) => {
@@ -54,7 +60,7 @@ async function open(page: Page, theme: string, width: number) {
           prediction: i ? { kind: 'lasts', windows: 3 } : work ? { kind: 'pace', at: when + 92 * 60000, windows: 3 }
             : { kind: 'range', low: when + 20 * 60000, high: when + 35 * 60000, windows: 12 } };
       });
-      return { profileId, bindingId: id(1), runId: id(2), windows, blocks: [], events: [], visitedAt: null, ghost, renewal: false, truncated: false };
+      return { profileId, bindingId: id(1), runId: id(2), windows, blocks: [], events: [], visitedAt: null, ghost, renewal: false, weather, truncated: false };
     };
   });
 }
@@ -120,6 +126,9 @@ test('Left follows the tightest window until the user pins a different one', asy
   await expect(lead.locator('[data-prediction=range]')).toContainText('Runs out');
   await expect(page.locator('[data-stage-label^="predict:"] [data-prediction=pace]')).toHaveText('Out in ~1h30');
   await expect(page.locator('[data-stage-label^="predict:"] [data-prediction=lasts]')).toHaveCount(2);
+  await expect(lead.locator('.limits-weather')).toHaveCount(0);
+  await lead.getByRole('button', { name: 'Community Weather: Off' }).click();
+  await expect(lead.locator('.limits-weather')).toHaveText('Weather: 35% of plus users see unusual drain · Unusual');
   await lead.getByRole('button', { name: /59% usual/ }).press('Enter');
   await expect(page.getByText('Less left than in 9 of 10 matched windows, two readings in a row')).toBeVisible();
   await expect(page.getByText('−51 percentage points')).toBeVisible();
@@ -127,6 +136,7 @@ test('Left follows the tightest window until the user pins a different one', asy
   await grids.first().press('Enter');
   await expect(lead).toContainText('Work');
   await expect(lead).toContainText('62% left');
+  await expect(lead.locator('.limits-weather')).toHaveText('Weather: not enough reports yet');
   await lead.getByRole('button', { name: 'Ghost Mode: On' }).click();
   await expect(page.locator('[data-stage-label^="ghost:"]')).toHaveCount(0);
   await expect(lead).not.toContainText('59% usual');

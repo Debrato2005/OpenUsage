@@ -71,7 +71,18 @@ pub struct Report {
     pub visited_at: Option<i64>,
     pub ghost: bool,
     pub renewal: bool,
+    /// Community Weather opt-in for this account.
+    pub weather: bool,
     pub truncated: bool,
+}
+
+/// One opted-in live window for Community Weather (SC-041). `unusual` is the
+/// answer: is the Unusual badge on? None without a Ghost comparison: no vote.
+#[derive(Debug, PartialEq, Eq)]
+pub struct WeatherVote {
+    pub plan: String,
+    pub minutes: u32,
+    pub unusual: Option<bool>,
 }
 
 #[derive(Deserialize, Debug)]
@@ -269,15 +280,15 @@ impl Storage {
             .iter()
             .filter_map(|b| Some((b.start, b.end?)))
             .collect();
-        let (visited, ghost, renewal): (Option<String>, bool, bool) = tx
+        let (visited, ghost, renewal, weather): (Option<String>, bool, bool, bool) = tx
             .query_row(
-                "SELECT visited_at,ghost,renewal FROM workbench_preferences WHERE profile_id=?1",
+                "SELECT visited_at,ghost,renewal,weather FROM workbench_preferences WHERE profile_id=?1",
                 [id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()
             .map_err(read_error)?
-            .unwrap_or((None, true, false));
+            .unwrap_or((None, true, false, false));
         let mut windows = Vec::new();
         let mut truncated = source.truncated;
         for (key, series) in source.windows {
@@ -328,9 +339,68 @@ impl Storage {
             visited_at: visited.as_deref().map(millis).transpose()?,
             ghost,
             renewal,
+            weather,
             truncated,
         };
         tx.commit().map_err(read_error)?;
         Ok(report)
+    }
+}
+
+impl Storage {
+    /// Community Weather windows for one account: only with its opt-in, a known
+    /// plan and a live reading. A window with no Ghost comparison has no answer.
+    pub fn weather_votes(
+        &mut self,
+        profile_id: &str,
+        now: &str,
+        live: bool,
+    ) -> Result<Vec<WeatherVote>> {
+        let at = millis(now)?;
+        let report = self.workbench(
+            &Query {
+                profile_id: profile_id.into(),
+                from: at - DAY,
+                to: at + 1,
+                minutes: 60,
+            },
+            now,
+            live,
+        )?;
+        if !report.weather {
+            return Ok(Vec::new());
+        }
+        let plan: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT trim(e.returned_plan) FROM profile_bindings b JOIN profile_identity_events e ON e.id=b.binding_id WHERE b.profile_id=?1",
+                [profile_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(read_error)?
+            .flatten()
+            .filter(|p: &String| !p.is_empty());
+        let Some(plan) = plan else {
+            return Ok(Vec::new());
+        };
+        Ok(report
+            .windows
+            .iter()
+            .filter(|w| w.available)
+            .filter_map(|w| {
+                let answer = w
+                    .ghost
+                    .as_ref()
+                    .filter(|g| g.usual_twice.is_some())
+                    // Less left than usual is unusual drain. More left is not a complaint.
+                    .map(|g| g.unusual == Some("below"));
+                Some(WeatherVote {
+                    plan: plan.clone(),
+                    minutes: u32::try_from(w.window.minutes).ok()?,
+                    unusual: answer,
+                })
+            })
+            .collect())
     }
 }

@@ -7,6 +7,7 @@ fn main() {
             "tray_action",
             "load_leaderboard",
             "load_leaderboard_rank",
+            "exchange_weather",
             "refresh_leaderboard",
             "confirm_leaderboard_sync",
             "begin_leaderboard",

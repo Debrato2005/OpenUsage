@@ -13,6 +13,8 @@ The opt-in OpenUsage leaderboard (SRS Section 14A), as one Cloudflare Worker and
 | `GET /v1/leaderboard?period=7d\|30d\|all&metric=tokens\|value` | The top 100 and the field, titled Self-reported (OU-BOARD-007, OU-BOARD-008) |
 | `GET /v1/me/rank?period=7d\|30d\|all&metric=tokens\|value` with `Authorization: Bearer <token>` | The joined user's rank across all eligible participants, including positions beyond 100 |
 | `POST /v1/profile` with `Authorization: Bearer <token>` and `{"public":true}` or `{"public":false}` | Sets the account's public profile preference and returns `{"public":<boolean>}` |
+| `POST /v1/weather` with `Authorization: Bearer <token>` and `{"votes":[{"provider","plan","minutes","unusual"}]}` | Capacity Weather (WB-29, SC-041). One yes or no per group and three-hour UTC block; a later vote replaces it. At most 16 votes and 12 requests an hour. Raw votes are deleted within 24 hours |
+| `GET /v1/weather?provider=&plan=&minutes=` | The current block's share, else the previous block's, only with at least 25 people and 5 in each answer, rounded to 5%. `unusual` compares it with the same 3-hour slot over 8 weeks once 4 exist, else `null`. Otherwise `{"status":"not_enough"}` |
 | `GET /leaderboard` or `GET /` | Public standings with the same period and metric as the JSON API |
 | `GET /leaderboard.css` | The stylesheet for the public standings |
 | `GET /u/<login>` | The profile's public daily aggregates, or `404` |

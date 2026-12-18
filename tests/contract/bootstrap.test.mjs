@@ -1252,7 +1252,7 @@ test('workbench refuses mismatched scope, unapproved fields and non-reconciling 
   const profileId = '22222222-2222-4222-8222-222222222222';
   const args = { profileId, from: 1, to: 2, minutes: 60 };
   const report = { profileId, bindingId: null, runId: null, windows: [], blocks: [], events: [],
-    visitedAt: null, ghost: true, renewal: false, truncated: false };
+    visitedAt: null, ghost: true, renewal: false, weather: false, truncated: false };
   desktopResponse(report);
   assert.deepEqual(await invoke('load_workbench', args), report);
   for (const bad of [{ profileId: '33333333-3333-4333-8333-333333333333' }, { email: 'private@example.invalid' },
@@ -1267,5 +1267,24 @@ test('workbench refuses mismatched scope, unapproved fields and non-reconciling 
   for (const bad of [{ unknown: 0 }, { onlyB: 1 }, { checks: [[0,'a'],[0,'unknown']] }]) {
     desktopResponse({ ...coverage, ...bad });
     await assert.rejects(invoke('subscription_coverage', compare), /desktop response is incompatible/);
+  }
+});
+
+test('community weather accepts rounded published shares and refuses raw counts or identities', async () => {
+  const profileIds = ['22222222-2222-4222-8222-222222222222'];
+  const reported = { status: 'reported', blockStart: '2026-12-17T09:00:00.000Z', sharePercent: 35, unusual: true };
+  const view = { voted: true, groups: [
+    { provider: 'codex', plan: 'plus', minutes: 300, profileIds, report: reported },
+    { provider: 'codex', plan: 'pro', minutes: 10080, profileIds, report: { status: 'not_enough' } },
+    { provider: 'codex', plan: 'team', minutes: 300, profileIds, report: null }] };
+  desktopResponse(view);
+  assert.deepEqual(await invoke('exchange_weather'), view);
+  for (const bad of [{ sharePercent: 33 }, { sharePercent: 105 }, { participants: 40 }, { unusual: 'yes' }, { userId: 'octocat' }]) {
+    desktopResponse({ ...view, groups: [{ ...view.groups[0], report: { ...reported, ...bad } }] });
+    await assert.rejects(invoke('exchange_weather'), /desktop response is incompatible/, JSON.stringify(bad));
+  }
+  for (const bad of [{ profileIds: [] }, { minutes: 0 }, { email: 'private@example.invalid' }]) {
+    desktopResponse({ ...view, groups: [{ ...view.groups[0], ...bad }] });
+    await assert.rejects(invoke('exchange_weather'), /desktop response is incompatible/, JSON.stringify(bad));
   }
 });
