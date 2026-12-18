@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, readlink, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, readlink, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -26,6 +26,14 @@ const tray = () => JSON.parse(execFileSync(python, [join(repository, 'tests/nati
 const click = item => execFileSync(python, [join(repository, 'tests/native/tray-host.py'), 'click', fixture.root, item], { env: fixture.environment, encoding: 'utf8', timeout: 30000 });
 const windows = pid => JSON.parse(execFileSync(python, [join(repository, 'tests/native/x11-close.py'), String(pid), 'list'], { env: fixture.environment, encoding: 'utf8', timeout: 10000 }));
 const submissions = async () => { try { return (await readFile(join(fixture.dirs.control, 'notification-submissions.jsonl'), 'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse); } catch (error) { if (error.code === 'ENOENT') return []; throw error; } };
+// WebKit helpers can outlive the app by a moment and still write their shader cache into the fixture.
+async function fixtureProcesses(root) {
+  const found = [];
+  for (const pid of (await readdir('/proc')).filter(name => /^\d+$/.test(name))) {
+    try { if ((await readFile(`/proc/${pid}/environ`, 'utf8')).includes(root)) found.push(Number(pid)); } catch {}
+  }
+  return found.filter(pid => pid !== process.pid);
+}
 const alive = async pid => { try { return await readlink(`/proc/${pid}/exe`) === application; } catch (error) { if (error.code === 'ENOENT') return false; throw error; } };
 const menuLabels = state => state.menu.map(item => item.label);
 
@@ -208,6 +216,10 @@ try {
   for (const child of services) stopGroup(child);
   stopGroup(fixture?.bus);
   await writeFile(join(output, 'tray-journey.json'), JSON.stringify(evidence, null, 2), { mode: 0o600 });
-  if (fixture) await rm(fixture.root, { recursive: true, force: true });
+  if (fixture) {
+    try { await waitFor(async () => (await fixtureProcesses(fixture.root)).length === 0, 'fixture processes to exit', 10000); }
+    catch { for (const pid of await fixtureProcesses(fixture.root)) { try { process.kill(pid, 'SIGKILL'); } catch {} } }
+    await rm(fixture.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  }
   console.log(evidence.result === 'passed' ? 'Tray journey passed.' : `Tray journey failed: ${evidence.error}`);
 }
