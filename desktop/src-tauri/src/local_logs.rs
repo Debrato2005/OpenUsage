@@ -596,7 +596,21 @@ pub async fn load_local_logs(
 ) -> Result<LocalLogsView, CommandError> {
     let _: LoadArgs = arguments(&request)?;
     let scan = service.4.status();
-    crate::subscriptions::access(service, move |w| view(w, &detect_user_home(), scan)).await
+    crate::subscriptions::access(service, move |w| load(w, &detect_user_home(), scan)).await
+}
+
+/// A newly detected tool is on by default (OU-LOG-001). Saving it before the view keeps Settings
+/// from showing it off until the first scan saves it, which would flip the checkbox under the user.
+fn load(
+    workspace: &mut Workspace,
+    detected: &[Detected],
+    scan: ScanStatus,
+) -> Result<LocalLogsView, CommandError> {
+    match workspace.register_new_log_tools(detected) {
+        Ok(()) | Err(CommandError::WorkspaceLocked) => {}
+        Err(error) => return Err(error),
+    }
+    view(workspace, detected, scan)
 }
 
 #[tauri::command]
@@ -743,6 +757,49 @@ mod tests {
                 enabled("opencode").then_some("a".repeat(64)).as_deref()
             );
         }
+    }
+
+    #[test]
+    fn load_turns_on_a_new_tool_and_keeps_a_saved_choice() {
+        let temporary = tempfile::tempdir().unwrap();
+        let home = temporary.path().join("home");
+        std::fs::create_dir_all(home.join(".claude/projects")).unwrap();
+        let mut workspace = Workspace::new(temporary.path().join("workspace")).unwrap();
+        let idle = ScanStatus {
+            state: "idle",
+            last_scan_at_utc: None,
+        };
+        // Before setup, no choice can be saved, so load only reports detection.
+        let locked = load(&mut workspace, &detect(&home), idle.clone()).unwrap();
+        assert!(locked.tools.iter().all(|t| t.detected && !t.granted));
+        let vault = MemoryVault::default();
+        workspace.setup(Ok(&vault)).unwrap();
+        consent(&mut workspace, &detect(&home), &[]).unwrap();
+        // Codex logs appear after the saved choice. The saved Claude Code choice stays off.
+        std::fs::create_dir_all(home.join(".codex/sessions")).unwrap();
+        let tools = |view: LocalLogsView| {
+            view.tools
+                .into_iter()
+                .map(|t| (t.tool, t.detected, t.granted))
+                .collect::<Vec<_>>()
+        };
+        let expected = vec![
+            ("claude".to_string(), true, false),
+            ("codex".to_string(), true, true),
+        ];
+        assert_eq!(
+            tools(load(&mut workspace, &detect(&home), idle.clone()).unwrap()),
+            expected
+        );
+        // A second load and a plain view report the same saved state.
+        assert_eq!(
+            tools(load(&mut workspace, &detect(&home), idle.clone()).unwrap()),
+            expected
+        );
+        assert_eq!(
+            tools(view(&mut workspace, &detect(&home), idle).unwrap()),
+            expected
+        );
     }
 
     // One test, because ccusage runs share one process-wide lock.

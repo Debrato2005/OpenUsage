@@ -221,32 +221,23 @@ try {
   evidence.steps.push('A saved root replaced with a link to an unselected folder failed. The workspace stayed ready, the saved usage stayed unchanged, and both synthetic folders stayed unchanged.');
 
   // Connection suggestions use saved consent, not a tool or model as account identity.
-  // Codex logs appear after the first launch, so Codex stays off until Settings grants it.
+  // Codex logs appear after the first launch. A new tool is on by default (OU-LOG-001), so the first load saves it on.
   await rm(selected); await rename(retained, selected);
   await cp(join(repository, 'crates/openusage-locallogs/tests/fixtures/codex'), join(logs, '.codex'), { recursive: true });
   const logsWithCodex = await treeHashes(logs);
   await open();
-  assert.deepEqual((await call('load_local_logs')).tools, [{ tool: 'claude', detected: true, granted: true }, { tool: 'codex', detected: true, granted: false }]);
-  assert.equal((await call('load_local_logs')).connections, undefined);
+  assert.deepEqual((await call('load_local_logs')).tools, [{ tool: 'claude', detected: true, granted: true }, { tool: 'codex', detected: true, granted: true }]);
+  assert.deepEqual((await call('load_local_logs')).connections, [{ tool: 'codex', connection: 'codex' }]);
   await driver.openScene('days', 'Bars');
   await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-local-overview] [data-local-tool-total]"));'), 'retained local usage');
   await driver.click('[data-local-overview] [data-local-tool-total]');
   await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-detail-panel][open]"));'), 'unsupported connection details');
   assert.match(await driver.execute('return document.querySelector("[data-detail-panel][open]").textContent;'), /Quota connectionUnsupported/);
   await driver.closeDetail();
+  // Settings shows the saved choice from its first render, so a click never acts on a stale state.
   await driver.navigate('settings', 'tools');
-  await activate('.local-log-settings #local-log-codex', '');
-  // Save stays disabled until the toggle renders as an unsaved change, and a click on a disabled button does nothing.
-  await waitFor(() => driver.execute('const n=document.querySelector(".local-log-settings button:not([role=checkbox])");return Boolean(n&&!n.disabled);'), 'an enabled Save');
-  await driver.click('.local-log-settings button:not([role=checkbox])');
-  try {
-    await waitFor(async () => (await call('load_local_logs')).connections?.[0]?.connection === 'codex', 'saved Codex connection suggestion', 30000);
-  } catch (error) {
-    // Say what the app holds when the saved choice never shows, so a CI failure explains itself.
-    const logs = await call('load_local_logs');
-    const page = await driver.execute('const s=document.querySelector(".local-log-settings");return {status:s?.querySelector("[role=status]")?.textContent??null,alert:s?.querySelector("[role=alert]")?.textContent??null,codex:s?.querySelector("#local-log-codex")?.getAttribute("aria-checked")??null,save:s?.querySelector("button:not([role=checkbox])")?.textContent??null};');
-    throw new Error(`${error.message}. tools=${JSON.stringify(logs.tools)} scan=${JSON.stringify(logs.scan)} page=${JSON.stringify(page)}`);
-  }
+  await waitFor(() => driver.execute('const n=document.querySelector(".local-log-settings #local-log-codex");return n?.getAttribute("aria-checked")==="true";'), 'Codex on in Settings');
+  assert.equal(await driver.execute('return document.querySelector(".local-log-settings button:not([role=checkbox])").disabled;'), true);
   await driver.navigate('overview');
   await waitFor(() => driver.execute('return document.querySelector("[data-connection-suggestion=codex]")?.textContent.trim()==="Connect OpenAI";'), 'one explicit connection action');
   assert.equal(await driver.execute('return document.querySelectorAll("[data-overview-add-account]").length;'), 1);
@@ -267,7 +258,7 @@ try {
   assert.deepEqual(await call('list_profiles'), profilesBeforeSuggestion);
   await close();
   assert.deepEqual(await treeHashes(logs), logsWithCodex);
-  evidence.steps.push('Claude Code quota connection stayed Unsupported. Codex logs detected after launch stayed off. Granting detected Codex offered one Connect OpenAI action. It opened the unselected account manager without changing profiles or signing in. Withdrawing consent removed it. Synthetic logs stayed unchanged.');
+  evidence.steps.push('Claude Code quota connection stayed Unsupported. Codex logs detected after launch turned on by default and offered one Connect OpenAI action. It opened the unselected account manager without changing profiles or signing in. Withdrawing consent removed it. Synthetic logs stayed unchanged.');
   assert.equal(await hash(application), evidence.applicationSha256);
   evidence.result = 'passed';
 } catch (error) { evidence.error = error.stack ?? String(error); process.exitCode = 1; }
