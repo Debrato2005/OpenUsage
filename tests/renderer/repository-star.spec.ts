@@ -26,7 +26,7 @@ for (const width of [1366, 760]) {
     await star.focus();
     await expect(star).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect.poll(() => calls(page)).toEqual([{ command: 'open_repository_page', args: undefined }]);
+    await expect.poll(() => calls(page)).toEqual([{ command: 'open_repository_page', args: {} }]);
     await star.click();
     await expect.poll(() => calls(page).then(list => list.length)).toBe(2);
 
