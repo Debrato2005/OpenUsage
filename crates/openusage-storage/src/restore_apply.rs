@@ -204,13 +204,13 @@ impl Storage {
                     "SELECT id,verified_identity_key,identity_confidence,returned_email,returned_plan,first_observed_at,last_observed_at FROM accounts",
                     "INSERT INTO accounts VALUES (?1,?2,?3,?4,?5,?6,?7)",
                 )?;
-                let mut statement=source.prepare("SELECT id,account_id,name,environment,archived,created_at FROM profiles ORDER BY id").map_err(|_|RestoreError::InvalidBackup)?;
+                let mut statement=source.prepare("SELECT id,account_id,name,environment,archived,created_at,provider,auth_mode FROM profiles ORDER BY id").map_err(|_|RestoreError::InvalidBackup)?;
                 let mut rows = statement
                     .query([])
                     .map_err(|_| RestoreError::InvalidBackup)?;
                 while let Some(row) = rows.next().map_err(|_| RestoreError::InvalidBackup)? {
                     let id: String = row.get(0).map_err(|_| RestoreError::InvalidBackup)?;
-                    transaction.execute("INSERT INTO profiles(id,account_id,name,environment,approved_home_reference,connection_state,archived,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,'authentication_required',?6,?7,?8)",params![id,row.get::<_,Option<String>>(1).map_err(|_|RestoreError::InvalidBackup)?,row.get::<_,String>(2).map_err(|_|RestoreError::InvalidBackup)?,row.get::<_,String>(3).map_err(|_|RestoreError::InvalidBackup)?,mappings.get(&id).ok_or(RestoreError::InvalidHomeMapping)?,row.get::<_,i64>(4).map_err(|_|RestoreError::InvalidBackup)?,row.get::<_,String>(5).map_err(|_|RestoreError::InvalidBackup)?,when]).map_err(|_|RestoreError::WriteFailed)?;
+                    transaction.execute("INSERT INTO profiles(id,account_id,name,environment,approved_home_reference,connection_state,archived,created_at,updated_at,provider,auth_mode) VALUES (?1,?2,?3,?4,?5,'authentication_required',?6,?7,?8,?9,?10)",params![id,row.get::<_,Option<String>>(1).map_err(|_|RestoreError::InvalidBackup)?,row.get::<_,String>(2).map_err(|_|RestoreError::InvalidBackup)?,row.get::<_,String>(3).map_err(|_|RestoreError::InvalidBackup)?,mappings.get(&id).ok_or(RestoreError::InvalidHomeMapping)?,row.get::<_,i64>(4).map_err(|_|RestoreError::InvalidBackup)?,row.get::<_,String>(5).map_err(|_|RestoreError::InvalidBackup)?,when,row.get::<_,String>(6).map_err(|_|RestoreError::InvalidBackup)?,row.get::<_,String>(7).map_err(|_|RestoreError::InvalidBackup)?]).map_err(|_|RestoreError::WriteFailed)?;
                 }
                 let (timezone,locale,theme,retention,created):(String,String,String,String,String)=source.query_row("SELECT timezone,locale,theme,retention_policy,created_at FROM settings WHERE id=1",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).map_err(|_|RestoreError::InvalidBackup)?;
                 transaction

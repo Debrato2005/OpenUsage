@@ -19,6 +19,65 @@ pub enum ProfileConnectionState {
     Error,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ProfileProvider {
+    #[default]
+    Codex,
+    Claude,
+    Gemini,
+    Antigravity,
+}
+impl ProfileProvider {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Codex => "codex",
+            Self::Claude => "claude",
+            Self::Gemini => "gemini",
+            Self::Antigravity => "antigravity",
+        }
+    }
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "codex" => Some(Self::Codex),
+            "claude" => Some(Self::Claude),
+            "gemini" => Some(Self::Gemini),
+            "antigravity" => Some(Self::Antigravity),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ProfileAuthMode {
+    #[default]
+    DeviceCode,
+    Browser,
+    StatusLine,
+    Cli,
+    LocalOnly,
+}
+impl ProfileAuthMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::DeviceCode => "device_code",
+            Self::Browser => "browser",
+            Self::StatusLine => "status_line",
+            Self::Cli => "cli",
+            Self::LocalOnly => "local_only",
+        }
+    }
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "device_code" => Some(Self::DeviceCode),
+            "browser" => Some(Self::Browser),
+            "status_line" => Some(Self::StatusLine),
+            "cli" => Some(Self::Cli),
+            "local_only" => Some(Self::LocalOnly),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProfileSummary {
     pub id: String,
@@ -26,6 +85,8 @@ pub struct ProfileSummary {
     pub environment: ProfileEnvironment,
     pub connection_state: ProfileConnectionState,
     pub archived: bool,
+    pub provider: ProfileProvider,
+    pub auth_mode: ProfileAuthMode,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -75,7 +136,7 @@ impl Storage {
         let mut statement = self
             .connection
             .prepare(
-                "SELECT id, name, environment, connection_state, archived FROM profiles \
+                "SELECT id, name, environment, connection_state, archived, provider, auth_mode FROM profiles \
              ORDER BY archived, created_at, id",
             )
             .map_err(|_| ProfileError::ReadFailed)?;
@@ -87,12 +148,30 @@ impl Storage {
     }
 
     /// The native caller supplies UUIDs and owns all managed directory creation and approval.
-    /// This operation creates only a native profile that requires authentication.
+    /// This operation creates only a native Codex device-code profile that requires authentication.
     pub fn create_profile(
         &mut self,
         id: &str,
         label: &str,
         managed_home_reference: &str,
+    ) -> Result<ProfileSummary, ProfileError> {
+        self.create_profile_for(
+            id,
+            label,
+            managed_home_reference,
+            ProfileProvider::Codex,
+            ProfileAuthMode::DeviceCode,
+        )
+    }
+
+    /// Creates a native profile for an explicit provider and auth mode (SC-042).
+    pub fn create_profile_for(
+        &mut self,
+        id: &str,
+        label: &str,
+        managed_home_reference: &str,
+        provider: ProfileProvider,
+        auth_mode: ProfileAuthMode,
     ) -> Result<ProfileSummary, ProfileError> {
         validate_uuid(id).map_err(|()| ProfileError::InvalidId)?;
         validate_uuid(managed_home_reference).map_err(|()| ProfileError::InvalidHomeReference)?;
@@ -124,10 +203,10 @@ impl Storage {
         require_capacity(&transaction)?;
         transaction.execute(
             "INSERT INTO profiles \
-             (id, name, environment, approved_home_reference, connection_state, archived, created_at, updated_at) \
-             VALUES (?1, ?2, 'native', ?3, 'authentication_required', 0, \
+             (id, name, environment, approved_home_reference, connection_state, archived, provider, auth_mode, created_at, updated_at) \
+             VALUES (?1, ?2, 'native', ?3, 'authentication_required', 0, ?4, ?5, \
                      strftime('%Y-%m-%dT%H:%M:%fZ','now'), strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
-            params![id, label, managed_home_reference],
+            params![id, label, managed_home_reference, provider.as_str(), auth_mode.as_str()],
         ).map_err(|_| ProfileError::WriteFailed)?;
         let profile = profile_by_id(&transaction, id)?;
         transaction
@@ -296,7 +375,7 @@ pub(crate) fn profile_by_id(
 ) -> Result<ProfileSummary, ProfileError> {
     connection
         .query_row(
-            "SELECT id, name, environment, connection_state, archived FROM profiles WHERE id = ?1",
+            "SELECT id, name, environment, connection_state, archived, provider, auth_mode FROM profiles WHERE id = ?1",
             [id],
             read_profile,
         )
@@ -320,12 +399,18 @@ fn read_profile(row: &Row<'_>) -> rusqlite::Result<ProfileSummary> {
         "error" => ProfileConnectionState::Error,
         _ => return Err(rusqlite::Error::InvalidQuery),
     };
+    let provider = ProfileProvider::parse(row.get::<_, String>(5)?.as_str())
+        .ok_or(rusqlite::Error::InvalidQuery)?;
+    let auth_mode = ProfileAuthMode::parse(row.get::<_, String>(6)?.as_str())
+        .ok_or(rusqlite::Error::InvalidQuery)?;
     Ok(ProfileSummary {
         id: row.get(0)?,
         label: row.get(1)?,
         environment,
         connection_state,
         archived: row.get(4)?,
+        provider,
+        auth_mode,
     })
 }
 

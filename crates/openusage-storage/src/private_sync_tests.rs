@@ -35,6 +35,8 @@ fn projection_preserves_exact_values_and_excludes_local_identifiers() {
         environment: ProfileEnvironment::Native,
         connection_state: ProfileConnectionState::Offline,
         archived: false,
+        provider: crate::ProfileProvider::Codex,
+        auth_mode: crate::ProfileAuthMode::DeviceCode,
     };
     let binding = ProfileBinding {
         profile_id: profile.id.clone(),

@@ -339,7 +339,8 @@ pub(crate) fn validate_schema_connection(
     }
     let settings_supported = validate_settings(connection, schema)?;
     let (accounts, accounts_supported) = validate_accounts(connection, schema)?;
-    let (active_profiles, archived_profiles) = validate_profiles(connection, schema)?;
+    let (active_profiles, archived_profiles) =
+        validate_profiles(connection, schema, manifest_version)?;
     if manifest_version >= 2 {
         validate_activity(connection, schema, manifest_version)?;
         if manifest_version >= 3 {
@@ -530,7 +531,12 @@ pub(crate) fn trusted_memory_copy(
         let tx = target.transaction().map_err(sql_error)?;
         tx.execute("DELETE FROM settings", []).map_err(sql_error)?;
         for (table, columns) in LEGACY_TABLES {
-            copy_fields(source, &tx, schema, table, columns, columns)?;
+            let fields = if *table == "profiles" && version >= 19 {
+                "id,account_id,name,environment,approved_home_reference,connection_state,archived,created_at,updated_at,provider,auth_mode"
+            } else {
+                *columns
+            };
+            copy_fields(source, &tx, schema, table, fields, fields)?;
         }
         if version >= 2 {
             copy_activity_records(source, &tx, schema, false)?;
@@ -918,8 +924,21 @@ fn safe_text(value: &str) -> bool {
     !value.chars().any(char::is_control)
 }
 
-fn validate_profiles(connection: &Connection, schema: &str) -> Result<(u32, u64)> {
-    let mut statement = connection.prepare(&format!("SELECT id,account_id,name,environment,approved_home_reference,connection_state,archived,created_at,updated_at FROM {schema}.profiles")).map_err(sql_error)?;
+fn validate_profiles(
+    connection: &Connection,
+    schema: &str,
+    version: u32,
+) -> Result<(u32, u64)> {
+    let query = if version >= 19 {
+        format!(
+            "SELECT id,account_id,name,environment,approved_home_reference,connection_state,archived,created_at,updated_at,provider,auth_mode FROM {schema}.profiles"
+        )
+    } else {
+        format!(
+            "SELECT id,account_id,name,environment,approved_home_reference,connection_state,archived,created_at,updated_at FROM {schema}.profiles"
+        )
+    };
+    let mut statement = connection.prepare(&query).map_err(sql_error)?;
     let mut rows = statement.query([]).map_err(sql_error)?;
     let mut active = 0u32;
     let mut archived = 0u64;
@@ -954,6 +973,10 @@ fn validate_profiles(connection: &Connection, schema: &str) -> Result<(u32, u64)
             _ => return Err(BackupValidationError::InvalidDatabase),
         }
         require(utc_timestamp(text(row, 7)?) && utc_timestamp(text(row, 8)?))?;
+        if version >= 19 {
+            require(crate::ProfileProvider::parse(text(row, 9)?).is_some())?;
+            require(crate::ProfileAuthMode::parse(text(row, 10)?).is_some())?;
+        }
     }
     Ok((active, archived))
 }

@@ -41,7 +41,10 @@ pub use profile_removal::{
     ProfileHistoryChoice, ProfileRemovalError, ProfileRemovalOutcome, ProfileRemovalRequest,
 };
 mod subscriptions;
-pub use profiles::{ProfileConnectionState, ProfileEnvironment, ProfileError, ProfileSummary};
+pub use profiles::{
+    ProfileAuthMode, ProfileConnectionState, ProfileEnvironment, ProfileError, ProfileProvider,
+    ProfileSummary,
+};
 pub use subscriptions::{
     SubscriptionError, SubscriptionInput, SubscriptionInterval, SubscriptionPage,
     SubscriptionRecord, subscription_currencies,
@@ -117,6 +120,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("schema_v16.sql"),
     include_str!("schema_v17.sql"),
     include_str!("schema_v18.sql"),
+    include_str!("schema_v19.sql"),
 ];
 pub const CURRENT_SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 const MAX_BACKUP_SNAPSHOT_SIZE: u64 = 5 * 1024 * 1024 * 1024;

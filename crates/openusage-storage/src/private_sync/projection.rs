@@ -156,7 +156,7 @@ fn project_profile(
         ProfileConnectionState::Error => "error",
     };
     Ok(json!({
-        "accountId": profile.account_id.to_string(), "alias": alias, "provider": "codex",
+        "accountId": profile.account_id.to_string(), "alias": alias, "provider": profile.profile.provider.as_str(),
         "connectionState": connection, "archived": profile.profile.archived,
         "quota": quota, "activity": activity, "subscriptions": subscriptions,
     }))
