@@ -648,14 +648,19 @@ pub(crate) fn open_panel(app: &AppHandle) {
         // A fixed size makes tiling compositors such as Hyprland and Sway float the panel
         // as a small popup instead of tiling it across the screen.
         .resizable(false)
+        .maximizable(false)
         .always_on_top(true)
         .skip_taskbar(true)
         .focused(true)
         .on_navigation(crate::is_bundled_url)
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .build();
-    if built.is_err() {
-        eprintln!("OpenUsage could not open the panel.");
+    match built {
+        // Hyprland ignores the size requested at creation for a floating window, so set it again.
+        Ok(panel) => {
+            let _ = panel.set_size(tauri::LogicalSize::new(380.0, 520.0));
+        }
+        Err(_) => eprintln!("OpenUsage could not open the panel."),
     }
 }
 
