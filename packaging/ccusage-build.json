@@ -4,6 +4,9 @@
   "commit": "8995f3b7fd7110b8f37564f7d0468acc7a7d6b20",
   "tree": "12144e94bbec835d8bb272ecb5410adf984651b9",
   "toolchain": "1.97.1",
+  "images": {
+    "x86_64-unknown-linux-gnu": "docker.io/library/rust:1.97.1-bookworm@sha256:0e2bcaef56d041a486784e54104a81aebe0da44bd03019bd70bc0401e42e4a97"
+  },
   "license": "MIT",
   "pricing": {
     "url": "https://raw.githubusercontent.com/BerriAI/litellm/1046716b6d3d45f30d5efad42becbd440d6187ee/model_prices_and_context_window.json",
@@ -18,8 +21,8 @@
   ],
   "executables": {
     "x86_64-unknown-linux-gnu": {
-      "sha256": "30d5471bba815b76c36f80c188bb4fba8ff57ec20aba1e1f62dc57852974ac6c",
-      "bytes": 5062800
+      "sha256": "98af0e4b24fb211d0ddaf822f620c00b9cd7769e3a8819d1c54c013fe48a7851",
+      "bytes": 5048232
     }
   }
 }

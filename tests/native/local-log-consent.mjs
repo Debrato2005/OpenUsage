@@ -239,7 +239,14 @@ try {
   // Save stays disabled until the toggle renders as an unsaved change, and a click on a disabled button does nothing.
   await waitFor(() => driver.execute('const n=document.querySelector(".local-log-settings button:not([role=checkbox])");return Boolean(n&&!n.disabled);'), 'an enabled Save');
   await driver.click('.local-log-settings button:not([role=checkbox])');
-  await waitFor(async () => (await call('load_local_logs')).connections?.[0]?.connection === 'codex', 'saved Codex connection suggestion');
+  try {
+    await waitFor(async () => (await call('load_local_logs')).connections?.[0]?.connection === 'codex', 'saved Codex connection suggestion', 30000);
+  } catch (error) {
+    // Say what the app holds when the saved choice never shows, so a CI failure explains itself.
+    const logs = await call('load_local_logs');
+    const page = await driver.execute('const s=document.querySelector(".local-log-settings");return {status:s?.querySelector("[role=status]")?.textContent??null,alert:s?.querySelector("[role=alert]")?.textContent??null,codex:s?.querySelector("#local-log-codex")?.getAttribute("aria-checked")??null,save:s?.querySelector("button:not([role=checkbox])")?.textContent??null};');
+    throw new Error(`${error.message}. tools=${JSON.stringify(logs.tools)} scan=${JSON.stringify(logs.scan)} page=${JSON.stringify(page)}`);
+  }
   await driver.navigate('overview');
   await waitFor(() => driver.execute('return document.querySelector("[data-connection-suggestion=codex]")?.textContent.trim()==="Connect OpenAI";'), 'one explicit connection action');
   assert.equal(await driver.execute('return document.querySelectorAll("[data-overview-add-account]").length;'), 1);
