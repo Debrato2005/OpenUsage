@@ -238,7 +238,8 @@ try {
   await activate('.local-log-settings #local-log-codex', '');
   // Save stays disabled until the toggle renders as an unsaved change, and a click on a disabled button does nothing.
   await waitFor(() => driver.execute('const n=document.querySelector(".local-log-settings button:not([role=checkbox])");return Boolean(n&&!n.disabled);'), 'an enabled Save');
-  await driver.click('.local-log-settings button:not([role=checkbox])');
+  // Press Save from the keyboard. A pointer click after the scroll can land on the Codex row and clear the choice.
+  await activate('.local-log-settings button:not([role=checkbox])');
   try {
     await waitFor(async () => (await call('load_local_logs')).connections?.[0]?.connection === 'codex', 'saved Codex connection suggestion', 30000);
   } catch (error) {
@@ -260,7 +261,8 @@ try {
   await activate('.local-log-settings #local-log-codex', '');
   // Save stays disabled until the toggle renders as an unsaved change, and a click on a disabled button does nothing.
   await waitFor(() => driver.execute('const n=document.querySelector(".local-log-settings button:not([role=checkbox])");return Boolean(n&&!n.disabled);'), 'an enabled Save');
-  await driver.click('.local-log-settings button:not([role=checkbox])');
+  // Press Save from the keyboard. A pointer click after the scroll can land on the Codex row and clear the choice.
+  await activate('.local-log-settings button:not([role=checkbox])');
   await waitFor(async () => (await call('load_local_logs')).connections === undefined, 'withdrawn connection suggestion');
   await driver.navigate('overview');
   await waitFor(() => driver.execute('return document.querySelectorAll("[data-connection-suggestion]").length===0;'), 'withdrawn Overview suggestion');
