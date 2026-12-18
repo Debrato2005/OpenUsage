@@ -7,6 +7,8 @@ mod leagues;
 mod protocol;
 mod session;
 mod transport;
+mod weather;
+pub use weather::{WeatherGroup, WeatherReport, WeatherVote};
 
 pub use configuration::ClientContext;
 pub use departure::{DepartureError, DepartureReceipt, DepartureSession, LocalCredentialState};
@@ -177,6 +179,14 @@ impl BoardClient {
     }
     pub fn standings(&self, period: Period, metric: Metric) -> Result<Standings, Error> {
         self.transport()?.standings(period, metric)
+    }
+    /// Community Weather: one yes or no per group for the current three-hour block.
+    pub fn weather_vote(&self, token: &ServiceToken, votes: &[WeatherVote]) -> Result<(), Error> {
+        self.transport()?.weather_vote(token, votes)
+    }
+    /// The published share for one group. The request has no token.
+    pub fn weather(&self, group: &WeatherGroup) -> Result<WeatherReport, Error> {
+        self.transport()?.weather(group)
     }
 }
 

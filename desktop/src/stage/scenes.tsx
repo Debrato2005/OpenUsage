@@ -31,6 +31,9 @@ export type Scope = {
   comparison?: (quota: SavedProfileQuota, limit: string, role: 'primary' | 'secondary', minutes: number | null) =>
     { usual: number; difference: number; unusual: 'below' | 'above' | null; content: ReactNode } | null;
   prediction?: (quota: SavedProfileQuota, limit: string, role: 'primary' | 'secondary', minutes: number | null) => Prediction | null;
+  /** Community Weather for one window; null when its account did not opt in. */
+  weather?: (quota: SavedProfileQuota, minutes: number | null) => { text: string; unusual: boolean } | null;
+  weatherToggle?: ReactNode;
   w: number; h: number; view: LocalUsageView; year: LocalUsageView | null; facts: Facts; pin: string | null; tool: LocalLogTool | null; by: By; side: Exclude<By, 'tool'>; row?: MapRow; column?: MapColumn; measure: Measure; /** True when a part in view has tokens and no estimate. */ missing?: boolean; /** The days with tokens and no estimate. */ gaps?: Set<string>; today: string | null;
   ink: (model: string) => string; profiles: ProfileRecord[]; quotas: Record<string, SavedProfileQuota | null | undefined>; gate: LocalLogTool | null; now: number; when: (time: Date) => string;
   /** The records of Usage: the sessions after the filters, the visible time and the square of each session. */

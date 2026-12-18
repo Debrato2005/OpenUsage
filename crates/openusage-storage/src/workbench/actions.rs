@@ -46,6 +46,10 @@ pub enum Action {
     Renewal {
         enabled: bool,
     },
+    /// Community Weather opt-in for this account (SC-041). Off by default.
+    Weather {
+        enabled: bool,
+    },
     Visit,
 }
 
@@ -189,6 +193,13 @@ impl Storage {
                         if !enabled {
                             tx.execute("UPDATE workbench_events SET state='suppressed' WHERE profile_id=?1 AND kind='renewal' AND state='queued'",[id]).map_err(write_error)?;
                         }
+                    }
+                    Action::Weather { enabled } => {
+                        tx.execute(
+                            "UPDATE workbench_preferences SET weather=?1 WHERE profile_id=?2",
+                            params![enabled, id],
+                        )
+                        .map_err(write_error)?;
                     }
                     Action::Visit => {
                         tx.execute(

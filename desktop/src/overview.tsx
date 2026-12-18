@@ -38,6 +38,7 @@ import { calendar, milestones } from './stage/calendar';
 import { radial, recordName, recordPicture } from './stage/art';
 import { comparisonFor, predictionFor } from './workbench/comparison';
 import { ghostControls } from './workbench/ghost-bar';
+import { useWeather, weatherFor, weatherLine, weatherToggle } from './workbench/weather';
 import { Workbench } from './workbench/panel';
 import { useCapacity } from './workbench/use-capacity';
 import { Stage } from './stage/stage';
@@ -205,13 +206,18 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onAccountAction
   const ghost = useMemo(() => scene === 'left' && option === 'squares' && activeProfiles.length
     ? ghostControls({ profiles: activeProfiles, work, openDetail: detail => acts.current.openDetail(detail) }) : null,
   [scene, option, profileKey, work.reports, work.pending, work.change]);
+  const weatherOn = activeProfiles.some(p => work.reports[p.id]?.weather);
+  const weather = useWeather(active && scene === 'left', weatherOn);
+  const weatherButton = useMemo(() => ghost ? weatherToggle(activeProfiles, work) : null, [ghost, profileKey, work.reports, work.pending, work.change]);
   const scope = useMemo<Omit<Scope, 'w' | 'h'> | null>(() => stageView && ({
     view: stageView, year: pricedYear?.view ?? yearView, facts: pricedYear?.facts ?? priced?.facts ?? (scene === 'year' ? yearFacts : facts), missing: (priced ?? pricedYear)?.missing ?? false, gaps: (priced ?? pricedYear)?.gaps ?? new Set<string>(), pin, tool, by: (scene === 'parts' && drawn.includes(option) ? option : 'model') as By, side: 'model', row: (scene === 'map' ? option : 'model') as MapRow, column, measure: option === 'duration' && scene === 'sessions' ? 'duration' : value ? 'value' : 'tokens',
     ghostToggle: ghost?.toggle,
+    weatherToggle: weatherButton,
+    weather: (quota, minutes) => weatherLine(weatherFor(weather, quota.profileId, minutes)),
     comparison: (quota, limit, role, minutes) => comparisonFor(work.reports[quota.profileId], quota, limit, role, minutes),
     prediction: (quota, limit, role, minutes) => predictionFor(work.reports[quota.profileId], quota, limit, role, minutes),
     today: yearView?.endDate ?? null, ink, profiles: activeProfiles, quotas: loadedQuotas, gate, now: minute, when: time => acts.current.dates.format(time), toggle: key => acts.current.toggle(key), select, open: detail => acts.current.openDetail(detail),
-  }), [stageView, yearView, facts, yearFacts, priced, pricedYear, value, pin, tool, scene, option, column, ink, profileKey, loadedQuotas, gate, minute, work.reports, ghost]);
+  }), [stageView, yearView, facts, yearFacts, priced, pricedYear, value, pin, tool, scene, option, column, ink, profileKey, loadedQuotas, gate, minute, work.reports, ghost, weather, weatherButton]);
   const step = (by: number) => { const next = scenes[scenes.indexOf(scene ?? scenes[0]!) + by]; if (next) goTo(next); };
   const [stageNode, setStageNode] = useState<HTMLElement | null>(null);
   useWheel(stageNode, step);

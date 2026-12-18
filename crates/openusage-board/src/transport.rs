@@ -224,6 +224,48 @@ impl Transport {
         reply.validate(period, metric)?;
         Ok(reply)
     }
+    pub fn weather_vote(
+        &self,
+        token: &ServiceToken,
+        votes: &[crate::WeatherVote],
+    ) -> Result<(), Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct Reply {
+            accepted: usize,
+            #[allow(dead_code)] // Checked by the service; the client keeps no time.
+            block_start: String,
+        }
+        #[derive(serde::Serialize)]
+        struct Body<'a> {
+            votes: &'a [crate::WeatherVote],
+        }
+        if votes.is_empty() || votes.len() > 16 {
+            return Err(Error::InvalidRequest);
+        }
+        let body = serde_json::to_vec(&Body { votes }).map_err(|_| Error::InvalidRequest)?;
+        let reply: Reply = self.json(
+            Method::POST,
+            self.endpoint("v1/weather")?,
+            Some(token),
+            Some(Zeroizing::new(body)),
+            "application/json",
+        )?;
+        if reply.accepted != votes.len() {
+            return Err(Error::UnexpectedResponse);
+        }
+        Ok(())
+    }
+    pub fn weather(&self, group: &crate::WeatherGroup) -> Result<crate::WeatherReport, Error> {
+        let mut url = self.endpoint("v1/weather")?;
+        url.query_pairs_mut()
+            .append_pair("provider", &group.provider)
+            .append_pair("plan", &group.plan)
+            .append_pair("minutes", &group.minutes.to_string());
+        let reply: crate::weather::WeatherReply =
+            self.json(Method::GET, url, None, None, "application/json")?;
+        reply.validate(group).ok_or(Error::UnexpectedResponse)
+    }
     pub fn json<T: DeserializeOwned>(
         &self,
         method: Method,

@@ -1,4 +1,4 @@
 // Independent native acceptance expectations. Keep historical input schemas explicit in each journey.
-export const EXPECTED_SCHEMA_VERSION = 17;
+export const EXPECTED_SCHEMA_VERSION = 18;
 // The native record oracles omit the private sync state table.
 export const EXPECTED_TABLE_COUNT = 49;

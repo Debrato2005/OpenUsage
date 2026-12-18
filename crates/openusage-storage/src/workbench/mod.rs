@@ -16,7 +16,7 @@ pub(crate) const TABLES: &[(&str, &str)] = &[
     ),
     (
         "workbench_preferences",
-        "profile_id,visited_at,ghost,renewal",
+        "profile_id,visited_at,ghost,renewal,weather",
     ),
     (
         "workbench_events",
@@ -117,7 +117,7 @@ pub(crate) fn drop_tables_for_legacy_fixture(db: &Connection, schema: &str) {
 }
 
 mod read;
-pub use read::{Query, Report, Window};
+pub use read::{Query, Report, WeatherVote, Window};
 mod actions;
 pub use actions::Action;
 pub use history::Coverage;
