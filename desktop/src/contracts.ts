@@ -674,6 +674,7 @@ interface Commands {
   begin_private_sync_link: { args: undefined; result: PrivateSyncView };
   cancel_private_sync_link: { args: undefined; result: PrivateSyncView };
   open_private_sync_login_page: { args: undefined; result: null };
+  open_repository_page: { args: undefined; result: null };
   sync_private_now: { args: undefined; result: PrivateSyncView };
   set_private_sync_paused: { args: { paused: boolean }; result: PrivateSyncView };
   set_private_sync_sharing: { args: { hiddenAccounts: string[]; hiddenTools: string[] }; result: PrivateSyncView };
@@ -798,7 +799,7 @@ export async function invoke<K extends keyof Commands>(
     : command === 'open_leaderboard_login_page' ? response === null
     : command === 'league_request' ? isLeagueReply(response, args[0] as LeagueArgs)
     : ['load_private_sync', 'begin_private_sync_link', 'cancel_private_sync_link', 'sync_private_now', 'set_private_sync_paused', 'set_private_sync_sharing', 'load_private_sync_browsers', 'revoke_private_sync_browser', 'unlink_private_sync'].includes(command) ? isPrivateSyncView(response)
-    : command === 'open_private_sync_login_page' ? response === null
+    : command === 'open_private_sync_login_page' || command === 'open_repository_page' ? response === null
     : command === 'show_private_sync_qr' || command === 'copy_private_sync_link' ? isPrivateSyncLink(response, command === 'show_private_sync_qr')
     : command === 'prepare_profile_removal' ? isProfileRemovalPreview(response) && response.profileId === selected?.profileId && response.history === selected?.history
     : command === 'apply_profile_removal' ? isProfileView(response) && (selected?.history === 'archive'

@@ -5,6 +5,7 @@ fn main() {
             "save_tray_preferences",
             "set_start_at_login",
             "tray_action",
+            "open_repository_page",
             "load_leaderboard",
             "load_leaderboard_rank",
             "exchange_weather",

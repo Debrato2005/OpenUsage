@@ -24,6 +24,7 @@
     "allow-begin-private-sync-link",
     "allow-cancel-private-sync-link",
     "allow-open-private-sync-login-page",
+    "allow-open-repository-page",
     "allow-sync-private-now",
     "allow-set-private-sync-paused",
     "allow-set-private-sync-sharing",

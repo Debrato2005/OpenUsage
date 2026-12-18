@@ -1472,6 +1472,23 @@ async fn await_profile_login_prompt(
     .map_err(|_| CommandError::ProviderUnavailable)?
 }
 
+const REPOSITORY_PAGE: &str = "https://github.com/Debrato2005/OpenUsage";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoArguments {}
+
+// The page is fixed here, so the renderer cannot ask the OS opener for any other address.
+#[tauri::command]
+async fn open_repository_page(request: tauri::ipc::Request<'_>) -> Result<(), CommandError> {
+    let _: NoArguments = arguments(&request)?;
+    tauri::async_runtime::spawn_blocking(|| {
+        open::that_detached(REPOSITORY_PAGE).map_err(|_| CommandError::ProviderBrowserUnavailable)
+    })
+    .await
+    .map_err(|_| CommandError::ProviderBrowserUnavailable)?
+}
+
 #[tauri::command]
 async fn open_profile_login_page(
     request: tauri::ipc::Request<'_>,
@@ -2270,6 +2287,7 @@ fn main() {
             save_tray_preferences,
             set_start_at_login,
             tray_action,
+            open_repository_page,
             leaderboard::load_leaderboard,
             private_sync::load_private_sync,
             private_sync::begin_private_sync_link,

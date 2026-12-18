@@ -15,6 +15,9 @@
 .workspace-nav a[aria-current='page'] { color: var(--text-strong); background: var(--selected); }
 .nav-icon { width: 18px; height: 18px; flex: 0 0 18px; }
 .workspace-appearance { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-left: auto; }
+.repository-star { display: inline-flex; align-items: center; gap: 7px; padding: 0 10px; min-height: 30px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); background: transparent; font: inherit; font-size: .75rem; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.repository-star svg { width: 13px; height: 13px; flex: none; }
+.repository-star:hover { color: var(--text-strong); background: var(--surface); }
 .workspace-header .status-pill { display: inline-flex; align-items: center; gap: 7px; padding: 0 10px; min-height: 30px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: .75rem; font-weight: 500; white-space: nowrap; }
 .status-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .status-pill[data-global-monitoring='running'] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 30%, var(--line)); background: var(--accent-soft); }
@@ -173,4 +176,9 @@ main:has(> [data-workspace-view]:not([hidden], dialog)) > .page-heading { positi
 @media (max-width: 380px) {
   .workspace-nav { grid-template-columns: 1.2fr 1.2fr .72fr 1fr; }
   .workspace-nav a { font-size: .8125rem; padding-inline: 1px; }
+}
+@media (min-width: 761px) {
+  .workspace-appearance .repository-star { flex-direction: column; justify-content: center; gap: .125rem; width: 100%; min-height: 3rem; padding: .375rem .125rem; border: 0; border-radius: 0; font-size: .625rem; line-height: 1.15; text-align: center; white-space: normal; }
+  .workspace-appearance .repository-star svg { width: 18px; height: 18px; }
+  .workspace-appearance .repository-star:hover { background: var(--hover); }
 }

@@ -17,6 +17,12 @@ function Mark() {
   </svg>;
 }
 
+function Star() {
+  return <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
+    <path d="M8 1.6l1.95 3.95 4.35.63-3.15 3.07.74 4.34L8 11.54l-3.89 2.05.74-4.34L1.7 6.18l4.35-.63Z" />
+  </svg>;
+}
+
 function Navigation() {
   return <nav className="navigation" aria-label="Workspace">
     <a className="brand" href="/" aria-label="OpenUsage"><Mark /><span>OpenUsage</span></a>
@@ -24,6 +30,9 @@ function Navigation() {
       <a href="/" aria-current={!linking && page === 'overview' ? 'page' : undefined}>Overview</a>
       <a href="/accounts" aria-current={page === 'accounts' ? 'page' : undefined}>Accounts</a>
       <a href="/rank" aria-current={page === 'rank' ? 'page' : undefined}>Rank</a>
+    </div>
+    <div className="navigation-links">
+      <a href={repository} target="_blank" rel="noopener noreferrer" aria-label="Star OpenUsage on GitHub"><Star />Star</a>
     </div>
   </nav>;
 }
