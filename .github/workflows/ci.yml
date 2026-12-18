@@ -4,8 +4,14 @@ name: CI
 # Windows and macOS check preview sidecars, the CLI, and the desktop Rust crate.
 on:
   pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
   push:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
   workflow_dispatch:
 
 permissions:
@@ -189,6 +195,9 @@ jobs:
         run: bun run test:renderer --project=chromium-renderer tests/renderer/leagues.spec.ts
       - name: Build web workspace
         run: bun run build:web
+      - name: Check web workspace in Chromium
+        if: github.event_name != 'workflow_dispatch'
+        run: bun run test:web
       - name: Run the full browser matrix on demand
         if: github.event_name == 'workflow_dispatch'
         run: bun run test:renderer && bun run test:web
@@ -258,32 +267,43 @@ jobs:
           cargo build --locked -p openusage-desktop --features native-test
           cargo build --locked -p openusage-cli
           cargo build --locked --manifest-path tests/native/backup-verifier/Cargo.toml
-      - name: Start the application with an empty Overview
-        env:
-          OPENUSAGE_NATIVE_BINARY: ${{ github.workspace }}/target/debug/openusage-desktop
-        run: OPENUSAGE_NATIVE_EVIDENCE="$OPENUSAGE_NATIVE_EVIDENCE_ROOT/smoke" timeout 300 xvfb-run -a node tests/native/smoke.mjs
-      - name: First launch shows exact local Claude Code totals and survives restart
+      - name: Run Launch journeys in parallel
         env:
           OPENUSAGE_NATIVE_BINARY: ${{ github.workspace }}/target/debug/openusage-desktop
           OPENUSAGE_LOGIN_VERIFIER: ${{ github.workspace }}/target/debug/openusage-native-activity-verifier
-        run: |
-          export OPENUSAGE_LOGIN_VERIFIER_SHA256="$(sha256sum "$OPENUSAGE_LOGIN_VERIFIER" | cut -d' ' -f1)"
-          OPENUSAGE_NATIVE_EVIDENCE="$OPENUSAGE_NATIVE_EVIDENCE_ROOT/local-logs" timeout 420 xvfb-run -a node tests/native/local-log-consent.mjs
-      - name: Tray, panel, close to tray, renewal alert, bar widget, login start and Quit
-        env:
-          OPENUSAGE_NATIVE_BINARY: ${{ github.workspace }}/target/debug/openusage-desktop
           OPENUSAGE_NATIVE_TRAY_FIXTURE: ${{ github.workspace }}/target/debug/openusage-native-tray-fixture
-          OPENUSAGE_CLI_BINARY: ${{ github.workspace }}/target/debug/openusage
-        run: OPENUSAGE_NATIVE_EVIDENCE="$OPENUSAGE_NATIVE_EVIDENCE_ROOT/tray" timeout 420 xvfb-run -a node tests/native/tray-journey.mjs
-      - name: Friends compare a week in a private league
-        env:
-          OPENUSAGE_NATIVE_BINARY: ${{ github.workspace }}/target/debug/openusage-desktop
-        run: OPENUSAGE_NATIVE_EVIDENCE="$OPENUSAGE_NATIVE_EVIDENCE_ROOT/leagues" timeout 300 xvfb-run -a node tests/native/leagues.mjs
-      - name: A live limit shows its predicted run-out range, the Unusual badge and community Weather
-        env:
-          OPENUSAGE_NATIVE_BINARY: ${{ github.workspace }}/target/debug/openusage-desktop
           OPENUSAGE_NATIVE_INSIGHTS_FIXTURE: ${{ github.workspace }}/target/debug/openusage-native-insights-fixture
-        run: OPENUSAGE_NATIVE_EVIDENCE="$OPENUSAGE_NATIVE_EVIDENCE_ROOT/limit-insights" timeout 420 xvfb-run -a node tests/native/limit-insights.mjs
+          OPENUSAGE_CLI_BINARY: ${{ github.workspace }}/target/debug/openusage
+        run: |
+          set -euo pipefail
+          export OPENUSAGE_LOGIN_VERIFIER_SHA256="$(sha256sum "$OPENUSAGE_LOGIN_VERIFIER" | cut -d' ' -f1)"
+          pids=()
+          names=()
+          run_one() {
+            local name="$1"
+            shift
+            names+=("$name")
+            mkdir -p "$OPENUSAGE_NATIVE_EVIDENCE_ROOT/$name"
+            (OPENUSAGE_NATIVE_EVIDENCE="$OPENUSAGE_NATIVE_EVIDENCE_ROOT/$name" "$@" \
+              > "$OPENUSAGE_NATIVE_EVIDENCE_ROOT/$name/stdout.log" 2>&1) &
+            pids+=("$!")
+          }
+          run_one smoke timeout 300 xvfb-run -a node tests/native/smoke.mjs
+          run_one local-logs timeout 420 xvfb-run -a node tests/native/local-log-consent.mjs
+          run_one tray timeout 420 xvfb-run -a node tests/native/tray-journey.mjs
+          run_one leagues timeout 300 xvfb-run -a node tests/native/leagues.mjs
+          run_one limit-insights timeout 420 xvfb-run -a node tests/native/limit-insights.mjs
+          status=0
+          for i in "${!pids[@]}"; do
+            if wait "${pids[$i]}"; then
+              echo "PASS: ${names[$i]}"
+            else
+              echo "FAIL: ${names[$i]}"
+              cat "$OPENUSAGE_NATIVE_EVIDENCE_ROOT/${names[$i]}/stdout.log" || true
+              status=1
+            fi
+          done
+          exit "$status"
       - name: Keep the journey screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7; official ref verified
