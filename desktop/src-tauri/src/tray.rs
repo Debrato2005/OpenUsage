@@ -645,7 +645,10 @@ pub(crate) fn open_panel(app: &AppHandle) {
     let built = WebviewWindowBuilder::new(app, PANEL, WebviewUrl::App("panel.html".into()))
         .title("OpenUsage panel")
         .inner_size(380.0, 520.0)
-        .min_inner_size(320.0, 240.0)
+        // A fixed size makes tiling compositors such as Hyprland and Sway float the panel
+        // as a small popup instead of tiling it across the screen.
+        .resizable(false)
+        .always_on_top(true)
         .skip_taskbar(true)
         .focused(true)
         .on_navigation(crate::is_bundled_url)
