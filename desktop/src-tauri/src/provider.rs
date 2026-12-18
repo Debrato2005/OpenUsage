@@ -1972,6 +1972,155 @@ pub(crate) mod tests {
         gone(other_pid);
     }
 
+    /// Give each monitored home its own synthetic mode. A missing index adds a fourth profile.
+    fn monitored_home(fixture: &mut Fixture, index: usize, mode: &str, require_login: bool) {
+        if index == fixture.homes.len() {
+            let id = format!("{:08x}-0000-4000-8000-000000000000", index + 1);
+            let path = fixture._temporary.path().join(&id);
+            crate::workspace::prepare_directory(&path).unwrap();
+            fixture
+                .storage
+                .create_profile(&id, "Synthetic profile", &id)
+                .unwrap();
+            fixture.homes.push((id, path));
+        }
+        fs::write(
+            fixture.homes[index]
+                .1
+                .join("synthetic-collection-config.json"),
+            serde_json::to_vec(&serde_json::json!({"mode": mode, "requireLogin": require_login}))
+                .unwrap(),
+        )
+        .unwrap();
+    }
+
+    fn begin_monitored_login(
+        fixture: &mut Fixture,
+        index: usize,
+        approval: &str,
+    ) -> Result<LoginReceipt, CommandError> {
+        let revision = fixture.storage.restore_state().unwrap().revision;
+        let (id, path) = &fixture.homes[index];
+        fixture
+            .provider
+            .begin_login(id, approval, id, revision, path)
+    }
+
+    fn begin_monitored_quota(
+        fixture: &mut Fixture,
+        index: usize,
+        approval: &str,
+    ) -> Result<QuotaReceipt, CommandError> {
+        let revision = fixture.storage.restore_state().unwrap().revision;
+        let (id, path) = &fixture.homes[index];
+        let association = ReadAssociation {
+            expected_binding: None,
+            review: None,
+        };
+        fixture
+            .provider
+            .begin_quota(id, approval, id, revision, path, association)
+    }
+
+    // OU-PROC-002 limits reads to two. A sign-in is not a read, so it has its own slot.
+    #[test]
+    fn sign_in_starts_beside_two_active_reads_and_a_third_read_is_refused() {
+        let mut fixture = monitored_fixture("quota_hang", false);
+        monitored_home(&mut fixture, 1, "activity_hang", false);
+        monitored_home(&mut fixture, 2, "login_pending", true);
+        monitored_home(&mut fixture, 3, "quota_hang", false);
+        let approval = fixture.approve().approval_id;
+        begin_monitored_quota(&mut fixture, 0, &approval).unwrap();
+        let quota_pid = monitored_stage(&fixture, 0, "quota-pending");
+        fixture.collection(1, &approval, false).unwrap();
+        let collection_pid = monitored_stage(&fixture, 1, "activity-pending");
+        let receipt = begin_monitored_login(&mut fixture, 2, &approval)
+            .expect("A sign-in must start while two reads are active.");
+        let login_id = fixture.homes[2].0.clone();
+        fixture
+            .provider
+            .await_login_prompt(&login_id, &receipt.attempt_id)
+            .unwrap()
+            .wait()
+            .unwrap()
+            .publish()
+            .unwrap();
+        let login_pid = monitored_stage(&fixture, 2, "login-challenge-emitted");
+        assert_eq!(
+            begin_monitored_quota(&mut fixture, 3, &approval).err(),
+            Some(CommandError::ProviderCapacityReached)
+        );
+        assert_eq!(
+            fixture.collection(3, &approval, false).err(),
+            Some(CommandError::ProviderCapacityReached)
+        );
+        assert_eq!(
+            begin_monitored_login(&mut fixture, 0, &approval).err(),
+            Some(CommandError::ProviderQuotaInProgress)
+        );
+        assert_eq!(
+            begin_monitored_quota(&mut fixture, 2, &approval).err(),
+            Some(CommandError::ProviderLoginInProgress)
+        );
+        for index in 0..3 {
+            let id = fixture.homes[index].0.clone();
+            fixture.provider.cancel_profile_operations(&id).unwrap();
+        }
+        gone(quota_pid);
+        gone(collection_pid);
+        gone(login_pid);
+    }
+
+    #[test]
+    fn two_reads_start_beside_one_sign_in_and_a_second_sign_in_is_refused() {
+        let mut fixture = monitored_fixture("login_pending", true);
+        monitored_home(&mut fixture, 1, "quota_hang", false);
+        monitored_home(&mut fixture, 2, "activity_hang", false);
+        monitored_home(&mut fixture, 3, "login_pending", true);
+        let approval = fixture.approve().approval_id;
+        let receipt = begin_monitored_login(&mut fixture, 0, &approval).unwrap();
+        let login_id = fixture.homes[0].0.clone();
+        fixture
+            .provider
+            .await_login_prompt(&login_id, &receipt.attempt_id)
+            .unwrap()
+            .wait()
+            .unwrap()
+            .publish()
+            .unwrap();
+        let login_pid = monitored_stage(&fixture, 0, "login-challenge-emitted");
+        begin_monitored_quota(&mut fixture, 1, &approval)
+            .expect("A first read must start while one sign-in is active.");
+        let quota_pid = monitored_stage(&fixture, 1, "quota-pending");
+        fixture
+            .collection(2, &approval, false)
+            .expect("A second read must start while one sign-in is active.");
+        let collection_pid = monitored_stage(&fixture, 2, "activity-pending");
+        assert_eq!(
+            begin_monitored_login(&mut fixture, 3, &approval).err(),
+            Some(CommandError::ProviderCapacityReached)
+        );
+        assert_eq!(
+            begin_monitored_quota(&mut fixture, 3, &approval).err(),
+            Some(CommandError::ProviderCapacityReached)
+        );
+        assert_eq!(
+            fixture.collection(0, &approval, false).err(),
+            Some(CommandError::ProviderLoginInProgress)
+        );
+        assert_eq!(
+            begin_monitored_login(&mut fixture, 1, &approval).err(),
+            Some(CommandError::ProviderQuotaInProgress)
+        );
+        for index in 0..3 {
+            let id = fixture.homes[index].0.clone();
+            fixture.provider.cancel_profile_operations(&id).unwrap();
+        }
+        gone(login_pid);
+        gone(quota_pid);
+        gone(collection_pid);
+    }
+
     #[test]
     fn owned_failure_callback_error_consumes_each_read_kind_and_retains_admission_binding() {
         for operation in [

@@ -2926,6 +2926,121 @@ exec /bin/sleep 60
         }
     }
 
+    /// A fourth synthetic profile home, so one test can hold two reads and one sign-in
+    /// and still ask for another slot.
+    fn extra_home(fixture: &Fixture, number: u32) -> ManagedProfileHome {
+        let id = format!("{number:08x}-0000-4000-8000-000000000000");
+        let directory = fixture.temporary.path().join(&id);
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&directory)
+            .unwrap();
+        ManagedProfileHome::new(ProfileId::parse(&id).unwrap(), &id, &directory).unwrap()
+    }
+
+    // OU-PROC-002 limits reads to two. A sign-in is not a read, so it has its own slot.
+    #[test]
+    fn synthetic_device_login_starts_beside_two_active_reads_and_a_third_read_is_refused() {
+        let reads = quota_fixture("hang");
+        let collection = collection_fixture("activity_hang");
+        let login_fixture = login_fixture("pending");
+        fs::write(
+            reads.homes[1]
+                .directory
+                .join("synthetic-collection-config.json"),
+            serde_json::to_vec(&serde_json::json!({"mode": "activity_hang"})).unwrap(),
+        )
+        .unwrap();
+        let supervisor = Supervisor::new();
+        let quota = supervisor
+            .start_quota_diagnostic(&reads.executable, &reads.homes[0])
+            .unwrap();
+        let combined = supervisor
+            .start_collection_diagnostic(&collection.executable, &reads.homes[1])
+            .unwrap();
+        let quota_pid = reads.child(0);
+        let combined_pid = reads.child(1);
+        let mut login = supervisor
+            .start_device_login(&login_fixture.executable, &reads.homes[2])
+            .expect("A device login must start while two reads are active.");
+        login.prompt().unwrap();
+        let login_pid = reads.child(2);
+        let fourth = extra_home(&reads, 4);
+        assert!(matches!(
+            supervisor.start_quota_diagnostic(&reads.executable, &fourth),
+            Err(SupervisorError::CapacityReached)
+        ));
+        assert!(matches!(
+            supervisor.start_collection_diagnostic(&collection.executable, &fourth),
+            Err(SupervisorError::CapacityReached)
+        ));
+        assert!(matches!(
+            supervisor.start_device_login(&login_fixture.executable, &reads.homes[0]),
+            Err(SupervisorError::DuplicateProfile)
+        ));
+        assert!(matches!(
+            supervisor.start_quota_diagnostic(&reads.executable, &reads.homes[2]),
+            Err(SupervisorError::DuplicateProfile)
+        ));
+        supervisor.shutdown().unwrap();
+        assert_eq!(quota.wait().err(), Some(SupervisorError::Cancelled));
+        assert!(matches!(combined.wait(), Err(SupervisorError::Cancelled)));
+        assert!(matches!(login.wait(), Err(SupervisorError::Cancelled)));
+        gone(quota_pid);
+        gone(combined_pid);
+        gone(login_pid);
+        for index in 0..3 {
+            reads.runtime_removed(index);
+        }
+    }
+
+    #[test]
+    fn synthetic_two_reads_start_beside_one_device_login_and_a_second_login_is_refused() {
+        let reads = quota_fixture("hang");
+        let login_fixture = login_fixture("pending");
+        let supervisor = Supervisor::new();
+        let mut login = supervisor
+            .start_device_login(&login_fixture.executable, &reads.homes[0])
+            .unwrap();
+        login.prompt().unwrap();
+        let login_pid = reads.child(0);
+        let first = supervisor
+            .start_quota_diagnostic(&reads.executable, &reads.homes[1])
+            .expect("A first read must start while one device login is active.");
+        let second = supervisor
+            .start_quota_diagnostic(&reads.executable, &reads.homes[2])
+            .expect("A second read must start while one device login is active.");
+        let first_pid = reads.child(1);
+        let second_pid = reads.child(2);
+        let fourth = extra_home(&reads, 4);
+        assert!(matches!(
+            supervisor.start_device_login(&login_fixture.executable, &fourth),
+            Err(SupervisorError::CapacityReached)
+        ));
+        assert!(matches!(
+            supervisor.start_quota_diagnostic(&reads.executable, &fourth),
+            Err(SupervisorError::CapacityReached)
+        ));
+        assert!(matches!(
+            supervisor.start_quota_diagnostic(&reads.executable, &reads.homes[0]),
+            Err(SupervisorError::DuplicateProfile)
+        ));
+        assert!(matches!(
+            supervisor.start_device_login(&login_fixture.executable, &reads.homes[1]),
+            Err(SupervisorError::DuplicateProfile)
+        ));
+        supervisor.shutdown().unwrap();
+        assert!(matches!(login.wait(), Err(SupervisorError::Cancelled)));
+        assert_eq!(first.wait().err(), Some(SupervisorError::Cancelled));
+        assert_eq!(second.wait().err(), Some(SupervisorError::Cancelled));
+        gone(login_pid);
+        gone(first_pid);
+        gone(second_pid);
+        for index in 0..3 {
+            reads.runtime_removed(index);
+        }
+    }
+
     #[test]
     fn synthetic_device_login_timeout_and_dropped_handle_cancel_even_without_acknowledgment() {
         for mode in ["updated_only", "cancel_unresponsive"] {
