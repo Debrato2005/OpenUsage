@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-tray-preferences"
+description = "Enables the save_tray_preferences command without any pre-configured scope."
+commands.allow = ["save_tray_preferences"]
+
+[[permission]]
+identifier = "deny-save-tray-preferences"
+description = "Denies the save_tray_preferences command without any pre-configured scope."
+commands.deny = ["save_tray_preferences"]

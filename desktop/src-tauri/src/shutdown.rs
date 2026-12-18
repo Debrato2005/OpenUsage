@@ -24,6 +24,9 @@ impl Shutdown {
         {
             return;
         }
+        // A new launch from now on starts its own process instead of reaching this one.
+        crate::instance::close();
+        app.state::<crate::tray::TrayService>().request_stop();
         let app = app.clone();
         tauri::async_runtime::spawn_blocking(move || {
             let service = app.state::<WorkspaceService>();

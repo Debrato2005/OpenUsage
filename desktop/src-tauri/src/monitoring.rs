@@ -42,6 +42,7 @@ impl MonitoringWorker {
                 });
                 if let Some(job) = job {
                     job.run(&workspace);
+                    crate::tray::changed();
                     continue;
                 }
                 let guard = signal.1.lock().unwrap_or_else(|p| p.into_inner());

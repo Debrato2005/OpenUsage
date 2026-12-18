@@ -1,6 +1,10 @@
 fn main() {
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
+            "load_tray",
+            "save_tray_preferences",
+            "set_start_at_login",
+            "tray_action",
             "load_leaderboard",
             "load_leaderboard_rank",
             "refresh_leaderboard",

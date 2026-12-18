@@ -6,6 +6,8 @@ import { Input } from './components/ui/input';
 import { Checkbox } from './components/ui/checkbox';
 import { Field, FieldLabel } from './components/ui/field';
 import { GeneralSettings } from './settings/general';
+import { TraySettings, trayTile } from './settings/tray';
+import type { TrayState } from './tray-contract';
 import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DesktopUnavailable, invoke, type BackupReceipt, type Bootstrap, type Theme, type NotificationPreferences, type ProviderExecutableApproval, type ProfileRecord, type PrivateSyncView } from './contracts';
@@ -49,6 +51,7 @@ function App() {
   const [view, setView] = useState<WorkspaceView>('overview');
   const [settingsPane, setSettingsPane] = useState<SettingsPaneId | null>(null);
   const [alertPreferences, setAlertPreferences] = useState<NotificationPreferences | null>(null);
+  const [trayState, setTrayState] = useState<TrayState | null>(null);
   const [selectedAccount, setSelectedAccount] = useState<string | null>(null);
   const manualRefreshes = useRef(new Set<string>());
   const [accountMessage, setAccountMessage] = useState<{ profileId: string; outcome: 'saved' | 'failed' } | null>(null);
@@ -300,7 +303,7 @@ function App() {
   const settingsStates = {
     general: generalTile(theme, displayScale), accounts: accountsTile,
     tools: toolsTile(usedTools(readyLogs, toolUsage), readyLogs?.tools.map(t => t.tool) ?? [], toolUsage === 'loading'),
-    notifications: notificationsTile(alertPreferences),
+    notifications: notificationsTile(alertPreferences), tray: trayTile(trayState),
     data: dataTile(backupReceipt !== null), connection: connectionTile(providerApproval !== null), website: websiteTile(websiteView), privacy: privacyTile(data?.keyProtection ?? 'unavailable'),
   };
   const privacyControls = <>
@@ -358,6 +361,7 @@ function App() {
                 {view === 'settings' && <ResetNotifications onLoaded={setAlertPreferences} profiles={profiles} revision={String(profileRevision)} busy={busy} setBusy={setBusy} />}
                 <AlertHistory revision={`${profileRevision}:${readingRevision}`} onViewUsage={profileId => requestAccountAction({ kind: 'usage', profileId })} onViewAccount={profileId => requestAccountAction({ kind: 'manage', profileId })} />
             </SettingsPane>
+            <SettingsPane id="tray" open={settingsPane}><TraySettings active={view === 'settings'} onState={setTrayState} /></SettingsPane>
             <SettingsPane id="data" open={settingsPane}>
                 <section className="backup-panel" aria-labelledby="backup-heading">
                   <h2 className="archive-heading" id="backup-heading">Encrypted backups</h2>

@@ -105,7 +105,7 @@ impl ResetNotification {
         };
         Ok(Self {
             title: format!("{label} · {detail}"),
-            body: format!("{}\nOpen Overview to review.", event.observed_at),
+            body: format!("Evidence: {}\nOpen OpenUsage to review.", event.observed_at),
         })
     }
     pub(crate) fn operational(

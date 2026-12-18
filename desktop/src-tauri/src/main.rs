@@ -1,9 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod application_export;
+mod autostart;
 mod backup;
 mod backup_inspection;
 mod display_scale;
+mod instance;
 mod keyvault;
 mod leaderboard;
 mod leaderboard_credentials;
@@ -24,6 +26,7 @@ mod subscriptions;
 #[path = "../../../crates/openusage-codex/src/test_executable.rs"]
 mod test_executable;
 mod time_zone;
+mod tray;
 mod window_chrome;
 mod workspace;
 
@@ -437,6 +440,7 @@ async fn start_profile_monitoring(
     request: tauri::ipc::Request<'_>,
     service: State<'_, WorkspaceService>,
 ) -> Result<workspace::MonitoringStatus, CommandError> {
+    let _tray = tray::Changed;
     let args: BeginReadArgs = arguments(&request)?;
     let service = service.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -455,6 +459,7 @@ async fn pause_profile_monitoring(
     request: tauri::ipc::Request<'_>,
     service: State<'_, WorkspaceService>,
 ) -> Result<workspace::MonitoringStatus, CommandError> {
+    let _tray = tray::Changed;
     let args: ProfileCheckArgs = arguments(&request)?;
     let provider = service.2.clone();
     let service = service.0.clone();
@@ -525,6 +530,7 @@ async fn run_workspace(
         if let Ok(bootstrap) = &result
             && bootstrap.storage == workspace::StorageState::Ready
         {
+            native_app.state::<tray::TrayService>().wake();
             // Queue native appearance in commit order. Unsupported decoration styling is cosmetic.
             native_app.set_theme(match bootstrap.theme {
                 "light" => Some(tauri::Theme::Light),
@@ -623,6 +629,7 @@ async fn delete_all_local_data(
     request: tauri::ipc::Request<'_>,
     service: State<'_, WorkspaceService>,
 ) -> Result<Bootstrap, CommandError> {
+    let _tray = tray::Changed;
     let args: DeleteLocalDataArgs = arguments(&request)?;
     if !args.confirmed {
         return Err(CommandError::InvalidArguments);
@@ -858,6 +865,7 @@ async fn create_profile(
     request: tauri::ipc::Request<'_>,
     service: State<'_, WorkspaceService>,
 ) -> Result<ProfileView, CommandError> {
+    let _tray = tray::Changed;
     let args: CreateProfileArgs = arguments(&request)?;
     workspace::validate_profile_label(&args.label)?;
     run_profiles(Arc::clone(&service.0), ProfileOperation::Create(args.label)).await
@@ -868,6 +876,7 @@ async fn rename_profile(
     request: tauri::ipc::Request<'_>,
     service: State<'_, WorkspaceService>,
 ) -> Result<ProfileView, CommandError> {
+    let _tray = tray::Changed;
     let args: RenameProfileArgs = arguments(&request)?;
     workspace::validate_profile_id(&args.id)?;
     workspace::validate_profile_label(&args.label)?;
@@ -883,6 +892,7 @@ async fn set_profile_archived(
     request: tauri::ipc::Request<'_>,
     service: State<'_, WorkspaceService>,
 ) -> Result<ProfileView, CommandError> {
+    let _tray = tray::Changed;
     let args: ArchiveProfileArgs = arguments(&request)?;
     workspace::validate_profile_id(&args.id)?;
     run_profiles(
@@ -918,6 +928,7 @@ async fn apply_profile_removal(
     request: tauri::ipc::Request<'_>,
     service: State<'_, WorkspaceService>,
 ) -> Result<ProfileView, CommandError> {
+    let _tray = tray::Changed;
     let args: ApplyProfileRemovalArgs = arguments(&request)?;
     workspace::validate_profile_id(&args.profile_id)?;
     restore::validate_preview_id(&args.approval_id)?;
@@ -1056,6 +1067,7 @@ async fn apply_restore(
     request: tauri::ipc::Request<'_>,
     service: State<'_, WorkspaceService>,
 ) -> Result<restore::Applied, CommandError> {
+    let _tray = tray::Changed;
     let args: ApplyRestoreArgs = arguments(&request)?;
     restore::validate_preview_id(&args.preview_id)?;
     if !args.confirmed {
@@ -1341,6 +1353,7 @@ async fn sign_out_profile(
     request: tauri::ipc::Request<'_>,
     service: State<'_, WorkspaceService>,
 ) -> Result<ProfileView, CommandError> {
+    let _tray = tray::Changed;
     let args: SignOutArgs = arguments(&request)?;
     if !args.confirmed {
         return Err(CommandError::InvalidArguments);
@@ -1486,6 +1499,7 @@ async fn complete_profile_login(
     request: tauri::ipc::Request<'_>,
     service: State<'_, WorkspaceService>,
 ) -> Result<provider::LoginOutcome, CommandError> {
+    let _tray = tray::Changed;
     let args: LoginAttemptArgs = arguments(&request)?;
     let service = Arc::clone(&service.0);
     tauri::async_runtime::spawn_blocking(move || {
@@ -1572,6 +1586,7 @@ async fn complete_profile_collection_read(
     request: tauri::ipc::Request<'_>,
     service: State<'_, WorkspaceService>,
 ) -> Result<provider::CollectionOutcome, CommandError> {
+    let _tray = tray::Changed;
     let args: ProfileReadArgs = arguments(&request)?;
     let service = Arc::clone(&service.0);
     tauri::async_runtime::spawn_blocking(move || {
@@ -1705,6 +1720,7 @@ async fn complete_profile_quota_read(
     request: tauri::ipc::Request<'_>,
     service: State<'_, WorkspaceService>,
 ) -> Result<provider::QuotaOutcome, CommandError> {
+    let _tray = tray::Changed;
     let args: ProfileReadArgs = arguments(&request)?;
     let service = Arc::clone(&service.0);
     tauri::async_runtime::spawn_blocking(move || {
@@ -2060,6 +2076,7 @@ async fn complete_profile_activity_read(
     request: tauri::ipc::Request<'_>,
     service: State<'_, WorkspaceService>,
 ) -> Result<provider::ActivityOutcome, CommandError> {
+    let _tray = tray::Changed;
     let args: ProfileReadArgs = arguments(&request)?;
     let service = Arc::clone(&service.0);
     tauri::async_runtime::spawn_blocking(move || {
@@ -2123,12 +2140,135 @@ fn is_bundled_url(url: &tauri::Url) -> bool {
             || (url.scheme() == "http" && url.host_str() == Some("tauri.localhost")))
 }
 
+async fn tokio_sleep(duration: std::time::Duration) {
+    #[cfg(target_os = "linux")]
+    tokio::time::sleep(duration).await;
+    #[cfg(not(target_os = "linux"))]
+    std::thread::sleep(duration);
+}
+
+fn build_main(app: &AppHandle) -> Result<tauri::WebviewWindow, Box<dyn std::error::Error>> {
+    let window = app
+        .config()
+        .app
+        .windows
+        .first()
+        .cloned()
+        .ok_or("missing main window configuration")?;
+    let native = WebviewWindowBuilder::from_config(app, &window)?
+        .visible(false)
+        .title(if cfg!(feature = "native-test") {
+            "OpenUsage — Test workspace"
+        } else {
+            "OpenUsage"
+        })
+        .on_navigation(is_bundled_url)
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .build()?;
+    #[cfg(target_os = "linux")]
+    window_chrome::install(&native)?;
+    native.show()?;
+    Ok(native)
+}
+
+/// Shows the dashboard, building its web view again if the window was closed to the tray.
+pub(crate) fn open_dashboard(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+        return;
+    }
+    let app = app.clone();
+    let main = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if build_main(&main).is_err() {
+            eprintln!("OpenUsage could not open the dashboard.");
+        }
+    });
+}
+
+#[tauri::command]
+fn load_tray(
+    request: tauri::ipc::Request<'_>,
+    app: AppHandle,
+) -> Result<tray::TrayState, CommandError> {
+    let _: ListProfilesArgs = arguments(&request)?;
+    Ok(app.state::<tray::TrayService>().state(&app))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TrayPreferencesArgs {
+    preferences: tray::TrayPreferences,
+}
+
+#[tauri::command]
+fn save_tray_preferences(
+    request: tauri::ipc::Request<'_>,
+    app: AppHandle,
+) -> Result<tray::TrayState, CommandError> {
+    let args: TrayPreferencesArgs = arguments(&request)?;
+    app.state::<tray::TrayService>()
+        .save(&app, args.preferences)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct StartAtLoginArgs {
+    enabled: bool,
+}
+
+#[tauri::command]
+fn set_start_at_login(
+    request: tauri::ipc::Request<'_>,
+    app: AppHandle,
+) -> Result<tray::TrayState, CommandError> {
+    let args: StartAtLoginArgs = arguments(&request)?;
+    autostart::set(&app, args.enabled)?;
+    Ok(app.state::<tray::TrayService>().state(&app))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum TrayActionKind {
+    Dashboard,
+    Panel,
+    Refresh,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TrayActionArgs {
+    action: TrayActionKind,
+}
+
+#[tauri::command]
+fn tray_action(request: tauri::ipc::Request<'_>, app: AppHandle) -> Result<(), CommandError> {
+    let args: TrayActionArgs = arguments(&request)?;
+    match args.action {
+        TrayActionKind::Dashboard => open_dashboard(&app),
+        TrayActionKind::Panel => tray::open_panel(&app),
+        TrayActionKind::Refresh => tray::refresh_now(&app),
+    }
+    Ok(())
+}
+
 fn main() {
+    let request = instance::Request::from_args(std::env::args().skip(1));
+    if instance::forward(request) {
+        return;
+    }
     tauri::Builder::default()
+        .manage(tray::TrayService::default())
         .manage(WorkspaceService::default())
         .manage(shutdown::Shutdown::default())
         .manage(display_scale::DisplayScaleService::default())
         .invoke_handler(tauri::generate_handler![
+            load_tray,
+            save_tray_preferences,
+            set_start_at_login,
+            tray_action,
             leaderboard::load_leaderboard,
             private_sync::load_private_sync,
             private_sync::begin_private_sync_link,
@@ -2236,27 +2376,47 @@ fn main() {
             complete_profile_activity_read,
             cancel_profile_activity_read
         ])
-        .setup(|app| {
-            let window = &app.config().app.windows[0];
-            let native = WebviewWindowBuilder::from_config(app, window)?
-                .visible(false)
-                .title(if cfg!(feature = "native-test") {
-                    "OpenUsage — Test workspace"
-                } else {
-                    "OpenUsage"
-                })
-                .on_navigation(is_bundled_url)
-                .on_new_window(|_, _| NewWindowResponse::Deny)
-                .build()?;
-            #[cfg(target_os = "linux")]
-            window_chrome::install(&native)?;
-            native.show()?;
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            app.state::<tray::TrayService>().start(&handle);
+            instance::listen(handle.clone());
+            match request {
+                instance::Request::Dashboard => {
+                    build_main(&handle)?;
+                }
+                instance::Request::Panel | instance::Request::Background => {
+                    // No window yet: open the workspace here so the tray and alerts work.
+                    let service = Arc::clone(&app.state::<WorkspaceService>().0);
+                    let background = handle.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ =
+                            run_workspace(background.clone(), service, Operation::Bootstrap).await;
+                        background.state::<tray::TrayService>().wake();
+                        if request == instance::Request::Panel {
+                            tray::open_panel(&background);
+                            return;
+                        }
+                        // A login start with no tray host would leave nothing to see or quit.
+                        tokio_sleep(std::time::Duration::from_secs(20)).await;
+                        if !background.state::<tray::TrayService>().hosted()
+                            && background.webview_windows().is_empty()
+                        {
+                            open_dashboard(&background);
+                        }
+                    });
+                }
+            }
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("Failed to start OpenUsage")
         .run(|app, event| {
             if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
+                // Closing the last window leaves OpenUsage in a visible tray. Quit passes a code.
+                if code.is_none() && app.state::<tray::TrayService>().keeps_running() {
+                    api.prevent_exit();
+                    return;
+                }
                 shutdown::Shutdown::request(app, &api, code);
             }
         });

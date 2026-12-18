@@ -29,6 +29,7 @@ mod reading_evidence;
 mod reset_notifications;
 mod sign_out;
 pub(crate) mod subscriptions;
+mod tray_summary;
 pub(crate) mod workbench;
 pub(crate) use activity_storage::{
     ActivityDashboard, CombinedHeatmapEligibility, ProfileActivityHistory, ProfileHeatmap,
@@ -44,6 +45,7 @@ pub(crate) use quota_history::ProfileQuotaHistory;
 pub(crate) use quota_storage::SavedProfileQuota;
 pub(crate) use reading_evidence::ProfileReadingEvidence;
 pub(crate) use reset_notifications::{NotificationPreferences, ResetNotificationPreferences};
+pub(crate) use tray_summary::{TrayLimit, TraySummary};
 
 const DATABASE_FILE: &str = "openusage.db";
 
