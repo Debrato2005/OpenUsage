@@ -9,7 +9,7 @@ export function estimatedValue(micros) {
   return `$${whole}.${fraction}`;
 }
 
-export function publicPage(title, heading, label, stylesheet, content) {
+export function publicPage(title, heading, label, stylesheet, content, cacheControl = 'no-store') {
   return new Response(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(title)}, ${escape(label)}</title><link rel="stylesheet" href="${escape(stylesheet)}"></head>
@@ -20,7 +20,7 @@ ${content}</main></body></html>`, {
       'content-security-policy': "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'no-referrer',
-      'cache-control': 'no-store',
+      'cache-control': cacheControl,
     },
   });
 }

@@ -8,7 +8,9 @@ import { Refused, batchRows, body, changedOne, day, device, exactKeys, exactNumb
 
 export const TITLE = 'Self-reported';
 export const TOOLS = ['claude', 'codex', 'opencode', 'amp', 'droid', 'codebuff', 'hermes', 'pi', 'goose', 'kilo', 'copilot', 'gemini', 'antigravity', 'kimi', 'qwen', 'openclaw', 'grok', 'zcode'];
-const MAX_ROWS = 400;
+const MAX_ROWS = 1000;
+const MAX_BATCH_STATEMENTS = 50;
+const PUBLIC_CACHE = 'public, max-age=60, s-maxage=300';
 const MAX_COUNT = 1_000_000_000_000;
 const MAX_DEVICES = 5;
 const JOINS_PER_HOUR = 3;
@@ -112,25 +114,33 @@ async function sync(request, env, now) {
   if (await limited(env.DB, `sync-github:${githubId}`, SYNCS_PER_HOUR, now)) refuse(429, 'rate_limited');
   const input = await body(request);
   if (!exactKeys(input, ['deviceId', 'rows']) || input.deviceId !== deviceId || !validRows(input.rows, now)) refuse(400, 'invalid_request');
-  // The token check and every mutation share one transaction, including empty syncs.
-  const statements = [env.DB.prepare('SELECT user_id FROM devices WHERE token_hash = ?1 AND device_id = ?2').bind(hash, deviceId)];
-  statements.push(...input.rows.map(row => env.DB.prepare(
+  // Keep every D1 batch within the 50-statement free-plan limit; guard each chunk with the token check.
+  const authCheck = () => env.DB.prepare('SELECT user_id FROM devices WHERE token_hash = ?1 AND device_id = ?2').bind(hash, deviceId);
+  const mutations = input.rows.map(row => env.DB.prepare(
     `INSERT INTO days (user_id, device_id, date, tool, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens, estimated_value_micros)
      SELECT d.user_id, d.device_id, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11
      FROM devices d WHERE d.token_hash = ?1 AND d.device_id = ?2
      ON CONFLICT (user_id, device_id, date, tool, model) DO UPDATE SET input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens,
        cache_read_tokens = excluded.cache_read_tokens, cache_write_tokens = excluded.cache_write_tokens, total_tokens = excluded.total_tokens,
        estimated_value_micros = excluded.estimated_value_micros`,
-  ).bind(hash, deviceId, row.date, row.tool, row.model, row.inputTokens ?? null, row.outputTokens ?? null, row.cacheReadTokens ?? null, row.cacheWriteTokens ?? null, row.totalTokens, row.estimatedValueMicros)));
+  ).bind(hash, deviceId, row.date, row.tool, row.model, row.inputTokens ?? null, row.outputTokens ?? null, row.cacheReadTokens ?? null, row.cacheWriteTokens ?? null, row.totalTokens, row.estimatedValueMicros));
   const dates = [...new Set(input.rows.map(row => row.date))];
   for (const date of dates) {
-    statements.push(env.DB.prepare(
+    mutations.push(env.DB.prepare(
       `INSERT INTO flags (user_id, date) SELECT d.user_id, ?2 FROM devices d WHERE d.token_hash = ?1
        AND (SELECT coalesce(sum(total_tokens), 0) FROM days WHERE user_id = d.user_id AND date = ?2) > ?3
        ON CONFLICT (user_id, date) DO NOTHING`,
     ).bind(hash, date, DAY_CEILING));
   }
-  if (batchRows(await env.DB.batch(statements), statements.length).length !== 1) refuse(401, 'not_joined');
+  const chunkSize = MAX_BATCH_STATEMENTS - 1;
+  if (mutations.length === 0) {
+    if (batchRows(await env.DB.batch([authCheck()]), 1).length !== 1) refuse(401, 'not_joined');
+  } else {
+    for (let offset = 0; offset < mutations.length; offset += chunkSize) {
+      const statements = [authCheck(), ...mutations.slice(offset, offset + chunkSize)];
+      if (batchRows(await env.DB.batch(statements), statements.length).length !== 1) refuse(401, 'not_joined');
+    }
+  }
   return json(200, { accepted: input.rows.length });
 }
 
@@ -402,7 +412,10 @@ async function weatherRead(env, searchParams, now) {
   if (!group) refuse(400, 'invalid_request');
   const current = weatherBlock(now);
   const { results } = await env.DB.prepare(
-    `SELECT block, count(*) AS participants, sum(unusual) AS unusual FROM weather_votes WHERE grp = ?1 AND block IN (?2, ?3) GROUP BY block
+    `SELECT block, count(*) AS participants, sum(unusual) AS unusual FROM weather_votes v
+     WHERE v.grp = ?1 AND v.block IN (?2, ?3)
+       AND NOT EXISTS (SELECT 1 FROM weather_blocks b WHERE b.grp = ?1 AND b.block = v.block)
+     GROUP BY v.block
      UNION ALL SELECT block, participants, unusual FROM weather_blocks WHERE grp = ?1 AND block = ?3
      ORDER BY block DESC`).bind(group, current, current - 1).all();
   const found = results.find(row => publishable(row.participants, row.unusual));
@@ -438,6 +451,8 @@ export async function foldWeather(db, now) {
 export async function fetchGitHubUser(token) {
   const response = await fetch('https://api.github.com/user', {
     headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'OpenUsage-Leaderboard' },
+    redirect: 'error',
+    signal: AbortSignal.timeout(5_000),
   });
   if (!response.ok) return null;
   const user = await response.json();
@@ -471,7 +486,7 @@ export async function handle(request, env, deps = { fetchGitHubUser }, now = new
       const { period, metric } = rankSelectors(searchParams);
       if (route === 'GET /v1/me/rank') return await ownRank(request, env, period, metric, now);
       const { entries, field } = await standings(env.DB, period, metric, now);
-      if (route === 'GET /v1/leaderboard') return json(200, { title: TITLE, period, metric, entries, field });
+      if (route === 'GET /v1/leaderboard') return json(200, { title: TITLE, period, metric, entries, field }, PUBLIC_CACHE);
       return standingsPage(TITLE, entries, period, metric);
     }
     return json(404, { error: 'not_found' });

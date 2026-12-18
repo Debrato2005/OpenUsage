@@ -87,7 +87,8 @@ test('friends compare one week in a private league without going public', async 
   assert.equal(standings.body.title, 'Self-reported');
   assert.deepEqual(standings.body.week, { start: '2026-12-14', end: '2026-12-20' });
   assert.deepEqual(standings.body.members, [
-    { rank: 1, alias: 'Bee', organizer: false, you: false, totalTokens: 900, estimatedValueMicros: null, activeDays: 2, tiles: ['2026-12-16'] },
+    // Active days match tiles: the 0-token day on 2026-12-17 does not count.
+    { rank: 1, alias: 'Bee', organizer: false, you: false, totalTokens: 900, estimatedValueMicros: null, activeDays: 1, tiles: ['2026-12-16'] },
     { rank: 2, alias: 'Al', organizer: true, you: true, totalTokens: 800, estimatedValueMicros: 2000, activeDays: 2, tiles: ['2026-12-14', '2026-12-15'] },
   ]);
   assert.equal(JSON.stringify(standings.body).match(/alpha|beta/), null, 'no login in a league');

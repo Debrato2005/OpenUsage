@@ -651,8 +651,8 @@ test('a sync accepts only permitted fields and replaces the same device, date, t
   assert.equal((await sync(e, 'f'.repeat(64), rows)).status, 401);
   assert.equal((await handle(post('/v1/sync', 'x'.repeat(70_000), token), e, deps, NOW)).status, 413);
   assert.equal(validRows(rows, NOW), true);
-  // 401 rows do not fit in 64 KiB, so the row limit is checked on its own.
-  assert.equal(validRows(Array.from({ length: 401 }, (_, n) => row('2026-11-07', 10, { model: `m${n}` })), NOW), false);
+  // MAX_ROWS is 1000; 1001 rows do not fit in 64 KiB, so the row limit is checked on its own.
+  assert.equal(validRows(Array.from({ length: 1001 }, (_, n) => row('2026-11-07', 10, { model: `m${n}` })), NOW), false);
   assert.equal(e.DB.raw.prepare('SELECT sum(total_tokens) AS t FROM days').get().t, 3500);
 });
 
@@ -964,7 +964,8 @@ test('rank APIs preserve safe integer limits and refuse unsafe token or value ag
         assert.deepEqual(own.body.entry, publicResult.body.entries[0]);
       }
     }
-    assert.equal((await sync(e, token, [makeRow(fullRows, remainder + 2)])).status, 200);
+    // pruneLimits runs on cron now, so this follow-up sync runs in the next hour rather than reusing hour 0.
+    assert.equal((await sync(e, token, [makeRow(fullRows, remainder + 2)], DEVICE, new Date(NOW.getTime() + 4 * 3600_000))).status, 200);
     for (const metric of ['tokens', 'value']) {
       assert.deepEqual(await board(e, `?metric=${metric}`), { status: 500, body: { error: 'unavailable' } });
       assert.deepEqual(await ownRank(e, token, `?metric=${metric}`), { status: 500, body: { error: 'unavailable' } });
@@ -1065,7 +1066,7 @@ test('public standings match the API for each period and metric', async () => {
       const response = await handle(get(`/leaderboard${query}`), e, deps, NOW);
       assert.equal(response.status, 200);
       assert.equal(response.headers.get('set-cookie'), null);
-      assert.equal(response.headers.get('cache-control'), 'no-store');
+      assert.equal(response.headers.get('cache-control'), 'public, max-age=60, s-maxage=300');
       const html = await response.text();
       assert.deepEqual([...html.matchAll(/<tr><td>(\d+)<\/td><th scope="row">(\w+)<\/th>/g)].map(match => [Number(match[1]), match[2]]),
         expected.map(entry => [entry.rank, entry.login]));

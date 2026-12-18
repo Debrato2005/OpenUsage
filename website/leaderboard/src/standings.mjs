@@ -22,7 +22,7 @@ export function standingsPage(title, entries, period, metric) {
 ${filters('Period', PERIODS, period, value => url(value, metric))}
 ${filters('Rank by', METRICS, metric, value => url(period, value))}
 </div>
-<div class="results">${results}</div>`);
+<div class="results">${results}</div>`, 'public, max-age=60, s-maxage=300');
 }
 
 export const STANDINGS_CSS = `

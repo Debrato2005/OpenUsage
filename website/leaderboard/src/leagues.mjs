@@ -78,7 +78,7 @@ function standingsQuery() {
     SELECT m.alias, m.organizer, m.user_id = ${VIEWER} AS you,
       CAST(sum(x.tokens) AS TEXT) AS tokens,
       CASE WHEN count(x.date) > 0 AND count(x.value) = count(x.date) THEN CAST(sum(x.value) AS TEXT) ELSE NULL END AS value,
-      CAST(count(x.date) AS TEXT) AS active_days,
+      CAST(count(CASE WHEN x.tokens > 0 THEN 1 END) AS TEXT) AS active_days,
       group_concat(CASE WHEN x.tokens > 0 THEN x.date END) AS tiles
     FROM members m LEFT JOIN daily x ON x.user_id = m.user_id
     GROUP BY m.user_id ORDER BY m.alias`;

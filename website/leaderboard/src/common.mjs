@@ -5,9 +5,9 @@ export class Refused extends Error {
   constructor(status, code) { super(code); this.status = status; this.code = code; }
 }
 
-export const json = (status, body) => new Response(JSON.stringify(body), {
+export const json = (status, body, cacheControl = 'no-store') => new Response(JSON.stringify(body), {
   status,
-  headers: { 'content-type': 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' },
+  headers: { 'content-type': 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff', 'cache-control': cacheControl },
 });
 export const refuse = (status, code) => { throw new Refused(status, code); };
 
@@ -71,9 +71,7 @@ export async function limited(db, key, limit, now) {
     `INSERT INTO limits (key, hour, count) VALUES (?1, ?2, 1)
      ON CONFLICT (key, hour) DO UPDATE SET count = count + 1 WHERE count < ?3`,
   ).bind(key, window, limit).run();
-  if (!changedOne(result)) return true;
-  await pruneLimits(db, now);
-  return false;
+  return !changedOne(result);
 }
 
 export async function pruneLimits(db, now) {
