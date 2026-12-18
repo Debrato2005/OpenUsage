@@ -1,7 +1,7 @@
 # The owner fills in the D1 database ID, then deploys with: wrangler deploy
 # This file was written from the Cloudflare documentation and has not run with wrangler yet.
 name = "openusage-leaderboard"
-main = "src/worker.mjs"
+main = "src/index.mjs"
 compatibility_date = "2026-11-01"
 
 [triggers]
