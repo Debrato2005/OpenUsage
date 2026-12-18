@@ -193,6 +193,8 @@
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
+}
+.rank-table td.rank-position, .rank-table td.rank-tokens, .rank-table td.rank-value, .rank-table td.rank-activity {
   font-variant-numeric: tabular-nums;
 }
 .rank-table th, .rank-table td { text-align: start; border-bottom: 1px solid var(--line); padding: .5rem .65rem; }

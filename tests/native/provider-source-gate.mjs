@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { chmod, copyFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -24,7 +25,21 @@ try{
  fixture=await createFixture('production-source-gate');evidence.reviewedFixtures=[];
  const protectedHomeBefore=await readdir(fixture.dirs.codex),protectedSentinelBefore=await hash(join(fixture.dirs.codex,'synthetic-fixture.txt'));assert.deepEqual(protectedHomeBefore,['synthetic-fixture.txt']);assert.equal(await readFile(join(fixture.dirs.codex,'synthetic-fixture.txt'),'utf8'),CODEX_SENTINEL);
  driver=new NativeDriver(application,fixture.environment,join(output,'driver.log'));await driver.start();await waitFor(async()=>(await driver.invoke('bootstrap')).value?.storage==='ready','private source-gate workspace');
- const beforeStorage={};for(const path of[fixture.database,`${fixture.database}-wal`,join(dirname(fixture.database),'database-key.file.v1')])try{beforeStorage[path]=await hash(path);}catch(error){if(error.code!=='ENOENT')throw error;}
+ // Bootstrap can return while the renderer is still writing its initial workspace state.
+ const wal = `${fixture.database}-wal`;
+ const storageHashes = async () => ({
+   database: await hash(fixture.database),
+   key: await hash(join(dirname(fixture.database), 'database-key.file.v1')),
+   wal: await hash(wal).catch(error => { if (error.code !== 'ENOENT') throw error; return null; }),
+ });
+ let beforeStorage = await storageHashes();
+ let stableSince = Date.now();
+ await waitFor(async () => {
+   const next = await storageHashes();
+   if (!isDeepStrictEqual(next, beforeStorage)) stableSince = Date.now();
+   beforeStorage = next;
+   return Date.now() - stableSince >= 500;
+ }, 'startup writes to settle before provider inspection');
  for(const fileName of ['synthetic-provider.py','synthetic-login-provider.py','synthetic-quota-provider.py','synthetic-activity-provider.py','synthetic-collection-provider.py','synthetic-logout-provider.py']){
   const source=['synthetic-collection-provider.py','synthetic-logout-provider.py'].includes(fileName)?join(repository,'crates/openusage-codex/tests/fixtures',fileName):join(harness,'fixtures',fileName);
   const executable=join(fixture.root,fileName);await copyFile(source,executable);await chmod(executable,0o700);const digest=await hash(executable);if(fileName==='synthetic-collection-provider.py')assert.equal(digest,'53a853b737ceca311649e9f1d9ebd1341154a5f782efd8e915f7f834c819a6dc');
@@ -36,7 +51,8 @@ try{
  const profiles=await driver.invoke('list_profiles');assert.equal(profiles.ok,true);assert.deepEqual(profiles.value.profiles,[]);assert.equal(profiles.value.activeProfiles,0);
  async function noExecutionMarkers(directory){for(const entry of await readdir(directory,{withFileTypes:true})){assert.equal(entry.isSymbolicLink(),false,'Synthetic workspace must not contain linked execution evidence.');assert.ok(!['synthetic-collection-observations.jsonl','synthetic-child-pid','synthetic-runtime-home'].includes(entry.name),`Unexpected provider execution marker: ${entry.name}`);if(entry.isDirectory())await noExecutionMarkers(join(directory,entry.name));}}
  await noExecutionMarkers(dirname(fixture.database));
- assert.deepEqual(await readdir(fixture.dirs.codex),['synthetic-fixture.txt']);assert.equal(await readFile(join(fixture.dirs.codex,'synthetic-fixture.txt'),'utf8'),CODEX_SENTINEL);assert.deepEqual(await readdir(fixture.dirs.codex),protectedHomeBefore);assert.equal(await hash(join(fixture.dirs.codex,'synthetic-fixture.txt')),protectedSentinelBefore);for(const[path,digest]of Object.entries(beforeStorage))assert.equal(await hash(path),digest,'Source refusal must preserve encrypted workspace files.');
+ assert.deepEqual(await readdir(fixture.dirs.codex),['synthetic-fixture.txt']);assert.equal(await readFile(join(fixture.dirs.codex,'synthetic-fixture.txt'),'utf8'),CODEX_SENTINEL);assert.deepEqual(await readdir(fixture.dirs.codex),protectedHomeBefore);assert.equal(await hash(join(fixture.dirs.codex,'synthetic-fixture.txt')),protectedSentinelBefore);
+ assert.deepEqual(await storageHashes(), beforeStorage, 'Source refusal must preserve encrypted workspace files.');
  evidence.steps={syntheticWorkspaceScannedForExecutionMarkers:true,noProfilesOrManagedProviderHomesSelected:true,syntheticHomeAndEncryptedStoragePreserved:true,productionDidNotRegisterTestFixture:true,metadataInspectionOnly:true,explicitApprovalStillRefused:true,noVersionOrProviderExecution:true};
  assert.equal(await hash(application),evidence.application.sha256);for(const[path,digest]of Object.entries(evidence.sourceHashes))assert.equal(await hash(join(repository,path)),digest,`Source drift: ${path}`);for(const[path,digest]of Object.entries(evidence.harnessHashes))assert.equal(await hash(join(harness,path)),digest,`Harness drift: ${path}`);evidence.result='passed';
 }catch(error){evidence.error=error.stack??String(error);process.exitCode=1;if(driver?.session)try{evidence.failureView=await driver.execute('return {heading:document.querySelector("#startup-heading")?.textContent,profileFormPresent:Boolean(document.querySelector("#profile-label"))};');await driver.screenshot(join(output,'failure.png'));evidence.screenshots=['failure.png'];}catch{}}

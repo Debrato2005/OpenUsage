@@ -78,11 +78,6 @@ export function matches(focus: string | null, key: string) {
   const [kind, owner] = key.split(':');
   return relates(focus, key, crossing.includes(kind!) ? null : owner);
 }
-/** The data-dim attribute for a mark with this key. */
-export function useDim(key: string) {
-  const { focus } = useHighlight();
-  return matches(focus, key) ? undefined : '';
-}
 
 export function prefersReducedMotion() {
   return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;

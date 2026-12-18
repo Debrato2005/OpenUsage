@@ -473,7 +473,7 @@ Identity remains provisional or unknown, and monitoring never runs. A failed rea
 
 The native application wait limit remains 900 seconds.
 Short timeout behavior is checked in the Rust core, not this native journey.
-The production source-gate journey rejects both synthetic fixtures before execution.
+The production source gate waits for startup writes to settle, then checks that rejecting all six synthetic providers leaves the database, write-ahead log and key file unchanged.
 These checks do not establish live login, token persistence, verified identity, or release qualification.
 
 The X11 helper verifies the exact process ID and visible OpenUsage window before it acts.
