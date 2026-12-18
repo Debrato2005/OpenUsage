@@ -8,6 +8,7 @@ The `openusage` command (SRS Section 11A). It has no webview dependency (OU-CLI-
 |---|---|
 | `openusage` or `openusage status [--json]` | The saved quotas of each account and today's local log usage |
 | `openusage statusline` | One line for tmux and shell prompts |
+| `openusage widget [--waybar]` | The tray's limit for Waybar, KDE and GNOME bars. Follows the tray choices saved by the desktop |
 | `openusage report [--days N] [--yes] [--json]` | Local log totals for the last N days, 30 by default. It needs no database and saves nothing |
 | `openusage board sync --dry-run --device-id UUID [--days N] [--json]` | The exact prospective leaderboard body from saved local totals, with no network |
 | `openusage board join [--reconnect] [--yes] [--json]` | GitHub enrollment or explicit reconnect of the saved device |

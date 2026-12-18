@@ -611,6 +611,12 @@ The separate board-vault harness now runs seed, reopen, erasure, and unavailable
 It restarts the private daemon before reopen and erasure.
 No existing user keyring, provider credential home, or live account is read.
 
+# Tray journey
+
+`tests/native/tray-journey.mjs` (`NATIVE-TRAY-001`) runs in the Launch journey CI job. It starts `tests/native/tray-host.py`, a private StatusNotifierWatcher, and the private notification service on the fixture bus. It reads the tray's label, icon file and menu over D-Bus and clicks menu items there. It checks the meter and menu lines, `openusage widget --waybar`, Tray settings, the panel, closing to the tray with every web view process gone, a renewal alert while only the tray runs, Open dashboard, Quit, a `--background` login start and a second `--panel` launch.
+
+Set `OPENUSAGE_NATIVE_BINARY`, `OPENUSAGE_NATIVE_EVIDENCE`, `OPENUSAGE_NATIVE_TRAY_FIXTURE` (`openusage-native-tray-fixture` from the backup verifier crate) and `OPENUSAGE_CLI_BINARY`. Set `OPENUSAGE_NATIVE_PYTHON` when the system Python with `python3-dbus` and `python3-gi` is not `/usr/bin/python3`. The host needs `libayatana-appindicator3-1`. The record lists tray-only memory for the process tree; a debug build does not test the release target.
+
 ## Limit insights
 
 `NATIVE-LIMIT-INSIGHTS-001` (SC-041) creates an account in the GUI, closes the
