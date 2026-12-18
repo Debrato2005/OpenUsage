@@ -7,6 +7,10 @@
   ],
   "local": true,
   "permissions": [
+    "allow-load-tray",
+    "allow-save-tray-preferences",
+    "allow-set-start-at-login",
+    "allow-tray-action",
     "allow-load-leaderboard",
     "allow-load-leaderboard-rank",
     "allow-refresh-leaderboard",

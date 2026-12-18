@@ -1,3 +1,4 @@
+import { isTrayState, type TrayPreferences, type TrayState } from './tray-contract.ts';
 import { isCoverage, isReport, type Report, type Coverage, type Change } from './workbench/contract.ts';
 import { allTools, providerConnectionFor, type LocalLogTool, type ProviderConnection } from './local-tools.ts';
 export type { LocalLogTool } from './local-tools.ts';
@@ -762,6 +763,10 @@ interface Commands {
   load_local_usage: { args: LocalUsageRange & { period: LocalUsagePeriod; scope?: string }; result: LocalUsageView };
   load_share_image: { args: ShareRequest; result: ShareImage };
   save_share_image: { args: ShareRequest & { previewFingerprint?: string; format: 'svg' | 'png'; png: string | null }; result: ShareReceipt };
+  load_tray: { args: undefined; result: TrayState };
+  save_tray_preferences: { args: { preferences: TrayPreferences }; result: TrayState };
+  set_start_at_login: { args: { enabled: boolean }; result: TrayState };
+  tray_action: { args: { action: 'dashboard' | 'panel' | 'refresh' }; result: null };
 }
 
 declare global {
@@ -782,7 +787,9 @@ export async function invoke<K extends keyof Commands>(
   if (!core) throw new DesktopUnavailable('Open the installed OpenUsage desktop application.');
   const response = await core.invoke<unknown>(command, args[0]);
   const selected = args[0] as { profileId?: string; runId?: string; method?: EvidenceMethod; subscriptionId?: string; history?: ProfileHistoryChoice; kind?: LeaderboardKind; operationId?: string; period?: LeaderboardPeriod; metric?: LeaderboardMetric } | undefined;
-  const valid = command === 'load_leaderboard' || command === 'refresh_leaderboard' || command === 'begin_leaderboard' || command === 'cancel_leaderboard' || command === 'confirm_leaderboard_sync' ? isLeaderboardView(response)
+  const valid = command === 'load_tray' || command === 'save_tray_preferences' || command === 'set_start_at_login' ? isTrayState(response)
+    : command === 'tray_action' ? response === null
+    : command === 'load_leaderboard' || command === 'refresh_leaderboard' || command === 'begin_leaderboard' || command === 'cancel_leaderboard' || command === 'confirm_leaderboard_sync' ? isLeaderboardView(response)
       && (command !== 'begin_leaderboard' || response.operation?.kind === selected?.kind)
       && (command !== 'cancel_leaderboard' && command !== 'confirm_leaderboard_sync' || response.operation?.id === selected?.operationId)
       && (command !== 'confirm_leaderboard_sync' || response.operation?.kind === 'sync')

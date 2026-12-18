@@ -37,6 +37,9 @@ New snapshots from a desktop must be at least 20 seconds apart. The desktop can 
 
 ## Website
 
+The Worker reads public standings through the `BOARD` service binding to `openusage-leaderboard`. Cloudflare refuses a public fetch between two workers.dev Workers on one account. Without the binding, the Worker fetches `BOARD_ORIGIN` over HTTPS.
+
+
 The Worker serves the `apps/web/dist` build. The site shares number formats, pixel glyphs, and the Field chart with the desktop. Overview and Accounts open the selected desktop's snapshots with an origin-scoped, non-extractable key. Grouped and legacy sources stay separate. The browser checks the current session after a change signal or when the tab returns to the foreground. A revoked browser loses its socket and access. The account object admits up to 16 update sockets.
 
 Rank reads the public leaderboard through `GET /api/public/leaderboard`. The Worker forwards only the period and metric to `BOARD_ORIGIN`. The leaderboard and public profiles keep their own service and data.

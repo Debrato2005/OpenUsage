@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "panel-window",
+  "description": "The compact tray panel reads saved readings and can open the dashboard or request a refresh.",
+  "windows": [
+    "panel"
+  ],
+  "local": true,
+  "permissions": [
+    "allow-load-tray",
+    "allow-tray-action"
+  ]
+}

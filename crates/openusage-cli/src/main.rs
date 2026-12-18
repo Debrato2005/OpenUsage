@@ -8,6 +8,7 @@ mod local_status;
 mod metrics;
 mod report;
 mod status;
+mod widget;
 
 use openusage_keys::{DatabaseKey, KeyVault, VaultError};
 use serde::Serialize;
@@ -76,6 +77,8 @@ pub struct Env {
     pub time_zone: String,
     /// The desktop workspace folder that holds the encrypted database.
     pub workspace: Option<PathBuf>,
+    /// The desktop app's tray choices, which `widget` follows.
+    pub tray: Option<PathBuf>,
     /// Loads the database key from the OS credential store. It never prompts.
     pub key: Box<dyn Fn() -> Result<Option<DatabaseKey>, VaultError>>,
     /// The time that sets freshness and today. None uses the clock.
@@ -124,7 +127,19 @@ impl Env {
                 .filter(|path| path.is_absolute())
                 .or_else(|| home.as_ref().map(|home| home.join(".local/share")))
         };
+        // The folder that Tauri gives app.openusage.desktop for its configuration.
+        let config = if cfg!(target_os = "macos") {
+            data.clone()
+        } else if cfg!(windows) {
+            std::env::var_os("APPDATA").map(PathBuf::from)
+        } else {
+            std::env::var_os("XDG_CONFIG_HOME")
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute())
+                .or_else(|| home.as_ref().map(|home| home.join(".config")))
+        };
         Self {
+            tray: config.map(|config| config.join("app.openusage.desktop").join("tray.v1.json")),
             workspace: data.map(|data| data.join("app.openusage.desktop").join("workspace")),
             key: Box::new(|| openusage_keys::OsVault::new()?.load()),
             now: None,
@@ -148,6 +163,7 @@ Usage: openusage [command] [options]
 Commands:
   status       Saved quotas and today's local usage. This is the default
   statusline   One line for tmux and shell prompts
+  widget       The tray's limit for Waybar, KDE and GNOME bars
   report       Local log totals for this device, with no database
   board        Join, preview, sync, or leave the leaderboard
   doctor       Check this machine and print each fix
@@ -202,6 +218,7 @@ pub fn run(
         None | Some("--json") => status::status(args, env),
         Some("status") => status::status(&args[1..], env),
         Some("statusline") => status::statusline(&args[1..], env),
+        Some("widget") => widget::command(&args[1..], env),
         Some("report") => report::command(&args[1..], env, input, prompt),
         Some("doctor") => doctor::command(&args[1..], env),
         Some("board") => board::command(&args[1..], env, input, prompt),
@@ -292,6 +309,7 @@ impl Env {
             today: None,
             time_zone: "UTC".into(),
             workspace: None,
+            tray: None,
             key: Box::new(|| Err(VaultError::Unavailable)),
             now: None,
             board_guard: Box::new(|| Err(openusage_keys::BoardGuardError::Unavailable)),

@@ -280,7 +280,10 @@ async function publicBoard(url, env, fetchUpstream) {
   }
   const target = new URL('/v1/leaderboard', origin);
   target.search = new URLSearchParams({ period, metric });
-  const upstream = await fetchUpstream(target, {
+  // A service binding reaches the leaderboard Worker directly. Cloudflare refuses a
+  // public fetch between two workers.dev Workers on one account.
+  const send = env.BOARD ? (input, init) => env.BOARD.fetch(input, init) : fetchUpstream;
+  const upstream = await send(target, {
     headers: { accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(5_000),
   });
   if (!upstream.ok || upstream.headers.get('content-type')?.split(';')[0] !== 'application/json') refuse(503, 'unavailable');

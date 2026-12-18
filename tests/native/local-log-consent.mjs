@@ -37,11 +37,6 @@ async function activate(selector, value = '') {
   assert.equal(await driver.execute('const n=document.querySelector(arguments[0]);n.scrollIntoView({block:"nearest",inline:"nearest"});n.focus({preventScroll:true});return document.activeElement===n;', [selector]), true);
   await key(value);
 }
-// Save waits while another request runs or until the choice changes. Click it once it is available.
-async function press(selector) {
-  await waitFor(() => driver.execute('const b=document.querySelector(arguments[0]);return Boolean(b&&!b.disabled&&b.getClientRects().length);', [selector]), `available ${selector}`);
-  await driver.click(selector);
-}
 async function open() {
   driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`)); await driver.start();
   await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'ready local log workspace');
@@ -241,8 +236,17 @@ try {
   await driver.closeDetail();
   await driver.navigate('settings', 'tools');
   await activate('.local-log-settings #local-log-codex', '');
-  await press('.local-log-settings button:not([role=checkbox])');
-  await waitFor(async () => (await call('load_local_logs')).connections?.[0]?.connection === 'codex', 'saved Codex connection suggestion');
+  // Save stays disabled until the toggle renders as an unsaved change, and a click on a disabled button does nothing.
+  await waitFor(() => driver.execute('const n=document.querySelector(".local-log-settings button:not([role=checkbox])");return Boolean(n&&!n.disabled);'), 'an enabled Save');
+  await driver.click('.local-log-settings button:not([role=checkbox])');
+  try {
+    await waitFor(async () => (await call('load_local_logs')).connections?.[0]?.connection === 'codex', 'saved Codex connection suggestion', 30000);
+  } catch (error) {
+    // Say what the app holds when the saved choice never shows, so a CI failure explains itself.
+    const logs = await call('load_local_logs');
+    const page = await driver.execute('const s=document.querySelector(".local-log-settings");return {status:s?.querySelector("[role=status]")?.textContent??null,alert:s?.querySelector("[role=alert]")?.textContent??null,codex:s?.querySelector("#local-log-codex")?.getAttribute("aria-checked")??null,save:s?.querySelector("button:not([role=checkbox])")?.textContent??null};');
+    throw new Error(`${error.message}. tools=${JSON.stringify(logs.tools)} scan=${JSON.stringify(logs.scan)} page=${JSON.stringify(page)}`);
+  }
   await driver.navigate('overview');
   await waitFor(() => driver.execute('return document.querySelector("[data-connection-suggestion=codex]")?.textContent.trim()==="Connect OpenAI";'), 'one explicit connection action');
   assert.equal(await driver.execute('return document.querySelectorAll("[data-overview-add-account]").length;'), 1);
@@ -254,7 +258,9 @@ try {
   await driver.screenshot(join(output, 'connection-suggestion.png'));
   await driver.navigate('settings', 'tools');
   await activate('.local-log-settings #local-log-codex', '');
-  await press('.local-log-settings button:not([role=checkbox])');
+  // Save stays disabled until the toggle renders as an unsaved change, and a click on a disabled button does nothing.
+  await waitFor(() => driver.execute('const n=document.querySelector(".local-log-settings button:not([role=checkbox])");return Boolean(n&&!n.disabled);'), 'an enabled Save');
+  await driver.click('.local-log-settings button:not([role=checkbox])');
   await waitFor(async () => (await call('load_local_logs')).connections === undefined, 'withdrawn connection suggestion');
   await driver.navigate('overview');
   await waitFor(() => driver.execute('return document.querySelectorAll("[data-connection-suggestion]").length===0;'), 'withdrawn Overview suggestion');
@@ -271,5 +277,7 @@ finally {
     evidence.finishedAt = new Date().toISOString();
     await writeFile(join(output, 'result.json'), JSON.stringify(evidence, null, 2) + '\n', { mode: 0o600 });
     console.log(`${evidence.requirement}: ${evidence.result}. Evidence: ${output}`);
+    // The evidence folder stays on the runner, so the log must carry the reason.
+    if (evidence.error) console.error(evidence.error);
   }
 }

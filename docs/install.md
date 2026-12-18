@@ -49,6 +49,22 @@ See [Build from source](../CONTRIBUTING.md#build-from-source).
 
 The desktop creates a workspace and scans detected Claude Code and Codex logs. To turn off a tool, open **Settings → Tools**. Provider accounts and the public leaderboard have separate sign-in steps.
 
+## Tray, panel and bar widgets
+
+OpenUsage puts a meter in the system tray. Its menu opens a compact panel with each limit and its reset. Choose the limits, their order, what the icon shows and how often it updates in **Settings → Tray and startup**. Closing the window keeps OpenUsage and its alerts running in the tray. **Quit OpenUsage** in the tray menu stops everything.
+
+The tray needs `libayatana-appindicator3-1` (`sudo apt install libayatana-appindicator3-1`). KDE Plasma, Xfce, Cinnamon and Waybar's tray show it. GNOME shows it only with the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/). Without a tray, closing the window quits OpenUsage.
+
+To open the panel with a key, bind `openusage-desktop --panel` in your desktop's keyboard settings. It works on X11 and Wayland.
+
+For a status bar, `openusage widget` prints the tray's limit as one line:
+
+- **Waybar**: add `"custom/openusage": { "exec": "openusage widget --waybar", "return-type": "json", "interval": 60 }` and style the classes `plenty`, `low`, `critical`, `marked` and `unavailable`.
+- **KDE Plasma**: add the Command Output widget with the command `openusage widget`.
+- **GNOME**: with the Executor extension, run `openusage widget` every 60 seconds.
+
+**Start at login** in the same settings starts OpenUsage in the tray when you sign in. It is off by default.
+
 ## Upgrade
 
 1. In the app, make a backup: **Settings → Backups and exports → Create a backup**.
