@@ -7,9 +7,11 @@ import { openScene } from './navigation';
 // Synthetic renderer IPC only. The fixture answers every range from one set of daily model rows.
 type Call = { command: string; args: { since?: string; until?: string; days?: number; period?: string } };
 type Usage = { startDate: string; endDate: string; tools: { tool: string; totalTokens: string }[]; models: { tool: string; model: string; totalTokens: string; estimatedValueUsdMicros: string | null }[]; projects: { tool: string; project: string; totalTokens: string }[]; sessions: { tool: string; endUtc: string }[]; buckets: { startDate: string; tool: string; totalTokens: string }[]; hours: { totalTokens: string }[] };
-async function open(page: Page, { theme = 'dark', failRanges = false, width = 1538, height = 938, reduced = true }: { theme?: 'light' | 'dark'; failRanges?: boolean; width?: number; height?: number; reduced?: boolean } = {}) {
+async function open(page: Page, { theme = 'dark', failRanges = false, width = 1538, height = 938, reduced = true, clock = false }: { theme?: 'light' | 'dark'; failRanges?: boolean; width?: number; height?: number; reduced?: boolean; clock?: boolean } = {}) {
   await page.setViewportSize({ width, height });
   if (reduced) await page.emulateMedia({ reducedMotion: 'reduce' });
+  // A test that checks for silence runs the page clock forward instead of waiting on the wall clock.
+  if (clock) await page.clock.install();
   await page.addInitScript(mockIpc, { theme, failRanges });
   await page.goto('/');
   await expect(page.locator('[data-stage="total"]')).toBeVisible();
@@ -91,8 +93,8 @@ test('the hours come from the tools that report them, and a silent tool is not z
 });
 
 test('the stage reads nothing more until a view needs it', async ({ page }) => {
-  await open(page);
-  await page.waitForTimeout(400);
+  await open(page, { clock: true });
+  await page.clock.runFor(400);
   const single = async () => (await calls(page)).filter(call => call.command === 'load_local_usage' && call.args.since !== undefined && call.args.since === call.args.until).map(call => call.args.since!);
   expect(await single()).toEqual([]);
   await openScene(page, 'days');
@@ -102,7 +104,7 @@ test('the stage reads nothing more until a view needs it', async ({ page }) => {
   expect(new Set(first).size).toBe(first.length);
   await openScene(page, 'parts');
   await openScene(page, 'days');
-  await page.waitForTimeout(300);
+  await page.clock.runFor(300);
   expect(await single()).toEqual(first);
 });
 
@@ -210,21 +212,21 @@ test('a failed day read keeps the exact totals and marks what is missing', async
 });
 
 test('the squares rest after a change, and a hidden animation frame loop stops', async ({ page }) => {
-  await open(page, { reduced: false });
+  await open(page, { reduced: false, clock: true });
   await page.evaluate(() => { const w = window as unknown as { frames: number }; w.frames = 0; const g = CanvasRenderingContext2D.prototype, clear = g.clearRect; g.clearRect = function (...args) { if (this.canvas.closest('[data-stage]')) w.frames++; return clear.apply(this, args); }; });
   const frames = () => page.evaluate(() => (window as unknown as { frames: number }).frames);
   await openScene(page, 'parts');
   await expect.poll(frames).toBeGreaterThan(5);
-  await page.waitForTimeout(2500);
+  await page.clock.runFor(2500);
   const rest = await frames();
-  await page.waitForTimeout(500);
+  await page.clock.runFor(500);
   expect(await frames()).toBe(rest);
   // The map rests as the other views do.
   await openScene(page, 'map');
   await page.mouse.move(1, 1);
-  await page.waitForTimeout(2500);
+  await page.clock.runFor(2500);
   const still = await frames();
-  await page.waitForTimeout(500);
+  await page.clock.runFor(500);
   expect(await frames()).toBe(still);
 });
 
