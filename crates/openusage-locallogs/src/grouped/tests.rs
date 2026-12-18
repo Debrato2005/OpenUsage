@@ -86,7 +86,7 @@ fn grouped_reports_keep_scope_policy_isolation_and_failure_boundaries() {
             format!("{},{}", first.display(), second.display())
         };
         assert!(roots.lines().all(|line| line == expected));
-        assert_eq!(roots.lines().count(), if id != "pi" { 4 } else { 2 });
+        assert_eq!(roots.lines().count(), 4);
         let env = std::fs::read_to_string(root.join("env")).unwrap();
         assert!(env.contains(&format!("HOME={}\n", home.display())));
         for other in crate::tools().iter().filter(|t| t.id != id) {
@@ -94,7 +94,7 @@ fn grouped_reports_keep_scope_policy_isolation_and_failure_boundaries() {
         }
         let args = std::fs::read_to_string(root.join("args")).unwrap();
         assert!(args.contains("--timezone\nAsia/Kolkata\n"));
-        assert_eq!(args.contains("daily\n"), id != "pi");
+        assert!(args.contains("daily\n"));
         assert!(!args.contains("--since"));
         std::fs::remove_file(root.join("roots")).unwrap();
         std::fs::remove_file(root.join("args")).unwrap();
@@ -205,7 +205,7 @@ fn grouped_reports_keep_scope_policy_isolation_and_failure_boundaries() {
 }
 
 #[test]
-fn pi_grouped_scan_uses_one_snapshot_process() {
+fn pi_grouped_scan_uses_the_reports_of_the_shipped_scanner() {
     let _test = crate::runner::TEST_RUNS.lock().unwrap();
     let temp = tempfile::Builder::new()
         .permissions(std::fs::Permissions::from_mode(0o700))
@@ -222,18 +222,17 @@ fn pi_grouped_scan_uses_one_snapshot_process() {
     ))
     .unwrap();
     let baseline = &fixture["baseline"];
-    let snapshot = serde_json::json!({"schemaVersion":1,"tool":"pi","daily":baseline["daily"],"session":baseline["session"]});
     for (name, report) in [
         ("daily", &baseline["daily"]),
         ("session", &baseline["session"]),
-        ("snapshot", &snapshot),
     ] {
         std::fs::write(root.join(name), serde_json::to_vec(report).unwrap()).unwrap();
     }
+    // The shipped scanner has no `pi snapshot` report and exits 2 for it, as the real one does.
     let (binary, digest) = script(
         root,
         &format!(
-            "printf '%s\\n' \"$*\" >> {0}/calls; if [ \"$2\" = snapshot ]; then cat {0}/snapshot; elif [ \"$1\" = daily ]; then cat {0}/daily; else cat {0}/session; fi",
+            "printf '%s\\n' \"$*\" >> {0}/calls; if [ \"$2\" = snapshot ]; then exit 2; elif [ \"$1\" = daily ]; then cat {0}/daily; else cat {0}/session; fi",
             root.display()
         ),
     );
@@ -251,51 +250,10 @@ fn pi_grouped_scan_uses_one_snapshot_process() {
     assert_eq!(result.periods[0].total_tokens, 162);
     assert_eq!(result.sessions[0].total_tokens, 162);
     let calls = std::fs::read_to_string(root.join("calls")).unwrap();
-    assert_eq!(
-        calls.lines().count(),
-        1,
-        "Both reports must use one scanner load."
-    );
-    assert!(calls.starts_with("pi snapshot "));
-    std::fs::remove_file(root.join("calls")).unwrap();
-    let mut checks = 0;
-    assert_eq!(
-        scan_grouped_checked(
-            &request,
-            || {
-                checks += 1;
-                checks == 1
-            },
-            None
-        ),
-        Err(ScanError::InvalidRequest)
-    );
-    assert_eq!(checks, 2);
-    assert_eq!(
-        std::fs::read_to_string(root.join("calls"))
-            .unwrap()
-            .lines()
-            .count(),
-        1
-    );
-    std::fs::remove_file(root.join("calls")).unwrap();
-    std::fs::write(root.join("snapshot"), b"{\"schemaVersion\":2}").unwrap();
-    assert!(matches!(
-        scan_grouped_inner(&request),
-        Err(ScanError::Report(_))
-    ));
-    assert_eq!(
-        std::fs::read_to_string(root.join("calls"))
-            .unwrap()
-            .lines()
-            .count(),
-        1
-    );
-    std::fs::write(
-        root.join("snapshot"),
-        serde_json::to_vec(&snapshot).unwrap(),
-    )
-    .unwrap();
+    let calls: Vec<_> = calls.lines().collect();
+    assert_eq!(calls.len(), 2);
+    assert!(calls[0].starts_with("daily --json --offline --by-agent "));
+    assert!(calls[1].starts_with("pi session --json --offline "));
     let limited = GroupedScanRequest {
         max_output: 1,
         ..request

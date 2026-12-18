@@ -5,8 +5,11 @@ use openusage_locallogs::{
     DEFAULT_MAX_OUTPUT, ScanError, ScanRequest, UsageRow, parse_daily_by_agent, parse_hours,
     parse_sessions, pinned_sha256, scan, scan_hours, scan_sessions,
 };
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+// Scanner runs share one lock in the library. Parallel tests here would see ScanError::Busy.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn copy_tree(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
@@ -108,6 +111,9 @@ fn check_folder_boundaries(binary: &Path) {
 
 #[test]
 fn pinned_binary_reads_synthetic_claude_and_codex_logs() {
+    let _serial = SERIAL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let Ok(binary) = std::env::var("OPENUSAGE_CCUSAGE_BIN") else {
         eprintln!("OPENUSAGE_CCUSAGE_BIN is not set; the pinned binary did not run");
         return;
@@ -211,4 +217,58 @@ fn pinned_binary_reads_synthetic_claude_and_codex_logs() {
     );
 
     check_folder_boundaries(binary);
+}
+
+// Every detected tool must scan with the binary that ships. A report the pinned build
+// does not have fails the whole run, as `pi snapshot` did on a home with an empty Pi folder.
+#[test]
+fn pinned_binary_scans_every_enabled_agent_tool_from_an_empty_folder() {
+    let _serial = SERIAL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Ok(binary) = std::env::var("OPENUSAGE_CCUSAGE_BIN") else {
+        eprintln!("OPENUSAGE_CCUSAGE_BIN is not set; the pinned binary did not run");
+        return;
+    };
+    let binary = Path::new(&binary);
+    let mut scanned = Vec::new();
+    for tool in openusage_locallogs::tools().iter().filter(|tool| {
+        tool.enabled && tool.session_shape == Some(openusage_locallogs::tools::SessionShape::Agent)
+    }) {
+        // A file marker needs a real database, so only folder markers start empty here.
+        let Some(root) = tool
+            .roots
+            .iter()
+            .find(|root| root.kind == openusage_locallogs::tools::MarkerKind::Directory)
+        else {
+            continue;
+        };
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join(&root.path);
+        std::fs::create_dir_all(folder.join(&root.marker).components().collect::<PathBuf>())
+            .unwrap_or_else(|error| panic!("{}: {error}", tool.id));
+        let folder = std::fs::canonicalize(&folder).unwrap();
+        let empty = tempfile::tempdir().unwrap();
+        let result = openusage_locallogs::scan_grouped(&openusage_locallogs::GroupedScanRequest {
+            binary,
+            expected_sha256: pinned_sha256("x86_64-unknown-linux-gnu").unwrap(),
+            tool: &tool.id,
+            folders: &[folder.as_path()],
+            empty_home: empty.path(),
+            timezone: "Asia/Kolkata",
+            timeout: Duration::from_secs(60),
+            max_output: DEFAULT_MAX_OUTPUT,
+        });
+        let result = result.unwrap_or_else(|error| panic!("{}: {error:?}", tool.id));
+        assert!(
+            result.periods.is_empty() && result.sessions.is_empty(),
+            "{}",
+            tool.id
+        );
+        scanned.push(tool.id.as_str());
+    }
+    assert!(
+        scanned.contains(&"pi") && scanned.contains(&"gemini"),
+        "{scanned:?}"
+    );
 }

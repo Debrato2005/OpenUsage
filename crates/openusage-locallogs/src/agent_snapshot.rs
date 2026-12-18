@@ -16,6 +16,8 @@ pub(crate) struct Snapshot<'a> {
     pub(crate) session: &'a RawValue,
 }
 
+// The shipped scanner has no `pi snapshot` report yet. This parser waits for the Pi patches.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn parse_pi_snapshot(bytes: &[u8]) -> Result<GroupedScanResult, ReportError> {
     let snapshot: Snapshot<'_> =
         serde_json::from_slice(bytes).map_err(|_| shape("invalid Pi snapshot envelope"))?;
