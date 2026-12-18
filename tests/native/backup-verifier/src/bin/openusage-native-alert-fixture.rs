@@ -344,7 +344,10 @@ fn main() {
             && metadata.nlink() == 1
     );
     let mut storage = Storage::open(&database, &key).expect("Cannot open synthetic storage.");
-    assert_eq!(storage.metadata().unwrap().schema_version, 18);
+    assert_eq!(
+        storage.metadata().unwrap().schema_version,
+        openusage_storage::CURRENT_SCHEMA_VERSION
+    );
     let profiles = storage.list_profiles().unwrap();
     assert!(
         profiles

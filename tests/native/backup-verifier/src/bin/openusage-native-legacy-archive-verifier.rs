@@ -9,6 +9,9 @@ use std::{
 };
 use zeroize::Zeroizing;
 
+// The retained archive is a historical input. Its schema stays fixed when new migrations land.
+const RETAINED_ARCHIVE_SCHEMA: u32 = 1;
+
 fn private_archive(path: &Path) -> Vec<u8> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     assert_eq!(
@@ -70,7 +73,7 @@ fn main() {
         available_bytes(path.parent().unwrap()),
     )
     .expect("Retained synthetic archive did not authenticate.");
-    assert_eq!(archive.manifest().schema_version, 1);
+    assert_eq!(archive.manifest().schema_version, RETAINED_ARCHIVE_SCHEMA);
     assert_eq!(archive.manifest().entries.len(), 1);
     assert_eq!(archive.manifest().entries[0].name, "records.sqlite");
     assert_eq!(archive.manifest().entries[0].size, 28672);
