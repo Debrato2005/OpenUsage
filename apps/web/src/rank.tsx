@@ -4,7 +4,8 @@ import { Duel } from '../../../desktop/src/rank/duel';
 import { FieldChart } from '../../../desktop/src/rank/chart';
 import { brief, Face, money, nice, score, unitText, whole } from '../../../desktop/src/rank/field';
 import { dollars } from '../../../desktop/src/usage-format';
-import { date, decimal, record } from './snapshot';
+import { date, decimal, record, type Snapshot } from './snapshot';
+import { readWorkspace, Unlinked } from './sync';
 import './rank.css';
 
 const periods = { '7d': '7 days', '30d': '30 days', all: 'All time' } satisfies Record<LeaderboardPeriod, string>;
@@ -44,15 +45,16 @@ function board(payload: unknown, period: LeaderboardPeriod, metric: LeaderboardM
   return { entries, field };
 }
 
-type RankView = 'field' | 'board';
+type RankView = 'field' | 'board' | 'leagues';
 type Scope = { view: RankView; period: LeaderboardPeriod; metric: LeaderboardMetric; band: string | null };
 
 function readScope(): Scope {
   const query = new URLSearchParams(location.search);
   const period = query.get('period');
   const band = query.get('band');
+  const rawView = query.get('view');
   return {
-    view: query.get('view') === 'board' ? 'board' : 'field',
+    view: rawView === 'board' || rawView === 'leagues' ? rawView : 'field',
     period: period === '7d' || period === 'all' ? period : '30d',
     metric: query.get('metric') === 'value' ? 'value' : 'tokens',
     band: decimal(band) ? band : null,
@@ -61,7 +63,7 @@ function readScope(): Scope {
 
 function writeScope(scope: Scope) {
   const query = new URLSearchParams();
-  if (scope.view === 'board') query.set('view', scope.view);
+  if (scope.view === 'board' || scope.view === 'leagues') query.set('view', scope.view);
   if (scope.period !== '30d') query.set('period', scope.period);
   if (scope.metric !== 'tokens') query.set('metric', scope.metric);
   if (scope.band !== null) query.set('band', scope.band);
@@ -212,6 +214,71 @@ function RankBoard({ results, metric, band, clearBand, pick }: {
   </section>;
 }
 
+function LeaguesPanel() {
+  const [state, setState] = useState<
+    | { status: 'loading' }
+    | { status: 'unlinked' }
+    | { status: 'unavailable' }
+    | { status: 'ready'; leagues: Snapshot['leagues'] }
+  >({ status: 'loading' });
+
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      try {
+        const devices = await readWorkspace([]);
+        if (!active) return;
+        const first = devices.find(device => device.snapshot !== null);
+        setState({ status: 'ready', leagues: first?.snapshot?.leagues });
+      } catch (error) {
+        if (!active) return;
+        setState({ status: error instanceof Unlinked ? 'unlinked' : 'unavailable' });
+      }
+    };
+    void load();
+    return () => { active = false; };
+  }, []);
+
+  if (state.status === 'loading') return <p className="panel-state" role="status">Loading leagues</p>;
+  if (state.status === 'unlinked') return <p className="panel-state" role="status">Link a desktop to see your leagues</p>;
+  if (state.status === 'unavailable' || state.leagues === null) {
+    return <p className="panel-state" role="status">Leagues unavailable</p>;
+  }
+  if (state.leagues === undefined) {
+    return <p className="panel-state" role="status">No league snapshot from this desktop</p>;
+  }
+  if (state.leagues.length === 0) return <p className="panel-state" role="status">No leagues yet</p>;
+
+  return <div className="rank-leagues">{state.leagues.map(league => <section key={`${league.name}:${league.weekStart}`} className="rank-board-panel" aria-label={league.name}>
+    <header className="rank-board-tools">
+      <div>
+        <h2>{league.name}</h2>
+        <p className="rank-board-count">{league.weekStart}–{league.weekEnd}</p>
+      </div>
+    </header>
+    <table className="rank-table" aria-label={`${league.name} standings`}>
+      <thead>
+        <tr>
+          <th scope="col" className="rank-position">#</th>
+          <th scope="col" className="rank-name-heading">Member</th>
+          <th scope="col" className="rank-tokens">Tokens</th>
+          <th scope="col" className="rank-value">Estimated value</th>
+          <th scope="col" className="rank-activity">Active days</th>
+        </tr>
+      </thead>
+      <tbody>{league.members.map(member => <tr key={member.alias}>
+        <td className="rank-position">{member.rank ?? '—'}</td>
+        <th scope="row">
+          <span className="rank-person"><bdi>{member.alias}</bdi>{member.you ? ' (You)' : ''}{member.organizer ? ' · Organizer' : ''}</span>
+        </th>
+        <td className="rank-tokens">{member.totalTokens === null ? '—' : <span title={whole(member.totalTokens)}>{brief(BigInt(member.totalTokens), 'tokens')}</span>}</td>
+        <td className="rank-value">{member.estimatedValueMicros === null ? 'Not available' : dollars(member.estimatedValueMicros)}</td>
+        <td className="rank-activity">{whole(member.activeDays)}</td>
+      </tr>)}</tbody>
+    </table>
+  </section>)}</div>;
+}
+
 export function Rank() {
   const [scope, setScope] = useState(readScope);
   const { view, period, metric, band } = scope;
@@ -233,6 +300,7 @@ export function Rank() {
   }, []);
 
   useEffect(() => {
+    if (view === 'leagues') return;
     const active = new AbortController();
     const load = async () => {
       try {
@@ -249,7 +317,7 @@ export function Rank() {
     };
     void load();
     return () => active.abort();
-  }, [period, metric, attempt]);
+  }, [view, period, metric, attempt]);
 
   const current = result?.period === period && result.metric === metric ? result.board : undefined;
   const people = current?.field.reduce((total, item) => total + BigInt(item.count), 0n) ?? 0n;
@@ -282,14 +350,16 @@ export function Rank() {
         <div className="tab-group" role="group" aria-label="Rank view">
           <button type="button" aria-pressed={view === 'field'} onClick={() => update({ ...scope, view: 'field', band: null })}>Field</button>
           <button type="button" aria-pressed={view === 'board'} onClick={() => update({ ...scope, view: 'board' })}>Board</button>
+          <button type="button" aria-pressed={view === 'leagues'} onClick={() => update({ ...scope, view: 'leagues', band: null })}>Leagues</button>
         </div>
-        <div className="rank-filters">
+        {view !== 'leagues' && <div className="rank-filters">
           <Filter label="Period" options={periods} value={period} change={next => update({ ...scope, period: next, band: null })} />
           <Filter label="Rank by" options={metrics} value={metric} change={next => update({ ...scope, metric: next, band: null })} />
-        </div>
+        </div>}
       </div>
     </header>
-    {current === undefined ? <p className="panel-state" role="status">Loading rank</p>
+    {view === 'leagues' ? <LeaguesPanel />
+      : current === undefined ? <p className="panel-state" role="status">Loading rank</p>
       : current === null ? <div className="rank-error">
         <p role="status">Rank unavailable</p>
         <button className="outline" type="button" onClick={() => { setResult(undefined); retry(attempt + 1); }}>Retry</button>

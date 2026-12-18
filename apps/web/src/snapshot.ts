@@ -135,9 +135,58 @@ function legacy(value: unknown) {
   };
 }
 
+const leagueText = (max: number) => (value: unknown): value is string => typeof value === 'string'
+  && value.length >= 1 && Array.from(value).length <= max
+  && value.trim() === value
+  && /^[\p{L}\p{N}]/u.test(value)
+  && /^[\p{L}\p{N} '’._-]+$/u.test(value);
+
+function parseLeague(value: unknown) {
+  const row = check(value, record);
+  const name = check(row.name, leagueText(40));
+  const weekStart = day(row.weekStart);
+  const weekEnd = day(row.weekEnd);
+  const startMs = Date.parse(`${weekStart}T00:00:00Z`);
+  if (new Date(startMs).getUTCDay() !== 1 || new Date(startMs + 6 * 86_400_000).toISOString().slice(0, 10) !== weekEnd) invalid();
+  const aliases = new Set<string>();
+  const members = list(row.members, item => {
+    const member = check(item, record);
+    if (typeof member.organizer !== 'boolean' || typeof member.you !== 'boolean') invalid();
+    const memberAlias = check(member.alias, leagueText(24));
+    if (aliases.has(memberAlias)) invalid();
+    aliases.add(memberAlias);
+    const rank = optional(member.rank, value => {
+      const text = amount(value);
+      const n = BigInt(text);
+      if (n < 1n || n > 32n) invalid();
+      return text;
+    });
+    const activeDays = amount(member.activeDays);
+    if (BigInt(activeDays) > 7n) invalid();
+    const seenDays = new Set<string>();
+    const tiles = list(member.tiles, tile => {
+      const d = day(tile);
+      if (d < weekStart || d > weekEnd || seenDays.has(d)) invalid();
+      seenDays.add(d);
+      return d;
+    }, 7);
+    return {
+      rank, alias: memberAlias, organizer: member.organizer, you: member.you,
+      totalTokens: optional(member.totalTokens, amount),
+      estimatedValueMicros: optional(member.estimatedValueMicros, amount),
+      activeDays, tiles,
+    };
+  }, 32);
+  if (members.length < 1 || members.filter(m => m.you).length !== 1) invalid();
+  return { name, weekStart, weekEnd, members };
+}
+
 function projection(input: unknown, id: string, revision: string) {
   const row = check(input, record);
   if (row.schemaVersion !== 1 || row.deviceId !== id || row.revision !== revision) invalid();
+  const leagues = row.leagues === undefined ? undefined
+    : row.leagues === null ? null
+      : list(row.leagues, parseLeague, 10);
   return {
     captured: instant(row.capturedAtUtc), zone: check(row.timeZone, zone),
     profiles: list(row.profiles, profile),
@@ -147,6 +196,7 @@ function projection(input: unknown, id: string, revision: string) {
       if (from > to) invalid();
       return { from, to, grouped: list(usage.grouped, grouped, allTools.length), legacy: list(usage.legacy, legacy) };
     }),
+    ...(leagues !== undefined ? { leagues } : {}),
   };
 }
 

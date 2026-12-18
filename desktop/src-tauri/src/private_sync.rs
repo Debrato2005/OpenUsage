@@ -1,10 +1,13 @@
 //! Private website sync. One owned worker runs GitHub sign-in, uploads and website refresh
 //! requests. HTTP never runs under the workspace lock, and no credential crosses IPC.
 use crate::{WorkspaceService, arguments, workspace::Workspace};
-use openusage_board::{BoardClient, PollOutcome};
+use openusage_board::{BoardClient, ClientContext, PollOutcome};
 use openusage_storage::{
     LogConsent, Storage,
-    private_sync::{BuildError, LocalSyncError, SharedSource},
+    private_sync::{
+        BuildError, LocalSyncError, MAX_SNAPSHOT_LEAGUES, SharedSource, SnapshotLeague,
+        SnapshotLeagueMember,
+    },
 };
 use openusage_sync::{DesktopCredential, Error as SyncError, PrivateSyncClient};
 use serde::{Deserialize, Serialize};
@@ -569,6 +572,46 @@ fn run_link(shared: &Shared, workspace: &SharedWorkspace) -> Result<(), Issue> {
     Ok(())
 }
 
+/// Fetches current weekly league standings from the Rank service without holding the workspace lock.
+/// Returns `None` when not configured, not joined, or temporarily unavailable.
+fn fetch_snapshot_leagues() -> Option<Vec<SnapshotLeague>> {
+    let context = ClientContext::from_current_build().ok()?;
+    let session = context.open_session().ok()?;
+    let enrollment = session.enrollment().ok()?;
+    let summaries = context.client().leagues(enrollment.token()).ok()?;
+    let mut leagues = Vec::with_capacity(summaries.len());
+    for summary in summaries.into_iter().take(MAX_SNAPSHOT_LEAGUES) {
+        let standings = context
+            .client()
+            .league_standings(enrollment.token(), &summary.id, None)
+            .ok()?;
+        let league = SnapshotLeague {
+            name: standings.league.name,
+            week_start: standings.week.start,
+            week_end: standings.week.end,
+            members: standings
+                .members
+                .into_iter()
+                .map(|m| SnapshotLeagueMember {
+                    rank: m.rank,
+                    alias: m.alias,
+                    organizer: m.organizer,
+                    you: m.you,
+                    total_tokens: m.total_tokens,
+                    estimated_value_micros: m.estimated_value_micros,
+                    active_days: m.active_days,
+                    tiles: m.tiles,
+                })
+                .collect(),
+        };
+        if !league.is_valid() {
+            return None;
+        }
+        leagues.push(league);
+    }
+    Some(leagues)
+}
+
 /// Returns how long to wait before the next pass.
 fn run_upload(shared: &Shared, workspace: &SharedWorkspace, forced: bool) -> Duration {
     let client = match shared.client.as_ref() {
@@ -583,6 +626,19 @@ fn run_upload(shared: &Shared, workspace: &SharedWorkspace, forced: bool) -> Dur
     if !enabled {
         return UPLOAD_INTERVAL;
     }
+    let share_leagues = with_storage(workspace, |storage| {
+        Ok(storage
+            .private_sync_enrollment()
+            .ok()
+            .flatten()
+            .is_some_and(|state| state.reviewed && SharedSource::Leagues.is_shared(&state.excluded)))
+    })
+    .unwrap_or(false);
+    let leagues = if share_leagues {
+        fetch_snapshot_leagues()
+    } else {
+        None
+    };
     let now_ms = now_ms();
     let previous_digest = {
         let control = lock(&shared.control);
@@ -603,10 +659,11 @@ fn run_upload(shared: &Shared, workspace: &SharedWorkspace, forced: bool) -> Dur
             .map(|zoned| zoned.date().to_string())
             .map_err(|_| Issue::InvalidData)?;
         let captured = now.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
-        let queued_digest = match storage.queue_private_sync_snapshot_if_changed(
+        let queued_digest = match storage.queue_private_sync_snapshot_full(
             &captured,
             &zone,
             &today,
+            leagues.as_deref(),
             previous_digest,
         ) {
             Ok(Some((_, digest))) => Some(digest),
