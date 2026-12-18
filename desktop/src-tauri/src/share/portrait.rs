@@ -65,11 +65,11 @@ fn date(value: &str) -> Option<String> {
 }
 
 // Round once, with integer arithmetic even beyond u64. A carry such as
-// 999.95K becomes 1M. Positive counts below 1K share one public label.
-fn compact(total: u128) -> String {
+// 999.95K becomes 1M. Portrait cards keep "Under 1K" as a privacy floor.
+pub(super) fn compact(total: u128, floor_1k: bool) -> String {
     match total {
         0 => return "0".into(),
-        1..=999 => return "Under 1K".into(),
+        1..=999 => return if floor_1k { "Under 1K".into() } else { total.to_string() },
         _ => {}
     }
     let mut unit = 1_000;
@@ -117,7 +117,7 @@ pub(super) fn summary(
         active.map_or_else(|| "Not available".into(), |n| n.to_string()),
     );
     if customization.show_tokens {
-        let tokens = total.map_or_else(|| "Not available".into(), compact);
+        let tokens = total.map_or_else(|| "Not available".into(), |n| compact(n, true));
         let _ = write!(text, ", tokens: {tokens}");
     }
     if customization.show_streak {
@@ -154,9 +154,9 @@ pub(super) fn render(
     let mut svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="540" height="960" viewBox="0 0 540 960"><rect width="540" height="960" rx="30" fill="{ground}"/>"#
     );
-    // Without a stats row, center the artwork between the dates and the
-    // optional signature, rather than leaving a gap where the row was.
-    let offset = if customization.show_tokens || customization.show_streak {
+    // Center the artwork when no stats row renders (either hidden or empty period).
+    let has_stats = total.is_some() || longest_streak.is_some();
+    let offset = if has_stats {
         0
     } else if branding {
         90
@@ -225,7 +225,7 @@ pub(super) fn render(
         };
         let pair = customization.show_tokens && customization.show_streak;
         for (show, column, value, label) in [
-            (customization.show_tokens, 140, total.map(compact), "tokens"),
+            (customization.show_tokens, 140, total.map(|n| compact(n, true)), "tokens"),
             (customization.show_streak, 400, streak, "longest streak"),
         ] {
             if !show {

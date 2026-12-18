@@ -18,6 +18,23 @@ const REPOSITORY: &str = "github.com/Debrato2005/OpenUsage";
 /// The renderer draws PNG at twice the SVG size.
 const PNG_SCALE: u32 = 2;
 const MAX_PNG_BYTES: usize = 8 * 1024 * 1024;
+const MAX_PNG_BASE64_LEN: usize = MAX_PNG_BYTES.div_ceil(3) * 4;
+const PREVIEW_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(15);
+
+struct PreviewCache {
+    scope: Option<String>,
+    range: ShareRange,
+    cached_at: std::time::Instant,
+    stats: Stats,
+    details: ShareDetails,
+    tools_empty: bool,
+}
+
+fn preview_cache() -> &'static std::sync::Mutex<Option<PreviewCache>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Option<PreviewCache>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(None))
+}
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -221,7 +238,7 @@ pub(crate) struct ShareImage {
     preview_fingerprint: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ShareDetails {
     range: ShareRange,
@@ -251,7 +268,7 @@ pub(crate) struct ShareReceipt {
 }
 
 /// Exact statistics for the dates `start..=end` from saved local days only.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Stats {
     bands: BTreeMap<String, BTreeMap<(u8, u8), u128>>,
     start: String,
@@ -417,15 +434,9 @@ fn grouped(value: u128) -> String {
     out
 }
 
-/// A short count cut to tenths with integers, such as 55.0M.
+/// A short count using the shared formatter in `portrait`.
 fn compact(value: u128) -> String {
-    for (unit, suffix) in [(1_000_000_000, "B"), (1_000_000, "M"), (1_000, "K")] {
-        if value >= unit {
-            let tenths = value * 10 / unit;
-            return format!("{}.{}{suffix}", tenths / 10, tenths % 10);
-        }
-    }
-    value.to_string()
+    portrait::compact(value, false)
 }
 
 fn dollars(micros: u128) -> String {
@@ -827,27 +838,14 @@ fn summary(kind: Kind, stats: &Stats) -> String {
     }
 }
 
-fn image(
-    workspace: &mut crate::workspace::Workspace,
+fn render_image(
+    stats: &Stats,
     kind: Kind,
     branding: bool,
-    scope: Option<String>,
-    range: ShareRange,
     portrait: Option<Portrait>,
-) -> Result<(Stats, String, Option<ShareDetails>), CommandError> {
-    if portrait.is_some() && kind != Kind::Wrapped {
-        return Err(CommandError::InvalidArguments);
-    }
-    if !matches!(kind, Kind::Wrapped | Kind::Fingerprint) && range != ShareRange::Year {
-        return Err(CommandError::InvalidArguments);
-    }
-    let view = crate::local_usage::share_view(workspace, scope, range)?;
-    let stats = stats(&view)?;
-    if view.tools.is_empty() && range == ShareRange::Year {
-        return Err(CommandError::InvalidArguments);
-    }
-    let svg = if let Some(options) = portrait {
-        portrait::render(
+) -> Result<String, CommandError> {
+    if let Some(options) = portrait {
+        Ok(portrait::render(
             &stats.days,
             stats.active_days,
             stats.longest_streak,
@@ -855,16 +853,72 @@ fn image(
             branding,
             options.style,
             options.customization,
-        )
+        ))
     } else {
-        match kind {
-            Kind::Wrapped => wrapped(&stats, branding),
-            Kind::Heatmap => heatmap(&stats, branding),
-            Kind::Fingerprint => fingerprint(&stats, branding)?,
-            Kind::Badge => badge(&stats, branding),
-        }
+        Ok(match kind {
+            Kind::Wrapped => wrapped(stats, branding),
+            Kind::Heatmap => heatmap(stats, branding),
+            Kind::Fingerprint => fingerprint(stats, branding)?,
+            Kind::Badge => badge(stats, branding),
+        })
+    }
+}
+
+fn image(
+    workspace: &mut crate::workspace::Workspace,
+    kind: Kind,
+    branding: bool,
+    scope: Option<String>,
+    range: ShareRange,
+    portrait: Option<Portrait>,
+    use_cache: bool,
+) -> Result<(Stats, String, Option<ShareDetails>), CommandError> {
+    if portrait.is_some() && kind != Kind::Wrapped {
+        return Err(CommandError::InvalidArguments);
+    }
+    if !matches!(kind, Kind::Wrapped | Kind::Fingerprint) && range != ShareRange::Year {
+        return Err(CommandError::InvalidArguments);
+    }
+    let cached = if use_cache {
+        let guard = preview_cache()
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        guard.as_ref().and_then(|entry| {
+            (entry.scope == scope
+                && entry.range == range
+                && entry.cached_at.elapsed() < PREVIEW_CACHE_TTL)
+                .then(|| (entry.stats.clone(), entry.details.clone(), entry.tools_empty))
+        })
+    } else {
+        None
     };
-    let details = (kind == Kind::Wrapped).then(|| details(&view, &stats, range));
+    let (stats, computed_details, tools_empty) = if let Some(hit) = cached {
+        hit
+    } else {
+        let view = crate::local_usage::share_view(workspace, scope.clone(), range)?;
+        let stats = stats(&view)?;
+        let computed_details = details(&view, &stats, range);
+        let tools_empty = view.tools.is_empty();
+        if use_cache {
+            let mut guard = preview_cache()
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
+            *guard = Some(PreviewCache {
+                scope,
+                range,
+                cached_at: std::time::Instant::now(),
+                stats: stats.clone(),
+                details: computed_details.clone(),
+                tools_empty,
+            });
+        }
+        (stats, computed_details, tools_empty)
+    };
+    if tools_empty && range == ShareRange::Year {
+        return Err(CommandError::InvalidArguments);
+    }
+    let svg = render_image(&stats, kind, branding, portrait)?;
+    let details = (kind == Kind::Wrapped).then_some(computed_details);
     Ok((stats, svg, details))
 }
 
@@ -873,22 +927,100 @@ fn badge_width(svg: &str) -> Option<u32> {
     rest.split_once('"')?.0.parse().ok()
 }
 
-/// The PNG must be a PNG at twice the SVG size, so a renderer cannot save other bytes.
+fn crc32(data: &[u8]) -> u32 {
+    let mut crc = 0xffff_ffffu32;
+    for &byte in data {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            let mask = (crc & 1).wrapping_neg();
+            crc = (crc >> 1) ^ (0xedb8_8320 & mask);
+        }
+    }
+    !crc
+}
+
+fn valid_ihdr(data: &[u8], expected: [u32; 2]) -> bool {
+    if data.len() != 13 {
+        return false;
+    }
+    let dims = [
+        u32::from_be_bytes([data[0], data[1], data[2], data[3]]),
+        u32::from_be_bytes([data[4], data[5], data[6], data[7]]),
+    ];
+    let (depth, color, compression, filter, interlace) =
+        (data[8], data[9], data[10], data[11], data[12]);
+    let valid_depth = match color {
+        0 => matches!(depth, 1 | 2 | 4 | 8 | 16),
+        2 | 4 | 6 => matches!(depth, 8 | 16),
+        3 => matches!(depth, 1 | 2 | 4 | 8),
+        _ => false,
+    };
+    dims == expected && valid_depth && compression == 0 && filter == 0 && interlace <= 1
+}
+
+/// Checks size before decoding, then verifies PNG framing, dimensions, chunk CRCs and EOF.
 fn checked_png(kind: Kind, layout: Option<Layout>, encoded: &str) -> Result<Vec<u8>, CommandError> {
+    if encoded.len() > MAX_PNG_BASE64_LEN {
+        return Err(CommandError::InvalidArguments);
+    }
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(encoded)
         .map_err(|_| CommandError::InvalidArguments)?;
     let (width, height) = Layout::size(layout, kind);
     let expected = [width * PNG_SCALE, height * PNG_SCALE];
-    if bytes.len() > MAX_PNG_BYTES
-        || bytes.len() < 33
-        || bytes[..8] != *b"\x89PNG\r\n\x1a\n"
-        || &bytes[12..16] != b"IHDR"
-        || [
-            u32::from_be_bytes(bytes[16..20].try_into().unwrap_or_default()),
-            u32::from_be_bytes(bytes[20..24].try_into().unwrap_or_default()),
-        ] != expected
-    {
+    if bytes.len() > MAX_PNG_BYTES || bytes.len() < 33 || bytes[..8] != *b"\x89PNG\r\n\x1a\n" {
+        return Err(CommandError::InvalidArguments);
+    }
+    let mut offset = 8usize;
+    let mut chunk_index = 0usize;
+    let mut saw_idat = false;
+    let mut saw_iend = false;
+    while offset < bytes.len() {
+        let header_end = offset
+            .checked_add(8)
+            .filter(|&end| end <= bytes.len())
+            .ok_or(CommandError::InvalidArguments)?;
+        let len = u32::from_be_bytes(
+            bytes[offset..offset + 4]
+                .try_into()
+                .map_err(|_| CommandError::InvalidArguments)?,
+        ) as usize;
+        let kind_bytes = &bytes[offset + 4..header_end];
+        let data_end = header_end
+            .checked_add(len)
+            .filter(|&end| end <= bytes.len())
+            .ok_or(CommandError::InvalidArguments)?;
+        let crc_end = data_end
+            .checked_add(4)
+            .filter(|&end| end <= bytes.len())
+            .ok_or(CommandError::InvalidArguments)?;
+        let expected_crc = u32::from_be_bytes(
+            bytes[data_end..crc_end]
+                .try_into()
+                .map_err(|_| CommandError::InvalidArguments)?,
+        );
+        if crc32(&bytes[offset + 4..data_end]) != expected_crc {
+            return Err(CommandError::InvalidArguments);
+        }
+        let data = &bytes[header_end..data_end];
+        if chunk_index == 0 {
+            if kind_bytes != b"IHDR" || !valid_ihdr(data, expected) {
+                return Err(CommandError::InvalidArguments);
+            }
+        } else if kind_bytes == b"IHDR" {
+            return Err(CommandError::InvalidArguments);
+        } else if kind_bytes == b"IDAT" {
+            saw_idat = true;
+        } else if kind_bytes == b"IEND" {
+            if len != 0 || !saw_idat || crc_end != bytes.len() {
+                return Err(CommandError::InvalidArguments);
+            }
+            saw_iend = true;
+        }
+        offset = crc_end;
+        chunk_index += 1;
+    }
+    if !saw_iend {
         return Err(CommandError::InvalidArguments);
     }
     Ok(bytes)
@@ -981,6 +1113,7 @@ pub async fn load_share_image(
             args.scope.clone(),
             args.range,
             portrait,
+            true,
         )?;
         let (width, height) = match args.kind {
             // The badge width is the first number in its SVG, set by its text.
@@ -1054,35 +1187,46 @@ pub async fn save_share_image(
         .download_dir()
         .map_err(|_| CommandError::ExportUnavailable)?
         .join("OpenUsage");
-    crate::subscriptions::access(service, move |workspace| {
+    let kind = args.kind;
+    let format = args.format;
+    let bytes = crate::subscriptions::access(service, move |workspace| {
         let (stats, svg, details) = image(
             workspace,
-            args.kind,
+            kind,
             args.branding,
             args.scope.clone(),
             args.range,
             portrait,
+            false,
         )?;
-        check_share_preview(
+        if let Err(err) = check_share_preview(
             portrait,
             args.preview_fingerprint.as_deref(),
             &svg,
             details.as_ref(),
             args.scope.as_deref(),
             stats.longest_streak,
-        )?;
-        let bytes = match png {
+        ) {
+            if err == CommandError::StaleSharePreview {
+                let mut guard = preview_cache()
+                    .lock()
+                    .unwrap_or_else(|poison| poison.into_inner());
+                *guard = None;
+            }
+            return Err(err);
+        }
+        Ok(match png {
             Some(bytes) => bytes,
             None => svg.into_bytes(),
-        };
-        let extension = if args.format == Format::Png {
-            "png"
-        } else {
-            "svg"
-        };
+        })
+    })
+    .await?;
+    // Release the workspace lock before writing to Downloads/OpenUsage.
+    let extension = if format == Format::Png { "png" } else { "svg" };
+    tauri::async_runtime::spawn_blocking(move || {
         let (file, ()) = readings_export::publish(
             &directory,
-            args.kind.prefix(),
+            kind.prefix(),
             extension,
             MAX_PNG_BYTES as u64,
             |writer| writer.write_all(&bytes).map_err(readings_export::io_error),
@@ -1095,4 +1239,5 @@ pub async fn save_share_image(
         })
     })
     .await
+    .map_err(|_| CommandError::ExportUnavailable)?
 }

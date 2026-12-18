@@ -137,7 +137,8 @@ fn ink<const N: usize>(
         }
         x += (columns + 1) * scale;
     }
-    let _ = write!(svg, r#"<g aria-label="{text}">"#);
+    let escaped = super::super::escape(text);
+    let _ = write!(svg, r#"<g aria-label="{escaped}">"#);
     let _ = write!(svg, r#"<path fill="{color}" d="{path}"/></g>"#);
 }
 
