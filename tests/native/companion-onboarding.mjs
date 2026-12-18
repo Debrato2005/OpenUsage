@@ -5,13 +5,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, readdir, readlink, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CODEX_SENTINEL, createFixture, stopGroup } from './private-fixture.mjs';
+import { CODEX_COMPANION_SHA256, CODEX_SENTINEL, createFixture, stopGroup } from './private-fixture.mjs';
 import { NativeDriver, waitFor } from './webdriver.mjs';
 
 assert.ok(process.env.OPENUSAGE_NATIVE_BINARY, 'A frozen production application is required.');
 const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY);
 const companion = join(dirname(application), 'openusage-codex');
-const expectedCompanion = '399ff69c431c066e40de318fba45c2b07f45a76b19939d247ee4828fc70c4215';
+const expectedCompanion = CODEX_COMPANION_SHA256;
 const corrupt = process.env.OPENUSAGE_NATIVE_COMPANION_CORRUPT === '1';
 const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE ?? join('/tmp', `openusage-companion-onboarding-${randomUUID()}`));
 const harness = dirname(fileURLToPath(import.meta.url));

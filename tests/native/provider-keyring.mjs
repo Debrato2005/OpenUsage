@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { chmod, lstat, mkdir, readFile, readdir, readlink, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CODEX_SENTINEL, createFixture, stopGroup } from './private-fixture.mjs';
+import { CODEX_COMPANION_SHA256, CODEX_SENTINEL, createFixture, stopGroup } from './private-fixture.mjs';
 import { startSecretService, stopSecretService } from './secret-service.mjs';
 import { NativeDriver, waitFor } from './webdriver.mjs';
 
@@ -56,7 +56,7 @@ await mkdir(output, { recursive: true, mode: 0o700 });
 process.once('exit', () => { driver?.kill('SIGKILL'); fixture?.daemon?.kill('SIGKILL'); stopGroup(fixture?.bus, 'SIGKILL'); });
 try {
   evidence.applicationSha256 = await hash(application); const companion = join(dirname(application), 'openusage-codex');
-  evidence.companionSha256 = await hash(companion); assert.equal(evidence.companionSha256, '399ff69c431c066e40de318fba45c2b07f45a76b19939d247ee4828fc70c4215');
+  evidence.companionSha256 = await hash(companion); assert.equal(evidence.companionSha256, CODEX_COMPANION_SHA256);
   fixture = await createFixture('provider-keyring'); fixture.environment.HOME = join(fixture.root, 'synthetic-home'); await mkdir(fixture.environment.HOME, { mode: 0o700 });
   await open(true); await startSecretService(fixture);
   const workspace = dirname(fixture.database), profilesRoot = join(workspace, 'profiles');
