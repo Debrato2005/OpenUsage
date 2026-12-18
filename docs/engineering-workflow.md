@@ -36,6 +36,8 @@ When `.tools/playwright-runtime/browsers` exists, the runner uses that browser c
 
 The plan covers every Rust workspace member, including the CLI, keys, and local logs. A member manifest also selects the dependency-policy check. A regression test compares this coverage with the workspace manifest. A source change in an unknown crate keeps an explicit manual gate.
 
+Changes under `tests/`, storage migrations or pin manifests select the test hygiene rules in `tests/tools/test-hygiene.test.mjs` and `tests/tools/native-driver-stop.test.mjs`. Browser suites run the Playwright page clock instead of `waitForTimeout`. Native journeys take the schema version and table count from `tests/native/schema.mjs`, which reads the storage migration list. They take pinned digests from their manifests. `NativeDriver.stop()` waits until the driver process group exits. `tests/DEFINITION_OF_DONE.md` lists these acceptance tests and the open findings.
+
 Leaderboard source, tests, migrations, and configuration select `bun run test:leaderboard`. These tests use SQLite with a local D1 stand-in and a GitHub stub. Hosted D1 and deployment remain separate checks.
 
 The web build uses the [Rust wasm32-unknown-unknown target](https://doc.rust-lang.org/rustc/platform-support/wasm32-unknown-unknown.html) for exact period comparisons. Install it with `rustup target add wasm32-unknown-unknown` on the active compiler. The local standalone toolchain can use the matching standard library under `.tools/rust-wasm/lib/rustlib`. Vite compiles the calculator into a private temporary directory in the shared target, rejects host imports and bundles the bytes. No extra runtime download is needed.

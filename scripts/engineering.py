@@ -144,6 +144,8 @@ def plan(paths, renderer_tests=(), milestone=False):
         commands.append({'id': 'dependency_policy', 'argv': [sys.executable, 'scripts/dependency-policy.py']})
     if any(p in ('scripts/git-safety.mjs', 'tests/tools/git-safety.test.mjs') for p in paths):
         commands.append({'id': 'git_safety', 'argv': ['node', '--test', 'tests/tools/git-safety.test.mjs']})
+    if any(p.startswith(('tests/', 'crates/openusage-storage/src/', 'packaging/')) or '/provider-sources/' in p for p in paths):
+        commands.append({'id': 'test_hygiene', 'argv': ['node', '--test', 'tests/tools/test-hygiene.test.mjs', 'tests/tools/native-driver-stop.test.mjs']})
     if any(p.startswith('website/leaderboard/') and not p.endswith('.md') for p in paths):
         commands.append({'id': 'leaderboard_tests', 'argv': ['bun', 'run', 'test:leaderboard']})
         gates.append('Leaderboard tests use a local D1 stand-in; hosted D1 and deployment remain separate')
