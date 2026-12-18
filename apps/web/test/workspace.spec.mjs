@@ -463,3 +463,20 @@ test('compares source days across DST, unfolds artwork and suppresses gaps', asy
   await comparison.getByLabel('Earlier start').fill('2026-03-15');
   await expect(comparison.getByText('Two separate periods required')).toBeVisible();
 });
+
+test('every page offers a GitHub star link to the repository with keyboard access', async ({ page }) => {
+  const { web, privateCalls } = await fixture(page);
+  for (const path of ['/', '/accounts', '/rank']) {
+    await page.goto(web + path);
+    const navigation = page.getByRole('navigation', { name: 'Workspace' });
+    const star = navigation.getByRole('link', { name: 'Star OpenUsage on GitHub', exact: true });
+    await expect(star).toBeVisible();
+    await expect(star).toHaveText('Star');
+    await expect(star).toHaveAttribute('href', 'https://github.com/Debrato2005/OpenUsage');
+    await expect(star).toHaveAttribute('rel', 'noopener noreferrer');
+    await star.focus();
+    await expect(star).toBeFocused();
+    await fits(page);
+  }
+  expect(privateCalls).toEqual([]);
+});
