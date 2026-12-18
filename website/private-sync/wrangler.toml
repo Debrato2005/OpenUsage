@@ -1,6 +1,8 @@
 name = "openusage-web"
 main = "src/index.mjs"
 compatibility_date = "2026-08-06"
+# Lets fetch use redirect: "error", which the GitHub check and the leaderboard read rely on.
+compatibility_flags = ["fetch_redirect_error"]
 
 [vars]
 WEB_ORIGIN = ""
