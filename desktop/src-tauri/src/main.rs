@@ -295,9 +295,13 @@ struct ThemeArgs {
 struct ListProfilesArgs {}
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CreateProfileArgs {
     label: String,
+    #[serde(default)]
+    provider: Option<String>,
+    #[serde(default)]
+    auth_mode: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -352,7 +356,11 @@ enum Operation {
 
 enum ProfileOperation {
     List,
-    Create(String),
+    Create(
+        String,
+        openusage_storage::ProfileProvider,
+        openusage_storage::ProfileAuthMode,
+    ),
     Rename(String, String),
     SetArchived(String, bool),
     Remove(ApplyProfileRemovalArgs),
@@ -835,7 +843,9 @@ async fn run_profiles(
         let workspace = state.as_mut().ok_or(CommandError::WorkspaceLocked)?;
         match operation {
             ProfileOperation::List => workspace.list_profiles(),
-            ProfileOperation::Create(label) => workspace.create_profile(&label),
+            ProfileOperation::Create(label, provider, auth_mode) => {
+                workspace.create_profile_for(&label, provider, auth_mode)
+            }
             ProfileOperation::Rename(id, label) => workspace.rename_profile(&id, &label),
             ProfileOperation::SetArchived(id, archived) => {
                 workspace.set_profile_archived(&id, archived)
@@ -869,7 +879,34 @@ async fn create_profile(
     let _tray = tray::Changed;
     let args: CreateProfileArgs = arguments(&request)?;
     workspace::validate_profile_label(&args.label)?;
-    run_profiles(Arc::clone(&service.0), ProfileOperation::Create(args.label)).await
+    let provider = match args.provider.as_deref() {
+        None => openusage_storage::ProfileProvider::Codex,
+        Some(raw) => openusage_storage::ProfileProvider::parse(raw)
+            .ok_or(CommandError::InvalidArguments)?,
+    };
+    let auth_mode = match args.auth_mode.as_deref() {
+        None => match provider {
+            openusage_storage::ProfileProvider::Codex => {
+                openusage_storage::ProfileAuthMode::DeviceCode
+            }
+            openusage_storage::ProfileProvider::Claude => {
+                openusage_storage::ProfileAuthMode::StatusLine
+            }
+            openusage_storage::ProfileProvider::Antigravity => {
+                openusage_storage::ProfileAuthMode::Cli
+            }
+            openusage_storage::ProfileProvider::Gemini => {
+                openusage_storage::ProfileAuthMode::LocalOnly
+            }
+        },
+        Some(raw) => openusage_storage::ProfileAuthMode::parse(raw)
+            .ok_or(CommandError::InvalidArguments)?,
+    };
+    run_profiles(
+        Arc::clone(&service.0),
+        ProfileOperation::Create(args.label, provider, auth_mode),
+    )
+    .await
 }
 
 #[tauri::command]

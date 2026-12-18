@@ -3,6 +3,7 @@
 
 mod app;
 mod board;
+mod capture;
 mod doctor;
 mod local_status;
 mod metrics;
@@ -165,6 +166,7 @@ Commands:
   statusline   One line for tmux and shell prompts
   widget       The tray's limit for Waybar, KDE and GNOME bars
   report       Local log totals for this device, with no database
+  capture      Opt-in rate-limit capture from a tool's own output
   board        Join, preview, sync, or leave the leaderboard
   doctor       Check this machine and print each fix
   app          Open the desktop app
@@ -220,6 +222,7 @@ pub fn run(
         Some("statusline") => status::statusline(&args[1..], env),
         Some("widget") => widget::command(&args[1..], env),
         Some("report") => report::command(&args[1..], env, input, prompt),
+        Some("capture") => capture::command(&args[1..], env, input),
         Some("doctor") => doctor::command(&args[1..], env),
         Some("board") => board::command(&args[1..], env, input, prompt),
         Some("app") => app::command(&args[1..], env),

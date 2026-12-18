@@ -199,6 +199,8 @@ pub struct ProfileRecord {
     pub environment: &'static str,
     pub connection_state: &'static str,
     pub archived: bool,
+    pub provider: &'static str,
+    pub auth_mode: &'static str,
 }
 
 #[derive(Serialize)]
@@ -571,12 +573,39 @@ impl Workspace {
                         ProfileConnectionState::Error => "error",
                     },
                     archived: profile.archived,
+                    provider: profile.provider.as_str(),
+                    auth_mode: profile.auth_mode.as_str(),
                 })
                 .collect(),
         })
     }
 
+    #[cfg(test)]
     pub fn create_profile(&mut self, label: &str) -> Result<ProfileView, CommandError> {
+        self.create_profile_for(
+            label,
+            openusage_storage::ProfileProvider::Codex,
+            openusage_storage::ProfileAuthMode::DeviceCode,
+        )
+    }
+
+    pub fn create_profile_for(
+        &mut self,
+        label: &str,
+        provider: openusage_storage::ProfileProvider,
+        auth_mode: openusage_storage::ProfileAuthMode,
+    ) -> Result<ProfileView, CommandError> {
+        use openusage_storage::{ProfileAuthMode as A, ProfileProvider as P};
+        let allowed = matches!(
+            (provider, auth_mode),
+            (P::Codex, A::DeviceCode | A::Browser)
+                | (P::Claude, A::StatusLine)
+                | (P::Antigravity, A::Cli)
+                | (P::Gemini, A::LocalOnly)
+        );
+        if !allowed {
+            return Err(CommandError::InvalidArguments);
+        }
         self.storage.as_ref().ok_or(CommandError::WorkspaceLocked)?;
         validate_profile_label(label)?;
         let storage = self.storage.as_mut().ok_or(CommandError::WorkspaceLocked)?;
@@ -606,7 +635,7 @@ impl Workspace {
                     .map_err(|_| CommandError::ProfileUnavailable)?;
             }
             storage
-                .create_profile(&id, label, &id)
+                .create_profile_for(&id, label, &id, provider, auth_mode)
                 .map_err(profile_error)?;
             Ok(())
         })();

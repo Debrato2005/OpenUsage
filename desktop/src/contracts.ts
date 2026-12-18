@@ -136,12 +136,17 @@ export interface ApplicationExportReceipt {
   exportedAt: string;
 }
 
+export type ProfileProvider = 'codex' | 'claude' | 'gemini' | 'antigravity';
+export type ProfileAuthMode = 'device_code' | 'browser' | 'status_line' | 'cli' | 'local_only';
+
 export interface ProfileRecord {
   id: string;
   label: string;
   environment: 'native' | 'wsl';
   connectionState: 'connected' | 'authentication_required' | 'unauthorized' | 'offline' | 'unsupported' | 'error';
   archived: boolean;
+  provider?: ProfileProvider;
+  authMode?: ProfileAuthMode;
 }
 
 export interface ProfileView {
@@ -741,7 +746,7 @@ interface Commands {
   list_backups: { args: undefined; result: BackupList };
   inspect_backup: { args: { fileName: string; password: string }; result: BackupInspectionResult };
   list_profiles: { args: undefined; result: ProfileView };
-  create_profile: { args: { label: string }; result: ProfileView };
+  create_profile: { args: { label: string; provider?: ProfileProvider; authMode?: ProfileAuthMode }; result: ProfileView };
   rename_profile: { args: { id: string; label: string }; result: ProfileView };
   set_profile_archived: { args: { id: string; archived: boolean }; result: ProfileView };
   prepare_profile_removal: { args: { profileId: string; history: ProfileHistoryChoice }; result: ProfileRemovalPreview };
@@ -1729,14 +1734,16 @@ function isProfileView(value: unknown): value is ProfileView {
   for (const value of v.profiles) {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
     const p = value as Record<string, unknown>;
-    if (Object.keys(p).some(key => !['id', 'label', 'environment', 'connectionState', 'archived'].includes(key)) || typeof p.id !== 'string'
+    if (Object.keys(p).some(key => !['id', 'label', 'environment', 'connectionState', 'archived', 'provider', 'authMode'].includes(key)) || typeof p.id !== 'string'
       || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(p.id)
       || ids.has(p.id) || typeof p.label !== 'string' || p.label.length > 400
       || Array.from(p.label).length < 1 || Array.from(p.label).length > 100 || /[\u0000-\u001f\u007f-\u009f]/u.test(p.label)
       || typeof p.environment !== 'string' || !['native', 'wsl'].includes(p.environment)
       || typeof p.connectionState !== 'string'
       || !['connected', 'authentication_required', 'unauthorized', 'offline', 'unsupported', 'error'].includes(p.connectionState)
-      || typeof p.archived !== 'boolean') return false;
+      || typeof p.archived !== 'boolean'
+      || (p.provider !== undefined && (typeof p.provider !== 'string' || !['codex', 'claude', 'gemini', 'antigravity'].includes(p.provider)))
+      || (p.authMode !== undefined && (typeof p.authMode !== 'string' || !['device_code', 'browser', 'status_line', 'cli', 'local_only'].includes(p.authMode)))) return false;
     ids.add(p.id);
   }
   return v.profiles.filter(p => !(p as ProfileRecord).archived).length === v.activeProfiles;
