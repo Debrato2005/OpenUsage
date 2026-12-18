@@ -1,12 +1,14 @@
 # Implementation status
 
-December 18, 2026. **Unreleased.** [SRS 3.2](SRS.md). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
+December 19, 2026. **Unreleased.** [SRS 3.2](SRS.md). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
 ## Current assignment
 
 The owner authorized the [coordinated build](implementation-slices.md#workbench-priorities-for-review) on December 12. Main at `732dc23` includes the Workbench, merged on December 14. Check the [WB-01–29 matrix](acceptance-traceability.md#coordinated-build-matrix) for implementation and remaining gates. [SC-039](srs-clarifications.md#sc-039-playful-workbench-and-community-scope) remains open. On December 17 the owner put the whole specification in the first launch and settled predicted usage, Ghost Mode, Leagues and Capacity Weather ([SC-041](srs-clarifications.md#sc-041-launch-scope-and-limit-insights)). No release decision.
 
 ## Since December 17
+
+December 19, 2026. Local `main` now includes reset-due/Weather/midnight-range fixes and toolbar hairline polish (`a312f66`), multi-provider web snapshots and schema v19 `provider`/`auth_mode` (`6f57aac`, `a559803`, `fdd360a`), `openusage capture claude` (`fdd360a`), cloud retention and DO/upload churn cuts (`1beb005`), leaderboard hardening and caching (`f85f6f5`), GitHub star links (`10a69d7`–`0a85de1`), read-only web Leagues sync and UI (`5579b6d`, `464683c`), Share PNG/lock/cache/layout/escaping hardening (`b083d35`), `.limits-lead` dynamic height (`9328573`), and CI/release configs. Evidence is synthetic Linux checks; real-log verification and hosted deploy remain owner-gated.
 
 December 18, 2026. The Codex consent fix (PR 21) and the deterministic journey and test hygiene rules (PR 22) merged. Tests derive tool state from the catalog, and `verify` and CI run the hygiene rules. Evidence is synthetic Linux data.
 
@@ -21,7 +23,7 @@ December 13, 2026. [Left and Rank](design/interactive-dashboard.md) use a solid 
 | Area | Verified scope and limits |
 |---|---|
 | Linux desktop | [Overview, Accounts, Rank and Settings](design/interactive-dashboard.md), both themes. Days includes Fingerprint and Records. Layout tests used synthetic IPC. |
-| Storage | SQLCipher 4, WAL, schema 17: five Workbench tables in 16, private sync sharing choices in 17. OS key store or [workspace key file](../crates/openusage-keys/README.md#workspace-key-file). Export, encrypted backup, restore, checkpoints and local deletion. |
+| Storage | SQLCipher 4, WAL, schema 19: five Workbench tables in 16, private sync sharing choices in 17, `provider` and `auth_mode` on `profiles` in 19. OS key store or [workspace key file](../crates/openusage-keys/README.md#workspace-key-file). Export, encrypted backup, restore, checkpoints and local deletion. |
 | Codex | Ten profiles maximum. Device sign-in, sign-out, archive, deletion, quota history, reset confirmation, daily activity and heatmaps. Compare only matching limit IDs, roles and durations. |
 | Local logs | [18 enabled tools](provider-capabilities.md#source-matrix), daily rows and separate undated totals. Duplicate counts and AT-65 qualification remain open. An unpinned [Codex candidate](reviews/2026-12-17-codex-thread-identity.md) fixes both ordinary Codex count defects. |
 | Plans and alerts | User-entered subscriptions, threshold, reset, failure, sign-in and renewal alerts, quiet hours and history. Alerts keep arriving while OpenUsage runs in the tray. |

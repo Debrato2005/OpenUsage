@@ -52,6 +52,8 @@ This is the record of how requirements were read. Entries keep their original da
 
 ## SC-042: several accounts per tool and how tools sign in
 
+December 19, 2026 note. Slices A1 (`6f57aac`), A2 (`a559803`), A4 (`openusage capture claude`, `fdd360a`), and A5 (`provider`/`authMode` IPC and `create_profile_for`, `fdd360a`) are on local `main`. Codex browser sign-in (`OU-ACCT-005`, `SC-005`) remains blocked because the pinned Codex CLI binds fixed port `1455` and sends `/cancel` to any pre-existing listener (upstream issue `27618`). Antigravity `agy usage --json` remains manual-only pending a verified fixture and consumer ToS posture; Gemini CLI remains `local_only`.
+
 December 18, 2026. The owner asked for sign-in that works like t3code: add several accounts for one tool, each with its own subscription, and track each account's limits.
 
 **Requirement.** A person can add more than one account for Codex (including browser sign-in), Claude Code, Gemini and Antigravity. Each account shows its own limits and resets. Usage read from local logs is matched to the right account wherever the log files carry enough to do so. Where they do not, the usage stays on the tool and is never guessed onto an account.
