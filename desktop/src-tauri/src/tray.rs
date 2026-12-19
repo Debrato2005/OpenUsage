@@ -635,6 +635,22 @@ impl TrayService {
     }
 }
 
+/// Terminates the backing WebKitWebProcess when a WebKitGTK web view is destroyed so
+/// closing windows to the tray does not leave ~200 MiB renderer processes idling.
+#[cfg(target_os = "linux")]
+pub(crate) fn terminate_webview_on_destroy(window: &tauri::WebviewWindow) {
+    let _ = window.with_webview(|webview| {
+        use gtk::prelude::{ObjectType, WidgetExt};
+        webview.inner().connect_destroy(|view| {
+            unsafe extern "C" {
+                fn webkit_web_view_terminate_web_process(web_view: *mut std::ffi::c_void);
+            }
+            // SAFETY: `view` is a live WebKitWebView on the GTK main thread during `destroy`.
+            unsafe { webkit_web_view_terminate_web_process(view.as_ptr().cast()) };
+        });
+    });
+}
+
 /// The compact panel. Built on demand and destroyed on close, so no web view idles in the tray.
 pub(crate) fn open_panel(app: &AppHandle) {
     if let Some(panel) = app.get_webview_window(PANEL) {
@@ -658,6 +674,8 @@ pub(crate) fn open_panel(app: &AppHandle) {
     match built {
         // Hyprland ignores the size requested at creation for a floating window, so set it again.
         Ok(panel) => {
+            #[cfg(target_os = "linux")]
+            terminate_webview_on_destroy(&panel);
             let _ = panel.set_size(tauri::LogicalSize::new(380.0, 520.0));
         }
         Err(_) => eprintln!("OpenUsage could not open the panel."),

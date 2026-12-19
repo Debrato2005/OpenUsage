@@ -165,10 +165,10 @@
   .workspace-appearance { margin: 0; padding: 0; } .workspace-tools:empty + .workspace-appearance { margin-top: auto; }
   .workspace-header .status-pill { flex-direction: column; justify-content: center; gap: .25rem; min-width: 0; padding: .25rem; border: 0; border-radius: 0; background: none; font-size: .625rem; line-height: 1.2; text-align: center; white-space: normal; }
 }
-@media (max-width: 760px) { .workspace-tools { flex-wrap: wrap; } :is(.workspace-tools, .workspace-tools > .leaderboard-actions) > .coss-button { flex-shrink: 1; max-width: 100%; height: auto; min-height: 2rem; padding-inline: .625rem; font-size: .8125rem; white-space: normal; } :is(.workspace-tools, .workspace-tools > .leaderboard-actions) > .coss-button > .ui-icon { display: none; } }
+@media (max-width: 760px) { .workspace-appearance { min-width: 0; max-width: 100%; } .workspace-appearance .repository-star { max-width: 100%; min-width: 0; white-space: normal; } .workspace-tools { flex-wrap: wrap; } :is(.workspace-tools, .workspace-tools > .leaderboard-actions) > .coss-button { flex-shrink: 1; max-width: 100%; height: auto; min-height: 2rem; padding-inline: .625rem; font-size: .8125rem; white-space: normal; } :is(.workspace-tools, .workspace-tools > .leaderboard-actions) > .coss-button > .ui-icon { display: none; } }
 @media (min-width: 541px) and (max-width: 760px) {
   .workspace-header { flex-wrap: nowrap; gap: .5rem; padding: .25rem .75rem; } .workspace-header .brand-wordmark { width: 34px; height: 32px; } .workspace-header .brand-wordmark img { width: 128px; max-width: none; object-position: 0 50%; }
-  .workspace-nav { flex-wrap: nowrap; } .workspace-nav .nav-icon { display: none; } .workspace-header .status-pill { gap: 0; padding: 0 .5rem; border: 0; background: none; font-size: 0; }
+  .workspace-nav { flex-wrap: nowrap; } .workspace-nav .nav-icon { display: none; } .workspace-header .status-pill { gap: 0; padding: 0 .5rem; border: 0; background: none; font-size: 0; } .workspace-appearance .repository-star { gap: 0; padding: 0 .5rem; font-size: 0; } .workspace-tools { flex-wrap: nowrap; }
 }
 /* The Overview starts with its data. Its heading stays for assistive technology. */
 main:has(> [data-workspace-view]:not([hidden], dialog)) > .page-heading { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

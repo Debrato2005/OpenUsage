@@ -176,7 +176,7 @@ export function AccountsBar({
       <Collapsible open={createOpen} className="profile-add-disclosure">
         <CollapsiblePanel keepMounted id="profile-add-panel">
           <Field className="profile-create-form" render={<form onSubmit={event => { event.preventDefault(); onCreateSubmit(); }} />}>
-            <FieldLabel htmlFor="profile-provider">Provider</FieldLabel>
+            <label className="coss-field-label inline-flex items-center gap-2 font-medium text-base/4.5 text-foreground sm:text-sm/4" htmlFor="profile-provider">Provider</label>
             <select
               id="profile-provider"
               name="profile-provider"

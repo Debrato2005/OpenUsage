@@ -59,7 +59,7 @@ async function preferences() {
   if (await driver.execute('return document.querySelector("[data-reset-notifications] > button").getAttribute("aria-expanded")==="false";')) await driver.click('[data-reset-notifications] > button');
   await waitFor(() => driver.execute('return Boolean(document.querySelector("#reset-notifications-enabled")&&!document.querySelector("#reset-notifications-enabled").disabled);'), 'loaded reset preferences');
   if (!await driver.execute('return Boolean(document.querySelector("#reset-notifications-zone")?.getClientRects().length);')) {
-    const trigger = await driver.execute('return [...document.querySelectorAll("[data-reset-notifications] button")].find(n=>n.textContent.trim()==="Quiet hours");');
+    const trigger = await driver.execute('return [...document.querySelectorAll("[data-reset-notifications] button")].find(n=>n.getAttribute("aria-label")==="Quiet hours");');
     await driver.request('POST', `/session/${driver.session}/element/${trigger['element-6066-11e4-a52e-4f735466cecf']}/click`, {});
   }
 }

@@ -187,6 +187,7 @@ fn threshold_readings(
             evidence: evidence.clone(),
             observed_at_utc: observed.into(),
         });
+        let packet = evidence_fixture::quota(packet);
         storage.accept_live_quota(packet, association, now).unwrap();
         if prior {
             assert!(
@@ -319,7 +320,7 @@ fn main() {
     assert!(
         request
             .as_object()
-            .is_some_and(|object| object.len() == if notification_mode { 2 } else { 1 })
+            .is_some_and(|object| object.len() == usize::from(notification_mode))
     );
     let fixture_times = notification_mode.then(|| {
         request

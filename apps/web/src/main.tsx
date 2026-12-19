@@ -218,4 +218,5 @@ function Workspace() {
 createRoot(document.getElementById('root')!).render(<>
   <Navigation />
   <main>{linking ? <Link /> : page === 'rank' ? <Rank /> : <Workspace />}</main>
+  <footer className="attribution">Local logs read by <a href="https://github.com/ryoppippi/ccusage" target="_blank" rel="noopener noreferrer">ccusage</a> (MIT License), modified with <a href={`${repository}/tree/main/patches/ccusage`} target="_blank" rel="noopener noreferrer">OpenUsage patches</a>.</footer>
 </>);

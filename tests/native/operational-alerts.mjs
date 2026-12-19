@@ -1,4 +1,5 @@
 import { EXPECTED_SCHEMA_VERSION, EXPECTED_TABLE_COUNT } from './schema.mjs';
+import { loginVerifierDigest } from './login-verifier.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -68,7 +69,7 @@ async function approve(profile) {
   assert.equal(probe.sourceKind, 'test_fixture'); assert.equal(probe.persisted, false); approvalId = probe.approvalId;
 }
 const verifier = resolve(process.env.OPENUSAGE_LOGIN_VERIFIER ?? join(repository, '.tools/build-target/debug/openusage-native-activity-verifier'));
-const verifierDigest = 'a2e4a64707081a9943f3c04f8237c2b16bea673e974e96393d6a8a7d9357f975';
+const verifierDigest = loginVerifierDigest();
 async function oracle(label) {
   assert.equal(await hash(verifier), verifierDigest);
   const key = join(workspace, 'database-key.file.v1');
@@ -93,7 +94,7 @@ async function preferences() {
   if (await driver.execute('return document.querySelector("[data-reset-notifications] > button").getAttribute("aria-expanded")==="false";')) await driver.click('[data-reset-notifications] > button');
   await waitFor(() => driver.execute('const n=document.querySelector("#authentication-notifications-enabled");return Boolean(n&&!n.disabled);'), 'loaded notification preferences');
   if (!await driver.execute('return Boolean(document.querySelector("#reset-notifications-zone")?.getClientRects().length);')) {
-    const trigger = await driver.execute('return [...document.querySelectorAll("[data-reset-notifications] button")].find(n=>n.textContent.trim()==="Quiet hours");');
+    const trigger = await driver.execute('return [...document.querySelectorAll("[data-reset-notifications] button")].find(n=>n.getAttribute("aria-label")==="Quiet hours");');
     await driver.request('POST', `/session/${driver.session}/element/${trigger['element-6066-11e4-a52e-4f735466cecf']}/click`, {});
   }
 }

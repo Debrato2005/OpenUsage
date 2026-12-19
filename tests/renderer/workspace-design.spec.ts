@@ -251,7 +251,7 @@ test('Settings finds a section, retains focus on return and supports arrow navig
   await open(page);
   await page.locator('[data-workspace-nav="settings"]').click();
   const index = page.getByRole('navigation', { name: 'Settings sections', exact: true });
-  await expect(index.getByRole('button').locator('b')).toHaveText(['General', 'Date and time', 'Accounts and plans', 'Tools', 'Alerts', 'Backups and exports', 'Connection', 'Website', 'Privacy and data']);
+  await expect(index.getByRole('button').locator('b')).toHaveText(['General', 'Date and time', 'Accounts and plans', 'Tools', 'Alerts', 'Tray and startup', 'Backups and exports', 'Connection', 'Website', 'Privacy and data']);
   await expect(page.locator('[data-settings-pane]:visible')).toHaveCount(0);
   await atRest(page);
   expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);

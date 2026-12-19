@@ -63,11 +63,9 @@ pub fn checks(env: &Env) -> Vec<Check> {
     let mut tools: Vec<&str> = detected
         .iter()
         .map(|d| {
-            if d.tool == "claude" {
-                "Claude Code"
-            } else {
-                "Codex"
-            }
+            locallogs::tool(d.tool)
+                .map(|tool| tool.name.as_str())
+                .unwrap_or(d.tool)
         })
         .collect();
     tools.dedup();
@@ -115,10 +113,10 @@ pub fn checks(env: &Env) -> Vec<Check> {
         Check {
             name: "local logs",
             ok: true,
-            detail: if tools.is_empty() {
-                "No tool logs on this device".into()
-            } else {
-                format!("Logs found for {}", tools.join(" and "))
+            detail: match tools.as_slice() {
+                [] => "No tool logs on this device".into(),
+                [only] => format!("Logs found for {only}"),
+                [rest @ .., last] => format!("Logs found for {} and {last}", rest.join(", ")),
             },
             fix: None,
         },

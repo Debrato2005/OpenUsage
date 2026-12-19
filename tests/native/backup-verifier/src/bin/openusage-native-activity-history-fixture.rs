@@ -141,7 +141,7 @@ fn main() {
         storage.metadata().unwrap().schema_version,
         openusage_storage::CURRENT_SCHEMA_VERSION
     );
-    assert_eq!(CURRENT_SCHEMA_VERSION, 18);
+    assert_eq!(CURRENT_SCHEMA_VERSION, 19);
     assert!(
         storage
             .list_profiles()

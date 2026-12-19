@@ -212,8 +212,8 @@ test(`an older load ${settlement} cannot undo ${granted ? 'withdrawn' : 'granted
       if (command !== 'load_local_logs') return original<T>(command, args);
       if (fixture.holdLoads) return new Promise<T>(() => {});
       const result = original<T>(command, args);
-      // Settings loads its own choice before the main view refresh starts.
-      if (++loads !== 2) return result;
+      // Settings shares the main view's single local-log load.
+      if (++loads !== 1) return result;
       const snapshot = await result;
       return new Promise<T>((resolve, reject) => {
         fixture.settleOldLoad = settlement => settlement === 'failure' ? reject('storage_unavailable') : resolve(snapshot);

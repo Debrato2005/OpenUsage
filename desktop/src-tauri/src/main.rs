@@ -2238,7 +2238,10 @@ fn build_main(app: &AppHandle) -> Result<tauri::WebviewWindow, Box<dyn std::erro
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .build()?;
     #[cfg(target_os = "linux")]
-    window_chrome::install(&native)?;
+    {
+        window_chrome::install(&native)?;
+        tray::terminate_webview_on_destroy(&native);
+    }
     native.show()?;
     Ok(native)
 }
