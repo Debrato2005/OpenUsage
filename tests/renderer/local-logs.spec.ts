@@ -196,6 +196,43 @@ test('Settings changes the choice and shows a failed scan', async ({ page }) => 
   expect(await calls(page, 'save_local_log_consent')).toEqual([{ command: 'save_local_log_consent', args: { tools: ['claude', 'codex'] } }]);
 });
 
+test('Settings Save follows the scan that it queues and refreshes the totals', async ({ page }) => {
+  await open(page, ready, { consentRequired: false, tools: detected({ claude: true }), scan: idle });
+  await navigate(page, 'settings', 'tools');
+  // Rust queues a scan on Save and reports it as running. The next load reports it done.
+  await page.evaluate(() => {
+    const core = window.__TAURI__!.core as { invoke: <T>(command: string, args?: Record<string, unknown>) => Promise<T> };
+    const original = core.invoke;
+    const state = (window as unknown as FixtureWindow).logFixture;
+    let queued = false;
+    Object.assign(window, { scannedEvents: 0 });
+    window.addEventListener('openusage:scanned', () => { (window as unknown as { scannedEvents: number }).scannedEvents += 1; });
+    core.invoke = async <T,>(command: string, args: Record<string, unknown> = {}) => {
+      if (command === 'save_local_log_consent') {
+        const saved = await original<LocalLogsView>(command, args);
+        queued = true;
+        state.logs = { ...saved, scan: { state: 'running', lastScanAtUtc: null } };
+        return state.logs as T;
+      }
+      if (command === 'load_local_logs' && queued) {
+        queued = false;
+        const view = await original<LocalLogsView>(command, args);
+        state.logs = { ...view, scan: { state: 'idle', lastScanAtUtc: '2026-12-19T01:00:00.000Z' } };
+        return state.logs as T;
+      }
+      return original<T>(command, args);
+    };
+  });
+  const settings = page.getByRole('region', { name: 'Local logs', exact: true });
+  await settings.getByRole('checkbox', { name: 'Codex', exact: true }).press('Space');
+  const loadsBeforeSave = (await calls(page, 'load_local_logs')).length;
+  await settings.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(settings.getByText('Scanned', { exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { scannedEvents: number }).scannedEvents)).toBeGreaterThanOrEqual(1);
+  expect((await calls(page, 'load_local_logs')).length).toBeGreaterThan(loadsBeforeSave);
+  expect(await calls(page, 'scan_local_logs')).toEqual([]);
+});
+
 for (const settlement of ['success', 'failure'] as const) for (const granted of [false, true])
 test(`an older load ${settlement} cannot undo ${granted ? 'withdrawn' : 'granted'} consent`, async ({ page }) => {
   await open(page, ready, {
