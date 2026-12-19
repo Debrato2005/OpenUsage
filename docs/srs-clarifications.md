@@ -408,6 +408,12 @@ November 12 implementation update: S-08a2 connects these choices to the app.
 The [native record](reviews/2026-11-12-profile-removal-app.md) owns executed scope.
 The requirement reading and retained-data boundary stay unchanged.
 
+December 19, 2026 owner update: `Delete History` now removes the selected
+profile's isolated tool home directory, Claude capture file (if present), and
+exact OS keyring entry (failing cleanly before removal if a marked keyring
+entry cannot be deleted). Other profiles' homes stay untouched. `Archive
+History` continues to keep the profile home, sign-in, and saved history.
+
 ## SC-025: captured local records and producer completion
 
 Status: implementation reading recorded under autonomous execution direction,

@@ -123,13 +123,19 @@ impl Workspace {
         self.quota_sessions.remove(profile_id);
         self.restore_preview.clear();
         cancellation?;
+        let home_path = self.directory.join("profiles").join(&prepared.home_reference);
+        if history == ProfileHistoryChoice::Delete {
+            // Remove the exact OS keyring entry before erasing the DB row or home directory.
+            // If a marked keyring entry cannot be removed, keep the profile and home intact.
+            crate::provider::credentials::remove_single_home(&home_path)?;
+        }
         self.storage
             .as_mut()
             .ok_or(CommandError::WorkspaceLocked)?
             .remove_profile(
                 openusage_storage::ProfileRemovalRequest {
                     profile_id: profile_id.into(),
-                    expected_home_reference: prepared.home_reference,
+                    expected_home_reference: prepared.home_reference.clone(),
                     history: match history {
                         ProfileHistoryChoice::Archive => {
                             openusage_storage::ProfileHistoryChoice::Archive
@@ -148,6 +154,10 @@ impl Workspace {
                 }
                 _ => CommandError::ProfileRemovalFailed,
             })?;
+        if history == ProfileHistoryChoice::Delete {
+            remove_captured_file(&self.directory, profile_id);
+            remove_managed_home(&self.directory, &prepared.home_reference)?;
+        }
         match history {
             ProfileHistoryChoice::Archive => next.profiles[selected].archived = true,
             ProfileHistoryChoice::Delete => {
@@ -177,6 +187,59 @@ impl Workspace {
         }
         Ok(Cancelled { cancelled })
     }
+}
+
+fn remove_captured_file(workspace_dir: &Path, profile_id: &str) {
+    if validate_profile_id(profile_id).is_err() {
+        return;
+    }
+    let path = workspace_dir
+        .join("captured")
+        .join(format!("claude-{profile_id}.json"));
+    if let Ok(meta) = fs::symlink_metadata(&path)
+        && meta.is_file()
+        && !meta.file_type().is_symlink()
+    {
+        let _ = fs::remove_file(&path);
+    }
+}
+
+fn remove_managed_home(workspace_dir: &Path, home_reference: &str) -> Result<(), CommandError> {
+    validate_profile_id(home_reference).map_err(|_| CommandError::ProfileRemovalFailed)?;
+    let profiles_root = workspace_dir.join("profiles");
+    let home_path = profiles_root.join(home_reference);
+    let meta = match fs::symlink_metadata(&home_path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(_) => return Err(CommandError::ProfileRemovalFailed),
+        Ok(meta) => meta,
+    };
+    if !meta.is_dir() || meta.file_type().is_symlink() {
+        return Err(CommandError::ProfileRemovalFailed);
+    }
+    let canonical_root = profiles_root
+        .canonicalize()
+        .map_err(|_| CommandError::ProfileRemovalFailed)?;
+    let canonical_home = home_path
+        .canonicalize()
+        .map_err(|_| CommandError::ProfileRemovalFailed)?;
+    if canonical_home.parent() != Some(canonical_root.as_path())
+        || canonical_home.file_name().and_then(|name| name.to_str()) != Some(home_reference)
+    {
+        return Err(CommandError::ProfileRemovalFailed);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o077 != 0 {
+            return Err(CommandError::ProfileRemovalFailed);
+        }
+    }
+    fs::remove_dir_all(&canonical_home).map_err(|_| CommandError::ProfileRemovalFailed)?;
+    #[cfg(unix)]
+    if let Ok(dir) = File::open(&canonical_root) {
+        let _ = dir.sync_all();
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -219,7 +282,7 @@ mod tests {
     }
 
     #[test]
-    fn delete_preserves_homes_and_other_profiles_runtime() {
+    fn delete_removes_selected_home_and_preserves_other_profiles_runtime() {
         let (_directory, mut workspace, first, second) = fixture();
         let state = workspace.storage.as_mut().unwrap().restore_state().unwrap();
         let homes = workspace
@@ -239,6 +302,12 @@ mod tests {
             )
             .unwrap();
         }
+        let captured = workspace.directory.join("captured");
+        fs::create_dir_all(&captured).unwrap();
+        let first_capture = captured.join(format!("claude-{first}.json"));
+        let second_capture = captured.join(format!("claude-{second}.json"));
+        fs::write(&first_capture, b"{}").unwrap();
+        fs::write(&second_capture, b"{}").unwrap();
         seed_runtime(&mut workspace, &first, &second);
         let preview = workspace
             .prepare_profile_removal(&first, ProfileHistoryChoice::Delete)
@@ -254,19 +323,28 @@ mod tests {
         assert_eq!(next.profiles.len(), 1);
         assert_eq!(next.profiles[0].id, second);
         assert_eq!(next.active_profiles, 1);
-        for home in &homes {
-            assert_eq!(
-                fs::read(
-                    workspace
-                        .directory
-                        .join("profiles")
-                        .join(&home.managed_home_reference)
-                        .join("synthetic-sentinel")
-                )
-                .unwrap(),
-                home.profile_id.as_bytes()
-            );
-        }
+        let first_home = homes.iter().find(|h| h.profile_id == first).unwrap();
+        let second_home = homes.iter().find(|h| h.profile_id == second).unwrap();
+        assert!(
+            !workspace
+                .directory
+                .join("profiles")
+                .join(&first_home.managed_home_reference)
+                .exists()
+        );
+        assert!(!first_capture.exists());
+        assert!(second_capture.exists());
+        assert_eq!(
+            fs::read(
+                workspace
+                    .directory
+                    .join("profiles")
+                    .join(&second_home.managed_home_reference)
+                    .join("synthetic-sentinel")
+            )
+            .unwrap(),
+            second.as_bytes()
+        );
         for sessions in [&workspace.activity_sessions, &workspace.quota_sessions] {
             assert!(!sessions.contains_key(&first));
             assert!(sessions.contains_key(&second));

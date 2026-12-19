@@ -121,6 +121,27 @@ pub(super) fn apply(
     }
 }
 
+/// Called only after confirmed account deletion cancels active workers.
+/// Removes the exact OS keyring entry for a single marked home, keeping the home on error.
+pub(crate) fn remove_single_home(path: &Path) -> Result<(), CommandError> {
+    if !path.exists() {
+        return Ok(());
+    }
+    if !marked(path)? {
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let address = std::env::var("DBUS_SESSION_BUS_ADDRESS").map_err(|_| unavailable())?;
+        crate::provider_credentials::remove(path, &address).map_err(|_| unavailable())?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Err(unavailable())
+    }
+}
+
 /// Called only after confirmed workspace deletion stops workers and validates this tree.
 /// Keep the marker and home until exact OS-entry removal succeeds, including on retry.
 pub(crate) fn remove_marked(profiles: &Path) -> Result<(), CommandError> {

@@ -23,6 +23,7 @@ mod monitoring;
 mod operational_alerts;
 mod profile_plan;
 mod profile_removal;
+pub(crate) mod multi_provider;
 mod quota_history;
 mod quota_storage;
 mod reading_evidence;

@@ -968,11 +968,15 @@ async fn prepare_profile_removal(
 async fn apply_profile_removal(
     request: tauri::ipc::Request<'_>,
     service: State<'_, WorkspaceService>,
+    cli_logins: State<'_, provider::multi::CliLoginRegistry>,
 ) -> Result<ProfileView, CommandError> {
     let _tray = tray::Changed;
     let args: ApplyProfileRemovalArgs = arguments(&request)?;
     workspace::validate_profile_id(&args.profile_id)?;
     restore::validate_preview_id(&args.approval_id)?;
+                if args.history == workspace::ProfileHistoryChoice::Delete {
+        cli_logins.cancel(&args.profile_id);
+    }
     run_profiles(Arc::clone(&service.0), ProfileOperation::Remove(args)).await
 }
 
@@ -1594,6 +1598,307 @@ async fn complete_profile_login(
             .as_mut()
             .ok_or(CommandError::WorkspaceLocked)?
             .finish_profile_login(completed)
+    })
+    .await
+    .map_err(|_| CommandError::ProviderUnavailable)?
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CliProfileIdArgs {
+    profile_id: String,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum CliLoginMode {
+    #[default]
+    Browser,
+    NoBrowser,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct StartCliLoginArgs {
+    profile_id: String,
+    #[serde(default)]
+    mode: CliLoginMode,
+    confirmed: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SubmitCliCodeArgs {
+    profile_id: String,
+    code: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct InstallClaudeHookArgs {
+    profile_id: String,
+    confirmed: bool,
+}
+
+#[tauri::command]
+async fn load_provider_status(
+    request: tauri::ipc::Request<'_>,
+    service: State<'_, WorkspaceService>,
+) -> Result<provider::multi::ProviderCliStatus, CommandError> {
+    let args: CliProfileIdArgs = arguments(&request)?;
+    workspace::validate_profile_id(&args.profile_id)?;
+    let service = Arc::clone(&service.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut state = service
+            .lock()
+            .map_err(|_| CommandError::ProviderUnavailable)?;
+        state
+            .as_mut()
+            .ok_or(CommandError::WorkspaceLocked)?
+            .load_cli_provider_status(&args.profile_id)
+    })
+    .await
+    .map_err(|_| CommandError::ProviderUnavailable)?
+}
+
+#[tauri::command]
+async fn start_provider_cli_login(
+    request: tauri::ipc::Request<'_>,
+    service: State<'_, WorkspaceService>,
+    cli_logins: State<'_, provider::multi::CliLoginRegistry>,
+) -> Result<provider::multi::ProviderCliLoginResult, CommandError> {
+    let args: StartCliLoginArgs = arguments(&request)?;
+    workspace::validate_profile_id(&args.profile_id)?;
+    if !args.confirmed {
+        return Err(CommandError::InvalidArguments);
+    }
+    let service = Arc::clone(&service.0);
+    let registry = cli_logins.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (provider, home, _, _) = {
+            let mut state = service
+                .lock()
+                .map_err(|_| CommandError::ProviderUnavailable)?;
+            state
+                .as_mut()
+                .ok_or(CommandError::WorkspaceLocked)?
+                .cli_profile_context(&args.profile_id)?
+        };
+        provider::multi::start_cli_login(
+            &registry,
+            &args.profile_id,
+            provider,
+            &home,
+            args.mode == CliLoginMode::NoBrowser,
+        )
+    })
+    .await
+    .map_err(|_| CommandError::ProviderUnavailable)?
+}
+
+#[tauri::command]
+async fn submit_provider_cli_code(
+    request: tauri::ipc::Request<'_>,
+    cli_logins: State<'_, provider::multi::CliLoginRegistry>,
+) -> Result<provider::multi::ProviderCliCodeResult, CommandError> {
+    let args: SubmitCliCodeArgs = arguments(&request)?;
+    workspace::validate_profile_id(&args.profile_id)?;
+    let accepted = cli_logins.submit_code(&args.profile_id, &args.code)?;
+    Ok(provider::multi::ProviderCliCodeResult {
+        profile_id: args.profile_id,
+        accepted,
+        message: if accepted {
+            "Authorization code sent.".into()
+        } else {
+            "No sign-in is waiting for a code.".into()
+        },
+    })
+}
+
+#[tauri::command]
+async fn cancel_provider_cli_login(
+    request: tauri::ipc::Request<'_>,
+    cli_logins: State<'_, provider::multi::CliLoginRegistry>,
+) -> Result<restore::Cancelled, CommandError> {
+    let args: CliProfileIdArgs = arguments(&request)?;
+    workspace::validate_profile_id(&args.profile_id)?;
+    Ok(restore::Cancelled {
+        cancelled: cli_logins.cancel(&args.profile_id),
+    })
+}
+
+#[tauri::command]
+async fn refresh_provider_quota(
+    request: tauri::ipc::Request<'_>,
+    service: State<'_, WorkspaceService>,
+) -> Result<workspace::multi_provider::ProviderRefreshResult, CommandError> {
+    let _tray = tray::Changed;
+    let args: CliProfileIdArgs = arguments(&request)?;
+    workspace::validate_profile_id(&args.profile_id)?;
+    let service = Arc::clone(&service.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        use openusage_storage::{ProfileConnectionState as C, ProfileProvider as P};
+        let (provider, home, ws_dir, home_ref) = {
+            let mut state = service
+                .lock()
+                .map_err(|_| CommandError::ProviderUnavailable)?;
+            state
+                .as_mut()
+                .ok_or(CommandError::WorkspaceLocked)?
+                .cli_profile_context(&args.profile_id)?
+        };
+        match provider {
+            P::Codex => Err(CommandError::InvalidArguments),
+            P::Gemini => Ok(workspace::multi_provider::ProviderRefreshResult {
+                profile_id: args.profile_id,
+                provider: provider.as_str(),
+                status: "not_available",
+                message: "Gemini CLI does not expose non-interactive quota yet.".into(),
+                quota: None,
+            }),
+            P::Claude => {
+                let auth = provider::multi::check_claude_logged_in(&home);
+                let plan = auth.as_ref().and_then(|(_, p)| p.clone());
+                let logged_in = auth.as_ref().is_some_and(|(ok, _)| *ok);
+                let capture = provider::multi::read_claude_capture(&ws_dir, &args.profile_id)?;
+                let mut state = service
+                    .lock()
+                    .map_err(|_| CommandError::ProviderUnavailable)?;
+                let ws = state.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+                if let Some(parsed) = capture.filter(|p| !p.limits.is_empty()) {
+                    let quota = ws.commit_cli_quota(&args.profile_id, provider, &home_ref, parsed, plan)?;
+                    return Ok(workspace::multi_provider::ProviderRefreshResult {
+                        profile_id: args.profile_id,
+                        provider: provider.as_str(),
+                        status: "saved",
+                        message: "Quota updated from statusLine capture.".into(),
+                        quota,
+                    });
+                }
+                if logged_in {
+                    ws.commit_cli_connection_state(&args.profile_id, &home_ref, C::Connected)?;
+                    Ok(workspace::multi_provider::ProviderRefreshResult {
+                        profile_id: args.profile_id,
+                        provider: provider.as_str(),
+                        status: "no_capture",
+                        message: "Signed in. Enable the statusLine hook and send one turn in Claude Code to capture limits.".into(),
+                        quota: None,
+                    })
+                } else {
+                    ws.commit_cli_connection_state(&args.profile_id, &home_ref, C::AuthenticationRequired)?;
+                    Ok(workspace::multi_provider::ProviderRefreshResult {
+                        profile_id: args.profile_id,
+                        provider: provider.as_str(),
+                        status: "auth_required",
+                        message: "Sign in with Claude Code using this profile's isolated folder.".into(),
+                        quota: None,
+                    })
+                }
+            }
+            P::Antigravity => {
+                let now = jiff::Timestamp::now()
+                    .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
+                    .to_string();
+                match provider::multi::fetch_antigravity_usage(&home, now) {
+                    Ok(parsed) => {
+                        let mut state = service
+                            .lock()
+                            .map_err(|_| CommandError::ProviderUnavailable)?;
+                        let ws = state.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+                        let quota = ws.commit_cli_quota(&args.profile_id, provider, &home_ref, parsed, None)?;
+                        Ok(workspace::multi_provider::ProviderRefreshResult {
+                            profile_id: args.profile_id,
+                            provider: provider.as_str(),
+                            status: "saved",
+                            message: "Quota updated from agy /usage.".into(),
+                            quota,
+                        })
+                    }
+                    Err(CommandError::ProviderAuthenticationRequired) => {
+                        let mut state = service
+                            .lock()
+                            .map_err(|_| CommandError::ProviderUnavailable)?;
+                        let ws = state.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+                        ws.commit_cli_connection_state(&args.profile_id, &home_ref, C::AuthenticationRequired)?;
+                        Ok(workspace::multi_provider::ProviderRefreshResult {
+                            profile_id: args.profile_id,
+                            provider: provider.as_str(),
+                            status: "auth_required",
+                            message: "Sign in with Antigravity first, then click Refresh usage.".into(),
+                            quota: None,
+                        })
+                    }
+                    Err(err) => Err(err),
+                }
+            }
+        }
+    })
+    .await
+    .map_err(|_| CommandError::ProviderUnavailable)?
+}
+
+#[tauri::command]
+async fn install_claude_statusline_hook(
+    request: tauri::ipc::Request<'_>,
+    service: State<'_, WorkspaceService>,
+) -> Result<provider::multi::ClaudeHookResult, CommandError> {
+    let args: InstallClaudeHookArgs = arguments(&request)?;
+    workspace::validate_profile_id(&args.profile_id)?;
+    if !args.confirmed {
+        return Err(CommandError::InvalidArguments);
+    }
+    let service = Arc::clone(&service.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        let (provider, home, _, _) = {
+            let mut state = service
+                .lock()
+                .map_err(|_| CommandError::ProviderUnavailable)?;
+            state
+                .as_mut()
+                .ok_or(CommandError::WorkspaceLocked)?
+                .cli_profile_context(&args.profile_id)?
+        };
+        if provider != openusage_storage::ProfileProvider::Claude {
+            return Err(CommandError::InvalidArguments);
+        }
+        let Some(openusage_cli) = provider::multi::find_cli("openusage") else {
+            return Ok(provider::multi::ClaudeHookResult {
+                profile_id: args.profile_id,
+                hook_installed: false,
+                hook_chained: false,
+                hook_blocked_reason: Some(
+                    "Install the openusage CLI on PATH (or beside the desktop binary) before enabling the statusLine hook.".into(),
+                ),
+            });
+        };
+        provider::multi::install_claude_hook(&home, &args.profile_id, &openusage_cli, true)
+    })
+    .await
+    .map_err(|_| CommandError::ProviderUnavailable)?
+}
+
+#[tauri::command]
+async fn uninstall_claude_statusline_hook(
+    request: tauri::ipc::Request<'_>,
+    service: State<'_, WorkspaceService>,
+) -> Result<provider::multi::ClaudeHookResult, CommandError> {
+    let args: CliProfileIdArgs = arguments(&request)?;
+    workspace::validate_profile_id(&args.profile_id)?;
+    let service = Arc::clone(&service.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        let (provider, home, ws_dir, _) = {
+            let mut state = service
+                .lock()
+                .map_err(|_| CommandError::ProviderUnavailable)?;
+            state
+                .as_mut()
+                .ok_or(CommandError::WorkspaceLocked)?
+                .cli_profile_context(&args.profile_id)?
+        };
+        if provider != openusage_storage::ProfileProvider::Claude {
+            return Err(CommandError::InvalidArguments);
+        }
+        provider::multi::uninstall_claude_hook(&home, &ws_dir, &args.profile_id)
     })
     .await
     .map_err(|_| CommandError::ProviderUnavailable)?
@@ -2339,6 +2644,7 @@ fn main() {
     tauri::Builder::default()
         .manage(tray::TrayService::default())
         .manage(WorkspaceService::default())
+        .manage(provider::multi::CliLoginRegistry::default())
         .manage(shutdown::Shutdown::default())
         .manage(display_scale::DisplayScaleService::default())
         .invoke_handler(tauri::generate_handler![
@@ -2419,6 +2725,13 @@ fn main() {
             open_profile_login_page,
             complete_profile_login,
             cancel_profile_login,
+            load_provider_status,
+            start_provider_cli_login,
+            submit_provider_cli_code,
+            cancel_provider_cli_login,
+            refresh_provider_quota,
+            install_claude_statusline_hook,
+            uninstall_claude_statusline_hook,
             discover_provider_executables,
             load_monitoring,
             start_profile_monitoring,
@@ -2497,6 +2810,7 @@ fn main() {
                     api.prevent_exit();
                     return;
                 }
+                app.state::<provider::multi::CliLoginRegistry>().close_all();
                 shutdown::Shutdown::request(app, &api, code);
             }
         });

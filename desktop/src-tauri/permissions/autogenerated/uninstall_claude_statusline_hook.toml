@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-uninstall-claude-statusline-hook"
+description = "Enables the uninstall_claude_statusline_hook command without any pre-configured scope."
+commands.allow = ["uninstall_claude_statusline_hook"]
+
+[[permission]]
+identifier = "deny-uninstall-claude-statusline-hook"
+description = "Denies the uninstall_claude_statusline_hook command without any pre-configured scope."
+commands.deny = ["uninstall_claude_statusline_hook"]

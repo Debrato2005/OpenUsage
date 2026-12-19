@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-install-claude-statusline-hook"
+description = "Enables the install_claude_statusline_hook command without any pre-configured scope."
+commands.allow = ["install_claude_statusline_hook"]
+
+[[permission]]
+identifier = "deny-install-claude-statusline-hook"
+description = "Denies the install_claude_statusline_hook command without any pre-configured scope."
+commands.deny = ["install_claude_statusline_hook"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-start-provider-cli-login"
+description = "Enables the start_provider_cli_login command without any pre-configured scope."
+commands.allow = ["start_provider_cli_login"]
+
+[[permission]]
+identifier = "deny-start-provider-cli-login"
+description = "Denies the start_provider_cli_login command without any pre-configured scope."
+commands.deny = ["start_provider_cli_login"]

@@ -30,6 +30,7 @@ mod quota;
 pub(crate) use quota::*;
 mod login;
 pub(crate) use login::*;
+pub(crate) mod multi;
 mod discovery;
 pub(crate) use discovery::{ExecutableDiscovery, discover};
 mod failure;

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cancel-provider-cli-login"
+description = "Enables the cancel_provider_cli_login command without any pre-configured scope."
+commands.allow = ["cancel_provider_cli_login"]
+
+[[permission]]
+identifier = "deny-cancel-provider-cli-login"
+description = "Denies the cancel_provider_cli_login command without any pre-configured scope."
+commands.deny = ["cancel_provider_cli_login"]

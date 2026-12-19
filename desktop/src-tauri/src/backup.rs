@@ -343,6 +343,48 @@ mod tests {
     }
 
     #[test]
+    fn backup_excludes_profile_homes_captures_and_tokens() {
+        let temporary = tempfile::tempdir().unwrap();
+        let workspace = temporary.path().join("workspace");
+        prepare_directory(&workspace).unwrap();
+        let profile_dir = workspace
+            .join("profiles")
+            .join("11111111-1111-4111-8111-111111111111");
+        fs::create_dir_all(&profile_dir).unwrap();
+        let sentinel_token = "sk-synthetic-never-in-backup-999999";
+        fs::write(profile_dir.join("auth.json"), sentinel_token).unwrap();
+        let capture_dir = workspace.join("captured");
+        fs::create_dir_all(&capture_dir).unwrap();
+        fs::write(
+            capture_dir.join("claude-11111111-1111-4111-8111-111111111111.json"),
+            sentinel_token,
+        )
+        .unwrap();
+        let mut storage = Storage::create(&workspace.join("openusage.db"), &[0x4b; 32]).unwrap();
+        let snapshot = storage.backup_snapshot().unwrap();
+        let directory = temporary.path().join("backups");
+        let result = create(&directory, snapshot, Zeroizing::new(PASSWORD.into())).unwrap();
+        let path = directory.join(result.file_name);
+        let mut archive = File::open(&path).unwrap();
+        let mut verified = prepare_restore(
+            &mut archive,
+            PASSWORD.as_bytes(),
+            &directory,
+            available_space(&directory).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(verified.manifest().entries.len(), 1);
+        assert_eq!(verified.manifest().entries[0].name, "records.sqlite");
+        let mut restored = Zeroizing::new(Vec::new());
+        verified.copy_payload(&mut *restored).unwrap();
+        assert!(
+            !restored
+                .windows(sentinel_token.len())
+                .any(|w| w == sentinel_token.as_bytes())
+        );
+    }
+
+    #[test]
     fn publication_preserves_existing_files_and_rejects_linked_destinations() {
         let temporary = tempfile::tempdir().unwrap();
         let source = temporary.path().join("pending");

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-refresh-provider-quota"
+description = "Enables the refresh_provider_quota command without any pre-configured scope."
+commands.allow = ["refresh_provider_quota"]
+
+[[permission]]
+identifier = "deny-refresh-provider-quota"
+description = "Denies the refresh_provider_quota command without any pre-configured scope."
+commands.deny = ["refresh_provider_quota"]
