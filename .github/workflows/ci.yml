@@ -147,7 +147,7 @@ jobs:
 
       - name: Verify Rank retention and private sync with synthetic SQLite data
         if: ${{ !cancelled() }}
-        run: TZ=UTC node --test website/leaderboard/test/retention.test.mjs website/private-sync/test/*.test.mjs
+        run: TZ=UTC node --test website/leaderboard/test/retention.test.mjs website/leaderboard/test/account-lifecycle.test.mjs website/private-sync/test/*.test.mjs
 
   renderer:
     name: Renderer

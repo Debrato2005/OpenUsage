@@ -106,18 +106,27 @@ fn main() {
         .find(|mapping| mapping.profile_id == profile)
         .expect("The synthetic profile must have a managed home.")
         .managed_home_reference;
+    // The ten-account idle benchmark seeds each synthetic profile separately.
+    // Keep the existing single-profile journey's UUIDs and identity intact.
+    let slot = times.get("idleSlot").map_or(0, |n| n.as_u64().unwrap());
+    assert!(slot <= 10);
+    let id = |suffix: u8| format!("c1000000-0000-4000-8000-{slot:011}{suffix}");
     let binding = ProfileBinding {
         profile_id: profile.into(),
         home_reference: home_reference.clone(),
-        binding_id: "c1000000-0000-4000-8000-000000000001".into(),
+        binding_id: id(1),
     };
     let evidence = ProfileIdentityEvidence {
-        email: "tray-synthetic@example.invalid".into(),
+        email: if slot == 0 {
+            "tray-synthetic@example.invalid".into()
+        } else {
+            format!("idle-{slot}@example.invalid")
+        },
         plan: None,
     };
     let observed = text("observedAt");
     let reading = evidence_fixture::quota(QuotaReading {
-        run_id: "c1000000-0000-4000-8000-000000000002".into(),
+        run_id: id(2),
         binding: binding.clone(),
         identity_evidence: evidence.clone(),
         provider_version: "0.163.0".into(),
@@ -167,8 +176,8 @@ fn main() {
     storage
         .create_subscription(
             profile,
-            "c1000000-0000-4000-8000-000000000003",
-            "c1000000-0000-4000-8000-000000000004",
+            &id(3),
+            &id(4),
             SubscriptionInput {
                 plan: "Synthetic Plus".into(),
                 tier: None,

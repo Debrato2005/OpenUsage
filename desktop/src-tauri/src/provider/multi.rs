@@ -1051,6 +1051,10 @@ pub(crate) fn parse_agy_usage_json(bytes: &[u8], observed_at_utc: String) -> Res
 }
 
 #[cfg(test)]
+#[path = "tests/status_line.rs"]
+mod status_line;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::os::unix::fs::{PermissionsExt, symlink};
