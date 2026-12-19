@@ -132,6 +132,8 @@ async function openSyntheticProfile(page: Page, newAccount = false) {
   await navigate(page, 'accounts');
   if (newAccount) {
     await page.locator('[data-account-connect]').click();
+    await page.getByLabel('Alias', { exact: true }).fill('Account A');
+    await page.locator('#profile-add-panel').getByRole('button', { name: 'Add account', exact: true }).click();
     await expect(page.locator(`[data-login-start="${profileId}"]`)).toBeVisible();
   }
 }

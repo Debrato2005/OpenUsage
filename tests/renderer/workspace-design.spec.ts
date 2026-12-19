@@ -393,8 +393,8 @@ test.describe('quota comparison', () => {
     await openCompare(page, standard);
     await page.setViewportSize({ width: 360, height: 800 });
     expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1)).toBe(true);
-    await compare(page).getByRole('region', { name: 'Quota comparison', exact: true }).focus();
-    await expect(compare(page).getByRole('region', { name: 'Quota comparison', exact: true })).toBeFocused();
+    await compare(page).getByRole('region', { name: 'Codex quota comparison', exact: true }).focus();
+    await expect(compare(page).getByRole('region', { name: 'Codex quota comparison', exact: true })).toBeFocused();
     const audit = await new AxeBuilder({ page }).include('[data-quota-compare]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
     expect(audit.violations).toEqual([]);
   });

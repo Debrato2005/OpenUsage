@@ -112,6 +112,7 @@ test('create, invite, a friend joins, compare one week, then remove and leave', 
   expect((await call(env, 'POST', '/v1/invites/accept', beta, { code, alias: 'Bee' })).status).toBe(200);
   // Another friend declines a second invitation. Nothing is shared.
   await page.locator('[data-league-invite]').click();
+  await expect(page.locator('[data-league-invite-code]')).not.toHaveText(code);
   const second = (await page.locator('[data-league-invite-code]').textContent())!;
   expect((await call(env, 'POST', '/v1/invites/decline', gamma, { code: second })).body).toEqual({ declined: true });
 

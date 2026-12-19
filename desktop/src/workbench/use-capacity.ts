@@ -63,15 +63,19 @@ export function useCapacity(active: boolean, profiles: ProfileRecord[], quotas: 
       return { report, ...range, subscriptions, minutes: length };
     };
     const bucket = Math.floor(to / 60_000);
+    const pending = new Set<string>();
     for (const id of ids.split(',')) {
       const sig = `${quotas[id]?.bindingId ?? ''}:${quotas[id]?.collectionRunId ?? ''}:${length}:${review ? 1 : 0}:${block ? `${block.from}-${block.to}` : bucket}:${version}:${revision}`;
       if (lastLoaded.current.get(id) === sig) continue;
       lastLoaded.current.set(id, sig);
+      pending.add(id);
       void load(id).catch(() => { lastLoaded.current.delete(id); return null; }).then(result => {
+        pending.delete(id);
         if (!cancelled) set(old => ({ ...old, [id]: result }));
+        else lastLoaded.current.delete(id);
       });
     }
-    return () => { cancelled = true; };
+    return () => { cancelled = true; for (const id of pending) lastLoaded.current.delete(id); };
   }, [active, ids, runs, length, range, version, revision, review, clock]);
   const change = useCallback(async (target: string | string[], action: Change) => {
     if (saving.current) return;

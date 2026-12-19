@@ -148,7 +148,7 @@ export function ProfileRemoval({ profile, busy, setBusy, onStarted, onRemoved, o
         </RadioGroup>
         <p id={`${id}-scope`}>{history === 'archive'
           ? 'Keeps saved history and tool sign-in. Stops monitoring and frees an active slot.'
-          : "Deletes this profile's readings, alerts, preferences, local subscription records, isolated tool home, capture file, and OS keyring entry. Other profiles and earlier backups stay unchanged. Saved account identity and repeat-alert records remain in exports and backups. Earlier backups can restore deleted history."}</p>
+          : "Deletes this profile's readings, alerts, preferences, local subscription records, isolated tool home, capture file, and OS keyring entry. Other profiles, earlier backups, and provider subscriptions stay unchanged. Saved account identity and repeat-alert records remain in exports and backups. Earlier backups can restore deleted history."}</p>
       </div>
       <div className="noir-dialog-section">
         <Field disabled={saving || preparing || !preview}>

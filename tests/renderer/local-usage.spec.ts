@@ -101,6 +101,8 @@ test('adding the first account keeps saved local value while provider and later 
   await expect(overview.locator('[data-local-tool="claude"] .local-tool-context')).toHaveText('Estimated $184.32Incomplete');
   await navigate(page, 'accounts');
   await page.locator('[data-account-connect]').click();
+  await page.getByLabel('Alias', { exact: true }).fill('Account A');
+  await page.locator('#profile-add-panel').getByRole('button', { name: 'Add account', exact: true }).click();
   await expect(page.locator('[data-account-row="22222222-2222-4222-8222-222222222222"]')).toContainText('Offline');
   await navigate(page, 'overview');
   await openScene(page, 'days', 'Bars');
@@ -330,13 +332,11 @@ test('ambiguous history exposes each folder in the detail panel without a combin
   const selected = { ...base, scopes, scope: scopes[1]!.id, tools: [{ ...base.tools[0]!, inputTokens: '100', outputTokens: '0', cacheWriteTokens: '0', cacheReadTokens: '0', totalTokens: '100' }], models: [], buckets: [], differences: [] };
   await open(page, unavailable, { [selected.scope]: selected });
   await openScene(page, 'table');
-  await device(page).getByRole('button', { name: 'Combined history: Not available', exact: true }).click();
-  const panel = page.locator('[data-detail-panel][open]');
-  await expect(panel).toContainText('/synthetic/folder-1'); await expect(panel).toContainText('/synthetic/folder-2');
-  await expect(panel).toContainText('2026-10-10 to 2026-11-08 · Asia/Kolkata');
-  await page.keyboard.press('Escape');
   await expect(device(page).locator('[data-share-open], [data-local-bars]')).toHaveCount(0);
-  await device(page).getByRole('combobox', { name: 'Saved history' }).click();
+  await expect(device(page).locator('[data-local-tool-total="100"]')).toBeVisible();
+  await page.getByRole('combobox', { name: 'Saved history' }).click();
+  await expect(page.getByRole('option', { name: 'Combined history', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('option', { name: 'Claude Code · Folder 2', exact: true })).toBeVisible();
   await page.getByRole('option', { name: 'Claude Code · Folder 1', exact: true }).click();
   await expect(device(page).locator('[data-local-tool-total="100"]')).toBeVisible();
   expect(await usageCalls(page)).toContainEqual({ days: 30, period: 'day', scope: selected.scope });

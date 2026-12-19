@@ -12,9 +12,11 @@ export function useAccountReadings(ids: string, revision: number, refresh: numbe
   const focused = useRef(focus);
   const lastFetched = useRef<{ ids: string; revision: number; refresh: number; at: number } | null>(null);
   // Every account loads with the page, and an account chosen at the top loads again so its card is current.
-  const reload = (list: string[], isCurrent: () => boolean) => {
+  const reload = (list: string[], isCurrent: () => boolean, onSettled?: () => void) => {
     setReadings(previous => ({ ...(list.length > 1 ? Object.fromEntries(Object.entries(previous).filter(([id]) => ids.split(',').includes(id))) : previous),
       ...Object.fromEntries(list.map(id => [id, { ...(previous[id] ?? { activity: null, quota: null, activityFailed: false, quotaFailed: false }), loading: true }])) }));
+    let remaining = list.length;
+    if (remaining === 0) { onSettled?.(); return; }
     for (const profileId of list) {
       const activity = invoke('load_profile_activity', { profileId }).then(value => {
         if (value && value.profileId !== profileId) throw new Error('Incompatible saved activity profile.');
@@ -38,7 +40,7 @@ export function useAccountReadings(ids: string, revision: number, refresh: numbe
             activityFailed: mixed || activity.status === 'rejected', quotaFailed: mixed || quota.status === 'rejected', loading: false,
           } };
         });
-      });
+      }).finally(() => { remaining -= 1; if (remaining === 0 && isCurrent()) onSettled?.(); });
       void quota.then(async value => {
         if (!value) return;
         const bindingId = value.bindingId;
@@ -57,8 +59,9 @@ export function useAccountReadings(ids: string, revision: number, refresh: numbe
     }
     lastFetched.current = { ids, revision, refresh, at: now };
     let current = true;
-    reload(ids ? ids.split(',') : [], () => current);
-    return () => { current = false; };
+    let settled = false;
+    reload(ids ? ids.split(',') : [], () => current, () => { settled = true; });
+    return () => { current = false; if (!settled) lastFetched.current = null; };
   }, [ids, revision, refresh, active]);
   useEffect(() => {
     if (focused.current === focus) return;
