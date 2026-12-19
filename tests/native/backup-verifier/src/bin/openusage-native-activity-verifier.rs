@@ -1,5 +1,6 @@
 //! Test-only, read-only oracle for synthetic activity and quota records.
 //! Never opens Storage, migrates an input, or writes plaintext database bytes to disk.
+use openusage_storage::CURRENT_SCHEMA_VERSION;
 use rusqlite::{Connection, OpenFlags, types::ValueRef};
 use serde_json::{Map, Value, json};
 use std::{
@@ -62,7 +63,7 @@ fn constrain(connection: &Connection) {
         .query_row("PRAGMA cipher_version", [], |r| r.get(0))
         .unwrap();
     assert!(version.starts_with("4."));
-    assert!((2..=19).contains(&schema_version(connection)));
+    assert!((2..=CURRENT_SCHEMA_VERSION).contains(&schema_version(connection)));
     assert_eq!(
         connection
             .query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
@@ -291,7 +292,7 @@ fn main() {
             free_bytes(stage),
         )
         .expect("Synthetic archive did not authenticate.");
-        assert!((2..=19).contains(&verified.manifest().schema_version));
+        assert!((2..=CURRENT_SCHEMA_VERSION).contains(&verified.manifest().schema_version));
         assert_eq!(verified.manifest().entries.len(), 1);
         assert_eq!(verified.manifest().entries[0].name, "records.sqlite");
         verified.copy_payload(&mut *payload).unwrap();
@@ -354,8 +355,8 @@ fn main() {
     }
     if include_profile_state {
         assert!(
-            (4..=19).contains(&schema_version),
-            "Profile-state verification requires schema 4 through 19."
+            (4..=CURRENT_SCHEMA_VERSION).contains(&schema_version),
+            "Profile-state verification requires schema 4 through {CURRENT_SCHEMA_VERSION}."
         );
     }
     let actual = state(&connection, include_profile_state);
