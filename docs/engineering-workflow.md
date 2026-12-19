@@ -89,6 +89,14 @@ and its ordinary-build check remain local gates.
 
 Reuse `scripts/storage.py check` and `clean` for storage measurement and bounded cleanup. Cleanup previews by default. Existing secret hooks remain mandatory. CI runs Python tool tests, whitespace and tracked-ignore checks with a five-minute deadline. Hosted Windows/macOS results remain unverified until CI runs.
 
+## Frozen SRS 3.3 regressions
+
+Run `bash tests/acceptance.sh` on Linux with provisioned Cargo dependencies and Playwright browsers. The command runs three groups once, prints the revision, working changes, platform and outcomes, and returns nonzero on failure, timeout or a changed HEAD. Local screenshots and failure traces go under `test-results/acceptance-33/`. Preserve unique evidence before another run. The [case map](acceptance-traceability.md#srs-33-regression-baseline) distinguishes synthetic contract checks from remaining journeys.
+
+Before an implementation assignment, record its clean starting commit. In the implementation checkout run `bash tests/check-frozen.sh BASE_SHA` before accepting the result. This compares protected paths in HEAD, the index and the working tree with the recorded commit and flags untracked test files. Review the entire remaining diff, especially embedded Rust tests and code that could bypass checks. Reject changes to test behavior. This check detects changes and does not provide filesystem isolation.
+
+Astra records a failing reproduction before handing off a fix. The implementer runs only the affected cases while fixing. For acceptance, Astra repeats the original failing journey and its neighboring controls independently on the candidate build. Record build, platform, fixture, steps, expected and observed results, and screenshot where applicable. Mark a requirement complete only after all of its applicable SRS journeys pass, including separate real-account, native and hosted checks where required. A failure to start a test is a verification gap.
+
 ## Pi candidate integration
 
 On Linux, set `OPENUSAGE_PI_QUALIFICATION_BIN` to the absolute path of the

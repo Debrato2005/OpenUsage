@@ -4,7 +4,7 @@ The owner's working rules, kept here so any agent can follow them without being 
 
 ## Tests and proof
 
-1. **Tests first, then frozen.** Write the deterministic acceptance tests before the change. Commit them. Never edit them afterwards. Report done only when they pass, with the command output or a screenshot.
+1. **Tests first, then frozen.** Astra 6.3 medium owns acceptance tests. Only a demonstrated material error or a reproducible verification bottleneck justifies an independent correction by Astra. Preserve the requirement and show equivalent or stronger coverage. Write the deterministic acceptance tests before the change. Commit them before delegating product work. Report done only when they pass, with the command output or a screenshot.
 2. **A test is the spec.** Fix the product code, never the test. Waits, retries, longer timeouts, keyboard-instead-of-click and looser assertions are not fixes. Change a test only when it is proven wrong against the SRS or an owner decision, and cite the proof.
 3. **Deterministic.** Fixed clocks, no network, no sleeps, no real accounts, no model calls. Derive version numbers and digests from one source in code.
 4. **Journeys on the real app.** Drive the real built app end to end. Check what a person sees and does. Avoid new unit tests unless strictly required for exact arithmetic or parsers (SC-041); prefer fast E2E checks (owner rule, 2026-12-19).
@@ -23,7 +23,7 @@ The owner's working rules, kept here so any agent can follow them without being 
 11. **Lightweight.** OpenUsage must not slow the computer. Respect the memory and CPU budget in SC-041.
 12. **Token efficiency.** Short replies. Read narrowly with `graphify query` or `rg`, then line ranges. Do not re-read files you just edited. Re-run only the failing test, quietly. Run the full suite once before a milestone push.
 13. **One task per fresh thread.** Start from a brief: goal, acceptance tests, files, approaches ruled out. Do not resume idle threads, because the prompt cache expires after about an hour. Near the end, write a handoff brief and stop.
-14. **Model and effort.** Choose once and keep. Design, hard problems and orchestration use Opus 5.5 high. Routine work uses Sonnet 5.5 or Opus 5.5 medium. Workers on the owner's PC: Codex Astra 6.3 medium for implementation, AGY Helium extra high for design doubts. Ask them instead of asking the owner. No subagents or parallel builds unless the owner asks.
+14. **Model and effort.** Astra 6.3 medium owns reasoning, acceptance criteria, frozen tests and independent verification. When authorized, Antigravity Helium extra high implements product code only. Follow the delegation checks in [AGENTS.md](../AGENTS.md).
 
 ## Delivery
 

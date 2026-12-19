@@ -124,8 +124,6 @@ jobs:
       # The leaderboard Worker against SQLite, with no network.
       - name: Test leaderboard service
         run: bun run test:leaderboard
-      - name: Test private sync service
-        run: node --test 'website/private-sync/test/*.test.mjs'
       - name: Check Rust format
         run: cargo fmt --all --check
       - name: Lint Rust
@@ -146,6 +144,10 @@ jobs:
           cargo test --locked -p openusage-desktop --features codex-native-qualification,pi-native-qualification local_logs
       - name: Test native oracles
         run: cargo test --locked --manifest-path tests/native/backup-verifier/Cargo.toml
+
+      - name: Verify Rank retention and private sync with synthetic SQLite data
+        if: ${{ !cancelled() }}
+        run: TZ=UTC node --test website/leaderboard/test/retention.test.mjs website/private-sync/test/*.test.mjs
 
   renderer:
     name: Renderer
@@ -205,6 +207,20 @@ jobs:
       - name: Run the full browser matrix on demand
         if: github.event_name == 'workflow_dispatch'
         run: bun run test:renderer && bun run test:web
+
+      - name: Check tool consent and diagnostics
+        if: github.event_name != 'workflow_dispatch'
+        run: bun run test:renderer --project=chromium-renderer tests/renderer/consent-refresh.spec.ts tests/renderer/diagnostics.spec.ts
+      - name: Keep consent and diagnostics evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: renderer-acceptance
+          path: |
+            test-results/consent-refresh-*/**/*.png
+            test-results/diagnostics-*/**/*.png
+          if-no-files-found: ignore
+          retention-days: 14
 
   # The real desktop binary under Xvfb with private homes and synthetic logs.
   # A pull request that breaks startup or the first-launch local history fails here.

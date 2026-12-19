@@ -2,6 +2,23 @@
 
 Updated December 13, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
 
+## SRS 3.3 regression baseline
+
+December 19, 2026. Product revision `2681f17` on Linux x86_64, synthetic data, UTC. Run `bash tests/acceptance.sh` from the root. The first combined run recorded 8 passing and 10 failing executions across 14 cases. Each of the four renderer cases ran in both Chromium and WebKit. Red results remain required checks.
+
+| Requirement and journey | Expected outcome | Observed at freeze |
+|---|---|---|
+| AT-112, OU-LOG-022, OU-UI-031. [Discover Pi with Settings open](../tests/renderer/consent-refresh.spec.ts), then repeat during a pending Claude opt-out | Pi stays on, Codex stays on, only Claude turns off on Save | Idle passed. During editing Pi became unchecked in both browsers |
+| AT-119, OU-SRC-016. [Run the CLI chain](../crates/openusage-cli/tests/acceptance_33.rs) with invalid JSON and 2 MiB input | Exactly one call with unchanged input, output and exit status | Invalid JSON passed for exits 0, 7, 126 and 127. Large input returned 2 instead of 7 |
+| AT-119 and AT-126, OU-DIST-012, OU-DES-002. Uninstall twice with and without intervening settings edits | Restore original bytes when untouched. Otherwise preserve later unrelated changes | Unchanged passed. Edited theme reverted and language disappeared |
+| AT-124, OU-BOARD-017. Submit 400 complete rows to the Rust approval boundary and [Rank Worker](../website/leaderboard/test/retention.test.mjs) | Both accept, preview bytes unchanged | Rust returned RequestTooLarge. Worker accepted all 400 |
+| AT-124, V23. Sweep before and after twelve months with successful and rejected uploads | Only the idle account expires | Both accounts remained |
+| AT-124, OU-SYNC-021. [Deliver duplicate or newer revision on day 80](../website/private-sync/test/retention.test.mjs), restart and fire alarms on days 89 and 91 | Only a newer revision extends retention. Recheck replacement on day 171 | Duplicate incorrectly extended retention. Replacement and rescheduling passed |
+| AT-136, OU-UI-035. Run the built CLI with --version | Show the package version without setup | Unknown command |
+| AT-136, OU-DIST-010, OU-SEC-011. [Inspect Settings and copy diagnostics](../tests/renderer/diagnostics.spec.ts) | Source and patch links, modified license credit, version, no fixture labels or UUIDs in copied text | Both browsers lacked the links. Sampled redaction passed |
+
+The renderer uses synthetic IPC. Worker tests use local SQLite. The CLI fixture starts from an installed configuration. These checks leave native discovery and migration, the installed shell wrapper, real desktop uploads, full diagnostic redaction and hosted scheduling open. See [verification and ownership](engineering-workflow.md#frozen-srs-33-regressions).
+
 ## Baseline 3.2 coverage
 
 OU-DES, OU-LOG, OU-SHARE, OU-CLI and OU-DIST have evidence. OU-DATA-027 has storage evidence only. See the log.

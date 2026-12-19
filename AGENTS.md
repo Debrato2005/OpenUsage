@@ -17,6 +17,10 @@ Show what people have used and what they have left across AI coding tools.
 - Follow `docs/engineering-workflow.md`. Run `python3 scripts/engineering.py doctor` and `verify`. Use deadlines, targeted checks, one shared Cargo target and no automatic retries. Run milestone suites and mandatory native and security checks.
 - Follow `docs/artifact-retention.md` using `scripts/storage.py`. Retain metadata by default. Protect source, history, active work, credentials, databases, backups and unique evidence. Remove only integrated clean worktrees after preserving unique work.
 
+## Frozen acceptance tests
+
+Astra 6.3 medium owns tests. Implementation agents may run tests and change assigned product files only. Never add, edit, skip, weaken or delete tests (including inline tests), fixtures, clocks, evidence checks, test commands or CI. Report suspected test defects with the SRS ID and reproducer. Only Astra can correct a demonstrated material test defect in a separate change. Before delegating, record the starting commit, repeat these boundaries in the task and use an isolated clean checkout. Before accepting work run `bash tests/check-frozen.sh BASE_SHA` there and review the full product diff for inline tests or bypasses.
+
 ## Token budget
 
 Usage limits are tight. Save tokens by cutting waste, never by cutting tests or quality.
