@@ -228,8 +228,14 @@ function LeaguesPanel() {
       try {
         const devices = await readWorkspace([]);
         if (!active) return;
-        const first = devices.find(device => device.snapshot !== null);
-        setState({ status: 'ready', leagues: first?.snapshot?.leagues });
+        const ready = devices.filter(device => device.snapshot != null);
+        // Prefer the newest snapshot that actually carries a leagues array; fall back to null, then any snapshot.
+        const byNewest = (a: typeof ready[number], b: typeof ready[number]) =>
+          (b.receivedAtMs ?? -1) - (a.receivedAtMs ?? -1);
+        const withArray = ready.filter(device => Array.isArray(device.snapshot?.leagues)).sort(byNewest)[0];
+        const withNull = ready.filter(device => device.snapshot?.leagues === null).sort(byNewest)[0];
+        const chosen = withArray ?? withNull ?? ready.sort(byNewest)[0];
+        setState({ status: 'ready', leagues: chosen?.snapshot?.leagues });
       } catch (error) {
         if (!active) return;
         setState({ status: error instanceof Unlinked ? 'unlinked' : 'unavailable' });
@@ -269,7 +275,12 @@ function LeaguesPanel() {
       <tbody>{league.members.map(member => <tr key={member.alias}>
         <td className="rank-position">{member.rank ?? '—'}</td>
         <th scope="row">
-          <span className="rank-person"><bdi>{member.alias}</bdi>{member.you ? ' (You)' : ''}{member.organizer ? ' · Organizer' : ''}</span>
+          <span className="rank-person league-member">
+            <bdi>{member.alias}</bdi>
+            {(member.you || member.organizer) && <small className="league-role">
+              {member.you && member.organizer ? 'You · Organizer' : member.you ? 'You' : 'Organizer'}
+            </small>}
+          </span>
         </th>
         <td className="rank-tokens">{member.totalTokens === null ? '—' : <span title={whole(member.totalTokens)}>{brief(BigInt(member.totalTokens), 'tokens')}</span>}</td>
         <td className="rank-value">{member.estimatedValueMicros === null ? 'Not available' : dollars(member.estimatedValueMicros)}</td>
@@ -299,8 +310,9 @@ export function Rank() {
     return () => window.removeEventListener('popstate', back);
   }, []);
 
+  const needsBoard = view !== 'leagues';
   useEffect(() => {
-    if (view === 'leagues') return;
+    if (!needsBoard) return;
     const active = new AbortController();
     const load = async () => {
       try {
@@ -317,7 +329,7 @@ export function Rank() {
     };
     void load();
     return () => active.abort();
-  }, [period, metric, attempt]);
+  }, [needsBoard, period, metric, attempt]);
 
   const current = result?.period === period && result.metric === metric ? result.board : undefined;
   const people = current?.field.reduce((total, item) => total + BigInt(item.count), 0n) ?? 0n;

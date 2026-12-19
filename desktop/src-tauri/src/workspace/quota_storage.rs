@@ -229,6 +229,16 @@ impl Workspace {
         let observed =
             restore::timestamp(probe.observed_at).ok_or(CommandError::ProviderQuotaSaveFailed)?;
         let storage = self.storage.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+        let provider = storage
+            .list_profiles()
+            .map_err(profile_error)?
+            .into_iter()
+            .find(|p| p.id == binding.profile_id)
+            .ok_or(CommandError::ProfileNotFound)?
+            .provider;
+        if provider != openusage_storage::ProfileProvider::Codex {
+            return Err(CommandError::ProviderUnsupported);
+        }
         let current = storage
             .profile_binding(&binding.profile_id)
             .map_err(save_error)?;

@@ -25,6 +25,9 @@ use zeroize::Zeroizing;
 const UPLOAD_INTERVAL: Duration = Duration::from_secs(300);
 /// How often a linked desktop asks the service for website refresh requests.
 const REFRESH_POLL: Duration = Duration::from_secs(30);
+/// How often a linked desktop with zero open browser sockets re-checks live presence
+/// so reopening a tab or reloading is detected before the 90 s UI warning window.
+const IDLE_STATE_POLL: Duration = Duration::from_secs(60);
 const FIRST_BACKOFF_MS: u64 = 30_000;
 const MAX_BACKOFF_MS: u64 = 3_600_000;
 
@@ -179,6 +182,17 @@ struct Control {
     backoff_ms: u64,
     last_content_digest: Option<[u8; 32]>,
     last_uploaded_at_ms: Option<u64>,
+    link_expires_at_ms: Option<u64>,
+    next_browsers_check: Option<Instant>,
+    /// Live open-socket count reported by services supporting `open-browsers`, or `None` for legacy peers.
+    open_browsers: Option<u32>,
+}
+
+impl Control {
+    fn update_presence(&mut self, count: Option<u32>) {
+        self.open_browsers = count;
+        self.next_browsers_check = (count == Some(0)).then(|| Instant::now() + IDLE_STATE_POLL);
+    }
 }
 
 struct Shared {
@@ -273,13 +287,20 @@ fn follow_epoch(
 ) -> Result<(), Issue> {
     let client = shared.client.as_ref().ok_or(Issue::Unconfigured)?;
     let state = client.desktop_state(credential).map_err(remote_issue)?;
-    lock(&shared.control).browsers = Some(
-        state
-            .browsers
-            .iter()
-            .map(|browser| browser.browser_id.to_string())
-            .collect(),
-    );
+    let browsers: Vec<String> = state
+        .browsers
+        .iter()
+        .map(|browser| browser.browser_id.to_string())
+        .collect();
+    let has_browsers = !browsers.is_empty();
+    {
+        let mut control = lock(&shared.control);
+        control.browsers = Some(browsers);
+        control.update_presence(state.open_browsers);
+        if has_browsers {
+            control.link_expires_at_ms = None;
+        }
+    }
     let required = state.key_epoch.get();
     if required > current {
         with_storage(workspace, |storage| {
@@ -290,6 +311,8 @@ fn follow_epoch(
         let mut control = lock(&shared.control);
         control.last_content_digest = None;
         control.last_uploaded_at_ms = None;
+        control.link_expires_at_ms = None;
+        control.next_browsers_check = None;
     }
     Ok(())
 }
@@ -576,8 +599,11 @@ fn run_link(shared: &Shared, workspace: &SharedWorkspace) -> Result<(), Issue> {
     }
     let mut control = lock(&shared.control);
     control.browsers = Some(Vec::new());
+    control.open_browsers = Some(0);
     control.last_content_digest = None;
     control.last_uploaded_at_ms = None;
+    control.link_expires_at_ms = None;
+    control.next_browsers_check = None;
     Ok(())
 }
 
@@ -765,23 +791,44 @@ fn poll_refresh(
         return false;
     };
     let _network = lock(&shared.network);
-    let Ok((credential, _, enabled)) = credential(workspace) else {
+    let Ok((credential, epoch, enabled)) = credential(workspace) else {
         return false;
     };
-    // Poll Refresh only while enabled and at least one browser may be linked.
-    if !enabled
-        || lock(&shared.control)
-            .browsers
-            .as_ref()
-            .is_some_and(Vec::is_empty)
-    {
+    // A paused desktop can acknowledge a pending request as deferred without running a scan.
+    let check_due = {
+        let mut control = lock(&shared.control);
+        if control
+            .link_expires_at_ms
+            .is_some_and(|expires| now_ms() >= expires)
+        {
+            control.link_expires_at_ms = None;
+        }
+        let needs_state = match control.browsers.as_deref() {
+            None => true,
+            Some([]) => control.link_expires_at_ms.is_some(),
+            Some(_) => control.open_browsers == Some(0),
+        };
+        needs_state
+            && control
+                .next_browsers_check
+                .is_none_or(|at| Instant::now() >= at)
+    };
+    if check_due && follow_epoch(shared, workspace, &credential, epoch).is_err() {
+        lock(&shared.control).next_browsers_check = Some(Instant::now() + IDLE_STATE_POLL);
         return false;
     }
-    let requested = match client.take_refresh_request(&credential) {
-        Ok(requested) => requested,
+    {
+        let control = lock(&shared.control);
+        if control.browsers.as_ref().is_none_or(Vec::is_empty) || control.open_browsers == Some(0) {
+            return false;
+        }
+    }
+    let claim = match client.take_refresh_claim(&credential) {
+        Ok(claim) => claim,
         Err(_) => return false,
     };
-    if !requested {
+    lock(&shared.control).update_presence(claim.open_browsers);
+    if !claim.requested {
         return false;
     }
     // A paused desktop runs nothing. A running one collects due accounts and scans once.
@@ -1084,10 +1131,13 @@ pub(crate) async fn unlink_private_sync(
         drop(_network);
         let mut control = lock(&worker.shared.control);
         control.browsers = None;
+        control.open_browsers = None;
         control.issue = None;
         control.last_refresh = None;
         control.last_content_digest = None;
         control.last_uploaded_at_ms = None;
+        control.link_expires_at_ms = None;
+        control.next_browsers_check = None;
         drop(control);
         worker.view(&workspace)
     })
@@ -1126,6 +1176,12 @@ fn issue_link(
         .map_err(|_| Issue::InvalidData)?
     };
     match client.issue_browser_link(&credential, &key) {
+        Ok(link) => {
+            let mut control = lock(&worker.shared.control);
+            control.link_expires_at_ms = Some(link.expires_at_ms);
+            control.next_browsers_check = None;
+            Ok(link)
+        }
         Err(SyncError::WrongEpoch) => {
             follow_epoch(&worker.shared, workspace, &credential, epoch)?;
             Err(Issue::Busy)

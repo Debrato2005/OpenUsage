@@ -12,6 +12,8 @@ use std::{
 use zeroize::Zeroizing;
 
 const MAX_RESPONSE: usize = 4096;
+const OPEN_BROWSERS_HEADER: &str = "x-openusage-sync-caps";
+const OPEN_BROWSERS_VALUE: &str = "open-browsers";
 
 pub(crate) fn parse_origin(text: &str) -> Result<Url, Error> {
     let url = Url::parse(text).map_err(|_| Error::InvalidOrigin)?;
@@ -61,7 +63,19 @@ impl PrivateSyncClient {
         body: Option<Payload<'_>>,
         status: StatusCode,
     ) -> Result<T, Error> {
-        let response = self.send(method, path, credential, body)?;
+        self.json_with_open_browsers_cap(method, path, credential, body, status, false)
+    }
+
+    pub(crate) fn json_with_open_browsers_cap<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        credential: Option<&DesktopCredential>,
+        body: Option<Payload<'_>>,
+        status: StatusCode,
+        open_browsers_cap: bool,
+    ) -> Result<T, Error> {
+        let response = self.send(method, path, credential, body, open_browsers_cap)?;
         if response.status() != status {
             return Err(refusal(response));
         }
@@ -79,7 +93,7 @@ impl PrivateSyncClient {
         credential: &DesktopCredential,
         body: Option<Payload<'_>>,
     ) -> Result<(), Error> {
-        let response = self.send(method, path, Some(credential), body)?;
+        let response = self.send(method, path, Some(credential), body, false)?;
         if response.status() == StatusCode::NO_CONTENT {
             Ok(())
         } else {
@@ -93,6 +107,7 @@ impl PrivateSyncClient {
         path: &str,
         credential: Option<&DesktopCredential>,
         body: Option<Payload<'_>>,
+        open_browsers_cap: bool,
     ) -> Result<Response, Error> {
         let url = self.origin.join(path).map_err(|_| Error::InvalidOrigin)?;
         if url.origin() != self.origin.origin() || url.query().is_some() || url.fragment().is_some()
@@ -105,6 +120,9 @@ impl PrivateSyncClient {
             .header(header::ACCEPT, "application/json")
             .header(header::ACCEPT_ENCODING, "identity")
             .header(header::USER_AGENT, "OpenUsage-Private-Sync-Client");
+        if open_browsers_cap {
+            request = request.header(OPEN_BROWSERS_HEADER, OPEN_BROWSERS_VALUE);
+        }
         if let Some(credential) = credential {
             if credential.origin != self.origin {
                 return Err(Error::InvalidOrigin);

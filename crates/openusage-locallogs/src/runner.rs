@@ -52,8 +52,13 @@ pub fn pinned_sha256_here() -> Option<&'static str> {
 
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
 pub const DEFAULT_MAX_OUTPUT: usize = 64 * 1024 * 1024;
+/// Resident memory ceiling for a spawned scanner child (OU-LOG-006). Uses VmRSS rather than
+/// RLIMIT_AS so memory-mapping large log files (e.g. 2 GB) is not blocked prematurely.
+pub const DEFAULT_MAX_RSS_BYTES: u64 = 1024 * 1024 * 1024;
 #[cfg(unix)]
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(2);
+#[cfg(target_os = "linux")]
+const RSS_CHECK_INTERVAL: Duration = Duration::from_millis(100);
 
 /// One-way cancellation for an owned scan. It does not replace source-consent checks.
 #[derive(Default)]
@@ -125,6 +130,7 @@ pub enum ScanError {
     CleanupFailed,
     Timeout,
     OutputTooLarge,
+    MemoryLimit,
     Failed(Option<i32>),
     Report(ReportError),
 }
@@ -484,6 +490,14 @@ fn spawn_idle(command: &mut Command) -> std::io::Result<Child> {
     command.spawn()
 }
 
+#[cfg(target_os = "linux")]
+fn child_rss_bytes(pid: u32) -> Option<u64> {
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    let line = status.lines().find(|l| l.starts_with("VmRSS:"))?;
+    let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+    Some(kib.saturating_mul(1024))
+}
+
 #[cfg(unix)]
 fn capture(
     mut command: Command,
@@ -499,6 +513,8 @@ fn capture(
     // Command retains its configured stdout descriptor. Drop it before waiting for EOF.
     drop(command);
     let deadline = Instant::now() + request.timeout;
+    #[cfg(target_os = "linux")]
+    let mut next_rss_check = Instant::now();
     let mut bytes = Vec::new();
     let mut chunk = [0u8; 64 * 1024];
     let mut status = None;
@@ -507,13 +523,21 @@ fn capture(
         if let Err(error) = check_cancelled(cancellation) {
             break Err(error);
         }
-        if Instant::now() >= deadline {
+        let now = Instant::now();
+        if now >= deadline {
             break Err(ScanError::Timeout);
         }
         if status.is_none() {
             match child.try_wait() {
                 Ok(found) => status = found,
                 Err(_) => break Err(ScanError::Spawn),
+            }
+        }
+        #[cfg(target_os = "linux")]
+        if status.is_none() && now >= next_rss_check {
+            next_rss_check = now + RSS_CHECK_INTERVAL;
+            if child_rss_bytes(child.id()).is_some_and(|rss| rss > DEFAULT_MAX_RSS_BYTES) {
+                break Err(ScanError::MemoryLimit);
             }
         }
         // One bounded chunk per turn keeps cancellation effective under continuous output.

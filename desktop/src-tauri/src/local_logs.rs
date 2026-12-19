@@ -414,13 +414,15 @@ fn group_fingerprint(paths: &[&Path]) -> Option<FolderFingerprint> {
 }
 
 fn group_cache_key(group: &ScanGroup, scanner: &Scanner) -> String {
+    let tool = &group.sources[0].tool;
     let mut parts = vec![
-        group.sources[0].tool.clone(),
+        tool.clone(),
         group.zone.clone().unwrap_or_else(|| "UTC".into()),
         scanner
-            .for_tool(&group.sources[0].tool)
+            .for_tool(tool)
             .map(|s| s.digest.clone())
             .unwrap_or_default(),
+        format!("{:016x}", locallogs::pricing::tool_table_revision(tool)),
     ];
     let mut folders: Vec<String> = group.sources.iter().map(|s| s.folder.clone()).collect();
     folders.sort();
@@ -450,7 +452,8 @@ fn scan_all_controlled(
     cache.load_if_needed(&ws_dir);
     let (mut failed, mut failed_tools, mut at, mut skipped_at, mut changed) =
         (false, Vec::<String>::new(), None, None::<String>, false);
-    for group in groups {
+    let group_count = groups.len();
+    for (index, group) in groups.into_iter().enumerate() {
         if cancellation.is_cancelled() {
             break;
         }
@@ -495,6 +498,10 @@ fn scan_all_controlled(
                 if let Some(current) = fp {
                     cache.entries.insert(key, current);
                     changed = true;
+                }
+                // Show each finished tool before remaining groups complete (OU-LOG-028).
+                if index + 1 < group_count {
+                    emit_scanned();
                 }
             }
             None => {
@@ -707,7 +714,11 @@ impl LocalLogWorker {
         initial_delay: Duration,
     ) -> Self {
         let idle = ScanStatus {
-            state: "idle",
+            state: if scanner.is_some() {
+                "idle"
+            } else {
+                "unavailable"
+            },
             last_scan_at_utc: None,
         };
         let shared = Arc::new(Shared {
@@ -810,7 +821,7 @@ impl LocalLogWorker {
     // another pass if a scan was already running with different settings.
     fn scan_now(&self) -> ScanStatus {
         let mut guard = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
-        if guard.2.state != "running" {
+        if guard.2.state != "running" && guard.2.state != "unavailable" {
             guard.0 = true;
             guard.1 = true;
             guard.2.state = "running";

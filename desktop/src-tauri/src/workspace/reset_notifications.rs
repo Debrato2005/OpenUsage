@@ -223,23 +223,24 @@ impl Workspace {
 impl Workspace {
     /// The caller holds the workspace lock across the bounded OS request. Restore
     /// and preference changes cannot overtake a claimed notification.
+    /// Returns true when a notification was claimed and acknowledged by the OS sink.
     pub(crate) fn dispatch_next_reset_notification(
         &mut self,
         sink: &crate::notifications::NotificationSink,
-    ) {
+    ) -> bool {
         let Some(storage) = self.storage.as_mut() else {
-            return;
+            return false;
         };
         let Some(now) = crate::restore::timestamp(std::time::SystemTime::now()) else {
-            return;
+            return false;
         };
         let event = match storage.claim_notification(&now) {
             Ok(Some(event)) => event,
             Ok(None) => {
                 self.dispatch_workbench(&now, sink);
-                return;
+                return false;
             }
-            Err(_) => return,
+            Err(_) => return false,
         };
         let (event_id, attempt_id, notification) = match event {
             openusage_storage::PendingNotification::Quota(event) => {
@@ -270,9 +271,10 @@ impl Workspace {
             }
             // A request can reach the OS before its acknowledgement is lost.
             // Its durable uncertain receipt prevents automatic replay.
-            DeliveryOutcome::Uncertain => return,
+            DeliveryOutcome::Uncertain => return false,
         };
         let _ = storage.complete_notification(&event_id, &attempt_id, completion);
+        outcome == DeliveryOutcome::Accepted
     }
 }
 

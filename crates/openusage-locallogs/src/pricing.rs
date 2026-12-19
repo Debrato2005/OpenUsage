@@ -9,7 +9,7 @@
 //! Cache write rates are not published separately for these models, so if a row reports
 //! non-zero `cache_write_tokens` this module returns `None` rather than guessing.
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct OverrideRate {
     pub input_micros_per_m: u64,
     pub output_micros_per_m: u64,
@@ -28,30 +28,44 @@ pub struct OverrideEstimate {
 const GOOGLE_SOURCE: &str = "Google Cloud Vertex AI / AI Studio list pricing";
 const VERIFIED_DATE: &str = "2026-12-19";
 
+const BASE_RATE: OverrideRate = OverrideRate {
+    input_micros_per_m: 1_500_000,
+    output_micros_per_m: 7_500_000,
+    cache_read_micros_per_m: 75_000,
+    estimated: false,
+    source: GOOGLE_SOURCE,
+    verified_date: VERIFIED_DATE,
+};
+
+fn rates(tool: &str) -> &'static [(&'static str, OverrideRate)] {
+    match tool {
+        "antigravity" => &[
+            ("gemini-4-hydrogen", BASE_RATE),
+            ("gemini-4-helium", BASE_RATE),
+            (
+                "gemini-4-hydrogen-tiered-high",
+                OverrideRate {
+                    estimated: true,
+                    ..BASE_RATE
+                },
+            ),
+        ],
+        _ => &[],
+    }
+}
+
+/// A changed rate or model invalidates cached scans only for the affected tool.
+pub fn tool_table_revision(tool: &str) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hash = DefaultHasher::new();
+    rates(tool).hash(&mut hash);
+    hash.finish()
+}
+
 pub fn override_rate(tool: &str, model: &str) -> Option<OverrideRate> {
-    if tool != "antigravity" {
-        return None;
-    }
-    let normalized = model.trim().to_ascii_lowercase();
-    match normalized.as_str() {
-        "gemini-4-hydrogen" | "gemini-4-helium" => Some(OverrideRate {
-            input_micros_per_m: 1_500_000,
-            output_micros_per_m: 7_500_000,
-            cache_read_micros_per_m: 75_000,
-            estimated: false,
-            source: GOOGLE_SOURCE,
-            verified_date: VERIFIED_DATE,
-        }),
-        "gemini-4-hydrogen-tiered-high" => Some(OverrideRate {
-            input_micros_per_m: 1_500_000,
-            output_micros_per_m: 7_500_000,
-            cache_read_micros_per_m: 75_000,
-            estimated: true,
-            source: GOOGLE_SOURCE,
-            verified_date: VERIFIED_DATE,
-        }),
-        _ => None,
-    }
+    rates(tool)
+        .iter()
+        .find_map(|(name, rate)| name.eq_ignore_ascii_case(model.trim()).then_some(*rate))
 }
 
 /// Computes USD micros using exact u128 integer arithmetic (half-up rounding per 1M tokens).

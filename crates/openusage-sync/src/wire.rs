@@ -139,12 +139,37 @@ pub struct DesktopState {
     #[serde(deserialize_with = "counter")]
     pub key_epoch: NonZeroU64,
     pub browsers: Vec<BrowserInfo>,
+    /// Present only when the client opts into `open-browsers` and the service can count open sockets.
+    #[serde(default)]
+    pub open_browsers: Option<u32>,
 }
 
 impl DesktopState {
     pub(crate) fn validate(&self) -> Result<(), Error> {
         let ids: BTreeSet<_> = self.browsers.iter().map(|entry| entry.browser_id).collect();
-        if ids.len() != self.browsers.len() || ids.len() > 10 {
+        if ids.len() != self.browsers.len()
+            || ids.len() > 10
+            || self
+                .open_browsers
+                .is_some_and(|count| count as usize > self.browsers.len())
+        {
+            return Err(Error::UnexpectedResponse);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RefreshClaim {
+    pub requested: bool,
+    #[serde(default)]
+    pub open_browsers: Option<u32>,
+}
+
+impl RefreshClaim {
+    pub(crate) fn validate(&self) -> Result<(), Error> {
+        if self.open_browsers.is_some_and(|count| count > 10) {
             return Err(Error::UnexpectedResponse);
         }
         Ok(())

@@ -7,6 +7,7 @@ const GITHUB_LOGIN = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/;
 const MAX_EPOCH = (1n << 64n) - 1n;
 const MAX_JSON_BYTES = 2048;
 const MAX_BOARD_BYTES = 192 * 1024;
+const OPEN_BROWSERS_CAP = 'open-browsers';
 const MAX_BROWSER_SOCKETS = 16;
 const GITHUB_USER_URL = 'https://api.github.com/user';
 const RESPONSE_HEADERS = {
@@ -216,11 +217,18 @@ async function redeemBrowser(request, env, now) {
     setBrowserCookie(linked.reused ? previous : token));
 }
 
+function wantsOpenBrowsers(request) {
+  const header = request.headers.get('x-openusage-sync-caps');
+  return typeof header === 'string'
+    && header.split(',').some(value => value.trim() === OPEN_BROWSERS_CAP);
+}
+
 async function desktopRoute(request, env, id, suffix, now) {
   const access = (operation, inputs) => withCredential(request, env, desktopToken, operation, inputs);
   if (request.method === 'GET' && suffix === '/state') {
-    const { keyEpoch, browsers } = result(await access('desktopState', [id]), 'loaded');
-    return json(200, { keyEpoch, browsers });
+    const includeOpen = wantsOpenBrowsers(request);
+    const { keyEpoch, browsers, openBrowsers } = result(await access('desktopState', [id, includeOpen]), 'loaded');
+    return json(200, openBrowsers === undefined ? { keyEpoch, browsers } : { keyEpoch, browsers, openBrowsers });
   }
   if (request.method === 'GET' && suffix === '/snapshot') {
     const { packet } = result(await withCredential(request, env, browserToken, 'browserSnapshot', [id]), 'saved');
@@ -240,8 +248,9 @@ async function desktopRoute(request, env, id, suffix, now) {
     return json(202, { requestedAtMs });
   }
   if (request.method === 'POST' && suffix === '/refresh/claim') {
-    const { requested } = result(await access('claimRefresh', [id, now]), 'loaded');
-    return json(200, { requested });
+    const includeOpen = wantsOpenBrowsers(request);
+    const { requested, openBrowsers } = result(await access('claimRefresh', [id, now, includeOpen]), 'loaded');
+    return json(200, openBrowsers === undefined ? { requested } : { requested, openBrowsers });
   }
   if (request.method === 'POST' && suffix === '/refresh/result') {
     if (!tokenAccount(desktopToken(request))) refuse(401, 'not_authorized');
@@ -398,10 +407,14 @@ export class Workspace {
     switch (operation) {
       case 'register': {
         const registered = store.registerDesktop(args[0], hash, args[1] ?? Date.now());
-        return done(
-          { status: registered ? 'registered' : 'too_many_desktops' },
-          registered ? this.#scheduleAlarm() : undefined,
-        );
+        // Roll back an unreturned registration row if durable alarm scheduling fails (OU-SYNC-021).
+        const alarm = registered ? this.#scheduleAlarm()?.catch(error => {
+          if (this.#store === store) {
+            try { store.revokeDesktop(args[0], hash); } catch { /* preserve original alarm error */ }
+          }
+          throw error;
+        }) : undefined;
+        return done({ status: registered ? 'registered' : 'too_many_desktops' }, alarm);
       }
       case 'upload': {
         const receipt = store.acceptSnapshot(args[0], hash, args[1], args[2], args[3] ?? null);
@@ -411,7 +424,14 @@ export class Workspace {
           : undefined;
         return done(receipt, alarm);
       }
-      case 'desktopState': return done(loaded(store.desktopState(args[0], hash)));
+      case 'desktopState': {
+        const state = loaded(store.desktopState(args[0], hash));
+        if (args[1] && state.status === 'loaded') {
+          const openBrowsers = this.#openBrowserCount(args[0]);
+          if (openBrowsers !== undefined) state.openBrowsers = openBrowsers;
+        }
+        return done(state);
+      }
       case 'listDesktops': {
         const desktops = store.listDesktops(hash);
         return done(loaded(desktops ? { desktops } : null));
@@ -432,6 +452,10 @@ export class Workspace {
         const value = store.claimRefresh(args[0], hash, args[1]);
         // Avoid notifying linked browsers on idle polls with no pending refresh.
         if (value.status === 'loaded' && value.requested) this.#notify(args[0]);
+        if (args[2] && value.status === 'loaded') {
+          const openBrowsers = this.#openBrowserCount(args[0]);
+          if (openBrowsers !== undefined) value.openBrowsers = openBrowsers;
+        }
         return done(value);
       }
       case 'reportRefresh': return done(this.#changed(store.reportRefresh(args[0], hash, args[1]), 'reported', args[0]));
@@ -457,6 +481,28 @@ export class Workspace {
     if (!success) return NOT_AUTHORIZED;
     this.#notify();
     return { status: 'revoked' };
+  }
+
+  #openBrowserCount(desktopId) {
+    if (typeof this.#state.getWebSockets !== 'function') return undefined;
+    let sockets;
+    try {
+      sockets = this.#state.getWebSockets();
+    } catch {
+      return undefined;
+    }
+    if (!Array.isArray(sockets)) return undefined;
+    const open = new Set();
+    for (const socket of sockets) {
+      if (typeof socket?.readyState === 'number' && socket.readyState !== 1) continue;
+      try {
+        const view = this.#store?.browserState(socket.deserializeAttachment());
+        if (view?.desktops.some(row => row.desktopId === desktopId)) open.add(view.browserId);
+      } catch {
+        // Ignore sockets closing or unreadable during counting.
+      }
+    }
+    return open.size;
   }
 
   #notify(desktopId) {

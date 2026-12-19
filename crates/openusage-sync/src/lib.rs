@@ -6,13 +6,13 @@ mod wire;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use openusage_storage::private_sync::{DeviceSnapshotKey, SealedSnapshot};
 use reqwest::{Method, StatusCode, Url, blocking::Client};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::{fmt, num::NonZeroU64};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use transport::{Payload, client_builder, parse_origin, secret_json};
-pub use wire::{BrowserInfo, DesktopInfo, DesktopState, SnapshotReceipt};
+pub use wire::{BrowserInfo, DesktopInfo, DesktopState, RefreshClaim, SnapshotReceipt};
 use wire::{DesktopList, EnrollmentReply, LinkReply, ServiceToken, github_token, valid_id};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -186,12 +186,13 @@ impl PrivateSyncClient {
     }
 
     pub fn desktop_state(&self, credential: &DesktopCredential) -> Result<DesktopState, Error> {
-        let state: DesktopState = self.json(
+        let state: DesktopState = self.json_with_open_browsers_cap(
             Method::GET,
             &format!("api/desktops/{}/state", credential.device_id),
             Some(credential),
             None,
             StatusCode::OK,
+            true,
         )?;
         state.validate()?;
         Ok(state)
@@ -266,19 +267,25 @@ impl PrivateSyncClient {
 
     /// Takes a pending website refresh request (OU-SYNC-017). A request is returned once.
     pub fn take_refresh_request(&self, credential: &DesktopCredential) -> Result<bool, Error> {
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Reply {
-            requested: bool,
-        }
-        let reply: Reply = self.json(
+        self.take_refresh_claim(credential)
+            .map(|claim| claim.requested)
+    }
+
+    /// Takes a pending refresh request and optional live open-browser count (OU-SYNC-017, OU-SYNC-021).
+    pub fn take_refresh_claim(
+        &self,
+        credential: &DesktopCredential,
+    ) -> Result<RefreshClaim, Error> {
+        let reply: RefreshClaim = self.json_with_open_browsers_cap(
             Method::POST,
             &format!("api/desktops/{}/refresh/claim", credential.device_id),
             Some(credential),
             None,
             StatusCode::OK,
+            true,
         )?;
-        Ok(reply.requested)
+        reply.validate()?;
+        Ok(reply)
     }
 
     /// Tells the website whether the claimed refresh ran or was deferred.

@@ -377,6 +377,23 @@ impl Workspace {
         }
         any
     }
+    /// Advances monotonic monitoring deadlines after a detected suspend/resume so overdue
+    /// profiles run at most one catch-up collection while respecting stagger and backoff
+    /// (OU-PROC-013, OU-MON-013).
+    pub(crate) fn request_wake_recheck(&mut self, sleep_gap: Duration) {
+        let now = Instant::now();
+        for entry in self.monitoring.entries.values_mut() {
+            if entry.state != MonitoringState::Running || entry.request.is_some() {
+                continue;
+            }
+            if let Some(prev) = entry.previous_start {
+                entry.previous_start = prev.checked_sub(sleep_gap);
+            }
+            if let Some(due) = entry.due {
+                entry.due = Some(due.checked_sub(sleep_gap).unwrap_or(now));
+            }
+        }
+    }
     pub(crate) fn next_scheduled_collection(&mut self) -> Option<ScheduledCollection> {
         self.next_scheduled_collection_at(Instant::now())
     }

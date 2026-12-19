@@ -8,6 +8,10 @@ The owner authorized the [coordinated build](implementation-slices.md#workbench-
 
 ## December 20 follow-up
 
+The scanner and sync changes from the parallel checkouts are consolidated on local main. Scan results appear as groups finish. Pricing changes invalidate affected cached scans. Linux checks scanner resident memory against a 1 GiB limit. A CLI quota response cannot enter the Codex save path for a different provider.
+
+Private sync negotiates browser presence with the service. With no open browser it checks presence periodically instead of claiming refresh requests. Older services still use linked browser state. Registration rolls back when alarm scheduling fails. Web Rank reloads after leaving Leagues and selects the newest available standings.
+
 Explicit log opt-outs survive discovery and restart. First consent sends the tools the person unticked separately from tools the dialog never showed. The old timestamp-based repair could reverse an intentional choice and has been removed.
 
 CLI quota refresh reuses matching provisional bindings and ignores exact duplicate captures. Claude checks sign-in in the selected hook folder before reading a capture. CLI output and process exit share a deadline. [Provider evidence](provider-evidence.md) describes the schema change.
@@ -53,11 +57,13 @@ December 13, 2026. [Left and Rank](design/interactive-dashboard.md) use a solid 
 ## Not built
 
 - Public profile controls and hosted or real-account tests of private sync (L-8, [SC-033](srs-clarifications.md#sc-033-website-workspace-in-the-first-release)).
-- Subscription price comparison (OU-SHARE-009). Wake rechecks for overdue deadlines (OU-ALERT-014, OU-ALERT-015).
+- Subscription price comparison (OU-SHARE-009).
 - Additional adapters (5A), complete auditing (5B), duplicates (5D), session quota movement (L-1g4, OU-LOG-018).
-- Dashboard customization and remaining graphs (OU-UI-026, OU-UI-027), WSL profiles (OU-ACCT-011, OU-ENV-006, AT-39), wake handling (OU-PROC-013, OU-MON-013).
+- Dashboard customization and remaining graphs (OU-UI-026, OU-UI-027), WSL profiles (OU-ACCT-011, OU-ENV-006, AT-39).
 
 ## Partial
+
+- Monitoring compares wall and monotonic elapsed time to detect a long suspend, rechecks deadlines and processes overdue notifications. Physical suspend and resume still need verification (OU-PROC-013, OU-MON-013, OU-ALERT-014, OU-ALERT-015).
 
 - S-04 records evidence for new readings, history, exports and CLI status. `openusage doctor --audit-history` finds gaps. [SC-031](srs-clarifications.md#sc-031-evidence-for-historical-readings) requires original observations.
 - Verified combined totals, identity conflicts and duplicate resolution await the [identity contract](identity-contract.md) (OU-ACCT-008, OU-ID-*). Local attribution and session quota movement depend on OQ-1.

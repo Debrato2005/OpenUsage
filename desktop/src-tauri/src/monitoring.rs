@@ -10,7 +10,10 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
+
+const WAKE_JUMP_THRESHOLD: Duration = Duration::from_secs(60);
+const MAX_NOTIFICATIONS_PER_WAKE: usize = 20;
 
 #[cfg(feature = "native-test")]
 static DISPATCH_PASSES: AtomicU64 = AtomicU64::new(0);
@@ -35,6 +38,8 @@ impl MonitoringWorker {
         let thread = std::thread::spawn(move || {
             let notifications = crate::notifications::NotificationSink::default();
             let mut next_notification_check = Instant::now();
+            let mut last_wall = SystemTime::now();
+            let mut last_mono = Instant::now();
             // Keep 10 s cadence for native-test alert timing assertions; idle builds check every 60 s.
             let check_interval = if cfg!(feature = "native-test") {
                 Duration::from_secs(10)
@@ -43,11 +48,38 @@ impl MonitoringWorker {
             };
             while !signal.0.load(Ordering::Acquire) {
                 let now = Instant::now();
-                if now >= next_notification_check {
+                let now_wall = SystemTime::now();
+                let wall_elapsed = now_wall.duration_since(last_wall).unwrap_or(Duration::ZERO);
+                let mono_elapsed = now.saturating_duration_since(last_mono);
+                last_wall = now_wall;
+                last_mono = now;
+                let sleep_gap = wall_elapsed.saturating_sub(mono_elapsed);
+                let woke = sleep_gap > WAKE_JUMP_THRESHOLD;
+                if woke {
+                    // Advance paused monotonic deadlines once and recheck overdue alerts immediately
+                    // without repeating already-submitted reminders (OU-PROC-013, OU-MON-013, OU-ALERT-014/015).
                     if let Ok(mut state) = workspace.lock()
                         && let Some(workspace) = state.as_mut()
                     {
-                        workspace.dispatch_next_reset_notification(&notifications);
+                        workspace.request_wake_recheck(sleep_gap);
+                    }
+                    next_notification_check = now;
+                }
+                if now >= next_notification_check {
+                    let limit = if woke { MAX_NOTIFICATIONS_PER_WAKE } else { 1 };
+                    for _ in 0..limit {
+                        let sent = workspace
+                            .lock()
+                            .ok()
+                            .and_then(|mut state| {
+                                state
+                                    .as_mut()
+                                    .map(|ws| ws.dispatch_next_reset_notification(&notifications))
+                            })
+                            .unwrap_or(false);
+                        if !sent || signal.0.load(Ordering::Acquire) {
+                            break;
+                        }
                     }
                     #[cfg(feature = "native-test")]
                     DISPATCH_PASSES.fetch_add(1, Ordering::Release);
@@ -62,7 +94,10 @@ impl MonitoringWorker {
                             return (None, None);
                         };
                         let job = ws.next_scheduled_collection();
-                        let due = job.is_none().then(|| ws.next_scheduled_wait(Instant::now())).flatten();
+                        let due = job
+                            .is_none()
+                            .then(|| ws.next_scheduled_wait(Instant::now()))
+                            .flatten();
                         (job, due)
                     })
                     .unwrap_or((None, None));

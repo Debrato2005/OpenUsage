@@ -92,7 +92,22 @@ export function WebsiteSettings({ active, onView }: { active: boolean; onView: (
   const [confirmUnlink, setConfirmUnlink] = useState(false);
   const alive = useRef(true);
 
-  const apply = (next: PrivateSyncView) => { if (alive.current) { setView(next); onView(next); } };
+  function clearLink() {
+    setQr(null);
+    setCopied(null);
+  }
+  function apply(next: PrivateSyncView) {
+    if (!alive.current) return;
+    if (next.state !== 'linked') clearLink();
+    if (next.state === 'not_linked') setConfirmUnlink(false);
+    setView(next);
+    onView(next);
+  }
+  async function revokeBrowser(browserId: string) {
+    const next = await invoke('revoke_private_sync_browser', { browserId });
+    if (alive.current) clearLink();
+    return next;
+  }
   async function run(action: () => Promise<PrivateSyncView | void>) {
     setWorking(true);
     setError(null);
@@ -125,8 +140,9 @@ export function WebsiteSettings({ active, onView }: { active: boolean; onView: (
   async function showQr() {
     await run(async () => {
       const link = await invoke('show_private_sync_qr');
+      if (!alive.current) return;
       const url = URL.createObjectURL(new Blob([link.qrSvg!], { type: 'image/svg+xml' }));
-      if (alive.current) setQr({ url, expiresAtMs: link.expiresAtMs });
+      setQr({ url, expiresAtMs: link.expiresAtMs });
     });
   }
   async function copyLink() {
@@ -185,14 +201,14 @@ export function WebsiteSettings({ active, onView }: { active: boolean; onView: (
       <h3>Linked browsers</h3>
       {view.browsers === null ? <p>Not loaded</p> : view.browsers.length === 0 ? <p>None</p> : <ul className="website-browsers">
         {view.browsers.map((id, index) => <li key={id}><span>Browser {index + 1}</span>
-          <Button variant="ghost" disabled={working} onClick={() => run(() => invoke('revoke_private_sync_browser', { browserId: id }))}>Remove</Button></li>)}
+          <Button variant="ghost" disabled={working} onClick={() => run(() => revokeBrowser(id))}>Remove</Button></li>)}
       </ul>}
 
       <div className="archive-row">
         <div><h3>Unlink this desktop</h3><p>Removes this desktop and its snapshot from the website. Local data stays.</p></div>
         {confirmUnlink
           ? <div className="website-actions">
-            <Button variant="outline" className="secondary-button" disabled={working} onClick={() => run(async () => { const next = await invoke('unlink_private_sync', { confirmed: true }); setConfirmUnlink(false); return next; })}>Confirm unlink</Button>
+            <Button variant="outline" className="secondary-button" disabled={working} onClick={() => run(() => invoke('unlink_private_sync', { confirmed: true }))}>Confirm unlink</Button>
             <Button variant="ghost" onClick={() => setConfirmUnlink(false)}>Cancel</Button>
           </div>
           : <Button variant="outline" className="secondary-button" disabled={working} onClick={() => setConfirmUnlink(true)}>Unlink</Button>}
