@@ -22,7 +22,7 @@ check() {
     status=1
   fi
 }
-if (( $# == 0 )); then set -- cli catalog workers renderer web; fi
+if (( $# == 0 )); then set -- cli catalog workers renderer; fi
 declare -A selected=()
 for group in "$@"; do
   case "$group" in

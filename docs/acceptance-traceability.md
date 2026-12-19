@@ -12,7 +12,9 @@ The Linux debug native-test build from this product revision passed [local log c
 
 The [installed wrapper journey](../desktop/src-tauri/src/provider/tests/status_line.rs) used the actual hook installer, generated shell command, synthetic CLI stand-in and a private status command. Removing the CLI preserved the original output and exit 7, then Undo restored the exact settings bytes. When the original returned 126 or 127, both cases failed. The wrapper ran it twice. This is distinct from the original CLI-only tests below. The first desktop test compilation stopped at E0560 in two obsolete `ScanStatus` initializers. Test-only repair `e9058f5` removed only those fields.
 
-### Hosted contact blocker
+### Hosted contact verification
+
+The eight standalone contact checks repeated page loads already covered by AT-130. Following the owner’s choice of a public email, those existing journeys now verify visible email and reject placeholder text. The web group is opt-in locally and still runs in web CI. This does not verify mailbox delivery.
 
 At `c2d3544` on Linux x86_64, the earlier disclosure checks accepted the word “Contact” alone. The separate [OU-WEB-009 journey](../apps/web/test/disclosures.spec.mjs) renders Privacy and Terms through the local Worker using the built site. It checks for template tokens and requires an address or a contact link. Run `bun run test:web disclosures.spec.mjs --grep 'OU-WEB-009 usable contact' --workers=1`. All eight new executions failed across Chromium and WebKit at phone and laptop widths. Both pages rendered `[CONTACT_EMAIL_PLACEHOLDER]` and offered no usable destination. AT-130 R2 and release blocker 20 remain open. No external request or mailbox delivery was attempted.
 
