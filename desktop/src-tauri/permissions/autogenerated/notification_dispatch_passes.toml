@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notification-dispatch-passes"
+description = "Enables the notification_dispatch_passes command without any pre-configured scope."
+commands.allow = ["notification_dispatch_passes"]
+
+[[permission]]
+identifier = "deny-notification-dispatch-passes"
+description = "Denies the notification_dispatch_passes command without any pre-configured scope."
+commands.deny = ["notification_dispatch_passes"]

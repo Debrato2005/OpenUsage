@@ -201,7 +201,7 @@ jobs:
         run: bun run build:web
       - name: Check web workspace in Chromium
         if: github.event_name != 'workflow_dispatch'
-        run: bun run test:web
+        run: bun run test:web -- --project=chromium-laptop --project=chromium-phone
       - name: Run the full browser matrix on demand
         if: github.event_name == 'workflow_dispatch'
         run: bun run test:renderer && bun run test:web

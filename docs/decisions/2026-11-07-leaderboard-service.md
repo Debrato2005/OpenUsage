@@ -28,7 +28,7 @@ An upload holds only the fields that OU-BOARD-003 permits, from local log totals
 | token counts | Input, output, cache read, cache write and total, as integers from 0 to 10<sup>12</sup> |
 | `estimatedValueMicros` | An integer from 0 to 10<sup>12</sup>, or null for an unknown model |
 
-Requests are limited to 64 KiB and 400 rows. Unknown fields, wrong types, totals that do not add up, and duplicate keys reject the whole request. Nothing else is accepted, so no prompt, code, path, project, email, account ID or device name can arrive (OU-BOARD-004).
+Requests are limited to 64 KiB and 1,000 rows (raised from the original 400-row cap for multi-tool and multi-month syncs while keeping the 64 KiB payload cap). Unknown fields, wrong types, totals that do not add up, and duplicate keys reject the whole request. Nothing else is accepted, so no prompt, code, path, project, email, account ID or device name can arrive (OU-BOARD-004).
 
 ## Abuse resistance
 

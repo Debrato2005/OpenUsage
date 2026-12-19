@@ -317,7 +317,7 @@ export function Rank() {
     };
     void load();
     return () => active.abort();
-  }, [view, period, metric, attempt]);
+  }, [period, metric, attempt]);
 
   const current = result?.period === period && result.metric === metric ? result.board : undefined;
   const people = current?.field.reduce((total, item) => total + BigInt(item.count), 0n) ?? 0n;
