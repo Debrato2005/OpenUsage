@@ -53,6 +53,7 @@ export function useCapacity(active: boolean, profiles: ProfileRecord[], quotas: 
     const id = window.setTimeout(() => lookup(minutes), 180);
     return () => clearTimeout(id);
   }, [minutes, length]);
+  const lastLoaded = useRef<Map<string, string>>(new Map());
   useEffect(() => {
     if (!active || !ids) return;
     let cancelled = false;
@@ -61,8 +62,12 @@ export function useCapacity(active: boolean, profiles: ProfileRecord[], quotas: 
       const subscriptions = review ? await plans(profileId).catch(() => null) : null;
       return { report, ...range, subscriptions, minutes: length };
     };
+    const bucket = Math.floor(to / 60_000);
     for (const id of ids.split(',')) {
-      void load(id).catch(() => null).then(result => {
+      const sig = `${quotas[id]?.bindingId ?? ''}:${quotas[id]?.collectionRunId ?? ''}:${length}:${review ? 1 : 0}:${block ? `${block.from}-${block.to}` : bucket}:${version}:${revision}`;
+      if (lastLoaded.current.get(id) === sig) continue;
+      lastLoaded.current.set(id, sig);
+      void load(id).catch(() => { lastLoaded.current.delete(id); return null; }).then(result => {
         if (!cancelled) set(old => ({ ...old, [id]: result }));
       });
     }

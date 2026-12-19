@@ -48,7 +48,7 @@ function ActivityValues({ value, summaryOnly }: { value: SavedProfileActivity; s
 }
 
 // Cache reads do not require an approved executable or execute the provider.
-export function ProfileActivity({ profileId, profileLabel, children, emptyContent, readingRevision, summaryOnly = false, onSnapshot }: { profileId: string; profileLabel: string; readingRevision?: string | undefined; emptyContent?: ReactNode; summaryOnly?: boolean; onSnapshot?: (snapshot: { profileId: string; value: SavedProfileActivity | null; loading: boolean; error: boolean }) => void; children: (onSaved: (receipt: ProfileReadingReference, focusResult?: boolean) => Promise<void>, onFailed: () => Promise<void>) => ReactNode }) {
+export function ProfileActivity({ profileId, profileLabel, children, emptyContent, readingRevision, summaryOnly = false, onSnapshot, active = true }: { profileId: string; profileLabel: string; readingRevision?: string | undefined; emptyContent?: ReactNode; summaryOnly?: boolean; active?: boolean; onSnapshot?: (snapshot: { profileId: string; value: SavedProfileActivity | null; loading: boolean; error: boolean }) => void; children: (onSaved: (receipt: ProfileReadingReference, focusResult?: boolean) => Promise<void>, onFailed: () => Promise<void>) => ReactNode }) {
   const [value, setValue] = useState<SavedProfileActivity | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -67,10 +67,12 @@ export function ProfileActivity({ profileId, profileLabel, children, emptyConten
     if (previous && readingRevision && previous !== readingRevision) void load();
   }, [readingRevision]);
   useEffect(() => {
-    alive.current = true; void load();
+    alive.current = true;
+    if (!active) return () => { alive.current = false; loadGeneration.current += 1; };
+    void load();
     const interval = window.setInterval(() => { void load(); }, 60_000);
     return () => { alive.current = false; loadGeneration.current += 1; window.clearInterval(interval); };
-  }, [profileId]);
+  }, [profileId, active]);
   useEffect(() => { if (focus && result.current) { if (!result.current.closest('[hidden]') && result.current.getClientRects().length) result.current.focus(); setFocus(false); } }, [focus, value, error]);
   async function load(committed?: ProfileReadingReference, focusResult = false) {
     if (!committed && !focusResult && manualLoad.current) return;

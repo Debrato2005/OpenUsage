@@ -62,21 +62,24 @@ export function useFacts(active: boolean, range: LocalUsageView | null, year: Lo
   useEffect(() => { if (!failed || !active) return; const timer = window.setTimeout(() => setAttempt(n => n + 1), 30_000); return () => window.clearTimeout(timer); }, [failed, active, attempt]);
   useEffect(() => {
     if (!active || !range) return;
-    let current = true, dirty = false, paint = 0;
+    let current = true, raf = 0;
     const zone = range.timeZone;
     const source = range.scope === 'combined' ? {} : { scope: range.scope };
+    const flush = () => {
+      if (raf || !current) return;
+      raf = window.requestAnimationFrame(() => { raf = 0; if (current) setVersion(v => v + 1); });
+    };
     // A drag changes the range for each frame, so the reads start when the hand rests. The newest day comes first.
     const timer = window.setTimeout(() => {
       const days = need.days ? plan.days.filter(d => !dayCache.has(d.key)) : [], weeks = need.hours ? plan.weeks.filter(w => !hourCache.has(w.key)) : [];
       if (!days.length && !weeks.length) { setFailed(false); return; }
       const parts = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
-      paint = window.setInterval(() => { if (dirty) { dirty = false; setVersion(v => v + 1); } }, 160);
-      const readDays = async () => { for (let d = days.shift(); d && current; d = days.shift()) { const read = await invoke('load_local_usage', { ...source, since: d.date, until: d.date, period: 'day' }); if (!read.available || read.startDate !== d.date || read.endDate !== d.date) throw new Error('Mismatched saved day'); const fact = dayFact(d.date, read); dayCache.set(d.key, fact); latest.set(`${range.scope}:${d.date}`, fact); dirty = true; } };
+      const readDays = async () => { for (let d = days.shift(); d && current; d = days.shift()) { const read = await invoke('load_local_usage', { ...source, since: d.date, until: d.date, period: 'day' }); if (!read.available || read.startDate !== d.date || read.endDate !== d.date) throw new Error('Mismatched saved day'); const fact = dayFact(d.date, read); dayCache.set(d.key, fact); latest.set(`${range.scope}:${d.date}`, fact); flush(); } };
       const readHours = async () => { for (let w = weeks.shift(); w && current; w = weeks.shift()) { const read = await invoke('load_local_usage', { ...source, since: w.since, until: w.until, period: 'hour' });
-        hourCache.set(w.key, read.hours.map(h => { const p = Object.fromEntries(parts.formatToParts(new Date(h.startUtc)).map(x => [x.type, x.value])), date = `${p.year}-${p.month}-${p.day}`; return { date, weekday: weekdayOf(date), hour: Number(p.hour) % 24, tool: h.tool, tokens: BigInt(h.totalTokens) }; })); dirty = true; } };
-      void Promise.all([readDays(), readDays(), readDays(), readHours(), readHours()]).then(() => { if (current) setFailed(false); }).catch(() => { if (current) setFailed(true); }).finally(() => { window.clearInterval(paint); if (current) setVersion(v => v + 1); });
+        hourCache.set(w.key, read.hours.map(h => { const p = Object.fromEntries(parts.formatToParts(new Date(h.startUtc)).map(x => [x.type, x.value])), date = `${p.year}-${p.month}-${p.day}`; return { date, weekday: weekdayOf(date), hour: Number(p.hour) % 24, tool: h.tool, tokens: BigInt(h.totalTokens) }; })); flush(); } };
+      void Promise.all([readDays(), readDays(), readDays(), readHours(), readHours()]).then(() => { if (current) setFailed(false); }).catch(() => { if (current) setFailed(true); }).finally(() => { if (raf) { window.cancelAnimationFrame(raf); raf = 0; } if (current) setVersion(v => v + 1); });
     }, 120);
-    return () => { current = false; window.clearTimeout(timer); window.clearInterval(paint); };
+    return () => { current = false; window.clearTimeout(timer); if (raf) window.cancelAnimationFrame(raf); };
   }, [active, signature, attempt]);
   return useMemo(() => {
     const days = new Map(plan.days.flatMap(d => { const fact = dayCache.get(d.key); return fact ? [[d.date, fact] as const] : []; }));

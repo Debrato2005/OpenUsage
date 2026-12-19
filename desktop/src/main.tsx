@@ -8,7 +8,7 @@ import { Field, FieldLabel } from './components/ui/field';
 import { GeneralSettings } from './settings/general';
 import { TraySettings, trayTile } from './settings/tray';
 import type { TrayState } from './tray-contract';
-import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, StrictMode, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DesktopUnavailable, invoke, type BackupReceipt, type Bootstrap, type Theme, type NotificationPreferences, type ProviderExecutableApproval, type ProfileRecord, type PrivateSyncView } from './contracts';
 import { LocalLogConsentDialog, LocalLogSettings, ScanLogsButton, orderedTools, usedTools, useLocalLogs, useLogScan, useToolUsage } from './local-logs';
@@ -27,7 +27,7 @@ import { ProviderSettings } from './provider';
 import { Overview } from './overview';
 import type { AccountAction, AccountActionRequest } from './account-actions';
 // The styles of these pages build on the styles of Overview, so they come after it.
-import { Rank } from './rank/rank';
+const Rank = lazy(() => import('./rank/rank').then(module => ({ default: module.Rank })));
 import { useMonitoring } from './monitoring';
 import { providerFailure } from './provider-errors';
 import { SettingsBoard, SettingsPane, type SettingsPaneId, useAccountsTile, connection as connectionTile, data as dataTile, general as generalTile, notifications as notificationsTile, privacy as privacyTile, tools as toolsTile } from './settings/board';
@@ -343,7 +343,7 @@ function App() {
         {ready && <section data-workspace-view="accounts" hidden={view !== 'accounts'} inert={view !== 'accounts'} aria-label="Accounts">
           <ProfileManager key={profileRevision} active={view === 'accounts'} readingRevision={readingRevision} localLogs={readyLogs} selectedProfileId={selectedAccount} onSelectProfile={setSelectedAccount} onAccountOperation={reportAccountOperation} busy={busy} setBusy={setBusy} onCount={updateProfileCount} requestedAction={accountAction} onActionHandled={handledAccountAction} providerApproval={providerApproval} onProfilesChange={updateProfiles} onReadingsChanged={readingsChanged} monitoring={monitoring.status} monitoringUnavailable={monitoring.unavailable} onMonitoringAction={monitoring.action} onConnectAccount={() => setConnectionRequest(value => value + 1)} connectionPreparing={connectionPreparing} connectionError={connectionError} onRetryConnection={() => setConnectionRequest(value => value + 1)} onOpenSettings={pane => { setSettingsPane(pane); navigate('settings'); }} />
         </section>}
-        {ready && <section data-workspace-view="rank" hidden={view !== 'rank'} inert={view !== 'rank'} aria-label="Rank">{view === 'rank' && <Rank busy={busy} />}</section>}
+        {ready && <section data-workspace-view="rank" hidden={view !== 'rank'} inert={view !== 'rank'} aria-label="Rank">{view === 'rank' && <Suspense fallback={null}><Rank busy={busy} /></Suspense>}</section>}
         <section data-workspace-view="settings" hidden={!ready || view !== 'settings'} inert={!ready || view !== 'settings'} aria-label="Workspace settings">
         {ready && <SettingsBoard open={settingsPane} onOpen={setSettingsPane} active={view === 'settings'} states={settingsStates}>
             <SettingsPane id="general" open={settingsPane}>

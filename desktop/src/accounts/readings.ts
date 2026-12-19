@@ -10,6 +10,7 @@ export function useAccountReadings(ids: string, revision: number, refresh: numbe
   const [readings, setReadings] = useState<Record<string, Reading>>({});
   const [plans, setPlans] = useState<Record<string, { bindingId: string; plan: string | null }>>({});
   const focused = useRef(focus);
+  const lastFetched = useRef<{ ids: string; revision: number; refresh: number; at: number } | null>(null);
   // Every account loads with the page, and an account chosen at the top loads again so its card is current.
   const reload = (list: string[], isCurrent: () => boolean) => {
     setReadings(previous => ({ ...(list.length > 1 ? Object.fromEntries(Object.entries(previous).filter(([id]) => ids.split(',').includes(id))) : previous),
@@ -50,6 +51,11 @@ export function useAccountReadings(ids: string, revision: number, refresh: numbe
   };
   useEffect(() => {
     if (!active) { setReadings(previous => Object.fromEntries(Object.entries(previous).map(([id, value]) => [id, { ...value, loading: false }]))); return; }
+    const now = Date.now();
+    if (lastFetched.current && lastFetched.current.ids === ids && lastFetched.current.revision === revision && lastFetched.current.refresh === refresh && now - lastFetched.current.at < 1000) {
+      return;
+    }
+    lastFetched.current = { ids, revision, refresh, at: now };
     let current = true;
     reload(ids ? ids.split(',') : [], () => current);
     return () => { current = false; };

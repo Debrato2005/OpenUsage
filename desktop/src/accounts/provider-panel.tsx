@@ -10,13 +10,6 @@ import {
   type SavedProfileQuota,
 } from '../contracts';
 
-type Props = {
-  profile: ProfileRecord;
-  busy: boolean;
-  onQuotaUpdated: (quota: SavedProfileQuota | null) => void;
-  onProfilesChanged: () => Promise<void>;
-};
-
 const PROVIDER_TITLES: Record<Exclude<ProfileProvider, 'codex'>, string> = {
   claude: 'Claude Code',
   antigravity: 'Antigravity',
@@ -24,7 +17,13 @@ const PROVIDER_TITLES: Record<Exclude<ProfileProvider, 'codex'>, string> = {
 };
 
 /** Official CLI sign-in, opt-in Claude statusLine hook, and manual quota controls for non-Codex profiles. */
-export function CliProviderPanel({ profile, busy, onQuotaUpdated, onProfilesChanged }: Props) {
+export function CliProviderPanel({ profile, active = true, busy, onQuotaUpdated, onProfilesChanged }: {
+  profile: ProfileRecord;
+  active?: boolean;
+  busy: boolean;
+  onQuotaUpdated: (quota: SavedProfileQuota | null) => void;
+  onProfilesChanged: () => Promise<void>;
+}) {
   const provider = (profile.provider ?? 'codex') as Exclude<ProfileProvider, 'codex'>;
   const [status, setStatus] = useState<ProviderCliStatus | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
@@ -36,18 +35,19 @@ export function CliProviderPanel({ profile, busy, onQuotaUpdated, onProfilesChan
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    let active = true;
+    if (!active) return;
+    let activeReq = true;
     setLoadingStatus(true);
     setError(null);
     void invoke('load_provider_status', { profileId: profile.id }).then(next => {
-      if (active) setStatus(next);
+      if (activeReq) setStatus(next);
     }).catch(() => {
-      if (active) setError('Could not inspect local CLI status.');
+      if (activeReq) setError('Could not inspect local CLI status.');
     }).finally(() => {
-      if (active) setLoadingStatus(false);
+      if (activeReq) setLoadingStatus(false);
     });
-    return () => { active = false; };
-  }, [profile.id]);
+    return () => { activeReq = false; };
+  }, [profile.id, active]);
 
   async function startLogin(mode: 'browser' | 'no_browser') {
     if (busy || working) return;

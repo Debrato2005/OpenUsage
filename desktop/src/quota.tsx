@@ -76,7 +76,7 @@ function QuotaValues({ value }: { value: SavedQuota }) {
 }
 
 // Cache reads do not require executable approval or execute the provider.
-export function SavedProfileQuota({ profileId, profileLabel, children, readingRevision, summaryContainerId, onSnapshot }: { summaryContainerId?: string; profileId: string; profileLabel: string; readingRevision?: string | undefined; onSnapshot?: (snapshot: { profileId: string; value: SavedQuota | null; loading: boolean; error: boolean }) => void; children: (onSaved: (value: ProfileReadingReference, focusResult?: boolean) => Promise<void>, onFailed: () => Promise<void>) => ReactNode }) {
+export function SavedProfileQuota({ profileId, profileLabel, children, readingRevision, summaryContainerId, onSnapshot, active = true }: { summaryContainerId?: string; profileId: string; profileLabel: string; readingRevision?: string | undefined; active?: boolean; onSnapshot?: (snapshot: { profileId: string; value: SavedQuota | null; loading: boolean; error: boolean }) => void; children: (onSaved: (value: ProfileReadingReference, focusResult?: boolean) => Promise<void>, onFailed: () => Promise<void>) => ReactNode }) {
   const summaryContainer = useAccountSlot(summaryContainerId);
   const [value, setValue] = useState<SavedQuota | null>(null);
   const [loading, setLoading] = useState(false);
@@ -96,10 +96,12 @@ export function SavedProfileQuota({ profileId, profileLabel, children, readingRe
     if (previous && readingRevision && previous !== readingRevision) void load();
   }, [readingRevision]);
   useEffect(() => {
-    alive.current = true; void load();
+    alive.current = true;
+    if (!active) return () => { alive.current = false; loadGeneration.current += 1; };
+    void load();
     const interval = window.setInterval(() => { void load(); }, 60_000);
     return () => { alive.current = false; loadGeneration.current += 1; window.clearInterval(interval); };
-  }, [profileId]);
+  }, [profileId, active]);
   useEffect(() => { if (focus && result.current) { if (!result.current.closest('[hidden]') && result.current.getClientRects().length) result.current.focus(); setFocus(false); } }, [focus, value, error]);
   async function load(committed?: ProfileReadingReference, focusResult = false) {
     if (!committed && !focusResult && manualLoad.current) return;

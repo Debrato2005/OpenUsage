@@ -332,6 +332,24 @@ export function ProfileManager({
     else createToggle.current?.focus();
   }
 
+  function quickAddCodex() {
+    if (!view) return;
+    const previousIds = new Set(view.profiles.map(profile => profile.id));
+    const names = new Set(view.profiles.map(profile => profile.label));
+    const name = Array.from('ABCDEFGHIJ', suffix => `Account ${suffix}`).find(value => !names.has(value)) ?? `Account ${view.profiles.length + 1}`;
+    void change(() => invoke('create_profile', { label: name }), { target: 'create', id: null }, next => {
+      const added = next.profiles.filter(profile => !previousIds.has(profile.id));
+      setCreateOpen(false);
+      setStatus('Account added. Sign in to connect it.');
+      if (added.length === 1) {
+        reportSelection.current?.(added[0]!.id);
+        setNarrowInspectorOpen(true);
+        connectingProfile.current = added[0]!.id;
+      }
+      if (!providerApproval) onConnectAccount?.();
+    });
+  }
+
   function reconnect(profile: ProfileRecord) {
     if (busy || loading || profile.archived) return;
     setReconnectProfiles(current => ({ ...current, [profile.id]: true }));
@@ -369,7 +387,7 @@ export function ProfileManager({
     if (!requestedAction || handledAction.current === requestedAction.sequence || busy || loading || !view) return;
     handledAction.current = requestedAction.sequence;
     onActionHandled?.(requestedAction.sequence);
-    if (requestedAction.kind === 'add') { addAccount(); return; }
+    if (requestedAction.kind === 'add') { quickAddCodex(); return; }
     const profile = view.profiles.find(item => item.id === requestedAction.profileId && (!item.archived || requestedAction.kind === 'manage' || requestedAction.kind === 'usage'));
     if (!profile) return;
     reportSelection.current?.(profile.id);

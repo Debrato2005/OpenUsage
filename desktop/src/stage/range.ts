@@ -21,9 +21,8 @@ export function useRange(active: boolean, range: LocalUsageRange) {
     if (!active) return;
     read.current();
     const reload = () => read.current();
-    const timer = window.setInterval(reload, 15_000);
     window.addEventListener('openusage:scanned', reload);
-    return () => { window.clearInterval(timer); window.removeEventListener('openusage:scanned', reload); };
+    return () => { window.removeEventListener('openusage:scanned', reload); };
   }, [active, key]);
   return { view: state.view, failed: state.failed, settled: state.key === key };
 }

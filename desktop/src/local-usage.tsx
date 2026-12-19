@@ -38,9 +38,8 @@ export function useLocalUsage(active: boolean, range: LocalUsageRange | null, pe
       // A kept view belongs to the last range, so it never stands in for a range that failed to load.
       .catch(() => { if (current) { setFailed(true); if (keep && !loaded) setView(null); } });
     load();
-    const timer = window.setInterval(load, 15_000);
     window.addEventListener('openusage:scanned', load);
-    return () => { current = false; window.clearInterval(timer); window.removeEventListener('openusage:scanned', load); };
+    return () => { current = false; window.removeEventListener('openusage:scanned', load); };
   }, [active, key, period, scope]);
   return { view: view?.scope === scope ? view : null, failed };
 }

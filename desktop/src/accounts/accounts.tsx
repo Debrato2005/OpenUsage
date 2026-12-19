@@ -391,6 +391,7 @@ export function InspectorFacts({
   loadingQuota,
   loadingActivity,
   onViewUsage,
+  active = true,
 }: {
   profile: ProfileRecord;
   quota: SavedProfileQuota | null | undefined;
@@ -398,6 +399,7 @@ export function InspectorFacts({
   loadingQuota: boolean;
   loadingActivity: boolean;
   onViewUsage: () => void;
+  active?: boolean;
 }) {
   const reset = nextResetUnix(quota);
   const summary = activity?.summary;
@@ -407,13 +409,13 @@ export function InspectorFacts({
   const [plan, setPlan] = useState<string | null>(null);
   useEffect(() => {
     setPlan(null);
-    if (!bindingId) return;
+    if (!active || !bindingId) return;
     let current = true;
     invoke('load_profile_plan', { profileId: profile.id, bindingId }).then(value => {
       if (current && value.profileId === profile.id && value.bindingId === bindingId && value.plan) setPlan(PLAN_NAMES[value.plan] ?? value.plan);
     }).catch(() => {});
     return () => { current = false; };
-  }, [profile.id, bindingId]);
+  }, [profile.id, bindingId, active]);
 
   const provenance = <ActivityDetails activity={activity ?? null} />;
   const none = loadingActivity ? 'Loading…' : 'Not available';

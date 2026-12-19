@@ -175,15 +175,15 @@ export function ProfileRuntime(props: InspectorProps) {
 
     <div className="inspector-scroll">
       <LeftOverTimeChart profile={profile} entries={historyEntries} tintSlot={localLogToolTints[provider]} loading={props.historyLoading} error={props.historyError} />
-      <InspectorFacts profile={profile} onViewUsage={() => onViewUsage(profile.id)} quota={quotaSnapshot?.value} activity={activitySnapshot?.value}
+      <InspectorFacts active={active && selected} profile={profile} onViewUsage={() => onViewUsage(profile.id)} quota={quotaSnapshot?.value} activity={activitySnapshot?.value}
         loadingQuota={quotaSnapshot?.loading ?? false} loadingActivity={activitySnapshot?.loading ?? false} />
       <section className="inspector-readings" aria-label="Saved readings">
-        <SavedQuotaView profileId={profile.id} profileLabel={profile.label} readingRevision={monitoringRevision}
+        <SavedQuotaView active={active} profileId={profile.id} profileLabel={profile.label} readingRevision={monitoringRevision}
           onSnapshot={snap => onQuotaSnapshot(profile.id, { value: snap.value, loading: snap.loading, error: snap.error })}>
           {(onSaved, onFailed) => { quotaCallbacks.current = { onSaved, onFailed }; return null; }}
         </SavedQuotaView>
         <QuotaHistory key={`quota-history:${profile.id}`} active={active && selected} profile={profile} revision={readingRevision} onEntriesLoaded={onHistoryEntries} />
-        <ProfileActivity profileId={profile.id} profileLabel={profile.label} readingRevision={monitoringRevision}
+        <ProfileActivity active={active} profileId={profile.id} profileLabel={profile.label} readingRevision={monitoringRevision}
           onSnapshot={snap => onActivitySnapshot(profile.id, { value: snap.value, loading: snap.loading, error: snap.error })}>
           {(onSaved, onFailed) => { activityCallbacks.current = { onSaved, onFailed }; return null; }}
         </ProfileActivity>
@@ -199,6 +199,7 @@ export function ProfileRuntime(props: InspectorProps) {
         </> : !isCodex ? <>
           <CliProviderPanel
             profile={profile}
+            active={active && selected}
             busy={busy || loading || currentRename}
             onQuotaUpdated={quota => {
               if (quota) props.onCliQuotaUpdated?.(profile.id, quota);
