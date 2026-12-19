@@ -118,7 +118,7 @@ fn read_regular_capped(path: &Path, max_bytes: usize) -> Result<Vec<u8>, ()> {
         }
     }
     let mut out = Vec::new();
-    file.by_ref()
+    std::io::Read::by_ref(&mut file)
         .take((max_bytes + 1) as u64)
         .read_to_end(&mut out)
         .map_err(|_| ())?;
