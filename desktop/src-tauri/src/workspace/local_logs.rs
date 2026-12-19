@@ -33,7 +33,8 @@ impl Workspace {
             .map_err(|_| CommandError::StorageUnavailable)
     }
 
-    /// Grants the detected folders of the chosen tools and withdraws every other source (OU-LOG-002).
+    /// Grants the detected folders of the chosen tools and withdraws every other source that the
+    /// person saw (OU-LOG-002). A tool found after the view loaded stays on (OU-LOG-001).
     pub(crate) fn set_local_log_consent(
         &mut self,
         detected: &[(&str, &str)],
@@ -45,12 +46,14 @@ impl Workspace {
         let saved = storage
             .log_sources()
             .map_err(|_| CommandError::StorageUnavailable)?;
+        let first = saved.is_empty();
+        let seen = |tool: &str| first || saved.iter().any(|s| s.tool == tool);
         let unchosen = saved
             .iter()
             .filter(|s| s.consent == LogConsent::Granted && !chosen(&s.tool))
             .map(|s| (s.tool.as_str(), s.folder.as_str()));
         for (tool, folder) in detected.iter().copied().chain(unchosen) {
-            let consent = if chosen(tool) {
+            let consent = if chosen(tool) || !seen(tool) {
                 LogConsent::Granted
             } else {
                 LogConsent::Withdrawn
@@ -75,6 +78,9 @@ impl Workspace {
         let now = jiff::Timestamp::now()
             .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
             .to_string();
+        storage
+            .restore_unchosen_withdrawals(&now)
+            .map_err(|_| CommandError::StorageUnavailable)?;
         for source in detected {
             if !saved.iter().any(|old| old.tool == source.tool) {
                 storage
@@ -775,12 +781,19 @@ mod tests {
         let mut workspace = Workspace::new(dir.path().join("workspace")).unwrap();
         workspace.storage = Some(Storage::create(&dir.path().join("test.db"), &[44; 32]).unwrap());
         let consent = |w: &mut Workspace| -> Vec<(String, LogConsent)> {
-            w.log_sources().unwrap().into_iter().map(|s| (s.tool, s.consent)).collect()
+            w.log_sources()
+                .unwrap()
+                .into_iter()
+                .map(|s| (s.tool, s.consent))
+                .collect()
         };
         // First consent: the person sees every detected tool, so an unticked one is withdrawn.
         workspace
             .set_local_log_consent(
-                &[("claude", "/synthetic/claude"), ("gemini", "/synthetic/gemini")],
+                &[
+                    ("claude", "/synthetic/claude"),
+                    ("gemini", "/synthetic/gemini"),
+                ],
                 &["claude".to_string()],
                 NOW,
             )
@@ -796,14 +809,24 @@ mod tests {
         // Rows that an earlier build created as withdrawn after first consent, without a choice.
         let storage = workspace.storage.as_mut().unwrap();
         storage
-            .set_log_source("antigravity", "/synthetic/antigravity", LogConsent::Withdrawn, LATER)
+            .set_log_source(
+                "antigravity",
+                "/synthetic/antigravity",
+                LogConsent::Withdrawn,
+                LATER,
+            )
             .unwrap();
         // A person turned OpenCode off after it was on: that choice stays.
         storage
             .set_log_source("opencode", "/synthetic/opencode", LogConsent::Granted, NOW)
             .unwrap();
         storage
-            .set_log_source("opencode", "/synthetic/opencode", LogConsent::Withdrawn, LATER)
+            .set_log_source(
+                "opencode",
+                "/synthetic/opencode",
+                LogConsent::Withdrawn,
+                LATER,
+            )
             .unwrap();
         workspace.register_new_log_tools(&[]).unwrap();
         assert_eq!(

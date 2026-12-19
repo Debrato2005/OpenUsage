@@ -630,6 +630,24 @@ impl Storage {
             .ok_or(LocalLogError::ReadFailed)
     }
 
+    /// Turns back on each source that a save created as withdrawn after the first consent and that
+    /// never changed or scanned. Builds before 2026-12-18 withdrew newly found tools that Settings
+    /// showed as off without a choice. A later save cannot create such a row (OU-LOG-001).
+    pub fn restore_unchosen_withdrawals(&mut self, now_utc: &str) -> Result<usize> {
+        if !activity::activity_utc_timestamp(now_utc) {
+            return Err(LocalLogError::InvalidInput);
+        }
+        self.connection
+            .execute(
+                "UPDATE log_sources SET consent='granted',updated_at_utc=?1
+                 WHERE consent='withdrawn' AND last_scan_at_utc IS NULL
+                   AND created_at_utc=updated_at_utc
+                   AND created_at_utc>(SELECT min(created_at_utc) FROM log_sources)",
+                params![now_utc],
+            )
+            .map_err(|_| LocalLogError::WriteFailed)
+    }
+
     /// The zone of the saved days: the first pinned source zone, else the display zone (OU-LOG-010).
     pub fn local_usage_zone(&self) -> Result<String> {
         let pinned = self
