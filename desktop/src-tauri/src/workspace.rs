@@ -18,15 +18,15 @@ mod alert_history;
 mod collection_storage;
 mod local_deletion;
 pub(crate) use local_deletion::LocalCredentialErasure;
-pub(crate) mod local_logs;
 #[cfg(all(test, unix))]
 #[path = "workspace/tests/consent_restart.rs"]
 mod consent_restart;
+pub(crate) mod local_logs;
 mod monitoring;
+pub(crate) mod multi_provider;
 mod operational_alerts;
 mod profile_plan;
 mod profile_removal;
-pub(crate) mod multi_provider;
 mod quota_history;
 mod quota_storage;
 mod reading_evidence;
@@ -2160,13 +2160,20 @@ mod tests {
         let vault = crate::workspace::collection_tests::MemoryVault::default();
         ws.setup(Ok(&vault)).unwrap();
         for (provider, auth_mode) in [
-            (openusage_storage::ProfileProvider::Claude, openusage_storage::ProfileAuthMode::StatusLine),
-            (openusage_storage::ProfileProvider::Gemini, openusage_storage::ProfileAuthMode::LocalOnly),
-            (openusage_storage::ProfileProvider::Antigravity, openusage_storage::ProfileAuthMode::Cli),
+            (
+                openusage_storage::ProfileProvider::Claude,
+                openusage_storage::ProfileAuthMode::StatusLine,
+            ),
+            (
+                openusage_storage::ProfileProvider::Gemini,
+                openusage_storage::ProfileAuthMode::LocalOnly,
+            ),
+            (
+                openusage_storage::ProfileProvider::Antigravity,
+                openusage_storage::ProfileAuthMode::Cli,
+            ),
         ] {
-            let view = ws
-                .create_profile_for("Test", provider, auth_mode)
-                .unwrap();
+            let view = ws.create_profile_for("Test", provider, auth_mode).unwrap();
             let id = view
                 .profiles
                 .iter()
@@ -2180,7 +2187,8 @@ mod tests {
                 CommandError::ProviderUnsupported
             );
             assert_eq!(
-                ws.begin_profile_browser_login(&id, approval, true).unwrap_err(),
+                ws.begin_profile_browser_login(&id, approval, true)
+                    .unwrap_err(),
                 CommandError::ProviderUnsupported
             );
         }

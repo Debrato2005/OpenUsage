@@ -393,7 +393,9 @@ fn verify_binary_digest(binary: &Path, expected_sha256: &str) -> Result<(), Scan
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_nanos() as i128);
     let key = BinaryIdentity {
-        path: binary.canonicalize().unwrap_or_else(|_| binary.to_path_buf()),
+        path: binary
+            .canonicalize()
+            .unwrap_or_else(|_| binary.to_path_buf()),
         len: meta.len(),
         modified_ns,
         #[cfg(unix)]
@@ -739,7 +741,10 @@ mod tests {
             .strip_prefix("Cpus_allowed_list:")
             .unwrap()
             .trim();
-        assert!(child_list.parse::<usize>().is_ok(), "expected single CPU, got {child_list}");
+        assert!(
+            child_list.parse::<usize>().is_ok(),
+            "expected single CPU, got {child_list}"
+        );
         let after = nice_of(&std::fs::read_to_string("/proc/thread-self/stat").unwrap());
         assert_eq!(after, before);
         let after_cpus = std::fs::read_to_string("/proc/thread-self/status")

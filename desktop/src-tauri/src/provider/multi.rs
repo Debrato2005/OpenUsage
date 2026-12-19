@@ -135,11 +135,9 @@ impl CliLoginControl {
         if self.stop.load(Ordering::Acquire) {
             return true;
         }
-        let _ = self
-            .changed
-            .wait_timeout_while(guard, timeout, |state| {
-                !state.reaped && !self.stop.load(Ordering::Acquire)
-            });
+        let _ = self.changed.wait_timeout_while(guard, timeout, |state| {
+            !state.reaped && !self.stop.load(Ordering::Acquire)
+        });
         self.stop.load(Ordering::Acquire)
     }
 
@@ -684,7 +682,10 @@ fn cancel_cli_login_attempt_weak(
 }
 
 impl ProviderCoordinator {
-    pub(crate) fn reserve_cli_login(&self, profile_id: &str) -> Result<CliLoginLease, CommandError> {
+    pub(crate) fn reserve_cli_login(
+        &self,
+        profile_id: &str,
+    ) -> Result<CliLoginLease, CommandError> {
         crate::workspace::validate_profile_id(profile_id)?;
         let mut state = self
             .0
@@ -728,7 +729,11 @@ impl ProviderCoordinator {
         }
     }
 
-    pub(crate) fn submit_cli_code(&self, profile_id: &str, code: &str) -> Result<bool, CommandError> {
+    pub(crate) fn submit_cli_code(
+        &self,
+        profile_id: &str,
+        code: &str,
+    ) -> Result<bool, CommandError> {
         crate::workspace::validate_profile_id(profile_id)?;
         let trimmed = code.trim();
         if trimmed.is_empty()
@@ -835,7 +840,9 @@ fn stdout_has_more_soon(_stdout: &ChildStdout, _wait: Duration) -> bool {
     true
 }
 
-fn spawn_auth_url_reader(mut stdout: ChildStdout) -> Result<mpsc::Receiver<Option<String>>, CommandError> {
+fn spawn_auth_url_reader(
+    mut stdout: ChildStdout,
+) -> Result<mpsc::Receiver<Option<String>>, CommandError> {
     let (tx, rx) = mpsc::sync_channel::<Option<String>>(1);
     thread::Builder::new()
         .name("openusage-cli-login-stdout".into())
@@ -853,7 +860,8 @@ fn spawn_auth_url_reader(mut stdout: ChildStdout) -> Result<mpsc::Receiver<Optio
                             acc.extend_from_slice(&buf[..take]);
                             let text = String::from_utf8_lossy(&acc);
                             if let Some((url, terminated)) = extract_https_url(&text) {
-                                if terminated || !stdout_has_more_soon(&stdout, AUTH_URL_IDLE_WAIT) {
+                                if terminated || !stdout_has_more_soon(&stdout, AUTH_URL_IDLE_WAIT)
+                                {
                                     let _ = tx.try_send(Some(url));
                                     sent = true;
                                     acc.clear();
@@ -1008,7 +1016,10 @@ fn run_capped(
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| CommandError::ProviderUnavailable)?;
-    let stdout = child.stdout.take().ok_or(CommandError::ProviderUnavailable)?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or(CommandError::ProviderUnavailable)?;
     let deadline = Instant::now() + timeout;
     // Keep the leader unreaped until EOF so a pipe inherited by a descendant
     // cannot outlive the deadline or prevent safe process-group cleanup.
@@ -1029,7 +1040,10 @@ fn run_capped(
             return Err(CommandError::ProviderUnavailable);
         }
         loop {
-            if let Some(status) = child.try_wait().map_err(|_| CommandError::ProviderUnavailable)? {
+            if let Some(status) = child
+                .try_wait()
+                .map_err(|_| CommandError::ProviderUnavailable)?
+            {
                 return Ok((status.success(), bytes));
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -1071,7 +1085,10 @@ fn read_regular_capped(path: &Path, max_bytes: usize) -> Result<Vec<u8>, Command
     Ok(out)
 }
 
-fn read_optional_regular_capped(path: &Path, max_bytes: usize) -> Result<Option<Vec<u8>>, CommandError> {
+fn read_optional_regular_capped(
+    path: &Path,
+    max_bytes: usize,
+) -> Result<Option<Vec<u8>>, CommandError> {
     match fs::symlink_metadata(path) {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(_) => Err(CommandError::ProviderUnavailable),
@@ -1318,10 +1335,14 @@ fn plan_hook_restore(
             }
         }
     }
-    serde_json::to_vec_pretty(&Value::Object(restored)).map_err(|_| CommandError::ProviderUnavailable)
+    serde_json::to_vec_pretty(&Value::Object(restored))
+        .map_err(|_| CommandError::ProviderUnavailable)
 }
 
-pub(crate) fn claude_hook_status_for(home: &Path, profile_id: &str) -> (bool, bool, Option<String>) {
+pub(crate) fn claude_hook_status_for(
+    home: &Path,
+    profile_id: &str,
+) -> (bool, bool, Option<String>) {
     claude_hook_status_inner(home, Some(profile_id))
 }
 
@@ -1339,7 +1360,11 @@ fn claude_hook_status_inner(home: &Path, profile_id: Option<&str>) -> (bool, boo
         }
     };
     let Ok(root) = serde_json::from_slice::<Value>(&bytes) else {
-        return (false, false, Some("settings.json contains invalid JSON.".into()));
+        return (
+            false,
+            false,
+            Some("settings.json contains invalid JSON.".into()),
+        );
     };
     let Some(cmd) = root
         .get("statusLine")
@@ -1364,7 +1389,10 @@ fn claude_hook_status_inner(home: &Path, profile_id: Option<&str>) -> (bool, boo
         return (
             false,
             false,
-            Some("Existing statusLine command uses shell syntax; OpenUsage will not overwrite it.".into()),
+            Some(
+                "Existing statusLine command uses shell syntax; OpenUsage will not overwrite it."
+                    .into(),
+            ),
         );
     }
     (false, false, None)
@@ -1426,7 +1454,8 @@ pub(crate) fn install_claude_hook(
                     hook_installed: false,
                     hook_chained: false,
                     hook_blocked_reason: Some(
-                        "Another OpenUsage Claude profile already owns this statusLine hook.".into(),
+                        "Another OpenUsage Claude profile already owns this statusLine hook."
+                            .into(),
                     ),
                 });
             }
@@ -1450,7 +1479,8 @@ pub(crate) fn install_claude_hook(
         ensure_writable_regular_or_missing(&backup_path)?;
         ensure_writable_regular_or_missing(&raw_backup_path)?;
         // Save the original statusLine and raw settings bytes so Undo restores byte-for-byte (AT-119).
-        let saved = serde_json::to_vec_pretty(existing).map_err(|_| CommandError::ProviderUnavailable)?;
+        let saved =
+            serde_json::to_vec_pretty(existing).map_err(|_| CommandError::ProviderUnavailable)?;
         write_atomic_private(&backup_path, &saved)?;
         if let Some(raw) = &original_raw {
             write_atomic_private(&raw_backup_path, raw)?;
@@ -1465,8 +1495,8 @@ pub(crate) fn install_claude_hook(
         hook.insert("type".into(), Value::String("command".into()));
         hook.insert("command".into(), Value::String(chained_cmd));
         root.insert("statusLine".into(), Value::Object(hook));
-        let encoded =
-            serde_json::to_vec_pretty(&Value::Object(root)).map_err(|_| CommandError::ProviderUnavailable)?;
+        let encoded = serde_json::to_vec_pretty(&Value::Object(root))
+            .map_err(|_| CommandError::ProviderUnavailable)?;
         write_atomic_private(&settings_path, &encoded)?;
         return Ok(ClaudeHookResult {
             profile_id: profile_id.into(),
@@ -1490,8 +1520,8 @@ pub(crate) fn install_claude_hook(
     hook.insert("type".into(), Value::String("command".into()));
     hook.insert("command".into(), Value::String(command));
     root.insert("statusLine".into(), Value::Object(hook));
-    let encoded =
-        serde_json::to_vec_pretty(&Value::Object(root)).map_err(|_| CommandError::ProviderUnavailable)?;
+    let encoded = serde_json::to_vec_pretty(&Value::Object(root))
+        .map_err(|_| CommandError::ProviderUnavailable)?;
     write_atomic_private(&settings_path, &encoded)?;
     Ok(ClaudeHookResult {
         profile_id: profile_id.into(),
@@ -1520,12 +1550,8 @@ pub(crate) fn uninstall_claude_hook(
     {
         let raw_backup = read_optional_regular_capped(&raw_backup_path, MAX_JSON_BYTES)?;
         let hook_backup = read_optional_regular_capped(&backup_path, MAX_JSON_BYTES)?;
-        let restored = plan_hook_restore(
-            &root,
-            cmd,
-            raw_backup.as_deref(),
-            hook_backup.as_deref(),
-        )?;
+        let restored =
+            plan_hook_restore(&root, cmd, raw_backup.as_deref(), hook_backup.as_deref())?;
         write_atomic_private(&settings_path, &restored)?;
         remove_regular_file(&backup_path);
         remove_regular_file(&raw_backup_path);
@@ -1580,7 +1606,11 @@ pub(crate) fn load_status(
         read_regular_capped(&capture, MAX_CAPTURE_BYTES)
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-            .and_then(|v| v.get("observedAtUtc").and_then(Value::as_str).map(str::to_owned))
+            .and_then(|v| {
+                v.get("observedAtUtc")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            })
     } else {
         None
     };
@@ -1617,7 +1647,12 @@ pub(crate) fn check_claude_logged_in(home: &Path) -> Option<(bool, Option<String
     let plan = value
         .get("planTier")
         .and_then(Value::as_str)
-        .filter(|s| !s.is_empty() && s.len() <= 32 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
+        .filter(|s| {
+            !s.is_empty()
+                && s.len() <= 32
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        })
         .map(str::to_owned);
     Some((logged_in, plan))
 }
@@ -1637,11 +1672,13 @@ pub(crate) fn resolve_cli_login_plan(
         })),
         ProfileProvider::Gemini => {
             let executable = find_cli("gemini").ok_or(CommandError::ProviderUnavailable)?;
-            Ok(find_terminal().map(|(terminal, prefix)| CliLoginPlan::Gemini {
-                executable,
-                terminal,
-                prefix,
-            }))
+            Ok(
+                find_terminal().map(|(terminal, prefix)| CliLoginPlan::Gemini {
+                    executable,
+                    terminal,
+                    prefix,
+                }),
+            )
         }
     }
 }
@@ -1693,8 +1730,16 @@ pub(crate) fn run_cli_login(
             }
             cmd.env("HOME", home)
                 .env("ANTIGRAVITY_DATA_DIR", home)
-                .stdin(if no_browser { Stdio::piped() } else { Stdio::null() })
-                .stdout(if no_browser { Stdio::piped() } else { Stdio::null() })
+                .stdin(if no_browser {
+                    Stdio::piped()
+                } else {
+                    Stdio::null()
+                })
+                .stdout(if no_browser {
+                    Stdio::piped()
+                } else {
+                    Stdio::null()
+                })
                 .stderr(Stdio::null());
             configure_process_group(&mut cmd);
             let mut child = cmd.spawn().map_err(|_| CommandError::ProviderLoginFailed)?;
@@ -1744,7 +1789,8 @@ pub(crate) fn run_cli_login(
                     started: true,
                     launched_in_terminal: false,
                     auth_url: Some(auth_url),
-                    message: "Open the sign-in link, then paste the authorization code below.".into(),
+                    message: "Open the sign-in link, then paste the authorization code below."
+                        .into(),
                 })
             } else {
                 let (_, control) = lease.attach(child, stdin)?;
@@ -1757,8 +1803,9 @@ pub(crate) fn run_cli_login(
                     started: true,
                     launched_in_terminal: false,
                     auth_url: None,
-                    message: "Finish Antigravity sign-in in your browser, then click Refresh usage."
-                        .into(),
+                    message:
+                        "Finish Antigravity sign-in in your browser, then click Refresh usage."
+                            .into(),
                 })
             }
         }
@@ -1815,7 +1862,10 @@ pub(crate) fn start_cli_login(
     run_cli_login(lease, plan, profile_id, provider, home)
 }
 
-pub(crate) fn read_claude_capture(workspace_dir: &Path, profile_id: &str) -> Result<Option<ParsedQuota>, CommandError> {
+pub(crate) fn read_claude_capture(
+    workspace_dir: &Path,
+    profile_id: &str,
+) -> Result<Option<ParsedQuota>, CommandError> {
     crate::workspace::validate_profile_id(profile_id)?;
     let path = workspace_dir
         .join("captured")
@@ -1827,9 +1877,11 @@ pub(crate) fn read_claude_capture(workspace_dir: &Path, profile_id: &str) -> Res
 }
 
 pub(crate) fn parse_claude_capture_json(bytes: &[u8]) -> Result<ParsedQuota, CommandError> {
-    let value: Value = serde_json::from_slice(bytes).map_err(|_| CommandError::ProviderQuotaFailed)?;
+    let value: Value =
+        serde_json::from_slice(bytes).map_err(|_| CommandError::ProviderQuotaFailed)?;
     if value.get("provider").and_then(Value::as_str) != Some("claude")
-        || value.get("sourceMethod").and_then(Value::as_str) != Some("claude/statusLine/rate_limits")
+        || value.get("sourceMethod").and_then(Value::as_str)
+            != Some("claude/statusLine/rate_limits")
     {
         return Err(CommandError::ProviderQuotaFailed);
     }
@@ -1891,7 +1943,10 @@ pub(crate) fn parse_claude_capture_json(bytes: &[u8]) -> Result<ParsedQuota, Com
 
 /// Runs `agy -p /usage --output-format json` manually on explicit user action only.
 /// Never polls in the background and never calls private Google endpoints.
-pub(crate) fn fetch_antigravity_usage(home: &Path, now_utc: String) -> Result<ParsedQuota, CommandError> {
+pub(crate) fn fetch_antigravity_usage(
+    home: &Path,
+    now_utc: String,
+) -> Result<ParsedQuota, CommandError> {
     let exe = find_cli("agy").ok_or(CommandError::ProviderUnavailable)?;
     let mut cmd = Command::new(exe);
     cmd.args(["-p", "/usage", "--output-format", "json"])
@@ -1919,8 +1974,12 @@ fn slugify(value: &str) -> String {
     out.trim_matches('-').chars().take(48).collect()
 }
 
-pub(crate) fn parse_agy_usage_json(bytes: &[u8], observed_at_utc: String) -> Result<ParsedQuota, CommandError> {
-    let value: Value = serde_json::from_slice(bytes).map_err(|_| CommandError::ProviderQuotaFailed)?;
+pub(crate) fn parse_agy_usage_json(
+    bytes: &[u8],
+    observed_at_utc: String,
+) -> Result<ParsedQuota, CommandError> {
+    let value: Value =
+        serde_json::from_slice(bytes).map_err(|_| CommandError::ProviderQuotaFailed)?;
     if value.get("status").and_then(Value::as_str) != Some("SUCCESS") {
         return Err(CommandError::ProviderAuthenticationRequired);
     }
@@ -2071,7 +2130,10 @@ mod tests {
         assert_eq!(p.used_percent, 70);
         assert_eq!(s.window_duration_mins, Some(10_080));
         assert_eq!(s.used_percent, 17);
-        assert!(parse_agy_usage_json(br#"{"status":"ERROR"}"#, "2026-12-19T01:45:00.000Z".into()).is_err());
+        assert!(
+            parse_agy_usage_json(br#"{"status":"ERROR"}"#, "2026-12-19T01:45:00.000Z".into())
+                .is_err()
+        );
     }
 
     #[test]
@@ -2096,15 +2158,22 @@ mod tests {
         );
         let res = install_claude_hook(&home, pid, cli, true).unwrap();
         assert!(res.hook_installed && res.hook_chained);
-        let raw: Value = serde_json::from_slice(&fs::read(home.join("settings.json")).unwrap()).unwrap();
+        let raw: Value =
+            serde_json::from_slice(&fs::read(home.join("settings.json")).unwrap()).unwrap();
         assert_eq!(raw["theme"], "dark");
-        assert!(raw["statusLine"]["command"].as_str().unwrap().contains("--chain /usr/local/bin/my-status"));
+        assert!(
+            raw["statusLine"]["command"]
+                .as_str()
+                .unwrap()
+                .contains("--chain /usr/local/bin/my-status")
+        );
         // Undo restores the exact original statusLine and removes capture file.
         let cap = ws.join("captured").join(format!("claude-{pid}.json"));
         fs::write(&cap, b"{}").unwrap();
         let undone = uninstall_claude_hook(&home, &ws, pid).unwrap();
         assert!(!undone.hook_installed && !undone.hook_chained);
-        let after: Value = serde_json::from_slice(&fs::read(home.join("settings.json")).unwrap()).unwrap();
+        let after: Value =
+            serde_json::from_slice(&fs::read(home.join("settings.json")).unwrap()).unwrap();
         assert_eq!(after["statusLine"]["command"], "/usr/local/bin/my-status");
         assert!(!cap.exists());
         assert!(!home.join(HOOK_BACKUP_FILE).exists());
@@ -2126,7 +2195,8 @@ mod tests {
             br#"{"statusLine":{"type":"command","command":"echo hi | cat"}}"#,
         )
         .unwrap();
-        let blocked = install_claude_hook(&home, pid, Path::new("/usr/bin/openusage"), true).unwrap();
+        let blocked =
+            install_claude_hook(&home, pid, Path::new("/usr/bin/openusage"), true).unwrap();
         assert!(!blocked.hook_installed && blocked.hook_blocked_reason.is_some());
     }
 
@@ -2147,6 +2217,9 @@ mod tests {
         assert_eq!(parsed.limits.len(), 1);
         assert_eq!(parsed.limits[0].limit_id, "claude");
         assert_eq!(parsed.limits[0].primary.as_ref().unwrap().used_percent, 45);
-        assert_eq!(parsed.limits[0].secondary.as_ref().unwrap().used_percent, 90);
+        assert_eq!(
+            parsed.limits[0].secondary.as_ref().unwrap().used_percent,
+            90
+        );
     }
 }

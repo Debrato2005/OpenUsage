@@ -70,7 +70,11 @@ impl Workspace {
                     .iter()
                     .any(|(t, f, _)| *t == source.tool && *f == source.folder)
             {
-                updates.push((source.tool.as_str(), source.folder.as_str(), LogConsent::Withdrawn));
+                updates.push((
+                    source.tool.as_str(),
+                    source.folder.as_str(),
+                    LogConsent::Withdrawn,
+                ));
             }
         }
         for (tool, folder, consent) in updates {

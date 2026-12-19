@@ -873,7 +873,11 @@ mod tests {
         let lum = |rgb: &[u8]| -> f64 {
             let c = |v: u8| {
                 let s = f64::from(v) / 255.0;
-                if s <= 0.03928 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
+                if s <= 0.03928 {
+                    s / 12.92
+                } else {
+                    ((s + 0.055) / 1.055).powf(2.4)
+                }
             };
             0.2126 * c(rgb[0]) + 0.7152 * c(rgb[1]) + 0.0722 * c(rgb[2])
         };
@@ -882,8 +886,14 @@ mod tests {
         // Right of centre is inside the first quarter; left of centre is not.
         let fg = &pixel(&quarter, 28, 15)[..3];
         assert_eq!(fg, &[118, 118, 118]);
-        assert!(ratio(lum(fg), 1.0) >= 3.0, "contrast on white must be >= 3:1");
-        assert!(ratio(lum(fg), 0.0) >= 3.0, "contrast on black must be >= 3:1");
+        assert!(
+            ratio(lum(fg), 1.0) >= 3.0,
+            "contrast on white must be >= 3:1"
+        );
+        assert!(
+            ratio(lum(fg), 0.0) >= 3.0,
+            "contrast on black must be >= 3:1"
+        );
         assert_eq!(&pixel(&quarter, 3, 16)[..3], &[140, 140, 140]);
         assert_eq!(pixel(&quarter, 16, 16)[3], 0);
         // Critical (<20%) draws a centre dot; warning (20..50%) draws a bottom tick; marked is dashed.

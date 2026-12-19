@@ -98,7 +98,11 @@ fn detect_tools(home: &Path, tools: impl Iterator<Item = &'static Tool>) -> Vec<
     let mut seen = BTreeSet::new();
     let mut detected = Vec::new();
     for tool in tools {
-        let overrides = if use_env { override_folders(tool) } else { None };
+        let overrides = if use_env {
+            override_folders(tool)
+        } else {
+            None
+        };
         if let Some(folders) = overrides {
             for folder in folders {
                 if folder.is_absolute()

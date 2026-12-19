@@ -125,7 +125,10 @@ impl Workspace {
         self.quota_sessions.remove(profile_id);
         self.restore_preview.clear();
         cancellation?;
-        let home_path = self.directory.join("profiles").join(&prepared.home_reference);
+        let home_path = self
+            .directory
+            .join("profiles")
+            .join(&prepared.home_reference);
         if history == ProfileHistoryChoice::Delete {
             // Remove the exact OS keyring entry before erasing the DB row or home directory.
             // If a marked keyring entry cannot be removed, keep the profile and home intact.

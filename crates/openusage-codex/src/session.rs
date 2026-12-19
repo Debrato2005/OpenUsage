@@ -1743,7 +1743,11 @@ exec /bin/sleep 60
             fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).unwrap();
             let sentinel = dir.path().join("codex-was-spawned");
             let script = dir.path().join("stub-codex.sh");
-            fs::write(&script, format!("#!/bin/sh\ntouch {}\n", sentinel.display())).unwrap();
+            fs::write(
+                &script,
+                format!("#!/bin/sh\ntouch {}\n", sentinel.display()),
+            )
+            .unwrap();
             fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
             let err = login_browser_managed(
                 &script,

@@ -331,7 +331,11 @@ mod tests {
     #[test]
     fn bad_json_and_write_failure_still_run_chain_and_keep_exit_status() {
         let dir = tempfile::tempdir().unwrap();
-        let chain = chain_script(dir.path(), "orig.sh", "cat >/dev/null\nprintf 'orig-line\\n'\nexit 7");
+        let chain = chain_script(
+            dir.path(),
+            "orig.sh",
+            "cat >/dev/null\nprintf 'orig-line\\n'\nexit 7",
+        );
         let args = vec![
             "claude".into(),
             "--profile".into(),
@@ -340,7 +344,12 @@ mod tests {
             chain.clone(),
         ];
         // Invalid JSON with --chain prints chained output and returns exit 7.
-        let err = command(&args, &test_env(Some(dir.path().to_path_buf())), &mut Cursor::new(b"not-json")).unwrap_err();
+        let err = command(
+            &args,
+            &test_env(Some(dir.path().to_path_buf())),
+            &mut Cursor::new(b"not-json"),
+        )
+        .unwrap_err();
         assert_eq!(err.code, "chained_exit");
         assert_eq!(err.exit, 7);
         assert_eq!(err.message, "orig-line\n");
@@ -366,11 +375,23 @@ mod tests {
         );
         // Valid JSON captures rate_limits only and forwards stdin to chain.
         let echo = chain_script(dir.path(), "echo.sh", "cat");
-        let ok_args = vec!["claude".into(), "--profile".into(), "default".into(), "--chain".into(), echo];
+        let ok_args = vec![
+            "claude".into(),
+            "--profile".into(),
+            "default".into(),
+            "--chain".into(),
+            echo,
+        ];
         let payload = br#"{"email":"secret@example.invalid","rate_limits":{"five_hour":{"used_percentage":55,"resets_at":1800000000}}}"#;
-        let out = command(&ok_args, &test_env(Some(dir.path().to_path_buf())), &mut Cursor::new(payload)).unwrap();
+        let out = command(
+            &ok_args,
+            &test_env(Some(dir.path().to_path_buf())),
+            &mut Cursor::new(payload),
+        )
+        .unwrap();
         assert_eq!(out, String::from_utf8_lossy(payload));
-        let saved = std::fs::read_to_string(dir.path().join("captured/claude-default.json")).unwrap();
+        let saved =
+            std::fs::read_to_string(dir.path().join("captured/claude-default.json")).unwrap();
         assert!(!saved.contains("secret@example.invalid"));
         assert!(saved.contains("\"usedPercent\":55"));
     }

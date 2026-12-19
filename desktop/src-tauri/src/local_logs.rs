@@ -25,7 +25,10 @@ pub(crate) fn set_app_handle(handle: tauri::AppHandle) {
 
 /// Start-at-login launches wait 60 seconds before the first background scan (OU-MON-017).
 pub(crate) fn defer_initial_scan_for_login() {
-    INITIAL_DELAY_SECS.store(LOGIN_SCAN_DELAY.as_secs(), std::sync::atomic::Ordering::Release);
+    INITIAL_DELAY_SECS.store(
+        LOGIN_SCAN_DELAY.as_secs(),
+        std::sync::atomic::Ordering::Release,
+    );
 }
 
 fn emit_scanned() {
@@ -240,10 +243,9 @@ impl FingerprintCache {
         self.entries.clear();
         if let Ok(bytes) = std::fs::read(&path)
             && bytes.len() <= 256 * 1024
-            && let Ok(parsed) =
-                serde_json::from_slice::<std::collections::BTreeMap<String, FolderFingerprint>>(
-                    &bytes,
-                )
+            && let Ok(parsed) = serde_json::from_slice::<
+                std::collections::BTreeMap<String, FolderFingerprint>,
+            >(&bytes)
         {
             self.entries = parsed;
         }
@@ -439,12 +441,9 @@ fn scan_all_controlled(
 ) -> Outcome {
     let detected = detect_user_home();
     let plan = workspace.lock().ok().and_then(|mut state| {
-        state.as_mut().map(|w| {
-            (
-                w.directory_path(),
-                w.discovered_log_plan(&detected),
-            )
-        })
+        state
+            .as_mut()
+            .map(|w| (w.directory_path(), w.discovered_log_plan(&detected)))
     });
     let Some((ws_dir, Ok(groups))) = plan else {
         return Outcome::Locked;
@@ -476,7 +475,10 @@ fn scan_all_controlled(
             && let Some(saved) = saved_at
             && cache.entries.get(&key) == Some(current)
         {
-            if skipped_at.as_deref().is_none_or(|prev| saved.as_str() > prev) {
+            if skipped_at
+                .as_deref()
+                .is_none_or(|prev| saved.as_str() > prev)
+            {
                 skipped_at = Some(saved);
             }
             continue;
@@ -697,9 +699,8 @@ pub(crate) struct LocalLogWorker {
 }
 impl LocalLogWorker {
     pub(crate) fn start(workspace: Arc<Mutex<Option<Workspace>>>) -> Self {
-        let delay = Duration::from_secs(
-            INITIAL_DELAY_SECS.swap(0, std::sync::atomic::Ordering::AcqRel),
-        );
+        let delay =
+            Duration::from_secs(INITIAL_DELAY_SECS.swap(0, std::sync::atomic::Ordering::AcqRel));
         Self::start_with_delay(workspace, Scanner::bundled(), delay)
     }
 
@@ -1241,7 +1242,12 @@ mod tests {
         assert!(welcome.consent_required);
         assert!(welcome.tools.iter().all(|t| t.detected && !t.granted));
         assert_eq!(
-            consent(&mut workspace, &detected, &["claude".into()], &["codex".into()]),
+            consent(
+                &mut workspace,
+                &detected,
+                &["claude".into()],
+                &["codex".into()]
+            ),
             Err(CommandError::WorkspaceLocked)
         );
         let vault = MemoryVault::default();
@@ -1265,7 +1271,13 @@ mod tests {
                 Err(CommandError::InvalidArguments)
             );
         }
-        consent(&mut workspace, &detected, &["claude".into()], &["codex".into()]).unwrap();
+        consent(
+            &mut workspace,
+            &detected,
+            &["claude".into()],
+            &["codex".into()],
+        )
+        .unwrap();
         let chosen = view(&mut workspace, &detected, idle.clone()).unwrap();
         assert!(!chosen.consent_required);
         assert_eq!(
@@ -1571,7 +1583,14 @@ mod tests {
         let cancel = locallogs::ScanCancellation::default();
 
         let first = scan_all_controlled(&shared, &ok, &cancel, false, &mut cache);
-        assert!(matches!(first, Outcome::Scanned { failed: false, at: Some(_), .. }));
+        assert!(matches!(
+            first,
+            Outcome::Scanned {
+                failed: false,
+                at: Some(_),
+                ..
+            }
+        ));
         let after_first = std::fs::read_to_string(&calls).unwrap().lines().count();
         assert!(after_first >= 3);
 
@@ -1596,7 +1615,14 @@ mod tests {
         // A changed file invalidates the fingerprint and triggers a fresh scan.
         std::fs::write(logs.join("session.jsonl"), b"{\"updated\":true}\n").unwrap();
         let third = scan_all_controlled(&shared, &ok, &cancel, false, &mut cache);
-        assert!(matches!(third, Outcome::Scanned { failed: false, at: Some(_), .. }));
+        assert!(matches!(
+            third,
+            Outcome::Scanned {
+                failed: false,
+                at: Some(_),
+                ..
+            }
+        ));
         assert!(std::fs::read_to_string(&calls).unwrap().lines().count() > after_first);
     }
 
