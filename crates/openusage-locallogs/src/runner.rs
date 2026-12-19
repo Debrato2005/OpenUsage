@@ -336,11 +336,7 @@ pub(super) fn run_roots(
         return Err(ScanError::InvalidRequest);
     }
     let roots = roots.into_iter().collect::<Vec<_>>().join(",");
-    let bytes = std::fs::read(request.binary).map_err(|_| ScanError::Unavailable)?;
-    if sha256_hex(&bytes) != request.expected_sha256 {
-        return Err(ScanError::Digest);
-    }
-    drop(bytes);
+    verify_binary_digest(request.binary, request.expected_sha256)?;
     check_cancelled(cancellation)?;
     let mut args = fixed.to_vec();
     // Estimated value always uses token prices, never a stored charge (OU-LOG-014).
@@ -357,10 +353,67 @@ pub(super) fn run_roots(
         .env(variable, roots)
         .env("NO_COLOR", "1")
         .env("TZ", "UTC")
+        // Cap worker threads so scans stay light on both laptops and older PCs.
+        .env("RAYON_NUM_THREADS", "1")
+        .env("TOKIO_WORKER_THREADS", "1")
         .current_dir(request.empty_home)
         .stdin(Stdio::null())
         .stderr(Stdio::null());
     capture(command, request, cancellation)
+}
+
+#[derive(Clone, Eq, PartialEq, std::hash::Hash)]
+struct BinaryIdentity {
+    path: std::path::PathBuf,
+    len: u64,
+    modified_ns: i128,
+    #[cfg(unix)]
+    dev: u64,
+    #[cfg(unix)]
+    ino: u64,
+}
+
+fn verify_binary_digest(binary: &Path, expected_sha256: &str) -> Result<(), ScanError> {
+    static CACHE: std::sync::OnceLock<Mutex<std::collections::HashMap<BinaryIdentity, String>>> =
+        std::sync::OnceLock::new();
+    let meta = std::fs::metadata(binary).map_err(|_| ScanError::Unavailable)?;
+    let modified_ns = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos() as i128);
+    let key = BinaryIdentity {
+        path: binary.canonicalize().unwrap_or_else(|_| binary.to_path_buf()),
+        len: meta.len(),
+        modified_ns,
+        #[cfg(unix)]
+        dev: std::os::unix::fs::MetadataExt::dev(&meta),
+        #[cfg(unix)]
+        ino: std::os::unix::fs::MetadataExt::ino(&meta),
+    };
+    let cache = CACHE.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
+    if let Ok(guard) = cache.lock()
+        && let Some(cached) = guard.get(&key)
+    {
+        return if cached == expected_sha256 {
+            Ok(())
+        } else {
+            Err(ScanError::Digest)
+        };
+    }
+    let bytes = std::fs::read(binary).map_err(|_| ScanError::Unavailable)?;
+    let actual = sha256_hex(&bytes);
+    drop(bytes);
+    if actual != expected_sha256 {
+        return Err(ScanError::Digest);
+    }
+    if let Ok(mut guard) = cache.lock() {
+        if guard.len() > 16 {
+            guard.clear();
+        }
+        guard.insert(key, actual);
+    }
+    Ok(())
 }
 
 // Only the retained Child is signaled. No process name, process group, or borrowed FD is used.
@@ -677,6 +730,8 @@ mod tests {
                 ("CLAUDE_CONFIG_DIR", logs),
                 ("HOME", home),
                 ("NO_COLOR", "1"),
+                ("RAYON_NUM_THREADS", "1"),
+                ("TOKIO_WORKER_THREADS", "1"),
                 ("TZ", "UTC")
             ]
             .into_iter()

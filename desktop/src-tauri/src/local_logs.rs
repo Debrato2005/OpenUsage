@@ -180,26 +180,182 @@ pub(crate) struct ScanGroup {
 /// No workspace lock is held while ccusage runs.
 #[cfg(test)]
 fn scan_all(workspace: &Mutex<Option<Workspace>>, scanner: &Scanner) -> Outcome {
-    scan_all_controlled(workspace, scanner, &locallogs::ScanCancellation::default())
+    scan_all_controlled(
+        workspace,
+        scanner,
+        &locallogs::ScanCancellation::default(),
+        true,
+        &mut FingerprintCache::default(),
+    )
+}
+
+const FINGERPRINT_FILE: &str = "scanner-fingerprints.v1.json";
+const MAX_FINGERPRINT_DEPTH: usize = 8;
+const MAX_FINGERPRINT_ENTRIES: usize = 50_000;
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+struct FolderFingerprint {
+    files: u64,
+    bytes: u64,
+    max_mtime_ns: i128,
+    name_xor: u64,
+}
+
+#[derive(Default)]
+struct FingerprintCache {
+    loaded_from: Option<PathBuf>,
+    entries: std::collections::BTreeMap<String, FolderFingerprint>,
+}
+
+impl FingerprintCache {
+    fn load_if_needed(&mut self, workspace_dir: &Path) {
+        let path = workspace_dir.join(FINGERPRINT_FILE);
+        if self.loaded_from.as_deref() == Some(path.as_path()) {
+            return;
+        }
+        self.entries.clear();
+        if let Ok(bytes) = std::fs::read(&path)
+            && bytes.len() <= 256 * 1024
+            && let Ok(parsed) =
+                serde_json::from_slice::<std::collections::BTreeMap<String, FolderFingerprint>>(
+                    &bytes,
+                )
+        {
+            self.entries = parsed;
+        }
+        self.loaded_from = Some(path);
+    }
+
+    fn save(&self) {
+        let Some(path) = &self.loaded_from else {
+            return;
+        };
+        let Some(parent) = path.parent() else {
+            return;
+        };
+        let Ok(bytes) = serde_json::to_vec(&self.entries) else {
+            return;
+        };
+        let Ok(mut temp) = tempfile::NamedTempFile::new_in(parent) else {
+            return;
+        };
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = temp
+                .as_file()
+                .set_permissions(std::fs::Permissions::from_mode(0o600));
+        }
+        use std::io::Write;
+        if temp.write_all(&bytes).is_ok() {
+            let _ = temp.persist(path);
+        }
+    }
+}
+
+fn fnv_hash(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+/// Fast metadata-only directory fingerprint. Never reads file contents or follows symlinks.
+fn group_fingerprint(folders: &[&Path]) -> Option<FolderFingerprint> {
+    let mut out = FolderFingerprint::default();
+    let mut stack: Vec<(PathBuf, usize)> = folders.iter().map(|p| ((*p).to_path_buf(), 0)).collect();
+    let mut seen = 0usize;
+    while let Some((dir, depth)) = stack.pop() {
+        let rd = match std::fs::read_dir(&dir) {
+            Ok(rd) => rd,
+            Err(_) => return None,
+        };
+        for entry in rd {
+            seen += 1;
+            if seen > MAX_FINGERPRINT_ENTRIES {
+                return None;
+            }
+            let Ok(entry) = entry else {
+                return None;
+            };
+            let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            if meta.is_dir() {
+                if depth < MAX_FINGERPRINT_DEPTH {
+                    stack.push((entry.path(), depth + 1));
+                }
+            } else if meta.is_file() {
+                out.files += 1;
+                out.bytes = out.bytes.saturating_add(meta.len());
+                let mtime_ns = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(0, |d| d.as_nanos() as i128);
+                if mtime_ns > out.max_mtime_ns {
+                    out.max_mtime_ns = mtime_ns;
+                }
+                out.name_xor ^= fnv_hash(entry.path().as_os_str().as_encoded_bytes());
+            }
+        }
+    }
+    Some(out)
+}
+
+fn group_cache_key(group: &ScanGroup, scanner: &Scanner) -> String {
+    let mut parts = vec![
+        group.sources[0].tool.clone(),
+        group.zone.clone().unwrap_or_else(|| "UTC".into()),
+        scanner
+            .for_tool(&group.sources[0].tool)
+            .map(|s| s.digest.clone())
+            .unwrap_or_default(),
+    ];
+    let mut folders: Vec<String> = group.sources.iter().map(|s| s.folder.clone()).collect();
+    folders.sort();
+    parts.extend(folders);
+    parts.join("\u{0}")
 }
 
 fn scan_all_controlled(
     workspace: &Mutex<Option<Workspace>>,
     scanner: &Scanner,
     cancellation: &locallogs::ScanCancellation,
+    force: bool,
+    cache: &mut FingerprintCache,
 ) -> Outcome {
     let detected = detect_user_home();
-    let plan = workspace
-        .lock()
-        .ok()
-        .and_then(|mut state| state.as_mut().map(|w| w.discovered_log_plan(&detected)));
-    let Some(Ok(groups)) = plan else {
+    let plan = workspace.lock().ok().and_then(|mut state| {
+        state.as_mut().map(|w| {
+            (
+                w.directory_path(),
+                w.discovered_log_plan(&detected),
+            )
+        })
+    });
+    let Some((ws_dir, Ok(groups))) = plan else {
         return Outcome::Locked;
     };
-    let (mut failed, mut at) = (false, None);
+    cache.load_if_needed(&ws_dir);
+    let (mut failed, mut at, mut changed) = (false, None, false);
     for group in groups {
         if cancellation.is_cancelled() {
             break;
+        }
+        let folders: Vec<&Path> = group.sources.iter().map(|s| Path::new(&s.folder)).collect();
+        let fp = group_fingerprint(&folders);
+        let key = group_cache_key(&group, scanner);
+        if !force
+            && let Some(ref current) = fp
+            && cache.entries.get(&key) == Some(current)
+        {
+            continue;
         }
         let result = if grouped_period(&group.sources[0].tool).is_some() {
             scan_group(workspace, scanner, &group, cancellation)
@@ -213,9 +369,18 @@ fn scan_all_controlled(
             )
         };
         match result {
-            Some(scanned_at) => at = Some(scanned_at),
+            Some(scanned_at) => {
+                at = Some(scanned_at);
+                if let Some(current) = fp {
+                    cache.entries.insert(key, current);
+                    changed = true;
+                }
+            }
             None => failed = true,
         }
+    }
+    if changed {
+        cache.save();
     }
     Outcome::Scanned { failed, at }
 }
@@ -366,11 +531,11 @@ pub(crate) struct ScanStatus {
 
 struct Shared {
     stop: locallogs::ScanCancellation,
-    state: Mutex<(bool, ScanStatus)>,
+    state: Mutex<(bool, bool, ScanStatus)>,
     signal: Condvar,
 }
 
-/// One owned thread. It scans after start, after consent, and every ten minutes.
+/// One owned thread. It scans after start, after consent, and every ten minutes (skipping unchanged folders).
 pub(crate) struct LocalLogWorker {
     shared: Arc<Shared>,
     thread: Mutex<Option<JoinHandle<()>>>,
@@ -387,54 +552,58 @@ impl LocalLogWorker {
         };
         let shared = Arc::new(Shared {
             stop: locallogs::ScanCancellation::default(),
-            state: Mutex::new((true, idle)),
+            state: Mutex::new((true, false, idle)),
             signal: Condvar::new(),
         });
         let owned = shared.clone();
         let thread = std::thread::spawn(move || {
             let mut wait = Duration::ZERO;
+            let mut fingerprints = FingerprintCache::default();
             loop {
-                {
+                let force = {
                     let guard = owned.state.lock().unwrap_or_else(|p| p.into_inner());
                     let (mut guard, _) = owned
                         .signal
-                        .wait_timeout_while(guard, wait, |(due, _)| {
+                        .wait_timeout_while(guard, wait, |(due, _, _)| {
                             !*due && !owned.stop.is_cancelled()
                         })
                         .unwrap_or_else(|p| p.into_inner());
                     if owned.stop.is_cancelled() {
                         return;
                     }
+                    let force = guard.1;
                     guard.0 = false;
+                    guard.1 = false;
                     if scanner.is_some() {
-                        guard.1.state = "running";
+                        guard.2.state = "running";
                     }
-                }
+                    force
+                };
                 let outcome = scanner.as_ref().map_or(Outcome::Unavailable, |scanner| {
-                    scan_all_controlled(&workspace, scanner, &owned.stop)
+                    scan_all_controlled(&workspace, scanner, &owned.stop, force, &mut fingerprints)
                 });
                 let available = !matches!(outcome, Outcome::Unavailable);
                 let mut guard = owned.state.lock().unwrap_or_else(|p| p.into_inner());
                 wait = match outcome {
                     Outcome::Locked => {
-                        guard.1.state = "idle";
+                        guard.2.state = "idle";
                         LOCKED_RETRY
                     }
                     Outcome::Unavailable => {
-                        guard.1.state = "unavailable";
+                        guard.2.state = "unavailable";
                         SCAN_INTERVAL
                     }
                     Outcome::Scanned { failed, at } => {
-                        guard.1.state = if failed { "failed" } else { "idle" };
+                        guard.2.state = if failed { "failed" } else { "idle" };
                         if at.is_some() {
-                            guard.1.last_scan_at_utc = at;
+                            guard.2.last_scan_at_utc = at;
                         }
                         SCAN_INTERVAL
                     }
                 };
                 // A pass queued during this one runs next, so pollers keep waiting for it.
                 if guard.0 && available {
-                    guard.1.state = "running";
+                    guard.2.state = "running";
                 }
             }
         });
@@ -458,23 +627,25 @@ impl LocalLogWorker {
     fn queue(&self) -> ScanStatus {
         let mut guard = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
         guard.0 = true;
-        if guard.1.state != "unavailable" {
-            guard.1.state = "running";
+        guard.1 = true;
+        if guard.2.state != "unavailable" {
+            guard.2.state = "running";
         }
         self.shared.signal.notify_all();
-        guard.1.clone()
+        guard.2.clone()
     }
 
     // Coalesce clicks with an active scan. Consent changes use queue() to run
     // another pass if a scan was already running with different settings.
     fn scan_now(&self) -> ScanStatus {
         let mut guard = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
-        if guard.1.state != "running" {
+        if guard.2.state != "running" {
             guard.0 = true;
-            guard.1.state = "running";
+            guard.1 = true;
+            guard.2.state = "running";
             self.shared.signal.notify_one();
         }
-        guard.1.clone()
+        guard.2.clone()
     }
 
     pub(crate) fn status(&self) -> ScanStatus {
@@ -482,7 +653,7 @@ impl LocalLogWorker {
             .state
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .1
+            .2
             .clone()
     }
 
