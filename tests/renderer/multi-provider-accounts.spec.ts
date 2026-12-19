@@ -48,6 +48,11 @@ async function installFixture(page: Page, initial?: {
       '10000000-0000-4000-8000-000000000003',
       '10000000-0000-4000-8000-000000000004',
       '10000000-0000-4000-8000-000000000005',
+      '10000000-0000-4000-8000-000000000006',
+      '10000000-0000-4000-8000-000000000007',
+      '10000000-0000-4000-8000-000000000008',
+      '10000000-0000-4000-8000-000000000009',
+      '10000000-0000-4000-8000-000000000010',
     ];
     let nextId = 0;
     const bindingId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -524,4 +529,128 @@ test('unknown Antigravity placeholder models stay marked unavailable without gue
   await page.locator('[data-scene="sessions"]').click();
   await page.locator('[data-overview-measure] button', { hasText: 'Estimated value' }).click();
   await expect(page.locator('[data-stage-panel]')).toContainText('value not available');
+});
+
+// Concurrent accounts exercise the real renderer with synthetic IPC, never a live login.
+test.describe('CP concurrent accounts', () => {
+  test.use({ timezoneId: 'UTC', reducedMotion: 'reduce' });
+  const accounts: [ProfileProvider, ProfileAuthMode, string, number | null][] = [
+    ['codex', 'device_code', 'Oak', 72], ['codex', 'browser', 'Ash', 24],
+    ['claude', 'status_line', 'Cedar', 33], ['claude', 'status_line', 'Pine', 74],
+    ['antigravity', 'cli', 'Elm', 16], ['antigravity', 'cli', 'Maple', 81],
+    ['gemini', 'local_only', 'Birch', null],
+  ];
+  const profiles: ProfileRecord[] = accounts.map(([provider, authMode, label], i) => ({
+    id: '10000000-0000-4000-8000-00000000000' + (i + 1), provider, authMode, label,
+    environment: 'native', archived: false, connectionState: 'connected',
+  }));
+
+  test('CP-01 add seven, keep four groups and reach ten without an eleventh slot', async ({ page }) => {
+    await installFixture(page);
+    await page.goto('/');
+    await navigate(page, 'accounts');
+    const add = page.locator('[data-account-connect]');
+    const capacity = page.locator('[data-accounts-capacity]');
+    async function create(provider: ProfileProvider, method: ProfileAuthMode, alias: string) {
+      if (!(await page.locator('#profile-add-panel').isVisible())) await add.click();
+      await page.locator('#profile-provider').selectOption(provider);
+      if (provider === 'codex') await page.locator('#profile-auth-mode').selectOption(method);
+      await page.locator('#profile-label').fill(alias);
+      await page.locator('#profile-add-panel button[type=submit]').click();
+      const group = page.locator('[data-accounts-provider-group="' + provider + '"]');
+      await expect(group.getByText(alias, { exact: true })).toBeVisible();
+    }
+    for (const [provider, method, alias] of accounts) await create(provider, method, alias);
+    await expect(capacity).toHaveText('7 of 10 active');
+    await expect(page.locator('[data-accounts-provider-group]')).toHaveCount(4);
+    const calls = await page.evaluate(() => window.multiProviderFixture.calls);
+    expect(calls.filter(c => c.command === 'create_profile').map(c => c.args)).toEqual(
+      accounts.map(([provider, authMode, label]) => ({ provider, authMode, label })));
+    expect(calls.filter(c => c.command === 'begin_profile_login' &&
+      profiles.some(p => p.id === c.args.profileId && p.provider !== 'codex'))).toEqual([]);
+    for (const label of ['Hazel', 'Pear', 'Fir']) await create('gemini', 'local_only', label);
+    await expect(capacity).toHaveText('10 of 10 active');
+    await expect(add).toBeDisabled();
+    await expect(page.locator('[data-account-row]')).toHaveCount(10);
+  });
+
+  test('CP-05 select a separate Claude settings folder for a second account', async ({ page }) => {
+    await installFixture(page, { profiles });
+    await page.goto('/');
+    await navigate(page, 'accounts');
+    for (const [index, scope] of [[2, 'default'], [3, 'isolated']] as const) {
+      const account = profiles[index]!;
+      await page.locator('[data-account-row="' + account.id + '"]').click();
+      const panel = page.locator('[data-profile-id="' + account.id + '"] [data-provider-panel="claude"]');
+      await expect(panel).toBeVisible();
+      const choice = panel.getByRole('radio', { name: new RegExp(scope, 'i') });
+      const select = panel.getByRole('combobox', { name: /scope|folder|location|configuration/i });
+      await expect(choice.or(select)).toBeVisible();
+      if (await choice.isVisible()) await choice.check();
+      else await select.selectOption(scope);
+      await panel.locator('[data-claude-hook-consent]').check();
+      await panel.locator('[data-claude-hook-install]').click();
+      await expect(panel.locator('[data-claude-hook-status]')).toContainText('Chained');
+      const calls = await page.evaluate(() => window.multiProviderFixture.calls.filter(c => c.command === 'install_claude_statusline_hook'));
+      expect(calls.at(-1)?.args).toMatchObject({ profileId: account.id, confirmed: true, scope });
+    }
+  });
+
+  test('CP-06 aliases, quota values and source details stay with their providers', async ({ page }) => {
+    const quotas: Record<string, SavedProfileQuota | null> = {};
+    for (const [i, [provider, , , left]] of accounts.entries()) {
+      if (left === null) continue;
+      const profileId = profiles[i]!.id;
+      const pool = provider === 'antigravity';
+      quotas[profileId] = {
+        profileId, bindingId: '20000000-0000-4000-8000-00000000000' + (i + 1),
+        collectionRunId: '30000000-0000-4000-8000-00000000000' + (i + 1),
+        providerVersion: '1.0.0', sourceKind: 'official_artifact', observedAtUtc: FIXED_NOW_ISO,
+        identityConfidence: 'provisional', verifiedIdentityKey: null, monitoring: 'stopped', accepted: true,
+        coverage: 'unknown', scope: 'account_quota_with_unknown_application_scope',
+        audit: pool ? { availability: 'legacy_gap' } : { availability: 'complete', readingStatus: 'official', sourceLevel: 'official' },
+        freshness: 'fresh', availableResetCredits: null, resetCreditDetails: null,
+        limits: [{
+          limitId: pool ? 'antigravity:gemini-models' : provider,
+          limitName: pool ? 'Gemini Models' : provider === 'claude' ? 'Claude Code' : 'Codex',
+          reachedType: null, monthlyCreditLimit: null, spendControlReached: null,
+          primary: { usedPercent: 100 - left, derivedRemainingPercent: left, windowDurationMins: 300,
+            resetsAtUnix: FIXED_NOW_SEC + 3600, label: 'Five-hour', resetState: 'expected' },
+          secondary: null,
+        }],
+      };
+    }
+    await installFixture(page, { profiles, quotas });
+    await page.goto('/');
+    await navigate(page, 'accounts');
+    for (const p of profiles) {
+      const group = page.locator('[data-accounts-provider-group="' + p.provider + '"]');
+      await expect(group.getByText(p.label, { exact: true })).toBeVisible();
+    }
+    await navigate(page, 'overview');
+    await page.locator('[data-scene="left"]').click();
+    await page.getByRole('button', { name: 'Compare', exact: true }).click();
+    const compare = page.locator('[data-quota-compare]');
+    await expect(compare.locator('[data-quota-compare-provider]')).toHaveCount(4);
+    for (const [provider, , label, left] of accounts) {
+      const group = compare.locator('[data-quota-compare-provider="' + provider + '"]');
+      if (provider !== 'codex') await expect(group).not.toContainText(/Codex|OpenAI/i);
+      if (left === null) {
+        await expect(group).toContainText('Not available');
+        await expect(group).not.toContainText('0%');
+        continue;
+      }
+      const row = group.getByRole('row').filter({ hasText: label });
+      await expect(row).toContainText(left + '% left');
+      if (provider === 'codex') continue;
+      await row.getByText(left + '% left', { exact: true }).click();
+      const detail = page.locator('[data-detail-panel][open]');
+      await expect(detail).toBeVisible();
+      const source = await detail.locator('dt:has-text("Source") + dd').innerText();
+      expect.soft(source, label).not.toMatch(/Codex|OpenAI/i);
+      expect.soft(source, label).toMatch(provider === 'claude' ? /Claude/i : /Antigravity|agy\b/i);
+      await page.keyboard.press('Escape');
+      await expect(detail).toHaveCount(0);
+    }
+  });
 });

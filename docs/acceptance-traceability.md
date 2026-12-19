@@ -1,6 +1,12 @@
 # Acceptance traceability
 
-Updated December 19, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
+Updated December 20, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
+
+## Concurrent accounts and persisted consent
+
+December 20, Linux x86_64. At `7ca18fb`, both [AT-112 restart journeys](../desktop/src-tauri/src/workspace/tests/consent_restart.rs) failed. An explicit Claude withdrawal was saved as Withdrawn and came back Granted after reopening the encrypted database and discovering another folder. This occurred both at the first save and when grant and withdrawal shared a timestamp. Run `cargo test --offline --locked -p openusage-desktop --features native-test at112_`. These private SQLCipher checks stop at the scanner plan and do not read logs.
+
+At `ffa2098`, run `bun run test:renderer multi-provider-accounts.spec.ts --grep 'CP concurrent' --workers=1` for the [synthetic renderer journeys](../tests/renderer/multi-provider-accounts.spec.ts). Chromium and WebKit each passed CP-01. Seven aliases appeared across four providers and Add account was disabled at ten. Both failed CP-05 because neither Claude scope control was available. The initial locator matched both Claude profiles and was scoped to the selected profile before rerunning CP-05. Both failed CP-06. The four Claude and Antigravity source fields all showed “Codex app-server” despite correct comparison values. Gemini showed Not available. TypeScript passed. These tests exercise rendered choices, not native sign-in, process isolation, credential persistence, hook execution, or the proposed Antigravity trust classification.
 
 ## SRS 3.3 regression baseline
 
