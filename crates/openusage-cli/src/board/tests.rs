@@ -405,8 +405,28 @@ fn service_count_identifier_row_and_body_limits_refuse_the_entire_preview() {
         };
         save(&mut store, &[id], "UTC", &rows);
         drop(store);
+        if case == "body" {
+            // OU-BOARD-017: the complete row limit must fit even with 64-byte model IDs.
+            let output = preview(&workspace, NOW, &[]).unwrap();
+            let body: serde_json::Value = serde_json::from_str(&output).unwrap();
+            assert_eq!(body["deviceId"], DEVICE);
+            let actual = body["rows"].as_array().unwrap();
+            assert_eq!(actual.len(), 400);
+            for (item, source) in actual.iter().zip(&rows) {
+                assert_eq!(
+                    item,
+                    &serde_json::json!({
+                        "date": "2026-11-08", "tool": "claude", "model": source.model,
+                        "inputTokens": MAX_COUNT, "outputTokens": 0,
+                        "cacheReadTokens": 0, "cacheWriteTokens": 0,
+                        "totalTokens": MAX_COUNT, "estimatedValueMicros": null
+                    })
+                );
+            }
+            continue;
+        }
         let error = preview(&workspace, NOW, &[]).unwrap_err();
-        let expected = if matches!(case, "rows" | "body") {
+        let expected = if case == "rows" {
             "board_too_large"
         } else {
             "board_invalid_data"
