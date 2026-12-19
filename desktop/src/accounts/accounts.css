@@ -18,8 +18,14 @@
 .accounts-banners > :is(.profile-capacity:not(.sr-only), .profile-status, .operation-error, .profile-actions):last-child { margin-bottom: .25rem; }
 .accounts-banners:empty { display: none; }
 .accounts-banners .profile-status { font-size: .8125rem; color: var(--muted); }
-.accounts-banners .profile-create-form { display: flex; flex-wrap: wrap; align-items: end; gap: .625rem .75rem; margin: .5rem 0; padding: .875rem 1rem; border: 1px solid var(--line); background: var(--surface); }
-.accounts-banners .profile-create-form [data-slot='field'] { flex: 1 1 14rem; min-width: 0; }
+.accounts-banners .profile-create-form { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: flex-start; gap: .625rem .75rem; margin: .5rem 0; padding: .875rem 1rem; border: 1px solid var(--line); background: var(--surface); }
+.accounts-banners .profile-create-field { display: flex; flex-direction: column; align-items: flex-start; gap: .375rem; min-width: 0; }
+.accounts-banners .profile-create-field select { height: 2.25rem; min-width: 9.5rem; padding: 0 .625rem; border: 1px solid var(--line); border-radius: var(--radius-control, 4px); background: var(--bg); color: var(--text-strong); font-size: .875rem; }
+.accounts-banners .profile-create-field select:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.accounts-banners .profile-create-alias { flex: 1 1 14rem; }
+.accounts-banners .profile-create-alias [data-slot='input'], .accounts-banners .profile-create-alias input { width: 100%; }
+.accounts-banners .profile-create-actions { display: flex; align-items: center; gap: .5rem; }
+.accounts-banners .profile-create-form .profile-error { flex: 1 0 100%; }
 
 .accounts-head { display: grid; grid-template-columns: minmax(9.5rem, 11.625rem) 5.75rem 10.5rem minmax(0, 1fr); gap: 0 1.25rem; align-items: center; min-height: 2.5rem; padding: 0 1.25rem; border-bottom: 1px solid var(--line); color: var(--muted); font-size: .75rem; }
 .accounts-axis { position: relative; height: 2.5rem; }

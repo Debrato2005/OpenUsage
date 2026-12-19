@@ -198,21 +198,23 @@ export function AccountsBar({
       {onReload && <div className="profile-actions"><Button className="text-button" variant="ghost" type="button" disabled={busy || loading} onClick={onReload}>Reload profiles</Button></div>}
       <Collapsible open={createOpen} className="profile-add-disclosure">
         <CollapsiblePanel keepMounted id="profile-add-panel">
-          <Field className="profile-create-form" render={<form onSubmit={event => { event.preventDefault(); onCreateSubmit(); }} />}>
-            <label className="coss-field-label inline-flex items-center gap-2 font-medium text-base/4.5 text-foreground sm:text-sm/4" htmlFor="profile-provider">Provider</label>
-            <select
-              id="profile-provider"
-              name="profile-provider"
-              disabled={busy || loading}
-              value={provider}
-              onChange={event => onProviderChange(event.target.value as ProfileProvider)}
-            >
-              <option value="codex">Codex</option>
-              <option value="claude">Claude Code</option>
-              <option value="gemini">Gemini CLI</option>
-              <option value="antigravity">Antigravity</option>
-            </select>
-            {provider === 'codex' && <>
+          <form className="profile-create-form" onSubmit={event => { event.preventDefault(); onCreateSubmit(); }}>
+            <div className="profile-create-field">
+              <label className="coss-field-label inline-flex items-center gap-2 font-medium text-base/4.5 text-foreground sm:text-sm/4" htmlFor="profile-provider">Provider</label>
+              <select
+                id="profile-provider"
+                name="profile-provider"
+                disabled={busy || loading}
+                value={provider}
+                onChange={event => onProviderChange(event.target.value as ProfileProvider)}
+              >
+                <option value="codex">Codex</option>
+                <option value="claude">Claude Code</option>
+                <option value="gemini">Gemini CLI</option>
+                <option value="antigravity">Antigravity</option>
+              </select>
+            </div>
+            {provider === 'codex' && <div className="profile-create-field">
               <label className="coss-field-label inline-flex items-center gap-2 font-medium text-base/4.5 text-foreground sm:text-sm/4" htmlFor="profile-auth-mode">Sign-in method</label>
               <select
                 id="profile-auth-mode"
@@ -224,24 +226,28 @@ export function AccountsBar({
                 <option value="device_code">Device code</option>
                 <option value="browser">Browser (port 1455)</option>
               </select>
-            </>}
-            <FieldLabel htmlFor="profile-label">Alias</FieldLabel>
-            <Input
-              ref={createInputRef}
-              id="profile-label"
-              name="profile-label"
-              autoComplete="off"
-              maxLength={1024}
-              disabled={busy || loading}
-              value={label}
-              aria-invalid={invalidCreateLabel}
-              aria-describedby={`profile-capacity${invalidCreateLabel ? ' profiles-error' : ''}`}
-              onChange={event => onLabelChange(event.target.value)}
-            />
-            <Button className="primary-button" type="submit" disabled={busy || loading}>Add account</Button>
-            <Button type="button" variant="ghost" className="text-button" disabled={busy || loading} onClick={onToggleCreate}>Cancel</Button>
+            </div>}
+            <Field className="profile-create-field profile-create-alias">
+              <FieldLabel htmlFor="profile-label">Alias</FieldLabel>
+              <Input
+                ref={createInputRef}
+                id="profile-label"
+                name="profile-label"
+                autoComplete="off"
+                maxLength={1024}
+                disabled={busy || loading}
+                value={label}
+                aria-invalid={invalidCreateLabel}
+                aria-describedby={`profile-capacity${invalidCreateLabel ? ' profiles-error' : ''}`}
+                onChange={event => onLabelChange(event.target.value)}
+              />
+            </Field>
+            <div className="profile-create-actions">
+              <Button className="primary-button" type="submit" disabled={busy || loading}>Add account</Button>
+              <Button type="button" variant="ghost" className="text-button" disabled={busy || loading} onClick={onToggleCreate}>Cancel</Button>
+            </div>
             {createError}
-          </Field>
+          </form>
         </CollapsiblePanel>
       </Collapsible>
     </div>
