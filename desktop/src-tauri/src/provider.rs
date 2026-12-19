@@ -474,7 +474,7 @@ impl ProviderCoordinator {
             candidate.held.digest,
         )
         .map_err(provider_error)?;
-        reset_codex(&mut state)?;
+        reset(&mut state)?;
         state.approved = None;
         candidate.held.recheck()?;
         let metadata = ExecutableApproval {
@@ -666,7 +666,7 @@ impl ProviderCoordinator {
                 .lock()
                 .map_err(|_| CommandError::ProviderUnavailable)?;
             require_open(&state)?;
-            let codex_result = reset_codex(&mut state);
+            let codex_result = reset(&mut state);
             let cli_stop = multi::begin_cli_login_stop(&coordinator, &mut state, None, None);
             (codex_result, cli_stop)
         };
@@ -686,7 +686,7 @@ impl ProviderCoordinator {
                 .lock()
                 .map_err(|_| CommandError::ProviderUnavailable)?;
             require_open(&state)?;
-            let codex_result = reset_codex(&mut state);
+            let codex_result = reset(&mut state);
             state.candidate = None;
             state.approved = None;
             state.refresh_starts.clear();
@@ -769,7 +769,7 @@ fn require_profile_available(state: &ProviderState, profile_id: &str) -> Result<
     Ok(())
 }
 
-fn reset_codex(state: &mut ProviderState) -> Result<(), CommandError> {
+fn reset(state: &mut ProviderState) -> Result<(), CommandError> {
     state.supervisor.shutdown().map_err(provider_error)?;
     state.checks.clear();
     state.logins.clear();
