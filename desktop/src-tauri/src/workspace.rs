@@ -19,6 +19,9 @@ mod collection_storage;
 mod local_deletion;
 pub(crate) use local_deletion::LocalCredentialErasure;
 pub(crate) mod local_logs;
+#[cfg(all(test, unix))]
+#[path = "workspace/tests/consent_restart.rs"]
+mod consent_restart;
 mod monitoring;
 mod operational_alerts;
 mod profile_plan;
