@@ -16,7 +16,7 @@ const RESPONSE_HEADERS = {
   'x-content-type-options': 'nosniff',
 };
 const NOT_AUTHORIZED = { status: 'not_authorized' };
-const WEB_PAGES = new Set(['/', '/accounts', '/link', '/rank']);
+const WEB_PAGES = new Set(['/', '/accounts', '/link', '/rank', '/privacy', '/terms']);
 const WEB_HEADERS = {
   ...RESPONSE_HEADERS,
   'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
@@ -447,7 +447,9 @@ export class Workspace {
     }
   }
 
-  async alarm(now = Date.now()) {
+  async alarm(alarmInfo) {
+    // Cloudflare passes { retryCount, isRetry } to alarm(), not a timestamp number (OU-SYNC-021).
+    const now = typeof alarmInfo === 'number' ? alarmInfo : Date.now();
     if (!this.#store) {
       const initialized = [...this.#state.storage.sql.exec(
         "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'desktops'",

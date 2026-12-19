@@ -9,12 +9,13 @@ export function estimatedValue(micros) {
   return `$${whole}.${fraction}`;
 }
 
-export function publicPage(title, heading, label, stylesheet, content, cacheControl = 'no-store') {
+export function publicPage(title, heading, label, stylesheet, content, cacheControl = 'no-store', meta = '') {
   return new Response(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escape(title)}, ${escape(label)}</title><link rel="stylesheet" href="${escape(stylesheet)}"></head>
+${meta}<title>${escape(title)}, ${escape(label)}</title><link rel="stylesheet" href="${escape(stylesheet)}"></head>
 <body><main><header><p class="brand">OpenUsage</p><h1>${escape(heading)} <span>${escape(label)}</span></h1></header>
-${content}</main></body></html>`, {
+${content}
+<footer class="attribution"><p>Local logs read by <a href="https://github.com/ryoppippi/ccusage" target="_blank" rel="noopener noreferrer">ccusage</a> (MIT License), modified with <a href="https://github.com/Debrato2005/OpenUsage/tree/main/patches/ccusage" target="_blank" rel="noopener noreferrer">OpenUsage patches</a>. Not affiliated with any AI provider. <a href="https://openusage-web.debrato.workers.dev/privacy">Privacy</a> · <a href="https://openusage-web.debrato.workers.dev/terms">Terms</a></p></footer></main></body></html>`, {
     headers: {
       'content-type': 'text/html; charset=utf-8',
       'content-security-policy': "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",

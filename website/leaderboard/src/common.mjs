@@ -1,5 +1,6 @@
 // Request, response and database helpers shared by public Rank and private Leagues.
 export const MAX_BODY = 64 * 1024;
+export const MAX_SYNC_BODY = 320 * 1024;
 
 export class Refused extends Error {
   constructor(status, code) { super(code); this.status = status; this.code = code; }
@@ -15,19 +16,19 @@ export function exactKeys(value, keys) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 }
-export async function body(request) {
+export async function body(request, maxBytes = MAX_BODY) {
   const declared = Number(request.headers.get('content-length') ?? '0');
-  if (declared > MAX_BODY) refuse(413, 'too_large');
+  if (declared > maxBytes) refuse(413, 'too_large');
   const reader = request.body?.getReader();
   if (!reader) refuse(400, 'invalid_json');
-  const bytes = new Uint8Array(MAX_BODY);
+  const bytes = new Uint8Array(maxBytes);
   let length = 0;
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
       if (!(value instanceof Uint8Array)) refuse(500, 'unavailable');
-      if (value.byteLength > MAX_BODY - length) refuse(413, 'too_large');
+      if (value.byteLength > maxBytes - length) refuse(413, 'too_large');
       bytes.set(value, length);
       length += value.byteLength;
     }

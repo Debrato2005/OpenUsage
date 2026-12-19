@@ -16,7 +16,8 @@ export function profilePage(title, login, entries) {
 </section>`;
   }).join('');
   const content = tables || `<p class="empty results">No usage in the last ${PROFILE_DAYS} days.</p>`;
-  return publicPage(`@${login} on OpenUsage`, `@${login}`, title, '/u/profile.css', content);
+  const og = `<meta property="og:type" content="profile"><meta property="og:title" content="${escape(`@${login} on OpenUsage`)}"><meta property="og:description" content="${escape(`${title} usage summary for the last ${PROFILE_DAYS} days.`)}">`;
+  return publicPage(`@${login} on OpenUsage`, `@${login}`, title, '/u/profile.css', content, 'no-store', og);
 }
 
 export const PROFILE_CSS = STANDINGS_CSS + `

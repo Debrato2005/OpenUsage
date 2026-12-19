@@ -4,7 +4,7 @@
 import { METRICS, PERIODS, STANDINGS_CSS, standingsPage } from './standings.mjs';
 import { PROFILE_CSS, PROFILE_DAYS, profilePage } from './profile.mjs';
 import { leagueRoute, pruneLeagues, settleLeagues } from './leagues.mjs';
-import { Refused, batchRows, body, changedOne, day, device, exactKeys, exactNumber, json, limited, newToken, pruneLimits, refuse, sha256, tokenHash } from './common.mjs';
+import { MAX_SYNC_BODY, Refused, batchRows, body, changedOne, day, device, exactKeys, exactNumber, json, limited, newToken, pruneLimits, refuse, sha256, tokenHash } from './common.mjs';
 
 export const TITLE = 'Self-reported';
 export const TOOLS = ['claude', 'codex', 'opencode', 'amp', 'droid', 'codebuff', 'hermes', 'pi', 'goose', 'kilo', 'copilot', 'gemini', 'antigravity', 'kimi', 'qwen', 'openclaw', 'grok', 'zcode'];
@@ -112,7 +112,7 @@ async function sync(request, env, now) {
   const hash = await tokenHash(request);
   const { github_id: githubId, device_id: deviceId } = await device(hash, env.DB);
   if (await limited(env.DB, `sync-github:${githubId}`, SYNCS_PER_HOUR, now)) refuse(429, 'rate_limited');
-  const input = await body(request);
+  const input = await body(request, MAX_SYNC_BODY);
   if (!exactKeys(input, ['deviceId', 'rows']) || input.deviceId !== deviceId || !validRows(input.rows, now)) refuse(400, 'invalid_request');
   // Keep every D1 batch within the 50-statement free-plan limit; guard each chunk with the token check.
   const authCheck = () => env.DB.prepare('SELECT user_id FROM devices WHERE token_hash = ?1 AND device_id = ?2').bind(hash, deviceId);

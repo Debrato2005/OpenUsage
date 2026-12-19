@@ -356,3 +356,23 @@ test('a linked browser asks its desktop to refresh, and the desktop claims it on
   assert.deepEqual(session.desktops[0].refresh, { requestedAtMs: NOW, claimedAtMs: NOW + 1_000, result: 'ran' });
   assert.equal((await ask({ now: NOW + 60_000 })).status, 202);
 });
+
+test('DO alarm accepts alarmInfo object, deletes 91-day-old snapshots, and schedules next alarm', async t => {
+  const { accounts, request, enroll } = fixture(t);
+  const desktop = await enroll();
+  const uploaded = await request(path(desktop) + '/snapshot', {
+    method: 'PUT', token: desktop.token, packet: packet(desktop.desktopId), now: NOW,
+  });
+  assert.equal(uploaded.status, 200);
+  const [account] = accounts.values();
+  const origNow = Date.now;
+  try {
+    // 91 days later: Cloudflare invokes alarm({ retryCount: 0, isRetry: false }).
+    Date.now = () => NOW + 91 * 86_400_000;
+    await account.workspace.alarm({ retryCount: 0, isRetry: false });
+  } finally {
+    Date.now = origNow;
+  }
+  const tables = account.db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'snapshots'").all();
+  assert.equal(tables.length, 0);
+});

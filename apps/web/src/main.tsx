@@ -7,7 +7,12 @@ import './web.css';
 
 const linking = location.pathname === '/link';
 const fragment = linking ? takeLink() : '';
-const page = location.pathname === '/accounts' ? 'accounts' : location.pathname === '/rank' ? 'rank' : 'overview';
+const page = location.pathname === '/accounts' ? 'accounts'
+  : location.pathname === '/rank' ? 'rank'
+    : location.pathname === '/privacy' ? 'privacy'
+      : location.pathname === '/terms' ? 'terms'
+        : 'overview';
+const contactEmail = '[CONTACT_EMAIL_PLACEHOLDER]';
 const repository = 'https://github.com/Debrato2005/OpenUsage';
 const support = 'https://onlychai.neocities.org/support?name=debrato&upi=debrato2005%40oksbi';
 
@@ -223,8 +228,30 @@ function Workspace() {
   </>;
 }
 
+function Privacy() {
+  return <article className="install legal-page">
+    <h1>Privacy Policy</h1>
+    <p>OpenUsage is not affiliated with OpenAI, Anthropic, Google, GitHub, or any listed AI provider. Contact: <code>{contactEmail}</code>.</p>
+    <h2>Private Sync (end-to-end encrypted)</h2>
+    <p>Stored in one SQLite Durable Object per GitHub account: device IDs and hashed credentials (<code>desktops</code>), end-to-end encrypted snapshot blobs with digest and revision timestamps (<code>snapshots</code>), browser session records (<code>browsers</code>, <code>browser_desktops</code>), SHA-256 link offer hashes expiring in 10 minutes (<code>link_offers</code>), refresh requests (<code>refresh_requests</code>), and hourly link counts (<code>link_limits</code>). The server cannot decrypt prompts, labels, tokens, or quota values.</p>
+    <p>Silent snapshots are deleted automatically after 90 days. Unlinking or deleting the account removes the entire Durable Object store immediately.</p>
+    <h2>Public Leaderboard, Profiles, Leagues, and Community Weather</h2>
+    <p>Stored in D1 only after opt-in: GitHub user ID and login (<code>users</code>; no IP address, no GitHub token, no free text), device UUIDs and SHA-256 token hashes (<code>devices</code>), daily per-tool/model token counts and optional USD estimates without prompts or file paths (<code>days</code>), folded monthly totals after 400 days (<code>monthly_days</code>), day-ceiling flags (<code>flags</code>), hourly user-keyed rate limits pruned after 2 hours (<code>limits</code>), invite-only league memberships using aliases instead of GitHub logins (<code>leagues</code>, <code>league_members</code>, <code>league_invites</code> expiring in 24 hours, <code>league_blocks</code>, <code>league_bans</code>, <code>league_reports</code> with fixed reasons deleted after 30 days), and yes/no unusual-drain votes deleted within 24 hours (<code>weather_votes</code>) aggregated into anonymous blocks of at least 25 participants and 5 per answer (<code>weather_blocks</code>).</p>
+    <p>Accounts idle for 12 months are deleted automatically. Leaving via the app or GitHub deletes your <code>users</code> row and cascades deletion across devices, days, monthly totals, flags, league memberships, and weather votes immediately.</p>
+  </article>;
+}
+
+function Terms() {
+  return <article className="install legal-page">
+    <h1>Terms of Service</h1>
+    <p>OpenUsage is open-source software provided &ldquo;as is&rdquo; under the Apache-2.0 license, with no warranty of availability or accuracy. Contact: <code>{contactEmail}</code>.</p>
+    <p>OpenUsage is not affiliated with, endorsed by, or sponsored by OpenAI, Anthropic, Google, GitHub, or any listed AI provider. You remain responsible for complying with each provider&rsquo;s terms of service.</p>
+    <p>Leaderboard entries are self-reported. Automated abuse, falsified uploads, or attempts to circumvent hourly rate limits may result in entries being flagged, hidden, or removed. Local usage logs are read by <a href="https://github.com/ryoppippi/ccusage" target="_blank" rel="noopener noreferrer">ccusage</a> (MIT License), modified with OpenUsage patches.</p>
+  </article>;
+}
+
 createRoot(document.getElementById('root')!).render(<>
   <Navigation />
-  <main>{linking ? <Link /> : page === 'rank' ? <Rank /> : <Workspace />}</main>
-  <footer className="attribution">Local logs read by <a href="https://github.com/ryoppippi/ccusage" target="_blank" rel="noopener noreferrer">ccusage</a> (MIT License), modified with <a href={`${repository}/tree/main/patches/ccusage`} target="_blank" rel="noopener noreferrer">OpenUsage patches</a>.</footer>
+  <main>{linking ? <Link /> : page === 'rank' ? <Rank /> : page === 'privacy' ? <Privacy /> : page === 'terms' ? <Terms /> : <Workspace />}</main>
+  <footer className="attribution">Local logs read by <a href="https://github.com/ryoppippi/ccusage" target="_blank" rel="noopener noreferrer">ccusage</a> (MIT License), modified with <a href={`${repository}/tree/main/patches/ccusage`} target="_blank" rel="noopener noreferrer">OpenUsage patches</a>. Not affiliated with any AI provider. <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></footer>
 </>);
