@@ -709,10 +709,56 @@ pub(crate) fn schedule_reexec_when_idle(app: &AppHandle) {
         let _ = service.3.close();
         let _ = service.5.close();
         let _ = service.6.close();
+        terminate_owned_webkit_children();
         let err = std::process::Command::new(exe).arg("--tray-resume").exec();
         eprintln!("OpenUsage tray re-exec failed: {err}");
         PENDING.store(false, Ordering::Release);
     });
+}
+
+/// Terminates direct `WebKit*` helper children before `execve` so inherited IPC sockets without
+/// `O_CLOEXEC` do not keep `WebKitNetworkProcess` idling while closed to the tray (OU-NFR-017).
+#[cfg(target_os = "linux")]
+fn terminate_owned_webkit_children() {
+    let Ok(tasks) = std::fs::read_dir("/proc/self/task") else {
+        return;
+    };
+    let my_pid = std::process::id();
+    for entry in tasks.flatten() {
+        let Ok(children) = std::fs::read_to_string(entry.path().join("children")) else {
+            continue;
+        };
+        for raw in children.split_whitespace() {
+            let Ok(pid) = raw.parse::<i32>() else {
+                continue;
+            };
+            if pid <= 1 || pid as u32 == my_pid {
+                continue;
+            }
+            let Ok(comm) = std::fs::read_to_string(format!("/proc/{pid}/comm")) else {
+                continue;
+            };
+            if !comm.trim_start().starts_with("WebKit") {
+                continue;
+            }
+            // Confirm direct parent is still this process before signaling.
+            let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+                continue;
+            };
+            let Some(after) = stat.rfind(')') else {
+                continue;
+            };
+            let ppid = stat[after + 2..]
+                .split_whitespace()
+                .nth(1)
+                .and_then(|s| s.parse::<u32>().ok());
+            if ppid == Some(my_pid) {
+                unsafe {
+                    libc::kill(pid, libc::SIGTERM);
+                }
+            }
+        }
+    }
 }
 
 /// The compact panel. Built on demand and destroyed on close, so no web view idles in the tray.
