@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Meter, MeterIndicator, MeterTrack } from './components/ui/meter';
-import { invoke, type ProfileRecord, type SavedProfileQuota, type SavedQuotaWindow } from './contracts';
+import { invoke, type ProfileProvider, type ProfileRecord, type SavedProfileQuota, type SavedQuotaWindow } from './contracts';
 import { DetailLink } from './detail-panel';
+import { localLogToolNames, localLogToolTints } from './local-tools';
 import { ReadingDetails } from './overview-glance';
 import { ResetCountdown } from './reset-countdown';
 import { DisplayTime } from './time-display';
@@ -10,9 +11,11 @@ import './quota-compare.css';
 type Column = { key: string; title: string };
 type Loaded = { key: string; quotas: Record<string, SavedProfileQuota | null>; failed: string[] };
 
-// Windows align only when limit ID, role and duration all match. Percentages are never summed.
-export function comparableWindows(limits: SavedProfileQuota['limits']) {
-  return limits.flatMap(limit => ([['primary', limit.primary], ['secondary', limit.secondary]] as const).flatMap(([role, window]) => window ? [{ key: `${limit.limitId}\u0000${role}\u0000${window.windowDurationMins ?? 'unknown'}`, title: `${limit.limitName ?? limit.limitId} · ${window.label}`, window }] : []));
+const PROVIDER_ORDER: ProfileProvider[] = ['codex', 'claude', 'antigravity', 'gemini'];
+
+// Windows align only when provider, limit ID, role and duration all match. Percentages are never summed.
+export function comparableWindows(limits: SavedProfileQuota['limits'], provider: ProfileProvider = 'codex') {
+  return limits.flatMap(limit => ([['primary', limit.primary], ['secondary', limit.secondary]] as const).flatMap(([role, window]) => window ? [{ key: `${provider}\u0000${limit.limitId}\u0000${role}\u0000${window.windowDurationMins ?? 'unknown'}`, title: `${limit.limitName ?? limit.limitId} · ${window.label}`, window }] : []));
 }
 
 function Reading({ label, value, quota }: { label: string; value: SavedQuotaWindow; quota: SavedProfileQuota }) {
@@ -44,22 +47,31 @@ export function QuotaCompare({ profiles, revision }: { profiles: ProfileRecord[]
   }, [key]);
   if (active.length < 2) return null;
   const data = loaded?.key === key ? loaded : null;
-  const columns = new Map<string, Column>();
-  for (const profile of active) for (const { key: column, title } of comparableWindows(data?.quotas[profile.id]?.limits ?? [])) if (!columns.has(column)) columns.set(column, { key: column, title });
+  const groups = PROVIDER_ORDER
+    .map(provider => ({ provider, items: active.filter(p => (p.provider ?? 'codex') === provider) }))
+    .filter(group => group.items.length > 0);
+  const anyColumns = data && groups.some(g => g.items.some(p => comparableWindows(data.quotas[p.id]?.limits ?? [], g.provider).length > 0));
   return <section className="usage-card quota-compare" aria-labelledby="quota-compare-heading" aria-busy={!data} data-quota-compare>
     <h2 id="quota-compare-heading">Compare accounts</h2>
     {!data ? <p className="quota-compare-note" role="status">Loading saved quotas…</p>
-      : columns.size === 0 ? <p className="quota-compare-note">No saved quota windows to compare yet.</p>
-      : <>
-        <div className="quota-compare-scroll" tabIndex={0} role="region" aria-label="Quota comparison"><table>
-          <thead><tr><th scope="col">Account</th>{[...columns.values()].map(column => <th scope="col" key={column.key}>{column.title}</th>)}</tr></thead>
-          <tbody>{active.map(profile => {
-            const saved = new Map(comparableWindows(data.quotas[profile.id]?.limits ?? []).map(entry => [entry.key, entry.window]));
-            return <tr key={profile.id} data-quota-compare-account={profile.id}><th scope="row"><bdi>{profile.label}</bdi>{data.quotas[profile.id] && data.quotas[profile.id]!.freshness !== 'fresh' && <small>{data.quotas[profile.id]!.freshness === 'stale' ? 'Stale' : 'Freshness unknown'}</small>}{data.failed.includes(profile.id) && <small className="quota-compare-error">Could not load saved quota</small>}</th>
-              {[...columns.values()].map(column => { const value = saved.get(column.key); return <td key={column.key}>{value ? <Reading label={`${profile.label}, ${column.title}`} value={value} quota={data.quotas[profile.id]!} /> : <span className="quota-compare-missing">Not available</span>}</td>; })}
-            </tr>;
-          })}</tbody>
-        </table></div>
-      </>}
+      : !anyColumns ? <p className="quota-compare-note">No saved quota windows to compare yet.</p>
+      : groups.map(({ provider, items }) => {
+        const columns = new Map<string, Column>();
+        for (const profile of items) for (const { key: column, title } of comparableWindows(data.quotas[profile.id]?.limits ?? [], provider)) if (!columns.has(column)) columns.set(column, { key: column, title });
+        return <div key={provider} className="quota-compare-provider" data-quota-compare-provider={provider}>
+          <h3 className="quota-compare-provider-head">
+            <span className="provider-badge" data-provider-badge={provider} data-tint={localLogToolTints[provider]}><i aria-hidden="true" />{localLogToolNames[provider]}</span>
+          </h3>
+          {columns.size === 0 ? <p className="quota-compare-note">Not available</p> : <div className="quota-compare-scroll" tabIndex={0} role="region" aria-label={`${localLogToolNames[provider]} quota comparison`}><table>
+            <thead><tr><th scope="col">Account</th>{[...columns.values()].map(column => <th scope="col" key={column.key}>{column.title}</th>)}</tr></thead>
+            <tbody>{items.map(profile => {
+              const saved = new Map(comparableWindows(data.quotas[profile.id]?.limits ?? [], provider).map(entry => [entry.key, entry.window]));
+              return <tr key={profile.id} data-quota-compare-account={profile.id}><th scope="row"><bdi>{profile.label}</bdi>{data.quotas[profile.id] && data.quotas[profile.id]!.freshness !== 'fresh' && <small>{data.quotas[profile.id]!.freshness === 'stale' ? 'Stale' : 'Freshness unknown'}</small>}{data.failed.includes(profile.id) && <small className="quota-compare-error">Could not load saved quota</small>}</th>
+                {[...columns.values()].map(column => { const value = saved.get(column.key); return <td key={column.key}>{value ? <Reading label={`${profile.label}, ${column.title}`} value={value} quota={data.quotas[profile.id]!} /> : <span className="quota-compare-missing">Not available</span>}</td>; })}
+              </tr>;
+            })}</tbody>
+          </table></div>}
+        </div>;
+      })}
   </section>;
 }

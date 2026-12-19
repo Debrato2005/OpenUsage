@@ -23,7 +23,9 @@ import { ProfileRemoval } from '../profile-removal';
 import { ProfileProviderCheck } from '../provider';
 import { SavedProfileQuota as SavedQuotaView } from '../quota';
 import { QuotaHistory } from '../quota-history';
-import { CODEX_TINT, InspectorFacts, connectionLabel } from './accounts';
+import { localLogToolTints } from '../local-tools';
+import { ProviderBadge, connectionLabel, InspectorFacts, profileProvider } from './accounts';
+import { CliProviderPanel } from './provider-panel';
 import { LeftOverTimeChart } from './runway';
 
 export type InspectorFailure = { message: string; target: 'load' | 'create' | 'rename' | 'row'; id: string | null; invalidLabel: boolean };
@@ -81,6 +83,7 @@ export type InspectorProps = {
   onCloseNarrowInspector: () => void;
   onViewUsage: (profileId: string) => void;
   onSignedOutRecheck: (next: ProfileView) => void;
+  onCliQuotaUpdated?: (profileId: string, quota: SavedProfileQuota | null) => void;
   historyLoading: boolean;
   historyError: boolean;
 };
@@ -132,6 +135,8 @@ export function ProfileRuntime(props: InspectorProps) {
   const quotaCallbacks = useRef<{ onSaved: (value: ProfileReadingReference, focus?: boolean) => Promise<void>; onFailed: () => Promise<void> }>({ onSaved: async () => {}, onFailed: async () => {} });
   const activityCallbacks = useRef<{ onSaved: (value: ProfileReadingReference, focus?: boolean) => Promise<void>; onFailed: () => Promise<void> }>({ onSaved: async () => {}, onFailed: async () => {} });
 
+  const provider = profileProvider(profile);
+  const isCodex = provider === 'codex';
   const currentRename = editing?.id === profile.id;
   const rowError = failure?.id === profile.id;
   const nameId = `profile-name-${profile.id}`;
@@ -147,26 +152,29 @@ export function ProfileRuntime(props: InspectorProps) {
       <div className="inspector-head-top">
         <div className="inspector-head-title">
           <Button type="button" variant="ghost" className="inspector-back" data-inspector-close aria-label="Back to accounts" title="Back" onClick={onCloseNarrowInspector}><CloseIcon /></Button>
-          <h2><bdi id={nameId} className="profile-label">{profile.label}</bdi></h2>
+          <div>
+            <ProviderBadge provider={provider} />
+            <h2><bdi id={nameId} className="profile-label">{profile.label}</bdi></h2>
+          </div>
         </div>
         <div className="inspector-head-meta">
           <span className="profile-connection-state">{connectionLabel(profile)}</span>
           {profile.environment !== 'native' && <span className="profile-meta">WSL profile</span>}
         </div>
       </div>
-      {connectionPreparing && <p role="status" className="accounts-muted">Preparing OpenAI sign-in…</p>}
-      {connectionError && <div role="alert" data-accounts-connection-error className="accounts-banners">
+      {isCodex && connectionPreparing && <p role="status" className="accounts-muted">Preparing OpenAI sign-in…</p>}
+      {isCodex && connectionError && <div role="alert" data-accounts-connection-error className="accounts-banners">
         <p>{connectionError}</p>
         <div className="profile-actions">
           {onRetryConnection && <Button type="button" variant="outline" disabled={busy} onClick={onRetryConnection}>Retry connection</Button>}
           {onOpenSettings && <Button type="button" variant="ghost" onClick={() => onOpenSettings('connection')}>Connection details</Button>}
         </div>
       </div>}
-      {!profile.archived && <div id={loginContainerId} className="account-sign-in accounts-signin-slot" aria-label={`Sign-in for ${profile.label}`} />}
+      {isCodex && !profile.archived && <div id={loginContainerId} className="account-sign-in accounts-signin-slot" aria-label={`Sign-in for ${profile.label}`} />}
     </header>
 
     <div className="inspector-scroll">
-      <LeftOverTimeChart profile={profile} entries={historyEntries} tintSlot={CODEX_TINT} loading={props.historyLoading} error={props.historyError} />
+      <LeftOverTimeChart profile={profile} entries={historyEntries} tintSlot={localLogToolTints[provider]} loading={props.historyLoading} error={props.historyError} />
       <InspectorFacts profile={profile} onViewUsage={() => onViewUsage(profile.id)} quota={quotaSnapshot?.value} activity={activitySnapshot?.value}
         loadingQuota={quotaSnapshot?.loading ?? false} loadingActivity={activitySnapshot?.loading ?? false} />
       <section className="inspector-readings" aria-label="Saved readings">
@@ -188,6 +196,19 @@ export function ProfileRuntime(props: InspectorProps) {
         {profile.archived ? <>
           {managementActions}
           <ProfileMonitoringControls profileId={profile.id} status={monitoringStatus} unavailable={monitoringUnavailable} approval={null} busy={busy || loading || currentRename} onAction={onMonitoringAction} />
+        </> : !isCodex ? <>
+          <CliProviderPanel
+            profile={profile}
+            busy={busy || loading || currentRename}
+            onQuotaUpdated={quota => {
+              if (quota) props.onCliQuotaUpdated?.(profile.id, quota);
+              onOperationOutcome(profile.id, 'saved');
+            }}
+            onProfilesChanged={() => onRefreshConnection(profile.id)}
+          />
+          <div className="profile-actions">{managementTrigger}</div>
+          {onOpenSettings && <div className="inspector-links"><span>Settings:</span><Button type="button" variant="ghost" onClick={() => onOpenSettings('notifications')}>Alerts in Settings</Button><Button type="button" variant="ghost" onClick={() => onOpenSettings('accounts')}>Plans in Settings</Button></div>}
+          <CollapsiblePanel keepMounted className="profile-management">{managementActions}</CollapsiblePanel>
         </> : providerApproval ? <ProfileProviderCheck key={`${profile.id}:${providerApproval.approvalId}:${providerRevision}`}
           profileId={profile.id} profileLabel={profile.label} approval={providerApproval}
           busy={busy || loading || currentRename || !!monitoringStatus?.readingActive}

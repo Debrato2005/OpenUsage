@@ -5,6 +5,9 @@ import {
   AccountsBar,
   AccountsFooter,
   AccountsTableHead,
+  ProviderBadge,
+  groupAccountsByProvider,
+  profileProvider,
   sortAccounts,
   type AccountSort,
   type AccountsPageView,
@@ -119,6 +122,7 @@ export function ProfileManager({
   const [usageOwn, setUsageOwn] = useState(false);
   const [label, setLabel] = useState('');
   const [newProvider, setNewProvider] = useState<ProfileProvider>('codex');
+  const [newAuthMode, setNewAuthMode] = useState<ProfileAuthMode>('device_code');
   const [createOpen, setCreateOpen] = useState(false);
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [reconnectProfiles, setReconnectProfiles] = useState<Record<string, boolean>>({});
@@ -184,6 +188,7 @@ export function ProfileManager({
 
   const quotasById = Object.fromEntries(Object.entries(quotaSnapshots).map(([id, snap]) => [id, snap.value]));
   const activeProfiles = view ? sortAccounts(view.profiles.filter(profile => !profile.archived), quotasById, sort) : [];
+  const providerGroups = view ? groupAccountsByProvider(view.profiles.filter(profile => !profile.archived), quotasById, sort) : [];
   const archivedProfiles = view ? view.profiles.filter(profile => profile.archived) : [];
   const selectedProfile = view?.profiles.find(profile => profile.id === selectedProfileId) ?? activeProfiles[0] ?? archivedProfiles[0] ?? null;
   const selectedId = selectedProfile?.id ?? null;
@@ -296,34 +301,35 @@ export function ProfileManager({
 
   function create() {
     if (!checkLabel(label, 'create', null)) return;
-    const authMode: ProfileAuthMode = newProvider === 'codex' ? 'device_code'
-      : newProvider === 'claude' ? 'status_line'
-        : newProvider === 'antigravity' ? 'cli'
+    const previousIds = new Set(view?.profiles.map(profile => profile.id) ?? []);
+    const selectedProvider = newProvider;
+    const authMode: ProfileAuthMode = selectedProvider === 'codex'
+      ? (newAuthMode === 'browser' ? 'browser' : 'device_code')
+      : selectedProvider === 'claude' ? 'status_line'
+        : selectedProvider === 'antigravity' ? 'cli'
           : 'local_only';
-    void change(() => invoke('create_profile', { label: label.trim(), provider: newProvider, authMode }), { target: 'create', id: null }, next => {
+    void change(() => invoke('create_profile', { label: label.trim(), provider: selectedProvider, authMode }), { target: 'create', id: null }, next => {
+      const added = next.profiles.filter(profile => !previousIds.has(profile.id));
       setLabel('');
       setNewProvider('codex');
-      setStatus(`Profile created. ${next.activeProfiles} of 10 active.`);
-      setFocusTarget('create');
+      setNewAuthMode('device_code');
+      setCreateOpen(false);
+      setStatus(`Account added. ${next.activeProfiles} of 10 active.`);
+      if (added.length === 1) {
+        reportSelection.current?.(added[0]!.id);
+        setNarrowInspectorOpen(true);
+        if (selectedProvider === 'codex') {
+          connectingProfile.current = added[0]!.id;
+          if (!providerApproval) onConnectAccount?.();
+        }
+      }
     });
   }
 
   function addAccount() {
-    if (!view) return;
-    const previousIds = new Set(view.profiles.map(profile => profile.id));
-    const names = new Set(view.profiles.map(profile => profile.label));
-    const name = Array.from('ABCDEFGHIJ', suffix => `Account ${suffix}`).find(value => !names.has(value)) ?? `Account ${view.profiles.length + 1}`;
-    void change(() => invoke('create_profile', { label: name }), { target: 'create', id: null }, next => {
-      const added = next.profiles.filter(profile => !previousIds.has(profile.id));
-      setCreateOpen(false);
-      setStatus('Account added. Sign in to connect it.');
-      if (added.length === 1) {
-        reportSelection.current?.(added[0]!.id);
-        setNarrowInspectorOpen(true);
-        connectingProfile.current = added[0]!.id;
-      }
-      if (!providerApproval) onConnectAccount?.();
-    });
+    setCreateOpen(open => !open);
+    if (!createOpen) setFocusTarget('create');
+    else createToggle.current?.focus();
   }
 
   function reconnect(profile: ProfileRecord) {
@@ -335,7 +341,7 @@ export function ProfileManager({
   function refreshAll() {
     if (busy || loading) return;
     const eligible = activeProfiles.filter(profile =>
-      profile.connectionState === 'connected' && !providerWorking[profile.id] && (waitSecondsByProfile[profile.id] ?? 0) === 0,
+      profileProvider(profile) === 'codex' && profile.connectionState === 'connected' && !providerWorking[profile.id] && (waitSecondsByProfile[profile.id] ?? 0) === 0,
     );
     if (eligible.length === 0) return;
     setReconnectProfiles(current => {
@@ -555,7 +561,12 @@ export function ProfileManager({
       onAddAccount={addAccount}
       createToggleRef={createToggle}
       provider={newProvider}
-      onProviderChange={setNewProvider}
+      onProviderChange={next => {
+        setNewProvider(next);
+        if (next === 'codex') setNewAuthMode('device_code');
+      }}
+      authMode={newAuthMode}
+      onAuthModeChange={setNewAuthMode}
       label={label}
       onLabelChange={next => { setLabel(next); setFailure(null); }}
       onCreateSubmit={create}
@@ -583,25 +594,28 @@ export function ProfileManager({
       <div className="accounts-main" inert={narrowLayout && narrowInspectorOpen} aria-hidden={narrowLayout && narrowInspectorOpen || undefined}>
         <AccountsTableHead />
         <div className="accounts-scroll">
-          {view && activeProfiles.length > 0 && <ul className="accounts-rows" aria-label="Accounts">
-            {activeProfiles.map((profile, index) => <AccountRow
-              key={profile.id}
-              profile={profile}
-              quota={quotasById[profile.id]}
-              history={historyByProfile[profile.id]}
-              selected={selectedId === profile.id}
-              working={!!providerWorking[profile.id]}
-              busy={busy || loading || !!monitoring?.profiles.find(item => item.profileId === profile.id)?.readingActive}
-              nowSec={nowSec}
-              onSelect={() => selectAccount(profile.id)}
-              onQuickSignIn={() => quickSignIn(profile.id)}
-              onKeyMove={direction => moveRowFocus(activeProfiles, index, direction)}
-            />)}
-          </ul>}
+          {view && providerGroups.map(group => <section key={group.provider} data-accounts-provider-group={group.provider} aria-label={`${group.provider} accounts`}>
+            <div className="accounts-provider-head"><ProviderBadge provider={group.provider} /></div>
+            <ul className="accounts-rows" aria-label={`${group.provider} accounts`}>
+              {group.profiles.map((profile, index) => <AccountRow
+                key={profile.id}
+                profile={profile}
+                quota={quotasById[profile.id]}
+                history={historyByProfile[profile.id]}
+                selected={selectedId === profile.id}
+                working={!!providerWorking[profile.id]}
+                busy={busy || loading || !!monitoring?.profiles.find(item => item.profileId === profile.id)?.readingActive}
+                nowSec={nowSec}
+                onSelect={() => selectAccount(profile.id)}
+                onQuickSignIn={() => quickSignIn(profile.id)}
+                onKeyMove={direction => moveRowFocus(group.profiles, index, direction)}
+              />)}
+            </ul>
+          </section>)}
           {view && activeProfiles.length === 0 && <div className="accounts-empty">
             <h2>{archivedProfiles.length > 0 ? 'No active accounts' : 'No accounts'}</h2>
-            <p className="accounts-muted">{archivedProfiles.length > 0 ? 'Restore an archived account or add an OpenAI account.' : 'Add an OpenAI account to track quotas and saved readings.'}</p>
-            <Button type="button" className="primary-button" disabled={busy || loading || activeCount >= 10} onClick={addAccount}>Add OpenAI account</Button>
+            <p className="accounts-muted">{archivedProfiles.length > 0 ? 'Restore an archived account or add an account.' : 'Add an account to track quotas and saved readings.'}</p>
+            <Button type="button" className="primary-button" disabled={busy || loading || activeCount >= 10} onClick={addAccount}>Add account</Button>
           </div>}
           {view && archivedProfiles.length > 0 && <details
             className="accounts-archived archived-profiles"
@@ -682,6 +696,7 @@ export function ProfileManager({
             onRefreshState={handleRefreshState}
             onOperationOutcome={handleOperationOutcome}
             onQuotaSnapshot={handleQuotaSnapshot}
+            onCliQuotaUpdated={(id, quota) => handleQuotaSnapshot(id, { value: quota, loading: false, error: false })}
             onActivitySnapshot={handleActivitySnapshot}
             quotaSnapshot={quotaSnapshots[profile.id]}
             activitySnapshot={activitySnapshots[profile.id]}

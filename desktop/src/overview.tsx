@@ -269,7 +269,7 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onAccountAction
       return <Workbench state={work} profiles={activeProfiles} quotas={loadedQuotas} option="plan" now={Math.floor(minute * 1000)}
         change={mode => pick('left', mode === 'replay' ? 'history' : mode)} usage={yearView} inspect={date => { select(date, date); goTo('days', 'squares'); }} pin={pin} />;
     }
-    if (scene === 'left') return option === 'compare' ? <div className="stage-stack"><div className="left-donuts">{activeProfiles.map(profile => { const limit = loadedQuotas[profile.id]?.limits[0]; return <AccountDonut key={profile.id} label={profile.label} window={limit?.primary ?? limit?.secondary ?? null} />; })}</div><QuotaCompare profiles={activeProfiles} revision={revision} /></div>
+    if (scene === 'left') return option === 'compare' ? <div className="stage-stack"><div className="left-donuts">{activeProfiles.map(profile => { const limit = loadedQuotas[profile.id]?.limits[0]; return <AccountDonut key={profile.id} label={profile.label} provider={profile.provider ?? 'codex'} window={limit?.primary ?? limit?.secondary ?? null} />; })}</div><QuotaCompare profiles={activeProfiles} revision={revision} /></div>
       : <div className="stage-stack">
           <div className="explore-pair"><ResetTrack profiles={activeProfiles} quotas={loadedQuotas} tool={accountTool} /><QuotaLines profiles={activeProfiles} revision={revision} active={active} tool={accountTool} autoLoad /></div>
           <Workbench state={work} profiles={activeProfiles} quotas={loadedQuotas} option="history" now={Math.floor(minute * 1000)}

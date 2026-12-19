@@ -1,0 +1,228 @@
+import { useEffect, useState } from 'react';
+import { Button } from '../components/ui/button';
+import { Checkbox } from '../components/ui/checkbox';
+import { Input } from '../components/ui/input';
+import {
+  invoke,
+  type ProfileProvider,
+  type ProfileRecord,
+  type ProviderCliStatus,
+  type SavedProfileQuota,
+} from '../contracts';
+
+type Props = {
+  profile: ProfileRecord;
+  busy: boolean;
+  onQuotaUpdated: (quota: SavedProfileQuota | null) => void;
+  onProfilesChanged: () => Promise<void>;
+};
+
+const PROVIDER_TITLES: Record<Exclude<ProfileProvider, 'codex'>, string> = {
+  claude: 'Claude Code',
+  antigravity: 'Antigravity',
+  gemini: 'Gemini CLI',
+};
+
+/** Official CLI sign-in, opt-in Claude statusLine hook, and manual quota controls for non-Codex profiles. */
+export function CliProviderPanel({ profile, busy, onQuotaUpdated, onProfilesChanged }: Props) {
+  const provider = (profile.provider ?? 'codex') as Exclude<ProfileProvider, 'codex'>;
+  const [status, setStatus] = useState<ProviderCliStatus | null>(null);
+  const [loadingStatus, setLoadingStatus] = useState(true);
+  const [working, setWorking] = useState(false);
+  const [hookConsent, setHookConsent] = useState(false);
+  const [authUrl, setAuthUrl] = useState<string | null>(null);
+  const [authCode, setAuthCode] = useState('');
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setLoadingStatus(true);
+    setError(null);
+    void invoke('load_provider_status', { profileId: profile.id }).then(next => {
+      if (active) setStatus(next);
+    }).catch(() => {
+      if (active) setError('Could not inspect local CLI status.');
+    }).finally(() => {
+      if (active) setLoadingStatus(false);
+    });
+    return () => { active = false; };
+  }, [profile.id]);
+
+  async function startLogin(mode: 'browser' | 'no_browser') {
+    if (busy || working) return;
+    setWorking(true); setError(null); setMessage(null); setAuthUrl(null);
+    try {
+      const result = await invoke('start_provider_cli_login', { profileId: profile.id, mode, confirmed: true });
+      setMessage(result.message);
+      setAuthUrl(result.authUrl);
+    } catch {
+      setError(`Could not start ${PROVIDER_TITLES[provider]} sign-in.`);
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function submitCode() {
+    const code = authCode.trim();
+    if (!code || busy || working) return;
+    setWorking(true); setError(null);
+    try {
+      const result = await invoke('submit_provider_cli_code', { profileId: profile.id, code });
+      setMessage(result.message);
+      if (result.accepted) { setAuthCode(''); setAuthUrl(null); }
+    } catch {
+      setError('Could not send the authorization code.');
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function refreshQuota() {
+    if (busy || working) return;
+    setWorking(true); setError(null); setMessage(null);
+    try {
+      const result = await invoke('refresh_provider_quota', { profileId: profile.id });
+      setMessage(result.message);
+      if (result.quota) onQuotaUpdated(result.quota);
+      await onProfilesChanged().catch(() => {});
+      const nextStatus = await invoke('load_provider_status', { profileId: profile.id }).catch(() => null);
+      if (nextStatus) setStatus(nextStatus);
+    } catch {
+      setError(`Could not refresh ${PROVIDER_TITLES[provider]} usage.`);
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function installHook() {
+    if (!hookConsent || busy || working) return;
+    setWorking(true); setError(null); setMessage(null);
+    try {
+      const res = await invoke('install_claude_statusline_hook', { profileId: profile.id, confirmed: true });
+      setStatus(cur => cur ? { ...cur, hookInstalled: res.hookInstalled, hookChained: res.hookChained, hookBlockedReason: res.hookBlockedReason } : cur);
+      if (res.hookBlockedReason) setError(res.hookBlockedReason);
+      else setMessage(res.hookChained ? 'statusLine hook installed and chained.' : 'statusLine hook installed.');
+      setHookConsent(false);
+    } catch {
+      setError('Could not install the statusLine hook.');
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function uninstallHook() {
+    if (busy || working) return;
+    setWorking(true); setError(null); setMessage(null);
+    try {
+      const res = await invoke('uninstall_claude_statusline_hook', { profileId: profile.id });
+      setStatus(cur => cur ? { ...cur, hookInstalled: res.hookInstalled, hookChained: res.hookChained, hookBlockedReason: res.hookBlockedReason } : cur);
+      setMessage('statusLine hook removed.');
+    } catch {
+      setError('Could not remove the statusLine hook.');
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  const hookLabel = status?.hookInstalled
+    ? status.hookChained ? 'Chained' : 'Installed'
+    : 'Not installed';
+
+  return <section className="cli-provider-panel" data-provider-panel={provider} aria-label={`${PROVIDER_TITLES[provider]} controls`}>
+    <div className="cli-provider-actions">
+      <Button
+        type="button"
+        variant="default"
+        className="primary-button"
+        data-provider-login={profile.id}
+        disabled={busy || working || loadingStatus || (status ? !status.installed : false)}
+        onClick={() => { void startLogin('browser'); }}
+      >Sign in with {PROVIDER_TITLES[provider]}</Button>
+      {provider === 'antigravity' && <Button
+        type="button"
+        variant="outline"
+        className="secondary-button"
+        data-provider-login-code={profile.id}
+        disabled={busy || working || loadingStatus || (status ? !status.installed : false)}
+        onClick={() => { void startLogin('no_browser'); }}
+      >Paste sign-in code</Button>}
+      {provider !== 'gemini' && <Button
+        type="button"
+        variant="outline"
+        className="secondary-button"
+        data-provider-refresh={profile.id}
+        disabled={busy || working || loadingStatus}
+        onClick={() => { void refreshQuota(); }}
+      >{provider === 'antigravity' ? 'Refresh usage' : 'Refresh'}</Button>}
+    </div>
+
+    {provider === 'gemini' && <p className="accounts-muted cli-provider-note" data-gemini-quota-note>Quota: Not available. Gemini CLI exposes no non-interactive quota API.</p>}
+
+    {status && !status.installed && <p className="operation-error" role="alert">{PROVIDER_TITLES[provider]} CLI was not found on PATH.</p>}
+
+    {authUrl && <div className="cli-provider-code">
+      <p className="accounts-muted">{authUrl}</p>
+      <div className="cli-provider-actions">
+        <Input
+          type="text"
+          aria-label="Authorization code"
+          placeholder="Authorization code"
+          autoComplete="off"
+          value={authCode}
+          disabled={busy || working}
+          onChange={event => setAuthCode(event.target.value)}
+        />
+        <Button type="button" variant="outline" disabled={busy || working || !authCode.trim()} onClick={() => { void submitCode(); }}>Submit code</Button>
+      </div>
+    </div>}
+
+    {provider === 'claude' && <div className="cli-hook-section">
+      <div className="cli-hook-head">
+        <span>statusLine hook</span>
+        <strong data-claude-hook-status>{hookLabel}</strong>
+      </div>
+      {status?.hookBlockedReason && <p className="operation-error" role="alert">{status.hookBlockedReason}</p>}
+      {!status?.hookInstalled ? <>
+        <label className="cli-hook-consent">
+          <Checkbox
+            nativeButton
+            render={<button type="button" />}
+            checked={hookConsent}
+            disabled={busy || working || loadingStatus}
+            data-claude-hook-consent
+            onCheckedChange={checked => setHookConsent(checked === true)}
+          />
+          <span>Allow OpenUsage to capture rate limits via CLAUDE_CONFIG_DIR statusLine (chains existing hook).</span>
+        </label>
+        <div className="cli-provider-actions">
+          <Button
+            type="button"
+            variant="outline"
+            className="secondary-button"
+            data-claude-hook-install
+            disabled={!hookConsent || busy || working || loadingStatus}
+            onClick={() => { void installHook(); }}
+          >Install hook</Button>
+        </div>
+      </> : <div className="cli-provider-actions">
+        <Button
+          type="button"
+          variant="outline"
+          className="secondary-button"
+          data-claude-hook-uninstall
+          disabled={busy || working}
+          onClick={() => { void uninstallHook(); }}
+        >Undo hook</Button>
+      </div>}
+    </div>}
+
+    {status?.signInCommand && <details className="cli-command-details">
+      <summary>Manual sign-in command</summary>
+      <code className="cli-command-code">{status.signInCommand}</code>
+    </details>}
+
+    {message && <p className="profile-status" role="status">{message}</p>}
+    {error && <p className="operation-error" role="alert">{error}</p>}
+  </section>;
+}

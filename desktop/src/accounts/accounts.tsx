@@ -3,7 +3,7 @@ import { Button } from '../components/ui/button';
 import { Collapsible, CollapsiblePanel } from '../components/ui/collapsible';
 import { Field, FieldLabel } from '../components/ui/field';
 import { Input } from '../components/ui/input';
-import { invoke, type LocalLogsView, type ProfileProvider, type ProfileRecord, type QuotaHistoryEntry, type SavedProfileActivity, type SavedProfileQuota, type SavedQuotaWindow } from '../contracts';
+import { invoke, type LocalLogsView, type ProfileAuthMode, type ProfileProvider, type ProfileRecord, type QuotaHistoryEntry, type SavedProfileActivity, type SavedProfileQuota, type SavedQuotaWindow } from '../contracts';
 import { localLogToolNames, localLogToolTints, orderedTools } from '../local-tools';
 import { BigNumber } from '../overview-charts';
 import { ActivityDetails, ReadingDetails } from '../overview-glance';
@@ -41,6 +41,18 @@ const FRESHNESS_LABELS = {
 } as const;
 
 export const CODEX_TINT = localLogToolTints.codex;
+export const PROVIDER_ORDER: ProfileProvider[] = ['codex', 'claude', 'antigravity', 'gemini'];
+
+export function profileProvider(profile: ProfileRecord): ProfileProvider {
+  return profile.provider ?? 'codex';
+}
+
+export function ProviderBadge({ provider, row = false }: { provider: ProfileProvider; row?: boolean }) {
+  return <span className="provider-badge" {...(row ? { 'data-provider-badge': provider } : {})} data-tint={localLogToolTints[provider]}>
+    <i aria-hidden="true" />
+    <span>{localLogToolNames[provider]}</span>
+  </span>;
+}
 
 export function connectionLabel(profile: ProfileRecord): string {
   return profile.archived ? 'Archived' : CONNECTION_LABELS[profile.connectionState];
@@ -67,6 +79,20 @@ export function sortAccounts(
   });
 }
 
+/** Group active accounts by provider so unlike limits are never ranked together. */
+export function groupAccountsByProvider(
+  profiles: ProfileRecord[],
+  quotas: Record<string, SavedProfileQuota | null | undefined>,
+  sort: AccountSort,
+): { provider: ProfileProvider; profiles: ProfileRecord[] }[] {
+  return PROVIDER_ORDER
+    .map(provider => ({
+      provider,
+      profiles: sortAccounts(profiles.filter(p => profileProvider(p) === provider), quotas, sort),
+    }))
+    .filter(group => group.profiles.length > 0);
+}
+
 /** Top toolbar for Accounts: sort selector, refresh all, add account, and inline name creation panel. */
 export function AccountsBar({
   pageView,
@@ -85,6 +111,8 @@ export function AccountsBar({
   createToggleRef,
   onProviderChange,
   provider,
+  authMode,
+  onAuthModeChange,
   label,
   onLabelChange,
   onCreateSubmit,
@@ -112,6 +140,8 @@ export function AccountsBar({
   createToggleRef: React.RefObject<HTMLButtonElement | null>;
   provider: ProfileProvider;
   onProviderChange: (next: ProfileProvider) => void;
+  authMode: ProfileAuthMode;
+  onAuthModeChange: (next: ProfileAuthMode) => void;
   label: string;
   onLabelChange: (value: string) => void;
   onCreateSubmit: () => void;
@@ -151,21 +181,14 @@ export function AccountsBar({
         <Button
           ref={createToggleRef}
           type="button"
-          variant="ghost"
-          className="text-button"
+          className="primary-button"
+          data-account-connect
           data-profile-add
           aria-expanded={createOpen}
           aria-controls="profile-add-panel"
-          disabled={busy || loading}
-          onClick={onToggleCreate}
-        >Add with a name</Button>
-        <Button
-          type="button"
-          className="primary-button"
-          data-account-connect
           disabled={busy || loading || activeCount >= 10}
           onClick={onAddAccount}
-        >Add OpenAI account</Button>
+        >Add account</Button>
       </div>
     </header>
     <div className="accounts-banners">
@@ -184,12 +207,25 @@ export function AccountsBar({
               value={provider}
               onChange={event => onProviderChange(event.target.value as ProfileProvider)}
             >
-              <option value="codex">Codex (device code or browser)</option>
-              <option value="claude">Claude Code (statusLine hook)</option>
-              <option value="antigravity">Antigravity (CLI, manual)</option>
-              <option value="gemini">Gemini CLI (local logs only)</option>
+              <option value="codex">Codex</option>
+              <option value="claude">Claude Code</option>
+              <option value="gemini">Gemini CLI</option>
+              <option value="antigravity">Antigravity</option>
             </select>
-            <FieldLabel htmlFor="profile-label">Profile label</FieldLabel>
+            {provider === 'codex' && <>
+              <label className="coss-field-label inline-flex items-center gap-2 font-medium text-base/4.5 text-foreground sm:text-sm/4" htmlFor="profile-auth-mode">Sign-in method</label>
+              <select
+                id="profile-auth-mode"
+                name="profile-auth-mode"
+                disabled={busy || loading}
+                value={authMode}
+                onChange={event => onAuthModeChange(event.target.value as ProfileAuthMode)}
+              >
+                <option value="device_code">Device code</option>
+                <option value="browser">Browser (port 1455)</option>
+              </select>
+            </>}
+            <FieldLabel htmlFor="profile-label">Alias</FieldLabel>
             <Input
               ref={createInputRef}
               id="profile-label"
@@ -202,8 +238,8 @@ export function AccountsBar({
               aria-describedby={`profile-capacity${invalidCreateLabel ? ' profiles-error' : ''}`}
               onChange={event => onLabelChange(event.target.value)}
             />
-            <Button className="primary-button" type="submit" disabled={busy || loading}>Create profile</Button>
-            <Button type="button" variant="ghost" className="text-button" disabled={busy || loading} onClick={onToggleCreate}>Cancel add account</Button>
+            <Button className="primary-button" type="submit" disabled={busy || loading}>Add account</Button>
+            <Button type="button" variant="ghost" className="text-button" disabled={busy || loading} onClick={onToggleCreate}>Cancel</Button>
             {createError}
           </Field>
         </CollapsiblePanel>
@@ -277,6 +313,8 @@ export function AccountRow({
         ? `${connectionLabel(profile)}, ${ago}`
         : connectionLabel(profile);
 
+  const provider = profileProvider(profile);
+  const pools = (quota?.limits ?? []).filter(item => item.primary || item.secondary || item.monthlyCreditLimit);
   const { primary, secondary } = quotaLimitWindows(quota);
   const tighter = primary && secondary
     ? primary.derivedRemainingPercent <= secondary.derivedRemainingPercent ? 'primary' : 'secondary'
@@ -297,6 +335,7 @@ export function AccountRow({
       onKeyDown={handleKeyDown}
     >
       <span className="account-row-meta">
+        <ProviderBadge provider={provider} row />
         <strong className="account-row-name"><bdi>{profile.label}</bdi></strong>
         {profile.environment !== 'native' && <span className="account-row-sub">WSL profile</span>}
         <span className="account-row-status" data-off={!connected || undefined}>
@@ -306,13 +345,15 @@ export function AccountRow({
       </span>
       <span className="account-row-usable">{usable === null ? 'Not available' : `${usable}%`}</span>
       <span className="account-row-windows">
-        {primary || secondary ? <>
-          {primary && <WindowMeter window={primary} slack={tighter !== 'primary'} />}
-          {secondary && <WindowMeter window={secondary} slack={tighter !== 'secondary'} />}
-        </> : <WindowMeter window={null} slack />}
+        {pools.length > 0 ? pools.map((limit, idx) => <Fragment key={limit.limitId}>
+          {(pools.length > 1 || limit.limitName && limit.limitName !== localLogToolNames[provider]) && <span className="account-row-limit-pool">{limit.limitName ?? limit.limitId}</span>}
+          {limit.primary && <WindowMeter window={limit.primary} slack={idx === 0 ? tighter !== 'primary' : false} />}
+          {limit.secondary && <WindowMeter window={limit.secondary} slack={idx === 0 ? tighter !== 'secondary' : false} />}
+          {limit.monthlyCreditLimit && <span className="account-row-limit-pool">Credits: {limit.monthlyCreditLimit}</span>}
+        </Fragment>) : <WindowMeter window={null} slack />}
       </span>
       <span className="account-row-right">
-        <RunwayTrack quota={quota} history={history} connected={connected} nowSec={nowSec} tintSlot={CODEX_TINT} />
+        <RunwayTrack quota={quota} history={history} connected={connected} nowSec={nowSec} tintSlot={localLogToolTints[provider]} />
       </span>
     </button>
     {needsSignIn && <div className="account-row-quick">

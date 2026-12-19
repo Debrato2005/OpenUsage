@@ -139,6 +139,51 @@ export interface ApplicationExportReceipt {
 export type ProfileProvider = 'codex' | 'claude' | 'gemini' | 'antigravity';
 export type ProfileAuthMode = 'device_code' | 'browser' | 'status_line' | 'cli' | 'local_only';
 
+export interface ProviderCliStatus {
+  profileId: string;
+  provider: ProfileProvider;
+  installed: boolean;
+  executablePath: string | null;
+  cliVersion: string | null;
+  hookInstalled: boolean;
+  hookChained: boolean;
+  hookBlockedReason: string | null;
+  quotaSupported: boolean;
+  signInMode: 'codex' | 'command' | 'interactive_terminal';
+  signInCommand: string;
+  lastCaptureAtUtc: string | null;
+}
+
+export interface ProviderCliLoginResult {
+  profileId: string;
+  provider: ProfileProvider;
+  started: boolean;
+  launchedInTerminal: boolean;
+  authUrl: string | null;
+  message: string;
+}
+
+export interface ProviderCliCodeResult {
+  profileId: string;
+  accepted: boolean;
+  message: string;
+}
+
+export interface ClaudeHookResult {
+  profileId: string;
+  hookInstalled: boolean;
+  hookChained: boolean;
+  hookBlockedReason: string | null;
+}
+
+export interface ProviderRefreshResult {
+  profileId: string;
+  provider: ProfileProvider;
+  status: 'saved' | 'not_available' | 'no_capture' | 'auth_required';
+  message: string;
+  quota: SavedProfileQuota | null;
+}
+
 export interface ProfileRecord {
   id: string;
   label: string;
@@ -662,6 +707,13 @@ function isSubscriptionDeletion(value: unknown): boolean {
 }
 
 interface Commands {
+  load_provider_status: { args: { profileId: string }; result: ProviderCliStatus };
+  start_provider_cli_login: { args: { profileId: string; mode?: 'browser' | 'no_browser'; confirmed: true }; result: ProviderCliLoginResult };
+  submit_provider_cli_code: { args: { profileId: string; code: string }; result: ProviderCliCodeResult };
+  cancel_provider_cli_login: { args: { profileId: string }; result: { cancelled: boolean } };
+  refresh_provider_quota: { args: { profileId: string }; result: ProviderRefreshResult };
+  install_claude_statusline_hook: { args: { profileId: string; confirmed: true }; result: ClaudeHookResult };
+  uninstall_claude_statusline_hook: { args: { profileId: string }; result: ClaudeHookResult };
   load_workbench: { args: { profileId: string; from: number; to: number; minutes: number }; result: Report };
   exchange_weather: { args: undefined; result: WeatherView };
   change_workbench: { args: { profileId: string; action: Change }; result: null };
@@ -810,6 +862,12 @@ export async function invoke<K extends keyof Commands>(
     : command === 'apply_profile_removal' ? isProfileView(response) && (selected?.history === 'archive'
       ? response.profiles.some(profile => profile.id === selected.profileId && profile.archived)
       : selected?.history === 'delete' && response.profiles.every(profile => profile.id !== selected.profileId))
+    : command === 'load_provider_status' ? isProviderCliStatus(response, selected?.profileId)
+    : command === 'start_provider_cli_login' ? isProviderCliLoginResult(response, selected?.profileId)
+    : command === 'submit_provider_cli_code' ? isProviderCliCodeResult(response, selected?.profileId)
+    : command === 'cancel_provider_cli_login' ? isPreviewCancellation(response)
+    : command === 'refresh_provider_quota' ? isProviderRefreshResult(response, selected?.profileId)
+    : command === 'install_claude_statusline_hook' || command === 'uninstall_claude_statusline_hook' ? isClaudeHookResult(response, selected?.profileId)
     : command === 'cancel_profile_removal' ? isPreviewCancellation(response)
     : command === 'load_workbench' ? isReport(response) && response.profileId === selected?.profileId
     : command === 'exchange_weather' ? isWeatherView(response)
@@ -1759,6 +1817,55 @@ function isProfileView(value: unknown): value is ProfileView {
     ids.add(p.id);
   }
   return v.profiles.filter(p => !(p as ProfileRecord).archived).length === v.activeProfiles;
+}
+
+function isProfileProvider(value: unknown): value is ProfileProvider {
+  return value === 'codex' || value === 'claude' || value === 'gemini' || value === 'antigravity';
+}
+
+function isProviderCliStatus(value: unknown, profileId: string | undefined): value is ProviderCliStatus {
+  if (!exactKeys(value, ['profileId', 'provider', 'installed', 'executablePath', 'cliVersion', 'hookInstalled', 'hookChained', 'hookBlockedReason', 'quotaSupported', 'signInMode', 'signInCommand', 'lastCaptureAtUtc'])) return false;
+  const v = value as Record<string, unknown>;
+  return v.profileId === profileId && isProfileProvider(v.provider) && typeof v.installed === 'boolean'
+    && (v.executablePath === null || typeof v.executablePath === 'string')
+    && (v.cliVersion === null || typeof v.cliVersion === 'string')
+    && typeof v.hookInstalled === 'boolean' && typeof v.hookChained === 'boolean'
+    && (v.hookBlockedReason === null || typeof v.hookBlockedReason === 'string')
+    && typeof v.quotaSupported === 'boolean'
+    && (v.signInMode === 'codex' || v.signInMode === 'command' || v.signInMode === 'interactive_terminal')
+    && typeof v.signInCommand === 'string'
+    && (v.lastCaptureAtUtc === null || typeof v.lastCaptureAtUtc === 'string');
+}
+
+function isProviderCliLoginResult(value: unknown, profileId: string | undefined): value is ProviderCliLoginResult {
+  if (!exactKeys(value, ['profileId', 'provider', 'started', 'launchedInTerminal', 'authUrl', 'message'])) return false;
+  const v = value as Record<string, unknown>;
+  return v.profileId === profileId && isProfileProvider(v.provider) && typeof v.started === 'boolean'
+    && typeof v.launchedInTerminal === 'boolean'
+    && (v.authUrl === null || typeof v.authUrl === 'string' && v.authUrl.startsWith('https://'))
+    && typeof v.message === 'string';
+}
+
+function isProviderCliCodeResult(value: unknown, profileId: string | undefined): value is ProviderCliCodeResult {
+  if (!exactKeys(value, ['profileId', 'accepted', 'message'])) return false;
+  const v = value as Record<string, unknown>;
+  return v.profileId === profileId && typeof v.accepted === 'boolean' && typeof v.message === 'string';
+}
+
+function isClaudeHookResult(value: unknown, profileId: string | undefined): value is ClaudeHookResult {
+  if (!exactKeys(value, ['profileId', 'hookInstalled', 'hookChained', 'hookBlockedReason'])) return false;
+  const v = value as Record<string, unknown>;
+  return v.profileId === profileId && typeof v.hookInstalled === 'boolean' && typeof v.hookChained === 'boolean'
+    && (v.hookBlockedReason === null || typeof v.hookBlockedReason === 'string');
+}
+
+function isProviderRefreshResult(value: unknown, profileId: string | undefined): value is ProviderRefreshResult {
+  if (!exactKeys(value, ['profileId', 'provider', 'status', 'message', 'quota'])) return false;
+  const v = value as Record<string, unknown>;
+  return v.profileId === profileId && isProfileProvider(v.provider)
+    && (v.status === 'saved' || v.status === 'not_available' || v.status === 'no_capture' || v.status === 'auth_required')
+    && typeof v.message === 'string'
+    && (v.quota === null || isSavedProfileQuota(v.quota));
 }
 
 function isArchiveFileName(value: unknown): value is string {

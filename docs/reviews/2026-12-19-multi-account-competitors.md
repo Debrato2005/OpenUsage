@@ -27,12 +27,14 @@ December 19, 2026. Public documentation and GitHub repository review only (`ping
    - `browser`: `account/login/start` (`chatgpt`) serialized through a process-wide port `1455` lock with `ProviderLoginPortBusy` recovery (`4d54d3c`).
 2. **Claude Code (`claude`)**: Isolated `0700` `CLAUDE_CONFIG_DIR` per profile (never modify `HOME`).
    - `status_line`: Consented `statusLine` hook (`openusage capture claude`, `fdd360a`) keeping only `rate_limits.five_hour` and `rate_limits.seven_day` (`used_percentage`, `resets_at`) over a local socket. Never holds or reads Claude.ai tokens.
-   - **Next build slice to match `t3code` UX**: in-app "Add account" flow that launches `claude auth login` with `CLAUDE_CONFIG_DIR=<profile-home>` and installs/chains the `statusLine` hook with explicit consent.
+   - **Implemented (2026-12-19)**: in-app `CliProviderPanel` launches `claude auth login` with `CLAUDE_CONFIG_DIR=<profile-home>` (leaving `HOME` untouched), checks `claude auth status` (`loggedIn`/`planTier` only, discarding `email`/`orgId`), and installs/chains/undoes the consented `statusLine` hook (`settings.json` backup stored in `.openusage-claude-hook-backup.json`).
 3. **Antigravity (`antigravity`)**:
-   - `cli`: **`agy -p /usage --output-format json`** (`agy >= 1.1.11`) — **manual / explicit user refresh only** (never automated background polling or `cloudcode-pa.googleapis.com`). Pass `ANTIGRAVITY_DATA_DIR` / isolated profile directory when supported by installed `agy`, plus copy-paste remote code guidance if needed.
-   - **Next build slice to match `t3code` UX**: in-app manual `agy -p /usage --output-format json` runner and isolated profile directory wiring in `desktop/src-tauri/src/provider/`.
+   - `cli`: **`agy -p /usage --output-format json`** (`agy >= 1.1.11`, verified on `agy 1.6.1`) — **manual / explicit user refresh only** (never automated background polling or `cloudcode-pa.googleapis.com`).
+   - **Empirical finding on `agy 1.6.1` (2026-12-19)**: `ANTIGRAVITY_DATA_DIR` is ignored by `agy 1.6.1` for auth (it still returned signed-in from the ambient account), whereas `HOME=<profile-home>` isolates auth cleanly. OpenUsage sets both `HOME=<profile-home>` and `ANTIGRAVITY_DATA_DIR=<profile-home>` for forward compatibility.
+   - **Implemented (2026-12-19)**: in-app manual `agy -p /usage --output-format json` runner and `agy login` (browser + `--no-browser` copy-paste code) in `desktop/src-tauri/src/provider/multi.rs`.
 4. **Gemini CLI (`gemini`)**:
    - `local_only`: No documented non-interactive JSON quota command (`/stats` is interactive TUI only). Stays local-log only until Google exposes a supported quota API.
+   - **Empirical finding on `gemini 0.49.0` (2026-12-19)**: `GEMINI_CLI_HOME=<profile-home>` isolates Gemini CLI without overriding `HOME`. In-app launcher starts `gemini` in a detected terminal (or provides the copyable command) and honestly shows `"Not available"` for quota.
 5. **OpenCode / Grok Build (future slices if requested)**: `OPENCODE_DATA_DIR` (`opencode auth login`) and `GROK_HOME` are already documented by `t3code` as clean env-override boundaries.
 
 ## Tying local-log usage to accounts
