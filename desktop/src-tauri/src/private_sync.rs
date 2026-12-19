@@ -295,9 +295,18 @@ fn follow_epoch(
 }
 
 impl Worker {
+    #[cfg(test)]
     pub(crate) fn start(
         workspace: SharedWorkspace,
         scanner: Arc<crate::local_logs::LocalLogWorker>,
+    ) -> Self {
+        Self::start_with_wake(workspace, scanner, Arc::new(|| {}))
+    }
+
+    pub(crate) fn start_with_wake(
+        workspace: SharedWorkspace,
+        scanner: Arc<crate::local_logs::LocalLogWorker>,
+        wake_monitoring: Arc<dyn Fn() + Send + Sync>,
     ) -> Self {
         let client = PrivateSyncClient::from_build_config().ok().flatten();
         let shared = Arc::new(Shared {
@@ -353,7 +362,7 @@ impl Worker {
                 if now >= next_refresh_poll {
                     next_refresh_poll = now + REFRESH_POLL;
                     let refresh = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        poll_refresh(&owned, &workspace, &scanner)
+                        poll_refresh(&owned, &workspace, &scanner, wake_monitoring.as_ref())
                     }))
                     .unwrap_or(false);
                     if refresh {
@@ -750,6 +759,7 @@ fn poll_refresh(
     shared: &Shared,
     workspace: &SharedWorkspace,
     scanner: &crate::local_logs::LocalLogWorker,
+    wake_monitoring: &(dyn Fn() + Send + Sync),
 ) -> bool {
     let Some(client) = shared.client.as_ref() else {
         return false;
@@ -781,6 +791,7 @@ fn poll_refresh(
         {
             workspace.request_refresh_now();
         }
+        wake_monitoring();
         scanner.wake();
         RefreshResult::Ran
     } else {

@@ -371,6 +371,10 @@ struct BinaryIdentity {
     dev: u64,
     #[cfg(unix)]
     ino: u64,
+    #[cfg(unix)]
+    ctime: i64,
+    #[cfg(unix)]
+    ctime_nsec: i64,
 }
 
 fn verify_binary_digest(binary: &Path, expected_sha256: &str) -> Result<(), ScanError> {
@@ -390,6 +394,10 @@ fn verify_binary_digest(binary: &Path, expected_sha256: &str) -> Result<(), Scan
         dev: std::os::unix::fs::MetadataExt::dev(&meta),
         #[cfg(unix)]
         ino: std::os::unix::fs::MetadataExt::ino(&meta),
+        #[cfg(unix)]
+        ctime: std::os::unix::fs::MetadataExt::ctime(&meta),
+        #[cfg(unix)]
+        ctime_nsec: std::os::unix::fs::MetadataExt::ctime_nsec(&meta),
     };
     let cache = CACHE.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
     if let Ok(guard) = cache.lock()

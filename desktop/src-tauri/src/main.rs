@@ -57,9 +57,10 @@ impl Default for WorkspaceService {
         let worker = monitoring::MonitoringWorker::start(workspace.clone(), provider.clone());
         let local_logs = Arc::new(local_logs::LocalLogWorker::start(workspace.clone()));
         let leaderboard = Arc::new(leaderboard::Worker::start(workspace.clone()));
-        let private_sync = Arc::new(private_sync::Worker::start(
+        let private_sync = Arc::new(private_sync::Worker::start_with_wake(
             workspace.clone(),
             local_logs.clone(),
+            worker.waker(),
         ));
         Self(
             workspace,
@@ -2650,7 +2651,7 @@ fn main() {
     #[cfg(target_os = "linux")]
     let _runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
-        .max_blocking_threads(4)
+        .max_blocking_threads(16)
         .enable_all()
         .build()
         .ok()

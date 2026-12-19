@@ -380,6 +380,19 @@ impl Workspace {
     pub(crate) fn next_scheduled_collection(&mut self) -> Option<ScheduledCollection> {
         self.next_scheduled_collection_at(Instant::now())
     }
+    /// How long the monitoring worker should sleep before the next eligible profile becomes due.
+    pub(crate) fn next_scheduled_wait(&self, now: Instant) -> Option<Duration> {
+        let earliest = self
+            .monitoring
+            .entries
+            .values()
+            .filter(|e| e.state == MonitoringState::Running && e.request.is_none())
+            .filter_map(|e| e.due)
+            .min()?;
+        let stagger_due = self.monitoring.last_start.map(|last| last + STAGGER);
+        let ready_at = stagger_due.map_or(earliest, |s| earliest.max(s));
+        Some(ready_at.saturating_duration_since(now))
+    }
     pub(super) fn next_scheduled_collection_at(
         &mut self,
         now: Instant,

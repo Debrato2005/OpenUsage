@@ -54,19 +54,30 @@ impl MonitoringWorker {
                     // This reads only the local outbox. Provider polling stays unchanged.
                     next_notification_check = now + check_interval;
                 }
-                let job = workspace.lock().ok().and_then(|mut state| {
-                    state
-                        .as_mut()
-                        .and_then(Workspace::next_scheduled_collection)
-                });
+                let (job, next_due_wait) = workspace
+                    .lock()
+                    .ok()
+                    .map(|mut state| {
+                        let Some(ws) = state.as_mut() else {
+                            return (None, None);
+                        };
+                        let job = ws.next_scheduled_collection();
+                        let due = job.is_none().then(|| ws.next_scheduled_wait(Instant::now())).flatten();
+                        (job, due)
+                    })
+                    .unwrap_or((None, None));
                 if let Some(job) = job {
                     job.run(&workspace);
                     crate::tray::changed();
                     continue;
                 }
-                let wait = next_notification_check
+                let notification_wait = next_notification_check
                     .saturating_duration_since(Instant::now())
                     .max(Duration::from_secs(1));
+                let wait = match next_due_wait {
+                    Some(due) => notification_wait.min(due.max(Duration::from_millis(250))),
+                    None => notification_wait,
+                };
                 let guard = signal.1.lock().unwrap_or_else(|p| p.into_inner());
                 let _ = signal
                     .2
@@ -78,6 +89,13 @@ impl MonitoringWorker {
             thread: Mutex::new(Some(thread)),
             provider,
         }
+    }
+    pub(crate) fn waker(&self) -> Arc<dyn Fn() + Send + Sync> {
+        let stop = self.stop.clone();
+        Arc::new(move || {
+            let _guard = stop.1.lock().unwrap_or_else(|p| p.into_inner());
+            stop.2.notify_all();
+        })
     }
     pub(crate) fn wake(&self) {
         let _guard = self.stop.1.lock().unwrap_or_else(|p| p.into_inner());

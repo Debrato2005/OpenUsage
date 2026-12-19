@@ -689,6 +689,7 @@ pub(crate) fn refresh_now(app: &AppHandle) {
     {
         workspace.request_refresh_now();
     }
+    service.3.wake();
     service.4.wake();
     app.state::<TrayService>().wake();
 }
