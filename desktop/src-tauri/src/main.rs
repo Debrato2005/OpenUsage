@@ -2643,6 +2643,9 @@ fn main() {
     if instance::forward(request) {
         return;
     }
+    if request == instance::Request::Background {
+        local_logs::defer_initial_scan_for_login();
+    }
     // Keep the async pool compact for an idle tray app instead of spawning one thread per CPU core.
     #[cfg(target_os = "linux")]
     let _runtime = tokio::runtime::Builder::new_multi_thread()
@@ -2782,6 +2785,7 @@ fn main() {
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
+            local_logs::set_app_handle(handle.clone());
             app.state::<tray::TrayService>().start(&handle);
             instance::listen(handle.clone());
             match request {

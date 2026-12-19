@@ -70,6 +70,10 @@ export function sortAccounts(
       if (la !== null && lb !== null && la !== lb) return lb - la;
       if (la !== null && lb === null) return -1;
       if (la === null && lb !== null) return 1;
+      // Tie-breaker: soonest reset first (OU-UI-030, AT-135).
+      const ra = nextResetUnix(quotas[a.id]) ?? Infinity;
+      const rb = nextResetUnix(quotas[b.id]) ?? Infinity;
+      if (ra !== rb) return ra - rb;
     } else if (sort === 'reset') {
       const ra = nextResetUnix(quotas[a.id]) ?? Infinity;
       const rb = nextResetUnix(quotas[b.id]) ?? Infinity;

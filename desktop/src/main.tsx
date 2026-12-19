@@ -174,6 +174,23 @@ function App() {
   const deletionPending = recovery && data?.storageIssue === 'local_deletion_incomplete';
   const [readyLogs, setReadyLogs] = useLocalLogs(ready, view);
   const logScan = useLogScan(setReadyLogs);
+  // Refresh local views and status immediately when Rust's background scanner finishes (OU-UI-031).
+  useEffect(() => {
+    if (!ready) return;
+    const listen = window.__TAURI__?.event?.listen;
+    if (!listen) return;
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    void listen('openusage:scanned', () => {
+      if (!active) return;
+      void invoke('load_local_logs').then(next => { if (active) setReadyLogs(next); }, () => {});
+      window.dispatchEvent(new Event('openusage:scanned'));
+    }).then(fn => {
+      if (active) unlisten = fn;
+      else fn();
+    }).catch(() => {});
+    return () => { active = false; unlisten?.(); };
+  }, [ready, setReadyLogs]);
   const toolUsage = useToolUsage(ready && view === 'settings' ? readyLogs : null);
   const accountsTile = useAccountsTile(profiles, readingRevision, ready && view === 'settings' && !settingsPane);
   const setupWorkspace = () => invoke('setup_workspace', {});

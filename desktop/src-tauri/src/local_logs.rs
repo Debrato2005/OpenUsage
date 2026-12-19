@@ -14,6 +14,26 @@ use tauri::State;
 
 const SCAN_INTERVAL: Duration = Duration::from_secs(600);
 const LOCKED_RETRY: Duration = Duration::from_secs(2);
+const LOGIN_SCAN_DELAY: Duration = Duration::from_secs(60);
+
+static APP_HANDLE: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+static INITIAL_DELAY_SECS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub(crate) fn set_app_handle(handle: tauri::AppHandle) {
+    let _ = APP_HANDLE.set(handle);
+}
+
+/// Start-at-login launches wait 60 seconds before the first background scan (OU-MON-017).
+pub(crate) fn defer_initial_scan_for_login() {
+    INITIAL_DELAY_SECS.store(LOGIN_SCAN_DELAY.as_secs(), std::sync::atomic::Ordering::Release);
+}
+
+fn emit_scanned() {
+    use tauri::Emitter;
+    if let Some(app) = APP_HANDLE.get() {
+        let _ = app.emit("openusage:scanned", ());
+    }
+}
 
 #[cfg(all(feature = "codex-native-qualification", target_os = "linux"))]
 mod codex_qualification;
@@ -553,22 +573,34 @@ pub(crate) struct LocalLogWorker {
 }
 impl LocalLogWorker {
     pub(crate) fn start(workspace: Arc<Mutex<Option<Workspace>>>) -> Self {
-        Self::start_with(workspace, Scanner::bundled())
+        let delay = Duration::from_secs(
+            INITIAL_DELAY_SECS.swap(0, std::sync::atomic::Ordering::AcqRel),
+        );
+        Self::start_with_delay(workspace, Scanner::bundled(), delay)
     }
 
+    #[cfg(test)]
     fn start_with(workspace: Arc<Mutex<Option<Workspace>>>, scanner: Option<Scanner>) -> Self {
+        Self::start_with_delay(workspace, scanner, Duration::ZERO)
+    }
+
+    fn start_with_delay(
+        workspace: Arc<Mutex<Option<Workspace>>>,
+        scanner: Option<Scanner>,
+        initial_delay: Duration,
+    ) -> Self {
         let idle = ScanStatus {
             state: "idle",
             last_scan_at_utc: None,
         };
         let shared = Arc::new(Shared {
             stop: locallogs::ScanCancellation::default(),
-            state: Mutex::new((true, false, idle)),
+            state: Mutex::new((initial_delay.is_zero(), false, idle)),
             signal: Condvar::new(),
         });
         let owned = shared.clone();
         let thread = std::thread::spawn(move || {
-            let mut wait = Duration::ZERO;
+            let mut wait = initial_delay;
             let mut fingerprints = FingerprintCache::default();
             loop {
                 let force = {
@@ -593,6 +625,7 @@ impl LocalLogWorker {
                 let outcome = scanner.as_ref().map_or(Outcome::Unavailable, |scanner| {
                     scan_all_controlled(&workspace, scanner, &owned.stop, force, &mut fingerprints)
                 });
+                let scanned = matches!(outcome, Outcome::Scanned { .. });
                 let available = !matches!(outcome, Outcome::Unavailable);
                 let mut guard = owned.state.lock().unwrap_or_else(|p| p.into_inner());
                 wait = match outcome {
@@ -615,6 +648,10 @@ impl LocalLogWorker {
                 // A pass queued during this one runs next, so pollers keep waiting for it.
                 if guard.0 && available {
                     guard.2.state = "running";
+                }
+                drop(guard);
+                if scanned {
+                    emit_scanned();
                 }
             }
         });

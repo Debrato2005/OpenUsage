@@ -124,10 +124,10 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onAccountAction
   const range: LocalUsageRange = custom ?? { days: localDays };
   const { view: combined, failed, settled } = useRange(active, range);
   const [selection, selectScope] = useState<string | null>(null);
-  // Different accounting generations cannot be added. Open a named dated
-  // source with saved usage instead of hiding every dashboard chart.
+  // Keep combined history selected when overlap or mixed time zones prevent proving a sum (OU-DUP-006),
+  // while letting the user pick a named dated folder to inspect it directly.
   const separate = combined && !combined.available ? combined.scopes.filter(s => s.timeZone !== null) : [];
-  const source = separate.find(s => s.id === selection) ?? separate.find(s => s.totalTokens !== null && s.totalTokens !== '0') ?? separate[0];
+  const source = selection ? separate.find(s => s.id === selection) : undefined;
   const history = source?.id ?? 'combined';
   const individual = useLocalUsage(active && !!source, range, 'day', history);
   const localView = source ? individual.view : combined;
@@ -314,9 +314,9 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onAccountAction
         {custom && <button type="button" className="deck-chip" data-range-chip aria-label={`Remove ${rangeName}`} onClick={() => setCustom(null)}><span>{rangeName}</span><span aria-hidden="true">×</span></button>}
         {(scene !== null || waiting) && <Segmented label="Measure" value={value ? 'value' : 'tokens'} options={measures} off={off ? ['value'] : []} onChange={setMeasure} data-overview-measure="" />}
         {(scene !== null || waiting) && <Segmented label="Period" value={custom ? 0 : periodDays} options={periods} onChange={days => { setCustom(null); setPeriodDays(days); }} />}
-        {source && combined && <ScopeChoice view={{ ...combined, scopes: separate }} scope={history}
-          onChange={id => { selectScope(id); setToolChoice(null); setPin(null); }} />}
-        {!source && savedTools.length > 0 && <Segmented label="Tool" value={tool ?? 'all'} options={[['all', <><span className="deck-long">All tools</span><span className="deck-short" aria-hidden="true">All</span></>], ...savedTools.map(t => [t, <><i data-tint={localLogToolTints[t]} aria-hidden="true" />{localLogToolNames[t]}</>] as const)]} onChange={value => setToolChoice(value === 'all' ? null : value)} />}
+        {!records && separate.length > 0 && combined && <ScopeChoice view={{ ...combined, scopes: combined.scopes.filter(s => s.kind === 'combined' || s.timeZone !== null) }} scope={history}
+          onChange={id => { selectScope(id === 'combined' ? null : id); setToolChoice(null); setPin(null); }} />}
+        {!source && separate.length === 0 && savedTools.length > 0 && <Segmented label="Tool" value={tool ?? 'all'} options={[['all', <><span className="deck-long">All tools</span><span className="deck-short" aria-hidden="true">All</span></>], ...savedTools.map(t => [t, <><i data-tint={localLogToolTints[t]} aria-hidden="true" />{localLogToolNames[t]}</>] as const)]} onChange={value => setToolChoice(value === 'all' ? null : value)} />}
         {localView?.dated && from && to && lastDay && <DateRange from={from} to={to} lastDay={lastDay} onRange={select} />}
       </>}
       {scanButton}
