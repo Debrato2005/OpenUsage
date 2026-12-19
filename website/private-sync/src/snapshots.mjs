@@ -36,7 +36,7 @@ export class SnapshotStore {
   #storage;
   #sql;
 
-  constructor(storage) {
+  constructor(storage, nowMs = Date.now()) {
     this.#storage = storage;
     this.#sql = storage.sql;
     storage.transactionSync(() => {
@@ -59,6 +59,12 @@ export class SnapshotStore {
       this.#ensureColumn('desktops', 'seen_day', 'INTEGER');
       this.#ensureColumn('snapshots', 'digest', 'TEXT');
       this.#ensureColumn('snapshots', 'checked_at_ms', 'INTEGER');
+      if (Number.isSafeInteger(nowMs) && nowMs >= 0) {
+        this.#sql.exec(
+          'UPDATE desktops SET seen_day = ? WHERE upload_day IS NULL AND seen_day IS NULL',
+          Math.floor(nowMs / DAY_MS),
+        );
+      }
       this.#sql.exec(`CREATE TABLE IF NOT EXISTS browsers (
         id TEXT PRIMARY KEY NOT NULL,
         credential_hash TEXT UNIQUE NOT NULL
@@ -87,12 +93,13 @@ export class SnapshotStore {
     });
   }
 
-  registerDesktop(id, hash) {
-    if (!validClientId(id) || !validHash(hash)) return false;
+  registerDesktop(id, hash, nowMs = Date.now()) {
+    if (!validClientId(id) || !validHash(hash) || !Number.isSafeInteger(nowMs) || nowMs < 0) return false;
+    const seenDay = Math.floor(nowMs / DAY_MS);
     return this.#storage.transactionSync(() => Boolean(this.#first(`
-      INSERT INTO desktops (id, credential_hash)
-      SELECT ?, ? WHERE (SELECT COUNT(*) FROM desktops) < ?
-      ON CONFLICT DO NOTHING RETURNING id`, id, hash, MAX_DESKTOPS)));
+      INSERT INTO desktops (id, credential_hash, seen_day)
+      SELECT ?, ?, ? WHERE (SELECT COUNT(*) FROM desktops) < ?
+      ON CONFLICT DO NOTHING RETURNING id`, id, hash, seenDay, MAX_DESKTOPS)));
   }
 
   acceptSnapshot(id, hash, packet, receivedAtMs, digest = null) {
@@ -134,17 +141,20 @@ export class SnapshotStore {
     });
   }
 
-  /** Returns the earliest ms timestamp when a snapshot or snapshotless desktop expires, or null if none. */
+  /** Returns the earliest ms timestamp when a snapshot, snapshotless desktop, or daily transient row cleanup is due, or null if none. */
   nextCleanupAtMs() {
     const snapshot = this.#first('SELECT MIN(received_at_ms) AS ms FROM snapshots');
     const desktop = this.#first(`SELECT MIN(coalesce(d.upload_day, d.seen_day)) AS day
       FROM desktops d LEFT JOIN snapshots s ON s.desktop_id = d.id
       WHERE s.desktop_id IS NULL AND coalesce(d.upload_day, d.seen_day) IS NOT NULL`);
-    const snapshotDue = snapshot?.ms != null ? snapshot.ms + RETENTION_MS : null;
-    const desktopDue = desktop?.day != null ? (desktop.day + RETENTION_DAYS) * DAY_MS : null;
-    if (snapshotDue === null) return desktopDue;
-    if (desktopDue === null) return snapshotDue;
-    return Math.min(snapshotDue, desktopDue);
+    const offer = this.#first('SELECT MIN(expires_at_ms) AS ms FROM link_offers');
+    const limit = this.#first('SELECT MIN(hour) AS hour FROM link_limits');
+    const candidates = [];
+    if (snapshot?.ms != null) candidates.push(snapshot.ms + RETENTION_MS);
+    if (desktop?.day != null) candidates.push((desktop.day + RETENTION_DAYS) * DAY_MS);
+    if (offer?.ms != null) candidates.push(Math.ceil(offer.ms / DAY_MS) * DAY_MS);
+    if (limit?.hour != null) candidates.push(Math.ceil(((limit.hour + 1) * HOUR_MS) / DAY_MS) * DAY_MS);
+    return candidates.length > 0 ? Math.min(...candidates) : null;
   }
 
   /** Deletes snapshots not replaced for 90 days and removes expired snapshotless desktops/unlinked browsers. Returns true when empty. */

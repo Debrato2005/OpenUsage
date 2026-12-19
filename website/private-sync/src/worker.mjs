@@ -129,11 +129,17 @@ function desktopToken(request) {
   return header?.startsWith('Bearer ') ? header.slice(7) : null;
 }
 
+function callWorkspace(workspace, operation, inputs) {
+  return workspace instanceof Workspace
+    ? workspace.requestDurable(operation, inputs)
+    : workspace.request(operation, inputs);
+}
+
 async function withCredential(request, env, reader, operation, inputs = []) {
   const token = reader(request);
   const accountId = tokenAccount(token);
   if (!accountId) refuse(401, 'not_authorized');
-  return env.PRIVATE_WORKSPACES.getByName(accountId).request(operation, [await sha256(token), ...inputs]);
+  return callWorkspace(env.PRIVATE_WORKSPACES.getByName(accountId), operation, [await sha256(token), ...inputs]);
 }
 
 function setBrowserCookie(token, maxAge = 34_560_000) {
@@ -169,14 +175,14 @@ async function verifiedGitHubAccount(token, fetchGitHub) {
   return String(user.id);
 }
 
-async function registerDesktop(request, env, fetchGitHub) {
+async function registerDesktop(request, env, fetchGitHub, now) {
   await edgeLinkRate(request, env);
   const { githubToken } = await readJson(request, ['githubToken']);
   if (typeof githubToken !== 'string' || !GITHUB_TOKEN.test(githubToken)) refuse(400, 'invalid_request');
   const accountId = await verifiedGitHubAccount(githubToken, fetchGitHub);
   const desktopId = crypto.randomUUID();
   const token = createToken(accountId);
-  result(await env.PRIVATE_WORKSPACES.getByName(accountId).request('register', [await sha256(token), desktopId]), 'registered');
+  result(await callWorkspace(env.PRIVATE_WORKSPACES.getByName(accountId), 'register', [await sha256(token), desktopId, now]), 'registered');
   return json(201, { desktopId, token, keyEpoch: '1' });
 }
 
@@ -189,7 +195,7 @@ async function issueLink(request, env, now) {
     || BigInt(keyEpoch) > MAX_EPOCH) refuse(400, 'invalid_request');
   const code = createToken(accountId);
   const [hash, codeHash] = await Promise.all([sha256(token), sha256(code)]);
-  const issued = result(await env.PRIVATE_WORKSPACES.getByName(accountId).request('issueLink',
+  const issued = result(await callWorkspace(env.PRIVATE_WORKSPACES.getByName(accountId), 'issueLink',
     [hash, desktopId, keyEpoch, codeHash, now]), 'issued');
   return json(201, { code, expiresAtMs: issued.expiresAtMs });
 }
@@ -204,7 +210,7 @@ async function redeemBrowser(request, env, now) {
   const previousHash = tokenAccount(previous) === accountId ? await sha256(previous) : null;
   const token = createToken(accountId);
   const [codeHash, hash] = await Promise.all([sha256(code), sha256(token)]);
-  const linked = result(await env.PRIVATE_WORKSPACES.getByName(accountId).request('redeemLink',
+  const linked = result(await callWorkspace(env.PRIVATE_WORKSPACES.getByName(accountId), 'redeemLink',
     [codeHash, crypto.randomUUID(), hash, previousHash, now]), 'linked');
   return json(201, { browserId: linked.browserId, desktopId: linked.desktopId, keyEpoch: linked.keyEpoch },
     setBrowserCookie(linked.reused ? previous : token));
@@ -320,7 +326,7 @@ export async function handle(request, env, fetchUpstream = fetch, now = Date.now
     if (origin !== configured.origin) refuse(404, 'not_found');
 
     switch (`${request.method} ${pathname}`) {
-      case 'POST /api/desktops': return await registerDesktop(request, env, fetchUpstream);
+      case 'POST /api/desktops': return await registerDesktop(request, env, fetchUpstream, now);
       case 'POST /api/links': return await issueLink(request, env, now);
       case 'POST /api/browsers': return await redeemBrowser(request, env, now);
       case 'GET /api/browsers/updates': return await browserUpdates(request, env);
@@ -355,58 +361,81 @@ export class Workspace {
   #state;
   #store;
   #alarmAt;
+  #alarmPending;
+  #alarmGeneration = 0;
 
   constructor(state) { this.#state = state; }
 
-  request(operation, [hash, ...args]) {
+  request(operation, inputs) {
+    const { response, alarm } = this.#dispatch(operation, inputs);
+    if (alarm) void alarm.catch(() => {});
+    return response;
+  }
+
+  async requestDurable(operation, inputs) {
+    const { response, alarm } = this.#dispatch(operation, inputs);
+    if (alarm) await alarm;
+    return await response;
+  }
+
+  #dispatch(operation, [hash, ...args]) {
     if (!this.#store) {
       const { storage } = this.#state;
       const initialized = operation === 'register' || [...storage.sql.exec(
         "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'desktops'",
       )].length > 0;
-      if (!initialized) return NOT_AUTHORIZED;
-      this.#store = new SnapshotStore(storage);
+      if (!initialized) return { response: NOT_AUTHORIZED, alarm: undefined };
+      const nowMs = operation === 'register' ? (args[1] ?? Date.now())
+        : operation === 'upload' ? args[2]
+        : operation === 'issueLink' ? args[3]
+        : Date.now();
+      this.#store = new SnapshotStore(storage, nowMs);
     }
 
     const store = this.#store;
     const loaded = value => value ? { status: 'loaded', ...value } : NOT_AUTHORIZED;
-    const status = (success, name) => success ? { status: name } : NOT_AUTHORIZED;
+    const done = (response, alarm) => ({ response, alarm });
     switch (operation) {
       case 'register': {
-        const registered = store.registerDesktop(args[0], hash);
-        if (registered) void this.#scheduleAlarm()?.catch(() => {});
-        return { status: registered ? 'registered' : 'too_many_desktops' };
+        const registered = store.registerDesktop(args[0], hash, args[1] ?? Date.now());
+        return done(
+          { status: registered ? 'registered' : 'too_many_desktops' },
+          registered ? this.#scheduleAlarm() : undefined,
+        );
       }
       case 'upload': {
         const receipt = store.acceptSnapshot(args[0], hash, args[1], args[2], args[3] ?? null);
-        if (receipt.status === 'stored') {
-          this.#notify(args[0]);
-          void this.#scheduleAlarm()?.catch(() => {});
-        }
-        return receipt;
+        if (receipt.status === 'stored') this.#notify(args[0]);
+        const alarm = receipt.status === 'stored' || receipt.status === 'duplicate'
+          ? this.#scheduleAlarm()
+          : undefined;
+        return done(receipt, alarm);
       }
-      case 'desktopState': return loaded(store.desktopState(args[0], hash));
+      case 'desktopState': return done(loaded(store.desktopState(args[0], hash)));
       case 'listDesktops': {
         const desktops = store.listDesktops(hash);
-        return loaded(desktops ? { desktops } : null);
+        return done(loaded(desktops ? { desktops } : null));
       }
-      case 'issueLink': return store.issueLink(args[0], hash, args[1], args[2], args[3]);
-      case 'redeemLink': return store.redeemLink(hash, ...args);
-      case 'browserState': return loaded(store.browserState(hash));
-      case 'browserSnapshot': return store.browserSnapshot(args[0], hash);
-      case 'revokeDesktop': return this.#revoked(store.revokeDesktop(args[0], hash));
-      case 'revokeBrowser': return this.#revoked(store.revokeBrowser(hash));
-      case 'revokeBrowserFromDesktop': return this.#revoked(store.revokeBrowserFromDesktop(args[0], hash, args[1]));
-      case 'deleteAccount': return this.#deleteAccount(hash);
-      case 'requestRefresh': return this.#changed(store.requestRefresh(args[0], hash, args[1]), 'requested', args[0]);
+      case 'issueLink': {
+        const issued = store.issueLink(args[0], hash, args[1], args[2], args[3]);
+        return done(issued, issued.status === 'issued' ? this.#scheduleAlarm() : undefined);
+      }
+      case 'redeemLink': return done(store.redeemLink(hash, ...args));
+      case 'browserState': return done(loaded(store.browserState(hash)));
+      case 'browserSnapshot': return done(store.browserSnapshot(args[0], hash));
+      case 'revokeDesktop': return done(this.#revoked(store.revokeDesktop(args[0], hash)));
+      case 'revokeBrowser': return done(this.#revoked(store.revokeBrowser(hash)));
+      case 'revokeBrowserFromDesktop': return done(this.#revoked(store.revokeBrowserFromDesktop(args[0], hash, args[1])));
+      case 'deleteAccount': return done(this.#deleteAccount(hash));
+      case 'requestRefresh': return done(this.#changed(store.requestRefresh(args[0], hash, args[1]), 'requested', args[0]));
       case 'claimRefresh': {
         const value = store.claimRefresh(args[0], hash, args[1]);
         // Avoid notifying linked browsers on idle polls with no pending refresh.
         if (value.status === 'loaded' && value.requested) this.#notify(args[0]);
-        return value;
+        return done(value);
       }
-      case 'reportRefresh': return this.#changed(store.reportRefresh(args[0], hash, args[1]), 'reported', args[0]);
-      default: return NOT_AUTHORIZED;
+      case 'reportRefresh': return done(this.#changed(store.reportRefresh(args[0], hash, args[1]), 'reported', args[0]));
+      default: return done(NOT_AUTHORIZED);
     }
   }
 
@@ -450,7 +479,9 @@ export class Workspace {
   async alarm(alarmInfo) {
     // Cloudflare passes { retryCount, isRetry } to alarm(), not a timestamp number (OU-SYNC-021).
     const now = typeof alarmInfo === 'number' ? alarmInfo : Date.now();
+    this.#alarmGeneration += 1;
     this.#alarmAt = undefined;
+    this.#alarmPending = undefined;
     if (!this.#store) {
       const initialized = [...this.#state.storage.sql.exec(
         "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'desktops'",
@@ -459,7 +490,7 @@ export class Workspace {
         await this.#state.storage.deleteAll();
         return;
       }
-      this.#store = new SnapshotStore(this.#state.storage);
+      this.#store = new SnapshotStore(this.#state.storage, now);
     }
     const empty = this.#store.prune(now);
     if (empty) {
@@ -467,34 +498,83 @@ export class Workspace {
       this.#store = undefined;
       this.#notify();
     } else {
-      await this.#scheduleAlarm();
+      await this.#scheduleAlarm({ force: true });
     }
   }
 
-  #scheduleAlarm() {
+  #scheduleAlarm({ force = false } = {}) {
     if (typeof this.#state.storage.setAlarm !== 'function') return undefined;
     const target = this.#store?.nextCleanupAtMs();
-    if (target === null || target === undefined || target === this.#alarmAt) return undefined;
-    this.#alarmAt = target;
-    let pending;
-    try {
-      pending = this.#state.storage.setAlarm(target);
-    } catch (error) {
-      if (this.#alarmAt === target) this.#alarmAt = undefined;
-      return Promise.reject(error);
-    }
-    return Promise.resolve(pending).catch(error => {
-      if (this.#alarmAt === target) this.#alarmAt = undefined;
-      throw error;
-    });
+    if (target === null || target === undefined) return undefined;
+    if (!force && this.#alarmPending?.target === target) return this.#alarmPending.promise;
+    if (!force && !this.#alarmPending && this.#alarmAt === target) return undefined;
+
+    const generation = this.#alarmGeneration;
+    const previous = this.#alarmPending?.promise;
+    let entry;
+    const run = () => {
+      if (this.#alarmGeneration !== generation) return undefined;
+      const desired = this.#store?.nextCleanupAtMs();
+      if (desired === null || desired === undefined) return undefined;
+      if (entry) entry.target = desired;
+      if (!force && this.#alarmAt === desired) return undefined;
+      const callSetAlarm = () => {
+        if (this.#alarmGeneration !== generation) return undefined;
+        let pending;
+        try {
+          pending = this.#state.storage.setAlarm(desired);
+        } catch (error) {
+          return Promise.reject(error);
+        }
+        return Promise.resolve(pending).then(() => {
+          if (this.#alarmGeneration === generation) this.#alarmAt = desired;
+        });
+      };
+      if (!force && typeof this.#state.storage.getAlarm === 'function') {
+        let existing;
+        try {
+          existing = this.#state.storage.getAlarm();
+        } catch (error) {
+          return Promise.reject(error);
+        }
+        return Promise.resolve(existing).then(current => {
+          if (this.#alarmGeneration !== generation) return undefined;
+          if (current === desired) {
+            this.#alarmAt = desired;
+            return undefined;
+          }
+          return callSetAlarm();
+        });
+      }
+      return callSetAlarm();
+    };
+
+    const raw = previous ? previous.catch(() => {}).then(run) : run();
+    if (!raw) return undefined;
+    entry = { target, promise: undefined };
+    entry.promise = Promise.resolve(raw).then(
+      value => {
+        if (this.#alarmPending === entry) this.#alarmPending = undefined;
+        return value;
+      },
+      error => {
+        if (this.#alarmPending === entry) this.#alarmPending = undefined;
+        if (this.#alarmGeneration === generation) this.#alarmAt = undefined;
+        throw error;
+      },
+    );
+    this.#alarmPending = entry;
+    return entry.promise;
   }
 
   #deleteAccount(hash) {
     return this.#state.blockConcurrencyWhile(async () => {
       if (!this.#store?.hasDesktop(hash)) return NOT_AUTHORIZED;
       await this.#state.storage.deleteAll();
+      this.#alarmGeneration += 1;
       this.#store = undefined;
       this.#alarmAt = undefined;
+      this.#alarmPending = undefined;
       this.#notify();
       return { status: 'deleted' };
     });

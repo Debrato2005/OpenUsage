@@ -10,7 +10,7 @@ export class PrivateWorkspace extends DurableObject {
   }
 
   request(operation, inputs) {
-    return this.#workspace.request(operation, inputs);
+    return this.#workspace.requestDurable(operation, inputs);
   }
 
   fetch(request) {
