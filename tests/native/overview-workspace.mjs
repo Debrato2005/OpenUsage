@@ -96,6 +96,9 @@ try {
   const profiles = [];
   for (let index = 0; index < 5; index++) {
     await driver.navigate('accounts'); await driver.click('[data-account-connect]');
+    // OU-ACCT-022 / SC-042 unified Add account panel requires an alias before creating a profile.
+    await driver.type('#profile-add-panel input[aria-label="Alias"], #profile-add-panel input[type="text"]', `Account ${index + 1}`);
+    await driver.click('#profile-add-panel button[type="submit"], #profile-add-panel button.primary-button');
     await waitFor(async () => (await call('list_profiles')).profiles.length === index + 1, 'Accounts Add creates one profile');
     const profile = (await call('list_profiles')).profiles.find(item => !profiles.some(old => old.id === item.id)); profiles.push(profile);
     await waitFor(() => driver.execute('const view=document.querySelector("[data-workspace-view=accounts]");return Boolean(view&&!view.hidden&&view.querySelector(arguments[0])?.getClientRects().length);', [`[data-profile-id="${profile.id}"]`]), 'Overview Add opens its isolated profile in Accounts');

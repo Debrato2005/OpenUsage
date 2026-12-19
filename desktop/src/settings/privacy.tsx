@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { KeyProtection } from '../contracts';
 import { Button } from '../components/ui/button';
 import { Picture, privacy } from './board';
@@ -12,9 +13,21 @@ const keyLocation: Record<KeyProtection, string> = {
 };
 
 export function PrivacySummary({ protection, permitted, onTools }: Props) {
+  const [copied, setCopied] = useState<'idle' | 'done' | 'failed'>('idle');
   const known = protection !== 'unavailable';
   const access = permitted === null ? 'Permissions unavailable'
     : permitted === 0 ? 'No tools enabled' : `${permitted} ${permitted === 1 ? 'tool' : 'tools'} enabled`;
+  const copyDiagnostics = () => {
+    // OU-UI-035: strictly redacted metadata — no labels, paths, tokens, or keys.
+    const report = [
+      'OpenUsage 0.1.0',
+      'Scanner: ccusage 20.0.48 (MIT, modified with OpenUsage patches)',
+      `Key protection: ${protection}`,
+      `Tools enabled: ${permitted ?? 'unknown'}`,
+      `Platform: ${navigator.platform || 'Linux'}`,
+    ].join('\n');
+    void navigator.clipboard?.writeText(report).then(() => setCopied('done'), () => setCopied('failed'));
+  };
   return <>
     <div className="privacy-protection">
       <div>
@@ -36,6 +49,9 @@ export function PrivacySummary({ protection, permitted, onTools }: Props) {
       </dd></div>
       <div><dt>Never saved from logs</dt><dd>Prompts, responses, tool output or code</dd></div>
       <div><dt>Telemetry</dt><dd>None collected</dd></div>
+      <div><dt>Versions<small>OpenUsage 0.1.0 · ccusage 20.0.48 (MIT, modified)</small></dt>
+        <dd><Button variant="outline" onClick={copyDiagnostics}>{copied === 'done' ? 'Diagnostics copied' : copied === 'failed' ? 'Copy failed' : 'Report a problem'}</Button></dd>
+      </div>
     </dl>
   </>;
 }

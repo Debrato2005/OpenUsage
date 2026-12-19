@@ -59,7 +59,7 @@ export function ToolDetails({ totals, view }: { totals: LocalToolTotals; view: L
     <dt>Cache read</dt><dd>{count(totals.cacheReadTokens)}</dd>
     <dt>Reasoning</dt><dd>{count(totals.reasoningTokens)}</dd>
     <dt>Total</dt><dd>{exact.format(BigInt(totals.totalTokens))}</dd>
-    <dt>Estimated value</dt><dd>{totals.estimatedValueUsdMicros === null ? 'Not available' : `${dollars(totals.estimatedValueUsdMicros)} at public API prices, not money paid`}{!totals.estimateComplete && totals.estimatedValueUsdMicros !== null && '. Some models have no price.'}</dd>
+    <dt>Estimated value</dt><dd>{totals.estimatedValueUsdMicros === null ? 'Not available' : `${dollars(totals.estimatedValueUsdMicros)} at public API prices, not money paid`}{!totals.estimateComplete && totals.estimatedValueUsdMicros !== null && '. Some models have no price.'}{totals.tool === 'antigravity' && ' OpenUsage prices (Google Cloud Vertex AI / AI Studio list pricing, verified 2026-12-19) fill models missing from ccusage.'}</dd>
     <dt>Source</dt><dd>Local logs on this device, read by ccusage {view.scannerVersions.join(', ') || 'Not available'}</dd>
     <dt>Quota connection</dt><dd>{connection ? providerConnectionNames[connection] : 'Unsupported'}</dd>
     <dt>Dates</dt><dd>{view.dated ? `${view.startDate} to ${view.endDate}, days in ${view.timeZone}` : 'Not available'}</dd>

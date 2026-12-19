@@ -9,7 +9,7 @@ This matrix separates executed platform evidence from required support.
 
 | Environment | Current evidence | Remaining acceptance |
 |---|---|---|
-| CachyOS, Linux x86_64 | Native app and CLI journeys with private synthetic data. Exact runtime versions appear in the release notes | Full current-build acceptance and reference performance gates remain open |
+| CachyOS / Arch, Linux x86_64 (Hyprland) | Native app and CLI journeys with private synthetic data; Wayland + WebKitGTK `2.54.5`. Exact runtime versions appear in the release notes | Full current-build acceptance and reference performance gates remain open |
 | Hosted Ubuntu 24.04 x86_64 | Linux checks and renderer CI for the commits named in status and traceability | CI does not establish native desktop or installation acceptance on Ubuntu |
 | Ubuntu 24.04 LTS x64 desktop | Required Stage 1 target. Linux dependencies and package assembly exist | Real-machine AT-38 and npm installation AT-80 remain open |
 | Windows 11 x64 | Required labelled preview for Stage 1. Hosted Windows Server x64 passed the CLI and desktop Rust checks | Qualified companion/scanner pins, packaged desktop builds, WebView2 recovery, and real-machine acceptance remain open |
@@ -40,6 +40,12 @@ A passing fixture proves its declared shape. It does not prove a current live ac
 A changed parser needs renewed field acceptance under OU-AUD-008.
 
 ## Build and distribution scope
+
+### Linux tray setup (OU-PLAT-007)
+
+- **GNOME**: GNOME Shell removes legacy tray icons by default. Install the **AppIndicator and KStatusNotifierItem Support** extension to show the OpenUsage tray icon and menu. Without a tray host, closing the window exits cleanly and launching `openusage-desktop` reopens the dashboard.
+- **KDE Plasma**: StatusNotifierItem is supported natively in the System Tray widget; no extra extension is required.
+- **Hyprland / Wayland**: Run a StatusNotifierItem host such as Waybar with its `tray` module (or consume `openusage widget --waybar` directly). On Wayland with NVIDIA GPUs, OpenUsage sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` automatically if unset (`OU-PLAT-011`).
 
 The [CI workflow](../.github/workflows/ci.yml) defines Linux checks, Chromium/WebKit renderer checks, and hosted preview checks for Windows and macOS. The [CLI record](reviews/2026-11-19-preview-cli-process.md) and the [desktop compile record](reviews/2026-11-19-preview-desktop-compile.md) own the executed results.
 [Engineering workflow](engineering-workflow.md) owns build tools and commands.

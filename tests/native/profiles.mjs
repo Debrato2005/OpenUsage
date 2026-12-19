@@ -52,7 +52,8 @@ async function list() {
   assert.equal(activeProfiles, profiles.filter(profile => !profile.archived).length);
   assert.ok(activeProfiles <= 10);
   for (const profile of profiles) {
-    assert.deepEqual(Object.keys(profile).sort(), ['archived', 'connectionState', 'environment', 'id', 'label']);
+    // Schema v19 (OU-ACCT-022 / SC-042) added provider and authMode to profile records.
+    assert.deepEqual(Object.keys(profile).sort(), ['archived', 'authMode', 'connectionState', 'environment', 'id', 'label', 'provider']);
     assert.match(profile.id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     assert.equal(profile.environment, 'native');
     assert.equal(profile.connectionState, 'authentication_required');

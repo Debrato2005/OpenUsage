@@ -149,7 +149,15 @@ try {
   await activate('#provider-executable-approved', ' '); await activate('.provider-approval-form button[type=submit]');
   await waitFor(() => driver.execute('return Boolean(document.querySelector(".provider-approval-result"));'), 'approved synthetic provider');
   for (let index = 0; index < 2; index++) {
-    await navigate('overview'); await activate('[data-overview-add-account]'); let profile;
+    if (index === 0) {
+      await navigate('overview'); await activate('[data-overview-add-account]');
+    } else {
+      // Once one profile exists without a suggestion, additional accounts are added from Accounts (OU-DES-003, OU-ACCT-022).
+      await navigate('accounts'); await activate('[data-account-connect]');
+      await driver.type('#profile-add-panel input[type="text"]', 'Account 2');
+      await activate('#profile-add-panel button[type="submit"]');
+    }
+    let profile;
     await waitFor(async () => { profile = (await call('list_profiles')).profiles.find(row => !profiles.some(previous => previous.id === row.id)); return Boolean(profile); }, 'new isolated profile'); profiles.push(profile);
     const home = join(dirname(fixture.database), 'profiles', profile.id); await writeFile(join(home, 'synthetic-collection-config.json'), JSON.stringify({ mode: 'startup_snapshot', requireLogin: true }) + '\n', { mode: 0o600 }); await writeFile(join(home, 'synthetic-private-credential-sentinel.txt'), secretSentinel, { mode: 0o600 });
     await navigate('accounts'); await activate(`[data-row-signin="${profile.id}"]`);

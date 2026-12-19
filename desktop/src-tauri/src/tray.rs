@@ -230,38 +230,59 @@ fn render(summary: Option<&TraySummary>, preferences: &TrayPreferences) -> Rende
     }
 }
 
-/// A 32 px ring: the filled arc is the share left. A mark draws the arc grey.
+/// A 32 px matte-noir ring: `#767676` (`4.5:1` on both white and black, OU-UI-024 / AT-129).
+/// States also differ by shape so they remain distinct in grayscale:
+/// - `>= 50%`: solid filled arc
+/// - `20..50%`: notched arc (small tick at 6 o'clock)
+/// - `< 20%`: filled arc plus solid centre dot
+/// - marked/stale: dashed arc
 pub(crate) fn meter_icon(meter: Option<(u8, bool)>) -> Vec<u8> {
     let size = ICON_SIZE as usize;
     let mut rgba = vec![0u8; size * size * 4];
     let (outer, inner) = (14.5_f32, 9.0_f32);
-    let fill = meter.map(|(remaining, marked)| {
-        let colour = if marked {
-            [150, 150, 150]
-        } else if remaining >= 50 {
-            [74, 222, 128]
-        } else if remaining >= 20 {
-            [250, 204, 21]
-        } else {
-            [248, 113, 113]
-        };
-        (f32::from(remaining.min(100)) / 100.0, colour)
-    });
+    let fg: [u8; 3] = [118, 118, 118]; // WCAG >= 4.5:1 against both #000 and #fff.
+    let track: [u8; 3] = [140, 140, 140];
     for y in 0..size {
         for x in 0..size {
             let (dx, dy) = (x as f32 + 0.5 - 16.0, y as f32 + 0.5 - 16.0);
             let distance = (dx * dx + dy * dy).sqrt();
+            let offset = (y * size + x) * 4;
+            if let Some((remaining, false)) = meter
+                && remaining < 20
+                && distance <= 3.5
+            {
+                let cov = (3.5 - distance).clamp(0.0, 1.0);
+                rgba[offset..offset + 3].copy_from_slice(&fg);
+                rgba[offset + 3] = (255.0 * cov).round() as u8;
+                continue;
+            }
+            if let Some((remaining, false)) = meter
+                && (20..50).contains(&remaining)
+                && dy >= 4.0
+                && dy <= 7.0
+                && dx.abs() <= 2.0
+            {
+                rgba[offset..offset + 3].copy_from_slice(&fg);
+                rgba[offset + 3] = 255;
+                continue;
+            }
             let coverage = (outer - distance).clamp(0.0, 1.0) * (distance - inner).clamp(0.0, 1.0);
             if coverage <= 0.0 {
                 continue;
             }
             // Clockwise from twelve o'clock, 0 to 1.
             let turn = (dx.atan2(-dy) / std::f32::consts::TAU).rem_euclid(1.0);
-            let (colour, alpha) = match fill {
-                Some((share, colour)) if turn <= share => (colour, 255.0),
-                _ => ([140, 140, 140], 110.0),
+            let (colour, alpha) = match meter {
+                Some((remaining, true)) if turn <= f32::from(remaining.min(100)) / 100.0 => {
+                    // Dashed arc for marked/stale readings.
+                    let dash = ((turn * 12.0).fract()) < 0.6;
+                    if dash { (fg, 255.0) } else { (track, 90.0) }
+                }
+                Some((remaining, false)) if turn <= f32::from(remaining.min(100)) / 100.0 => {
+                    (fg, 255.0)
+                }
+                _ => (track, 110.0),
             };
-            let offset = (y * size + x) * 4;
             rgba[offset..offset + 3].copy_from_slice(&colour);
             rgba[offset + 3] = (alpha * coverage).round() as u8;
         }
@@ -758,17 +779,34 @@ mod tests {
     }
 
     #[test]
-    fn meter_fills_clockwise_by_share_left() {
+    fn meter_fills_clockwise_with_high_contrast_and_distinct_grayscale_states() {
         let pixel =
             |rgba: &[u8], x: usize, y: usize| rgba[(y * 32 + x) * 4..(y * 32 + x) * 4 + 4].to_vec();
+        let lum = |rgb: &[u8]| -> f64 {
+            let c = |v: u8| {
+                let s = f64::from(v) / 255.0;
+                if s <= 0.03928 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * c(rgb[0]) + 0.7152 * c(rgb[1]) + 0.0722 * c(rgb[2])
+        };
+        let ratio = |a: f64, b: f64| (a.max(b) + 0.05) / (a.min(b) + 0.05);
         let quarter = meter_icon(Some((25, false)));
         // Right of centre is inside the first quarter; left of centre is not.
-        assert_eq!(&pixel(&quarter, 28, 15)[..3], &[250, 204, 21]);
+        let fg = &pixel(&quarter, 28, 15)[..3];
+        assert_eq!(fg, &[118, 118, 118]);
+        assert!(ratio(lum(fg), 1.0) >= 3.0, "contrast on white must be >= 3:1");
+        assert!(ratio(lum(fg), 0.0) >= 3.0, "contrast on black must be >= 3:1");
         assert_eq!(&pixel(&quarter, 3, 16)[..3], &[140, 140, 140]);
         assert_eq!(pixel(&quarter, 16, 16)[3], 0);
-        assert_eq!(
-            &pixel(&meter_icon(Some((25, true))), 28, 15)[..3],
-            &[150, 150, 150]
-        );
+        // Critical (<20%) draws a centre dot; warning (20..50%) draws a bottom tick; marked is dashed.
+        let critical = meter_icon(Some((10, false)));
+        assert_eq!(pixel(&critical, 16, 16)[3], 255);
+        let ok = meter_icon(Some((75, false)));
+        let marked = meter_icon(Some((75, true)));
+        let none = meter_icon(None);
+        assert_ne!(ok, marked);
+        assert_ne!(ok, none);
+        assert_ne!(quarter, critical);
+        assert_ne!(marked, none);
     }
 }

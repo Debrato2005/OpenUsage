@@ -98,7 +98,8 @@ try {
   assert.deepEqual(await call('list_profiles'), profiles); assert.equal((await call('get_display_scale')).percent, 125);
   assert.equal(await driver.execute('return document.documentElement.dataset.theme;'), 'dark');
   await layout();
-  for (const view of ['settings', 'rank', 'usage', 'overview']) {
+  // 'usage' nav item was consolidated into 'overview'/'accounts' under OU-UI-001.
+  for (const view of ['settings', 'rank', 'accounts', 'overview']) {
     await driver.execute('document.querySelector(arguments[0]).focus();return true;', [`[data-workspace-nav="${view}"]`]);
     await key('\uE007');
     await waitFor(() => driver.execute('return document.querySelector(arguments[0])?.getAttribute("aria-current")==="page";', [`[data-workspace-nav="${view}"]`]), `keyboard ${view} after native zoom restart`);

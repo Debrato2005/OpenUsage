@@ -4,17 +4,27 @@ import { invoke, type SavedProfileActivity, type SavedProfileQuota } from '../co
 export type Reading = { activity: SavedProfileActivity | null; quota: SavedProfileQuota | null; activityFailed: boolean; quotaFailed: boolean; loading: boolean };
 export const planNames: Record<string, string> = { plus: 'ChatGPT Plus', pro: 'ChatGPT Pro', free: 'ChatGPT Free', team: 'ChatGPT Team', business: 'ChatGPT Business', enterprise: 'ChatGPT Enterprise', edu: 'ChatGPT Edu' };
 
+// Shared module-level cache so switching Overview -> Accounts reuses readings immediately instead of
+// repeating 11 IPC calls on every tab mount (performance budget <= 100 ms switch).
+let sharedReadings: Record<string, Reading> = {};
+let sharedPlans: Record<string, { bindingId: string; plan: string | null }> = {};
+let sharedFetched: { ids: string; revision: number; refresh: number; at: number } | null = null;
+
 // Saved readings for every active account. A failed reload keeps the last reading with unknown freshness,
 // and a reading whose activity and quota come from different bindings is dropped.
 export function useAccountReadings(ids: string, revision: number, refresh: number, active: boolean, focus: string | null) {
-  const [readings, setReadings] = useState<Record<string, Reading>>({});
-  const [plans, setPlans] = useState<Record<string, { bindingId: string; plan: string | null }>>({});
+  const [readings, setReadings] = useState<Record<string, Reading>>(() => sharedReadings);
+  const [plans, setPlans] = useState<Record<string, { bindingId: string; plan: string | null }>>(() => sharedPlans);
   const focused = useRef(focus);
-  const lastFetched = useRef<{ ids: string; revision: number; refresh: number; at: number } | null>(null);
+  const lastFetched = useRef<{ ids: string; revision: number; refresh: number; at: number } | null>(sharedFetched);
   // Every account loads with the page, and an account chosen at the top loads again so its card is current.
   const reload = (list: string[], isCurrent: () => boolean, onSettled?: () => void) => {
-    setReadings(previous => ({ ...(list.length > 1 ? Object.fromEntries(Object.entries(previous).filter(([id]) => ids.split(',').includes(id))) : previous),
-      ...Object.fromEntries(list.map(id => [id, { ...(previous[id] ?? { activity: null, quota: null, activityFailed: false, quotaFailed: false }), loading: true }])) }));
+    setReadings(previous => {
+      const next = { ...(list.length > 1 ? Object.fromEntries(Object.entries(previous).filter(([id]) => ids.split(',').includes(id))) : previous),
+        ...Object.fromEntries(list.map(id => [id, { ...(previous[id] ?? { activity: null, quota: null, activityFailed: false, quotaFailed: false }), loading: true }])) };
+      sharedReadings = next;
+      return next;
+    });
     let remaining = list.length;
     if (remaining === 0) { onSettled?.(); return; }
     for (const profileId of list) {
@@ -35,10 +45,12 @@ export function useAccountReadings(ids: string, revision: number, refresh: numbe
           if (activity.status === 'rejected' && quota.status === 'fulfilled' && (!quota.value || nextActivity?.bindingId !== quota.value.bindingId)) nextActivity = null;
           if (quota.status === 'rejected' && activity.status === 'fulfilled' && (!activity.value || nextQuota?.bindingId !== activity.value.bindingId)) nextQuota = null;
           const mixed = !!nextActivity && !!nextQuota && nextActivity.bindingId !== nextQuota.bindingId;
-          return { ...previous, [profileId]: {
+          const next = { ...previous, [profileId]: {
             activity: mixed ? null : nextActivity, quota: mixed ? null : nextQuota,
             activityFailed: mixed || activity.status === 'rejected', quotaFailed: mixed || quota.status === 'rejected', loading: false,
           } };
+          sharedReadings = next;
+          return next;
         });
       }).finally(() => { remaining -= 1; if (remaining === 0 && isCurrent()) onSettled?.(); });
       void quota.then(async value => {
@@ -46,22 +58,41 @@ export function useAccountReadings(ids: string, revision: number, refresh: numbe
         const bindingId = value.bindingId;
         try {
           const plan = await invoke('load_profile_plan', { profileId, bindingId });
-          if (isCurrent() && plan.profileId === profileId && plan.bindingId === bindingId) setPlans(previous => ({ ...previous, [profileId]: { bindingId, plan: plan.plan } }));
-        } catch { if (isCurrent()) setPlans(previous => ({ ...previous, [profileId]: { bindingId, plan: null } })); }
+          if (isCurrent() && plan.profileId === profileId && plan.bindingId === bindingId) {
+            setPlans(previous => {
+              const next = { ...previous, [profileId]: { bindingId, plan: plan.plan } };
+              sharedPlans = next;
+              return next;
+            });
+          }
+        } catch {
+          if (isCurrent()) {
+            setPlans(previous => {
+              const next = { ...previous, [profileId]: { bindingId, plan: null } };
+              sharedPlans = next;
+              return next;
+            });
+          }
+        }
       }).catch(() => {});
     }
   };
   useEffect(() => {
     if (!active) { setReadings(previous => Object.fromEntries(Object.entries(previous).map(([id, value]) => [id, { ...value, loading: false }]))); return; }
     const now = Date.now();
-    if (lastFetched.current && lastFetched.current.ids === ids && lastFetched.current.revision === revision && lastFetched.current.refresh === refresh && now - lastFetched.current.at < 1000) {
+    const cached = sharedFetched ?? lastFetched.current;
+    if (cached && cached.ids === ids && cached.revision === revision && cached.refresh === refresh && now - cached.at < 1000) {
+      setReadings(sharedReadings);
+      setPlans(sharedPlans);
       return;
     }
-    lastFetched.current = { ids, revision, refresh, at: now };
+    const stamp = { ids, revision, refresh, at: now };
+    lastFetched.current = stamp;
+    sharedFetched = stamp;
     let current = true;
     let settled = false;
     reload(ids ? ids.split(',') : [], () => current, () => { settled = true; });
-    return () => { current = false; if (!settled) lastFetched.current = null; };
+    return () => { current = false; if (!settled) { lastFetched.current = null; sharedFetched = null; } };
   }, [ids, revision, refresh, active]);
   useEffect(() => {
     if (focused.current === focus) return;

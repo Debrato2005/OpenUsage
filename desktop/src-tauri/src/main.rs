@@ -2640,6 +2640,19 @@ fn tray_action(request: tauri::ipc::Request<'_>, app: AppHandle) -> Result<(), C
 }
 
 fn main() {
+    // OU-PLAT-011: on Wayland with NVIDIA, disable WebKitGTK DMABUF automatically unless the user
+    // already configured the variable. Runs before any thread or GTK initialization.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WAYLAND_DISPLAY").is_some()
+        && std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none()
+        && (std::path::Path::new("/dev/nvidia0").exists()
+            || std::path::Path::new("/sys/module/nvidia").exists())
+    {
+        // SAFETY: called at process start before any threads or GTK initialize.
+        unsafe {
+            std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+        }
+    }
     let request = instance::Request::from_args(std::env::args().skip(1));
     if instance::forward(request) {
         return;
