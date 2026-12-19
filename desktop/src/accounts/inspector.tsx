@@ -244,10 +244,10 @@ export function ProfileRuntime(props: InspectorProps) {
               onClick={() => { if (needsSignIn) { onStartSignInFallback(profile.id); onConnectAccount?.(); } else { onRefreshFallback(profile); } }}>
               {needsSignIn ? profile.connectionState === 'unauthorized' ? 'Reconnect' : 'Sign in' : 'Refresh'}
             </Button>
-            {managementActions}{managementTrigger}
+            {managementTrigger}
           </div>
           {onOpenSettings && <div className="inspector-links"><span>Settings:</span><Button type="button" variant="ghost" onClick={() => onOpenSettings('notifications')}>Alerts in Settings</Button><Button type="button" variant="ghost" onClick={() => onOpenSettings('accounts')}>Plans in Settings</Button></div>}
-          <CollapsiblePanel keepMounted className="profile-management" />
+          <CollapsiblePanel keepMounted className="profile-management">{managementActions}</CollapsiblePanel>
         </>}
         {rowError && !currentRename && renderError()}
       </Collapsible>

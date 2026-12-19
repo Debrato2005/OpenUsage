@@ -129,10 +129,13 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onAccountAction
   // a named dated folder with saved usage while keeping the Saved history selector visible.
   const separate = combined && !combined.available ? combined.scopes.filter(s => s.timeZone !== null) : [];
   const mixedGenerations = separate.some(s => s.kind === 'legacy') && separate.some(s => s.kind !== 'legacy');
+  const bestSeparate = separate
+    .filter(s => s.totalTokens !== null && /^\d+$/.test(s.totalTokens) && BigInt(s.totalTokens) > 0n)
+    .sort((a, b) => (BigInt(b.totalTokens!) > BigInt(a.totalTokens!) ? 1 : BigInt(b.totalTokens!) < BigInt(a.totalTokens!) ? -1 : 0))[0] ?? separate[0];
   const source = selection
     ? separate.find(s => s.id === selection)
     : mixedGenerations
-      ? separate.find(s => s.totalTokens !== null && s.totalTokens !== '0') ?? separate[0]
+      ? bestSeparate
       : undefined;
   const history = source?.id ?? 'combined';
   const individual = useLocalUsage(active && !!source, range, 'day', history);

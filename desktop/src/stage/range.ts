@@ -5,16 +5,17 @@ import { invoke, type LocalUsageRange, type LocalUsageView } from '../contracts'
  * The last view stays on screen until the next one is here, and an equal view stays the same object, so nothing moves without a reason. A range that fails to load never shows an older one. */
 export function useRange(active: boolean, range: LocalUsageRange) {
   const [state, setState] = useState<{ view: LocalUsageView | null; key: string; failed: boolean }>({ view: null, key: '', failed: false });
-  const key = JSON.stringify(range), wanted = useRef(key), busy = useRef(false), alive = useRef(true);
+  const key = JSON.stringify(range), wanted = useRef(key), busy = useRef(false), dirty = useRef(false), alive = useRef(true);
   wanted.current = key;
   const read = useRef(() => {});
   read.current = () => {
-    if (busy.current) return;
+    if (busy.current) { dirty.current = true; return; }
     busy.current = true;
+    dirty.current = false;
     const own = wanted.current;
     void invoke('load_local_usage', { ...(JSON.parse(own) as LocalUsageRange), period: 'day' }).then(view => { if (view.scope !== 'combined') throw new Error('Mismatched saved scope'); if (alive.current) setState(now => ({ view: now.view && JSON.stringify(now.view) === JSON.stringify(view) ? now.view : view, key: own, failed: false })); })
       .catch(() => { if (alive.current) setState({ view: null, key: own, failed: true }); })
-      .finally(() => { busy.current = false; if (alive.current && wanted.current !== own) read.current(); });
+      .finally(() => { busy.current = false; if (alive.current && (dirty.current || wanted.current !== own)) read.current(); });
   };
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => {
