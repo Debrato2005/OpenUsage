@@ -332,11 +332,13 @@ test('ambiguous history exposes each folder in the detail panel without a combin
   const selected = { ...base, scopes, scope: scopes[1]!.id, tools: [{ ...base.tools[0]!, inputTokens: '100', outputTokens: '0', cacheWriteTokens: '0', cacheReadTokens: '0', totalTokens: '100' }], models: [], buckets: [], differences: [] };
   await open(page, unavailable, { [selected.scope]: selected });
   await openScene(page, 'table');
+  await device(page).getByRole('button', { name: 'Combined history: Not available', exact: true }).click();
+  const panel = page.locator('[data-detail-panel][open]');
+  await expect(panel).toContainText('/synthetic/folder-1'); await expect(panel).toContainText('/synthetic/folder-2');
+  await expect(panel).toContainText('2026-10-10 to 2026-11-08 · Asia/Kolkata');
+  await page.keyboard.press('Escape');
   await expect(device(page).locator('[data-share-open], [data-local-bars]')).toHaveCount(0);
-  await expect(device(page).locator('[data-local-tool-total="100"]')).toBeVisible();
-  await page.getByRole('combobox', { name: 'Saved history' }).click();
-  await expect(page.getByRole('option', { name: 'Combined history', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('option', { name: 'Claude Code · Folder 2', exact: true })).toBeVisible();
+  await device(page).getByRole('combobox', { name: 'Saved history' }).click();
   await page.getByRole('option', { name: 'Claude Code · Folder 1', exact: true }).click();
   await expect(device(page).locator('[data-local-tool-total="100"]')).toBeVisible();
   expect(await usageCalls(page)).toContainEqual({ days: 30, period: 'day', scope: selected.scope });
