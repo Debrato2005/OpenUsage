@@ -9,11 +9,18 @@ const linking = location.pathname === '/link';
 const fragment = linking ? takeLink() : '';
 const page = location.pathname === '/accounts' ? 'accounts' : location.pathname === '/rank' ? 'rank' : 'overview';
 const repository = 'https://github.com/Debrato2005/OpenUsage';
+const support = 'https://onlychai.neocities.org/support?name=debrato&upi=debrato2005%40oksbi';
 
 function Mark() {
   return <svg viewBox="0 0 32 32" width="24" height="24" fill="currentColor" aria-hidden="true">
     <path d="M16 3a13 13 0 1 0 13 13h-4.4A8.6 8.6 0 1 1 16 7.4Z" />
     <path d="M14 17h3.6v9H14zm5.4-4H23v13h-3.6z" />
+  </svg>;
+}
+
+function Cup() {
+  return <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M2.5 6h8.5v3.5A3.5 3.5 0 0 1 7.5 13h-1.5A3.5 3.5 0 0 1 2.5 9.5Z" /><path d="M11 7h1a2 2 0 0 1 0 4h-1.3" /><path d="M5.5 2.5v1.5M8 2.5v1.5" />
   </svg>;
 }
 
@@ -33,6 +40,7 @@ function Navigation() {
     </div>
     <div className="navigation-links">
       <a href={repository} target="_blank" rel="noopener noreferrer" aria-label="Star OpenUsage on GitHub"><Star />Star</a>
+      <a href={support} target="_blank" rel="noopener noreferrer" aria-label="Support OpenUsage on OnlyChai"><Cup />Support</a>
     </div>
   </nav>;
 }
