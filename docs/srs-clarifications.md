@@ -2,7 +2,7 @@
 
 # SRS clarification record
 
-This is the record of how requirements were read. Entries keep their original date and wording, so "the normative SRS" in an entry means the baseline at that date. [Baseline 3.2](SRS.md) is current.
+This is the record of how requirements were read. Entries keep their original date and wording, so "the normative SRS" in an entry means the baseline at that date. [Baseline 3.3](SRS.md) is current.
 
 | ID | Topic | Current status |
 |---|---|---|
@@ -29,7 +29,7 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-021 | Sessions, projects, hours and reasoning from the pinned `ccusage` | In force, amended at L-1g2; quota movement waits for OQ-1 |
 | SC-022 | Incomplete metrics from the other local tools | Owner approved; contract and consumers implemented; qualification pending |
 | SC-023 | Copied Amp usage in the pinned scanner | Confirmed AT-65 gap |
-| SC-024 | Legacy local usage during grouped migration | Resolved under owner execution direction. Combined rule revised December 17 |
+| SC-024 | Legacy local usage during grouped migration | Resolved under owner execution direction. Combined rule revised December 17 and adopted as OU-DUP-006 in baseline 3.3 |
 | SC-025 | Captured local records and producer completion | Implementation reading recorded; SRS unchanged |
 | SC-026 | Profile removal and retained delivery controls | Implementation reading recorded, native Linux scope passed |
 | SC-027 | Section 17 and current DTOs | Open implementation gap, SRS unchanged |
@@ -40,15 +40,24 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-032 | No app password and no first-launch screen | Owner decision. Adopted in baseline 3.2. OQ-5 covers OU-SRC-008 |
 | SC-033 | Website workspace in the first release | Owner decisions. Adopted in baseline 3.2. Architecture decision and implementation open |
 | SC-034 | Private sync architecture | Implementation follows the later owner-approved design |
-| SC-035 | Public leaderboard before joining | Owner decision. OU-BOARD-001 needs the owner's amendment |
-| SC-036 | All scanner tools on before AT-65 | Owner decision. OU-LOG-009 needs the owner's amendment |
+| SC-035 | Public leaderboard before joining | Owner decision. Adopted in baseline 3.3 (OU-BOARD-001) |
+| SC-036 | All scanner tools on before AT-65 | Owner decision. Adopted in baseline 3.3 (OU-LOG-009) |
 | SC-037 | Dollars on Overview, uploads for every tool, and the Rank field | Owner decisions. SRS unchanged. Implementation open |
 | SC-038 | Workbench and website scope | Proposed. SC-039 supersedes the proposed release split |
-| SC-039 | Playful workbench and community scope | One release requested. Local implementation started. Baseline amendments pending |
-| SC-040 | Predicted usage, prints and a simpler Overview | Predicted usage resolved by SC-041. Prints and Overview open |
-| SC-041 | Launch scope and limit insights | Owner decisions. SRS amendment pending |
-| SC-042 | Several accounts per tool and how tools sign in | Owner decision. Slices queued. SRS amendment pending |
+| SC-039 | Playful workbench and community scope | Scope and Leagues rules adopted in baseline 3.3 (Section 14D). SC-041 replaces the WB-29 design. Summary extension v2 pending |
+| SC-040 | Predicted usage, prints and a simpler Overview | Predicted usage adopted in baseline 3.3 (Section 10A). Prints and Overview open |
+| SC-041 | Launch scope and limit insights | Owner decisions. Adopted in baseline 3.3 |
+| SC-042 | Several accounts per tool and how tools sign in | Owner decision. Adopted in baseline 3.3 (OU-ACCT-022 to OU-ACCT-024). Slices queued |
 | SC-043 | Handoff-complete documentation | Owner decision. In force |
+| SC-044 | One requirement set in the SRS | Owner decision. Baseline 3.3 |
+
+## SC-044: one requirement set in the SRS
+
+December 19, 2026. The owner asked to merge the implicit requirements and the requirements research into one file, consolidated with the SRS, and then to apply the changes to [the SRS](SRS.md) directly: add only what is necessary and replace redundant or outdated text.
+
+**Result.** Baseline 3.3 adopts SC-035, SC-036, SC-041, SC-042, the Leagues rules of SC-039, and the combined reading of SC-024. Section 22.0 lists each change. Appendix A maps every IMP and RQ ID to its requirement, acceptance test, priority, and change. The two source files now point to the SRS. Implementation evidence for the 13 requirements that likely fail moved to [implementation status](implementation-status.md#requirement-checks-of-december-19).
+
+**Readings made by agents under the December 17 autonomy rule.** Day boundaries follow the system zone unless the user picks one, and saved days keep their dates (OU-LOG-010). Rank folds days older than 400 into months and deletes accounts idle for 12 months, following the owner's December 18 retention request (OU-BOARD-017). OpenUsage-added prices stay and are marked (OU-LOG-026).
 
 ## SC-042: several accounts per tool and how tools sign in
 
