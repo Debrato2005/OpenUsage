@@ -509,8 +509,8 @@ function isSubscriptionsView(value: unknown): value is SubscriptionsView {
 }
 export type LocalLogsView = {
   consentRequired: boolean;
-  tools: { tool: LocalLogTool; detected: boolean; granted: boolean }[];
-  scan: { state: 'idle' | 'running' | 'failed' | 'unavailable'; lastScanAtUtc: string | null };
+  tools: { tool: LocalLogTool; detected: boolean; granted: boolean; lastScanAtUtc?: string | null; scanFailed?: boolean }[];
+  scan: { state: 'idle' | 'running' | 'failed' | 'unavailable'; lastScanAtUtc: string | null; failedTools?: LocalLogTool[] };
   connections?: { tool: LocalLogTool; connection: ProviderConnection }[];
 };
 function isLocalLogsView(value: unknown): value is LocalLogsView {
@@ -520,15 +520,20 @@ function isLocalLogsView(value: unknown): value is LocalLogsView {
   const scan = v.scan as Record<string, unknown> | null;
   if ((!exactKeys(v, ['consentRequired', 'tools', 'scan']) && !exactKeys(v, ['consentRequired', 'tools', 'scan', 'connections']))
     || typeof v.consentRequired !== 'boolean' || !Array.isArray(tools) || tools.length > allTools.length
-    || !scan || typeof scan !== 'object' || Object.keys(scan).length !== 2
+    || !scan || typeof scan !== 'object'
+    || !(exactKeys(scan, ['state', 'lastScanAtUtc']) || exactKeys(scan, ['state', 'lastScanAtUtc', 'failedTools']))
     || !['idle', 'running', 'failed', 'unavailable'].includes(scan.state as string)
-    || !(scan.lastScanAtUtc === null || isUtcTimestamp(scan.lastScanAtUtc))) return false;
+    || !(scan.lastScanAtUtc === null || isUtcTimestamp(scan.lastScanAtUtc))
+    || (Object.hasOwn(scan, 'failedTools') && (!Array.isArray(scan.failedTools) || !scan.failedTools.every(t => allTools.includes(t as LocalLogTool))))) return false;
   const seen = new Set<unknown>();
   if (!tools.every(item => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
     const t = item as Record<string, unknown>;
-    if (Object.keys(t).length !== 3 || !allTools.includes(t.tool as LocalLogTool) || seen.has(t.tool)
-      || typeof t.detected !== 'boolean' || typeof t.granted !== 'boolean') return false;
+    const allowedKeys = Object.keys(t).every(k => ['tool', 'detected', 'granted', 'lastScanAtUtc', 'scanFailed'].includes(k));
+    if (!allowedKeys || !allTools.includes(t.tool as LocalLogTool) || seen.has(t.tool)
+      || typeof t.detected !== 'boolean' || typeof t.granted !== 'boolean'
+      || (Object.hasOwn(t, 'lastScanAtUtc') && !(t.lastScanAtUtc === null || isUtcTimestamp(t.lastScanAtUtc)))
+      || (Object.hasOwn(t, 'scanFailed') && typeof t.scanFailed !== 'boolean')) return false;
     seen.add(t.tool); return true;
   })) return false;
   if (!Object.hasOwn(v, 'connections')) return true;
@@ -818,7 +823,7 @@ interface Commands {
   export_application_data: { args: { confirmed: true }; result: ApplicationExportReceipt };
   scan_local_logs: { args: undefined; result: LocalLogsView };
   load_local_logs: { args: undefined; result: LocalLogsView };
-  save_local_log_consent: { args: { tools: LocalLogTool[] }; result: LocalLogsView };
+  save_local_log_consent: { args: { tools: LocalLogTool[]; withdrawn?: LocalLogTool[] }; result: LocalLogsView };
   load_local_usage: { args: LocalUsageRange & { period: LocalUsagePeriod; scope?: string }; result: LocalUsageView };
   load_share_image: { args: ShareRequest; result: ShareImage };
   save_share_image: { args: ShareRequest & { previewFingerprint?: string; format: 'svg' | 'png'; png: string | null }; result: ShareReceipt };

@@ -33,31 +33,47 @@ impl Workspace {
             .map_err(|_| CommandError::StorageUnavailable)
     }
 
-    /// Grants the detected folders of the chosen tools and withdraws every other source that the
-    /// person saw (OU-LOG-002). A tool found after the view loaded stays on (OU-LOG-001).
+    /// Grants the detected folders of the chosen tools and withdraws only the tools the person
+    /// explicitly unticked (OU-LOG-001, OU-LOG-022). Never withdraws a hidden, unrendered, or
+    /// newly discovered tool that is merely absent from `tools`.
     pub(crate) fn set_local_log_consent(
         &mut self,
         detected: &[(&str, &str)],
         tools: &[String],
+        withdrawn: &[String],
         now_utc: &str,
     ) -> Result<(), CommandError> {
         let chosen = |tool: &str| tools.iter().any(|t| t == tool);
+        let unticked = |tool: &str| withdrawn.iter().any(|t| t == tool);
         let storage = self.local_logs_storage()?;
         let saved = storage
             .log_sources()
             .map_err(|_| CommandError::StorageUnavailable)?;
-        let first = saved.is_empty();
-        let seen = |tool: &str| first || saved.iter().any(|s| s.tool == tool);
-        let unchosen = saved
-            .iter()
-            .filter(|s| s.consent == LogConsent::Granted && !chosen(&s.tool))
-            .map(|s| (s.tool.as_str(), s.folder.as_str()));
-        for (tool, folder) in detected.iter().copied().chain(unchosen) {
-            let consent = if chosen(tool) || !seen(tool) {
+        let mut updates: Vec<(&str, &str, LogConsent)> = Vec::new();
+        for &(tool, folder) in detected {
+            let consent = if chosen(tool) {
+                LogConsent::Granted
+            } else if unticked(tool) {
+                LogConsent::Withdrawn
+            } else if !saved.iter().any(|s| s.tool == tool) {
                 LogConsent::Granted
             } else {
-                LogConsent::Withdrawn
+                continue;
             };
+            updates.push((tool, folder, consent));
+        }
+        for source in &saved {
+            if source.consent == LogConsent::Granted
+                && unticked(&source.tool)
+                && !chosen(&source.tool)
+                && !updates
+                    .iter()
+                    .any(|(t, f, _)| *t == source.tool && *f == source.folder)
+            {
+                updates.push((source.tool.as_str(), source.folder.as_str(), LogConsent::Withdrawn));
+            }
+        }
+        for (tool, folder, consent) in updates {
             storage
                 .set_log_source(tool, folder, consent, now_utc)
                 .map_err(|_| CommandError::StorageUnavailable)?;
@@ -787,7 +803,7 @@ mod tests {
                 .map(|s| (s.tool, s.consent))
                 .collect()
         };
-        // First consent: the person sees every detected tool, so an unticked one is withdrawn.
+        // First consent: the person sees every detected tool, and explicitly unticks Gemini.
         workspace
             .set_local_log_consent(
                 &[
@@ -795,6 +811,7 @@ mod tests {
                     ("gemini", "/synthetic/gemini"),
                 ],
                 &["claude".to_string()],
+                &["gemini".to_string()],
                 NOW,
             )
             .unwrap();
@@ -803,6 +820,16 @@ mod tests {
             .set_local_log_consent(
                 &[("claude", "/synthetic/claude"), ("pi", "/synthetic/pi")],
                 &["claude".to_string()],
+                &[],
+                LATER,
+            )
+            .unwrap();
+        // An already saved tool omitted from `tools` (and not in `withdrawn`) stays on (OU-LOG-022).
+        workspace
+            .set_local_log_consent(
+                &[("claude", "/synthetic/claude")],
+                &["claude".to_string()],
+                &[],
                 LATER,
             )
             .unwrap();

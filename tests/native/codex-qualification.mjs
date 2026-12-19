@@ -302,7 +302,7 @@ try {
     await close();
     const saved = await oracle('after refused input'); checkGrouped(saved, 12667, 8267, null, 5);
     await open(false); await scan(); await displayed(12667, 8267, null, 5);
-    await call('save_local_log_consent', { tools: [] });
+    await call('save_local_log_consent', { tools: [], withdrawn: ['codex'] });
     assert.equal((await call('load_local_logs')).tools[0].granted, false);
     const beforeWithdrawalReopen = await oracle('withdrawn before close');
     await close();

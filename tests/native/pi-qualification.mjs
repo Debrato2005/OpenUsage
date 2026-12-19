@@ -185,7 +185,7 @@ try {
     await open(false);
     await scan();
     await displayed(137);
-    await call('save_local_log_consent', { tools: [] });
+    await call('save_local_log_consent', { tools: [], withdrawn: ['pi'] });
     assert.equal((await call('load_local_logs')).tools[0].granted, false);
     await close();
     await writeFile(original, lines([header, first, entry('bbbbbbbb', 'aaaaaaaa', 17), entry('dddddddd', 'bbbbbbbb', 23)]), { mode: 0o600 });

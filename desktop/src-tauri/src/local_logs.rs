@@ -189,7 +189,11 @@ impl Scanner {
 enum Outcome {
     Locked,
     Unavailable,
-    Scanned { failed: bool, at: Option<String> },
+    Scanned {
+        failed: bool,
+        failed_tools: Vec<String>,
+        at: Option<String>,
+    },
 }
 
 pub(crate) struct ScanGroup {
@@ -282,11 +286,88 @@ fn fnv_hash(bytes: &[u8]) -> u64 {
     h
 }
 
+/// Transient lock/shm files never contain committed usage records and cause false rescans.
+fn is_transient_log_noise(name: &std::ffi::OsStr) -> bool {
+    let text = name.to_string_lossy();
+    text.ends_with("-shm")
+        || text.ends_with(".lock")
+        || text.ends_with(".pid")
+        || text.ends_with(".tmp")
+        || text == ".DS_Store"
+}
+
+/// Scopes fingerprinting to the exact subpaths `tools.json` declares for a tool (plus
+/// `archived_sessions` for Codex and SQLite `-wal` sidecars). Falls back to `folder` when a
+/// fixture folder does not use the catalog marker layout.
+fn tool_scan_paths(tool: &str, folder: &Path) -> Vec<PathBuf> {
+    let Some(spec) = locallogs::tool(tool) else {
+        return vec![folder.to_path_buf()];
+    };
+    let mut paths = Vec::new();
+    let mut push_unique = |path: PathBuf| {
+        if !paths.contains(&path) {
+            paths.push(path);
+        }
+    };
+    for root in &spec.roots {
+        if root.marker == "." {
+            return vec![folder.to_path_buf()];
+        }
+        let candidate = folder.join(&root.marker);
+        if candidate.exists() {
+            push_unique(candidate.clone());
+            if root.kind == locallogs::tools::MarkerKind::File {
+                let mut wal = candidate.into_os_string();
+                wal.push("-wal");
+                let wal_path = PathBuf::from(wal);
+                if wal_path.exists() {
+                    push_unique(wal_path);
+                }
+            }
+        }
+    }
+    if tool == "codex" {
+        let archived = folder.join("archived_sessions");
+        if archived.exists() {
+            push_unique(archived);
+        }
+    }
+    if paths.is_empty() {
+        vec![folder.to_path_buf()]
+    } else {
+        paths
+    }
+}
+
 /// Fast metadata-only directory fingerprint. Never reads file contents or follows symlinks.
-fn group_fingerprint(folders: &[&Path]) -> Option<FolderFingerprint> {
+/// Returns `None` if an error occurs or if the depth/entry cap is hit (so the caller scans).
+fn group_fingerprint(paths: &[&Path]) -> Option<FolderFingerprint> {
     let mut out = FolderFingerprint::default();
-    let mut stack: Vec<(PathBuf, usize)> = folders.iter().map(|p| ((*p).to_path_buf(), 0)).collect();
+    let mut stack: Vec<(PathBuf, usize)> = Vec::new();
     let mut seen = 0usize;
+    for path in paths {
+        let Ok(meta) = std::fs::symlink_metadata(path) else {
+            return None;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            stack.push(((*path).to_path_buf(), 0));
+        } else if meta.is_file() {
+            out.files += 1;
+            out.bytes = out.bytes.saturating_add(meta.len());
+            let mtime_ns = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_nanos() as i128);
+            if mtime_ns > out.max_mtime_ns {
+                out.max_mtime_ns = mtime_ns;
+            }
+            out.name_xor ^= fnv_hash(path.as_os_str().as_encoded_bytes());
+        }
+    }
     while let Some((dir, depth)) = stack.pop() {
         let rd = match std::fs::read_dir(&dir) {
             Ok(rd) => rd,
@@ -300,6 +381,9 @@ fn group_fingerprint(folders: &[&Path]) -> Option<FolderFingerprint> {
             let Ok(entry) = entry else {
                 return None;
             };
+            if is_transient_log_noise(&entry.file_name()) {
+                continue;
+            }
             let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
                 continue;
             };
@@ -307,9 +391,10 @@ fn group_fingerprint(folders: &[&Path]) -> Option<FolderFingerprint> {
                 continue;
             }
             if meta.is_dir() {
-                if depth < MAX_FINGERPRINT_DEPTH {
-                    stack.push((entry.path(), depth + 1));
+                if depth >= MAX_FINGERPRINT_DEPTH {
+                    return None;
                 }
+                stack.push((entry.path(), depth + 1));
             } else if meta.is_file() {
                 out.files += 1;
                 out.bytes = out.bytes.saturating_add(meta.len());
@@ -363,13 +448,19 @@ fn scan_all_controlled(
         return Outcome::Locked;
     };
     cache.load_if_needed(&ws_dir);
-    let (mut failed, mut at, mut skipped_at, mut changed) = (false, None, None::<String>, false);
+    let (mut failed, mut failed_tools, mut at, mut skipped_at, mut changed) =
+        (false, Vec::<String>::new(), None, None::<String>, false);
     for group in groups {
         if cancellation.is_cancelled() {
             break;
         }
-        let folders: Vec<&Path> = group.sources.iter().map(|s| Path::new(&s.folder)).collect();
-        let fp = group_fingerprint(&folders);
+        let owned_paths: Vec<PathBuf> = group
+            .sources
+            .iter()
+            .flat_map(|s| tool_scan_paths(&s.tool, Path::new(&s.folder)))
+            .collect();
+        let path_refs: Vec<&Path> = owned_paths.iter().map(PathBuf::as_path).collect();
+        let fp = group_fingerprint(&path_refs);
         let key = group_cache_key(&group, scanner);
         let saved_at = group
             .sources
@@ -406,14 +497,24 @@ fn scan_all_controlled(
                     changed = true;
                 }
             }
-            None => failed = true,
+            None => {
+                failed = true;
+                let tool = &group.sources[0].tool;
+                if !failed_tools.contains(tool) {
+                    failed_tools.push(tool.clone());
+                }
+            }
         }
     }
     if changed {
         cache.save();
     }
     let at = at.or(if failed { None } else { skipped_at });
-    Outcome::Scanned { failed, at }
+    Outcome::Scanned {
+        failed,
+        failed_tools,
+        at,
+    }
 }
 
 fn scan_group(
@@ -558,6 +659,8 @@ pub(crate) struct ScanStatus {
     /// `idle`, `running`, `failed`, or `unavailable` when this platform has no pinned binary.
     state: &'static str,
     last_scan_at_utc: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    failed_tools: Vec<String>,
 }
 
 struct Shared {
@@ -592,6 +695,7 @@ impl LocalLogWorker {
         let idle = ScanStatus {
             state: "idle",
             last_scan_at_utc: None,
+            failed_tools: Vec::new(),
         };
         let shared = Arc::new(Shared {
             stop: locallogs::ScanCancellation::default(),
@@ -637,8 +741,13 @@ impl LocalLogWorker {
                         guard.2.state = "unavailable";
                         SCAN_INTERVAL
                     }
-                    Outcome::Scanned { failed, at } => {
+                    Outcome::Scanned {
+                        failed,
+                        failed_tools,
+                        at,
+                    } => {
                         guard.2.state = if failed { "failed" } else { "idle" };
+                        guard.2.failed_tools = failed_tools;
                         if at.is_some() {
                             guard.2.last_scan_at_utc = at;
                         }
@@ -737,6 +846,10 @@ pub(crate) struct ToolView {
     tool: String,
     detected: bool,
     granted: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_scan_at_utc: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    scan_failed: bool,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -769,12 +882,23 @@ fn view(
     let tools: Vec<ToolView> = locallogs::tools()
         .iter()
         .filter(|tool| tool_allowed(&tool.id))
-        .map(|tool| ToolView {
-            tool: tool.id.clone(),
-            detected: detected.iter().any(|d| d.tool == tool.id),
-            granted: sources
+        .map(|tool| {
+            let last_scan_at_utc = sources
                 .iter()
-                .any(|s| s.tool == tool.id && s.consent == LogConsent::Granted),
+                .filter(|s| s.tool == tool.id)
+                .filter_map(|s| s.last_scan_at_utc.as_deref())
+                .max()
+                .map(str::to_owned);
+            let scan_failed = scan.failed_tools.contains(&tool.id);
+            ToolView {
+                tool: tool.id.clone(),
+                detected: detected.iter().any(|d| d.tool == tool.id),
+                granted: sources
+                    .iter()
+                    .any(|s| s.tool == tool.id && s.consent == LogConsent::Granted),
+                last_scan_at_utc,
+                scan_failed,
+            }
         })
         .filter(|view| view.detected || sources.iter().any(|s| s.tool == view.tool))
         .collect();
@@ -802,17 +926,24 @@ fn consent(
     workspace: &mut Workspace,
     detected: &[Detected],
     tools: &[String],
+    withdrawn: &[String],
 ) -> Result<(), CommandError> {
     let unique: BTreeSet<&String> = tools.iter().collect();
+    let unique_withdrawn: BTreeSet<&String> = withdrawn.iter().collect();
     let known = |tool: &String| tool_allowed(tool);
-    if unique.len() != tools.len() || !tools.iter().all(known) {
+    if unique.len() != tools.len()
+        || !tools.iter().all(known)
+        || unique_withdrawn.len() != withdrawn.len()
+        || !withdrawn.iter().all(known)
+        || unique.intersection(&unique_withdrawn).next().is_some()
+    {
         return Err(CommandError::InvalidArguments);
     }
     let detected: Vec<(&str, &str)> = detected
         .iter()
         .map(|d| (d.tool, d.folder.as_str()))
         .collect();
-    workspace.set_local_log_consent(&detected, tools, &now_utc())
+    workspace.set_local_log_consent(&detected, tools, withdrawn, &now_utc())
 }
 
 #[derive(Deserialize)]
@@ -823,6 +954,8 @@ struct LoadArgs {}
 #[serde(deny_unknown_fields)]
 struct ConsentArgs {
     tools: Vec<String>,
+    #[serde(default)]
+    withdrawn: Vec<String>,
 }
 
 #[tauri::command]
@@ -874,7 +1007,7 @@ pub async fn save_local_log_consent(
     let worker = Arc::clone(&service.4);
     crate::subscriptions::access(service, move |w| {
         let detected = detect_user_home();
-        consent(w, &detected, &args.tools)?;
+        consent(w, &detected, &args.tools, &args.withdrawn)?;
         view(w, &detected, worker.queue())
     })
     .await
@@ -999,13 +1132,14 @@ mod tests {
         let idle = ScanStatus {
             state: "idle",
             last_scan_at_utc: None,
+            failed_tools: Vec::new(),
         };
         // Before setup, no choice can be saved, so load only reports detection.
         let locked = load(&mut workspace, &detect(&home), idle.clone()).unwrap();
         assert!(locked.tools.iter().all(|t| t.detected && !t.granted));
         let vault = MemoryVault::default();
         workspace.setup(Ok(&vault)).unwrap();
-        consent(&mut workspace, &detect(&home), &[]).unwrap();
+        consent(&mut workspace, &detect(&home), &[], &["claude".into()]).unwrap();
         // Codex logs appear after the saved choice. The saved Claude Code choice stays off.
         std::fs::create_dir_all(home.join(".codex/sessions")).unwrap();
         let tools = |view: LocalLogsView| {
@@ -1048,13 +1182,14 @@ mod tests {
         let idle = ScanStatus {
             state: "idle",
             last_scan_at_utc: None,
+            failed_tools: Vec::new(),
         };
         // Before setup, the welcome screen lists every detected tool. Saving needs storage.
         let welcome = view(&mut workspace, &detected, idle.clone()).unwrap();
         assert!(welcome.consent_required);
         assert!(welcome.tools.iter().all(|t| t.detected && !t.granted));
         assert_eq!(
-            consent(&mut workspace, &detected, &["claude".into()]),
+            consent(&mut workspace, &detected, &["claude".into()], &["codex".into()]),
             Err(CommandError::WorkspaceLocked)
         );
         let vault = MemoryVault::default();
@@ -1074,11 +1209,11 @@ mod tests {
             vec!["not-a-tool".to_string()],
         ] {
             assert_eq!(
-                consent(&mut workspace, &detected, &bad),
+                consent(&mut workspace, &detected, &bad, &[]),
                 Err(CommandError::InvalidArguments)
             );
         }
-        consent(&mut workspace, &detected, &["claude".into()]).unwrap();
+        consent(&mut workspace, &detected, &["claude".into()], &["codex".into()]).unwrap();
         let chosen = view(&mut workspace, &detected, idle.clone()).unwrap();
         assert!(!chosen.consent_required);
         assert_eq!(
@@ -1105,11 +1240,13 @@ mod tests {
         );
         let Outcome::Scanned {
             failed: false,
+            failed_tools,
             at: Some(_),
         } = scan_all(&shared, &ok)
         else {
             panic!("the granted folder was not scanned");
         };
+        assert!(failed_tools.is_empty());
         assert!(!marker.exists());
         let mut state = shared.lock().unwrap();
         let saved = totals(state.as_mut().unwrap());
@@ -1134,12 +1271,13 @@ mod tests {
         assert_eq!(range.hours.len(), 3);
         drop(state);
 
-        // A failed run keeps the saved totals (OU-LOG-008, OU-LOG-011).
+        // A failed run keeps the saved totals (OU-LOG-008, OU-LOG-011) and names the failing tool (OU-LOG-028).
         let failing = scanner(&bin, "fail", "exit 3");
         assert_eq!(
             scan_all(&shared, &failing),
             Outcome::Scanned {
                 failed: true,
+                failed_tools: vec!["claude".into()],
                 at: None
             }
         );
@@ -1173,6 +1311,7 @@ mod tests {
                 scan_all(&shared, &partial),
                 Outcome::Scanned {
                     failed: true,
+                    failed_tools: _,
                     at: None
                 }
             ));
@@ -1374,13 +1513,13 @@ mod tests {
         let mut ws = Workspace::new(dir.path().join("workspace")).unwrap();
         let vault = MemoryVault::default();
         ws.setup(Ok(&vault)).unwrap();
-        consent(&mut ws, &detected, &["claude".into()]).unwrap();
+        consent(&mut ws, &detected, &["claude".into()], &[]).unwrap();
         let shared = Mutex::new(Some(ws));
         let mut cache = FingerprintCache::default();
         let cancel = locallogs::ScanCancellation::default();
 
         let first = scan_all_controlled(&shared, &ok, &cancel, false, &mut cache);
-        assert!(matches!(first, Outcome::Scanned { failed: false, at: Some(_) }));
+        assert!(matches!(first, Outcome::Scanned { failed: false, at: Some(_), .. }));
         let after_first = std::fs::read_to_string(&calls).unwrap().lines().count();
         assert!(after_first >= 3);
 
@@ -1392,10 +1531,39 @@ mod tests {
             after_first
         );
 
+        // Transient shm/lock files must not trigger a rescan.
+        std::fs::write(logs.join("state.sqlite-shm"), b"x").unwrap();
+        std::fs::write(logs.join("state.lock"), b"x").unwrap();
+        let quiet = scan_all_controlled(&shared, &ok, &cancel, false, &mut cache);
+        assert_eq!(quiet, first);
+        assert_eq!(
+            std::fs::read_to_string(&calls).unwrap().lines().count(),
+            after_first
+        );
+
         // A changed file invalidates the fingerprint and triggers a fresh scan.
         std::fs::write(logs.join("session.jsonl"), b"{\"updated\":true}\n").unwrap();
         let third = scan_all_controlled(&shared, &ok, &cancel, false, &mut cache);
-        assert!(matches!(third, Outcome::Scanned { failed: false, at: Some(_) }));
+        assert!(matches!(third, Outcome::Scanned { failed: false, at: Some(_), .. }));
         assert!(std::fs::read_to_string(&calls).unwrap().lines().count() > after_first);
+    }
+
+    #[test]
+    fn antigravity_fingerprint_scopes_to_conversations_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join(".gemini/antigravity-cli");
+        let conversations = root.join("conversations");
+        let brain = root.join("brain");
+        std::fs::create_dir_all(&conversations).unwrap();
+        std::fs::create_dir_all(&brain).unwrap();
+        std::fs::write(conversations.join("a.pb"), b"conv").unwrap();
+        let scoped = tool_scan_paths("antigravity", &root);
+        assert_eq!(scoped, vec![conversations.clone()]);
+        let refs: Vec<&Path> = scoped.iter().map(PathBuf::as_path).collect();
+        let before = group_fingerprint(&refs).unwrap();
+        std::fs::write(brain.join("scratch.log"), b"live session churn").unwrap();
+        assert_eq!(group_fingerprint(&refs).unwrap(), before);
+        std::fs::write(conversations.join("b.pb"), b"more").unwrap();
+        assert_ne!(group_fingerprint(&refs).unwrap(), before);
     }
 }

@@ -207,7 +207,7 @@ export function LocalLogSettings({ busy, setBusy, onSaved, scan, view, usage }: 
         <fieldset className="tool-sources" disabled={busy}>
           <legend>Read token counts from local logs</legend>
           <div className="tool-list">
-            {view.tools.map(({ tool, detected, granted: allowed }) => {
+            {view.tools.map(({ tool, detected, granted: allowed, lastScanAtUtc, scanFailed }) => {
               const enabled = detected || allowed;
               const count = usage instanceof Map ? usage.get(tool) : undefined;
               const value = !detected || !allowed ? null : count !== undefined ? compactCount(count)
@@ -217,7 +217,7 @@ export function LocalLogSettings({ busy, setBusy, onSaved, scan, view, usage }: 
                 onFocus={() => setFocused(tool)} onBlur={() => setFocused(null)}>
                 <span>
                   <b>{localLogToolNames[tool]}</b>
-                  <span id={`source-${tool}`}>{detected ? 'Logs found' : 'Logs not found'}</span>
+                  <span id={`source-${tool}`}>{scanFailed ? 'Scan failed' : detected ? 'Logs found' : 'Logs not found'}{lastScanAtUtc ? <> · <DisplayTime value={lastScanAtUtc} /></> : null}</span>
                   {value !== null && <span id={`usage-${tool}`} className={recent?.includes(tool) ? 'sr-only' : undefined}>
                     <span aria-hidden="true"> · </span><span className="sr-only">Tokens in 30 days: </span>{value}{count === 0n && <span aria-hidden="true"> tokens</span>}
                   </span>}
@@ -237,7 +237,8 @@ export function LocalLogSettings({ busy, setBusy, onSaved, scan, view, usage }: 
           <span role="status">{choice.length} selected{changed && !saving ? ' · Unsaved changes' : ''}</span>
           <Button className="primary-button" disabled={busy || !changed} onClick={() => {
             setBusy(true); setSaving(true); setFailed(false);
-            void invoke('save_local_log_consent', { tools: choice }).then(next => { setSelected(null); onSaved?.(next); if (next.scan.state === 'running') scan.follow(); })
+            const withdrawn = granted.filter(t => !choice.includes(t));
+            void invoke('save_local_log_consent', withdrawn.length ? { tools: choice, withdrawn } : { tools: choice }).then(next => { setSelected(null); onSaved?.(next); if (next.scan.state === 'running') scan.follow(); })
               .catch(() => setFailed(true)).finally(() => { setSaving(false); setBusy(false); });
           }}>{saving ? 'Saving…' : 'Save'}</Button>
         </div>
@@ -248,7 +249,9 @@ export function LocalLogSettings({ busy, setBusy, onSaved, scan, view, usage }: 
           ? <>Last scan<DisplayTime value={view.scan.lastScanAtUtc} /></> : 'No saved scan'}</span>
         <ScanLogsButton scan={scan} disabled={busy || changed} />
       </div>
-      {view.scan.state === 'failed' && <p className="operation-error" role="alert">Some local logs could not be read. Previously saved totals are still available.</p>}
+      {view.scan.state === 'failed' && <p className="operation-error" role="alert">{view.scan.failedTools?.length
+        ? `Could not read logs for ${view.scan.failedTools.map(t => localLogToolNames[t]).join(', ')}. Previously saved totals are still available.`
+        : 'Some local logs could not be read. Previously saved totals are still available.'}</p>}
     </div>
     {recent && recent.length > 0 && usage instanceof Map && <ToolActivity tools={recent} usage={usage} active={active} onPoint={setPointed} />}
   </section>;

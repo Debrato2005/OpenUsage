@@ -28,7 +28,8 @@ async function open(page: Page, boot: Bootstrap, logs: LocalLogsView | null, con
       if (command === 'save_local_log_consent') {
         if (state.consentFailures > 0) { state.consentFailures -= 1; throw 'storage_unavailable'; }
         const tools = args.tools as string[];
-        const nextTools = (state.logs?.tools ?? []).map(t => ({ ...t, granted: tools.includes(t.tool) }));
+        const withdrawn = Array.isArray(args.withdrawn) ? args.withdrawn as string[] : [];
+        const nextTools = (state.logs?.tools ?? []).map(t => ({ ...t, granted: tools.includes(t.tool) ? true : withdrawn.includes(t.tool) ? false : t.granted }));
         const connections = state.logs?.connections === undefined ? {} : { connections: nextTools.some(t => t.tool === 'codex' && t.detected && t.granted) ? [{ tool: 'codex' as const, connection: 'codex' as const }] : [] };
         state.logs = { consentRequired: false, tools: nextTools, scan: state.logs?.scan ?? { state: 'idle', lastScanAtUtc: null }, ...connections };
         return state.logs as T;
@@ -115,7 +116,7 @@ test('first launch and Settings keep the Pi consent choice returned by Rust', as
   await expect(selectedPi).toBeChecked();
   expect(await calls(page, 'save_local_log_consent')).toEqual([
     { command: 'save_local_log_consent', args: { tools: ['pi'] } },
-    { command: 'save_local_log_consent', args: { tools: [] } },
+    { command: 'save_local_log_consent', args: { tools: [], withdrawn: ['pi'] } },
     { command: 'save_local_log_consent', args: { tools: ['pi'] } },
   ]);
 });
