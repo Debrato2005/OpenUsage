@@ -18,10 +18,10 @@ export function comparableWindows(limits: SavedProfileQuota['limits'], provider:
   return limits.flatMap(limit => ([['primary', limit.primary], ['secondary', limit.secondary]] as const).flatMap(([role, window]) => window ? [{ key: `${provider}\u0000${limit.limitId}\u0000${role}\u0000${window.windowDurationMins ?? 'unknown'}`, title: `${limit.limitName ?? limit.limitId} · ${window.label}`, window }] : []));
 }
 
-function Reading({ label, value, quota }: { label: string; value: SavedQuotaWindow; quota: SavedProfileQuota }) {
+function Reading({ label, value, quota, provider }: { label: string; value: SavedQuotaWindow; quota: SavedProfileQuota; provider: ProfileProvider }) {
   const level = value.derivedRemainingPercent <= 10 ? 'low' : value.derivedRemainingPercent <= 25 ? 'warn' : undefined;
   return <div className="quota-compare-reading" data-attention={level}>
-    <DetailLink label={`${label} details`} details={<dl className="detail-rows"><dt>Window</dt><dd>{value.label}</dd><dt>Calculation</dt><dd>100% − {value.usedPercent}% used</dd><dt>Expected reset</dt><dd>{value.resetsAtUnix === null ? 'Not available' : <DisplayTime value={new Date(value.resetsAtUnix * 1000).toISOString()} />}</dd><ReadingDetails quota={quota} /></dl>}><strong>{value.derivedRemainingPercent}% left</strong></DetailLink>
+    <DetailLink label={`${label} details`} details={<dl className="detail-rows"><dt>Window</dt><dd>{value.label}</dd><dt>Calculation</dt><dd>100% − {value.usedPercent}% used</dd><dt>Expected reset</dt><dd>{value.resetsAtUnix === null ? 'Not available' : <DisplayTime value={new Date(value.resetsAtUnix * 1000).toISOString()} />}</dd><ReadingDetails quota={quota} provider={provider} /></dl>}><strong>{value.derivedRemainingPercent}% left</strong></DetailLink>
     <Meter min={0} max={100} value={value.derivedRemainingPercent} aria-label={`${label}: ${value.derivedRemainingPercent}% remaining (derived)`}><MeterTrack><MeterIndicator /></MeterTrack></Meter>
     <ResetCountdown detached resetsAtUnix={value.resetsAtUnix} />
   </div>;
@@ -67,7 +67,7 @@ export function QuotaCompare({ profiles, revision }: { profiles: ProfileRecord[]
             <tbody>{items.map(profile => {
               const saved = new Map(comparableWindows(data.quotas[profile.id]?.limits ?? [], provider).map(entry => [entry.key, entry.window]));
               return <tr key={profile.id} data-quota-compare-account={profile.id}><th scope="row"><bdi>{profile.label}</bdi>{data.quotas[profile.id] && data.quotas[profile.id]!.freshness !== 'fresh' && <small>{data.quotas[profile.id]!.freshness === 'stale' ? 'Stale' : 'Freshness unknown'}</small>}{data.failed.includes(profile.id) && <small className="quota-compare-error">Could not load saved quota</small>}</th>
-                {[...columns.values()].map(column => { const value = saved.get(column.key); return <td key={column.key}>{value ? <Reading label={`${profile.label}, ${column.title}`} value={value} quota={data.quotas[profile.id]!} /> : <span className="quota-compare-missing">Not available</span>}</td>; })}
+                {[...columns.values()].map(column => { const value = saved.get(column.key); return <td key={column.key}>{value ? <Reading label={`${profile.label}, ${column.title}`} value={value} quota={data.quotas[profile.id]!} provider={provider} /> : <span className="quota-compare-missing">Not available</span>}</td>; })}
               </tr>;
             })}</tbody>
           </table></div>}

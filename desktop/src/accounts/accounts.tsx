@@ -428,7 +428,7 @@ export function InspectorFacts({
     return () => { current = false; };
   }, [profile.id, bindingId, active]);
 
-  const provenance = <ActivityDetails activity={activity ?? null} />;
+  const provenance = <ActivityDetails activity={activity ?? null} provider={profile.provider} />;
   const none = loadingActivity ? 'Loading…' : 'Not available';
   const count = (label: string, raw: string | null) => <DetailLink
     label={`${label} details`}
@@ -440,7 +440,7 @@ export function InspectorFacts({
     <dt>Plan</dt><dd>{plan ?? 'Not available'}</dd>
     <dt>Connection</dt><dd>{connectionLabel(profile)}</dd>
     <dt>Reset credits</dt><dd>{quota?.availableResetCredits ?? 'Not available'}</dd>
-    {quota ? <ReadingDetails quota={quota} /> : <><dt>Observed</dt><dd>Not available</dd></>}
+    {quota ? <ReadingDetails quota={quota} provider={profile.provider} /> : <><dt>Observed</dt><dd>Not available</dd></>}
   </dl>;
 
   return <section className="inspector-section" aria-label="Account summary">
@@ -457,7 +457,7 @@ export function InspectorFacts({
         <dt>Reset credits</dt>
         <dd data-empty={!quota || quota.availableResetCredits === null || quota.availableResetCredits === undefined || undefined}>{quota ? quota.availableResetCredits === null || quota.availableResetCredits === undefined ? 'Not available' : <DetailLink
           label="Reset credits details"
-          details={<dl className="detail-rows"><dt>Reset credits</dt><dd>{quota.availableResetCredits}</dd><ReadingDetails quota={quota} /></dl>}
+          details={<dl className="detail-rows"><dt>Reset credits</dt><dd>{quota.availableResetCredits}</dd><ReadingDetails quota={quota} provider={profile.provider} /></dl>}
         >{quota.availableResetCredits}</DetailLink> : 'Not available'}</dd>
       </div>
       <div>

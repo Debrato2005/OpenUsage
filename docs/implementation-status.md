@@ -6,6 +6,12 @@ December 19, 2026. **Unreleased.** [SRS 3.3](SRS.md). Evidence covers synthetic 
 
 The owner authorized the [coordinated build](implementation-slices.md#workbench-priorities-for-review) on December 12. Main at `732dc23` includes the Workbench, merged on December 14. Check the [WB-01–29 matrix](acceptance-traceability.md#coordinated-build-matrix) for implementation and remaining gates. [SC-039](srs-clarifications.md#sc-039-playful-workbench-and-community-scope) remains open. On December 17 the owner put the whole specification in the first launch and settled predicted usage, Ghost Mode, Leagues and Capacity Weather ([SC-041](srs-clarifications.md#sc-041-launch-scope-and-limit-insights)). No release decision.
 
+## December 20 follow-up
+
+Explicit log opt-outs survive discovery and restart. First consent sends the tools the person unticked separately from tools the dialog never showed. The old timestamp-based repair could reverse an intentional choice and has been removed.
+
+CLI quota refresh reuses matching provisional bindings and ignores exact duplicate captures. Claude checks sign-in in the selected hook folder before reading a capture. CLI output and process exit share a deadline. [Provider evidence](provider-evidence.md) describes the schema change.
+
 ## December 19 follow-up
 
 The [original findings](#requirement-checks-of-december-19) predate these changes. At `2987ca1`, 14 targeted Chromium and WebKit checks passed for Settings consent during discovery, measured zero, calendar dates, attribution and diagnostics. Both engines also passed the ambiguous-history journey. These renderer checks use synthetic IPC.

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '../components/ui/button';
 import { Checkbox } from '../components/ui/checkbox';
 import { Input } from '../components/ui/input';
+import { Radio, RadioGroup } from '../components/ui/radio-group';
 import {
   invoke,
   type ProfileProvider,
@@ -29,12 +30,15 @@ export function CliProviderPanel({ profile, active = true, busy, onQuotaUpdated,
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [working, setWorking] = useState(false);
   const [hookConsent, setHookConsent] = useState(false);
+  const [hookScope, setHookScope] = useState<'default' | 'isolated'>('default');
   const [authUrl, setAuthUrl] = useState<string | null>(null);
   const [authCode, setAuthCode] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    setHookScope('default');
+    setHookConsent(false);
     if (!active) return;
     let activeReq = true;
     setLoadingStatus(true);
@@ -99,7 +103,7 @@ export function CliProviderPanel({ profile, active = true, busy, onQuotaUpdated,
     if (!hookConsent || busy || working) return;
     setWorking(true); setError(null); setMessage(null);
     try {
-      const res = await invoke('install_claude_statusline_hook', { profileId: profile.id, confirmed: true });
+      const res = await invoke('install_claude_statusline_hook', { profileId: profile.id, confirmed: true, scope: hookScope });
       setStatus(cur => cur ? { ...cur, hookInstalled: res.hookInstalled, hookChained: res.hookChained, hookBlockedReason: res.hookBlockedReason } : cur);
       if (res.hookBlockedReason) setError(res.hookBlockedReason);
       else setMessage(res.hookChained ? 'statusLine hook installed and chained.' : 'statusLine hook installed.');
@@ -184,6 +188,25 @@ export function CliProviderPanel({ profile, active = true, busy, onQuotaUpdated,
       </div>
       {status?.hookBlockedReason && <p className="operation-error" role="alert">{status.hookBlockedReason}</p>}
       {!status?.hookInstalled ? <>
+        <fieldset className="cli-hook-scope">
+          <legend>Settings location</legend>
+          <RadioGroup
+            aria-label="Settings location"
+            name={`claude-hook-scope-${profile.id}`}
+            value={hookScope}
+            disabled={busy || working || loadingStatus}
+            onValueChange={value => {
+              if (value !== 'default' && value !== 'isolated') return;
+              if (value !== hookScope) {
+                setHookScope(value);
+                setHookConsent(false);
+              }
+            }}
+          >
+            <label><Radio value="default" /><span>Default (~/.claude)</span></label>
+            <label><Radio value="isolated" /><span>Isolated profile folder</span></label>
+          </RadioGroup>
+        </fieldset>
         <label className="cli-hook-consent">
           <Checkbox
             nativeButton
@@ -193,7 +216,9 @@ export function CliProviderPanel({ profile, active = true, busy, onQuotaUpdated,
             data-claude-hook-consent
             onCheckedChange={checked => setHookConsent(checked === true)}
           />
-          <span>Allow OpenUsage to capture rate limits via Claude Code statusLine (chains existing hook; covers normal ~/.claude).</span>
+          <span>{hookScope === 'isolated'
+            ? "Allow OpenUsage to capture rate limits via Claude Code statusLine (chains existing hook; covers this account's isolated folder)."
+            : 'Allow OpenUsage to capture rate limits via Claude Code statusLine (chains existing hook; covers normal ~/.claude).'}</span>
         </label>
         <div className="cli-provider-actions">
           <Button

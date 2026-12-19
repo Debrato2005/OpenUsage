@@ -94,9 +94,6 @@ impl Workspace {
         let now = jiff::Timestamp::now()
             .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
             .to_string();
-        storage
-            .restore_unchosen_withdrawals(&now)
-            .map_err(|_| CommandError::StorageUnavailable)?;
         for source in detected {
             if !saved.iter().any(|old| old.tool == source.tool) {
                 storage

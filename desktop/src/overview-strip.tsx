@@ -96,7 +96,7 @@ export function StatStrip({ view, previous, periodName, profiles, quotas }: Prop
         <dt>Calculation</dt><dd>100% − {lowest.window.usedPercent}% used</dd>
         <dt>Reset</dt><dd>{lowest.window.resetState === 'expected' ? reset === null ? 'Not available' : <ResetCountdown phrase resetsAtUnix={reset} /> : { due: 'Reset due; awaiting confirmation', unconfirmed: 'Reset status not confirmed', confirmed: 'Reset confirmed' }[lowest.window.resetState]}</dd>
         <dt>Expected reset</dt><dd>{reset === null ? 'Not available' : <time dateTime={new Date(reset * 1000).toISOString()}>{dates.format(new Date(reset * 1000))}</time>}</dd>
-        <ReadingDetails quota={lowest.quota} /></> : <><dt>Reason</dt><dd>{profiles.length > 0 ? 'No saved quota windows for connected accounts' : 'No connected accounts'}</dd></>,
+        <ReadingDetails quota={lowest.quota} provider={lowest.profile.provider} /></> : <><dt>Reason</dt><dd>{profiles.length > 0 ? 'No saved quota windows for connected accounts' : 'No connected accounts'}</dd></>,
       { mark: low && <span className="overview-strip-low">Low</span>, attention: lowest ? lowest.window.derivedRemainingPercent <= 10 ? 'low' : lowest.window.derivedRemainingPercent <= 25 ? 'warn' : undefined : undefined })}
   </div>;
 }

@@ -206,6 +206,10 @@
 .cli-provider-note { margin: 0; font-size: .8125rem; }
 .cli-hook-section { display: grid; gap: .5rem; padding: .625rem .75rem; border: 1px solid var(--line); background: var(--surface); }
 .cli-hook-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; font-size: .8125rem; }
+.cli-hook-scope { display: grid; gap: .375rem; margin: 0; padding: 0; border: 0; }
+.cli-hook-scope legend { margin-bottom: .125rem; padding: 0; color: var(--muted); font-size: .75rem; }
+.cli-hook-scope .coss-radio-group { gap: .375rem; }
+.cli-hook-scope label { display: flex; align-items: center; gap: .5rem; font-size: .75rem; color: var(--text); cursor: pointer; }
 .cli-hook-consent { display: flex; align-items: flex-start; gap: .5rem; font-size: .75rem; color: var(--muted); cursor: pointer; }
 .cli-command-details summary { font-size: .75rem; color: var(--muted); cursor: pointer; }
 .cli-command-code { display: block; margin-top: .375rem; padding: .375rem .5rem; border: 1px solid var(--line); font-family: var(--font-mono); font-size: .75rem; overflow-wrap: anywhere; }

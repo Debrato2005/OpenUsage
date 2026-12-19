@@ -407,7 +407,7 @@ fn window_view(
     view.reset_state = Some(state);
     view
 }
-fn save_error(e: ActivityError) -> CommandError {
+pub(super) fn save_error(e: ActivityError) -> CommandError {
     match e {
         ActivityError::IdentityChanged => CommandError::ProviderQuotaAssociationChanged,
         ActivityError::BindingChanged

@@ -1001,53 +1001,48 @@ fn run_capped(
     timeout: Duration,
     max_bytes: usize,
 ) -> Result<(bool, Vec<u8>), CommandError> {
+    configure_process_group(&mut cmd);
     let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| CommandError::ProviderUnavailable)?;
-    let mut stdout = child.stdout.take().ok_or(CommandError::ProviderUnavailable)?;
-    let reader = thread::spawn(move || -> Vec<u8> {
-        let mut out = Vec::new();
-        let mut buf = [0u8; 4096];
-        loop {
-            match stdout.read(&mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    let take = n.min(max_bytes.saturating_sub(out.len()));
-                    out.extend_from_slice(&buf[..take]);
-                    if out.len() >= max_bytes {
-                        break;
-                    }
-                }
-            }
-        }
-        out
-    });
+    let stdout = child.stdout.take().ok_or(CommandError::ProviderUnavailable)?;
     let deadline = Instant::now() + timeout;
-    let success = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status.success(),
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    let _ = reader.join();
-                    return Err(CommandError::ProviderQuotaTimedOut);
-                }
-                thread::sleep(Duration::from_millis(50));
-            }
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = reader.join();
-                return Err(CommandError::ProviderUnavailable);
-            }
+    // Keep the leader unreaped until EOF so a pipe inherited by a descendant
+    // cannot outlive the deadline or prevent safe process-group cleanup.
+    let result = (|| {
+        let (send, receive) = mpsc::sync_channel(1);
+        thread::Builder::new()
+            .spawn(move || {
+                let mut bytes = Vec::new();
+                let read = stdout.take(max_bytes as u64 + 1).read_to_end(&mut bytes);
+                let _ = send.send(read.map(|_| bytes));
+            })
+            .map_err(|_| CommandError::ProviderUnavailable)?;
+        let bytes = receive
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .map_err(|_| CommandError::ProviderQuotaTimedOut)?
+            .map_err(|_| CommandError::ProviderUnavailable)?;
+        if bytes.len() > max_bytes {
+            return Err(CommandError::ProviderUnavailable);
         }
-    };
-    let bytes = reader.join().unwrap_or_default();
-    Ok((success, bytes))
+        loop {
+            if let Some(status) = child.try_wait().map_err(|_| CommandError::ProviderUnavailable)? {
+                return Ok((status.success(), bytes));
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(CommandError::ProviderQuotaTimedOut);
+            }
+            thread::sleep(remaining.min(REAP_POLL_INTERVAL));
+        }
+    })();
+    if result.is_err() {
+        stop_and_reap(child, None, false)?;
+    }
+    result
 }
 
 fn read_regular_capped(path: &Path, max_bytes: usize) -> Result<Vec<u8>, CommandError> {
@@ -1825,10 +1820,9 @@ pub(crate) fn read_claude_capture(workspace_dir: &Path, profile_id: &str) -> Res
     let path = workspace_dir
         .join("captured")
         .join(format!("claude-{profile_id}.json"));
-    if !path.exists() {
+    let Some(bytes) = read_optional_regular_capped(&path, MAX_CAPTURE_BYTES)? else {
         return Ok(None);
-    }
-    let bytes = read_regular_capped(&path, MAX_CAPTURE_BYTES)?;
+    };
     parse_claude_capture_json(&bytes).map(Some)
 }
 

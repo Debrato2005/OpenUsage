@@ -1785,16 +1785,54 @@ async fn refresh_provider_quota(
                 quota: None,
             }),
             P::Claude => {
-                let auth = provider::multi::check_claude_logged_in(&home);
-                let plan = auth.as_ref().and_then(|(_, p)| p.clone());
-                let logged_in = auth.as_ref().is_some_and(|(ok, _)| *ok);
+                // Check auth in the directory that owns this profile's hook so default-target
+                // hooks (SC-045) are checked against ~/.claude while isolated hooks stay isolated.
+                let (isolated_hook, _, _) =
+                    provider::multi::claude_hook_status_for(&home, &args.profile_id);
+                let default_dir = (!isolated_hook)
+                    .then(provider::multi::default_claude_config_dir)
+                    .flatten()
+                    .filter(|dir| {
+                        *dir != home
+                            && provider::multi::claude_hook_status_for(dir, &args.profile_id).0
+                    });
+                let auth_dir = default_dir.as_deref().unwrap_or(&home);
+                let Some((logged_in, plan)) = provider::multi::check_claude_logged_in(auth_dir)
+                else {
+                    // Missing CLI, timeout, or invalid status JSON is unknown auth, not signed out.
+                    return Err(CommandError::ProviderUnavailable);
+                };
+                if !logged_in {
+                    let mut state = service
+                        .lock()
+                        .map_err(|_| CommandError::ProviderUnavailable)?;
+                    let ws = state.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+                    ws.commit_cli_connection_state(
+                        &args.profile_id,
+                        &home_ref,
+                        C::AuthenticationRequired,
+                    )?;
+                    return Ok(workspace::multi_provider::ProviderRefreshResult {
+                        profile_id: args.profile_id,
+                        provider: provider.as_str(),
+                        status: "auth_required",
+                        message: if default_dir.is_some() {
+                            "Sign in with Claude Code in the folder used by this profile's statusLine hook."
+                                .into()
+                        } else {
+                            "Sign in with Claude Code using this profile's isolated folder.".into()
+                        },
+                        quota: None,
+                    });
+                }
                 let capture = provider::multi::read_claude_capture(&ws_dir, &args.profile_id)?;
                 let mut state = service
                     .lock()
                     .map_err(|_| CommandError::ProviderUnavailable)?;
                 let ws = state.as_mut().ok_or(CommandError::WorkspaceLocked)?;
                 if let Some(parsed) = capture.filter(|p| !p.limits.is_empty()) {
-                    let quota = ws.commit_cli_quota(&args.profile_id, provider, &home_ref, parsed, plan)?;
+                    let quota =
+                        ws.commit_cli_quota(&args.profile_id, provider, &home_ref, parsed, plan)?;
                     return Ok(workspace::multi_provider::ProviderRefreshResult {
                         profile_id: args.profile_id,
                         provider: provider.as_str(),
@@ -1803,25 +1841,14 @@ async fn refresh_provider_quota(
                         quota,
                     });
                 }
-                if logged_in {
-                    ws.commit_cli_connection_state(&args.profile_id, &home_ref, C::Connected)?;
-                    Ok(workspace::multi_provider::ProviderRefreshResult {
-                        profile_id: args.profile_id,
-                        provider: provider.as_str(),
-                        status: "no_capture",
-                        message: "Signed in. Enable the statusLine hook and send one turn in Claude Code to capture limits.".into(),
-                        quota: None,
-                    })
-                } else {
-                    ws.commit_cli_connection_state(&args.profile_id, &home_ref, C::AuthenticationRequired)?;
-                    Ok(workspace::multi_provider::ProviderRefreshResult {
-                        profile_id: args.profile_id,
-                        provider: provider.as_str(),
-                        status: "auth_required",
-                        message: "Sign in with Claude Code using this profile's isolated folder.".into(),
-                        quota: None,
-                    })
-                }
+                ws.commit_cli_connection_state(&args.profile_id, &home_ref, C::Connected)?;
+                Ok(workspace::multi_provider::ProviderRefreshResult {
+                    profile_id: args.profile_id,
+                    provider: provider.as_str(),
+                    status: "no_capture",
+                    message: "Signed in. Enable the statusLine hook and send one turn in Claude Code to capture limits.".into(),
+                    quota: None,
+                })
             }
             P::Antigravity => {
                 let now = jiff::Timestamp::now()
@@ -1899,13 +1926,25 @@ async fn install_claude_statusline_hook(
                 ),
             });
         };
-        let target = if args.scope.as_deref() == Some("isolated") {
-            home
-        } else if let Some(default_dir) = provider::multi::default_claude_config_dir() {
-            let _ = std::fs::create_dir_all(&default_dir);
-            default_dir
-        } else {
-            home
+        let target = match args.scope.as_deref() {
+            Some("isolated") => home,
+            Some("default") => {
+                let default_dir = provider::multi::default_claude_config_dir()
+                    .ok_or(CommandError::ProviderUnavailable)?;
+                std::fs::create_dir_all(&default_dir)
+                    .map_err(|_| CommandError::ProviderUnavailable)?;
+                default_dir
+            }
+            None => {
+                if let Some(default_dir) = provider::multi::default_claude_config_dir() {
+                    std::fs::create_dir_all(&default_dir)
+                        .map_err(|_| CommandError::ProviderUnavailable)?;
+                    default_dir
+                } else {
+                    home
+                }
+            }
+            Some(_) => return Err(CommandError::InvalidArguments),
         };
         provider::multi::install_claude_hook(&target, &args.profile_id, &openusage_cli, true)
     })

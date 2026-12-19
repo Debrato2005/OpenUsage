@@ -98,6 +98,11 @@ fn evidence_context(
     let offset = base.len() - EVIDENCE_COLUMNS.len();
     match crate::reading_evidence::read(connection, target).map_err(|_| ExportError::ReadFailed)? {
         Some(ReadingEvidenceAvailability::Complete(record)) => {
+            match record.adapter_id {
+                "claude_status_line" => base[10] = Some("statusLine".into()),
+                "antigravity_cli" => base[10] = Some("agy /usage".into()),
+                _ => {}
+            }
             let checks = serde_json::to_string(&record.check_results)
                 .map_err(|_| ExportError::ReadFailed)?;
             let unused = serde_json::to_string(&record.unused_fields)

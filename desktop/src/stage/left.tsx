@@ -33,7 +33,7 @@ function windows(s: Scope) {
         <dt>Left</dt><dd>{value}%, derived from {window.usedPercent}% used</dd>
         {status && <><dt>Status</dt><dd>{status}</dd></>}
         <dt>Resets</dt><dd>{reset === null ? na : s.when(new Date(reset * 1000))}</dd>
-        <ReadingDetails quota={quota} />
+        <ReadingDetails quota={quota} provider={profile.provider} />
       </dl> });
       const ghost = comparison && { ...comparison, inspect: () => s.open({
         label: 'Usual remaining (Ghost Mode)', title: <>{profile.label} · {window.label}</>, content: comparison.content

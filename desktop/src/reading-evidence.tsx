@@ -14,8 +14,8 @@ const checks = { rpc_envelope: 'Envelope', request_id: 'Request', response_field
 
 export function ReadingAuditRows({ audit }: { audit: ReadingAudit }) {
   return audit.availability === 'complete' ? <>
-    <dt>Reading status</dt><dd>Official</dd>
-    <dt>Source level</dt><dd>Official</dd>
+    <dt>Reading status</dt><dd>{audit.readingStatus === 'official' ? 'Official' : 'Unofficial'}</dd>
+    <dt>Source level</dt><dd>{audit.sourceLevel === 'official' ? 'Official' : 'Unofficial'}</dd>
   </> : <>
     <dt>Evidence status</dt><dd>Not available</dd>
     <dt>Reason</dt><dd>Historical reading</dd>

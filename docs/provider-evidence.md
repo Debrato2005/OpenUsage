@@ -1,9 +1,13 @@
 # Provider evidence
 
-Updated: November 19, 2026. Formal AT-60 acceptance remains open.
+Updated: December 20, 2026. Formal AT-60 acceptance remains open.
 No completed real-account comparison summary appears below.
 [SRS Section 5B](SRS.md#5b-audit) defines acceptance and publication rules.
 [Implementation status](implementation-status.md) owns the current state. [Traceability](acceptance-traceability.md) owns exact executed evidence.
+
+## CLI quota evidence
+
+Schema 20 preserves existing evidence. Claude Code uses `claude_status_line` and Antigravity uses `antigravity_cli`. Antigravity remains unofficial. Both record the response field check only. Codex retains its RPC envelope and request ID checks. The older collection table uses a shared quota method key internally. Exports and details show the actual operation. The CLI labels `statusLine` and `agy-cli` identify the input format, not a measured software version.
 
 ## Required source acceptance
 

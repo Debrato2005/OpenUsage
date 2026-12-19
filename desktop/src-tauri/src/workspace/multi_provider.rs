@@ -6,10 +6,12 @@ use super::*;
 use crate::provider::multi::{self, ParsedQuota};
 use openusage_storage::{
     ActivitySourceKind, EvidenceMethod, ProfileBinding, ProfileBindingInput,
-    ProfileConnectionState, ProfileIdentityEvidence, ProfileProvider, QuotaReading,
-    ReadingEvidenceContext, ReadingEvidenceInput, ResponseEvidenceInput,
+    ProfileConnectionState, ProfileIdentityEvidence, ProfileProvider, QuotaLimit, QuotaReading,
+    ReadingEvidenceAvailability, ReadingEvidenceContext, ReadingEvidenceInput,
+    ReadingEvidenceTarget, ResponseEvidenceInput,
 };
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -86,6 +88,83 @@ fn random_uuid() -> Result<String, CommandError> {
         .to_string())
 }
 
+fn same_limits(stored: &[QuotaLimit], incoming: &[QuotaLimit]) -> bool {
+    if stored.len() != incoming.len() {
+        return false;
+    }
+    let stored_by_id: BTreeMap<&str, &QuotaLimit> = stored
+        .iter()
+        .map(|limit| (limit.limit_id.as_str(), limit))
+        .collect();
+    let incoming_by_id: BTreeMap<&str, &QuotaLimit> = incoming
+        .iter()
+        .map(|limit| (limit.limit_id.as_str(), limit))
+        .collect();
+    stored_by_id.len() == stored.len()
+        && incoming_by_id.len() == incoming.len()
+        && stored_by_id == incoming_by_id
+}
+
+fn existing_capture_is_duplicate(
+    storage: &Storage,
+    profile_id: &str,
+    binding: &ProfileBinding,
+    parsed: &ParsedQuota,
+    redacted_response_hash: &str,
+    format_fingerprint: &str,
+) -> Result<bool, CommandError> {
+    let Some(current) = storage
+        .current_quota(profile_id)
+        .map_err(|_| CommandError::ProviderQuotaLoadFailed)?
+    else {
+        return Ok(false);
+    };
+    if current.binding != *binding {
+        return Err(CommandError::ProviderQuotaAssociationChanged);
+    }
+    let incoming_ts = parsed
+        .observed_at_utc
+        .parse::<jiff::Timestamp>()
+        .map_err(|_| CommandError::ProviderQuotaSaveFailed)?;
+    let current_ts = current
+        .commit
+        .observed_at_utc
+        .parse::<jiff::Timestamp>()
+        .map_err(|_| CommandError::ProviderQuotaLoadFailed)?;
+    if incoming_ts < current_ts {
+        return Err(CommandError::ProviderQuotaCancelled);
+    }
+    if incoming_ts > current_ts
+        || current.commit.observed_at_utc != parsed.observed_at_utc
+        || current.provider_version != parsed.provider_version
+        || current.source_kind != ActivitySourceKind::OfficialArtifact
+        || current.available_reset_credits.is_some()
+        || current.reset_credit_details.is_some()
+        || !same_limits(&current.limits, &parsed.limits)
+    {
+        return Ok(false);
+    }
+    let evidence = storage
+        .reading_evidence(ReadingEvidenceTarget {
+            profile_id,
+            method: EvidenceMethod::Quota,
+            run_id: &current.commit.collection_run_id,
+        })
+        .map_err(|_| CommandError::ProviderQuotaLoadFailed)?;
+    Ok(matches!(
+        evidence,
+        Some(ReadingEvidenceAvailability::Complete(record))
+            if record.adapter_revision == 1
+                && record.projection_version == 1
+                && record.observed_at_utc == parsed.observed_at_utc
+                && record.provider_version == parsed.provider_version
+                && record.source_kind == ActivitySourceKind::OfficialArtifact
+                && record.redacted_response_hash == redacted_response_hash
+                && record.format_fingerprint == format_fingerprint
+                && record.unused_fields.is_empty()
+    ))
+}
+
 impl Workspace {
     pub(crate) fn cli_profile_context(
         &mut self,
@@ -100,10 +179,7 @@ impl Workspace {
         home_ref: &str,
         state: ProfileConnectionState,
     ) -> Result<(), CommandError> {
-        let storage = self
-            .storage
-            .as_mut()
-            .ok_or(CommandError::WorkspaceLocked)?;
+        let storage = self.storage.as_mut().ok_or(CommandError::WorkspaceLocked)?;
         storage
             .record_profile_connection(profile_id, home_ref, state)
             .map_err(profile_error)?;
@@ -118,46 +194,29 @@ impl Workspace {
         parsed: ParsedQuota,
         plan: Option<String>,
     ) -> Result<Option<SavedProfileQuota>, CommandError> {
-        let storage = self
-            .storage
-            .as_mut()
-            .ok_or(CommandError::WorkspaceLocked)?;
-        // Never persist personal email addresses (AGENTS.md: email cannot verify identity).
+        let storage = self.storage.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+        // Storage requires a non-empty descriptive field, so retain the existing sentinel
+        // format for provisional CLI bindings without promoting identity.
         let sentinel_email = format!("{}-{profile_id}@local.invalid", provider.as_str());
+        let identity_evidence = ProfileIdentityEvidence {
+            email: sentinel_email,
+            plan,
+        };
         let existing_binding = storage
-            .current_quota(profile_id)
-            .ok()
-            .flatten()
-            .map(|q| q.binding);
+            .profile_binding(profile_id)
+            .map_err(quota_storage::save_error)?;
         let (binding, association) = match existing_binding {
-            Some(prev) => {
-                // Keep the binding if its sentinel identity and home match; otherwise rotate.
-                let new_binding_id = random_uuid()?;
-                let identity = ProfileIdentityEvidence {
-                    email: sentinel_email,
-                    plan,
-                };
-                let binding = ProfileBinding {
-                    profile_id: profile_id.into(),
-                    home_reference: home_ref.into(),
-                    binding_id: new_binding_id.clone(),
-                };
-                let assoc = ProfileBindingInput {
-                    profile_id: profile_id.into(),
-                    expected_home_reference: home_ref.into(),
-                    expected_previous_binding_id: Some(prev.binding_id),
-                    new_binding_id,
-                    evidence: identity,
-                    observed_at_utc: parsed.observed_at_utc.clone(),
-                };
-                (binding, Some(assoc))
+            Some(existing) => {
+                let previous = storage
+                    .profile_binding_evidence(&existing)
+                    .map_err(quota_storage::save_error)?;
+                if existing.home_reference != home_ref || previous != identity_evidence {
+                    return Err(CommandError::ProviderQuotaAssociationChanged);
+                }
+                (existing, None)
             }
             None => {
                 let new_binding_id = random_uuid()?;
-                let identity = ProfileIdentityEvidence {
-                    email: sentinel_email,
-                    plan,
-                };
                 let binding = ProfileBinding {
                     profile_id: profile_id.into(),
                     home_reference: home_ref.into(),
@@ -168,17 +227,26 @@ impl Workspace {
                     expected_home_reference: home_ref.into(),
                     expected_previous_binding_id: None,
                     new_binding_id,
-                    evidence: identity,
+                    evidence: identity_evidence.clone(),
                     observed_at_utc: parsed.observed_at_utc.clone(),
                 };
                 (binding, Some(assoc))
             }
         };
-        let identity_evidence = association
-            .as_ref()
-            .expect("association always created")
-            .evidence
-            .clone();
+        let redacted_response_hash = sha256_hex(&parsed.redacted_payload);
+        let format_fingerprint = sha256_hex(parsed.format_tag.as_bytes());
+        if association.is_none()
+            && existing_capture_is_duplicate(
+                storage,
+                profile_id,
+                &binding,
+                &parsed,
+                &redacted_response_hash,
+                &format_fingerprint,
+            )?
+        {
+            return self.load_profile_quota(profile_id);
+        }
         let run_id = random_uuid()?;
         let now = now_utc()?;
         let evidence = ReadingEvidenceInput {
@@ -194,8 +262,8 @@ impl Workspace {
             adapter_revision: 1,
             response: ResponseEvidenceInput {
                 projection_version: 1,
-                redacted_response_hash: sha256_hex(&parsed.redacted_payload),
-                format_fingerprint: sha256_hex(parsed.format_tag.as_bytes()),
+                redacted_response_hash,
+                format_fingerprint,
                 unused_fields: Vec::new(),
             },
         };
@@ -215,7 +283,7 @@ impl Workspace {
         };
         storage
             .accept_live_quota(reading, association, &now)
-            .map_err(|_| CommandError::ProviderQuotaSaveFailed)?;
+            .map_err(quota_storage::save_error)?;
         storage
             .record_profile_connection(profile_id, home_ref, ProfileConnectionState::Connected)
             .map_err(profile_error)?;

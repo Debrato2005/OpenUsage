@@ -1,5 +1,5 @@
 import { Fragment, useState, type ReactNode } from 'react';
-import type { ActivityDashboard, ProfileRecord, SavedProfileActivity, SavedProfileQuota, SavedQuotaWindow } from './contracts';
+import type { ActivityDashboard, ProfileProvider, ProfileRecord, SavedProfileActivity, SavedProfileQuota, SavedQuotaWindow } from './contracts';
 import { DetailPanel, Mark } from './detail-panel';
 import { BigNumber } from './overview-charts';
 import { ResetCountdown } from './reset-countdown';
@@ -22,10 +22,18 @@ export function age(observedAtUtc: string) {
   return minutes < 1440 ? `${Math.floor(minutes / 60)} hr ago` : `${Math.floor(minutes / 1440)} d ago`;
 }
 
-export function ReadingDetails({ quota }: { quota: SavedProfileQuota }) {
+export function providerSourceLabel(provider?: ProfileProvider | undefined): string {
+  const normalized = provider ?? 'codex';
+  if (normalized === 'claude') return 'Claude Code statusLine hook';
+  if (normalized === 'antigravity') return 'Antigravity CLI (agy)';
+  if (normalized === 'gemini') return 'Gemini CLI';
+  return 'Codex app-server';
+}
+
+export function ReadingDetails({ quota, provider }: { quota: SavedProfileQuota; provider?: ProfileProvider | undefined }) {
   const dates = useDateFormat();
   return <>
-    <dt>Source</dt><dd>{quota.sourceKind === 'test_fixture' ? 'Synthetic test data' : 'Codex app-server'} · {quota.providerVersion}</dd>
+    <dt>Source</dt><dd>{quota.sourceKind === 'test_fixture' ? 'Synthetic test data' : providerSourceLabel(provider)} · {quota.providerVersion}</dd>
     <dt>Observed</dt><dd><time dateTime={quota.observedAtUtc}>{dates.format(new Date(quota.observedAtUtc))}</time></dd>
     <dt>Freshness</dt><dd>{freshness[quota.freshness]}</dd>
     <dt>Scope</dt><dd>Account quota; application scope unknown</dd>
@@ -35,10 +43,10 @@ export function ReadingDetails({ quota }: { quota: SavedProfileQuota }) {
   </>;
 }
 
-export function ActivityDetails({ activity }: { activity: SavedProfileActivity | null }) {
+export function ActivityDetails({ activity, provider }: { activity: SavedProfileActivity | null; provider?: ProfileProvider | undefined }) {
   const dates = useDateFormat();
   return <>
-    <dt>Source</dt><dd>{activity ? <>{activity.sourceKind === 'test_fixture' ? 'Synthetic test data' : 'Codex app-server'} · {activity.providerVersion}</> : 'Not available'}</dd>
+    <dt>Source</dt><dd>{activity ? <>{activity.sourceKind === 'test_fixture' ? 'Synthetic test data' : providerSourceLabel(provider)} · {activity.providerVersion}</> : 'Not available'}</dd>
     <dt>Observed</dt><dd>{activity ? <time dateTime={activity.observedAtUtc}>{dates.format(new Date(activity.observedAtUtc))}</time> : 'Not available'}</dd>
     <dt>Freshness</dt><dd>{freshness[activity?.freshness ?? 'unknown']}</dd>
     <dt>Scope</dt><dd>Account activity; application scope unknown</dd>
@@ -53,7 +61,7 @@ function WindowDetails({ entry }: { entry: Entry }) {
     <dt>Account</dt><dd><bdi>{entry.profile.label}</bdi></dd>
     <dt>Limit</dt><dd><bdi>{entry.limitId}</bdi></dd>
     <dt>Window</dt><dd>{entry.window.label}</dd>
-    <ReadingDetails quota={entry.quota} />
+    <ReadingDetails quota={entry.quota} provider={entry.profile.provider} />
   </>;
 }
 
@@ -116,7 +124,7 @@ export function OverviewGlance({ profiles, quotas, plans, activity, period, peri
       <dt>Active accounts</dt><dd>{profiles.length}</dd>
       <dt>Needs sign-in</dt><dd>{profiles.length - connected.length}</dd>
       <dt>Saved plans</dt><dd>{counts.size ? [...counts].map(([plan, count]) => <div key={plan}>{count} {plan}</div>) : 'Not available'}</dd>
-      {latest ? <><dt>Latest reading</dt><dd><bdi>{latest.profile.label}</bdi></dd><ReadingDetails quota={latest.quota} /></> : <><dt>Latest reading</dt><dd>Not available</dd></>}
+      {latest ? <><dt>Latest reading</dt><dd><bdi>{latest.profile.label}</bdi></dd><ReadingDetails quota={latest.quota} provider={latest.profile.provider} /></> : <><dt>Latest reading</dt><dd>Not available</dd></>}
     </> },
     { id: 'streak', name: 'Current streak', value: streak ? unit(String(streak.current), streak.current === 1n ? ' day' : ' days') : missing, context: streak && <>{!scope && <><bdi>{streak.profile.label}</bdi>, </>}longest {streak.longest ?? 'not available'}</>, details: <>
       {streak ? <><dt>Account</dt><dd><bdi>{streak.profile.label}</bdi></dd><dt>Current streak</dt><dd>{String(streak.current)} days</dd><dt>Longest streak</dt><dd>{streak.longest === null ? 'Not available' : `${streak.longest} days`}</dd><dt>Source</dt><dd>Provider activity summary</dd></> : <><dt>Reason</dt><dd>No current streak reported</dd></>}

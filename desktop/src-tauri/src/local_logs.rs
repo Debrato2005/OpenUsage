@@ -509,13 +509,8 @@ fn scan_all_controlled(
     if changed {
         cache.save();
     }
-    let at = at.or_else(|| {
-        (!failed && skipped_at.is_some()).then(|| {
-            jiff::Timestamp::now()
-                .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
-                .to_string()
-        })
-    });
+    // A cache hit reuses the source observation, including its original timestamp.
+    let at = if failed { at } else { at.or(skipped_at) };
     Outcome::Scanned {
         failed,
         failed_tools,
@@ -767,7 +762,8 @@ impl LocalLogWorker {
                         guard.2.state = if failed { "failed" } else { "idle" };
                         guard.3 = failed_tools;
                         if at.is_some() {
-                            guard.2.last_scan_at_utc = at;
+                            // Pollers track completion of the pass, even when every source was unchanged.
+                            guard.2.last_scan_at_utc = Some(now_utc());
                         }
                         SCAN_INTERVAL
                     }

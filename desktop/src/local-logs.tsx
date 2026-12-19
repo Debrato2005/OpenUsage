@@ -98,16 +98,23 @@ export function LocalLogChoice({ tools, selected, onChange, disabled }: {
 /** The one consent step for a workspace that has no saved choice yet. */
 export function LocalLogConsent({ view, busy, onSaved }: { view: LocalLogsView; busy: boolean; onSaved: (view: LocalLogsView) => void }) {
   const detected = orderedTools(view.tools.filter(t => t.detected).map(t => t.tool));
-  const [selected, setSelected] = useState<LocalLogTool[]>(detected);
+  // Track explicit unticks relative to live detected tools so hidden or newly found tools stay untouched.
+  const [unticked, setUnticked] = useState<LocalLogTool[]>([]);
+  const selected = detected.filter(t => !unticked.includes(t));
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
   return <section className="startup-panel local-log-consent" aria-labelledby="local-log-consent-heading">
     <div className="startup-content">
       <h1 id="local-log-consent-heading">Local logs</h1>
-      <LocalLogChoice tools={detected} selected={selected} onChange={setSelected} disabled={busy || saving} />
+      <LocalLogChoice tools={detected} selected={selected} onChange={next => setUnticked(prev => orderedTools([
+        ...prev.filter(t => !next.includes(t)),
+        ...selected.filter(t => !next.includes(t)),
+      ]))} disabled={busy || saving} />
       <Button className="primary-button" disabled={busy || saving} onClick={() => {
         setSaving(true); setFailed(false);
-        void invoke('save_local_log_consent', { tools: selected }).then(onSaved).catch(() => setFailed(true)).finally(() => setSaving(false));
+        const withdrawn = orderedTools(detected.filter(t => unticked.includes(t)));
+        void invoke('save_local_log_consent', withdrawn.length ? { tools: selected, withdrawn } : { tools: selected })
+          .then(onSaved).catch(() => setFailed(true)).finally(() => setSaving(false));
       }}>{saving ? 'Saving…' : 'Continue'}</Button>
       {failed && <p className="operation-error" role="alert">OpenUsage could not save this choice. Try again.</p>}
     </div>

@@ -427,7 +427,7 @@ export interface SavedProfileActivity {
 }
 
 export type ReadingAudit =
-  | { availability: 'complete'; readingStatus: 'official'; sourceLevel: 'official' }
+  | { availability: 'complete'; readingStatus: 'official' | 'unofficial'; sourceLevel: 'official' | 'unofficial' }
   | { availability: 'legacy_gap' };
 
 export type EvidenceMethod = 'activity' | 'quota';
@@ -436,8 +436,8 @@ const evidenceLocations = ['activity_result', 'activity_summary', 'activity_dail
 export type EvidenceLocation = (typeof evidenceLocations)[number];
 const evidenceChecks = ['rpc_envelope', 'request_id', 'response_fields'] as const;
 export interface ReadingEvidenceRecord {
-  runId: string; method: EvidenceMethod; adapterId: 'codex_app_server'; adapterRevision: number;
-  sourceLevel: 'official'; readingStatus: 'official'; sourceKind: 'official_artifact' | 'test_fixture';
+  runId: string; method: EvidenceMethod; adapterId: 'codex_app_server' | 'claude_status_line' | 'antigravity_cli'; adapterRevision: number;
+  sourceLevel: 'official' | 'unofficial'; readingStatus: 'official' | 'unofficial'; sourceKind: 'official_artifact' | 'test_fixture';
   providerVersion: string; observedAtUtc: string; projectionVersion: 1;
   redactedResponseHash: string; formatFingerprint: string;
   checkResults: { id: (typeof evidenceChecks)[number]; result: 'passed' }[];
@@ -735,7 +735,7 @@ interface Commands {
   submit_provider_cli_code: { args: { profileId: string; code: string }; result: ProviderCliCodeResult };
   cancel_provider_cli_login: { args: { profileId: string }; result: { cancelled: boolean } };
   refresh_provider_quota: { args: { profileId: string }; result: ProviderRefreshResult };
-  install_claude_statusline_hook: { args: { profileId: string; confirmed: true }; result: ClaudeHookResult };
+  install_claude_statusline_hook: { args: { profileId: string; confirmed: true; scope?: 'default' | 'isolated' }; result: ClaudeHookResult };
   uninstall_claude_statusline_hook: { args: { profileId: string }; result: ClaudeHookResult };
   load_workbench: { args: { profileId: string; from: number; to: number; minutes: number }; result: Report };
   exchange_weather: { args: undefined; result: WeatherView };
@@ -1250,6 +1250,7 @@ function isUtcTimestamp(value: unknown): value is string {
 function isEvidenceObservation(version: unknown, observedAt: unknown): boolean {
   if (typeof version !== 'string' || version.length > 32
     || !isUtcTimestamp(observedAt) || observedAt.startsWith('0000-')) return false;
+  if (version === 'statusLine' || version === 'agy-cli') return true;
   const parts = version.split('.');
   return parts.length === 3 && parts.every(part => /^[0-9]+$/.test(part) && Number(part) <= 4294967295);
 }
@@ -1257,14 +1258,18 @@ function isEvidenceObservation(version: unknown, observedAt: unknown): boolean {
 function isReadingEvidenceRecord(value: unknown): value is ReadingEvidenceRecord {
   const v = value as ReadingEvidenceRecord;
   if (!exactKeys(value, ['runId', 'method', 'adapterId', 'adapterRevision', 'sourceLevel', 'readingStatus', 'sourceKind', 'providerVersion', 'observedAtUtc', 'projectionVersion', 'redactedResponseHash', 'formatFingerprint', 'checkResults', 'comparisonResult', 'unusedFields'])) return false;
-  if (!isUuid(v.runId) || !['activity', 'quota'].includes(v.method) || v.adapterId !== 'codex_app_server'
+  const adapter = v.providerVersion === 'statusLine' ? 'claude_status_line' : v.providerVersion === 'agy-cli' ? 'antigravity_cli' : 'codex_app_server';
+  const expectedChecks = adapter === 'codex_app_server' ? evidenceChecks : ['response_fields'];
+  const level = adapter === 'antigravity_cli' ? 'unofficial' : 'official';
+  if (!isUuid(v.runId) || !['activity', 'quota'].includes(v.method) || v.adapterId !== adapter
+    || (adapter !== 'codex_app_server' && v.method !== 'quota')
     || !Number.isInteger(v.adapterRevision) || v.adapterRevision < 1 || v.adapterRevision > 65535
-    || v.sourceLevel !== 'official' || v.readingStatus !== 'official' || !['official_artifact', 'test_fixture'].includes(v.sourceKind)
+    || v.sourceLevel !== level || v.readingStatus !== level || !['official_artifact', 'test_fixture'].includes(v.sourceKind)
     || !isEvidenceObservation(v.providerVersion, v.observedAtUtc) || v.projectionVersion !== 1 || v.comparisonResult !== 'not_performed'
     || typeof v.redactedResponseHash !== 'string' || !/^[0-9a-f]{64}$/.test(v.redactedResponseHash)
     || typeof v.formatFingerprint !== 'string' || !/^[0-9a-f]{64}$/.test(v.formatFingerprint)
-    || !Array.isArray(v.checkResults) || v.checkResults.length !== evidenceChecks.length
-    || !v.checkResults.every((check, index) => exactKeys(check, ['id', 'result']) && check.id === evidenceChecks[index] && check.result === 'passed')
+    || !Array.isArray(v.checkResults) || v.checkResults.length !== expectedChecks.length
+    || !v.checkResults.every((check, index) => exactKeys(check, ['id', 'result']) && check.id === expectedChecks[index] && check.result === 'passed')
     || !Array.isArray(v.unusedFields) || v.unusedFields.length > evidenceLocations.length) return false;
   const allowed = v.method === 'activity' ? evidenceLocations.slice(0, 3) : evidenceLocations.slice(3);
   let previous = -1, count = 0;
@@ -1528,7 +1533,7 @@ function isSavedProfileHeatmap(value: unknown): value is SavedProfileHeatmap | n
 function isReadingAudit(value: unknown, version: unknown, observedAt: unknown): value is ReadingAudit {
   if (exactKeys(value, ['availability'])) return value.availability === 'legacy_gap';
   return exactKeys(value, ['availability', 'readingStatus', 'sourceLevel'])
-    && value.availability === 'complete' && value.readingStatus === 'official' && value.sourceLevel === 'official'
+    && value.availability === 'complete' && value.readingStatus === (version === 'agy-cli' ? 'unofficial' : 'official') && value.sourceLevel === value.readingStatus
     && isEvidenceObservation(version, observedAt);
 }
 

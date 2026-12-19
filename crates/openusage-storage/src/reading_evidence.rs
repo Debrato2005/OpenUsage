@@ -1,4 +1,4 @@
-//! Immutable evidence for new Codex method observations. Identity evidence stays separate.
+//! Immutable evidence for provider observations. Identity evidence stays separate.
 
 use crate::activity::{activity_utc_timestamp, read_error, require, require_uuid, write_error};
 use crate::{ActivityError, ActivitySourceKind, ProfileBinding, Storage};
@@ -157,6 +157,39 @@ pub(crate) struct EvidenceBinding<'a> {
     pub observed_at_utc: &'a str,
 }
 
+// A CLI capture identifies the operation, without claiming a Codex RPC or a CLI version.
+struct Origin {
+    provider: &'static str,
+    adapter: &'static str,
+    level: &'static str,
+    checks: &'static str,
+}
+
+fn origin(version: &str, method: EvidenceMethod) -> Option<Origin> {
+    let fields = r#"[{"id":"response_fields","result":"passed"}]"#;
+    match (method, version) {
+        (EvidenceMethod::Quota, "statusLine") => Some(Origin {
+            provider: "claude",
+            adapter: "claude_status_line",
+            level: "official",
+            checks: fields,
+        }),
+        (EvidenceMethod::Quota, "agy-cli") => Some(Origin {
+            provider: "antigravity",
+            adapter: "antigravity_cli",
+            level: "unofficial",
+            checks: fields,
+        }),
+        _ if valid_version(version) => Some(Origin {
+            provider: "codex",
+            adapter: ADAPTER,
+            level: "official",
+            checks: CHECKS,
+        }),
+        _ => None,
+    }
+}
+
 fn valid_version(value: &str) -> bool {
     value.len() <= 32
         && value.split('.').count() == 3
@@ -209,7 +242,7 @@ pub(crate) fn validate(
     require_uuid(&context.profile_id)?;
     require_uuid(&context.binding_id)?;
     require(
-        valid_version(&context.provider_version)
+        origin(&context.provider_version, context.method).is_some()
             && activity_utc_timestamp(&context.observed_at_utc)
             && (1..=65535).contains(&input.adapter_revision)
             && input.response.projection_version == 1
@@ -228,10 +261,20 @@ pub(crate) fn validate(
 }
 
 pub(crate) fn write(connection: &Connection, input: &ReadingEvidenceInput) -> Result<()> {
+    let origin = origin(&input.context.provider_version, input.context.method)
+        .ok_or(ActivityError::InvalidInput)?;
+    let provider: String = connection
+        .query_row(
+            "SELECT provider FROM profiles WHERE id=?1",
+            [&input.context.profile_id],
+            |r| r.get(0),
+        )
+        .map_err(read_error)?;
+    require(provider == origin.provider)?;
     let unused = counters_json(&input.response.unused_fields)?;
     connection.execute(
-        "INSERT INTO reading_evidence(collection_run_id,adapter_id,adapter_revision,projection_version,source_level,reading_status,check_results,comparison_result,redacted_response_hash,format_fingerprint,unused_fields) VALUES(?1,?2,?3,?4,'official','official',?5,'not_performed',?6,?7,?8)",
-        params![input.context.run_id, ADAPTER, input.adapter_revision, input.response.projection_version, CHECKS, input.response.redacted_response_hash, input.response.format_fingerprint, unused],
+        "INSERT INTO reading_evidence(collection_run_id,adapter_id,adapter_revision,projection_version,source_level,reading_status,check_results,comparison_result,redacted_response_hash,format_fingerprint,unused_fields) VALUES(?1,?2,?3,?4,?9,?9,?5,'not_performed',?6,?7,?8)",
+        params![input.context.run_id, origin.adapter, input.adapter_revision, input.response.projection_version, origin.checks, input.response.redacted_response_hash, input.response.format_fingerprint, unused, origin.level],
     ).map_err(write_error)?;
     Ok(())
 }
@@ -270,16 +313,16 @@ fn validate_stored(
     observed_at: &str,
     method: EvidenceMethod,
 ) -> Result<Vec<EvidenceUnusedField>> {
-    if evidence.adapter != ADAPTER
+    let origin = origin(version, method).ok_or(ActivityError::ReadFailed)?;
+    if evidence.adapter != origin.adapter
         || !(1..=65535).contains(&evidence.revision)
         || evidence.projection != 1
-        || evidence.level != "official"
-        || evidence.status != "official"
-        || evidence.checks != CHECKS
+        || evidence.level != origin.level
+        || evidence.status != origin.level
+        || evidence.checks != origin.checks
         || evidence.comparison != "not_performed"
         || !valid_hash(&evidence.response_hash)
         || !valid_hash(&evidence.fingerprint)
-        || !valid_version(version)
         || !activity_utc_timestamp(observed_at)
         || evidence.unused.len() > MAX_UNUSED_JSON
     {
@@ -305,8 +348,16 @@ pub(crate) fn validate_snapshot(connection: &Connection, schema: &str) -> Result
     if unexplained {
         return Err(ActivityError::ReadFailed);
     }
+    let has_provider = connection
+        .prepare(&format!("SELECT provider FROM {schema}.profiles LIMIT 0"))
+        .is_ok();
+    let provider = if has_provider {
+        "p.provider"
+    } else {
+        "'codex'"
+    };
     let mut statement = connection.prepare(&format!(
-        "SELECT r.provider_version,r.observed_at_utc,r.source_method,e.adapter_id,e.adapter_revision,e.projection_version,e.source_level,e.reading_status,e.check_results,e.comparison_result,e.redacted_response_hash,e.format_fingerprint,e.unused_fields FROM {schema}.reading_evidence e JOIN {schema}.collection_runs r ON r.id=e.collection_run_id"
+        "SELECT r.provider_version,r.observed_at_utc,r.source_method,e.adapter_id,e.adapter_revision,e.projection_version,e.source_level,e.reading_status,e.check_results,e.comparison_result,e.redacted_response_hash,e.format_fingerprint,e.unused_fields,{provider} FROM {schema}.reading_evidence e JOIN {schema}.collection_runs r ON r.id=e.collection_run_id JOIN {schema}.profiles p ON p.id=r.profile_id"
     )).map_err(read_error)?;
     let mut rows = statement.query([]).map_err(read_error)?;
     while let Some(row) = rows.next().map_err(read_error)? {
@@ -314,6 +365,10 @@ pub(crate) fn validate_snapshot(connection: &Connection, schema: &str) -> Result
         let observed: String = row.get(1).map_err(read_error)?;
         let method = EvidenceMethod::parse(&row.get::<_, String>(2).map_err(read_error)?)?;
         let evidence = stored_evidence(row, 3).map_err(read_error)?;
+        let provider: String = row.get(13).map_err(read_error)?;
+        if origin(&version, method).is_none_or(|o| o.provider != provider) {
+            return Err(ActivityError::ReadFailed);
+        }
         validate_stored(&evidence, &version, &observed, method)?;
     }
     Ok(())
@@ -402,6 +457,7 @@ pub(crate) fn fixture_quota(mut reading: crate::QuotaReading) -> crate::QuotaRea
 }
 
 struct EvidenceRow {
+    provider: String,
     run_id: String,
     binding_id: String,
     provider_version: String,
@@ -441,7 +497,7 @@ pub(crate) fn read_observation(
     require_uuid(target.profile_id)?;
     require_uuid(target.run_id)?;
     let mut statement = connection.prepare_cached(
-            "SELECT r.id,r.provider_version,r.source_kind,r.observed_at_utc,r.source_method,e.collection_run_id,e.adapter_id,e.adapter_revision,e.projection_version,e.source_level,e.reading_status,e.check_results,e.comparison_result,e.redacted_response_hash,e.format_fingerprint,e.unused_fields,l.collection_run_id,r.binding_id FROM collection_runs r LEFT JOIN reading_evidence e ON e.collection_run_id=r.id LEFT JOIN reading_evidence_legacy l ON l.collection_run_id=r.id WHERE r.id=?1 AND r.profile_id=?2 AND r.source_method=?3",
+            "SELECT r.id,r.provider_version,r.source_kind,r.observed_at_utc,r.source_method,e.collection_run_id,e.adapter_id,e.adapter_revision,e.projection_version,e.source_level,e.reading_status,e.check_results,e.comparison_result,e.redacted_response_hash,e.format_fingerprint,e.unused_fields,l.collection_run_id,r.binding_id,p.provider FROM collection_runs r JOIN profiles p ON p.id=r.profile_id LEFT JOIN reading_evidence e ON e.collection_run_id=r.id LEFT JOIN reading_evidence_legacy l ON l.collection_run_id=r.id WHERE r.id=?1 AND r.profile_id=?2 AND r.source_method=?3",
         ).map_err(read_error)?;
     let row = statement
         .query_row(
@@ -450,6 +506,7 @@ pub(crate) fn read_observation(
                 Ok(EvidenceRow {
                     run_id: row.get(0)?,
                     binding_id: row.get(17)?,
+                    provider: row.get(18)?,
                     provider_version: row.get(1)?,
                     source_kind: row.get(2)?,
                     observed_at: row.get(3)?,
@@ -499,21 +556,31 @@ pub(crate) fn read_observation(
         (Some(evidence), false) => {
             let unused =
                 validate_stored(&evidence, &row.provider_version, &row.observed_at, method)?;
+            let origin = origin(&row.provider_version, method).ok_or(ActivityError::ReadFailed)?;
+            if origin.provider != row.provider {
+                return Err(ActivityError::ReadFailed);
+            }
+            let checks: &[&str] = if origin.adapter == ADAPTER {
+                &["rpc_envelope", "request_id", "response_fields"]
+            } else {
+                &["response_fields"]
+            };
             ReadingEvidenceAvailability::Complete(Box::new(ReadingEvidenceRecord {
                 run_id: row.run_id,
                 method,
-                adapter_id: ADAPTER,
+                adapter_id: origin.adapter,
                 adapter_revision: evidence.revision,
-                source_level: "official",
-                reading_status: "official",
+                source_level: origin.level,
+                reading_status: origin.level,
                 source_kind,
                 provider_version: row.provider_version,
                 observed_at_utc: row.observed_at,
                 projection_version: evidence.projection,
                 redacted_response_hash: evidence.response_hash,
                 format_fingerprint: evidence.fingerprint,
-                check_results: ["rpc_envelope", "request_id", "response_fields"]
-                    .into_iter()
+                check_results: checks
+                    .iter()
+                    .copied()
                     .map(|id| ReadingEvidenceCheck {
                         id,
                         result: "passed",
