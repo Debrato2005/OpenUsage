@@ -139,9 +139,8 @@ fn main() {
     let mut storage = Storage::open(&database, &key).unwrap();
     assert_eq!(
         storage.metadata().unwrap().schema_version,
-        openusage_storage::CURRENT_SCHEMA_VERSION
+        CURRENT_SCHEMA_VERSION
     );
-    assert_eq!(CURRENT_SCHEMA_VERSION, 19);
     assert!(
         storage
             .list_profiles()

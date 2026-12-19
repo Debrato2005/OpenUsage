@@ -1559,7 +1559,7 @@ mod tests {
         );
         let ok = scanner(&bin, "ok", &script);
         let detected = vec![Detected {
-            tool: "claude".into(),
+            tool: "claude",
             folder: logs.to_string_lossy().into_owned(),
         }];
         let mut ws = Workspace::new(dir.path().join("workspace")).unwrap();

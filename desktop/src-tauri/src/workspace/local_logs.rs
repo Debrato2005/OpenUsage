@@ -785,7 +785,7 @@ mod tests {
     }
 
     #[test]
-    fn a_save_never_withdraws_a_tool_the_user_did_not_see_and_load_restores_one() {
+    fn a_save_keeps_unseen_tools_on_and_discovery_preserves_ambiguous_withdrawals() {
         const LATER: &str = "2026-12-12T10:00:00.000Z";
         let dir = tempfile::Builder::new()
             .permissions(std::fs::Permissions::from_mode(0o700))
@@ -830,7 +830,8 @@ mod tests {
                 LATER,
             )
             .unwrap();
-        // Rows that an earlier build created as withdrawn after first consent, without a choice.
+        // An old unscanned row stores no reason. The same row can come from
+        // an explicit first-save opt-out (AT-112), so discovery cannot infer consent.
         let storage = workspace.storage.as_mut().unwrap();
         storage
             .set_log_source(
@@ -850,6 +851,26 @@ mod tests {
                 "/synthetic/opencode",
                 LogConsent::Withdrawn,
                 LATER,
+            )
+            .unwrap();
+        workspace.register_new_log_tools(&[]).unwrap();
+        assert_eq!(
+            consent(&mut workspace),
+            vec![
+                ("antigravity".to_string(), LogConsent::Withdrawn),
+                ("claude".to_string(), LogConsent::Granted),
+                ("gemini".to_string(), LogConsent::Withdrawn),
+                ("opencode".to_string(), LogConsent::Withdrawn),
+                ("pi".to_string(), LogConsent::Granted),
+            ]
+        );
+        // Explicitly restoring the ambiguous source must leave other opt-outs intact.
+        workspace
+            .set_local_log_consent(
+                &[("antigravity", "/synthetic/antigravity")],
+                &["antigravity".into()],
+                &[],
+                "2026-12-13T10:00:00.000Z",
             )
             .unwrap();
         workspace.register_new_log_tools(&[]).unwrap();

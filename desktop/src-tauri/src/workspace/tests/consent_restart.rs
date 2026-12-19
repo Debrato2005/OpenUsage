@@ -65,7 +65,7 @@ fn explicit_opt_out(first_granted: bool) {
             .flat_map(|group| group.sources)
             .map(|s| s.folder)
             .collect();
-        assert_eq!(folders, [codex.clone()]);
+        assert_eq!(folders.as_slice(), std::slice::from_ref(&codex));
     }
     // Re-enabling the tool applies to both detected folders.
     let mut reopened = Workspace::new(root.join("workspace")).unwrap();
