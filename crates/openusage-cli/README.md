@@ -10,6 +10,8 @@ The `openusage` command (SRS Section 11A). It has no webview dependency (OU-CLI-
 | `openusage statusline` | One line for tmux and shell prompts |
 | `openusage widget [--waybar]` | The tray's limit for Waybar, KDE and GNOME bars. Follows the tray choices saved by the desktop |
 | `openusage report [--days N] [--yes] [--json]` | Local log totals for the last N days, 30 by default. It needs no database and saves nothing |
+| `openusage capture claude [--profile ID] [--chain CMD] [--json]` | Opt-in Claude Code `statusLine` capture of `rate_limits.{five_hour,seven_day}` only. Streams `--chain` stdin intact once (capture capped at 64 KiB) and preserves its output and exit status |
+| `openusage uninstall --integrations [--json]` | Removes OpenUsage's launcher entry, autostart entry, and owned Claude Code `statusLine` hooks while keeping saved data. Restores settings byte for byte if unchanged outside the hook, or preserves later unrelated edits |
 | `openusage board sync --dry-run --device-id UUID [--days N] [--json]` | The exact prospective leaderboard body from saved local totals, with no network |
 | `openusage board join [--reconnect] [--yes] [--json]` | GitHub enrollment or explicit reconnect of the saved device |
 | `openusage board sync [--days N] [--yes] [--json]` | Exact saved local totals after consent |

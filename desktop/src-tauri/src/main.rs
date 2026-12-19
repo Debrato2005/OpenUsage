@@ -1911,8 +1911,20 @@ async fn uninstall_claude_statusline_hook(
         if provider != openusage_storage::ProfileProvider::Claude {
             return Err(CommandError::InvalidArguments);
         }
-        if let Some(default_dir) = provider::multi::default_claude_config_dir() {
-            let _ = provider::multi::uninstall_claude_hook(&default_dir, &ws_dir, &args.profile_id);
+        let default_res = if let Some(default_dir) = provider::multi::default_claude_config_dir()
+            && default_dir != home
+        {
+            let owned = provider::multi::claude_hook_status_for(&default_dir, &args.profile_id).0;
+            match provider::multi::uninstall_claude_hook(&default_dir, &ws_dir, &args.profile_id) {
+                Ok(res) => Some(Ok(res)),
+                Err(err) if owned => Some(Err(err)),
+                Err(_) => None,
+            }
+        } else {
+            None
+        };
+        if let Some(Err(err)) = default_res {
+            return Err(err);
         }
         provider::multi::uninstall_claude_hook(&home, &ws_dir, &args.profile_id)
     })

@@ -10,7 +10,6 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 const MAX_STDIN_BYTES: usize = 64 * 1024;
-const MAX_CHAIN_STDIN_BYTES: usize = 1024 * 1024;
 const HELP: &str = "Capture opt-in rate-limit snapshots from a tool's own output.
 
 Usage: openusage capture claude [--profile <id>] [--chain <executable>] [--json]
@@ -49,26 +48,22 @@ fn valid_profile(id: &str) -> bool {
     id == "default" || (id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'))
 }
 
-fn read_capped(input: &mut dyn BufRead, limit: usize) -> Result<(Vec<u8>, bool), CliError> {
+fn read_capped(input: &mut dyn BufRead, limit: usize) -> Result<Vec<u8>, CliError> {
     let mut out = Vec::new();
     let mut buf = [0u8; 4096];
-    let mut over_capture_cap = false;
     loop {
-        let n = input
-            .read(&mut buf)
-            .map_err(|_| CliError::usage("Could not read stdin."))?;
-        if n == 0 {
-            break;
-        }
-        if out.len() + n > MAX_STDIN_BYTES {
-            over_capture_cap = true;
-        }
-        if out.len() + n > limit {
+        let n = match input.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return Err(CliError::usage("Could not read stdin.")),
+        };
+        if n > limit.saturating_sub(out.len()) {
             return Err(CliError::usage("statusLine input exceeds 64 KiB."));
         }
         out.extend_from_slice(&buf[..n]);
     }
-    Ok((out, over_capture_cap))
+    Ok(out)
 }
 
 fn parse_window(value: Option<&Value>) -> Option<WindowReading> {
@@ -131,30 +126,122 @@ fn write_atomic(dir: &Path, profile: &str, bytes: &[u8]) -> Result<(), CliError>
     Ok(())
 }
 
-fn run_chain(exec: &str, raw: &[u8]) -> Result<String, CliError> {
+fn exit_code_from_status(status: std::process::ExitStatus) -> u8 {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        status
+            .code()
+            .and_then(|c| u8::try_from(c).ok())
+            .filter(|&c| c > 0)
+            .or_else(|| {
+                status
+                    .signal()
+                    .and_then(|s| u8::try_from(128_i32.saturating_add(s)).ok())
+            })
+            .unwrap_or(1)
+    }
+    #[cfg(not(unix))]
+    {
+        status
+            .code()
+            .and_then(|c| u8::try_from(c).ok())
+            .filter(|&c| c > 0)
+            .unwrap_or(1)
+    }
+}
+
+fn save_capture(
+    raw: &[u8],
+    now: jiff::Timestamp,
+    workspace: Option<&Path>,
+    profile: &str,
+) -> Result<String, CliError> {
+    let record = sanitize_claude(raw, now)?;
+    let serialized = serde_json::to_string(&record)
+        .map_err(|_| CliError::scan("Could not encode capture record."))?;
+    if let Some(workspace) = workspace {
+        write_atomic(&workspace.join("captured"), profile, serialized.as_bytes())?;
+    }
+    Ok(serialized)
+}
+
+fn stream_chain(
+    exec: &str,
+    input: &mut dyn BufRead,
+    now: jiff::Timestamp,
+    workspace: Option<&Path>,
+    profile: &str,
+) -> Result<String, CliError> {
     let mut child = Command::new(exec)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| CliError::scan("Could not start chained statusLine command."))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(raw);
+    let Some(mut child_stdout) = child.stdout.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(CliError::scan("Could not read chained statusLine output."));
+    };
+    let stdout_thread = std::thread::spawn(move || -> Vec<u8> {
+        let mut out = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut child_stdout, &mut out);
+        out
+    });
+    let mut child_stdin = child.stdin.take();
+    let mut capture_buf = Vec::new();
+    let mut over_capture_cap = false;
+    let mut saw_eof = false;
+    let mut read_err = false;
+    let mut buf = [0u8; 8192];
+    loop {
+        let n = match input.read(&mut buf) {
+            Ok(0) => {
+                saw_eof = true;
+                break;
+            }
+            Ok(n) => n,
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => {
+                read_err = true;
+                break;
+            }
+        };
+        if !over_capture_cap {
+            if n > MAX_STDIN_BYTES.saturating_sub(capture_buf.len()) {
+                over_capture_cap = true;
+                capture_buf = Vec::new();
+            } else {
+                capture_buf.extend_from_slice(&buf[..n]);
+            }
+        }
+        if let Some(stdin) = child_stdin.as_mut()
+            && stdin.write_all(&buf[..n]).is_err()
+        {
+            child_stdin = None;
+            break;
+        }
     }
-    let output = child
-        .wait_with_output()
-        .map_err(|_| CliError::scan("Chained statusLine command failed."))?;
-    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-    if !output.status.success() {
-        let code = output
-            .status
-            .code()
-            .and_then(|c| u8::try_from(c).ok())
-            .filter(|&c| c > 0)
-            .unwrap_or(1);
+    drop(child_stdin);
+    // OU-SRC-016: when chaining, capture errors must never hide the original status line
+    // or alter its exit status.
+    if saw_eof && !over_capture_cap {
+        let _ = save_capture(&capture_buf, now, workspace, profile);
+    }
+    let status = child
+        .wait()
+        .map_err(|_| CliError::scan("Chained statusLine command failed."));
+    let stdout_bytes = stdout_thread.join().unwrap_or_default();
+    if read_err {
+        return Err(CliError::usage("Could not read stdin."));
+    }
+    let status = status?;
+    let stdout = String::from_utf8_lossy(&stdout_bytes).into_owned();
+    if !status.success() {
         return Err(CliError {
             code: "chained_exit",
-            exit: code,
+            exit: exit_code_from_status(status),
             message: stdout,
         });
     }
@@ -207,31 +294,12 @@ pub fn command(args: &[String], env: &Env, input: &mut dyn BufRead) -> Result<St
         }
         i += 1;
     }
-    let limit = if chain.is_some() {
-        MAX_CHAIN_STDIN_BYTES
-    } else {
-        MAX_STDIN_BYTES
-    };
-    let (raw, over_capture_cap) = read_capped(input, limit)?;
     let now = env.now.unwrap_or_else(jiff::Timestamp::now);
-    // OU-SRC-016: when chaining, capture errors must never hide the original status line
-    // or alter its exit status.
-    let captured = if over_capture_cap {
-        Err(CliError::usage("statusLine input exceeds 64 KiB."))
-    } else {
-        sanitize_claude(&raw, now).and_then(|record| {
-            let serialized = serde_json::to_string(&record)
-                .map_err(|_| CliError::scan("Could not encode capture record."))?;
-            if let Some(workspace) = &env.workspace {
-                write_atomic(&workspace.join("captured"), &profile, serialized.as_bytes())?;
-            }
-            Ok(serialized)
-        })
-    };
     if let Some(exec) = chain {
-        return run_chain(&exec, &raw);
+        return stream_chain(&exec, input, now, env.workspace.as_deref(), &profile);
     }
-    let serialized = captured?;
+    let raw = read_capped(input, MAX_STDIN_BYTES)?;
+    let serialized = save_capture(&raw, now, env.workspace.as_deref(), &profile)?;
     if want_json || env.workspace.is_none() {
         return Ok(format!("{serialized}\n"));
     }

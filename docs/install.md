@@ -84,7 +84,13 @@ An older version does not open a database that a newer version updated. It shows
 
 ## Uninstall
 
-Uninstalling keeps your data. To delete the data too, do the steps in [Delete your local data](#delete-your-local-data) first.
+Uninstalling keeps your data. To remove the desktop launcher entry, autostart entry, and owned Claude Code `statusLine` hook before uninstalling (restoring settings byte for byte when unchanged, or preserving later edits), run:
+
+```sh
+openusage uninstall --integrations
+```
+
+To delete the data too, do the steps in [Delete your local data](#delete-your-local-data) first.
 
 ```sh
 npm uninstall -g openusage
@@ -108,7 +114,8 @@ On Linux, use these steps for an active profile:
 
 For an archived profile, open **Accounts → Archived profiles**, select the profile, and choose **Remove**.
 Archive History keeps the profile and its saved history. Delete History removes
-its owned local records. Tool homes, saved sign-in, and provider subscriptions
+its managed home, capture file, credential-store entry, and any default Claude Code
+`statusLine` hook owned by that profile. Provider subscriptions and unowned settings
 remain. [SC-026](srs-clarifications.md#sc-026-profile-removal-and-retained-delivery-controls)
 lists retained account records, delivery controls, exports, and backups.
 

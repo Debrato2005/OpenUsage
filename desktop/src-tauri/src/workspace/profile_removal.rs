@@ -19,6 +19,7 @@ pub(crate) struct ProfileRemovalPreview {
 
 pub(super) struct PreparedRemoval {
     preview: ProfileRemovalPreview,
+    provider: openusage_storage::ProfileProvider,
     home_reference: String,
     revision: openusage_storage::StorageRevision,
 }
@@ -65,6 +66,7 @@ impl Workspace {
         };
         self.profile_removal = Some(PreparedRemoval {
             preview: preview.clone(),
+            provider: profile.provider,
             home_reference: home.managed_home_reference,
             revision,
         });
@@ -155,6 +157,15 @@ impl Workspace {
                 _ => CommandError::ProfileRemovalFailed,
             })?;
         if history == ProfileHistoryChoice::Delete {
+            if prepared.provider == openusage_storage::ProfileProvider::Claude
+                && let Some(default_dir) = crate::provider::multi::default_claude_config_dir()
+            {
+                let _ = crate::provider::multi::uninstall_claude_hook(
+                    &default_dir,
+                    &self.directory,
+                    profile_id,
+                );
+            }
             remove_captured_file(&self.directory, profile_id);
             remove_managed_home(&self.directory, &prepared.home_reference)?;
         }

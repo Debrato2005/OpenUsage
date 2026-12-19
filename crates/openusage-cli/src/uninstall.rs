@@ -1,7 +1,8 @@
 //! Removes OpenUsage desktop and CLI integrations while keeping local history (OU-DIST-012).
 use crate::{CliError, Env};
-use serde_json::Value;
-use std::fs;
+use serde_json::{Map, Value};
+use std::fs::{self, OpenOptions};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 const LAUNCHER_ENTRY: &str = "app.openusage.desktop.desktop";
@@ -9,13 +10,257 @@ const LAUNCHER_MARKER: &str = "X-OpenUsage-Launcher=1";
 const AUTOSTART_MARKER: &str = "X-OpenUsage-Autostart=1";
 const HOOK_BACKUP_FILE: &str = ".openusage-claude-hook-backup.json";
 const HOOK_RAW_BACKUP_FILE: &str = ".openusage-settings.raw.backup";
+const MAX_SETTINGS_BYTES: usize = 1024 * 1024;
 const HELP: &str = "Remove OpenUsage integrations without deleting local usage data.
 
 Usage: openusage uninstall --integrations [--json]
 
 Removes OpenUsage's launcher entry, autostart entry, and Claude Code statusLine hook
-(restoring the previous settings byte for byte where recorded).
+(restoring the previous settings byte for byte where recorded and unchanged, or preserving later edits).
 ";
+
+fn valid_profile(id: &str) -> bool {
+    id == "default" || (id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'))
+}
+
+fn is_openusage_cli_token(token: &str) -> bool {
+    let inner = token
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .unwrap_or(token);
+    token == "\"$cli\"" || inner == "openusage" || inner.ends_with("/openusage")
+}
+
+fn is_openusage_hook(command: &str) -> bool {
+    let needle = " capture claude --profile ";
+    command.match_indices(needle).any(|(start, _)| {
+        let before = &command[..start];
+        let token_start = before
+            .rfind(|c: char| matches!(c, ' ' | '\'' | ';'))
+            .map_or(0, |i| i + 1);
+        if !is_openusage_cli_token(&before[token_start..]) {
+            return false;
+        }
+        let rest = &command[start + needle.len()..];
+        let end = rest
+            .find(|c| matches!(c, ' ' | '\'' | ';'))
+            .unwrap_or(rest.len());
+        valid_profile(&rest[..end])
+    })
+}
+
+fn is_safe_chain_executable(command: &str) -> bool {
+    if command.is_empty()
+        || command.contains('\0')
+        || command.starts_with('-')
+        || command.starts_with('~')
+        || command.starts_with('#')
+    {
+        return false;
+    }
+    !command.bytes().any(|b| {
+        b.is_ascii_whitespace()
+            || matches!(
+                b,
+                b'|' | b'&'
+                    | b';'
+                    | b'<'
+                    | b'>'
+                    | b'$'
+                    | b'`'
+                    | b'"'
+                    | b'\''
+                    | b'\\'
+                    | b'('
+                    | b')'
+                    | b'*'
+                    | b'?'
+                    | b'['
+                    | b']'
+            )
+    })
+}
+
+fn extract_chained_command(command: &str) -> Option<String> {
+    let needle = " --chain ";
+    let start = command.find(needle)? + needle.len();
+    let rest = &command[start..];
+    let end = rest
+        .find(|c| matches!(c, ' ' | '\'' | ';'))
+        .unwrap_or(rest.len());
+    let target = &rest[..end];
+    is_safe_chain_executable(target).then(|| target.to_owned())
+}
+
+fn read_regular_capped(path: &Path, max_bytes: usize) -> Result<Vec<u8>, ()> {
+    let before = fs::symlink_metadata(path).map_err(|_| ())?;
+    if !before.is_file() || before.file_type().is_symlink() || before.len() > max_bytes as u64 {
+        return Err(());
+    }
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // O_NOFOLLOW | O_NONBLOCK on Linux x86_64.
+        options.custom_flags(0o400000 | 0o4000);
+    }
+    let mut file = options.open(path).map_err(|_| ())?;
+    let after = file.metadata().map_err(|_| ())?;
+    if !after.is_file() || after.len() > max_bytes as u64 {
+        return Err(());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if after.dev() != before.dev() || after.ino() != before.ino() {
+            return Err(());
+        }
+    }
+    let mut out = Vec::new();
+    file.by_ref()
+        .take((max_bytes + 1) as u64)
+        .read_to_end(&mut out)
+        .map_err(|_| ())?;
+    if out.len() > max_bytes {
+        return Err(());
+    }
+    Ok(out)
+}
+
+fn read_optional_regular_capped(path: &Path, max_bytes: usize) -> Result<Option<Vec<u8>>, ()> {
+    match fs::symlink_metadata(path) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(()),
+        Ok(_) => read_regular_capped(path, max_bytes).map(Some),
+    }
+}
+
+fn write_atomic_private(path: &Path, bytes: &[u8]) -> Result<(), ()> {
+    let parent = path.parent().ok_or(())?;
+    let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|_| ())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = temp
+            .as_file()
+            .set_permissions(fs::Permissions::from_mode(0o600));
+    }
+    temp.write_all(bytes)
+        .and_then(|()| temp.as_file().sync_all())
+        .map_err(|_| ())?;
+    temp.persist(path).map_err(|_| ())?;
+    #[cfg(unix)]
+    if let Ok(dir) = fs::File::open(parent) {
+        let _ = dir.sync_all();
+    }
+    Ok(())
+}
+
+fn remove_regular_file(path: &Path) {
+    if let Ok(meta) = fs::symlink_metadata(path)
+        && meta.is_file()
+        && !meta.file_type().is_symlink()
+    {
+        let _ = fs::remove_file(path);
+    }
+}
+
+fn plan_hook_restore(
+    current_root: &Map<String, Value>,
+    current_cmd: &str,
+    raw_backup: Option<&[u8]>,
+    hook_backup: Option<&[u8]>,
+) -> Result<Vec<u8>, ()> {
+    let orig_obj = match raw_backup {
+        None => None,
+        Some(bytes) => match serde_json::from_slice::<Value>(bytes) {
+            Ok(Value::Object(map)) => Some(map),
+            _ => return Err(()),
+        },
+    };
+    let hook_backup_val = match hook_backup {
+        None => None,
+        Some(bytes) => match serde_json::from_slice::<Value>(bytes) {
+            Ok(v @ Value::Object(_)) => Some(v),
+            _ => return Err(()),
+        },
+    };
+    let raw_status = orig_obj.as_ref().and_then(|obj| obj.get("statusLine"));
+    let previous_status_line = match (raw_status, hook_backup_val) {
+        (Some(raw_val), Some(backup_val)) => {
+            if raw_val != &backup_val {
+                return Err(());
+            }
+            Some(raw_val.clone())
+        }
+        (Some(raw_val), None) => Some(raw_val.clone()),
+        (None, Some(backup_val)) => {
+            if orig_obj.is_some() {
+                return Err(());
+            }
+            Some(backup_val)
+        }
+        (None, None) => {
+            if orig_obj.is_none() && current_cmd.contains(" --chain ") {
+                let target = extract_chained_command(current_cmd).ok_or(())?;
+                let mut recovered = Map::new();
+                recovered.insert("type".into(), Value::String("command".into()));
+                recovered.insert("command".into(), Value::String(target));
+                Some(Value::Object(recovered))
+            } else {
+                None
+            }
+        }
+    };
+    let curr_status_only_hook = current_root
+        .get("statusLine")
+        .and_then(Value::as_object)
+        .is_some_and(|obj| {
+            obj.len() == 2
+                && obj.get("type").and_then(Value::as_str) == Some("command")
+                && obj.get("command").and_then(Value::as_str) == Some(current_cmd)
+        });
+    if let (Some(raw_bytes), Some(orig)) = (raw_backup, orig_obj.as_ref())
+        && curr_status_only_hook
+    {
+        let mut orig_other = orig.clone();
+        orig_other.remove("statusLine");
+        let mut curr_other = current_root.clone();
+        curr_other.remove("statusLine");
+        if orig_other == curr_other {
+            return Ok(raw_bytes.to_vec());
+        }
+    }
+    let mut restored = current_root.clone();
+    let mut extra_status_keys = Map::new();
+    if let Some(Value::Object(curr_status)) = current_root.get("statusLine") {
+        for (k, v) in curr_status {
+            if k != "type" && k != "command" {
+                extra_status_keys.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    match previous_status_line {
+        Some(Value::Object(mut prev_obj)) => {
+            for (k, v) in extra_status_keys {
+                prev_obj.insert(k, v);
+            }
+            restored.insert("statusLine".into(), Value::Object(prev_obj));
+        }
+        Some(other) => {
+            restored.insert("statusLine".into(), other);
+        }
+        None => {
+            if extra_status_keys.is_empty() {
+                restored.remove("statusLine");
+            } else {
+                restored.insert("statusLine".into(), Value::Object(extra_status_keys));
+            }
+        }
+    }
+    serde_json::to_vec_pretty(&Value::Object(restored)).map_err(|_| ())
+}
 
 fn remove_if_marked(path: &Path, marker: &str) -> bool {
     let Ok(meta) = fs::symlink_metadata(path) else {
@@ -33,76 +278,70 @@ fn remove_if_marked(path: &Path, marker: &str) -> bool {
     fs::remove_file(path).is_ok()
 }
 
-fn undo_claude_hook(home: &Path) -> bool {
+fn undo_claude_hook(home: &Path) -> Result<bool, ()> {
     let settings_path = home.join("settings.json");
-    let raw_backup = home.join(HOOK_RAW_BACKUP_FILE);
-    let backup = home.join(HOOK_BACKUP_FILE);
-    let Ok(meta) = fs::symlink_metadata(&settings_path) else {
-        return false;
+    let raw_backup_path = home.join(HOOK_RAW_BACKUP_FILE);
+    let backup_path = home.join(HOOK_BACKUP_FILE);
+    let Ok(bytes) = read_optional_regular_capped(&settings_path, MAX_SETTINGS_BYTES) else {
+        return Ok(false);
     };
-    if meta.file_type().is_symlink() || !meta.is_file() {
-        return false;
-    }
-    let Ok(bytes) = fs::read(&settings_path) else {
-        return false;
+    let Some(bytes) = bytes else {
+        return Ok(false);
     };
-    let Ok(Value::Object(mut root)) = serde_json::from_slice::<Value>(&bytes) else {
-        return false;
+    let Ok(Value::Object(root)) = serde_json::from_slice::<Value>(&bytes) else {
+        return Ok(false);
     };
-    let is_ours = root
+    let Some(current_cmd) = root
         .get("statusLine")
         .and_then(|s| s.get("command"))
         .and_then(Value::as_str)
-        .is_some_and(|cmd| cmd.contains(" capture claude"));
-    if !is_ours {
-        return false;
-    }
-    let restored = if raw_backup.is_file() && !fs::symlink_metadata(&raw_backup).is_ok_and(|m| m.file_type().is_symlink()) {
-        fs::read(&raw_backup).ok()
-    } else {
-        None
+    else {
+        return Ok(false);
     };
-    if let Some(original_bytes) = restored {
-        let _ = fs::write(&settings_path, original_bytes);
-    } else {
-        let previous = if backup.is_file() {
-            fs::read(&backup)
-                .ok()
-                .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-        } else {
-            None
-        };
-        if let Some(prev) = previous {
-            root.insert("statusLine".into(), prev);
-        } else {
-            root.remove("statusLine");
-        }
-        if let Ok(encoded) = serde_json::to_vec_pretty(&Value::Object(root)) {
-            let _ = fs::write(&settings_path, encoded);
-        }
+    if !is_openusage_hook(current_cmd) {
+        return Ok(false);
     }
-    let _ = fs::remove_file(&raw_backup);
-    let _ = fs::remove_file(&backup);
-    true
+    let raw_backup = read_optional_regular_capped(&raw_backup_path, MAX_SETTINGS_BYTES)?;
+    let hook_backup = read_optional_regular_capped(&backup_path, MAX_SETTINGS_BYTES)?;
+    let restored = plan_hook_restore(
+        &root,
+        current_cmd,
+        raw_backup.as_deref(),
+        hook_backup.as_deref(),
+    )?;
+    write_atomic_private(&settings_path, &restored)?;
+    remove_regular_file(&raw_backup_path);
+    remove_regular_file(&backup_path);
+    Ok(true)
 }
 
 fn claude_homes(env: &Env) -> Vec<PathBuf> {
     let mut homes = Vec::new();
+    let mut push_unique = |path: PathBuf| {
+        if !homes.contains(&path) {
+            homes.push(path);
+        }
+    };
     if let Ok(explicit) = std::env::var("CLAUDE_CONFIG_DIR") {
         for part in explicit.split(',').filter(|p| !p.is_empty()) {
-            homes.push(PathBuf::from(part));
+            let path = PathBuf::from(part);
+            if path.is_absolute() {
+                push_unique(path);
+            }
         }
     }
     if let Some(home) = &env.home {
-        homes.push(home.join(".claude"));
+        push_unique(home.join(".claude"));
     }
     if let Some(workspace) = &env.workspace {
         let profiles = workspace.join("profiles");
         if let Ok(entries) = fs::read_dir(profiles) {
             for entry in entries.flatten() {
-                let p = entry.path();
-                if p.is_dir() {
-                    homes.push(p);
+                if entry
+                    .file_type()
+                    .is_ok_and(|t| t.is_dir() && !t.is_symlink())
+                {
+                    push_unique(entry.path());
                 }
             }
         }
@@ -139,6 +378,7 @@ fn remove_with_dirs(
     json: bool,
 ) -> Result<String, CliError> {
     let mut removed = Vec::<String>::new();
+    let mut failed = false;
     if let Some(dir) = data_dir {
         let launcher = dir.join("applications").join(LAUNCHER_ENTRY);
         if remove_if_marked(&launcher, LAUNCHER_MARKER) {
@@ -152,9 +392,16 @@ fn remove_with_dirs(
         }
     }
     for home in claude_homes(env) {
-        if undo_claude_hook(&home) {
-            removed.push(home.join("settings.json").to_string_lossy().into_owned());
+        match undo_claude_hook(&home) {
+            Ok(true) => removed.push(home.join("settings.json").to_string_lossy().into_owned()),
+            Ok(false) => {}
+            Err(()) => failed = true,
         }
+    }
+    if failed {
+        return Err(CliError::scan(
+            "Could not safely restore Claude statusLine settings; existing settings and backups were kept.",
+        ));
     }
     if json {
         return Ok(format!(
