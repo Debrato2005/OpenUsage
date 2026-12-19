@@ -164,6 +164,7 @@
 @media (max-width: 1180px) {
   .accounts-workspace { grid-template-columns: minmax(0, 1fr); }
   .accounts-inspector { position: absolute; inset: 0 0 0 auto; z-index: 6; width: min(26rem, 100%); background: var(--bg); transform: translateX(100%); visibility: hidden; pointer-events: none; transition: transform 280ms var(--stage-ease), visibility 280ms; }
+  .accounts-inspector:not(.open) { display: none; }
   .accounts-inspector.open { transform: none; visibility: visible; pointer-events: auto; }
   .inspector-back.coss-button { display: inline-flex; }
 }
@@ -175,6 +176,7 @@
 }
 @media (max-width: 560px) {
   .accounts-head, .account-row { grid-template-columns: minmax(0, 1fr) 4.75rem 8.125rem; gap: 0 .625rem; }
+  .account-row-sub, .account-row-status > :last-child, .account-row-win > span:first-child { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
   .account-row-usable { font-size: 2.125rem; }
   .accounts-axis, .account-row-right { display: none; }
   .account-row-quick { grid-column: 1 / -1; grid-row: 2; justify-self: start; margin-top: .5rem; }
