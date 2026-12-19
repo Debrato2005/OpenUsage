@@ -4,6 +4,19 @@ Reads local usage totals through OpenUsage's pinned build of `ccusage` (SRS Sect
 
 The shared catalog in `sources/tools.json` defines each tool's name, order, color, enabled state, folder variable, root mode, known roots, and report capabilities. Rust embeds this file at compile time. The renderer imports it at build time. Neither reads a catalog from the user's disk. Detection, consent, process arguments, and report selection use its enabled entries. All 18 tools are enabled (SC-036). Known gaps stay open under AT-65. Goose detects only the override layout, `data/sessions/sessions.db` under its folder, because the pinned scanner reads that layout from its folder variable.
 
+## Detection
+
+`detect` checks only whether known folders and markers exist, without opening log contents (OU-LOG-001), and deduplicates resolved canonical UTF-8 folders (OU-DUP-008).
+
+For the process home, `detect` honors each tool's `folderVariable` and `rootMode` from `sources/tools.json` (OU-LOG-021). Environment overrides are read only when `home` is absolute, `OPENUSAGE_NATIVE_LOG_HOME` is unset, and `home` equals the absolute process home (`HOME` on Unix, `USERPROFILE` on Windows) using an in-memory path comparison so real homes are never probed for other paths. Native-test synthetic homes and explicit third-party homes never inherit operator variables.
+
+- `comma_list` overrides split on commas, trim surrounding whitespace, skip empty entries, and treat non-UTF-8 values as a single candidate without splitting.
+- `single` overrides (`goose`, `copilot`, `grok`) do not split on commas and preserve non-empty, non-whitespace-only values literally.
+- Empty, whitespace-only, or comma-only values fall back to the tool's catalog default roots under `home`. Any non-empty override replaces the tool's default roots; relative paths and `~` are never expanded or resolved against the working directory.
+- Each override candidate must satisfy at least one marker layout defined for that tool in `sources/tools.json`.
+
+No tool list exists outside the catalog, so scanner-specific exceptions not modeled in `sources/tools.json` (Goose default layouts, OpenCode `XDG_DATA_HOME`, Antigravity overrides naming a `conversations` folder directly, Copilot exporter files, or Codebuff `projects`-named overrides) remain outside current detection.
+
 ## The pin
 
 OpenUsage ships its own build of `ccusage` 20.0.48. [`packaging/ccusage-build.json`](../../packaging/ccusage-build.json) names the upstream commit and tree, the LiteLLM pricing input, the Rust toolchain, the patches in order, and the executable digest per target. The only patch so far counts Codex usage once per recorded thread (see the [review](../../docs/reviews/2026-12-17-codex-thread-identity.md)). Linux x86_64 is pinned there and in `pinned_sha256`. Other platforms stay unsupported until their build is pinned the same way.

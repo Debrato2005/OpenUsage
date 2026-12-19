@@ -1,8 +1,9 @@
 //! Detection checks only whether known folders exist. It opens no log (OU-LOG-001).
+//! For the process home, it honors catalog folder variables and root modes (OU-LOG-021).
 
-use crate::tools::{MarkerKind, Tool, enabled_tools};
+use crate::tools::{MarkerKind, Root, RootMode, Tool, enabled_tools};
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Detected {
@@ -21,31 +22,97 @@ pub fn detect_pi_candidate(home: &Path) -> Vec<Detected> {
     detect_tools(home, crate::tools::tool("pi").into_iter())
 }
 
+fn honor_env_overrides(home: &Path) -> bool {
+    // Never inherit operator variables for native-test synthetic homes or
+    // explicit third-party homes.
+    if !home.is_absolute() || std::env::var_os("OPENUSAGE_NATIVE_LOG_HOME").is_some() {
+        return false;
+    }
+    let key = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    std::env::var_os(key).is_some_and(|env_home| {
+        let env_home = Path::new(&env_home);
+        env_home.is_absolute() && env_home == home
+    })
+}
+
+fn override_folders(tool: &Tool) -> Option<Vec<PathBuf>> {
+    let variable = tool.folder_variable.as_deref()?;
+    let raw = std::env::var_os(variable)?;
+    if raw.is_empty() {
+        return None;
+    }
+    match tool.root_mode {
+        RootMode::Single => {
+            if raw.to_str().is_some_and(|text| text.trim().is_empty()) {
+                None
+            } else {
+                Some(vec![PathBuf::from(raw)])
+            }
+        }
+        RootMode::CommaList => {
+            let Some(text) = raw.to_str() else {
+                // Non-UTF-8 overrides are kept as a single candidate without splitting.
+                return Some(vec![PathBuf::from(raw)]);
+            };
+            let entries: Vec<PathBuf> = text
+                .split(',')
+                .map(str::trim)
+                .filter(|entry| !entry.is_empty())
+                .map(PathBuf::from)
+                .collect();
+            (!entries.is_empty()).then_some(entries)
+        }
+    }
+}
+
+fn marker_exists(folder: &Path, root: &Root) -> bool {
+    let marker = folder.join(&root.marker);
+    match root.kind {
+        MarkerKind::Directory => marker.is_dir(),
+        MarkerKind::File => marker.is_file(),
+    }
+}
+
+fn push_resolved(
+    seen: &mut BTreeSet<String>,
+    detected: &mut Vec<Detected>,
+    tool: &'static str,
+    folder: &Path,
+) {
+    let Some(resolved) = std::fs::canonicalize(folder)
+        .ok()
+        .and_then(|path| path.to_str().map(str::to_owned))
+    else {
+        return;
+    };
+    if seen.insert(resolved.clone()) {
+        detected.push(Detected {
+            tool,
+            folder: resolved,
+        });
+    }
+}
+
 fn detect_tools(home: &Path, tools: impl Iterator<Item = &'static Tool>) -> Vec<Detected> {
+    let use_env = honor_env_overrides(home);
     let mut seen = BTreeSet::new();
     let mut detected = Vec::new();
     for tool in tools {
+        let overrides = if use_env { override_folders(tool) } else { None };
+        if let Some(folders) = overrides {
+            for folder in folders {
+                if folder.is_absolute()
+                    && tool.roots.iter().any(|root| marker_exists(&folder, root))
+                {
+                    push_resolved(&mut seen, &mut detected, tool.id.as_str(), &folder);
+                }
+            }
+            continue;
+        }
         for root in &tool.roots {
             let folder = home.join(&root.path);
-            let marker = folder.join(&root.marker);
-            let exists = match root.kind {
-                MarkerKind::Directory => marker.is_dir(),
-                MarkerKind::File => marker.is_file(),
-            };
-            if !exists {
-                continue;
-            }
-            let Some(resolved) = std::fs::canonicalize(&folder)
-                .ok()
-                .and_then(|path| path.to_str().map(str::to_owned))
-            else {
-                continue;
-            };
-            if seen.insert(resolved.clone()) {
-                detected.push(Detected {
-                    tool: tool.id.as_str(),
-                    folder: resolved,
-                });
+            if marker_exists(&folder, root) {
+                push_resolved(&mut seen, &mut detected, tool.id.as_str(), &folder);
             }
         }
     }
