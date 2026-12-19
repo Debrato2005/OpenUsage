@@ -44,7 +44,7 @@ const report = {
   cases: preflight ? [] : ['AT-52', 'AT-125'], preflight, result: 'failed', platform: process.platform + '-' + process.arch,
   scope: 'Ten synthetic cached profiles, native-test instrumentation. No collection or real accounts.',
   expected: 'Open peak <=300 MiB, tray peak <=80 MiB, mean CPU each <1% of a logical core.',
-  samples: {},
+  transitions: {}, samples: {},
 };
 
 async function children(pid) {
@@ -80,9 +80,11 @@ async function sample(pid, mode) {
 }
 
 async function measure(pid, mode, limit) {
-  const rows = report.samples[mode] = [await sample(pid, mode)];
+  // At t=0 the closed window can still be handing off to --tray-resume.
+  // Preserve that transition and use its CPU baseline. The 60 RSS samples start at t=10s.
+  const start = report.transitions[mode] = await sample(pid, mode);
+  const rows = report.samples[mode] = [];
   if (preflight) return;
-  const start = rows[0];
   for (let i = 1; i <= 60; i++) {
     // Real elapsed time is part of the resource requirement, independent of the fixture clock.
     await delay(Math.ceil(start.elapsedMs + i * 10_000 - performance.now()));
