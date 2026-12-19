@@ -35,8 +35,15 @@ impl MonitoringWorker {
         let thread = std::thread::spawn(move || {
             let notifications = crate::notifications::NotificationSink::default();
             let mut next_notification_check = Instant::now();
+            // Keep 10 s cadence for native-test alert timing assertions; idle builds check every 60 s.
+            let check_interval = if cfg!(feature = "native-test") {
+                Duration::from_secs(10)
+            } else {
+                Duration::from_secs(60)
+            };
             while !signal.0.load(Ordering::Acquire) {
-                if Instant::now() >= next_notification_check {
+                let now = Instant::now();
+                if now >= next_notification_check {
                     if let Ok(mut state) = workspace.lock()
                         && let Some(workspace) = state.as_mut()
                     {
@@ -45,7 +52,7 @@ impl MonitoringWorker {
                     #[cfg(feature = "native-test")]
                     DISPATCH_PASSES.fetch_add(1, Ordering::Release);
                     // This reads only the local outbox. Provider polling stays unchanged.
-                    next_notification_check = Instant::now() + Duration::from_secs(10);
+                    next_notification_check = now + check_interval;
                 }
                 let job = workspace.lock().ok().and_then(|mut state| {
                     state
@@ -57,12 +64,13 @@ impl MonitoringWorker {
                     crate::tray::changed();
                     continue;
                 }
+                let wait = next_notification_check
+                    .saturating_duration_since(Instant::now())
+                    .max(Duration::from_secs(1));
                 let guard = signal.1.lock().unwrap_or_else(|p| p.into_inner());
                 let _ = signal
                     .2
-                    .wait_timeout_while(guard, Duration::from_millis(250), |_| {
-                        !signal.0.load(Ordering::Acquire)
-                    });
+                    .wait_timeout_while(guard, wait, |_| !signal.0.load(Ordering::Acquire));
             }
         });
         Self {
@@ -70,6 +78,10 @@ impl MonitoringWorker {
             thread: Mutex::new(Some(thread)),
             provider,
         }
+    }
+    pub(crate) fn wake(&self) {
+        let _guard = self.stop.1.lock().unwrap_or_else(|p| p.into_inner());
+        self.stop.2.notify_all();
     }
     pub(crate) fn request_stop(&self) {
         let _guard = self.stop.1.lock().unwrap_or_else(|p| p.into_inner());

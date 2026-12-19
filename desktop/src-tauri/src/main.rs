@@ -452,8 +452,9 @@ async fn start_profile_monitoring(
 ) -> Result<workspace::MonitoringStatus, CommandError> {
     let _tray = tray::Changed;
     let args: BeginReadArgs = arguments(&request)?;
+    let monitor = service.3.clone();
     let service = service.0.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    let result = tauri::async_runtime::spawn_blocking(move || {
         service
             .lock()
             .map_err(|_| CommandError::ProviderUnavailable)?
@@ -462,7 +463,9 @@ async fn start_profile_monitoring(
             .start_profile_monitoring(&args.profile_id, &args.approval_id)
     })
     .await
-    .map_err(|_| CommandError::ProviderUnavailable)?
+    .map_err(|_| CommandError::ProviderUnavailable)?;
+    monitor.wake();
+    result
 }
 #[tauri::command]
 async fn pause_profile_monitoring(
@@ -2641,6 +2644,15 @@ fn main() {
     if instance::forward(request) {
         return;
     }
+    // Keep the async pool compact for an idle tray app instead of spawning one thread per CPU core.
+    #[cfg(target_os = "linux")]
+    let _runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .max_blocking_threads(4)
+        .enable_all()
+        .build()
+        .ok()
+        .inspect(|rt| tauri::async_runtime::set(rt.handle().clone()));
     tauri::Builder::default()
         .manage(tray::TrayService::default())
         .manage(WorkspaceService::default())

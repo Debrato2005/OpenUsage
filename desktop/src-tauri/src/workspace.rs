@@ -544,6 +544,10 @@ impl Workspace {
             })
     }
 
+    pub(crate) fn directory_path(&self) -> PathBuf {
+        self.directory.clone()
+    }
+
     pub fn list_profiles(&self) -> Result<ProfileView, CommandError> {
         let profiles = self
             .storage

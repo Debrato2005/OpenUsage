@@ -35,7 +35,7 @@ zeroize = "=1.9.1"
 gtk = "=0.18.2"
 zbus = { version = "=5.19.0", default-features = false, features = ["tokio"] }
 secret-service = { version = "=5.2.0", default-features = false, features = ["rt-tokio-crypto-rust"] }
-tokio = { version = "=1.53.3", features = ["time", "sync"] }
+tokio = { version = "=1.53.3", features = ["rt-multi-thread", "time", "sync"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 notify-rust = "=4.18.0"

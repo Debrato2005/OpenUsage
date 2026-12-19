@@ -37,8 +37,8 @@ pub(crate) fn client_builder() -> ClientBuilder {
         .no_deflate()
         .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(15))
-        .http1_only()
-        .pool_max_idle_per_host(0)
+        .pool_max_idle_per_host(2)
+        .pool_idle_timeout(Duration::from_secs(60))
 }
 
 pub(crate) enum Payload<'a> {
