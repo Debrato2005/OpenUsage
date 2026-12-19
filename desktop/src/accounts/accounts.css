@@ -162,8 +162,8 @@
   main > [data-workspace-view='accounts'] > .deck.accounts { grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden; }
 }
 @media (max-width: 1180px) {
-  .accounts-workspace { grid-template-columns: minmax(0, 1fr); }
-  .accounts-inspector { position: absolute; inset: 0 0 0 auto; z-index: 6; width: min(26rem, 100%); background: var(--bg); transform: translateX(100%); visibility: hidden; pointer-events: none; transition: transform 280ms var(--stage-ease), visibility 280ms; }
+  .accounts-workspace { grid-template-columns: minmax(0, 1fr); overflow: visible; }
+  .accounts-inspector { position: absolute; inset: 0 0 0 auto; z-index: 6; width: min(26rem, 100%); background: var(--bg); transform: translateX(100%); visibility: hidden; pointer-events: none; transition: transform 280ms var(--stage-ease), visibility 280ms; overflow: auto; }
   .accounts-inspector:not(.open) { display: none; }
   .accounts-inspector.open { transform: none; visibility: visible; pointer-events: auto; }
   .inspector-back.coss-button { display: inline-flex; }
