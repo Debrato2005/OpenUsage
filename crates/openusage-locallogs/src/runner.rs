@@ -453,6 +453,17 @@ fn spawn_idle(command: &mut Command) -> std::io::Result<Child> {
         scope
             .spawn(|| {
                 rustix::process::setpriority_process(None, 19)?;
+                // `openusage-ccusage` ignores RAYON_NUM_THREADS and spins across all cores,
+                // tripling total CPU and doubling peak RSS. Pinning the fork thread to one
+                // allowed CPU caps its worker count without leaking to OpenUsage's threads.
+                if let Ok(allowed) = rustix::thread::sched_getaffinity(None)
+                    && let Some(cpu) =
+                        (0..rustix::thread::CpuSet::MAX_CPU).find(|&c| allowed.is_set(c))
+                {
+                    let mut single = rustix::thread::CpuSet::new();
+                    single.set(cpu);
+                    let _ = rustix::thread::sched_setaffinity(None, &single);
+                }
                 command.spawn()
             })
             .join()
@@ -672,19 +683,41 @@ mod tests {
         let _test = TEST_RUNS.lock().unwrap();
         let d = dirs();
         let before = nice_of(&std::fs::read_to_string("/proc/thread-self/stat").unwrap());
+        let before_cpus = std::fs::read_to_string("/proc/thread-self/status")
+            .unwrap()
+            .lines()
+            .find_map(|l| l.strip_prefix("Cpus_allowed_list:"))
+            .unwrap()
+            .trim()
+            .to_owned();
         let (path, digest) = script(
             &d.bin,
             "nice",
             &format!(
-                "cat /proc/$$/stat > {}/stat; cat {FIXTURES}/ccusage-20.0.48-daily-by-agent-claude.json",
+                "cat /proc/$$/stat > {}/stat; grep '^Cpus_allowed_list:' /proc/$$/status > {}/cpus; cat {FIXTURES}/ccusage-20.0.48-daily-by-agent-claude.json",
+                d.bin.display(),
                 d.bin.display(),
             ),
         );
         assert_eq!(scan(&request(&path, &digest, &d)).unwrap().len(), 3);
         let child = std::fs::read_to_string(d.bin.join("stat")).unwrap();
         assert_eq!(nice_of(&child), 19);
+        let child_cpus = std::fs::read_to_string(d.bin.join("cpus")).unwrap();
+        let child_list = child_cpus
+            .strip_prefix("Cpus_allowed_list:")
+            .unwrap()
+            .trim();
+        assert!(child_list.parse::<usize>().is_ok(), "expected single CPU, got {child_list}");
         let after = nice_of(&std::fs::read_to_string("/proc/thread-self/stat").unwrap());
         assert_eq!(after, before);
+        let after_cpus = std::fs::read_to_string("/proc/thread-self/status")
+            .unwrap()
+            .lines()
+            .find_map(|l| l.strip_prefix("Cpus_allowed_list:"))
+            .unwrap()
+            .trim()
+            .to_owned();
+        assert_eq!(after_cpus, before_cpus);
     }
 
     // One test, because scans share one process-wide lock.
