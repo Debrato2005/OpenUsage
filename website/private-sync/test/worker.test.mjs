@@ -376,3 +376,33 @@ test('DO alarm accepts alarmInfo object, deletes 91-day-old snapshots, and sched
   const tables = account.db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'snapshots'").all();
   assert.equal(tables.length, 0);
 });
+
+test('AT-124 failed alarm scheduling cannot acknowledge an upload; retry keeps the original expiry', async t => {
+  const { request, enroll, env } = fixture(t);
+  const { state } = sqliteFixture(t);
+  let deadline;
+  let unavailable = false;
+  state.storage.setAlarm = async when => {
+    if (unavailable) throw new Error('synthetic scheduler outage');
+    deadline = Number(when);
+  };
+  const workspace = new Workspace(state);
+  env.PRIVATE_WORKSPACES.getByName = () => workspace;
+  t.mock.method(Date, 'now', () => NOW);
+  const desktop = await enroll();
+  const at = NOW + 86_400_000;
+  const body = packet(desktop.desktopId);
+  const upload = now => request(path(desktop) + '/snapshot', {
+    method: 'PUT', token: desktop.token, packet: body, now,
+  });
+  unavailable = true;
+  assert.equal((await upload(at)).status, 503);
+  unavailable = false;
+  deadline = undefined;
+  const response = await upload(at + 60_000);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).receivedAtMs, at);
+  assert.ok(deadline > at && deadline <= at + 90 * 86_400_000);
+  await workspace.alarm(at + 91 * 86_400_000);
+  assert.equal((await request(path(desktop) + '/state', { token: desktop.token })).status, 401);
+});
