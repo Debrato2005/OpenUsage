@@ -441,7 +441,7 @@ mod tests {
         fs::write(claude.join(HOOK_RAW_BACKUP_FILE), original).unwrap();
         fs::write(
             claude.join("settings.json"),
-            br#"{"statusLine":{"type":"command","command":"openusage capture claude --profile default --chain /bin/echo"}}"#,
+            br#"{"theme":"dark","statusLine":{"type":"command","command":"openusage capture claude --profile default --chain /bin/echo"}}"#,
         )
         .unwrap();
         let env = Env {
