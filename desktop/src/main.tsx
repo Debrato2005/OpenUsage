@@ -186,8 +186,11 @@ function App() {
       void invoke('load_local_logs').then(next => { if (active) setReadyLogs(next); }, () => {});
       window.dispatchEvent(new Event('openusage:scanned'));
     }).then(fn => {
-      if (active) unlisten = fn;
-      else fn();
+      if (active) {
+        unlisten = fn;
+        // Pick up any background scan that finished while the web view was loading.
+        window.dispatchEvent(new Event('openusage:scanned'));
+      } else fn();
     }).catch(() => {});
     return () => { active = false; unlisten?.(); };
   }, [ready, setReadyLogs]);

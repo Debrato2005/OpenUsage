@@ -193,7 +193,7 @@ export function CliProviderPanel({ profile, active = true, busy, onQuotaUpdated,
             data-claude-hook-consent
             onCheckedChange={checked => setHookConsent(checked === true)}
           />
-          <span>Allow OpenUsage to capture rate limits via CLAUDE_CONFIG_DIR statusLine (chains existing hook).</span>
+          <span>Allow OpenUsage to capture rate limits via Claude Code statusLine (chains existing hook; covers normal ~/.claude).</span>
         </label>
         <div className="cli-provider-actions">
           <Button

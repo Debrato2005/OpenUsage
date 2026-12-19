@@ -507,10 +507,28 @@ function isSubscriptionsView(value: unknown): value is SubscriptionsView {
     codes.add(c.code); return true;
   }) && v.records.every(r => v.currencies.some(c => c.code === r.currency && c.scale === r.currencyScale));
 }
+export type LocalLogToolStatus = {
+  failedTools: LocalLogTool[];
+  tools: { tool: LocalLogTool; lastScanAtUtc: string | null; scanFailed: boolean }[];
+};
+function isLocalLogToolStatus(value: unknown): value is LocalLogToolStatus {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const v = value as Record<string, unknown>;
+  return exactKeys(v, ['failedTools', 'tools'])
+    && Array.isArray(v.failedTools) && v.failedTools.every(t => allTools.includes(t as LocalLogTool))
+    && Array.isArray(v.tools) && v.tools.every(item => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+      const t = item as Record<string, unknown>;
+      return exactKeys(t, ['tool', 'lastScanAtUtc', 'scanFailed'])
+        && allTools.includes(t.tool as LocalLogTool)
+        && (t.lastScanAtUtc === null || isUtcTimestamp(t.lastScanAtUtc))
+        && typeof t.scanFailed === 'boolean';
+    });
+}
 export type LocalLogsView = {
   consentRequired: boolean;
-  tools: { tool: LocalLogTool; detected: boolean; granted: boolean; lastScanAtUtc?: string | null; scanFailed?: boolean }[];
-  scan: { state: 'idle' | 'running' | 'failed' | 'unavailable'; lastScanAtUtc: string | null; failedTools?: LocalLogTool[] };
+  tools: { tool: LocalLogTool; detected: boolean; granted: boolean }[];
+  scan: { state: 'idle' | 'running' | 'failed' | 'unavailable'; lastScanAtUtc: string | null };
   connections?: { tool: LocalLogTool; connection: ProviderConnection }[];
 };
 function isLocalLogsView(value: unknown): value is LocalLogsView {
@@ -823,6 +841,7 @@ interface Commands {
   export_application_data: { args: { confirmed: true }; result: ApplicationExportReceipt };
   scan_local_logs: { args: undefined; result: LocalLogsView };
   load_local_logs: { args: undefined; result: LocalLogsView };
+  load_local_log_tool_status: { args: undefined; result: LocalLogToolStatus };
   save_local_log_consent: { args: { tools: LocalLogTool[]; withdrawn?: LocalLogTool[] }; result: LocalLogsView };
   load_local_usage: { args: LocalUsageRange & { period: LocalUsagePeriod; scope?: string }; result: LocalUsageView };
   load_share_image: { args: ShareRequest; result: ShareImage };
@@ -884,6 +903,7 @@ export async function invoke<K extends keyof Commands>(
     : command === 'delete_subscription' ? isSubscriptionDeletion(response) && (response as Record<string,unknown>).profileId === selected?.profileId && (response as Record<string,unknown>).subscriptionId === selected?.subscriptionId
     : command === 'load_time_zone' || command === 'set_time_zone' ? isTimeZone(response)
     : command === 'load_local_logs' || command === 'scan_local_logs' || command === 'save_local_log_consent' ? isLocalLogsView(response)
+    : command === 'load_local_log_tool_status' ? isLocalLogToolStatus(response)
     : command === 'load_local_usage' ? isLocalUsageView(response)
     : command === 'load_share_image' ? isShareImage(response, (args[0] as { kind?: ShareKind } | undefined)?.kind, (args[0] as { range?: ShareRange } | undefined)?.range, (args[0] as { layout?: ShareLayout } | undefined)?.layout)
     : command === 'save_share_image' ? isShareReceipt(response, (args[0] as { format?: string } | undefined)?.format, (args[0] as { kind?: string } | undefined)?.kind)

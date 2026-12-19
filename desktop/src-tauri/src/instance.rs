@@ -15,6 +15,7 @@ pub(crate) enum Request {
     Dashboard,
     Panel,
     Background,
+    TrayResume,
 }
 
 impl Request {
@@ -23,6 +24,7 @@ impl Request {
         for arg in args {
             match arg.as_str() {
                 "--panel" => request = Self::Panel,
+                "--tray-resume" if request == Self::Dashboard => request = Self::TrayResume,
                 crate::autostart::BACKGROUND if request == Self::Dashboard => {
                     request = Self::Background
                 }
@@ -36,7 +38,7 @@ impl Request {
         match self {
             Self::Dashboard => b'd',
             Self::Panel => b'p',
-            Self::Background => b'b',
+            Self::Background | Self::TrayResume => b'b',
         }
     }
 }

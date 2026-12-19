@@ -366,11 +366,50 @@ fn is_safe_chain_executable(command: &str) -> bool {
     true
 }
 
+/// The normal Claude Code config directory (`$CLAUDE_CONFIG_DIR` or `~/.claude`).
+/// Under `native-test`, only honors explicit `OPENUSAGE_NATIVE_CLAUDE_DIR` so tests never touch real homes.
+pub(crate) fn default_claude_config_dir() -> Option<PathBuf> {
+    #[cfg(any(test, feature = "native-test"))]
+    {
+        return std::env::var_os("OPENUSAGE_NATIVE_CLAUDE_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute());
+    }
+    #[cfg(not(any(test, feature = "native-test")))]
+    {
+        if let Ok(explicit) = std::env::var("CLAUDE_CONFIG_DIR")
+            && !explicit.contains(',')
+        {
+            let path = PathBuf::from(explicit);
+            if path.is_absolute() {
+                return Some(path);
+            }
+        }
+        let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
+        let path = PathBuf::from(home);
+        path.is_absolute().then(|| path.join(".claude"))
+    }
+}
+
 fn is_openusage_hook(command: &str) -> bool {
     command.contains(" capture claude")
 }
 
-pub(crate) fn claude_hook_status(home: &Path) -> (bool, bool, Option<String>) {
+fn is_openusage_hook_for(command: &str, profile_id: &str) -> bool {
+    let needle = format!("capture claude --profile {profile_id}");
+    command.match_indices(&needle).any(|(start, _)| {
+        let before = command[..start].chars().next_back();
+        let after = command[start + needle.len()..].chars().next();
+        matches!(before, Some(' '))
+            && matches!(after, None | Some(' ' | '\'' | ';'))
+    })
+}
+
+pub(crate) fn claude_hook_status_for(home: &Path, profile_id: &str) -> (bool, bool, Option<String>) {
+    claude_hook_status_inner(home, Some(profile_id))
+}
+
+fn claude_hook_status_inner(home: &Path, profile_id: Option<&str>) -> (bool, bool, Option<String>) {
     let settings_path = home.join("settings.json");
     if !settings_path.exists() {
         return (false, false, None);
@@ -389,6 +428,15 @@ pub(crate) fn claude_hook_status(home: &Path) -> (bool, bool, Option<String>) {
         return (false, false, None);
     };
     if is_openusage_hook(cmd) {
+        if let Some(pid) = profile_id
+            && !is_openusage_hook_for(cmd, pid)
+        {
+            return (
+                false,
+                false,
+                Some("Another OpenUsage Claude profile already owns this statusLine hook.".into()),
+            );
+        }
         return (true, cmd.contains(" --chain "), None);
     }
     if !is_safe_chain_executable(cmd) {
@@ -414,7 +462,7 @@ pub(crate) fn install_claude_hook(
     let cli_str = openusage_cli
         .to_str()
         .ok_or(CommandError::ProviderUnavailable)?;
-    if cli_str.bytes().any(|b| b.is_ascii_whitespace() || b == b'\0' || b == b'\'' || b == b'"') {
+    if !is_safe_chain_executable(cli_str) {
         return Ok(ClaudeHookResult {
             profile_id: profile_id.into(),
             hook_installed: false,
@@ -451,6 +499,16 @@ pub(crate) fn install_claude_hook(
         && let Some(cmd) = existing.get("command").and_then(Value::as_str)
     {
         if is_openusage_hook(cmd) {
+            if !is_openusage_hook_for(cmd, profile_id) {
+                return Ok(ClaudeHookResult {
+                    profile_id: profile_id.into(),
+                    hook_installed: false,
+                    hook_chained: false,
+                    hook_blocked_reason: Some(
+                        "Another OpenUsage Claude profile already owns this statusLine hook.".into(),
+                    ),
+                });
+            }
             return Ok(ClaudeHookResult {
                 profile_id: profile_id.into(),
                 hook_installed: true,
@@ -474,9 +532,10 @@ pub(crate) fn install_claude_hook(
         if let Some(raw) = &original_raw {
             write_atomic_private(&raw_backup_path, raw)?;
         }
-        // Fallback wrapper ensures removing or breaking `openusage` still runs the original status line (OU-SRC-016).
+        // Fallback wrapper ensures removing or breaking `openusage` (exit 126/127) still runs
+        // the original status line without running it twice (OU-SRC-016).
         let chained_cmd = format!(
-            "sh -c 'if command -v {cli_str} >/dev/null 2>&1; then exec {cli_str} capture claude --profile {profile_id} --chain {cmd}; fi; exec {cmd}'"
+            "sh -c 'if command -v {cli_str} >/dev/null 2>&1; then {cli_str} capture claude --profile {profile_id} --chain {cmd}; rc=$?; if [ \"$rc\" -ne 126 ] && [ \"$rc\" -ne 127 ]; then exit \"$rc\"; fi; fi; exec {cmd}'"
         );
         let mut hook = Map::new();
         hook.insert("type".into(), Value::String("command".into()));
@@ -522,14 +581,18 @@ pub(crate) fn uninstall_claude_hook(
     let settings_path = home.join("settings.json");
     let backup_path = home.join(HOOK_BACKUP_FILE);
     let raw_backup_path = home.join(HOOK_RAW_BACKUP_FILE);
+    let mut owns_backup = true;
     if settings_path.exists() {
         let bytes = read_regular_capped(&settings_path, MAX_JSON_BYTES)?;
         if let Ok(Value::Object(mut root)) = serde_json::from_slice::<Value>(&bytes) {
-            let current_is_ours = root
+            let cmd = root
                 .get("statusLine")
                 .and_then(|s| s.get("command"))
-                .and_then(Value::as_str)
-                .is_some_and(is_openusage_hook);
+                .and_then(Value::as_str);
+            let current_is_ours = cmd.is_some_and(|c| is_openusage_hook_for(c, profile_id));
+            if cmd.is_some_and(|c| is_openusage_hook(c) && !current_is_ours) {
+                owns_backup = false;
+            }
             if current_is_ours {
                 let raw_backup = if raw_backup_path.exists() {
                     read_regular_capped(&raw_backup_path, MAX_JSON_BYTES).ok()
@@ -557,12 +620,14 @@ pub(crate) fn uninstall_claude_hook(
             }
         }
     }
-    for path in [&backup_path, &raw_backup_path] {
-        if let Ok(meta) = fs::symlink_metadata(path)
-            && meta.is_file()
-            && !meta.file_type().is_symlink()
-        {
-            let _ = fs::remove_file(path);
+    if owns_backup {
+        for path in [&backup_path, &raw_backup_path] {
+            if let Ok(meta) = fs::symlink_metadata(path)
+                && meta.is_file()
+                && !meta.file_type().is_symlink()
+            {
+                let _ = fs::remove_file(path);
+            }
         }
     }
     let capture = workspace_dir
@@ -597,7 +662,19 @@ pub(crate) fn load_status(
     let exe = find_cli(bin_name);
     let (hook_installed, hook_chained, hook_blocked_reason) = if provider == ProfileProvider::Claude
     {
-        claude_hook_status(home)
+        let isolated = claude_hook_status_for(home, profile_id);
+        if isolated.0 {
+            isolated
+        } else if let Some(default_dir) = default_claude_config_dir() {
+            let normal = claude_hook_status_for(&default_dir, profile_id);
+            if normal.0 || normal.2.is_some() {
+                normal
+            } else {
+                isolated
+            }
+        } else {
+            isolated
+        }
     } else {
         (false, false, None)
     };

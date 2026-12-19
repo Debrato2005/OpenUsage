@@ -659,13 +659,26 @@ pub(crate) struct ScanStatus {
     /// `idle`, `running`, `failed`, or `unavailable` when this platform has no pinned binary.
     state: &'static str,
     last_scan_at_utc: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ToolScanEntry {
+    tool: String,
+    last_scan_at_utc: Option<String>,
+    scan_failed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LocalLogToolStatus {
     failed_tools: Vec<String>,
+    tools: Vec<ToolScanEntry>,
 }
 
 struct Shared {
     stop: locallogs::ScanCancellation,
-    state: Mutex<(bool, bool, ScanStatus)>,
+    state: Mutex<(bool, bool, ScanStatus, Vec<String>)>,
     signal: Condvar,
 }
 
@@ -695,11 +708,10 @@ impl LocalLogWorker {
         let idle = ScanStatus {
             state: "idle",
             last_scan_at_utc: None,
-            failed_tools: Vec::new(),
         };
         let shared = Arc::new(Shared {
             stop: locallogs::ScanCancellation::default(),
-            state: Mutex::new((initial_delay.is_zero(), false, idle)),
+            state: Mutex::new((initial_delay.is_zero(), false, idle, Vec::new())),
             signal: Condvar::new(),
         });
         let owned = shared.clone();
@@ -711,7 +723,7 @@ impl LocalLogWorker {
                     let guard = owned.state.lock().unwrap_or_else(|p| p.into_inner());
                     let (mut guard, _) = owned
                         .signal
-                        .wait_timeout_while(guard, wait, |(due, _, _)| {
+                        .wait_timeout_while(guard, wait, |(due, _, _, _)| {
                             !*due && !owned.stop.is_cancelled()
                         })
                         .unwrap_or_else(|p| p.into_inner());
@@ -747,7 +759,7 @@ impl LocalLogWorker {
                         at,
                     } => {
                         guard.2.state = if failed { "failed" } else { "idle" };
-                        guard.2.failed_tools = failed_tools;
+                        guard.3 = failed_tools;
                         if at.is_some() {
                             guard.2.last_scan_at_utc = at;
                         }
@@ -814,6 +826,15 @@ impl LocalLogWorker {
             .clone()
     }
 
+    pub(crate) fn failed_tools(&self) -> Vec<String> {
+        self.shared
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .3
+            .clone()
+    }
+
     pub(crate) fn request_stop(&self) {
         let _guard = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
         self.shared.stop.cancel();
@@ -846,10 +867,6 @@ pub(crate) struct ToolView {
     tool: String,
     detected: bool,
     granted: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    last_scan_at_utc: Option<String>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    scan_failed: bool,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -882,23 +899,12 @@ fn view(
     let tools: Vec<ToolView> = locallogs::tools()
         .iter()
         .filter(|tool| tool_allowed(&tool.id))
-        .map(|tool| {
-            let last_scan_at_utc = sources
+        .map(|tool| ToolView {
+            tool: tool.id.clone(),
+            detected: detected.iter().any(|d| d.tool == tool.id),
+            granted: sources
                 .iter()
-                .filter(|s| s.tool == tool.id)
-                .filter_map(|s| s.last_scan_at_utc.as_deref())
-                .max()
-                .map(str::to_owned);
-            let scan_failed = scan.failed_tools.contains(&tool.id);
-            ToolView {
-                tool: tool.id.clone(),
-                detected: detected.iter().any(|d| d.tool == tool.id),
-                granted: sources
-                    .iter()
-                    .any(|s| s.tool == tool.id && s.consent == LogConsent::Granted),
-                last_scan_at_utc,
-                scan_failed,
-            }
+                .any(|s| s.tool == tool.id && s.consent == LogConsent::Granted),
         })
         .filter(|view| view.detected || sources.iter().any(|s| s.tool == view.tool))
         .collect();
@@ -998,6 +1004,41 @@ pub async fn scan_local_logs(
 }
 
 /// Saves the chosen tools, then starts a scan (OU-LOG-001, OU-LOG-002).
+#[tauri::command]
+pub async fn load_local_log_tool_status(
+    service: State<'_, WorkspaceService>,
+) -> Result<LocalLogToolStatus, CommandError> {
+    let failed_tools = service.4.failed_tools();
+    crate::subscriptions::access(service, move |w| {
+        let sources = match w.log_sources() {
+            Err(CommandError::WorkspaceLocked) => Vec::new(),
+            sources => sources?,
+        };
+        let tools = locallogs::tools()
+            .iter()
+            .filter(|tool| tool_allowed(&tool.id))
+            .filter(|tool| {
+                sources.iter().any(|s| s.tool == tool.id) || failed_tools.contains(&tool.id)
+            })
+            .map(|tool| ToolScanEntry {
+                tool: tool.id.clone(),
+                last_scan_at_utc: sources
+                    .iter()
+                    .filter(|s| s.tool == tool.id)
+                    .filter_map(|s| s.last_scan_at_utc.as_deref())
+                    .max()
+                    .map(str::to_owned),
+                scan_failed: failed_tools.contains(&tool.id),
+            })
+            .collect();
+        Ok(LocalLogToolStatus {
+            failed_tools,
+            tools,
+        })
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn save_local_log_consent(
     request: tauri::ipc::Request<'_>,

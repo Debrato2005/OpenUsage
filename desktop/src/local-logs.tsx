@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from './components/ui/button';
 import { Checkbox } from './components/ui/checkbox';
-import { invoke, type LocalLogTool, type LocalLogsView } from './contracts';
+import { invoke, type LocalLogTool, type LocalLogToolStatus, type LocalLogsView } from './contracts';
 import './local-logs.css';
 import { DisplayTime } from './time-display';
 import { compactCount } from './usage-format';
@@ -196,6 +196,15 @@ export function LocalLogSettings({ busy, setBusy, onSaved, scan, view, usage }: 
   const [saving, setSaving] = useState(false);
   const [pointed, setPointed] = useState<LocalLogTool | null>(null);
   const [focused, setFocused] = useState<LocalLogTool | null>(null);
+  const [toolStatus, setToolStatus] = useState<LocalLogToolStatus | null>(null);
+  useEffect(() => {
+    if (!view) { setToolStatus(null); return; }
+    let activeReq = true;
+    void invoke('load_local_log_tool_status')
+      .then(next => { if (activeReq) setToolStatus(next); })
+      .catch(() => { if (activeReq) setToolStatus(null); });
+    return () => { activeReq = false; };
+  }, [view?.scan.state, view?.scan.lastScanAtUtc]);
   const active = pointed ?? focused;
   if (!view) return <section className="local-log-settings" aria-label="Local logs"><p>Local logs unavailable</p></section>;
   const choice = selected ?? granted;
@@ -207,7 +216,10 @@ export function LocalLogSettings({ busy, setBusy, onSaved, scan, view, usage }: 
         <fieldset className="tool-sources" disabled={busy}>
           <legend>Read token counts from local logs</legend>
           <div className="tool-list">
-            {view.tools.map(({ tool, detected, granted: allowed, lastScanAtUtc, scanFailed }) => {
+            {view.tools.map(({ tool, detected, granted: allowed }) => {
+              const status = toolStatus?.tools.find(entry => entry.tool === tool);
+              const scanFailed = status?.scanFailed ?? false;
+              const lastScanAtUtc = status?.lastScanAtUtc ?? null;
               const enabled = detected || allowed;
               const count = usage instanceof Map ? usage.get(tool) : undefined;
               const value = !detected || !allowed ? null : count !== undefined ? compactCount(count)
@@ -249,8 +261,8 @@ export function LocalLogSettings({ busy, setBusy, onSaved, scan, view, usage }: 
           ? <>Last scan<DisplayTime value={view.scan.lastScanAtUtc} /></> : 'No saved scan'}</span>
         <ScanLogsButton scan={scan} disabled={busy || changed} />
       </div>
-      {view.scan.state === 'failed' && <p className="operation-error" role="alert">{view.scan.failedTools?.length
-        ? `Could not read logs for ${view.scan.failedTools.map(t => localLogToolNames[t]).join(', ')}. Previously saved totals are still available.`
+      {view.scan.state === 'failed' && <p className="operation-error" role="alert">{toolStatus?.failedTools.length
+        ? `Could not read logs for ${toolStatus.failedTools.map(t => localLogToolNames[t]).join(', ')}. Previously saved totals are still available.`
         : 'Some local logs could not be read. Previously saved totals are still available.'}</p>}
     </div>
     {recent && recent.length > 0 && usage instanceof Map && <ToolActivity tools={recent} usage={usage} active={active} onPoint={setPointed} />}

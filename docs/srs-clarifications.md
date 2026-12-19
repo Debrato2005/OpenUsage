@@ -50,6 +50,11 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-042 | Several accounts per tool and how tools sign in | Owner decision. Adopted in baseline 3.3 (OU-ACCT-022 to OU-ACCT-024). Slices queued |
 | SC-043 | Handoff-complete documentation | Owner decision. In force |
 | SC-044 | One requirement set in the SRS | Owner decision. Baseline 3.3 |
+| SC-045 | Claude `statusLine` hook default target | Implementation reading under OU-SRC-016 |
+
+## SC-045: Claude `statusLine` hook default target
+
+December 19, 2026. Installing the opt-in Claude Code `statusLine` hook defaults to the user's normal Claude Code config directory (`$CLAUDE_CONFIG_DIR` if a single absolute path, else `~/.claude`) so normal Claude Code usage captures rate limits without forcing a separate launch wrapper. Passing `scope: "isolated"` targets the profile's isolated config directory instead. The hook checks `command -v` and exit codes `126`/`127` so missing or broken `openusage` falls back to the chained command without running it twice, records ownership per `--profile` ID so one profile cannot overwrite or remove another's hook, stores a raw byte-for-byte backup for Undo, and is removed from both default and isolated locations on Undo. Under `native-test` and unit tests, only explicit `OPENUSAGE_NATIVE_CLAUDE_DIR` is honored so tests never touch real home folders.
 
 ## SC-044: one requirement set in the SRS
 

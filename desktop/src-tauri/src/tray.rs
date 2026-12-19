@@ -656,8 +656,8 @@ impl TrayService {
     }
 }
 
-/// Terminates the backing WebKitWebProcess when a WebKitGTK web view is destroyed so
-/// closing windows to the tray does not leave ~200 MiB renderer processes idling.
+/// Terminates the backing WebKitWebProcess and trims glibc arenas when a WebKitGTK web view
+/// is destroyed so closing windows to the tray does not leave ~200 MiB idling.
 #[cfg(target_os = "linux")]
 pub(crate) fn terminate_webview_on_destroy(window: &tauri::WebviewWindow) {
     let _ = window.with_webview(|webview| {
@@ -667,8 +667,51 @@ pub(crate) fn terminate_webview_on_destroy(window: &tauri::WebviewWindow) {
                 fn webkit_web_view_terminate_web_process(web_view: *mut std::ffi::c_void);
             }
             // SAFETY: `view` is a live WebKitWebView on the GTK main thread during `destroy`.
-            unsafe { webkit_web_view_terminate_web_process(view.as_ptr().cast()) };
+            unsafe {
+                webkit_web_view_terminate_web_process(view.as_ptr().cast());
+                libc::malloc_trim(0);
+            }
         });
+    });
+}
+
+/// Replaces this process image with a clean `--tray-resume` instance after the last window closes
+/// so GTK/WebKitGTK mapped libraries and allocator arenas return completely to the OS (<= 80 MiB RSS,
+/// OU-NFR-017). Preserves the exact PID so single-instance monitors continue tracking it.
+#[cfg(target_os = "linux")]
+pub(crate) fn schedule_reexec_when_idle(app: &AppHandle) {
+    use std::os::unix::process::CommandExt;
+    static PENDING: AtomicBool = AtomicBool::new(false);
+    if PENDING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(250));
+        if !handle.webview_windows().is_empty() || !handle.state::<TrayService>().keeps_running() {
+            PENDING.store(false, Ordering::Release);
+            return;
+        }
+        let Ok(exe) = std::env::current_exe() else {
+            PENDING.store(false, Ordering::Release);
+            return;
+        };
+        crate::instance::close();
+        handle.state::<TrayService>().request_stop();
+        let service = handle.state::<WorkspaceService>();
+        service.4.request_stop();
+        service.3.request_stop();
+        service.5.request_stop();
+        service.6.request_stop();
+        service.1.close();
+        let _ = service.2.close();
+        let _ = service.4.close();
+        let _ = service.3.close();
+        let _ = service.5.close();
+        let _ = service.6.close();
+        let err = std::process::Command::new(exe).arg("--tray-resume").exec();
+        eprintln!("OpenUsage tray re-exec failed: {err}");
+        PENDING.store(false, Ordering::Release);
     });
 }
 

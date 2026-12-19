@@ -1641,6 +1641,8 @@ struct SubmitCliCodeArgs {
 struct InstallClaudeHookArgs {
     profile_id: String,
     confirmed: bool,
+    #[serde(default)]
+    scope: Option<String>,
 }
 
 #[tauri::command]
@@ -1874,7 +1876,15 @@ async fn install_claude_statusline_hook(
                 ),
             });
         };
-        provider::multi::install_claude_hook(&home, &args.profile_id, &openusage_cli, true)
+        let target = if args.scope.as_deref() == Some("isolated") {
+            home
+        } else if let Some(default_dir) = provider::multi::default_claude_config_dir() {
+            let _ = std::fs::create_dir_all(&default_dir);
+            default_dir
+        } else {
+            home
+        };
+        provider::multi::install_claude_hook(&target, &args.profile_id, &openusage_cli, true)
     })
     .await
     .map_err(|_| CommandError::ProviderUnavailable)?
@@ -1900,6 +1910,9 @@ async fn uninstall_claude_statusline_hook(
         };
         if provider != openusage_storage::ProfileProvider::Claude {
             return Err(CommandError::InvalidArguments);
+        }
+        if let Some(default_dir) = provider::multi::default_claude_config_dir() {
+            let _ = provider::multi::uninstall_claude_hook(&default_dir, &ws_dir, &args.profile_id);
         }
         provider::multi::uninstall_claude_hook(&home, &ws_dir, &args.profile_id)
     })
@@ -2709,6 +2722,7 @@ fn main() {
             subscriptions::set_subscription_archived,
             subscriptions::delete_subscription,
             local_logs::load_local_logs,
+            local_logs::load_local_log_tool_status,
             local_logs::scan_local_logs,
             local_logs::save_local_log_consent,
             local_usage::load_local_usage,
@@ -2807,7 +2821,9 @@ fn main() {
                 instance::Request::Dashboard => {
                     build_main(&handle)?;
                 }
-                instance::Request::Panel | instance::Request::Background => {
+                instance::Request::Panel
+                | instance::Request::Background
+                | instance::Request::TrayResume => {
                     // No window yet: open the workspace here so the tray and alerts work.
                     let service = Arc::clone(&app.state::<WorkspaceService>().0);
                     let background = handle.clone();
@@ -2817,6 +2833,9 @@ fn main() {
                         background.state::<tray::TrayService>().wake();
                         if request == instance::Request::Panel {
                             tray::open_panel(&background);
+                            return;
+                        }
+                        if request == instance::Request::TrayResume {
                             return;
                         }
                         // A login start with no tray host would leave nothing to see or quit.
@@ -2838,6 +2857,10 @@ fn main() {
                 // Closing the last window leaves OpenUsage in a visible tray. Quit passes a code.
                 if code.is_none() && app.state::<tray::TrayService>().keeps_running() {
                     api.prevent_exit();
+                    #[cfg(target_os = "linux")]
+                    if std::env::var_os("OPENUSAGE_DISABLE_TRAY_REEXEC").is_none() {
+                        tray::schedule_reexec_when_idle(app);
+                    }
                     return;
                 }
                 app.state::<provider::multi::CliLoginRegistry>().close_all();
