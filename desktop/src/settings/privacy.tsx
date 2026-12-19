@@ -49,7 +49,7 @@ export function PrivacySummary({ protection, permitted, onTools }: Props) {
       </dd></div>
       <div><dt>Never saved from logs</dt><dd>Prompts, responses, tool output or code</dd></div>
       <div><dt>Telemetry</dt><dd>None collected</dd></div>
-      <div><dt>Versions<small>OpenUsage 0.1.0 · ccusage 20.0.48 (MIT, modified)</small></dt>
+      <div><dt>Versions<small>OpenUsage 0.1.0 · <a href="https://github.com/ryoppippi/ccusage" target="_blank" rel="noopener noreferrer">ccusage 20.0.48</a> (MIT, modified with <a href="https://github.com/Debrato2005/OpenUsage/tree/main/patches/ccusage" target="_blank" rel="noopener noreferrer">OpenUsage patches</a>)</small></dt>
         <dd><Button variant="outline" onClick={copyDiagnostics}>{copied === 'done' ? 'Diagnostics copied' : copied === 'failed' ? 'Copy failed' : 'Report a problem'}</Button></dd>
       </div>
     </dl>

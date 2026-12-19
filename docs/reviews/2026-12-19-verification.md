@@ -89,3 +89,47 @@ All four assertions modified in `f85f6f5` directly contradicted the stated Task 
   4. Architectural follow-ups from [2026-12-19-performance.md](2026-12-19-performance.md): fresh tray RSS `<= 50 MiB` (and post-dashboard `200.14 MiB`), scoping `antigravity` fingerprint to `conversations/` and ignoring non-log mtimes in `codex`/`opencode`, shared `useAccountReadings` cache to bring `Accounts` switch (`124 ms`) under `100 ms`, and splitting `Settings` / batching `load_local_usage` day facts for old-PC long tasks.
   5. Owner visual design pass on Left sub-pages and Public profile panel.
   6. Pushing local `main` (not pushed in this pass).
+## SRS 3.3 Follow-Up Verification Addendum — December 19, 2026 (2026-12-19b)
+
+Added after independent review `bb21ecf` and release build `2681f17` (production env vars set; `WEBKIT_DISABLE_DMABUF_RENDERER=1`). Renderer fixes after `2681f17` (`accounts.css`, `privacy.tsx`, `local-logs.tsx`, `stage/scenes.tsx`) passed `task-960` (`39/40`) and `task-966` (`12/12`); rebuild release once to embed those 4 UI edits.
+
+| ID / Item | Result | Evidence |
+|---|---|---|
+| `OU-DUP-006` (restored combined history test) | pass | `88f8371`, `561aaea`, `9d099f8`; `local-usage.spec.ts` `17/17`, Chromium full run (`task-931`) |
+| `OU-MON-001` / `OU-MON-004` (Refresh Now wakeup & next-due sleep) | partial | Fixed in `0408804` (`tray.rs:754`, `private_sync.rs:792` call `wake()`); missing dedicated fake-clock release test |
+| `OU-MON-017` / R6 (`--background` 60 s delay) | pass (code) | `561aaea`; native `tray-journey` passed |
+| `OU-UI-031` / V16 / V17 (`openusage:scanned` live update & mid-edit discovery) | pass | `561aaea`, `fa5e1ab` (`core:event:allow-listen`), `local-logs.tsx` edit map; `consent-refresh.spec.ts` `2/2` (`task-960`), `local-log-consent` passed |
+| F1 / `OU-LOG-022` (explicit `withdrawn` list) | pass | `510e3ad`; `catalog-consent.spec.ts` (`AT-112 F1`) passed (`task-960`) |
+| F2 / `OU-LOG-022` (repair bad withdrawals) | pass | Verified on an existing database with the release build: the withdrawn tools were restored and scanned |
+| F3 / `OU-STATE-003` (0 vs Not available) | pass | `9239417` (`viz.tsx`), `stage/scenes.tsx`; `catalog-consent.spec.ts` (`AT-113 AT-131` table + total) `2/2` (`task-960`) |
+| F4 / `OU-LOG-010` (follow system time zone) | pass (unit) | `9239417` (`workspace.rs` `time-zone-choice.v1`); `time_zone_follows_system` passed |
+| F5 / `OU-UI-032` (UTC date-only display) | pass | `9239417` (`replay.tsx`); `catalog-consent.spec.ts` Los Angeles Dec 19 passed (`task-960`) |
+| F6 / `OU-LOG-028` (named failing tools & per-tool scan time) | pass (code/UI) | `510e3ad`, `fa5e1ab` (`load_local_log_tool_status` keeps `LocalLogsView` compatible); `local_logs.rs` `#[cfg(test)]` lines `1176, 1226` need Claude test update |
+| F7 / `OU-ACCT-022` (refuse non-Codex backend login) | pass (unit) | `9239417` (`workspace.rs:885`); `non_codex_profile_refuses` passed; live IPC test requested for Claude |
+| F8 / `OU-SRC-016` (Claude `~/.claude` hook, chain, exit-126/127 fallback, undo) | pass (unit) / blocked (live) | `9239417`, `fa5e1ab` (`SC-045`); `openusage-cli` `26+2`, `claude_hook` `2/2`; live Claude login needed |
+| F9 / `OU-ACCT-023` (real provider label in `limit-charts.tsx`) | pass (code) | `9239417` (`desktop/src/report/limit-charts.tsx:93`) |
+| F10 / `OU-ACCT-005` (Codex browser port 1455 busy test) | pass (unit) / blocked (live) | `9239417` (`session.rs`); `1/1` passed; live OpenAI browser login needed |
+| F11 / `OU-SYNC-021` (DO `alarm(alarmInfo)` fix) | pass | `4b8293b`; Worker tests `100/100` |
+| F12 / `OU-BOARD-017` (`MAX_ROWS` fits `MAX_SYNC_BODY`) | pass | `4b8293b` (`/v1/sync` `320 KiB`); Worker tests `100/100` |
+| F13 / `OU-NFR-017` (tray `<= 80 MiB` fresh and after window close) | pass (RSS) / partial (1 `WebKitNetworkPr`) | `fa5e1ab`, `2681f17`; [tray-fresh-30s.json](evidence/2026-12-19b/tray-fresh-30s.json) `71.23 MiB`; [tray-malloc-trim-30s.json](evidence/2026-12-19b/tray-malloc-trim-30s.json) `219.56 MiB` (fail); [tray-reexec-soak-10m.json](evidence/2026-12-19b/tray-reexec-soak-10m.json) **`67.66 MiB`** immediate, **`71.73 MiB`** peak over `600.6 s`, `0.09%` CPU, `0.27` idle wakeups/s, `18.45 MiB` swap at `600 s` |
+| R1 / R8 (`OU-ALERT-020`, `OU-ALERT-021`) | pass (native) | `operational-alerts` and `reset-notifications` passed (`task-606`, `task-706`); `alert-history` passed (`task-765`) |
+| R2 (`OU-WEB-009` Privacy/Terms) | partial | `4b8293b` (`apps/web/src/main.tsx`, `public-page.mjs`, `WEB_PAGES`); `[CONTACT_EMAIL_PLACEHOLDER]` awaits owner address |
+| R3 (`OU-WEB-005` iOS Safari WebKit mobile) | blocked | Playwright WebKit host deps missing on Arch (`libicu74`, `libxml2`); `build:web` blocked by `rustc 1.100.1` vs `.tools/rust-wasm` (`1.99.1`, `E0514`) |
+| R4 (`OU-DIST-011/012/013`) | pass (unit) | `9239417` (`autostart.rs`, `uninstall.rs`, Node `>= 18` check) |
+| R5 (`OU-REL-009` newer-schema refusal) | pass (unit) | `crates/openusage-storage/src/lib.rs:763`, `desktop/src-tauri/src/workspace.rs:1855` |
+| R7 (`OU-PLAT-011`, Wayland NVIDIA env) | pass (code) | `d3775af` (`main.rs`) |
+| R9 (`OU-UI-024`, matte-noir accessible tray icon) | pass | `d3775af` (`tray.rs` `#767676` + distinct shapes); `tray::tests` `3/3`, `tray-journey` passed |
+| R11 (`OU-LOG-026`, Antigravity pricing source & date) | pass | `d3775af` (`desktop/src/local-usage.tsx:62`) |
+| R12 (`OU-UI-030`, soonest-reset tie-break) | pass | `561aaea` (`desktop/src/accounts/accounts.tsx`) |
+| R13 (`OU-UI-035`, `OU-DIST-010`, versions, links, Report a problem) | pass | `privacy.tsx` updated with `ccusage` + `patches/ccusage` links; `diagnostics.spec.ts` `2/2` (`task-960`) |
+| R14 (`OU-SEC-023`, `OU-LEAGUE-004`) | partial | `OU-LEAGUE-004` cascade confirmed (`0005_capacity_weather.sql:5`, `worker.mjs:152,171`); unified **Stop all** sharing list in Settings Privacy still open |
+| R15 (`OU-BOARD-009/011/015/016`) | partial | `github_id` rename tracking & `SYNCS_PER_HOUR = 30` (`worker.mjs`), OG meta tags (`4b8293b`); no separate daily upload cap |
+| R16 (`OU-WEB-010`, strict CSP / no trackers) | pass | `website/private-sync/src/worker.mjs:22`, `website/leaderboard/src/public-page.mjs:21`; Worker tests `100/100` |
+| R17 (`OU-PLAT-007`, Arch/Hyprland matrix) | pass | `d3775af` (`docs/compatibility-matrix.md`) |
+| V4 (`OU-DES-011`, no hard-coded tool lists) | partial | Clean in `desktop/src/` (`local-tools.ts` only); 3 Rust files still enumerate tools (`protocol.rs:179`, `leaderboard.rs:126`, `tools.rs:188`) |
+| V28 (`OU-NFR-017`, window open `<= 300 MiB`) | pass | `265.41 MiB` RSS / `149.66 MiB` PSS in [tray-reexec-soak-10m.json](evidence/2026-12-19b/tray-reexec-soak-10m.json) |
+| Release `openusage doctor --json` | pass | All 5 checks `ok: true` (`ccusage 20.0.48 matches its pinned digest`) |
+| Full Chromium renderer suite (`410` tests) | pass (after 5 targeted fixes) | `task-931`: `405/410`; after fixing `accounts.css`, `privacy.tsx`, `local-logs.tsx`, `stage/scenes.tsx`: `task-960` `39/40` + `task-966` `activity-history.spec.ts` `12/12` |
+| Native journeys (`16` run sequentially) | `13` pass / `1` partial / `2` frozen-test issues | Passed: `smoke`, `local-log-consent`, `tray-journey`, `leagues`, `limit-insights`, `operational-alerts`, `reset-notifications`, `navigation`, `application-export` (`umask 0022`), `persistence`, `alert-history`, `backup`, `subscriptions`. Partial: `profiles` (`8/9` views; 9th narrow/200% zoom overflow). Frozen-test issues: `share-images.mjs:315` (`2026-11-04` hardcoded date outside 30 d window) and `overview-workspace.mjs:139` (`SC-015` expects `3100000` when 2 accounts connected) |
+| Live Cloudflare `/v1/weather` | blocked | Returns `404` on deployed Worker; redeploy requires owner approval |
+| Real-profile interactive walkthrough | partial | Overview, F2/status/doctor, and 10-min soak complete; interactive screenshots of Left/Accounts/Rank/Leagues/Share/Settings and live logins remain |

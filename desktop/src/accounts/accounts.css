@@ -163,9 +163,8 @@
 }
 @media (max-width: 1180px) {
   .accounts-workspace { grid-template-columns: minmax(0, 1fr); overflow: visible; }
-  .accounts-inspector { position: absolute; inset: 0 0 0 auto; z-index: 6; width: min(26rem, 100%); background: var(--bg); transform: translateX(100%); visibility: hidden; pointer-events: none; transition: transform 280ms var(--stage-ease), visibility 280ms; overflow: auto; }
-  .accounts-inspector:not(.open) { display: none; }
-  .accounts-inspector.open { transform: none; visibility: visible; pointer-events: auto; }
+  .accounts-inspector { position: absolute; inset: 0 0 0 auto; z-index: 6; width: min(26rem, 100%); background: var(--bg); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 200ms var(--stage-ease), visibility 200ms; overflow: auto; }
+  .accounts-inspector.open { opacity: 1; visibility: visible; pointer-events: auto; }
   .inspector-back.coss-button { display: inline-flex; }
 }
 @media (max-width: 900px) {

@@ -191,7 +191,8 @@ function ToolActivity({ tools, usage, active, onPoint }: {
 /** The Settings control that changes the choice (OU-LOG-002). */
 export function LocalLogSettings({ busy, setBusy, onSaved, scan, view, usage }: { view: LocalLogsView | null; usage: ToolUsage; scan: ReturnType<typeof useLogScan>; busy: boolean; setBusy: (busy: boolean) => void; onSaved?: (view: LocalLogsView) => void }) {
   const granted = view ? orderedTools(view.tools.filter(t => t.granted).map(t => t.tool)) : [];
-  const [selected, setSelected] = useState<LocalLogTool[] | null>(null);
+  // Track per-tool edits relative to live consent so a background discovery keeps its new default (OU-LOG-022, OU-UI-031).
+  const [edits, setEdits] = useState<Partial<Record<LocalLogTool, boolean>>>({});
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [pointed, setPointed] = useState<LocalLogTool | null>(null);
@@ -207,7 +208,7 @@ export function LocalLogSettings({ busy, setBusy, onSaved, scan, view, usage }: 
   }, [view?.scan.state, view?.scan.lastScanAtUtc]);
   const active = pointed ?? focused;
   if (!view) return <section className="local-log-settings" aria-label="Local logs"><p>Local logs unavailable</p></section>;
-  const choice = selected ?? granted;
+  const choice = orderedTools(view.tools.filter(t => edits[t.tool] ?? t.granted).map(t => t.tool));
   const changed = choice.join() !== granted.join();
   const recent = usedTools(view, usage);
   return <section className="local-log-settings" aria-label="Local logs">
@@ -239,7 +240,13 @@ export function LocalLogSettings({ busy, setBusy, onSaved, scan, view, usage }: 
                   checked={choice.includes(tool)} disabled={busy || !enabled}
                   onCheckedChange={checked => {
                     setFailed(false);
-                    setSelected(orderedTools(checked === true ? [...choice, tool] : choice.filter(t => t !== tool)));
+                    const nextChecked = checked === true;
+                    setEdits(prev => {
+                      const next = { ...prev };
+                      if (nextChecked === allowed) delete next[tool];
+                      else next[tool] = nextChecked;
+                      return next;
+                    });
                   }} />
               </label>;
             })}
@@ -249,8 +256,8 @@ export function LocalLogSettings({ busy, setBusy, onSaved, scan, view, usage }: 
           <span role="status">{choice.length} selected{changed && !saving ? ' · Unsaved changes' : ''}</span>
           <Button className="primary-button" disabled={busy || !changed} onClick={() => {
             setBusy(true); setSaving(true); setFailed(false);
-            const withdrawn = granted.filter(t => !choice.includes(t));
-            void invoke('save_local_log_consent', withdrawn.length ? { tools: choice, withdrawn } : { tools: choice }).then(next => { setSelected(null); onSaved?.(next); if (next.scan.state === 'running') scan.follow(); })
+            const withdrawn = granted.filter(t => edits[t] === false);
+            void invoke('save_local_log_consent', withdrawn.length ? { tools: choice, withdrawn } : { tools: choice }).then(next => { setEdits({}); onSaved?.(next); if (next.scan.state === 'running') scan.follow(); })
               .catch(() => setFailed(true)).finally(() => { setSaving(false); setBusy(false); });
           }}>{saving ? 'Saving…' : 'Save'}</Button>
         </div>

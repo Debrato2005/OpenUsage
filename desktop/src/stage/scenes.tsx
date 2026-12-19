@@ -93,16 +93,18 @@ const groupTip = (g: Group, total: bigint, u: Fmt) => <><TipTitle><bdi>{g.name}<
 
 function total(s: Scope): Layout {
   const u = unitOf(s);
-  const { w, h, view } = s, parts = allTools.flatMap(tool => view.tools.filter(t => t.tool === tool && BigInt(t.totalTokens) > 0n).map(t => [tool, BigInt(t.totalTokens)] as [LocalLogTool, bigint])), all = sum(parts.map(p => p[1]));
+  const { w, h, view } = s, parts = allTools.flatMap(tool => view.tools.filter(t => t.tool === tool).map(t => [tool, BigInt(t.totalTokens)] as [LocalLogTool, bigint])), all = sum(parts.map(p => p[1]));
   if (!parts.length) return none('No saved local usage for these dates');
-  const { out, columns } = pixels(u.compact(all)), lit = out.filter(p => p.on), pitch = Math.max(2, Math.min((w - Math.min(120, w * .12)) / columns, (h - 150) / 7)), k = lit.length * 4 <= POOL ? 2 : 1, x0 = (w - columns * pitch) / 2, y0 = (h - 7 * pitch) / 2 - 10;
+  const { out, columns } = pixels(u.compact(all)), lit = out.filter(p => p.on), pitch = Math.max(2, Math.min((w - Math.min(120, w * .12)) / columns, (h - 150) / 7)), k = lit.length * 4 <= POOL ? 2 : 1, x0 = (w - columns * pitch) / 2;
+  const wide = parts.length > 1 ? columns * pitch / (parts.length - 1) : 0, stacked = wide > 0 && wide < 170;
+  const legendHeight = stacked ? parts.length * 22 + 24 : 36;
+  const y0 = Math.max(10, (h - 7 * pitch - legendHeight) / 2);
   const dots = lit.flatMap(p => Array.from({ length: k * k }, (_, i) => [x0 + (p.x + (i % k + .5) / k) * pitch, y0 + (p.y + (Math.floor(i / k) + .5) / k) * pitch] as const)).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, POOL);
-  const counts = apportion(parts.map(p => p[1]), dots.length), tip = <><TipTitle>{u.compact(all)} {u.word}</TipTitle>{rowsOf(parts, u)}<TipRow strong name="Total" value={u.exact(all)} /></>;
+  const counts = all === 0n ? parts.map((_, idx) => idx === 0 ? dots.length : 0) : apportion(parts.map(p => p[1]), dots.length), tip = <><TipTitle>{u.compact(all)} {u.word}</TipTitle>{rowsOf(parts, u)}<TipRow strong name="Total" value={u.exact(all)} /></>;
   const details = () => s.open({ label: `${u.Word} details`, title: u.Word, content: <dl className="detail-rows"><dt>Exact value</dt><dd>{u.exact(all)}</dd>{parts.map(([tool, tokens]) => <span className="detail-row-pair" key={tool}><dt>{localLogToolNames[tool]}</dt><dd>{u.exact(tokens)}, {percentText(tokens, all)}</dd></span>)}{source(view)}</dl> });
   let i = 0, part = 0, left = counts[0]!;
   const targets = dots.map(([x, y]): Target => { while (left === 0 && part < parts.length - 1) left = counts[++part]!; left--; const tool = parts[part]![0]; return { x, y, s: pitch / k * GAP, ink: tint(tool), hit: 0, key: `tool:${tool}`, tool }; });
-  const wide = parts.length > 1 ? columns * pitch / (parts.length - 1) : 0, stacked = wide > 0 && wide < 170;
-  return { targets, lines: [], hits: [{ tip, run: details }], square: false, caption: <><b>{u.exact(all)}</b> {u.word}, {monthDay(view.startDate)} to {monthDay(view.endDate)}</>, summary: `${u.exact(all)} ${u.word}`, head: ['Tool', u.Word], rows: parts.map(([tool, v]) => [localLogToolNames[tool], u.exact(v)]),
+  return { targets, lines: [], hits: [{ tip, run: details }], square: false, ...(stacked ? { minHeight: Math.ceil(y0 + 7 * pitch + legendHeight + 36) } : {}), caption: <><b>{u.exact(all)}</b> {u.word}, {monthDay(view.startDate)} to {monthDay(view.endDate)}</>, summary: `${u.exact(all)} ${u.word}`, head: ['Tool', u.Word], rows: parts.map(([tool, v]) => [localLogToolNames[tool], u.exact(v)]),
     labels: [{ id: 'number', x: x0, y: y0, look: 'cover', width: columns * pitch, height: 7 * pitch, name: `${u.exact(all)} ${u.word}`, exact: String(all), run: details },
       ...parts.map(([tool, v]): Label => { const n = i++; return { id: `tool:${tool}`, x: stacked ? x0 : x0 + wide * n, y: y0 + 7 * pitch + 18 + (stacked ? n * 22 : 0), anchor: stacked || parts.length === 1 ? 0 : n / (parts.length - 1), focus: `tool:${tool}`, pin: `tool:${tool}`, node: <><b>{localLogToolNames[tool]}</b> <span>{u.compact(v)}, {percentText(v, all)}</span></> }; })] };
 }
