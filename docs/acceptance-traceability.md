@@ -4,6 +4,9 @@ Updated December 13, 2026. Native startup, encrypted persistence, backups, resto
 
 ## SRS 3.3 regression baseline
 
+December 19 expansion at product `b1771a7`, harness `703037b`, Linux x86_64 synthetic fixtures. [Catalog consent and date checks](../tests/renderer/catalog-consent.spec.ts) passed all-tool opt-out, reload and re-enable (AT-112 F1) and the Los Angeles zero-day table (AT-131 F5) in Chromium and WebKit. Both failed AT-113 F3. Total showed Not available where the saved day required 0 and 0%. The secondary Tokens used control showed 0. Reload uses synthetic IPC and does not qualify a database upgrade. [Hosted route checks](../apps/web/test/disclosures.spec.mjs) passed 24 of 24 executions at 320 and 1366 CSS pixels in Chromium and WebKit against the built site and Worker. Coverage includes CSP, attempted external requests, privacy, terms and attribution on six routes (AT-130, AT-136). Real Safari linking and hosted policy review remain open. The Rank Worker run with all migrations passed 80 tests and reproduced the twelve-month expiry failure below.
+
+
 December 19, 2026. Product revision `2681f17` on Linux x86_64, synthetic data, UTC. Run `bash tests/acceptance.sh` from the root. The first combined run recorded 8 passing and 10 failing executions across 14 cases. Each of the four renderer cases ran in both Chromium and WebKit. Red results remain required checks.
 
 | Requirement and journey | Expected outcome | Observed at freeze |

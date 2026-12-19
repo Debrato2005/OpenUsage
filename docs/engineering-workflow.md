@@ -91,7 +91,7 @@ Reuse `scripts/storage.py check` and `clean` for storage measurement and bounded
 
 ## Frozen SRS 3.3 regressions
 
-Run `bash tests/acceptance.sh` on Linux with provisioned Cargo dependencies and Playwright browsers. The command runs three groups once, prints the revision, working changes, platform and outcomes, and returns nonzero on failure, timeout or a changed HEAD. Local screenshots and failure traces go under `test-results/acceptance-33/`. Preserve unique evidence before another run. The [case map](acceptance-traceability.md#srs-33-regression-baseline) distinguishes synthetic contract checks from remaining journeys.
+Run `bash tests/acceptance.sh` on Linux with provisioned Cargo dependencies and Playwright browsers. The command runs four groups once, prints the revision, working changes, platform and outcomes, and returns nonzero on failure, timeout or a changed HEAD. Local screenshots and failure traces go under `test-results/acceptance-33/` and `test-results/acceptance-33-web/`. Preserve unique evidence before another run. The [case map](acceptance-traceability.md#srs-33-regression-baseline) distinguishes synthetic contract checks from remaining journeys.
 
 Before an implementation assignment, record its clean starting commit. In the implementation checkout run `bash tests/check-frozen.sh BASE_SHA` before accepting the result. This compares protected paths in HEAD, the index and the working tree with the recorded commit and flags untracked test files. Review the entire remaining diff, especially embedded Rust tests and code that could bypass checks. Reject changes to test behavior. This check detects changes and does not provide filesystem isolation.
 
