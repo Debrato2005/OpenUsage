@@ -20,6 +20,7 @@ The `openusage` command (SRS Section 11A). It has no webview dependency (OU-CLI-
 | `openusage doctor [--json]` | One line for each check of this machine, with the fix for each failed check |
 | `openusage doctor --audit-history [--json]` | Check evidence across saved provider quota and activity history |
 | `openusage app` | Opens the desktop app, or prints the fix when it cannot start |
+| `openusage --version` or `openusage -V` | The package version from build metadata, with no setup |
 
 `status` and `statusline` read saved data only. They open the database read-only, never prompt, never start a reading and never use the network (OU-CLI-002, OU-CLI-006). A workspace with a local key file opens without contacting the OS credential store. Other current workspaces use the OS store. An unreadable key file or an old development workspace with an app password returns `locked`. [Key handling](../openusage-keys/README.md) A reset time that passed says so, and never claims a reset. With the app closed and no WAL, the read opens the file as immutable and creates no file. With a WAL, SQLite can update its shared index in `-shm`, and the database and its WAL stay unchanged ([SC-020](../../docs/srs-clarifications.md#sc-020-a-read-only-cli-and-the-wal-index)).
 

@@ -174,6 +174,10 @@ Commands:
 
 Run 'openusage <command> --help' for the options of one command.
 
+Options:
+  --version, -V  Show the version
+  --help, -h     Show this help
+
 Exit codes:
   0  Success
   1  doctor found a problem
@@ -218,6 +222,7 @@ pub fn run(
     let json = args.iter().any(|a| a == "--json");
     let result = match args.first().map(String::as_str) {
         Some("--help" | "-h" | "help") => Ok(HELP.to_string()),
+        Some("--version" | "-V") => version(&args[1..]),
         None | Some("--json") => status::status(args, env),
         Some("status") => status::status(&args[1..], env),
         Some("statusline") => status::statusline(&args[1..], env),
@@ -295,6 +300,12 @@ pub fn grouped(value: u128) -> String {
 pub fn dollars(micros: u128) -> String {
     let cents = (micros + 5_000) / 10_000;
     format!("${}.{:02}", grouped(cents / 100), cents % 100)
+}
+
+/// Prints the package version from build metadata without reading local state.
+fn version(args: &[String]) -> Result<String, CliError> {
+    known_options(args, &[])?;
+    Ok(format!("openusage {}\n", env!("CARGO_PKG_VERSION")))
 }
 
 /// Returns an error for any option that a command does not know.
