@@ -452,10 +452,9 @@ async fn start_profile_monitoring(
 ) -> Result<workspace::MonitoringStatus, CommandError> {
     let _tray = tray::Changed;
     let args: BeginReadArgs = arguments(&request)?;
-    let monitor = service.3.clone();
-    let service = service.0.clone();
+    let workspace = service.0.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        service
+        workspace
             .lock()
             .map_err(|_| CommandError::ProviderUnavailable)?
             .as_mut()
@@ -464,7 +463,7 @@ async fn start_profile_monitoring(
     })
     .await
     .map_err(|_| CommandError::ProviderUnavailable)?;
-    monitor.wake();
+    service.3.wake();
     result
 }
 #[tauri::command]

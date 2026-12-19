@@ -343,7 +343,7 @@ fn scan_all_controlled(
         return Outcome::Locked;
     };
     cache.load_if_needed(&ws_dir);
-    let (mut failed, mut at, mut changed) = (false, None, false);
+    let (mut failed, mut at, mut skipped_at, mut changed) = (false, None, None::<String>, false);
     for group in groups {
         if cancellation.is_cancelled() {
             break;
@@ -351,10 +351,20 @@ fn scan_all_controlled(
         let folders: Vec<&Path> = group.sources.iter().map(|s| Path::new(&s.folder)).collect();
         let fp = group_fingerprint(&folders);
         let key = group_cache_key(&group, scanner);
+        let saved_at = group
+            .sources
+            .iter()
+            .map(|s| s.last_scan_at_utc.as_deref())
+            .collect::<Option<Vec<_>>>()
+            .and_then(|times| times.into_iter().max().map(str::to_owned));
         if !force
             && let Some(ref current) = fp
+            && let Some(saved) = saved_at
             && cache.entries.get(&key) == Some(current)
         {
+            if skipped_at.as_deref().is_none_or(|prev| saved.as_str() > prev) {
+                skipped_at = Some(saved);
+            }
             continue;
         }
         let result = if grouped_period(&group.sources[0].tool).is_some() {
@@ -382,6 +392,7 @@ fn scan_all_controlled(
     if changed {
         cache.save();
     }
+    let at = at.or(if failed { None } else { skipped_at });
     Outcome::Scanned { failed, at }
 }
 
@@ -985,9 +996,12 @@ mod tests {
         );
     }
 
-    // One test, because ccusage runs share one process-wide lock.
+    // One lock across tests that invoke ccusage because the runner holds one process-wide lock.
+    static SCAN_TEST_LOCK: Mutex<()> = Mutex::new(());
+
     #[test]
     fn consent_gates_scans_and_a_failure_keeps_saved_totals() {
+        let _scan_guard = SCAN_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let temporary = tempfile::tempdir().unwrap();
         let home = temporary.path().join("home");
         std::fs::create_dir_all(home.join(".claude/projects")).unwrap();
@@ -1299,5 +1313,52 @@ mod tests {
                 .grouped,
             saved.grouped
         );
+    }
+
+    #[test]
+    fn fingerprint_skips_unchanged_and_rescans_on_change() {
+        let _scan_guard = SCAN_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let logs = dir.path().join("claude");
+        std::fs::create_dir_all(&logs).unwrap();
+        std::fs::write(logs.join("session.jsonl"), b"{}\n").unwrap();
+        let bin = dir.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        let calls = dir.path().join("calls.log");
+        let script = format!(
+            "echo \"$*\" >> {}; if [ \"$2\" = session ]; then cat {CLAUDE_SESSIONS}; elif [ \"$1\" = blocks ]; then cat {CLAUDE_BLOCKS}; else cat {CLAUDE_REPORT}; fi",
+            calls.display()
+        );
+        let ok = scanner(&bin, "ok", &script);
+        let detected = vec![Detected {
+            tool: "claude".into(),
+            folder: logs.to_string_lossy().into_owned(),
+        }];
+        let mut ws = Workspace::new(dir.path().join("workspace")).unwrap();
+        let vault = MemoryVault::default();
+        ws.setup(Ok(&vault)).unwrap();
+        consent(&mut ws, &detected, &["claude".into()]).unwrap();
+        let shared = Mutex::new(Some(ws));
+        let mut cache = FingerprintCache::default();
+        let cancel = locallogs::ScanCancellation::default();
+
+        let first = scan_all_controlled(&shared, &ok, &cancel, false, &mut cache);
+        assert!(matches!(first, Outcome::Scanned { failed: false, at: Some(_) }));
+        let after_first = std::fs::read_to_string(&calls).unwrap().lines().count();
+        assert!(after_first >= 3);
+
+        // Unchanged folder skips invoking the scanner and preserves the saved scan timestamp.
+        let second = scan_all_controlled(&shared, &ok, &cancel, false, &mut cache);
+        assert_eq!(second, first);
+        assert_eq!(
+            std::fs::read_to_string(&calls).unwrap().lines().count(),
+            after_first
+        );
+
+        // A changed file invalidates the fingerprint and triggers a fresh scan.
+        std::fs::write(logs.join("session.jsonl"), b"{\"updated\":true}\n").unwrap();
+        let third = scan_all_controlled(&shared, &ok, &cancel, false, &mut cache);
+        assert!(matches!(third, Outcome::Scanned { failed: false, at: Some(_) }));
+        assert!(std::fs::read_to_string(&calls).unwrap().lines().count() > after_first);
     }
 }
