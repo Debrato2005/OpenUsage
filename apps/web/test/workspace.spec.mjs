@@ -464,6 +464,22 @@ test('compares source days across DST, unfolds artwork and suppresses gaps', asy
   await expect(comparison.getByText('Two separate periods required')).toBeVisible();
 });
 
+test('every page offers the OnlyChai support link with keyboard access', async ({ page }) => {
+  const { web } = await fixture(page);
+  for (const path of ['/', '/accounts', '/rank']) {
+    await page.goto(web + path);
+    const navigation = page.getByRole('navigation', { name: 'Workspace' });
+    const support = navigation.getByRole('link', { name: 'Support OpenUsage on OnlyChai', exact: true });
+    await expect(support).toBeVisible();
+    await expect(support).toHaveText('Support');
+    await expect(support).toHaveAttribute('href', 'https://onlychai.neocities.org/support?name=debrato&upi=debrato2005%40oksbi');
+    await expect(support).toHaveAttribute('rel', 'noopener noreferrer');
+    await support.focus();
+    await expect(support).toBeFocused();
+    await fits(page);
+  }
+});
+
 test('every page offers a GitHub star link to the repository with keyboard access', async ({ page }) => {
   const { web, privateCalls } = await fixture(page);
   for (const path of ['/', '/accounts', '/rank']) {
