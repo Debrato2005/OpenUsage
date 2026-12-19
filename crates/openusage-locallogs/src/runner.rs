@@ -28,7 +28,7 @@ pub const CCUSAGE_VERSION: &str = "20.0.48";
 pub fn pinned_sha256(target: &str) -> Option<&'static str> {
     match target {
         "x86_64-unknown-linux-gnu" => {
-            Some("319c5f042bf3da260c300727ff5e9b0cb383aa4e600f6064d39425f54f71808d")
+            Some("86d6ccf645bb1d058a4066ba74d0df94890a18502012790cd518cc0797f326dc")
         }
         _ => None,
     }

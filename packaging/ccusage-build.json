@@ -20,13 +20,13 @@
     },
     {
       "path": "patches/ccusage/20.0.48-release-antigravity-logged-names.patch",
-      "sha256": "54d7b12d0bc542fd355e76de3baf9f6790a5b6334a9fdc6313693c9752658c6c"
+      "sha256": "46aedd8df369786b598d3494648d558748ddf1b840639c97d4de58a817a0dab7"
     }
   ],
   "executables": {
     "x86_64-unknown-linux-gnu": {
-      "sha256": "319c5f042bf3da260c300727ff5e9b0cb383aa4e600f6064d39425f54f71808d",
-      "bytes": 5050344
+      "sha256": "86d6ccf645bb1d058a4066ba74d0df94890a18502012790cd518cc0797f326dc",
+      "bytes": 5050600
     }
   }
 }

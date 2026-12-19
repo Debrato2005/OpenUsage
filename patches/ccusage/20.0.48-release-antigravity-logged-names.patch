@@ -1,8 +1,16 @@
 diff --git a/rust/adapters/antigravity/src/parser.rs b/rust/adapters/antigravity/src/parser.rs
-index d142624..7440b76 100644
+index d142624..cb791fe 100644
 --- a/rust/adapters/antigravity/src/parser.rs
 +++ b/rust/adapters/antigravity/src/parser.rs
-@@ -162,6 +162,7 @@ pub(super) fn parse_sqlite_file(path: &Path) -> Result<Option<Vec<AntigravityUsa
+@@ -37,6 +37,7 @@ pub(super) struct AntigravityUsageEvent {
+ #[derive(Debug, Default)]
+ struct GeneratorMetadata {
+     model: Option<String>,
++    canonical_model: Option<String>,
+     model_id: Option<u64>,
+     usage: Option<ModelUsage>,
+     retry_usages: Vec<ModelUsage>,
+@@ -162,6 +163,7 @@ pub(super) fn parse_sqlite_file(path: &Path) -> Result<Option<Vec<AntigravityUsa
          .to_string();
      let trajectory_timestamp = read_trajectory_timestamp(&connection)?;
      let generation_rows = read_generation_rows(&connection)?;
@@ -10,7 +18,7 @@ index d142624..7440b76 100644
      let step_rows = read_step_rows(&connection)?;
      let generation_model = generation_rows.iter().rev().find_map(|(_, metadata)| {
          metadata
-@@ -278,9 +279,53 @@ pub(super) fn parse_sqlite_file(path: &Path) -> Result<Option<Vec<AntigravityUsa
+@@ -278,9 +280,55 @@ pub(super) fn parse_sqlite_file(path: &Path) -> Result<Option<Vec<AntigravityUsa
              );
          }
      }
@@ -22,13 +30,15 @@ index d142624..7440b76 100644
      Ok(Some(events))
  }
  
-+/// Maps the placeholder name of an unknown model ID to the model name that the same
-+/// database logs for that ID. An ID with two different logged names keeps its placeholder.
++/// Maps the placeholder name of an unknown model ID to the canonical model name (field 19)
++/// that the same database logs for that ID. Display labels (field 21) are ignored so a row
++/// missing field 19 never creates a false conflict. Two different canonical names keep the
++/// placeholder.
 +fn logged_model_names(rows: &[(i64, GeneratorMetadata)]) -> HashMap<String, String> {
 +    let mut names: HashMap<String, Option<String>> = HashMap::new();
 +    for (_, metadata) in rows {
 +        let Some(logged) = metadata
-+            .model
++            .canonical_model
 +            .as_deref()
 +            .and_then(normalize_antigravity_model)
 +            .filter(|name| !is_placeholder_model(name))
@@ -64,36 +74,61 @@ index d142624..7440b76 100644
  fn database_snapshot_is_empty(connection: &sqlite::Connection) -> Result<bool> {
      let mut statement = connection
          .prepare("PRAGMA page_count")
-@@ -1316,6 +1361,34 @@ mod tests {
+@@ -559,12 +607,14 @@ fn parse_generator_metadata(blob: &[u8]) -> ProtoResult<GeneratorMetadata> {
+         .map(parse_generation_info_timestamp)
+         .transpose()?
+         .flatten();
+-    let model = [19, 21]
+-        .into_iter()
+-        .find_map(|field| field_text(&chat_model_fields, field));
++    let canonical_model = field_text(&chat_model_fields, 19);
++    let model = canonical_model
++        .clone()
++        .or_else(|| field_text(&chat_model_fields, 21));
+     let model_id = field_varint(&chat_model_fields, 3).filter(|value| *value != 0);
+     Ok(GeneratorMetadata {
+         model,
++        canonical_model,
+         model_id,
+         usage,
+         retry_usages,
+@@ -1316,6 +1366,41 @@ mod tests {
      };
      use crate::{PricingMap, TimestampMs, TokenUsageRaw, cli::CostMode, parse_ts_timestamp};
  
 +    #[test]
-+    fn unknown_model_ids_take_the_name_their_database_logs() {
-+        let row = |model: Option<&str>, id: u64| {
++    fn unknown_model_ids_take_the_canonical_name_their_database_logs() {
++        let row = |canonical: Option<&str>, display: Option<&str>, id: u64| {
 +            (
 +                0,
 +                super::GeneratorMetadata {
-+                    model: model.map(str::to_string),
++                    model: canonical.or(display).map(str::to_string),
++                    canonical_model: canonical.map(str::to_string),
 +                    model_id: Some(id),
 +                    ..super::GeneratorMetadata::default()
 +                },
 +            )
 +        };
 +        let names = super::logged_model_names(&[
-+            row(Some("gemini-4-hydrogen"), 1528),
-+            row(Some("gemini-4-hydrogen"), 1528),
-+            row(Some("gemini-4-helium"), 1559),
-+            row(Some("gemini-4-other"), 1559),
-+            row(None, 1530),
-+            row(Some("gemini-3.8-flash"), 1318),
++            row(Some("gemini-4-hydrogen"), Some("Gemini 4 Hydrogen (XHigh)"), 1528),
++            row(None, Some("Gemini 4 Hydrogen (XHigh)"), 1528),
++            row(Some("gemini-4-helium"), Some("Gemini Helium (XHigh)"), 1559),
++            row(None, Some("Gemini Helium (XHigh)"), 1559),
++            row(Some("gemini-4-a"), None, 1560),
++            row(Some("gemini-4-b"), None, 1560),
++            row(None, Some("Only Display Label"), 1530),
++            row(Some("gemini-3.8-flash"), None, 1318),
 +        ]);
 +        assert_eq!(
 +            names.get("model_placeholder_m528").map(String::as_str),
 +            Some("gemini-4-hydrogen")
 +        );
-+        // Two names for one ID, no logged name, or a known ID keep the scanner's name.
-+        assert_eq!(names.len(), 1);
++        assert_eq!(
++            names.get("model_placeholder_m559").map(String::as_str),
++            Some("gemini-4-helium")
++        );
++        // Conflicting canonical names, display-only labels, and known IDs keep the scanner name.
++        assert_eq!(names.len(), 2);
 +    }
 +
      #[test]
