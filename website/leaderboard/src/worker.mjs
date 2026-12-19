@@ -93,7 +93,7 @@ async function join(request, env, deps, now) {
   const hash = await sha256(token);
   // Resolve the GitHub identity, capacity, and token write in one transaction.
   const results = await env.DB.batch([
-    env.DB.prepare('INSERT INTO users (github_id, login, created_at, listed) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (github_id) DO UPDATE SET login = excluded.login')
+    env.DB.prepare('INSERT INTO users (github_id, login, created_at, listed, idle_since) VALUES (?1, ?2, ?3, ?4, ?3) ON CONFLICT (github_id) DO UPDATE SET login = excluded.login')
       .bind(account.id, account.login, now.toISOString(), Number(listed)),
     env.DB.prepare(
       `INSERT INTO devices (user_id, device_id, token_hash, created_at) SELECT u.id, ?2, ?3, ?4 FROM users u
@@ -132,14 +132,17 @@ async function sync(request, env, now) {
        ON CONFLICT (user_id, date) DO NOTHING`,
     ).bind(hash, date, DAY_CEILING));
   }
+  // Record service time only in the final batch once auth and all prior chunks succeed; never use client dates.
+  const uploadedAt = now.toISOString();
+  mutations.push(env.DB.prepare(
+    `UPDATE users SET last_upload_at = ?3
+     WHERE id = (SELECT user_id FROM devices WHERE token_hash = ?1 AND device_id = ?2)
+       AND (last_upload_at IS NULL OR last_upload_at < ?3)`,
+  ).bind(hash, deviceId, uploadedAt));
   const chunkSize = MAX_BATCH_STATEMENTS - 1;
-  if (mutations.length === 0) {
-    if (batchRows(await env.DB.batch([authCheck()]), 1).length !== 1) refuse(401, 'not_joined');
-  } else {
-    for (let offset = 0; offset < mutations.length; offset += chunkSize) {
-      const statements = [authCheck(), ...mutations.slice(offset, offset + chunkSize)];
-      if (batchRows(await env.DB.batch(statements), statements.length).length !== 1) refuse(401, 'not_joined');
-    }
+  for (let offset = 0; offset < mutations.length; offset += chunkSize) {
+    const statements = [authCheck(), ...mutations.slice(offset, offset + chunkSize)];
+    if (batchRows(await env.DB.batch(statements), statements.length).length !== 1) refuse(401, 'not_joined');
   }
   return json(200, { accepted: input.rows.length });
 }
@@ -496,6 +499,32 @@ export async function handle(request, env, deps = { fetchGitHubUser }, now = new
   }
 }
 
+/** Twelve UTC calendar months before now, clamping leap-day dates to the end of the target month. */
+function twelveMonthsAgo(now) {
+  const year = now.getUTCFullYear() - 1;
+  const month = now.getUTCMonth();
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const cutoff = new Date(now.getTime());
+  cutoff.setUTCFullYear(year, month, Math.min(now.getUTCDate(), lastDay));
+  return cutoff.toISOString();
+}
+
+/** Delete accounts with no upload for twelve UTC calendar months, anchoring legacy accounts conservatively. */
+export async function deleteIdleAccounts(db, now) {
+  const stamped = now.toISOString();
+  const cutoff = twelveMonthsAgo(now);
+  const results = await db.batch([
+    db.prepare('UPDATE users SET idle_since = ?1 WHERE last_upload_at IS NULL AND idle_since IS NULL').bind(stamped),
+    db.prepare(
+      `DELETE FROM users
+       WHERE (last_upload_at IS NOT NULL AND last_upload_at <= ?1)
+          OR (last_upload_at IS NULL AND idle_since IS NOT NULL AND idle_since <= ?1)`,
+    ).bind(cutoff),
+    ...settleLeagues(db),
+  ]);
+  if (!Array.isArray(results) || results.length !== 4 || results.some(result => result?.success !== true)) refuse(500, 'unavailable');
+}
+
 /** Fold complete months older than PROFILE_DAYS into monthly_days, then drop raw rows and old flags. */
 export async function foldMonthlyDays(db, now) {
   const cutoffMonth = firstDay(PROFILE_DAYS + 1, now).slice(0, 7);
@@ -528,6 +557,7 @@ export default {
     await pruneLimits(env.DB, now);
     await pruneLeagues(env.DB, now);
     await foldWeather(env.DB, now);
+    await deleteIdleAccounts(env.DB, now);
     await foldMonthlyDays(env.DB, now);
   },
 };
