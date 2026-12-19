@@ -258,8 +258,7 @@ pub(crate) fn meter_icon(meter: Option<(u8, bool)>) -> Vec<u8> {
             }
             if let Some((remaining, false)) = meter
                 && (20..50).contains(&remaining)
-                && dy >= 4.0
-                && dy <= 7.0
+                && (4.0..=7.0).contains(&dy)
                 && dx.abs() <= 2.0
             {
                 rgba[offset..offset + 3].copy_from_slice(&fg);

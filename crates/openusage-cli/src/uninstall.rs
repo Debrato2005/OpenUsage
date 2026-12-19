@@ -35,16 +35,12 @@ fn is_openusage_hook(command: &str) -> bool {
     let needle = " capture claude --profile ";
     command.match_indices(needle).any(|(start, _)| {
         let before = &command[..start];
-        let token_start = before
-            .rfind(|c: char| matches!(c, ' ' | '\'' | ';'))
-            .map_or(0, |i| i + 1);
+        let token_start = before.rfind([' ', '\'', ';']).map_or(0, |i| i + 1);
         if !is_openusage_cli_token(&before[token_start..]) {
             return false;
         }
         let rest = &command[start + needle.len()..];
-        let end = rest
-            .find(|c| matches!(c, ' ' | '\'' | ';'))
-            .unwrap_or(rest.len());
+        let end = rest.find([' ', '\'', ';']).unwrap_or(rest.len());
         valid_profile(&rest[..end])
     })
 }
@@ -85,9 +81,7 @@ fn extract_chained_command(command: &str) -> Option<String> {
     let needle = " --chain ";
     let start = command.find(needle)? + needle.len();
     let rest = &command[start..];
-    let end = rest
-        .find(|c| matches!(c, ' ' | '\'' | ';'))
-        .unwrap_or(rest.len());
+    let end = rest.find([' ', '\'', ';']).unwrap_or(rest.len());
     let target = &rest[..end];
     is_safe_chain_executable(target).then(|| target.to_owned())
 }

@@ -419,9 +419,7 @@ fn extract_chained_command(command: &str) -> Option<String> {
     let needle = " --chain ";
     let start = command.find(needle)? + needle.len();
     let rest = &command[start..];
-    let end = rest
-        .find(|c| matches!(c, ' ' | '\'' | ';'))
-        .unwrap_or(rest.len());
+    let end = rest.find([' ', '\'', ';']).unwrap_or(rest.len());
     let target = &rest[..end];
     is_safe_chain_executable(target).then(|| target.to_owned())
 }
@@ -431,9 +429,9 @@ fn extract_chained_command(command: &str) -> Option<String> {
 pub(crate) fn default_claude_config_dir() -> Option<PathBuf> {
     #[cfg(any(test, feature = "native-test"))]
     {
-        return std::env::var_os("OPENUSAGE_NATIVE_CLAUDE_DIR")
+        std::env::var_os("OPENUSAGE_NATIVE_CLAUDE_DIR")
             .map(PathBuf::from)
-            .filter(|p| p.is_absolute());
+            .filter(|p| p.is_absolute())
     }
     #[cfg(not(any(test, feature = "native-test")))]
     {
@@ -467,16 +465,12 @@ fn is_openusage_hook_match(command: &str, profile_id: Option<&str>) -> bool {
     let needle = " capture claude --profile ";
     command.match_indices(needle).any(|(start, _)| {
         let before = &command[..start];
-        let token_start = before
-            .rfind(|c: char| matches!(c, ' ' | '\'' | ';'))
-            .map_or(0, |i| i + 1);
+        let token_start = before.rfind([' ', '\'', ';']).map_or(0, |i| i + 1);
         if !is_openusage_cli_token(&before[token_start..]) {
             return false;
         }
         let rest = &command[start + needle.len()..];
-        let end = rest
-            .find(|c| matches!(c, ' ' | '\'' | ';'))
-            .unwrap_or(rest.len());
+        let end = rest.find([' ', '\'', ';']).unwrap_or(rest.len());
         let found = &rest[..end];
         valid_profile_token(found) && profile_id.is_none_or(|expected| found == expected)
     })
