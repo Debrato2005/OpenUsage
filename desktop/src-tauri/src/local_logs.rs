@@ -509,7 +509,13 @@ fn scan_all_controlled(
     if changed {
         cache.save();
     }
-    let at = at.or(if failed { None } else { skipped_at });
+    let at = at.or_else(|| {
+        (!failed && skipped_at.is_some()).then(|| {
+            jiff::Timestamp::now()
+                .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
+                .to_string()
+        })
+    });
     Outcome::Scanned {
         failed,
         failed_tools,

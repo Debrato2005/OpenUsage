@@ -124,10 +124,16 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onAccountAction
   const range: LocalUsageRange = custom ?? { days: localDays };
   const { view: combined, failed, settled } = useRange(active, range);
   const [selection, selectScope] = useState<string | null>(null);
-  // Keep combined history selected when overlap or mixed time zones prevent proving a sum (OU-DUP-006),
-  // while letting the user pick a named dated folder to inspect it directly.
+  // Keep combined history selected when overlap or mixed time zones prevent proving a sum (OU-DUP-006).
+  // Separate accounting generations (legacy alongside grouped/additional) cannot be combined, so open
+  // a named dated folder with saved usage while keeping the Saved history selector visible.
   const separate = combined && !combined.available ? combined.scopes.filter(s => s.timeZone !== null) : [];
-  const source = selection ? separate.find(s => s.id === selection) : undefined;
+  const mixedGenerations = separate.some(s => s.kind === 'legacy') && separate.some(s => s.kind !== 'legacy');
+  const source = selection
+    ? separate.find(s => s.id === selection)
+    : mixedGenerations
+      ? separate.find(s => s.totalTokens !== null && s.totalTokens !== '0') ?? separate[0]
+      : undefined;
   const history = source?.id ?? 'combined';
   const individual = useLocalUsage(active && !!source, range, 'day', history);
   const localView = source ? individual.view : combined;

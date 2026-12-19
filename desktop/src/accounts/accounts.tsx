@@ -237,6 +237,7 @@ export function AccountsBar({
                 ref={createInputRef}
                 id="profile-label"
                 name="profile-label"
+                type="text"
                 autoComplete="off"
                 maxLength={1024}
                 disabled={busy || loading}

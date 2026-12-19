@@ -313,7 +313,7 @@ export function ProfileManager({
       setLabel('');
       setNewProvider('codex');
       setNewAuthMode('device_code');
-      setCreateOpen(false);
+      if (next.activeProfiles < 10) setCreateOpen(false);
       setStatus(`Account added. ${next.activeProfiles} of 10 active.`);
       if (added.length === 1) {
         reportSelection.current?.(added[0]!.id);
