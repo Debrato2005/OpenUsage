@@ -33,7 +33,7 @@ One transaction checks the desktop credential and key epoch, compares the revisi
 
 The store admits five desktops and ten browsers per account. It issues ten codes per UTC hour. A code expires after ten minutes or one redemption. The edge limiter shares ten attempts per minute across desktop and browser enrollment for each IP address. The SQLite store does not keep IP addresses.
 
-New snapshots from a desktop must be at least 20 seconds apart. The desktop can save up to 2,000 per UTC day. Exact retries do not spend this allowance. [Snapshot protocol](../../docs/data-contracts.md#private-sync-snapshot)
+New snapshots from a desktop must be at least 20 seconds apart. The desktop can save up to 2,000 per UTC day. Exact retries do not spend this allowance and never extend retention lifetime. A snapshot that no newer revision replaces for 90 days (measured from `received_at_ms`) is deleted, along with expired snapshotless desktops (measured from `upload_day`, falling back to `seen_day` only if `upload_day` is null) and unlinked browsers; only a newer accepted revision starts a fresh 90-day window. The account Durable Object schedules its single cleanup alarm at the earliest expiry across its stored snapshots and snapshotless desktops, so frequent uploads from another linked device cannot push cleanup forward. `PrivateWorkspace` forwards `alarm(alarmInfo)` to `Workspace`, which ignores the `alarmInfo` shape as a timestamp, deletes expired rows, and schedules the next earliest expiry or clears storage when no desktops remain. [Snapshot protocol](../../docs/data-contracts.md#private-sync-snapshot)
 
 ## Website
 

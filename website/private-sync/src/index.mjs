@@ -28,6 +28,10 @@ export class PrivateWorkspace extends DurableObject {
   webSocketClose(socket) {
     socket.close();
   }
+
+  alarm(alarmInfo) {
+    return this.#workspace.alarm(alarmInfo);
+  }
 }
 
 export default { fetch: (request, env) => handle(request, env) };

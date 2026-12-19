@@ -115,8 +115,9 @@ export class SnapshotStore {
             ? saved.digest === digest
             : Boolean(this.#first('SELECT 1 FROM snapshots WHERE desktop_id = ? AND packet = ?', id, packet));
           if (!match) return { status: 'revision_conflict' };
-          this.#sql.exec('UPDATE snapshots SET checked_at_ms = ?, digest = coalesce(digest, ?) WHERE desktop_id = ?', receivedAtMs, digest, id);
-          this.#sql.exec('UPDATE desktops SET seen_day = ? WHERE id = ?', day, id);
+          if (saved.digest === null && digest !== null) {
+            this.#sql.exec('UPDATE snapshots SET digest = ? WHERE desktop_id = ?', digest, id);
+          }
           return { status: 'duplicate', revision, receivedAtMs: saved.received_at_ms };
         }
         if (receivedAtMs - saved.received_at_ms < MIN_UPLOAD_INTERVAL_MS) return { status: 'rate_limited' };
@@ -125,27 +126,40 @@ export class SnapshotStore {
       const uploads = device.upload_day === day ? device.daily_uploads : 0;
       if (uploads >= MAX_DAILY_UPLOADS) return { status: 'rate_limited' };
 
-      this.#sql.exec(`INSERT INTO snapshots (desktop_id, revision, received_at_ms, packet, digest, checked_at_ms) VALUES (?, ?, ?, ?, ?, ?)
+      this.#sql.exec(`INSERT INTO snapshots (desktop_id, revision, received_at_ms, packet, digest, checked_at_ms) VALUES (?, ?, ?, ?, ?, NULL)
         ON CONFLICT (desktop_id) DO UPDATE SET revision = excluded.revision, received_at_ms = excluded.received_at_ms,
-        packet = excluded.packet, digest = excluded.digest, checked_at_ms = excluded.checked_at_ms`, id, revision, receivedAtMs, packet, digest, receivedAtMs);
+        packet = excluded.packet, digest = excluded.digest, checked_at_ms = NULL`, id, revision, receivedAtMs, packet, digest);
       this.#sql.exec('UPDATE desktops SET upload_day = ?, daily_uploads = ?, seen_day = ? WHERE id = ?', day, uploads + 1, day, id);
       return { status: 'stored', revision, receivedAtMs };
     });
   }
 
-  /** Deletes snapshots silent for 90 days and removes silent desktops/unlinked browsers. Returns true when empty. */
+  /** Returns the earliest ms timestamp when a snapshot or snapshotless desktop expires, or null if none. */
+  nextCleanupAtMs() {
+    const snapshot = this.#first('SELECT MIN(received_at_ms) AS ms FROM snapshots');
+    const desktop = this.#first(`SELECT MIN(coalesce(d.upload_day, d.seen_day)) AS day
+      FROM desktops d LEFT JOIN snapshots s ON s.desktop_id = d.id
+      WHERE s.desktop_id IS NULL AND coalesce(d.upload_day, d.seen_day) IS NOT NULL`);
+    const snapshotDue = snapshot?.ms != null ? snapshot.ms + RETENTION_MS : null;
+    const desktopDue = desktop?.day != null ? (desktop.day + RETENTION_DAYS) * DAY_MS : null;
+    if (snapshotDue === null) return desktopDue;
+    if (desktopDue === null) return snapshotDue;
+    return Math.min(snapshotDue, desktopDue);
+  }
+
+  /** Deletes snapshots not replaced for 90 days and removes expired snapshotless desktops/unlinked browsers. Returns true when empty. */
   prune(nowMs) {
     if (!Number.isSafeInteger(nowMs) || nowMs < 0) return false;
     const cutoffMs = nowMs - RETENTION_MS;
     const cutoffDay = Math.floor(nowMs / DAY_MS) - RETENTION_DAYS;
     return this.#storage.transactionSync(() => {
-      this.#sql.exec('DELETE FROM snapshots WHERE coalesce(checked_at_ms, received_at_ms) <= ?', cutoffMs);
+      this.#sql.exec('DELETE FROM snapshots WHERE received_at_ms <= ?', cutoffMs);
       this.#sql.exec('DELETE FROM link_offers WHERE expires_at_ms <= ?', nowMs);
       this.#sql.exec('DELETE FROM link_limits WHERE hour < ?', Math.floor(nowMs / HOUR_MS));
       const stale = [...this.#sql.exec(
         `SELECT d.id FROM desktops d LEFT JOIN snapshots s ON s.desktop_id = d.id
-         WHERE s.desktop_id IS NULL AND coalesce(d.seen_day, d.upload_day) IS NOT NULL
-         AND coalesce(d.seen_day, d.upload_day) <= ?`, cutoffDay,
+         WHERE s.desktop_id IS NULL AND coalesce(d.upload_day, d.seen_day) IS NOT NULL
+         AND coalesce(d.upload_day, d.seen_day) <= ?`, cutoffDay,
       )];
       for (const row of stale) this.#removeDesktop(row.id);
       this.#removeUnlinkedBrowsers();

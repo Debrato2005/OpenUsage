@@ -8,7 +8,6 @@ const MAX_EPOCH = (1n << 64n) - 1n;
 const MAX_JSON_BYTES = 2048;
 const MAX_BOARD_BYTES = 192 * 1024;
 const MAX_BROWSER_SOCKETS = 16;
-const DAY_MS = 86_400_000;
 const GITHUB_USER_URL = 'https://api.github.com/user';
 const RESPONSE_HEADERS = {
   'cache-control': 'no-store',
@@ -355,6 +354,7 @@ export async function handle(request, env, fetchUpstream = fetch, now = Date.now
 export class Workspace {
   #state;
   #store;
+  #alarmAt;
 
   constructor(state) { this.#state = state; }
 
@@ -374,14 +374,14 @@ export class Workspace {
     switch (operation) {
       case 'register': {
         const registered = store.registerDesktop(args[0], hash);
-        if (registered) void this.#scheduleAlarm(Date.now());
+        if (registered) void this.#scheduleAlarm()?.catch(() => {});
         return { status: registered ? 'registered' : 'too_many_desktops' };
       }
       case 'upload': {
         const receipt = store.acceptSnapshot(args[0], hash, args[1], args[2], args[3] ?? null);
         if (receipt.status === 'stored') {
           this.#notify(args[0]);
-          void this.#scheduleAlarm(args[2]);
+          void this.#scheduleAlarm()?.catch(() => {});
         }
         return receipt;
       }
@@ -450,6 +450,7 @@ export class Workspace {
   async alarm(alarmInfo) {
     // Cloudflare passes { retryCount, isRetry } to alarm(), not a timestamp number (OU-SYNC-021).
     const now = typeof alarmInfo === 'number' ? alarmInfo : Date.now();
+    this.#alarmAt = undefined;
     if (!this.#store) {
       const initialized = [...this.#state.storage.sql.exec(
         "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'desktops'",
@@ -466,14 +467,26 @@ export class Workspace {
       this.#store = undefined;
       this.#notify();
     } else {
-      await this.#scheduleAlarm(now);
+      await this.#scheduleAlarm();
     }
   }
 
-  async #scheduleAlarm(now) {
-    if (typeof this.#state.storage.setAlarm === 'function') {
-      await this.#state.storage.setAlarm(now + DAY_MS);
+  #scheduleAlarm() {
+    if (typeof this.#state.storage.setAlarm !== 'function') return undefined;
+    const target = this.#store?.nextCleanupAtMs();
+    if (target === null || target === undefined || target === this.#alarmAt) return undefined;
+    this.#alarmAt = target;
+    let pending;
+    try {
+      pending = this.#state.storage.setAlarm(target);
+    } catch (error) {
+      if (this.#alarmAt === target) this.#alarmAt = undefined;
+      return Promise.reject(error);
     }
+    return Promise.resolve(pending).catch(error => {
+      if (this.#alarmAt === target) this.#alarmAt = undefined;
+      throw error;
+    });
   }
 
   #deleteAccount(hash) {
@@ -481,6 +494,7 @@ export class Workspace {
       if (!this.#store?.hasDesktop(hash)) return NOT_AUTHORIZED;
       await this.#state.storage.deleteAll();
       this.#store = undefined;
+      this.#alarmAt = undefined;
       this.#notify();
       return { status: 'deleted' };
     });
