@@ -26,3 +26,10 @@ opt-level = 3
 # RUSTSEC-2024-0429 manifests when the iterator is optimized.
 [profile.test.package.glib]
 opt-level = 2
+
+# Minimize binary text size and cold page-fault RSS while preserving unwind for catch_unwind.
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
