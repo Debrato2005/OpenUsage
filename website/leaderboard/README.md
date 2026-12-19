@@ -27,7 +27,7 @@ The response contains exactly `left`, `login`, and `localTokenRevoked`, with `le
 
 Both departure routes delete the account, every device, every usage row, and every moderation flag in one transaction. Foreign-key cascades enforce the deletion. Normal departure checks its service token in that transaction. Sync checks its service token again with the row writes, including an empty sync. Revocation or rotation before the transaction returns `401 not_joined`. Reused internal user IDs cannot redirect a leave, sync, or join to another GitHub account.
 
-A row holds only `date`, `tool`, `model`, `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`, `totalTokens` and `estimatedValueMicros` (OU-BOARD-003). `totalTokens` and `estimatedValueMicros` are required. A token type that a tool does not report is absent or `null`. The service stores it as `NULL` and never reads it as zero. If all four types are present, `totalTokens` equals their sum. Otherwise `totalTokens` is at least the sum of the types that are present. Migration `0003_optional_token_types.sql` rebuilds `days` with nullable type columns and the same rule as a `CHECK`. An unknown field, a wrong type, totals that do not add up, a duplicate key, a date outside the last 400 days, an unknown tool, or a model outside lowercase letters, digits, `.`, `-` and `:` rejects the whole request. A request is at most 64 KiB and 400 rows.
+A row holds only `date`, `tool`, `model`, `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`, `totalTokens` and `estimatedValueMicros` (OU-BOARD-003). `totalTokens` and `estimatedValueMicros` are required. A token type that a tool does not report is absent or `null`. The service stores it as `NULL` and never reads it as zero. If all four types are present, `totalTokens` equals their sum. Otherwise `totalTokens` is at least the sum of the types that are present. Migration `0003_optional_token_types.sql` rebuilds `days` with nullable type columns and the same rule as a `CHECK`. An unknown field, a wrong type, totals that do not add up, a duplicate key, a date outside the last 400 days, an unknown tool, or a model outside lowercase letters, digits, `.`, `-` and `:` rejects the whole request. The sync endpoint accepts up to 1,000 rows and 320 KiB. The desktop prepares at most 400 rows per request.
 
 For each user and period, `estimatedValueMicros` is `null` if any included row has no estimate. Token totals remain available. A measured zero stays `0`. Value ranks put numeric estimates before unavailable estimates, then use token totals and login to break ties.
 
@@ -83,7 +83,7 @@ New and existing accounts start with profiles off. Opting out removes the page w
 
 ## Limits
 
-The service reads request bytes into a fixed 64 KiB buffer. It cancels the stream when the next chunk exceeds the remaining space. It rejects a declared length above the cap before it reads the body. Missing or smaller length headers do not bypass the cap. Invalid JSON or UTF-8 returns `400 invalid_json`. Stream read errors return `500 unavailable`.
+The service reads up to 320 KiB for sync and 64 KiB for other JSON requests. It cancels the stream when the next chunk exceeds the remaining space. It rejects a declared length above the cap before it reads the body. Missing or smaller length headers do not bypass the cap. Invalid JSON or UTF-8 returns `400 invalid_json`. Stream read errors return `500 unavailable`.
 
 A failed or stalled cancellation does not delay the overflow response.
 

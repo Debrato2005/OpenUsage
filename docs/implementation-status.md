@@ -6,6 +6,16 @@ December 19, 2026. **Unreleased.** [SRS 3.3](SRS.md). Evidence covers synthetic 
 
 The owner authorized the [coordinated build](implementation-slices.md#workbench-priorities-for-review) on December 12. Main at `732dc23` includes the Workbench, merged on December 14. Check the [WB-01–29 matrix](acceptance-traceability.md#coordinated-build-matrix) for implementation and remaining gates. [SC-039](srs-clarifications.md#sc-039-playful-workbench-and-community-scope) remains open. On December 17 the owner put the whole specification in the first launch and settled predicted usage, Ghost Mode, Leagues and Capacity Weather ([SC-041](srs-clarifications.md#sc-041-launch-scope-and-limit-insights)). No release decision.
 
+## December 19 follow-up
+
+The [original findings](#requirement-checks-of-december-19) predate these changes. At `2987ca1`, 14 targeted Chromium and WebKit checks passed for Settings consent during discovery, measured zero, calendar dates, attribution and diagnostics. Both engines also passed the ambiguous-history journey. These renderer checks use synthetic IPC.
+
+Local changes through `718350c` restored Claude hook exit handling and settings preservation, added CLI version reporting, raised the Rust sync request allowance, implemented Rank inactivity cleanup and private snapshot expiry by revision age, and recognized catalog folder overrides. On Linux, all 107 local Worker checks passed, all six CLI acceptance cases passed and all 31 default and 31 override discovery cases passed. The built Privacy and Terms pages displayed the owner-provided email in Chromium. Website deployment and hosted migration remain pending. Legacy Rank accounts without an upload timestamp start their inactivity period at the first sweep after migration.
+
+At `77454e3`, `bash tests/acceptance.sh cli hook catalog workers renderer` passed all 32 targeted checks on Linux with synthetic inputs (6 CLI, 3 installed wrappers, 2 catalog matrices, 7 Worker cases and 14 renderer executions).
+
+Ten synthetic cached accounts passed the idle setup check. The instrumented release soak stopped before producing its result. AT-125 remains open. See [case inventory](acceptance-traceability.md#srs-33-case-inventory) for the remaining independent checks.
+
 ## Since December 17
 
 December 19, 2026 (multi-provider & performance pass). Local `main` now includes Antigravity canonical field-19 placeholder resolution (`5e1fbdd`, rebuilt `openusage-ccusage` `86d6ccf6...`, zero `model_placeholder_*` across all 6 real tools), multi-provider isolated CLI runners/removal/backup-hygiene tests (`bf833fe`), unified `Add account` UI with provider badges and isolated per-provider comparisons (`5788f32`), release binary tuning and 98% smaller logo (`ac50687`), `60 s` monitoring cadence + compact Tokio runtime + HTTP/2 connection reuse (`0f88941`), scanner metadata fingerprint skip + binary digest cache (`4bd5ee6`, `81bd3a5`), single-CPU Linux `sched_setaffinity` pinning beside `nice 19` (`d6a96f4`), lazy-loaded `Rank` + dropped 15 s polling + StrictMode-safe dedup fixes + aligned renderer tests (`6095917`, `86a096a`), and CI `scripts/perf-gate.mjs` (`ef5d4c7`). All 806 renderer tests pass (765 initial + 41 re-verified); see [2026-12-19-performance.md](reviews/2026-12-19-performance.md) and [2026-12-19-verification.md](reviews/2026-12-19-verification.md).
