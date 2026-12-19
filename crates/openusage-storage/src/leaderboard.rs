@@ -7,7 +7,8 @@ use std::{collections::BTreeSet, fmt};
 
 const MAX_COUNT: u64 = 1_000_000_000_000;
 const MAX_ROWS: usize = 400;
-const MAX_BODY: usize = 64 * 1024;
+// Match the /v1/sync 320 KiB service cap so all 400 valid complete rows always fit (OU-BOARD-017).
+const MAX_BODY: usize = 320 * 1024;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BoardUploadError {

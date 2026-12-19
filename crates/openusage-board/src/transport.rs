@@ -1,7 +1,7 @@
 use crate::{
     ApprovedSyncBody, AuthenticatedDeparture, DeviceId, Error, GithubToken, Joined, Metric,
     OwnRank, Period, ServiceToken, Standings,
-    protocol::{MAX_BODY, SecretText, login},
+    protocol::{MAX_BODY, MAX_SYNC_BODY, SecretText, login},
 };
 use reqwest::{
     Method, Url,
@@ -113,13 +113,16 @@ impl Transport {
         struct Reply {
             accepted: u16,
         }
-        let reply: Reply = self.json(
-            Method::POST,
-            self.endpoint("v1/sync")?,
-            Some(token),
-            Some(Zeroizing::new(body.as_bytes().to_vec())),
-            "application/json",
-        )?;
+        let reply: Reply = self
+            .read_json(
+                Method::POST,
+                self.endpoint("v1/sync")?,
+                Some(token),
+                Some((Zeroizing::new(body.as_bytes().to_vec()), MAX_SYNC_BODY)),
+                "application/json",
+                None,
+            )
+            .map(|(value, _)| value)?;
         if reply.accepted != body.row_count() {
             return Err(Error::UnexpectedResponse);
         }
@@ -274,8 +277,15 @@ impl Transport {
         body: Option<Zeroizing<Vec<u8>>>,
         content_type: &str,
     ) -> Result<T, Error> {
-        self.read_json(method, url, token, body, content_type, None)
-            .map(|(value, _)| value)
+        self.read_json(
+            method,
+            url,
+            token,
+            body.map(|bytes| (bytes, MAX_BODY)),
+            content_type,
+            None,
+        )
+        .map(|(value, _)| value)
     }
     pub fn oauth_json<T: DeserializeOwned>(
         &self,
@@ -287,7 +297,7 @@ impl Transport {
             Method::POST,
             url,
             None,
-            Some(body),
+            Some((body, MAX_BODY)),
             "application/x-www-form-urlencoded",
             Some(remaining),
         )
@@ -297,11 +307,11 @@ impl Transport {
         method: Method,
         url: Url,
         token: Option<&ServiceToken>,
-        body: Option<Zeroizing<Vec<u8>>>,
+        body: Option<(Zeroizing<Vec<u8>>, usize)>,
         content_type: &str,
         oauth: Option<Duration>,
     ) -> Result<(T, bool), Error> {
-        if body.as_ref().is_some_and(|b| b.len() > MAX_BODY) {
+        if body.as_ref().is_some_and(|(b, limit)| b.len() > *limit) {
             return Err(Error::RequestTooLarge);
         }
         let url_is_league =
@@ -324,7 +334,7 @@ impl Transport {
             value.set_sensitive(true);
             request = request.header(header::AUTHORIZATION, value);
         }
-        if let Some(body) = body {
+        if let Some((body, _)) = body {
             let length = body.len() as u64;
             request = request.body(Body::sized(Cursor::new(body), length));
         }

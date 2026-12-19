@@ -138,7 +138,7 @@ estimate remains `null`. Measured zero remains `0`. No saved rows produce an
 empty `rows` array.
 
 The command refuses invalid model identifiers, count limits above 10^12,
-duplicate keys, more than 400 rows, or a body above 64 KiB. Failures never print
+duplicate keys, more than 400 rows, or a body above 320 KiB. Failures never print
 saved paths, account IDs, labels, email addresses, project names, or model text.
 Select fewer days when an upload exceeds the size limits. Open the desktop app
 to review incomplete or overlapping saved usage.

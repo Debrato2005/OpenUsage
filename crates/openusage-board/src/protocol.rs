@@ -5,6 +5,8 @@ use std::{collections::BTreeSet, fmt};
 use zeroize::Zeroizing;
 
 pub(crate) const MAX_BODY: usize = 64 * 1024;
+// Match the /v1/sync 320 KiB service cap without raising limits on other endpoints (OU-BOARD-017).
+pub(crate) const MAX_SYNC_BODY: usize = 320 * 1024;
 const MAX_COUNT: u64 = 1_000_000_000_000;
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 
@@ -138,7 +140,7 @@ impl fmt::Debug for ApprovedSyncBody {
 }
 impl ApprovedSyncBody {
     pub fn from_json(bytes: Vec<u8>, now: Timestamp) -> Result<Self, Error> {
-        if bytes.len() > MAX_BODY {
+        if bytes.len() > MAX_SYNC_BODY {
             return Err(Error::RequestTooLarge);
         }
         let body: SyncWire = serde_json::from_slice(&bytes).map_err(|_| Error::InvalidRequest)?;
