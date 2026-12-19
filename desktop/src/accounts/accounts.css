@@ -10,7 +10,7 @@
 .accounts-bar .secondary-button, .accounts-bar .text-button { border: 1px solid var(--control-border); padding-inline: .75rem; }
 
 .accounts-workspace[hidden] { display: none; }
-.accounts-workspace { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 25.25rem; min-width: 0; min-height: 0; overflow: hidden; }
+.accounts-workspace { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 25.25rem; min-width: 0; min-height: 0; overflow: auto; }
 .accounts-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .accounts-scroll { flex: 0 1 auto; min-width: 0; min-height: 0; overflow: auto; scrollbar-width: thin; }
 .accounts-banners { padding: 0 1.25rem; display: grid; gap: .5rem; }
@@ -95,7 +95,7 @@
 .accounts-foot-item b { display: block; color: var(--text-strong); font-weight: 600; }
 
 /* Right Inspector */
-.accounts-inspector { border-left: 1px solid var(--line); min-width: 0; min-height: 0; overflow: hidden; display: grid; grid-template-rows: minmax(0, 1fr); background: var(--surface); }
+.accounts-inspector { border-left: 1px solid var(--line); min-width: 0; min-height: 0; overflow: auto; display: grid; grid-template-rows: minmax(0, 1fr); background: var(--surface); }
 .inspector-hosts { margin: 0; padding: 0; list-style: none; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
 .inspector-profile { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
 .inspector-profile[hidden] { display: none; }
