@@ -1,0 +1,195 @@
+{
+  "normal": {
+    "label": "normal",
+    "cpuRate": 1,
+    "interactiveMs": 215,
+    "paints": {
+      "first-paint": 36,
+      "first-contentful-paint": 36
+    },
+    "initialIpcCalls": 19,
+    "initialIpcByCmd": {
+      "get_display_scale": 1,
+      "bootstrap": 1,
+      "load_local_usage": 3,
+      "list_profiles": 1,
+      "load_time_zone": 1,
+      "load_private_sync": 1,
+      "load_local_logs": 1,
+      "load_monitoring": 1,
+      "load_profile_activity": 3,
+      "load_profile_quota": 3,
+      "load_profile_plan": 3
+    },
+    "switchTimes": {
+      "left": {
+        "ms": 80,
+        "ipcTotal": 3,
+        "topCmd": [
+          "load_workbench",
+          3
+        ]
+      },
+      "accounts": {
+        "ms": 124,
+        "ipcTotal": 11,
+        "topCmd": [
+          "load_profile_quota",
+          3
+        ]
+      },
+      "rank": {
+        "ms": 79,
+        "ipcTotal": 1,
+        "topCmd": [
+          "load_local_logs",
+          1
+        ]
+      },
+      "settings": {
+        "ms": 100,
+        "ipcTotal": 4,
+        "topCmd": [
+          "load_notification_preferences",
+          1
+        ]
+      },
+      "overview": {
+        "ms": 97,
+        "ipcTotal": 13,
+        "topCmd": [
+          "load_profile_activity",
+          3
+        ]
+      },
+      "overview_1y_days": {
+        "ms": 947,
+        "ipcTotal": 2,
+        "topCmd": [
+          "load_local_usage",
+          1
+        ]
+      }
+    },
+    "frames": {
+      "p50": 16.7,
+      "p95": 16.9,
+      "max": 16.9
+    },
+    "longTaskCount": 0,
+    "maxLongTaskMs": 0,
+    "longTasks": []
+  },
+  "oldPc": {
+    "label": "old_pc_4x_throttle",
+    "cpuRate": 4,
+    "interactiveMs": 602,
+    "paints": {
+      "first-paint": 64,
+      "first-contentful-paint": 64
+    },
+    "initialIpcCalls": 19,
+    "initialIpcByCmd": {
+      "get_display_scale": 1,
+      "bootstrap": 1,
+      "load_local_usage": 3,
+      "list_profiles": 1,
+      "load_time_zone": 1,
+      "load_private_sync": 1,
+      "load_local_logs": 1,
+      "load_monitoring": 1,
+      "load_profile_activity": 3,
+      "load_profile_quota": 3,
+      "load_profile_plan": 3
+    },
+    "switchTimes": {
+      "left": {
+        "ms": 230,
+        "ipcTotal": 3,
+        "topCmd": [
+          "load_workbench",
+          3
+        ]
+      },
+      "accounts": {
+        "ms": 260,
+        "ipcTotal": 11,
+        "topCmd": [
+          "load_profile_quota",
+          3
+        ]
+      },
+      "rank": {
+        "ms": 147,
+        "ipcTotal": 1,
+        "topCmd": [
+          "load_local_logs",
+          1
+        ]
+      },
+      "settings": {
+        "ms": 178,
+        "ipcTotal": 4,
+        "topCmd": [
+          "load_notification_preferences",
+          1
+        ]
+      },
+      "overview": {
+        "ms": 133,
+        "ipcTotal": 13,
+        "topCmd": [
+          "load_profile_activity",
+          3
+        ]
+      },
+      "overview_1y_days": {
+        "ms": 1194,
+        "ipcTotal": 5,
+        "topCmd": [
+          "load_local_usage",
+          4
+        ]
+      }
+    },
+    "frames": {
+      "p50": 16.6,
+      "p95": 17.3,
+      "max": 17.5
+    },
+    "longTaskCount": 6,
+    "maxLongTaskMs": 165,
+    "longTasks": [
+      {
+        "name": "self",
+        "start": 65,
+        "duration": 134
+      },
+      {
+        "name": "self",
+        "start": 268,
+        "duration": 120
+      },
+      {
+        "name": "self",
+        "start": 431,
+        "duration": 154
+      },
+      {
+        "name": "self",
+        "start": 1496,
+        "duration": 165
+      },
+      {
+        "name": "self",
+        "start": 1894,
+        "duration": 101
+      },
+      {
+        "name": "self",
+        "start": 2077,
+        "duration": 53
+      }
+    ]
+  }
+}

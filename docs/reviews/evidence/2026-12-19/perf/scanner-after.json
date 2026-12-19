@@ -1,0 +1,35 @@
+[
+  {
+    "name": "agy_daily_capped_normal",
+    "rc": 0,
+    "wall_s": 1.156,
+    "cpu_s": 0.465,
+    "avg_cores": 0.4,
+    "peak_rss_mib": 98.29,
+    "totalTokens": null,
+    "placeholders": [],
+    "models": null
+  },
+  {
+    "name": "all_daily_capped_normal",
+    "rc": 0,
+    "wall_s": 3.026,
+    "cpu_s": 36.558,
+    "avg_cores": 12.08,
+    "peak_rss_mib": 768.23,
+    "totalTokens": null,
+    "placeholders": [],
+    "models": null
+  },
+  {
+    "name": "all_daily_capped_oldpc",
+    "rc": 0,
+    "wall_s": 35.645,
+    "cpu_s": 10.713,
+    "avg_cores": 0.3,
+    "peak_rss_mib": 379.84,
+    "totalTokens": null,
+    "placeholders": [],
+    "models": null
+  }
+]

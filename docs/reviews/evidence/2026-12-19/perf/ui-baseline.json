@@ -1,0 +1,216 @@
+{
+  "normal": {
+    "label": "normal",
+    "cpuRate": 1,
+    "interactiveMs": 264,
+    "paints": {
+      "first-paint": 52,
+      "first-contentful-paint": 52
+    },
+    "initialIpcCalls": 28,
+    "initialIpcByCmd": {
+      "get_display_scale": 1,
+      "bootstrap": 1,
+      "load_local_usage": 3,
+      "list_profiles": 1,
+      "load_time_zone": 1,
+      "load_private_sync": 1,
+      "load_local_logs": 1,
+      "load_monitoring": 1,
+      "load_profile_activity": 6,
+      "load_profile_quota": 6,
+      "load_profile_plan": 6
+    },
+    "switchTimes": {
+      "left": {
+        "ms": 91,
+        "ipcTotal": 6,
+        "topCmd": [
+          "load_workbench",
+          6
+        ]
+      },
+      "accounts": {
+        "ms": 108,
+        "ipcTotal": 3,
+        "topCmd": [
+          "load_profile_quota_history",
+          1
+        ]
+      },
+      "rank": {
+        "ms": 82,
+        "ipcTotal": 4,
+        "topCmd": [
+          "load_local_usage",
+          2
+        ]
+      },
+      "settings": {
+        "ms": 96,
+        "ipcTotal": 4,
+        "topCmd": [
+          "load_notification_preferences",
+          1
+        ]
+      },
+      "overview": {
+        "ms": 81,
+        "ipcTotal": 19,
+        "topCmd": [
+          "load_workbench",
+          6
+        ]
+      },
+      "overview_1y_days": {
+        "ms": 931,
+        "ipcTotal": 8,
+        "topCmd": [
+          "load_workbench",
+          6
+        ]
+      }
+    },
+    "frames": {
+      "p50": 16.6,
+      "p95": 16.8,
+      "max": 16.8
+    },
+    "longTaskCount": 2,
+    "maxLongTaskMs": 61,
+    "longTasks": [
+      {
+        "name": "self",
+        "start": 63,
+        "duration": 52
+      },
+      {
+        "name": "self",
+        "start": 198,
+        "duration": 61
+      }
+    ]
+  },
+  "oldPc": {
+    "label": "old_pc_4x_throttle",
+    "cpuRate": 4,
+    "interactiveMs": 673,
+    "paints": {
+      "first-paint": 68,
+      "first-contentful-paint": 68
+    },
+    "initialIpcCalls": 28,
+    "initialIpcByCmd": {
+      "get_display_scale": 1,
+      "bootstrap": 1,
+      "load_local_usage": 3,
+      "list_profiles": 1,
+      "load_time_zone": 1,
+      "load_private_sync": 1,
+      "load_local_logs": 1,
+      "load_monitoring": 1,
+      "load_profile_activity": 6,
+      "load_profile_quota": 6,
+      "load_profile_plan": 6
+    },
+    "switchTimes": {
+      "left": {
+        "ms": 264,
+        "ipcTotal": 6,
+        "topCmd": [
+          "load_workbench",
+          6
+        ]
+      },
+      "accounts": {
+        "ms": 209,
+        "ipcTotal": 3,
+        "topCmd": [
+          "load_profile_quota_history",
+          1
+        ]
+      },
+      "rank": {
+        "ms": 130,
+        "ipcTotal": 4,
+        "topCmd": [
+          "load_local_usage",
+          2
+        ]
+      },
+      "settings": {
+        "ms": 198,
+        "ipcTotal": 4,
+        "topCmd": [
+          "load_notification_preferences",
+          1
+        ]
+      },
+      "overview": {
+        "ms": 149,
+        "ipcTotal": 19,
+        "topCmd": [
+          "load_workbench",
+          6
+        ]
+      },
+      "overview_1y_days": {
+        "ms": 1297,
+        "ipcTotal": 11,
+        "topCmd": [
+          "load_workbench",
+          6
+        ]
+      }
+    },
+    "frames": {
+      "p50": 16.7,
+      "p95": 17.1,
+      "max": 17.2
+    },
+    "longTaskCount": 8,
+    "maxLongTaskMs": 191,
+    "longTasks": [
+      {
+        "name": "self",
+        "start": 66,
+        "duration": 152
+      },
+      {
+        "name": "self",
+        "start": 295,
+        "duration": 122
+      },
+      {
+        "name": "self",
+        "start": 463,
+        "duration": 191
+      },
+      {
+        "name": "self",
+        "start": 673,
+        "duration": 65
+      },
+      {
+        "name": "self",
+        "start": 1598,
+        "duration": 106
+      },
+      {
+        "name": "self",
+        "start": 1794,
+        "duration": 55
+      },
+      {
+        "name": "self",
+        "start": 1926,
+        "duration": 114
+      },
+      {
+        "name": "self",
+        "start": 2127,
+        "duration": 58
+      }
+    ]
+  }
+}

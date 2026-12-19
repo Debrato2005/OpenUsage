@@ -1,6 +1,6 @@
 # Implementation status
 
-December 19, 2026. **Unreleased.** [SRS 3.2](SRS.md). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
+December 19, 2026. **Unreleased.** [SRS 3.3](SRS.md). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
 ## Current assignment
 
@@ -8,7 +8,9 @@ The owner authorized the [coordinated build](implementation-slices.md#workbench-
 
 ## Since December 17
 
-December 19, 2026. Local `main` includes reset-due/Weather/midnight-range fixes and toolbar hairline polish (`a312f66`), multi-provider web snapshots and schema v19 `provider`/`auth_mode` (`6f57aac`, `a559803`, `fdd360a`), Codex browser sign-in with port 1455 serialization (`4d54d3c`), `openusage capture claude` (`fdd360a`), Antigravity offline pricing overrides (`4d54d3c`), provider Add selector (`4d54d3c`, `bbaaf1a`), cloud retention and DO/upload churn cuts (`1beb005`), leaderboard hardening and caching (`f85f6f5`), GitHub star links (`10a69d7`–`0a85de1`), read-only web Leagues sync and UI (`5579b6d`, `464683c`), Share PNG/lock/cache/layout/escaping hardening (`b083d35`), `.limits-lead` dynamic height (`9328573`), `ccusage` MIT/patches attribution in desktop Privacy details and web footer (`bbaaf1a`), `WebKitWebProcess` destroy cleanup for close-to-tray on WebKitGTK 2.54 (`bbaaf1a`), `doctor` catalog tool labels (`bbaaf1a`), CI `rust-cache`/parallel Launch journeys/dispatch-pass wait (`0c7bca1`, `4d54d3c`, `8b4b107`), and release/deploy configs (`e96536f`). See the [2026-12-19 verification matrix](reviews/2026-12-19-verification.md) for measured checks, `ccusage` parity, and open owner-gated items.
+December 19, 2026 (multi-provider & performance pass). Local `main` now includes Antigravity canonical field-19 placeholder resolution (`5e1fbdd`, rebuilt `openusage-ccusage` `86d6ccf6...`, zero `model_placeholder_*` across all 6 real tools), multi-provider isolated CLI runners/removal/backup-hygiene tests (`bf833fe`), unified `Add account` UI with provider badges and isolated per-provider comparisons (`5788f32`), release binary tuning and 98% smaller logo (`ac50687`), `60 s` monitoring cadence + compact Tokio runtime + HTTP/2 connection reuse (`0f88941`), scanner metadata fingerprint skip + binary digest cache (`4bd5ee6`, `81bd3a5`), single-CPU Linux `sched_setaffinity` pinning beside `nice 19` (`d6a96f4`), lazy-loaded `Rank` + dropped 15 s polling + StrictMode-safe dedup fixes + aligned renderer tests (`6095917`, `86a096a`), and CI `scripts/perf-gate.mjs` (`ef5d4c7`). All 806 renderer tests pass (765 initial + 41 re-verified); see [2026-12-19-performance.md](reviews/2026-12-19-performance.md) and [2026-12-19-verification.md](reviews/2026-12-19-verification.md).
+
+December 19, 2026 (earlier). Local `main` includes reset-due/Weather/midnight-range fixes and toolbar hairline polish (`a312f66`), multi-provider web snapshots and schema v19 `provider`/`auth_mode` (`6f57aac`, `a559803`, `fdd360a`), Codex browser sign-in with port 1455 serialization (`4d54d3c`), `openusage capture claude` (`fdd360a`), Antigravity offline pricing overrides (`4d54d3c`), provider Add selector (`4d54d3c`, `bbaaf1a`), cloud retention and DO/upload churn cuts (`1beb005`), leaderboard hardening and caching (`f85f6f5`), GitHub star links (`10a69d7`–`0a85de1`), read-only web Leagues sync and UI (`5579b6d`, `464683c`), Share PNG/lock/cache/layout/escaping hardening (`b083d35`), `.limits-lead` dynamic height (`9328573`), `ccusage` MIT/patches attribution in desktop Privacy details and web footer (`bbaaf1a`), `WebKitWebProcess` destroy cleanup for close-to-tray on WebKitGTK 2.54 (`bbaaf1a`), `doctor` catalog tool labels (`bbaaf1a`), CI `rust-cache`/parallel Launch journeys/dispatch-pass wait (`0c7bca1`, `4d54d3c`, `8b4b107`), and release/deploy configs (`e96536f`). See the [2026-12-19 verification matrix](reviews/2026-12-19-verification.md) for measured checks, `ccusage` parity, and open owner-gated items.
 
 December 18, 2026. The Codex consent fix (PR 21) and the deterministic journey and test hygiene rules (PR 22) merged. Tests derive tool state from the catalog, and `verify` and CI run the hygiene rules. Evidence is synthetic Linux data.
 
@@ -69,6 +71,26 @@ Web Rank accepts safe numeric v1 entries and keeps unpriced rows on the Board. [
 ## Release documents and evidence
 
 [Evidence log](acceptance-traceability.md#evidence-log) · [Earlier results](implementation-history.md#archived-status-notes-from-december-12-2026) · [Provider evidence](provider-evidence.md) · [Draft release notes](release-notes/0.1.0.md) · [Documentation map](README.md)
+
+## Requirement checks of December 19
+
+A code read of local `main` on December 19 found these 3.3 requirements likely to fail. Each needs its acceptance test run before it counts as fixed.
+
+| Requirement | Earlier ID | Evidence |
+|---|---|---|
+| OU-LOG-022 | IMP-DISC-03 | `desktop/src-tauri/src/workspace/local_logs.rs:50-58` withdraws every saved tool missing from the renderer's list |
+| OU-LOG-022 | IMP-DISC-04 | An existing database held tools as Withdrawn; `restore_unchosen_withdrawals` (`workspace/local_logs.rs:82`) must cover them |
+| OU-STATE-003 | IMP-NUM-05 | `desktop/src/viz.tsx:145` shows Not available for a zero total |
+| OU-LOG-010 | IMP-TIME-01 | `desktop/src-tauri/src/workspace.rs:452-455` sets the zone only when a workspace is created |
+| OU-UI-032 | IMP-TIME-02 | `desktop/src/local-usage.tsx:17` parses dates as UTC midnight |
+| OU-LOG-028 | IMP-FRESH-04 | `ScanStatus` (`desktop/src-tauri/src/local_logs.rs:361`) has one state and time for all tools |
+| OU-ACCT-022 | IMP-ACCT-01 | `desktop/src-tauri/src/workspace.rs:866-886` starts Codex sign-in for every provider |
+| OU-SRC-016 | IMP-ACCT-04 | No reader for the capture file; a JSON error breaks the chained status line (`crates/openusage-cli/src/capture.rs`) |
+| OU-ACCT-023 | IMP-ACCT-05 | `desktop/src/report/limit-charts.tsx:93` says Codex for every provider |
+| OU-ACCT-005 | IMP-ACCT-08 | No test for Codex browser sign-in or a busy port 1455 |
+| OU-SYNC-021 | IMP-CLOUD-01 | `website/private-sync/src/worker.mjs:450` reads the `alarm()` argument as a time, so cleanup never runs |
+| OU-BOARD-017 | IMP-CLOUD-03 | `website/leaderboard/src/worker.mjs:11`: 1,000 rows cannot fit the 64 KiB body limit |
+| OU-NFR-017 | IMP-RES-01 | 100 MiB resident memory in the tray, measured December 19 |
 
 ## Open items
 
