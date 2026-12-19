@@ -8,7 +8,7 @@ const account = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
 async function open(page: Page, configured = true) {
   await page.addInitScript(({ base, browser, configured, account }) => {
-    const choices = (reviewed: boolean, hiddenAccounts: string[] = [], hiddenTools: string[] = []) => ({ reviewed,
+    const choices = (reviewed: boolean, hiddenAccounts: string[] = [], hiddenTools: string[] = [], hideLeagues = false) => ({ reviewed, leagues: !hideLeagues,
       accounts: [{ id: account, label: 'Work account', shared: !hiddenAccounts.includes(account) }],
       tools: [{ id: 'codex', label: 'Codex', shared: !hiddenTools.includes('codex') }] });
     const calls: { command: string; args: unknown }[] = [];
@@ -29,7 +29,7 @@ async function open(page: Page, configured = true) {
         state = { ...base, state: 'linked', browsers: [browser], sharing: choices(false) };
         return null as T;
       }
-      if (command === 'set_private_sync_sharing') state = { ...state, sharing: choices(true, args.hiddenAccounts as string[], args.hiddenTools as string[]),
+      if (command === 'set_private_sync_sharing') state = { ...state, sharing: choices(true, args.hiddenAccounts as string[], args.hiddenTools as string[], args.hideLeagues as boolean),
         lastSyncAtMs: Date.UTC(2026, 11, 17, 12), lastRefresh: { result: 'ran', atMs: Date.UTC(2026, 11, 17, 12, 1) } };
       if (command === 'set_private_sync_paused') state = { ...state, state: args.paused ? 'paused' : 'linked' };
       if (command === 'revoke_private_sync_browser') state = { ...state, browsers: [] };
@@ -66,13 +66,19 @@ test('Website links through GitHub, shows a QR code and controls linked browsers
   await expect(pane).toContainText('Quota used and reset times');
   await pane.getByRole('checkbox', { name: 'Codex' }).uncheck();
   await pane.getByRole('button', { name: 'Start sharing', exact: true }).click();
-  expect(await sharingArgs(page)).toEqual([{ hiddenAccounts: [], hiddenTools: ['codex'] }]);
+  expect(await sharingArgs(page)).toEqual([{ hiddenAccounts: [], hiddenTools: ['codex'], hideLeagues: false }]);
   await expect(pane).toContainText('Shared with the website');
   await expect(pane.getByRole('checkbox', { name: 'Codex' })).not.toBeChecked();
   await expect(pane.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
   await pane.getByRole('checkbox', { name: 'Work account' }).uncheck();
   await pane.getByRole('button', { name: 'Save', exact: true }).click();
-  expect((await sharingArgs(page))[1]).toEqual({ hiddenAccounts: [account], hiddenTools: ['codex'] });
+  expect((await sharingArgs(page))[1]).toEqual({ hiddenAccounts: [account], hiddenTools: ['codex'], hideLeagues: false });
+  // Leagues is one more source in the same review. Unchecked, the snapshot leaves it out.
+  await expect(pane.getByRole('checkbox', { name: 'Leagues' })).toBeChecked();
+  await pane.getByRole('checkbox', { name: 'Leagues' }).uncheck();
+  await pane.getByRole('button', { name: 'Save', exact: true }).click();
+  expect((await sharingArgs(page))[2]).toEqual({ hiddenAccounts: [account], hiddenTools: ['codex'], hideLeagues: true });
+  await expect(pane.getByRole('checkbox', { name: 'Leagues' })).not.toBeChecked();
   await expect(pane.getByRole('button', { name: 'Show QR code', exact: true })).toBeVisible();
   await expect(pane).toContainText('Up to date');
   await expect(pane).toContainText('Browser 1');

@@ -166,6 +166,11 @@ test('only the authorized origin and browser can subscribe, and changes reach li
   for (const linked of [browser, unrelated]) {
     assert.equal((await request(update, { headers, origin: ORIGIN, cookie: linked.cookie })).status, 200);
   }
+  // OU-SYNC-021 counts only open browsers linked to this desktop.
+  const presence = async () => (await request(path(desktop) + '/refresh/claim', {
+    method: 'POST', token: desktop.token, headers: { 'x-openusage-sync-caps': 'open-browsers' },
+  })).json();
+  assert.deepEqual(await presence(), { requested: false, openBrowsers: 1 });
   const expected = createHash('sha256').update(browser.cookie.split('=')[1]).digest('hex');
   assert.ok(peers.has(expected));
   const upload = { method: 'PUT', token: desktop.token, packet: packet(desktop.desktopId) };
@@ -176,6 +181,7 @@ test('only the authorized origin and browser can subscribe, and changes reach li
   assert.ok(calls.some(([hash, message]) => hash === expected && message === 'ended'));
   assert.ok(calls.some(([hash, code]) => hash === expected && code === 1008));
   assert.equal(sockets.has(peers.get(expected)), false);
+  assert.deepEqual(await presence(), { requested: false, openBrowsers: 0 });
   assert.equal(env.WEB_ORIGIN, ORIGIN);
 });
 

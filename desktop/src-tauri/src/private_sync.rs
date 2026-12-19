@@ -1338,6 +1338,7 @@ mod tests {
                     label: "Codex".into(),
                     shared: true,
                 }],
+                leagues: true,
             }),
         };
         let json = serde_json::to_value(view).unwrap();
@@ -1359,6 +1360,7 @@ mod tests {
         );
         assert_eq!(json["lastRefresh"]["result"], "ran");
         assert_eq!(json["sharing"]["tools"][0]["shared"], true);
+        assert_eq!(json["sharing"]["leagues"], true);
     }
 
     #[test]
@@ -1366,6 +1368,7 @@ mod tests {
         let args = |accounts: &[&str], tools: &[&str]| SharingArgs {
             hidden_accounts: accounts.iter().map(|id| id.to_string()).collect(),
             hidden_tools: tools.iter().map(|id| id.to_string()).collect(),
+            hide_leagues: false,
         };
         let excluded = args(&["12345678-1234-4abc-9def-00000000000a"], &["codex"])
             .excluded()
