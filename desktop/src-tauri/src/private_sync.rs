@@ -117,6 +117,8 @@ struct Sharing {
     reviewed: bool,
     accounts: Vec<SharedChoice>,
     tools: Vec<SharedChoice>,
+    /// The Rank account's league standings for the current week.
+    leagues: bool,
 }
 
 /// Active accounts and consented tools, each with whether this link shares it.
@@ -162,6 +164,7 @@ fn sharing(
         reviewed,
         accounts,
         tools: tools.into_iter().map(|(_, choice)| choice).collect(),
+        leagues: SharedSource::Leagues.is_shared(excluded),
     })
 }
 
@@ -878,16 +881,20 @@ struct PauseArgs {
 struct SharingArgs {
     hidden_accounts: Vec<String>,
     hidden_tools: Vec<String>,
+    #[serde(default)]
+    hide_leagues: bool,
 }
 
 impl SharingArgs {
     fn excluded(self) -> Result<BTreeSet<SharedSource>, Issue> {
-        let count = self.hidden_accounts.len() + self.hidden_tools.len();
+        let count =
+            self.hidden_accounts.len() + self.hidden_tools.len() + usize::from(self.hide_leagues);
         let excluded: BTreeSet<SharedSource> = self
             .hidden_accounts
             .into_iter()
             .map(SharedSource::Account)
             .chain(self.hidden_tools.into_iter().map(SharedSource::Tool))
+            .chain(self.hide_leagues.then_some(SharedSource::Leagues))
             .collect();
         if excluded.len() != count || !excluded.iter().all(SharedSource::valid) {
             return Err(Issue::InvalidArguments);

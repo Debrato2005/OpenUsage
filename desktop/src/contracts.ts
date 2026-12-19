@@ -66,7 +66,7 @@ export interface PrivateSyncView {
   sharing: PrivateSyncSharing | null;
 }
 export interface PrivateSyncChoice { id: string; label: string; shared: boolean }
-export interface PrivateSyncSharing { reviewed: boolean; accounts: PrivateSyncChoice[]; tools: PrivateSyncChoice[] }
+export interface PrivateSyncSharing { reviewed: boolean; accounts: PrivateSyncChoice[]; tools: PrivateSyncChoice[]; leagues: boolean }
 export interface PrivateSyncLink { expiresAtMs: number; qrSvg: string | null }
 
 export type LeaderboardIssue = typeof leaderboardIssues[number];
@@ -757,7 +757,7 @@ interface Commands {
   open_repository_page: { args: undefined; result: null };
   sync_private_now: { args: undefined; result: PrivateSyncView };
   set_private_sync_paused: { args: { paused: boolean }; result: PrivateSyncView };
-  set_private_sync_sharing: { args: { hiddenAccounts: string[]; hiddenTools: string[] }; result: PrivateSyncView };
+  set_private_sync_sharing: { args: { hiddenAccounts: string[]; hiddenTools: string[]; hideLeagues: boolean }; result: PrivateSyncView };
   load_private_sync_browsers: { args: undefined; result: PrivateSyncView };
   revoke_private_sync_browser: { args: { browserId: string }; result: PrivateSyncView };
   unlink_private_sync: { args: { confirmed: true }; result: PrivateSyncView };
@@ -1039,7 +1039,7 @@ function isPrivateSyncView(value: unknown): value is PrivateSyncView {
     && (value.browsers === null || Array.isArray(value.browsers) && value.browsers.length <= 10 && value.browsers.every(syncId))
     && (value.issue === null || (privateSyncIssues as readonly unknown[]).includes(value.issue))
     && (refresh === null || exactKeys(refresh, ['result', 'atMs']) && ['ran', 'deferred'].includes(refresh.result as string) && safeMillis(refresh.atMs))
-    && (sharing === null ? !linked : linked && exactKeys(sharing, ['reviewed', 'accounts', 'tools']) && typeof sharing.reviewed === 'boolean'
+    && (sharing === null ? !linked : linked && exactKeys(sharing, ['reviewed', 'accounts', 'tools', 'leagues']) && typeof sharing.reviewed === 'boolean' && typeof sharing.leagues === 'boolean'
       && isSyncChoices(sharing.accounts) && isSyncChoices(sharing.tools));
 }
 function isSyncChoices(value: unknown): value is PrivateSyncChoice[] {

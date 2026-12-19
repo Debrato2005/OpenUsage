@@ -54,9 +54,9 @@ This is the record of how requirements were read. Entries keep their original da
 
 ## December 20, 2026 — consent and evidence compatibility
 
-OU-LOG-022 and AT-112 require an explicit opt-out to survive restart. The older inline test in `workspace/local_logs.rs` expects an unscanned withdrawal created after first consent to be restored. The same timestamps occur when a person deliberately opts out on first save. The database has no marker to distinguish them. Preserve the withdrawal.
+OU-LOG-022 and AT-112 require an explicit opt-out to survive restart. The old inline fixture in `workspace/local_logs.rs` treated timestamps as proof of a defective save. A deliberate first-save opt-out produces the same record. The corrected journey preserves the withdrawal through discovery and checks that the person can turn that tool on without changing other opt-outs. Automatic recovery under OU-LOG-022 remains unproven for legacy rows without evidence of the original choice.
 
-OU-ID-013 and OU-AUD-001 require distinct evidence for CLI sources. Schema 19 permits only the Codex adapter. Migration 20 preserves existing records and changes the evidence constraints. The native activity history fixture asserts exactly 19. Both frozen expectations require review by the test owner.
+OU-ID-013 and OU-AUD-001 require distinct evidence for CLI sources. Schema 19 permits only the Codex adapter. Migration 20 preserves existing records and changes the evidence constraints. The native activity history fixture now compares the database version with the migration list. The previous literal 19 rejected every migrated workspace. The native journey independently counts migrations in `tests/native/schema.mjs`.
 
 ## SC-045: Claude `statusLine` hook default target
 

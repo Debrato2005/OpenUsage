@@ -10,7 +10,7 @@ The owner authorized the [coordinated build](implementation-slices.md#workbench-
 
 The scanner and sync changes from the parallel checkouts are consolidated on local main. Scan results appear as groups finish. Pricing changes invalidate affected cached scans. Linux checks scanner resident memory against a 1 GiB limit. A CLI quota response cannot enter the Codex save path for a different provider.
 
-Private sync negotiates browser presence with the service. With no open browser it checks presence periodically instead of claiming refresh requests. Older services still use linked browser state. Registration rolls back when alarm scheduling fails. Web Rank reloads after leaving Leagues and selects the newest available standings.
+Private sync negotiates browser presence with the service. With no open browser it checks presence periodically instead of claiming refresh requests. Older services still use linked browser state. Registration rolls back when alarm scheduling fails. Web Rank reloads after leaving Leagues and selects the newest available standings. Website sharing settings now expose the existing Leagues exclusion. Turning it off excludes standings from subsequent snapshots without changing account or tool choices.
 
 Explicit log opt-outs survive discovery and restart. First consent sends the tools the person unticked separately from tools the dialog never showed. The old timestamp-based repair could reverse an intentional choice and has been removed.
 

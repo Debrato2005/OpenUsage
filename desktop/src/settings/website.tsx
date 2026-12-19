@@ -31,15 +31,17 @@ const time = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle:
 
 const accountFields = 'Quota used and reset times, reset credits, daily tokens and streaks, plan price and dates';
 const toolFields = 'Daily tokens by model and kind, estimated cost';
+const leagueFields = 'This week in your leagues: aliases, ranks, tokens, estimated value and active days';
 
 /** Checkboxes for what a linked desktop sends. Unchecked sources never leave this desktop. */
-function SharingChoices({ sharing, working, onSave }: { sharing: PrivateSyncSharing; working: boolean; onSave: (hiddenAccounts: string[], hiddenTools: string[]) => void }) {
+function SharingChoices({ sharing, working, onSave }: { sharing: PrivateSyncSharing; working: boolean; onSave: (hiddenAccounts: string[], hiddenTools: string[], hideLeagues: boolean) => void }) {
   const hidden = (list: PrivateSyncSharing['accounts']) => list.filter(choice => !choice.shared).map(choice => choice.id);
   const [accounts, setAccounts] = useState(() => new Set(hidden(sharing.accounts)));
   const [tools, setTools] = useState(() => new Set(hidden(sharing.tools)));
-  const saved = JSON.stringify([hidden(sharing.accounts), hidden(sharing.tools)]);
-  useEffect(() => { setAccounts(new Set(hidden(sharing.accounts))); setTools(new Set(hidden(sharing.tools))); }, [saved]);
-  const changed = JSON.stringify([[...accounts].sort(), [...tools].sort()]) !== JSON.stringify([hidden(sharing.accounts).sort(), hidden(sharing.tools).sort()]);
+  const [leagues, setLeagues] = useState(sharing.leagues);
+  const saved = JSON.stringify([hidden(sharing.accounts), hidden(sharing.tools), sharing.leagues]);
+  useEffect(() => { setAccounts(new Set(hidden(sharing.accounts))); setTools(new Set(hidden(sharing.tools))); setLeagues(sharing.leagues); }, [saved]);
+  const changed = JSON.stringify([[...accounts].sort(), [...tools].sort(), leagues]) !== JSON.stringify([hidden(sharing.accounts).sort(), hidden(sharing.tools).sort(), sharing.leagues]);
   const toggle = (set: Set<string>, update: (next: Set<string>) => void, id: string, shared: boolean) => {
     const next = new Set(set);
     if (shared) next.delete(id); else next.add(id);
@@ -53,7 +55,7 @@ function SharingChoices({ sharing, working, onSave }: { sharing: PrivateSyncShar
         <input type="checkbox" checked={!set.has(choice.id)} disabled={working} onChange={event => toggle(set, update, choice.id, event.target.checked)} /> {choice.label}
       </label>)}
     </fieldset>;
-  const hiddenCount = accounts.size + tools.size;
+  const hiddenCount = accounts.size + tools.size + (leagues ? 0 : 1);
   const [open, setOpen] = useState(hiddenCount > 0);
   return <div className="website-sharing-groups">
     <h3>{sharing.reviewed ? 'Shared with the website' : 'Share with the website'}</h3>
@@ -63,10 +65,15 @@ function SharingChoices({ sharing, working, onSave }: { sharing: PrivateSyncShar
       <summary>Leave something out</summary>
       {group('Accounts', accountFields, sharing.accounts, accounts, setAccounts)}
       {group('Local tools', toolFields, sharing.tools, tools, setTools)}
+      <fieldset className="website-sharing">
+        <legend>Rank</legend>
+        <p>{leagueFields}</p>
+        <label><input type="checkbox" checked={leagues} disabled={working} onChange={event => setLeagues(event.target.checked)} /> Leagues</label>
+      </fieldset>
     </details>
     <div className="website-actions">
       <Button variant="outline" className="secondary-button" disabled={working || sharing.reviewed && !changed}
-        onClick={() => onSave([...accounts].sort(), [...tools].sort())}>{sharing.reviewed ? 'Save' : 'Start sharing'}</Button>
+        onClick={() => onSave([...accounts].sort(), [...tools].sort(), !leagues)}>{sharing.reviewed ? 'Save' : 'Start sharing'}</Button>
     </div>
   </div>;
 }
@@ -182,7 +189,7 @@ export function WebsiteSettings({ active, onView }: { active: boolean; onView: (
         {view.lastRefresh && <div><dt>Website refresh</dt><dd>{view.lastRefresh.result === 'ran' ? 'Ran' : 'Deferred'} {time(view.lastRefresh.atMs)}</dd></div>}
       </dl>
       {view.sharing && !view.sharing.reviewed && <SharingChoices sharing={view.sharing} working={working}
-        onSave={(hiddenAccounts, hiddenTools) => run(() => invoke('set_private_sync_sharing', { hiddenAccounts, hiddenTools }))} />}
+        onSave={(hiddenAccounts, hiddenTools, hideLeagues) => run(() => invoke('set_private_sync_sharing', { hiddenAccounts, hiddenTools, hideLeagues }))} />}
       <div className="website-actions">
         <Button variant="outline" className="secondary-button" disabled={working || view.state === 'paused'} onClick={showQr}>Show QR code</Button>
         <Button variant="outline" className="secondary-button" disabled={working || view.state === 'paused'} onClick={copyLink}>Copy link</Button>
@@ -196,7 +203,7 @@ export function WebsiteSettings({ active, onView }: { active: boolean; onView: (
       {copied && <p role="status">Link copied. It expires {time(copied)}.</p>}
 
       {view.sharing?.reviewed && <SharingChoices sharing={view.sharing} working={working}
-        onSave={(hiddenAccounts, hiddenTools) => run(() => invoke('set_private_sync_sharing', { hiddenAccounts, hiddenTools }))} />}
+        onSave={(hiddenAccounts, hiddenTools, hideLeagues) => run(() => invoke('set_private_sync_sharing', { hiddenAccounts, hiddenTools, hideLeagues }))} />}
 
       <h3>Linked browsers</h3>
       {view.browsers === null ? <p>Not loaded</p> : view.browsers.length === 0 ? <p>None</p> : <ul className="website-browsers">
