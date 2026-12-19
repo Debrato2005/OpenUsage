@@ -12,7 +12,7 @@ const page = location.pathname === '/accounts' ? 'accounts'
     : location.pathname === '/privacy' ? 'privacy'
       : location.pathname === '/terms' ? 'terms'
         : 'overview';
-const contactEmail = '[CONTACT_EMAIL_PLACEHOLDER]';
+const contactEmail = 'debrato2005@gmail.com';
 const repository = 'https://github.com/Debrato2005/OpenUsage';
 const support = 'https://onlychai.neocities.org/support?name=debrato&upi=debrato2005%40oksbi';
 
