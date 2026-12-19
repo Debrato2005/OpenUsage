@@ -5,27 +5,42 @@
 //! never overrides `HOME` for Claude Code or Gemini CLI, and never polls Antigravity in the
 //! background or calls private Google endpoints.
 
+use super::{ProviderCoordinator, ProviderState, new_id, require_open, require_profile_available};
 use crate::workspace::CommandError;
 use openusage_storage::{ProfileProvider, QuotaLimit, QuotaWindow};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::{
-    collections::HashMap,
     fs::{self, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
-    sync::{Arc, Mutex},
+    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+    sync::{
+        Arc, Condvar, Mutex, Weak,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread,
     time::{Duration, Instant},
 };
 
 const MAX_JSON_BYTES: usize = 1024 * 1024;
 const MAX_CAPTURE_BYTES: usize = 64 * 1024;
+const MAX_AUTH_URL_BYTES: usize = 4096;
+const MAX_AUTH_URL_SCAN_BYTES: usize = 64 * 1024;
 const HOOK_BACKUP_FILE: &str = ".openusage-claude-hook-backup.json";
 const HOOK_RAW_BACKUP_FILE: &str = ".openusage-settings.raw.backup";
 const CLI_TIMEOUT: Duration = Duration::from_secs(30);
 const STATUS_TIMEOUT: Duration = Duration::from_secs(15);
+const CLI_LOGIN_WAIT_LIMIT: Duration = Duration::from_secs(900);
+const CLI_LOGIN_POLL_INTERVAL: Duration = Duration::from_millis(100);
+const AUTH_URL_TIMEOUT: Duration = Duration::from_secs(15);
+const AUTH_URL_IDLE_WAIT: Duration = Duration::from_millis(250);
+const EOF_GRACE: Duration = Duration::from_millis(250);
+const TERM_GRACE: Duration = Duration::from_millis(500);
+const FORCED_REAP_TIMEOUT: Duration = Duration::from_millis(1500);
+const REAP_POLL_INTERVAL: Duration = Duration::from_millis(25);
+const WAIT_FOR_REAP_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -81,27 +96,640 @@ pub(crate) struct ParsedQuota {
     pub format_tag: &'static str,
 }
 
-struct ActiveCliLogin {
-    child: Child,
-    stdin: Option<std::process::ChildStdin>,
+struct ReapState {
+    reaped: bool,
+    result: Result<(), CommandError>,
 }
 
-#[derive(Clone, Default)]
-pub(crate) struct CliLoginRegistry(Arc<Mutex<HashMap<String, ActiveCliLogin>>>);
+pub(super) struct CliLoginControl {
+    stop: AtomicBool,
+    reap: Mutex<ReapState>,
+    changed: Condvar,
+}
 
-impl CliLoginRegistry {
-    pub fn cancel(&self, profile_id: &str) -> bool {
-        let mut map = self.0.lock().unwrap_or_else(|p| p.into_inner());
-        let Some(mut entry) = map.remove(profile_id) else {
-            return false;
-        };
-        drop(entry.stdin.take());
-        let _ = entry.child.kill();
-        let _ = entry.child.wait();
-        true
+impl CliLoginControl {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            stop: AtomicBool::new(false),
+            reap: Mutex::new(ReapState {
+                reaped: false,
+                result: Ok(()),
+            }),
+            changed: Condvar::new(),
+        })
     }
 
-    pub fn submit_code(&self, profile_id: &str, code: &str) -> Result<bool, CommandError> {
+    fn request_stop(&self) {
+        self.stop.store(true, Ordering::Release);
+        // Notify under lock so wait_for_stop cannot miss the wakeup.
+        let _guard = self.reap.lock().unwrap_or_else(|p| p.into_inner());
+        self.changed.notify_all();
+    }
+
+    fn stop_requested(&self) -> bool {
+        self.stop.load(Ordering::Acquire)
+    }
+
+    fn wait_for_stop(&self, timeout: Duration) -> bool {
+        let guard = self.reap.lock().unwrap_or_else(|p| p.into_inner());
+        if self.stop.load(Ordering::Acquire) {
+            return true;
+        }
+        let _ = self
+            .changed
+            .wait_timeout_while(guard, timeout, |state| {
+                !state.reaped && !self.stop.load(Ordering::Acquire)
+            });
+        self.stop.load(Ordering::Acquire)
+    }
+
+    fn mark_reaped(&self, result: Result<(), CommandError>) {
+        let mut state = self.reap.lock().unwrap_or_else(|p| p.into_inner());
+        if !state.reaped {
+            state.reaped = true;
+            state.result = result;
+        }
+        self.changed.notify_all();
+    }
+
+    fn wait_until_reaped(&self, timeout: Duration) -> Result<(), CommandError> {
+        let deadline = Instant::now() + timeout;
+        let mut guard = self.reap.lock().unwrap_or_else(|p| p.into_inner());
+        while !guard.reaped {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(CommandError::ProviderCleanupFailed);
+            }
+            let (next, timed_out) = self
+                .changed
+                .wait_timeout(guard, remaining)
+                .unwrap_or_else(|p| p.into_inner());
+            guard = next;
+            if timed_out.timed_out() && !guard.reaped {
+                return Err(CommandError::ProviderCleanupFailed);
+            }
+        }
+        guard.result
+    }
+}
+
+pub(super) enum CliLoginPhase {
+    Starting,
+    Running {
+        child: Child,
+        stdin: Option<ChildStdin>,
+    },
+    Stopping,
+}
+
+pub(super) struct CliLoginEntry {
+    profile_id: String,
+    attempt_id: String,
+    control: Arc<CliLoginControl>,
+    phase: CliLoginPhase,
+}
+
+impl CliLoginEntry {
+    pub(super) fn profile_id(&self) -> &str {
+        &self.profile_id
+    }
+}
+
+enum CliLoginStopInner {
+    Kill {
+        coordinator: Weak<Mutex<ProviderState>>,
+        attempt_id: String,
+        control: Arc<CliLoginControl>,
+        child: Child,
+        stdin: Option<ChildStdin>,
+        graceful: bool,
+    },
+    Wait {
+        control: Arc<CliLoginControl>,
+    },
+}
+
+pub(super) struct CliLoginStop(Option<CliLoginStopInner>);
+
+impl CliLoginStop {
+    pub(super) fn finish(mut self) -> Result<(), CommandError> {
+        let Some(inner) = self.0.take() else {
+            return Ok(());
+        };
+        finish_stop_inner(inner)
+    }
+}
+
+impl Drop for CliLoginStop {
+    fn drop(&mut self) {
+        if let Some(inner) = self.0.take() {
+            let _ = finish_stop_inner(inner);
+        }
+    }
+}
+
+pub(crate) struct CliLoginLease {
+    coordinator: Weak<Mutex<ProviderState>>,
+    attempt_id: String,
+    control: Arc<CliLoginControl>,
+    active: bool,
+}
+
+impl CliLoginLease {
+    fn coordinator_weak(&self) -> Weak<Mutex<ProviderState>> {
+        self.coordinator.clone()
+    }
+
+    fn stop_requested(&self) -> bool {
+        self.control.stop_requested()
+    }
+
+    fn abort_with_child(
+        mut self,
+        child: Child,
+        stdin: Option<ChildStdin>,
+    ) -> Result<(), CommandError> {
+        self.active = false;
+        if let Some(state_arc) = self.coordinator.upgrade() {
+            let mut state = state_arc.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(entry) = state.cli_login.as_mut()
+                && entry.attempt_id == self.attempt_id
+            {
+                entry.phase = CliLoginPhase::Stopping;
+            }
+        }
+        finish_stop_inner(CliLoginStopInner::Kill {
+            coordinator: self.coordinator.clone(),
+            attempt_id: self.attempt_id.clone(),
+            control: Arc::clone(&self.control),
+            child,
+            stdin,
+            graceful: false,
+        })
+    }
+
+    fn attach(
+        mut self,
+        child: Child,
+        stdin: Option<ChildStdin>,
+    ) -> Result<(String, Arc<CliLoginControl>), CommandError> {
+        let Some(state_arc) = self.coordinator.upgrade() else {
+            self.active = false;
+            let _ = stop_and_reap(child, stdin, false);
+            self.control
+                .mark_reaped(Err(CommandError::ProviderShuttingDown));
+            return Err(CommandError::ProviderShuttingDown);
+        };
+        let mut child = Some(child);
+        let mut stdin = stdin;
+        let early_error = {
+            let mut state = state_arc.lock().unwrap_or_else(|p| p.into_inner());
+            let still_valid = !state.closed
+                && !self.control.stop_requested()
+                && state.cli_login.as_ref().is_some_and(|entry| {
+                    entry.attempt_id == self.attempt_id
+                        && matches!(entry.phase, CliLoginPhase::Starting)
+                });
+            if still_valid {
+                if let Some(entry) = state.cli_login.as_mut()
+                    && let Some(spawned) = child.take()
+                {
+                    entry.phase = CliLoginPhase::Running {
+                        child: spawned,
+                        stdin: stdin.take(),
+                    };
+                }
+                None
+            } else {
+                if let Some(entry) = state.cli_login.as_mut()
+                    && entry.attempt_id == self.attempt_id
+                {
+                    entry.phase = CliLoginPhase::Stopping;
+                }
+                Some(if state.closed {
+                    CommandError::ProviderShuttingDown
+                } else {
+                    CommandError::ProviderLoginCancelled
+                })
+            }
+        };
+        if let Some(error) = early_error {
+            self.active = false;
+            let stop = if let Some(spawned) = child.take() {
+                finish_stop_inner(CliLoginStopInner::Kill {
+                    coordinator: self.coordinator.clone(),
+                    attempt_id: self.attempt_id.clone(),
+                    control: Arc::clone(&self.control),
+                    child: spawned,
+                    stdin: stdin.take(),
+                    graceful: false,
+                })
+            } else {
+                Ok(())
+            };
+            return Err(match stop {
+                Err(cleanup) => cleanup,
+                Ok(()) => error,
+            });
+        }
+        let watch_state = self.coordinator.clone();
+        let watch_attempt = self.attempt_id.clone();
+        let watch_control = Arc::clone(&self.control);
+        let deadline = Instant::now() + CLI_LOGIN_WAIT_LIMIT;
+        if thread::Builder::new()
+            .name("openusage-cli-login-watch".into())
+            .spawn(move || watch_cli_login(watch_state, watch_attempt, watch_control, deadline))
+            .is_err()
+        {
+            self.active = false;
+            let stop = {
+                let mut state = state_arc.lock().unwrap_or_else(|p| p.into_inner());
+                begin_cli_login_stop(&self.coordinator, &mut state, None, Some(&self.attempt_id))
+            };
+            if let Some(stop) = stop {
+                stop.finish()?;
+            }
+            return Err(CommandError::ProviderLoginFailed);
+        }
+        self.active = false;
+        Ok((self.attempt_id.clone(), Arc::clone(&self.control)))
+    }
+}
+
+impl Drop for CliLoginLease {
+    fn drop(&mut self) {
+        if !self.active {
+            return;
+        }
+        if let Some(state_arc) = self.coordinator.upgrade() {
+            let mut state = state_arc.lock().unwrap_or_else(|p| p.into_inner());
+            if state
+                .cli_login
+                .as_ref()
+                .is_some_and(|entry| entry.attempt_id == self.attempt_id)
+            {
+                state.cli_login = None;
+            }
+        }
+        self.control.mark_reaped(Ok(()));
+    }
+}
+
+pub(crate) enum CliLoginPlan {
+    Claude {
+        executable: PathBuf,
+    },
+    Antigravity {
+        executable: PathBuf,
+        no_browser: bool,
+    },
+    Gemini {
+        executable: PathBuf,
+        terminal: PathBuf,
+        prefix: &'static [&'static str],
+    },
+}
+
+#[cfg(unix)]
+fn child_exit_observed(child: &mut Child) -> Result<bool, CommandError> {
+    let mut status: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    // WNOWAIT observes exit without releasing the PID, keeping process-group kills safe.
+    let result = unsafe {
+        libc::waitid(
+            libc::P_PID,
+            child.id() as libc::id_t,
+            &mut status,
+            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+        )
+    };
+    if result == 0 {
+        return Ok(unsafe { status.si_pid() } != 0);
+    }
+    if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+        return Ok(false);
+    }
+    Err(CommandError::ProviderCleanupFailed)
+}
+
+#[cfg(not(unix))]
+fn child_exit_observed(child: &mut Child) -> Result<bool, CommandError> {
+    child
+        .try_wait()
+        .map(|status| status.is_some())
+        .map_err(|_| CommandError::ProviderCleanupFailed)
+}
+
+#[cfg(unix)]
+fn wait_for_exit(child: &mut Child, timeout: Duration) -> Result<bool, CommandError> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if child_exit_observed(child)? {
+            return Ok(true);
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Ok(false);
+        }
+        thread::sleep(remaining.min(REAP_POLL_INTERVAL));
+    }
+}
+
+#[cfg(unix)]
+fn stop_and_reap(
+    mut child: Child,
+    stdin: Option<ChildStdin>,
+    graceful: bool,
+) -> Result<(), CommandError> {
+    drop(stdin);
+    let pgid = child.id() as libc::pid_t;
+    if graceful && !wait_for_exit(&mut child, EOF_GRACE)? {
+        if pgid > 1 {
+            let _ = unsafe { libc::killpg(pgid, libc::SIGTERM) };
+        }
+        let _ = wait_for_exit(&mut child, TERM_GRACE)?;
+    }
+    // Kill the process group while the leader PID is still reserved so descendants cannot leak.
+    let group_failed = if pgid > 1 {
+        let group_killed = unsafe { libc::killpg(pgid, libc::SIGKILL) };
+        group_killed != 0 && std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+    } else {
+        false
+    };
+    let _ = child.kill();
+    let deadline = Instant::now() + FORCED_REAP_TIMEOUT;
+    loop {
+        if child_exit_observed(&mut child)? {
+            break;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(CommandError::ProviderCleanupFailed);
+        }
+        thread::sleep(remaining.min(REAP_POLL_INTERVAL));
+    }
+    loop {
+        match child.wait() {
+            Ok(_) => break,
+            Err(err)
+                if err.kind() == std::io::ErrorKind::Interrupted && Instant::now() < deadline =>
+            {
+                continue;
+            }
+            Err(_) => return Err(CommandError::ProviderCleanupFailed),
+        }
+    }
+    if group_failed {
+        Err(CommandError::ProviderCleanupFailed)
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(not(unix))]
+fn stop_and_reap(
+    mut child: Child,
+    stdin: Option<ChildStdin>,
+    graceful: bool,
+) -> Result<(), CommandError> {
+    drop(stdin);
+    if graceful {
+        let deadline = Instant::now() + EOF_GRACE;
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) => return Ok(()),
+                Ok(None) => {
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        break;
+                    }
+                    thread::sleep(remaining.min(REAP_POLL_INTERVAL));
+                }
+                Err(_) => return Err(CommandError::ProviderCleanupFailed),
+            }
+        }
+    }
+    let _ = child.kill();
+    let deadline = Instant::now() + FORCED_REAP_TIMEOUT;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return Ok(()),
+            Ok(None) => {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    return Err(CommandError::ProviderCleanupFailed);
+                }
+                thread::sleep(remaining.min(REAP_POLL_INTERVAL));
+            }
+            Err(_) => return Err(CommandError::ProviderCleanupFailed),
+        }
+    }
+}
+
+fn finish_stop_inner(inner: CliLoginStopInner) -> Result<(), CommandError> {
+    match inner {
+        CliLoginStopInner::Kill {
+            coordinator,
+            attempt_id,
+            control,
+            child,
+            stdin,
+            graceful,
+        } => {
+            let result = stop_and_reap(child, stdin, graceful);
+            if let Some(state_arc) = coordinator.upgrade() {
+                let mut state = state_arc.lock().unwrap_or_else(|p| p.into_inner());
+                if state
+                    .cli_login
+                    .as_ref()
+                    .is_some_and(|entry| entry.attempt_id == attempt_id)
+                {
+                    state.cli_login = None;
+                }
+            }
+            control.mark_reaped(result);
+            result
+        }
+        CliLoginStopInner::Wait { control } => control.wait_until_reaped(WAIT_FOR_REAP_TIMEOUT),
+    }
+}
+
+pub(super) fn begin_cli_login_stop(
+    coordinator: &Weak<Mutex<ProviderState>>,
+    state: &mut ProviderState,
+    profile_id: Option<&str>,
+    attempt_id: Option<&str>,
+) -> Option<CliLoginStop> {
+    let entry = state.cli_login.as_mut()?;
+    if profile_id.is_some_and(|expected| entry.profile_id != expected)
+        || attempt_id.is_some_and(|expected| entry.attempt_id != expected)
+    {
+        return None;
+    }
+    entry.control.request_stop();
+    let inner = match std::mem::replace(&mut entry.phase, CliLoginPhase::Stopping) {
+        CliLoginPhase::Running { child, stdin } => CliLoginStopInner::Kill {
+            coordinator: coordinator.clone(),
+            attempt_id: entry.attempt_id.clone(),
+            control: Arc::clone(&entry.control),
+            child,
+            stdin,
+            graceful: true,
+        },
+        CliLoginPhase::Starting => {
+            entry.phase = CliLoginPhase::Starting;
+            CliLoginStopInner::Wait {
+                control: Arc::clone(&entry.control),
+            }
+        }
+        CliLoginPhase::Stopping => CliLoginStopInner::Wait {
+            control: Arc::clone(&entry.control),
+        },
+    };
+    Some(CliLoginStop(Some(inner)))
+}
+
+pub(super) fn drop_cli_login_entry(entry: CliLoginEntry) {
+    entry.control.request_stop();
+    match entry.phase {
+        CliLoginPhase::Running { child, stdin } => {
+            let result = stop_and_reap(child, stdin, true);
+            entry.control.mark_reaped(result);
+        }
+        CliLoginPhase::Starting | CliLoginPhase::Stopping => {
+            let _ = entry.control.wait_until_reaped(WAIT_FOR_REAP_TIMEOUT);
+        }
+    }
+}
+
+fn watch_cli_login(
+    coordinator: Weak<Mutex<ProviderState>>,
+    attempt_id: String,
+    control: Arc<CliLoginControl>,
+    deadline: Instant,
+) {
+    loop {
+        if control.stop_requested() {
+            return;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if !remaining.is_zero() && control.wait_for_stop(remaining.min(CLI_LOGIN_POLL_INTERVAL)) {
+            return;
+        }
+        let Some(state_arc) = coordinator.upgrade() else {
+            return;
+        };
+        let stop = {
+            let mut state = state_arc.lock().unwrap_or_else(|p| p.into_inner());
+            let Some(entry) = state.cli_login.as_mut() else {
+                return;
+            };
+            if entry.attempt_id != attempt_id {
+                return;
+            }
+            let timed_out = Instant::now() >= deadline;
+            let should_stop = match &mut entry.phase {
+                CliLoginPhase::Running { child, .. } => {
+                    if timed_out {
+                        Some(true)
+                    } else {
+                        match child_exit_observed(child) {
+                            Ok(true) => Some(false),
+                            Ok(false) => None,
+                            Err(_) => Some(true),
+                        }
+                    }
+                }
+                CliLoginPhase::Starting | CliLoginPhase::Stopping => return,
+            };
+            let Some(graceful) = should_stop else {
+                continue;
+            };
+            entry.control.request_stop();
+            match std::mem::replace(&mut entry.phase, CliLoginPhase::Stopping) {
+                CliLoginPhase::Running { child, stdin } => CliLoginStopInner::Kill {
+                    coordinator: coordinator.clone(),
+                    attempt_id: attempt_id.clone(),
+                    control: Arc::clone(&entry.control),
+                    child,
+                    stdin,
+                    graceful,
+                },
+                CliLoginPhase::Starting | CliLoginPhase::Stopping => return,
+            }
+        };
+        let _ = finish_stop_inner(stop);
+        return;
+    }
+}
+
+fn cancel_cli_login_attempt_weak(
+    coordinator: &Weak<Mutex<ProviderState>>,
+    profile_id: &str,
+    attempt_id: &str,
+) -> Result<bool, CommandError> {
+    let Some(state_arc) = coordinator.upgrade() else {
+        return Ok(false);
+    };
+    let stop = {
+        let mut state = state_arc
+            .lock()
+            .map_err(|_| CommandError::ProviderUnavailable)?;
+        require_open(&state)?;
+        begin_cli_login_stop(coordinator, &mut state, Some(profile_id), Some(attempt_id))
+    };
+    match stop {
+        Some(stop) => stop.finish().map(|()| true),
+        None => Ok(false),
+    }
+}
+
+impl ProviderCoordinator {
+    pub(crate) fn reserve_cli_login(&self, profile_id: &str) -> Result<CliLoginLease, CommandError> {
+        crate::workspace::validate_profile_id(profile_id)?;
+        let mut state = self
+            .0
+            .lock()
+            .map_err(|_| CommandError::ProviderUnavailable)?;
+        require_open(&state)?;
+        require_profile_available(&state, profile_id)?;
+        if state.has_active_login() {
+            return Err(CommandError::ProviderCapacityReached);
+        }
+        let attempt_id = new_id()?;
+        let control = CliLoginControl::new();
+        state.cli_login = Some(CliLoginEntry {
+            profile_id: profile_id.into(),
+            attempt_id: attempt_id.clone(),
+            control: Arc::clone(&control),
+            phase: CliLoginPhase::Starting,
+        });
+        Ok(CliLoginLease {
+            coordinator: Arc::downgrade(&self.0),
+            attempt_id,
+            control,
+            active: true,
+        })
+    }
+
+    pub(crate) fn cancel_cli_login(&self, profile_id: &str) -> Result<bool, CommandError> {
+        crate::workspace::validate_profile_id(profile_id)?;
+        let coordinator = Arc::downgrade(&self.0);
+        let stop = {
+            let mut state = self
+                .0
+                .lock()
+                .map_err(|_| CommandError::ProviderUnavailable)?;
+            require_open(&state)?;
+            begin_cli_login_stop(&coordinator, &mut state, Some(profile_id), None)
+        };
+        match stop {
+            Some(stop) => stop.finish().map(|()| true),
+            None => Ok(false),
+        }
+    }
+
+    pub(crate) fn submit_cli_code(&self, profile_id: &str, code: &str) -> Result<bool, CommandError> {
+        crate::workspace::validate_profile_id(profile_id)?;
         let trimmed = code.trim();
         if trimmed.is_empty()
             || trimmed.len() > 2048
@@ -109,11 +737,24 @@ impl CliLoginRegistry {
         {
             return Err(CommandError::InvalidArguments);
         }
-        let mut map = self.0.lock().unwrap_or_else(|p| p.into_inner());
-        let Some(entry) = map.get_mut(profile_id) else {
+        let mut state = self
+            .0
+            .lock()
+            .map_err(|_| CommandError::ProviderUnavailable)?;
+        require_open(&state)?;
+        let Some(entry) = state.cli_login.as_mut() else {
             return Ok(false);
         };
-        let Some(stdin) = entry.stdin.as_mut() else {
+        if entry.profile_id != profile_id || entry.control.stop_requested() {
+            return Ok(false);
+        }
+        let CliLoginPhase::Running { child, stdin } = &mut entry.phase else {
+            return Ok(false);
+        };
+        if matches!(child_exit_observed(child), Ok(true)) {
+            return Ok(false);
+        }
+        let Some(stdin) = stdin.as_mut() else {
             return Ok(false);
         };
         writeln!(stdin, "{trimmed}")
@@ -121,21 +762,125 @@ impl CliLoginRegistry {
             .map_err(|_| CommandError::ProviderLoginFailed)?;
         Ok(true)
     }
+}
 
-    fn replace(&self, profile_id: String, child: Child, stdin: Option<std::process::ChildStdin>) {
-        self.cancel(&profile_id);
-        let mut map = self.0.lock().unwrap_or_else(|p| p.into_inner());
-        map.insert(profile_id, ActiveCliLogin { child, stdin });
+fn configure_process_group(cmd: &mut Command) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
     }
+    #[cfg(not(unix))]
+    {
+        let _ = cmd;
+    }
+}
 
-    pub fn close_all(&self) {
-        let mut map = self.0.lock().unwrap_or_else(|p| p.into_inner());
-        for (_, mut entry) in map.drain() {
-            drop(entry.stdin.take());
-            let _ = entry.child.kill();
-            let _ = entry.child.wait();
+fn extract_https_url(text: &str) -> Option<(String, bool)> {
+    for (start, _) in text.match_indices("https://") {
+        let rest = &text[start..];
+        let end_ws = rest.find(char::is_whitespace);
+        let terminated = end_ws.is_some();
+        let candidate = end_ws.map_or(rest, |i| &rest[..i]);
+        let trimmed = candidate.trim_end_matches([',', '.', ')', ']', '>', '"', '\'']);
+        if trimmed.len() <= "https://".len()
+            || trimmed.len() > MAX_AUTH_URL_BYTES
+            || trimmed.bytes().any(|b| b < 0x20 || b == 0x7f)
+        {
+            if !terminated {
+                return None;
+            }
+            continue;
+        }
+        let host = trimmed["https://".len()..]
+            .split(['/', '?', '#'])
+            .next()
+            .unwrap_or("");
+        if !host.is_empty() {
+            return Some((trimmed.to_owned(), terminated));
         }
     }
+    None
+}
+
+#[cfg(unix)]
+fn stdout_has_more_soon(stdout: &ChildStdout, wait: Duration) -> bool {
+    use std::os::fd::AsRawFd;
+    let fd = stdout.as_raw_fd();
+    let deadline = Instant::now() + wait;
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return false;
+        }
+        let timeout_ms = remaining.as_millis().clamp(1, i32::MAX as u128) as i32;
+        let mut pfd = libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let ready = unsafe { libc::poll(&mut pfd, 1, timeout_ms) };
+        if ready < 0 {
+            if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            return false;
+        }
+        return ready > 0 && (pfd.revents & libc::POLLIN) != 0;
+    }
+}
+
+#[cfg(not(unix))]
+fn stdout_has_more_soon(_stdout: &ChildStdout, _wait: Duration) -> bool {
+    true
+}
+
+fn spawn_auth_url_reader(mut stdout: ChildStdout) -> Result<mpsc::Receiver<Option<String>>, CommandError> {
+    let (tx, rx) = mpsc::sync_channel::<Option<String>>(1);
+    thread::Builder::new()
+        .name("openusage-cli-login-stdout".into())
+        .spawn(move || {
+            let mut acc = Vec::with_capacity(1024);
+            let mut buf = [0u8; 4096];
+            let mut sent = false;
+            loop {
+                match stdout.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        if !sent {
+                            let remaining = MAX_AUTH_URL_SCAN_BYTES.saturating_sub(acc.len());
+                            let take = n.min(remaining);
+                            acc.extend_from_slice(&buf[..take]);
+                            let text = String::from_utf8_lossy(&acc);
+                            if let Some((url, terminated)) = extract_https_url(&text) {
+                                if terminated || !stdout_has_more_soon(&stdout, AUTH_URL_IDLE_WAIT) {
+                                    let _ = tx.try_send(Some(url));
+                                    sent = true;
+                                    acc.clear();
+                                }
+                            } else if acc.len() >= MAX_AUTH_URL_SCAN_BYTES {
+                                let _ = tx.try_send(None);
+                                sent = true;
+                                acc.clear();
+                            }
+                        }
+                    }
+                    Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                }
+            }
+            if !sent {
+                let final_url = if acc.is_empty() {
+                    None
+                } else {
+                    let text = String::from_utf8_lossy(&acc);
+                    extract_https_url(&text).map(|(url, _)| url)
+                };
+                let _ = tx.try_send(final_url);
+            }
+        })
+        .map_err(|_| CommandError::ProviderLoginFailed)?;
+    Ok(rx)
 }
 
 pub(crate) fn shell_quote(value: &str) -> String {
@@ -882,18 +1627,43 @@ pub(crate) fn check_claude_logged_in(home: &Path) -> Option<(bool, Option<String
     Some((logged_in, plan))
 }
 
-pub(crate) fn start_cli_login(
-    registry: &CliLoginRegistry,
+pub(crate) fn resolve_cli_login_plan(
+    provider: ProfileProvider,
+    no_browser: bool,
+) -> Result<Option<CliLoginPlan>, CommandError> {
+    match provider {
+        ProfileProvider::Codex => Err(CommandError::InvalidArguments),
+        ProfileProvider::Claude => Ok(Some(CliLoginPlan::Claude {
+            executable: find_cli("claude").ok_or(CommandError::ProviderUnavailable)?,
+        })),
+        ProfileProvider::Antigravity => Ok(Some(CliLoginPlan::Antigravity {
+            executable: find_cli("agy").ok_or(CommandError::ProviderUnavailable)?,
+            no_browser,
+        })),
+        ProfileProvider::Gemini => {
+            let executable = find_cli("gemini").ok_or(CommandError::ProviderUnavailable)?;
+            Ok(find_terminal().map(|(terminal, prefix)| CliLoginPlan::Gemini {
+                executable,
+                terminal,
+                prefix,
+            }))
+        }
+    }
+}
+
+pub(crate) fn run_cli_login(
+    lease: CliLoginLease,
+    plan: CliLoginPlan,
     profile_id: &str,
     provider: ProfileProvider,
     home: &Path,
-    no_browser: bool,
 ) -> Result<ProviderCliLoginResult, CommandError> {
-    match provider {
-        ProfileProvider::Codex => Err(CommandError::InvalidArguments),
-        ProfileProvider::Claude => {
-            let exe = find_cli("claude").ok_or(CommandError::ProviderUnavailable)?;
-            let mut cmd = Command::new(exe);
+    if lease.stop_requested() {
+        return Err(CommandError::ProviderLoginCancelled);
+    }
+    match plan {
+        CliLoginPlan::Claude { executable } => {
+            let mut cmd = Command::new(executable);
             // Never override HOME for Claude Code.
             cmd.arg("auth")
                 .arg("login")
@@ -901,8 +1671,12 @@ pub(crate) fn start_cli_login(
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null());
+            configure_process_group(&mut cmd);
             let child = cmd.spawn().map_err(|_| CommandError::ProviderLoginFailed)?;
-            registry.replace(profile_id.into(), child, None);
+            let (_, control) = lease.attach(child, None)?;
+            if control.stop_requested() {
+                return Err(CommandError::ProviderLoginCancelled);
+            }
             Ok(ProviderCliLoginResult {
                 profile_id: profile_id.into(),
                 provider: provider.as_str(),
@@ -912,9 +1686,11 @@ pub(crate) fn start_cli_login(
                 message: "Finish Claude Code sign-in in your browser, then click Refresh.".into(),
             })
         }
-        ProfileProvider::Antigravity => {
-            let exe = find_cli("agy").ok_or(CommandError::ProviderUnavailable)?;
-            let mut cmd = Command::new(exe);
+        CliLoginPlan::Antigravity {
+            executable,
+            no_browser,
+        } => {
+            let mut cmd = Command::new(executable);
             // agy 1.6.1 isolates auth via HOME; also set ANTIGRAVITY_DATA_DIR for future compatibility.
             cmd.arg("login");
             if no_browser {
@@ -925,67 +1701,123 @@ pub(crate) fn start_cli_login(
                 .stdin(if no_browser { Stdio::piped() } else { Stdio::null() })
                 .stdout(if no_browser { Stdio::piped() } else { Stdio::null() })
                 .stderr(Stdio::null());
+            configure_process_group(&mut cmd);
             let mut child = cmd.spawn().map_err(|_| CommandError::ProviderLoginFailed)?;
             let stdin = child.stdin.take();
-            let auth_url = if no_browser {
-                child.stdout.take().and_then(|mut stdout| {
-                    let mut buf = [0u8; 4096];
-                    let n = stdout.read(&mut buf).ok()?;
-                    let text = String::from_utf8_lossy(&buf[..n]);
-                    text.split_whitespace()
-                        .find(|tok| tok.starts_with("https://"))
-                        .map(|u| u.trim_end_matches([',', '.', ')']).to_owned())
-                })
-            } else {
-                None
-            };
-            registry.replace(profile_id.into(), child, stdin);
-            Ok(ProviderCliLoginResult {
-                profile_id: profile_id.into(),
-                provider: provider.as_str(),
-                started: true,
-                launched_in_terminal: false,
-                auth_url,
-                message: if no_browser {
-                    "Open the sign-in link, then paste the authorization code below.".into()
-                } else {
-                    "Finish Antigravity sign-in in your browser, then click Refresh usage.".into()
-                },
-            })
-        }
-        ProfileProvider::Gemini => {
-            let exe = find_cli("gemini").ok_or(CommandError::ProviderUnavailable)?;
-            if let Some((term, prefix)) = find_terminal() {
-                let mut cmd = Command::new(term);
-                cmd.args(prefix)
-                    .arg(&exe)
-                    .env("GEMINI_CLI_HOME", home)
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null());
-                // Never override HOME for Gemini CLI.
-                let child = cmd.spawn().map_err(|_| CommandError::ProviderLoginFailed)?;
-                registry.replace(profile_id.into(), child, None);
+            if no_browser {
+                let Some(stdout) = child.stdout.take() else {
+                    lease.abort_with_child(child, stdin)?;
+                    return Err(CommandError::ProviderLoginFailed);
+                };
+                let url_rx = match spawn_auth_url_reader(stdout) {
+                    Ok(rx) => rx,
+                    Err(err) => {
+                        lease.abort_with_child(child, stdin)?;
+                        return Err(err);
+                    }
+                };
+                let coord_weak = lease.coordinator_weak();
+                let (attempt_id, control) = lease.attach(child, stdin)?;
+                let deadline = Instant::now() + AUTH_URL_TIMEOUT;
+                let auth_url = loop {
+                    if control.stop_requested() {
+                        return Err(CommandError::ProviderLoginCancelled);
+                    }
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        cancel_cli_login_attempt_weak(&coord_weak, profile_id, &attempt_id)?;
+                        return Err(CommandError::ProviderLoginTimedOut);
+                    }
+                    match url_rx.recv_timeout(remaining.min(CLI_LOGIN_POLL_INTERVAL)) {
+                        Ok(Some(url)) => break url,
+                        Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                            if control.stop_requested() {
+                                return Err(CommandError::ProviderLoginCancelled);
+                            }
+                            cancel_cli_login_attempt_weak(&coord_weak, profile_id, &attempt_id)?;
+                            return Err(CommandError::ProviderLoginFailed);
+                        }
+                        Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                    }
+                };
+                if control.stop_requested() {
+                    return Err(CommandError::ProviderLoginCancelled);
+                }
                 Ok(ProviderCliLoginResult {
                     profile_id: profile_id.into(),
                     provider: provider.as_str(),
                     started: true,
-                    launched_in_terminal: true,
-                    auth_url: None,
-                    message: "Complete Gemini CLI sign-in in the terminal window.".into(),
+                    launched_in_terminal: false,
+                    auth_url: Some(auth_url),
+                    message: "Open the sign-in link, then paste the authorization code below.".into(),
                 })
             } else {
+                let (_, control) = lease.attach(child, stdin)?;
+                if control.stop_requested() {
+                    return Err(CommandError::ProviderLoginCancelled);
+                }
                 Ok(ProviderCliLoginResult {
                     profile_id: profile_id.into(),
                     provider: provider.as_str(),
-                    started: false,
+                    started: true,
                     launched_in_terminal: false,
                     auth_url: None,
-                    message: "No terminal emulator found. Run the sign-in command shown below.".into(),
+                    message: "Finish Antigravity sign-in in your browser, then click Refresh usage."
+                        .into(),
                 })
             }
         }
+        CliLoginPlan::Gemini {
+            executable,
+            terminal,
+            prefix,
+        } => {
+            let mut cmd = Command::new(terminal);
+            cmd.args(prefix)
+                .arg(&executable)
+                .env("GEMINI_CLI_HOME", home)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            // Never override HOME for Gemini CLI.
+            configure_process_group(&mut cmd);
+            let child = cmd.spawn().map_err(|_| CommandError::ProviderLoginFailed)?;
+            let (_, control) = lease.attach(child, None)?;
+            if control.stop_requested() {
+                return Err(CommandError::ProviderLoginCancelled);
+            }
+            Ok(ProviderCliLoginResult {
+                profile_id: profile_id.into(),
+                provider: provider.as_str(),
+                started: true,
+                launched_in_terminal: true,
+                auth_url: None,
+                message: "Complete Gemini CLI sign-in in the terminal window.".into(),
+            })
+        }
     }
+}
+
+#[allow(dead_code)]
+pub(crate) fn start_cli_login(
+    coordinator: &ProviderCoordinator,
+    profile_id: &str,
+    provider: ProfileProvider,
+    home: &Path,
+    no_browser: bool,
+) -> Result<ProviderCliLoginResult, CommandError> {
+    let Some(plan) = resolve_cli_login_plan(provider, no_browser)? else {
+        return Ok(ProviderCliLoginResult {
+            profile_id: profile_id.into(),
+            provider: provider.as_str(),
+            started: false,
+            launched_in_terminal: false,
+            auth_url: None,
+            message: "No terminal emulator found. Run the sign-in command shown below.".into(),
+        });
+    };
+    let lease = coordinator.reserve_cli_login(profile_id)?;
+    run_cli_login(lease, plan, profile_id, provider, home)
 }
 
 pub(crate) fn read_claude_capture(workspace_dir: &Path, profile_id: &str) -> Result<Option<ParsedQuota>, CommandError> {

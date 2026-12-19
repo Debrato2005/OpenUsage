@@ -198,7 +198,7 @@ impl ProviderCoordinator {
             .collections
             .retain(|_, entry| entry.binding.profile_id != profile_id || !entry.failure_ready);
         require_profile_available(&state, profile_id)?;
-        if !state.logins.is_empty() {
+        if state.has_active_login() {
             return Err(CommandError::ProviderCapacityReached);
         }
         let home = super::credentials::apply(home, path, source_kind)?;

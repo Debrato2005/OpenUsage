@@ -971,15 +971,11 @@ async fn prepare_profile_removal(
 async fn apply_profile_removal(
     request: tauri::ipc::Request<'_>,
     service: State<'_, WorkspaceService>,
-    cli_logins: State<'_, provider::multi::CliLoginRegistry>,
 ) -> Result<ProfileView, CommandError> {
     let _tray = tray::Changed;
     let args: ApplyProfileRemovalArgs = arguments(&request)?;
     workspace::validate_profile_id(&args.profile_id)?;
     restore::validate_preview_id(&args.approval_id)?;
-                if args.history == workspace::ProfileHistoryChoice::Delete {
-        cli_logins.cancel(&args.profile_id);
-    }
     run_profiles(Arc::clone(&service.0), ProfileOperation::Remove(args)).await
 }
 
@@ -1670,32 +1666,54 @@ async fn load_provider_status(
 async fn start_provider_cli_login(
     request: tauri::ipc::Request<'_>,
     service: State<'_, WorkspaceService>,
-    cli_logins: State<'_, provider::multi::CliLoginRegistry>,
 ) -> Result<provider::multi::ProviderCliLoginResult, CommandError> {
     let args: StartCliLoginArgs = arguments(&request)?;
     workspace::validate_profile_id(&args.profile_id)?;
     if !args.confirmed {
         return Err(CommandError::InvalidArguments);
     }
+    let login_coordinator = service.2.clone();
     let service = Arc::clone(&service.0);
-    let registry = cli_logins.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let (provider, home, _, _) = {
+        let provider = {
             let mut state = service
                 .lock()
                 .map_err(|_| CommandError::ProviderUnavailable)?;
-            state
+            let (provider, _, _, _) = state
                 .as_mut()
                 .ok_or(CommandError::WorkspaceLocked)?
-                .cli_profile_context(&args.profile_id)?
+                .cli_profile_context(&args.profile_id)?;
+            provider
         };
-        provider::multi::start_cli_login(
-            &registry,
-            &args.profile_id,
+        let Some(plan) = provider::multi::resolve_cli_login_plan(
             provider,
-            &home,
             args.mode == CliLoginMode::NoBrowser,
-        )
+        )?
+        else {
+            return Ok(provider::multi::ProviderCliLoginResult {
+                profile_id: args.profile_id,
+                provider: provider.as_str(),
+                started: false,
+                launched_in_terminal: false,
+                auth_url: None,
+                message: "No terminal emulator found. Run the sign-in command shown below.".into(),
+            });
+        };
+        let (home, lease) = {
+            let mut state = service
+                .lock()
+                .map_err(|_| CommandError::ProviderUnavailable)?;
+            let (provider_now, home, _, _) = state
+                .as_mut()
+                .ok_or(CommandError::WorkspaceLocked)?
+                .cli_profile_context(&args.profile_id)?;
+            if provider_now != provider {
+                return Err(CommandError::InvalidArguments);
+            }
+            let lease = login_coordinator.reserve_cli_login(&args.profile_id)?;
+            (home, lease)
+        };
+        provider::multi::run_cli_login(lease, plan, &args.profile_id, provider, &home)
     })
     .await
     .map_err(|_| CommandError::ProviderUnavailable)?
@@ -1704,11 +1722,11 @@ async fn start_provider_cli_login(
 #[tauri::command]
 async fn submit_provider_cli_code(
     request: tauri::ipc::Request<'_>,
-    cli_logins: State<'_, provider::multi::CliLoginRegistry>,
+    service: State<'_, WorkspaceService>,
 ) -> Result<provider::multi::ProviderCliCodeResult, CommandError> {
     let args: SubmitCliCodeArgs = arguments(&request)?;
     workspace::validate_profile_id(&args.profile_id)?;
-    let accepted = cli_logins.submit_code(&args.profile_id, &args.code)?;
+    let accepted = service.2.submit_cli_code(&args.profile_id, &args.code)?;
     Ok(provider::multi::ProviderCliCodeResult {
         profile_id: args.profile_id,
         accepted,
@@ -1723,13 +1741,18 @@ async fn submit_provider_cli_code(
 #[tauri::command]
 async fn cancel_provider_cli_login(
     request: tauri::ipc::Request<'_>,
-    cli_logins: State<'_, provider::multi::CliLoginRegistry>,
+    service: State<'_, WorkspaceService>,
 ) -> Result<restore::Cancelled, CommandError> {
     let args: CliProfileIdArgs = arguments(&request)?;
     workspace::validate_profile_id(&args.profile_id)?;
-    Ok(restore::Cancelled {
-        cancelled: cli_logins.cancel(&args.profile_id),
+    let provider = service.2.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        Ok(restore::Cancelled {
+            cancelled: provider.cancel_cli_login(&args.profile_id)?,
+        })
     })
+    .await
+    .map_err(|_| CommandError::ProviderUnavailable)?
 }
 
 #[tauri::command]
@@ -2697,7 +2720,6 @@ fn main() {
     tauri::Builder::default()
         .manage(tray::TrayService::default())
         .manage(WorkspaceService::default())
-        .manage(provider::multi::CliLoginRegistry::default())
         .manage(shutdown::Shutdown::default())
         .manage(display_scale::DisplayScaleService::default())
         .invoke_handler(tauri::generate_handler![
@@ -2875,7 +2897,6 @@ fn main() {
                     }
                     return;
                 }
-                app.state::<provider::multi::CliLoginRegistry>().close_all();
                 shutdown::Shutdown::request(app, &api, code);
             }
         });

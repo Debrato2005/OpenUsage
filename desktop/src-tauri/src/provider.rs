@@ -198,14 +198,26 @@ struct ProviderState {
     supervisor: Arc<Supervisor>,
     checks: std::collections::HashMap<String, String>,
     logins: std::collections::HashMap<String, login::Entry>,
+    cli_login: Option<multi::CliLoginEntry>,
     quotas: std::collections::HashMap<String, quota::Entry>,
     activities: std::collections::HashMap<String, activity::Entry>,
     collections: std::collections::HashMap<String, collection::Entry>,
 }
+impl Drop for ProviderState {
+    fn drop(&mut self) {
+        if let Some(entry) = self.cli_login.take() {
+            multi::drop_cli_login_entry(entry);
+        }
+    }
+}
 impl ProviderState {
     #[cfg(test)]
     fn active_count(&self) -> usize {
-        self.logins.len() + self.read_count()
+        self.logins.len() + usize::from(self.cli_login.is_some()) + self.read_count()
+    }
+    /// One shared interactive login slot across Codex and CLI providers (OU-ACCT-022).
+    fn has_active_login(&self) -> bool {
+        !self.logins.is_empty() || self.cli_login.is_some()
     }
     /// OU-PROC-002 limits reads to two. A sign-in is not a read and has its own slot.
     fn read_count(&self) -> usize {
@@ -224,6 +236,7 @@ impl Default for ProviderState {
             supervisor: Arc::new(Supervisor::new()),
             checks: std::collections::HashMap::new(),
             logins: std::collections::HashMap::new(),
+            cli_login: None,
             quotas: std::collections::HashMap::new(),
             activities: std::collections::HashMap::new(),
             collections: std::collections::HashMap::new(),
@@ -461,7 +474,7 @@ impl ProviderCoordinator {
             candidate.held.digest,
         )
         .map_err(provider_error)?;
-        reset(&mut state)?;
+        reset_codex(&mut state)?;
         state.approved = None;
         candidate.held.recheck()?;
         let metadata = ExecutableApproval {
@@ -590,86 +603,129 @@ impl ProviderCoordinator {
     /// Invalidate and join only this profile, including already completed unpublished replies.
     pub fn cancel_profile_operations(&self, profile_id: &str) -> Result<Cancelled, CommandError> {
         let profile = ProfileId::parse(profile_id).map_err(|_| CommandError::InvalidProfileId)?;
-        let mut state = self
-            .0
-            .lock()
-            .map_err(|_| CommandError::ProviderUnavailable)?;
-        require_open(&state)?;
-        let owned = state.checks.contains_key(profile_id)
-            || state
+        let coordinator = Arc::downgrade(&self.0);
+        let (result, owned, cli_stop) = {
+            let mut state = self
+                .0
+                .lock()
+                .map_err(|_| CommandError::ProviderUnavailable)?;
+            require_open(&state)?;
+            let owned = state.checks.contains_key(profile_id)
+                || state
+                    .logins
+                    .values()
+                    .any(|e| e.binding.profile_id == profile_id)
+                || state
+                    .quotas
+                    .values()
+                    .any(|e| e.binding.profile_id == profile_id)
+                || state
+                    .activities
+                    .values()
+                    .any(|e| e.binding.profile_id == profile_id)
+                || state
+                    .collections
+                    .values()
+                    .any(|e| e.binding.profile_id == profile_id);
+            // Core workers do not acquire Workspace; callers keep Workspace -> Provider lock order.
+            let result = state.supervisor.cancel(&profile).map_err(provider_error);
+            state.checks.remove(profile_id);
+            state
                 .logins
-                .values()
-                .any(|e| e.binding.profile_id == profile_id)
-            || state
+                .retain(|_, e| e.binding.profile_id != profile_id);
+            state
                 .quotas
-                .values()
-                .any(|e| e.binding.profile_id == profile_id)
-            || state
+                .retain(|_, e| e.binding.profile_id != profile_id);
+            state
                 .activities
-                .values()
-                .any(|e| e.binding.profile_id == profile_id)
-            || state
+                .retain(|_, e| e.binding.profile_id != profile_id);
+            state
                 .collections
-                .values()
-                .any(|e| e.binding.profile_id == profile_id);
-        // Core workers do not acquire Workspace; callers keep Workspace -> Provider lock order.
-        let result = state.supervisor.cancel(&profile).map_err(provider_error);
-        state.checks.remove(profile_id);
-        state
-            .logins
-            .retain(|_, e| e.binding.profile_id != profile_id);
-        state
-            .quotas
-            .retain(|_, e| e.binding.profile_id != profile_id);
-        state
-            .activities
-            .retain(|_, e| e.binding.profile_id != profile_id);
-        state
-            .collections
-            .retain(|_, e| e.binding.profile_id != profile_id);
-        result.map(|cancelled| Cancelled {
-            cancelled: cancelled || owned,
+                .retain(|_, e| e.binding.profile_id != profile_id);
+            let cli_stop =
+                multi::begin_cli_login_stop(&coordinator, &mut state, Some(profile_id), None);
+            (result, owned, cli_stop)
+        };
+        let cli_result = match cli_stop {
+            Some(stop) => stop.finish().map(|()| true),
+            None => Ok(false),
+        };
+        let cancelled = result?;
+        let cli_cancelled = cli_result?;
+        Ok(Cancelled {
+            cancelled: cancelled || owned || cli_cancelled,
         })
     }
 
     /// Join owned workers before a restore or a managed-home remap. Approval remains bound to its original bytes.
     pub fn quiesce(&self) -> Result<(), CommandError> {
-        let mut state = self
-            .0
-            .lock()
-            .map_err(|_| CommandError::ProviderUnavailable)?;
-        require_open(&state)?;
-        reset(&mut state)
+        let coordinator = Arc::downgrade(&self.0);
+        let (codex_result, cli_stop) = {
+            let mut state = self
+                .0
+                .lock()
+                .map_err(|_| CommandError::ProviderUnavailable)?;
+            require_open(&state)?;
+            let codex_result = reset_codex(&mut state);
+            let cli_stop = multi::begin_cli_login_stop(&coordinator, &mut state, None, None);
+            (codex_result, cli_stop)
+        };
+        let cli_result = match cli_stop {
+            Some(stop) => stop.finish(),
+            None => Ok(()),
+        };
+        codex_result?;
+        cli_result
     }
 
     pub fn reset_for_local_deletion(&self) -> Result<(), CommandError> {
-        let mut state = self
-            .0
-            .lock()
-            .map_err(|_| CommandError::ProviderUnavailable)?;
-        require_open(&state)?;
-        reset(&mut state)?;
-        state.candidate = None;
-        state.approved = None;
-        state.refresh_starts.clear();
-        state.refresh_backoff.clear();
-        Ok(())
+        let coordinator = Arc::downgrade(&self.0);
+        let (codex_result, cli_stop) = {
+            let mut state = self
+                .0
+                .lock()
+                .map_err(|_| CommandError::ProviderUnavailable)?;
+            require_open(&state)?;
+            let codex_result = reset_codex(&mut state);
+            state.candidate = None;
+            state.approved = None;
+            state.refresh_starts.clear();
+            state.refresh_backoff.clear();
+            let cli_stop = multi::begin_cli_login_stop(&coordinator, &mut state, None, None);
+            (codex_result, cli_stop)
+        };
+        let cli_result = match cli_stop {
+            Some(stop) => stop.finish(),
+            None => Ok(()),
+        };
+        codex_result?;
+        cli_result
     }
 
     pub fn close(&self) -> Result<(), CommandError> {
-        let mut state = self
-            .0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        state.closed = true;
-        state.candidate = None;
-        state.approved = None;
-        state.supervisor.shutdown().map_err(provider_error)?;
-        state.logins.clear();
-        state.quotas.clear();
-        state.activities.clear();
-        state.collections.clear();
-        Ok(())
+        let coordinator = Arc::downgrade(&self.0);
+        let (codex_result, cli_stop) = {
+            let mut state = self
+                .0
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.closed = true;
+            state.candidate = None;
+            state.approved = None;
+            let codex_result = state.supervisor.shutdown().map_err(provider_error);
+            state.logins.clear();
+            state.quotas.clear();
+            state.activities.clear();
+            state.collections.clear();
+            let cli_stop = multi::begin_cli_login_stop(&coordinator, &mut state, None, None);
+            (codex_result, cli_stop)
+        };
+        let cli_result = match cli_stop {
+            Some(stop) => stop.finish(),
+            None => Ok(()),
+        };
+        codex_result?;
+        cli_result
     }
 }
 
@@ -689,6 +745,10 @@ fn require_profile_available(state: &ProviderState, profile_id: &str) -> Result<
         .logins
         .values()
         .any(|entry| entry.binding.profile_id == profile_id)
+        || state
+            .cli_login
+            .as_ref()
+            .is_some_and(|entry| entry.profile_id() == profile_id)
     {
         return Err(CommandError::ProviderLoginInProgress);
     }
@@ -709,7 +769,7 @@ fn require_profile_available(state: &ProviderState, profile_id: &str) -> Result<
     Ok(())
 }
 
-fn reset(state: &mut ProviderState) -> Result<(), CommandError> {
+fn reset_codex(state: &mut ProviderState) -> Result<(), CommandError> {
     state.supervisor.shutdown().map_err(provider_error)?;
     state.checks.clear();
     state.logins.clear();
