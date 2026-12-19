@@ -19,6 +19,18 @@ Updated December 19, 2026. Work one item at a time, top to bottom. Each item has
 | 11 | Repeatable hosted deploy and release workflow (Linux-first bundling, wrangler preflight) | **Added.** Enabled `appimage`/`deb` bundling in `tauri.conf.json`, added `.github/workflows/release.yml`, and added `scripts/deploy-hosted.py` (dry-run by default; refuses placeholders). Redeploy/publish only with owner's OK. |
 | 12 | Design pass: Left sub-pages and the cramped Public profile panel | Owner judges visuals. |
 
+## 2026-12-19 acceptance criteria (frozen)
+
+Added before implementation and backed by frozen deterministic tests (`tests/renderer/multi-provider-accounts.spec.ts`, plus Rust tests for parser, hook install/chain/undo, backup hygiene, and home+keyring removal):
+
+1. **Multi-provider Add account (`t3code` style)**: From **Accounts**, one unified **Add account** flow replaces `"Add OpenAI account"` (`desktop/src/accounts/accounts.tsx:167`). Users can add 2 Codex accounts (device code or browser with port 1455 lock), 1 Claude Code account (`claude auth login` with `CLAUDE_CONFIG_DIR`, never overriding `HOME`, plus opt-in chained/undoable `statusLine` hook), 1 Gemini CLI account (official sign-in in isolated `GEMINI_CLI_HOME`, honest `"Not available"` quota), and 1 Antigravity account (isolated home, manual `agy -p /usage --output-format json`, never private Google endpoints). Each shows its own limits (5h, weekly, credits, per-model pools) or `"Not available"` within one refresh.
+2. **Token isolation & backup hygiene**: No tokens are stored outside each tool's own isolated home and the OS keyring. Encrypted backups contain no profile homes, capture files, or tokens.
+3. **Clean account removal**: Deleting an account (`Delete History`) removes its isolated home directory, capture file, and OS keyring entry (leaving other profiles untouched). Archiving keeps local data and home.
+4. **No unlike limit comparisons**: Accounts and Overview show provider badges and aliases, and never rank or compare unlike limits (e.g., Codex 5h vs Claude 7d vs Antigravity model pool vs Antigravity 5h) in one shared ranking or comparison column.
+5. **Antigravity placeholder model IDs**: Placeholder IDs (`model_placeholder_m559` and others) resolve to the real canonical model name logged by the database/tool so pricing applies. Unknown or conflicting IDs remain unpriced and clearly marked, never guessed.
+6. **Release soak test**: 5 minutes idle plus during a scan on a release build, recording RSS, PSS, and CPU. Target: tray-only at most 80 MB, idle CPU under 1%. Over-target results record root cause and plan.
+7. **Full renderer suite**: Full renderer suite (`bun run test:renderer`) passes with root causes fixed.
+
 ## Open owner decisions
 
 1. **Name.** `robinebers/openusage` (about 4,660 stars) uses the same name. The 2026-11-02 decision keeps it. Hold name-bound work (npm name, domain, logo) until the owner confirms.

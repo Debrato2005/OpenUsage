@@ -1,0 +1,527 @@
+import { expect, test, type Page } from '@playwright/test';
+import type { ProfileAuthMode, ProfileProvider, ProfileRecord, SavedProfileQuota } from '../../desktop/src/contracts';
+import { navigate } from './navigation';
+
+// Frozen SC-042 multi-provider acceptance spec (written 2026-12-19 before implementation).
+// Synthetic renderer IPC only; real provider execution, OS keyring, SQLCipher and native layout run separately.
+
+const FIXED_NOW_SEC = 1_797_642_000; // 2026-12-19T01:00:00Z
+const FIXED_NOW_ISO = new Date(FIXED_NOW_SEC * 1000).toISOString();
+
+type ProviderStatusMock = {
+  profileId: string;
+  provider: ProfileProvider;
+  installed: boolean;
+  executablePath: string | null;
+  cliVersion: string | null;
+  hookInstalled: boolean;
+  hookChained: boolean;
+  hookBlockedReason: string | null;
+  quotaSupported: boolean;
+  signInMode: 'codex' | 'command' | 'interactive_terminal';
+  signInCommand: string;
+  lastCaptureAtUtc: string | null;
+};
+
+type FixtureState = {
+  calls: { command: string; args: Record<string, unknown> }[];
+  profiles: ProfileRecord[];
+  quotas: Record<string, SavedProfileQuota | null>;
+  statuses: Record<string, ProviderStatusMock>;
+};
+
+declare global {
+  interface Window {
+    multiProviderFixture: FixtureState;
+  }
+}
+
+async function installFixture(page: Page, initial?: {
+  profiles?: ProfileRecord[];
+  quotas?: Record<string, SavedProfileQuota | null>;
+}) {
+  await page.clock.install({ time: new Date(FIXED_NOW_SEC * 1000) });
+  await page.addInitScript(({ nowSec, nowIso, initialProfiles, initialQuotas }) => {
+    const ids = [
+      '10000000-0000-4000-8000-000000000001',
+      '10000000-0000-4000-8000-000000000002',
+      '10000000-0000-4000-8000-000000000003',
+      '10000000-0000-4000-8000-000000000004',
+      '10000000-0000-4000-8000-000000000005',
+    ];
+    let nextId = 0;
+    const bindingId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const approvalId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const profiles: ProfileRecord[] = initialProfiles ?? [];
+    const quotas: Record<string, SavedProfileQuota | null> = initialQuotas ?? {};
+    const statuses: Record<string, ProviderStatusMock> = {};
+    const calls: { command: string; args: Record<string, unknown> }[] = [];
+    const makeStatus = (p: ProfileRecord): ProviderStatusMock => {
+      const provider = p.provider ?? 'codex';
+      return {
+        profileId: p.id,
+        provider,
+        installed: true,
+        executablePath: provider === 'codex' ? '/synthetic/codex' : `/synthetic/${provider}`,
+        cliVersion: provider === 'codex' ? '0.163.0' : provider === 'claude' ? '2.1.353' : provider === 'antigravity' ? '1.6.1' : '0.49.0',
+        hookInstalled: false,
+        hookChained: false,
+        hookBlockedReason: null,
+        quotaSupported: provider !== 'gemini',
+        signInMode: provider === 'codex' ? 'codex' : provider === 'gemini' ? 'interactive_terminal' : 'command',
+        signInCommand: provider === 'claude'
+          ? `CLAUDE_CONFIG_DIR='/synthetic/profiles/${p.id}' claude auth login`
+          : provider === 'antigravity'
+            ? `HOME='/synthetic/profiles/${p.id}' ANTIGRAVITY_DATA_DIR='/synthetic/profiles/${p.id}' agy login`
+            : provider === 'gemini'
+              ? `GEMINI_CLI_HOME='/synthetic/profiles/${p.id}' gemini`
+              : `CODEX_HOME='/synthetic/profiles/${p.id}' codex`,
+        lastCaptureAtUtc: null,
+      };
+    };
+    for (const p of profiles) statuses[p.id] = makeStatus(p);
+    const state: FixtureState = { calls, profiles, quotas, statuses };
+    window.multiProviderFixture = state;
+
+    const bootstrap = () => ({
+      storage: 'ready',
+      theme: 'dark',
+      schemaVersion: 19,
+      activeProfiles: profiles.filter(p => !p.archived).length,
+      monitoring: 'stopped',
+      provider: 'not_configured',
+      keyProtection: 'os_store',
+      storageIssue: null,
+    });
+    const metadata = {
+      path: '/synthetic/codex',
+      fileBytes: '100',
+      sha256: 'a'.repeat(64),
+      testedVersion: '0.163.0',
+      versionChecked: false,
+      sourceVerified: true,
+      sourceKind: 'official_artifact',
+      sourceUrl: 'https://github.com/openai/codex/releases/tag/rust-v0.163.0',
+    };
+    const mkQuota = (profileId: string, provider: ProfileProvider): SavedProfileQuota | null => {
+      if (provider === 'gemini') return null;
+      if (provider === 'claude') {
+        return {
+          profileId,
+          bindingId,
+          collectionRunId: '20000000-0000-4000-8000-000000000003',
+          providerVersion: '2.1.353',
+          sourceKind: 'test_fixture',
+          observedAtUtc: nowIso,
+          identityConfidence: 'provisional',
+          verifiedIdentityKey: null,
+          monitoring: 'stopped',
+          accepted: true,
+          coverage: 'unknown',
+          scope: 'account_quota_with_unknown_application_scope',
+          audit: { availability: 'complete', readingStatus: 'official', sourceLevel: 'official' },
+          freshness: 'fresh',
+          availableResetCredits: null,
+          resetCreditDetails: null,
+          limits: [{
+            limitId: 'claude',
+            limitName: 'Claude Code',
+            reachedType: null,
+            monthlyCreditLimit: null,
+            spendControlReached: null,
+            primary: { usedPercent: 45, derivedRemainingPercent: 55, windowDurationMins: 300, resetsAtUnix: nowSec + 3 * 3600, label: 'Five-hour', resetState: 'expected' },
+            secondary: { usedPercent: 90, derivedRemainingPercent: 10, windowDurationMins: 10080, resetsAtUnix: nowSec + 48 * 3600, label: 'Seven-day', resetState: 'expected' },
+          }],
+        };
+      }
+      if (provider === 'antigravity') {
+        return {
+          profileId,
+          bindingId,
+          collectionRunId: '20000000-0000-4000-8000-000000000004',
+          providerVersion: '1.6.1',
+          sourceKind: 'test_fixture',
+          observedAtUtc: nowIso,
+          identityConfidence: 'provisional',
+          verifiedIdentityKey: null,
+          monitoring: 'stopped',
+          accepted: true,
+          coverage: 'unknown',
+          scope: 'account_quota_with_unknown_application_scope',
+          audit: { availability: 'complete', readingStatus: 'official', sourceLevel: 'official' },
+          freshness: 'fresh',
+          availableResetCredits: null,
+          resetCreditDetails: null,
+          limits: [{
+            limitId: 'antigravity:gemini-models',
+            limitName: 'Gemini Models',
+            reachedType: null,
+            monthlyCreditLimit: null,
+            spendControlReached: null,
+            primary: { usedPercent: 70, derivedRemainingPercent: 30, windowDurationMins: 300, resetsAtUnix: nowSec + 4 * 3600, label: 'Five-hour', resetState: 'expected' },
+            secondary: { usedPercent: 17, derivedRemainingPercent: 83, windowDurationMins: 10080, resetsAtUnix: nowSec + 144 * 3600, label: 'Seven-day', resetState: 'expected' },
+          }],
+        };
+      }
+      return {
+        profileId,
+        bindingId,
+        collectionRunId: `20000000-0000-4000-8000-00000000000${profileId.slice(-1)}`,
+        providerVersion: '0.163.0',
+        sourceKind: 'test_fixture',
+        observedAtUtc: nowIso,
+        identityConfidence: 'provisional',
+        verifiedIdentityKey: null,
+        monitoring: 'stopped',
+        accepted: true,
+        coverage: 'unknown',
+        scope: 'account_quota_with_unknown_application_scope',
+        audit: { availability: 'complete', readingStatus: 'official', sourceLevel: 'official' },
+        freshness: 'fresh',
+        availableResetCredits: '2',
+        resetCreditDetails: null,
+        limits: [{
+          limitId: 'codex',
+          limitName: 'Codex',
+          reachedType: null,
+          monthlyCreditLimit: null,
+          spendControlReached: null,
+          primary: { usedPercent: 20, derivedRemainingPercent: 80, windowDurationMins: 300, resetsAtUnix: nowSec + 2 * 3600, label: 'Five-hour', resetState: 'expected' },
+          secondary: { usedPercent: 35, derivedRemainingPercent: 65, windowDurationMins: 10080, resetsAtUnix: nowSec + 96 * 3600, label: 'Seven-day', resetState: 'expected' },
+        }],
+      };
+    };
+
+    window.__TAURI__ = {
+      core: {
+        invoke: async <T>(command: string, args: Record<string, unknown> = {}) => {
+          calls.push({ command, args });
+          switch (command) {
+            case 'bootstrap': return bootstrap() as T;
+            case 'get_display_scale': return { percent: 100 } as T;
+            case 'load_time_zone': return { timeZone: 'UTC' } as T;
+            case 'list_profiles':
+              return { activeProfiles: profiles.filter(p => !p.archived).length, profiles: [...profiles] } as T;
+            case 'create_profile': {
+              const id = ids[nextId++] ?? `10000000-0000-4000-8000-00000000009${nextId}`;
+              const provider = (args.provider as ProfileProvider | undefined) ?? 'codex';
+              const authMode = (args.authMode as ProfileAuthMode | undefined) ?? 'device_code';
+              const created: ProfileRecord = {
+                id,
+                label: String(args.label),
+                environment: 'native',
+                connectionState: 'authentication_required',
+                archived: false,
+                provider,
+                authMode,
+              };
+              profiles.push(created);
+              quotas[id] = null;
+              statuses[id] = makeStatus(created);
+              return { activeProfiles: profiles.filter(p => !p.archived).length, profiles: [...profiles] } as T;
+            }
+            case 'prepare_profile_removal': {
+              const p = profiles.find(x => x.id === args.profileId)!;
+              return { approvalId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', profileId: p.id, label: p.label, history: args.history } as T;
+            }
+            case 'cancel_profile_removal': return { cancelled: true } as T;
+            case 'load_monitoring':
+              return { state: 'stopped', readingRevision: bindingId, profiles: profiles.map(p => ({ profileId: p.id, state: 'stopped', eligible: p.connectionState === 'connected', issue: p.connectionState === 'connected' ? null : 'sign_in_required', nextReadInSeconds: null, readingActive: false })) } as T;
+            case 'load_local_logs':
+              return {
+                consentRequired: false,
+                tools: [
+                  { tool: 'codex', detected: true, granted: true },
+                  { tool: 'claude', detected: true, granted: true },
+                  { tool: 'antigravity', detected: true, granted: true },
+                  { tool: 'gemini', detected: true, granted: true },
+                ],
+                scan: { status: 'idle', updatedAtUtc: nowIso },
+                connections: [],
+              } as T;
+            case 'load_local_usage':
+              return {
+                scope: 'combined',
+                scopes: [{ id: 'combined', kind: 'combined', tool: null, timeZone: null, folder: null, totalTokens: null }],
+                available: true,
+                dated: true,
+                startDate: '2026-12-12',
+                endDate: '2026-12-19',
+                timeZone: 'UTC',
+                scannerVersions: ['20.0.48'],
+                tools: [{
+                  tool: 'antigravity',
+                  inputTokens: '600',
+                  outputTokens: '300',
+                  cacheWriteTokens: '0',
+                  cacheReadTokens: '100',
+                  reasoningTokens: '0',
+                  totalTokens: '1000',
+                  estimatedValueUsdMicros: null,
+                  estimateComplete: false,
+                  logsGone: false,
+                }],
+                models: [{ tool: 'antigravity', model: 'model_placeholder_m999', totalTokens: '1000', estimatedValueUsdMicros: null }],
+                buckets: [{ startDate: '2026-12-19', tool: 'antigravity', totalTokens: '1000' }],
+                differences: [],
+                activeDays: 1,
+                longestStreakDays: 1,
+                busiestDay: { date: '2026-12-19', totalTokens: '1000' },
+                sessions: [{
+                  key: 'session-agy-unknown',
+                  tool: 'antigravity',
+                  project: null,
+                  startUtc: nowIso,
+                  endUtc: nowIso,
+                  totalTokens: '1000',
+                  reasoningTokens: '0',
+                  estimatedValueUsdMicros: null,
+                }],
+                projects: [],
+                startUtc: '2026-12-12T00:00:00.000Z',
+                endUtc: '2026-12-20T00:00:00.000Z',
+                hours: [],
+                hourTools: [],
+              } as T;
+            case 'load_local_usage_day':
+              return {
+                date: String(args.date),
+                tools: [{ tool: 'antigravity', totalTokens: '1000', estimatedValueUsdMicros: null }],
+                models: [{ tool: 'antigravity', model: 'model_placeholder_m999', totalTokens: '1000', estimatedValueUsdMicros: null }],
+                sessions: [],
+                projects: [],
+              } as T;
+            case 'load_local_usage_hours':
+              return { hours: [], tools: [] } as T;
+            case 'load_profile_refresh_status': return { profileId: args.profileId, retryAfterSeconds: 0 } as T;
+            case 'load_profile_quota': return (quotas[String(args.profileId)] ?? null) as T;
+            case 'load_profile_activity': return null as T;
+            case 'load_profile_plan': return { profileId: args.profileId, bindingId: args.bindingId, plan: null } as T;
+            case 'load_profile_quota_history': return { profileId: args.profileId, entries: [], nextBeforeRunId: null } as T;
+            case 'load_profile_activity_history': return { profileId: args.profileId, entries: [], nextBeforeRunId: null } as T;
+            case 'load_activity_dashboard':
+              return { view: args.view, status: 'unavailable', mode: args.mode, periodStart: args.startDate, periodEnd: args.endDate, sourceKind: 'unverified', observedAtUtc: null, scopeVerified: false, totalTokens: null, knownContributions: 0, expectedContributions: 0, scaleMaximum: null, members: [], exclusions: [], cells: [] } as T;
+            case 'prepare_provider_connection': return { ...metadata, approvalId } as T;
+            case 'load_provider_status': {
+              const p = profiles.find(x => x.id === args.profileId);
+              if (!p) throw 'profile_not_found';
+              return (statuses[p.id] ?? makeStatus(p)) as T;
+            }
+            case 'start_provider_cli_login': {
+              const p = profiles.find(x => x.id === args.profileId);
+              if (!p) throw 'profile_not_found';
+              return { profileId: p.id, provider: p.provider ?? 'codex', started: true, launchedInTerminal: p.provider === 'gemini', authUrl: null, message: 'Sign-in started in isolated profile folder.' } as T;
+            }
+            case 'install_claude_statusline_hook': {
+              const id = String(args.profileId);
+              if (!args.confirmed) throw 'invalid_arguments';
+              statuses[id] = { ...statuses[id]!, hookInstalled: true, hookChained: true, hookBlockedReason: null };
+              return { profileId: id, hookInstalled: true, hookChained: true, hookBlockedReason: null } as T;
+            }
+            case 'uninstall_claude_statusline_hook': {
+              const id = String(args.profileId);
+              statuses[id] = { ...statuses[id]!, hookInstalled: false, hookChained: false, hookBlockedReason: null };
+              return { profileId: id, hookInstalled: false, hookChained: false, hookBlockedReason: null } as T;
+            }
+            case 'refresh_provider_quota': {
+              const p = profiles.find(x => x.id === args.profileId);
+              if (!p) throw 'profile_not_found';
+              const provider = p.provider ?? 'codex';
+              if (provider === 'gemini') {
+                return { profileId: p.id, provider, status: 'not_available', message: 'Gemini CLI does not expose non-interactive quota yet.', quota: null } as T;
+              }
+              const q = mkQuota(p.id, provider);
+              p.connectionState = 'connected';
+              quotas[p.id] = q;
+              return { profileId: p.id, provider, status: 'saved', message: 'Quota updated.', quota: q } as T;
+            }
+            case 'load_workbench':
+              return {
+                profileId: String(args.profileId),
+                bindingId: null,
+                runId: null,
+                windows: [],
+                blocks: [],
+                events: [],
+                visitedAt: null,
+                ghost: false,
+                renewal: false,
+                weather: false,
+                truncated: false,
+              } as T;
+            case 'exchange_weather': return { groups: [], voted: false } as T;
+            case 'load_private_sync':
+              return {
+                authorizing: null,
+                browsers: [],
+                configured: false,
+                issue: null,
+                lastRefresh: null,
+                lastSyncAtMs: null,
+                pending: false,
+                retryAtMs: null,
+                sharing: { accounts: [], tools: [] },
+                state: 'not_linked',
+              } as T;
+            case 'list_subscriptions': return { profileId: String(args.profileId), subscriptions: [] } as T;
+            default: throw new Error(`Unexpected multi-provider fixture command: ${command}`);
+          }
+        },
+      },
+    };
+  }, { nowSec: FIXED_NOW_SEC, nowIso: FIXED_NOW_ISO, initialProfiles: initial?.profiles ?? null, initialQuotas: initial?.quotas ?? null });
+}
+
+test('unified Add account flow creates 2 Codex, 1 Claude Code, 1 Gemini CLI, and 1 Antigravity account with badges and honest limits', async ({ page }) => {
+  await installFixture(page);
+  await page.goto('/');
+  await navigate(page, 'accounts');
+
+  // Accounts replaces "Add OpenAI account" with one unified "Add account" button.
+  await expect(page.getByRole('button', { name: 'Add OpenAI account', exact: true })).toHaveCount(0);
+  const addButton = page.locator('[data-account-connect]');
+  await expect(addButton).toHaveText('Add account');
+
+  const additions: { provider: ProfileProvider; alias: string; authMode: ProfileAuthMode; codexFlow?: 'device_code' | 'browser' }[] = [
+    { provider: 'codex', alias: 'Codex Work', authMode: 'device_code', codexFlow: 'device_code' },
+    { provider: 'codex', alias: 'Codex Personal', authMode: 'browser', codexFlow: 'browser' },
+    { provider: 'claude', alias: 'Claude Main', authMode: 'status_line' },
+    { provider: 'gemini', alias: 'Gemini CLI', authMode: 'local_only' },
+    { provider: 'antigravity', alias: 'AGY Main', authMode: 'cli' },
+  ];
+
+  for (const item of additions) {
+    if (!(await page.locator('#profile-add-panel').isVisible())) await addButton.click();
+    await page.locator('#profile-provider').selectOption(item.provider);
+    if (item.codexFlow) {
+      await page.locator('#profile-auth-mode').selectOption(item.codexFlow);
+    }
+    await page.locator('#profile-label').fill(item.alias);
+    await page.locator('#profile-add-panel button[type="submit"]').click();
+    await expect(page.locator('.account-row-name', { hasText: item.alias })).toBeVisible();
+  }
+
+  // Verify exact IPC args sent for all 5 creations.
+  const createCalls = await page.evaluate(() =>
+    window.multiProviderFixture.calls.filter(c => c.command === 'create_profile').map(c => c.args),
+  );
+  expect(createCalls).toEqual(additions.map(a => ({ label: a.alias, provider: a.provider, authMode: a.authMode })));
+
+  // Claude Code: isolated CLAUDE_CONFIG_DIR login + opt-in statusLine hook install & undo.
+  await page.locator('[data-account-row="10000000-0000-4000-8000-000000000003"]').click();
+  await expect(page.locator('[data-provider-panel="claude"]')).toBeVisible();
+  const hookConsent = page.locator('[data-claude-hook-consent]');
+  const hookInstall = page.locator('[data-claude-hook-install]');
+  await expect(hookInstall).toBeDisabled();
+  await hookConsent.check();
+  await expect(hookInstall).toBeEnabled();
+  await hookInstall.click();
+  await expect(page.locator('[data-claude-hook-status]')).toContainText('Chained');
+  await page.locator('[data-claude-hook-uninstall]').click();
+  await expect(page.locator('[data-claude-hook-status]')).toContainText('Not installed');
+  await page.locator('[data-provider-refresh="10000000-0000-4000-8000-000000000003"]').click();
+  await expect(page.locator('[data-account-row="10000000-0000-4000-8000-000000000003"]')).toContainText('55%');
+
+  // Antigravity: manual refresh via agy -p /usage --output-format json (no background polling!).
+  const agyRefreshBefore = await page.evaluate(() =>
+    window.multiProviderFixture.calls.filter(c => c.command === 'refresh_provider_quota' && c.args.profileId === '10000000-0000-4000-8000-000000000005').length,
+  );
+  expect(agyRefreshBefore).toBe(0);
+  await page.locator('[data-account-row="10000000-0000-4000-8000-000000000005"]').click();
+  await expect(page.locator('[data-provider-panel="antigravity"]')).toBeVisible();
+  await page.locator('[data-provider-refresh="10000000-0000-4000-8000-000000000005"]').click();
+  await expect(page.locator('[data-account-row="10000000-0000-4000-8000-000000000005"]')).toContainText('30%');
+  await expect(page.locator('[data-account-row="10000000-0000-4000-8000-000000000005"]')).toContainText('83%');
+
+  // Gemini CLI: honest "Not available" quota.
+  await page.locator('[data-account-row="10000000-0000-4000-8000-000000000004"]').click();
+  await expect(page.locator('[data-provider-panel="gemini"]')).toBeVisible();
+  await expect(page.locator('[data-account-row="10000000-0000-4000-8000-000000000004"]')).toContainText('Not available');
+
+  // Provider badges present on every row.
+  await expect(page.locator('[data-provider-badge="codex"]')).toHaveCount(2);
+  await expect(page.locator('[data-provider-badge="claude"]')).toHaveCount(1);
+  await expect(page.locator('[data-provider-badge="gemini"]')).toHaveCount(1);
+  await expect(page.locator('[data-provider-badge="antigravity"]')).toHaveCount(1);
+});
+
+test('unlike limits never share one ranking on Accounts or one comparison table on Overview', async ({ page }) => {
+  const bindingId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const profiles: ProfileRecord[] = [
+    { id: '10000000-0000-4000-8000-000000000001', label: 'Codex Work', environment: 'native', connectionState: 'connected', archived: false, provider: 'codex', authMode: 'device_code' },
+    { id: '10000000-0000-4000-8000-000000000002', label: 'Claude Main', environment: 'native', connectionState: 'connected', archived: false, provider: 'claude', authMode: 'status_line' },
+    { id: '10000000-0000-4000-8000-000000000003', label: 'AGY Main', environment: 'native', connectionState: 'connected', archived: false, provider: 'antigravity', authMode: 'cli' },
+    { id: '10000000-0000-4000-8000-000000000004', label: 'Restored Codex', environment: 'native', connectionState: 'authentication_required', archived: false, provider: 'codex', authMode: 'browser' },
+  ];
+  const makeQuota = (profileId: string, limitId: string, limitName: string, pLeft: number, sLeft: number): SavedProfileQuota => ({
+    profileId, bindingId, collectionRunId: '20000000-0000-4000-8000-000000000001',
+    providerVersion: '1.0.0', sourceKind: 'test_fixture', observedAtUtc: FIXED_NOW_ISO,
+    identityConfidence: 'provisional', verifiedIdentityKey: null, monitoring: 'stopped', accepted: true,
+    coverage: 'unknown', scope: 'account_quota_with_unknown_application_scope',
+    audit: { availability: 'complete', readingStatus: 'official', sourceLevel: 'official' },
+    freshness: 'fresh', availableResetCredits: null, resetCreditDetails: null,
+    limits: [{
+      limitId, limitName, reachedType: null, monthlyCreditLimit: null, spendControlReached: null,
+      primary: { usedPercent: 100 - pLeft, derivedRemainingPercent: pLeft, windowDurationMins: 300, resetsAtUnix: FIXED_NOW_SEC + 3600, label: 'Five-hour', resetState: 'expected' },
+      secondary: { usedPercent: 100 - sLeft, derivedRemainingPercent: sLeft, windowDurationMins: 10080, resetsAtUnix: FIXED_NOW_SEC + 86400, label: 'Seven-day', resetState: 'expected' },
+    }],
+  });
+  await installFixture(page, {
+    profiles,
+    quotas: {
+      [profiles[0]!.id]: makeQuota(profiles[0]!.id, 'codex', 'Codex', 20, 65),
+      [profiles[1]!.id]: makeQuota(profiles[1]!.id, 'claude', 'Claude Code', 90, 10),
+      [profiles[2]!.id]: makeQuota(profiles[2]!.id, 'antigravity:gemini-models', 'Gemini Models', 5, 83),
+      [profiles[3]!.id]: null,
+    },
+  });
+  await page.goto('/');
+  await navigate(page, 'accounts');
+
+  // Accounts groups rows by provider so unlike limits are never ranked in one mixed list.
+  const groups = page.locator('[data-accounts-provider-group]');
+  await expect(groups).toHaveCount(3);
+  await expect(page.locator('[data-accounts-provider-group="codex"] .account-row')).toHaveCount(2);
+  await expect(page.locator('[data-accounts-provider-group="claude"] .account-row')).toHaveCount(1);
+  await expect(page.locator('[data-accounts-provider-group="antigravity"] .account-row')).toHaveCount(1);
+
+  // Restored profile keeps its Sign in / Reconnect action.
+  await expect(page.locator(`[data-row-signin="${profiles[3]!.id}"]`)).toBeVisible();
+
+  // Delete History dialog discloses removal of isolated tool home and OS keyring entry.
+  await page.locator(`[data-account-row="${profiles[3]!.id}"]`).click();
+  await page.locator(`[data-profile-id="${profiles[3]!.id}"] [data-profile-action="options"]`).click();
+  await page.locator(`[data-profile-id="${profiles[3]!.id}"] [data-profile-action="remove"]`).click();
+  const dialog = page.locator(`[data-profile-removal-dialog="${profiles[3]!.id}"]`);
+  await dialog.getByRole('radio', { name: 'Delete History' }).click();
+  await expect(dialog).toContainText('home');
+  await expect(dialog).toContainText('keyring');
+  await dialog.locator('[data-profile-removal-cancel]').click();
+
+  // Overview > Left > Compare never mixes unlike provider limits inside one table.
+  await navigate(page, 'overview');
+  await page.locator('[data-scene="left"]').click();
+  await page.getByRole('button', { name: 'Compare', exact: true }).click();
+  const compareTables = page.locator('[data-quota-compare-provider]');
+  await expect(compareTables).toHaveCount(3);
+  // Codex 5h table contains only Codex rows; Claude and Antigravity stay in their own sections.
+  await expect(page.locator('[data-quota-compare-provider="codex"] [data-quota-compare-account]')).toHaveCount(2);
+  await expect(page.locator('[data-quota-compare-provider="claude"] [data-quota-compare-account]')).toHaveCount(1);
+  await expect(page.locator('[data-quota-compare-provider="antigravity"] [data-quota-compare-account]')).toHaveCount(1);
+});
+
+test('unknown Antigravity placeholder models stay marked unavailable without guessed pricing', async ({ page }) => {
+  await installFixture(page, {
+    profiles: [
+      { id: '10000000-0000-4000-8000-000000000005', label: 'AGY Main', environment: 'native', connectionState: 'connected', archived: false, provider: 'antigravity', authMode: 'cli' },
+    ],
+  });
+  await page.goto('/');
+  await page.locator('[data-scene="days"]').click();
+  await page.getByRole('button', { name: 'Bars', exact: true }).click();
+  await expect(page.locator('[data-local-tool="antigravity"]')).toContainText('Not available');
+  await expect(page.locator('[data-local-tool="antigravity"]')).not.toContainText('$');
+  await page.locator('[data-scene="sessions"]').click();
+  await page.locator('[data-overview-measure] button', { hasText: 'Estimated value' }).click();
+  await expect(page.locator('[data-stage-panel]')).toContainText('value not available');
+});
