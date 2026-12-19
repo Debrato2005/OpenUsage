@@ -631,7 +631,9 @@ fn run_upload(shared: &Shared, workspace: &SharedWorkspace, forced: bool) -> Dur
             .private_sync_enrollment()
             .ok()
             .flatten()
-            .is_some_and(|state| state.reviewed && SharedSource::Leagues.is_shared(&state.excluded)))
+            .is_some_and(|state| {
+                state.reviewed && SharedSource::Leagues.is_shared(&state.excluded)
+            }))
     })
     .unwrap_or(false);
     let leagues = if share_leagues {

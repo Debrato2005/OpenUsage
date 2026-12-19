@@ -924,11 +924,7 @@ fn safe_text(value: &str) -> bool {
     !value.chars().any(char::is_control)
 }
 
-fn validate_profiles(
-    connection: &Connection,
-    schema: &str,
-    version: u32,
-) -> Result<(u32, u64)> {
+fn validate_profiles(connection: &Connection, schema: &str, version: u32) -> Result<(u32, u64)> {
     let query = if version >= 19 {
         format!(
             "SELECT id,account_id,name,environment,approved_home_reference,connection_state,archived,created_at,updated_at,provider,auth_mode FROM {schema}.profiles"

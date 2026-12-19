@@ -114,6 +114,20 @@ pub(crate) fn drop_tables_for_legacy_fixture(db: &Connection, schema: &str) {
         db.execute_batch(&format!("DROP TABLE {schema}.{table}"))
             .unwrap();
     }
+    // Schema v19 adds provider/auth_mode to profiles; legacy fixtures downgrade below v19.
+    let has_v19: bool = db
+        .query_row(
+            &format!("SELECT EXISTS(SELECT 1 FROM {schema}.pragma_table_info('profiles') WHERE name = 'provider')"),
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    if has_v19 {
+        db.execute_batch(&format!(
+            "ALTER TABLE {schema}.profiles DROP COLUMN provider; ALTER TABLE {schema}.profiles DROP COLUMN auth_mode;"
+        ))
+        .unwrap();
+    }
 }
 
 mod read;

@@ -19,9 +19,12 @@ fn records(connection: &Connection) -> Vec<Vec<Vec<Value>>> {
     LEGACY_TABLES
         .iter()
         .map(|table| {
-            let mut select = connection
-                .prepare(&format!("SELECT * FROM {table} ORDER BY 1,2,3"))
-                .unwrap();
+            let query = if *table == "profiles" {
+                "SELECT id,account_id,name,environment,approved_home_reference,connection_state,archived,created_at,updated_at FROM profiles ORDER BY 1,2,3".to_string()
+            } else {
+                format!("SELECT * FROM {table} ORDER BY 1,2,3")
+            };
+            let mut select = connection.prepare(&query).unwrap();
             let count = select.column_count();
             select
                 .query_map([], |row| (0..count).map(|column| row.get(column)).collect())
@@ -48,10 +51,12 @@ fn legacy_v2(source: &Storage, path: &Path) -> Connection {
     }
     connection.execute("DELETE FROM settings", []).unwrap();
     for table in LEGACY_TABLES {
-        let mut select = source
-            .connection
-            .prepare(&format!("SELECT * FROM {table}"))
-            .unwrap();
+        let query = if *table == "profiles" {
+            "SELECT id,account_id,name,environment,approved_home_reference,connection_state,archived,created_at,updated_at FROM profiles".to_string()
+        } else {
+            format!("SELECT * FROM {table}")
+        };
+        let mut select = source.connection.prepare(&query).unwrap();
         let count = select.column_count();
         let slots = (1..=count)
             .map(|n| format!("?{n}"))

@@ -3,12 +3,12 @@ use crate::{
     provider::ProviderCoordinator,
     workspace::{CommandError, Workspace},
 };
+#[cfg(feature = "native-test")]
+use std::sync::atomic::AtomicU64;
 use std::sync::{
     Arc, Condvar, Mutex,
     atomic::{AtomicBool, Ordering},
 };
-#[cfg(feature = "native-test")]
-use std::sync::atomic::AtomicU64;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 

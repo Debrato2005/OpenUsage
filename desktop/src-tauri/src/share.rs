@@ -887,7 +887,13 @@ fn image(
             (entry.scope == scope
                 && entry.range == range
                 && entry.cached_at.elapsed() < PREVIEW_CACHE_TTL)
-                .then(|| (entry.stats.clone(), entry.details.clone(), entry.tools_empty))
+                .then(|| {
+                    (
+                        entry.stats.clone(),
+                        entry.details.clone(),
+                        entry.tools_empty,
+                    )
+                })
         })
     } else {
         None

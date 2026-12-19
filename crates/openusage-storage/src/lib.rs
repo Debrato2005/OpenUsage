@@ -804,7 +804,7 @@ mod tests {
             .unwrap();
         storage.set_theme(Theme::Dark).unwrap();
         storage.connection.execute(
-            "INSERT INTO profiles VALUES (?1,NULL,'Synthetic profile','native','synthetic-home','authentication_required',0,'2026-10-18T00:00:00Z','2026-10-18T00:00:00Z')",
+            "INSERT INTO profiles(id,account_id,name,environment,approved_home_reference,connection_state,archived,created_at,updated_at) VALUES (?1,NULL,'Synthetic profile','native','synthetic-home','authentication_required',0,'2026-10-18T00:00:00Z','2026-10-18T00:00:00Z')",
             ["00000000-0000-0000-0000-000000000001"],
         ).unwrap();
         let page_count: i64 = storage

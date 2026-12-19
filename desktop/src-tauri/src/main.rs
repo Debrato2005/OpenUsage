@@ -882,8 +882,9 @@ async fn create_profile(
     workspace::validate_profile_label(&args.label)?;
     let provider = match args.provider.as_deref() {
         None => openusage_storage::ProfileProvider::Codex,
-        Some(raw) => openusage_storage::ProfileProvider::parse(raw)
-            .ok_or(CommandError::InvalidArguments)?,
+        Some(raw) => {
+            openusage_storage::ProfileProvider::parse(raw).ok_or(CommandError::InvalidArguments)?
+        }
     };
     let auth_mode = match args.auth_mode.as_deref() {
         None => match provider {
@@ -900,8 +901,9 @@ async fn create_profile(
                 openusage_storage::ProfileAuthMode::LocalOnly
             }
         },
-        Some(raw) => openusage_storage::ProfileAuthMode::parse(raw)
-            .ok_or(CommandError::InvalidArguments)?,
+        Some(raw) => {
+            openusage_storage::ProfileAuthMode::parse(raw).ok_or(CommandError::InvalidArguments)?
+        }
     };
     run_profiles(
         Arc::clone(&service.0),

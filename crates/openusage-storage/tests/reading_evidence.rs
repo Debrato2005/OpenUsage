@@ -889,9 +889,9 @@ fn schema_thirteen_history_migrates_without_fabricating_response_evidence() {
         .reading;
     drop(storage);
 
-    // Remove the tables and triggers added after version 13.
+    // Remove the tables, columns, and triggers added after version 13.
     let connection = controlled_connection(&path);
-    connection.execute_batch("DROP TABLE recovery_watches; DROP TABLE reserves; DROP TABLE work_blocks; DROP TABLE workbench_events; DROP TABLE workbench_preferences; DROP TABLE private_sync_state; DROP TABLE reading_evidence; DROP TABLE reading_evidence_legacy; PRAGMA user_version=13;").unwrap();
+    connection.execute_batch("DROP TABLE recovery_watches; DROP TABLE reserves; DROP TABLE work_blocks; DROP TABLE workbench_events; DROP TABLE workbench_preferences; DROP TABLE private_sync_state; DROP TABLE reading_evidence; DROP TABLE reading_evidence_legacy; ALTER TABLE profiles DROP COLUMN provider; ALTER TABLE profiles DROP COLUMN auth_mode; PRAGMA user_version=13;").unwrap();
     connection.execute_batch("ATTACH DATABASE ':memory:' AS legacy_image KEY ''; SELECT sqlcipher_export('legacy_image','main'); PRAGMA legacy_image.user_version=13;").unwrap();
     let bytes = connection.serialize("legacy_image").unwrap().to_vec();
     validate_backup_snapshot(&bytes, 13).unwrap();

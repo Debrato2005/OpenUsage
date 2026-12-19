@@ -133,6 +133,7 @@ fn snapshot(device: Uuid, revision: u64) -> PrivateSnapshot {
             time_zone: "UTC",
             profiles: &[],
             local_usage: None,
+            leagues: None,
         },
     )
     .unwrap()

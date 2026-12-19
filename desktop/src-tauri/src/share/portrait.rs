@@ -69,7 +69,13 @@ fn date(value: &str) -> Option<String> {
 pub(super) fn compact(total: u128, floor_1k: bool) -> String {
     match total {
         0 => return "0".into(),
-        1..=999 => return if floor_1k { "Under 1K".into() } else { total.to_string() },
+        1..=999 => {
+            return if floor_1k {
+                "Under 1K".into()
+            } else {
+                total.to_string()
+            };
+        }
         _ => {}
     }
     let mut unit = 1_000;
@@ -225,7 +231,12 @@ pub(super) fn render(
         };
         let pair = customization.show_tokens && customization.show_streak;
         for (show, column, value, label) in [
-            (customization.show_tokens, 140, total.map(|n| compact(n, true)), "tokens"),
+            (
+                customization.show_tokens,
+                140,
+                total.map(|n| compact(n, true)),
+                "tokens",
+            ),
             (customization.show_streak, 400, streak, "longest streak"),
         ] {
             if !show {

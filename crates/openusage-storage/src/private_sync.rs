@@ -81,7 +81,8 @@ impl PrivateSnapshot {
         let mut digest_bytes = Zeroizing::new(Vec::new());
         serde_json::to_writer(&mut *digest_bytes, &value)
             .map_err(|_| SnapshotError::InvalidInput)?;
-        let content_digest: [u8; 32] = <sha2::Sha256 as sha2::Digest>::digest(&*digest_bytes).into();
+        let content_digest: [u8; 32] =
+            <sha2::Sha256 as sha2::Digest>::digest(&*digest_bytes).into();
         Ok(Self {
             device_id,
             revision,

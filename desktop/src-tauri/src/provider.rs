@@ -202,6 +202,7 @@ struct ProviderState {
     collections: std::collections::HashMap<String, collection::Entry>,
 }
 impl ProviderState {
+    #[cfg(test)]
     fn active_count(&self) -> usize {
         self.logins.len() + self.read_count()
     }

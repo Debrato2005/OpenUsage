@@ -124,7 +124,14 @@ impl ProviderCoordinator {
         revision: openusage_storage::StorageRevision,
         path: &Path,
     ) -> Result<LoginReceipt, CommandError> {
-        self.begin_login_flow(profile_id, approval_id, home_reference, revision, path, false)
+        self.begin_login_flow(
+            profile_id,
+            approval_id,
+            home_reference,
+            revision,
+            path,
+            false,
+        )
     }
 
     pub fn begin_browser_login(
@@ -135,7 +142,14 @@ impl ProviderCoordinator {
         revision: openusage_storage::StorageRevision,
         path: &Path,
     ) -> Result<LoginReceipt, CommandError> {
-        self.begin_login_flow(profile_id, approval_id, home_reference, revision, path, true)
+        self.begin_login_flow(
+            profile_id,
+            approval_id,
+            home_reference,
+            revision,
+            path,
+            true,
+        )
     }
 
     fn begin_login_flow(

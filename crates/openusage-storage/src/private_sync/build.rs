@@ -104,7 +104,13 @@ impl Storage {
         today: &str,
         previous_digest: Option<[u8; 32]>,
     ) -> Result<Option<(u64, [u8; 32])>, BuildError> {
-        self.queue_private_sync_snapshot_full(captured_at_utc, time_zone, today, None, previous_digest)
+        self.queue_private_sync_snapshot_full(
+            captured_at_utc,
+            time_zone,
+            today,
+            None,
+            previous_digest,
+        )
     }
 
     /// As [`Self::queue_private_sync_snapshot`], with the Rank account's league standings.

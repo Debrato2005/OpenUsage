@@ -45,11 +45,7 @@ struct CaptureRecord {
 }
 
 fn valid_profile(id: &str) -> bool {
-    id == "default"
-        || (id.len() == 36
-            && id
-                .bytes()
-                .all(|b| b.is_ascii_hexdigit() || b == b'-'))
+    id == "default" || (id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'))
 }
 
 fn read_capped(input: &mut dyn BufRead) -> Result<Vec<u8>, CliError> {
@@ -144,7 +140,9 @@ fn run_chain(exec: &str, raw: &[u8]) -> Result<String, CliError> {
         .wait_with_output()
         .map_err(|_| CliError::scan("Chained statusLine command failed."))?;
     if !output.status.success() {
-        return Err(CliError::scan("Chained statusLine command exited with an error."));
+        return Err(CliError::scan(
+            "Chained statusLine command exited with an error.",
+        ));
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
@@ -153,7 +151,11 @@ pub fn command(args: &[String], env: &Env, input: &mut dyn BufRead) -> Result<St
     match args.first().map(String::as_str) {
         Some("--help" | "-h" | "help") => return Ok(HELP.to_string()),
         Some("claude") => {}
-        _ => return Err(CliError::usage("Usage: openusage capture claude [--profile <id>] [--chain <executable>] [--json]")),
+        _ => {
+            return Err(CliError::usage(
+                "Usage: openusage capture claude [--profile <id>] [--chain <executable>] [--json]",
+            ));
+        }
     }
     let mut profile = "default".to_string();
     let mut chain: Option<String> = None;

@@ -356,7 +356,7 @@ fn current_schema_is_explicit_and_mismatch_refusal_preserves_the_synthetic_works
                 let profiles = tables.remove("profiles").unwrap();
                 assert_eq!(profiles.as_array().unwrap().len(), 1);
                 let profile = &profiles[0];
-                assert_eq!(profile.as_object().unwrap().len(), 9);
+                assert_eq!(profile.as_object().unwrap().len(), 11);
                 assert_eq!(profile["id"], id);
                 assert_eq!(profile["name"], "Synthetic current-schema profile");
                 assert_eq!(profile["account_id"], Value::Null);
@@ -364,6 +364,8 @@ fn current_schema_is_explicit_and_mismatch_refusal_preserves_the_synthetic_works
                 assert_eq!(profile["approved_home_reference"], id);
                 assert_eq!(profile["connection_state"], "authentication_required");
                 assert_eq!(profile["archived"], 0);
+                assert_eq!(profile["provider"], "codex");
+                assert_eq!(profile["auth_mode"], "device_code");
                 for field in ["created_at", "updated_at"] {
                     assert!(!profile[field].as_str().unwrap().is_empty());
                 }
