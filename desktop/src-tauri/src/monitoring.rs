@@ -7,8 +7,18 @@ use std::sync::{
     Arc, Condvar, Mutex,
     atomic::{AtomicBool, Ordering},
 };
+#[cfg(feature = "native-test")]
+use std::sync::atomic::AtomicU64;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+
+#[cfg(feature = "native-test")]
+static DISPATCH_PASSES: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(feature = "native-test")]
+pub(crate) fn dispatch_passes() -> u64 {
+    DISPATCH_PASSES.load(Ordering::Acquire)
+}
 
 pub(crate) struct MonitoringWorker {
     stop: Arc<(AtomicBool, Mutex<()>, Condvar)>,
@@ -32,6 +42,8 @@ impl MonitoringWorker {
                     {
                         workspace.dispatch_next_reset_notification(&notifications);
                     }
+                    #[cfg(feature = "native-test")]
+                    DISPATCH_PASSES.fetch_add(1, Ordering::Release);
                     // This reads only the local outbox. Provider polling stays unchanged.
                     next_notification_check = Instant::now() + Duration::from_secs(10);
                 }

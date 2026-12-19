@@ -243,6 +243,7 @@ struct ProfilePlanArgs {
 #[serde(rename_all = "snake_case")]
 enum LoginFlowChoice {
     DeviceCode,
+    Browser,
 }
 
 #[derive(Deserialize)]
@@ -1473,6 +1474,10 @@ async fn begin_profile_login(
                 .as_mut()
                 .ok_or(CommandError::WorkspaceLocked)?
                 .begin_profile_login(&args.profile_id, &args.approval_id, args.confirmed),
+            LoginFlowChoice::Browser => state
+                .as_mut()
+                .ok_or(CommandError::WorkspaceLocked)?
+                .begin_profile_browser_login(&args.profile_id, &args.approval_id, args.confirmed),
         }
     })
     .await
@@ -1516,6 +1521,18 @@ const REPOSITORY_PAGE: &str = "https://github.com/Debrato2005/OpenUsage";
 struct NoArguments {}
 
 // The page is fixed here, so the renderer cannot ask the OS opener for any other address.
+#[tauri::command]
+fn notification_dispatch_passes() -> u64 {
+    #[cfg(feature = "native-test")]
+    {
+        monitoring::dispatch_passes()
+    }
+    #[cfg(not(feature = "native-test"))]
+    {
+        0
+    }
+}
+
 #[tauri::command]
 async fn open_repository_page(request: tauri::ipc::Request<'_>) -> Result<(), CommandError> {
     let _: NoArguments = arguments(&request)?;
@@ -2325,6 +2342,7 @@ fn main() {
             set_start_at_login,
             tray_action,
             open_repository_page,
+            notification_dispatch_passes,
             leaderboard::load_leaderboard,
             private_sync::load_private_sync,
             private_sync::begin_private_sync_link,

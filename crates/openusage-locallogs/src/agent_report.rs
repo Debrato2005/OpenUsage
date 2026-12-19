@@ -321,6 +321,8 @@ pub fn parse_agent_sessions(
         let mut subtotal = Sum::default();
         let mut detail = Vec::new();
         let mut session_unpriced = false;
+        let mut resolved_session_unpriced = false;
+        let mut resolved_session_cost: u64 = 0;
         for model in &session.model_breakdowns {
             model_count += 1;
             if model_count > MAX_ROWS {
@@ -341,9 +343,24 @@ pub fn parse_agent_sessions(
             if let Some(value) = model.stored_cost.value() {
                 micros(*value)?;
             }
+            let mut resolved_cost = (!model.missing_pricing).then_some(cost);
             if model.missing_pricing {
                 unpriced.insert(name.clone());
                 session_unpriced = true;
+                resolved_cost = crate::pricing::estimate_micros(
+                    tool.id.as_str(),
+                    &name,
+                    sum.input,
+                    sum.output,
+                    sum.write,
+                    sum.read,
+                )
+                .map(|est| est.micros);
+            }
+            if let Some(c) = resolved_cost {
+                resolved_session_cost = resolved_session_cost.saturating_add(c);
+            } else {
+                resolved_session_unpriced = true;
             }
             detail.push(ModelDetail {
                 model: name,
@@ -353,8 +370,7 @@ pub fn parse_agent_sessions(
                 } else {
                     TokenDetails::default()
                 },
-                estimated_value_micros: (policy.measured_details && !model.missing_pricing)
-                    .then_some(cost),
+                estimated_value_micros: policy.measured_details.then_some(resolved_cost).flatten(),
             });
         }
         if seen != used
@@ -415,9 +431,13 @@ pub fn parse_agent_sessions(
             } else {
                 TokenDetails::default()
             },
-            estimated_value_micros: (policy.measured_details && !session_unpriced)
-                .then(|| micros(session.total_cost))
-                .transpose()?,
+            estimated_value_micros: if !policy.measured_details || resolved_session_unpriced {
+                None
+            } else if !session_unpriced {
+                Some(micros(session.total_cost)?)
+            } else {
+                Some(resolved_session_cost)
+            },
             models: detail,
         });
     }
@@ -447,6 +467,15 @@ pub fn parse_agent_sessions(
             model.total_tokens = None;
         }
     }
+    let resolved_total_micros = if !policy.measured_details {
+        None
+    } else if unpriced.is_empty() {
+        Some(micros(totals.total_cost)?)
+    } else {
+        sessions
+            .iter()
+            .try_fold(0u64, |acc, s| acc.checked_add(s.estimated_value_micros?))
+    };
     Ok(Some(AgentSessionReport {
         tool: tool.id.as_str(),
         total_tokens: grand_total,
@@ -455,9 +484,7 @@ pub fn parse_agent_sessions(
         } else {
             TokenDetails::default()
         },
-        estimated_value_micros: (policy.measured_details && unpriced.is_empty())
-            .then(|| micros(totals.total_cost))
-            .transpose()?,
+        estimated_value_micros: resolved_total_micros,
         models: models.into_values().collect(),
         sessions,
     }))

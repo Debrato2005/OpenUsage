@@ -728,7 +728,7 @@ interface Commands {
   begin_profile_quota_reassociation: { args: { profileId: string; approvalId: string; reviewId: string; confirmed: true }; result: ProfileQuotaRequest };
   cancel_profile_quota_read: { args: { profileId: string; requestId: string }; result: { cancelled: boolean } };
   discover_provider_executables: { args: undefined; result: ProviderExecutableDiscovery };
-  begin_profile_login: { args: { profileId: string; approvalId: string; flow: 'device_code'; confirmed: true }; result: ProviderLoginAttempt };
+  begin_profile_login: { args: { profileId: string; approvalId: string; flow: 'device_code' | 'browser'; confirmed: true }; result: ProviderLoginAttempt };
   await_profile_login_prompt: { args: { profileId: string; attemptId: string }; result: ProviderLoginPrompt };
   open_profile_login_page: { args: { profileId: string; attemptId: string }; result: null };
   complete_profile_login: { args: { profileId: string; attemptId: string }; result: ProviderLoginCompletion };
@@ -1561,16 +1561,28 @@ function isProviderLoginAttempt(value: unknown): value is ProviderLoginAttempt {
     && isMonitoringState(v.monitoring) && v.applicationWaitLimitSeconds === 900;
 }
 
+function isApprovedBrowserLoginUrl(raw: unknown): raw is string {
+  if (typeof raw !== 'string' || raw.length > 8192) return false;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'https:'
+      && (parsed.hostname === 'auth.openai.com' || parsed.hostname === 'chatgpt.com')
+      && parsed.username === '' && parsed.password === '' && parsed.port === '';
+  } catch { return false; }
+}
+
 function isProviderLoginPrompt(value: unknown): value is ProviderLoginPrompt {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
-  return !Object.keys(v).some(key => !['profileId', 'attemptId', 'verificationUrl', 'userCode', 'sourceKind', 'applicationWaitLimitSeconds'].includes(key))
-    && isUuid(v.profileId) && isUuid(v.attemptId)
-    && v.verificationUrl === 'https://auth.openai.com/codex/device'
-    && typeof v.userCode === 'string' && v.userCode.length > 0 && v.userCode.length <= 64
-    && /^[\x20-\x7e]+$/.test(v.userCode) && v.userCode.trim().length > 0
-    && (v.sourceKind === 'official_artifact' || v.sourceKind === 'test_fixture')
-    && v.applicationWaitLimitSeconds === 900;
+  if (Object.keys(v).some(key => !['profileId', 'attemptId', 'verificationUrl', 'userCode', 'sourceKind', 'applicationWaitLimitSeconds'].includes(key))
+    || !isUuid(v.profileId) || !isUuid(v.attemptId)
+    || (v.sourceKind !== 'official_artifact' && v.sourceKind !== 'test_fixture')
+    || v.applicationWaitLimitSeconds !== 900
+    || typeof v.userCode !== 'string') return false;
+  if (v.userCode === '') return isApprovedBrowserLoginUrl(v.verificationUrl);
+  return v.verificationUrl === 'https://auth.openai.com/codex/device'
+    && v.userCode.length > 0 && v.userCode.length <= 64
+    && /^[\x20-\x7e]+$/.test(v.userCode) && v.userCode.trim().length > 0;
 }
 
 function isProviderLoginDiagnostic(value: unknown): value is ProviderLoginDiagnostic {

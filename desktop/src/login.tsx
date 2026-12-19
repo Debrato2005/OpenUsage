@@ -86,7 +86,7 @@ export function ProfileDeviceLogin({ profileId, profileLabel, approval, busy, on
     }
   }
 
-  async function start() {
+  async function start(flow: 'device_code' | 'browser' = 'device_code') {
     if (busy || pending.current) return;
     const operation = ++generation.current;
     authenticatedOperation.current = null;
@@ -104,7 +104,7 @@ export function ProfileDeviceLogin({ profileId, profileLabel, approval, busy, on
     onActivity(true);
     onStarted();
     try {
-      const begun = await invoke('begin_profile_login', { profileId, approvalId: approval.approvalId, flow: 'device_code', confirmed: true });
+      const begun = await invoke('begin_profile_login', { profileId, approvalId: approval.approvalId, flow, confirmed: true });
       if (begun.profileId !== profileId || begun.approvalId !== approval.approvalId || begun.sourceKind !== approval.sourceKind) throw new Error('Incompatible sign-in binding.');
       activeAttempt.current = begun.attemptId;
       if (!alive.current) { await invoke('cancel_profile_login', { profileId, attemptId: begun.attemptId }); return; }
@@ -198,15 +198,20 @@ export function ProfileDeviceLogin({ profileId, profileLabel, approval, busy, on
   }
 
   const content = <div className="profile-device-login">
-    {!working && (!connected || outcome?.kind === 'error' || outcome?.kind === 'incomplete') && <Button ref={launch} className="primary-button" type="button" data-login-start={profileId} aria-describedby={`profile-name-${profileId}`} disabled={busy} onClick={() => { void start(); }}>{outcome?.kind === 'error' || outcome?.kind === 'incomplete' ? 'Retry sign-in' : actionLabel}</Button>}
+    {!working && (!connected || outcome?.kind === 'error' || outcome?.kind === 'incomplete') && <>
+      <Button ref={launch} className="primary-button" type="button" data-login-start={profileId} aria-describedby={`profile-name-${profileId}`} disabled={busy} onClick={() => { void start('device_code'); }}>{outcome?.kind === 'error' || outcome?.kind === 'incomplete' ? 'Retry sign-in' : actionLabel}</Button>
+      <Button variant="outline" className="secondary-button" type="button" data-login-browser-start={profileId} aria-describedby={`profile-name-${profileId}`} disabled={busy} onClick={() => { void start('browser'); }}>Sign in with browser</Button>
+    </>}
     {working && <div className="login-panel" role="dialog" aria-labelledby={`login-pending-${profileId}`} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); void cancel(); } }}>
       <h3 id={`login-pending-${profileId}`}>Sign in to <bdi>{profileLabel}</bdi></h3>
       {approval.sourceKind === 'test_fixture' && <p className="provider-fixture-note" data-provider-fixture>Synthetic provider fixture. Do not use this code for a real sign-in.</p>}
       {prompt ? <div className="login-prompt" data-login-profile={profileId}>
-        <p>Enter this code on OpenAI’s sign-in page.</p>
-        <Field><FieldLabel htmlFor={`login-code-${profileId}`}>Your sign-in code</FieldLabel>
-        <Input ref={code} id={`login-code-${profileId}`} inputClassName="login-code" type="text" autoComplete="off" readOnly value={prompt.userCode} onFocus={event => selectField(event.currentTarget)} />
-        </Field>
+        {prompt.userCode ? <>
+          <p>Enter this code on OpenAI’s sign-in page.</p>
+          <Field><FieldLabel htmlFor={`login-code-${profileId}`}>Your sign-in code</FieldLabel>
+          <Input ref={code} id={`login-code-${profileId}`} inputClassName="login-code" type="text" autoComplete="off" readOnly value={prompt.userCode} onFocus={event => selectField(event.currentTarget)} />
+          </Field>
+        </> : <p>Finish sign-in in your browser. OpenUsage waits on port 1455.</p>}
         <Button variant="outline" type="button" data-login-browser={profileId} disabled={openingBrowser || cancelling} aria-describedby={browserError ? `login-browser-error-${profileId}` : undefined} onClick={() => { void openBrowser(); }}>{openingBrowser ? 'Opening…' : 'Open sign-in page'}</Button>
         {browserError && <p id={`login-browser-error-${profileId}`} role="alert" className="operation-error">{browserError}</p>}
       </div> : <p role="status"><Spinner aria-hidden="true" /> {cancelling || cancelled.current ? 'Stopping sign-in…' : 'Preparing sign-in…'}</p>}

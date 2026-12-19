@@ -49,6 +49,7 @@ pub(super) struct Entry {
     pub(super) binding: LoginBinding,
     phase: Phase,
     handle: Option<DeviceLoginHandle>,
+    open_url: Option<String>,
 }
 
 pub(crate) struct AwaitingLoginPrompt {
@@ -98,7 +99,7 @@ impl ProviderCoordinator {
         &self,
         profile_id: &str,
         attempt_id: &str,
-        dispatch: impl FnOnce(&'static str) -> Result<(), CommandError>,
+        dispatch: impl FnOnce(&str) -> Result<(), CommandError>,
     ) -> Result<(), CommandError> {
         validate_ids(profile_id, attempt_id)?;
         let state = self
@@ -106,8 +107,13 @@ impl ProviderCoordinator {
             .lock()
             .map_err(|_| CommandError::ProviderUnavailable)?;
         browser_binding(&state, profile_id, attempt_id)?;
+        let target = state
+            .logins
+            .get(attempt_id)
+            .and_then(|entry| entry.open_url.as_deref())
+            .unwrap_or(LOGIN_BROWSER_URL);
         // Serialize this handoff with cancellation and approval invalidation.
-        dispatch(LOGIN_BROWSER_URL)
+        dispatch(target)
     }
 
     pub fn begin_login(
@@ -117,6 +123,29 @@ impl ProviderCoordinator {
         home_reference: &str,
         revision: openusage_storage::StorageRevision,
         path: &Path,
+    ) -> Result<LoginReceipt, CommandError> {
+        self.begin_login_flow(profile_id, approval_id, home_reference, revision, path, false)
+    }
+
+    pub fn begin_browser_login(
+        &self,
+        profile_id: &str,
+        approval_id: &str,
+        home_reference: &str,
+        revision: openusage_storage::StorageRevision,
+        path: &Path,
+    ) -> Result<LoginReceipt, CommandError> {
+        self.begin_login_flow(profile_id, approval_id, home_reference, revision, path, true)
+    }
+
+    fn begin_login_flow(
+        &self,
+        profile_id: &str,
+        approval_id: &str,
+        home_reference: &str,
+        revision: openusage_storage::StorageRevision,
+        path: &Path,
+        browser: bool,
     ) -> Result<LoginReceipt, CommandError> {
         crate::restore::validate_preview_id(approval_id)?;
         let held_home = Arc::new(HeldHome::open(path)?);
@@ -160,10 +189,17 @@ impl ProviderCoordinator {
         }
         let home = super::credentials::apply(home, path, source_kind)?;
         let attempt_id = new_id()?;
-        let handle = state
-            .supervisor
-            .start_device_login(&executable, &home)
-            .map_err(login_error)?;
+        let handle = if browser {
+            state
+                .supervisor
+                .start_browser_login(&executable, &home)
+                .map_err(login_error)?
+        } else {
+            state
+                .supervisor
+                .start_device_login(&executable, &home)
+                .map_err(login_error)?
+        };
         let binding = LoginBinding {
             profile_id: profile_id.into(),
             home_reference: home_reference.into(),
@@ -187,6 +223,7 @@ impl ProviderCoordinator {
                 binding,
                 phase: Phase::Reserved,
                 handle: Some(handle),
+                open_url: None,
             },
         );
         Ok(receipt)
@@ -384,10 +421,12 @@ impl ReadyLoginPrompt {
         let entry = matching_entry(&mut state, &self.binding.profile_id, &self.attempt_id)?;
         entry.phase = Phase::Ready;
         entry.handle = Some(self.handle);
+        let verification_url: String = self.prompt.verification_url.into();
+        entry.open_url = Some(verification_url.clone());
         Ok(LoginPromptReceipt {
             profile_id: self.binding.profile_id,
             attempt_id: self.attempt_id,
-            verification_url: self.prompt.verification_url.into(),
+            verification_url,
             user_code: self.prompt.user_code,
             source_kind: self.binding.source_kind,
             application_wait_limit_seconds: WAIT_LIMIT_SECONDS,
@@ -458,6 +497,9 @@ fn login_error(error: SupervisorError) -> CommandError {
             CommandError::ProviderLoginCancelled
         }
         SupervisorError::Session(SessionError::TimedOut) => CommandError::ProviderLoginTimedOut,
+        SupervisorError::Session(SessionError::LoginPortBusy) => {
+            CommandError::ProviderLoginPortBusy
+        }
         SupervisorError::Session(SessionError::Protocol(
             openusage_codex::ProtocolError::ProviderFailure
             | openusage_codex::ProtocolError::UnsupportedAuthentication,

@@ -8,6 +8,7 @@ mod codex_snapshot;
 pub mod detect;
 pub mod grouped;
 pub mod hours;
+pub mod pricing;
 pub mod report;
 pub mod runner;
 pub mod session;

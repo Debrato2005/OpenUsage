@@ -104,6 +104,8 @@ pub fn parse_agent_periods(
         let mut subtotal = Sum::default();
         let mut details = Vec::new();
         let mut day_unpriced = false;
+        let mut resolved_day_unpriced = false;
+        let mut resolved_day_cost: u64 = 0;
         for model in &agent.model_breakdowns {
             model_count += 1;
             if model_count > MAX_ROWS {
@@ -121,9 +123,24 @@ pub fn parse_agent_periods(
             )?;
             subtotal.add(sum)?;
             let cost = micros(model.cost)?;
+            let mut resolved_cost = (!model.missing_pricing).then_some(cost);
             if model.missing_pricing {
                 unpriced.insert(name.clone());
                 day_unpriced = true;
+                resolved_cost = crate::pricing::estimate_micros(
+                    tool.id.as_str(),
+                    &name,
+                    sum.input,
+                    sum.output,
+                    sum.write,
+                    sum.read,
+                )
+                .map(|est| est.micros);
+            }
+            if let Some(c) = resolved_cost {
+                resolved_day_cost = resolved_day_cost.saturating_add(c);
+            } else {
+                resolved_day_unpriced = true;
             }
             details.push(ModelDetail {
                 model: name,
@@ -133,8 +150,7 @@ pub fn parse_agent_periods(
                 } else {
                     TokenDetails::default()
                 },
-                estimated_value_micros: (policy.measured_details && !model.missing_pricing)
-                    .then_some(cost),
+                estimated_value_micros: policy.measured_details.then_some(resolved_cost).flatten(),
             });
         }
         if seen != used
@@ -173,9 +189,13 @@ pub fn parse_agent_periods(
             } else {
                 TokenDetails::default()
             },
-            estimated_value_micros: (policy.measured_details && !day_unpriced)
-                .then(|| micros(agent.total_cost))
-                .transpose()?,
+            estimated_value_micros: if !policy.measured_details || resolved_day_unpriced {
+                None
+            } else if !day_unpriced {
+                Some(micros(agent.total_cost)?)
+            } else {
+                Some(resolved_day_cost)
+            },
             models: details,
         });
     }
@@ -221,6 +241,21 @@ pub fn parse_agent_periods(
             model.total_tokens = None;
         }
     }
+    let all_periods_priced = !periods.is_empty()
+        && periods
+            .iter()
+            .filter(|p| !matches!(p.period, UsagePeriod::Unplaced))
+            .all(|p| p.estimated_value_micros.is_some());
+    let resolved_total_micros = if !policy.measured_details || !all_periods_priced {
+        None
+    } else if unpriced.is_empty() {
+        Some(micros(report.totals.total_cost)?)
+    } else {
+        periods
+            .iter()
+            .filter(|p| !matches!(p.period, UsagePeriod::Unplaced))
+            .try_fold(0u64, |acc, p| acc.checked_add(p.estimated_value_micros?))
+    };
     Ok(Some(AgentPeriodReport {
         tool: tool.id.as_str(),
         total_tokens: total,
@@ -229,9 +264,7 @@ pub fn parse_agent_periods(
         } else {
             TokenDetails::default()
         },
-        estimated_value_micros: (policy.measured_details && unpriced.is_empty())
-            .then(|| micros(report.totals.total_cost))
-            .transpose()?,
+        estimated_value_micros: resolved_total_micros,
         models: models.into_values().collect(),
         periods,
     }))

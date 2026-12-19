@@ -181,6 +181,7 @@ pub enum CommandError {
     ProviderAccountChanged,
     ProviderAccountIdentityUnavailable,
     ProviderIncompatibleQuotaScope,
+    ProviderLoginPortBusy,
     MonitoringNotEligible,
 }
 
@@ -850,15 +851,38 @@ impl Workspace {
         approval_id: &str,
         confirmed: bool,
     ) -> Result<provider::LoginReceipt, CommandError> {
+        self.begin_profile_login_flow(id, approval_id, confirmed, false)
+    }
+
+    pub fn begin_profile_browser_login(
+        &mut self,
+        id: &str,
+        approval_id: &str,
+        confirmed: bool,
+    ) -> Result<provider::LoginReceipt, CommandError> {
+        self.begin_profile_login_flow(id, approval_id, confirmed, true)
+    }
+
+    fn begin_profile_login_flow(
+        &mut self,
+        id: &str,
+        approval_id: &str,
+        confirmed: bool,
+        browser: bool,
+    ) -> Result<provider::LoginReceipt, CommandError> {
         if !confirmed {
             return Err(CommandError::InvalidArguments);
         }
         restore::validate_preview_id(approval_id)?;
         self.revoke_monitoring_profile(id, MonitoringIssue::SignInRequired);
         let (home, revision, path) = self.selected_provider_home(id)?;
-        let mut receipt = self
-            .provider
-            .begin_login(id, approval_id, &home, revision, &path)?;
+        let mut receipt = if browser {
+            self.provider
+                .begin_browser_login(id, approval_id, &home, revision, &path)?
+        } else {
+            self.provider
+                .begin_login(id, approval_id, &home, revision, &path)?
+        };
         // A newly accepted sign-in supersedes replies waiting for the Workspace lock.
         self.quota_requests.remove(id);
         self.activity_requests.remove(id);
@@ -879,7 +903,7 @@ impl Workspace {
         &mut self,
         id: &str,
         attempt: &str,
-        dispatch: impl FnOnce(&'static str) -> Result<(), CommandError>,
+        dispatch: impl FnOnce(&str) -> Result<(), CommandError>,
     ) -> Result<(), CommandError> {
         self.storage.as_ref().ok_or(CommandError::WorkspaceLocked)?;
         let binding = self.provider.login_browser_binding(id, attempt)?;

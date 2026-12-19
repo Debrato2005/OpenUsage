@@ -22,6 +22,7 @@ pub enum SessionError {
     TerminationFailed,
     CleanupFailed,
     Cancelled,
+    LoginPortBusy,
     Protocol(ProtocolError),
 }
 
@@ -49,6 +50,9 @@ impl fmt::Display for SessionError {
             Self::TerminationFailed => "The owned provider process could not be reaped.",
             Self::CleanupFailed => "The temporary provider home could not be removed.",
             Self::Cancelled => "The provider check was cancelled.",
+            Self::LoginPortBusy => {
+                "Local sign-in port 1455 is busy. Close the other sign-in and retry."
+            }
             Self::Protocol(_) => "The provider response failed the protocol check.",
         })
     }
@@ -857,11 +861,52 @@ pub(crate) mod unix {
     ) -> Result<ProviderProbe, SessionError> {
         control.check_cancelled()?;
         let sandbox = Sandbox::with_home(home, Some(home), credentials)?;
-        let result = run_device_login(
+        let result = run_login_flow(
             executable,
             &sandbox,
             control,
             timeouts,
+            crate::LoginFlow::DeviceCode,
+            before_start,
+            prompt,
+        );
+        sandbox
+            .root
+            .close()
+            .map_err(|_| SessionError::CleanupFailed)?;
+        result
+    }
+
+    /// Serializes Codex browser logins on loopback port 1455 (OU-ACCT-005).
+    /// Fails closed with `LoginPortBusy` if another process already holds port 1455.
+    pub(crate) fn login_browser_managed(
+        executable: &Path,
+        home: &Path,
+        credentials: Option<&LinuxCredentialBus>,
+        control: Arc<ProcessControl>,
+        timeouts: Timeouts,
+        before_start: impl Fn() -> Result<(), SessionError>,
+        prompt: impl FnOnce(crate::DeviceLoginPrompt) -> Result<(), SessionError>,
+    ) -> Result<ProviderProbe, SessionError> {
+        static PORT_1455_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _port_guard = PORT_1455_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        control.check_cancelled()?;
+        match std::net::TcpListener::bind(("127.0.0.1", 1455)) {
+            Ok(probe) => drop(probe),
+            Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => {
+                return Err(SessionError::LoginPortBusy);
+            }
+            Err(_) => return Err(SessionError::LoginPortBusy),
+        }
+        let sandbox = Sandbox::with_home(home, Some(home), credentials)?;
+        let result = run_login_flow(
+            executable,
+            &sandbox,
+            control,
+            timeouts,
+            crate::LoginFlow::Browser,
             before_start,
             prompt,
         );
@@ -1392,11 +1437,12 @@ pub(crate) mod unix {
         }
     }
 
-    fn run_device_login(
+    fn run_login_flow(
         executable: &Path,
         sandbox: &Sandbox,
         control: Arc<ProcessControl>,
         timeouts: Timeouts,
+        flow: crate::LoginFlow,
         before_start: impl Fn() -> Result<(), SessionError>,
         prompt: impl FnOnce(crate::DeviceLoginPrompt) -> Result<(), SessionError>,
     ) -> Result<ProviderProbe, SessionError> {
@@ -1407,13 +1453,16 @@ pub(crate) mod unix {
         let mut attempt = None;
         let result = (|| {
             let mut notifications = LoginNotifications::default();
-            process.send(&Request::login_start(3, LoginFlow::DeviceCode).to_line()?)?;
+            process.send(&Request::login_start(3, flow).to_line()?)?;
             let response =
                 process.response_routed(3, Instant::now() + timeouts.read, true, |bytes| {
                     notifications.retain(bytes)
                 })?;
-            let (pending, metadata) =
-                parse_login_start(&response, 3, LoginFlow::DeviceCode)?.into_device()?;
+            let challenge = parse_login_start(&response, 3, flow)?;
+            let (pending, metadata) = match flow {
+                LoginFlow::DeviceCode => challenge.into_device()?,
+                LoginFlow::Browser => challenge.into_browser()?,
+            };
             attempt = Some(pending);
             prompt(metadata)?;
             let deadline = Instant::now() + timeouts.login;

@@ -3,7 +3,7 @@ import { Button } from '../components/ui/button';
 import { Collapsible, CollapsiblePanel } from '../components/ui/collapsible';
 import { Field, FieldLabel } from '../components/ui/field';
 import { Input } from '../components/ui/input';
-import { invoke, type LocalLogsView, type ProfileRecord, type QuotaHistoryEntry, type SavedProfileActivity, type SavedProfileQuota, type SavedQuotaWindow } from '../contracts';
+import { invoke, type LocalLogsView, type ProfileProvider, type ProfileRecord, type QuotaHistoryEntry, type SavedProfileActivity, type SavedProfileQuota, type SavedQuotaWindow } from '../contracts';
 import { localLogToolNames, localLogToolTints, orderedTools } from '../local-tools';
 import { BigNumber } from '../overview-charts';
 import { ActivityDetails, ReadingDetails } from '../overview-glance';
@@ -83,6 +83,8 @@ export function AccountsBar({
   onToggleCreate,
   onAddAccount,
   createToggleRef,
+  onProviderChange,
+  provider,
   label,
   onLabelChange,
   onCreateSubmit,
@@ -108,6 +110,8 @@ export function AccountsBar({
   onToggleCreate: () => void;
   onAddAccount: () => void;
   createToggleRef: React.RefObject<HTMLButtonElement | null>;
+  provider: ProfileProvider;
+  onProviderChange: (next: ProfileProvider) => void;
   label: string;
   onLabelChange: (value: string) => void;
   onCreateSubmit: () => void;
@@ -172,6 +176,19 @@ export function AccountsBar({
       <Collapsible open={createOpen} className="profile-add-disclosure">
         <CollapsiblePanel keepMounted id="profile-add-panel">
           <Field className="profile-create-form" render={<form onSubmit={event => { event.preventDefault(); onCreateSubmit(); }} />}>
+            <FieldLabel htmlFor="profile-provider">Provider</FieldLabel>
+            <select
+              id="profile-provider"
+              name="profile-provider"
+              disabled={busy || loading}
+              value={provider}
+              onChange={event => onProviderChange(event.target.value as ProfileProvider)}
+            >
+              <option value="codex">Codex (device code or browser)</option>
+              <option value="claude">Claude Code (statusLine hook)</option>
+              <option value="antigravity">Antigravity (CLI, manual)</option>
+              <option value="gemini">Gemini CLI (local logs only)</option>
+            </select>
             <FieldLabel htmlFor="profile-label">Profile label</FieldLabel>
             <Input
               ref={createInputRef}

@@ -17,6 +17,8 @@ import {
   type LocalLogsView,
   type MonitoringStatus,
   type ProfileHistoryChoice,
+  type ProfileProvider,
+  type ProfileAuthMode,
   type ProfileRecord,
   type ProfileView,
   type ProviderExecutableApproval,
@@ -116,6 +118,7 @@ export function ProfileManager({
   const [pageView, setPageView] = useState<AccountsPageView>('accounts');
   const [usageOwn, setUsageOwn] = useState(false);
   const [label, setLabel] = useState('');
+  const [newProvider, setNewProvider] = useState<ProfileProvider>('codex');
   const [createOpen, setCreateOpen] = useState(false);
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [reconnectProfiles, setReconnectProfiles] = useState<Record<string, boolean>>({});
@@ -293,8 +296,13 @@ export function ProfileManager({
 
   function create() {
     if (!checkLabel(label, 'create', null)) return;
-    void change(() => invoke('create_profile', { label: label.trim() }), { target: 'create', id: null }, next => {
+    const authMode: ProfileAuthMode = newProvider === 'codex' ? 'device_code'
+      : newProvider === 'claude' ? 'status_line'
+        : newProvider === 'antigravity' ? 'cli'
+          : 'local_only';
+    void change(() => invoke('create_profile', { label: label.trim(), provider: newProvider, authMode }), { target: 'create', id: null }, next => {
       setLabel('');
+      setNewProvider('codex');
       setStatus(`Profile created. ${next.activeProfiles} of 10 active.`);
       setFocusTarget('create');
     });
@@ -546,6 +554,8 @@ export function ProfileManager({
       }}
       onAddAccount={addAccount}
       createToggleRef={createToggle}
+      provider={newProvider}
+      onProviderChange={setNewProvider}
       label={label}
       onLabelChange={next => { setLabel(next); setFailure(null); }}
       onCreateSubmit={create}

@@ -108,6 +108,10 @@ jobs:
         run: python -m unittest discover -s tests/tools -p "test_*.py"
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
+      - name: Cache Rust dependencies and artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2; official ref verified
+        with:
+          key: linux-ci
       - name: Test Git safety
         run: node --test tests/tools/git-safety.test.mjs
       - name: Test the test hygiene rules
@@ -259,6 +263,10 @@ jobs:
           echo "$RUNNER_TEMP/native-tools/bin" >> "$GITHUB_PATH"
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
+      - name: Cache Rust dependencies and artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2; official ref verified
+        with:
+          key: launch-journey
       - name: Stage pinned sidecars
         run: python3 scripts/provision-ccusage.py && python3 scripts/provision-companion.py
       - name: Build the test application

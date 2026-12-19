@@ -186,7 +186,11 @@ try {
   for (const event of events) { assert.equal(event.sourceKind, 'test_fixture'); assert.equal(event.deliveryState, 'queued'); assert.deepEqual(Object.keys(event).sort(), ['deliveryState', 'evidenceAtUtc', 'id', 'kind', 'profileId', 'profileLabel', 'sourceKind']); }
   for (const profile of [control, signedOut, unknown, failing]) assert.deepEqual(metrics(await cached(profile)), snapshots.get(profile.id), 'Operational failures must preserve every cached measurement.');
   assert.equal((await call('list_profiles')).profiles.find(profile => profile.id === signedOut.id).connectionState, 'authentication_required');
-  await delay(11000); assert.deepEqual(await submissions(), []); assert.equal(operational(await history()).every(event => event.deliveryState === 'queued'), true);
+  const waitDispatchPass = async () => {
+    const start = await call('notification_dispatch_passes');
+    await waitFor(async () => (await call('notification_dispatch_passes')) > start, 'notification dispatcher pass', 30000);
+  };
+  await waitDispatchPass(); assert.deepEqual(await submissions(), []); assert.equal(operational(await history()).every(event => event.deliveryState === 'queued'), true);
   const queuedRecords = await oracle('queued-failure-evidence'); assert.equal(queuedRecords.operational_alert_events.length, 2);
   const archive = await call('create_backup', { password: backupPassword }), archivePath = join(archive.directory, archive.fileName), archiveHash = await hash(archivePath);
   const protectedKey = join(workspace, 'database-key.file.v1'), keyHash = await hash(protectedKey);
@@ -206,9 +210,9 @@ try {
   await close(); await open(); assert.deepEqual(await history(), submitted); assert.deepEqual(await oracle('genuine-restart'), submittedRecords); assert.equal((await submissions()).length, 2);
   for (const profile of [control, signedOut, unknown, failing]) assert.deepEqual(metrics(await cached(profile)), snapshots.get(profile.id));
   const preview = await call('prepare_restore_preview', { fileName: archive.fileName, password: backupPassword }); await call('apply_restore', { previewId: preview.previewId, confirmed: true });
-  assert.deepEqual(await history(), submitted); assert.deepEqual(await oracle('restore-or-undo'), submittedRecords); await delay(11000); assert.equal((await submissions()).length, 2);
+  assert.deepEqual(await history(), submitted); assert.deepEqual(await oracle('restore-or-undo'), submittedRecords); await waitDispatchPass(); assert.equal((await submissions()).length, 2);
   const undo = await call('prepare_checkpoint_restore_preview', { checkpointId: preview.checkpoint.id }); await call('apply_restore', { previewId: undo.previewId, confirmed: true });
-  assert.deepEqual(await history(), submitted); assert.deepEqual(await oracle('restore-or-undo'), submittedRecords); await delay(11000); assert.equal((await submissions()).length, 2);
+  assert.deepEqual(await history(), submitted); assert.deepEqual(await oracle('restore-or-undo'), submittedRecords); await waitDispatchPass(); assert.equal((await submissions()).length, 2);
   for (const profile of [control, signedOut, unknown, failing]) assert.deepEqual(metrics(await cached(profile)), snapshots.get(profile.id));
   assert.equal(await hash(archivePath), archiveHash); assert.equal(await hash(protectedKey), keyHash);
   evidence.steps.push({ defaultOptOutAndExplicitGuiConsent: true, initialSignedOutRefused: true, missingIdentityRefused: true, firstTwoTransientFailuresDidNotAlert: true, exactlyOneThirdFailureAndOnePreviouslyAuthorizedSignedOutAlert: true, realQuietQueueAndTwoDesktopAcknowledgements: true, unchangedOtherProfileAndSavedMetrics: true, exactAccountHistoryRecovery: true, genuineRestartRetainedHistory: true, pendingArchiveRestoreAndUndoDidNotReplay: true, archiveAndProtectedKeyUnchanged: true });

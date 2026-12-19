@@ -560,7 +560,7 @@ fn browser_handoff_requires_selected_published_attempt_and_survives_launcher_fai
     fixture
         .workspace
         .open_profile_login_page(&id, &attempt.attempt_id, |url| {
-            dispatched.push(url);
+            dispatched.push(url.to_owned());
             Ok(())
         })
         .unwrap();
@@ -572,7 +572,7 @@ fn browser_handoff_requires_selected_published_attempt_and_survives_launcher_fai
         fixture
             .workspace
             .open_profile_login_page(&id, &attempt.attempt_id, |url| {
-                dispatched.push(url);
+                dispatched.push(url.to_owned());
                 Err(CommandError::ProviderBrowserUnavailable)
             })
             .err(),
@@ -581,7 +581,7 @@ fn browser_handoff_requires_selected_published_attempt_and_survives_launcher_fai
     fixture
         .workspace
         .open_profile_login_page(&id, &attempt.attempt_id, |url| {
-            dispatched.push(url);
+            dispatched.push(url.to_owned());
             Ok(())
         })
         .unwrap();

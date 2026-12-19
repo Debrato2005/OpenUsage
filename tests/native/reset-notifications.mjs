@@ -145,8 +145,12 @@ try {
     assert.deepEqual(thresholdsFor(history, stepped), [[80, 'suppressed'], [90, 'suppressed'], [100, 'suppressed']]);
     assert.deepEqual(await submissions(), []); evidence.productionFixtureDispatchRefused = { reset: true, threshold: true };
   } else {
-    // Wait across one timer interval: neither kind may reach the OS in quiet hours.
-    await delay(11000);
+    const waitDispatchPass = async () => {
+      const start = await call('notification_dispatch_passes');
+      await waitFor(async () => (await call('notification_dispatch_passes')) > start, 'notification dispatcher pass', 30000);
+    };
+    // Wait across one dispatcher pass: neither kind may reach the OS in quiet hours.
+    await waitDispatchPass();
     history = await call('load_alert_history'); assert.equal(history.events.filter(event => event.deliveryState === 'queued').length, 5); assert.deepEqual(await submissions(), []);
     const archive = await call('create_backup', { password: backupPassword }), archivePath = join(archive.directory, archive.fileName), archiveHash = await hash(archivePath);
     const keyPath = join(dirname(fixture.database), 'database-key.file.v1'), keyHash = await hash(keyPath);
@@ -191,7 +195,7 @@ try {
     await seedThreshold(selected, 'threshold-high-followup', highSeed);
     await seedThreshold(stepped, 'threshold-steps-followup', steppedSeed);
     await open();
-    await delay(11000);
+    await waitDispatchPass();
     assert.equal((await submissions()).length, 5); assert.deepEqual(await call('load_alert_history'), acceptedHistory);
     assert.deepEqual(await notificationRows('genuine restart and restored re-cross retain consumption'), acceptedRows);
     const baselinePreview = await call('prepare_restore_preview', { fileName: baselineArchive.fileName, password: backupPassword });
@@ -208,7 +212,7 @@ try {
     assert.notEqual(steppedReseed.result.generationRunId, steppedSeed.result.generationRunId);
     assert.deepEqual(highReseed.result.thresholds, []); assert.deepEqual(steppedReseed.result.thresholds, []);
     await open();
-    await delay(11000);
+    await waitDispatchPass();
     assert.equal((await submissions()).length, 5);
     const reconfirmedHistory = await call('load_alert_history'); assert.equal(reconfirmedHistory.events.length, 2);
     assert.equal(reconfirmedHistory.events.every(event => event.kind === 'quota_reset' && event.deliveryState === 'suppressed'), true);

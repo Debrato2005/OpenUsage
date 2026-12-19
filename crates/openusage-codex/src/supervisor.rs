@@ -528,6 +528,8 @@ enum Operation {
     CollectionDiagnostic,
     #[cfg(unix)]
     DeviceLogin(mpsc::SyncSender<Result<crate::DeviceLoginPrompt, SupervisorError>>),
+    #[cfg(unix)]
+    BrowserLogin(mpsc::SyncSender<Result<crate::DeviceLoginPrompt, SupervisorError>>),
 }
 
 enum OperationResult {
@@ -612,6 +614,31 @@ impl Supervisor {
         }
     }
 
+    /// Start Codex browser sign-in serialized on loopback port 1455 (OU-ACCT-005).
+    pub fn start_browser_login(
+        &self,
+        executable: &ApprovedExecutable,
+        home: &ManagedProfileHome,
+    ) -> Result<DeviceLoginHandle, SupervisorError> {
+        #[cfg(not(unix))]
+        {
+            let _ = (executable, home);
+            Err(SessionError::UnsupportedPlatform.into())
+        }
+        #[cfg(unix)]
+        {
+            if executable.pinned.is_none() {
+                return Err(SupervisorError::InvalidApproval);
+            }
+            let (sender, receiver) = mpsc::sync_channel(1);
+            let check = self.start_operation(executable, home, Operation::BrowserLogin(sender))?;
+            Ok(DeviceLoginHandle {
+                check,
+                prompt: Some(receiver),
+            })
+        }
+    }
+
     /// Read provisional quota diagnostics only. It does not accept history or start monitoring.
     pub fn start_quota_diagnostic(
         &self,
@@ -679,7 +706,10 @@ impl Supervisor {
                 return Err(SupervisorError::DuplicateProfile);
             }
             // OU-PROC-002 limits reads to two. A sign-in is not a read and has its own slot.
-            let signing_in = matches!(&operation, Operation::DeviceLogin(_));
+            let signing_in = matches!(
+                &operation,
+                Operation::DeviceLogin(_) | Operation::BrowserLogin(_)
+            );
             let in_slot = registry
                 .active
                 .values()
@@ -710,7 +740,10 @@ impl Supervisor {
                 worker: Mutex::new(None),
                 finished: AtomicBool::new(false),
                 cleanup_result: Mutex::new(None),
-                managed_login: matches!(&operation, Operation::DeviceLogin(_)),
+                managed_login: matches!(
+                    &operation,
+                    Operation::DeviceLogin(_) | Operation::BrowserLogin(_)
+                ),
             });
             let (sender, receiver) = mpsc::channel();
             let worker_job = Arc::clone(&job);
@@ -756,6 +789,23 @@ impl Supervisor {
                                 },
                             )
                             .map(OperationResult::Check),
+                            Operation::BrowserLogin(sender) => {
+                                crate::session::unix::login_browser_managed(
+                                    &executable.path,
+                                    &home.directory,
+                                    home.credentials.as_ref(),
+                                    Arc::clone(&worker_job.control),
+                                    timeouts,
+                                    before_start,
+                                    |metadata| {
+                                        prompt_sent = true;
+                                        sender
+                                            .send(Ok(metadata))
+                                            .map_err(|_| SessionError::Cancelled)
+                                    },
+                                )
+                                .map(OperationResult::Check)
+                            }
                             Operation::Check => crate::session::unix::check_managed(
                                 &executable.path,
                                 &home.directory,
@@ -854,7 +904,10 @@ impl Supervisor {
                     *completion = Some(cleanup);
                     drop(completion);
                     worker_job.finished.store(true, Ordering::Release);
-                    if !prompt_sent && let Operation::DeviceLogin(sender) = operation {
+                    if !prompt_sent
+                        && let Operation::DeviceLogin(sender) | Operation::BrowserLogin(sender) =
+                            operation
+                    {
                         let error = result
                             .as_ref()
                             .err()

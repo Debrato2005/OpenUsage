@@ -63,6 +63,7 @@
     "allow-delete-all-local-data",
     "allow-list-profiles",
     "allow-load-alert-history",
+    "allow-notification-dispatch-passes",
     "allow-load-notification-preferences",
     "allow-save-notification-preferences",
     "allow-load-reset-notification-preferences",

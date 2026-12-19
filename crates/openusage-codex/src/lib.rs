@@ -446,6 +446,19 @@ impl LoginChallenge {
             _ => Err(ProtocolError::UnsupportedAuthentication),
         }
     }
+
+    pub(crate) fn into_browser(self) -> Result<(LoginAttempt, DeviceLoginPrompt), ProtocolError> {
+        match self.prompt {
+            LoginPrompt::Browser { auth_url } => Ok((
+                self.attempt,
+                DeviceLoginPrompt {
+                    verification_url: auth_url,
+                    user_code: String::new(),
+                },
+            )),
+            _ => Err(ProtocolError::UnsupportedAuthentication),
+        }
+    }
 }
 
 #[derive(Deserialize)]
