@@ -1179,7 +1179,6 @@ mod tests {
         let idle = ScanStatus {
             state: "idle",
             last_scan_at_utc: None,
-            failed_tools: Vec::new(),
         };
         // Before setup, no choice can be saved, so load only reports detection.
         let locked = load(&mut workspace, &detect(&home), idle.clone()).unwrap();
@@ -1229,7 +1228,6 @@ mod tests {
         let idle = ScanStatus {
             state: "idle",
             last_scan_at_utc: None,
-            failed_tools: Vec::new(),
         };
         // Before setup, the welcome screen lists every detected tool. Saving needs storage.
         let welcome = view(&mut workspace, &detected, idle.clone()).unwrap();
