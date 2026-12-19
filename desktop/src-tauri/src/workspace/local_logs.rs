@@ -764,4 +764,57 @@ mod tests {
             None
         );
     }
+
+    #[test]
+    fn a_save_never_withdraws_a_tool_the_user_did_not_see_and_load_restores_one() {
+        const LATER: &str = "2026-12-12T10:00:00.000Z";
+        let dir = tempfile::Builder::new()
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
+        let mut workspace = Workspace::new(dir.path().join("workspace")).unwrap();
+        workspace.storage = Some(Storage::create(&dir.path().join("test.db"), &[44; 32]).unwrap());
+        let consent = |w: &mut Workspace| -> Vec<(String, LogConsent)> {
+            w.log_sources().unwrap().into_iter().map(|s| (s.tool, s.consent)).collect()
+        };
+        // First consent: the person sees every detected tool, so an unticked one is withdrawn.
+        workspace
+            .set_local_log_consent(
+                &[("claude", "/synthetic/claude"), ("gemini", "/synthetic/gemini")],
+                &["claude".to_string()],
+                NOW,
+            )
+            .unwrap();
+        // A tool found after Settings loaded was never shown, so a Save keeps it on (OU-LOG-001).
+        workspace
+            .set_local_log_consent(
+                &[("claude", "/synthetic/claude"), ("pi", "/synthetic/pi")],
+                &["claude".to_string()],
+                LATER,
+            )
+            .unwrap();
+        // Rows that an earlier build created as withdrawn after first consent, without a choice.
+        let storage = workspace.storage.as_mut().unwrap();
+        storage
+            .set_log_source("antigravity", "/synthetic/antigravity", LogConsent::Withdrawn, LATER)
+            .unwrap();
+        // A person turned OpenCode off after it was on: that choice stays.
+        storage
+            .set_log_source("opencode", "/synthetic/opencode", LogConsent::Granted, NOW)
+            .unwrap();
+        storage
+            .set_log_source("opencode", "/synthetic/opencode", LogConsent::Withdrawn, LATER)
+            .unwrap();
+        workspace.register_new_log_tools(&[]).unwrap();
+        assert_eq!(
+            consent(&mut workspace),
+            vec![
+                ("antigravity".to_string(), LogConsent::Granted),
+                ("claude".to_string(), LogConsent::Granted),
+                ("gemini".to_string(), LogConsent::Withdrawn),
+                ("opencode".to_string(), LogConsent::Withdrawn),
+                ("pi".to_string(), LogConsent::Granted),
+            ]
+        );
+    }
 }
