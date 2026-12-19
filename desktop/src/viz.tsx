@@ -142,7 +142,8 @@ export function Segmented<T extends string | number>({ label, value, options, di
 
 /** A share with one decimal, rounded from exact integers. A part above zero never shows as 0.0%. */
 export function percentText(part: bigint, total: bigint) {
-  if (total <= 0n) return 'Not available';
+  if (total < 0n || part < 0n) return 'Not available';
+  if (total === 0n) return part === 0n ? '0%' : 'Not available';
   const tenths = (part * 2000n + total) / (2n * total);
   if (tenths === 0n && part > 0n) return '<0.1%';
   return `${tenths / 10n}.${tenths % 10n}%`;

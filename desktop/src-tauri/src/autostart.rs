@@ -8,6 +8,64 @@ pub(crate) const BACKGROUND: &str = "--background";
 const ENTRY: &str = "app.openusage.desktop.desktop";
 #[cfg(target_os = "linux")]
 const MARKER: &str = "X-OpenUsage-Autostart=1";
+#[cfg(target_os = "linux")]
+const LAUNCHER_MARKER: &str = "X-OpenUsage-Launcher=1";
+
+/// Ensures an app-launcher `.desktop` entry exists on first launch after npm install (OU-DIST-011).
+/// Never overwrites an entry written by the user or a distro package.
+pub(crate) fn ensure_launcher_entry(app: &AppHandle) {
+    #[cfg(target_os = "linux")]
+    {
+        use std::io::Write;
+        use tauri::Manager;
+        let Ok(data_dir) = app.path().data_dir() else {
+            return;
+        };
+        let path = data_dir.join("applications").join(ENTRY);
+        if let Ok(existing) = std::fs::read_to_string(&path)
+            && !existing.lines().any(|line| line == LAUNCHER_MARKER)
+        {
+            return;
+        }
+        let Ok(program) = exec_line() else {
+            return;
+        };
+        let exec = program.trim_end_matches(&format!(" {BACKGROUND}"));
+        let text = format!(
+            "[Desktop Entry]\nType=Application\nName=OpenUsage\nComment=AI coding tool usage and limits\nExec={exec}\nTerminal=false\nCategories=Development;Utility;\n{LAUNCHER_MARKER}\n"
+        );
+        let Some(parent) = path.parent() else {
+            return;
+        };
+        if std::fs::create_dir_all(parent).is_err() {
+            return;
+        }
+        if std::fs::read_to_string(&path).ok().as_deref() == Some(text.as_str()) {
+            return;
+        }
+        let temporary = parent.join(format!(".{ENTRY}.launcher.tmp"));
+        let _ = std::fs::remove_file(&temporary);
+        let mut options = std::fs::OpenOptions::new();
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options
+                .write(true)
+                .create_new(true)
+                .mode(0o644)
+                .custom_flags(libc::O_NOFOLLOW);
+        }
+        if let Ok(mut file) = options.open(&temporary)
+            && file.write_all(text.as_bytes()).is_ok()
+            && file.sync_all().is_ok()
+        {
+            let _ = std::fs::rename(&temporary, &path);
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = app;
+    }
+}
 
 #[cfg(target_os = "linux")]
 fn entry(app: &AppHandle) -> Option<std::path::PathBuf> {

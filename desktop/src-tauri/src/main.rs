@@ -2787,6 +2787,7 @@ fn main() {
         .setup(move |app| {
             let handle = app.handle().clone();
             local_logs::set_app_handle(handle.clone());
+            autostart::ensure_launcher_entry(&handle);
             app.state::<tray::TrayService>().start(&handle);
             instance::listen(handle.clone());
             match request {

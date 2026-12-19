@@ -10,6 +10,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 const MAX_STDIN_BYTES: usize = 64 * 1024;
+const MAX_CHAIN_STDIN_BYTES: usize = 1024 * 1024;
 const HELP: &str = "Capture opt-in rate-limit snapshots from a tool's own output.
 
 Usage: openusage capture claude [--profile <id>] [--chain <executable>] [--json]
@@ -48,9 +49,10 @@ fn valid_profile(id: &str) -> bool {
     id == "default" || (id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'))
 }
 
-fn read_capped(input: &mut dyn BufRead) -> Result<Vec<u8>, CliError> {
+fn read_capped(input: &mut dyn BufRead, limit: usize) -> Result<(Vec<u8>, bool), CliError> {
     let mut out = Vec::new();
     let mut buf = [0u8; 4096];
+    let mut over_capture_cap = false;
     loop {
         let n = input
             .read(&mut buf)
@@ -59,11 +61,14 @@ fn read_capped(input: &mut dyn BufRead) -> Result<Vec<u8>, CliError> {
             break;
         }
         if out.len() + n > MAX_STDIN_BYTES {
+            over_capture_cap = true;
+        }
+        if out.len() + n > limit {
             return Err(CliError::usage("statusLine input exceeds 64 KiB."));
         }
         out.extend_from_slice(&buf[..n]);
     }
-    Ok(out)
+    Ok((out, over_capture_cap))
 }
 
 fn parse_window(value: Option<&Value>) -> Option<WindowReading> {
@@ -139,12 +144,21 @@ fn run_chain(exec: &str, raw: &[u8]) -> Result<String, CliError> {
     let output = child
         .wait_with_output()
         .map_err(|_| CliError::scan("Chained statusLine command failed."))?;
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     if !output.status.success() {
-        return Err(CliError::scan(
-            "Chained statusLine command exited with an error.",
-        ));
+        let code = output
+            .status
+            .code()
+            .and_then(|c| u8::try_from(c).ok())
+            .filter(|&c| c > 0)
+            .unwrap_or(1);
+        return Err(CliError {
+            code: "chained_exit",
+            exit: code,
+            message: stdout,
+        });
     }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    Ok(stdout)
 }
 
 pub fn command(args: &[String], env: &Env, input: &mut dyn BufRead) -> Result<String, CliError> {
@@ -193,19 +207,103 @@ pub fn command(args: &[String], env: &Env, input: &mut dyn BufRead) -> Result<St
         }
         i += 1;
     }
-    let raw = read_capped(input)?;
+    let limit = if chain.is_some() {
+        MAX_CHAIN_STDIN_BYTES
+    } else {
+        MAX_STDIN_BYTES
+    };
+    let (raw, over_capture_cap) = read_capped(input, limit)?;
     let now = env.now.unwrap_or_else(jiff::Timestamp::now);
-    let record = sanitize_claude(&raw, now)?;
-    let serialized = serde_json::to_string(&record)
-        .map_err(|_| CliError::scan("Could not encode capture record."))?;
-    if let Some(workspace) = &env.workspace {
-        write_atomic(&workspace.join("captured"), &profile, serialized.as_bytes())?;
-    }
+    // OU-SRC-016: when chaining, capture errors must never hide the original status line
+    // or alter its exit status.
+    let captured = if over_capture_cap {
+        Err(CliError::usage("statusLine input exceeds 64 KiB."))
+    } else {
+        sanitize_claude(&raw, now).and_then(|record| {
+            let serialized = serde_json::to_string(&record)
+                .map_err(|_| CliError::scan("Could not encode capture record."))?;
+            if let Some(workspace) = &env.workspace {
+                write_atomic(&workspace.join("captured"), &profile, serialized.as_bytes())?;
+            }
+            Ok(serialized)
+        })
+    };
     if let Some(exec) = chain {
         return run_chain(&exec, &raw);
     }
+    let serialized = captured?;
     if want_json || env.workspace.is_none() {
         return Ok(format!("{serialized}\n"));
     }
     Ok(String::new())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn test_env(workspace: Option<std::path::PathBuf>) -> Env {
+        Env {
+            workspace,
+            home: None,
+            now: Some("2026-12-19T12:00:00.000Z".parse().unwrap()),
+            ..Env::for_tests()
+        }
+    }
+
+    fn chain_script(dir: &Path, name: &str, body: &str) -> String {
+        let path = dir.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn bad_json_and_write_failure_still_run_chain_and_keep_exit_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let chain = chain_script(dir.path(), "orig.sh", "cat >/dev/null\nprintf 'orig-line\\n'\nexit 7");
+        let args = vec![
+            "claude".into(),
+            "--profile".into(),
+            "default".into(),
+            "--chain".into(),
+            chain.clone(),
+        ];
+        // Invalid JSON with --chain prints chained output and returns exit 7.
+        let err = command(&args, &test_env(Some(dir.path().to_path_buf())), &mut Cursor::new(b"not-json")).unwrap_err();
+        assert_eq!(err.code, "chained_exit");
+        assert_eq!(err.exit, 7);
+        assert_eq!(err.message, "orig-line\n");
+        // Capture write failure (workspace path is a regular file) still prints chained output.
+        let bad_ws = dir.path().join("not-a-dir");
+        std::fs::write(&bad_ws, b"x").unwrap();
+        let err = command(
+            &args,
+            &test_env(Some(bad_ws)),
+            &mut Cursor::new(br#"{"rate_limits":{"five_hour":{"used_percentage":42}}}"#),
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "chained_exit");
+        assert_eq!(err.exit, 7);
+        assert_eq!(err.message, "orig-line\n");
+        // Without --chain, invalid JSON still fails with usage error.
+        let no_chain = vec!["claude".into(), "--profile".into(), "default".into()];
+        assert_eq!(
+            command(&no_chain, &test_env(None), &mut Cursor::new(b"not-json"))
+                .unwrap_err()
+                .code,
+            "usage"
+        );
+        // Valid JSON captures rate_limits only and forwards stdin to chain.
+        let echo = chain_script(dir.path(), "echo.sh", "cat");
+        let ok_args = vec!["claude".into(), "--profile".into(), "default".into(), "--chain".into(), echo];
+        let payload = br#"{"email":"secret@example.invalid","rate_limits":{"five_hour":{"used_percentage":55,"resets_at":1800000000}}}"#;
+        let out = command(&ok_args, &test_env(Some(dir.path().to_path_buf())), &mut Cursor::new(payload)).unwrap();
+        assert_eq!(out, String::from_utf8_lossy(payload));
+        let saved = std::fs::read_to_string(dir.path().join("captured/claude-default.json")).unwrap();
+        assert!(!saved.contains("secret@example.invalid"));
+        assert!(saved.contains("\"usedPercent\":55"));
+    }
 }

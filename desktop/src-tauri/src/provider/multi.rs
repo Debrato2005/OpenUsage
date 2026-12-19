@@ -23,6 +23,7 @@ use std::{
 const MAX_JSON_BYTES: usize = 1024 * 1024;
 const MAX_CAPTURE_BYTES: usize = 64 * 1024;
 const HOOK_BACKUP_FILE: &str = ".openusage-claude-hook-backup.json";
+const HOOK_RAW_BACKUP_FILE: &str = ".openusage-settings.raw.backup";
 const CLI_TIMEOUT: Duration = Duration::from_secs(30);
 const STATUS_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -425,11 +426,14 @@ pub(crate) fn install_claude_hook(
     }
     let settings_path = home.join("settings.json");
     let backup_path = home.join(HOOK_BACKUP_FILE);
+    let raw_backup_path = home.join(HOOK_RAW_BACKUP_FILE);
+    let mut original_raw: Option<Vec<u8>> = None;
     let mut root: Map<String, Value> = match fs::symlink_metadata(&settings_path) {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Map::new(),
         Err(_) => return Err(CommandError::ProviderUnavailable),
         Ok(_) => {
             let bytes = read_regular_capped(&settings_path, MAX_JSON_BYTES)?;
+            original_raw = Some(bytes.clone());
             match serde_json::from_slice::<Value>(&bytes) {
                 Ok(Value::Object(map)) => map,
                 _ => {
@@ -464,10 +468,16 @@ pub(crate) fn install_claude_hook(
                 ),
             });
         }
-        // Save the original statusLine so Undo restores it byte-for-byte.
+        // Save the original statusLine and raw settings bytes so Undo restores byte-for-byte (AT-119).
         let saved = serde_json::to_vec_pretty(existing).map_err(|_| CommandError::ProviderUnavailable)?;
         write_atomic_private(&backup_path, &saved)?;
-        let chained_cmd = format!("{cli_str} capture claude --profile {profile_id} --chain {cmd}");
+        if let Some(raw) = &original_raw {
+            write_atomic_private(&raw_backup_path, raw)?;
+        }
+        // Fallback wrapper ensures removing or breaking `openusage` still runs the original status line (OU-SRC-016).
+        let chained_cmd = format!(
+            "sh -c 'if command -v {cli_str} >/dev/null 2>&1; then exec {cli_str} capture claude --profile {profile_id} --chain {cmd}; fi; exec {cmd}'"
+        );
         let mut hook = Map::new();
         hook.insert("type".into(), Value::String("command".into()));
         hook.insert("command".into(), Value::String(chained_cmd));
@@ -482,7 +492,12 @@ pub(crate) fn install_claude_hook(
             hook_blocked_reason: None,
         });
     }
-    let command = format!("{cli_str} capture claude --profile {profile_id}");
+    if let Some(raw) = &original_raw {
+        write_atomic_private(&raw_backup_path, raw)?;
+    }
+    let command = format!(
+        "sh -c 'if command -v {cli_str} >/dev/null 2>&1; then exec {cli_str} capture claude --profile {profile_id}; fi'"
+    );
     let mut hook = Map::new();
     hook.insert("type".into(), Value::String("command".into()));
     hook.insert("command".into(), Value::String(command));
@@ -506,37 +521,49 @@ pub(crate) fn uninstall_claude_hook(
     crate::workspace::validate_profile_id(profile_id)?;
     let settings_path = home.join("settings.json");
     let backup_path = home.join(HOOK_BACKUP_FILE);
+    let raw_backup_path = home.join(HOOK_RAW_BACKUP_FILE);
     if settings_path.exists() {
         let bytes = read_regular_capped(&settings_path, MAX_JSON_BYTES)?;
         if let Ok(Value::Object(mut root)) = serde_json::from_slice::<Value>(&bytes) {
-            let previous = if backup_path.exists() {
-                let raw = read_regular_capped(&backup_path, MAX_JSON_BYTES)?;
-                serde_json::from_slice::<Value>(&raw).ok()
-            } else {
-                None
-            };
             let current_is_ours = root
                 .get("statusLine")
                 .and_then(|s| s.get("command"))
                 .and_then(Value::as_str)
                 .is_some_and(is_openusage_hook);
             if current_is_ours {
-                if let Some(prev) = previous {
-                    root.insert("statusLine".into(), prev);
+                let raw_backup = if raw_backup_path.exists() {
+                    read_regular_capped(&raw_backup_path, MAX_JSON_BYTES).ok()
                 } else {
-                    root.remove("statusLine");
+                    None
+                };
+                if let Some(original) = raw_backup {
+                    write_atomic_private(&settings_path, &original)?;
+                } else {
+                    let previous = if backup_path.exists() {
+                        let raw = read_regular_capped(&backup_path, MAX_JSON_BYTES)?;
+                        serde_json::from_slice::<Value>(&raw).ok()
+                    } else {
+                        None
+                    };
+                    if let Some(prev) = previous {
+                        root.insert("statusLine".into(), prev);
+                    } else {
+                        root.remove("statusLine");
+                    }
+                    let encoded = serde_json::to_vec_pretty(&Value::Object(root))
+                        .map_err(|_| CommandError::ProviderUnavailable)?;
+                    write_atomic_private(&settings_path, &encoded)?;
                 }
-                let encoded = serde_json::to_vec_pretty(&Value::Object(root))
-                    .map_err(|_| CommandError::ProviderUnavailable)?;
-                write_atomic_private(&settings_path, &encoded)?;
             }
         }
     }
-    if let Ok(meta) = fs::symlink_metadata(&backup_path)
-        && meta.is_file()
-        && !meta.file_type().is_symlink()
-    {
-        let _ = fs::remove_file(&backup_path);
+    for path in [&backup_path, &raw_backup_path] {
+        if let Ok(meta) = fs::symlink_metadata(path)
+            && meta.is_file()
+            && !meta.file_type().is_symlink()
+        {
+            let _ = fs::remove_file(path);
+        }
     }
     let capture = workspace_dir
         .join("captured")

@@ -66,15 +66,15 @@ export function Replay({ state, report, quota, now, usage, inspect }: Props) {
   const active = report?.blocks.find(b => !b.end);
   const liveNow = () => { play(false); pause(null); };
   const range = (from: number, to: number) => { liveNow(); state.select({ from, to }); };
-  const dates = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' });
+  const dates = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC' });
   return <div className="work-replay">
     <div className="work-row">
       <h2>Sample replay</h2>
       <input type="date" aria-label="Replay date" max={dates.format(now)} value={dates.format(state.range.from)} onChange={e => {
         if (!e.target.value) return;
-        const start = new Date(e.target.value + 'T00:00:00');
+        const start = new Date(e.target.value + 'T00:00:00Z');
         const from = start.getTime();
-        start.setDate(start.getDate() + 1);
+        start.setUTCDate(start.getUTCDate() + 1);
         range(from, start.getTime());
       }} />
       <button type="button" onClick={() => range(now - 7 * day, now + 1)}>7 days</button>

@@ -3,7 +3,7 @@ import { Button } from '../components/ui/button';
 import { invoke, type ProfileRecord, type QuotaHistoryEntry, type SavedProfileQuota } from '../contracts';
 import { useOpenDetail } from '../detail-panel';
 import { useWidth } from '../local-usage';
-import { localLogToolTints, type LocalLogTool } from '../local-tools';
+import { localLogToolNames, localLogToolTints, type LocalLogTool } from '../local-tools';
 import { ResetCountdown } from '../reset-countdown';
 import { useDateFormat } from '../time-display';
 import { Segmented, TipRow, TipTitle, relates, step, useHighlight, usePin, useTall, useTooltip } from '../viz';
@@ -90,7 +90,7 @@ export function QuotaLines({ profiles, revision, active, tool, autoLoad = false 
   const path = (n: (typeof names)[number]) => { let d = '', last: number | null = null; (entries ?? []).forEach((e, i) => { const w = value(e, n); if (!w) { last = null; return; } const px = x(times[i]!), py = y(w.derivedRemainingPercent); d += last === null || times[i]! - last > silence ? `M${px},${py}` : `H${px}V${py}`; last = times[i]!; }); return d; };
   const nearest = (clientX: number) => { const box = plotRef.current!.getBoundingClientRect(), t = from + (clientX - box.left) / Math.max(1, box.width) * span; return times.reduce((best, at, i) => Math.abs(at - t) < Math.abs(times[best]! - t) ? i : best, 0); };
   const tipFor = (i: number) => <><TipTitle>{dates.format(new Date(times[i]!))}</TipTitle>{names.map(n => { const w = value(entries![i]!, n); return <TipRow key={`${n.limit}:${n.label}`} name={`${n.label} left`} value={w ? `${w.derivedRemainingPercent}%` : 'Not available'} />; })}</>;
-  const details = () => { const i = hover ?? times.length - 1; open({ label: 'Saved reading', title: dates.format(new Date(times[i]!)), content: <dl className="detail-rows">{names.map(n => { const w = value(entries![i]!, n); return <span className="detail-row-pair" key={`${n.limit}:${n.label}`}><dt><bdi>{n.name}</bdi>, {n.label} left</dt><dd>{w ? `${w.derivedRemainingPercent}%, derived from ${w.usedPercent}% used` : 'Not available'}</dd></span>; })}<dt>Source</dt><dd>Saved provider reading, Codex {entries![i]!.providerVersion}</dd></dl> }); };
+  const details = () => { const i = hover ?? times.length - 1; open({ label: 'Saved reading', title: dates.format(new Date(times[i]!)), content: <dl className="detail-rows">{names.map(n => { const w = value(entries![i]!, n); return <span className="detail-row-pair" key={`${n.limit}:${n.label}`}><dt><bdi>{n.name}</bdi>, {n.label} left</dt><dd>{w ? `${w.derivedRemainingPercent}%, derived from ${w.usedPercent}% used` : 'Not available'}</dd></span>; })}<dt>Source</dt><dd>Saved provider reading, {localLogToolNames[profile.provider ?? 'codex']} {entries![i]!.providerVersion}</dd></dl> }); };
   const at = (i: number) => { const box = plotRef.current!.getBoundingClientRect(); setHover(i); tip.show(tipFor(i), { x: box.left + x(times[i]!) - left, y: box.top + 40 }); };
   return <section className="explore-card quota-lines" aria-labelledby={heading} data-quota-lines={id}>
     <div className="charts-chart-head"><h2 id={heading}>Left over time</h2>{asked && profiles.length > 1 && profiles.length < 5 && <Segmented label="Account" value={profile.id} options={profiles.map(p => [p.id, <bdi>{p.label}</bdi>] as const)} onChange={value => { tip.hide(); setHover(null); setChosen(value); }} />}</div>

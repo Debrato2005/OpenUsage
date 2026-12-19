@@ -49,6 +49,7 @@ pub(crate) use reset_notifications::{NotificationPreferences, ResetNotificationP
 pub(crate) use tray_summary::{TrayLimit, TraySummary};
 
 const DATABASE_FILE: &str = "openusage.db";
+const TIME_ZONE_CHOICE_FILE: &str = "time-zone-choice.v1";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -387,7 +388,15 @@ impl Workspace {
             }
         };
         match Storage::open(&database, &key) {
-            Ok(storage) => {
+            Ok(mut storage) => {
+                // OU-LOG-010 (D2): follow the system time zone at each launch unless the user
+                // explicitly picked one in Settings. Saved log source zones stay pinned.
+                if !self.directory.join(TIME_ZONE_CHOICE_FILE).exists()
+                    && let Some(zone) = &self.system_zone
+                    && storage.time_zone().ok().as_deref() != Some(zone.as_str())
+                {
+                    let _ = storage.set_time_zone(zone);
+                }
                 self.storage = Some(storage);
                 self.ready()
             }
@@ -464,6 +473,15 @@ impl Workspace {
             storage
                 .set_time_zone(value)
                 .map_err(|_| CommandError::StorageUnavailable)?;
+            // Record explicit user override so future system zone changes do not overwrite it (OU-LOG-010).
+            let marker = self.directory.join(TIME_ZONE_CHOICE_FILE);
+            if !marker.exists() {
+                if let Ok(mut file) = secure_open(&marker, true, true) {
+                    let _ = file.write_all(b"fixed\n").and_then(|()| file.sync_all());
+                } else {
+                    let _ = std::fs::write(&marker, b"fixed\n");
+                }
+            }
             self.restore_preview.clear();
         }
         storage
@@ -879,6 +897,20 @@ impl Workspace {
             return Err(CommandError::InvalidArguments);
         }
         restore::validate_preview_id(approval_id)?;
+        validate_profile_id(id)?;
+        let provider = self
+            .storage
+            .as_ref()
+            .ok_or(CommandError::WorkspaceLocked)?
+            .list_profiles()
+            .map_err(profile_error)?
+            .into_iter()
+            .find(|profile| profile.id == id)
+            .ok_or(CommandError::ProfileNotFound)?
+            .provider;
+        if provider != openusage_storage::ProfileProvider::Codex {
+            return Err(CommandError::ProviderUnsupported);
+        }
         self.revoke_monitoring_profile(id, MonitoringIssue::SignInRequired);
         let (home, revision, path) = self.selected_provider_home(id)?;
         let mut receipt = if browser {
@@ -2114,6 +2146,67 @@ mod tests {
                 .unwrap(),
             2
         );
+    }
+
+    #[test]
+    fn non_codex_profile_refuses_codex_sign_in_without_spawning() {
+        // F7 / OU-ACCT-022: beginning login for Claude, Gemini, or Antigravity must never spawn codex.
+        let dir = tempfile::tempdir().unwrap();
+        let ws_dir = dir.path().join("workspace");
+        let mut ws = Workspace::new(ws_dir).unwrap();
+        let vault = crate::workspace::collection_tests::MemoryVault::default();
+        ws.setup(Ok(&vault)).unwrap();
+        for (provider, auth_mode) in [
+            (openusage_storage::ProfileProvider::Claude, openusage_storage::ProfileAuthMode::StatusLine),
+            (openusage_storage::ProfileProvider::Gemini, openusage_storage::ProfileAuthMode::LocalOnly),
+            (openusage_storage::ProfileProvider::Antigravity, openusage_storage::ProfileAuthMode::Cli),
+        ] {
+            let view = ws
+                .create_profile_for("Test", provider, auth_mode)
+                .unwrap();
+            let id = view
+                .profiles
+                .iter()
+                .find(|p| p.provider == provider.as_str())
+                .unwrap()
+                .id
+                .clone();
+            let approval = "22222222-2222-4222-8222-222222222222";
+            assert_eq!(
+                ws.begin_profile_login(&id, approval, true).unwrap_err(),
+                CommandError::ProviderUnsupported
+            );
+            assert_eq!(
+                ws.begin_profile_browser_login(&id, approval, true).unwrap_err(),
+                CommandError::ProviderUnsupported
+            );
+        }
+    }
+
+    #[test]
+    fn time_zone_follows_system_until_user_picks_one_explicitly() {
+        // F4 / OU-LOG-010 (D2): relaunch under a new system zone follows it unless explicitly fixed.
+        let dir = tempfile::tempdir().unwrap();
+        let ws_dir = dir.path().join("workspace");
+        let vault = crate::workspace::collection_tests::MemoryVault::default();
+        let mut ws = Workspace::new(ws_dir.clone()).unwrap();
+        ws.system_zone = Some("UTC".into());
+        ws.setup(Ok(&vault)).unwrap();
+        assert_eq!(ws.time_zone(None).unwrap(), "UTC");
+        drop(ws);
+
+        let mut ws = Workspace::new(ws_dir.clone()).unwrap();
+        ws.system_zone = Some("Asia/Kolkata".into());
+        ws.bootstrap(Ok(&vault));
+        assert_eq!(ws.time_zone(None).unwrap(), "Asia/Kolkata");
+
+        ws.time_zone(Some("America/New_York")).unwrap();
+        drop(ws);
+
+        let mut ws = Workspace::new(ws_dir).unwrap();
+        ws.system_zone = Some("Asia/Kolkata".into());
+        ws.bootstrap(Ok(&vault));
+        assert_eq!(ws.time_zone(None).unwrap(), "America/New_York");
     }
 }
 

@@ -1730,5 +1730,34 @@ exec /bin/sleep 60
                 Some(libc::ESRCH)
             );
         }
+
+        #[test]
+        fn browser_login_reports_busy_port_1455_without_spawning_codex() {
+            use std::os::unix::fs::PermissionsExt;
+            // F10 / OU-ACCT-005: hold loopback port 1455 with a stub listener (or use an already
+            // occupied host listener) and verify login_browser_managed fails closed with LoginPortBusy.
+            let _listener = std::net::TcpListener::bind(("127.0.0.1", 1455)).ok();
+            let dir = tempfile::tempdir().unwrap();
+            let home = dir.path().join("codex-home");
+            fs::create_dir_all(&home).unwrap();
+            fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).unwrap();
+            let sentinel = dir.path().join("codex-was-spawned");
+            let script = dir.path().join("stub-codex.sh");
+            fs::write(&script, format!("#!/bin/sh\ntouch {}\n", sentinel.display())).unwrap();
+            fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+            let err = login_browser_managed(
+                &script,
+                &home,
+                None,
+                Arc::new(ProcessControl::default()),
+                Timeouts::default(),
+                || Ok(()),
+                |_| Ok(()),
+            )
+            .err()
+            .expect("expected LoginPortBusy");
+            assert_eq!(err, SessionError::LoginPortBusy);
+            assert!(!sentinel.exists());
+        }
     }
 }

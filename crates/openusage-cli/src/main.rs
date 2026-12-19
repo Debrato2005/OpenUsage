@@ -9,6 +9,7 @@ mod local_status;
 mod metrics;
 mod report;
 mod status;
+mod uninstall;
 mod widget;
 
 use openusage_keys::{DatabaseKey, KeyVault, VaultError};
@@ -223,6 +224,7 @@ pub fn run(
         Some("widget") => widget::command(&args[1..], env),
         Some("report") => report::command(&args[1..], env, input, prompt),
         Some("capture") => capture::command(&args[1..], env, input),
+        Some("uninstall") => uninstall::command(&args[1..], env),
         Some("doctor") => doctor::command(&args[1..], env),
         Some("board") => board::command(&args[1..], env, input, prompt),
         Some("app") => app::command(&args[1..], env),
@@ -244,6 +246,10 @@ fn main() -> ExitCode {
         Ok(output) => {
             print!("{output}");
             ExitCode::SUCCESS
+        }
+        Err(error) if error.code == "chained_exit" => {
+            print!("{}", error.message);
+            ExitCode::from(error.exit)
         }
         Err(error) if json => {
             let body = ErrorBody {

@@ -5,6 +5,12 @@
 const { spawnSync } = require('node:child_process');
 const { dirname, join } = require('node:path');
 
+const major = Number((process.versions.node || '0').split('.')[0]);
+if (!Number.isFinite(major) || major < 18) {
+  console.error(`openusage: Node.js 18 or newer is required (found ${process.versions.node || 'unknown'}). Upgrade Node.js and retry.`);
+  process.exit(10);
+}
+
 const PACKAGES = { 'linux x64': '@openusage/linux-x64' };
 const name = PACKAGES[`${process.platform} ${process.arch}`];
 if (!name) {
