@@ -30,10 +30,12 @@ export function useLocalLogs(enabled: boolean, revision: string | number = 0) {
 }
 
 export function useLogScan(onSaved: (view: LocalLogsView) => void) {
-  const [running, setRunning] = useState(false);
+  // 'start' asks Rust for a scan. 'follow' polls a scan that a Save already queued.
+  const [mode, setMode] = useState<false | 'start' | 'follow'>(false);
+  const running = mode !== false;
   const [result, setResult] = useState('');
   useEffect(() => {
-    if (!running) return;
+    if (!mode) return;
     let stopped = false;
     let timer = 0;
     const poll = async (start: boolean) => {
@@ -53,17 +55,21 @@ export function useLogScan(onSaved: (view: LocalLogsView) => void) {
         if (stopped) return;
         setResult('Scan failed');
       }
-      setRunning(false);
+      setMode(false);
     };
-    void poll(true);
+    void poll(mode === 'start');
     return () => { stopped = true; window.clearTimeout(timer); };
-  }, [running, onSaved]);
+  }, [mode, onSaved]);
   useEffect(() => {
     if (!result) return;
     const timer = window.setTimeout(() => setResult(''), 4500);
     return () => window.clearTimeout(timer);
   }, [result]);
-  return { running, result, start: () => { setResult(''); setRunning(true); } };
+  return {
+    running, result,
+    start: () => { setResult(''); setMode('start'); },
+    follow: () => { setResult(''); setMode(current => current || 'follow'); },
+  };
 }
 
 export function ScanLogsButton({ scan, disabled }: { scan: ReturnType<typeof useLogScan>; disabled: boolean }) {
@@ -231,7 +237,7 @@ export function LocalLogSettings({ busy, setBusy, onSaved, scan, view, usage }: 
           <span role="status">{choice.length} selected{changed && !saving ? ' · Unsaved changes' : ''}</span>
           <Button className="primary-button" disabled={busy || !changed} onClick={() => {
             setBusy(true); setSaving(true); setFailed(false);
-            void invoke('save_local_log_consent', { tools: choice }).then(next => { setSelected(null); onSaved?.(next); })
+            void invoke('save_local_log_consent', { tools: choice }).then(next => { setSelected(null); onSaved?.(next); if (next.scan.state === 'running') scan.follow(); })
               .catch(() => setFailed(true)).finally(() => { setSaving(false); setBusy(false); });
           }}>{saving ? 'Saving…' : 'Save'}</Button>
         </div>

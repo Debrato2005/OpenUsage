@@ -413,6 +413,7 @@ impl LocalLogWorker {
                 let outcome = scanner.as_ref().map_or(Outcome::Unavailable, |scanner| {
                     scan_all_controlled(&workspace, scanner, &owned.stop)
                 });
+                let available = !matches!(outcome, Outcome::Unavailable);
                 let mut guard = owned.state.lock().unwrap_or_else(|p| p.into_inner());
                 wait = match outcome {
                     Outcome::Locked => {
@@ -431,6 +432,10 @@ impl LocalLogWorker {
                         SCAN_INTERVAL
                     }
                 };
+                // A pass queued during this one runs next, so pollers keep waiting for it.
+                if guard.0 && available {
+                    guard.1.state = "running";
+                }
             }
         });
         Self {
@@ -448,8 +453,20 @@ impl LocalLogWorker {
         self.shared.signal.notify_all();
     }
 
-    // Coalesce clicks with an active scan. Consent changes still use wake() to
-    // queue another pass if a scan was already running with different settings.
+    /// Queues one more pass, even during a scan, because consent changed. The returned
+    /// status is running so that the caller follows the queued pass.
+    fn queue(&self) -> ScanStatus {
+        let mut guard = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
+        guard.0 = true;
+        if guard.1.state != "unavailable" {
+            guard.1.state = "running";
+        }
+        self.shared.signal.notify_all();
+        guard.1.clone()
+    }
+
+    // Coalesce clicks with an active scan. Consent changes use queue() to run
+    // another pass if a scan was already running with different settings.
     fn scan_now(&self) -> ScanStatus {
         let mut guard = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
         if guard.1.state != "running" {
@@ -636,17 +653,12 @@ pub async fn save_local_log_consent(
 ) -> Result<LocalLogsView, CommandError> {
     let args: ConsentArgs = arguments(&request)?;
     let worker = Arc::clone(&service.4);
-    let scan = worker.status();
-    let result = crate::subscriptions::access(service, move |w| {
+    crate::subscriptions::access(service, move |w| {
         let detected = detect_user_home();
         consent(w, &detected, &args.tools)?;
-        view(w, &detected, scan)
+        view(w, &detected, worker.queue())
     })
-    .await;
-    if result.is_ok() {
-        worker.wake();
-    }
-    result
+    .await
 }
 
 #[cfg(all(test, unix))]
