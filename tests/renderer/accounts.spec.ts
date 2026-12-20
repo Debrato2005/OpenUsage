@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import type { ProfileRecord, QuotaHistoryEntry, SavedProfileActivity, SavedProfileQuota } from '../../desktop/src/contracts';
 import { atRest, navigate } from './navigation';
+import { FIXED_NOW, fixClock } from './fixed-inputs';
 
 // Synthetic renderer IPC. Real provider execution, SQLCipher persistence and native layout remain separate.
 const ids = [
@@ -15,8 +16,9 @@ const bindingId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const approvalId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
 async function openAccounts(page: Page) {
-  await page.addInitScript(({ ids, bindingId, approvalId }) => {
-    const nowSec = Math.floor(Date.now() / 1000);
+  await fixClock(page);
+  await page.addInitScript(({ ids, bindingId, approvalId, now }) => {
+    const nowSec = Math.floor(now / 1000);
     const nowIso = (offsetSec: number) => new Date((nowSec + offsetSec) * 1000).toISOString();
     const profiles: ProfileRecord[] = [
       { id: ids[0], label: 'Work', environment: 'native', archived: false, connectionState: 'connected' },
@@ -135,7 +137,7 @@ async function openAccounts(page: Page) {
         default: throw new Error(`Unexpected accounts fixture command ${command}`);
       }
     } } };
-  }, { ids, bindingId, approvalId });
+  }, { ids, bindingId, approvalId, now: FIXED_NOW });
   await page.goto('/');
   await navigate(page, 'accounts');
 }

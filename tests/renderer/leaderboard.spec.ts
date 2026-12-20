@@ -3,6 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import type { LeaderboardRank, LeaderboardView } from '../../desktop/src/contracts';
 import { mockIpc } from './explore-fixture';
 import { navigate as go } from './navigation';
+import { fixClock } from './fixed-inputs';
 const view = (page: Page, name: 'Field' | 'Board') => page.locator('[data-rank]').getByRole('group', { name: 'Views', exact: true }).getByRole('button', { name, exact: true });
 // The Board tests start from the Board. The Field has its own tests.
 const navigate = async (page: Page, id: Parameters<typeof go>[1]) => { await go(page, id); if (id === 'rank') await view(page, 'Board').click(); };
@@ -15,6 +16,7 @@ type Fixture = { calls: Call[]; view: LeaderboardView; releaseBegin: (() => void
 const operationId = '11111111-1111-4111-8111-111111111111';
 // With local, the synthetic Explore IPC answers everything but the leaderboard, so the page has local usage.
 async function open(page: Page, configured = false, deferBegin = false, joined = false, local = false) {
+  await fixClock(page);
   if (local) await page.addInitScript(mockIpc, { theme: 'dark' });
   await page.addInitScript(({ configured, operationId, deferBegin, joined }) => {
     const state: Fixture = { calls: [], releaseBegin: null, rankError: null, holdRank: false, rankReading: false, rankReplies: [], board: null, field: null, people: '105', own: { rank: '105', login: 'synthetic-user', totalTokens: '9007199254740991', estimatedValueMicros: null, activeDays: '12', lastActive: '2026-11-15' }, view: { configured, enrollment: joined ? 'joined' : configured ? 'not_joined' : 'not_checked', login: joined ? 'synthetic-user' : null, busy: false, operation: null } };

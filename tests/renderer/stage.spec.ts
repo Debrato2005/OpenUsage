@@ -3,15 +3,16 @@ import AxeBuilder from '@axe-core/playwright';
 import { localLogToolTints } from '../../desktop/src/local-tools';
 import { mockIpc } from './explore-fixture';
 import { openScene } from './navigation';
+import { fixClock } from './fixed-inputs';
 
 // Synthetic renderer IPC only. The fixture answers every range from one set of daily model rows.
 type Call = { command: string; args: { since?: string; until?: string; days?: number; period?: string } };
 type Usage = { startDate: string; endDate: string; tools: { tool: string; totalTokens: string }[]; models: { tool: string; model: string; totalTokens: string; estimatedValueUsdMicros: string | null }[]; projects: { tool: string; project: string; totalTokens: string }[]; sessions: { tool: string; endUtc: string }[]; buckets: { startDate: string; tool: string; totalTokens: string }[]; hours: { totalTokens: string }[] };
-async function open(page: Page, { theme = 'dark', failRanges = false, width = 1538, height = 938, reduced = true, clock = false }: { theme?: 'light' | 'dark'; failRanges?: boolean; width?: number; height?: number; reduced?: boolean; clock?: boolean } = {}) {
+async function open(page: Page, { theme = 'dark', failRanges = false, width = 1538, height = 938, reduced = true }: { theme?: 'light' | 'dark'; failRanges?: boolean; width?: number; height?: number; reduced?: boolean; clock?: boolean } = {}) {
   await page.setViewportSize({ width, height });
   if (reduced) await page.emulateMedia({ reducedMotion: 'reduce' });
-  // A test that checks for silence runs the page clock forward instead of waiting on the wall clock.
-  if (clock) await page.clock.install();
+  // Every test starts at the fixed instant. A test that checks for silence runs the page clock forward.
+  await fixClock(page);
   await page.addInitScript(mockIpc, { theme, failRanges });
   await page.goto('/');
   await expect(page.locator('[data-stage="total"]')).toBeVisible();

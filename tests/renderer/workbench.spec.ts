@@ -2,18 +2,20 @@ import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { mockIpc } from './explore-fixture';
 import { openScene } from './navigation';
+import { FIXED_NOW, fixClock } from './fixed-inputs';
 
 async function open(page: Page, theme: string, width: number) {
   await page.setViewportSize({ width, height: 900 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  await fixClock(page);
   await page.addInitScript(mockIpc, { theme });
   await page.goto('/');
   await expect(page.locator('[data-side-window]').first()).toBeVisible();
-  await page.evaluate(() => {
+  await page.evaluate(now => {
     const core = (window as unknown as { __TAURI__: { core: { invoke: (command: string, args: Record<string, unknown>) => Promise<unknown> } } }).__TAURI__.core;
     const invoke = core.invoke;
     const id = (n: number) => String(n).padStart(8, '0') + '-4444-4444-8444-444444444444';
-    const when = Date.now() - 120000;
+    const when = now - 120000;
     const iso = new Date(when).toISOString();
     const reserves = [20, 10];
     let watch = false, ghost = true, weather = false;
@@ -62,7 +64,7 @@ async function open(page: Page, theme: string, width: number) {
       });
       return { profileId, bindingId: id(1), runId: id(2), windows, blocks: [], events: [], visitedAt: null, ghost, renewal: false, weather, truncated: false };
     };
-  });
+  }, FIXED_NOW);
 }
 async function inspect(page: Page, label: string, width: number) {
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);

@@ -1,62 +1,165 @@
 #!/usr/bin/env bash
-# Linux SRS 3.3 regression checks. Run from the repository root.
+# Trusted acceptance runner (OU-ENG-013, OU-ENG-014, AT-149). Run it from the test owner's checkout.
+#   bash tests/acceptance.sh [--freeze REV] [--candidate REV] [--check-only] [GROUP...]
+# Groups: cli catalog hook workers renderer web native=JOURNEY[,JOURNEY...]
+# Default groups: cli catalog workers renderer. Default revisions: HEAD for both.
+# The runner takes the tests, fixtures and runner scripts from the freeze commit. It never runs the
+# candidate's own copies. It refuses a candidate that changes a protected path. It builds a clean copy
+# of the candidate commit and writes evidence outside that copy.
 set -euo pipefail
-export TZ=UTC CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=1
-export CARGO_HOME="$PWD/.tools/cargo-home" CARGO_TARGET_DIR="$PWD/.tools/build-target"
-if [[ -d .tools/playwright-runtime/browsers ]]; then
-  export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$PWD/.tools/playwright-runtime/browsers}"
-fi
-if [[ -x .tools/rust/install/bin/rustc ]]; then
-  export PATH="$PWD/.tools/rust/install/bin:$PATH"
-fi
-base=$(git rev-parse HEAD)
-printf 'Build %s | %s | synthetic | UTC\n' "$base" "$(uname -sm)"
-git status --short
-status=0
-check() {
-  printf '\nRunning %s\n' "$*"
-  if timeout -k 10s 300s "$@"; then
-    echo PASS
-  else
-    echo "FAIL (exit $?)"
-    status=1
-  fi
-}
-if (( $# == 0 )); then set -- cli catalog workers renderer; fi
-declare -A selected=()
-for group in "$@"; do
-  case "$group" in
-    cli|catalog|workers|renderer|web|hook) selected[$group]=1 ;;
-    *) echo 'Choose one or more of cli catalog workers renderer web hook' >&2; exit 2 ;;
+
+die() { printf 'acceptance: %s\n' "$*" >&2; exit "${code:-2}"; }
+# Files of a commit that match the protected pathspecs. A diff against the empty tree accepts glob magic.
+files_in() { git -C "$trusted" diff --no-renames --name-only -z "$(git -C "$trusted" hash-object -t tree /dev/null)" "$1" -- "${protected[@]}"; }
+trusted=${OPENUSAGE_TRUSTED:-$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)}
+freeze=HEAD candidate=HEAD check_only=0 groups=()
+while (( $# )); do
+  case "$1" in
+    --freeze) freeze=${2:?}; shift 2 ;;
+    --candidate) candidate=${2:?}; shift 2 ;;
+    --check-only) check_only=1; shift ;;
+    -*) die "unknown option $1" ;;
+    *) groups+=("$1"); shift ;;
   esac
 done
-if [[ -v selected[cli] ]]; then
-  check cargo test --offline --locked -p openusage-cli --test acceptance_33
+freeze=$(git -C "$trusted" rev-parse --verify --end-of-options "$freeze^{commit}") || die 'freeze revision not found'
+candidate=$(git -C "$trusted" rev-parse --verify --end-of-options "$candidate^{commit}") || die 'candidate revision not found'
+
+if [[ ${OPENUSAGE_ACCEPTANCE_STAGE:-} != frozen ]]; then
+  # Stage 1: copy the protected files of the freeze commit and run that copy of this script.
+  # A short root keeps private D-Bus sockets under the Unix path limit (108 bytes).
+  root=$(mktemp -d /tmp/ou-XXXXXX)
+  chmod 700 "$root"
+  list=$(git -C "$trusted" show "$freeze:tests/protected-paths" 2>/dev/null) || die 'the freeze commit has no tests/protected-paths'
+  mapfile -t protected < <(grep -v '^#' <<<"$list")
+  mkdir "$root/f"
+  # git archive refuses a pathspec that matches nothing, so tar selects the listed members instead.
+  files_in "$freeze" > "$root/frozen-files"
+  git -C "$trusted" archive --format=tar "$freeze" | tar -x -C "$root/f" --null --verbatim-files-from -T "$root/frozen-files"
+  grep -q OPENUSAGE_ACCEPTANCE_STAGE "$root/f/tests/acceptance.sh" || die 'the freeze commit predates the trusted runner'
+  args=(--freeze "$freeze" --candidate "$candidate")
+  if (( check_only )); then args+=(--check-only); fi
+  exec env OPENUSAGE_ACCEPTANCE_STAGE=frozen OPENUSAGE_ACCEPTANCE_ROOT="$root" OPENUSAGE_TRUSTED="$trusted" \
+    bash "$root/f/tests/acceptance.sh" "${args[@]}" "${groups[@]}"
 fi
-if [[ -v selected[catalog] ]]; then
-  check cargo test --offline --locked -p openusage-locallogs --test catalog_discovery
+
+# Stage 2: this is the frozen copy.
+root=${OPENUSAGE_ACCEPTANCE_ROOT:?}
+frozen=$root/f
+trap 'rm -rf "$root"' EXIT
+mapfile -t protected < <(grep -v '^#' "$frozen/tests/protected-paths")
+printf 'Freeze %s | candidate %s | %s | synthetic | UTC\n' "$freeze" "$candidate" "$(uname -sm)"
+
+# The frozen guard compares the two commits, including inline Rust test regions.
+if ! (cd "$trusted" && bash "$frozen/tests/check-frozen.sh" "$freeze" "$candidate"); then
+  code=3 die 'REJECTED: the candidate changes a protected path or a frozen inline test'
 fi
-if [[ -v selected[hook] ]]; then
-  check cargo test --offline --locked -p openusage-desktop --features native-test at119_installed_wrapper
+if (( check_only )); then echo 'Protected paths match the freeze commit.'; exit 0; fi
+
+if (( ${#groups[@]} == 0 )); then groups=(cli catalog workers renderer); fi
+journeys=""
+for group in "${groups[@]}"; do
+  case "$group" in
+    cli|catalog|workers|renderer|web|hook) ;;
+    native=*) journeys=${group#native=} ;;
+    *) die 'choose groups from cli catalog hook workers renderer web native=JOURNEY,...' ;;
+  esac
+done
+
+# Clean candidate tree: the candidate commit with every protected path replaced by its frozen copy.
+# A fixed path keeps the separate build target warm. tar -m stamps every file now, so Cargo rebuilds
+# the workspace crates and never reuses an older candidate's build.
+cand=${OPENUSAGE_CANDIDATE_DIR:-/tmp/ou-cand}
+exec 9>"$cand.lock"
+flock -n 9 || die "another acceptance run holds $cand.lock"
+rm -rf "$cand"
+mkdir -m 700 "$cand"
+git -C "$trusted" archive --format=tar "$candidate" | tar -x -m -C "$cand"
+while IFS= read -r -d '' path; do rm -f "$cand/$path"; done < <(files_in "$candidate")
+(cd "$frozen" && tar -c .) | tar -x -m -C "$cand"
+# Dependencies are protected paths, so the trusted install matches the frozen lock files.
+ln -s "$trusted/node_modules" "$cand/node_modules"
+
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+evidence=${OPENUSAGE_EVIDENCE_ROOT:-$trusted/.recovery/acceptance}/$stamp-${candidate:0:12}
+mkdir -p "$evidence"
+chmod 700 "$evidence"
+
+export TZ=UTC LC_ALL=C.UTF-8 CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-1}
+export CARGO_HOME=$trusted/.tools/cargo-home
+# Never share the main target: one crate name from two trees overwrites the other.
+export CARGO_TARGET_DIR=${OPENUSAGE_CANDIDATE_TARGET:-$trusted/.tools/build-target-candidate}
+export OPENUSAGE_NATIVE_FIXTURE_ROOT=$root/n
+mkdir -m 700 "$OPENUSAGE_NATIVE_FIXTURE_ROOT"
+if [[ -d $trusted/.tools/playwright-runtime/browsers ]]; then
+  export PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH:-$trusted/.tools/playwright-runtime/browsers}
 fi
-if [[ -v selected[workers] ]]; then
-  check node --test website/leaderboard/test/retention.test.mjs website/leaderboard/test/account-lifecycle.test.mjs website/private-sync/test/retention.test.mjs
+if [[ -x $trusted/.tools/rust/install/bin/rustc ]]; then export PATH="$trusted/.tools/rust/install/bin:$PATH"; fi
+libs=$trusted/.tools/playwright-runtime/host-libs/ubuntu-noble
+cd "$cand"
+
+status=0 results=()
+check() {
+  local name=$1; shift
+  printf '\nRunning %s: %s\n' "$name" "$*"
+  local rc=0
+  timeout -k 10s "${OPENUSAGE_GROUP_TIMEOUT:-300}s" "$@" > "$evidence/$name.log" 2>&1 || rc=$?
+  tail -n 5 "$evidence/$name.log"
+  if (( rc == 0 )); then echo PASS; else echo "FAIL (exit $rc)"; status=1; fi
+  results+=("$name=$rc")
+}
+has() { local g; for g in "${groups[@]}"; do [[ $g == "$1" ]] && return 0; done; return 1; }
+
+if has cli; then check cli cargo test --offline --locked -p openusage-cli --test acceptance_33; fi
+if has catalog; then check catalog cargo test --offline --locked -p openusage-locallogs --test catalog_discovery; fi
+if has hook; then check hook cargo test --offline --locked -p openusage-desktop --features native-test at119_installed_wrapper; fi
+if has workers; then
+  check workers node --test website/leaderboard/test/retention.test.mjs website/leaderboard/test/account-lifecycle.test.mjs website/private-sync/test/retention.test.mjs
 fi
-libs="$PWD/.tools/playwright-runtime/host-libs/ubuntu-noble"
 if [[ -d $libs ]]; then export LD_LIBRARY_PATH="$libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"; fi
-if [[ -v selected[renderer] ]]; then
-  check bun run test:renderer tests/renderer/consent-refresh.spec.ts tests/renderer/diagnostics.spec.ts tests/renderer/catalog-consent.spec.ts --workers=1 --output=test-results/acceptance-33
+if has renderer; then
+  check renderer bun run test:renderer tests/renderer/consent-refresh.spec.ts tests/renderer/diagnostics.spec.ts tests/renderer/catalog-consent.spec.ts --workers=1 --output="$evidence/renderer-results"
 fi
-if [[ -v selected[web] ]]; then
-  if timeout -k 10s 300s bun run build:web; then
-    check bun run test:web disclosures.spec.mjs --workers=1 --output=test-results/acceptance-33-web
-  else
-    echo "FAIL building web workspace"
-    status=1
+if has web; then
+  check web-build bun run build:web
+  check web bun run test:web disclosures.spec.mjs --workers=1 --output="$evidence/web-results"
+fi
+if [[ -n $journeys ]]; then
+  check native-build bash -c 'bun run build && cargo build --offline --locked -p openusage-desktop --features native-test && cargo build --offline --locked --manifest-path tests/native/backup-verifier/Cargo.toml --features native-test'
+  bin=$CARGO_TARGET_DIR/debug
+  # The verifiers come from frozen sources in this tree, so their digests are pinned here per run.
+  export OPENUSAGE_NATIVE_BINARY=$bin/openusage-desktop OPENUSAGE_NATIVE_SOURCE_ROOT=$cand \
+    OPENUSAGE_BACKUP_VERIFIER=$bin/openusage-native-backup-verifier OPENUSAGE_ACTIVITY_VERIFIER=$bin/openusage-native-activity-verifier \
+    OPENUSAGE_LOGIN_VERIFIER=$bin/openusage-native-activity-verifier OPENUSAGE_LIVE_VERIFIER=$bin/openusage-native-live-verifier \
+    OPENUSAGE_CHECKPOINT_VERIFIER=$bin/openusage-native-checkpoint-verifier \
+    OPENUSAGE_NATIVE_ACTIVITY_HISTORY_FIXTURE=$bin/openusage-native-activity-history-fixture \
+    OPENUSAGE_NATIVE_HISTORY_FIXTURE=$bin/openusage-native-quota-history-fixture OPENUSAGE_NATIVE_ALERT_FIXTURE=$bin/openusage-native-alert-fixture \
+    OPENUSAGE_BACKUP_FIXTURE_GENERATOR=$bin/openusage-native-backup-fixtures OPENUSAGE_NATIVE_PRIVATE_XVFB=1
+  if [[ -x $bin/openusage-native-activity-verifier ]]; then
+    OPENUSAGE_LOGIN_VERIFIER_SHA256=$(sha256sum "$bin/openusage-native-activity-verifier" | cut -d' ' -f1)
+    export OPENUSAGE_LOGIN_VERIFIER_SHA256
   fi
+  if [[ -d $trusted/.tools/secret-service-sdk ]]; then export OPENUSAGE_SECRET_SERVICE_SDK=$trusted/.tools/secret-service-sdk; fi
+  run=$trusted/.tools/native-tools/bin/openusage-native-run
+  [[ -x $run ]] || run=""
+  display=${OPENUSAGE_DISPLAY_BASE:-300}
+  IFS=, read -r -a list <<<"$journeys"
+  for journey in "${list[@]}"; do
+    [[ $journey =~ ^[a-z0-9-]+$ && -f tests/native/$journey.mjs ]] || { echo "Unknown journey $journey"; status=1; results+=("native:$journey=2"); continue; }
+    display=$((display + 1))
+    mkdir -m 700 "$evidence/native-$journey"
+    export OPENUSAGE_NATIVE_DISPLAY=$display OPENUSAGE_NATIVE_EVIDENCE=$evidence/native-$journey
+    check "native-$journey" ${run:+"$run"} node "tests/native/$journey.mjs"
+  done
 fi
-if [[ $(git rev-parse HEAD) != "$base" ]]; then
-  echo 'HEAD changed during verification. Evidence spans multiple builds.'
-  exit 1
-fi
+
+python3 -I - "$evidence/summary.json" "$freeze" "$candidate" "$(git -C "$trusted" rev-parse "$freeze^{tree}")" "$(uname -sm)" "$status" "${results[@]}" <<'PYTHON'
+import json, sys
+out, freeze, candidate, tree, platform, status, *results = sys.argv[1:]
+record = {'freeze': freeze, 'candidate': candidate, 'frozenTree': tree, 'platform': platform, 'data': 'synthetic',
+          'timeZone': 'UTC', 'groups': {k: int(v) for k, v in (r.split('=', 1) for r in results)}, 'passed': status == '0'}
+with open(out, 'w') as handle:
+    json.dump(record, handle, indent=2)
+PYTHON
+printf '\nEvidence: %s\n' "$evidence"
 exit "$status"

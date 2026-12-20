@@ -35,7 +35,7 @@ AT-85 (Section 2.3 screen rules) applies to every slice with UI. AT-149 and AT-1
 
 ## Production gate for SRS 3.5
 
-Before capacity implementation, independently reconcile the frozen ten-account expectations with AT-02–04 and AT-137–138. Keep the old results. Verify migration, restore and account isolation together. Then close the [§10B requirements](SRS.md#10b-account-and-usage-analysis-for-the-first-release) under AT-139–152 alongside the outstanding launch work below. No design pass takes priority over these functional gates. Use the [3.4 inventory](acceptance-traceability.md#srs-34-case-inventory). Dated results retain their original scope. The elapsed month is a planning concern. No ship date overrides a mandatory gate.
+Before capacity implementation, independently reconcile the frozen ten-account expectations with AT-02–04 and AT-137–138. Keep the old results. Verify migration, restore and account isolation together. Then close the [§10B requirements](SRS.md#10b-account-and-usage-analysis-for-the-first-release) under AT-139–152 alongside the outstanding launch work below. No design pass takes priority over these functional gates. Use the [case map](acceptance-traceability.md#srs-35-case-map). Dated results retain their original scope. The elapsed month is a planning concern. No ship date overrides a mandatory gate.
 
 AT-151 requires a complete journey without the main dashboard. AT-152 checks pace separately from low quota. OpenUsage observes only ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)).
 

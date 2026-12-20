@@ -32,7 +32,7 @@ At `c2d3544` on Linux x86_64, the earlier disclosure checks accepted the word �
 
 ### Original freeze
 
-December 19, 2026. Product revision `2681f17` on Linux x86_64, synthetic data, UTC. The original runner at `b1771a7` predates the [expanded selections](engineering-workflow.md#frozen-srs-33-regressions). The first combined run recorded 8 passing and 10 failing executions across 14 cases. Each of the four renderer cases ran in both Chromium and WebKit. Red results remain required checks.
+December 19, 2026. Product revision `2681f17` on Linux x86_64, synthetic data, UTC. The original runner at `b1771a7` predates the [expanded selections](engineering-workflow.md#trusted-acceptance-runner). The first combined run recorded 8 passing and 10 failing executions across 14 cases. Each of the four renderer cases ran in both Chromium and WebKit. Red results remain required checks.
 
 | Requirement and journey | Expected outcome | Observed at freeze |
 |---|---|---|
@@ -45,165 +45,169 @@ December 19, 2026. Product revision `2681f17` on Linux x86_64, synthetic data, U
 | AT-136, OU-UI-035. Run the built CLI with --version | Show the package version without setup | Unknown command |
 | AT-136, OU-DIST-010, OU-SEC-011. [Inspect Settings and copy diagnostics](../tests/renderer/diagnostics.spec.ts) | Source and patch links, modified license credit, version, no fixture labels or UUIDs in copied text | Both browsers lacked the links. Sampled redaction passed |
 
-The renderer uses synthetic IPC. Worker tests use local SQLite. The CLI fixture starts from an installed configuration. These checks leave native discovery and migration, the installed shell wrapper, real desktop uploads, full diagnostic redaction and hosted scheduling open. See [verification and ownership](engineering-workflow.md#frozen-srs-33-regressions).
+The renderer uses synthetic IPC. Worker tests use local SQLite. The CLI fixture starts from an installed configuration. These checks leave native discovery and migration, the installed shell wrapper, real desktop uploads, full diagnostic redaction and hosted scheduling open. See [verification and ownership](engineering-workflow.md#trusted-acceptance-runner).
 
 ### Rank lifecycle expansion
 
 At `4fe2636`, the [Rank lifecycle journeys](../website/leaderboard/test/account-lifecycle.test.mjs) passed three of three on Linux with fixed UTC instants and local SQLite. Repeating the scheduled fold left one old monthly row, one recent daily row, 579 tokens and 1,158 estimated micros. Renaming the GitHub login preserved the account totals and moved its public URL. Full departure removed league membership, weather votes, profile and credential access. These are service checks only.
 
-## SRS 3.4 case inventory
+## SRS 3.5 case map
+
+Every active case belongs to one [slice part](task-queue.md#slices-for-srs-35). "Passes in" names the final slice when a case has parts in several slices. The case passes only when that slice passes. AT-85 applies to every slice with UI and closes in Slice 10.
+
+Covered needs a frozen test that checks the complete SRS oracle and a recorded pass on a named build. No case meets that rule at T0 (20 December 2026). Open cases keep their existing checks as partial evidence for the slice session to keep, merge or replace. The [test inventory](test-inventory.md) gives the disposition of each existing test. AT-20–24, AT-48–49 and AT-140 are retired.
 
 Each row follows [§19](SRS.md#19-acceptance-tests). The queue column assigns every [R, F, V and P item](task-queue.md) a primary check. Related requirements can span rows, including R4 in AT-119, R11 in AT-115, R12 in AT-131, R14 in AT-123 and R15 in AT-130. Review R17 against the Arch/Hyprland matrix and tray setup documentation. V25 also needs a deployment budget calculation. V29 requires 30 days of rotation evidence.
 
 The 3.3 inventory mapped 129 cases and 78 queue IDs. Baseline 3.4 adds sixteen cases. AT-20–24 and AT-48–49 remain retired. The 3.3 regression baseline above is historical. These links locate related assertions and partial journeys. **No row is a pass claim.** Check the last column against the complete SRS oracle before signing off. Gap means no direct check identified. The prefixes denote native journeys (n), synthetic renderer (r), built site (w), Rank (b), private sync (p), storage (s and x), Codex (c), CLI (k) and local logs (l). Worker harnesses use local databases. Authorized provider, machine, hosted, platform and artifact qualification remain separate.
 
-| Acceptance | Queue | Related checks | Required evidence or remaining scope |
-|---|---|---|---|
-| AT-01 | — | [n/profiles](../tests/native/profiles.mjs) | Five-plan distribution and plan fidelity |
-| AT-02 | — | [n/profiles](../tests/native/profiles.mjs) | All ten visible with at most two concurrent reads. Ten is a benchmark |
-| AT-03 | — | [n/profiles](../tests/native/profiles.mjs) | Blocked. The old native refusal contradicts AT-03. Require eleven selectable IDs after restart |
-| AT-04 | — | [n/profiles](../tests/native/profiles.mjs) | Stop scheduled work on archive and preserve identity and history on reactivation |
-| AT-05 | — | [n/browser-login](../tests/native/browser-login.mjs), [n/device-login](../tests/native/device-login.mjs) | Cancellation scope on both flows |
-| AT-06 | — | [n/provider-lifecycle](../tests/native/provider-lifecycle.mjs) | Wrong-home read and prior values |
-| AT-07 | — | [duplicate identity](../desktop/src-tauri/src/workspace/activity_storage/heatmap/aggregation.rs#L472) | Verified duplicate identity aggregation |
-| AT-08 | — | [verified exclusions](../tests/native/activity-dashboard.mjs#L74), [c/quota](../crates/openusage-codex/tests/quota.rs) | Email exclusion reason in combined view |
-| AT-09 | — | [s/activity](../crates/openusage-storage/src/activity.rs) | Reconnect to a changed verified ID |
-| AT-10 | — | [c/quota](../crates/openusage-codex/tests/quota.rs), [r/overview](../tests/renderer/overview.spec.ts) | Custom duration labels |
-| AT-11 | — | [r/overview](../tests/renderer/overview.spec.ts) | Exact expected reset instant and 75 percent |
-| AT-12 | — | [n/reset-countdown](../tests/native/reset-countdown.mjs), [s/quota_reset_tests](../crates/openusage-storage/src/quota_reset_tests.rs) | New provider evidence versus elapsed time |
-| AT-13 | — | [c/quota](../crates/openusage-codex/tests/quota.rs) | Sparse update merging into previous credit state |
-| AT-14 | — | [n/activity-dashboard](../tests/native/activity-dashboard.mjs), [r/overview](../tests/renderer/overview.spec.ts) | Missing summary and daily series together |
-| AT-15 | — | [s/activity](../crates/openusage-storage/src/activity.rs) | Replacement through encrypted reopen |
-| AT-16 | — | [daily and weekly](../desktop/src-tauri/src/workspace/activity_storage/heatmap/aggregation.rs#L422), [n/activity-history](../tests/native/activity-history.mjs) | ISO week and cumulative exact oracle |
-| AT-17 | — | Gap | Combined maximum across noncoincident peaks |
-| AT-18 | — | [n/activity-history](../tests/native/activity-history.mjs) | Middle gap warning |
-| AT-19 | — | [scope exclusions](../desktop/src-tauri/src/workspace/activity_storage/heatmap/aggregation.rs#L506) | Exclusion by incompatible date scopes |
-| AT-25 | — | [s/threshold_alert_tests](../crates/openusage-storage/src/threshold_alert_tests.rs) | Repeated polls and single OS notification |
-| AT-26 | — | [s/threshold_alert_tests](../crates/openusage-storage/src/threshold_alert_tests.rs), [s/quota_reset_tests](../crates/openusage-storage/src/quota_reset_tests.rs) | No rearm without confirmation |
-| AT-27 | — | [s/reset_notification_tests](../crates/openusage-storage/src/reset_notification_tests.rs) | Quiet queue and disabled delivery |
-| AT-28 | — | [s/alert_tests](../crates/openusage-storage/src/alert_tests.rs), [n/reset-notifications](../tests/native/reset-notifications.mjs) | Restart after OS receipt |
-| AT-29 | — | [n/provider-backoff](../tests/native/provider-backoff.mjs), [n/provider-lifecycle](../tests/native/provider-lifecycle.mjs) | Four failure modes with prior data |
-| AT-30 | — | [n/monitoring](../tests/native/monitoring.mjs) | Expired credential in one profile |
-| AT-31 | — | [n/application-export](../tests/native/application-export.mjs), [n/activity-history-export](../tests/native/activity-history-export.mjs) | Both formats and redaction |
-| AT-32 | — | [n/backup-inspection](../tests/native/backup-inspection.mjs), [n/restore-apply](../tests/native/restore-apply.mjs) | Tamper refusal and successful restore |
-| AT-33 | — | [n/deletion-key-store-recovery](../tests/native/deletion-key-store-recovery.mjs) | Missing key reference at startup |
-| AT-34 | — | Gap | Benchmark ten accounts and 365 days |
-| AT-35 | — | Gap | Benchmark current state over 2.1 million rows |
-| AT-36 | — | [r/startup](../tests/renderer/startup.spec.ts), [r/stage](../tests/renderer/stage.spec.ts) | Manual screen-reader matrix |
-| AT-37 | — | [c/boundary](../crates/openusage-codex/tests/boundary.rs), [n/provider-source-gate](../tests/native/provider-source-gate.mjs) | Full request trace |
-| AT-38 | V35, R17 | Gap | Manual Windows, Mac and Ubuntu hardware matrix |
-| AT-39 | — | Gap | Manual WSL approval and isolation |
-| AT-40 | V33 | [s/activity](../crates/openusage-storage/src/activity.rs) | Interrupted installation and upgrade |
-| AT-41 | — | [n/profiles](../tests/native/profiles.mjs) | Symlink and traversal checks across other entry points |
-| AT-42 | V36 | [n/application-export](../tests/native/application-export.mjs), [n/backup-inspection](../tests/native/backup-inspection.mjs) | All sinks with a single marker corpus |
-| AT-43 | — | [SBOM generation](../tests/tools/test_sbom.py) | Release provenance, SBOM, license and signing audit |
-| AT-44 | — | [n/monitoring](../tests/native/monitoring.mjs) | Native sleep and wake |
-| AT-45 | — | Gap | Authorized live identity contract |
-| AT-46 | — | [n/provider-discovery](../tests/native/provider-discovery.mjs) | Missing method in an otherwise supported version |
-| AT-47 | — | [c/quota](../crates/openusage-codex/tests/quota.rs) | Shared Work attribution and credit labels |
-| AT-50 | — | [s/activity](../crates/openusage-storage/src/activity.rs) | SQLCipher power loss fault injection |
-| AT-51 | — | [n/backup-inspection](../tests/native/backup-inspection.mjs), [n/restore-preview](../tests/native/restore-preview.mjs) | Chunk reordering and unchanged live state |
-| AT-52 | — | [n/tray-journey](../tests/native/tray-journey.mjs), [idle](../tests/native/idle-budget.mjs) | Ten cached accounts and sustained CPU and RSS |
-| AT-53 | — | Gap | Backup and restore 2.1 million rows |
-| AT-54 | — | [s/threshold_alert_tests](../crates/openusage-storage/src/threshold_alert_tests.rs) | First 95 percent reading through delivery |
-| AT-55 | — | [n/local-data-deletion](../tests/native/local-data-deletion.mjs) | External WSL home preservation |
-| AT-56 | — | [s/quota_reset_tests](../crates/openusage-storage/src/quota_reset_tests.rs), [r/overview](../tests/renderer/overview.spec.ts) | All marks and alert combinations |
-| AT-57 | — | [c/response_evidence](../crates/openusage-codex/tests/response_evidence.rs) | Used-field mutation voids prior qualification |
-| AT-58 | — | [c/response_evidence](../crates/openusage-codex/tests/response_evidence.rs) | Additive schema change recorded |
-| AT-59 | — | [x/reading_evidence](../crates/openusage-storage/tests/reading_evidence.rs) | Email, prompt, code and path canaries |
-| AT-60 | — | Gap | Authorized live Codex and Claude comparison |
-| AT-61 | — | Gap | Unofficial adapter defaults |
-| AT-62 | — | Gap | File and network trace with synthetic credential canaries |
-| AT-63 | — | Gap | Two adapters merged into one account |
-| AT-64 | — | [c/quota](../crates/openusage-codex/tests/quota.rs) | Duplicate question mark on both accounts |
-| AT-65 | — | [l/codex_snapshot](../crates/openusage-locallogs/tests/codex_snapshot.rs) | Forked, copied, compacted and replayed per-tool oracle |
-| AT-66 | — | [n/local-log-consent](../tests/native/local-log-consent.mjs) | All catalog tools on repeated scan |
-| AT-67 | V18 | [s/local_logs](../crates/openusage-storage/src/local_logs.rs), [r/local-usage](../tests/renderer/local-usage.spec.ts) | Retained totals and differences in native app |
-| AT-68 | F4, V15 | [system zone](../desktop/src-tauri/src/workspace.rs#L2187), [s/local_logs](../crates/openusage-storage/src/local_logs.rs) | System zone change, explicit override and preserved dates |
-| AT-69 | P2 | [r/local-usage](../tests/renderer/local-usage.spec.ts) | Unknown model through full scanner |
-| AT-70 | V32 | [l/pinned_binary](../crates/openusage-locallogs/tests/pinned_binary.rs), [n/local-log-consent](../tests/native/local-log-consent.mjs) | Rest of app after tampering |
-| AT-71 | — | [l/pinned_binary](../crates/openusage-locallogs/tests/pinned_binary.rs) | Offline oversized and malformed responses |
-| AT-72 | — | [n/local-log-consent](../tests/native/local-log-consent.mjs) | File trace before first read |
-| AT-73 | — | [n/application-export](../tests/native/application-export.mjs), [n/share-images](../tests/native/share-images.mjs) | Prompt markers through every sink |
-| AT-74 | V22 | [r/local-usage](../tests/renderer/local-usage.spec.ts) | Unknown attribution with and without ID |
-| AT-75 | — | Gap | Disputed mark without provider and local addition |
-| AT-76 | V8, V10, V11, V12 | [r/stage](../tests/renderer/stage.spec.ts), [r/local-usage](../tests/renderer/local-usage.spec.ts) | Three tools and persistent per-tool selection |
-| AT-77 | — | [k/cli](../crates/openusage-cli/tests/cli.rs) | Clean headless install without desktop libraries |
-| AT-78 | — | [k/cli](../crates/openusage-cli/tests/cli.rs), [n/cli-status](../tests/native/cli-status.mjs) | Missing and locked statusline output |
-| AT-79 | — | [n/cli-status](../tests/native/cli-status.mjs) | Compare states to UI on same fixture |
-| AT-80 | — | [npm launcher](../tests/tools/test_package_npm.py) | Manual npm and OS matrix |
-| AT-81 | — | [npm packaging](../tests/tools/test_package_npm.py) | Package contents, provenance and SBOM |
-| AT-82 | — | [n/share-images](../tests/native/share-images.mjs), [r/share](../tests/renderer/share.spec.ts) | Network trace and gap fidelity |
-| AT-83 | — | [r/interactive-dashboard](../tests/renderer/interactive-dashboard.spec.ts) | Native layout restart and persistent marks |
-| AT-84 | — | [n/limit-insights](../tests/native/limit-insights.mjs) | Installed hook and missing window |
-| AT-85 | V38 | [r/workspace-design](../tests/renderer/workspace-design.spec.ts) | Manual review of every screen |
-| AT-86 | — | [n/leaderboard](../tests/native/leaderboard.mjs) | Trace all traffic before opt-in |
-| AT-87 | — | [n/board-cli](../tests/native/board-cli.mjs), [k/board_native](../crates/openusage-cli/tests/board_native.rs) | Authorized hosted byte comparison |
-| AT-88 | — | [b/worker](../website/leaderboard/test/worker.test.mjs) | Verify replacement and leave through desktop |
-| AT-89 | — | [n/tray-journey](../tests/native/tray-journey.mjs) | Renewal dedupe after restart and wake |
-| AT-90 | — | [n/tray-journey](../tests/native/tray-journey.mjs) | Real login registration and lowest mark |
-| AT-91 | V31 | [n/local-log-consent](../tests/native/local-log-consent.mjs) | All log-only tools and slot count |
-| AT-92 | — | [n/quota-chart](../tests/native/quota-chart.mjs), [n/daily-chart](../tests/native/daily-chart.mjs) | Every range and gap |
-| AT-93 | P5 | [r/report-shell](../tests/renderer/report-shell.spec.ts), [r/report-charts](../tests/renderer/report-charts.spec.ts) | Session movement after scope switching |
-| AT-94 | — | [n/local-data-deletion](../tests/native/local-data-deletion.mjs), [n/restore-apply](../tests/native/restore-apply.mjs) | End-to-end local evidence, source log integrity |
-| AT-95 | — | [b/worker](../website/leaderboard/test/worker.test.mjs) | All ranking edge cases in one cohort |
-| AT-96 | — | [k/board_native](../crates/openusage-cli/tests/board_native.rs), [n/board-cli](../tests/native/board-cli.mjs) | No credential creation on ambiguous refusal |
-| AT-97 | — | [n/local-log-consent](../tests/native/local-log-consent.mjs), [n/onboarding-discovery](../tests/native/onboarding-discovery.mjs) | Clean package installation |
-| AT-98 | P10 | [r/website](../tests/renderer/website.spec.ts), [n/leaderboard](../tests/native/leaderboard.mjs) | Independent opt-ins and network trace |
-| AT-99 | P9 | [s/private_sync_tests](../crates/openusage-storage/src/private_sync_tests.rs) | Raw sensitive markers through complete snapshot |
-| AT-100 | — | [w/workspace](../apps/web/test/workspace.spec.mjs) | Desktop and website parity on identical snapshot |
-| AT-101 | V19 | [w/workspace](../apps/web/test/workspace.spec.mjs) | Remote stale state after reset and sleep |
-| AT-102 | — | [p/worker](../website/private-sync/test/worker.test.mjs), [p/snapshots](../website/private-sync/test/snapshots.test.mjs) | Resume interrupted upload |
-| AT-103 | — | [p/worker](../website/private-sync/test/worker.test.mjs) | Public and private cross-credential matrix |
-| AT-104 | — | [p/worker](../website/private-sync/test/worker.test.mjs) | Overlap across two linked devices |
-| AT-105 | — | [w/workspace](../apps/web/test/workspace.spec.mjs) | Full touch and keyboard chart alternatives |
-| AT-106 | — | [r/share](../tests/renderer/share.spec.ts) | Unknown prices and unmatched payment receipts |
-| AT-107 | — | [w/workspace](../apps/web/test/workspace.spec.mjs) | Desktop asleep, paused and cooling down |
-| AT-108 | — | [p/worker](../website/private-sync/test/worker.test.mjs), [w/workspace](../apps/web/test/workspace.spec.mjs) | Hosted routing and log audit |
-| AT-109 | — | Gap | Manual clean Ubuntu and phone pairing through revocation |
-| AT-110 | — | [b/worker](../website/leaderboard/test/worker.test.mjs) | Published profile and immediate removal |
-| AT-111 | V1, V2, V4 | [all roots](../crates/openusage-locallogs/tests/catalog_discovery.rs), [n/local-log-consent](../tests/native/local-log-consent.mjs), [l/agent_periods](../crates/openusage-locallogs/tests/agent_periods.rs) | Every catalog root and variable with minimal real format |
-| AT-112 | F1, F2, V17 | [withdrawals](../desktop/src-tauri/src/workspace/local_logs.rs#L805), [r/catalog-consent](../tests/renderer/catalog-consent.spec.ts), [r/consent-refresh](../tests/renderer/consent-refresh.spec.ts), [n/local-log-consent](../tests/native/local-log-consent.mjs) | [Restart](../desktop/src-tauri/src/workspace/tests/consent_restart.rs), deliberate and ambiguous withdrawals preserved. Proven legacy repair remains unverified |
-| AT-113 | F3, V3, P1 | [r/catalog-consent](../tests/renderer/catalog-consent.spec.ts), [r/local-usage](../tests/renderer/local-usage.spec.ts), [n/local-log-consent](../tests/native/local-log-consent.mjs) | Off badge and one-step scan resume |
-| AT-114 | V5, V6, V9 | [l/agent_periods](../crates/openusage-locallogs/tests/agent_periods.rs) | All-tool differential and authorized owner-machine parity |
-| AT-115 | V7, P3 | [r/local-usage](../tests/renderer/local-usage.spec.ts) | Repricing, attribution, table date and unknown codes |
-| AT-116 | F6, V16, V27, P6, R11 | [n/local-log-performance](../tests/native/local-log-performance.mjs), [r/consent-refresh](../tests/renderer/consent-refresh.spec.ts) | Unreadable tool isolation, live progress, archived gap and 2 GB input |
-| AT-117 | P7, R6 | [n/tray-journey](../tests/native/tray-journey.mjs), [n/monitoring](../tests/native/monitoring.mjs) | Fixed-clock hidden cadence and 60-second first scan |
-| AT-118 | F7, F9, F10, V13, V20, V21, P8 | [backend refusal](../desktop/src-tauri/src/workspace.rs#L2152), [r/multi-provider-accounts](../tests/renderer/multi-provider-accounts.spec.ts), [x/profile_removal](../crates/openusage-storage/tests/profile_removal.rs) | Backend official sign-in isolation and busy port |
-| AT-119 | F8 | [k/acceptance_33](../crates/openusage-cli/tests/acceptance_33.rs), [shell](../desktop/src-tauri/src/provider/tests/status_line.rs) | Installed shell fallback, capture ingestion and Undo |
-| AT-120 | R1, R8 | [n/tray-journey](../tests/native/tray-journey.mjs), [n/alert-history](../tests/native/alert-history.mjs) | Headless 80 percent crossing and no notification daemon |
-| AT-121 | — | [n/limit-insights](../tests/native/limit-insights.mjs), [r/workbench](../tests/renderer/workbench.spec.ts) | Ten-window boundary, jump and gap |
-| AT-122 | — | [b/weather](../website/leaderboard/test/weather.test.mjs) | Verify scheduled purge in hosting |
-| AT-123 | — | [b/account-lifecycle](../website/leaderboard/test/account-lifecycle.test.mjs), [b/leagues](../website/leaderboard/test/leagues.test.mjs), [r/leagues](../tests/renderer/leagues.spec.ts) | Hosted membership deletion and standings |
-| AT-124 | F11, F12, V23, V24, V25 | [b/account-lifecycle](../website/leaderboard/test/account-lifecycle.test.mjs), [b/retention](../website/leaderboard/test/retention.test.mjs), [p/retention](../website/private-sync/test/retention.test.mjs), [k/acceptance_33](../crates/openusage-cli/tests/acceptance_33.rs) | Seven unchanged days and hosted scheduling |
-| AT-125 | F13, V26, V28, V29 | [n/tray-journey](../tests/native/tray-journey.mjs), [idle](../tests/native/idle-budget.mjs) | Sustained CPU, RSS and 30-day data growth |
-| AT-126 | R4, R5 | [npm launcher](../tests/tools/test_package_npm.py), [k/acceptance_33](../crates/openusage-cli/tests/acceptance_33.rs), [n/owned-shutdown](../tests/native/owned-shutdown.mjs) | Clean npm, Node version, newer schema, interrupted update |
-| AT-127 | V34, R7 | [n/tray-journey](../tests/native/tray-journey.mjs), [n/owned-shutdown](../tests/native/owned-shutdown.mjs) | No tray host, XDG audit, inhibitors and NVIDIA |
-| AT-128 | R10 | [n/secret-service](../tests/native/secret-service.mjs) | Locked store and refusal prompt count |
-| AT-129 | V30, R9 | [r/startup](../tests/renderer/startup.spec.ts), [r/stage](../tests/renderer/stage.spec.ts) | Physical monitor scales and tray contrast |
-| AT-130 | R2, R3, R16 | [w/disclosures](../apps/web/test/disclosures.spec.mjs), [w/workspace](../apps/web/test/workspace.spec.mjs) | Firefox, branded Chrome, real Safari QR, public preview and policy review |
-| AT-131 | F5, V14 | [r/catalog-consent](../tests/renderer/catalog-consent.spec.ts), [n/reset-countdown](../tests/native/reset-countdown.mjs), [r/workbench](../tests/renderer/workbench.spec.ts) | Early generation and separate renewal labels |
-| AT-132 | R15 | [b/account-lifecycle](../website/leaderboard/test/account-lifecycle.test.mjs), [b/worker](../website/leaderboard/test/worker.test.mjs) | Rename, daily cap and stable reinstall ID |
-| AT-133 | R14 | [b/account-lifecycle](../website/leaderboard/test/account-lifecycle.test.mjs), [r/website](../tests/renderer/website.spec.ts), [n/leaderboard](../tests/native/leaderboard.mjs) | Combined list, stop all and traffic trace |
-| AT-134 | P4 | Gap | Compare today and week on desktop, tray, web and card |
-| AT-135 | R12 | [r/workbench](../tests/renderer/workbench.spec.ts) | Three accounts, rename and propagation to all destinations |
-| AT-136 | V37, R13 | [k/acceptance_33](../crates/openusage-cli/tests/acceptance_33.rs), [r/diagnostics](../tests/renderer/diagnostics.spec.ts), [w/disclosures](../apps/web/test/disclosures.spec.mjs) | README and full clipboard marker audit |
-| AT-137 | OU-CAP, OU-ACCT, OU-SCALE | Blocked by the old CP-01 refusal | Upgrade, interrupt and restore. Check all IDs and final account at 11, 14, 50 and 100. Repeat §15 budgets |
-| AT-138 | OU-SCALE | Single-packet sync only | Measure two-slot fairness, delayed work, missing parts, replay and atomic publication |
-| AT-139 | OU-FLEET-001–003 | [Comparison](../tests/renderer/workspace-design.spec.ts) covers a subset | Duplicate aliases, group and sort, counts, pace, unknown duration, stale low, focus pause and restart with 14 accounts |
-| AT-140 | OU-FLEET-004 | Retired in baseline 3.5 (SC-048) | Observe only. No launch or default-account case. AT-118 keeps profile isolation. |
-| AT-141 | OU-FLEET-005–006 | [Provider evidence](provider-evidence.md) incomplete | Per-capability sources, real gates, failures and disablement |
-| AT-142 | OU-PROJ-001–003 | Folder access alone insufficient | Revoke mid-scan, delete, restore inactive, inspect every outbound surface |
-| AT-143 | OU-PROJ-002–004 | Open | Link and unlink same-name projects without changing the total or Unknown |
-| AT-144 | OU-CACHE | Open | Weighted 18% fixture, subset overlap, writes, zero and absent denominators |
-| AT-145 | OU-COST | Open | Separate channels, partial prices, dated conversion and reversible overrides |
-| AT-146 | OU-RATE, OU-AGENT | Open | First token, output rate, concurrent child deduplication and stalled approvals |
-| AT-147 | OU-PORT-001, 003 | Open | CachyOS install through removal, shared readings and preference reset |
-| AT-148 | OU-PORT-002 | Open | Default denial, restricted stdio, lock and immediate revocation |
-| AT-149 | OU-ENG-013–014 | Existing guard is partial | Independent baseline, unauthorized mutations, five product faults and control |
-| AT-150 | OU-ENG-015 | Existing reset checks are partial | Bounded compatibility combinations, deadline mutation and replay |
-| AT-151 | OU-PORT-004–006 | Open. AT-31, 90, 120, 125, 127 and 129 cover portions only | Compact-only setup, settings, host loss, independent instances, privacy, export and quit |
-| AT-152 | OU-FLEET-002–003 | Open. AT-121 covers prediction suppression | Measured pace, projection, distinct counts and unknown boundaries |
+| Acceptance | Slice | Status | Queue | Existing checks | Required evidence or remaining scope |
+|---|---|---|---|---|---|
+| AT-01 | 2a | Open | — | [n/profiles](../tests/native/profiles.mjs) | Five-plan distribution and plan fidelity |
+| AT-02 | 2a | Open | — | [n/profiles](../tests/native/profiles.mjs) | All ten visible with at most two concurrent reads. Ten is a benchmark |
+| AT-03 | 2a | Open | — | [n/profiles](../tests/native/profiles.mjs) | Blocked. The old native refusal contradicts AT-03. Require eleven selectable IDs after restart |
+| AT-04 | 2a | Open | — | [n/profiles](../tests/native/profiles.mjs) | Stop scheduled work on archive and preserve identity and history on reactivation |
+| AT-05 | 2c | Open | — | [n/browser-login](../tests/native/browser-login.mjs), [n/device-login](../tests/native/device-login.mjs) | Cancellation scope on both flows |
+| AT-06 | 2c | Open | — | [n/provider-lifecycle](../tests/native/provider-lifecycle.mjs) | Wrong-home read and prior values |
+| AT-07 | 5a | Open | — | [duplicate identity](../desktop/src-tauri/src/workspace/activity_storage/heatmap/aggregation.rs#L472) | Verified duplicate identity aggregation |
+| AT-08 | 5a | Open | — | [verified exclusions](../tests/native/activity-dashboard.mjs#L74), [c/quota](../crates/openusage-codex/tests/quota.rs) | Email exclusion reason in combined view |
+| AT-09 | 5a | Open | — | [s/activity](../crates/openusage-storage/src/activity.rs) | Reconnect to a changed verified ID |
+| AT-10 | 3a | Open | — | [c/quota](../crates/openusage-codex/tests/quota.rs), [r/overview](../tests/renderer/overview.spec.ts) | Custom duration labels |
+| AT-11 | 4 | Open | — | [r/overview](../tests/renderer/overview.spec.ts) | Exact expected reset instant and 75 percent |
+| AT-12 | 3a | Open | — | [n/reset-countdown](../tests/native/reset-countdown.mjs), [s/quota_reset_tests](../crates/openusage-storage/src/quota_reset_tests.rs) | New provider evidence versus elapsed time |
+| AT-13 | 3a | Open | — | [c/quota](../crates/openusage-codex/tests/quota.rs) | Sparse update merging into previous credit state |
+| AT-14 | 4 | Open | — | [n/activity-dashboard](../tests/native/activity-dashboard.mjs), [r/overview](../tests/renderer/overview.spec.ts) | Missing summary and daily series together |
+| AT-15 | 4 | Open | — | [s/activity](../crates/openusage-storage/src/activity.rs) | Replacement through encrypted reopen |
+| AT-16 | 4 | Open | — | [daily and weekly](../desktop/src-tauri/src/workspace/activity_storage/heatmap/aggregation.rs#L422), [n/activity-history](../tests/native/activity-history.mjs) | ISO week and cumulative exact oracle |
+| AT-17 | 4 | Open | — | Gap | Combined maximum across noncoincident peaks |
+| AT-18 | 4 | Open | — | [n/activity-history](../tests/native/activity-history.mjs) | Middle gap warning |
+| AT-19 | 4 | Open | — | [scope exclusions](../desktop/src-tauri/src/workspace/activity_storage/heatmap/aggregation.rs#L506) | Exclusion by incompatible date scopes |
+| AT-25 | 7 | Open | — | [s/threshold_alert_tests](../crates/openusage-storage/src/threshold_alert_tests.rs) | Repeated polls and single OS notification |
+| AT-26 | 3a | Open | — | [s/threshold_alert_tests](../crates/openusage-storage/src/threshold_alert_tests.rs), [s/quota_reset_tests](../crates/openusage-storage/src/quota_reset_tests.rs) | No rearm without confirmation |
+| AT-27 | 7 | Open | — | [s/reset_notification_tests](../crates/openusage-storage/src/reset_notification_tests.rs) | Quiet queue and disabled delivery |
+| AT-28 | 7 | Open | — | [s/alert_tests](../crates/openusage-storage/src/alert_tests.rs), [n/reset-notifications](../tests/native/reset-notifications.mjs) | Restart after OS receipt |
+| AT-29 | 2b | Open | — | [n/provider-backoff](../tests/native/provider-backoff.mjs), [n/provider-lifecycle](../tests/native/provider-lifecycle.mjs) | Four failure modes with prior data |
+| AT-30 | 7 | Open | — | [n/monitoring](../tests/native/monitoring.mjs) | Expired credential in one profile |
+| AT-31 | 6c | Open | — | [n/application-export](../tests/native/application-export.mjs), [n/activity-history-export](../tests/native/activity-history-export.mjs) | Both formats and redaction |
+| AT-32 | 7 | Open | — | [n/backup-inspection](../tests/native/backup-inspection.mjs), [n/restore-apply](../tests/native/restore-apply.mjs) | Tamper refusal and successful restore |
+| AT-33 | 7 | Open | — | [n/deletion-key-store-recovery](../tests/native/deletion-key-store-recovery.mjs) | Missing key reference at startup |
+| AT-34 | 7 | Open | — | Gap | Benchmark ten accounts and 365 days |
+| AT-35 | 7 | Open | — | Gap | Benchmark current state over 2.1 million rows |
+| AT-36 | 9 | Open | — | [r/startup](../tests/renderer/startup.spec.ts), [r/stage](../tests/renderer/stage.spec.ts) | Manual screen-reader matrix |
+| AT-37 | 3b | Open | — | [c/boundary](../crates/openusage-codex/tests/boundary.rs), [n/provider-source-gate](../tests/native/provider-source-gate.mjs) | Full request trace |
+| AT-38 | 9 | Open | V35, R17 | Gap | Manual Windows, Mac and Ubuntu hardware matrix |
+| AT-39 | 9 | Open | — | Gap | Manual WSL approval and isolation |
+| AT-40 | 9 | Open | V33 | [s/activity](../crates/openusage-storage/src/activity.rs) | Interrupted installation and upgrade |
+| AT-41 | 2c | Open | — | [n/profiles](../tests/native/profiles.mjs) | Symlink and traversal checks across other entry points |
+| AT-42 | 9 | Open | V36 | [n/application-export](../tests/native/application-export.mjs), [n/backup-inspection](../tests/native/backup-inspection.mjs) | All sinks with a single marker corpus |
+| AT-43 | 9 | Open | — | [SBOM generation](../tests/tools/test_sbom.py) | Release provenance, SBOM, license and signing audit |
+| AT-44 | 7 | Open | — | [n/monitoring](../tests/native/monitoring.mjs) | Native sleep and wake |
+| AT-45 | 9 | Open | — | Gap | Authorized live identity contract |
+| AT-46 | 3a | Open | — | [n/provider-discovery](../tests/native/provider-discovery.mjs) | Missing method in an otherwise supported version |
+| AT-47 | 3b | Open | — | [c/quota](../crates/openusage-codex/tests/quota.rs) | Shared Work attribution and credit labels |
+| AT-50 | 7 | Open | — | [s/activity](../crates/openusage-storage/src/activity.rs) | SQLCipher power loss fault injection |
+| AT-51 | 7 | Open | — | [n/backup-inspection](../tests/native/backup-inspection.mjs), [n/restore-preview](../tests/native/restore-preview.mjs) | Chunk reordering and unchanged live state |
+| AT-52 | 7 | Open | — | [n/tray-journey](../tests/native/tray-journey.mjs), [idle](../tests/native/idle-budget.mjs) | Ten cached accounts and sustained CPU and RSS |
+| AT-53 | 7 | Open | — | Gap | Backup and restore 2.1 million rows |
+| AT-54 | 7 | Open | — | [s/threshold_alert_tests](../crates/openusage-storage/src/threshold_alert_tests.rs) | First 95 percent reading through delivery |
+| AT-55 | 9 | Open | — | [n/local-data-deletion](../tests/native/local-data-deletion.mjs) | External WSL home preservation |
+| AT-56 | 3a | Open | — | [s/quota_reset_tests](../crates/openusage-storage/src/quota_reset_tests.rs), [r/overview](../tests/renderer/overview.spec.ts) | All marks and alert combinations |
+| AT-57 | 3a | Open | — | [c/response_evidence](../crates/openusage-codex/tests/response_evidence.rs) | Used-field mutation voids prior qualification |
+| AT-58 | 3a | Open | — | [c/response_evidence](../crates/openusage-codex/tests/response_evidence.rs) | Additive schema change recorded |
+| AT-59 | 3a | Open | — | [x/reading_evidence](../crates/openusage-storage/tests/reading_evidence.rs) | Email, prompt, code and path canaries |
+| AT-60 | 9 | Open | — | Gap | Authorized live Codex and Claude comparison |
+| AT-61 | 3a | Open | — | Gap | Unofficial adapter defaults |
+| AT-62 | 3b | Open | — | Gap | File and network trace with synthetic credential canaries |
+| AT-63 | 5a | Open | — | Gap | Two adapters merged into one account |
+| AT-64 | 5a | Open | — | [c/quota](../crates/openusage-codex/tests/quota.rs) | Duplicate question mark on both accounts |
+| AT-65 | 5a | Open | — | [l/codex_snapshot](../crates/openusage-locallogs/tests/codex_snapshot.rs) | Forked, copied, compacted and replayed per-tool oracle |
+| AT-66 | 5a | Open | — | [n/local-log-consent](../tests/native/local-log-consent.mjs) | All catalog tools on repeated scan |
+| AT-67 | 5a | Open | V18 | [s/local_logs](../crates/openusage-storage/src/local_logs.rs), [r/local-usage](../tests/renderer/local-usage.spec.ts) | Retained totals and differences in native app |
+| AT-68 | 5a | Open | F4, V15 | [system zone](../desktop/src-tauri/src/workspace.rs#L2187), [s/local_logs](../crates/openusage-storage/src/local_logs.rs) | System zone change, explicit override and preserved dates |
+| AT-69 | 5b | Open | P2 | [r/local-usage](../tests/renderer/local-usage.spec.ts) | Unknown model through full scanner |
+| AT-70 | 5a | Open | V32 | [l/pinned_binary](../crates/openusage-locallogs/tests/pinned_binary.rs), [n/local-log-consent](../tests/native/local-log-consent.mjs) | Rest of app after tampering |
+| AT-71 | 5a | Open | — | [l/pinned_binary](../crates/openusage-locallogs/tests/pinned_binary.rs) | Offline oversized and malformed responses |
+| AT-72 | 5a | Open | — | [n/local-log-consent](../tests/native/local-log-consent.mjs) | File trace before first read |
+| AT-73 | 5a | Open | — | [n/application-export](../tests/native/application-export.mjs), [n/share-images](../tests/native/share-images.mjs) | Prompt markers through every sink |
+| AT-74 | 5a | Open | V22 | [r/local-usage](../tests/renderer/local-usage.spec.ts) | Unknown attribution with and without ID |
+| AT-75 | 5a | Open | — | Gap | Disputed mark without provider and local addition |
+| AT-76 | 5a | Open | V8, V10, V11, V12 | [r/stage](../tests/renderer/stage.spec.ts), [r/local-usage](../tests/renderer/local-usage.spec.ts) | Three tools and persistent per-tool selection |
+| AT-77 | 6a | Open | — | [k/cli](../crates/openusage-cli/tests/cli.rs) | Clean headless install without desktop libraries |
+| AT-78 | 6a | Open | — | [k/cli](../crates/openusage-cli/tests/cli.rs), [n/cli-status](../tests/native/cli-status.mjs) | Missing and locked statusline output |
+| AT-79 | 6a | Open | — | [n/cli-status](../tests/native/cli-status.mjs) | Compare states to UI on same fixture |
+| AT-80 | 9 | Open | — | [npm launcher](../tests/tools/test_package_npm.py) | Manual npm and OS matrix |
+| AT-81 | 7 | Open | — | [npm packaging](../tests/tools/test_package_npm.py) | Package contents, provenance and SBOM |
+| AT-82 | 8 | Open | — | [n/share-images](../tests/native/share-images.mjs), [r/share](../tests/renderer/share.spec.ts) | Network trace and gap fidelity |
+| AT-83 | 4 | Open | — | [r/interactive-dashboard](../tests/renderer/interactive-dashboard.spec.ts) | Native layout restart and persistent marks |
+| AT-84 | 2c | Open | — | [n/limit-insights](../tests/native/limit-insights.mjs) | Installed hook and missing window |
+| AT-85 | 10 | Open | V38 | [r/workspace-design](../tests/renderer/workspace-design.spec.ts) | Manual review of every screen |
+| AT-86 | 8 | Open | — | [n/leaderboard](../tests/native/leaderboard.mjs) | Trace all traffic before opt-in |
+| AT-87 | 8 | Open | — | [n/board-cli](../tests/native/board-cli.mjs), [k/board_native](../crates/openusage-cli/tests/board_native.rs) | Authorized hosted byte comparison |
+| AT-88 | 8 | Open | — | [b/worker](../website/leaderboard/test/worker.test.mjs) | Verify replacement and leave through desktop |
+| AT-89 | 7 | Open | — | [n/tray-journey](../tests/native/tray-journey.mjs) | Renewal dedupe after restart and wake |
+| AT-90 | 6b | Open | — | [n/tray-journey](../tests/native/tray-journey.mjs) | Real login registration and lowest mark |
+| AT-91 | 5a | Open | V31 | [n/local-log-consent](../tests/native/local-log-consent.mjs) | All log-only tools and slot count |
+| AT-92 | 4 | Open | — | [n/quota-chart](../tests/native/quota-chart.mjs), [n/daily-chart](../tests/native/daily-chart.mjs) | Every range and gap |
+| AT-93 | 5a | Open | P5 | [r/report-shell](../tests/renderer/report-shell.spec.ts), [r/report-charts](../tests/renderer/report-charts.spec.ts) | Session movement after scope switching |
+| AT-94 | 6c | Open | — | [n/local-data-deletion](../tests/native/local-data-deletion.mjs), [n/restore-apply](../tests/native/restore-apply.mjs) | End-to-end local evidence, source log integrity |
+| AT-95 | 8 | Open | — | [b/worker](../website/leaderboard/test/worker.test.mjs) | All ranking edge cases in one cohort |
+| AT-96 | 8 | Open | — | [k/board_native](../crates/openusage-cli/tests/board_native.rs), [n/board-cli](../tests/native/board-cli.mjs) | No credential creation on ambiguous refusal |
+| AT-97 | 5a | Open | — | [n/local-log-consent](../tests/native/local-log-consent.mjs), [n/onboarding-discovery](../tests/native/onboarding-discovery.mjs) | Clean package installation |
+| AT-98 | 8 | Open | P10 | [r/website](../tests/renderer/website.spec.ts), [n/leaderboard](../tests/native/leaderboard.mjs) | Independent opt-ins and network trace |
+| AT-99 | 8 | Open | P9 | [s/private_sync_tests](../crates/openusage-storage/src/private_sync_tests.rs) | Raw sensitive markers through complete snapshot |
+| AT-100 | 8 | Open | — | [w/workspace](../apps/web/test/workspace.spec.mjs) | Desktop and website parity on identical snapshot |
+| AT-101 | 8 | Open | V19 | [w/workspace](../apps/web/test/workspace.spec.mjs) | Remote stale state after reset and sleep |
+| AT-102 | 8 | Open | — | [p/worker](../website/private-sync/test/worker.test.mjs), [p/snapshots](../website/private-sync/test/snapshots.test.mjs) | Resume interrupted upload |
+| AT-103 | 8 | Open | — | [p/worker](../website/private-sync/test/worker.test.mjs) | Public and private cross-credential matrix |
+| AT-104 | 8 | Open | — | [p/worker](../website/private-sync/test/worker.test.mjs) | Overlap across two linked devices |
+| AT-105 | 8 | Open | — | [w/workspace](../apps/web/test/workspace.spec.mjs) | Full touch and keyboard chart alternatives |
+| AT-106 | 5b | Open | — | [r/share](../tests/renderer/share.spec.ts) | Unknown prices and unmatched payment receipts |
+| AT-107 | 8 | Open | — | [w/workspace](../apps/web/test/workspace.spec.mjs) | Desktop asleep, paused and cooling down |
+| AT-108 | 8 | Open | — | [p/worker](../website/private-sync/test/worker.test.mjs), [w/workspace](../apps/web/test/workspace.spec.mjs) | Hosted routing and log audit |
+| AT-109 | 8 | Open | — | Gap | Manual clean Ubuntu and phone pairing through revocation |
+| AT-110 | 8 | Open | — | [b/worker](../website/leaderboard/test/worker.test.mjs) | Published profile and immediate removal |
+| AT-111 | 5a | Open | V1, V2, V4 | [all roots](../crates/openusage-locallogs/tests/catalog_discovery.rs), [n/local-log-consent](../tests/native/local-log-consent.mjs), [l/agent_periods](../crates/openusage-locallogs/tests/agent_periods.rs) | Every catalog root and variable with minimal real format |
+| AT-112 | 5a | Open | F1, F2, V17 | [withdrawals](../desktop/src-tauri/src/workspace/local_logs.rs#L805), [r/catalog-consent](../tests/renderer/catalog-consent.spec.ts), [r/consent-refresh](../tests/renderer/consent-refresh.spec.ts), [n/local-log-consent](../tests/native/local-log-consent.mjs) | [Restart](../desktop/src-tauri/src/workspace/tests/consent_restart.rs), deliberate and ambiguous withdrawals preserved. Proven legacy repair remains unverified |
+| AT-113 | 5a | Open | F3, V3, P1 | [r/catalog-consent](../tests/renderer/catalog-consent.spec.ts), [r/local-usage](../tests/renderer/local-usage.spec.ts), [n/local-log-consent](../tests/native/local-log-consent.mjs) | Off badge and one-step scan resume |
+| AT-114 | 5a, passes in 9 | Open | V5, V6, V9 | [l/agent_periods](../crates/openusage-locallogs/tests/agent_periods.rs) | All-tool differential and authorized owner-machine parity |
+| AT-115 | 5b | Open | V7, P3 | [r/local-usage](../tests/renderer/local-usage.spec.ts) | Repricing, attribution, table date and unknown codes |
+| AT-116 | 5a | Open | F6, V16, V27, P6, R11 | [n/local-log-performance](../tests/native/local-log-performance.mjs), [r/consent-refresh](../tests/renderer/consent-refresh.spec.ts) | Unreadable tool isolation, live progress, archived gap and 2 GB input |
+| AT-117 | 2b | Open | P7, R6 | [n/tray-journey](../tests/native/tray-journey.mjs), [n/monitoring](../tests/native/monitoring.mjs) | Fixed-clock hidden cadence and 60-second first scan |
+| AT-118 | 2c | Open | F7, F9, F10, V13, V20, V21, P8 | [backend refusal](../desktop/src-tauri/src/workspace.rs#L2152), [r/multi-provider-accounts](../tests/renderer/multi-provider-accounts.spec.ts), [x/profile_removal](../crates/openusage-storage/tests/profile_removal.rs) | Backend official sign-in isolation and busy port |
+| AT-119 | 2c | Open | F8 | [k/acceptance_33](../crates/openusage-cli/tests/acceptance_33.rs), [shell](../desktop/src-tauri/src/provider/tests/status_line.rs) | Installed shell fallback, capture ingestion and Undo |
+| AT-120 | 7 | Open | R1, R8 | [n/tray-journey](../tests/native/tray-journey.mjs), [n/alert-history](../tests/native/alert-history.mjs) | Headless 80 percent crossing and no notification daemon |
+| AT-121 | 4 | Open | — | [n/limit-insights](../tests/native/limit-insights.mjs), [r/workbench](../tests/renderer/workbench.spec.ts) | Ten-window boundary, jump and gap |
+| AT-122 | 8 | Open | — | [b/weather](../website/leaderboard/test/weather.test.mjs) | Verify scheduled purge in hosting |
+| AT-123 | 8 | Open | — | [b/account-lifecycle](../website/leaderboard/test/account-lifecycle.test.mjs), [b/leagues](../website/leaderboard/test/leagues.test.mjs), [r/leagues](../tests/renderer/leagues.spec.ts) | Hosted membership deletion and standings |
+| AT-124 | 8 | Open | F11, F12, V23, V24, V25 | [b/account-lifecycle](../website/leaderboard/test/account-lifecycle.test.mjs), [b/retention](../website/leaderboard/test/retention.test.mjs), [p/retention](../website/private-sync/test/retention.test.mjs), [k/acceptance_33](../crates/openusage-cli/tests/acceptance_33.rs) | Seven unchanged days and hosted scheduling |
+| AT-125 | 7 | Open | F13, V26, V28, V29 | [n/tray-journey](../tests/native/tray-journey.mjs), [idle](../tests/native/idle-budget.mjs) | Sustained CPU, RSS and 30-day data growth |
+| AT-126 | 9 | Open | R4, R5 | [npm launcher](../tests/tools/test_package_npm.py), [k/acceptance_33](../crates/openusage-cli/tests/acceptance_33.rs), [n/owned-shutdown](../tests/native/owned-shutdown.mjs) | Clean npm, Node version, newer schema, interrupted update |
+| AT-127 | 7 | Open | V34, R7 | [n/tray-journey](../tests/native/tray-journey.mjs), [n/owned-shutdown](../tests/native/owned-shutdown.mjs) | No tray host, XDG audit, inhibitors and NVIDIA |
+| AT-128 | 2c | Open | R10 | [n/secret-service](../tests/native/secret-service.mjs) | Locked store and refusal prompt count |
+| AT-129 | 9 | Open | V30, R9 | [r/startup](../tests/renderer/startup.spec.ts), [r/stage](../tests/renderer/stage.spec.ts) | Physical monitor scales and tray contrast |
+| AT-130 | 8 | Open | R2, R3, R16 | [w/disclosures](../apps/web/test/disclosures.spec.mjs), [w/workspace](../apps/web/test/workspace.spec.mjs) | Firefox, branded Chrome, real Safari QR, public preview and policy review |
+| AT-131 | 3a | Open | F5, V14 | [r/catalog-consent](../tests/renderer/catalog-consent.spec.ts), [n/reset-countdown](../tests/native/reset-countdown.mjs), [r/workbench](../tests/renderer/workbench.spec.ts) | Early generation and separate renewal labels |
+| AT-132 | 8 | Open | R15 | [b/account-lifecycle](../website/leaderboard/test/account-lifecycle.test.mjs), [b/worker](../website/leaderboard/test/worker.test.mjs) | Rename, daily cap and stable reinstall ID |
+| AT-133 | 8 | Open | R14 | [b/account-lifecycle](../website/leaderboard/test/account-lifecycle.test.mjs), [r/website](../tests/renderer/website.spec.ts), [n/leaderboard](../tests/native/leaderboard.mjs) | Combined list, stop all and traffic trace |
+| AT-134 | 8 | Open | P4 | Gap | Compare today and week on desktop, tray, web and card |
+| AT-135 | 4 | Open | R12 | [r/workbench](../tests/renderer/workbench.spec.ts) | Three accounts, rename and propagation to all destinations |
+| AT-136 | 9 | Open | V37, R13 | [k/acceptance_33](../crates/openusage-cli/tests/acceptance_33.rs), [r/diagnostics](../tests/renderer/diagnostics.spec.ts), [w/disclosures](../apps/web/test/disclosures.spec.mjs) | README and full clipboard marker audit |
+| AT-137 | 2a, passes in 7 | Open | OU-CAP, OU-ACCT, OU-SCALE | Blocked by the old CP-01 refusal | Upgrade, interrupt and restore. Check all IDs and final account at 11, 14, 50 and 100. Repeat §15 budgets |
+| AT-138 | 2b, passes in 8 | Open | OU-SCALE | Single-packet sync only | Measure two-slot fairness, delayed work, missing parts, replay and atomic publication |
+| AT-139 | 4 | Open | OU-FLEET-001–003 | [Comparison](../tests/renderer/workspace-design.spec.ts) covers a subset | Duplicate aliases, group and sort, counts, pace, unknown duration, stale low, focus pause and restart with 14 accounts |
+| AT-140 | — | Retired | OU-FLEET-004 | Retired in baseline 3.5 (SC-048) | Observe only. No launch or default-account case. AT-118 keeps profile isolation. |
+| AT-141 | 3a, passes in 3b | Open | OU-FLEET-005–006 | [Provider evidence](provider-evidence.md) incomplete | Per-capability sources, real gates, failures and disablement |
+| AT-142 | 5d | Open | OU-PROJ-001–003 | Folder access alone insufficient | Revoke mid-scan, delete, restore inactive, inspect every outbound surface |
+| AT-143 | 5d | Open | OU-PROJ-002–004 | Open | Link and unlink same-name projects without changing the total or Unknown |
+| AT-144 | 5b | Open | OU-CACHE | Open | Weighted 18% fixture, subset overlap, writes, zero and absent denominators |
+| AT-145 | 5b | Open | OU-COST | Open | Separate channels, partial prices, dated conversion and reversible overrides |
+| AT-146 | 5c | Open | OU-RATE, OU-AGENT | Open | First token, output rate, concurrent child deduplication and stalled approvals |
+| AT-147 | 6a, passes in 9 | Open | OU-PORT-001, 003 | Open | CachyOS install through removal, shared readings and preference reset |
+| AT-148 | 6c | Open | OU-PORT-002 | Open | Default denial, restricted stdio, lock and immediate revocation |
+| AT-149 | 9 | Open | OU-ENG-013–014 | Existing guard is partial | Independent baseline, unauthorized mutations, five product faults and control |
+| AT-150 | 9 | Open | OU-ENG-015 | Existing reset checks are partial | Bounded compatibility combinations, deadline mutation and replay |
+| AT-151 | 6a, passes in 6b | Open | OU-PORT-004–006 | Open. AT-31, 90, 120, 125, 127 and 129 cover portions only | Compact-only setup, settings, host loss, independent instances, privacy, export and quit |
+| AT-152 | 4 | Open | OU-FLEET-002–003 | Open. AT-121 covers prediction suppression | Measured pace, projection, distinct counts and unknown boundaries |
 
 ## Baseline 3.2 coverage
 
@@ -572,7 +576,7 @@ Newest first. Rows keep the requirement text of their date. [SRS Section 22.1](S
 | Monthly limit and spend-control preview (OU-CREDIT-008/009/010) | Exact provider strings and independent true/false/null state inside existing Reading details. Native 47 quota cases/eighteen captures, actual Tab/ArrowRight at 200%, four font restorations, three-operation strict keyboard regression/eight captures, unchanged storage, and default-production refusal. See `evidence/native-monthly-credit-verification/`. | native Linux preview passed; live acceptance incomplete |
 | NATIVE-DEVICE-BROWSER-001 | Explicit active-profile action; typed IDs only; Rust current published binding and fixed public URL; private synthetic HTTPS handler, actual launch failure/retry, malformed/wrong/stale refusal, manual copy and Cancel preserved, three reviewed captures. Full sign-in regression retains eighteen cases/eight captures, including both actions at 200% with real Tab focus. See `evidence/native-login-browser-verification/`. | native Linux handoff passed; configured browser profile incomplete |
 | NATIVE-DEVICE-LOGIN-TIMEOUT-001, OU-PROC-010/012 | Actual unchanged 900-second application wait: 900.474 seconds from consent, exact timeout error, cleared fields, focused result, process/group/runtime cleanup, unchanged encrypted storage/homes, fresh attempt and cancellation. Three captures. Original build741/runtimeb0 scope remains explicit; no provider-code expiry or newer-browser-artifact long-run claim. See `evidence/native-device-login-timeout/`. | scoped native Linux wait passed |
-| AT-36 | Native startup, scoped forward workflows, strict reverse cancellation for three profile operations, and ordinary privacy-button reverse traversal passed. Mixed-content controls, full workflows, screen readers, and chart alternatives remain incomplete. | in progress |
+| AT-36 | 9 | Open | Native startup, scoped forward workflows, strict reverse cancellation for three profile operations, and ordinary privacy-button reverse traversal passed. Mixed-content controls, full workflows, screen readers, and chart alternatives remain incomplete. | in progress |
 | AT-01 through AT-55 | Default status for mandatory acceptance tests without a completed native journey | not started |
 | AT-34, AT-35, AT-52, AT-53 and performance targets | No release-platform benchmark or ten-profile stress run | not started |
 | Windows/macOS platform acceptance and AT-45 live identity | No executed evidence | not started |

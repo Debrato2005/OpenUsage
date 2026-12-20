@@ -1,11 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mockIpc } from './explore-fixture';
 import { navigate, openScene } from './navigation';
+import { fixClock } from './fixed-inputs';
 
 // Synthetic renderer IPC only. The fixture of the stage, and one change: a day read whose date ends in 5 has tokens and no estimate.
 async function open(page: Page) {
   await page.setViewportSize({ width: 1538, height: 938 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  await fixClock(page);
   await page.addInitScript(mockIpc, { theme: 'dark', failRanges: false });
   await page.addInitScript(() => {
     const tauri = (window as unknown as { __TAURI__: { core: { invoke: (command: string, args: Record<string, unknown>) => Promise<unknown> } } }).__TAURI__;

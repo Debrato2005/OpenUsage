@@ -17,8 +17,10 @@ export function stopGroup(child, signal = 'SIGTERM') {
 
 export async function createFixture(name) {
   const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-  const temporary = join(repository, '.recovery', 'tmp');
-  for (const path of [join(repository, '.recovery'), temporary]) {
+  // The trusted runner gives a short root, because a long checkout path breaks the D-Bus socket limit.
+  const short = process.env.OPENUSAGE_NATIVE_FIXTURE_ROOT;
+  const temporary = short ? resolve(short) : join(repository, '.recovery', 'tmp');
+  for (const path of short ? [temporary] : [join(repository, '.recovery'), temporary]) {
     try { await mkdir(path, { mode: 0o700 }); } catch (error) { if (error.code !== 'EEXIST') throw error; }
     const metadata = await lstat(path);
     assert.ok(metadata.isDirectory() && !metadata.isSymbolicLink(), 'Native temporary storage must be a real repository directory.');
@@ -28,6 +30,8 @@ export async function createFixture(name) {
   const root = await mkdtemp(join(temporary, 'n-'));
   let bus;
   try {
+    // sockaddr_un holds 108 bytes including the terminator.
+    assert.ok(Buffer.byteLength(join(root, 'runtime', 'bus')) < 108, `The private D-Bus socket path is too long under ${temporary}. Set OPENUSAGE_NATIVE_FIXTURE_ROOT to a short directory.`);
     await chmod(root, 0o700);
     const dirs = Object.fromEntries(['data', 'config', 'cache', 'state', 'runtime', 'control', 'codex', 'downloads'].map(part => [part, join(root, part)]));
     await Promise.all(Object.values(dirs).map(path => mkdir(path, { mode: 0o700 })));

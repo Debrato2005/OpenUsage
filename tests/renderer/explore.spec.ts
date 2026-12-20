@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { mockIpc } from './explore-fixture';
 import { openScene } from './navigation';
+import { fixClock } from './fixed-inputs';
 
 // Synthetic renderer IPC only. The fixture answers every range from one set of daily model rows.
 type Call = { command: string; args: { since?: string; until?: string; days?: number; period?: string } };
@@ -9,6 +10,7 @@ type Usage = { tools: { tool: string; totalTokens: string }[]; models: { tool: s
 async function open(page: Page, { theme = 'dark', failRanges = false, width = 1280 }: { theme?: 'light' | 'dark'; failRanges?: boolean; width?: number } = {}) {
   await page.setViewportSize({ width, height: 850 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  await fixClock(page);
   await page.addInitScript(mockIpc, { theme, failRanges });
   await page.goto('/');
   await expect(page.locator('[data-scene="total"]')).toBeVisible();

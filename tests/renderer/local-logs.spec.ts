@@ -3,6 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import type { Bootstrap, LocalLogsView } from '../../desktop/src/contracts';
 import { mockIpc } from './explore-fixture';
 import { navigate } from './navigation';
+import { fixClock } from './fixed-inputs';
 
 // Synthetic renderer IPC only. Native tests must establish detection, consent storage and scans.
 const ready: Bootstrap = { storage: 'ready', theme: 'light', schemaVersion: 10, activeProfiles: 0, monitoring: 'stopped', provider: 'not_configured', keyProtection: 'os_store', storageIssue: null };
@@ -154,6 +155,7 @@ test('a failed automatic save shows the Local logs dialog, and Escape does not s
 });
 
 test('Tools keeps the same bands on the Settings grid and rail', async ({ page }) => {
+  await fixClock(page);
   await page.addInitScript(mockIpc, { theme: 'dark' });
   await page.goto('/');
   await navigate(page, 'settings');

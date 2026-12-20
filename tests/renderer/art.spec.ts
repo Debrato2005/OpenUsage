@@ -3,6 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { calendar, fingerprint, milestones } from '../../desktop/src/stage/calendar';
 import { mockIpc } from './explore-fixture';
 import { openScene } from './navigation';
+import { fixClock } from './fixed-inputs';
 
 test('deterministic spokes, measured zero, missing days and ties after a correction', () => {
   const rows = [1, 2, 4, 5, 6].map(n => ({
@@ -22,6 +23,7 @@ for (const [theme, width] of [['dark', 1366], ['light', 320]] as const) {
   test('unfold a fingerprint and revisit a record at ' + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    await fixClock(page);
     await page.addInitScript(mockIpc, { theme });
     await page.goto('/');
     await openScene(page, 'days', 'Fingerprint');

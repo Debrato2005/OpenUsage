@@ -1,6 +1,6 @@
 # OpenUsage session handoff · 20 December 2026
 
-**Next session: write the frozen acceptance tests. No product code.** [Baseline 3.5](SRS.md) and the [slice table](task-queue.md#slices-for-srs-35) govern. [SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership) records the owner decisions. Slice 1 is done. Local `main` holds all work. No push, deployment or release without owner approval.
+**Next session: write the frozen tests for Slice 2a. No product code.** T0 is done except the items under "Left from T0". [Baseline 3.5](SRS.md) and the [slice table](task-queue.md#slices-for-srs-35) govern. [SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership) records the owner decisions. Slice 1 is done. Local `main` holds all work. No push, deployment or release without owner approval.
 
 ## Brief for the test sessions
 
@@ -18,17 +18,19 @@
 
 **Sessions.** One fresh session for each step. Tests for a slice freeze before its implementation starts.
 
-1. **T0, inventory, map and harness.**
-   - Inventory the current tests: 96 native files, 44 renderer files and 110 Rust files with inline `#[test]`. Mark each test Keep, Merge, Move or Retire. Retire or merge a test only after the fault set shows equal or stronger detection. Set no reduction percentage in advance. Astra proposed 12 to 18 core journeys. Judge that number after the inventory.
-   - Move inline Rust tests that carry acceptance weight into protected directories.
-   - Map every active AT case to one slice part in the [traceability matrix](acceptance-traceability.md). Mark each Covered (cite the test), Open or Retired.
-   - Then build the harness:
-   - Fixed inputs for every journey: civil clock, monotonic clock, time zone, random seeds, event order and state bounds. Remove `Date.now()` from fixtures, for example `tests/renderer/accounts.spec.ts:19`. Save each failing property seed and shrunk case for replay.
-   - A trusted runner. Extend the existing `tests/acceptance.sh` from `b1771a7`. It copies the tests, fixtures and runner scripts from the freeze commit into a temporary directory. It runs them against a clean candidate checkout and build. It writes evidence outside the candidate. It never executes the candidate's own test files or `tests/check-frozen.sh`. AT-149 proves that it rejects a changed assertion or runner.
-   - Short paths for private homes and checkouts. Long worktree paths break the D-Bus socket limit and block native journeys.
-   - Synthetic private homes and local synthetic provider servers. Record each provider contract from its public documents.
-   - Protected directories for property, bounded and proof checks, for example `tests/properties/` and `tests/proofs/`. Add them to `tests/check-frozen.sh`.
-   - Tools: `proptest` and `proptest-state-machine` as Rust dev-dependencies, `kani-verifier` and `cargo-mutants` installed locally. No change to `package.json` or `scripts/lint.mjs`.
+1. **T0 (done 20 December 2026).**
+   - The [test inventory](test-inventory.md) marks 309 files: 197 Keep, 46 Merge, 59 Move and 7 Helper. It names 16 core journeys. No file tests a retired feature.
+   - The [case map](acceptance-traceability.md#srs-35-case-map) gives each of the 144 active cases one slice part. All are Open, because no case has a frozen test of its complete oracle with a recorded pass.
+   - The trusted runner `tests/acceptance.sh` and its self-test are in place. See the [workflow](engineering-workflow.md#trusted-acceptance-runner). `tests/protected-paths` is the one protected list.
+   - Five inline Rust test modules moved to protected `tests.rs` files. The inventory names the slice that moves each of the other 54.
+   - Renderer journeys run in UTC with the `en-US` locale. Mock-IPC fixtures start the page clock at `FIXED_NOW` from `tests/renderer/fixed-inputs.ts`.
+   - Native fixture homes take `OPENUSAGE_NATIVE_FIXTURE_ROOT` for a short path and fail early when the D-Bus socket path is too long.
+   - `proptest` 1.12 and `proptest-state-machine` 0.9 are dev-dependencies of storage and local logs. `cargo-mutants` 27.1 and Kani are in `.tools/test-tools/bin`. Kani uses `KANI_HOME=.tools/kani-home`, `RUSTUP_HOME=.tools/rustup-home`, `CARGO_HOME=.tools/rustup-cargo` and `.tools/rustup-cargo/bin` on `PATH`. `cargo kani --tests` checks harnesses in a `tests/proofs/` directory.
+   **Left from T0:**
+   - Local synthetic provider servers and provider contracts recorded from public documents. Build them in the Slice 3a session, because 3a defines the adapter contract.
+   - A fixed clock for native journeys. The app has no test clock. The Slice 2b session freezes the `native-test` clock interface, and the implementer builds it.
+   - The 30-second and 2-minute targets. Measure them on the core suite after the merges.
+   - A page clock in the 20 renderer specs that still lack one. Add it when a slice session works on the spec.
 2. **One session for each slice part** (2a, 2b, 2c, 3a and so on, see the slice table). Write the part's cases. Run them on the current build. Record the expected red list. Get Astra's review. Commit and freeze.
 
 **Verification layers.**

@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
 # The parent runs this against the implementation agent's starting commit.
+# Usage: check-frozen.sh BASE [CANDIDATE]. With CANDIDATE, compare only that commit.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 base=$(git rev-parse --verify --end-of-options "${1:?Supply the pre-delegation commit}^{commit}")
-protected=(tests ':(glob)**/*_tests.rs' ':(glob)**/tests.rs' ':(glob)**/tests/**' ':(glob)**/test/**' ':(glob)**/*.spec.*'
-  ':(glob)**/*.test.*' ':(glob)**/fixtures/**' ':(glob)**/playwright.config.*'
-  .github/workflows .githooks scripts package.json bun.lock bunfig.toml tsconfig.json Cargo.toml Cargo.lock .cargo
-  ':(glob)**/package.json' ':(glob)**/Cargo.toml' ':(glob)**/build.rs'
-  AGENTS.md CLAUDE.md docs/SRS.md docs/engineering-practices.md docs/acceptance-traceability.md docs/engineering-workflow.md)
-# Check the committed result, index and working tree separately, including deletions.
-for target in HEAD --cached worktree; do
+# The list comes from the base commit, so a candidate cannot shorten it.
+list=$(git show "$base:tests/protected-paths") || { echo 'The base commit has no tests/protected-paths.' >&2; exit 2; }
+mapfile -t protected < <(grep -v '^#' <<<"$list")
+if (( $# > 1 )); then
+  targets=("$(git rev-parse --verify --end-of-options "$2^{commit}")")
+else
+  # Check the committed result, index and working tree separately, including deletions.
+  targets=(HEAD --cached worktree)
+fi
+for target in "${targets[@]}"; do
   args=("$base")
   if [[ $target != worktree ]]; then args+=("$target"); fi
   git diff --no-renames --no-ext-diff --exit-code --name-status "${args[@]}" -- "${protected[@]}"
@@ -25,7 +29,7 @@ def git(*args):
 
 base, *target = sys.argv[1:]
 diff = ['diff', '--no-renames', '--no-ext-diff', '--no-textconv', base, *target]
-marker = re.compile(rb'#\s*\[\s*(?:(?:\w+::)*test\b|cfg(?:_attr)?\s*\([^)]*\btest\b)')
+marker = re.compile(rb'#\s*\[\s*(?:(?:\w+::)*(?:test|proof)\b|cfg(?:_attr)?\s*\([^)]*\b(?:test|kani)\b)|\bproptest!\s*\{')
 if not target:
     for path in git('ls-files', '--others', '--exclude-standard', '-z', '--', '*.rs').split(b'\0'):
         if path:
@@ -60,7 +64,8 @@ for path in git(*diff, '--name-only', '-z', '--', '*.rs').split(b'\0'):
             sys.exit(f'New Rust test attribute in {path!r}')
 PYTHON
 done
-extra=$(git ls-files --others --exclude-standard -- "${protected[@]}")
+extra=""
+if (( $# == 1 )); then extra=$(git ls-files --others --exclude-standard -- "${protected[@]}"); fi
 if [[ -n $extra ]]; then
   printf 'Unexpected test or workflow files:\n%s\n' "$extra"
   exit 1

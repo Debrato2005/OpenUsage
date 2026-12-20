@@ -8,7 +8,8 @@ export default defineConfig({
   retries: 0,
   workers: 2,
   reporter: 'list',
-  use: { baseURL: 'http://127.0.0.1:1420', trace: 'retain-on-failure' },
+  // A fixed zone and locale keep dates and number formats the same on every machine.
+  use: { baseURL: 'http://127.0.0.1:1420', trace: 'retain-on-failure', timezoneId: 'UTC', locale: 'en-US' },
   projects: [
     { name: 'chromium-renderer', use: { browserName: 'chromium' } },
     { name: 'webkit-renderer', use: { browserName: 'webkit' } },

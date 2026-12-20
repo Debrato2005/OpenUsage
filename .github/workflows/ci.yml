@@ -116,6 +116,8 @@ jobs:
         run: node --test tests/tools/git-safety.test.mjs
       - name: Test the test hygiene rules
         run: node --test tests/tools/test-hygiene.test.mjs tests/tools/native-driver-stop.test.mjs
+      - name: Test that the trusted runner refuses frozen-test changes (AT-149)
+        run: node --test tests/harness/trusted-runner.test.mjs
       # TypeScript type check and the bundle that the desktop crate embeds.
       - name: Build renderer
         run: bun run typecheck && bun run build
