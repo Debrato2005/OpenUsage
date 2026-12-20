@@ -2,6 +2,8 @@
 
 Updated December 19, 2026. Work one item at a time, top to bottom. Each item has frozen tests first ([practices](engineering-practices.md)). Status of what already works: [implementation status](implementation-status.md). Slice detail: [implementation slices](implementation-slices.md).
 
+Keep routine work inside the app. Show the outcome and ask for a decision only when the user needs to make one. Everyday use should require no documentation.
+
 ## Ordered queue
 
 | # | Task | Notes |

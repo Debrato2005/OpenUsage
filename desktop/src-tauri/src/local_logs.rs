@@ -31,10 +31,10 @@ pub(crate) fn defer_initial_scan_for_login() {
     );
 }
 
-fn emit_scanned() {
+fn emit_scanned(usage_changed: bool) {
     use tauri::Emitter;
     if let Some(app) = APP_HANDLE.get() {
-        let _ = app.emit("openusage:scanned", ());
+        let _ = app.emit("openusage:scanned", usage_changed);
     }
 }
 
@@ -503,7 +503,7 @@ fn scan_all_controlled(
                 }
                 // Show each finished tool before remaining groups complete (OU-LOG-028).
                 if index + 1 < group_count {
-                    emit_scanned();
+                    emit_scanned(true);
                 }
             }
             None => {
@@ -754,7 +754,7 @@ impl LocalLogWorker {
                 let outcome = scanner.as_ref().map_or(Outcome::Unavailable, |scanner| {
                     scan_all_controlled(&workspace, scanner, &owned.stop, force, &mut fingerprints)
                 });
-                let scanned = matches!(outcome, Outcome::Scanned { .. });
+                let mut refresh_usage = None;
                 let available = !matches!(outcome, Outcome::Unavailable);
                 let mut guard = owned.state.lock().unwrap_or_else(|p| p.into_inner());
                 wait = match outcome {
@@ -771,11 +771,13 @@ impl LocalLogWorker {
                         failed_tools,
                         at,
                     } => {
+                        // A cache-only pass still completes the status poll, but has no new totals.
+                        refresh_usage =
+                            Some(force || at.is_some() && at != guard.2.last_scan_at_utc);
                         guard.2.state = if failed { "failed" } else { "idle" };
                         guard.3 = failed_tools;
                         if at.is_some() {
-                            // Pollers track completion of the pass, even when every source was unchanged.
-                            guard.2.last_scan_at_utc = Some(now_utc());
+                            guard.2.last_scan_at_utc = at;
                         }
                         SCAN_INTERVAL
                     }
@@ -785,8 +787,8 @@ impl LocalLogWorker {
                     guard.2.state = "running";
                 }
                 drop(guard);
-                if scanned {
-                    emit_scanned();
+                if let Some(changed) = refresh_usage {
+                    emit_scanned(changed);
                 }
             }
         });
@@ -881,6 +883,29 @@ pub(crate) struct ToolView {
     tool: String,
     detected: bool,
     granted: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    replacement: Option<String>,
+}
+
+// Bind the switch to the folders shown at render time without exposing local paths.
+fn replacement_token(tool: &str, detected: &[Detected], sources: &[LogSource]) -> Option<String> {
+    let mut folders: Vec<_> = detected
+        .iter()
+        .filter(|d| d.tool == tool)
+        .map(|d| d.folder.as_str())
+        .collect();
+    let previous: Vec<_> = sources
+        .iter()
+        .filter(|s| s.tool == tool && s.consent == LogConsent::Granted)
+        .map(|s| s.folder.as_str())
+        .collect();
+    if folders.is_empty() || previous.is_empty() || previous.iter().any(|f| folders.contains(f)) {
+        return None;
+    }
+    folders.sort_unstable();
+    Some(locallogs::sha256_hex(
+        &serde_json::to_vec(&(tool, previous, folders)).ok()?,
+    ))
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -916,6 +941,7 @@ fn view(
         .map(|tool| ToolView {
             tool: tool.id.clone(),
             detected: detected.iter().any(|d| d.tool == tool.id),
+            replacement: replacement_token(&tool.id, detected, &sources),
             granted: sources
                 .iter()
                 .any(|s| s.tool == tool.id && s.consent == LogConsent::Granted),
@@ -924,7 +950,7 @@ fn view(
         .collect();
     let connections = tools
         .iter()
-        .filter(|tool| tool.detected && tool.granted)
+        .filter(|tool| tool.detected && tool.granted && tool.replacement.is_none())
         .filter_map(|tool| {
             locallogs::tool(&tool.tool)?
                 .provider_connection
@@ -976,6 +1002,7 @@ struct ConsentArgs {
     tools: Vec<String>,
     #[serde(default)]
     withdrawn: Vec<String>,
+    replacement: Option<String>,
 }
 
 #[tauri::command]
@@ -1062,7 +1089,20 @@ pub async fn save_local_log_consent(
     let worker = Arc::clone(&service.4);
     crate::subscriptions::access(service, move |w| {
         let detected = detect_user_home();
-        consent(w, &detected, &args.tools, &args.withdrawn)?;
+        if let Some(token) = args.replacement {
+            let [tool] = args.tools.as_slice() else {
+                return Err(CommandError::InvalidArguments);
+            };
+            if !args.withdrawn.is_empty()
+                || !tool_allowed(tool)
+                || replacement_token(tool, &detected, &w.log_sources()?).as_ref() != Some(&token)
+            {
+                return Err(CommandError::InvalidArguments);
+            }
+            w.replace_log_folders(tool, &detected, &now_utc())?;
+        } else {
+            consent(w, &detected, &args.tools, &args.withdrawn)?;
+        }
         view(w, &detected, worker.queue())
     })
     .await

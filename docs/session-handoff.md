@@ -1,6 +1,6 @@
 # OpenUsage session handoff · 20 December 2026
 
-**Stop after Slice 1.** Wait for the owner to start Slice 2. Local `main` through `9a1ac93` contains the reconciled code and the final native journey. No push, deployment or release occurred.
+**Stop after Slice 1.** Wait for the owner to start Slice 2. Local `main` contains the reconciliation and the [December 20 fixes](implementation-status.md#december-20-follow-up). No push, deployment or release occurred.
 
 ## What to keep
 
@@ -13,7 +13,7 @@
 
 On Linux with synthetic data, both Rust workspaces passed formatting. All-target Clippy passed for desktop, storage, CLI, Codex and local logs. The affected consent and sync checks passed, including 14 Chromium and WebKit cases, 24 Worker cases and 10 targeted Rust checks. Native startup, persistence, backup verification and activity history passed. History covered 22 distinct readings across two pages, two isolated accounts, rejected cursors, exact values and an archived restart. Private evidence is in `.recovery/retired-20261220/acceptance-archived-history/result.json`.
 
-The previous full renderer run stopped at 508 of 826. Focused regressions passed. This is not full release acceptance. Live providers, hosted deployment and other operating systems remain unverified here.
+The full renderer run passed 823 of 826. All three failures passed in a 48-case follow-up. Rust checks passed in stages after correcting the scanner fixture. Native startup, persistence, local log consent including cached restart and manual scan, and reset notifications passed. Physical suspend and a failed delivery during wake were not exercised. This is not full release acceptance. Live providers, hosted deployment and other operating systems remain unverified here.
 
 **OU-LOG-022 / AT-112.** The owner confirmed there is no old workspace to recover during development. Verify that unrelated saves preserve tool choices, new tools default on and explicit opt-outs survive restart. Do not infer consent from timestamps. See [consent and evidence compatibility](srs-clarifications.md#december-20-2026--consent-and-evidence-compatibility).
 

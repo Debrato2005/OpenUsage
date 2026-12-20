@@ -223,7 +223,7 @@ impl Workspace {
 impl Workspace {
     /// The caller holds the workspace lock across the bounded OS request. Restore
     /// and preference changes cannot overtake a claimed notification.
-    /// Returns true when a notification was claimed and acknowledged by the OS sink.
+    /// Returns true when a notification was claimed, regardless of delivery outcome.
     pub(crate) fn dispatch_next_reset_notification(
         &mut self,
         sink: &crate::notifications::NotificationSink,
@@ -271,10 +271,10 @@ impl Workspace {
             }
             // A request can reach the OS before its acknowledgement is lost.
             // Its durable uncertain receipt prevents automatic replay.
-            DeliveryOutcome::Uncertain => return false,
+            DeliveryOutcome::Uncertain => return true,
         };
         let _ = storage.complete_notification(&event_id, &attempt_id, completion);
-        outcome == DeliveryOutcome::Accepted
+        true
     }
 }
 

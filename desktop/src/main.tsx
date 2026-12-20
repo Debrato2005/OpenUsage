@@ -181,10 +181,10 @@ function App() {
     if (!listen) return;
     let active = true;
     let unlisten: (() => void) | undefined;
-    void listen('openusage:scanned', () => {
+    void listen('openusage:scanned', event => {
       if (!active) return;
       void invoke('load_local_logs').then(next => { if (active) setReadyLogs(next); }, () => {});
-      window.dispatchEvent(new Event('openusage:scanned'));
+      if (event?.payload !== false) window.dispatchEvent(new Event('openusage:scanned'));
     }).then(fn => {
       if (active) {
         unlisten = fn;

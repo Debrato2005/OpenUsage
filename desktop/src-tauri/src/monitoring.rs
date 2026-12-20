@@ -10,10 +10,34 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 const WAKE_JUMP_THRESHOLD: Duration = Duration::from_secs(60);
 const MAX_NOTIFICATIONS_PER_WAKE: usize = 20;
+
+// Linux BOOTTIME includes suspend, like wall time, but ignores clock corrections.
+#[cfg(target_os = "linux")]
+fn suspend_clock() -> Option<Duration> {
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: time is writable for the entire call and the OS retains no pointer.
+    if unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut time) } != 0 {
+        return None;
+    }
+    Some(Duration::new(
+        time.tv_sec.try_into().ok()?,
+        time.tv_nsec.try_into().ok()?,
+    ))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn suspend_clock() -> Option<Duration> {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+}
 
 #[cfg(feature = "native-test")]
 static DISPATCH_PASSES: AtomicU64 = AtomicU64::new(0);
@@ -38,7 +62,7 @@ impl MonitoringWorker {
         let thread = std::thread::spawn(move || {
             let notifications = crate::notifications::NotificationSink::default();
             let mut next_notification_check = Instant::now();
-            let mut last_wall = SystemTime::now();
+            let mut last_clock = suspend_clock();
             let mut last_mono = Instant::now();
             // Keep 10 s cadence for native-test alert timing assertions; idle builds check every 60 s.
             let check_interval = if cfg!(feature = "native-test") {
@@ -48,12 +72,14 @@ impl MonitoringWorker {
             };
             while !signal.0.load(Ordering::Acquire) {
                 let now = Instant::now();
-                let now_wall = SystemTime::now();
-                let wall_elapsed = now_wall.duration_since(last_wall).unwrap_or(Duration::ZERO);
+                let clock = suspend_clock();
+                let elapsed = clock
+                    .zip(last_clock)
+                    .map_or(Duration::ZERO, |(now, last)| now.saturating_sub(last));
                 let mono_elapsed = now.saturating_duration_since(last_mono);
-                last_wall = now_wall;
+                last_clock = clock;
                 last_mono = now;
-                let sleep_gap = wall_elapsed.saturating_sub(mono_elapsed);
+                let sleep_gap = elapsed.saturating_sub(mono_elapsed);
                 let woke = sleep_gap > WAKE_JUMP_THRESHOLD;
                 if woke {
                     // Advance paused monotonic deadlines once and recheck overdue alerts immediately
@@ -68,7 +94,7 @@ impl MonitoringWorker {
                 if now >= next_notification_check {
                     let limit = if woke { MAX_NOTIFICATIONS_PER_WAKE } else { 1 };
                     for _ in 0..limit {
-                        let sent = workspace
+                        let claimed = workspace
                             .lock()
                             .ok()
                             .and_then(|mut state| {
@@ -77,7 +103,7 @@ impl MonitoringWorker {
                                     .map(|ws| ws.dispatch_next_reset_notification(&notifications))
                             })
                             .unwrap_or(false);
-                        if !sent || signal.0.load(Ordering::Acquire) {
+                        if !claimed || signal.0.load(Ordering::Acquire) {
                             break;
                         }
                     }

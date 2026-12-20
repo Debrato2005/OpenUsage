@@ -198,24 +198,45 @@ impl Workspace {
         // Storage requires a non-empty descriptive field, so retain the existing sentinel
         // format for provisional CLI bindings without promoting identity.
         let sentinel_email = format!("{}-{profile_id}@local.invalid", provider.as_str());
-        let identity_evidence = ProfileIdentityEvidence {
+        let mut identity_evidence = ProfileIdentityEvidence {
             email: sentinel_email,
             plan,
         };
         let existing_binding = storage
             .profile_binding(profile_id)
             .map_err(quota_storage::save_error)?;
-        let (binding, association) = match existing_binding {
-            Some(existing) => {
-                let previous = storage
-                    .profile_binding_evidence(&existing)
-                    .map_err(quota_storage::save_error)?;
-                if existing.home_reference != home_ref || previous != identity_evidence {
-                    return Err(CommandError::ProviderQuotaAssociationChanged);
-                }
-                (existing, None)
+        let redacted_response_hash = sha256_hex(&parsed.redacted_payload);
+        let format_fingerprint = sha256_hex(parsed.format_tag.as_bytes());
+        let mut create_binding = existing_binding.is_none();
+        if let Some(existing) = &existing_binding {
+            let previous = storage
+                .profile_binding_evidence(existing)
+                .map_err(quota_storage::save_error)?;
+            if existing.home_reference != home_ref || previous.email != identity_evidence.email {
+                return Err(CommandError::ProviderQuotaAssociationChanged);
             }
-            None => {
+            // Missing plan metadata does not revoke the last reported plan.
+            if identity_evidence.plan.is_none() {
+                identity_evidence.plan = previous.plan;
+            } else {
+                create_binding = previous.plan != identity_evidence.plan;
+            }
+            // Check chronology before replacing the current binding and its quota cache.
+            if existing_capture_is_duplicate(
+                storage,
+                profile_id,
+                existing,
+                &parsed,
+                &redacted_response_hash,
+                &format_fingerprint,
+            )? && !create_binding
+            {
+                return self.load_profile_quota(profile_id);
+            }
+        }
+        let (binding, association) = match existing_binding {
+            Some(existing) if !create_binding => (existing, None),
+            previous => {
                 let new_binding_id = random_uuid()?;
                 let binding = ProfileBinding {
                     profile_id: profile_id.into(),
@@ -225,7 +246,7 @@ impl Workspace {
                 let assoc = ProfileBindingInput {
                     profile_id: profile_id.into(),
                     expected_home_reference: home_ref.into(),
-                    expected_previous_binding_id: None,
+                    expected_previous_binding_id: previous.map(|b| b.binding_id),
                     new_binding_id,
                     evidence: identity_evidence.clone(),
                     observed_at_utc: parsed.observed_at_utc.clone(),
@@ -233,20 +254,6 @@ impl Workspace {
                 (binding, Some(assoc))
             }
         };
-        let redacted_response_hash = sha256_hex(&parsed.redacted_payload);
-        let format_fingerprint = sha256_hex(parsed.format_tag.as_bytes());
-        if association.is_none()
-            && existing_capture_is_duplicate(
-                storage,
-                profile_id,
-                &binding,
-                &parsed,
-                &redacted_response_hash,
-                &format_fingerprint,
-            )?
-        {
-            return self.load_profile_quota(profile_id);
-        }
         let run_id = random_uuid()?;
         let now = now_utc()?;
         let evidence = ReadingEvidenceInput {

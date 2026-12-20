@@ -82,6 +82,32 @@ impl Workspace {
             .map_err(|_| CommandError::StorageUnavailable)
     }
 
+    pub(crate) fn replace_log_folders(
+        &mut self,
+        tool: &str,
+        detected: &[locallogs::Detected],
+        now: &str,
+    ) -> Result<(), CommandError> {
+        let storage = self.local_logs_storage()?;
+        let saved = storage
+            .log_sources()
+            .map_err(|_| CommandError::StorageUnavailable)?;
+        let mut changes: Vec<_> = saved
+            .iter()
+            .filter(|s| s.tool == tool && s.consent == LogConsent::Granted)
+            .map(|s| (tool, s.folder.as_str(), Some(LogConsent::Withdrawn)))
+            .collect();
+        changes.extend(
+            detected
+                .iter()
+                .filter(|d| d.tool == tool)
+                .map(|d| (tool, d.folder.as_str(), Some(LogConsent::Granted))),
+        );
+        storage
+            .save_log_choices(&changes, now)
+            .map_err(|_| CommandError::StorageUnavailable)
+    }
+
     // OU-LOG-001: first discovery defaults on. Never change an existing tool's
     // choice or follow an already known tool to a replacement folder.
     pub(crate) fn register_new_log_tools(

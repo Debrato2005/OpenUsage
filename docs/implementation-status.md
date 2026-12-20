@@ -1,12 +1,16 @@
 # Implementation status
 
-December 19, 2026. **Unreleased.** [SRS 3.3](SRS.md). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
+December 20, 2026. **Unreleased.** [SRS 3.3](SRS.md). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
 ## Current assignment
 
 The owner authorized the [coordinated build](implementation-slices.md#workbench-priorities-for-review) on December 12. Main at `732dc23` includes the Workbench, merged on December 14. Check the [WB-01–29 matrix](acceptance-traceability.md#coordinated-build-matrix) for implementation and remaining gates. [SC-039](srs-clarifications.md#sc-039-playful-workbench-and-community-scope) remains open. On December 17 the owner put the whole specification in the first launch and settled predicted usage, Ghost Mode, Leagues and Capacity Weather ([SC-041](srs-clarifications.md#sc-041-launch-scope-and-limit-insights)). No release decision.
 
 ## December 20 follow-up
+
+When none of a tool’s granted folders match detection, Settings offers **Use new folder**. The app rechecks the folder selection before switching grants in one transaction. Automatic scans of unchanged logs keep the saved observation time and refresh status without reloading usage totals.
+
+Linux detects suspend with the boot clock so clock corrections do not trigger catch-up. The wake pass counts up to 20 claimed notifications, including failed or uncertain deliveries. An uncertain receipt still prevents replay. Website settings include League standings in the summary when all sharing options are on.
 
 The scanner and sync changes from the parallel checkouts are consolidated on local main. Scan results appear as groups finish. Pricing changes invalidate affected cached scans. Linux checks scanner resident memory against a 1 GiB limit. A CLI quota response cannot enter the Codex save path for a different provider.
 

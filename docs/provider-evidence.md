@@ -7,6 +7,8 @@ No completed real-account comparison summary appears below.
 
 ## CLI quota evidence
 
+For Claude Code and Antigravity, a newly reported or changed plan creates a successor provisional binding in the quota transaction. Previous observations keep their original evidence. A capture without a plan retains the last reported plan. A different home or unexpected profile marker still blocks the save. The marker does not verify identity.
+
 Schema 20 preserves existing evidence. Claude Code uses `claude_status_line` and Antigravity uses `antigravity_cli`. Antigravity remains unofficial. Both record the response field check only. Codex retains its RPC envelope and request ID checks. The older collection table uses a shared quota method key internally. Exports and details show the actual operation. The CLI labels `statusLine` and `agy-cli` identify the input format, not a measured software version.
 
 ## Required source acceptance

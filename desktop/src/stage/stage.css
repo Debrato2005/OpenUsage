@@ -28,7 +28,7 @@
 .deck-dates .local-date-range { position: absolute; inset-inline-end: .75rem; top: calc(100% + .25rem); max-width: calc(100% - 1.5rem); padding: .75rem; border: 1px solid var(--line); background: var(--bg); }
 .overview-dashboard .deck-tools { flex-wrap: wrap; max-width: 100%; padding-block: .375rem; }
 .overview-dashboard .deck-tools .viz-segmented { flex-wrap: wrap; }
-@keyframes deck-in { from { opacity: 0; transform: translateX(10px); } }
+@keyframes deck-in { from { transform: translateX(10px); } }
 
 .deck-stage { grid-area: stage; display: flex; flex-direction: column; min-width: 0; min-height: 0; } .deck-stage > .account-refresh-feedback { margin: .75rem 1.25rem 0; }
 .stage { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }

@@ -527,7 +527,7 @@ function isLocalLogToolStatus(value: unknown): value is LocalLogToolStatus {
 }
 export type LocalLogsView = {
   consentRequired: boolean;
-  tools: { tool: LocalLogTool; detected: boolean; granted: boolean }[];
+  tools: { tool: LocalLogTool; detected: boolean; granted: boolean; replacement?: string }[];
   scan: { state: 'idle' | 'running' | 'failed' | 'unavailable'; lastScanAtUtc: string | null };
   connections?: { tool: LocalLogTool; connection: ProviderConnection }[];
 };
@@ -547,9 +547,10 @@ function isLocalLogsView(value: unknown): value is LocalLogsView {
   if (!tools.every(item => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
     const t = item as Record<string, unknown>;
-    const allowedKeys = Object.keys(t).every(k => ['tool', 'detected', 'granted', 'lastScanAtUtc', 'scanFailed'].includes(k));
+    const allowedKeys = Object.keys(t).every(k => ['tool', 'detected', 'granted', 'replacement', 'lastScanAtUtc', 'scanFailed'].includes(k));
     if (!allowedKeys || !allTools.includes(t.tool as LocalLogTool) || seen.has(t.tool)
       || typeof t.detected !== 'boolean' || typeof t.granted !== 'boolean'
+      || (Object.hasOwn(t, 'replacement') && (typeof t.replacement !== 'string' || !/^[a-f0-9]{64}$/.test(t.replacement) || !t.detected || !t.granted))
       || (Object.hasOwn(t, 'lastScanAtUtc') && !(t.lastScanAtUtc === null || isUtcTimestamp(t.lastScanAtUtc)))
       || (Object.hasOwn(t, 'scanFailed') && typeof t.scanFailed !== 'boolean')) return false;
     seen.add(t.tool); return true;
@@ -842,7 +843,7 @@ interface Commands {
   scan_local_logs: { args: undefined; result: LocalLogsView };
   load_local_logs: { args: undefined; result: LocalLogsView };
   load_local_log_tool_status: { args: undefined; result: LocalLogToolStatus };
-  save_local_log_consent: { args: { tools: LocalLogTool[]; withdrawn?: LocalLogTool[] }; result: LocalLogsView };
+  save_local_log_consent: { args: { tools: LocalLogTool[]; withdrawn?: LocalLogTool[]; replacement?: string }; result: LocalLogsView };
   load_local_usage: { args: LocalUsageRange & { period: LocalUsagePeriod; scope?: string }; result: LocalUsageView };
   load_share_image: { args: ShareRequest; result: ShareImage };
   save_share_image: { args: ShareRequest & { previewFingerprint?: string; format: 'svg' | 'png'; png: string | null }; result: ShareReceipt };

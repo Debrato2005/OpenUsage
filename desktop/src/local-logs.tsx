@@ -224,20 +224,20 @@ export function LocalLogSettings({ busy, setBusy, onSaved, scan, view, usage }: 
         <fieldset className="tool-sources" disabled={busy}>
           <legend>Read token counts from local logs</legend>
           <div className="tool-list">
-            {view.tools.map(({ tool, detected, granted: allowed }) => {
+            {view.tools.map(({ tool, detected, granted: allowed, replacement }) => {
               const status = toolStatus?.tools.find(entry => entry.tool === tool);
               const scanFailed = status?.scanFailed ?? false;
               const lastScanAtUtc = status?.lastScanAtUtc ?? null;
               const enabled = detected || allowed;
               const count = usage instanceof Map ? usage.get(tool) : undefined;
-              const value = !detected || !allowed ? null : count !== undefined ? compactCount(count)
+              const value = replacement || !detected || !allowed ? null : count !== undefined ? compactCount(count)
                 : usage === 'loading' ? 'Loading…' : usage === 'unavailable' ? 'Unavailable' : 'No saved count';
-              return <label key={tool} className="tool-source" data-missing={!enabled || undefined} data-active={tool === active || undefined}
+              return <div key={tool}><label className="tool-source" data-missing={!enabled || undefined} data-active={tool === active || undefined}
                 onPointerEnter={() => setPointed(tool)} onPointerLeave={() => setPointed(null)}
                 onFocus={() => setFocused(tool)} onBlur={() => setFocused(null)}>
                 <span>
                   <b>{localLogToolNames[tool]}</b>
-                  <span id={`source-${tool}`}>{scanFailed ? 'Scan failed' : detected ? 'Logs found' : 'Logs not found'}{lastScanAtUtc ? <> · <DisplayTime value={lastScanAtUtc} /></> : null}</span>
+                  <span id={`source-${tool}`}>{replacement ? 'Folder changed' : scanFailed ? 'Scan failed' : detected ? 'Logs found' : 'Logs not found'}{!replacement && lastScanAtUtc ? <> · <DisplayTime value={lastScanAtUtc} /></> : null}</span>
                   {value !== null && <span id={`usage-${tool}`} className={recent?.includes(tool) ? 'sr-only' : undefined}>
                     <span aria-hidden="true"> · </span><span className="sr-only">Tokens in 30 days: </span>{value}{count === 0n && <span aria-hidden="true"> tokens</span>}
                   </span>}
@@ -255,7 +255,14 @@ export function LocalLogSettings({ busy, setBusy, onSaved, scan, view, usage }: 
                       return next;
                     });
                   }} />
-              </label>;
+              </label>
+                {replacement && <Button aria-label={`Use new folder for ${localLogToolNames[tool]}`} disabled={busy || changed} onClick={() => {
+                  setBusy(true); setFailed(false);
+                  void invoke('save_local_log_consent', { tools: [tool], replacement })
+                    .then(next => { onSaved?.(next); if (next.scan.state === 'running') scan.follow(); })
+                    .catch(() => setFailed(true)).finally(() => setBusy(false));
+                }}>Use new folder</Button>}
+              </div>;
             })}
           </div>
         </fieldset>

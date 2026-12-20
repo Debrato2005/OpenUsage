@@ -59,7 +59,7 @@ function SharingChoices({ sharing, working, onSave }: { sharing: PrivateSyncShar
   const [open, setOpen] = useState(hiddenCount > 0);
   return <div className="website-sharing-groups">
     <h3>{sharing.reviewed ? 'Shared with the website' : 'Share with the website'}</h3>
-    <p>{hiddenCount === 0 ? `Combined usage of all ${sharing.tools.length} tools and ${sharing.accounts.length} accounts`
+    <p>{hiddenCount === 0 ? `Combined usage of all ${sharing.tools.length} tools and ${sharing.accounts.length} accounts, plus League standings`
       : `${hiddenCount} left out`}</p>
     <details className="website-sharing-choose" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
       <summary>Leave something out</summary>
