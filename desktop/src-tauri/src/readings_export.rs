@@ -153,7 +153,7 @@ pub fn create(
     identifiers_included: bool,
     exported_at: String,
 ) -> Result<ExportReceipt, CommandError> {
-    if !(1..=10).contains(&data.profile_count)
+    if data.profile_count == 0
         || data.rows.len() > 50_000
         || data.rows.iter().any(|row| row.len() != data.columns.len())
     {

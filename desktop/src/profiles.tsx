@@ -78,7 +78,6 @@ function errorMessage(error: unknown): string {
   const messages: Record<string, string> = {
     invalid_profile_label: 'Use 1 to 100 characters without control characters.',
     invalid_profile_id: 'OpenUsage could not select this profile. Reload profiles and try again.',
-    profile_capacity_reached: 'All 10 active profile slots are in use. Archive an active profile to free a slot.',
     profile_not_found: 'This profile no longer exists. Reload profiles and try again.',
     workspace_locked: 'Unlock your workspace before you manage profiles.',
     profile_unavailable: 'OpenUsage could not complete this profile request. Keep your workspace files, then try again.',
@@ -124,6 +123,7 @@ export function ProfileManager({
   const [newProvider, setNewProvider] = useState<ProfileProvider>('codex');
   const [newAuthMode, setNewAuthMode] = useState<ProfileAuthMode>('device_code');
   const [createOpen, setCreateOpen] = useState(false);
+  const [archiveQuery, setArchiveQuery] = useState('');
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [reconnectProfiles, setReconnectProfiles] = useState<Record<string, boolean>>({});
   const [managed, setManaged] = useState<string | null>(null);
@@ -190,6 +190,7 @@ export function ProfileManager({
   const activeProfiles = view ? sortAccounts(view.profiles.filter(profile => !profile.archived), quotasById, sort) : [];
   const providerGroups = view ? groupAccountsByProvider(view.profiles.filter(profile => !profile.archived), quotasById, sort) : [];
   const archivedProfiles = view ? view.profiles.filter(profile => profile.archived) : [];
+  const matchingArchived = archivedProfiles.filter(profile => profile.label.toLocaleLowerCase().includes(archiveQuery.trim().toLocaleLowerCase()));
   const selectedProfile = view?.profiles.find(profile => profile.id === selectedProfileId) ?? activeProfiles[0] ?? archivedProfiles[0] ?? null;
   const selectedId = selectedProfile?.id ?? null;
 
@@ -271,7 +272,8 @@ export function ProfileManager({
     } catch (error: unknown) {
       if (!mounted.current) return;
       const fieldError = error === 'invalid_profile_label';
-      setFailure({ ...context, message: errorMessage(error), invalidLabel: fieldError });
+      setFailure({ ...context, message: context.target === 'create' && error === 'profile_unavailable'
+        ? 'Could not add the account. Check available storage and try again.' : errorMessage(error), invalidLabel: fieldError });
       setFocusTarget(fieldError && context.target === 'create' ? 'create'
         : fieldError && context.target === 'rename' ? 'rename' : 'error');
     } finally {
@@ -313,8 +315,8 @@ export function ProfileManager({
       setLabel('');
       setNewProvider('codex');
       setNewAuthMode('device_code');
-      if (next.activeProfiles < 10) setCreateOpen(false);
-      setStatus(`Account added. ${next.activeProfiles} of 10 active.`);
+      setCreateOpen(false);
+      setStatus(`Account added. ${next.activeProfiles} active.`);
       if (added.length === 1) {
         reportSelection.current?.(added[0]!.id);
         setNarrowInspectorOpen(true);
@@ -412,7 +414,7 @@ export function ProfileManager({
     const current = editing;
     void change(() => invoke('rename_profile', { id: current.id, label: current.label.trim() }), { target: 'rename', id: current.id }, next => {
       setEditing(null);
-      setStatus(`Profile renamed. ${next.activeProfiles} of 10 active.`);
+      setStatus(`Profile renamed. ${next.activeProfiles} active.`);
       setManaged(null);
       setFocusTarget({ id: current.id, action: next.profiles.find(profile => profile.id === current.id)?.archived ? 'rename' : 'options' });
     });
@@ -425,7 +427,7 @@ export function ProfileManager({
     const index = activeBefore.findIndex(item => item.id === profile.id);
     setView(next); reportCount.current(next.activeProfiles); reportProfiles.current?.(next.profiles);
     reportReading.current?.(); reportRefresh.current?.(profile.id, false, 0);
-    setStatus(known ? `Profile ${history === 'archive' ? 'archived' : 'history deleted'}. ${next.activeProfiles} of 10 active.` : 'Profiles reloaded.');
+    setStatus(known ? `Profile ${history === 'archive' ? 'archived' : 'history deleted'}. ${next.activeProfiles} active.` : 'Profiles reloaded.');
     setManaged(null); setFailure(null);
     setProviderWorking(current => { const copy = { ...current }; delete copy[profile.id]; return copy; });
     const remaining = next.profiles.filter(item => !item.archived);
@@ -436,7 +438,7 @@ export function ProfileManager({
 
   function restoreProfile(profile: ProfileRecord) {
     void change(() => invoke('set_profile_archived', { id: profile.id, archived: false }), { target: 'row', id: profile.id }, next => {
-      setStatus(`Profile restored. ${next.activeProfiles} of 10 active.`);
+      setStatus(`Profile restored. ${next.activeProfiles} active.`);
       setManaged(null);
       reportSelection.current?.(profile.id);
       setNarrowInspectorOpen(true);
@@ -540,7 +542,7 @@ export function ProfileManager({
   };
 
   const activeCount = view?.activeProfiles ?? 0;
-  const capacityText = view ? `${activeCount} of 10 active` : loading ? 'Loading profiles…' : 'Profiles unavailable';
+  const capacityText = view ? `${activeCount} active` : loading ? 'Loading profiles…' : 'Profiles unavailable';
   const canRefreshAll = activeProfiles.some(profile => profile.connectionState === 'connected' && (waitSecondsByProfile[profile.id] ?? 0) === 0);
   const refreshingAny = activeProfiles.some(profile => !!providerWorking[profile.id]);
   const statusText = loading ? 'Loading profiles…' : saving ? 'Saving profile changes…' : status;
@@ -564,7 +566,6 @@ export function ProfileManager({
       onPageView={next => { setUsageOwn(false); setPageView(next); }}
       sort={sort}
       onSort={setSort}
-      activeCount={activeCount}
       loading={loading}
       busy={busy}
       canRefreshAll={canRefreshAll}
@@ -633,7 +634,7 @@ export function ProfileManager({
           {view && activeProfiles.length === 0 && <div className="accounts-empty">
             <h2>{archivedProfiles.length > 0 ? 'No active accounts' : 'No accounts'}</h2>
             <p className="accounts-muted">{archivedProfiles.length > 0 ? 'Restore an archived account or add an account.' : 'Add an account to track quotas and saved readings.'}</p>
-            <Button type="button" className="primary-button" disabled={busy || loading || activeCount >= 10} onClick={addAccount}>Add account</Button>
+            <Button type="button" className="primary-button" disabled={busy || loading} onClick={addAccount}>Add account</Button>
           </div>}
           {view && archivedProfiles.length > 0 && <details
             className="accounts-archived archived-profiles"
@@ -641,9 +642,11 @@ export function ProfileManager({
             onToggle={event => setArchivedOpen(event.currentTarget.open)}
           >
             <summary>Archived profiles ({archivedProfiles.length})</summary>
-            <p>Archived profiles keep their local data.</p>
+            <input type="search" aria-label="Find archived account" placeholder="Find archived account"
+              value={archiveQuery} onChange={event => setArchiveQuery(event.target.value)} />
+            {!matchingArchived.length && <p role="status">No matching accounts</p>}
             <ul className="accounts-rows" aria-label="Archived profiles">
-              {archivedProfiles.map((profile, index) => <AccountRow
+              {matchingArchived.map((profile, index) => <AccountRow
                 key={profile.id}
                 profile={profile}
                 quota={quotasById[profile.id]}
@@ -654,7 +657,7 @@ export function ProfileManager({
                 nowSec={nowSec}
                 onSelect={() => selectAccount(profile.id)}
                 onQuickSignIn={() => selectAccount(profile.id)}
-                onKeyMove={direction => moveRowFocus(archivedProfiles, index, direction)}
+                onKeyMove={direction => moveRowFocus(matchingArchived, index, direction)}
               />)}
             </ul>
           </details>}

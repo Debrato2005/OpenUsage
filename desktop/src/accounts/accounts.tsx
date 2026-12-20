@@ -103,7 +103,6 @@ export function AccountsBar({
   onPageView,
   sort,
   onSort,
-  activeCount,
   loading,
   busy,
   canRefreshAll,
@@ -132,7 +131,6 @@ export function AccountsBar({
   onPageView: (next: AccountsPageView) => void;
   sort: AccountSort;
   onSort: (next: AccountSort) => void;
-  activeCount: number;
   loading: boolean;
   busy: boolean;
   canRefreshAll: boolean;
@@ -190,13 +188,12 @@ export function AccountsBar({
           data-profile-add
           aria-expanded={createOpen}
           aria-controls="profile-add-panel"
-          disabled={busy || loading || activeCount >= 10}
+          disabled={busy || loading}
           onClick={onAddAccount}
         >Add account</Button>
       </div>
     </header>
     <div className="accounts-banners">
-      <p id="profile-capacity" className={createOpen ? 'profile-capacity accounts-muted' : 'sr-only'}>Up to 10 profiles can be active. Archiving frees a slot and keeps local data.</p>
       {statusBanner}
       {loadError}
       {onReload && <div className="profile-actions"><Button className="text-button" variant="ghost" type="button" disabled={busy || loading} onClick={onReload}>Reload profiles</Button></div>}
@@ -243,7 +240,7 @@ export function AccountsBar({
                 disabled={busy || loading}
                 value={label}
                 aria-invalid={invalidCreateLabel}
-                aria-describedby={`profile-capacity${invalidCreateLabel ? ' profiles-error' : ''}`}
+                aria-describedby={invalidCreateLabel ? 'profiles-error' : undefined}
                 onChange={event => onLabelChange(event.target.value)}
               />
             </Field>

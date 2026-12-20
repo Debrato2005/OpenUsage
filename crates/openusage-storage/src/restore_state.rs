@@ -98,9 +98,6 @@ impl Storage {
                 },
             )
             .map_err(|_| StorageError::ReadFailed)?;
-        if summary.active_profiles > 10 {
-            return Err(StorageError::ReadFailed);
-        }
         let pages: u64 = transaction
             .pragma_query_value(Some("main"), "page_count", |row| unsigned_value(row, 0))
             .map_err(|_| StorageError::ReadFailed)?;

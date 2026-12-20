@@ -14,8 +14,8 @@ pub(crate) struct ActivityDashboard {
     observed_at_utc: Option<String>,
     scope_verified: bool,
     total_tokens: Option<String>,
-    known_contributions: u16,
-    expected_contributions: u16,
+    known_contributions: u64,
+    expected_contributions: u64,
     scale_maximum: Option<String>,
     members: Vec<Member>,
     exclusions: Vec<Exclusion>,
@@ -49,8 +49,8 @@ struct Exclusion {
 struct DashboardCell {
     #[serde(flatten)]
     cell: HeatmapCell,
-    known_contributions: u16,
-    expected_contributions: u16,
+    known_contributions: u64,
+    expected_contributions: u64,
 }
 
 struct Input {
@@ -124,7 +124,6 @@ fn selection(
     end: &str,
 ) -> Result<(u32, u32), CommandError> {
     if ids.is_empty()
-        || ids.len() > 10
         || !matches!(view, "individual" | "verified" | "profile_sum")
         || (view == "individual" && ids.len() != 1)
         || !matches!(mode, "daily" | "weekly" | "cumulative")
@@ -231,8 +230,8 @@ fn aggregate(
     });
     let scope_verified =
         !included.is_empty() && included.iter().all(|i| i.verified_semantics.is_some());
-    let count = included.len() as u16;
-    let expected_contributions = (end - start + 1) as u16 * count;
+    let count = included.len() as u64;
+    let expected_contributions = u64::from(end - start + 1) * count;
     let observed_at_utc = included
         .iter()
         .map(|i| i.activity.source.observed_at_utc.clone())
@@ -240,7 +239,7 @@ fn aggregate(
     let source_kind = included
         .first()
         .map_or("unverified", |i| i.activity.source.source_kind);
-    let mut days: BTreeMap<u32, (u128, u16, String, ActivityFreshness)> = BTreeMap::new();
+    let mut days: BTreeMap<u32, (u128, u64, String, ActivityFreshness)> = BTreeMap::new();
     let mut total = None;
     let mut members = Vec::new();
     for input in included {
@@ -327,7 +326,7 @@ fn aggregate(
                 .map(|(_, day)| day.1)
                 .sum();
             DashboardCell {
-                expected_contributions: cell.expected_days * count,
+                expected_contributions: u64::from(cell.expected_days) * count,
                 known_contributions: known,
                 cell,
             }

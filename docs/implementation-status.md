@@ -2,6 +2,10 @@
 
 December 20, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
+## December 21 · Slice 2
+
+Schema 21 removes the active profile triggers in the existing transactional migration. Creation, reactivation, comparison, export and restore use the full roster. Accounts can search archived aliases. The frozen reference for this slice is `386d0c6`.
+
 ## Current assignment
 
 The owner authorized the [coordinated build](implementation-slices.md#workbench-priorities-for-review) on December 12. Main at `732dc23` includes the Workbench, merged on December 14. Check the [WB-01–29 matrix](acceptance-traceability.md#coordinated-build-matrix) for implementation and remaining gates. [SC-039](srs-clarifications.md#sc-039-playful-workbench-and-community-scope) remains open. On December 17 the owner put the whole specification in the first launch and settled predicted usage, Ghost Mode, Leagues and Capacity Weather ([SC-041](srs-clarifications.md#sc-041-launch-scope-and-limit-insights)). No release decision.
@@ -55,8 +59,8 @@ December 13, 2026. [Left and Rank](design/interactive-dashboard.md) use a solid 
 | Area | Verified scope and limits |
 |---|---|
 | Linux desktop | [Overview, Accounts, Rank and Settings](design/interactive-dashboard.md), both themes. Days includes Fingerprint and Records. Layout tests used synthetic IPC. |
-| Storage | SQLCipher 4, WAL, schema 20: five Workbench tables in 16, private sync sharing choices in 17, `provider` and `auth_mode` on `profiles` in 19, Claude and Antigravity reading evidence in 20. OS key store or [workspace key file](../crates/openusage-keys/README.md#workspace-key-file). Export, encrypted backup, restore, checkpoints and local deletion. |
-| Codex | Ten profiles maximum. Device sign-in, sign-out, archive, deletion, quota history, reset confirmation, daily activity and heatmaps. Compare only matching limit IDs, roles and durations. |
+| Storage | SQLCipher 4, WAL, schema 21: five Workbench tables in 16, private sync sharing choices in 17, `provider` and `auth_mode` on `profiles` in 19, Claude and Antigravity reading evidence in 20. OS key store or [workspace key file](../crates/openusage-keys/README.md#workspace-key-file). Export, encrypted backup, restore, checkpoints and local deletion. |
+| Codex | Device sign-in, sign-out, archive, deletion, quota history, reset confirmation, daily activity and heatmaps. Compare only matching limit IDs, roles and durations. |
 | Local logs | [18 enabled tools](provider-capabilities.md#source-matrix), daily rows and separate undated totals. Duplicate counts and AT-65 qualification remain open. An unpinned [Codex candidate](reviews/2026-12-17-codex-thread-identity.md) fixes both ordinary Codex count defects. |
 | Plans and alerts | User-entered subscriptions, threshold, reset, failure, sign-in and renewal alerts, quiet hours and history. Alerts keep arriving while OpenUsage runs in the tray. |
 | Tray and bar widgets | [Tray meter, menu and compact panel](decisions/2026-12-17-tray-and-bar-widgets.md), close to tray, start at login, `--panel` shortcut command and `openusage widget` for Waybar, KDE and GNOME. Linux only. The tray journey runs in CI with a synthetic tray host. Tray-only memory meets the 80 MiB target only after a release measurement. |

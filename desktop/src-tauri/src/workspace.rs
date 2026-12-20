@@ -577,9 +577,6 @@ impl Workspace {
             .list_profiles()
             .map_err(profile_error)?;
         let active_profiles = profiles.iter().filter(|profile| !profile.archived).count();
-        if active_profiles > 10 {
-            return Err(CommandError::ProfileUnavailable);
-        }
         Ok(ProfileView {
             active_profiles: active_profiles as u32,
             profiles: profiles
@@ -1379,18 +1376,16 @@ impl Workspace {
             .as_ref()
             .and_then(|storage| storage.metadata().ok())
         {
-            Some(metadata) if metadata.schema_version > 0 && metadata.profile_count <= 10 => {
-                Bootstrap {
-                    storage: StorageState::Ready,
-                    theme: metadata.theme.as_str(),
-                    schema_version: Some(metadata.schema_version),
-                    active_profiles: Some(metadata.profile_count),
-                    monitoring: self.monitoring_state().as_str(),
-                    provider: "not_configured",
-                    key_protection: self.protection,
-                    storage_issue: None,
-                }
-            }
+            Some(metadata) if metadata.schema_version > 0 => Bootstrap {
+                storage: StorageState::Ready,
+                theme: metadata.theme.as_str(),
+                schema_version: Some(metadata.schema_version),
+                active_profiles: Some(metadata.profile_count),
+                monitoring: self.monitoring_state().as_str(),
+                provider: "not_configured",
+                key_protection: self.protection,
+                storage_issue: None,
+            },
             _ => self.recovery(StorageIssue::StorageUnavailable),
         }
     }

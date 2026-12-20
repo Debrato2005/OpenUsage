@@ -12,7 +12,7 @@ function exportFailure(error: unknown, history: boolean): string {
   const messages: Record<string, string> = {
     workspace_locked: 'Unlock your workspace before you export readings.',
     invalid_arguments: 'Choose a profile and confirm the unencrypted export, then try again.',
-    invalid_export_selection: history ? 'This profile is no longer available. Choose another profile, then try again.' : 'Choose between one and ten active profiles, then try again.',
+    invalid_export_selection: history ? 'This profile is no longer available. Choose another profile, then try again.' : 'Choose at least one active profile, then try again.',
     insufficient_space: 'Free space in your Downloads folder, then try again.',
     export_too_large: history ? 'This history exceeds the 50,000-row or 64 MiB file limit. No partial file was saved.' : 'This export exceeds the file limit. Choose fewer profiles, then try again.',
     export_unsafe_text: history ? 'A field could be treated as a spreadsheet formula. Omit profile names and local references, or save as JSON.' : 'A field could be treated as a spreadsheet formula. Omit names and email, or save as JSON.',
@@ -66,7 +66,7 @@ export function DataExport({ profiles, busy, setBusy, quotaHistory = false, acti
     setError(null);
   }
   async function save() {
-    if (busy || pending.current || !confirmed || selected.length < 1 || selected.length > 10) return;
+    if (busy || pending.current || !confirmed || selected.length < 1) return;
     const epoch = generation.current;
     const profileIds = selected.map(profile => profile.id);
     pending.current = true;
@@ -147,7 +147,7 @@ export function DataExport({ profiles, busy, setBusy, quotaHistory = false, acti
               <Checkbox nativeButton render={<button type="button" />} id={`${prefix}-consent`} checked={confirmed} disabled={busy || selected.length === 0} aria-describedby={`${prefix}-privacy`} onCheckedChange={checked => setConfirmed(checked === true)} />I understand this file contains unencrypted activity.
             </FieldLabel>
           </Field>
-          <Button className="primary-button" type="submit" data-export-save disabled={busy || !confirmed || selected.length === 0 || selected.length > 10}>{saving ? 'Saving readings…' : 'Save readings'}</Button>
+          <Button className="primary-button" type="submit" data-export-save disabled={busy || !confirmed || selected.length === 0}>{saving ? 'Saving readings…' : 'Save readings'}</Button>
           <p>Save one file in Downloads/OpenUsage.</p>
         </form>
       </CollapsiblePanel>

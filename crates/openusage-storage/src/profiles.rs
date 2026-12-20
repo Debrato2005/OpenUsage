@@ -116,7 +116,7 @@ impl fmt::Display for ProfileError {
             Self::DuplicateId => "This profile UUID already exists.",
             Self::HomeInUse => "Another profile already uses this managed home reference.",
             Self::CapacityReached => {
-                "Archive an active profile before adding another. The active limit is 10."
+                "The profile could not be saved. Check available storage and try again."
             }
             Self::NotFound => "The profile does not exist.",
             Self::StaleConnectionTarget => {
@@ -200,7 +200,6 @@ impl Storage {
         if home_in_use {
             return Err(ProfileError::HomeInUse);
         }
-        require_capacity(&transaction)?;
         transaction.execute(
             "INSERT INTO profiles \
              (id, name, environment, approved_home_reference, connection_state, archived, provider, auth_mode, created_at, updated_at) \
@@ -320,9 +319,6 @@ impl Storage {
             .map_err(|_| ProfileError::WriteFailed)?;
         let mut profile = profile_by_id(&transaction, id)?;
         if profile.archived != archived {
-            if !archived {
-                require_capacity(&transaction)?;
-            }
             transaction.execute(
                 "UPDATE profiles SET archived = ?1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?2",
                 params![archived, id],
@@ -353,20 +349,6 @@ fn validate_label(value: &str) -> Result<&str, ProfileError> {
         return Err(ProfileError::InvalidLabel);
     }
     Ok(label)
-}
-
-fn require_capacity(connection: &Connection) -> Result<(), ProfileError> {
-    let active: u32 = connection
-        .query_row(
-            "SELECT count(*) FROM profiles WHERE archived = 0",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(|_| ProfileError::ReadFailed)?;
-    if active >= 10 {
-        return Err(ProfileError::CapacityReached);
-    }
-    Ok(())
 }
 
 pub(crate) fn profile_by_id(

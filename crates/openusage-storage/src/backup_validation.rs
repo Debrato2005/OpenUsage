@@ -960,7 +960,11 @@ fn validate_profiles(connection: &Connection, schema: &str, version: u32) -> Res
                 | "error"
         ))?;
         match row.get::<_, i64>(6).map_err(sql_error)? {
-            0 if active < 10 => active += 1,
+            0 => {
+                active = active
+                    .checked_add(1)
+                    .ok_or(BackupValidationError::InvalidDatabase)?
+            }
             1 => {
                 archived = archived
                     .checked_add(1)

@@ -1222,7 +1222,7 @@ function isMonitoringState(value: unknown): value is MonitoringState {
 function isMonitoringStatus(value: unknown): value is MonitoringStatus {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
-  if (Object.keys(v).length !== 3 || !isMonitoringState(v.state) || !isUuid(v.readingRevision) || !Array.isArray(v.profiles) || v.profiles.length > 10) return false;
+  if (Object.keys(v).length !== 3 || !isMonitoringState(v.state) || !isUuid(v.readingRevision) || !Array.isArray(v.profiles)) return false;
   const ids = new Set<string>();
   return v.profiles.every(value => {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
@@ -1435,7 +1435,7 @@ function isProfileActivitySavedRead(value: unknown): value is ProfileActivitySav
 function isCombinedHeatmapEligibility(value: unknown): value is CombinedHeatmapEligibility {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
-  if (Object.keys(v).length !== 3 || v.status !== 'unavailable' || !Array.isArray(v.includedProfileIds) || v.includedProfileIds.length !== 0 || !Array.isArray(v.exclusions) || v.exclusions.length > 10) return false;
+  if (Object.keys(v).length !== 3 || v.status !== 'unavailable' || !Array.isArray(v.includedProfileIds) || v.includedProfileIds.length !== 0 || !Array.isArray(v.exclusions)) return false;
   const seen = new Set();
   return v.exclusions.every(value => {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
@@ -1449,7 +1449,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 function matchesActivitySelection(value: ActivityDashboard, args: unknown): boolean {
-  if (!isRecord(args) || !Array.isArray(args.profileIds) || !args.profileIds.length || args.profileIds.length > 10
+  if (!isRecord(args) || !Array.isArray(args.profileIds) || !args.profileIds.length
     || value.view !== args.view || value.mode !== args.mode || value.periodStart !== args.startDate || value.periodEnd !== args.endDate) return false;
   const ids = [...value.members,...value.exclusions].map(m => m.profileId);
   return ids.length === args.profileIds.length && args.profileIds.every(id => isUuid(id) && ids.includes(id));
@@ -1465,9 +1465,9 @@ function isActivityDashboard(value: unknown): value is ActivityDashboard {
     || (Date.parse(v.periodEnd) - Date.parse(v.periodStart)) / 86400000 >= 365
     || !['official_artifact','test_fixture','unverified'].includes(String(v.sourceKind))
     || !(v.observedAtUtc === null || isUtcTimestamp(v.observedAtUtc)) || typeof v.scopeVerified !== 'boolean'
-    || !count(v.totalTokens) || !count(v.scaleMaximum) || !integer(v.knownContributions,3650) || !integer(v.expectedContributions,3650)
-    || v.knownContributions > v.expectedContributions || !Array.isArray(v.members) || v.members.length > 10
-    || !Array.isArray(v.exclusions) || v.exclusions.length > 10 || !Array.isArray(v.cells) || v.cells.length > 365
+    || !count(v.totalTokens) || !count(v.scaleMaximum) || !integer(v.knownContributions,Number.MAX_SAFE_INTEGER) || !integer(v.expectedContributions,Number.MAX_SAFE_INTEGER)
+    || v.knownContributions > v.expectedContributions || !Array.isArray(v.members)
+    || !Array.isArray(v.exclusions) || !Array.isArray(v.cells) || v.cells.length > 365
     || (v.view === 'verified' && v.status === 'available' && !v.scopeVerified)
     || (v.status === 'available' ? v.members.length === 0 || v.observedAtUtc === null : v.members.length !== 0 || v.cells.length !== 0 || v.totalTokens !== null)) return false;
   const ids = new Set<string>();
@@ -1484,7 +1484,7 @@ function isActivityDashboard(value: unknown): value is ActivityDashboard {
       || !['archived','not_connected','activity_unavailable','truncated_history','identity_unverified','scope_unverified','incompatible_scope','duplicate_identity'].includes(String(e.reason))) return false;
     ids.add(e.profileId); return true;
   })) return false;
-  if (ids.size > 10 || (v.view === 'individual' && ids.size !== 1)) return false;
+  if (v.view === 'individual' && ids.size !== 1) return false;
   const members = v.members as ActivityDashboard['members'];
   const reported = members.filter(m => m.tokens !== null);
   const sum = reported.reduce((n,m) => n + BigInt(m.tokens!),0n);
@@ -1496,7 +1496,7 @@ function isActivityDashboard(value: unknown): value is ActivityDashboard {
   return v.cells.every(c => {
     if (!isRecord(c) || Object.keys(c).length !== 10 || !isProviderDate(c.startDate) || !isProviderDate(c.endDate) || c.startDate > c.endDate || c.startDate <= last
       || !count(c.tokens) || !integer(c.level,4) || !integer(c.knownDays,365) || !integer(c.expectedDays,365) || c.expectedDays < 1 || c.knownDays > c.expectedDays
-      || !integer(c.knownContributions,3650) || !integer(c.expectedContributions,3650) || c.expectedContributions < 1 || c.knownContributions > c.expectedContributions
+      || !integer(c.knownContributions,Number.MAX_SAFE_INTEGER) || !integer(c.expectedContributions,Number.MAX_SAFE_INTEGER) || c.expectedContributions < 1 || c.knownContributions > c.expectedContributions
       || c.expectedContributions !== c.expectedDays * members.length
       || !(c.observedAtUtc === null || isUtcTimestamp(c.observedAtUtc)) || !isActivityFreshness(c.freshness)
       || (c.tokens === null ? c.level !== 0 || c.knownDays !== 0 || c.knownContributions !== 0 : c.knownDays === 0 || c.observedAtUtc === null)
@@ -1718,7 +1718,7 @@ function isRestoreSummary(value: unknown): value is RestoreSummary {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
   return !Object.keys(v).some(key => !['activeProfiles', 'archivedProfiles', 'accounts'].includes(key))
-    && Number.isSafeInteger(v.activeProfiles) && Number(v.activeProfiles) >= 0 && Number(v.activeProfiles) <= 10
+    && Number.isSafeInteger(v.activeProfiles) && Number(v.activeProfiles) >= 0
     && isWideCount(v.archivedProfiles) && isWideCount(v.accounts);
 }
 
@@ -1765,7 +1765,7 @@ function isReadingExportReceipt(value: unknown): value is ReadingExportReceipt {
     && typeof v.fileName === 'string' && !/[\u0000-\u001f\u007f]/.test(v.fileName)
     && new RegExp(`^openusage-readings-[A-Za-z0-9_-]{16,64}\\.${v.format}$`).test(v.fileName)
     && typeof v.directory === 'string' && v.directory.length > 0 && v.directory.length <= 32768 && !/[\u0000-\u001f\u007f]/.test(v.directory)
-    && Number.isInteger(v.profileCount) && Number(v.profileCount) >= 1 && Number(v.profileCount) <= 10
+    && Number.isInteger(v.profileCount) && Number(v.profileCount) >= 1
     && Number.isInteger(v.rowCount) && Number(v.rowCount) >= 0 && Number(v.rowCount) <= 50000
     && typeof v.identifiersIncluded === 'boolean' && isUtcTimestamp(v.exportedAt);
 }
@@ -1807,7 +1807,7 @@ function isBootstrap(value: unknown): value is Bootstrap {
   return typeof v.storage === 'string' && ['setup_required', 'locked', 'ready', 'recovery_required'].includes(v.storage)
     && typeof v.theme === 'string' && ['system', 'light', 'dark'].includes(v.theme)
     && (v.schemaVersion === null || (Number.isSafeInteger(v.schemaVersion) && Number(v.schemaVersion) > 0))
-    && (v.activeProfiles === null || (Number.isSafeInteger(v.activeProfiles) && Number(v.activeProfiles) >= 0 && Number(v.activeProfiles) <= 10))
+    && (v.activeProfiles === null || (Number.isSafeInteger(v.activeProfiles) && Number(v.activeProfiles) >= 0))
     && isMonitoringState(v.monitoring) && v.provider === 'not_configured'
     && typeof v.keyProtection === 'string'
     && ['os_store', 'key_file', 'unavailable'].includes(v.keyProtection)
@@ -1831,7 +1831,7 @@ function isProfileView(value: unknown): value is ProfileView {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
   if (Object.keys(v).length !== 2 || !Array.isArray(v.profiles)
-    || !Number.isSafeInteger(v.activeProfiles) || Number(v.activeProfiles) < 0 || Number(v.activeProfiles) > 10) return false;
+    || !Number.isSafeInteger(v.activeProfiles) || Number(v.activeProfiles) < 0) return false;
   const ids = new Set<string>();
   for (const value of v.profiles) {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;

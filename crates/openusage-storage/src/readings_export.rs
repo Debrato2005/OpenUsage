@@ -145,7 +145,7 @@ pub enum ExportError {
 impl fmt::Display for ExportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::InvalidSelection => "Select 1 to 10 different active profiles.",
+            Self::InvalidSelection => "Select at least one active profile without duplicates.",
             Self::ReadFailed => "The saved readings could not be read.",
             Self::TooLarge => "The selected readings exceed the 50,000-row export limit.",
         })
@@ -452,7 +452,7 @@ impl Storage {
         profile_ids: &[String],
         include_identifiers: bool,
     ) -> Result<ReadingsExport, ExportError> {
-        if !(1..=10).contains(&profile_ids.len()) {
+        if profile_ids.is_empty() {
             return Err(ExportError::InvalidSelection);
         }
         let mut seen = BTreeSet::new();

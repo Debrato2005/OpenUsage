@@ -77,7 +77,7 @@ impl Workspace {
         &self,
         ids: &[String],
     ) -> Result<CombinedHeatmapEligibility, CommandError> {
-        if ids.is_empty() || ids.len() > 10 {
+        if ids.is_empty() {
             return Err(CommandError::InvalidArguments);
         }
         let mut selected = std::collections::BTreeSet::new();
