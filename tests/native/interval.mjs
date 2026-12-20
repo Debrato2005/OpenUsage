@@ -26,15 +26,21 @@ await journey('interval-setting', async (driver, restart) => {
     return value;
   }
   assert.equal(await setting(), 5);
+  // R5: valid values save exactly. After invalid input the app may keep or clamp the value,
+  // but the saved value is a whole minute from 1 to 60 and the field shows it.
+  let last;
   for (const minutes of [1, 17, 60, 0, 61, 1.5]) {
     await setting(minutes);
     const saved = await step(driver, 'settle');
-    if (Number.isInteger(minutes) && minutes >= 1 && minutes <= 60)
-      assert.equal(saved.intervalMs, minutes * 60000);
-    else assert.equal(saved.intervalMs, 3600000);
+    const shown = await setting();
+    const savedMinutes = saved.intervalMs / 60000;
+    if (Number.isInteger(minutes) && minutes >= 1 && minutes <= 60) assert.equal(saved.intervalMs, minutes * 60000);
+    else assert.ok(Number.isInteger(savedMinutes) && savedMinutes >= 1 && savedMinutes <= 60, `after ${minutes}: ${saved.intervalMs}`);
+    assert.equal(shown, savedMinutes, `the field shows the saved value after ${minutes}`);
+    last = savedMinutes;
   }
   driver = await restart();
-  assert.equal(await setting(), 60);
+  assert.equal(await setting(), last);
 });
 
 const id = n => '10000000-0000-4000-8000-' + String(n).padStart(12, '0');
@@ -91,6 +97,27 @@ await journey('two-slots', async driver => {
     assert.ok(state.pending.every(key => accounts.some(a => a.id === key) && !live.has(key)));
     if (size === 100) assert.deepEqual(starts(state).slice(size), [[id(1), finish], [id(2), finish]]);
   }
+});
+
+// R3. AT-04, OU-CAP-003. A person archives a queued account. Its scheduled work stops.
+// Reactivation returns the same ID to the queue.
+await journey('archive-queued', async driver => {
+  const accounts = [1, 2, 3, 4].map(n => account(n));
+  const initial = await setup(driver, accounts, { intervalMs: 60000 });
+  assert.deepEqual(starts(initial), [[id(1), 0], [id(2), 0]]);
+  assert.ok(initial.pending.includes(id(4)), 'the fourth account waits for a slot');
+  await read(driver, 'set_profile_archived', { id: id(4), archived: true });
+  const archived = await step(driver, 'settle');
+  assert.ok(!archived.pending.includes(id(4)), 'archiving removes the account from pending');
+  const later = await advance(driver, 130000);
+  assert.ok(!later.events.some(e => e.kind === 'start' && e.id === id(4)), 'an archived account never starts');
+  assert.ok(!later.pending.includes(id(4)));
+  assert.ok(starts(later).some(([key, at]) => key === id(3) && at > 0), 'the other accounts keep their schedule');
+  await read(driver, 'set_profile_archived', { id: id(4), archived: false });
+  const back = await step(driver, 'settle');
+  const queued = back.pending.includes(id(4)) || back.events.some(e => e.kind === 'start' && e.id === id(4) && e.atMs === back.nowMs);
+  assert.ok(queued, 'reactivation returns the same ID to the queue');
+  assert.equal((await read(driver, 'list_profiles')).profiles.find(p => p.id === id(4))?.archived, false);
 });
 
 // OU-MON-001/002/005/006/013/014, OU-NFR-003.

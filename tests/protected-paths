@@ -35,3 +35,4 @@ tests/harness/roster.rs
 tests/native/interval.mjs
 tests/native/slice-fixture.mjs
 tests/native/connections.mjs
+tests/native/profiles.mjs

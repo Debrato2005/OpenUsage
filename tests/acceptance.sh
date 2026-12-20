@@ -140,6 +140,9 @@ fi
 if [[ -n $journeys ]]; then
   check native-build bash -c 'bun run build && cargo build --offline --locked -p openusage-desktop --features native-test && cargo build --offline --locked --manifest-path tests/native/backup-verifier/Cargo.toml --features native-test'
   bin=$CARGO_TARGET_DIR/debug
+  # The pinned scanner is an untracked build output. Journeys check its digest against packaging/ccusage-build.json.
+  scanner=$trusted/desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu
+  if [[ -x $scanner ]]; then export OPENUSAGE_NATIVE_CCUSAGE=$scanner; fi
   if [[ ,$journeys, == *,connections,* ]]; then check capture-build cargo build --offline --locked -p openusage-cli --bin openusage; fi
   # The verifiers come from frozen sources in this tree, so their digests are pinned here per run.
   export OPENUSAGE_NATIVE_BINARY=$bin/openusage-desktop OPENUSAGE_NATIVE_SOURCE_ROOT=$cand \

@@ -1,8 +1,10 @@
 // AT-118, AT-119. OU-ACCT-020–023, OU-AUTH-010, OU-SRC-007/008/012–016.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { promisify } from 'node:util';
 import { access, copyFile, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { CODEX_SENTINEL } from './private-fixture.mjs';
 import { journey, read, step } from './slice-fixture.mjs';
 import { startSecretService } from './secret-service.mjs';
@@ -12,6 +14,7 @@ import { waitFor } from './webdriver.mjs';
 const home = (f, id) => join(dirname(f.database), 'profiles', id);
 const capture = (f, id) => join(dirname(f.database), 'captured', 'claude-' + id + '.json');
 const text = path => readFile(path, 'utf8');
+const run = promisify(execFile);
 const privateFile = (path, data) => writeFile(path, data, { mode: 0o600 });
 async function prepare(f) {
   const bin = join(f.root, 'bin');
@@ -158,57 +161,176 @@ await journey('passive-capture', async (driver, _, f) => {
   assert.match(await driver.execute('return document.body.innerText;'), /63%|37%/);
 }, prepare);
 
-// OU-SRC-007/008, OU-AUTH-010 and OQ-5. The synthetic transport records
-// destination and credential digests, never a second copy of a user's input.
+// OU-SRC-007/008, OU-AUTH-010 and OQ-5. The test observes each leak channel itself:
+// the fixture files, a real export and backup, the fixture Secret Service, the
+// replies the renderer reads and the requests that reach test-owned servers.
+const sha = value => createHash('sha256').update(value).digest('hex');
+const secretTool = () => {
+  const sdk = process.env.OPENUSAGE_SECRET_SERVICE_SDK;
+  return sdk ? { bin: join(resolve(sdk), 'runtime/usr/bin/secret-tool'), lib: join(resolve(sdk), 'runtime/usr/lib/x86_64-linux-gnu') } : { bin: 'secret-tool' };
+};
+
+// The declared port answers with a reading until redirectNext. Then it sends 307 to the
+// redirect port, which only records. Neither server is reachable outside 127.0.0.1.
+async function endpoints() {
+  const seen = { declared: [], redirect: [] };
+  let redirecting = false;
+  const listen = (name, answer) => new Promise((done, fail) => {
+    const server = createServer((request, response) => {
+      let body = '';
+      request.setEncoding('utf8');
+      request.on('data', chunk => { body += chunk; });
+      request.on('end', () => {
+        seen[name].push({ path: request.url, headers: JSON.stringify(request.headers), body });
+        answer(request, response);
+      });
+    });
+    server.once('error', fail);
+    server.listen(0, '127.0.0.1', () => done(server));
+  });
+  const json = (response, value) => { response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify(value)); };
+  const redirect = await listen('redirect', (_, response) => json(response, { usedPercent: 99 }));
+  const redirectUrl = 'http://127.0.0.1:' + redirect.address().port;
+  const declared = await listen('declared', (request, response) => {
+    if (!redirecting) return json(response, { usedPercent: 37 });
+    response.writeHead(307, { location: redirectUrl + request.url });
+    response.end();
+  });
+  return {
+    routes: { declared: 'http://127.0.0.1:' + declared.address().port, redirect: redirectUrl },
+    seen,
+    redirectNext() { redirecting = true; },
+    close() { declared.close(); redirect.close(); },
+  };
+}
+const carrying = (records, needles) => records.filter(r => needles.some(n => r.path.includes(n) || r.headers.includes(n) || r.body.includes(n)));
+
+// Every secret in the fixture Secret Service, read through D-Bus and secret-tool.
+async function storedSecrets(f) {
+  const env = f.environment;
+  const { stdout } = await run('gdbus', ['call', '--session', '--dest', 'org.freedesktop.secrets', '--object-path', '/org/freedesktop/secrets',
+    '--method', 'org.freedesktop.Secret.Service.SearchItems', '{}'], { env, timeout: 5000 });
+  const items = [...new Set([...stdout.matchAll(/'(\/org\/freedesktop\/secrets\/collection\/[^'/]+\/[^']+)'/g)].map(m => m[1]))];
+  const tool = secretTool();
+  const secrets = [];
+  for (const item of items) {
+    const attributes = await run('gdbus', ['call', '--session', '--dest', 'org.freedesktop.secrets', '--object-path', item,
+      '--method', 'org.freedesktop.DBus.Properties.Get', 'org.freedesktop.Secret.Item', 'Attributes'], { env, timeout: 5000 });
+    const pairs = [...attributes.stdout.matchAll(/'([^']*)': '([^']*)'/g)].flatMap(m => [m[1], m[2]]);
+    if (!pairs.length) continue;
+    const lookup = await run(tool.bin, ['lookup', ...pairs], { env: tool.lib ? { ...env, LD_LIBRARY_PATH: tool.lib } : env, timeout: 5000 });
+    secrets.push(lookup.stdout);
+  }
+  return secrets;
+}
+
+// Files under the fixture root that hold a needle. The keyring files belong to the
+// Secret Service, which OU-SRC-008 names as the owner, so the scan leaves them out.
+async function filesCarrying(f, needles) {
+  const found = [];
+  const walk = async dir => {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) { if (entry.name !== 'keyrings') await walk(path); continue; }
+      if (!entry.isFile()) continue;
+      const bytes = await readFile(path);
+      if (needles.some(n => bytes.includes(n))) found.push(path.slice(f.root.length + 1));
+    }
+  };
+  await walk(f.root);
+  return found;
+}
+
+// A real export and a real backup land in the fixture downloads folder before the scan.
+async function exportAndBackup(driver) {
+  await read(driver, 'export_application_data', { confirmed: true });
+  await read(driver, 'create_backup', { password: 'OpenUsage synthetic AT-118 backup passphrase' });
+}
+
+async function rendererReplies(driver, id) {
+  const replies = [];
+  for (const [command, args] of [['list_profiles', {}], ['load_profile_quota', { profileId: id }], ['load_provider_status', { profileId: id }]]) {
+    const reply = await driver.invoke(command, args);
+    replies.push(JSON.stringify(reply));
+  }
+  replies.push(await driver.execute(`return document.body.innerText + [...document.querySelectorAll('input')].map(el => el.value).join(' ');`));
+  return replies.join('\n');
+}
+
+async function assertNoCopies(driver, f, id, secret) {
+  const needles = [secret, sha(secret)];
+  await exportAndBackup(driver);
+  assert.deepEqual(await filesCarrying(f, needles), [], 'files, logs, export and backup');
+  const replies = await rendererReplies(driver, id);
+  assert.ok(!needles.some(n => replies.includes(n)), 'renderer replies and page');
+  // Sync has no test-owned server before Slice 8, so the app reports its outgoing payload digests.
+  assert.equal((await step(driver, 'audit', { id })).sync.includes(sha(secret)), false, 'sync');
+}
+
+async function refreshNow(driver, id) {
+  await driver.navigate('accounts');
+  await driver.openProfileReadings(id);
+  const clicked = await driver.execute(`const b = [...document.querySelectorAll('button')].find(el =>
+    el.getClientRects().length && !el.disabled && /^Refresh( now| usage)?$/i.test(el.innerText.trim()));
+    if (b) b.click(); return Boolean(b);`);
+  assert.ok(clicked, 'OU-ACCT-012 Refresh Now for the key account');
+  await step(driver, 'settle');
+}
+
 for (const store of [true, false]) {
-  await journey(store ? 'key-store' : 'memory-only', async (driver, restart) => {
-    const routes = { declared: 'usage.example.invalid', redirect: 'other.example.invalid' };
-    await step(driver, 'routes', routes);
-    await driver.openProfileCreate();
-    const key = 'synthetic-AT118-nonfunctional-9a534c';
-    const digest = createHash('sha256').update(key).digest('hex');
-    const select = await driver.execute(`
-      const provider = [...document.querySelectorAll('select')].find(el =>
-        Array.from(el.labels).some(l => l.innerText.trim() === 'Provider'));
-      const option = Array.from(provider.options).find(o => o.text === 'Fixture API');
-      if (!option) return false;
-      provider.value = option.value;
-      provider.dispatchEvent(new Event('change', { bubbles: true }));
-      return true;
-    `);
-    assert.ok(select, 'Offer the key-based provider');
-    for (const [label, value] of [['Alias', 'Key account'], ['API key', key]]) {
-      const field = await driver.execute(`return [...document.querySelectorAll('input')].find(el =>
-        el.getClientRects().length && (el.getAttribute('aria-label') === arguments[0] ||
-        Array.from(el.labels).some(l => l.innerText.trim() === arguments[0]))) ?? null;`, [label]);
-      assert.ok(field, label);
-      if (label === 'API key') assert.equal(await driver.execute('return arguments[0].type;', [field]), 'password');
-      await driver.request('POST', '/session/' + driver.session + '/element/' +
-        field['element-6066-11e4-a52e-4f735466cecf'] + '/value', { text: value, value: [...value] });
+  await journey(store ? 'key-store' : 'memory-only', async (driver, restart, f) => {
+    const server = await endpoints();
+    try {
+      await step(driver, 'routes', server.routes);
+      await driver.openProfileCreate();
+      const key = 'synthetic-AT118-nonfunctional-9a534c';
+      const select = await driver.execute(`
+        const provider = [...document.querySelectorAll('select')].find(el =>
+          Array.from(el.labels).some(l => l.innerText.trim() === 'Provider'));
+        const option = provider && Array.from(provider.options).find(o => o.text === 'Fixture API');
+        if (!option) return false;
+        provider.value = option.value;
+        provider.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      `);
+      assert.ok(select, 'Offer the key-based provider');
+      for (const [label, value] of [['Alias', 'Key account'], ['API key', key]]) {
+        const field = await driver.execute(`return [...document.querySelectorAll('input')].find(el =>
+          el.getClientRects().length && (el.getAttribute('aria-label') === arguments[0] ||
+          Array.from(el.labels).some(l => l.innerText.trim() === arguments[0]))) ?? null;`, [label]);
+        assert.ok(field, label);
+        if (label === 'API key') assert.equal(await driver.execute('return arguments[0].type;', [field]), 'password');
+        await driver.request('POST', '/session/' + driver.session + '/element/' +
+          field['element-6066-11e4-a52e-4f735466cecf'] + '/value', { text: value, value: [...value] });
+      }
+      await driver.execute(`[...document.querySelectorAll('button')].find(el =>
+        el.type === 'submit' && el.getClientRects().length && el.innerText === 'Add account').click(); return true;`);
+      await step(driver, 'settle');
+      const account = (await read(driver, 'list_profiles')).profiles.find(p => p.label === 'Key account');
+      assert.equal(account?.connectionState, 'connected');
+      const id = account.id;
+      assert.ok(carrying(server.seen.declared, [key]).length > 0, 'The key reaches the declared port');
+      await driver.openProfileReadings(id);
+      assert.match(await driver.execute('return document.body.innerText;'), /37%|63%/);
+
+      server.redirectNext();
+      await refreshNow(driver, id);
+      assert.deepEqual(carrying(server.seen.redirect, [key, sha(key)]), [], 'No key after a redirect to an undeclared port');
+
+      const secrets = await storedSecrets(f).catch(error => { if (store) throw error; return []; });
+      assert.equal(secrets.filter(s => s.includes(key)).length, store ? 1 : 0, 'Secret Service entries for the key');
+      await assertNoCopies(driver, f, id, key);
+
+      driver = await restart();
+      await step(driver, 'routes', server.routes);
+      const saved = (await read(driver, 'list_profiles')).profiles.find(p => p.id === id);
+      assert.equal(saved?.connectionState, store ? 'connected' : 'authentication_required');
+      await remove(driver, id);
+      if (store) assert.equal((await storedSecrets(f)).filter(s => s.includes(key)).length, 0, 'Removal deletes the key entry');
+      assert.deepEqual(await filesCarrying(f, [key, sha(key)]), []);
+    } finally {
+      server.close();
     }
-    await driver.execute(`[...document.querySelectorAll('button')].find(el =>
-      el.type === 'submit' && el.getClientRects().length && el.innerText === 'Add account').click(); return true;`);
-    await step(driver, 'settle');
-    const account = (await read(driver, 'list_profiles')).profiles.find(p => p.label === 'Key account');
-    assert.equal(account?.connectionState, 'connected');
-    const id = account.id;
-    await driver.openProfileReadings(id);
-    assert.equal(await driver.execute(`return document.body.innerText.includes(arguments[0]) ||
-      Array.from(document.querySelectorAll('input')).some(el => el.value.includes(arguments[0]));`, [key]), false);
-    const audit = await step(driver, 'audit', { id });
-    assert.deepEqual(audit.storeDigests, store ? [digest] : []);
-    assert.ok(audit.requests.some(r => r.host === routes.declared && r.digest === digest));
-    assert.ok(audit.requests.every(r => !r.digest || r.host === routes.declared));
-    for (const channel of ['files', 'logs', 'export', 'backup', 'sync', 'rendererReplies']) {
-      assert.equal(audit[channel].includes(digest), false, channel);
-    }
-    assert.deepEqual(audit.foreignReads, []);
-    driver = await restart();
-    await step(driver, 'routes', routes);
-    const saved = (await read(driver, 'list_profiles')).profiles.find(p => p.id === id);
-    assert.equal(saved?.connectionState, store ? 'connected' : 'authentication_required');
-    await remove(driver, id);
-    assert.deepEqual((await step(driver, 'audit', { id })).storeDigests, []);
   }, async f => {
     await prepare(f);
     if (store) await startSecretService(f);
@@ -225,41 +347,49 @@ await journey('separate-sign-in-slot', async driver => {
 }, prepare);
 
 await journey('unsupported-route', async (driver, _, f) => {
-  await step(driver, 'routes', { declared: 'usage.example.invalid', redirect: 'other.example.invalid' });
-  await driver.openProfileCreate();
-  const message = await driver.execute(`
-    const option = [...document.querySelectorAll('option')].find(el => el.text.startsWith('Fixture Unsupported'));
-    if (!option) return '';
-    if (!option.disabled) {
-      option.selected = true;
-      option.parentElement.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-    return document.body.innerText + ' ' + option.text;
-  `);
-  assert.match(message, /no (supported|permitted) (sign.in|connection|access)|local logs only/i);
-  assert.deepEqual((await read(driver, 'list_profiles')).profiles, []);
-  assert.doesNotMatch(await text(f.environment.TRACE), /codex|login/);
+  const server = await endpoints();
+  try {
+    await step(driver, 'routes', server.routes);
+    await driver.openProfileCreate();
+    const message = await driver.execute(`
+      const option = [...document.querySelectorAll('option')].find(el => el.text.startsWith('Fixture Unsupported'));
+      if (!option) return '';
+      if (!option.disabled) {
+        option.selected = true;
+        option.parentElement.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      return document.body.innerText + ' ' + option.text;
+    `);
+    assert.match(message, /no (supported|permitted) (sign.in|connection|access)|local logs only/i);
+    assert.deepEqual((await read(driver, 'list_profiles')).profiles, []);
+    assert.doesNotMatch(await text(f.environment.TRACE), /codex|login/);
+    assert.deepEqual([...server.seen.declared, ...server.seen.redirect], []);
+  } finally {
+    server.close();
+  }
 }, prepare);
 
-await journey('device-session', async (driver, restart) => {
-  const routes = { declared: 'usage.example.invalid', redirect: 'other.example.invalid' };
-  await step(driver, 'routes', routes);
-  const profileId = await add(driver, 'fixture_device', 'Device flow');
-  await driver.navigate('accounts');
-  await driver.openProfileReadings(profileId);
-  await driver.execute(`[...document.querySelectorAll('button')].find(el =>
-    el.getClientRects().length && /^Sign in( with Fixture Device)?$/.test(el.innerText)).click();return true;`);
-  const token = 'device-session-AT118-nonfunctional';
-  const digest = createHash('sha256').update(token).digest('hex');
-  await step(driver, 'authorize', { id: profileId, token });
-  const audit = await step(driver, 'audit', { id: profileId });
-  assert.deepEqual(audit.storeDigests, [digest]);
-  assert.ok(!audit.rendererReplies.includes(digest) && !audit.files.includes(digest));
-  driver = await restart();
-  await step(driver, 'routes', routes);
-  assert.deepEqual((await step(driver, 'audit', { id: profileId })).storeDigests, [digest]);
-  await remove(driver, profileId);
-  assert.deepEqual((await step(driver, 'audit', { id: profileId })).storeDigests, []);
+await journey('device-session', async (driver, restart, f) => {
+  const server = await endpoints();
+  try {
+    await step(driver, 'routes', server.routes);
+    const profileId = await add(driver, 'fixture_device', 'Device flow');
+    await driver.navigate('accounts');
+    await driver.openProfileReadings(profileId);
+    await driver.execute(`[...document.querySelectorAll('button')].find(el =>
+      el.getClientRects().length && /^Sign in( with Fixture Device)?$/.test(el.innerText)).click();return true;`);
+    const token = 'device-session-AT118-nonfunctional';
+    await step(driver, 'authorize', { id: profileId, token });
+    assert.equal((await storedSecrets(f)).filter(s => s.includes(token)).length, 1);
+    await assertNoCopies(driver, f, profileId, token);
+    driver = await restart();
+    await step(driver, 'routes', server.routes);
+    assert.equal((await storedSecrets(f)).filter(s => s.includes(token)).length, 1);
+    await remove(driver, profileId);
+    assert.equal((await storedSecrets(f)).filter(s => s.includes(token)).length, 0);
+  } finally {
+    server.close();
+  }
 }, async f => {
   await prepare(f);
   await startSecretService(f);

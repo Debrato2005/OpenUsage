@@ -36,7 +36,7 @@ No existing file tests a feature that baseline 3.5 retires, so T0 proposes no re
 
 ## Native journeys
 
-69 files.
+72 files. Slice 2 added connections, interval and slice-fixture.
 
 | File | Tests | Slice | Disposition | Note | Flags |
 |---|---|---|---|---|---|
@@ -57,6 +57,7 @@ No existing file tests a feature that baseline 3.5 retires, so T0 proposes no re
 | [tests/native/codex-qualification.mjs](../tests/native/codex-qualification.mjs) | — | 5a | Keep | Scanner qualification, outside the core suite | clock |
 | [tests/native/collection.mjs](../tests/native/collection.mjs) | — | 2b | Merge | into J4 | clock |
 | [tests/native/companion-onboarding.mjs](../tests/native/companion-onboarding.mjs) | — | 7 | Keep | Verified Codex download (OU-DIST-003) | clock |
+| [tests/native/connections.mjs](../tests/native/connections.mjs) | — | 2c | Keep | J3. AT-118 and AT-119. Added in Slice 2c. The test observes files, export, backup, Secret Service and a local server |  |
 | [tests/native/daily-chart.mjs](../tests/native/daily-chart.mjs) | — | 4 | Merge | into J8 | clock |
 | [tests/native/deletion-key-store-recovery.mjs](../tests/native/deletion-key-store-recovery.mjs) | — | 7 | Merge | into J1 (AT-33) |  |
 | [tests/native/device-login-timeout.mjs](../tests/native/device-login-timeout.mjs) | — | 2c | Merge | into J3. Needs a fixed monotonic clock. It runs for about 1000 s | clock sleep |
@@ -64,6 +65,7 @@ No existing file tests a feature that baseline 3.5 retires, so T0 proposes no re
 | [tests/native/first-account-read.mjs](../tests/native/first-account-read.mjs) | — | 2b | Merge | into J4 | clock |
 | [tests/native/heatmap-window.mjs](../tests/native/heatmap-window.mjs) | — | 4 | Merge | into J8 |  |
 | [tests/native/idle-budget.mjs](../tests/native/idle-budget.mjs) | — | 7 | Keep | Soak outside the 2-minute suite (AT-52, AT-125) |  |
+| [tests/native/interval.mjs](../tests/native/interval.mjs) | — | 2b | Keep | J4. AT-138 scheduler on the native clock. Added in Slice 2b |  |
 | [tests/native/leaderboard.mjs](../tests/native/leaderboard.mjs) | — | 8 | Keep | J14 | clock |
 | [tests/native/leagues.mjs](../tests/native/leagues.mjs) | — | 8 | Merge | into J14 | clock |
 | [tests/native/limit-insights.mjs](../tests/native/limit-insights.mjs) | — | 4 | Keep | J7 (AT-84, AT-121) | clock |
@@ -82,7 +84,7 @@ No existing file tests a feature that baseline 3.5 retires, so T0 proposes no re
 | [tests/native/pi-qualification.mjs](../tests/native/pi-qualification.mjs) | — | 5a | Keep | Scanner qualification, outside the core suite | clock |
 | [tests/native/private-fixture.mjs](../tests/native/private-fixture.mjs) | — | — | Helper |  |  |
 | [tests/native/profile-options.mjs](../tests/native/profile-options.mjs) | — | 2a | Merge | into J2 | clock |
-| [tests/native/profiles.mjs](../tests/native/profiles.mjs) | — | 2a | Keep | J2. AT-03 replaces historical refusal at a2a4285 | clock |
+| [tests/native/profiles.mjs](../tests/native/profiles.mjs) | — | 2a | Keep | J2. AT-03 replaces historical refusal at a2a4285. OU-CAP-008 with granted Claude Code logs | clock |
 | [tests/native/provider-backoff.mjs](../tests/native/provider-backoff.mjs) | — | 2b | Merge | into J4 (AT-29) | clock |
 | [tests/native/provider-discovery.mjs](../tests/native/provider-discovery.mjs) | — | 3a | Merge | into J5 (AT-46) | clock |
 | [tests/native/provider-keyring.mjs](../tests/native/provider-keyring.mjs) | — | 2c | Merge | into J3 |  |
@@ -101,6 +103,7 @@ No existing file tests a feature that baseline 3.5 retires, so T0 proposes no re
 | [tests/native/schema.mjs](../tests/native/schema.mjs) | — | — | Helper |  |  |
 | [tests/native/secret-service.mjs](../tests/native/secret-service.mjs) | — | — | Helper |  | sleep |
 | [tests/native/share-images.mjs](../tests/native/share-images.mjs) | — | 8 | Keep | J14 (AT-82) | clock |
+| [tests/native/slice-fixture.mjs](../tests/native/slice-fixture.mjs) | — | — | Helper | Slice 2 journeys, native clock steps and named deadlines |  |
 | [tests/native/smoke.mjs](../tests/native/smoke.mjs) | — | 7 | Merge | into J1 | clock |
 | [tests/native/subscriptions.mjs](../tests/native/subscriptions.mjs) | — | 4 | Keep | Subscriptions through restart |  |
 | [tests/native/summary-details.mjs](../tests/native/summary-details.mjs) | — | 4 | Merge | into J7 |  |
@@ -139,7 +142,7 @@ No existing file tests a feature that baseline 3.5 retires, so T0 proposes no re
 | [tests/renderer/local-logs.spec.ts](../tests/renderer/local-logs.spec.ts) | 15 | 5a | Keep |  | css |
 | [tests/renderer/local-usage.spec.ts](../tests/renderer/local-usage.spec.ts) | 17 | 5a | Keep |  | css |
 | [tests/renderer/login-race.spec.ts](../tests/renderer/login-race.spec.ts) | 15 | 2c | Merge | into a bounded check of stale-reply fencing | css |
-| [tests/renderer/multi-provider-accounts.spec.ts](../tests/renderer/multi-provider-accounts.spec.ts) | 7 | 2a | Keep | CP-01 now requires eleven. Historical refusal at a2a4285 | css |
+| [tests/renderer/multi-provider-accounts.spec.ts](../tests/renderer/multi-provider-accounts.spec.ts) | 7 | 2a | Keep | CP-01 now requires eleven. Historical refusal at a2a4285. AT-118 cases for 2c | css |
 | [tests/renderer/overview-value.spec.ts](../tests/renderer/overview-value.spec.ts) | 5 | 5b | Keep |  | css |
 | [tests/renderer/overview.spec.ts](../tests/renderer/overview.spec.ts) | 26 | 4 | Keep |  | css |
 | [tests/renderer/quota-history.spec.ts](../tests/renderer/quota-history.spec.ts) | 6 | 4 | Keep |  |  |

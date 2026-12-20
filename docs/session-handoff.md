@@ -32,23 +32,46 @@ AT-118 and AT-119 cover OU-ACCT-020–023, OU-SRC-007–008 and OU-AUTH-010. Run
 - A busy sign-in slot shows "Could not start Claude Code sign-in." with no reason and no next step.
 - The Claude hook installs on a profile that is not signed in (`main.rs:1788` check order).
 - Passive capture, key storage, memory-only keys, the separate sign-in slot, the unsupported route and the device session stop at the missing `native_test_step` command. No assertion after the setup step has run yet. The implementer builds the [clock contract](engineering-workflow.md#slice-2-native-clock-contract), which includes the `routes`, `audit`, `authorize` and `occupy` steps.
-- One earlier run hung in `key-store` until the group timeout. The repeat run did not hang. Watch for it in review.
+- The earlier `key-store` hang was an external stop. See R2 below.
 
 ### Claude review, 20 December 2026
 
 Not frozen. Astra fixes R1–R7, then Claude reviews the changed cases only. Run `20261220T150043Z` on `15ffdd7` (groups `slice2a` and `slice2c`, Linux, synthetic) failed only for the reasons listed above. Claude did not run the native groups.
 
-| ID | Part | Finding | Fix |
-|---|---|---|---|
-| R1 | 2c | The `audit` step reports leaks from product code that the implementer writes. Empty lists pass. | The test checks what it can see: scan the fixture root for the key and its digest, scan a real export and backup, read the fixture Secret Service, and send key traffic to a test-owned local server with a declared and a redirect port. Detect reads of planted credential and cookie files from outside the app, or drop `foreignReads`. |
-| R2 | 2c | One run of `key-store` hung until the group deadline. A frozen case must not hang. | Find the cause. Give each step a deadline that names the step when it fails. |
-| R3 | 2b | AT-04 and OU-CAP-003 need scheduled work to stop when a person archives an account. Only an account archived before setup is tested. | Archive a queued account through `set_profile_archived`, settle, and check that it leaves `pending` and never starts. Reactivate it and check the same ID returns to the queue. |
-| R4 | 2a | OU-CAP-008 has no case. | With local-log tools granted, the active account count stays the number of accounts. |
-| R5 | 2b | The interval case requires the old value to stay after 0, 61 and 1.5. OU-MON-001 sets only the range and whole minutes. | Valid values save exactly. After invalid input, accept a kept or clamped value if it is a whole minute from 1 to 60 and the field shows it. |
-| R6 | 2c | The sign-out cases cite no SRS ID. The SRS word is Disconnect. | Cite OU-ACCT-012, OU-ACCT-014 and OU-SEC-010 in the titles and the case map. Accept the button name Sign out or Disconnect. |
-| R7 | 2c | The mock `complete_profile_collection_read` returns a Codex quota for every provider. A correct build that reads Claude this way fails at 55%. | Build the mock quota from the profile's provider. |
+| ID | Part | Finding | Fix | Status |
+|---|---|---|---|---|
+| R1 | 2c | The `audit` step reports leaks from product code that the implementer writes. Empty lists pass. | The test checks what it can see: scan the fixture root for the key and its digest, scan a real export and backup, read the fixture Secret Service, and send key traffic to a test-owned local server with a declared and a redirect port. Detect reads of planted credential and cookie files from outside the app, or drop `foreignReads`. | Fixed in `tests/native/connections.mjs`. The `audit` step now gives only `sync` digests. |
+| R2 | 2c | One run of `key-store` hung until the group deadline. A frozen case must not hang. | Find the cause. Give each step a deadline that names the step when it fails. | Fixed in `tests/native/slice-fixture.mjs`. See the cause below. |
+| R3 | 2b | AT-04 and OU-CAP-003 need scheduled work to stop when a person archives an account. Only an account archived before setup is tested. | Archive a queued account through `set_profile_archived`, settle, and check that it leaves `pending` and never starts. Reactivate it and check the same ID returns to the queue. | Fixed in `tests/native/interval.mjs`, journey `archive-queued`. |
+| R4 | 2a | OU-CAP-008 has no case. | With local-log tools granted, the active account count stays the number of accounts. | Fixed in `tests/native/profiles.mjs` and `tests/acceptance.sh`. |
+| R5 | 2b | The interval case requires the old value to stay after 0, 61 and 1.5. OU-MON-001 sets only the range and whole minutes. | Valid values save exactly. After invalid input, accept a kept or clamped value if it is a whole minute from 1 to 60 and the field shows it. | Fixed in `tests/native/interval.mjs`, journey `interval-setting`. |
+| R6 | 2c | The sign-out cases cite no SRS ID. The SRS word is Disconnect. | Cite OU-ACCT-012, OU-ACCT-014 and OU-SEC-010 in the titles and the case map. Accept the button name Sign out or Disconnect. | Fixed in `tests/renderer/multi-provider-accounts.spec.ts` and the AT-118 row. |
+| R7 | 2c | The mock `complete_profile_collection_read` returns a Codex quota for every provider. A correct build that reads Claude this way fails at 55%. | Build the mock quota from the profile's provider. | Fixed in `tests/renderer/multi-provider-accounts.spec.ts`. |
 
 No change needed: `interrupted_upgrade` detects any commit, but `upgrade_and_restore` and `legacy::refuse` catch a missing migration. `hook-auth` checks the `claude auth status` call, which shows that the app asks the CLI and does not read credential files.
+
+### Fixes for R1–R7, 20 December 2026
+
+Astra fixed R1–R7 in the test files only. No product file changed. Linux x86_64, synthetic data, UTC, snapshot `aad7685`.
+
+- **R1.** The test observes leaks itself. It scans every file under the fixture root, the bytes of a real export and a real password backup, and each item in the fixture Secret Service, for the key and its SHA-256 digest. Key traffic goes to two test-owned servers on 127.0.0.1. The declared server must get the key. After the declared server sends a 307, the redirect server must get no key and no digest. `foreignReads` is gone. The `audit` step now gives only the `sync` digests, which the test cannot observe before Slice 8.
+- **R2 cause.** Evidence `20261220T144200Z` shows a `Terminated` line about 6 s after the group started. The 1200 s group timeout did not fire. The Codex session hit its spend cap, and that stop ended the run. The journey did not hang. Each launch, prepare, stop and app call now has a deadline (60 s for launch, 45 s for each call). On failure, the message names the step, for example `Deadline 45000 ms passed: native_test_step routes`.
+- **R2 runs.** `native=connections` ran three times: `20261220T202846Z`, `20261220T203010Z` and `20261220T203133Z`. Each run took 83–84 s. None hung. The same ten results came each time. Limit: `key-store` still stops at the first `native_test_step` call, so its later steps run for the first time after the implementer adds the clock contract.
+- **R3.** `archive-queued` archives a queued account through `set_profile_archived`, then checks that it leaves `pending` and never starts while time advances 130 s. After reactivation, the same ID is pending or starts, and the profile list shows it as not archived.
+- **R4.** The `profiles` journey grants the synthetic Claude Code logs and waits for a finished scan. The account count stays 0, and stays 10 at ten accounts. The runner gives the journey the pinned scanner and checks its digest.
+- **R5.** The values 1, 17 and 60 must save exactly. After 0, 61 and 1.5, the saved value must be a whole minute from 1 to 60, and the field must show it.
+- **R6 and R7.** See the Status column.
+
+**Red list, run `20261220T151421Z`** (groups `slice2a slice2c native=connections,interval,profiles`). Every failure is a product gap from the lists above:
+
+- 2a renderer: CP-01 stops at ten because Add is disabled. Compare at 11, 14, 50 and 100 fails because the app rejects the roster at startup. Accounts has no archived search. The storage error omits the failed Add action.
+- 2a storage `roster`: six roster cases and `legacy::refuse` fail for the CapacityReached, ReadFailed, InvalidDatabase and InvalidBackup reasons above.
+- 2a native `profiles`: the OU-CAP-008 checks pass. The journey then stops at ten because Add account is disabled.
+- 2b native `interval`: Settings has no labelled interval. `two-slots`, `archive-queued`, `cadence` and `retry-precedence` stop at the missing `native_test_step` command.
+- 2c renderer: no provider chooser, no Claude suggestion, Refresh all reads Codex only, so Claude shows "Not available" and not 55%. Claude Code, Gemini CLI and Antigravity have no Sign out or Disconnect. The busy slot error gives no reason.
+- 2c native `connections`: `hook-auth` installs the hook without a signed-in profile. Six journeys stop at the missing `native_test_step` command. Four journeys pass.
+
+**Request to Claude.** Review the changed cases only: `connections.mjs` (key-store, memory-only, unsupported-route, device-session and the helpers), `interval.mjs` (interval-setting and archive-queued), the OU-CAP-008 part of `profiles.mjs`, the deadlines in `slice-fixture.mjs`, the scanner line in `acceptance.sh`, and the Disconnect and Refresh all cases in `multi-provider-accounts.spec.ts`. Record the freeze commit here if they pass.
 
 ## Brief for the test sessions
 

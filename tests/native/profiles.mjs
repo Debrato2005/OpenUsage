@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, readdir, readlink, rm, rmdir, symlink, unlink, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdir, readFile, readdir, readlink, rm, rmdir, symlink, unlink, writeFile } from 'node:fs/promises';
 import { arch, platform, release, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -196,9 +196,22 @@ try {
   for (const path of ['Cargo.lock', 'desktop/src-tauri/Cargo.toml', 'desktop/src-tauri/tauri.conf.json', 'desktop/src-tauri/build.rs', 'desktop/src-tauri/capabilities/main-window.json', 'desktop/src-tauri/src/main.rs', 'desktop/src-tauri/src/workspace.rs', 'desktop/src/main.tsx', 'desktop/src/profiles.tsx', 'desktop/src/profile-removal.tsx', 'desktop/src/profile-removal.css', 'desktop/src-tauri/src/workspace/profile_removal.rs', 'crates/openusage-storage/src/profile_removal.rs', 'desktop/src/components/ui/radio-group.tsx', 'desktop/src/components/ui/checkbox.tsx', 'desktop/src/profile-actions.css', 'desktop/src/components/ui/collapsible.tsx', 'desktop/src/components/ui/collapsible.css', 'desktop/src/components/ui/field.tsx', 'desktop/src/components/ui/input.tsx', 'desktop/src/components/ui/button.tsx', 'desktop/src/components/ui/selection.css', 'desktop/index.html', 'desktop/public/fonts/DMSans-Variable.ttf', 'desktop/public/fonts/DM-Sans-OFL.txt', 'desktop/src/styles.css', 'desktop/src/contracts.ts', 'crates/openusage-storage/src/lib.rs', 'crates/openusage-storage/src/profiles.rs']) evidence.sourceHashes[path] = await hash(join(repository, path));
   fixture = await createFixture('profiles');
   homes = join(dirname(fixture.database), 'profiles');
+  // R4. OU-CAP-008: a granted local-log tool never counts as an active account.
+  const logHome = join(fixture.root, 'logs');
+  await cp(join(repository, 'crates/openusage-locallogs/tests/fixtures/home/.claude'), join(logHome, '.claude'), { recursive: true });
+  const ccusage = process.env.OPENUSAGE_NATIVE_CCUSAGE ?? join(repository, 'desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu');
+  const ccusageDigest = JSON.parse(await readFile(join(repository, 'packaging/ccusage-build.json'), 'utf8')).executables['x86_64-unknown-linux-gnu'].sha256;
+  assert.equal(await hash(ccusage), ccusageDigest, 'the pinned scanner');
+  Object.assign(fixture.environment, { OPENUSAGE_NATIVE_LOG_HOME: logHome, OPENUSAGE_NATIVE_CCUSAGE: ccusage });
   await openApp();
   assert.deepEqual(await homeNames(), []);
   await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'private workspace creation');
+  let logs;
+  await waitFor(async () => {
+    logs = (await driver.invoke('load_local_logs')).value;
+    return logs?.scan?.state === 'idle' && logs.scan.lastScanAtUtc != null;
+  }, 'OU-CAP-008 local log scan', 90000);
+  assert.ok(logs.tools.some(t => t.tool === 'claude' && t.detected && t.granted), 'Claude Code logs granted');
   assert.deepEqual(await list(), { profiles: [], activeProfiles: 0 });
   evidence.steps.push({ lockedProfileCommandsRejected: true, setupThroughGui: true });
   await focusOwnedWindow();
@@ -239,6 +252,8 @@ try {
   for (let number = 2; number <= 10; number++) await create(`Synthetic profile ${number}`);
   const full = await list();
   assert.equal(full.activeProfiles, 10);
+  assert.equal(full.profiles.length, 10, 'OU-CAP-008: granted local logs add no account');
+  assert.ok((await driver.invoke('load_local_logs')).value.tools.some(t => t.tool === 'claude' && t.granted));
   assert.equal(await driver.execute(`return Array.from(document.querySelectorAll('button'))
     .some(b => b.innerText.trim() === 'Add account' && b.hasAttribute('aria-expanded') && !b.disabled && b.getClientRects().length);`),
     true, 'AT-03 Add account must remain available at ten');

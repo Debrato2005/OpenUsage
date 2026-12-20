@@ -318,12 +318,14 @@ async function installFixture(page: Page, initial?: {
                 sourceKind: 'official_artifact', monitoring: 'stopped', accepted: false } as T;
             case 'complete_profile_collection_read': {
               const profileId = String(args.profileId);
-              const quota = mkQuota(profileId, 'codex')!;
-              quotas[profileId] = quota;
+              // R7: the reading comes from the profile's own provider. Gemini CLI has no quota reading.
+              const provider = profiles.find(p => p.id === profileId)?.provider ?? 'codex';
+              const quota = provider === 'gemini' ? null : mkQuota(profileId, provider)!;
+              if (quota) quotas[profileId] = quota;
               return { profileId, approvalId, requestId: bindingId, providerVersion: '0.163.0',
                 sourceKind: 'official_artifact', identityConfidence: 'provisional', verifiedIdentityKey: null,
-                monitoring: 'stopped', accepted: true, activity: null,
-                quota: { bindingId, collectionRunId: quota.collectionRunId, observedAtUtc: nowIso } } as T;
+                monitoring: 'stopped', accepted: quota !== null, activity: null,
+                quota: quota && { bindingId, collectionRunId: quota.collectionRunId, observedAtUtc: nowIso } } as T;
             }
             case 'prepare_provider_connection': return { ...metadata, approvalId } as T;
             case 'load_provider_status': {
@@ -822,7 +824,7 @@ test.describe('AT-118 OU-ACCT-020–023', () => {
   });
 
   for (const account of profiles) {
-    test('Sign out only ' + account.provider, async ({ page }) => {
+    test('OU-ACCT-012 OU-ACCT-014 OU-SEC-010 Disconnect only ' + account.provider, async ({ page }) => {
       await installFixture(page, { profiles });
       await page.goto('/');
       await navigate(page, 'accounts');
@@ -832,17 +834,20 @@ test.describe('AT-118 OU-ACCT-020–023', () => {
         await expect(row(page, account)).toContainText('80%');
       }
       await page.getByRole('button', { name: 'Manage profile', exact: true }).click();
-      const signout = page.getByRole('button', { name: 'Sign out', exact: true });
+      const signout = page.getByRole('button', { name: /^(Sign out|Disconnect)$/ });
       await expect(page.getByRole('button', { name: 'Rename profile' })).toBeVisible();
-      expect(await signout.isVisible(), 'The selected provider offers Sign out').toBe(true);
+      expect(await signout.isVisible(), 'The selected provider offers Disconnect').toBe(true);
       await signout.click();
       const dialog = page.getByRole('alertdialog', { name: new RegExp(account.label) });
       if (account.provider !== 'codex') await expect(dialog).not.toContainText(/OpenAI|Codex/);
-      await dialog.getByRole('button', { name: 'Sign out', exact: true }).click();
+      await dialog.getByRole('button', { name: /^(Sign out|Disconnect)$/ }).click();
       await expect(row(page, account)).toContainText(/sign in|signed out|not connected/i);
       const state = await page.evaluate(() => window.multiProviderFixture.profiles);
       if (account.provider === 'codex') await expect(row(page, account)).toContainText('80%');
       expect(state).toEqual(profiles.map(p => p.id === account.id ? { ...p, connectionState: 'authentication_required' } : p));
+      // OU-ACCT-014: Disconnect keeps history and removes nothing.
+      const removals = await page.evaluate(() => window.multiProviderFixture.calls.filter(c => /removal|delete|archive/.test(c.command)));
+      expect(removals).toEqual([]);
     });
   }
 
