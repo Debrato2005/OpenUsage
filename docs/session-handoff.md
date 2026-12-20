@@ -4,7 +4,7 @@
 
 ## Slice 2 review candidates
 
-Linux x86_64, offline synthetic fixtures, UTC. Use the trusted runner with the review commit as both revisions. Status stays Open pending review and implementation.
+Linux x86_64, offline synthetic fixtures, UTC. Use the trusted runner with the review commit as both revisions. Slice 2 tests are frozen at `386d0c6243d963eb220764ebab6124adadfd71aa`. Cases stay Open pending implementation and acceptance.
 
 ### 2a · `bash tests/acceptance.sh slice2a native=profiles`
 
@@ -141,7 +141,13 @@ At the owner request, Claude fixed R12 and R13 in the test files only, in commit
 - `hook-auth`: the app installs the hook on a profile that is not signed in (`main.rs:1788` check order).
 - `passive-capture`, `key-store`, `memory-only`, `separate-sign-in-slot`, `unsupported-route` and `device-session` stop at the missing `native_test_step` command (`settle`, `routes` or `occupy`). The R8–R13 assertions come after that step, so they run for the first time when the implementer adds the clock contract.
 
-**Request for review.** A different session reviews the R12 and R13 changes and decides about the freeze. Review the scanner and the output checks in `key-store`, `memory-only` and `device-session`.
+### Step 2 freeze, 21 December 2026
+
+**Slice 2 freeze commit is `386d0c6243d963eb220764ebab6124adadfd71aa`.** Reviewed `a5142ee..386d0c6` against OU-SRC-007, OU-SRC-008 and OU-SEC-013. R12 and R13 are closed. No new findings. The protected paths and AT-118 case map cover both changes. The diff preserves the fixed clock, synthetic fixtures and visible outcomes. It adds no product changes, sleeps or retries.
+
+- R12 inspection confirmed the scanner rejects missing, misnamed, empty, header-only and structurally damaged snapshots and checks both needles in every entry of a valid archive. The writer recorded the encrypted archive probes above.
+- R13 inspection confirmed all three journeys retain the first driver through restart and check the second driver at the end. A separate synthetic stream probe detected a late digest split across chunks, handled already closed pipes and rejected an open pipe at the 10-second deadline.
+- Linux x86_64 synthetic UTC run `20261220T211753Z` completed all ten connections journeys without a hang. The same three passed. Hook installation still succeeded without sign-in. Missing `native_test_step` blocked passive capture at `settle`, separate sign-in at `occupy` and the other four at `routes`. The changed assertions still await an end-to-end run after the clock contract is implemented.
 
 ## Brief for the test sessions
 
