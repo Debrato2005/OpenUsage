@@ -11,11 +11,12 @@
 **Sessions.** One fresh session for each step. Tests for a slice freeze before its implementation starts.
 
 1. **T0, map and harness.** Map every active AT case to one slice in the [traceability matrix](acceptance-traceability.md). Mark each Covered (cite the test), Open or Retired. Then build the harness:
-   - A fixed clock for renderer and native journeys. Remove `Date.now()` from fixtures, for example `tests/renderer/accounts.spec.ts:19`.
+   - Fixed inputs for every journey: civil clock, monotonic clock, time zone, random seeds, event order and state bounds. Remove `Date.now()` from fixtures, for example `tests/renderer/accounts.spec.ts:19`. Save each failing property seed and shrunk case for replay.
+   - A trusted runner. It copies the tests, fixtures and runner scripts from the freeze commit into a temporary directory. It runs them against a clean candidate checkout and build. It writes evidence outside the candidate. It never executes the candidate's own test files or `tests/check-frozen.sh`. AT-149 proves that it rejects a changed assertion or runner.
    - Synthetic private homes and local synthetic provider servers. Record each provider contract from its public documents.
    - Protected directories for property, bounded and proof checks, for example `tests/properties/` and `tests/proofs/`. Add them to `tests/check-frozen.sh`.
    - Tools: `proptest` and `proptest-state-machine` as Rust dev-dependencies, `kani-verifier` and `cargo-mutants` installed locally. No change to `package.json` or `scripts/lint.mjs`.
-2. **T2 to T9, one slice each.** Write the slice's cases. Run them on the current build. Record the expected red list. Get Astra's review. Commit and freeze.
+2. **One session for each slice part** (2a, 2b, 2c, 3a and so on, see the slice table). Write the part's cases. Run them on the current build. Record the expected red list. Get Astra's review. Commit and freeze.
 
 **Verification layers.**
 
@@ -27,15 +28,15 @@
 | Kani proofs | Reset rule, exact token sums without overflow, pace and percentage integer arithmetic, cache hit ratio bounds | Milestone gate. Use bounded enumeration where Kani cannot model the code |
 | Mutation testing | Proof that the tests catch the agreed fault set | Milestone gate, `cargo-mutants --in-diff` while fixing |
 
-**Agreed fault set.** Each fault must fail at least one test: a double-counted observation, zero for missing quota, a reset confirmed by time alone, a reading on the wrong account, a scan after revoked consent, an accepted observation lost after restart, a collection faster than the interval, a key sent to an undeclared host, and a cookie or another tool's credential read.
+**Agreed fault set.** Each fault must fail at least one test: a double-counted observation, zero for missing quota, a reset confirmed by time alone, a replayed reset, a reading on the wrong account, a scan after revoked consent, an accepted observation lost after restart, reordered snapshots, a partial sync revision shown as complete, a deletion that touches another account, a private field in an export, a stale value that starts a live alert, an overflow, a rounding error, an inclusive cache count added twice, a collection faster than the interval, bypassed backoff, a key sent to an undeclared host, and a cookie or another tool's credential read. Seed by hand each fault that `cargo-mutants` cannot generate.
 
-**Done for the test system.** Zero test changes by implementers. Zero retries. Zero uncontrolled wall clock in journeys. The full fault set detected. Affected checks under 30 seconds and the core deterministic suite under 2 minutes on a warm build. Measure these before the targets freeze.
+**Done for the test system.** Zero test changes by implementers. Zero retries. Zero uncontrolled wall clock in journeys. The full fault set detected. Affected checks under 30 seconds and the core deterministic suite under 2 minutes on a warm build. Measure these before the targets freeze. Resource soaks and live provider checks run outside the 2-minute suite.
 
 **Loop for implementers.** Frozen test, reproduce the failure, change product code, run the affected checks, then independent verification and `tests/check-frozen.sh BASE_SHA`. After three failed attempts at one fix, stop and report.
 
 **Ruled out.** TLA+. Inline tests as acceptance. Unit tests outside arithmetic, parsers and state machines. Real accounts, credential homes or other tools' logs. Network in CI. Sleeps. Weakened assertions.
 
-**Decisions to apply (SC-048).** Observe only, so AT-140 is retired. Keys that the user creates go to the OS credential store. Cookies and another tool's credentials stay prohibited. The refresh interval is 1 to 60 minutes, default 5. Compact surfaces are Waybar, tmux, a Plasma 6 widget, a GNOME entry, a floating widget, the tray and icon-only use. The background has no web view and stays at most 30 MiB PSS. The window stays at most 200 MiB and the package at most 40 MiB. The name stays OpenUsage.
+**Decisions to apply (SC-048).** Observe only, so AT-140 is retired. Keys that the user creates go to the OS credential store. Cookies and another tool's credentials stay prohibited. The refresh interval is 1 to 60 minutes, default 5. Compact surfaces are Waybar, tmux, a Plasma 6 widget, a GNOME entry, a floating widget, the tray and icon-only use. The background has no web view and stays at most 30 MiB PSS. The 19 December tray measured 41.78 MiB with no web view, so this needs a separate small background process. The window stays at most 200 MiB. OpenUsage's own installed files stay at most 48 MiB. Codex is not bundled (OU-DIST-003). Credential owners follow the OU-SRC-008 table. Scheduling precedence follows OU-MON-002. OQ-1 and OQ-5 are decided. The name stays OpenUsage.
 
 **Known defects for the red list.** `desktop/src/profiles.tsx:361` refreshes Codex profiles only. The ten-profile cap remains in `accounts.tsx:193`, `profiles.rs:366` and the `schema.sql` triggers. Frozen CP-01 expects the eleventh profile to fail and needs reconciliation by the test owner first. No code exists for Stop all sharing, project attribution, cache hit rate, MCP, generation speed or Overview card order.
 

@@ -8,20 +8,30 @@ Keep routine work inside the app. Show the outcome and ask for a decision only w
 
 ## Slices for SRS 3.5
 
-"Slice N" means the row below. Slices 2–9 finish all function and UX. Slice 10 is design polish and launch. For each slice: Claude writes the frozen tests, Astra reviews them, the owner's implementer changes product code, and the slice is done when every listed case passes on the built app with recorded commands. The test session maps every other active AT case to exactly one slice in the [traceability matrix](acceptance-traceability.md).
+"Slice N" means the rows below, for example Slice 2 means 2a, 2b and 2c. Each part freezes and passes on its own. Slices 2–9 finish all function and UX. Slice 10 is design polish and launch. For each slice: Claude writes the frozen tests, Astra reviews them, the owner's implementer changes product code, and the slice is done when every listed case passes on the built app with recorded commands. The test session maps every other active AT case to exactly one slice in the [traceability matrix](acceptance-traceability.md).
 
 | Slice | Outcome | Requirements | Cases |
 |---|---|---|---|
 | 1 | Codebase reconciliation | Done: `b148a80`, `8336ac5`, `dafd793`, `8f1adfe`, `1ea9930` | — |
-| 2 | Any number of accounts on every provider, collected on a user interval | OU-ACCT capacity, OU-SCALE-001–003, OU-MON-001–006, OU-SRC-007–008 key storage. Refresh all for every provider (`desktop/src/profiles.tsx:361` refreshes Codex only), per-provider sign-out, Claude capture in monitoring | AT-02–04, AT-118, AT-119, AT-137, AT-138 collection part. First, the test owner reconciles the frozen ten-account CP-01 expectation |
-| 3 | Provider adapters to the competitor baseline | OU-FLEET-005–006, OU-SRC-001–010, the SC-048 route table | AT-141, one contract fixture per adapter |
+| 2a | Any number of accounts | OU-CAP-001–008, OU-ACCT-002, OU-SCALE-003. First, the test owner reconciles the frozen ten-account CP-01 expectation | AT-02–04, AT-137 |
+| 2b | Collection on the user interval | OU-MON-001–014, OU-SCALE-001, OU-NFR-003–004 | Scheduler cases of AT-138 (sync part stays in 8) |
+| 2c | Sign-in, sign-out and keys for every account | OU-ACCT-020–023, OU-SRC-007–008, OU-AUTH-010. Refresh all for every provider (`desktop/src/profiles.tsx:361` refreshes Codex only), per-provider sign-out, Claude capture in monitoring | AT-118, AT-119 |
+| 3a | Adapter contract and capability record | OU-FLEET-005–006, OU-SRC-001–010 | AT-141 framework |
+| 3b | Adapters by route | The SC-048 route table: device flow, provider CLI and user-key providers. Each adapter declares its interval floor | AT-141, one contract fixture per adapter |
 | 4 | Account roster, pace and comparison | OU-FLEET-001–003, OU-UI-005 | AT-139, AT-152 |
-| 5 | Usage, cost, project and agent analysis | Local log parity, OU-CACHE-001–002, OU-COST-001, OU-RATE-001, OU-PROJ-001–004, OU-AGENT-001, duplicates | AT-07, AT-63–65, AT-114, AT-142–146 |
-| 6 | Use without the dashboard | OU-PORT-001–006, OU-UI-026, OU-UI-029, local export | AT-31, AT-148, AT-151, AT-147 bar part |
-| 7 | Light background and reliability | OU-NFR-017, OU-NFR-018, OU-NFR-022. Background without a web view, no bundled Codex CLI, sleep and wake, offline, expired sign-in, single instance | AT-44, AT-52, AT-125, AT-137–138 scale runs at 10, 14, 50 and 100 profiles |
-| 8 | Website, sync and sharing | Stop all sharing, public profile controls, multipart sync, web parity | AT-133, AT-134, AT-138 sync part |
-| 9 | Release qualification | Install, upgrade and removal, full suites, real accounts with the owner, owner-PC log parity, backup password mismatch, Kani and mutation gates | AT-126, AT-147, OU-AUD-006 |
-| 10 | Design polish and launch | 29 November baseline, 1 December Rank reference, public profile panel. Push, deploy and release only with owner approval | AT-85 |
+| 5a | Log parity and duplicates | Local log parity on fixtures, OQ-1 attribution | AT-07, AT-63–65, AT-114 fixture part |
+| 5b | Cache and cost | OU-CACHE-001–002, OU-COST-001 | AT-144, AT-145 |
+| 5c | Speed and agent activity | OU-RATE-001, OU-AGENT-001 | AT-146 |
+| 5d | Projects | OU-PROJ-001–004 | AT-142, AT-143 |
+| 6a | Bar and terminal surfaces | Waybar, tmux, GNOME entry, Plasma panel text, OU-UI-029 | Bar cases of AT-151, AT-147 bar part |
+| 6b | Widgets, tray and icon | Floating widget, Plasma 6 widget, tray panel, icon-only, OU-PORT-003–006, OU-UI-026 | AT-151 |
+| 6c | MCP and export | OU-PORT-002, local CSV and JSON export | AT-148, AT-31 |
+| 7 | Light background and reliability | OU-NFR-017, OU-NFR-018, OU-NFR-022, OU-DIST-003. A separate small background process, the verified Codex download, sleep and wake, offline, expired sign-in, single instance | AT-44, AT-52, AT-81, AT-125, AT-137 scale runs at 10, 14, 50 and 100 profiles |
+| 8 | Website, sync and sharing | Stop all sharing, public profile controls, multipart sync, web parity | AT-133, AT-134, AT-138 |
+| 9 | Release qualification | Install, upgrade and removal, full suites, real accounts with the owner, owner-PC log parity, backup password mismatch, Kani and mutation gates, npm registry check | AT-126, AT-147, AT-149, AT-150, AT-114 owner-PC part, OU-AUD-006 |
+| 10 | Design polish and launch | 29 November baseline, 1 December Rank reference, public profile panel. Push, deploy and release only with owner approval | AT-85 final review |
+
+AT-85 (Section 2.3 screen rules) applies to every slice with UI. AT-149 and AT-150 checks start in the T0 harness. A case with parts in several slices passes only when its final slice passes.
 
 ## Production gate for SRS 3.5
 
@@ -66,7 +76,7 @@ The requirements and their acceptance tests now live in [SRS 3.4](SRS.md). [Appe
 | F10 | OU-ACCT-005 (IMP-ACCT-08) | Codex browser sign-in works and recovers from a busy port 1455. | Test with a stub listener on 1455. | (no test; review 2026-12-19) |
 | F11 | OU-SYNC-021 (IMP-CLOUD-01) | Retention runs on its own: silent private snapshots go after 90 days. | Worker test with a fake clock: the Durable Object alarm fires and deletes a 91-day-old snapshot, and the next alarm is set. | `website/private-sync/src/worker.mjs:450` treats the `alarm()` argument as a time. |
 | F12 | OU-BOARD-017 (IMP-CLOUD-03) | Request size limits and row limits agree, so an upload under the row limit is never refused for size. | Test: an upload at `MAX_ROWS` fits under `MAX_BODY`. | `website/leaderboard/src/worker.mjs:11` (`MAX_ROWS` 1000 vs 64 KiB cap, about 400 rows). |
-| F13 | OU-NFR-017 (IMP-RES-01) | Closed to the tray: at most 80 MiB RSS, excluding `ccusage` and Codex children, measured over 10 minutes idle. | Script samples RSS every 10 s for 10 min on a release build; max ≤ 80 MiB. | 100 MiB RSS reported 2026-12-19. |
+| F13 | OU-NFR-017 (IMP-RES-01) | ~~80 MiB RSS limit~~ superseded by SRS 3.5 OU-NFR-017 and AT-125 | Slice 7 | 100 MiB RSS reported 2026-12-19. |
 
 ### To check on the real app: verify, then fix any failure
 
@@ -99,7 +109,7 @@ The requirements and their acceptance tests now live in [SRS 3.4](SRS.md). [Appe
 | V25 | OU-SYNC-021 (IMP-CLOUD-05) | Usage stays inside free-tier request budgets at expected scale, or the plan says which paid tier is needed. | Calculation in docs from measured request counts per desktop per day. |
 | V26 | OU-NFR-018 (IMP-RES-02) | Idle CPU below 1% of one core outside scans. | Same soak: mean CPU < 1%. |
 | V27 | OU-LOG-006 (IMP-RES-03) | Scans run at low priority, one at a time, and never block the UI. | During a scan the window responds within 100 ms. |
-| V28 | OU-NFR-017 (IMP-RES-04) | Window open and idle: at most 300 MiB. | Soak with window open. |
+| V28 | OU-NFR-017 (IMP-RES-04) | ~~300 MiB window limit~~ superseded by SRS 3.5 OU-NFR-017 (200 MiB PSS) | Slice 7 |
 | V29 | OU-NFR-022 (IMP-RES-05) | The app does not grow its own disk use without bound: logs, caches and backups rotate. | Run 30 synthetic days; app data stays under a set cap. |
 | V30 | OU-UI-033 (IMP-RUN-01) | First run with no logs and no accounts shows a usable app, never a blank or crashed window. | Journey: empty home; app opens; every page renders a non-empty state. |
 | V31 | OU-LOG-001 (IMP-RUN-02) | No first-launch screen or prompt that `ccusage` would not need. | Journey: first launch lands on Overview. |
@@ -159,6 +169,8 @@ New first-release requirements from the [requirements research](requirements/res
 | R17 | OU-PLAT-007, Section 16.1 | Release review | Tray setup docs for GNOME, KDE, and Hyprland; Arch-based Hyprland in the test matrix |
 
 ## 2026-12-19 acceptance criteria (frozen)
+
+Baseline 3.5 replaces the memory numbers in this dated section. Use OU-NFR-017 and AT-125.
 
 Added before implementation and backed by frozen deterministic tests (`tests/renderer/multi-provider-accounts.spec.ts`, plus Rust tests for parser, hook install/chain/undo, backup hygiene, and home+keyring removal):
 
