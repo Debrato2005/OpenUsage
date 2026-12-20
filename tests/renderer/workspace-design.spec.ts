@@ -399,3 +399,23 @@ test.describe('quota comparison', () => {
     expect(audit.violations).toEqual([]);
   });
 });
+
+test('WB-09 compare chosen accounts, inspect observation time and find sign-in needs', async ({ page }) => {
+  await open(page, standard);
+  await openScene(page, 'left', 'Compare');
+  const view = page.locator('[data-quota-compare]');
+  await view.getByText('Choose accounts', { exact: true }).click();
+  const alpha = view.getByRole('checkbox', { name: /Alpha/ });
+  await alpha.focus();
+  await page.keyboard.press('Space');
+  await expect(view.getByRole('rowheader')).toHaveCount(3);
+  await expect(view.getByRole('rowheader', { name: /Alpha/ })).toHaveCount(0);
+  await expect(view.locator('time').first()).toHaveAttribute('datetime', observedAtUtc);
+  await view.getByRole('combobox', { name: 'Filter accounts' }).selectOption({ label: 'Sign-in needed' });
+  await expect(view.getByRole('rowheader')).toHaveCount(2);
+  await expect(view.getByRole('row', { name: /Charlie/ })).toContainText('1% left');
+  await expect(view.getByRole('row', { name: /Delta/ })).toContainText('Not available');
+  await view.getByRole('button', { name: 'Reset filters' }).click();
+  await expect(view.getByRole('rowheader')).toHaveCount(4);
+  await expect(alpha).toBeChecked();
+});
