@@ -231,3 +231,20 @@
 @container (max-width: 560px) {
   .accounts-activity { padding: 1rem; }
 }
+
+/* Reflow when enlarged text leaves too little room for side-by-side columns. */
+@container (width < 22rem) {
+  .accounts-head { display: none; }
+  .account-row, .account-row-button { grid-template-columns: minmax(0, 1fr); row-gap: .5rem; }
+  .accounts-bar-actions, .accounts-banners, .accounts-foot-item, .accounts-archived { min-width: 0; overflow-wrap: anywhere; }
+  .accounts-archived input { min-width: 0; max-width: 100%; }
+  .inspector-head-top, .inspector-section-head, .inspector-head-title { flex-wrap: wrap; }
+  .inspector-head-title { flex-basis: 100%; }
+  .inspector-head-title > div, .profile-management-root, .inspector-controls > * { min-width: 0; }
+  .inspector-facts, .inspector-profile, .inspector-hosts, .inspector-controls, .inspector-head { grid-template-columns: minmax(0, 1fr); }
+  .inspector-profile { grid-template-rows: auto auto auto; overflow-wrap: anywhere; }
+  .inspector-scroll { overflow: visible; }
+  .accounts-inspector .coss-button, .accounts-bar .coss-button { max-width: 100%; white-space: normal; height: auto; overflow-wrap: anywhere; }
+  .accounts-inspector .profile-management, .accounts-inspector .profile-monitoring { grid-template-columns: minmax(0, 1fr); }
+  .accounts-inspector :is(.inspector-controls, .inspector-head, .inspector-section, .inspector-readings) { padding-inline: .5rem; }
+}

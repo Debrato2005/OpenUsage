@@ -58,3 +58,4 @@
   font-size: var(--text-sm);
 }
 .profile-removal-consent [data-slot="checkbox"] { margin-top: .15em; }
+.profile-removal-dialog .coss-button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; height: auto; }
