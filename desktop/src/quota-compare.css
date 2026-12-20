@@ -20,3 +20,6 @@
 .quota-compare-reading[data-attention='low'] [data-slot='meter-indicator'] { background: var(--error); }
 .quota-compare-reading[data-attention='warn'] strong { color: var(--warning); }
 .quota-compare-reading[data-attention='warn'] [data-slot='meter-indicator'] { background: var(--warning-chart); }
+.quota-compare-controls { display: flex; flex-wrap: wrap; gap: .5rem 1rem; font-size: .875rem; }
+.quota-compare-controls select { color: var(--text-strong); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-inset); padding: .375rem; }
+.quota-compare-controls select:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
