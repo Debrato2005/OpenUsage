@@ -5,13 +5,13 @@ import { createFixture, stopGroup } from './private-fixture.mjs';
 import { NativeDriver, waitFor } from './webdriver.mjs';
 
 // Each journey owns a separate workspace. No provider can inherit the operator's home.
-export async function journey(name, run) {
+export async function journey(name, run, prepare) {
   const fixture = await createFixture(name);
   let driver;
   let launch = 0;
   const start = async () => {
     if (driver) await driver.stop();
-    driver = new NativeDriver(process.env.OPENUSAGE_NATIVE_BINARY, {
+    driver = new NativeDriver(fixture.application ?? process.env.OPENUSAGE_NATIVE_BINARY, {
       ...fixture.environment, HOME: fixture.root, TZ: 'UTC',
       OPENUSAGE_NATIVE_CLOCK: '2026-12-19T01:00:00Z', OPENUSAGE_NATIVE_SEED: '138',
     }, join(process.env.OPENUSAGE_NATIVE_EVIDENCE, name + '-' + ++launch + '.log'));
@@ -20,6 +20,7 @@ export async function journey(name, run) {
     return driver;
   };
   try {
+    await prepare?.(fixture);
     await run(await start(), start, fixture);
     console.log('PASS', name);
   } catch (error) {
@@ -27,6 +28,7 @@ export async function journey(name, run) {
     process.exitCode = 1;
   } finally {
     try { await driver?.stop(); } finally {
+      fixture.daemon?.kill('SIGTERM');
       stopGroup(fixture.bus);
       await rm(fixture.root, { recursive: true, force: true });
     }

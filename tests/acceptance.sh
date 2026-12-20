@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Trusted acceptance runner (OU-ENG-013, OU-ENG-014, AT-149). Run it from the test owner's checkout.
 #   bash tests/acceptance.sh [--freeze REV] [--candidate REV] [--check-only] [GROUP...]
-# Groups: slice2a cli catalog hook workers renderer web native=JOURNEY[,JOURNEY...]
+# Groups: slice2a slice2c cli catalog hook workers renderer web native=JOURNEY[,JOURNEY...]
 # Default groups: cli catalog workers renderer. Default revisions: HEAD for both.
 # The runner takes the tests, fixtures and runner scripts from the freeze commit. It never runs the
 # candidate's own copies. It refuses a candidate that changes a protected path. It builds a clean copy
@@ -62,9 +62,9 @@ if (( ${#groups[@]} == 0 )); then groups=(cli catalog workers renderer); fi
 journeys=""
 for group in "${groups[@]}"; do
   case "$group" in
-    cli|catalog|workers|renderer|web|hook|slice2a) ;;
+    cli|catalog|workers|renderer|web|hook|slice2a|slice2c) ;;
     native=*) journeys=${group#native=} ;;
-    *) die 'choose groups from slice2a cli catalog hook workers renderer web native=JOURNEY,...' ;;
+    *) die 'choose groups from slice2a slice2c cli catalog hook workers renderer web native=JOURNEY,...' ;;
   esac
 done
 
@@ -115,11 +115,17 @@ has() { local g; for g in "${groups[@]}"; do [[ $g == "$1" ]] && return 0; done;
 
 if has cli; then check cli cargo test --offline --locked -p openusage-cli --test acceptance_33; fi
 if has catalog; then check catalog cargo test --offline --locked -p openusage-locallogs --test catalog_discovery; fi
-if has hook; then check hook cargo test --offline --locked -p openusage-desktop --features native-test at119_installed_wrapper; fi
+if has hook; then
+  check hook-build bun run build
+  check hook cargo test --offline --locked -p openusage-desktop --features native-test at119_installed_wrapper
+fi
 if has workers; then
   check workers node --test website/leaderboard/test/retention.test.mjs website/leaderboard/test/account-lifecycle.test.mjs website/private-sync/test/retention.test.mjs
 fi
 if [[ -d $libs ]]; then export LD_LIBRARY_PATH="$libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"; fi
+if has slice2c; then
+  check slice2c bun run test:renderer tests/renderer/multi-provider-accounts.spec.ts --grep "AT-118|CP-06|unified Add account" --workers=1 --output="$evidence/2c"
+fi
 if has slice2a; then
   check roster bash tests/harness/roster.sh
   check slice2a bun run test:renderer tests/renderer/multi-provider-accounts.spec.ts --grep "CP-01|AT-137|AT-04" --workers=1 --output="$evidence/2a"
@@ -134,6 +140,7 @@ fi
 if [[ -n $journeys ]]; then
   check native-build bash -c 'bun run build && cargo build --offline --locked -p openusage-desktop --features native-test && cargo build --offline --locked --manifest-path tests/native/backup-verifier/Cargo.toml --features native-test'
   bin=$CARGO_TARGET_DIR/debug
+  if [[ ,$journeys, == *,connections,* ]]; then check capture-build cargo build --offline --locked -p openusage-cli --bin openusage; fi
   # The verifiers come from frozen sources in this tree, so their digests are pinned here per run.
   export OPENUSAGE_NATIVE_BINARY=$bin/openusage-desktop OPENUSAGE_NATIVE_SOURCE_ROOT=$cand \
     OPENUSAGE_BACKUP_VERIFIER=$bin/openusage-native-backup-verifier OPENUSAGE_ACTIVITY_VERIFIER=$bin/openusage-native-activity-verifier \

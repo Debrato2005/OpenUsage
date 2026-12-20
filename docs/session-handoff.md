@@ -20,6 +20,22 @@ AT-138 scheduler only, OU-MON-001–014, OU-SCALE-001 and OU-NFR-003–004. AT-0
 - Two-slot fairness, cadence and retry precedence each reach the native app but stop at the missing `native_test_step` command. These are instrumentation gaps. No timing assertion has run yet. The implementer builds the [clock contract](engineering-workflow.md#slice-2-native-clock-contract). Recheck all traces before claiming behavior, including the 50/70/250/500-second first passes.
 - The existing real-time monitoring journey remains historical coverage outside this group. Do not run its wall-clock waits as a substitute.
 
+### 2c · `bash tests/acceptance.sh slice2c hook native=connections`
+
+AT-118 and AT-119 cover OU-ACCT-020–023, OU-SRC-007–008 and OU-AUTH-010. Run 20261220T144630Z on review commit `9cc952b`.
+
+- Pass: the unified Add flow, CP-06, Codex sign-out, official sign-in in private homes for each provider, isolated removal, hook chaining with Undo, and the three installed-wrapper tests.
+- Overview Add shows "Add OpenAI account" and opens no provider chooser.
+- Overview suggests no Claude connection, because only Codex has a `providerConnection` in `crates/openusage-locallogs/sources/tools.json`.
+- Refresh all updates Codex only (`profiles.tsx:361`). Claude Code and Antigravity readings stay unchanged.
+- Claude Code, Gemini CLI and Antigravity profiles have no Sign out.
+- A busy sign-in slot shows "Could not start Claude Code sign-in." with no reason and no next step.
+- The Claude hook installs on a profile that is not signed in (`main.rs:1788` check order).
+- Passive capture, key storage, memory-only keys, the separate sign-in slot, the unsupported route and the device session stop at the missing `native_test_step` command. No assertion after the setup step has run yet. The implementer builds the [clock contract](engineering-workflow.md#slice-2-native-clock-contract), which includes the `routes`, `audit`, `authorize` and `occupy` steps.
+- One earlier run hung in `key-store` until the group timeout. The repeat run did not hang. Watch for it in review.
+
+**Claude review requested.** Review 2a, 2b and 2c against SRS 3.5 before they freeze.
+
 ## Brief for the test sessions
 
 **Goal.** Each of Slices 2–9 gets a deterministic acceptance suite. It fails on the current code where behavior is missing. An implementer can run it but cannot change it.

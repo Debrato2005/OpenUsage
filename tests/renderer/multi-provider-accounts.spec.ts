@@ -38,10 +38,11 @@ declare global {
 
 async function installFixture(page: Page, initial?: {
   profiles?: ProfileRecord[];
+  suggestClaude?: boolean;
   quotas?: Record<string, SavedProfileQuota | null>;
 }) {
   await page.clock.install({ time: new Date(FIXED_NOW_SEC * 1000) });
-  await page.addInitScript(({ nowSec, nowIso, initialProfiles, initialQuotas }) => {
+  await page.addInitScript(({ nowSec, nowIso, initialProfiles, initialQuotas, suggestClaude }) => {
     const ids = [
       '10000000-0000-4000-8000-000000000001',
       '10000000-0000-4000-8000-000000000002',
@@ -239,10 +240,10 @@ async function installFixture(page: Page, initial?: {
                   { tool: 'codex', detected: true, granted: true },
                   { tool: 'claude', detected: true, granted: true },
                   { tool: 'antigravity', detected: true, granted: true },
-                  { tool: 'gemini', detected: true, granted: true },
+                  { tool: 'gemini', detected: true, granted: !suggestClaude },
                 ],
                 scan: { status: 'idle', updatedAtUtc: nowIso },
-                connections: [],
+                connections: suggestClaude ? [{ tool: 'claude', connection: 'claude' }] : [],
               } as T;
             case 'load_local_usage':
               return {
@@ -306,6 +307,24 @@ async function installFixture(page: Page, initial?: {
             case 'load_profile_activity_history': return { profileId: args.profileId, entries: [], nextBeforeRunId: null } as T;
             case 'load_activity_dashboard':
               return { view: args.view, status: 'unavailable', mode: args.mode, periodStart: args.startDate, periodEnd: args.endDate, sourceKind: 'unverified', observedAtUtc: null, scopeVerified: false, totalTokens: null, knownContributions: 0, expectedContributions: 0, scaleMaximum: null, members: [], exclusions: [], cells: [] } as T;
+            case 'sign_out_profile': {
+              const account = profiles.find(p => p.id === args.profileId);
+              if (!account || !args.confirmed) throw 'invalid_arguments';
+              account.connectionState = 'authentication_required';
+              return { activeProfiles: profiles.filter(p => !p.archived).length, profiles: [...profiles] } as T;
+            }
+            case 'begin_profile_collection_read':
+              return { profileId: args.profileId, approvalId, requestId: bindingId,
+                sourceKind: 'official_artifact', monitoring: 'stopped', accepted: false } as T;
+            case 'complete_profile_collection_read': {
+              const profileId = String(args.profileId);
+              const quota = mkQuota(profileId, 'codex')!;
+              quotas[profileId] = quota;
+              return { profileId, approvalId, requestId: bindingId, providerVersion: '0.163.0',
+                sourceKind: 'official_artifact', identityConfidence: 'provisional', verifiedIdentityKey: null,
+                monitoring: 'stopped', accepted: true, activity: null,
+                quota: { bindingId, collectionRunId: quota.collectionRunId, observedAtUtc: nowIso } } as T;
+            }
             case 'prepare_provider_connection': return { ...metadata, approvalId } as T;
             case 'load_provider_status': {
               const p = profiles.find(x => x.id === args.profileId);
@@ -374,7 +393,7 @@ async function installFixture(page: Page, initial?: {
         },
       },
     };
-  }, { nowSec: FIXED_NOW_SEC, nowIso: FIXED_NOW_ISO, initialProfiles: initial?.profiles ?? null, initialQuotas: initial?.quotas ?? null });
+  }, { nowSec: FIXED_NOW_SEC, nowIso: FIXED_NOW_ISO, initialProfiles: initial?.profiles ?? null, initialQuotas: initial?.quotas ?? null, suggestClaude: initial?.suggestClaude ?? false });
 }
 
 test('unified Add account flow creates 2 Codex, 1 Claude Code, 1 Gemini CLI, and 1 Antigravity account with badges and honest limits', async ({ page }) => {
@@ -747,4 +766,102 @@ test('AT-137 OU-CAP-004 a storage failure names the failed action and remedy', a
   const message = await alert.innerText();
   expect(message).toMatch(/add|creat/i);
   expect(message).toMatch(/try again|retry|space|permission/i);
+});
+
+test.describe('AT-118 OU-ACCT-020–023', () => {
+  const providers = ['codex', 'claude', 'gemini', 'antigravity'] as const;
+  const names = ['Codex', 'Claude Code', 'Gemini CLI', 'Antigravity'];
+  const profiles: ProfileRecord[] = providers.map((provider, i) => ({
+    ...retained, provider, id: retained.id.slice(0, -1) + i, label: ['Ocean', 'Forest', 'Field', 'Sky'][i]!,
+  }));
+  const row = (page: Page, p: ProfileRecord) => page.getByRole('button', { name: new RegExp(p.label) });
+  test('Enabled detected tools suggest a connection without creating an identity', async ({ page }) => {
+    await installFixture(page, { suggestClaude: true });
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: /Connect (Anthropic|Claude)/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Connect Gemini/ })).toHaveCount(0);
+    const state = await page.evaluate(() => window.multiProviderFixture);
+    expect(state.profiles).toEqual([]);
+    expect(state.calls.filter(c => /login|create_profile|refresh_provider|credential/.test(c.command))).toEqual([]);
+  });
+
+  test('Overview Add offers every provider without creating a default account', async ({ page }) => {
+    await installFixture(page);
+    await page.goto('/');
+    const add = page.getByRole('button', { name: /^Add .*account$/i });
+    await expect(add).toBeVisible();
+    expect.soft(await add.innerText()).not.toMatch(/OpenAI|Codex/i);
+    await add.click();
+    const chooser = page.getByRole('combobox', { name: 'Provider', exact: true });
+    await expect(chooser).toBeVisible();
+    for (const name of names) await expect(chooser.getByRole('option', { name, exact: true })).toHaveCount(1);
+    expect(await page.evaluate(() => window.multiProviderFixture.profiles)).toEqual([]);
+  });
+
+  test('Refresh all updates supported readings once and keeps unavailable distinct from zero', async ({ page }) => {
+    await installFixture(page, { profiles });
+    await page.goto('/');
+    await navigate(page, 'accounts');
+    const refresh = page.getByRole('button', { name: 'Refresh all', exact: true });
+    await expect(refresh).toBeEnabled();
+    await refresh.click();
+    await expect(refresh).toBeVisible();
+    await expect.soft(row(page, profiles[0]!)).toContainText('80%');
+    await expect.soft(row(page, profiles[1]!)).toContainText('55%');
+    await expect(row(page, profiles[2]!)).toContainText(/Not available|Unsupported/);
+    await expect.soft(row(page, profiles[3]!)).toContainText('30%');
+    const saved = await page.evaluate(() => window.multiProviderFixture.quotas);
+    for (const index of [0, 1, 3]) {
+      const id = profiles[index]!.id;
+      expect.soft(saved[id]?.profileId).toBe(id);
+    }
+    expect(saved[profiles[2]!.id] ?? null).toBeNull();
+    const reads = await page.evaluate(() => window.multiProviderFixture.calls.filter(c =>
+      ['begin_profile_collection_read', 'refresh_provider_quota'].includes(c.command)).map(c => c.args.profileId));
+    expect(new Set(reads).size).toBe(reads.length);
+  });
+
+  for (const account of profiles) {
+    test('Sign out only ' + account.provider, async ({ page }) => {
+      await installFixture(page, { profiles });
+      await page.goto('/');
+      await navigate(page, 'accounts');
+      await row(page, account).click();
+      if (account.provider === 'codex') {
+        await page.getByRole('button', { name: 'Refresh all', exact: true }).click();
+        await expect(row(page, account)).toContainText('80%');
+      }
+      await page.getByRole('button', { name: 'Manage profile', exact: true }).click();
+      const signout = page.getByRole('button', { name: 'Sign out', exact: true });
+      await expect(page.getByRole('button', { name: 'Rename profile' })).toBeVisible();
+      expect(await signout.isVisible(), 'The selected provider offers Sign out').toBe(true);
+      await signout.click();
+      const dialog = page.getByRole('alertdialog', { name: new RegExp(account.label) });
+      if (account.provider !== 'codex') await expect(dialog).not.toContainText(/OpenAI|Codex/);
+      await dialog.getByRole('button', { name: 'Sign out', exact: true }).click();
+      await expect(row(page, account)).toContainText(/sign in|signed out|not connected/i);
+      const state = await page.evaluate(() => window.multiProviderFixture.profiles);
+      if (account.provider === 'codex') await expect(row(page, account)).toContainText('80%');
+      expect(state).toEqual(profiles.map(p => p.id === account.id ? { ...p, connectionState: 'authentication_required' } : p));
+    });
+  }
+
+  test('A busy sign-in slot explains how to continue', async ({ page }) => {
+    const account = { ...profiles[1]!, connectionState: 'authentication_required' as const };
+    await installFixture(page, { profiles: [account] });
+    await page.goto('/');
+    await navigate(page, 'accounts');
+    await row(page, account).click();
+    await page.evaluate(() => {
+      const core = window.__TAURI__!.core;
+      const invoke = core.invoke;
+      core.invoke = (command, args) => command === 'start_provider_cli_login'
+        ? Promise.reject('provider_capacity_reached') : invoke(command, args);
+    });
+    await page.getByRole('button', { name: 'Sign in with Claude Code' }).click();
+    const error = page.getByRole('alert').filter({ hasText: /sign.in/i });
+    await expect(error).toBeVisible();
+    expect(await error.innerText()).toMatch(/busy|in progress|already|another|running/i);
+    expect(await error.innerText()).toMatch(/wait|finish|cancel|try again/i);
+  });
 });
