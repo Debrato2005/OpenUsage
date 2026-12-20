@@ -60,13 +60,28 @@ async function oracle(label) {
   } finally { await rm(temporary, { recursive: true, force: true }); }
 }
 async function showHistory(profile) {
-  await driver.openProfileReadings(profile.id);
+  // Select the account explicitly. The default inspector follows the sort order
+  // while saved quota readings load and can change without a user selection.
+  await driver.navigate('accounts');
+  const row = `[data-account-row="${profile.id}"]`;
+  if (await driver.execute('return Boolean(document.querySelector(arguments[0])?.closest("details:not([open])"));', [row])) {
+    await driver.click('.archived-profiles > summary');
+  }
+  await driver.click(row);
   const scope = `[data-activity-history="${profile.id}"]`, trigger = `${scope} [data-activity-history-open]`;
   if (!await driver.execute('return document.querySelector(arguments[0])?.getAttribute("aria-expanded")==="true";', [trigger])) await driver.click(trigger);
-  await waitFor(() => driver.execute('return document.querySelectorAll(arguments[0]+" [data-activity-history-run]").length>0;', [scope]), 'visible activity summary history');
+  await waitFor(() => driver.execute('return Boolean(document.querySelector(arguments[0]+" [data-activity-history-run]")?.getClientRects().length);', [scope]), 'visible activity summary history');
 }
-const rows = () => driver.execute('return [...document.querySelectorAll("[data-activity-history-run]")].map(node=>node.getAttribute("data-activity-history-run"));');
-async function clickButton(text, scope = '[data-activity-history]') {
+// Inactive inspectors stay mounted. Count all visible rows and reject any leak from a hidden inspector.
+const rows = () => driver.execute(`
+  const rows = [...document.querySelectorAll("[data-activity-history-run]")];
+  return rows.filter(node => {
+    const visible = node.getClientRects().length > 0;
+    if (visible && node.closest("[data-profile-id][hidden]")) throw new Error("Inactive history is visible");
+    return visible;
+  }).map(node => node.dataset.activityHistoryRun);
+`);
+async function clickButton(text, scope = '[data-profile-id]:not([hidden]) [data-activity-history]') {
   const element = await driver.execute('return [...document.querySelectorAll(arguments[0]+" button")].find(node=>node.textContent.trim()===arguments[1]);', [scope, text]); assert.ok(element);
   await driver.request('POST', `/session/${driver.session}/element/${element['element-6066-11e4-a52e-4f735466cecf']}/click`, {});
 }
@@ -92,7 +107,15 @@ try {
   await driver.click('#provider-executable-approved'); await driver.click('.provider-approval-form button[type=submit]');
   await waitFor(() => driver.execute('return Boolean(document.querySelector(".provider-approval-result"));'), 'explicit fixture approval');
   for (let index = 0; index < 2; index++) {
-    await driver.navigate('overview'); await driver.click('[data-overview-add-account]');
+    if (index === 0) {
+      await driver.navigate('overview');
+      await driver.click('[data-overview-add-account]');
+    } else {
+      // The Overview shortcut is only offered before the first account exists.
+      await driver.openProfileCreate();
+      await driver.type('#profile-label', 'History comparison');
+      await driver.click('.profile-create-form button[type="submit"]');
+    }
     let profile; await waitFor(async () => { profile = (await call('list_profiles')).profiles.find(item => !profiles.some(previous => previous.id === item.id)); return Boolean(profile); }, 'new isolated profile'); profiles.push(profile);
     await writeFile(join(dirname(fixture.database), 'profiles', profile.id, 'synthetic-collection-config.json'), JSON.stringify({ mode: 'startup_snapshot', requireLogin: true }) + '\n', { mode: 0o600 });
     await driver.navigate('accounts'); await driver.click(`[data-row-signin="${profile.id}"]`);
