@@ -420,7 +420,22 @@ fn revoke_scheduled(
     cancel_revoked_scheduled(service, provider)
 }
 
-#[cfg(feature = "native-test")]
+type DashboardHandler = fn(tauri::ipc::Invoke<tauri::Wry>) -> bool;
+
+fn dashboard_handler(
+    dashboard: DashboardHandler,
+) -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool {
+    let clock: Option<DashboardHandler> = if cfg!(feature = "native-test") {
+        Some(tauri::generate_handler![native_test_step])
+    } else {
+        None
+    };
+    move |invoke| match clock {
+        Some(step) if invoke.message.command() == "native_test_step" => step(invoke),
+        _ => dashboard(invoke),
+    }
+}
+
 #[tauri::command]
 fn native_test_step(
     input: serde_json::Value,
@@ -2811,7 +2826,7 @@ fn main() {
         .manage(WorkspaceService::default())
         .manage(shutdown::Shutdown::default())
         .manage(display_scale::DisplayScaleService::default())
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(dashboard_handler(tauri::generate_handler![
             load_tray,
             save_tray_preferences,
             set_start_at_login,
@@ -2899,8 +2914,6 @@ fn main() {
             uninstall_claude_statusline_hook,
             discover_provider_executables,
             collection_minutes,
-            #[cfg(feature = "native-test")]
-            native_test_step,
             load_monitoring,
             start_profile_monitoring,
             pause_profile_monitoring,
@@ -2936,7 +2949,7 @@ fn main() {
             review_profile_activity_association,
             complete_profile_activity_read,
             cancel_profile_activity_read
-        ])
+        ]))
         .setup(move |app| {
             let handle = app.handle().clone();
             local_logs::set_app_handle(handle.clone());

@@ -8,7 +8,6 @@ use std::{
 const DEFAULT_CYCLE: Duration = Duration::from_secs(300);
 const STAGGER: Duration = Duration::from_secs(2);
 const COOLDOWN: Duration = Duration::from_secs(30);
-#[cfg(feature = "native-test")]
 mod virtual_time;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
@@ -76,7 +75,6 @@ pub(super) struct RuntimeMonitoring {
     entries: BTreeMap<String, Entry>,
     starts: BTreeMap<String, Instant>,
     cycle: Duration,
-    #[cfg(feature = "native-test")]
     simulation: Option<virtual_time::Simulation>,
     reading_revision: String,
 }
@@ -86,13 +84,15 @@ impl RuntimeMonitoring {
             entries: BTreeMap::new(),
             starts: BTreeMap::new(),
             cycle: DEFAULT_CYCLE,
-            #[cfg(feature = "native-test")]
-            simulation: virtual_time::Simulation::from_environment(),
+            simulation: if cfg!(feature = "native-test") {
+                virtual_time::Simulation::from_environment()
+            } else {
+                None
+            },
             reading_revision: provider::new_id()?,
         })
     }
     fn now(&self) -> Instant {
-        #[cfg(feature = "native-test")]
         if let Some(clock) = &self.simulation {
             return clock.now();
         }
@@ -204,7 +204,6 @@ impl Workspace {
     }
 
     pub(crate) fn driven_by_clock(&self) -> bool {
-        #[cfg(feature = "native-test")]
         if self.monitoring.simulation.is_some() {
             return true;
         }
@@ -212,7 +211,6 @@ impl Workspace {
     }
 
     pub(crate) fn wall_time(&self) -> std::time::SystemTime {
-        #[cfg(feature = "native-test")]
         if let Some(clock) = &self.monitoring.simulation {
             return clock.wall_time();
         }
@@ -238,14 +236,11 @@ impl Workspace {
     }
 
     pub(super) fn resume_archived(&mut self, id: &str) {
-        #[cfg(feature = "native-test")]
         let permitted = self
             .monitoring
             .simulation
             .as_ref()
             .is_some_and(|clock| clock.eligible(id));
-        #[cfg(not(feature = "native-test"))]
-        let permitted = false;
         let now = self.monitoring.now();
         if let Some(entry) = self.monitoring.entries.get_mut(id)
             && entry.issue == Some(MonitoringIssue::ProfileUnavailable)
@@ -519,7 +514,6 @@ impl Workspace {
         }
     }
     pub(super) fn monitoring_profile_cancelled(&mut self, id: &str) {
-        #[cfg(feature = "native-test")]
         if let Some(clock) = self.monitoring.simulation.as_mut() {
             clock.archive(id);
         }
