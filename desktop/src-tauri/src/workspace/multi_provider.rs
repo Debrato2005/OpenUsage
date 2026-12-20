@@ -227,6 +227,15 @@ impl Workspace {
     ) -> Result<Option<SavedProfileQuota>, CommandError> {
         let now =
             restore::timestamp(self.wall_time()).ok_or(CommandError::ProviderQuotaSaveFailed)?;
+        let source = if self.driven_by_clock()
+            && matches!(
+                provider,
+                ProfileProvider::FixtureApi | ProfileProvider::Codex
+            ) {
+            ActivitySourceKind::TestFixture
+        } else {
+            ActivitySourceKind::OfficialArtifact
+        };
         let storage = self.storage.as_mut().ok_or(CommandError::WorkspaceLocked)?;
         // Storage requires a non-empty descriptive field, so retain the existing sentinel
         // format for provisional CLI bindings without promoting identity.
@@ -295,7 +304,7 @@ impl Workspace {
                 profile_id: profile_id.into(),
                 binding_id: binding.binding_id.clone(),
                 provider_version: parsed.provider_version.clone(),
-                source_kind: ActivitySourceKind::OfficialArtifact,
+                source_kind: source,
                 observed_at_utc: parsed.observed_at_utc.clone(),
             },
             adapter_revision: 1,
@@ -307,11 +316,11 @@ impl Workspace {
             },
         };
         let reading = QuotaReading {
-            run_id,
+            run_id: run_id.clone(),
             binding,
             identity_evidence,
             provider_version: parsed.provider_version,
-            source_kind: ActivitySourceKind::OfficialArtifact,
+            source_kind: source,
             started_at_utc: parsed.observed_at_utc.clone(),
             observed_at_utc: parsed.observed_at_utc.clone(),
             completed_at_utc: now.clone(),
@@ -326,6 +335,9 @@ impl Workspace {
         storage
             .record_profile_connection(profile_id, home_ref, ProfileConnectionState::Connected)
             .map_err(profile_error)?;
+        self.monitoring
+            .observations
+            .insert(profile_id.into(), (run_id, self.monitoring_state()));
         self.load_profile_quota(profile_id)
     }
 

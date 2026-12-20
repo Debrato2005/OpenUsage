@@ -1,4 +1,4 @@
-//! Fixed OS credential slots for the database key and public leaderboard enrollment.
+//! OS credential slots for the database, enrollment and isolated provider profiles.
 //! On Linux each vault owns a small runtime for its Secret Service connection.
 #[cfg(any(not(target_os = "linux"), test))]
 use keyring_core::{Entry, api::CredentialStoreApi};
@@ -38,8 +38,32 @@ pub trait KeyVault {
     fn remove(&self, expected: &[u8; 32]) -> Result<(), VaultError>;
 }
 
+/// An app-owned secret. No access to database, enrollment, or CLI credential slots.
+pub struct ProfileVault(OsVault);
+
+impl ProfileVault {
+    pub fn open(profile: &str) -> Result<Self, VaultError> {
+        if profile.len() != 36 || !profile.bytes().all(|b| b == b'-' || b.is_ascii_hexdigit()) {
+            return Err(VaultError::InvalidKey);
+        }
+        OsVault::for_account(&format!("provider-v1-{profile}")).map(Self)
+    }
+    pub fn save(&self, value: &[u8]) -> Result<(), VaultError> {
+        if value.is_empty() || value.len() > 8192 {
+            return Err(VaultError::InvalidKey);
+        }
+        self.0.protect_secret("OpenUsage provider", value)
+    }
+    pub fn load(&self) -> Result<Option<Zeroizing<Vec<u8>>>, VaultError> {
+        Ok(self.0.secret()?.map(Zeroizing::new))
+    }
+    pub fn remove(&self) -> Result<(), VaultError> {
+        self.0.erase_local_slot()
+    }
+}
+
 pub struct OsVault {
-    account: &'static str,
+    account: String,
     #[cfg(not(target_os = "linux"))]
     entry: Entry,
     /// Dropped inside the runtime that owns its connection.
@@ -64,7 +88,7 @@ impl OsVault {
     }
 
     #[cfg(target_os = "linux")]
-    fn for_account(account: &'static str) -> Result<Self, VaultError> {
+    fn for_account(account: &str) -> Result<Self, VaultError> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .enable_all()
@@ -76,7 +100,7 @@ impl OsVault {
                 .map_err(|_| VaultError::Unavailable)
         })?;
         Ok(Self {
-            account,
+            account: account.into(),
             service: Some(service),
             runtime,
         })
@@ -93,7 +117,7 @@ impl OsVault {
     }
 
     #[cfg(not(target_os = "linux"))]
-    fn for_account(account: &'static str) -> Result<Self, VaultError> {
+    fn for_account(account: &str) -> Result<Self, VaultError> {
         #[cfg(target_os = "macos")]
         let store = apple_native_keyring_store::keychain::Store::new().map_err(map_error)?;
         #[cfg(target_os = "windows")]
@@ -105,7 +129,10 @@ impl OsVault {
         let entry = store
             .build(SERVICE, account, modifiers.as_ref())
             .map_err(map_error)?;
-        Ok(Self { account, entry })
+        Ok(Self {
+            account: account.into(),
+            entry,
+        })
     }
 
     #[cfg(target_os = "linux")]
@@ -115,8 +142,10 @@ impl OsVault {
 
     #[cfg(target_os = "linux")]
     async fn secret_async(&self) -> Result<Option<Vec<u8>>, VaultError> {
-        let attributes =
-            std::collections::HashMap::from([("service", SERVICE), ("username", self.account)]);
+        let attributes = std::collections::HashMap::from([
+            ("service", SERVICE),
+            ("username", self.account.as_str()),
+        ]);
         let found = self
             .service()?
             .search_items(attributes)
@@ -202,7 +231,7 @@ impl OsVault {
                 }
                 let attributes = std::collections::HashMap::from([
                     ("service", SERVICE),
-                    ("username", self.account),
+                    ("username", self.account.as_str()),
                 ]);
                 let found = service
                     .search_items(attributes.clone())
@@ -254,7 +283,7 @@ impl OsVault {
             .await
             .map_err(|_| VaultError::Unavailable)?;
         if attributes.get("service").map(String::as_str) != Some(SERVICE)
-            || attributes.get("username").map(String::as_str) != Some(self.account)
+            || attributes.get("username").map(String::as_str) != Some(self.account.as_str())
         {
             return Err(VaultError::InvalidKey);
         }
@@ -278,7 +307,7 @@ impl OsVault {
             bounded(&self.runtime, async {
                 let attributes = std::collections::HashMap::from([
                     ("service", SERVICE),
-                    ("username", self.account),
+                    ("username", self.account.as_str()),
                 ]);
                 let found = self
                     .service()?
@@ -297,7 +326,7 @@ impl OsVault {
                     .await
                     .map_err(|_| VaultError::Unavailable)?;
                 if attributes.get("service").map(String::as_str) != Some(SERVICE)
-                    || attributes.get("username").map(String::as_str) != Some(self.account)
+                    || attributes.get("username").map(String::as_str) != Some(self.account.as_str())
                 {
                     return Err(VaultError::InvalidKey);
                 }
@@ -325,7 +354,7 @@ impl OsVault {
             bounded(&self.runtime, async {
                 let attributes = std::collections::HashMap::from([
                     ("service", SERVICE),
-                    ("username", self.account),
+                    ("username", self.account.as_str()),
                 ]);
                 let found = self
                     .service()?
@@ -348,7 +377,7 @@ impl OsVault {
                     .await
                     .map_err(|_| VaultError::Unavailable)?;
                 if attributes.get("service").map(String::as_str) != Some(SERVICE)
-                    || attributes.get("username").map(String::as_str) != Some(self.account)
+                    || attributes.get("username").map(String::as_str) != Some(self.account.as_str())
                 {
                     return Err(VaultError::InvalidKey);
                 }
@@ -386,7 +415,7 @@ impl OsVault {
                 }
                 let attributes = std::collections::HashMap::from([
                     ("service", SERVICE),
-                    ("username", self.account),
+                    ("username", self.account.as_str()),
                 ]);
                 collection
                     .create_item(label, attributes, encoded, false, "text/plain")

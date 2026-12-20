@@ -26,6 +26,8 @@ struct Account {
     #[serde(skip)]
     finish: Option<Instant>,
     #[serde(skip)]
+    slot: Option<provider::AdapterSlot>,
+    #[serde(skip)]
     failures: u8,
 }
 
@@ -93,6 +95,7 @@ impl Simulation {
     pub(super) fn archive(&mut self, id: &str) {
         if let Some(account) = self.adapters.get_mut(id) {
             account.finish = None;
+            account.slot = None;
         }
     }
     pub(super) fn eligible(&self, id: &str) -> bool {
@@ -247,6 +250,7 @@ impl Workspace {
             .get_mut(id)
             .ok_or(CommandError::ProfileNotFound)?;
         adapter.finish = None;
+        adapter.slot = None;
         clock
             .events
             .push(json!({"kind":"finish","id":id,"atMs":clock.elapsed.as_millis()}));
@@ -304,11 +308,13 @@ impl Workspace {
                 self.finish_adapter(&id)?;
             }
             while let Some(id) = self.monitoring.next(now) {
+                let slot = self.provider.reserve_adapter(&id)?;
                 let clock = self.clock_mut();
                 let adapter = clock
                     .adapters
                     .get_mut(&id)
                     .ok_or(CommandError::MonitoringNotEligible)?;
+                adapter.slot = Some(slot);
                 adapter.finish = Some(
                     now.checked_add(Duration::from_millis(adapter.duration_ms))
                         .ok_or(CommandError::InvalidArguments)?,
@@ -372,6 +378,7 @@ impl Workspace {
                             continue;
                         };
                         a.finish = None;
+                        a.slot = None;
                         let entry = Entry {
                             group: a.provider.clone(),
                             floor: Duration::from_millis(a.floor_ms),
@@ -394,7 +401,7 @@ impl Workspace {
         Ok(())
     }
 
-    pub(crate) fn native_step(&mut self, input: Value) -> Result<Value, CommandError> {
+    pub(crate) fn native_step(&mut self, mut input: Value) -> Result<Value, CommandError> {
         if !self.driven_by_clock() {
             return Err(CommandError::InvalidArguments);
         }
@@ -404,6 +411,47 @@ impl Workspace {
             Some("advance") => delta = number(&input, "ms")?,
             Some("event") => self.inject(&input)?,
             Some("settle") => self.consume_captures(),
+            Some("occupy") => {
+                for group in ["first", "second"] {
+                    self.install_adapter(Account {
+                        id: provider::new_id()?,
+                        label: format!("Collection {group}"),
+                        provider: group.into(),
+                        plan: "Synthetic".into(),
+                        duration_ms: number(&input, "durationMs")?,
+                        used_percent: 0,
+                        blocked: false,
+                        archived: false,
+                        floor_ms: 0,
+                        outcomes: VecDeque::new(),
+                        finish: None,
+                        slot: None,
+                        failures: 0,
+                    })?;
+                }
+            }
+            Some("routes") => self.configure_routes(
+                input["declared"]
+                    .as_str()
+                    .ok_or(CommandError::InvalidArguments)?,
+                input["redirect"]
+                    .as_str()
+                    .ok_or(CommandError::InvalidArguments)?,
+            )?,
+            Some("authorize") => {
+                let Value::String(token) = input["token"].take() else {
+                    return Err(CommandError::InvalidArguments);
+                };
+                self.authorize_device(
+                    input["id"].as_str().ok_or(CommandError::InvalidArguments)?,
+                    Zeroizing::new(token.into_bytes()),
+                )?;
+            }
+            Some("audit") => {
+                let id = input["id"].as_str().ok_or(CommandError::InvalidArguments)?;
+                validate_profile_id(id)?;
+                return Ok(json!({"sync":self.connections.sent}));
+            }
             _ => return Err(CommandError::InvalidArguments),
         }
         let target = self

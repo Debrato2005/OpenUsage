@@ -4,7 +4,7 @@ import { Collapsible, CollapsiblePanel } from '../components/ui/collapsible';
 import { Field, FieldLabel } from '../components/ui/field';
 import { Input } from '../components/ui/input';
 import { invoke, type LocalLogsView, type ProfileAuthMode, type ProfileProvider, type ProfileRecord, type QuotaHistoryEntry, type SavedProfileActivity, type SavedProfileQuota, type SavedQuotaWindow } from '../contracts';
-import { localLogToolNames, localLogToolTints, orderedTools } from '../local-tools';
+import { localLogToolNames, localLogToolTints, providerNames, providerTints, orderedTools } from '../local-tools';
 import { BigNumber } from '../overview-charts';
 import { ActivityDetails, ReadingDetails } from '../overview-glance';
 import { DetailLink } from '../detail-panel';
@@ -41,16 +41,16 @@ const FRESHNESS_LABELS = {
 } as const;
 
 export const CODEX_TINT = localLogToolTints.codex;
-export const PROVIDER_ORDER: ProfileProvider[] = ['codex', 'claude', 'antigravity', 'gemini'];
+export const PROVIDER_ORDER: ProfileProvider[] = ['codex', 'claude', 'antigravity', 'gemini', 'fixture_api', 'fixture_device'];
 
 export function profileProvider(profile: ProfileRecord): ProfileProvider {
   return profile.provider ?? 'codex';
 }
 
 export function ProviderBadge({ provider, row = false }: { provider: ProfileProvider; row?: boolean }) {
-  return <span className="provider-badge" {...(row ? { 'data-provider-badge': provider } : {})} data-tint={localLogToolTints[provider]}>
+  return <span className="provider-badge" {...(row ? { 'data-provider-badge': provider } : {})} data-tint={providerTints[provider]}>
     <i aria-hidden="true" />
-    <span>{localLogToolNames[provider]}</span>
+    <span>{providerNames[provider]}</span>
   </span>;
 }
 
@@ -119,6 +119,7 @@ export function AccountsBar({
   label,
   onLabelChange,
   onCreateSubmit,
+  routes,
   createInputRef,
   invalidCreateLabel,
   createError,
@@ -146,7 +147,8 @@ export function AccountsBar({
   onAuthModeChange: (next: ProfileAuthMode) => void;
   label: string;
   onLabelChange: (value: string) => void;
-  onCreateSubmit: () => void;
+  onCreateSubmit: (form: HTMLFormElement) => void;
+  routes: boolean;
   createInputRef: React.RefObject<HTMLInputElement | null>;
   invalidCreateLabel: boolean;
   createError: ReactNode;
@@ -199,7 +201,7 @@ export function AccountsBar({
       {onReload && <div className="profile-actions"><Button className="text-button" variant="ghost" type="button" disabled={busy || loading} onClick={onReload}>Reload profiles</Button></div>}
       <Collapsible open={createOpen} className="profile-add-disclosure">
         <CollapsiblePanel keepMounted id="profile-add-panel">
-          <form className="profile-create-form" onSubmit={event => { event.preventDefault(); onCreateSubmit(); }}>
+          <form className="profile-create-form" onSubmit={event => { event.preventDefault(); onCreateSubmit(event.currentTarget); }}>
             <div className="profile-create-field">
               <label className="coss-field-label inline-flex items-center gap-2 font-medium text-base/4.5 text-foreground sm:text-sm/4" htmlFor="profile-provider">Provider</label>
               <select
@@ -213,6 +215,11 @@ export function AccountsBar({
                 <option value="claude">Claude Code</option>
                 <option value="gemini">Gemini CLI</option>
                 <option value="antigravity">Antigravity</option>
+                {routes && <>
+                  <option value="fixture_api">Fixture API</option>
+                  <option value="fixture_device">Fixture Device</option>
+                  <option disabled>Fixture Unsupported · No supported sign-in</option>
+                </>}
               </select>
             </div>
             {provider === 'codex' && <div className="profile-create-field">
@@ -244,6 +251,10 @@ export function AccountsBar({
                 onChange={event => onLabelChange(event.target.value)}
               />
             </Field>
+            {provider === 'fixture_api' && createOpen && <div className="profile-create-field">
+              <label htmlFor="account-key">API key</label>
+              <input id="account-key" name="apiKey" type="password" required autoComplete="off" maxLength={8192} disabled={busy} />
+            </div>}
             <div className="profile-create-actions">
               <Button className="primary-button" type="submit" disabled={busy || loading}>Add account</Button>
               <Button type="button" variant="ghost" className="text-button" disabled={busy || loading} onClick={onToggleCreate}>Cancel</Button>
@@ -356,14 +367,14 @@ export function AccountRow({
       <span className="account-row-usable">{usable === null ? 'Not available' : `${usable}%`}</span>
       <span className="account-row-windows">
         {pools.length > 0 ? pools.map((limit, idx) => <Fragment key={limit.limitId}>
-          {(pools.length > 1 || limit.limitName && limit.limitName !== localLogToolNames[provider]) && <span className="account-row-limit-pool">{limit.limitName ?? limit.limitId}</span>}
+          {(pools.length > 1 || limit.limitName && limit.limitName !== providerNames[provider]) && <span className="account-row-limit-pool">{limit.limitName ?? limit.limitId}</span>}
           {limit.primary && <WindowMeter window={limit.primary} slack={idx === 0 ? tighter !== 'primary' : false} />}
           {limit.secondary && <WindowMeter window={limit.secondary} slack={idx === 0 ? tighter !== 'secondary' : false} />}
           {limit.monthlyCreditLimit && <span className="account-row-limit-pool">Credits: {limit.monthlyCreditLimit}</span>}
         </Fragment>) : <WindowMeter window={null} slack />}
       </span>
       <span className="account-row-right">
-        <RunwayTrack quota={quota} history={history} connected={connected} nowSec={nowSec} tintSlot={localLogToolTints[provider]} />
+        <RunwayTrack quota={quota} history={history} connected={connected} nowSec={nowSec} tintSlot={providerTints[provider]} />
       </span>
     </button>
     {needsSignIn && <div className="account-row-quick">

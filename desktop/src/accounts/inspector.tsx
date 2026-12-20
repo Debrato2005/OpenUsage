@@ -23,7 +23,7 @@ import { ProfileRemoval } from '../profile-removal';
 import { ProfileProviderCheck } from '../provider';
 import { SavedProfileQuota as SavedQuotaView } from '../quota';
 import { QuotaHistory } from '../quota-history';
-import { localLogToolTints } from '../local-tools';
+import { providerTints } from '../local-tools';
 import { ProviderBadge, connectionLabel, InspectorFacts, profileProvider } from './accounts';
 import { CliProviderPanel } from './provider-panel';
 import { LeftOverTimeChart } from './runway';
@@ -177,7 +177,7 @@ export function ProfileRuntime(props: InspectorProps) {
     </header>
 
     <div className="inspector-scroll">
-      <LeftOverTimeChart profile={profile} entries={historyEntries} tintSlot={localLogToolTints[provider]} loading={props.historyLoading} error={props.historyError} />
+      <LeftOverTimeChart profile={profile} entries={historyEntries} tintSlot={providerTints[provider]} loading={props.historyLoading} error={props.historyError} />
       <InspectorFacts active={active && selected} profile={profile} onViewUsage={() => onViewUsage(profile.id)} quota={quotaSnapshot?.value} activity={activitySnapshot?.value}
         loadingQuota={quotaSnapshot?.loading ?? false} loadingActivity={activitySnapshot?.loading ?? false} />
       <section className="inspector-readings" aria-label="Saved readings">

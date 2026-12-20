@@ -16,6 +16,7 @@ use zeroize::Zeroizing;
 mod activity_storage;
 mod alert_history;
 mod collection_storage;
+mod connections;
 mod local_deletion;
 pub(crate) use local_deletion::LocalCredentialErasure;
 #[cfg(all(test, unix))]
@@ -269,6 +270,7 @@ pub struct Workspace {
     activity_requests: std::collections::BTreeMap<String, String>,
     activity_reviews: std::collections::BTreeMap<String, activity_storage::CachedAssociationReview>,
     monitoring: monitoring::RuntimeMonitoring,
+    connections: connections::Connections,
     /// The IANA name of the system time zone, read once. A new workspace starts in it.
     system_zone: Option<String>,
 }
@@ -314,6 +316,7 @@ impl Workspace {
             protection: KeyProtection::Unavailable,
             local_deletion_pending: false,
             monitoring: monitoring::RuntimeMonitoring::new()?,
+            connections: connections::Connections::default(),
             restore_preview,
             profile_removal: None,
             provider,
@@ -627,7 +630,11 @@ impl Workspace {
                 | (P::Claude, A::StatusLine)
                 | (P::Antigravity, A::Cli)
                 | (P::Gemini, A::LocalOnly)
-        );
+        ) || (self.available_routes()
+            && matches!(
+                (provider, auth_mode),
+                (P::FixtureApi, A::ApiKey) | (P::FixtureDevice, A::DeviceCode)
+            ));
         if !allowed {
             return Err(CommandError::InvalidArguments);
         }

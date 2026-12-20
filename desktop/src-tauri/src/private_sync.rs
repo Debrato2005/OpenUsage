@@ -732,6 +732,11 @@ fn run_upload(shared: &Shared, workspace: &SharedWorkspace, forced: bool) -> Dur
         return Duration::from_millis(retry - now_ms).min(UPLOAD_INTERVAL);
     }
     let revision = pending.packet.revision();
+    if cfg!(feature = "native-test")
+        && let Some(ws) = lock(workspace).as_mut()
+    {
+        ws.note_sync_packet(pending.packet.as_bytes());
+    }
     match client.upload(&credential, &pending.packet) {
         Ok(receipt) => {
             let saved = with_storage(workspace, |storage| {

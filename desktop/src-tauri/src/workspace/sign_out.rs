@@ -7,6 +7,7 @@ impl Workspace {
             return Err(CommandError::InvalidArguments);
         }
         self.provider.cancel_profile_operations(id)?;
+        self.forget_credential(id, provider)?;
         self.revoke_monitoring_profile(id, MonitoringIssue::SignInRequired);
         self.commit_cli_connection_state(
             id,

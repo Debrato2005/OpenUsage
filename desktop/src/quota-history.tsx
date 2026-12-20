@@ -6,7 +6,7 @@ import { Button } from './components/ui/button';
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from './components/ui/collapsible';
 import { ReadingAuditRows } from './reading-evidence';
 import { invoke, type ProfileProvider, type QuotaHistoryEntry, type QuotaHistoryPage, type QuotaWindow, type ProfileRecord } from './contracts';
-import { localLogToolNames } from './local-tools';
+import { providerNames } from './local-tools';
 import './quota-history.css';
 
 function WindowRow({ limit, role, value }: { limit: string; role: string; value: QuotaWindow }) {
@@ -27,7 +27,7 @@ function Snapshot({ value, provider }: { value: QuotaHistoryEntry; provider: Pro
 function SnapshotDetails({ value, provider }: { value: QuotaHistoryEntry; provider: ProfileProvider }) {
   const window = value.limits.some(limit => limit.primary || limit.secondary);
   const codex = provider === 'codex';
-  const source = value.sourceKind === 'test_fixture' ? 'a synthetic provider' : codex ? 'the official OpenAI companion' : localLogToolNames[provider];
+  const source = value.sourceKind === 'test_fixture' ? 'a synthetic provider' : codex ? 'the official OpenAI companion' : providerNames[provider];
   return <>
       {value.sourceKind === 'test_fixture' && <p className="quota-history-meta">Synthetic test data</p>}
       <div className="quota-history-table" tabIndex={0} role="region" aria-label={`Quota snapshot ${value.observedAtUtc}`}>

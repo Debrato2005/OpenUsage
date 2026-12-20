@@ -121,6 +121,7 @@ export function ProfileManager({
   const [pageView, setPageView] = useState<AccountsPageView>('accounts');
   const [usageOwn, setUsageOwn] = useState(false);
   const [label, setLabel] = useState('');
+  const [routes, setRoutes] = useState(false);
   const [newProvider, setNewProvider] = useState<ProfileProvider>('codex');
   const [newAuthMode, setNewAuthMode] = useState<ProfileAuthMode>('device_code');
   const [createOpen, setCreateOpen] = useState(false);
@@ -188,8 +189,9 @@ export function ProfileManager({
   useEffect(() => { reportRefresh.current = onRefreshState; }, [onRefreshState]);
 
   useEffect(() => {
-    const unlisten = window.__TAURI__?.event?.listen<{ view: unknown; readings: unknown[] }>('openusage:monitoring', ({ payload }) => {
+    const unlisten = window.__TAURI__?.event?.listen<{ view: unknown; readings: unknown[]; routes: boolean }>('openusage:monitoring', ({ payload }) => {
       if (!isProfileView(payload.view)) return;
+      setRoutes(payload.routes === true);
       setView(payload.view);
       reportCount.current(payload.view.activeProfiles);
       reportProfiles.current?.(payload.view.profiles);
@@ -203,6 +205,13 @@ export function ProfileManager({
     });
     return () => { if (unlisten) void unlisten.then(stop => stop()); };
   }, []);
+
+  useEffect(() => {
+    if (!active || !routes) return;
+    let current = true;
+    void invoke('list_profiles').then(value => { if (current) setView(value); }, () => {});
+    return () => { current = false; };
+  }, [active, routes]);
 
   const quotasById = Object.fromEntries(Object.entries(quotaSnapshots).map(([id, snap]) => [id, snap.value]));
   const activeProfiles = view ? sortAccounts(view.profiles.filter(profile => !profile.archived), quotasById, sort) : [];
@@ -319,16 +328,21 @@ export function ProfileManager({
     return false;
   }
 
-  function create() {
+  function create(form: HTMLFormElement) {
     if (!checkLabel(label, 'create', null)) return;
     const previousIds = new Set(view?.profiles.map(profile => profile.id) ?? []);
     const selectedProvider = newProvider;
-    const authMode: ProfileAuthMode = selectedProvider === 'codex'
+    const field = form.elements.namedItem('apiKey');
+    const apiKey = field instanceof HTMLInputElement ? field.value : undefined;
+    if (field instanceof HTMLInputElement) field.value = '';
+    const authMode: ProfileAuthMode = selectedProvider === 'fixture_api' ? 'api_key'
+      : selectedProvider === 'fixture_device' ? 'device_code'
+      : selectedProvider === 'codex'
       ? (newAuthMode === 'browser' ? 'browser' : 'device_code')
       : selectedProvider === 'claude' ? 'status_line'
         : selectedProvider === 'antigravity' ? 'cli'
           : 'local_only';
-    void change(() => invoke('create_profile', { label: label.trim(), provider: selectedProvider, authMode }), { target: 'create', id: null }, next => {
+    void change(() => invoke('create_profile', { label: label.trim(), provider: selectedProvider, authMode, ...(apiKey && { apiKey }) }), { target: 'create', id: null }, next => {
       const added = next.profiles.filter(profile => !previousIds.has(profile.id));
       setLabel('');
       setNewProvider('codex');
@@ -609,6 +623,7 @@ export function ProfileManager({
       }}
       onAddAccount={addAccount}
       createToggleRef={createToggle}
+      routes={routes}
       provider={newProvider}
       onProviderChange={next => {
         setNewProvider(next);

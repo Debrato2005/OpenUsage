@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Meter, MeterIndicator, MeterTrack } from './components/ui/meter';
 import { invoke, type ProfileProvider, type ProfileRecord, type SavedProfileQuota, type SavedQuotaWindow } from './contracts';
 import { DetailLink } from './detail-panel';
-import { localLogToolNames, localLogToolTints } from './local-tools';
+import { providerNames, providerTints } from './local-tools';
 import { ReadingDetails } from './overview-glance';
 import { ResetCountdown } from './reset-countdown';
 import { DisplayTime } from './time-display';
@@ -15,7 +15,7 @@ function needsSignIn(profile: ProfileRecord) {
   return profile.connectionState === 'authentication_required' || profile.connectionState === 'unauthorized';
 }
 
-const PROVIDER_ORDER: ProfileProvider[] = ['codex', 'claude', 'antigravity', 'gemini'];
+const PROVIDER_ORDER: ProfileProvider[] = ['codex', 'claude', 'antigravity', 'gemini', 'fixture_api', 'fixture_device'];
 
 // Windows align only when provider, limit ID, role and duration all match. Percentages are never summed.
 function comparableWindows(limits: SavedProfileQuota['limits'], provider: ProfileProvider | undefined, profileId: string) {
@@ -77,7 +77,7 @@ export function QuotaCompare({ profiles, revision }: { profiles: ProfileRecord[]
       <label>Provider <select value={providerFilter} onChange={event => setProviderFilter(event.target.value)}>
         <option value="all">All providers</option>
         {PROVIDER_ORDER.filter(provider => provider === providerFilter || active.some(profile => (profile.provider ?? 'codex') === provider))
-          .map(provider => <option key={provider} value={provider}>{localLogToolNames[provider]}</option>)}
+          .map(provider => <option key={provider} value={provider}>{providerNames[provider]}</option>)}
       </select></label>
       <label>Show quota <select value={used ? 'used' : 'left'} onChange={event => setUsed(event.target.value === 'used')}>
         <option value="left">Remaining</option><option value="used">Used</option>
@@ -96,7 +96,7 @@ export function QuotaCompare({ profiles, revision }: { profiles: ProfileRecord[]
             const checked = event.target.checked;
             setHidden(ids => checked ? ids.filter(id => id !== profile.id) : [...ids, profile.id]);
           }} />
-          <bdi>{profile.label}</bdi> · {localLogToolNames[profile.provider ?? 'codex']}
+          <bdi>{profile.label}</bdi> · {providerNames[profile.provider ?? 'codex']}
           {quota && <DisplayTime value={quota.observedAtUtc} />}
         </label>;
       })}
@@ -109,9 +109,9 @@ export function QuotaCompare({ profiles, revision }: { profiles: ProfileRecord[]
         if (!columns.size) columns.set('missing', { key: 'missing', title: 'Quota' });
         return <div key={provider} className="quota-compare-provider" data-quota-compare-provider={provider}>
           <h3 className="quota-compare-provider-head">
-            <span className="provider-badge" data-provider-badge={provider} data-tint={localLogToolTints[provider]}><i aria-hidden="true" />{localLogToolNames[provider]}</span>
+            <span className="provider-badge" data-provider-badge={provider} data-tint={providerTints[provider]}><i aria-hidden="true" />{providerNames[provider]}</span>
           </h3>
-          <div className="quota-compare-scroll" tabIndex={0} role="region" aria-label={`${localLogToolNames[provider]} quota comparison`}><table>
+          <div className="quota-compare-scroll" tabIndex={0} role="region" aria-label={`${providerNames[provider]} quota comparison`}><table>
             <thead><tr><th scope="col">Account</th>{[...columns.values()].map(column => <th scope="col" key={column.key}>{column.title}</th>)}</tr></thead>
             <tbody>{items.map(profile => {
               const saved = new Map(comparableWindows(data.quotas[profile.id]?.limits ?? [], provider, profile.id).map(entry => [entry.key, entry.window]));

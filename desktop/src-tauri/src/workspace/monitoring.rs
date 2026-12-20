@@ -73,6 +73,7 @@ struct Entry {
 }
 pub(super) struct RuntimeMonitoring {
     entries: BTreeMap<String, Entry>,
+    pub(super) observations: BTreeMap<String, (String, MonitoringState)>,
     starts: BTreeMap<String, Instant>,
     cycle: Duration,
     simulation: Option<virtual_time::Simulation>,
@@ -82,6 +83,7 @@ impl RuntimeMonitoring {
     pub(super) fn new() -> Result<Self, CommandError> {
         Ok(Self {
             entries: BTreeMap::new(),
+            observations: BTreeMap::new(),
             starts: BTreeMap::new(),
             cycle: DEFAULT_CYCLE,
             simulation: if cfg!(feature = "native-test") {
@@ -92,7 +94,7 @@ impl RuntimeMonitoring {
             reading_revision: provider::new_id()?,
         })
     }
-    fn now(&self) -> Instant {
+    pub(super) fn now(&self) -> Instant {
         if let Some(clock) = &self.simulation {
             return clock.now();
         }
@@ -181,6 +183,7 @@ impl RuntimeMonitoring {
 
     pub(super) fn reset_after_restore(&mut self) {
         self.entries.clear();
+        self.observations.clear();
         self.starts.clear();
     }
 }
@@ -531,7 +534,7 @@ impl Workspace {
         self.monitoring
             .entries
             .iter()
-            .filter(|(_, e)| e.state != MonitoringState::Running || e.eligibility.is_none())
+            .filter(|(_, e)| e.state != MonitoringState::Running)
             .filter_map(|(id, e)| e.request.as_ref().map(|r| (id.clone(), r.clone())))
             .collect()
     }

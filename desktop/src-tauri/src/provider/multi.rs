@@ -914,6 +914,7 @@ pub(crate) fn sign_in_command(provider: ProfileProvider, home: &Path) -> String 
         ProfileProvider::Antigravity => {
             format!("HOME={quoted} ANTIGRAVITY_DATA_DIR={quoted} agy login")
         }
+        ProfileProvider::FixtureApi | ProfileProvider::FixtureDevice => String::new(),
         ProfileProvider::Gemini => format!("GEMINI_CLI_HOME={quoted} gemini"),
     }
 }
@@ -1579,8 +1580,9 @@ pub(crate) fn load_status(
         ProfileProvider::Claude => "claude",
         ProfileProvider::Antigravity => "agy",
         ProfileProvider::Gemini => "gemini",
+        ProfileProvider::FixtureApi | ProfileProvider::FixtureDevice => "",
     };
-    let exe = find_cli(bin_name);
+    let exe = (!bin_name.is_empty()).then(|| find_cli(bin_name)).flatten();
     let (hook_installed, hook_chained, hook_blocked_reason) = if provider == ProfileProvider::Claude
     {
         let isolated = claude_hook_status_for(home, profile_id);
@@ -1628,6 +1630,7 @@ pub(crate) fn load_status(
             ProfileProvider::Codex => "codex",
             ProfileProvider::Claude | ProfileProvider::Antigravity => "command",
             ProfileProvider::Gemini => "interactive_terminal",
+            ProfileProvider::FixtureApi | ProfileProvider::FixtureDevice => "in_app",
         },
         sign_in_command: sign_in_command(provider, home),
         last_capture_at_utc,
@@ -1662,7 +1665,9 @@ pub(crate) fn resolve_cli_login_plan(
     no_browser: bool,
 ) -> Result<Option<CliLoginPlan>, CommandError> {
     match provider {
-        ProfileProvider::Codex => Err(CommandError::InvalidArguments),
+        ProfileProvider::Codex | ProfileProvider::FixtureApi | ProfileProvider::FixtureDevice => {
+            Err(CommandError::InvalidArguments)
+        }
         ProfileProvider::Claude => Ok(Some(CliLoginPlan::Claude {
             executable: find_cli("claude").ok_or(CommandError::ProviderUnavailable)?,
         })),

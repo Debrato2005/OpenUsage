@@ -168,6 +168,12 @@ struct Origin {
 fn origin(version: &str, method: EvidenceMethod) -> Option<Origin> {
     let fields = r#"[{"id":"response_fields","result":"passed"}]"#;
     match (method, version) {
+        (EvidenceMethod::Quota, "key-api") => Some(Origin {
+            provider: "fixture_api",
+            adapter: "key_api",
+            level: "official",
+            checks: fields,
+        }),
         (EvidenceMethod::Quota, "statusLine") => Some(Origin {
             provider: "claude",
             adapter: "claude_status_line",

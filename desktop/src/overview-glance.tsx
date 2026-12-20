@@ -24,6 +24,8 @@ export function age(observedAtUtc: string) {
 
 export function providerSourceLabel(provider?: ProfileProvider | undefined): string {
   const normalized = provider ?? 'codex';
+  if (normalized === 'fixture_api') return 'Fixture API';
+  if (normalized === 'fixture_device') return 'Fixture Device';
   if (normalized === 'claude') return 'Claude Code statusLine hook';
   if (normalized === 'antigravity') return 'Antigravity CLI (agy)';
   if (normalized === 'gemini') return 'Gemini CLI';

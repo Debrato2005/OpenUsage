@@ -133,6 +133,7 @@ impl Workspace {
             // Remove the exact OS keyring entry before erasing the DB row or home directory.
             // If a marked keyring entry cannot be removed, keep the profile and home intact.
             crate::provider::credentials::remove_single_home(&home_path)?;
+            self.forget_credential(profile_id, prepared.provider)?;
         }
         self.storage
             .as_mut()

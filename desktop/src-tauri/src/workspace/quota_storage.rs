@@ -60,6 +60,13 @@ impl Workspace {
             return Ok(None);
         };
         let saved = view.reading;
+        // A pause or authentication failure must not rewrite a prior observation.
+        let monitoring = self
+            .monitoring
+            .observations
+            .get(id)
+            .filter(|(run, _)| run == &saved.commit.collection_run_id)
+            .map_or_else(|| self.monitoring_state(), |(_, state)| *state);
         let session = self
             .quota_sessions
             .get(id)
@@ -111,7 +118,7 @@ impl Workspace {
             observed_at_utc: saved.commit.observed_at_utc,
             identity_confidence: "provisional",
             verified_identity_key: None,
-            monitoring: self.monitoring_state().as_str(),
+            monitoring: monitoring.as_str(),
             accepted: true,
             coverage: "unknown",
             scope: openusage_storage::QUOTA_SOURCE_SCOPE,

@@ -96,7 +96,22 @@ struct DeleteLocalDataArgs {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SignOutArgs {
     profile_id: String,
-    approval_id: Option<String>,
+    approval_id: String,
+    confirmed: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum DisconnectArgs {
+    Codex(SignOutArgs),
+    Other(ProviderDisconnect),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ProviderDisconnect {
+    profile_id: String,
+    provider: String,
     confirmed: bool,
 }
 
@@ -304,6 +319,7 @@ struct CreateProfileArgs {
     provider: Option<String>,
     #[serde(default)]
     auth_mode: Option<String>,
+    api_key: Option<Passphrase>,
 }
 
 #[derive(Deserialize)]
@@ -460,7 +476,7 @@ fn native_test_step(
     } else {
         Vec::new()
     };
-    let snapshot = serde_json::json!({"monitoring":state, "view":view, "readings":readings});
+    let snapshot = serde_json::json!({"monitoring":state, "view":view, "readings":readings,"routes":ws.available_routes()});
     drop(guard);
     window
         .emit("openusage:monitoring", snapshot)
@@ -954,9 +970,32 @@ async fn create_profile(
             openusage_storage::ProfileProvider::parse(raw).ok_or(CommandError::InvalidArguments)?
         }
     };
+    if let Some(key) = args.api_key {
+        if provider != openusage_storage::ProfileProvider::FixtureApi {
+            return Err(CommandError::InvalidArguments);
+        }
+        let workspace = service.0.clone();
+        return tauri::async_runtime::spawn_blocking(move || {
+            workspace
+                .lock()
+                .map_err(|_| CommandError::StorageUnavailable)?
+                .as_mut()
+                .ok_or(CommandError::WorkspaceLocked)?
+                .add_key(&args.label, Zeroizing::new(key.0.as_bytes().to_vec()))
+        })
+        .await
+        .map_err(|_| CommandError::ProviderUnavailable)?;
+    }
+    if provider == openusage_storage::ProfileProvider::FixtureApi {
+        return Err(CommandError::InvalidArguments);
+    }
     let auth_mode = match args.auth_mode.as_deref() {
         None => match provider {
-            openusage_storage::ProfileProvider::Codex => {
+            openusage_storage::ProfileProvider::FixtureApi => {
+                return Err(CommandError::InvalidArguments);
+            }
+            openusage_storage::ProfileProvider::FixtureDevice
+            | openusage_storage::ProfileProvider::Codex => {
                 openusage_storage::ProfileAuthMode::DeviceCode
             }
             openusage_storage::ProfileProvider::Claude => {
@@ -1463,11 +1502,13 @@ async fn sign_out_profile(
     service: State<'_, WorkspaceService>,
 ) -> Result<ProfileView, CommandError> {
     let _tray = tray::Changed;
-    let args: SignOutArgs = arguments(&request)?;
-    if !args.confirmed {
-        return Err(CommandError::InvalidArguments);
-    }
-    workspace::validate_profile_id(&args.profile_id)?;
+    let args: DisconnectArgs = arguments(&request)?;
+    let id = match &args {
+        DisconnectArgs::Codex(a) if a.confirmed => &a.profile_id,
+        DisconnectArgs::Other(a) if a.confirmed => &a.profile_id,
+        _ => return Err(CommandError::InvalidArguments),
+    };
+    workspace::validate_profile_id(id)?;
     let service = Arc::clone(&service.0);
     tauri::async_runtime::spawn_blocking(move || {
         let pending = {
@@ -1475,9 +1516,16 @@ async fn sign_out_profile(
                 .lock()
                 .map_err(|_| CommandError::ProviderUnavailable)?;
             let ws = state.as_mut().ok_or(CommandError::WorkspaceLocked)?;
-            match args.approval_id {
-                Some(approval) => ws.begin_profile_sign_out(&args.profile_id, &approval)?,
-                None => return ws.disconnect_provider(&args.profile_id),
+            match args {
+                DisconnectArgs::Codex(a) => {
+                    ws.begin_profile_sign_out(&a.profile_id, &a.approval_id)?
+                }
+                DisconnectArgs::Other(a) => {
+                    if ws.cli_profile_context(&a.profile_id)?.0.as_str() != a.provider {
+                        return Err(CommandError::InvalidArguments);
+                    }
+                    return ws.disconnect_provider(&a.profile_id);
+                }
             }
         };
         let joined = pending.wait()?;
@@ -1750,6 +1798,14 @@ async fn start_provider_cli_login(
                 .cli_profile_context(&args.profile_id)?;
             provider
         };
+        if provider == openusage_storage::ProfileProvider::FixtureDevice {
+            return service
+                .lock()
+                .map_err(|_| CommandError::ProviderUnavailable)?
+                .as_mut()
+                .ok_or(CommandError::WorkspaceLocked)?
+                .start_device(&args.profile_id);
+        }
         let Some(plan) = provider::multi::resolve_cli_login_plan(
             provider,
             args.mode == CliLoginMode::NoBrowser,
@@ -1840,8 +1896,16 @@ async fn refresh_provider_quota(
                 .ok_or(CommandError::WorkspaceLocked)?
                 .cli_profile_context(&args.profile_id)?
         };
+        if provider == P::FixtureApi {
+            return service.lock().map_err(|_| CommandError::ProviderUnavailable)?.as_mut()
+                .ok_or(CommandError::WorkspaceLocked)?.refresh_key(&args.profile_id);
+        }
+        let _slot = {
+            let guard = service.lock().map_err(|_| CommandError::ProviderUnavailable)?;
+            guard.as_ref().ok_or(CommandError::WorkspaceLocked)?.reserve_adapter(&args.profile_id)?
+        };
         match provider {
-            P::Codex => Err(CommandError::InvalidArguments),
+            P::Codex | P::FixtureApi | P::FixtureDevice => Err(CommandError::InvalidArguments),
             P::Gemini => Ok(workspace::multi_provider::ProviderRefreshResult {
                 profile_id: args.profile_id,
                 provider: provider.as_str(),

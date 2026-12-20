@@ -202,6 +202,7 @@ struct ProviderState {
     quotas: std::collections::HashMap<String, quota::Entry>,
     activities: std::collections::HashMap<String, activity::Entry>,
     collections: std::collections::HashMap<String, collection::Entry>,
+    adapter_reads: std::collections::HashSet<String>,
 }
 impl Drop for ProviderState {
     fn drop(&mut self) {
@@ -221,7 +222,10 @@ impl ProviderState {
     }
     /// OU-PROC-002 limits reads to two. A sign-in is not a read and has its own slot.
     fn read_count(&self) -> usize {
-        self.quotas.len() + self.activities.len() + self.collections.len()
+        self.quotas.len()
+            + self.activities.len()
+            + self.collections.len()
+            + self.adapter_reads.len()
     }
 }
 impl Default for ProviderState {
@@ -240,6 +244,7 @@ impl Default for ProviderState {
             quotas: std::collections::HashMap::new(),
             activities: std::collections::HashMap::new(),
             collections: std::collections::HashMap::new(),
+            adapter_reads: std::collections::HashSet::new(),
         }
     }
 }
@@ -730,7 +735,36 @@ impl ProviderCoordinator {
 }
 
 /// Do not let a profile-only check or another operation consume a preview's token.
+pub(crate) struct AdapterSlot(ProviderCoordinator, String);
+
+impl Drop for AdapterSlot {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.0.0.lock() {
+            state.adapter_reads.remove(&self.1);
+        }
+    }
+}
+
+impl ProviderCoordinator {
+    pub(crate) fn reserve_adapter(&self, id: &str) -> Result<AdapterSlot, CommandError> {
+        let mut state = self
+            .0
+            .lock()
+            .map_err(|_| CommandError::ProviderUnavailable)?;
+        require_open(&state)?;
+        require_profile_available(&state, id)?;
+        if state.read_count() >= 2 {
+            return Err(CommandError::ProviderCapacityReached);
+        }
+        state.adapter_reads.insert(id.into());
+        Ok(AdapterSlot(self.clone(), id.into()))
+    }
+}
+
 fn require_profile_available(state: &ProviderState, profile_id: &str) -> Result<(), CommandError> {
+    if state.adapter_reads.contains(profile_id) {
+        return Err(CommandError::ProviderCollectionInProgress);
+    }
     if state.checks.contains_key(profile_id) {
         return Err(CommandError::ProviderCheckInProgress);
     }

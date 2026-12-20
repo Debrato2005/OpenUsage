@@ -50,7 +50,7 @@ export function AccountSignout({ profile, approval, busy, setBusy, onStarted, on
     setBusy(true); setSaving(true); setError(null); onStarted();
     let next: ProfileView | null = null;
     try {
-      const value = await invoke('sign_out_profile', { profileId: profile.id, ...(approval && { approvalId: approval.approvalId }), confirmed: true });
+      const value = await invoke('sign_out_profile', { profileId: profile.id, ...(approval ? { approvalId: approval.approvalId } : { provider: profile.provider ?? 'codex' }), confirmed: true });
       if (generation.current !== epoch) return;
       const signedOut = value.profiles.find(item => item.id === profile.id);
       if (!signedOut || signedOut.connectionState !== 'authentication_required' || signedOut.archived !== profile.archived) throw new Error('Invalid sign-out result');

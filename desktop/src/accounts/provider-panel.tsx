@@ -15,6 +15,8 @@ const PROVIDER_TITLES: Record<Exclude<ProfileProvider, 'codex'>, string> = {
   claude: 'Claude Code',
   antigravity: 'Antigravity',
   gemini: 'Gemini CLI',
+  fixture_api: 'Fixture API',
+  fixture_device: 'Fixture Device',
 };
 
 /** Official CLI sign-in, opt-in Claude statusLine hook, and manual quota controls for non-Codex profiles. */
@@ -129,6 +131,17 @@ export function CliProviderPanel({ profile, active = true, busy, onQuotaUpdated,
     } finally {
       setWorking(false);
     }
+  }
+
+  if (provider === 'fixture_api' || provider === 'fixture_device') {
+    return <div className="cli-provider-actions">
+      {provider === 'fixture_device' && profile.connectionState !== 'connected' && <Button type="button" disabled={busy || working}
+        onClick={() => void startLogin('browser')}>Sign in with Fixture Device</Button>}
+      {provider === 'fixture_api' && profile.connectionState === 'connected' && <Button type="button" disabled={busy || working}
+        onClick={() => void refreshQuota()}>Refresh now</Button>}
+      {message && <span role="status">{message}</span>}
+      {error && <span role="alert">{error}</span>}
+    </div>;
   }
 
   const hookLabel = status?.hookInstalled

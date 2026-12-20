@@ -26,6 +26,8 @@ pub enum ProfileProvider {
     Claude,
     Gemini,
     Antigravity,
+    FixtureApi,
+    FixtureDevice,
 }
 impl ProfileProvider {
     pub fn as_str(self) -> &'static str {
@@ -34,6 +36,8 @@ impl ProfileProvider {
             Self::Claude => "claude",
             Self::Gemini => "gemini",
             Self::Antigravity => "antigravity",
+            Self::FixtureApi => "fixture_api",
+            Self::FixtureDevice => "fixture_device",
         }
     }
     pub fn parse(value: &str) -> Option<Self> {
@@ -42,6 +46,8 @@ impl ProfileProvider {
             "claude" => Some(Self::Claude),
             "gemini" => Some(Self::Gemini),
             "antigravity" => Some(Self::Antigravity),
+            "fixture_api" => Some(Self::FixtureApi),
+            "fixture_device" => Some(Self::FixtureDevice),
             _ => None,
         }
     }
@@ -55,6 +61,7 @@ pub enum ProfileAuthMode {
     StatusLine,
     Cli,
     LocalOnly,
+    ApiKey,
 }
 impl ProfileAuthMode {
     pub fn as_str(self) -> &'static str {
@@ -64,6 +71,7 @@ impl ProfileAuthMode {
             Self::StatusLine => "status_line",
             Self::Cli => "cli",
             Self::LocalOnly => "local_only",
+            Self::ApiKey => "api_key",
         }
     }
     pub fn parse(value: &str) -> Option<Self> {
@@ -73,6 +81,7 @@ impl ProfileAuthMode {
             "status_line" => Some(Self::StatusLine),
             "cli" => Some(Self::Cli),
             "local_only" => Some(Self::LocalOnly),
+            "api_key" => Some(Self::ApiKey),
             _ => None,
         }
     }

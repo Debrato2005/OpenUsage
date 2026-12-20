@@ -137,8 +137,8 @@ export interface ApplicationExportReceipt {
   exportedAt: string;
 }
 
-export type ProfileProvider = 'codex' | 'claude' | 'gemini' | 'antigravity';
-export type ProfileAuthMode = 'device_code' | 'browser' | 'status_line' | 'cli' | 'local_only';
+export type ProfileProvider = 'codex' | 'claude' | 'gemini' | 'antigravity' | 'fixture_api' | 'fixture_device';
+export type ProfileAuthMode = 'device_code' | 'browser' | 'status_line' | 'cli' | 'local_only' | 'api_key';
 
 export interface ProviderCliStatus {
   profileId: string;
@@ -437,7 +437,7 @@ const evidenceLocations = ['activity_result', 'activity_summary', 'activity_dail
 export type EvidenceLocation = (typeof evidenceLocations)[number];
 const evidenceChecks = ['rpc_envelope', 'request_id', 'response_fields'] as const;
 export interface ReadingEvidenceRecord {
-  runId: string; method: EvidenceMethod; adapterId: 'codex_app_server' | 'claude_status_line' | 'antigravity_cli'; adapterRevision: number;
+  runId: string; method: EvidenceMethod; adapterId: 'codex_app_server' | 'claude_status_line' | 'antigravity_cli' | 'key_api'; adapterRevision: number;
   sourceLevel: 'official' | 'unofficial'; readingStatus: 'official' | 'unofficial'; sourceKind: 'official_artifact' | 'test_fixture';
   providerVersion: string; observedAtUtc: string; projectionVersion: 1;
   redactedResponseHash: string; formatFingerprint: string;
@@ -824,14 +824,14 @@ interface Commands {
   list_backups: { args: undefined; result: BackupList };
   inspect_backup: { args: { fileName: string; password: string }; result: BackupInspectionResult };
   list_profiles: { args: undefined; result: ProfileView };
-  create_profile: { args: { label: string; provider?: ProfileProvider; authMode?: ProfileAuthMode }; result: ProfileView };
+  create_profile: { args: { label: string; provider?: ProfileProvider; authMode?: ProfileAuthMode; apiKey?: string }; result: ProfileView };
   rename_profile: { args: { id: string; label: string }; result: ProfileView };
   set_profile_archived: { args: { id: string; archived: boolean }; result: ProfileView };
   prepare_profile_removal: { args: { profileId: string; history: ProfileHistoryChoice }; result: ProfileRemovalPreview };
   apply_profile_removal: { args: { approvalId: string; profileId: string; history: ProfileHistoryChoice; confirmed: true }; result: ProfileView };
   cancel_profile_removal: { args: { approvalId: string }; result: { cancelled: boolean } };
   delete_all_local_data: { args: { confirmed: true }; result: Bootstrap };
-  sign_out_profile: { args: { profileId: string; approvalId?: string; confirmed: true }; result: ProfileView };
+  sign_out_profile: { args: { profileId: string; confirmed: true } & ({ approvalId: string } | { provider: ProfileProvider }); result: ProfileView };
   bootstrap: { args: undefined; result: Bootstrap };
   setup_workspace: { args: Record<string, never>; result: Bootstrap };
   load_time_zone: { args: undefined; result: { timeZone: string } };
@@ -1255,7 +1255,7 @@ function isUtcTimestamp(value: unknown): value is string {
 function isEvidenceObservation(version: unknown, observedAt: unknown): boolean {
   if (typeof version !== 'string' || version.length > 32
     || !isUtcTimestamp(observedAt) || observedAt.startsWith('0000-')) return false;
-  if (version === 'statusLine' || version === 'agy-cli') return true;
+  if (version === 'statusLine' || version === 'agy-cli' || version === 'key-api') return true;
   const parts = version.split('.');
   return parts.length === 3 && parts.every(part => /^[0-9]+$/.test(part) && Number(part) <= 4294967295);
 }
@@ -1263,7 +1263,7 @@ function isEvidenceObservation(version: unknown, observedAt: unknown): boolean {
 function isReadingEvidenceRecord(value: unknown): value is ReadingEvidenceRecord {
   const v = value as ReadingEvidenceRecord;
   if (!exactKeys(value, ['runId', 'method', 'adapterId', 'adapterRevision', 'sourceLevel', 'readingStatus', 'sourceKind', 'providerVersion', 'observedAtUtc', 'projectionVersion', 'redactedResponseHash', 'formatFingerprint', 'checkResults', 'comparisonResult', 'unusedFields'])) return false;
-  const adapter = v.providerVersion === 'statusLine' ? 'claude_status_line' : v.providerVersion === 'agy-cli' ? 'antigravity_cli' : 'codex_app_server';
+  const adapter = v.providerVersion === 'key-api' ? 'key_api' : v.providerVersion === 'statusLine' ? 'claude_status_line' : v.providerVersion === 'agy-cli' ? 'antigravity_cli' : 'codex_app_server';
   const expectedChecks = adapter === 'codex_app_server' ? evidenceChecks : ['response_fields'];
   const level = adapter === 'antigravity_cli' ? 'unofficial' : 'official';
   if (!isUuid(v.runId) || !['activity', 'quota'].includes(v.method) || v.adapterId !== adapter
@@ -1848,15 +1848,15 @@ export function isProfileView(value: unknown): value is ProfileView {
       || typeof p.connectionState !== 'string'
       || !['connected', 'authentication_required', 'unauthorized', 'offline', 'unsupported', 'error'].includes(p.connectionState)
       || typeof p.archived !== 'boolean'
-      || (p.provider !== undefined && (typeof p.provider !== 'string' || !['codex', 'claude', 'gemini', 'antigravity'].includes(p.provider)))
-      || (p.authMode !== undefined && (typeof p.authMode !== 'string' || !['device_code', 'browser', 'status_line', 'cli', 'local_only'].includes(p.authMode)))) return false;
+      || (p.provider !== undefined && (typeof p.provider !== 'string' || !isProfileProvider(p.provider)))
+      || (p.authMode !== undefined && (typeof p.authMode !== 'string' || !['device_code', 'browser', 'status_line', 'cli', 'local_only', 'api_key'].includes(p.authMode)))) return false;
     ids.add(p.id);
   }
   return v.profiles.filter(p => !(p as ProfileRecord).archived).length === v.activeProfiles;
 }
 
 function isProfileProvider(value: unknown): value is ProfileProvider {
-  return value === 'codex' || value === 'claude' || value === 'gemini' || value === 'antigravity';
+  return value === 'codex' || value === 'claude' || value === 'gemini' || value === 'antigravity' || value === 'fixture_api' || value === 'fixture_device';
 }
 
 function isProviderCliStatus(value: unknown, profileId: string | undefined): value is ProviderCliStatus {
@@ -1868,7 +1868,7 @@ function isProviderCliStatus(value: unknown, profileId: string | undefined): val
     && typeof v.hookInstalled === 'boolean' && typeof v.hookChained === 'boolean'
     && (v.hookBlockedReason === null || typeof v.hookBlockedReason === 'string')
     && typeof v.quotaSupported === 'boolean'
-    && (v.signInMode === 'codex' || v.signInMode === 'command' || v.signInMode === 'interactive_terminal')
+    && (v.signInMode === 'codex' || v.signInMode === 'command' || v.signInMode === 'interactive_terminal' || v.signInMode === 'in_app')
     && typeof v.signInCommand === 'string'
     && (v.lastCaptureAtUtc === null || typeof v.lastCaptureAtUtc === 'string');
 }
