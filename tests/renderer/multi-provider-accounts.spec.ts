@@ -654,3 +654,31 @@ test.describe('CP concurrent accounts', () => {
     }
   });
 });
+
+test('Compare keeps missing accounts visible and filters on remaining quota in either display mode', async ({ page }) => {
+  const profiles: ProfileRecord[] = (['claude', 'antigravity', 'gemini'] as const).map((provider, index) => ({
+    id: '10000000-0000-4000-8000-00000000000' + (index + 1), provider,
+    label: ['Oak', 'Ash', 'Elm'][index]!, environment: 'native', archived: false, connectionState: 'connected',
+  }));
+  await installFixture(page, { profiles });
+  await page.goto('/');
+  await page.evaluate(async () => {
+    for (const profile of window.multiProviderFixture.profiles.slice(0, 2))
+      await window.__TAURI__!.core.invoke('refresh_provider_quota', { profileId: profile.id });
+  });
+  await navigate(page, 'overview');
+  await page.locator('[data-scene="left"]').click();
+  await page.getByRole('button', { name: 'Compare', exact: true }).click();
+  const view = page.locator('[data-quota-compare]');
+  await expect(view.getByRole('row', { name: /Elm/ })).toContainText('Not available');
+  await view.getByRole('combobox', { name: 'Show quota' }).selectOption({ label: 'Used' });
+  await expect(view.getByRole('row', { name: /Oak/ })).toContainText('90% used');
+  const filter = view.getByRole('combobox', { name: 'Filter accounts' });
+  await filter.selectOption({ label: '25% or less left' });
+  await expect(view.getByRole('rowheader')).toHaveText(['Oak']);
+  await filter.selectOption({ label: 'Unavailable' });
+  await expect(view.getByRole('rowheader')).toHaveText(['Elm']);
+  await expect(view.getByRole('meter')).toHaveCount(0);
+  await filter.selectOption({ label: 'All accounts' });
+  await expect(view.getByRole('rowheader')).toHaveCount(3);
+});
