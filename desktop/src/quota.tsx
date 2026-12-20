@@ -76,14 +76,19 @@ function QuotaValues({ value }: { value: SavedQuota }) {
 }
 
 // Cache reads do not require executable approval or execute the provider.
-export function SavedProfileQuota({ profileId, profileLabel, children, readingRevision, summaryContainerId, onSnapshot, active = true }: { summaryContainerId?: string; profileId: string; profileLabel: string; readingRevision?: string | undefined; active?: boolean; onSnapshot?: (snapshot: { profileId: string; value: SavedQuota | null; loading: boolean; error: boolean }) => void; children: (onSaved: (value: ProfileReadingReference, focusResult?: boolean) => Promise<void>, onFailed: () => Promise<void>) => ReactNode }) {
+export function SavedProfileQuota({ profileId, profileLabel, children, readingRevision, summaryContainerId, onSnapshot, seededQuota, active = true }: { summaryContainerId?: string; profileId: string; profileLabel: string; readingRevision?: string | undefined; active?: boolean; seededQuota?: { value: SavedQuota | null; seq: number } | undefined; onSnapshot?: (snapshot: { profileId: string; value: SavedQuota | null; loading: boolean; error: boolean }) => void; children: (onSaved: (value: ProfileReadingReference, focusResult?: boolean) => Promise<void>, onFailed: () => Promise<void>) => ReactNode }) {
   const summaryContainer = useAccountSlot(summaryContainerId);
-  const [value, setValue] = useState<SavedQuota | null>(null);
+  const [value, setValue] = useState<SavedQuota | null>(() => seededQuota?.value ?? null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const snapshot = useRef(onSnapshot);
   snapshot.current = onSnapshot;
-  useEffect(() => { snapshot.current?.({ profileId, value, loading, error: error !== null }); }, [profileId, value, loading, error]);
+  const hasLoaded = useRef(false);
+  const seededSeq = useRef(seededQuota?.seq ?? 0);
+  useEffect(() => {
+    if (!hasLoaded.current) return;
+    snapshot.current?.({ profileId, value, loading, error: error !== null });
+  }, [profileId, value, loading, error]);
   const [focus, setFocus] = useState(false);
   const result = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
@@ -91,10 +96,19 @@ export function SavedProfileQuota({ profileId, profileLabel, children, readingRe
   const manualLoad = useRef(false);
   const latestReadingRevision = useRef(readingRevision);
   useEffect(() => {
+    if (!seededQuota || seededQuota.seq === seededSeq.current) return;
+    seededSeq.current = seededQuota.seq;
+    loadGeneration.current += 1;
+    hasLoaded.current = false;
+    setValue(seededQuota.value);
+    setError(null);
+    setLoading(false);
+  }, [seededQuota]);
+  useEffect(() => {
     const previous = latestReadingRevision.current;
     latestReadingRevision.current = readingRevision;
-    if (previous && readingRevision && previous !== readingRevision) void load();
-  }, [readingRevision]);
+    if (active && previous && readingRevision && previous !== readingRevision) void load();
+  }, [readingRevision, active]);
   useEffect(() => {
     alive.current = true;
     if (!active) return () => { alive.current = false; loadGeneration.current += 1; };
@@ -111,9 +125,10 @@ export function SavedProfileQuota({ profileId, profileLabel, children, readingRe
       const next = await invoke('load_profile_quota', { profileId });
       if (next && next.profileId !== profileId) throw new Error('Incompatible saved quota profile.');
       if (committed && (!next || next.bindingId !== committed.bindingId || next.collectionRunId !== committed.collectionRunId)) throw new Error('Incompatible saved quota observation.');
-      if (alive.current && operation === loadGeneration.current) { setValue(next); setError(null); }
+      if (alive.current && operation === loadGeneration.current) { hasLoaded.current = true; setValue(next); setError(null); }
     } catch {
       if (alive.current && operation === loadGeneration.current) {
+        hasLoaded.current = true;
         setValue(current => current && { ...current, freshness: 'unknown' });
         setError(providerFailure('provider_quota_load_failed'));
       }

@@ -27,6 +27,7 @@ import {
   type ProfileView,
   type ProviderExecutableApproval,
   type QuotaHistoryEntry,
+  type SavedProfileQuota,
 } from './contracts';
 import type { MonitoringAction } from './monitoring';
 import './profile-actions.css';
@@ -138,6 +139,8 @@ export function ProfileManager({
   const [status, setStatus] = useState<string | null>(null);
   const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
   const [quotaSnapshots, setQuotaSnapshots] = useState<Record<string, QuotaSnapshot>>({});
+  const [seededQuotas, setSeededQuotas] = useState<Record<string, { value: SavedProfileQuota | null; seq: number }>>({});
+  const pushSeq = useRef(0);
   const [activitySnapshots, setActivitySnapshots] = useState<Record<string, ActivitySnapshot>>({});
   const [historyByProfile, setHistoryByProfile] = useState<Record<string, QuotaHistoryEntry[]>>({});
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
@@ -197,11 +200,17 @@ export function ProfileManager({
       reportCount.current(payload.view.activeProfiles);
       reportProfiles.current?.(payload.view.profiles);
       if (payload.readings.length) {
+        const seq = ++pushSeq.current;
         const snapshots: Record<string, QuotaSnapshot> = {};
+        const seeded: Record<string, { value: SavedProfileQuota | null; seq: number }> = {};
         for (const value of payload.readings) {
-          if (value && isSavedProfileQuota(value)) snapshots[value.profileId] = { value, loading: false, error: false };
+          if (value && isSavedProfileQuota(value)) {
+            snapshots[value.profileId] = { value, loading: false, error: false };
+            seeded[value.profileId] = { value, seq };
+          }
         }
         setQuotaSnapshots(snapshots);
+        setSeededQuotas(seeded);
       }
     });
     return () => { if (unlisten) void unlisten.then(stop => stop()); };
@@ -537,7 +546,12 @@ export function ProfileManager({
   }, []);
 
   const handleQuotaSnapshot = useCallback((profileId: string, snapshot: QuotaSnapshot) => {
-    setQuotaSnapshots(current => ({ ...current, [profileId]: snapshot }));
+    setQuotaSnapshots(current => {
+      const existing = current[profileId];
+      const value = snapshot.loading && !snapshot.value && !snapshot.error && existing?.value
+        ? existing.value : snapshot.value;
+      return { ...current, [profileId]: { ...snapshot, value } };
+    });
   }, []);
 
   const handleActivitySnapshot = useCallback((profileId: string, snapshot: ActivitySnapshot) => {
@@ -783,6 +797,7 @@ export function ProfileManager({
             onQuotaSnapshot={handleQuotaSnapshot}
             onCliQuotaUpdated={(id, quota) => handleQuotaSnapshot(id, { value: quota, loading: false, error: false })}
             cliSignInRequest={cliSignInRequests[profile.id] ?? 0}
+            seededQuota={seededQuotas[profile.id]}
             onActivitySnapshot={handleActivitySnapshot}
             quotaSnapshot={quotaSnapshots[profile.id]}
             activitySnapshot={activitySnapshots[profile.id]}

@@ -85,6 +85,7 @@ export type InspectorProps = {
   onSignedOutRecheck: (next: ProfileView) => void;
   onCliQuotaUpdated?: (profileId: string, quota: SavedProfileQuota | null) => void;
   cliSignInRequest?: number;
+  seededQuota?: { value: SavedProfileQuota | null; seq: number } | undefined;
   historyLoading: boolean;
   historyError: boolean;
 };
@@ -183,6 +184,7 @@ export function ProfileRuntime(props: InspectorProps) {
         loadingQuota={quotaSnapshot?.loading ?? false} loadingActivity={activitySnapshot?.loading ?? false} />
       <section className="inspector-readings" aria-label="Saved readings">
         <SavedQuotaView active={active} profileId={profile.id} profileLabel={profile.label} readingRevision={monitoringRevision}
+          seededQuota={props.seededQuota}
           onSnapshot={snap => onQuotaSnapshot(profile.id, { value: snap.value, loading: snap.loading, error: snap.error })}>
           {(onSaved, onFailed) => { quotaCallbacks.current = { onSaved, onFailed }; return null; }}
         </SavedQuotaView>
