@@ -15,21 +15,21 @@ Keep routine work inside the app. Show the outcome and ask for a decision only w
 | 1 | Codebase reconciliation | Done: `b148a80`, `8336ac5`, `dafd793`, `8f1adfe`, `1ea9930` | — |
 | 2a | Any number of accounts | OU-CAP-001–008, OU-ACCT-002, OU-SCALE-003. First, the test owner reconciles the frozen ten-account CP-01 expectation | AT-02–04, AT-137 |
 | 2b | Collection on the user interval | OU-MON-001–014, OU-SCALE-001, OU-NFR-003–004 | Scheduler cases of AT-138 (sync part stays in 8) |
-| 2c | Sign-in, sign-out and keys for every account | OU-ACCT-020–023, OU-SRC-007–008, OU-AUTH-010. Refresh all for every provider (`desktop/src/profiles.tsx:361` refreshes Codex only), per-provider sign-out, Claude capture in monitoring | AT-118, AT-119 |
+| 2c | Sign-in, sign-out and keys for every account | OU-ACCT-020–023, OU-SRC-007–008, OU-AUTH-010. Refresh all for every provider (`desktop/src/profiles.tsx:361` refreshes Codex only), per-provider sign-out, Claude capture in monitoring, the Claude hook sign-in check before hook install (`main.rs:1788`), a clear sign-in capacity message, Add from Overview offers every provider instead of OpenAI only | AT-118, AT-119 |
 | 3a | Adapter contract and capability record | OU-FLEET-005–006, OU-SRC-001–010 | AT-141 framework |
 | 3b | Adapters by route | The SC-048 route table: device flow, provider CLI and user-key providers. Each adapter declares its interval floor | AT-141, one contract fixture per adapter |
 | 4 | Account roster, pace and comparison | OU-FLEET-001–003, OU-UI-005 | AT-139, AT-152 |
-| 5a | Log parity and duplicates | Local log parity on fixtures, OQ-1 attribution | AT-07, AT-63–65, AT-114 fixture part |
+| 5a | Log parity and duplicates | Local log parity on fixtures, OQ-1 attribution, Incomplete mark for unreadable or archived logs (OU-LOG-027), no old-folder total beside Folder changed | AT-07, AT-63–65, AT-114 fixture part |
 | 5b | Cache and cost | OU-CACHE-001–002, OU-COST-001 | AT-144, AT-145 |
 | 5c | Speed and agent activity | OU-RATE-001, OU-AGENT-001 | AT-146 |
 | 5d | Projects | OU-PROJ-001–004 | AT-142, AT-143 |
 | 6a | Bar and terminal surfaces | Waybar, tmux, GNOME entry, Plasma panel text, OU-UI-029 | Bar cases of AT-151, AT-147 bar part |
 | 6b | Widgets, tray and icon | Floating widget, Plasma 6 widget, tray panel, icon-only, OU-PORT-003–006, OU-UI-026 | AT-151 |
 | 6c | MCP and export | OU-PORT-002, local CSV and JSON export | AT-148, AT-31 |
-| 7 | Light background and reliability | OU-NFR-017, OU-NFR-018, OU-NFR-022, OU-DIST-003. A separate small background process, the verified Codex download, sleep and wake, offline, expired sign-in, single instance | AT-44, AT-52, AT-81, AT-125, AT-137 scale runs at 10, 14, 50 and 100 profiles |
-| 8 | Website, sync and sharing | Stop all sharing, public profile controls, multipart sync, web parity | AT-133, AT-134, AT-138 |
-| 9 | Release qualification | Install, upgrade and removal, full suites, real accounts with the owner, owner-PC log parity, backup password mismatch, Kani and mutation gates, npm registry check | AT-126, AT-147, AT-149, AT-150, AT-114 owner-PC part, OU-AUD-006 |
-| 10 | Design polish and launch | 29 November baseline, 1 December Rank reference, public profile panel. Push, deploy and release only with owner approval | AT-85 final review |
+| 7 | Light background and reliability | OU-NFR-017, OU-NFR-018, OU-NFR-022, OU-DIST-003. A separate small background process, the verified Codex download, sleep and wake (suspend-aware clock on Windows and macOS too), offline, expired sign-in, single instance with long socket paths | AT-44, AT-52, AT-81, AT-125, AT-137 scale runs at 10, 14, 50 and 100 profiles |
+| 8 | Website, sync and sharing | Stop all sharing, public profile controls, multipart sync, web parity, Weather on the website | AT-133, AT-134, AT-138 |
+| 9 | Release qualification | Install, upgrade and removal, full suites, real accounts with the owner, owner-PC log parity, backup password mismatch, display scaling 125% to 100%, Kani and mutation gates, npm registry check, an independent review by a fresh agent that uses the app as a CodexBar user with only the SRS | AT-126, AT-147, AT-149, AT-150, AT-114 owner-PC part, OU-AUD-006 |
+| 10 | Design polish and launch | 29 November baseline, 1 December Rank reference, public profile panel, tab underline that crosses inactive tabs, Settings text, the `deck-in` keyframe change in `stage.css:31`. Push, deploy and release only with owner approval | AT-85 final review |
 
 AT-85 (Section 2.3 screen rules) applies to every slice with UI. AT-149 and AT-150 checks start in the T0 harness. A case with parts in several slices passes only when its final slice passes.
 

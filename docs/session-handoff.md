@@ -25,6 +25,7 @@
    - Then build the harness:
    - Fixed inputs for every journey: civil clock, monotonic clock, time zone, random seeds, event order and state bounds. Remove `Date.now()` from fixtures, for example `tests/renderer/accounts.spec.ts:19`. Save each failing property seed and shrunk case for replay.
    - A trusted runner. Extend the existing `tests/acceptance.sh` from `b1771a7`. It copies the tests, fixtures and runner scripts from the freeze commit into a temporary directory. It runs them against a clean candidate checkout and build. It writes evidence outside the candidate. It never executes the candidate's own test files or `tests/check-frozen.sh`. AT-149 proves that it rejects a changed assertion or runner.
+   - Short paths for private homes and checkouts. Long worktree paths break the D-Bus socket limit and block native journeys.
    - Synthetic private homes and local synthetic provider servers. Record each provider contract from its public documents.
    - Protected directories for property, bounded and proof checks, for example `tests/properties/` and `tests/proofs/`. Add them to `tests/check-frozen.sh`.
    - Tools: `proptest` and `proptest-state-machine` as Rust dev-dependencies, `kani-verifier` and `cargo-mutants` installed locally. No change to `package.json` or `scripts/lint.mjs`.
@@ -50,7 +51,7 @@
 
 **Decisions to apply (SC-048).** Observe only, so AT-140 is retired. Keys that the user creates go to the OS credential store. Cookies and another tool's credentials stay prohibited. The refresh interval is 1 to 60 minutes, default 5. Compact surfaces are Waybar, tmux, a Plasma 6 widget, a GNOME entry, a floating widget, the tray and icon-only use. The background has no web view and stays at most 30 MiB PSS. The 19 December tray measured 41.78 MiB with no web view, so this needs a separate small background process. The window stays at most 200 MiB. OpenUsage's own installed files stay at most 48 MiB. Codex is not bundled (OU-DIST-003). Credential owners follow the OU-SRC-008 table. Scheduling precedence follows OU-MON-002. OQ-1 and OQ-5 are decided. The name stays OpenUsage.
 
-**Known defects for the red list.** `desktop/src/profiles.tsx:361` refreshes Codex profiles only. The ten-profile cap remains in `accounts.tsx:193`, `profiles.rs:366` and the `schema.sql` triggers. Frozen CP-01 expects the eleventh profile to fail and needs reconciliation by the test owner first. No code exists for Stop all sharing, project attribution, cache hit rate, MCP, generation speed or Overview card order.
+**Known defects for the red list.** `desktop/src/profiles.tsx:361` refreshes Codex profiles only. The ten-profile cap remains in `accounts.tsx:193`, `profiles.rs:366` and the `schema.sql` triggers. Frozen CP-01 expects the eleventh profile to fail and needs reconciliation by the test owner first. No code exists for Stop all sharing, project attribution, cache hit rate, MCP, generation speed or Overview card order. Reviews of 19 and 20 December also found: the Claude hook checks sign-in before install, a generic sign-in capacity error, Overview adds an OpenAI account by default, no Incomplete mark for archived logs, a second instance starts with long socket paths, a backup kept after a password mismatch (unconfirmed), and one WebKit date-input failure to classify in T0.
 
 ## What to keep
 
