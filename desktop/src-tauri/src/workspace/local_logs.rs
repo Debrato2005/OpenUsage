@@ -49,40 +49,37 @@ impl Workspace {
         let saved = storage
             .log_sources()
             .map_err(|_| CommandError::StorageUnavailable)?;
-        let mut updates: Vec<(&str, &str, LogConsent)> = Vec::new();
+        let mut changes = Vec::new();
         for &(tool, folder) in detected {
-            let consent = if chosen(tool) {
-                LogConsent::Granted
-            } else if unticked(tool) {
-                LogConsent::Withdrawn
+            if unticked(tool) {
+                changes.push((tool, folder, Some(LogConsent::Withdrawn)));
             } else if !saved.iter().any(|s| s.tool == tool) {
-                LogConsent::Granted
-            } else {
-                continue;
-            };
-            updates.push((tool, folder, consent));
-        }
-        for source in &saved {
-            if source.consent == LogConsent::Granted
-                && unticked(&source.tool)
-                && !chosen(&source.tool)
-                && !updates
+                changes.push((tool, folder, None));
+            } else if chosen(tool)
+                && !saved
                     .iter()
-                    .any(|(t, f, _)| *t == source.tool && *f == source.folder)
+                    .any(|s| s.tool == tool && s.consent == LogConsent::Granted)
             {
-                updates.push((
+                // The UI also sends unchanged checked tools. Never follow those
+                // to a different folder while saving an unrelated edit.
+                changes.push((tool, folder, Some(LogConsent::Granted)));
+            }
+        }
+        // Turning off a tool also applies to its temporarily absent folders.
+        for source in &saved {
+            if unticked(&source.tool)
+                && !detected.contains(&(source.tool.as_str(), source.folder.as_str()))
+            {
+                changes.push((
                     source.tool.as_str(),
                     source.folder.as_str(),
-                    LogConsent::Withdrawn,
+                    Some(LogConsent::Withdrawn),
                 ));
             }
         }
-        for (tool, folder, consent) in updates {
-            storage
-                .set_log_source(tool, folder, consent, now_utc)
-                .map_err(|_| CommandError::StorageUnavailable)?;
-        }
-        Ok(())
+        storage
+            .save_log_choices(&changes, now_utc)
+            .map_err(|_| CommandError::StorageUnavailable)
     }
 
     // OU-LOG-001: first discovery defaults on. Never change an existing tool's
@@ -91,21 +88,11 @@ impl Workspace {
         &mut self,
         detected: &[locallogs::Detected],
     ) -> Result<(), CommandError> {
-        let storage = self.local_logs_storage()?;
-        let saved = storage
-            .log_sources()
-            .map_err(|_| CommandError::StorageUnavailable)?;
-        let now = jiff::Timestamp::now()
-            .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
-            .to_string();
-        for source in detected {
-            if !saved.iter().any(|old| old.tool == source.tool) {
-                storage
-                    .set_log_source(source.tool, &source.folder, LogConsent::Granted, &now)
-                    .map_err(|_| CommandError::StorageUnavailable)?;
-            }
-        }
-        Ok(())
+        let folders: Vec<_> = detected
+            .iter()
+            .map(|s| (s.tool, s.folder.as_str()))
+            .collect();
+        self.set_local_log_consent(&folders, &[], &[], &crate::local_logs::now_utc())
     }
 
     pub(crate) fn discovered_log_plan(

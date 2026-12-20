@@ -12,7 +12,7 @@ The scanner and sync changes from the parallel checkouts are consolidated on loc
 
 Private sync negotiates browser presence with the service. With no open browser it checks presence periodically instead of claiming refresh requests. Older services still use linked browser state. Registration rolls back when alarm scheduling fails. Web Rank reloads after leaving Leagues and selects the newest available standings. Website sharing settings now expose the existing Leagues exclusion. Turning it off excludes standings from subsequent snapshots without changing account or tool choices.
 
-Explicit log opt-outs survive discovery and restart. First consent sends the tools the person unticked separately from tools the dialog never showed. For older workspaces, Settings → Tools → Select all detected stages the detected tools for review. Uncheck any exceptions and choose Save. Opening Settings never reverses a saved opt-out. Older records do not identify the cause of a withdrawal, so automatic recovery under OU-LOG-022 remains unresolved.
+Settings and discovery save each batch of log choices in one transaction. Only explicit withdrawals turn a tool off. An unrelated save leaves existing grants and their folders alone. New tools default on. An earlier development build could mistake a tool missing from the screen for an opt-out. The owner confirmed there is no earlier workspace to migrate for this build.
 
 CLI quota refresh reuses matching provisional bindings and ignores exact duplicate captures. Claude checks sign-in in the selected hook folder before reading a capture. CLI output and process exit share a deadline. [Provider evidence](provider-evidence.md) describes the schema change.
 

@@ -15,7 +15,7 @@ On Linux with synthetic data, both Rust workspaces passed formatting. All-target
 
 The previous full renderer run stopped at 508 of 826. Focused regressions passed. This is not full release acceptance. Live providers, hosted deployment and other operating systems remain unverified here.
 
-**OU-LOG-022 / AT-112.** Old unscanned withdrawals have no record of who made the choice. Timestamps alone cannot justify reopening logs. Settings → Tools → Select all detected lets the user review the selection and uncheck exceptions before saving. The corrected test checks preservation and explicit re-enabling. Automatic recovery for an ambiguous historical withdrawal remains unresolved. See [consent and evidence compatibility](srs-clarifications.md#december-20-2026--consent-and-evidence-compatibility).
+**OU-LOG-022 / AT-112.** The owner confirmed there is no old workspace to recover during development. Verify that unrelated saves preserve tool choices, new tools default on and explicit opt-outs survive restart. Do not infer consent from timestamps. See [consent and evidence compatibility](srs-clarifications.md#december-20-2026--consent-and-evidence-compatibility).
 
 ## Next brief when authorized
 

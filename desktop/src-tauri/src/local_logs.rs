@@ -99,7 +99,7 @@ fn detect_user_home() -> Vec<Detected> {
     .unwrap_or_default()
 }
 
-fn now_utc() -> String {
+pub(crate) fn now_utc() -> String {
     jiff::Timestamp::now()
         .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
         .to_string()

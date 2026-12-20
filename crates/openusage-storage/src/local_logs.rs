@@ -611,23 +611,48 @@ impl Storage {
         consent: LogConsent,
         now_utc: &str,
     ) -> Result<LogSource> {
-        if !valid_tool(tool) || !valid_folder(folder) || !activity::activity_utc_timestamp(now_utc)
-        {
-            return Err(LocalLogError::InvalidInput);
-        }
-        let id = activity::new_uuid().map_err(|_| LocalLogError::WriteFailed)?;
-        self.connection
-            .execute(
-                "INSERT INTO log_sources(id,tool,folder,consent,time_zone,last_scan_at_utc,created_at_utc,updated_at_utc)
-                 VALUES(?1,?2,?3,?4,NULL,NULL,?5,?5)
-                 ON CONFLICT(tool,folder) DO UPDATE SET consent=excluded.consent,updated_at_utc=excluded.updated_at_utc",
-                params![id, tool, folder, consent_text(consent), now_utc],
-            )
-            .map_err(|_| LocalLogError::WriteFailed)?;
+        self.save_log_choices(&[(tool, folder, Some(consent))], now_utc)?;
         self.log_sources()?
             .into_iter()
             .find(|source| source.tool == tool && source.folder == folder)
             .ok_or(LocalLogError::ReadFailed)
+    }
+
+    /// Commit one Settings save or discovery pass together. None means discovery,
+    /// which may insert a new source but must never overwrite a saved choice.
+    pub fn save_log_choices(
+        &mut self,
+        changes: &[(&str, &str, Option<LogConsent>)],
+        now_utc: &str,
+    ) -> Result<()> {
+        if changes.is_empty() {
+            return Ok(());
+        }
+        if !activity::activity_utc_timestamp(now_utc)
+            || changes
+                .iter()
+                .any(|(tool, folder, _)| !valid_tool(tool) || !valid_folder(folder))
+        {
+            return Err(LocalLogError::InvalidInput);
+        }
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| LocalLogError::WriteFailed)?;
+        for &(tool, folder, choice) in changes {
+            let id = activity::new_uuid().map_err(|_| LocalLogError::WriteFailed)?;
+            let consent = consent_text(choice.unwrap_or(LogConsent::Granted));
+            tx.execute(
+                "INSERT INTO log_sources(id,tool,folder,consent,created_at_utc,updated_at_utc)
+                 VALUES(?1,?2,?3,?4,?5,?5)
+                 ON CONFLICT(tool,folder) DO UPDATE SET consent=excluded.consent,
+                    updated_at_utc=excluded.updated_at_utc
+                 WHERE ?6 AND log_sources.consent <> excluded.consent",
+                params![id, tool, folder, consent, now_utc, choice.is_some()],
+            )
+            .map_err(|_| LocalLogError::WriteFailed)?;
+        }
+        tx.commit().map_err(|_| LocalLogError::WriteFailed)
     }
 
     /// The zone of the saved days: the first pinned source zone, else the display zone (OU-LOG-010).
