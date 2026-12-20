@@ -55,7 +55,10 @@ if sys.argv[1:2] == ['--pipe-keeper']:
 
 folder = Path(os.environ['CLAUDE_CONFIG_DIR'])
 assert folder.is_absolute() and ',' not in str(folder)
-assert not set(os.environ) - {'HOME', 'CLAUDE_CONFIG_DIR', 'TZ', 'NO_COLOR', 'LC_CTYPE'}
+# OU-LOG-006 limits scanner concurrency as part of the minimal environment.
+limits = {'RAYON_NUM_THREADS': '1', 'TOKIO_WORKER_THREADS': '1'}
+assert all(os.environ.get(key) == value for key, value in limits.items())
+assert not set(os.environ) - {'HOME', 'CLAUDE_CONFIG_DIR', 'TZ', 'NO_COLOR', 'LC_CTYPE'} - limits.keys()
 mode = (folder / 'synthetic-scanner-mode').read_text(encoding='utf8').strip()
 assert mode in {'seed', 'slow', 'held-exit', 'flood'}
 record(folder, 'start', mode=mode, arguments=sys.argv[1:])
