@@ -146,7 +146,8 @@ if [[ -n $journeys ]]; then
   if [[ ,$journeys, == *,connections,* ]]; then check capture-build cargo build --offline --locked -p openusage-cli --bin openusage; fi
   # The verifiers come from frozen sources in this tree, so their digests are pinned here per run.
   export OPENUSAGE_NATIVE_BINARY=$bin/openusage-desktop OPENUSAGE_NATIVE_SOURCE_ROOT=$cand \
-    OPENUSAGE_BACKUP_VERIFIER=$bin/openusage-native-backup-verifier OPENUSAGE_ACTIVITY_VERIFIER=$bin/openusage-native-activity-verifier \
+    OPENUSAGE_BACKUP_VERIFIER=$bin/openusage-native-backup-verifier OPENUSAGE_BACKUP_SCANNER=$bin/openusage-native-backup-scan \
+    OPENUSAGE_ACTIVITY_VERIFIER=$bin/openusage-native-activity-verifier \
     OPENUSAGE_LOGIN_VERIFIER=$bin/openusage-native-activity-verifier OPENUSAGE_LIVE_VERIFIER=$bin/openusage-native-live-verifier \
     OPENUSAGE_CHECKPOINT_VERIFIER=$bin/openusage-native-checkpoint-verifier \
     OPENUSAGE_NATIVE_ACTIVITY_HISTORY_FIXTURE=$bin/openusage-native-activity-history-fixture \

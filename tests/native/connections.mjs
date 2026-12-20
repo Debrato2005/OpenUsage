@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { promisify } from 'node:util';
-import { access, copyFile, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { access, copyFile, lstat, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { CODEX_SENTINEL } from './private-fixture.mjs';
 import { journey, read, step } from './slice-fixture.mjs';
 import { startSecretService } from './secret-service.mjs';
@@ -162,13 +162,10 @@ await journey('passive-capture', async (driver, _, f) => {
 }, prepare);
 
 // OU-SRC-007/008, OU-AUTH-010 and OQ-5. The test observes each leak channel itself:
-// the fixture files, a real export and backup, the fixture Secret Service, the
-// replies the renderer reads and the requests that reach test-owned servers.
+// the fixture files, a real export, the decrypted entries of a real backup, the fixture
+// Secret Service, the app output, the replies the renderer reads and the requests that
+// reach test-owned servers.
 const sha = value => createHash('sha256').update(value).digest('hex');
-const secretTool = () => {
-  const sdk = process.env.OPENUSAGE_SECRET_SERVICE_SDK;
-  return sdk ? { bin: join(resolve(sdk), 'runtime/usr/bin/secret-tool'), lib: join(resolve(sdk), 'runtime/usr/lib/x86_64-linux-gnu') } : { bin: 'secret-tool' };
-};
 
 // The declared port answers with a reading until redirectNext. Then it sends 307 to the
 // redirect port, which only records. Neither server is reachable outside 127.0.0.1.
@@ -181,8 +178,10 @@ async function endpoints() {
       request.setEncoding('utf8');
       request.on('data', chunk => { body += chunk; });
       request.on('end', () => {
-        seen[name].push({ path: request.url, headers: JSON.stringify(request.headers), body });
+        const record = { path: request.url, headers: JSON.stringify(request.headers), body };
+        seen[name].push(record);
         answer(request, response);
+        record.status = response.statusCode;
       });
     });
     server.once('error', fail);
@@ -205,33 +204,38 @@ async function endpoints() {
 }
 const carrying = (records, needles) => records.filter(r => needles.some(n => r.path.includes(n) || r.headers.includes(n) || r.body.includes(n)));
 
-// Every secret in the fixture Secret Service, read through D-Bus and secret-tool.
+// The secret of every item in the fixture Secret Service, with or without attributes.
+// One D-Bus connection opens a plain session and reads all items through GetSecrets.
+const SECRETS = `
+import json, gi
+gi.require_version('Gio', '2.0')
+from gi.repository import Gio, GLib
+bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+def call(method, args, reply):
+    return bus.call_sync('org.freedesktop.secrets', '/org/freedesktop/secrets', 'org.freedesktop.Secret.Service',
+        method, args, GLib.VariantType(reply), Gio.DBusCallFlags.NONE, 5000).unpack()
+_, session = call('OpenSession', GLib.Variant('(sv)', ('plain', GLib.Variant('s', ''))), '(vo)')
+unlocked, locked = call('SearchItems', GLib.Variant('(a{ss})', ({},)), '(aoao)')
+assert not locked, 'The fixture Secret Service holds locked items'
+secrets, = call('GetSecrets', GLib.Variant('(aoo)', (unlocked, session)), '(a{o(oayays)})')
+assert sorted(secrets) == sorted(unlocked), 'GetSecrets left out an item'
+print(json.dumps([bytes(secret[2]).decode('latin-1') for secret in secrets.values()]))
+`;
 async function storedSecrets(f) {
-  const env = f.environment;
-  const { stdout } = await run('gdbus', ['call', '--session', '--dest', 'org.freedesktop.secrets', '--object-path', '/org/freedesktop/secrets',
-    '--method', 'org.freedesktop.Secret.Service.SearchItems', '{}'], { env, timeout: 5000 });
-  const items = [...new Set([...stdout.matchAll(/'(\/org\/freedesktop\/secrets\/collection\/[^'/]+\/[^']+)'/g)].map(m => m[1]))];
-  const tool = secretTool();
-  const secrets = [];
-  for (const item of items) {
-    const attributes = await run('gdbus', ['call', '--session', '--dest', 'org.freedesktop.secrets', '--object-path', item,
-      '--method', 'org.freedesktop.DBus.Properties.Get', 'org.freedesktop.Secret.Item', 'Attributes'], { env, timeout: 5000 });
-    const pairs = [...attributes.stdout.matchAll(/'([^']*)': '([^']*)'/g)].flatMap(m => [m[1], m[2]]);
-    if (!pairs.length) continue;
-    const lookup = await run(tool.bin, ['lookup', ...pairs], { env: tool.lib ? { ...env, LD_LIBRARY_PATH: tool.lib } : env, timeout: 5000 });
-    secrets.push(lookup.stdout);
-  }
-  return secrets;
+  const { stdout } = await run('/usr/bin/python3', ['-I', '-c', SECRETS], { env: f.environment, timeout: 10000 });
+  return JSON.parse(stdout);
 }
 
-// Files under the fixture root that hold a needle. The keyring files belong to the
-// Secret Service, which OU-SRC-008 names as the owner, so the scan leaves them out.
+// Files under the fixture root that hold a needle. While the fixture daemon runs, its
+// keyring files belong to the Secret Service, which OU-SRC-008 names as the owner.
 async function filesCarrying(f, needles) {
+  const daemon = f.daemon && f.daemon.exitCode === null && f.daemon.signalCode === null;
+  const keyrings = join(f.dirs.data, 'keyrings');
   const found = [];
   const walk = async dir => {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
-      if (entry.isDirectory()) { if (entry.name !== 'keyrings') await walk(path); continue; }
+      if (entry.isDirectory()) { if (!(daemon && path === keyrings)) await walk(path); continue; }
       if (!entry.isFile()) continue;
       const bytes = await readFile(path);
       if (needles.some(n => bytes.includes(n))) found.push(path.slice(f.root.length + 1));
@@ -242,10 +246,40 @@ async function filesCarrying(f, needles) {
 }
 
 // A real export and a real backup land in the fixture downloads folder before the scan.
-async function exportAndBackup(driver) {
+const BACKUP_PASSWORD = 'OpenUsage synthetic AT-118 backup passphrase';
+async function exportAndBackup(driver, f) {
+  const folder = join(f.dirs.downloads, 'OpenUsage');
+  const before = await readdir(folder).catch(() => []);
   await read(driver, 'export_application_data', { confirmed: true });
-  await read(driver, 'create_backup', { password: 'OpenUsage synthetic AT-118 backup passphrase' });
+  await read(driver, 'create_backup', { password: BACKUP_PASSWORD });
+  const added = (await readdir(folder)).filter(name => !before.includes(name));
+  const exported = added.filter(name => name.endsWith('.json'));
+  const backups = added.filter(name => name.endsWith('.oubackup'));
+  assert.equal(exported.length, 1, 'A real export exists before the scan');
+  assert.equal(backups.length, 1, 'A real backup exists before the scan');
+  for (const name of [...exported, ...backups]) assert.ok((await lstat(join(folder, name))).isFile(), name);
+  return join(folder, backups[0]);
 }
+
+// OU-SEC-013 encrypts the backup, so the test decrypts it with its passphrase through the
+// test-owned scanner and checks each entry, including the plaintext database snapshot.
+async function backupEntriesCarrying(f, archive, needles) {
+  const scanner = process.env.OPENUSAGE_BACKUP_SCANNER;
+  assert.ok(scanner, 'Set OPENUSAGE_BACKUP_SCANNER to the test-owned backup scanner.');
+  const staging = join(f.root, 'backup-scan');
+  await mkdir(staging, { recursive: true, mode: 0o700 });
+  const pending = run(scanner, [archive, staging], { timeout: 30000 });
+  pending.child.stdin.end(JSON.stringify({ password: BACKUP_PASSWORD, needles }));
+  const { entries } = JSON.parse((await pending).stdout);
+  assert.ok(entries.some(entry => entry.sqlite), 'The backup holds a plaintext database snapshot');
+  return entries.filter(entry => entry.carrying.length).map(entry => entry.name);
+}
+
+// OU-SRC-007: the app never logs the key. The driver captures the app stdout and stderr.
+const outputCarries = (driver, needles) => {
+  const output = Buffer.concat(driver.logs);
+  return needles.some(n => output.includes(n));
+};
 
 async function rendererReplies(driver, id) {
   const replies = [];
@@ -259,8 +293,10 @@ async function rendererReplies(driver, id) {
 
 async function assertNoCopies(driver, f, id, secret) {
   const needles = [secret, sha(secret)];
-  await exportAndBackup(driver);
-  assert.deepEqual(await filesCarrying(f, needles), [], 'files, logs, export and backup');
+  const archive = await exportAndBackup(driver, f);
+  assert.deepEqual(await filesCarrying(f, needles), [], 'files, logs and export');
+  assert.deepEqual(await backupEntriesCarrying(f, archive, needles), [], 'decrypted backup entries');
+  assert.equal(outputCarries(driver, needles), false, 'app output before restart');
   const replies = await rendererReplies(driver, id);
   assert.ok(!needles.some(n => replies.includes(n)), 'renderer replies and page');
   // Sync has no test-owned server before Slice 8, so the app reports its outgoing payload digests.
@@ -313,8 +349,11 @@ for (const store of [true, false]) {
       await driver.openProfileReadings(id);
       assert.match(await driver.execute('return document.body.innerText;'), /37%|63%/);
 
+      // OU-MON-005: the 30-second manual cooldown passes on the native clock first.
+      await step(driver, 'advance', { ms: 30000 });
       server.redirectNext();
       await refreshNow(driver, id);
+      assert.ok(server.seen.declared.some(r => r.status === 307), 'Refresh Now reaches the declared port, which answers 307');
       assert.deepEqual(carrying(server.seen.redirect, [key, sha(key)]), [], 'No key after a redirect to an undeclared port');
 
       const secrets = await storedSecrets(f).catch(error => { if (store) throw error; return []; });
@@ -328,6 +367,7 @@ for (const store of [true, false]) {
       await remove(driver, id);
       if (store) assert.equal((await storedSecrets(f)).filter(s => s.includes(key)).length, 0, 'Removal deletes the key entry');
       assert.deepEqual(await filesCarrying(f, [key, sha(key)]), []);
+      assert.equal(outputCarries(driver, [key, sha(key)]), false, 'app output at the end');
     } finally {
       server.close();
     }
@@ -387,6 +427,7 @@ await journey('device-session', async (driver, restart, f) => {
     assert.equal((await storedSecrets(f)).filter(s => s.includes(token)).length, 1);
     await remove(driver, profileId);
     assert.equal((await storedSecrets(f)).filter(s => s.includes(token)).length, 0);
+    assert.equal(outputCarries(driver, [token, sha(token)]), false, 'app output at the end');
   } finally {
     server.close();
   }

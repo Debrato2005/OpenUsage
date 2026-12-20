@@ -57,7 +57,7 @@ No existing file tests a feature that baseline 3.5 retires, so T0 proposes no re
 | [tests/native/codex-qualification.mjs](../tests/native/codex-qualification.mjs) | — | 5a | Keep | Scanner qualification, outside the core suite | clock |
 | [tests/native/collection.mjs](../tests/native/collection.mjs) | — | 2b | Merge | into J4 | clock |
 | [tests/native/companion-onboarding.mjs](../tests/native/companion-onboarding.mjs) | — | 7 | Keep | Verified Codex download (OU-DIST-003) | clock |
-| [tests/native/connections.mjs](../tests/native/connections.mjs) | — | 2c | Keep | J3. AT-118 and AT-119. Added in Slice 2c. The test observes files, export, backup, Secret Service and a local server |  |
+| [tests/native/connections.mjs](../tests/native/connections.mjs) | — | 2c | Keep | J3. AT-118 and AT-119. Added in Slice 2c. The test observes files, export, decrypted backup entries, Secret Service, app output and a local server |  |
 | [tests/native/daily-chart.mjs](../tests/native/daily-chart.mjs) | — | 4 | Merge | into J8 | clock |
 | [tests/native/deletion-key-store-recovery.mjs](../tests/native/deletion-key-store-recovery.mjs) | — | 7 | Merge | into J1 (AT-33) |  |
 | [tests/native/device-login-timeout.mjs](../tests/native/device-login-timeout.mjs) | — | 2c | Merge | into J3. Needs a fixed monotonic clock. It runs for about 1000 s | clock sleep |
