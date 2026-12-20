@@ -23,11 +23,11 @@ Keep routine work inside the app. Show the outcome and ask for a decision only w
 | 5b | Cache and cost | OU-CACHE-001–002, OU-COST-001 | AT-144, AT-145 |
 | 5c | Speed and agent activity | OU-RATE-001, OU-AGENT-001, approval wait time (SC-049) | AT-146 |
 | 5d | Projects | OU-PROJ-001–004 | AT-142, AT-143 |
-| 6a | Bar and terminal surfaces | Waybar, tmux, GNOME entry, Plasma panel text, OU-UI-029 | Bar cases of AT-151, AT-147 bar part |
-| 6b | Widgets, tray and icon | Floating widget, Plasma 6 widget, tray panel, icon-only, OU-PORT-003–006, OU-UI-026. Notification snooze and test, preview sample states (SC-049) | AT-151 |
+| 6a | Bar and terminal surfaces | Waybar, tmux, GNOME entry, Plasma panel text, OU-UI-029, pace on each surface (SC-049) | Bar cases of AT-151, AT-147 bar part |
+| 6b | Widgets, tray and icon | Floating widget, Plasma 6 widget, tray panel, icon-only, OU-PORT-003–006, OU-UI-026. Notification snooze and test, preview sample states, pace on each surface and its settings (SC-049) | AT-151 |
 | 6c | MCP and export | OU-PORT-002, local CSV and JSON export | AT-148, AT-31 |
 | 7 | Light background and reliability | OU-NFR-017, OU-NFR-018, OU-NFR-022, OU-DIST-003. A separate small background process, the verified Codex download, sleep and wake (suspend-aware clock on Windows and macOS too), offline, expired sign-in, single instance with long socket paths | AT-44, AT-52, AT-81, AT-125, AT-137 scale runs at 10, 14, 50 and 100 profiles |
-| 8 | Website, sync and sharing | Stop all sharing, public profile controls, multipart sync, web parity, Weather on the website | AT-133, AT-134, AT-138 |
+| 8 | Website, sync and sharing | Stop all sharing, public profile controls, multipart sync, web parity including pace (SC-049), Weather on the website | AT-133, AT-134, AT-138 |
 | 9 | Release qualification | Install, upgrade and removal, full suites, real accounts with the owner, owner-PC log parity, backup password mismatch, display scaling 125% to 100%, Kani and mutation gates, npm registry check, an independent review by a fresh agent that uses the app as a CodexBar user with only the SRS | AT-126, AT-147, AT-149, AT-150, AT-114 owner-PC part, OU-AUD-006 |
 | 10 | Design polish and launch | 29 November baseline, 1 December Rank reference, public profile panel, tab underline that crosses inactive tabs, Settings text, the `deck-in` keyframe change in `stage.css:31`. Push, deploy and release only with owner approval | AT-85 final review |
 

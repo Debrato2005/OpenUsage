@@ -249,10 +249,11 @@ What did the review of 47 projects add? [SC-049](srs-clarifications.md#sc-049-co
 
 | Done | ID | Idea | What the user sees | Where it lives | Owner verdict | Status | Open conflict |
 |---|---|---|---|---|---|---|---|
-| [ ] | CA-01 | Antigravity safety rule | Refresh blocked for unsafe agy versions or a running agy | Accounts | 12-20 Claude and Astra for the owner | Slice 3b, `SC-049` |  |
+| [ ] | CA-01 | Antigravity rule | Antigravity refresh by hand only, never on a schedule | Accounts | 12-20 Claude and Astra for the owner | Slice 3b, `SC-049` |  |
 | [ ] | CA-02 | Approval wait time | How long a session waits for approval | Usage | 12-20 Claude and Astra for the owner | Slice 5c, `SC-049` | Only with reliable timestamps |
 | [ ] | CA-03 | Notification snooze and test | Snooze presets and a test notification | Tray, Settings | 12-20 Claude and Astra for the owner | Slice 6b, `SC-049` |  |
 | [ ] | CA-04 | Preview sample states | Low, stale, missing and sign-in states in the surface preview | Settings | 12-20 Claude and Astra for the owner | Slice 6b, `SC-049` |  |
+| [ ] | CA-19 | Pace on every surface | Idle, On pace, Fast burn and the even-pace mark in the tray, widgets, bars and website | All surfaces | 12-20 owner | Slices 4, 6a, 6b, 8, `SC-049` | Each surface can hide it |
 | [ ] | CA-05 | Provider plugins in a sandbox | Add a provider from one file that never sees the key | Accounts | 12-20 Claude and Astra for the owner | post-launch |  |
 | [ ] | CA-06 | `openusage guard` | Exit code 0, 1 or 69 from saved readings for scripts | CLI | 12-20 Claude and Astra for the owner | post-launch | The caller decides |
 | [ ] | CA-07 | ccusage update | Cline and DeepSeek Harness logs | Usage | 12-20 Claude and Astra for the owner | post-launch | Qualify the scanner separately |

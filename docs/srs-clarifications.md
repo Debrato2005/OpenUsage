@@ -54,7 +54,7 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-046 | Profile counts, project consent and monitoring integrations | Owner requested an SRS update. Baseline 3.4. Qualification open. |
 | SC-047 | Independent monitoring and control scope | Widget, tray, icon and bar use required. Control question closed by SC-048. |
 | SC-048 | Observe-only scope, provider access and test ownership | Owner decision. Adopted in baseline 3.5. |
-| SC-049 | Competitive analysis and the Antigravity rule | Decided by Claude and Astra for the owner. Slices 3b, 5c and 6b. |
+| SC-049 | Competitive analysis and the Antigravity rule | Decided by Claude and Astra for the owner, with owner changes. Slices 3b, 4, 5c, 6a, 6b and 8. |
 
 ## SC-049. Competitive analysis and the Antigravity rule
 
@@ -62,12 +62,9 @@ December 20, 2026. The owner asked Claude and Astra (GPT-6.3 Astra, medium) to a
 
 **Antigravity rule.** This rule replaces the Antigravity row of the SC-048 route table.
 
-- OpenUsage never schedules `agy`. Automatic collection never runs it.
-- The code runs `agy -p /usage --output-format json` (`desktop/src-tauri/src/provider/multi.rs:1952`). SRS line 666 and SC-042 write `agy usage --json`. The code spelling is correct. The SRS spelling is a conflict for the owner.
-- Google support ([antigravity-cli issue 2053](https://github.com/google-antigravity/antigravity-cli/issues/2053)) states that this command makes no model turn and spends no model quota. It gives no safe polling interval.
-- [Issue 1884](https://github.com/google-antigravity/antigravity-cli/issues/1884) is open. Print mode can resume a live conversation on 1.5.17 to 1.5.21 and cause runaway spend. No fixed version is known.
-- Manual refresh runs only when three conditions are true: the agy version is on a documented safe list, no other agy process uses the same home, and the home is isolated. Otherwise the app shows the reason and does not run agy. With no version on the safe list, manual refresh stays blocked.
-- A turn or token count after the run is a second check only. It cannot prevent a takeover.
+- OpenUsage never schedules `agy`. Google support ([antigravity-cli issue 2053](https://github.com/google-antigravity/antigravity-cli/issues/2053)) gives no safe polling interval and prefers passive collection. A person starts each Antigravity refresh.
+- The code runs `agy -p /usage --output-format json` in the profile's own home (`desktop/src-tauri/src/provider/multi.rs:1952`). Google support states that this command makes no model turn and spends no model quota. SRS line 666 and SC-042 write `agy usage --json`. The code spelling is correct. The SRS spelling is a conflict for the owner.
+- Owner decision: build for a fixed agy. [Issue 1884](https://github.com/google-antigravity/antigravity-cli/issues/1884) is an upstream bug in agy 1.5.17 to 1.5.21. OpenUsage adds no version list or concurrency gate for it, because such a gate blocks refresh after Google fixes the bug.
 - Passive capture through an agy status line is permitted with consent, as for Claude Code.
 - Unattended polling needs written provider approval. Never call the Antigravity internal language server.
 
@@ -75,7 +72,7 @@ December 20, 2026. The owner asked Claude and Astra (GPT-6.3 Astra, medium) to a
 
 | Slice | Addition |
 |---|---|
-| 3b | The Antigravity rule above. Tests: never scheduled, blocked for an unknown version, blocked while another agy process runs. |
+| 3b | The Antigravity rule above. Tests: no schedule starts agy, a manual refresh runs only the command above in the profile's own home, and the reading lands on that profile. |
 | 5c | Extends OU-AGENT-001. Show how long a session waits for approval only when the tool supplies reliable timestamps. Otherwise show the state without a time. |
 | 6b | Notification snooze for 30 min, 1 h, 2 h, 4 h or until morning. Morning is the end of quiet hours, or 08:00 local time without quiet hours. The app does not send suppressed alerts after the snooze. Surfaces still show the current state. Quiet hours keep their meaning (OU-ALERT-010). A test button shows whether the system delivered a notification. |
 | 6b | Extends OU-PORT-006. The surface preview can show sample low, stale, missing and sign-in-needed states without real data. |
@@ -88,6 +85,7 @@ Items from the analysis that no SRS ID or this table names stay out of the slice
 - Pace words: use the SRS words Idle, On pace, Fast burn and Not available (OU-FLEET-003). Sign-in needed is a separate state, not a pace. Use sentence case and no LCARS theme.
 - Accent: OU-PORT-006 already allows accessible accents. A matte amber accent is permitted, with no gloss and no green. Slice 10 makes the choice.
 - Cost per branch or pull request: post-launch, and only when attribution separates estimated cost from actual spend.
+- Pace on every surface (owner, 20 December): the desktop shows each pace state (Idle, On pace, Fast burn, Not available), the even-pace mark and the projection under OU-FLEET-003. The tray panel, widgets, bar text, tmux and the website show the same values where space permits. One Rust calculation feeds every surface. Each surface's settings under OU-PORT-006 let the user show or hide the pace state, the mark and the projection. Slice 4 builds the desktop view, Slices 6a and 6b the compact surfaces and settings, and Slice 8 the website.
 - Prediction never drives an alert (OU-FLEET-003). This applies to every idea in the analysis.
 
 **Corrections.** The analysis gives about 100 MiB RSS for the tray. The [19 December review](reviews/2026-12-19-performance.md) measured 53.43 MiB RSS and 41.78 MiB PSS at 600 s, with an average PSS of 59.66 MiB. The analysis also promises zero bans. OpenUsage claims an observe-only scope, not zero risk. Implementation status said schema 19. The code has 20 migrations.
