@@ -12,6 +12,14 @@ Linux x86_64, offline synthetic fixtures, UTC. Use the trusted runner with the r
 - Native Add and CP-01 stop at ten because Add account is disabled. Ten-account Compare passes. At 11, 14, 50 and 100 the app rejects the roster at startup before search. Accounts has no archived search. A resource error preserves the existing account and offers retry but omits the failed Add action.
 - The v20 writer at `a2a4285` creates ten active accounts, an archived account, two plans, history and a local-log grant. Creation and reactivation return CapacityReached. With eleven independently seeded rows, restore preview returns ReadFailed, inspection InvalidDatabase and import InvalidBackup. No upgrade commits to interrupt, and the old reader still accepts the unchanged schema. The post-upgrade, restart and restore assertions remain blocked behind these failures.
 
+### 2b · `bash tests/acceptance.sh native=interval`
+
+AT-138 scheduler only, OU-MON-001–014, OU-SCALE-001 and OU-NFR-003–004. AT-02 and AT-04 share the two-slot trace. Sync remains in 8.
+
+- Settings has no labelled provider collection interval. The existing presentation redraw setting does not control the 300-second cycle.
+- Two-slot fairness, cadence and retry precedence each reach the native app but stop at the missing `native_test_step` command. These are instrumentation gaps. No timing assertion has run yet. The implementer builds the [clock contract](engineering-workflow.md#slice-2-native-clock-contract). Recheck all traces before claiming behavior, including the 50/70/250/500-second first passes.
+- The existing real-time monitoring journey remains historical coverage outside this group. Do not run its wall-clock waits as a substitute.
+
 ## Brief for the test sessions
 
 **Goal.** Each of Slices 2–9 gets a deterministic acceptance suite. It fails on the current code where behavior is missing. An implementer can run it but cannot change it.
@@ -40,7 +48,7 @@ Linux x86_64, offline synthetic fixtures, UTC. Use the trusted runner with the r
    - `proptest` 1.12 and `proptest-state-machine` 0.9 are dev-dependencies of storage and local logs. `cargo-mutants` 27.1 and Kani are in `.tools/test-tools/bin`. Kani uses `KANI_HOME=.tools/kani-home`, `RUSTUP_HOME=.tools/rustup-home`, `CARGO_HOME=.tools/rustup-cargo` and `.tools/rustup-cargo/bin` on `PATH`. `cargo kani --tests` checks harnesses in a `tests/proofs/` directory.
    **Left from T0:**
    - Local synthetic provider servers and provider contracts recorded from public documents. Build them in the Slice 3a session, because 3a defines the adapter contract.
-   - A fixed clock for native journeys. The app has no test clock. The Slice 2b session freezes the `native-test` clock interface, and the implementer builds it.
+   - A fixed clock for native journeys. The app has no test clock. Slice 2b defines the interface for Claude review. The implementer builds it.
    - The 30-second and 2-minute targets. Measure them on the core suite after the merges.
    - A page clock in the 20 renderer specs that still lack one. Add it when a slice session works on the spec.
 2. **One session for each slice part** (2a, 2b, 2c, 3a and so on, see the slice table). Write the part's cases. Run them on the current build. Record the expected red list. Get Astra's review. Commit and freeze.

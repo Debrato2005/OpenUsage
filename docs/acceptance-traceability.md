@@ -193,7 +193,7 @@ The 3.3 inventory mapped 129 cases and 78 queue IDs. Baseline 3.4 adds sixteen c
 | AT-135 | 4 | Open | R12 | [r/workbench](../tests/renderer/workbench.spec.ts) | Three accounts, rename and propagation to all destinations |
 | AT-136 | 9 | Open | V37, R13 | [k/acceptance_33](../crates/openusage-cli/tests/acceptance_33.rs), [r/diagnostics](../tests/renderer/diagnostics.spec.ts), [w/disclosures](../apps/web/test/disclosures.spec.mjs) | README and full clipboard marker audit |
 | AT-137 | 2a, passes in 7 | Open | OU-CAP, OU-ACCT, OU-SCALE | [v20 and candidate](../tests/harness/roster.sh), [Compare](../tests/renderer/multi-provider-accounts.spec.ts) | Upgrade, interrupt and restore. Check all IDs and final account at 11, 14, 50 and 100. Repeat §15 budgets |
-| AT-138 | 2b, passes in 8 | Open | OU-SCALE | Single-packet sync only | Measure two-slot fairness, delayed work, missing parts, replay and atomic publication |
+| AT-138 | 2b, passes in 8 | Open | OU-SCALE | [Native clock](../tests/native/interval.mjs), OU-MON-001–014, OU-NFR-003–004. Sync in 8 | Measure two-slot fairness, delayed work, missing parts, replay and atomic publication |
 | AT-139 | 4 | Open | OU-FLEET-001–003 | [Comparison](../tests/renderer/workspace-design.spec.ts) covers a subset | Duplicate aliases, group and sort, counts, pace, unknown duration, stale low, focus pause and restart with 14 accounts |
 | AT-140 | — | Retired | OU-FLEET-004 | Retired in baseline 3.5 (SC-048) | Observe only. No launch or default-account case. AT-118 keeps profile isolation. |
 | AT-141 | 3a, passes in 3b | Open | OU-FLEET-005–006 | [Provider evidence](provider-evidence.md) incomplete | Per-capability sources, real gates, failures and disablement |

@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createFixture, stopGroup } from './private-fixture.mjs';
+import { NativeDriver, waitFor } from './webdriver.mjs';
+
+// Each journey owns a separate workspace. No provider can inherit the operator's home.
+export async function journey(name, run) {
+  const fixture = await createFixture(name);
+  let driver;
+  let launch = 0;
+  const start = async () => {
+    if (driver) await driver.stop();
+    driver = new NativeDriver(process.env.OPENUSAGE_NATIVE_BINARY, {
+      ...fixture.environment, HOME: fixture.root, TZ: 'UTC',
+      OPENUSAGE_NATIVE_CLOCK: '2026-12-19T01:00:00Z', OPENUSAGE_NATIVE_SEED: '138',
+    }, join(process.env.OPENUSAGE_NATIVE_EVIDENCE, name + '-' + ++launch + '.log'));
+    await driver.start();
+    await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'private workspace');
+    return driver;
+  };
+  try {
+    await run(await start(), start, fixture);
+    console.log('PASS', name);
+  } catch (error) {
+    console.error('FAIL', name, error.message);
+    process.exitCode = 1;
+  } finally {
+    try { await driver?.stop(); } finally {
+      stopGroup(fixture.bus);
+      await rm(fixture.root, { recursive: true, force: true });
+    }
+  }
+}
+
+export async function read(driver, command, args) {
+  const reply = await driver.invoke(command, args);
+  assert.equal(reply.ok, true, command + ': ' + JSON.stringify(reply.error));
+  return reply.value;
+}
+
+// native-test only. The app owns the virtual clock and feeds actual scheduler
+// starts/completions from synthetic adapter boundaries. Never synthesize a queue
+// or return predicted starts. All times below are integer milliseconds from boot.
+export const step = (driver, op, fields = {}) =>
+  read(driver, 'native_test_step', { input: { op, ...fields } });

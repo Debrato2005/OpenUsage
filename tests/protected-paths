@@ -32,3 +32,5 @@ docs/test-inventory.md
 tests/harness/roster.sh
 tests/harness/legacy-roster.rs
 tests/harness/roster.rs
+tests/native/interval.mjs
+tests/native/slice-fixture.mjs

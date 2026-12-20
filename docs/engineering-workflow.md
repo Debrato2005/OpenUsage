@@ -343,3 +343,13 @@ Before another source-root scanner build, remove the generated release outputs
 for `sqlite3-src` and `sqlite3-sys` with the command above. Keep source, prices,
 and the required Pi oracle. Record the working directory and effective SQLite
 settings with each receipt.
+
+### Slice 2 native clock contract
+
+Run `bash tests/acceptance.sh native=interval`. [The fixture](../tests/native/slice-fixture.mjs) and [the journey](../tests/native/interval.mjs) fix the interface for the implementer. The application must expose it only in a local `native-test` build in a private synthetic home. Production must ignore both inputs and have no test command. Never use real adapters, credentials or network for these runs.
+
+- At launch `OPENUSAGE_NATIVE_CLOCK=2026-12-19T01:00:00Z` pins UTC and starts monotonic time at zero. `OPENUSAGE_NATIVE_SEED=138` seeds jitter. The scheduler, UI, cooldowns, timeouts and persisted observation times share this clock. Only explicit steps move time.
+- Invoke `native_test_step` with one `input` object. Each reply follows all due work and visible updates, including immediate starts and writes. `op: settle` drains without advancing. `op: advance` takes nonnegative integer `ms`, processes each deadline through the target, completes reads before dispatch at ties and leaves later work pending.
+- `op: setup` replaces the synthetic scenario, resets elapsed time, events, defaults and seed, then starts monitoring. Optional `intervalMs` sets the global preference. Each account supplies a UUID, label, plan, synthetic provider group, durationMs and a prior saved quota with usedPercent. Default to eligible and due at zero. Honor archived, blocked and floorMs. Adapter outcomes in order are success by default, transient, offline, invalid_auth or an absolute retryAtMs object. Simulate only the provider boundary. Use real storage, dispatch, backoff, cancellation and renderer updates.
+- `op: event` takes kind and profile id. Inject manual refresh, provider update, reconnect or an interval change (global intervalMs). For wake and restart, jump gapMs with no ticks, then resume or recreate the scheduler from persisted state. Keep the trace across the jump.
+- Return nowMs, persisted intervalMs, pending (UUIDs including any duplicates), retryAtMs by UUID (actual backoff deadline before the routine floor) and cumulative events. Each event has kind start or finish, id and atMs, captured at the adapter boundary. No expected order, times or results come from the test input.
