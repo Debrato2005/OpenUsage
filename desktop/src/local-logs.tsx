@@ -217,6 +217,7 @@ export function LocalLogSettings({ busy, setBusy, onSaved, scan, view, usage }: 
   if (!view) return <section className="local-log-settings" aria-label="Local logs"><p>Local logs unavailable</p></section>;
   const choice = orderedTools(view.tools.filter(t => edits[t.tool] ?? t.granted).map(t => t.tool));
   const changed = choice.join() !== granted.join();
+  const unchecked = view.tools.filter(t => t.detected && !choice.includes(t.tool));
   const recent = usedTools(view, usage);
   return <section className="local-log-settings" aria-label="Local logs">
     <div className="tool-access">
@@ -261,6 +262,17 @@ export function LocalLogSettings({ busy, setBusy, onSaved, scan, view, usage }: 
         </fieldset>
         <div className="tool-actions">
           <span role="status">{choice.length} selected{changed && !saving ? ' · Unsaved changes' : ''}</span>
+          {view.tools.some(t => t.detected && !t.granted) && (
+            <Button variant="outline" disabled={busy || !unchecked.length} onClick={() => {
+              const next = { ...edits };
+              for (const { tool, granted } of unchecked) {
+                if (granted) delete next[tool];
+                else next[tool] = true;
+              }
+              setEdits(next);
+              setFailed(false);
+            }}>Select all detected</Button>
+          )}
           <Button className="primary-button" disabled={busy || !changed} onClick={() => {
             setBusy(true); setSaving(true); setFailed(false);
             const withdrawn = granted.filter(t => edits[t] === false);
