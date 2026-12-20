@@ -17,14 +17,14 @@ Keep routine work inside the app. Show the outcome and ask for a decision only w
 | 2b | Collection on the user interval | OU-MON-001–014, OU-SCALE-001, OU-NFR-003–004 | Scheduler cases of AT-138 (sync part stays in 8) |
 | 2c | Sign-in, sign-out and keys for every account | OU-ACCT-020–023, OU-SRC-007–008, OU-AUTH-010. Refresh all for every provider (`desktop/src/profiles.tsx:361` refreshes Codex only), per-provider sign-out, Claude capture in monitoring, the Claude hook sign-in check before hook install (`main.rs:1788`), a clear sign-in capacity message, Add from Overview offers every provider instead of OpenAI only | AT-118, AT-119 |
 | 3a | Adapter contract and capability record | OU-FLEET-005–006, OU-SRC-001–010 | AT-141 framework |
-| 3b | Adapters by route | The SC-048 route table: device flow, provider CLI and user-key providers. Each adapter declares its interval floor | AT-141, one contract fixture per adapter |
+| 3b | Adapters by route | The SC-048 route table: device flow, provider CLI and user-key providers. Each adapter declares its interval floor. Antigravity follows the SC-049 rule | AT-141, one contract fixture per adapter |
 | 4 | Account roster, pace and comparison | OU-FLEET-001–003, OU-UI-005 | AT-139, AT-152 |
 | 5a | Log parity and duplicates | Local log parity on fixtures, OQ-1 attribution, Incomplete mark for unreadable or archived logs (OU-LOG-027), no old-folder total beside Folder changed | AT-07, AT-63–65, AT-114 fixture part |
 | 5b | Cache and cost | OU-CACHE-001–002, OU-COST-001 | AT-144, AT-145 |
-| 5c | Speed and agent activity | OU-RATE-001, OU-AGENT-001 | AT-146 |
+| 5c | Speed and agent activity | OU-RATE-001, OU-AGENT-001, approval wait time (SC-049) | AT-146 |
 | 5d | Projects | OU-PROJ-001–004 | AT-142, AT-143 |
 | 6a | Bar and terminal surfaces | Waybar, tmux, GNOME entry, Plasma panel text, OU-UI-029 | Bar cases of AT-151, AT-147 bar part |
-| 6b | Widgets, tray and icon | Floating widget, Plasma 6 widget, tray panel, icon-only, OU-PORT-003–006, OU-UI-026 | AT-151 |
+| 6b | Widgets, tray and icon | Floating widget, Plasma 6 widget, tray panel, icon-only, OU-PORT-003–006, OU-UI-026. Notification snooze and test, preview sample states (SC-049) | AT-151 |
 | 6c | MCP and export | OU-PORT-002, local CSV and JSON export | AT-148, AT-31 |
 | 7 | Light background and reliability | OU-NFR-017, OU-NFR-018, OU-NFR-022, OU-DIST-003. A separate small background process, the verified Codex download, sleep and wake (suspend-aware clock on Windows and macOS too), offline, expired sign-in, single instance with long socket paths | AT-44, AT-52, AT-81, AT-125, AT-137 scale runs at 10, 14, 50 and 100 profiles |
 | 8 | Website, sync and sharing | Stop all sharing, public profile controls, multipart sync, web parity, Weather on the website | AT-133, AT-134, AT-138 |

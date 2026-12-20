@@ -243,6 +243,31 @@ How do we build it?
 | [ ] | D-23 | Unavailable stays unavailable | A missing metric shows as unavailable | All pages | 12-11 asked for: "if something not available then it shouldnt crash tho" | SRS rule, app, no commit named |  |
 | [ ] | N-01 | Playable prototype before app code | Owner tests a prototype before any app change | Design | 11-30 prototype approved: "yes this is cool" | project memory |  |
 
+## Competitive analysis, December 20
+
+What did the review of 47 projects add? [SC-049](srs-clarifications.md#sc-049-competitive-analysis-and-the-antigravity-rule) records the reasons.
+
+| Done | ID | Idea | What the user sees | Where it lives | Owner verdict | Status | Open conflict |
+|---|---|---|---|---|---|---|---|
+| [ ] | CA-01 | Antigravity safety rule | Refresh blocked for unsafe agy versions or a running agy | Accounts | 12-20 Claude and Astra for the owner | Slice 3b, `SC-049` |  |
+| [ ] | CA-02 | Approval wait time | How long a session waits for approval | Usage | 12-20 Claude and Astra for the owner | Slice 5c, `SC-049` | Only with reliable timestamps |
+| [ ] | CA-03 | Notification snooze and test | Snooze presets and a test notification | Tray, Settings | 12-20 Claude and Astra for the owner | Slice 6b, `SC-049` |  |
+| [ ] | CA-04 | Preview sample states | Low, stale, missing and sign-in states in the surface preview | Settings | 12-20 Claude and Astra for the owner | Slice 6b, `SC-049` |  |
+| [ ] | CA-05 | Provider plugins in a sandbox | Add a provider from one file that never sees the key | Accounts | 12-20 Claude and Astra for the owner | post-launch |  |
+| [ ] | CA-06 | `openusage guard` | Exit code 0, 1 or 69 from saved readings for scripts | CLI | 12-20 Claude and Astra for the owner | post-launch | The caller decides |
+| [ ] | CA-07 | ccusage update | Cline and DeepSeek Harness logs | Usage | 12-20 Claude and Astra for the owner | post-launch | Qualify the scanner separately |
+| [ ] | CA-08 | Reset-credit expiry alerts | Alert 24 h and 1 h before a saved reset credit expires | Alerts | 12-20 Claude and Astra for the owner | post-launch | Needs reliable evidence |
+| [ ] | CA-09 | Provider outage badge | A provider incident shows on the account | Accounts, tray | 12-20 Claude and Astra for the owner | post-launch | New network host |
+| [ ] | CA-10 | Peak-hour badge | Why a window drains faster at peak hours | Accounts | 12-20 Claude and Astra for the owner | post-launch | Needs an official schedule |
+| [ ] | CA-11 | `openusage schema` | JSON Schemas from the binary | CLI | 12-20 Claude and Astra for the owner | post-launch | Versioned JSON exists |
+| [ ] | CA-12 | CLI key entry and completions | Key from standard input, shell completions | CLI | 12-20 Claude and Astra for the owner | post-launch | Secret writes need a CLI exception |
+| [ ] | CA-13 | Cost per branch or pull request | Cost for each outcome | Usage | 12-20 Claude and Astra for the owner | post-launch | Needs estimate and spend kept apart |
+| [ ] | CA-14 | Allowance change notice | A provider allowance seems to change | Accounts | 12-20 Claude and Astra for the owner | post-launch | Label it inferred |
+| [ ] | CA-15 | Demo mode | Sample data without accounts | All pages | 12-20 Claude and Astra for the owner | post-launch |  |
+| [ ] | CA-16 | NixOS and KDE Store | More install routes | Platform | 12-20 Claude and Astra for the owner | post-launch | Arch and AUR at launch (OU-PORT-001) |
+| [ ] | CA-17 | Sync check | Read-only check of sync state across devices | Website | 12-20 Claude and Astra for the owner | post-launch | No repair writes |
+| - | CA-18 | ~~Raw response capture for debugging~~ | Provider responses on disk | Settings | 12-20 Claude and Astra for the owner | rejected | Risks identifiers. Use allowlisted diagnostics |
+
 ## Rejected
 
 What did the owner reject?

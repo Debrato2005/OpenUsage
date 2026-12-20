@@ -2,6 +2,14 @@
 
 Status on 20 December 2026. [Implementation status](implementation-status.md) owns the current state. [SRS 3.5](SRS.md) owns the requirements.
 
+## In short
+
+OpenUsage is a free desktop app for developers who use several AI coding tools. Each tool shows only its own limits, reset times and logs. OpenUsage combines the supported sources in one view. It shows what is left on each account and when each limit resets. It helps you compare accounts and shows what you used by tool, model and day.
+
+OpenUsage is observe-only. It never switches accounts, routes traffic, reads browser cookies or uses credentials that another tool saved. Token counts are exact, and a missing value never shows as zero. Pace and cost from price tables are estimates. Only a new reading confirms a reset. Your data stays in an encrypted store on your computer. The private website and the public Rank are optional.
+
+Today on Linux: Codex quota, 18 enabled log sources with qualification still open, the desktop app, the tray, bar text and the CLI. Slices 2 to 9 add any number of accounts, more providers, pace, cost, projects, widgets, read-only MCP and a small background process. Slice 10 is design polish and launch.
+
 ## 1. The problem
 
 A developer uses several AI coding tools. Each tool has its own limits, reset times and logs. Nothing shows them together.
@@ -20,7 +28,7 @@ flowchart TB
         direction TB
         O["One app reads<br/>all of them"] --> R1["What is left<br/>on each account"]
         O --> R2["When each<br/>limit resets"]
-        O --> R3["Which account<br/>to use next"]
+        O --> R3["Compare<br/>accounts"]
         O --> R4["What I used: model,<br/>project, cost"]
     end
     Today --> With
@@ -38,7 +46,7 @@ flowchart TB
         direction TB
         S1["Sign-in in<br/>OpenUsage<br/>Codex, Copilot"]
         S2["Claude Code<br/>status line<br/>opt-in hook"]
-        S3["Provider CLI<br/>agy, Kiro"]
+        S3["Provider CLI<br/>Kiro, agy by hand"]
         S4["Your own key<br/>OpenRouter,<br/>z.ai, DeepSeek"]
         S5["Local logs<br/>18 tools"]
     end
@@ -151,7 +159,7 @@ flowchart TB
 |---|---|---|
 | Know what is left | Open each tool and each account | One view for all accounts and providers |
 | Avoid a lockout mid-task | Find out when a limit stops you | Alerts, reset times and burn pace before it happens |
-| Pick the next account | Guess | Compare remaining quota across accounts |
+| Compare accounts | Guess | Remaining quota side by side |
 | Know real usage | Scattered logs, no totals | Exact token totals by tool, model, day and project |
 | Stay safe | Some trackers read cookies or rotate accounts | Observe only. No cookies, no borrowed credentials, no switching |
 | Keep data private | Cloud dashboards | Local encrypted store. Website and Rank only by choice |

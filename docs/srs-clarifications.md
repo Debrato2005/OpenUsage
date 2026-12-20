@@ -54,6 +54,45 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-046 | Profile counts, project consent and monitoring integrations | Owner requested an SRS update. Baseline 3.4. Qualification open. |
 | SC-047 | Independent monitoring and control scope | Widget, tray, icon and bar use required. Control question closed by SC-048. |
 | SC-048 | Observe-only scope, provider access and test ownership | Owner decision. Adopted in baseline 3.5. |
+| SC-049 | Competitive analysis and the Antigravity rule | Decided by Claude and Astra for the owner. Slices 3b, 5c and 6b. |
+
+## SC-049. Competitive analysis and the Antigravity rule
+
+December 20, 2026. The owner asked Claude and Astra (GPT-6.3 Astra, medium) to analyze a competitive analysis of 47 projects and decide what OpenUsage takes. Each read it separately. This entry records the merged result. The analysis is an Antigravity session file outside this repository. It is evidence, not a requirement.
+
+**Antigravity rule.** This rule replaces the Antigravity row of the SC-048 route table.
+
+- OpenUsage never schedules `agy`. Automatic collection never runs it.
+- The code runs `agy -p /usage --output-format json` (`desktop/src-tauri/src/provider/multi.rs:1952`). SRS line 666 and SC-042 write `agy usage --json`. The code spelling is correct. The SRS spelling is a conflict for the owner.
+- Google support ([antigravity-cli issue 2053](https://github.com/google-antigravity/antigravity-cli/issues/2053)) states that this command makes no model turn and spends no model quota. It gives no safe polling interval.
+- [Issue 1884](https://github.com/google-antigravity/antigravity-cli/issues/1884) is open. Print mode can resume a live conversation on 1.5.17 to 1.5.21 and cause runaway spend. No fixed version is known.
+- Manual refresh runs only when three conditions are true: the agy version is on a documented safe list, no other agy process uses the same home, and the home is isolated. Otherwise the app shows the reason and does not run agy. With no version on the safe list, manual refresh stays blocked.
+- A turn or token count after the run is a second check only. It cannot prevent a takeover.
+- Passive capture through an agy status line is permitted with consent, as for Claude Code.
+- Unattended polling needs written provider approval. Never call the Antigravity internal language server.
+
+**Launch additions.** Claude writes the frozen tests and Astra reviews them (SC-048).
+
+| Slice | Addition |
+|---|---|
+| 3b | The Antigravity rule above. Tests: never scheduled, blocked for an unknown version, blocked while another agy process runs. |
+| 5c | Extends OU-AGENT-001. Show how long a session waits for approval only when the tool supplies reliable timestamps. Otherwise show the state without a time. |
+| 6b | Notification snooze for 30 min, 1 h, 2 h, 4 h or until morning. Morning is the end of quiet hours, or 08:00 local time without quiet hours. The app does not send suppressed alerts after the snooze. Surfaces still show the current state. Quiet hours keep their meaning (OU-ALERT-010). A test button shows whether the system delivered a notification. |
+| 6b | Extends OU-PORT-006. The surface preview can show sample low, stale, missing and sign-in-needed states without real data. |
+
+Items from the analysis that no SRS ID or this table names stay out of the slices. Examples are secret entry from standard input, a two-step failure check, model aliases, legend folding and decoding of unsupported archives. Unsupported archives keep the Incomplete mark (OU-LOG-027). The [idea ledger](idea-ledger.md#competitive-analysis-december-20) lists the post-launch and rejected ideas.
+
+**Owner questions decided.**
+
+- Name: keep OpenUsage (SC-048). Before release, Slice 9 checks the AUR, crates.io and npm names and the installed binary name. `janekbaraniewski/openusage` also installs a binary named `openusage`. Only the owner approves a name claim.
+- Pace words: use the SRS words Idle, On pace, Fast burn and Not available (OU-FLEET-003). Sign-in needed is a separate state, not a pace. Use sentence case and no LCARS theme.
+- Accent: OU-PORT-006 already allows accessible accents. A matte amber accent is permitted, with no gloss and no green. Slice 10 makes the choice.
+- Cost per branch or pull request: post-launch, and only when attribution separates estimated cost from actual spend.
+- Prediction never drives an alert (OU-FLEET-003). This applies to every idea in the analysis.
+
+**Corrections.** The analysis gives about 100 MiB RSS for the tray. The [19 December review](reviews/2026-12-19-performance.md) measured 53.43 MiB RSS and 41.78 MiB PSS at 600 s, with an average PSS of 59.66 MiB. The analysis also promises zero bans. OpenUsage claims an observe-only scope, not zero risk. Implementation status said schema 19. The code has 20 migrations.
+
+**Evidence.** Claude checked the ten-account limit (`restore_state.rs:101`), Codex-only Refresh all (`profiles.tsx:359`), the 300 s cycle (`monitoring.rs:8`), the 18 tool entries and both GitHub issues. Astra checked the SRS lines and the migration count. Nobody installed a competitor, ran agy or used a live account.
 
 ## SC-048. Observe-only scope, provider access and test ownership
 
@@ -67,7 +106,7 @@ This is the record of how requirements were read. Entries keep their original da
 |---|---|
 | Sign-in inside OpenUsage | Codex, GitHub Copilot (device flow; level under OU-SRC-003–005) |
 | Status line hook | Claude Code |
-| Provider CLI | Antigravity (`agy usage`), Kiro |
+| Provider CLI | Antigravity (`agy -p /usage`, manual only under SC-049), Kiro |
 | User key | OpenRouter, GLM (z.ai), DeepSeek, Kimi (Moonshot API balance), MiniMax, Cline, Qwen (Alibaba Coding Plan key) |
 | None permitted | Cursor and Grok, OpenCode, Mistral, Droid (cookie only), Gemini CLI quota (borrowed CLI credentials). Show Not available with the reason. |
 

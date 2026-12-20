@@ -55,7 +55,7 @@ December 13, 2026. [Left and Rank](design/interactive-dashboard.md) use a solid 
 | Area | Verified scope and limits |
 |---|---|
 | Linux desktop | [Overview, Accounts, Rank and Settings](design/interactive-dashboard.md), both themes. Days includes Fingerprint and Records. Layout tests used synthetic IPC. |
-| Storage | SQLCipher 4, WAL, schema 19: five Workbench tables in 16, private sync sharing choices in 17, `provider` and `auth_mode` on `profiles` in 19. OS key store or [workspace key file](../crates/openusage-keys/README.md#workspace-key-file). Export, encrypted backup, restore, checkpoints and local deletion. |
+| Storage | SQLCipher 4, WAL, schema 20: five Workbench tables in 16, private sync sharing choices in 17, `provider` and `auth_mode` on `profiles` in 19, Claude and Antigravity reading evidence in 20. OS key store or [workspace key file](../crates/openusage-keys/README.md#workspace-key-file). Export, encrypted backup, restore, checkpoints and local deletion. |
 | Codex | Ten profiles maximum. Device sign-in, sign-out, archive, deletion, quota history, reset confirmation, daily activity and heatmaps. Compare only matching limit IDs, roles and durations. |
 | Local logs | [18 enabled tools](provider-capabilities.md#source-matrix), daily rows and separate undated totals. Duplicate counts and AT-65 qualification remain open. An unpinned [Codex candidate](reviews/2026-12-17-codex-thread-identity.md) fixes both ordinary Codex count defects. |
 | Plans and alerts | User-entered subscriptions, threshold, reset, failure, sign-in and renewal alerts, quiet hours and history. Alerts keep arriving while OpenUsage runs in the tray. |
