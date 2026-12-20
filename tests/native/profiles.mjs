@@ -50,7 +50,7 @@ async function list() {
   assert.deepEqual(Object.keys(response.value).sort(), ['activeProfiles', 'profiles']);
   const { profiles, activeProfiles } = response.value;
   assert.equal(activeProfiles, profiles.filter(profile => !profile.archived).length);
-  assert.ok(activeProfiles <= 10);
+  assert.equal(new Set(profiles.map(p => p.id)).size, profiles.length);
   for (const profile of profiles) {
     // Schema v19 (OU-ACCT-022 / SC-042) added provider and authMode to profile records.
     assert.deepEqual(Object.keys(profile).sort(), ['archived', 'authMode', 'connectionState', 'environment', 'id', 'label', 'provider']);
@@ -188,8 +188,8 @@ await mkdir(output, { recursive: true, mode: 0o700 });
 process.once('exit', () => { driver?.kill('SIGKILL'); stopGroup(fixture?.bus, 'SIGKILL'); });
 try {
   assert.equal(platform(), 'linux');
-  evidence.application = { path: application, sha256: await hash(application), commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim() };
-  evidence.sourceDirtyPaths = execFileSync('git', ['status', '--porcelain'], { cwd: repository, encoding: 'utf8' }).trim().split('\n').filter(Boolean);
+  evidence.application = { path: application, sha256: await hash(application), commit: process.env.OPENUSAGE_ACCEPTANCE_COMMIT ?? execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim() };
+  evidence.sourceDirtyPaths = process.env.OPENUSAGE_ACCEPTANCE_COMMIT ? [] : execFileSync('git', ['status', '--porcelain'], { cwd: repository, encoding: 'utf8' }).trim().split('\n').filter(Boolean);
   evidence.harnessHashes = {};
   for (const path of ['profiles.mjs', 'clipboard.mjs', 'private-fixture.mjs', 'webdriver.mjs', 'x11-close.py']) evidence.harnessHashes[path] = await hash(join(harness, path));
   evidence.sourceHashes = {};
@@ -208,7 +208,7 @@ try {
     ['create_profile', { label: 'x'.repeat(101) }, 'invalid_profile_label'],
     ['create_profile', { label: 'Synthetic profile', path: '../unsafe' }, 'invalid_arguments'],
     ['rename_profile', { id: '../unsafe', label: 'Synthetic rename' }, 'invalid_profile_id'],
-    ['set_profile_archived', { id: randomUUID(), archived: 'true' }, 'invalid_arguments'],
+    ['set_profile_archived', { id: '00000000-0000-4000-8000-000000000099', archived: 'true' }, 'invalid_arguments'],
   ]) await rejected(command, args, error);
   assert.deepEqual(await list(), { profiles: [], activeProfiles: 0 });
   assert.deepEqual(await homeNames(), []);
@@ -239,21 +239,14 @@ try {
   for (let number = 2; number <= 10; number++) await create(`Synthetic profile ${number}`);
   const full = await list();
   assert.equal(full.activeProfiles, 10);
+  assert.equal(await driver.execute(`return Array.from(document.querySelectorAll('button'))
+    .some(b => b.innerText.trim() === 'Add account' && b.hasAttribute('aria-expanded') && !b.disabled && b.getClientRects().length);`),
+    true, 'AT-03 Add account must remain available at ten');
   const marker = join(homes, first.id, 'synthetic-profile-marker.txt');
   await writeFile(marker, 'Explicit synthetic profile-home marker for archive and restore retention.\n', { mode: 0o600, flag: 'wx' });
   homeMarkers.set(first.id, await hash(marker));
   evidence.steps.push({ freshProfileHomesEmpty: true, syntheticHomeMarkerAddedForArchiveRetention: true });
   const namesBefore = await homeNames();
-  await replaceValue('#profile-label', 'Eleventh GUI synthetic profile');
-  await driver.click('.profile-create-form button[type="submit"]');
-  await waitFor(async () => Boolean(await driver.execute('return document.querySelector(".profile-create-form #profiles-error")?.textContent.includes("All 10 active profile slots");')), 'visible eleventh-profile capacity error');
-  await waitFor(async () => (await driver.execute('return document.activeElement?.id;')) === 'profiles-error', 'focus after eleventh-profile refusal');
-  assert.notEqual(await driver.execute('return document.querySelector("#profile-label").getAttribute("aria-invalid");'), 'true');
-  assert.deepEqual(sorted(await list()), sorted(full));
-  assert.deepEqual(await homeNames(), namesBefore);
-  await rejected('create_profile', { label: 'Eleventh synthetic profile' }, 'profile_capacity_reached');
-  assert.deepEqual(sorted(await list()), sorted(full));
-  assert.deepEqual(await homeNames(), namesBefore);
   const keyboardProfile = full.profiles[0], nextProfile = full.profiles[1];
   const collapsed = await optionsState(keyboardProfile.id);
   assert.equal(collapsed.expanded, 'false');
@@ -275,11 +268,12 @@ try {
   assert.deepEqual(await storageHashes(), beforeDisclosure, 'Disclosure and keyboard traversal must not write database, WAL, or key.');
   await manage(keyboardProfile.id);
   await screenshot('profile-management-light-360.png', true, 'light');
+  await screenshot('profile-management-light.png', false, 'light');
   await manage(keyboardProfile.id, false);
   evidence.steps.push({ namedManageControlRetainsHiddenPanel: true, collapsedActionsNotVisible: true, enterAndSpaceToggleActualDisclosure: true, tabSkipsClosedMaintenanceActions: true, disclosurePreservesStorageHashes: true });
-  await screenshot('ten-profiles-dark.png');
   await screenshot('ten-profiles-light-360.png', true, 'light');
   await screenshot('ten-profiles-dark-360.png', true);
+  await screenshot('ten-profiles-dark.png');
 
   const row = `[data-profile-id="${first.id}"]`;
   await manage(first.id);
@@ -304,7 +298,11 @@ try {
   const reusedState = await list();
   assert.equal(reusedState.activeProfiles, 10);
   assert.equal(reusedState.profiles.length, 11);
-  await rejected('set_profile_archived', { id: first.id, archived: false }, 'profile_capacity_reached');
+  // AT-04, OU-CAP-005. Restore into a roster of ten before archiving anyone else.
+  const restored = await driver.invoke('set_profile_archived', { id: first.id, archived: false });
+  assert.equal(restored.ok, true, JSON.stringify(restored.error));
+  assert.equal((await list()).activeProfiles, 11);
+  assert.equal((await driver.invoke('set_profile_archived', { id: first.id, archived: true })).ok, true);
   assert.deepEqual(sorted(await list()), sorted(reusedState));
   const another = reusedState.profiles.find(profile => !profile.archived && profile.id !== reused.id);
   await manage(another.id);
@@ -316,7 +314,7 @@ try {
   await driver.click(`${row} [data-profile-action="restore"]`);
   await waitFor(async () => (await list()).profiles.find(profile => profile.id === first.id)?.archived === false, 'profile restored through GUI');
   await waitFor(async () => Boolean(await driver.execute('return document.activeElement?.matches(arguments[0]);', [`${row} [data-profile-action="options"]`])), 'focus after profile restore');
-  assert.match(await driver.execute('return document.querySelector(".profile-status").textContent;'), /Profile restored\. 10 of 10 active\./);
+  assert.match(await driver.execute('return document.querySelector(".profile-status").textContent;'), /Profile restored\./);
   const final = await list();
   assert.equal(final.activeProfiles, 10);
   assert.equal(final.profiles.length, 11);
@@ -340,6 +338,21 @@ try {
   await run('python3', ['-I', '-c', 'import sqlite3,sys\ntry:\n c=sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True);c.execute("SELECT count(*) FROM sqlite_schema").fetchone()\nexcept sqlite3.DatabaseError:\n sys.exit(0)\nsys.exit(1)', fixture.database], { timeout: 5000 });
   assert.deepEqual(await readdir(fixture.dirs.codex), ['synthetic-fixture.txt']);
   assert.equal(await readFile(join(fixture.dirs.codex, 'synthetic-fixture.txt'), 'utf8'), CODEX_SENTINEL);
+  // AT-03. Check all eleven active identities through the UI after a cold restart.
+  const extra = await create('Eleventh GUI synthetic profile');
+  const eleven = await list();
+  assert.equal(eleven.activeProfiles, 11);
+  await closeApp();
+  await openApp();
+  await unlock();
+  assert.deepEqual(sorted(await list()), sorted(eleven));
+  for (const account of eleven.profiles.filter(p => !p.archived)) {
+    await driver.openProfileReadings(account.id);
+  }
+  await manage(extra.id);
+  await driver.archiveProfile(extra.id);
+  await waitFor(async () => (await list()).activeProfiles === 10, 'archive extra account');
+  final.profiles.push({ ...extra, archived: true });
   const removalDialog = `[data-profile-removal-dialog="${first.id}"]`;
   async function openDelete(profile) {
     const current = (await list()).profiles.find(value => value.id === profile.id);

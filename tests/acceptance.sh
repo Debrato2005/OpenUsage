@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Trusted acceptance runner (OU-ENG-013, OU-ENG-014, AT-149). Run it from the test owner's checkout.
 #   bash tests/acceptance.sh [--freeze REV] [--candidate REV] [--check-only] [GROUP...]
-# Groups: cli catalog hook workers renderer web native=JOURNEY[,JOURNEY...]
+# Groups: slice2a cli catalog hook workers renderer web native=JOURNEY[,JOURNEY...]
 # Default groups: cli catalog workers renderer. Default revisions: HEAD for both.
 # The runner takes the tests, fixtures and runner scripts from the freeze commit. It never runs the
 # candidate's own copies. It refuses a candidate that changes a protected path. It builds a clean copy
@@ -62,9 +62,9 @@ if (( ${#groups[@]} == 0 )); then groups=(cli catalog workers renderer); fi
 journeys=""
 for group in "${groups[@]}"; do
   case "$group" in
-    cli|catalog|workers|renderer|web|hook) ;;
+    cli|catalog|workers|renderer|web|hook|slice2a) ;;
     native=*) journeys=${group#native=} ;;
-    *) die 'choose groups from cli catalog hook workers renderer web native=JOURNEY,...' ;;
+    *) die 'choose groups from slice2a cli catalog hook workers renderer web native=JOURNEY,...' ;;
   esac
 done
 
@@ -87,6 +87,7 @@ evidence=${OPENUSAGE_EVIDENCE_ROOT:-$trusted/.recovery/acceptance}/$stamp-${cand
 mkdir -p "$evidence"
 chmod 700 "$evidence"
 
+export OPENUSAGE_ACCEPTANCE_COMMIT=$candidate
 export TZ=UTC LC_ALL=C.UTF-8 CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-1}
 export CARGO_HOME=$trusted/.tools/cargo-home
 # Never share the main target: one crate name from two trees overwrites the other.
@@ -119,6 +120,10 @@ if has workers; then
   check workers node --test website/leaderboard/test/retention.test.mjs website/leaderboard/test/account-lifecycle.test.mjs website/private-sync/test/retention.test.mjs
 fi
 if [[ -d $libs ]]; then export LD_LIBRARY_PATH="$libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"; fi
+if has slice2a; then
+  check roster bash tests/harness/roster.sh
+  check slice2a bun run test:renderer tests/renderer/multi-provider-accounts.spec.ts --grep "CP-01|AT-137|AT-04" --workers=1 --output="$evidence/2a"
+fi
 if has renderer; then
   check renderer bun run test:renderer tests/renderer/consent-refresh.spec.ts tests/renderer/diagnostics.spec.ts tests/renderer/catalog-consent.spec.ts --workers=1 --output="$evidence/renderer-results"
 fi

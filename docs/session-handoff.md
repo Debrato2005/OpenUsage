@@ -1,12 +1,24 @@
 # OpenUsage session handoff · 20 December 2026
 
-**Next session: write the frozen tests for Slice 2a. No product code.** T0 is done except the items under "Left from T0". [Baseline 3.5](SRS.md) and the [slice table](task-queue.md#slices-for-srs-35) govern. [SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership) records the owner decisions. Slice 1 is done. Local `main` holds all work. No push, deployment or release without owner approval.
+**Slice 2 acceptance review. No product code.** T0 is done except the items under "Left from T0". [Baseline 3.5](SRS.md) and the [slice table](task-queue.md#slices-for-srs-35) govern. [SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership) records the owner decisions. Slice 1 is done. Local `main` holds all work. No push, deployment or release without owner approval.
+
+## Slice 2 review candidates
+
+Linux x86_64, offline synthetic fixtures, UTC. Use the trusted runner with the review commit as both revisions. Status stays Open pending review and implementation.
+
+### 2a · `bash tests/acceptance.sh slice2a native=profiles`
+
+- AT-02–04 and AT-137 cover OU-CAP-001–008, OU-ACCT-002 and OU-SCALE-003. CP-01 keeps the provider groups and adds an eleventh account. The native journey checks unique homes and selectable IDs across restart. J4 supplies the concurrency and archive scheduling checks. §15 resource budgets remain in Slice 7.
+- Native Add and CP-01 stop at ten because Add account is disabled. Ten-account Compare passes. At 11, 14, 50 and 100 the app rejects the roster at startup before search. Accounts has no archived search. A resource error preserves the existing account and offers retry but omits the failed Add action.
+- The v20 writer at `a2a4285` creates ten active accounts, an archived account, two plans, history and a local-log grant. Creation and reactivation return CapacityReached. With eleven independently seeded rows, restore preview returns ReadFailed, inspection InvalidDatabase and import InvalidBackup. No upgrade commits to interrupt, and the old reader still accepts the unchanged schema. The post-upgrade, restart and restore assertions remain blocked behind these failures.
 
 ## Brief for the test sessions
 
 **Goal.** Each of Slices 2–9 gets a deterministic acceptance suite. It fails on the current code where behavior is missing. An implementer can run it but cannot change it.
 
-**Owner.** Claude writes the tests. Astra 6.3 medium reviews them against the SRS before they freeze. The owner chooses the implementer later.
+**Owner exception for Slice 2 only.** The owner assigned Astra the tests for 2a, 2b and 2c. Claude reviews them against SRS 3.5 before they freeze. This overrides the test-owner line in AGENTS.md for Slice 2 only.
+
+**Other slices.** Claude writes the tests. Astra 6.3 medium reviews them against the SRS before they freeze. The owner chooses the implementer later.
 
 **Owner rules for tests** (Audit implementation against requirements, 19 December, and Deterministic quota tests, 20 December):
 
@@ -55,7 +67,7 @@
 
 **Decisions to apply (SC-049).** Antigravity refresh runs by hand only, with no gate for agy issue 1884 (3b). Approval wait time (5c). Notification snooze and test, and preview sample states (6b). Pace state, even-pace mark and projection on every surface, each with a show or hide setting (4, 6a, 6b, 8).
 
-**Known defects for the red list.** `desktop/src/profiles.tsx:361` refreshes Codex profiles only. The ten-profile cap remains in `accounts.tsx:193`, `profiles.rs:366` and the `schema.sql` triggers. Frozen CP-01 expects the eleventh profile to fail and needs reconciliation by the test owner first. No code exists for Stop all sharing, project attribution, cache hit rate, MCP, generation speed or Overview card order. Reviews of 19 and 20 December also found: the Claude hook checks sign-in before install, a generic sign-in capacity error, Overview adds an OpenAI account by default, no Incomplete mark for archived logs, a second instance starts with long socket paths, a backup kept after a password mismatch (unconfirmed), and one WebKit date-input failure to classify in T0.
+**Known defects for the red list.** `desktop/src/profiles.tsx:361` refreshes Codex profiles only. The ten-profile cap remains in `accounts.tsx:193`, `profiles.rs:366` and the `schema.sql` triggers. The original CP-01 and native refusal remain historical at `a2a4285`. AT-02 retains ten as a benchmark. AT-03 requires eleven and AT-04 allows reactivation even with ten active. No code exists for Stop all sharing, project attribution, cache hit rate, MCP, generation speed or Overview card order. Reviews of 19 and 20 December also found: the Claude hook checks sign-in before install, a generic sign-in capacity error, Overview adds an OpenAI account by default, no Incomplete mark for archived logs, a second instance starts with long socket paths, a backup kept after a password mismatch (unconfirmed), and one WebKit date-input failure to classify in T0.
 
 ## What to keep
 

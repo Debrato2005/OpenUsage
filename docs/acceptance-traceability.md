@@ -65,7 +65,7 @@ The 3.3 inventory mapped 129 cases and 78 queue IDs. Baseline 3.4 adds sixteen c
 |---|---|---|---|---|---|
 | AT-01 | 2a | Open | — | [n/profiles](../tests/native/profiles.mjs) | Five-plan distribution and plan fidelity |
 | AT-02 | 2a | Open | — | [n/profiles](../tests/native/profiles.mjs) | All ten visible with at most two concurrent reads. Ten is a benchmark |
-| AT-03 | 2a | Open | — | [n/profiles](../tests/native/profiles.mjs) | Blocked. The old native refusal contradicts AT-03. Require eleven selectable IDs after restart |
+| AT-03 | 2a | Open | — | [n/profiles](../tests/native/profiles.mjs) | [CP-01](../tests/renderer/multi-provider-accounts.spec.ts), OU-CAP-001/004. Eleven selectable IDs after restart. Old refusal retained at `a2a4285` |
 | AT-04 | 2a | Open | — | [n/profiles](../tests/native/profiles.mjs) | Stop scheduled work on archive and preserve identity and history on reactivation |
 | AT-05 | 2c | Open | — | [n/browser-login](../tests/native/browser-login.mjs), [n/device-login](../tests/native/device-login.mjs) | Cancellation scope on both flows |
 | AT-06 | 2c | Open | — | [n/provider-lifecycle](../tests/native/provider-lifecycle.mjs) | Wrong-home read and prior values |
@@ -192,7 +192,7 @@ The 3.3 inventory mapped 129 cases and 78 queue IDs. Baseline 3.4 adds sixteen c
 | AT-134 | 8 | Open | P4 | Gap | Compare today and week on desktop, tray, web and card |
 | AT-135 | 4 | Open | R12 | [r/workbench](../tests/renderer/workbench.spec.ts) | Three accounts, rename and propagation to all destinations |
 | AT-136 | 9 | Open | V37, R13 | [k/acceptance_33](../crates/openusage-cli/tests/acceptance_33.rs), [r/diagnostics](../tests/renderer/diagnostics.spec.ts), [w/disclosures](../apps/web/test/disclosures.spec.mjs) | README and full clipboard marker audit |
-| AT-137 | 2a, passes in 7 | Open | OU-CAP, OU-ACCT, OU-SCALE | Blocked by the old CP-01 refusal | Upgrade, interrupt and restore. Check all IDs and final account at 11, 14, 50 and 100. Repeat §15 budgets |
+| AT-137 | 2a, passes in 7 | Open | OU-CAP, OU-ACCT, OU-SCALE | [v20 and candidate](../tests/harness/roster.sh), [Compare](../tests/renderer/multi-provider-accounts.spec.ts) | Upgrade, interrupt and restore. Check all IDs and final account at 11, 14, 50 and 100. Repeat §15 budgets |
 | AT-138 | 2b, passes in 8 | Open | OU-SCALE | Single-packet sync only | Measure two-slot fairness, delayed work, missing parts, replay and atomic publication |
 | AT-139 | 4 | Open | OU-FLEET-001–003 | [Comparison](../tests/renderer/workspace-design.spec.ts) covers a subset | Duplicate aliases, group and sort, counts, pace, unknown duration, stale low, focus pause and restart with 14 accounts |
 | AT-140 | — | Retired | OU-FLEET-004 | Retired in baseline 3.5 (SC-048) | Observe only. No launch or default-account case. AT-118 keeps profile isolation. |

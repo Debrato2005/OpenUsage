@@ -29,3 +29,6 @@ docs/engineering-practices.md
 docs/acceptance-traceability.md
 docs/engineering-workflow.md
 docs/test-inventory.md
+tests/harness/roster.sh
+tests/harness/legacy-roster.rs
+tests/harness/roster.rs

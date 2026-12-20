@@ -208,7 +208,7 @@ async function installFixture(page: Page, initial?: {
             case 'list_profiles':
               return { activeProfiles: profiles.filter(p => !p.archived).length, profiles: [...profiles] } as T;
             case 'create_profile': {
-              const id = ids[nextId++] ?? `10000000-0000-4000-8000-00000000009${nextId}`;
+              const id = ids[nextId++] ?? `10000000-0000-4000-8000-${String(nextId).padStart(12, '0')}`;
               const provider = (args.provider as ProfileProvider | undefined) ?? 'codex';
               const authMode = (args.authMode as ProfileAuthMode | undefined) ?? 'device_code';
               const created: ProfileRecord = {
@@ -545,33 +545,34 @@ test.describe('CP concurrent accounts', () => {
     environment: 'native', archived: false, connectionState: 'connected',
   }));
 
-  test('CP-01 add seven, keep four groups and reach ten without an eleventh slot', async ({ page }) => {
+  test('CP-01 add seven, keep four groups and add an eleventh account (AT-03, OU-CAP-001)', async ({ page }) => {
     await installFixture(page);
     await page.goto('/');
     await navigate(page, 'accounts');
-    const add = page.locator('[data-account-connect]');
-    const capacity = page.locator('[data-accounts-capacity]');
+    const add = page.getByRole('button', { name: 'Add account', exact: true }).first();
+
     async function create(provider: ProfileProvider, method: ProfileAuthMode, alias: string) {
-      if (!(await page.locator('#profile-add-panel').isVisible())) await add.click();
-      await page.locator('#profile-provider').selectOption(provider);
-      if (provider === 'codex') await page.locator('#profile-auth-mode').selectOption(method);
-      await page.locator('#profile-label').fill(alias);
-      await page.locator('#profile-add-panel button[type=submit]').click();
-      const group = page.locator('[data-accounts-provider-group="' + provider + '"]');
+      if (!(await page.getByLabel('Alias', { exact: true }).isVisible())) await add.click();
+      await page.getByLabel('Provider', { exact: true }).selectOption(provider);
+      if (provider === 'codex') await page.getByLabel('Sign-in method').selectOption(method);
+      await page.getByLabel('Alias', { exact: true }).fill(alias);
+      await page.getByLabel('Alias', { exact: true }).press('Enter');
+      const group = page.getByRole('region', { name: provider + ' accounts', exact: true });
       await expect(group.getByText(alias, { exact: true })).toBeVisible();
     }
     for (const [provider, method, alias] of accounts) await create(provider, method, alias);
-    await expect(capacity).toHaveText('7 of 10 active');
-    await expect(page.locator('[data-accounts-provider-group]')).toHaveCount(4);
+
+    await expect(page.getByRole('region', { name: /^(codex|gemini|claude|antigravity) accounts$/ })).toHaveCount(4);
     const calls = await page.evaluate(() => window.multiProviderFixture.calls);
     expect(calls.filter(c => c.command === 'create_profile').map(c => c.args)).toEqual(
       accounts.map(([provider, authMode, label]) => ({ provider, authMode, label })));
     expect(calls.filter(c => c.command === 'begin_profile_login' &&
       profiles.some(p => p.id === c.args.profileId && p.provider !== 'codex'))).toEqual([]);
     for (const label of ['Hazel', 'Pear', 'Fir']) await create('gemini', 'local_only', label);
-    await expect(capacity).toHaveText('10 of 10 active');
-    await expect(add).toBeDisabled();
-    await expect(page.locator('[data-account-row]')).toHaveCount(10);
+
+    expect(await page.evaluate(() => window.multiProviderFixture.profiles)).toHaveLength(10);
+    await expect(add, 'AT-03 Add remains available at ten').toBeEnabled({ timeout: 1500 });
+    await create('gemini', 'local_only', 'Walnut');
   });
 
   test('CP-05 select a separate Claude settings folder for a second account', async ({ page }) => {
@@ -681,4 +682,69 @@ test('Compare keeps missing accounts visible and filters on remaining quota in e
   await expect(view.getByRole('meter')).toHaveCount(0);
   await filter.selectOption({ label: 'All accounts' });
   await expect(view.getByRole('rowheader')).toHaveCount(3);
+});
+
+for (const size of [10, 11, 14, 50, 100]) {
+  test(`AT-137 OU-ACCT-002 Compare finds the last of ${size} accounts`, async ({ page }) => {
+    const profiles: ProfileRecord[] = Array.from({ length: size }, (_, index) => ({
+      id: '10000000-0000-4000-8000-' + String(index + 1).padStart(12, '0'),
+      provider: 'codex', label: 'Account ' + String(index + 1).padStart(3, '0'),
+      environment: 'native', archived: false, connectionState: 'connected',
+    }));
+    await installFixture(page, { profiles });
+    await page.goto('/');
+    const views = page.getByRole('group', { name: 'Views', exact: true });
+    const main = page.getByRole('navigation', { name: 'Main' });
+    const failed = page.getByRole('region', { name: /could not read its local state/ });
+    await expect(main.or(failed)).toBeVisible();
+    expect(await failed.isVisible(), 'The app must accept the complete roster at startup').toBe(false);
+    await views.getByRole('button', { name: 'Left', exact: true }).click();
+    await page.getByRole('button', { name: 'Compare', exact: true }).click();
+    const last = profiles[size - 1]!.label;
+    await page.getByRole('searchbox', { name: 'Find account' }).fill(last);
+    await expect(page.getByRole('rowheader', { name: last, exact: true })).toBeVisible();
+    await expect(page.getByRole('rowheader', { name: 'Account 001' })).toHaveCount(0);
+  });
+}
+
+const retained: ProfileRecord = {
+  id: '10000000-0000-4000-8000-000000000042', label: 'retained Oak',
+  provider: 'codex', environment: 'native', archived: false, connectionState: 'connected',
+};
+
+test('AT-04 OU-CAP-003 archived accounts remain searchable', async ({ page }) => {
+  await installFixture(page, { profiles: [{ ...retained, archived: true }] });
+  await page.goto('/');
+  await navigate(page, 'accounts');
+  await page.getByText(/^Archived profiles \(1\)$/).click();
+  const search = page.getByRole('searchbox', { name: /account|profile|alias/i });
+  await expect(search).toBeVisible();
+  await search.fill('absent');
+  const row = page.getByRole('button', { name: /retained Oak/ });
+  await expect(row).toBeHidden();
+  await search.fill('Oak');
+  await expect(row).toBeVisible();
+});
+
+test('AT-137 OU-CAP-004 a storage failure names the failed action and remedy', async ({ page }) => {
+  await installFixture(page, { profiles: [retained] });
+  await page.goto('/');
+  await navigate(page, 'accounts');
+  await page.evaluate(() => {
+    const core = window.__TAURI__!.core;
+    const invoke = core.invoke;
+    core.invoke = (command, args) => command === 'create_profile'
+      ? Promise.reject('profile_unavailable') : invoke(command, args);
+  });
+  const add = page.getByRole('button', { name: 'Add account', exact: true });
+  await add.click();
+  await page.getByLabel('Alias', { exact: true }).fill('New account');
+  await add.last().click();
+  const alert = page.getByRole('alert').filter({ hasText: /profile|account/i });
+  await expect(alert).toBeVisible();
+  expect(await page.evaluate(() => window.multiProviderFixture.profiles)).toEqual([retained]);
+  await expect(page.getByRole('button', { name: /retained Oak/ })).toBeVisible();
+  const message = await alert.innerText();
+  expect(message).toMatch(/add|creat/i);
+  expect(message).toMatch(/try again|retry|space|permission/i);
 });

@@ -82,7 +82,7 @@ No existing file tests a feature that baseline 3.5 retires, so T0 proposes no re
 | [tests/native/pi-qualification.mjs](../tests/native/pi-qualification.mjs) | — | 5a | Keep | Scanner qualification, outside the core suite | clock |
 | [tests/native/private-fixture.mjs](../tests/native/private-fixture.mjs) | — | — | Helper |  |  |
 | [tests/native/profile-options.mjs](../tests/native/profile-options.mjs) | — | 2a | Merge | into J2 | clock |
-| [tests/native/profiles.mjs](../tests/native/profiles.mjs) | — | 2a | Keep | J2. Its ten-account refusal contradicts AT-03. Reconcile first | clock |
+| [tests/native/profiles.mjs](../tests/native/profiles.mjs) | — | 2a | Keep | J2. AT-03 replaces historical refusal at a2a4285 | clock |
 | [tests/native/provider-backoff.mjs](../tests/native/provider-backoff.mjs) | — | 2b | Merge | into J4 (AT-29) | clock |
 | [tests/native/provider-discovery.mjs](../tests/native/provider-discovery.mjs) | — | 3a | Merge | into J5 (AT-46) | clock |
 | [tests/native/provider-keyring.mjs](../tests/native/provider-keyring.mjs) | — | 2c | Merge | into J3 |  |
@@ -139,7 +139,7 @@ No existing file tests a feature that baseline 3.5 retires, so T0 proposes no re
 | [tests/renderer/local-logs.spec.ts](../tests/renderer/local-logs.spec.ts) | 15 | 5a | Keep |  | css |
 | [tests/renderer/local-usage.spec.ts](../tests/renderer/local-usage.spec.ts) | 17 | 5a | Keep |  | css |
 | [tests/renderer/login-race.spec.ts](../tests/renderer/login-race.spec.ts) | 15 | 2c | Merge | into a bounded check of stale-reply fencing | css |
-| [tests/renderer/multi-provider-accounts.spec.ts](../tests/renderer/multi-provider-accounts.spec.ts) | 7 | 2a | Keep | CP-01 expects a cap at ten. Reconcile with AT-03 first | css |
+| [tests/renderer/multi-provider-accounts.spec.ts](../tests/renderer/multi-provider-accounts.spec.ts) | 7 | 2a | Keep | CP-01 now requires eleven. Historical refusal at a2a4285 | css |
 | [tests/renderer/overview-value.spec.ts](../tests/renderer/overview-value.spec.ts) | 5 | 5b | Keep |  | css |
 | [tests/renderer/overview.spec.ts](../tests/renderer/overview.spec.ts) | 26 | 4 | Keep |  | css |
 | [tests/renderer/quota-history.spec.ts](../tests/renderer/quota-history.spec.ts) | 6 | 4 | Keep |  |  |
