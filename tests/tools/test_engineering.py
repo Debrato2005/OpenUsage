@@ -43,6 +43,33 @@ class EngineeringTests(unittest.TestCase):
         git('-c', 'core.hooksPath=', 'commit', '-m', 'Synthetic initial source')
         return git
 
+    def test_compare_selects_provider_and_workspace_journeys(self):
+        for path in ('desktop/src/quota-compare.tsx', 'desktop/src/quota-compare.css'):
+            commands = engineering.plan([path])['commands']
+            selected = next(c['argv'] for c in commands if c['id'] == 'renderer_targeted')
+            self.assertIn('tests/renderer/multi-provider-accounts.spec.ts', selected)
+            self.assertIn('tests/renderer/workspace-design.spec.ts', selected)
+
+    def test_frozen_guard_rejects_inline_mutation_and_command_change(self):
+        git = self.repository()
+        source = self.root / 'lib.rs'
+        source.write_text('fn value() -> u8 { 1 }\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn check() { assert_eq!(super::value(), 1); }\n}\n')
+        git('add', 'lib.rs')
+        git('-c', 'core.hooksPath=', 'commit', '-m', 'Freeze')
+        def guard():
+            return subprocess.run(['bash', SCRIPTS.parent / 'tests/check-frozen.sh', 'HEAD'],
+                                  cwd=self.root, capture_output=True, timeout=10).returncode
+        source.write_text(source.read_text().replace('{ 1 }', '{ 2 }'))
+        self.assertEqual(guard(), 0)
+        source.write_text(source.read_text().replace('(), 1', '(), 2'))
+        self.assertNotEqual(guard(), 0)
+        git('add', 'lib.rs')
+        git('restore', '--source=HEAD', '--worktree', 'lib.rs')
+        self.assertNotEqual(guard(), 0)
+        git('restore', '--staged', 'lib.rs')
+        (self.root / 'package.json').write_text('{}')
+        self.assertNotEqual(guard(), 0)
+
     def test_docs_and_tooling_avoid_application_builds_but_storage_keeps_native_gate(self):
         docs = engineering.plan(['docs/guide.md'])
         self.assertEqual([c['id'] for c in docs['commands']], ['whitespace'])
