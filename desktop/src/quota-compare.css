@@ -23,3 +23,8 @@
 .quota-compare-controls { display: flex; flex-wrap: wrap; gap: .5rem 1rem; font-size: .875rem; }
 .quota-compare-controls select { color: var(--text-strong); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-inset); padding: .375rem; }
 .quota-compare-controls select:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.quota-compare-picker { font-size: .875rem; }
+.quota-compare-picker summary { cursor: pointer; }
+.quota-compare-picker label { display: flex; align-items: center; flex-wrap: wrap; gap: .375rem; margin-top: .5rem; overflow-wrap: anywhere; }
+.quota-compare-picker time { color: var(--muted); margin-inline-start: auto; }
+.quota-compare-picker :focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }

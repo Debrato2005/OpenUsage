@@ -11,6 +11,10 @@ import './quota-compare.css';
 type Column = { key: string; title: string };
 type Loaded = { key: string; quotas: Record<string, SavedProfileQuota | null>; failed: string[] };
 
+function needsSignIn(profile: ProfileRecord) {
+  return profile.connectionState === 'authentication_required' || profile.connectionState === 'unauthorized';
+}
+
 const PROVIDER_ORDER: ProfileProvider[] = ['codex', 'claude', 'antigravity', 'gemini'];
 
 // Windows align only when provider, limit ID, role and duration all match. Percentages are never summed.
@@ -24,11 +28,12 @@ function Reading({ used, label, value, quota, provider }: { used: boolean; label
   return <div className="quota-compare-reading" data-attention={level}>
     <DetailLink label={`${label} details`} details={<dl className="detail-rows"><dt>Window</dt><dd>{value.label}</dd><dt>Calculation</dt><dd>100% − {value.usedPercent}% used</dd><dt>Expected reset</dt><dd>{value.resetsAtUnix === null ? 'Not available' : <DisplayTime value={new Date(value.resetsAtUnix * 1000).toISOString()} />}</dd><ReadingDetails quota={quota} provider={provider} /></dl>}><strong>{percent}% {used ? 'used' : 'left'}</strong></DetailLink>
     <Meter min={0} max={100} value={percent} aria-label={`${label}: ${percent}% ${used ? 'used' : 'remaining (derived)'}`}><MeterTrack><MeterIndicator /></MeterTrack></Meter>
-    <ResetCountdown detached resetsAtUnix={value.resetsAtUnix} />
+    {value.resetState === 'due' ? <span>Reset due</span> : <ResetCountdown detached resetsAtUnix={value.resetsAtUnix} />}
   </div>;
 }
 
 export function QuotaCompare({ profiles, revision }: { profiles: ProfileRecord[]; revision: number }) {
+  const [hidden, setHidden] = useState<string[]>([]);
   const [used, setUsed] = useState(false);
   const [filter, setFilter] = useState('all');
   const active = profiles.filter(profile => !profile.archived);
@@ -51,6 +56,8 @@ export function QuotaCompare({ profiles, revision }: { profiles: ProfileRecord[]
   if (active.length < 2) return null;
   const data = loaded?.key === key ? loaded : null;
   const visible = active.filter(profile => {
+    if (hidden.includes(profile.id)) return false;
+    if (filter === 'signin') return needsSignIn(profile);
     if (!data || filter === 'all') return true;
     const windows = comparableWindows(data.quotas[profile.id]?.limits ?? [], profile.provider);
     return filter === 'missing' ? windows.length === 0 : windows.some(({ window }) => window.derivedRemainingPercent <= 25);
@@ -65,9 +72,24 @@ export function QuotaCompare({ profiles, revision }: { profiles: ProfileRecord[]
         <option value="left">Remaining</option><option value="used">Used</option>
       </select></label>
       <label>Filter accounts <select value={filter} onChange={event => setFilter(event.target.value)}>
-        <option value="all">All accounts</option><option value="low">25% or less left</option><option value="missing">Unavailable</option>
+        <option value="all">All accounts</option><option value="low">25% or less left</option><option value="missing">Unavailable</option><option value="signin">Sign-in needed</option>
       </select></label>
+      {(filter !== 'all' || hidden.length > 0) && <button type="button" onClick={() => { setFilter('all'); setHidden([]); }}>Reset filters</button>}
     </div>
+    <details className="quota-compare-picker">
+      <summary>Choose accounts</summary>
+      {active.map(profile => {
+        const quota = data?.quotas[profile.id];
+        return <label key={profile.id}>
+          <input type="checkbox" checked={!hidden.includes(profile.id)} onChange={event => {
+            const checked = event.target.checked;
+            setHidden(ids => checked ? ids.filter(id => id !== profile.id) : [...ids, profile.id]);
+          }} />
+          <bdi>{profile.label}</bdi> · {localLogToolNames[profile.provider ?? 'codex']}
+          {quota && <DisplayTime value={quota.observedAtUtc} />}
+        </label>;
+      })}
+    </details>
     {!data ? <p className="quota-compare-note" role="status">Loading saved quotas…</p>
       : visible.length === 0 ? <p role="status" className="quota-compare-note">No matching accounts.</p>
       : groups.map(({ provider, items }) => {
@@ -82,7 +104,7 @@ export function QuotaCompare({ profiles, revision }: { profiles: ProfileRecord[]
             <thead><tr><th scope="col">Account</th>{[...columns.values()].map(column => <th scope="col" key={column.key}>{column.title}</th>)}</tr></thead>
             <tbody>{items.map(profile => {
               const saved = new Map(comparableWindows(data.quotas[profile.id]?.limits ?? [], provider).map(entry => [entry.key, entry.window]));
-              return <tr key={profile.id} data-quota-compare-account={profile.id}><th scope="row"><bdi>{profile.label}</bdi>{data.quotas[profile.id] && data.quotas[profile.id]!.freshness !== 'fresh' && <small>{data.quotas[profile.id]!.freshness === 'stale' ? 'Stale' : 'Freshness unknown'}</small>}{data.failed.includes(profile.id) && <small className="quota-compare-error">Could not load saved quota</small>}</th>
+              return <tr key={profile.id} data-quota-compare-account={profile.id}><th scope="row"><bdi>{profile.label}</bdi>{needsSignIn(profile) && <small>Sign-in needed</small>}{data.quotas[profile.id] && data.quotas[profile.id]!.freshness !== 'fresh' && <small>{data.quotas[profile.id]!.freshness === 'stale' ? 'Stale' : 'Freshness unknown'}</small>}{data.failed.includes(profile.id) && <small className="quota-compare-error">Could not load saved quota</small>}</th>
                 {[...columns.values()].map(column => { const value = saved.get(column.key); return <td key={column.key}>{value ? <Reading used={used} label={`${profile.label}, ${column.title}`} value={value} quota={data.quotas[profile.id]!} provider={provider} /> : <span className="quota-compare-missing">Not available</span>}</td>; })}
               </tr>;
             })}</tbody>
