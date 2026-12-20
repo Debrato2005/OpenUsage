@@ -1,12 +1,13 @@
 // AT-118, AT-119. OU-ACCT-020–023, OU-AUTH-010, OU-SRC-007/008/012–016.
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { promisify } from 'node:util';
 import { access, copyFile, lstat, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { CODEX_SENTINEL } from './private-fixture.mjs';
-import { journey, read, step } from './slice-fixture.mjs';
+import { journey, read, step, within } from './slice-fixture.mjs';
 import { startSecretService } from './secret-service.mjs';
 import { createHash } from 'node:crypto';
 import { waitFor } from './webdriver.mjs';
@@ -280,6 +281,13 @@ const outputCarries = (driver, needles) => {
   const output = Buffer.concat(driver.logs);
   return needles.some(n => output.includes(n));
 };
+// R13: restart stops the first driver. Its pipes close after the last output of the run,
+// including the final calls and shutdown, so the scan then sees the complete run.
+async function stoppedOutputCarries(stopped, needles) {
+  const pipes = [stopped.child.stdout, stopped.child.stderr].filter(pipe => !pipe.closed);
+  await within('first run output', 10000, () => Promise.all(pipes.map(pipe => once(pipe, 'close'))));
+  return outputCarries(stopped, needles);
+}
 
 async function rendererReplies(driver, id) {
   const replies = [];
@@ -296,7 +304,6 @@ async function assertNoCopies(driver, f, id, secret) {
   const archive = await exportAndBackup(driver, f);
   assert.deepEqual(await filesCarrying(f, needles), [], 'files, logs and export');
   assert.deepEqual(await backupEntriesCarrying(f, archive, needles), [], 'decrypted backup entries');
-  assert.equal(outputCarries(driver, needles), false, 'app output before restart');
   const replies = await rendererReplies(driver, id);
   assert.ok(!needles.some(n => replies.includes(n)), 'renderer replies and page');
   // Sync has no test-owned server before Slice 8, so the app reports its outgoing payload digests.
@@ -360,7 +367,9 @@ for (const store of [true, false]) {
       assert.equal(secrets.filter(s => s.includes(key)).length, store ? 1 : 0, 'Secret Service entries for the key');
       await assertNoCopies(driver, f, id, key);
 
+      const first = driver;
       driver = await restart();
+      assert.equal(await stoppedOutputCarries(first, [key, sha(key)]), false, 'app output of the first run');
       await step(driver, 'routes', server.routes);
       const saved = (await read(driver, 'list_profiles')).profiles.find(p => p.id === id);
       assert.equal(saved?.connectionState, store ? 'connected' : 'authentication_required');
@@ -422,7 +431,9 @@ await journey('device-session', async (driver, restart, f) => {
     await step(driver, 'authorize', { id: profileId, token });
     assert.equal((await storedSecrets(f)).filter(s => s.includes(token)).length, 1);
     await assertNoCopies(driver, f, profileId, token);
+    const first = driver;
     driver = await restart();
+    assert.equal(await stoppedOutputCarries(first, [token, sha(token)]), false, 'app output of the first run');
     await step(driver, 'routes', server.routes);
     assert.equal((await storedSecrets(f)).filter(s => s.includes(token)).length, 1);
     await remove(driver, profileId);
