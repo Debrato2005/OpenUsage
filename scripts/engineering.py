@@ -157,7 +157,16 @@ def plan(paths, renderer_tests=(), milestone=False):
                      {'id': 'web_browser', 'argv': ['bun', 'run', 'test:web']}]
     shared_renderer = any(p in ('package.json', 'bun.lock', 'bunfig.toml', 'playwright.config.ts', 'tsconfig.json') for p in paths)
     renderer = shared_renderer or any(p.startswith(('desktop/src/', 'tests/renderer/', 'tests/contract/')) for p in paths)
-    selected = sorted(set(renderer_tests))
+    selected = set(renderer_tests)
+    if not selected and not milestone:
+        for path in paths:
+            if path.startswith('desktop/src/quota-compare.'):
+                selected.update(('tests/renderer/multi-provider-accounts.spec.ts', 'tests/renderer/workspace-design.spec.ts'))
+            elif path.startswith('desktop/src/accounts/'):
+                selected.update(('tests/renderer/accounts.spec.ts', 'tests/renderer/multi-provider-accounts.spec.ts'))
+            elif path.startswith(('desktop/src/local-logs.', 'desktop/src/local-usage.', 'desktop/src/quota-history.')):
+                selected.add('tests/renderer/' + Path(path).stem + '.spec.ts')
+    selected = sorted(selected)
     if renderer:
         if milestone:
             commands.append({'id': 'renderer_milestone', 'argv': ['bun', 'run', 'check:renderer']})
@@ -169,7 +178,7 @@ def plan(paths, renderer_tests=(), milestone=False):
                 gates.append('Shared renderer configuration/dependencies require milestone regression before integration')
     packages = sorted({name for prefix, name in PACKAGES.items() if any(p.startswith(prefix) and not p.endswith('.md') for p in paths)})
     workspace = any(p in ('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml') or p.startswith('.cargo/') for p in paths)
-    if not (workspace or milestone or selected or packages) and renderer and sys.platform == 'linux':
+    if not (workspace or milestone or renderer_tests or packages) and renderer and sys.platform == 'linux':
         commands += desktop_checks(build_assets=False)
     elif packages == ['openusage-desktop'] and not (workspace or milestone) and sys.platform == 'linux':
         commands.append({'id': 'rust_format', 'argv': ['cargo', 'fmt', '--all', '--check']})
