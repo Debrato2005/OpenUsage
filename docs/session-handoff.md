@@ -4,10 +4,16 @@
 
 The owner writes `next` in the named thread. That thread reads this section, does the step, updates this section in its commit and ends its reply with one line: "Next: write `next` in the THREAD thread."
 
-**Now: Slice 2, step 4 (build), then step 5 (check).** Freeze commit `386d0c6243d963eb220764ebab6124adadfd71aa`.
+**Now: Slice 2 test fix, then step 4 (build) and step 5 (check).** The freeze commit stays `386d0c6243d963eb220764ebab6124adadfd71aa` until the test fix records a new one. The owner approved this fix on 21 December.
 
-- Build: the worktree thread on `t3/implement-slice-two`, started from `c408536`. It keeps working until it reports done.
-- Check: then write `next` in a Claude thread in the main checkout. Use the last Slice 2 Claude review thread or a new Claude thread. The groups are `slice2a native=profiles`, `native=interval` and `slice2c hook native=connections`.
+1. **Test fix.** A new Astra 6.3 medium thread in the main checkout, because Astra owns the Slice 2 tests.
+   - The defect: the fake `load_local_logs` reply gives `scan: { status, updatedAtUtc }`. The app's IPC check at `desktop/src/contracts.ts:542` requires `{ state, lastScanAtUtc }`. A correct build rejects the reply and shows no Claude suggestion. The same reply lets the "Overview Add" case pass for the wrong reason.
+   - In `tests/renderer/multi-provider-accounts.spec.ts:245`, change it to `scan: { state: 'idle', lastScanAtUtc: nowIso }`.
+   - In `tests/renderer/accounts.spec.ts:126` (Slice 4, same defect), change it to `scan: { state: 'idle', lastScanAtUtc: nowIso(-60) }`. Change nothing else.
+   - Commit only these two files. Run `bash tests/acceptance.sh slice2c` and `bun run test:renderer tests/renderer/accounts.spec.ts --workers=1`. Record each case whose result changes, with the reason. Do not run the runner against `30edf2d`, because the runner refuses a candidate whose protected files differ from the freeze commit.
+   - Record that commit here as the Slice 2 freeze commit in place of `386d0c6`. Set "Now" to the build and the check.
+2. **Build.** The build branch is `t3/slice-two-acceptance-build` at `30edf2d`. The 2a cases `interrupted_upgrade` and the `profiles` journey still fail. The owner moved them to the `antigravity_2` account, at xhigh, in a new worktree from `30edf2d`, because `antigravity` failed twice with provider errors. The build merges `main` after the test fix and uses the new freeze commit.
+3. **Check.** Then write `next` in a Claude thread in the main checkout. It reviews the test fix commit first, then checks the build as in step 5. The groups are `slice2a native=profiles`, `native=interval` and `slice2c hook native=connections`.
 - After the merge: Slice 3, step 1, in a new Claude thread named "Slice 3 tests". Before that thread writes tests, it lists the SRS rules of Slices 3–9 that the first release can defer. The owner accepts or rejects each one, and the owner edits the SRS.
 
 ## Steps for each slice

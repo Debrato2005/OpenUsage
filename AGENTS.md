@@ -8,7 +8,7 @@ Show what people have used and what they have left across AI coding tools.
 - Read `docs/implementation-status.md` and named requirements. Update the owning doc from `docs/README.md` alongside the change. Records are history only.
 - The owner controls execution and alone edits normative `docs/SRS.md`. Log conflicts in `docs/srs-clarifications.md`.
 - Define one outcome, acceptance criteria and stopping point. Use one agent unless authorized independent work has separate ownership.
-- When the owner writes `next`, do the step under "Next step" in `docs/session-handoff.md`. Update that section in your commit. End your reply with the thread that gets `next` after you.
+- When the owner writes `next`, do the step under "Next step" in `docs/session-handoff.md` on `main`. In a worktree, read it with `git show main:docs/session-handoff.md`. Update that section in your commit. End your reply with the thread that gets `next` after you.
 
 ## Build
 
