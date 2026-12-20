@@ -40,7 +40,7 @@ Not frozen. Astra fixes R1–R7, then Claude reviews the changed cases only. Run
 
 | ID | Part | Finding | Fix | Status |
 |---|---|---|---|---|
-| R1 | 2c | The `audit` step reports leaks from product code that the implementer writes. Empty lists pass. | The test checks what it can see: scan the fixture root for the key and its digest, scan a real export and backup, read the fixture Secret Service, and send key traffic to a test-owned local server with a declared and a redirect port. Detect reads of planted credential and cookie files from outside the app, or drop `foreignReads`. | Fixed in `tests/native/connections.mjs`. The `audit` step now gives only `sync` digests. |
+| R1 | 2c | The `audit` step reports leaks from product code that the implementer writes. Empty lists pass. | The test checks what it can see: scan the fixture root for the key and its digest, scan a real export and backup, read the fixture Secret Service, and send key traffic to a test-owned local server with a declared and a redirect port. Detect reads of planted credential and cookie files from outside the app, or drop `foreignReads`. | Fixed in part in `tests/native/connections.mjs`. The `audit` step now gives only `sync` digests. See R8–R11. |
 | R2 | 2c | One run of `key-store` hung until the group deadline. A frozen case must not hang. | Find the cause. Give each step a deadline that names the step when it fails. | Fixed in `tests/native/slice-fixture.mjs`. See the cause below. |
 | R3 | 2b | AT-04 and OU-CAP-003 need scheduled work to stop when a person archives an account. Only an account archived before setup is tested. | Archive a queued account through `set_profile_archived`, settle, and check that it leaves `pending` and never starts. Reactivate it and check the same ID returns to the queue. | Fixed in `tests/native/interval.mjs`, journey `archive-queued`. |
 | R4 | 2a | OU-CAP-008 has no case. | With local-log tools granted, the active account count stays the number of accounts. | Fixed in `tests/native/profiles.mjs` and `tests/acceptance.sh`. |
@@ -72,6 +72,29 @@ Astra fixed R1–R7 in the test files only. No product file changed. Linux x86_6
 - 2c native `connections`: `hook-auth` installs the hook without a signed-in profile. Six journeys stop at the missing `native_test_step` command. Four journeys pass.
 
 **Request to Claude.** Review the changed cases only: `connections.mjs` (key-store, memory-only, unsupported-route, device-session and the helpers), `interval.mjs` (interval-setting and archive-queued), the OU-CAP-008 part of `profiles.mjs`, the deadlines in `slice-fixture.mjs`, the scanner line in `acceptance.sh`, and the Disconnect and Refresh all cases in `multi-provider-accounts.spec.ts`. Record the freeze commit here if they pass.
+
+### Claude re-review, 21 December 2026
+
+Not frozen. Claude reviewed the diff from `8f22e4f` to `a98cb0c`. R2–R7 are fixed. R1 is fixed in part. Astra fixes R8–R11 in the test files only, then a fresh Claude session reviews the changed cases.
+
+| ID | Part | Finding | Fix | Status |
+|---|---|---|---|---|
+| R8 | 2c | The backup uses authenticated encryption (OU-SEC-013) and the database uses SQLCipher. The byte scan reads ciphertext, so the test cannot find a key in the backup or the database. | Decrypt the real backup with its passphrase through a test-owned helper, as `tests/native/backup-verifier` does with `prepare_restore`. Scan each decrypted entry for the key and its digest. The entries include a plaintext database snapshot. Assert that the export and the backup exist before the scan. | Open |
+| R9 | 2c | The redirect check passes when no redirect occurs. No assertion shows a request at the declared port after `redirectNext`. On the fixed clock, a build that counts the OU-MON-005 cooldown from the first read disables Refresh Now, and `clicked` fails. | Advance the native clock 30 s before Refresh Now. Assert that the declared port answered with 307. Then assert that the redirect port got no key and no digest. | Open |
+| R10 | 2c | The test does not scan the app output. The driver writes the stdout and stderr of the app to the evidence log, outside the fixture root. OU-SRC-007 says that the app never logs the key. | Scan the captured output (`driver.logs`) for the key and its digest before each restart and at the end. Run `20261220T203853Z` shows that this log holds app output and no WebDriver requests. | Open |
+| R11 | 2c | Minor. `filesCarrying` skips each directory with the name `keyrings`, also in `memory-only`, where no store runs. `storedSecrets` skips items without attributes, so the removal check passes with a key left in such an item. | Skip only `data/keyrings` of the fixture daemon, and only while the daemon runs. Read the secret of every item, for example through `Service.GetSecrets` with a plain session. | Open |
+
+Checks: no product file changed. The protected list covers every changed test file. The diff adds no sleep or retry. The only new timer is the deadline in `within`. The journeys use the fixed clock and synthetic data. The case map rows for AT-03, AT-04, AT-118 and AT-138 cite the new cases.
+
+**Red list, run `20261220T203853Z`** on `a98cb0c` (groups `slice2a slice2c native=connections,interval,profiles`, Linux x86_64, synthetic, UTC). Each failure has a reason from the red list above:
+
+- 2a renderer: 14 failed, 2 passed. 2a storage `roster`: six roster cases and `legacy::refuse` fail.
+- 2c renderer: 14 failed, 6 passed. These are 7 cases in two engines: Claude suggestion, provider chooser, Refresh all (Claude and Antigravity show "Not available"), Disconnect for Claude Code, Gemini CLI and Antigravity, and the busy slot reason. The Codex Disconnect case passes with the new OU-ACCT-014 check.
+- Native `connections`: four journeys pass. `hook-auth` installs the hook without a signed-in profile. Six journeys stop at the missing `native_test_step` command. The group took 12 s. `key-store` failed at once at `native_test_step routes` and did not hang.
+- Native `interval`: Settings has no labelled interval. `two-slots`, `archive-queued`, `cadence` and `retry-precedence` stop at `native_test_step setup`.
+- Native `profiles`: the OU-CAP-008 checks pass. The journey then stops at ten because Add account is disabled.
+
+Build note: the `profiles` journey needs the untracked pinned scanner `desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu`. A new build worktree must build or copy it first (see the scanner pin in `packaging/ccusage-build.json`).
 
 ## Brief for the test sessions
 
