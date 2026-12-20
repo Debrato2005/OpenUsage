@@ -84,6 +84,7 @@ export type InspectorProps = {
   onViewUsage: (profileId: string) => void;
   onSignedOutRecheck: (next: ProfileView) => void;
   onCliQuotaUpdated?: (profileId: string, quota: SavedProfileQuota | null) => void;
+  cliSignInRequest?: number;
   historyLoading: boolean;
   historyError: boolean;
 };
@@ -204,6 +205,7 @@ export function ProfileRuntime(props: InspectorProps) {
             profile={profile}
             active={active && selected}
             busy={busy || loading || currentRename}
+            signInRequest={props.cliSignInRequest ?? 0}
             onQuotaUpdated={quota => {
               if (quota) props.onCliQuotaUpdated?.(profile.id, quota);
               onOperationOutcome(profile.id, 'saved');

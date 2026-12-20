@@ -132,6 +132,7 @@ export function ProfileManager({
   const [providerWorking, setProviderWorking] = useState<Record<string, boolean>>({});
   const [waitSecondsByProfile, setWaitSecondsByProfile] = useState<Record<string, number>>({});
   const [providerRevision, setProviderRevision] = useState<Record<string, number>>({});
+  const [cliSignInRequests, setCliSignInRequests] = useState<Record<string, number>>({});
   const [editing, setEditing] = useState<{ id: string; label: string } | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [status, setStatus] = useState<string | null>(null);
@@ -440,6 +441,12 @@ export function ProfileManager({
     if (requestedAction.kind === 'usage') { setPageView('accounts'); setNarrowInspectorOpen(true); return; }
     if (requestedAction.kind !== 'refresh') setNarrowInspectorOpen(true);
     if (requestedAction.kind === 'signin') {
+      if (profileProvider(profile) !== 'codex') {
+        if (profileProvider(profile) !== 'fixture_api') {
+          setCliSignInRequests(current => ({ ...current, [profile.id]: (current[profile.id] ?? 0) + 1 }));
+        }
+        return;
+      }
       connectingProfile.current = profile.id;
       startRequestedProfile.current = profile.id;
       setFocusIntent(value => value + 1);
@@ -560,8 +567,19 @@ export function ProfileManager({
   };
 
   const quickSignIn = (profileId: string) => {
+    const target = view?.profiles.find(profile => profile.id === profileId);
     reportSelection.current?.(profileId);
     setNarrowInspectorOpen(true);
+    if (target && profileProvider(target) !== 'codex') {
+      if (profileProvider(target) === 'fixture_api') return;
+      const button = section.current?.querySelector<HTMLButtonElement>(`[data-provider-login="${CSS.escape(profileId)}"]`);
+      if (button && !button.disabled && button.getClientRects().length && !button.closest('[hidden]')) {
+        button.click();
+      } else {
+        setCliSignInRequests(current => ({ ...current, [profileId]: (current[profileId] ?? 0) + 1 }));
+      }
+      return;
+    }
     connectingProfile.current = profileId;
     startRequestedProfile.current = profileId;
     setFocusIntent(value => value + 1);
@@ -764,6 +782,7 @@ export function ProfileManager({
             onOperationOutcome={handleOperationOutcome}
             onQuotaSnapshot={handleQuotaSnapshot}
             onCliQuotaUpdated={(id, quota) => handleQuotaSnapshot(id, { value: quota, loading: false, error: false })}
+            cliSignInRequest={cliSignInRequests[profile.id] ?? 0}
             onActivitySnapshot={handleActivitySnapshot}
             quotaSnapshot={quotaSnapshots[profile.id]}
             activitySnapshot={activitySnapshots[profile.id]}

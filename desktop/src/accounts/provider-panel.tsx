@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '../components/ui/button';
 import { Checkbox } from '../components/ui/checkbox';
 import { Input } from '../components/ui/input';
@@ -20,10 +20,11 @@ const PROVIDER_TITLES: Record<Exclude<ProfileProvider, 'codex'>, string> = {
 };
 
 /** Official CLI sign-in, opt-in Claude statusLine hook, and manual quota controls for non-Codex profiles. */
-export function CliProviderPanel({ profile, active = true, busy, onQuotaUpdated, onProfilesChanged }: {
+export function CliProviderPanel({ profile, active = true, busy, signInRequest = 0, onQuotaUpdated, onProfilesChanged }: {
   profile: ProfileRecord;
   active?: boolean;
   busy: boolean;
+  signInRequest?: number;
   onQuotaUpdated: (quota: SavedProfileQuota | null) => void;
   onProfilesChanged: () => Promise<void>;
 }) {
@@ -37,6 +38,8 @@ export function CliProviderPanel({ profile, active = true, busy, onQuotaUpdated,
   const [authCode, setAuthCode] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const handledSignIn = useRef(0);
 
   useEffect(() => {
     setHookScope('default');
@@ -54,6 +57,14 @@ export function CliProviderPanel({ profile, active = true, busy, onQuotaUpdated,
     });
     return () => { activeReq = false; };
   }, [profile.id, active]);
+
+  useEffect(() => {
+    if (!signInRequest || handledSignIn.current === signInRequest || busy || working) return;
+    const isFixture = provider === 'fixture_api' || provider === 'fixture_device';
+    if (!isFixture && (loadingStatus || (status ? !status.installed : false))) return;
+    handledSignIn.current = signInRequest;
+    if (provider !== 'fixture_api') void startLogin('browser');
+  }, [signInRequest, busy, working, loadingStatus, status, provider]);
 
   async function startLogin(mode: 'browser' | 'no_browser') {
     if (busy || working) return;
@@ -135,7 +146,7 @@ export function CliProviderPanel({ profile, active = true, busy, onQuotaUpdated,
 
   if (provider === 'fixture_api' || provider === 'fixture_device') {
     return <div className="cli-provider-actions">
-      {provider === 'fixture_device' && profile.connectionState !== 'connected' && <Button type="button" disabled={busy || working}
+      {provider === 'fixture_device' && profile.connectionState !== 'connected' && <Button type="button" data-provider-login={profile.id} disabled={busy || working}
         onClick={() => void startLogin('browser')}>Sign in with Fixture Device</Button>}
       {provider === 'fixture_api' && profile.connectionState === 'connected' && <Button type="button" disabled={busy || working}
         onClick={() => void refreshQuota()}>Refresh now</Button>}

@@ -1787,25 +1787,18 @@ async fn start_provider_cli_login(
     }
     let login_coordinator = service.2.clone();
     let service = Arc::clone(&service.0);
-    tauri::async_runtime::spawn_blocking(move || {
-        let provider = {
-            let mut state = service
-                .lock()
-                .map_err(|_| CommandError::ProviderUnavailable)?;
-            let (provider, _, _, _) = state
-                .as_mut()
-                .ok_or(CommandError::WorkspaceLocked)?
-                .cli_profile_context(&args.profile_id)?;
-            provider
-        };
+    let provider = {
+        let mut state = service
+            .lock()
+            .map_err(|_| CommandError::ProviderUnavailable)?;
+        let workspace = state.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+        let provider = workspace.cli_profile_context(&args.profile_id)?.0;
         if provider == openusage_storage::ProfileProvider::FixtureDevice {
-            return service
-                .lock()
-                .map_err(|_| CommandError::ProviderUnavailable)?
-                .as_mut()
-                .ok_or(CommandError::WorkspaceLocked)?
-                .start_device(&args.profile_id);
+            return workspace.start_device(&args.profile_id);
         }
+        provider
+    };
+    tauri::async_runtime::spawn_blocking(move || {
         let Some(plan) = provider::multi::resolve_cli_login_plan(
             provider,
             args.mode == CliLoginMode::NoBrowser,
