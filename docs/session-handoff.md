@@ -8,11 +8,23 @@
 
 **Owner.** Claude writes the tests. Astra 6.3 medium reviews them against the SRS before they freeze. The owner chooses the implementer later.
 
+**Owner rules for tests** (Audit implementation against requirements, 19 December, and Deterministic quota tests, 20 December):
+
+- Write each test from the SRS requirement, not from the code. Read the requirement first and the implementation last.
+- Journeys on the built app come first. Use property, bounded and proof checks only for pure arithmetic, parsers and state machines. No brittle unit tests, such as the old Privacy and Terms contact check.
+- Assert what a person sees and what the app stores. Do not assert internal names, environment variables, thread settings, timing or DOM structure. Use accessible roles and labels. Commits `026b777` and `5beaf48` show the coupling to avoid.
+- A frozen test changes only for a proven defect against the SRS, or a check that slows the loop without adding coverage.
+- The test suite must get smaller and stable, not larger. Confidence per test counts, not the number of tests.
+
 **Sessions.** One fresh session for each step. Tests for a slice freeze before its implementation starts.
 
-1. **T0, map and harness.** Map every active AT case to one slice in the [traceability matrix](acceptance-traceability.md). Mark each Covered (cite the test), Open or Retired. Then build the harness:
+1. **T0, inventory, map and harness.**
+   - Inventory the current tests: 96 native files, 44 renderer files and 110 Rust files with inline `#[test]`. Mark each test Keep, Merge, Move or Retire. Retire or merge a test only after the fault set shows equal or stronger detection. Set no reduction percentage in advance. Astra proposed 12 to 18 core journeys. Judge that number after the inventory.
+   - Move inline Rust tests that carry acceptance weight into protected directories.
+   - Map every active AT case to one slice part in the [traceability matrix](acceptance-traceability.md). Mark each Covered (cite the test), Open or Retired.
+   - Then build the harness:
    - Fixed inputs for every journey: civil clock, monotonic clock, time zone, random seeds, event order and state bounds. Remove `Date.now()` from fixtures, for example `tests/renderer/accounts.spec.ts:19`. Save each failing property seed and shrunk case for replay.
-   - A trusted runner. It copies the tests, fixtures and runner scripts from the freeze commit into a temporary directory. It runs them against a clean candidate checkout and build. It writes evidence outside the candidate. It never executes the candidate's own test files or `tests/check-frozen.sh`. AT-149 proves that it rejects a changed assertion or runner.
+   - A trusted runner. Extend the existing `tests/acceptance.sh` from `b1771a7`. It copies the tests, fixtures and runner scripts from the freeze commit into a temporary directory. It runs them against a clean candidate checkout and build. It writes evidence outside the candidate. It never executes the candidate's own test files or `tests/check-frozen.sh`. AT-149 proves that it rejects a changed assertion or runner.
    - Synthetic private homes and local synthetic provider servers. Record each provider contract from its public documents.
    - Protected directories for property, bounded and proof checks, for example `tests/properties/` and `tests/proofs/`. Add them to `tests/check-frozen.sh`.
    - Tools: `proptest` and `proptest-state-machine` as Rust dev-dependencies, `kani-verifier` and `cargo-mutants` installed locally. No change to `package.json` or `scripts/lint.mjs`.
