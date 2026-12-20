@@ -7,6 +7,7 @@ One fact has one home. Change it there, and link to it from anywhere else.
 | Question | Home |
 |---|---|
 | What is OpenUsage? | [README](../README.md) |
+| What does OpenUsage do, what works and what is next, in one picture? | [Feature map](feature-map.md) |
 | Where can I find a feature by name or trace an earlier idea? | [Feature catalog](feature-catalog.md) |
 | Which ideas from the chats are done, open or rejected? | [Idea ledger](idea-ledger.md) |
 | Where are the original links, competitor findings and launch checks? | [Original links](requirements/monitoring-launch.md#original-links-in-submission-order), [47 competitors and license metadata](requirements/monitoring-launch.md#competitor-coverage-and-license-inventory), [launch decisions](requirements/monitoring-launch.md#launch-decisions) |
