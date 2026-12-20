@@ -34,7 +34,21 @@ AT-118 and AT-119 cover OU-ACCT-020–023, OU-SRC-007–008 and OU-AUTH-010. Run
 - Passive capture, key storage, memory-only keys, the separate sign-in slot, the unsupported route and the device session stop at the missing `native_test_step` command. No assertion after the setup step has run yet. The implementer builds the [clock contract](engineering-workflow.md#slice-2-native-clock-contract), which includes the `routes`, `audit`, `authorize` and `occupy` steps.
 - One earlier run hung in `key-store` until the group timeout. The repeat run did not hang. Watch for it in review.
 
-**Claude review requested.** Review 2a, 2b and 2c against SRS 3.5 before they freeze.
+### Claude review, 20 December 2026
+
+Not frozen. Astra fixes R1–R7, then Claude reviews the changed cases only. Run `20261220T150043Z` on `15ffdd7` (groups `slice2a` and `slice2c`, Linux, synthetic) failed only for the reasons listed above. Claude did not run the native groups.
+
+| ID | Part | Finding | Fix |
+|---|---|---|---|
+| R1 | 2c | The `audit` step reports leaks from product code that the implementer writes. Empty lists pass. | The test checks what it can see: scan the fixture root for the key and its digest, scan a real export and backup, read the fixture Secret Service, and send key traffic to a test-owned local server with a declared and a redirect port. Detect reads of planted credential and cookie files from outside the app, or drop `foreignReads`. |
+| R2 | 2c | One run of `key-store` hung until the group deadline. A frozen case must not hang. | Find the cause. Give each step a deadline that names the step when it fails. |
+| R3 | 2b | AT-04 and OU-CAP-003 need scheduled work to stop when a person archives an account. Only an account archived before setup is tested. | Archive a queued account through `set_profile_archived`, settle, and check that it leaves `pending` and never starts. Reactivate it and check the same ID returns to the queue. |
+| R4 | 2a | OU-CAP-008 has no case. | With local-log tools granted, the active account count stays the number of accounts. |
+| R5 | 2b | The interval case requires the old value to stay after 0, 61 and 1.5. OU-MON-001 sets only the range and whole minutes. | Valid values save exactly. After invalid input, accept a kept or clamped value if it is a whole minute from 1 to 60 and the field shows it. |
+| R6 | 2c | The sign-out cases cite no SRS ID. The SRS word is Disconnect. | Cite OU-ACCT-012, OU-ACCT-014 and OU-SEC-010 in the titles and the case map. Accept the button name Sign out or Disconnect. |
+| R7 | 2c | The mock `complete_profile_collection_read` returns a Codex quota for every provider. A correct build that reads Claude this way fails at 55%. | Build the mock quota from the profile's provider. |
+
+No change needed: `interrupted_upgrade` detects any commit, but `upgrade_and_restore` and `legacy::refuse` catch a missing migration. `hook-auth` checks the `claude auth status` call, which shows that the app asks the CLI and does not read credential files.
 
 ## Brief for the test sessions
 
