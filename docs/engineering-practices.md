@@ -22,7 +22,7 @@ The owner's working rules, kept here so any agent can follow them without being 
 
 11. **Lightweight.** OpenUsage must not slow the computer. Respect the memory and CPU budget in SC-041.
 12. **Token efficiency.** Short replies. Read narrowly with `graphify query` or `rg`, then line ranges. Do not re-read files you just edited. Re-run only the failing test, quietly. Run the full suite once before a milestone push.
-13. **One task per fresh thread.** Start from a brief: goal, acceptance tests, files, approaches ruled out. Do not resume idle threads, because the prompt cache expires after about an hour. Near the end, write a handoff brief and stop.
+13. **One word for each step.** The owner writes `next`, and the agent takes the step from "Next step" in the [handoff](session-handoff.md#next-step). Each slice uses three threads: tests, review and build. The repository holds all context, so the owner never goes back to an old thread for it. One review round, no re-review after the fixes (owner rule, 2026-12-21). Near the end of a long thread, write the handoff and stop. The owner then writes `next` in a new thread.
 14. **Model and effort.** Claude writes acceptance criteria and frozen tests. Astra 6.3 medium reviews them and repeats independent verification. The owner chooses the implementer for each slice. Implementers change product code only. Follow the delegation checks in [AGENTS.md](../AGENTS.md).
 
 ## Delivery

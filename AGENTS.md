@@ -8,6 +8,7 @@ Show what people have used and what they have left across AI coding tools.
 - Read `docs/implementation-status.md` and named requirements. Update the owning doc from `docs/README.md` alongside the change. Records are history only.
 - The owner controls execution and alone edits normative `docs/SRS.md`. Log conflicts in `docs/srs-clarifications.md`.
 - Define one outcome, acceptance criteria and stopping point. Use one agent unless authorized independent work has separate ownership.
+- When the owner writes `next`, do the step under "Next step" in `docs/session-handoff.md`. Update that section in your commit. End your reply with the thread that gets `next` after you.
 
 ## Build
 
@@ -25,7 +26,7 @@ Claude writes the frozen acceptance tests. Astra 6.3 medium reviews them against
 
 Usage limits are tight. Save tokens by cutting waste, never by cutting tests or quality.
 
-- One task per session, started from a short brief: goal, acceptance tests, files, ruled-out approaches. Don't resume long or idle sessions: after an hour the prompt cache is gone and the whole history is re-read. Near the end of a session, write a handoff brief and stop.
+- One task per session, started from a short brief: goal, acceptance tests, files, ruled-out approaches. Don't resume long or idle sessions: after an hour the prompt cache is gone and the whole history is re-read. The three slice threads in `docs/session-handoff.md` are the exception while they stay short. Near the end of a session, write a handoff brief and stop.
 - Choose model and effort at the start and keep them; switching rebuilds the cache. Routine work runs at medium effort.
 - Read narrowly: `graphify query` or `rg` first, then line ranges. Don't re-read files you just edited.
 - While fixing, re-run only what failed, with quiet output. Run the full suite once before the PR, and not again if nothing changed.
