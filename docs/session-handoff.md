@@ -120,11 +120,28 @@ At the owner request, Claude fixed R8–R11 in the test files only, in commit `a
 
 Linux x86_64 synthetic run `20261220T210326Z` on `3171c0b` matched the red list above. All ten journeys finished. Three passed, hook-auth installed the hook without sign-in, and six stopped at missing `native_test_step` before the changed assertions. All eight trusted-runner self-tests passed.
 
-| ID | Part | Finding | Fix |
-| --- | --- | --- | --- |
-| R12 | 2c | R8, OU-SRC-007 and OU-SEC-013. The scanner decrypts and scans each payload entry. It rejected an empty file and a missing file and detected a synthetic marker. But encrypt a schema-20 archive with only `other.sqlite` containing the 16 bytes `SQLite format 3\0`. The scanner exited 0 with `sqlite: true`, so the journey accepts it without a database. A zero-byte `records.sqlite` also exited 0, though the journey rejects that one. | Require a nonempty, readable `records.sqlite` in the scanner itself. Validate the snapshot in memory as the existing backup verifier does. Fail on a missing, empty or unreadable database. Keep scanning every entry for both needles. |
-| R13 | 2c | R10, OU-SRC-007 and OU-SRC-008. In `assertNoCopies` the first output check precedes `rendererReplies` and `audit`. A key or digest logged only during `load_provider_status` escapes both checks because restart replaces the driver and its log buffer. | Retain the first driver and check its complete captured output after restart stops it, including the final calls and shutdown. Keep the end check on the new driver in all three journeys. |
+| ID | Part | Finding | Fix | Status |
+| --- | --- | --- | --- | --- |
+| R12 | 2c | R8, OU-SRC-007 and OU-SEC-013. The scanner decrypts and scans each payload entry. It rejected an empty file and a missing file and detected a synthetic marker. But encrypt a schema-20 archive with only `other.sqlite` containing the 16 bytes `SQLite format 3\0`. The scanner exited 0 with `sqlite: true`, so the journey accepts it without a database. A zero-byte `records.sqlite` also exited 0, though the journey rejects that one. | Require a nonempty, readable `records.sqlite` in the scanner itself. Validate the snapshot in memory as the existing backup verifier does. Fail on a missing, empty or unreadable database. Keep scanning every entry for both needles. | Fixed in `tests/native/backup-verifier/src/bin/openusage-native-backup-scan.rs`. |
+| R13 | 2c | R10, OU-SRC-007 and OU-SRC-008. In `assertNoCopies` the first output check precedes `rendererReplies` and `audit`. A key or digest logged only during `load_provider_status` escapes both checks because restart replaces the driver and its log buffer. | Retain the first driver and check its complete captured output after restart stops it, including the final calls and shutdown. Keep the end check on the new driver in all three journeys. | Fixed in `tests/native/connections.mjs`, journeys `key-store`, `memory-only` and `device-session`. |
 
+
+### Fixes for R12 and R13, 21 December 2026
+
+At the owner request, Claude fixed R12 and R13 in the test files only, in commit `c11d246`. No product file changed. Linux x86_64, synthetic data, UTC.
+
+- **R12.** The scanner requires exactly one `records.sqlite` entry. It fails when the entry is empty. It reads the snapshot in memory as the backup verifier does, with `cipher_memory_security` and `temp_store` set to memory. Then it requires the SQLite header, `quick_check` = `ok`, a `user_version` equal to the manifest schema version and a readable `profiles` table. It still scans every entry for both needles.
+- **R13.** `assertNoCopies` no longer scans the output before restart. Each of the three journeys keeps the first driver. After restart stops it, the journey waits for the driver pipes to close (deadline 10 s) and scans the complete output for both needles. The end check on the new driver stays.
+- **Scanner probes.** Archives encrypted through `openusage_import::encrypt` with schema 20 gave these results. The scanner refused an archive with only `other.sqlite` that holds the 16-byte header. It also refused an empty `records.sqlite`, a header-only `records.sqlite`, a damaged `records.sqlite` and a schema mismatch. It accepted a valid snapshot and found the key in `records.sqlite` and in a second entry. The codec refuses two entries with the same name, so that case cannot occur. The staging directory stayed empty.
+- **Output probe.** A stand-in process wrote a marker only when it got SIGTERM. A scan right after the signal did not see the marker. The new check waited for the pipes to close and found it.
+
+**Red list, run `20261220T211435Z`** on `c11d246` (`native=connections`, Linux x86_64, synthetic, UTC). The group took about 12 s. The results match run `20261220T205800Z`:
+
+- Pass: `official-processes`, `isolated-removal`, `hook-chain`.
+- `hook-auth`: the app installs the hook on a profile that is not signed in (`main.rs:1788` check order).
+- `passive-capture`, `key-store`, `memory-only`, `separate-sign-in-slot`, `unsupported-route` and `device-session` stop at the missing `native_test_step` command (`settle`, `routes` or `occupy`). The R8–R13 assertions come after that step, so they run for the first time when the implementer adds the clock contract.
+
+**Request for review.** A different session reviews the R12 and R13 changes and decides about the freeze. Review the scanner and the output checks in `key-store`, `memory-only` and `device-session`.
 
 ## Brief for the test sessions
 
