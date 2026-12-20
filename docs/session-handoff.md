@@ -79,10 +79,10 @@ Not frozen. Claude reviewed the diff from `8f22e4f` to `a98cb0c`. R2–R7 are fi
 
 | ID | Part | Finding | Fix | Status |
 |---|---|---|---|---|
-| R8 | 2c | The backup uses authenticated encryption (OU-SEC-013) and the database uses SQLCipher. The byte scan reads ciphertext, so the test cannot find a key in the backup or the database. | Decrypt the real backup with its passphrase through a test-owned helper, as `tests/native/backup-verifier` does with `prepare_restore`. Scan each decrypted entry for the key and its digest. The entries include a plaintext database snapshot. Assert that the export and the backup exist before the scan. | Open |
-| R9 | 2c | The redirect check passes when no redirect occurs. No assertion shows a request at the declared port after `redirectNext`. On the fixed clock, a build that counts the OU-MON-005 cooldown from the first read disables Refresh Now, and `clicked` fails. | Advance the native clock 30 s before Refresh Now. Assert that the declared port answered with 307. Then assert that the redirect port got no key and no digest. | Open |
-| R10 | 2c | The test does not scan the app output. The driver writes the stdout and stderr of the app to the evidence log, outside the fixture root. OU-SRC-007 says that the app never logs the key. | Scan the captured output (`driver.logs`) for the key and its digest before each restart and at the end. Run `20261220T203853Z` shows that this log holds app output and no WebDriver requests. | Open |
-| R11 | 2c | Minor. `filesCarrying` skips each directory with the name `keyrings`, also in `memory-only`, where no store runs. `storedSecrets` skips items without attributes, so the removal check passes with a key left in such an item. | Skip only `data/keyrings` of the fixture daemon, and only while the daemon runs. Read the secret of every item, for example through `Service.GetSecrets` with a plain session. | Open |
+| R8 | 2c | The backup uses authenticated encryption (OU-SEC-013) and the database uses SQLCipher. The byte scan reads ciphertext, so the test cannot find a key in the backup or the database. | Decrypt the real backup with its passphrase through a test-owned helper, as `tests/native/backup-verifier` does with `prepare_restore`. Scan each decrypted entry for the key and its digest. The entries include a plaintext database snapshot. Assert that the export and the backup exist before the scan. | Fixed in `tests/native/connections.mjs` and the new helper `tests/native/backup-verifier/src/bin/openusage-native-backup-scan.rs`. The runner sets `OPENUSAGE_BACKUP_SCANNER`. |
+| R9 | 2c | The redirect check passes when no redirect occurs. No assertion shows a request at the declared port after `redirectNext`. On the fixed clock, a build that counts the OU-MON-005 cooldown from the first read disables Refresh Now, and `clicked` fails. | Advance the native clock 30 s before Refresh Now. Assert that the declared port answered with 307. Then assert that the redirect port got no key and no digest. | Fixed in `tests/native/connections.mjs`, journey `key-store`. |
+| R10 | 2c | The test does not scan the app output. The driver writes the stdout and stderr of the app to the evidence log, outside the fixture root. OU-SRC-007 says that the app never logs the key. | Scan the captured output (`driver.logs`) for the key and its digest before each restart and at the end. Run `20261220T203853Z` shows that this log holds app output and no WebDriver requests. | Fixed in `tests/native/connections.mjs`, journeys `key-store`, `memory-only` and `device-session`. |
+| R11 | 2c | Minor. `filesCarrying` skips each directory with the name `keyrings`, also in `memory-only`, where no store runs. `storedSecrets` skips items without attributes, so the removal check passes with a key left in such an item. | Skip only `data/keyrings` of the fixture daemon, and only while the daemon runs. Read the secret of every item, for example through `Service.GetSecrets` with a plain session. | Fixed in `tests/native/connections.mjs`. |
 
 Checks: no product file changed. The protected list covers every changed test file. The diff adds no sleep or retry. The only new timer is the deadline in `within`. The journeys use the fixed clock and synthetic data. The case map rows for AT-03, AT-04, AT-118 and AT-138 cite the new cases.
 
@@ -95,6 +95,24 @@ Checks: no product file changed. The protected list covers every changed test fi
 - Native `profiles`: the OU-CAP-008 checks pass. The journey then stops at ten because Add account is disabled.
 
 Build note: the `profiles` journey needs the untracked pinned scanner `desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu`. A new build worktree must build or copy it first (see the scanner pin in `packaging/ccusage-build.json`).
+
+### Fixes for R8–R11, 21 December 2026
+
+At the owner request, Claude fixed R8–R11 in the test files only, in commit `a62ac3e`. No product file changed. Linux x86_64, synthetic data, UTC.
+
+- **R8.** `exportAndBackup` asserts that exactly one new export (`.json`) and one new backup (`.oubackup`) exist as regular files before the scan. The test-owned scanner `openusage-native-backup-scan` decrypts the backup with its passphrase through `prepare_restore`, splits the payload by the manifest entries and reports the needles in each entry. The journey requires a plaintext SQLite snapshot among the entries and no entry with the key or its digest.
+- **R9.** The journey advances the native clock 30 s, then sets the redirect and clicks Refresh Now. The declared port must record a 307 answer. Then the redirect port must get no key and no digest.
+- **R10.** `assertNoCopies` scans `driver.logs` for the key and its digest before each restart. Each key journey and `device-session` scan the output again at the end.
+- **R11.** `filesCarrying` skips only `data/keyrings`, and only while the fixture daemon runs. `storedSecrets` opens a plain session and reads every item through `Service.GetSecrets` on one D-Bus connection. It fails on a locked item or a missing secret.
+- **Probes outside the journey.** On a private bus with the fixture keyring, the new reader returned the secret of an item with attributes and of an item without attributes. On a synthetic archive with two entries, the scanner found the planted key in the SQLite entry only, and it refused a wrong passphrase. It left the staging directory empty.
+
+**Red list, run `20261220T205800Z`** on `a62ac3e` (`native=connections`, Linux x86_64, synthetic, UTC). The group took about 12 s. The results match run `20261220T203853Z`:
+
+- Pass: `official-processes`, `isolated-removal`, `hook-chain`.
+- `hook-auth`: the app installs the hook on a profile that is not signed in (`main.rs:1788` check order).
+- `passive-capture`, `key-store`, `memory-only`, `separate-sign-in-slot`, `unsupported-route` and `device-session` stop at the missing `native_test_step` command (`settle`, `routes` or `occupy`). The R8–R11 assertions come after that step, so they run for the first time when the implementer adds the clock contract.
+
+**Request for review.** Claude wrote these fixes. The step 2 rule says that a writer never reviews its own tests, so a different model reviews them. Review the changed cases only: `key-store`, `memory-only` and `device-session` in `connections.mjs` with their helpers, the new scanner and the `OPENUSAGE_BACKUP_SCANNER` line in `acceptance.sh`. Record the freeze commit here if they pass.
 
 ## Brief for the test sessions
 
