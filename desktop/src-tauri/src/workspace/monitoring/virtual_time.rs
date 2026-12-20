@@ -149,7 +149,7 @@ impl Workspace {
                 monthly_credit_limit: None,
                 spend_control_reached: None,
             }],
-            provider_version: "native-adapter/1".into(),
+            provider_version: "1.0.0".into(),
             observed_at_utc: restore::timestamp(self.wall_time())
                 .ok_or(CommandError::InvalidArguments)?,
             redacted_payload: vec![value],
