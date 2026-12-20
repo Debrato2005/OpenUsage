@@ -29,6 +29,7 @@ if [[ ${OPENUSAGE_ACCEPTANCE_STAGE:-} != frozen ]]; then
   # Stage 1: copy the protected files of the freeze commit and run that copy of this script.
   # A short root keeps private D-Bus sockets under the Unix path limit (108 bytes).
   root=$(mktemp -d /tmp/ou-XXXXXX)
+  trap 'rm -rf "$root"' EXIT
   chmod 700 "$root"
   list=$(git -C "$trusted" show "$freeze:tests/protected-paths" 2>/dev/null) || die 'the freeze commit has no tests/protected-paths'
   mapfile -t protected < <(grep -v '^#' <<<"$list")
@@ -46,7 +47,8 @@ fi
 # Stage 2: this is the frozen copy.
 root=${OPENUSAGE_ACCEPTANCE_ROOT:?}
 frozen=$root/f
-trap 'rm -rf "$root"' EXIT
+# Keep evidence and the build target. Remove the frozen copy and the candidate tree.
+trap 'rm -rf "$root" ${cand:+"$cand"}' EXIT
 mapfile -t protected < <(grep -v '^#' "$frozen/tests/protected-paths")
 printf 'Freeze %s | candidate %s | %s | synthetic | UTC\n' "$freeze" "$candidate" "$(uname -sm)"
 
