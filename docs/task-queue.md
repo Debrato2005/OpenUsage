@@ -6,11 +6,28 @@ Keep routine work inside the app. Show the outcome and ask for a decision only w
 
 [Single-launch monitoring plan and reference review](requirements/monitoring-launch.md). Treat the sequence as engineering order for one release.
 
-## Production gate for SRS 3.4
+## Slices for SRS 3.5
+
+"Slice N" means the row below. Slices 2–9 finish all function and UX. Slice 10 is design polish and launch. For each slice: Claude writes the frozen tests, Astra reviews them, the owner's implementer changes product code, and the slice is done when every listed case passes on the built app with recorded commands. The test session maps every other active AT case to exactly one slice in the [traceability matrix](acceptance-traceability.md).
+
+| Slice | Outcome | Requirements | Cases |
+|---|---|---|---|
+| 1 | Codebase reconciliation | Done: `b148a80`, `8336ac5`, `dafd793`, `8f1adfe`, `1ea9930` | — |
+| 2 | Any number of accounts on every provider, collected on a user interval | OU-ACCT capacity, OU-SCALE-001–003, OU-MON-001–006, OU-SRC-007–008 key storage. Refresh all for every provider (`desktop/src/profiles.tsx:361` refreshes Codex only), per-provider sign-out, Claude capture in monitoring | AT-02–04, AT-118, AT-119, AT-137, AT-138 collection part. First, the test owner reconciles the frozen ten-account CP-01 expectation |
+| 3 | Provider adapters to the competitor baseline | OU-FLEET-005–006, OU-SRC-001–010, the SC-048 route table | AT-141, one contract fixture per adapter |
+| 4 | Account roster, pace and comparison | OU-FLEET-001–003, OU-UI-005 | AT-139, AT-152 |
+| 5 | Usage, cost, project and agent analysis | Local log parity, OU-CACHE-001–002, OU-COST-001, OU-RATE-001, OU-PROJ-001–004, OU-AGENT-001, duplicates | AT-07, AT-63–65, AT-114, AT-142–146 |
+| 6 | Use without the dashboard | OU-PORT-001–006, OU-UI-026, OU-UI-029, local export | AT-31, AT-148, AT-151, AT-147 bar part |
+| 7 | Light background and reliability | OU-NFR-017, OU-NFR-018, OU-NFR-022. Background without a web view, no bundled Codex CLI, sleep and wake, offline, expired sign-in, single instance | AT-44, AT-52, AT-125, AT-137–138 scale runs at 10, 14, 50 and 100 profiles |
+| 8 | Website, sync and sharing | Stop all sharing, public profile controls, multipart sync, web parity | AT-133, AT-134, AT-138 sync part |
+| 9 | Release qualification | Install, upgrade and removal, full suites, real accounts with the owner, owner-PC log parity, backup password mismatch, Kani and mutation gates | AT-126, AT-147, OU-AUD-006 |
+| 10 | Design polish and launch | 29 November baseline, 1 December Rank reference, public profile panel. Push, deploy and release only with owner approval | AT-85 |
+
+## Production gate for SRS 3.5
 
 Before capacity implementation, independently reconcile the frozen ten-account expectations with AT-02–04 and AT-137–138. Keep the old results. Verify migration, restore and account isolation together. Then close the [§10B requirements](SRS.md#10b-account-and-usage-analysis-for-the-first-release) under AT-139–152 alongside the outstanding launch work below. No design pass takes priority over these functional gates. Use the [3.4 inventory](acceptance-traceability.md#srs-34-case-inventory). Dated results retain their original scope. The elapsed month is a planning concern. No ship date overrides a mandatory gate.
 
-AT-151 requires a complete journey without the main dashboard. AT-152 checks pace separately from low quota. Keep the [control expansion](srs-clarifications.md#sc-047-independent-monitoring-and-control-scope) open for the owner's operation list. Continue independent monitoring work.
+AT-151 requires a complete journey without the main dashboard. AT-152 checks pace separately from low quota. OpenUsage observes only ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)).
 
 ## Ordered queue
 
@@ -115,7 +132,7 @@ The requirements and their acceptance tests now live in [SRS 3.4](SRS.md). [Appe
 |---|---|---|---|
 | D1 | Prices `ccusage` cannot provide (Antigravity rates in `pricing.rs`) make our cost differ from `ccusage` | Retained in SRS 3.4 (OU-LOG-026): keep our rates, mark them as OpenUsage prices, compare with `ccusage` only where it prices the model | IMP-NUM-02, IMP-NUM-08 |
 | D2 | Time zone after the system zone changes | Retained in SRS 3.4 (OU-LOG-010): follow the system zone at each launch unless the person picked one; saved days keep their dates | IMP-TIME-01 |
-| D3 | Tray memory if 80 MiB RSS is out of reach | Owner chooses a higher target or fewer tray features | IMP-RES-01 |
+| D3 | ~~Tray memory if 80 MiB RSS is out of reach~~ | Closed 2026-12-20 by SC-048: background without a web view, at most 30 MiB PSS | IMP-RES-01 |
 
 ### Requirements research tasks (2026-12-19)
 
@@ -155,6 +172,8 @@ Added before implementation and backed by frozen deterministic tests (`tests/ren
 
 ## 2026-12-19 performance pass criteria (frozen)
 
+Baseline 3.5 replaces the memory numbers in this dated section. Use OU-NFR-017 and AT-125.
+
 Measured on release builds on both normal laptop and simulated old PC (`taskset -c 0,1 systemd-run --user --scope -p CPUQuota=30% -p MemoryHigh=4G`; UI also tested at 4× CPU throttle). Checked by deterministic CI gate (`scripts/perf-gate.mjs` / bundle+binary+timer checks) where deterministic:
 
 1. **Tray-only idle (10 min)**: at most 50 MiB RSS (hard limit 80 MiB), ~0% CPU, at most 1 wakeup/sec average (measured via `/proc/<pid>/task/*/status` voluntary context switches/s when `powertop`/`perf` are unavailable), zero `WebKitWebProcess` processes alive.
@@ -165,9 +184,9 @@ Measured on release builds on both normal laptop and simulated old PC (`taskset 
 
 ## Open owner decisions
 
-1. **Name.** `robinebers/openusage` (about 4,660 stars) uses the same name. The 2026-11-02 decision keeps it. Hold name-bound work (npm name, domain, logo) until the owner confirms.
+1. ~~**Name.**~~ Closed 2026-12-20 (SC-048): keep OpenUsage.
 2. **OU-ACCT-005 live verification.** Codex browser sign-in with port 1455 serialization and busy-port recovery is implemented (`4d54d3c`); live testing against a real OpenAI account remains.
-3. **SRS amendments** the owner alone makes: SC-032, SC-035, SC-036, SC-041 and OU-UI-001 page names.
+3. **SRS amendments** the owner alone makes (baseline 3.5 is adopted): SC-032, SC-035, SC-036, SC-041 and OU-UI-001 page names.
 4. **Push.** First milestone push of local `main` (several commits ahead of `origin/main`).
 5. **Hosting.** Cloudflare paid plan at launch (proposed), branch protection for `main`, deleting stale remote branches, the 6.9 GB `.recovery` cleanup.
 6. **Later.** Domain, npm name, release.

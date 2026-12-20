@@ -1,6 +1,6 @@
 # Implementation status
 
-December 20, 2026. **Unreleased.** [SRS 3.4](SRS.md). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
+December 20, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
 ## Current assignment
 

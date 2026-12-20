@@ -19,7 +19,7 @@ Show what people have used and what they have left across AI coding tools.
 
 ## Frozen acceptance tests
 
-Astra 6.3 medium owns tests. Implementation agents may run tests and change assigned product files only. Never add, edit, skip, weaken or delete tests (including inline tests), fixtures, clocks, evidence checks, test commands or CI. Report suspected test defects with the SRS ID and reproducer. Only Astra can correct a demonstrated material test defect in a separate change. Before delegating, record the starting commit, repeat these boundaries in the task and use an isolated clean checkout. Before accepting work run `bash tests/check-frozen.sh BASE_SHA` there and review the full product diff for inline tests or bypasses.
+Claude writes the frozen acceptance tests. Astra 6.3 medium reviews them against the SRS before they freeze (SC-048). Implementation agents may run tests and change assigned product files only. Never add, edit, skip, weaken or delete tests (including inline tests), fixtures, clocks, evidence checks, test commands or CI. Report suspected test defects with the SRS ID and reproducer. Only the test owner can correct a demonstrated material test defect, in a separate change that Astra reviews. Before delegating, record the starting commit, repeat these boundaries in the task and use an isolated clean checkout. Before accepting work run `bash tests/check-frozen.sh BASE_SHA` there and review the full product diff for inline tests or bypasses.
 
 ## Token budget
 

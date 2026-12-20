@@ -191,7 +191,7 @@ The 3.3 inventory mapped 129 cases and 78 queue IDs. Baseline 3.4 adds sixteen c
 | AT-137 | OU-CAP, OU-ACCT, OU-SCALE | Blocked by the old CP-01 refusal | Upgrade, interrupt and restore. Check all IDs and final account at 11, 14, 50 and 100. Repeat §15 budgets |
 | AT-138 | OU-SCALE | Single-packet sync only | Measure two-slot fairness, delayed work, missing parts, replay and atomic publication |
 | AT-139 | OU-FLEET-001–003 | [Comparison](../tests/renderer/workspace-design.spec.ts) covers a subset | Duplicate aliases, group and sort, counts, pace, unknown duration, stale low, focus pause and restart with 14 accounts |
-| AT-140 | OU-FLEET-004 | AT-118 covers profile isolation only | Change future launch, preserve running sessions and refuse unsupported isolation |
+| AT-140 | OU-FLEET-004 | Retired in baseline 3.5 (SC-048) | Observe only. No launch or default-account case. AT-118 keeps profile isolation. |
 | AT-141 | OU-FLEET-005–006 | [Provider evidence](provider-evidence.md) incomplete | Per-capability sources, real gates, failures and disablement |
 | AT-142 | OU-PROJ-001–003 | Folder access alone insufficient | Revoke mid-scan, delete, restore inactive, inspect every outbound surface |
 | AT-143 | OU-PROJ-002–004 | Open | Link and unlink same-name projects without changing the total or Unknown |

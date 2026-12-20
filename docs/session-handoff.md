@@ -1,10 +1,43 @@
 # OpenUsage session handoff · 20 December 2026
 
-**Stop after Slice 1.** Wait for the owner to start Slice 2. Local `main` contains the reconciliation and the [December 20 fixes](implementation-status.md#december-20-follow-up). No push, deployment or release occurred.
+**Next session: write the frozen acceptance tests. No product code.** [Baseline 3.5](SRS.md) and the [slice table](task-queue.md#slices-for-srs-35) govern. [SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership) records the owner decisions. Slice 1 is done. Local `main` holds all work. No push, deployment or release without owner approval.
 
-Baseline 3.4 governs the [combined launch](requirements/monitoring-launch.md). The slice boundary below concerns engineering order only. Use the [current case inventory](acceptance-traceability.md#srs-34-case-inventory) for qualification.
+## Brief for the test sessions
 
-[SC-047](srs-clarifications.md#sc-047-independent-monitoring-and-control-scope) requires independent compact surfaces. Control operations await the owner’s list. The [competitor inventory](requirements/monitoring-launch.md#competitor-coverage-and-license-inventory) maps each named reference to a launch check.
+**Goal.** Each of Slices 2–9 gets a deterministic acceptance suite. It fails on the current code where behavior is missing. An implementer can run it but cannot change it.
+
+**Owner.** Claude writes the tests. Astra 6.3 medium reviews them against the SRS before they freeze. The owner chooses the implementer later.
+
+**Sessions.** One fresh session for each step. Tests for a slice freeze before its implementation starts.
+
+1. **T0, map and harness.** Map every active AT case to one slice in the [traceability matrix](acceptance-traceability.md). Mark each Covered (cite the test), Open or Retired. Then build the harness:
+   - A fixed clock for renderer and native journeys. Remove `Date.now()` from fixtures, for example `tests/renderer/accounts.spec.ts:19`.
+   - Synthetic private homes and local synthetic provider servers. Record each provider contract from its public documents.
+   - Protected directories for property, bounded and proof checks, for example `tests/properties/` and `tests/proofs/`. Add them to `tests/check-frozen.sh`.
+   - Tools: `proptest` and `proptest-state-machine` as Rust dev-dependencies, `kani-verifier` and `cargo-mutants` installed locally. No change to `package.json` or `scripts/lint.mjs`.
+2. **T2 to T9, one slice each.** Write the slice's cases. Run them on the current build. Record the expected red list. Get Astra's review. Commit and freeze.
+
+**Verification layers.**
+
+| Layer | Use for | Runs |
+|---|---|---|
+| Journeys on the built app | Everything a person sees and does | Fast loop, affected cases only |
+| Property tests | Exact arithmetic, parsers, deduplication (idempotence, order independence) | Fast loop |
+| Bounded exhaustive checks | Reset confirmation, consent, scheduler, sync and sign-in state machines | Fast loop |
+| Kani proofs | Reset rule, exact token sums without overflow, pace and percentage integer arithmetic, cache hit ratio bounds | Milestone gate. Use bounded enumeration where Kani cannot model the code |
+| Mutation testing | Proof that the tests catch the agreed fault set | Milestone gate, `cargo-mutants --in-diff` while fixing |
+
+**Agreed fault set.** Each fault must fail at least one test: a double-counted observation, zero for missing quota, a reset confirmed by time alone, a reading on the wrong account, a scan after revoked consent, an accepted observation lost after restart, a collection faster than the interval, a key sent to an undeclared host, and a cookie or another tool's credential read.
+
+**Done for the test system.** Zero test changes by implementers. Zero retries. Zero uncontrolled wall clock in journeys. The full fault set detected. Affected checks under 30 seconds and the core deterministic suite under 2 minutes on a warm build. Measure these before the targets freeze.
+
+**Loop for implementers.** Frozen test, reproduce the failure, change product code, run the affected checks, then independent verification and `tests/check-frozen.sh BASE_SHA`. After three failed attempts at one fix, stop and report.
+
+**Ruled out.** TLA+. Inline tests as acceptance. Unit tests outside arithmetic, parsers and state machines. Real accounts, credential homes or other tools' logs. Network in CI. Sleeps. Weakened assertions.
+
+**Decisions to apply (SC-048).** Observe only, so AT-140 is retired. Keys that the user creates go to the OS credential store. Cookies and another tool's credentials stay prohibited. The refresh interval is 1 to 60 minutes, default 5. Compact surfaces are Waybar, tmux, a Plasma 6 widget, a GNOME entry, a floating widget, the tray and icon-only use. The background has no web view and stays at most 30 MiB PSS. The window stays at most 200 MiB and the package at most 40 MiB. The name stays OpenUsage.
+
+**Known defects for the red list.** `desktop/src/profiles.tsx:361` refreshes Codex profiles only. The ten-profile cap remains in `accounts.tsx:193`, `profiles.rs:366` and the `schema.sql` triggers. Frozen CP-01 expects the eleventh profile to fail and needs reconciliation by the test owner first. No code exists for Stop all sharing, project attribution, cache hit rate, MCP, generation speed or Overview card order.
 
 ## What to keep
 
@@ -20,12 +53,3 @@ On Linux with synthetic data, both Rust workspaces passed formatting. All-target
 The full renderer run passed 823 of 826. All three failures passed in a 48-case follow-up. Rust checks passed in stages after correcting the scanner fixture. Native startup, persistence, local log consent including cached restart and manual scan, and reset notifications passed. Physical suspend and a failed delivery during wake were not exercised. This is not full release acceptance. Live providers, hosted deployment and other operating systems remain unverified here.
 
 **OU-LOG-022 / AT-112.** The owner confirmed there is no old workspace to recover during development. Verify that unrelated saves preserve tool choices, new tools default on and explicit opt-outs survive restart. Do not infer consent from timestamps. See [consent and evidence compatibility](srs-clarifications.md#december-20-2026--consent-and-evidence-compatibility).
-
-## Next brief when authorized
-
-**Slice 2 covers multi-provider accounts.** Start with [SC-042](srs-clarifications.md#sc-042-several-accounts-per-tool-and-how-tools-sign-in), [SRS §19](SRS.md#19-acceptance-tests) and the [acceptance matrix](acceptance-traceability.md). Reproduce the first missing behavior on the built app before editing.
-
-- **AT-118.** Verify official sign-in routing, two isolated Codex homes, provider attribution and deletion of only the selected profile's data. Track capacity separately under AT-02–04 and AT-137–138. Eleven must succeed after restart. The frozen refusal is a 3.3 blocker. Reconcile it independently before product changes.
-- **AT-119.** Verify Claude hook chaining, missing CLI fallback, original exit status and exact restoration on Undo.
-- **Entry points.** Start with `desktop/src-tauri/src/provider/multi.rs`, `desktop/src-tauri/src/workspace/multi_provider.rs`, `desktop/src/accounts/` and `tests/renderer/multi-provider-accounts.spec.ts`.
-- **Boundaries.** Prefer affected native journeys and regressions. Preserve frozen tests. No new unit tests except necessary arithmetic or parser coverage. No real credential homes, logs or external publication without explicit approval.

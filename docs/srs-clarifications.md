@@ -2,7 +2,7 @@
 
 # SRS clarification record
 
-This is the record of how requirements were read. Entries keep their original date and wording, so "the normative SRS" in an entry means the baseline at that date. [Baseline 3.4](SRS.md) is current.
+This is the record of how requirements were read. Entries keep their original date and wording, so "the normative SRS" in an entry means the baseline at that date. [Baseline 3.5](SRS.md) is current.
 
 | ID | Topic | Current status |
 |---|---|---|
@@ -52,7 +52,36 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-044 | One requirement set in the SRS | Owner decision. Baseline 3.3 |
 | SC-045 | Claude `statusLine` hook default target | Implementation reading under OU-SRC-016 |
 | SC-046 | Profile counts, project consent and monitoring integrations | Owner requested an SRS update. Baseline 3.4. Qualification open. |
-| SC-047 | Independent monitoring and control scope | Widget, tray, icon and bar use required. Control operations pending owner list. |
+| SC-047 | Independent monitoring and control scope | Widget, tray, icon and bar use required. Control question closed by SC-048. |
+| SC-048 | Observe-only scope, provider access and test ownership | Owner decision. Adopted in baseline 3.5. |
+
+## SC-048. Observe-only scope, provider access and test ownership
+
+20 December 2026. The owner answered three rounds of questions and authorized baseline 3.5.
+
+**Observe only.** OpenUsage reads quota, balance and activity. It does not switch accounts, select a default account, launch or wake a tool, rotate credentials, route traffic or send commands to agents. The owner gave the reason: these actions can break provider terms and cause bans. OU-FLEET-004 and AT-140 are retired. The competitor rows for AT-140 in the [launch research](requirements/monitoring-launch.md) are history.
+
+**Provider access.** The owner requires the competitor feature set as the baseline. The [CodexBar README](https://github.com/steipete/CodexBar) lists five access routes: OAuth, device flow, API keys, browser cookies and local files. Baseline 3.5 permits sign-in inside OpenUsage (including device flow), a key that the user creates for OpenUsage, the provider's own CLI output and local files. Cookies and the saved credentials of another tool stay prohibited. They carry the same terms and ban risk as the rejected controls. For the OU-FLEET-005 review this gives:
+
+| Route | Providers to assess for launch |
+|---|---|
+| Sign-in inside OpenUsage | Codex, GitHub Copilot (device flow; level under OU-SRC-003–005) |
+| Status line hook | Claude Code |
+| Provider CLI | Antigravity (`agy usage`), Kiro |
+| User key | OpenRouter, GLM (z.ai), DeepSeek, Kimi (Moonshot API balance), MiniMax, Cline, Qwen (Alibaba Coding Plan key) |
+| None permitted | Cursor and Grok, OpenCode, Mistral, Droid (cookie only), Gemini CLI quota (borrowed CLI credentials). Show Not available with the reason. |
+
+Windsurf and Muse need a source review. This table comes from the competitor README only. The OU-FLEET-005 record still needs evidence for each capability. OpenAI Platform API usage stays excluded under §1.3.
+
+**Refresh interval.** The user selects 1 to 60 minutes. The default is 5 minutes. A rate-limit or backoff response extends the interval. Refresh Now keeps its 30-second cooldown.
+
+**Compact surfaces.** Waybar, tmux, a Plasma 6 widget, a GNOME panel entry, a floating desktop widget, the tray and icon-only use. OU-PORT-004 already required them. Baseline 3.5 names tmux there.
+
+**Resource limits.** The owner asked for a very small, fast app and set no number. Evidence on Linux, 20 December, synthetic home: the `openusage` CLI peaked at 11.8 MiB resident memory with SQLCipher. The tray used 100 MiB on 19 December because the web view stays alive. The bundled Codex CLI is 297 MB. Decision: closed to the tray, no web view process and at most 30 MiB PSS. Window open, at most 200 MiB PSS. Package at most 40 MiB. OpenUsage uses an installed `codex` of a supported version. Otherwise it downloads the pinned release and checks its SHA-256 at the first Codex sign-in. The owner's 10 MB comparison with OpenCode is not verified.
+
+**Name.** Keep OpenUsage. This closes the name hold of 30 November.
+
+**Tests.** Claude writes the frozen acceptance tests. Astra 6.3 medium reviews them against the SRS before they freeze. The owner chooses the implementer later. Verification layers: deterministic journeys on the built app; property tests for exact arithmetic and parsers; bounded exhaustive checks for the reset, consent, scheduler and sync state machines; Kani proofs for the reset rule and exact integer arithmetic only; and mutation testing of the core modules with an agreed fault set. Kani and mutation runs are milestone gates. No TLA+. These checks live in protected test directories, not inline. Astra's test review of 20 December, in the Deterministic quota tests thread, proposed the same layers. It built no property, Kani or mutation checks.
 
 ## SC-047. Independent monitoring and control scope
 
