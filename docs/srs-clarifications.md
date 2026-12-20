@@ -2,7 +2,7 @@
 
 # SRS clarification record
 
-This is the record of how requirements were read. Entries keep their original date and wording, so "the normative SRS" in an entry means the baseline at that date. [Baseline 3.3](SRS.md) is current.
+This is the record of how requirements were read. Entries keep their original date and wording, so "the normative SRS" in an entry means the baseline at that date. [Baseline 3.4](SRS.md) is current.
 
 | ID | Topic | Current status |
 |---|---|---|
@@ -51,6 +51,13 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-043 | Handoff-complete documentation | Owner decision. In force |
 | SC-044 | One requirement set in the SRS | Owner decision. Baseline 3.3 |
 | SC-045 | Claude `statusLine` hook default target | Implementation reading under OU-SRC-016 |
+| SC-046 | Profile counts, project consent and monitoring integrations | Owner requested an SRS update. Baseline 3.4. Qualification open. |
+
+## SC-046. Account capacity and monitoring scope
+
+20 December 2026. The owner requested a single production release, a review of fixed limits and the full monitoring workflow, including project analysis by consent. The owner explicitly authorized the SRS edit. The engineering interpretation removes the ten-account ceiling and keeps bounded work. Ten remains a performance fixture. The proposed scale points and operational rules in §10B are engineering decisions. The [reference review](requirements/monitoring-launch.md) identifies the sources, practical limits and open decisions.
+
+The existing CP-01 and database checks enforce the old ceiling. They are valid evidence for 3.3. Their expectation conflicts with revised AT-03. Keep that history. The acceptance owner must reconcile the tests separately before implementation. The new project permission supersedes earlier automatic folder attribution. Do not treat folder access as consent. Section 1.3 still excludes credential borrowing, workload rotation and native mobile clients. Proxy routing and inference execution remain outside the observer boundary pending an explicit scope decision.
 
 ## December 20, 2026 — consent and evidence compatibility
 

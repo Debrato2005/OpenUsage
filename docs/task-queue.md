@@ -4,6 +4,12 @@ Updated December 19, 2026. Work one item at a time, top to bottom. Each item has
 
 Keep routine work inside the app. Show the outcome and ask for a decision only when the user needs to make one. Everyday use should require no documentation.
 
+[Single-launch monitoring plan and reference review](requirements/monitoring-launch.md). Treat the sequence as engineering order for one release.
+
+## Production gate for SRS 3.4
+
+Before capacity implementation, independently reconcile the frozen ten-account expectations with AT-02–04 and AT-137–138. Keep the old results. Verify migration, restore and account isolation together. Then close the [§10B requirements](SRS.md#10b-account-and-usage-analysis-for-the-first-release) under AT-139–150 alongside the outstanding launch work below. No design pass takes priority over these functional gates. Existing dated tables describe the 3.3 baseline.
+
 ## Ordered queue
 
 | # | Task | Notes |

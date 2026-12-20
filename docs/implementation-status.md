@@ -1,10 +1,16 @@
 # Implementation status
 
-December 20, 2026. **Unreleased.** [SRS 3.3](SRS.md). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
+December 20, 2026. **Unreleased.** [SRS 3.4](SRS.md). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
 ## Current assignment
 
 The owner authorized the [coordinated build](implementation-slices.md#workbench-priorities-for-review) on December 12. Main at `732dc23` includes the Workbench, merged on December 14. Check the [WB-01–29 matrix](acceptance-traceability.md#coordinated-build-matrix) for implementation and remaining gates. [SC-039](srs-clarifications.md#sc-039-playful-workbench-and-community-scope) remains open. On December 17 the owner put the whole specification in the first launch and settled predicted usage, Ghost Mode, Leagues and Capacity Weather ([SC-041](srs-clarifications.md#sc-041-launch-scope-and-limit-insights)). No release decision.
+
+## December 20 monitoring review
+
+Compare supports account selection, saved observation times, used or remaining values, low and unavailable filters, and sign-in needs. It retains rows without saved windows. Selection lasts for the current view. The Linux synthetic change plan passed the two affected renderer suites, desktop build, launch and persistence. No new provider sign-in has been qualified.
+
+**Release blocked.** The installed code still caps active profiles at ten. AT-03 changed in baseline 3.4. AT-137–150 are [new acceptance obligations](requirements/monitoring-launch.md), including project opt-in, account scale and independent verification. No passing result is claimed for the new baseline.
 
 ## December 20 follow-up
 
