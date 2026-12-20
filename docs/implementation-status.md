@@ -10,7 +10,7 @@ The owner authorized the [coordinated build](implementation-slices.md#workbench-
 
 Compare supports alias search and provider filtering together with account selection, saved observation times, used or remaining values, low and unavailable filters, and sign-in needs. It retains rows without saved windows. Selection and filters last for the current view. Unknown durations stay in separate account columns. See the [original links and findings](requirements/monitoring-launch.md#original-links-in-submission-order). The Linux synthetic change plan passed the two affected renderer suites, desktop build, launch and persistence. No new provider sign-in has been qualified.
 
-**Release blocked.** The installed code still caps active profiles at ten. AT-03 changed in baseline 3.4. AT-137–150 are [new acceptance obligations](requirements/monitoring-launch.md), including project opt-in, account scale and independent verification. No passing result is claimed for the new baseline.
+**Release blocked.** The installed code still caps active profiles at ten. AT-03 changed in baseline 3.4. AT-137–152 are [new acceptance obligations](requirements/monitoring-launch.md), including project opt-in, account scale and independent verification. The widget-only workflow and high-burn counts remain unqualified. Multipart sync and capacity migration remain open. No passing result is claimed for the new baseline.
 
 ## December 20 follow-up
 
@@ -34,7 +34,7 @@ Local changes through `718350c` restored Claude hook exit handling and settings 
 
 At `77454e3`, `bash tests/acceptance.sh cli hook catalog workers renderer` passed all 32 targeted checks on Linux with synthetic inputs (6 CLI, 3 installed wrappers, 2 catalog matrices, 7 Worker cases and 14 renderer executions).
 
-Ten synthetic cached accounts passed the idle setup check. The instrumented release soak stopped before producing its result. AT-125 remains open. See [case inventory](acceptance-traceability.md#srs-33-case-inventory) for the remaining independent checks.
+Ten synthetic cached accounts passed the idle setup check. The instrumented release soak stopped before producing its result. AT-125 remains open. See [case inventory](acceptance-traceability.md#srs-34-case-inventory) for the remaining independent checks.
 
 ## Since December 17
 

@@ -13,15 +13,17 @@ Schema 20 preserves existing evidence. Claude Code uses `claude_status_line` and
 
 ## Required source acceptance
 
-| Stage 1 source | Formal evidence state | Current limited evidence |
+| Launch source | Formal evidence state | Current limited evidence |
 |---|---|---|
 | Codex app-server | AT-60 not run | Synthetic protocol and native tests. Two authorized real accounts signed in and saved readings on an earlier Linux build |
-| Claude Code status line | Adapter and AT-60 open | No implemented quota adapter. S-13 and AT-84 remain open |
+| Claude Code status line | AT-60 open | Opt-in capture exists. Live chaining, fallback and Undo remain to qualify |
 | Codex local logs through `ccusage` | Formal real-log comparison open | Pinned scanner with private synthetic logs |
 | Claude Code local logs through `ccusage` | Formal real-log comparison open | Pinned scanner with private synthetic logs |
+| Gemini CLI local logs through `ccusage` | Formal real-log comparison open | Activity only. No quota inferred |
+| Antigravity CLI | Unofficial | Format, terms and account isolation remain open |
 
 The [source matrix](provider-capabilities.md) describes implemented capabilities.
-[SRS Section 5A.4](SRS.md#5a4-stage-1-sources-normative) requires real-account acceptance for all four sources.
+[SRS Section 5A.4](SRS.md#5a4-stage-1-sources-normative) requires real quota evidence for Codex and Claude and real-log evidence for Codex, Claude and Gemini. Every other named capability still needs an AT-141 disposition.
 An authorized sign-in or saved reading does not establish accuracy against the provider display.
 Synthetic fixtures, producer captures, and isolated scanner candidates remain synthetic even when they execute a real pinned binary.
 

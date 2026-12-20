@@ -130,7 +130,7 @@ The [clarification record](srs-clarifications.md#sc-033-website-workspace-in-the
 2. Usage opens on one combined total across all tools that are on. Per-tool views and custom groups are views that a person picks (OU-DUP-006).
 3. Every detected tool is on, including leaderboard uploads. Claude Code, Codex, and Gemini CLI pass real-log acceptance before release. Other tools carry the Unverified mark until they pass AT-65 (OU-LOG-009).
 4. Releases bundle an OpenUsage build of `ccusage` with qualified patches. Each patch is offered upstream. OpenUsage credits `ccusage` (OU-LOG-005, OU-DIST-010).
-5. The tray gets a customizable panel and documented bar widgets. There is no always-on-top window and no native OS widget (OU-UI-029).
+5. The tray gets a customizable panel and documented bar widgets. The 20 December amendment supersedes the native widget exclusion under OU-PORT-004–006. No forced always-on-top window.
 6. Limit insights are predicted usage, Ghost Mode, and Community Weather (Section 10A).
 7. Friends and Leagues are private invite-only groups beside public Rank (Section 14D).
 8. A person can add several accounts for one tool. Each tool signs its own accounts in (OU-ACCT-022).
@@ -180,17 +180,23 @@ The [clarification record](srs-clarifications.md#sc-041-launch-scope-and-limit-i
 13. An opt-in private website with end-to-end encrypted usage, quota, estimate, subscription, and rank summaries, and a Refresh that asks the linked desktop to collect.
 14. Limit insights: predicted usage, Ghost Mode, and opt-in Community Weather.
 15. Opt-in private Friends and Leagues.
-16. A customizable tray panel and bar widgets.
+16. Independent widget, tray, icon and bar use without the dashboard (§10B.4).
 17. The workbench features WB-01 to WB-29.
 18. The account, analysis and integration requirements in §10B.
 
 ### 1.3 Excluded features
 
+The owner requested an expansion of control features on 20 December. The exact operations remain open under [SC-047](srs-clarifications.md#sc-047-independent-monitoring-and-control-scope). Keep the following boundaries in force until specific operations, access and recovery rules are agreed. They do not restrict local monitoring preferences.
+
+- Embedded terminals, command previews, remote triggers, local model installation or inference, traffic proxies, REST control servers, automatic failover and global configuration rewrites. The consented reversible Claude hook remains permitted under OU-SRC-012.
+- Unattended publication, automatic log exports, live database mirroring to a cloud drive and arbitrary executable dashboard plugins. User-triggered local export and approved private sync remain separate.
+- A custom credential relay or persistent sign-in QR in an account card. Offer the provider's authorized reconnect action. A provider-issued device flow must keep its own expiry and cancellation rules.
+
 - Web message counts, stored conversation content, page scraping, and cookie access for any provider.
 - Use of credentials that another tool saved, and user-pasted provider keys or tokens.
 - Promotions, discount periods, payment records, paid-spend reports, spend projections, trial history, and receipt import. Predicted usage of a quota window (Section 10A) is not a spend projection.
-- Profile tags, browser-profile shortcuts, a subscription calendar, an always-on-top window, and native OS widgets.
-- Editor plugins in Stage 1. They can use `openusage status --json` later.
+- Profile tags, browser-profile shortcuts, a subscription calendar and a forced always-on-top window. User-placed desktop and panel widgets are included.
+- Bundled editor plugins. External clients can use the approved saved JSON or scoped stdio interface. Desktop shell widgets are included under OU-PORT-004.
 - OpenAI Platform API-key usage, organization billing, and API credit purchases.
 - Work-only usage attribution when the provider supplies only shared account data.
 - Cloud sync of the live local database, application telemetry, and hosted services beyond Sections 14A to 14D and Community Weather in Section 10A.
@@ -225,7 +231,7 @@ OpenUsage is an observer and a local record manager. It does not control the ser
 | Command line | Rust `openusage` binary with no webview dependency (Section 11A) | Terminal use on any supported machine |
 | Codex login | Provider-managed ChatGPT browser and device-code login | Avoid a custom token service |
 | Account collection | Rust process supervisor; maximum two active collections | Controlled memory and request load |
-| Collection cycle | 300 seconds per eligible profile, subject to backoff | Cautious provider access |
+| Collection cycle | Nominal 300 seconds per eligible profile, subject to backoff and OU-SCALE-001 | Cautious provider access |
 | Charts | Accessible SVG/HTML heatmaps and time-series components | Clear data labels and keyboard access |
 | Notifications | OS notification interfaces through approved Tauri commands | Local alerts |
 | Backup | Locally encrypted, authenticated, versioned archive | Safe portable history |
@@ -271,7 +277,7 @@ OpenUsage is an observer and a local record manager. It does not control the ser
 
 **OU-CAP-006:** The database schema shall use stable IDs and shall not use a ten-column account layout.
 
-**OU-CAP-007:** The complete acceptance tests shall operate with 10 active profiles, including at least two provider plans.
+**OU-CAP-007:** Use 10 active profiles across at least two plans for the reference workload. AT-137 and AT-138 separately exercise larger rosters. No benchmark establishes a registration limit.
 
 **OU-CAP-008:** A tool that OpenUsage reads only from local logs shall not count as an active profile.
 
@@ -645,13 +651,15 @@ This section applies to the Codex adapter. Section 5A applies to every adapter.
 
 ### 5A.4 Stage 1 sources (Normative)
 
-| Source | Level | Real-account test required for Stage 1 |
+| Source | Level | Real-account test required for the combined launch |
 |---|---|---|
 | Codex app-server | Official | Yes |
 | Claude Code status line, one profile per Claude config folder | Official | Yes |
 | Antigravity `agy usage --json` | Unofficial until a verified fixture and terms review pass | No |
 | Local logs through `ccusage` | Local log | Yes, for Codex, Claude Code, and Gemini CLI |
-| Other providers | Official when documented, otherwise Unofficial | No |
+| Other providers | Official when documented, otherwise Unofficial | No blanket real-account requirement. Apply OU-FLEET-005 and AT-141 to every capability. |
+
+The Yes rows require working sources with real evidence. Every named provider requires a documented capability assessment. Implement permitted available capabilities and exercise their adapter failures. Record a specific access, terms or data limitation for each unavailable result under §21. Missing work or an untested assumption remains open. An unofficial source retains its mark. Never promote a local log result into a quota integration.
 
 ---
 
@@ -695,7 +703,7 @@ This section applies to the Codex adapter. Section 5A applies to every adapter.
 
 **OU-LOG-021:** Detection shall check every folder and environment variable that the bundled scanner checks for a tool.
 
-**OU-LOG-022:** A Settings save shall change only the tools that the user changed. A tool that a defect turned off, and the user did not, shall be on again after upgrade.
+**OU-LOG-022:** A Settings save shall change only the tools that the user changed. Preserve explicit withdrawals across discovery, restart and upgrade. Only repair a historical withdrawal when independent evidence proves a defective save. Timestamps alone cannot distinguish it from a user choice. Preserve ambiguous withdrawals and allow individual re-enablement.
 
 **OU-LOG-023:** A tool that is off shall keep its saved history visible with an Off mark, and one action shall turn it on again. A tool with no detected logs and no saved history shall not appear in usage views.
 
@@ -713,7 +721,7 @@ This section applies to the Codex adapter. Section 5A applies to every adapter.
 
 **OU-LOG-008:** A `ccusage` failure shall affect only local log data.
 
-**OU-LOG-009:** Every detected tool is on. A tool that has not passed the fixture comparison in AT-65 shall carry the Unverified mark. Claude Code, Codex, and Gemini CLI shall also pass real-log acceptance on the owner's computer before release. A `ccusage` upgrade shall pass AT-65 before release.
+**OU-LOG-009:** Newly detected tools default to on for basic local usage only. Preserve explicit withdrawals. Project attribution, live activity and MCP each require their own opt-in. A tool that has not passed the fixture comparison in AT-65 shall carry the Unverified mark. Claude Code, Codex, and Gemini CLI shall also pass real-log acceptance on the owner's computer before release. A `ccusage` upgrade shall pass AT-65 before release.
 
 **OU-LOG-020:** The desktop shall start its bundled scanner internally at launch and on its collection schedule. Normal desktop use shall need no terminal command or separate scanner installation.
 
@@ -745,7 +753,7 @@ This section applies to the Codex adapter. Section 5A applies to every adapter.
 
 **OU-LOG-016:** Usage shall have one source control: Provider or This device. The control sets the scope, so numbers need no source label.
 
-**OU-LOG-017:** This device shall offer hourly, daily, weekly, monthly, and custom ranges. It shall break down tokens by input, output, cached, reasoning, and total, and by model, session, and project.
+**OU-LOG-017:** This device shall offer hourly, daily, weekly, monthly, and custom ranges. It shall break down tokens by input, output, cached, reasoning, and total, and by model and session. Show a project breakdown only for sources authorized under OU-PROJ-001–004. Preserve the overall total when attribution is disabled.
 
 **OU-LOG-018:** A session shall show its quota movement when saved readings exist for its start and end. The app shall not convert a quota percentage to tokens.
 
@@ -1048,7 +1056,7 @@ Section 22.1 lists the billing requirements that baseline 3.0 removes. The forme
 
 ### 10.1 Collection schedule
 
-**OU-MON-001:** Eligible profiles shall have a nominal 300-second collection cycle while the process runs.
+**OU-MON-001:** Eligible profiles shall have a nominal 300-second collection cycle while the process runs. Under load, measure delay under OU-SCALE-001. Never increase concurrency or replay missed reads to catch up.
 
 **OU-MON-002:** A normal collection shall not start less than 300 seconds after the previous scheduled start for the same profile.
 
@@ -1080,7 +1088,7 @@ Section 22.1 lists the billing requirements that baseline 3.0 removes. The forme
 
 **OU-MON-016:** The tray shall not claim that monitoring continues after application exit.
 
-**OU-MON-017:** The app shall offer Start at login as a setting. The default shall be off. A start at login shall open to the tray with no window and shall wait 60 seconds before its first scan.
+**OU-MON-017:** The app shall offer Start at login as a setting. The default shall be off. A start at login shall restore the selected compact surfaces, defaulting to the tray with no dashboard and shall wait 60 seconds before its first scan.
 
 ### 10.2 Notification events
 
@@ -1168,9 +1176,11 @@ These rules apply to the combined release in §0.4. They add no permission to in
 
 **OU-FLEET-002:** Show counts of active accounts, accounts that need sign-in, accounts with missing readings, and accounts with a low window. Count each profile once per category. Categories can overlap. Selecting a count shall show its members. Low means at most 25% remaining in any fresh valid window. A filter on saved values may include stale rows with their marks. Separate missing, stale, disconnected, paused and failed states. A saved reading shall retain its observation time on sign-out. Offer the relevant reconnect or retry action.
 
-**OU-FLEET-003:** Let the user switch between used and remaining, inspect actual durations, reset times, source age, permitted credits and pace, and select accounts for comparison. Keep shared pools distinct from independent limits. Do not sum overlapping pools or align unknown durations. Keep provider order independent of predictions. A usage-direction preference changes the display only. Low thresholds always use remaining quota. For a full roster, offer a compact view and optional automatic page cycling. Pause cycling on focus, interaction, hidden windows or reduced motion. Never advance during sign-in.
+**OU-FLEET-003:** Let the user switch between used and remaining, inspect actual durations, reset times, source age, permitted credits and pace, and select accounts for comparison. Keep shared pools distinct from independent limits. Do not sum overlapping pools or align unknown durations. Keep provider order independent of predictions. A usage-direction preference changes the display only. Low thresholds always use remaining quota. For a full roster, offer a compact view and optional automatic page cycling. Pause cycling on focus, interaction, hidden windows or reduced motion. Never advance during sign-in. Offer one group per provider with separate account rows and visible matching and total counts.
 
-**OU-FLEET-004:** A user can choose a default account and launch a supported local tool instance in its managed profile. Show the target before changing the default. Change only future launches. Preserve existing processes and their histories. If a tool cannot isolate accounts, disable isolated launch for it. Never replace global authentication files or copy conversations. OpenUsage shall not sign in on behalf of an existing external session. Disconnect and remove shall be separate actions.
+For a window with known fixed start and end, mark even pace as elapsed time divided by full duration at observation, reversed in remaining mode. Hide the marker for unknown bounds, expired or rolling windows. For a fresh comparable window show the observed percentage-point rate over the last 30 minutes. Label a complete flat interval Idle. For a valid positive pace under OU-INS-001–003, project used percentage at reset as observed usage plus rate times remaining time. Keep projected values above 100% distinct from the actual capped meter. Fast burn means a projection above 100%, On pace means at most 100%. Suppress projections for incomplete, stale, inconsistent or suppressed inputs. Show unavailable rather than Idle for missing evidence. Count each account with any fast window once under High burn. Keep this count separate from low quota and sign-in. It shall never drive an alert, ranking or switch. Count an account as nominal only with complete current evidence and no attention state. Never infer health by subtracting overlapping counts.
+
+**OU-FLEET-004:** A user can choose a default account and launch a supported local tool instance in its managed profile. Show the target before changing the default. Change only future launches. Preserve existing processes and their histories. If a tool cannot isolate accounts, disable isolated launch for it. Never replace global authentication files or copy conversations. OpenUsage shall not sign in on behalf of an existing external session. Disconnect and remove shall be separate actions. Launch and default selection are desktop actions. The CLI and MCP shall not start a managed workload.
 
 **OU-FLEET-005:** For each provider show whether the app can read quota, balance, activity, cost, history and sign-in state. Reuse one capability record in the desktop, CLI and approved web views. Review Codex, Claude Code, Gemini CLI, Antigravity, Cursor, GitHub Copilot, OpenCode, Grok, Kimi, GLM, MiniMax, Qwen, Mistral, OpenRouter, DeepSeek, Muse, Droid, Windsurf, Kiro, Cline and each bundled log source. Record the allowed interface, account scope, authentication, terms, version, platform, fields and acceptance result per capability. Qualify supported integrations under §§5A–5B. Record the specific evidence for each unavailable capability. Never use one unverified tool to infer another's results.
 
@@ -1192,7 +1202,7 @@ These rules apply to the combined release in §0.4. They add no permission to in
 
 **OU-CACHE-002:** Input cache hit rate is 100 times cache-read tokens divided by total input tokens including cached input. Count each input token once. Include cache creation once when it is input. Compute the ratio of summed counts for the selected scope. Never average row percentages. A zero denominator, missing component, incompatible scope or reads greater than input shall give no rate. Show the reason. A measured zero with positive input shall show 0%. A request hit rate requires explicit per-request evidence and its own label.
 
-**OU-COST-001:** Separate subscription price, reported balance, metered usage reported by a permitted source and equivalent API value. Keep direct, subscription, Bedrock and Vertex scopes separate. A tool name alone shall not identify its billing channel. Use the effective price and currency for each component. Show incomplete price coverage. A partial sum shall identify priced and unpriced quantities. Never add different currencies. Optional local price overrides and exchange rates shall retain their date and source and shall be reversible. Keep the original scanner estimate available. Show estimated cache savings only when both prices and quantities cover the same tokens. Never call that amount money paid or saved on a subscription.
+**OU-COST-001:** Separate subscription price, reported balance, metered usage reported by a permitted source and equivalent API value. Keep direct, subscription, Bedrock and Vertex scopes separate. A tool name alone shall not identify its billing channel. Use the effective price and currency for each component. Show incomplete price coverage. A partial sum shall identify priced and unpriced quantities. Never add different currencies. Optional local price overrides and exchange rates shall retain their date and source and shall be reversible. Keep the original scanner estimate available. Show estimated cache savings only when both prices and quantities cover the same tokens. Never call that amount money paid or saved on a subscription. A billing channel is descriptive metadata from an allowed source. It grants no API access. Section 1.3 and OU-SRC-007 still apply. Use manually entered dated local exchange rates only. Show conversion separately in the selected target currency. Do not contact a rate service.
 
 **OU-RATE-001:** Use output tokens divided by elapsed generation seconds. Display observed generation speed only when output count and a positive generation duration refer to the same generation. Time to first token requires a request start and first output timestamp on the same time base. For token burn, divide the deduplicated activity count in the selected interval by its elapsed minutes. Report the interval and coverage. Missing time, sleep gaps and overlapping intervals shall not produce a fabricated rate. Keep a live value separate from a historical average. Use §10A for forecasts.
 
@@ -1202,9 +1212,15 @@ These rules apply to the combined release in §0.4. They add no permission to in
 
 **OU-PORT-001:** Provide the same scoped readings through the desktop, tray, terminal dashboard, versioned JSON, documented Waybar, KDE Plasma, GNOME and tmux integrations, and approved private phone views. Permit installation of the website on a phone. Support AppImage and an Arch package with AUR instructions. Test CachyOS with Plasma 6 and Wayland. Installation, upgrade and removal shall preserve unrelated panel settings. No panel may start its own provider collection.
 
-**OU-PORT-002:** Provide an optional local read-only MCP interface over standard input and output. Require explicit enablement and selection of shared accounts and fields. Return the approved subset of saved status JSON, quota windows, observation times, source states and user-defined budget thresholds. No network listener, provider calls, credentials, project names, raw account IDs or control methods. Disable access immediately on revocation or database lock. A budget warning shall not block or reroute a request.
+**OU-PORT-002:** Provide an optional local read-only MCP interface over standard input and output. Require explicit enablement and selection of shared accounts and fields. Return the approved subset of saved status JSON, quota windows, observation times, source states and user-defined budget thresholds. No network listener, provider calls, credentials, project names, raw account IDs or control methods. Disable access immediately on revocation or database lock. A budget warning shall not block or reroute a request. Expose this as a read-only stdio command under OU-CLI-002. Configure grants in the desktop only.
 
 **OU-PORT-003:** Keep daily monitoring available without a shell, a separate server, a model download or an OpenUsage account. Provider quota still needs its authorized source. Let users select visible metrics, period, density, order, display direction and thresholds from OU-ALERT-001. Retain preferences across restarts and offer a reset without changing history, consent or provider settings. For missing permissions, expired sign-in or an offline provider, give an in-app action to select a folder, sign in again or retry when online. Show implementation details only on request.
+
+**OU-PORT-004:** Let a person use a desktop widget, panel or bar item, tray panel, or a single status icon without opening the dashboard. Ship a resizable standalone desktop widget and platform status entry on each supported desktop OS. Include a Plasma 6 desktop and panel widget on CachyOS, a GNOME panel entry and a Waybar module. A CLI recipe alone does not satisfy an interactive widget. Respect the host's placement controls. Allow several instances with different scopes. No forced dashboard, permanently raised overlay or second collector.
+
+**OU-PORT-005:** From each compact surface offer direct access to a compact menu or settings view. Support connecting an account, selecting local tools, managing permissions, inspecting readings and alerts, reconnecting, manual refresh, pause, resume, login start, local export, opening the dashboard and quitting. Use focused dialogs for sign-in and file selection. No routine action shall require the full dashboard or a shell. Keep the existing sign-in, consent, cooldown and export safeguards. With no accounts, offer connection or local readings. With no host or after losing the last surface, keep a reachable launcher action to restore controls. Never strand a hidden process. Opening another surface shall not start another monitor. Quit stops collection and marks remaining displays inactive.
+
+**OU-PORT-006:** Save each surface's accounts, providers, limits, metrics, order, density, used or remaining mode, reset display, icon content and theme locally. Support icon alone, text, bars and grouped account rows where space permits. Support compact and expanded views, one or two columns, adjustable page size including 12 and 16, and optional cycling under OU-FLEET-003. Reflow without losing rows. Offer a preview and per-surface reset. Keep Light, Dark and System plus selectable accessible accents. Allow monitor choice where the host permits, recover off-screen widgets after unplugging and keep each instance keyboard accessible. Respect presentation mode, scaling, visible focus, contrast and reduced motion. Hide private identifiers from public panel text by default. Removing a widget shall preserve all account data, permissions and other instances.
 
 ---
 
@@ -1220,7 +1236,7 @@ These rules apply to the combined release in §0.4. They add no permission to in
 
 **OU-UI-004:** Compare shall align quotas only when limit ID and window duration are compatible.
 
-**OU-UI-005:** The UI shall support search by profile label and returned email.
+**OU-UI-005:** The UI shall support search by profile label and returned email. This search belongs to local account management. Compare uses local aliases only under OU-FLEET-001. Never use email to bind accounts or expose it in presentation mode.
 
 **OU-UI-006:** The UI shall support filters by tool, plan, connection, quota state, reading status, deadline, and reporting period.
 
@@ -1232,7 +1248,7 @@ These rules apply to the combined release in §0.4. They add no permission to in
 
 **OU-UI-010:** The UI shall format numbers and dates for the selected locale without changing stored values.
 
-**OU-UI-011:** The app shall export selected data as CSV or JSON with source, units, scope, status, and coverage.
+**OU-UI-011:** The app shall export selected data as CSV or JSON with source, units, scope, status, and coverage. Offer the same export from compact controls. Preview the accounts, period, fields, redactions and destination before writing. Cancel without creating a file. Require explicit overwrite confirmation. Do not export hidden project data through a saved layout.
 
 **OU-UI-012:** All primary functions shall work with a keyboard alone.
 
@@ -1258,7 +1274,7 @@ These rules apply to the combined release in §0.4. They add no permission to in
 
 **OU-UI-023:** The Settings view shall include a guarded Delete All Local OpenUsage Data action.
 
-**OU-UI-024:** The tray shall show the lowest remaining quota and any mark on it. The icon shall be legible on light and dark panels and shall show its state by shape or text, not by color alone.
+**OU-UI-024:** By default the tray shall show the lowest remaining quota and its mark. A custom icon may show a chosen reading instead. Keep the default summary reachable in the panel. The icon shall be legible on light and dark panels and shall show its state by shape or text, not by color alone.
 
 **OU-UI-025:** When logs exist, first launch shall reach local history with no account sign-in.
 
@@ -1268,9 +1284,9 @@ These rules apply to the combined release in §0.4. They add no permission to in
 
 **OU-UI-028:** Overview shall expose remaining capacity and estimated API value. A joined user shall also have access to their rank. Each number shall retain its own scope, freshness, and detail panel. An unavailable source shall not hide other available values.
 
-**OU-UI-029:** The tray panel shall show the limits that the user chooses, with bars and reset countdowns. The user chooses the tools, accounts, and limits that appear, their order, what the icon shows, and the refresh interval. `openusage status --json` shall feed documented Waybar, KDE, and GNOME bar widgets.
+**OU-UI-029:** The tray panel shall show the limits that the user chooses, with bars and reset countdowns. The user chooses the tools, accounts, and limits that appear, their order, what the icon shows, and the refresh interval. `openusage status --json` shall feed documented Waybar, KDE, and GNOME bar widgets. The tray interval controls display redraw only. Routine provider reads keep the 300-second floor of OU-MON-002. A countdown or display redraw shall not start a read. Manual refresh follows OU-MON-005.
 
-**OU-UI-030:** One view shall order each tool's accounts by the room left in their tightest limit, then by the soonest reset.
+**OU-UI-030:** One view shall order each tool's accounts by the room left in their tightest limit, then by the soonest reset. This is a separate capacity sort. Switching to it shall preserve the manual order for return. Put missing values last and break ties by stable profile ID within each tool.
 
 **OU-UI-031:** Open views shall show new accepted data after each scan, collection, or Settings save, with no restart.
 
@@ -1313,7 +1329,7 @@ These rules apply to the combined release in §0.4. They add no permission to in
 
 **OU-CLI-001:** The CLI shall have no webview dependency.
 
-**OU-CLI-002:** Except for `openusage report` and the Stage 1 `openusage board` commands, the CLI shall read saved data only. It shall not write the database, start collection, or use the network. A board dry run shall use saved data without network access or enrollment side effects.
+**OU-CLI-002:** By default CLI commands shall read saved data only, with no database writes, collection or network access. Exceptions are `openusage report`, `openusage board` and the explicitly installed Claude status-line capture under OU-SRC-012. A board dry run shall use saved data without network access or enrollment side effects. The capture exception permits only the local status-line handoff, never general writes or network collection.
 
 **OU-CLI-003:** `openusage report` shall ask once for consent, accept `--yes` for scripts, and save nothing.
 
@@ -1385,7 +1401,7 @@ These rules apply to the combined release in §0.4. They add no permission to in
 
 **OU-DATA-026:** Delete All Local Data shall not delete an external or WSL Codex home without separate explicit approval.
 
-**OU-DATA-027:** Local log summaries and reading evidence shall follow the same encryption, backup, export, and deletion rules as other application records.
+**OU-DATA-027:** Local log summaries and reading evidence shall follow the same encryption, backup, export, and deletion rules as other application records. Exclude project mappings, aliases, group links and project attribution from backups by default. Include them only on explicit selection in an encrypted backup. Preview their presence before restore. Restore them inactive, inaccessible until a fresh per-source grant and retain decision. Never restore access grants for projects, live activity or MCP. Deleting mappings shall preserve unassigned usage totals.
 
 **OU-DATA-028:** Delete All Local Data shall not delete the logs of another tool.
 
@@ -1624,7 +1640,7 @@ The release shall not claim protection against an attacker with full control of 
 
 **OU-SYNC-007:** Accepted local changes shall enter one bounded sync path. Provider collection shall retain Section 10.1 limits. A website refresh request shall follow OU-SYNC-017 and shall not bypass those limits or provider backoff.
 
-**OU-SYNC-008:** Each snapshot shall identify its device, revision, capture time, source observation times, and schema version. The service shall accept revisions atomically. Replays shall not add totals. Older or conflicting revisions shall not replace newer accepted data.
+**OU-SYNC-008:** Each snapshot shall identify its device, revision, capture time, source observation times, and schema version. The service shall accept revisions atomically. Replays shall not add totals. Older or conflicting revisions shall not replace newer accepted data. Apply OU-SCALE-002 and the §17 multipart contract. A partial upload shall not change the last complete snapshot, its observation times or refresh acknowledgement.
 
 **OU-SYNC-009:** The desktop shall retain unsent state across restart and retry within documented limits. A failed upload shall not change local readings. The interface shall distinguish source observation, successful sync, and display time.
 
@@ -1694,7 +1710,7 @@ The release shall not claim protection against an attacker with full control of 
 
 ### 15.1 Reference conditions
 
-The reference computer shall have: four CPU cores, 8 GiB RAM, a local SSD, a current supported 64-bit operating system, and a release build. Tests shall use 10 active profiles and 365 provider-date buckets per profile. Quota-history stress tests shall also use 2.1 million synthetic rows.
+The reference computer shall have: four CPU cores, 8 GiB RAM, a local SSD, a current supported 64-bit operating system, and a release build. The AT-34 reference workload shall use 10 active profiles and 365 provider-date buckets per profile. Quota-history stress tests shall also use 2.1 million synthetic rows.
 
 | ID | Mandatory target | Measurement |
 |---|---|---|
@@ -1720,6 +1736,10 @@ The reference computer shall have: four CPU cores, 8 GiB RAM, a local SSD, a cur
 | OU-NFR-020 | First local history appears in ≤ 60 seconds after first launch | Reference machine with 1 GiB of synthetic logs; proposed target |
 | OU-NFR-021 | A local log scan does not make the UI miss OU-NFR-002 | Interaction trace during a scan; proposed target |
 | OU-NFR-022 | The app's own logs, caches, and backups stay under a documented size cap | 30 synthetic days of use |
+
+**Scale qualification (AT-137–138).** Repeat OU-NFR-001, 002, 017 and 018 with 14, 50 and 100 cached profiles using the same per-profile history and budgets. Record peak memory, first and last completion, oldest queue age and interactive latency for each size. Separately, with N simultaneously eligible profiles, two available slots and exact ten-second reads on a synthetic clock, start both slots at time zero and keep them occupied while work waits. Finish the first pass in 10 × ceil(N / 2) seconds (50, 70, 250 and 500 seconds for 10, 14, 50 and 100). Count only eligible profiles. No later request may starve an earlier one. This deterministic scheduling check gives no wall-clock promise for provider responses.
+
+OU-NFR-022 covers application logs, disposable caches and app-managed backup copies. Exclude the live database, accepted history and user-owned archives from that cap. Clear expired transient events under OU-AGENT-001. Preserve saved records under OU-DATA-012–013. If storage is insufficient, report the failed write and offer storage management without silently dropping history. Keep OU-BACKUP-017–018 limits.
 
 **Performance measurement rule:** Run the benchmark on each release platform. Report the machine, operating-system release, app commit, schema version, and observed distribution. A test passes only if all specified limits pass on each reference platform.
 
@@ -1819,6 +1839,8 @@ Stage 1 shall run on Linux. Windows and macOS builds shall ship as labelled prev
 ---
 
 ## 17. Data contracts and numeric rules
+
+**Private sync revision contract.** A single bounded packet may carry a complete revision. Larger snapshots require a versioned multipart format. Authenticate the device, key epoch, revision, part index, part count and common snapshot identity together with each part. Validate size and index bounds before buffering. Accept identical retransmissions idempotently. Reject conflicting, mixed, expired or revoked parts. Commit only after every part is present and authenticated. Readers must never combine revisions. Expire incomplete uploads under the service retention policy. Pause, deletion, revocation and key rotation invalidate staged work. If a peer lacks support, retain the last good revision and report incompatibility without silently shortening the selected period. See [transport status](data-contracts.md#private-sync-snapshot).
 
 ```typescript
 type MetricState =
@@ -2095,7 +2117,7 @@ Every test shall record: build version, platform, fixture or account type, steps
 | AT-109 | Install on a clean Ubuntu machine, link a phone browser, add usage, refresh, sleep, and revoke | The phone shows the desktop's exact values, updates after sync, marks data Stale after sleep, and loses access after revocation |
 | AT-110 | Turn a public web profile on and off | Off by default; only OU-BOARD-003 fields appear; turning it off removes the page at once; private data never appears |
 | AT-111 | Give one minimal log for each catalog tool, under each folder and variable that the scanner checks; launch | Each tool appears with its total and no click; no tool list exists outside the catalog |
-| AT-112 | With all tools on, untick one and save; repeat with a tool found after the view loaded; upgrade a database where a defect turned a tool off | Only the unticked tool is off; the tool that the defect turned off is on again |
+| AT-112 | Withdraw one tool on first save. Repeat with equal timestamps and a tool discovered after opening Settings. Restart, save another setting and re-enable one tool. For an affected upgrade test both proven and ambiguous withdrawals. | Preserve all deliberate and ambiguous choices. New tools default on for basic usage. Only proven defects qualify for repair. Record absent upgrade evidence separately. |
 | AT-113 | Turn a tool off and on; use a home with only Claude logs; give a tool day with 0 tokens | History stays with an Off mark; one action resumes scans; no empty tool appears; the day shows 0 |
 | AT-114 | Compare saved tokens and estimates with `ccusage daily --json` per tool, day, model, and token type for the same zone, with thinking tokens, on fixtures and on the owner's computer | Zero differences |
 | AT-115 | Use placeholder model codes; then load a price table that prices a former unknown model | Real names show; an unknown code stays unpriced; past days gain their value; OpenUsage prices and the table date show in the detail panel |
@@ -2108,7 +2130,7 @@ Every test shall record: build version, platform, fixture or account type, steps
 | AT-122 | Send Weather votes from 24 and 25 participants and from a group with 4 in one answer | A share shows only at 25 participants and 5 per answer; raw votes are gone after 24 hours |
 | AT-123 | Run the League journey: invite, accept, preview, share, leave, expired invitation, and a 33rd member | Results follow OU-LEAGUE-001 to OU-LEAGUE-004; leaving erases rows and recomputes standings |
 | AT-124 | Fake clock across 400 days and 12 idle months; upload at the row limit; keep a snapshot unchanged for 7 days; age a private snapshot 91 days | Days fold into months with equal totals; the idle account is deleted; the upload is accepted; nothing uploads; the old snapshot is deleted |
-| AT-125 | On a release build, sample memory every 10 seconds for 10 minutes closed to the tray and with the window open; trace CPU; run 30 synthetic days | At most 80 MiB and 300 MiB; CPU below 1%; app data under its cap |
+| AT-125 | On a release build, sample memory every 10 seconds for 10 minutes closed to the tray and with the window open; trace CPU; run 30 synthetic days | At most 80 MiB and 300 MiB; CPU below 1%; application logs, caches and managed backup copies under the OU-NFR-022 cap |
 | AT-126 | Install with npm in a clean container and launch once; use an old Node; remove integrations; open a newer-schema database; replace files while running; kill the app during a scan | The launcher entry validates; the Node message shows; every added file is gone and data stays; the newer database is refused unchanged; the app survives the update; no child remains after 5 seconds |
 | AT-127 | Launch twice; launch with no tray host and close the window; list sleep inhibitors during a scan; run the renderer choice for Wayland with NVIDIA; set XDG folders to temporary paths | One process shows its window; no inhibitor; content renders; every write lands in the XDG folders |
 | AT-128 | Use a locked credential-store mock and refuse one prompt | Local views open; no background or repeated prompt |
@@ -2118,7 +2140,7 @@ Every test shall record: build version, platform, fixture or account type, steps
 | AT-132 | Rename the GitHub login; exceed the upload rate; upload a day above the cap; reinstall a device | Same profile; uploads are refused; the day is flagged and not ranked; same device ID |
 | AT-133 | Join Rank and sync; open the sharing list; stop all | Both appear with destinations and times; nothing leaves afterwards |
 | AT-134 | Show one fixed fixture on the desktop, tray, website, and share card for today and this week | All values are equal |
-| AT-135 | Order three accounts of one tool; rename one | Order follows the room left in the tightest limit, then the soonest reset; the new label shows in the tray, an alert, and the website |
+| AT-135 | Select capacity sort for three accounts of one tool, rename one and return to manual order | Capacity sort uses the tightest remaining limit then soonest reset. Manual order survives. The new label shows in the tray, an alert, and the website |
 | AT-136 | Open Settings and run `openusage --version`; press Report a problem; read the README, Settings, and website footer | Versions equal the build metadata; the copied diagnostics pass the redaction test; each place credits `ccusage` with link and license and says modified |
 
 ### 19.0A First-release additions
@@ -2141,6 +2163,8 @@ Run with synthetic sources and a fixed clock unless the row requires a real prov
 | AT-148 | OU-PORT-002. Start disabled, enable a subset, request an excluded account and a write, lock the database and revoke access. | Only approved saved values are returned while authorized. No writes, provider calls, network listeners, project data or leaked identifiers. |
 | AT-149 | OU-ENG-013–014. Change a frozen assertion or runner in an isolated candidate. Inject duplicate usage, a false reset, a missing-to-zero conversion, a wrong account and revoked consent separately. | The trusted verifier rejects each harness change. Each product fault fails its relevant journey. The unchanged control passes on the same inputs. |
 | AT-150 | OU-ENG-015. Enumerate the §6.2 conditions with a fixed clock and replay each accepted pair. Include changed profile binding, provider version and source kind. | Only a compatible accepted pair with a later reset, lower usage and a reached prior deadline can confirm. An identical replay adds no generation. The checker detects a deliberately removed deadline condition in an isolated copy. |
+| AT-151 | OU-PORT-004–006. Start in widget, panel, tray and icon-only mode separately with a private empty home. Connect, customize two instances, restart, remove a monitor, lose the host, reconnect, export and quit. Repeat with keyboard only, presentation mode, reduced motion and scaling. | No dashboard or shell required. One collector, one alert per event. Independent settings, reachable fallback, no lost rows, leaks or off-screen controls. CSV and JSON agree with AT-31. Cancellation leaves no file. Closing controls releases idle web views. Quit stops monitoring. |
+| AT-152 | OU-FLEET-002–003. At halfway in a fixed window with two hours left observe 60% used at 25 percentage points per hour. Repeat with a second fast window on the same account, exact 100% projection, flat, stale, missing and rolling samples. | Even pace is 50%, projected usage 110%, actual usage 60%. Count one high-burn account. Exactly 100% is on pace. Only a measured flat interval is idle. No fabricated boundary or unsafe forecast. No prediction-based alert or switch. |
 
 ### 19.1 Release blockers
 
@@ -2239,7 +2263,7 @@ The app shall not substitute guessed amounts, scraped values, or requests that c
 
 ### Changes from baseline 3.3
 
-The owner authorized the 20 December 2026 amendment. Sections 2.2, 5C, 10B and 19 cover account capacity, project consent, cache and cost analysis, provider coverage, account isolation and integrations. AT-02 to AT-04 replace the ten-slot acceptance rule. The ten-profile benchmark remains. Section 25 identifies promoted requirements. Earlier decisions and comparison tables are historical where they conflict with this amendment. See the [research and implementation gaps](requirements/monitoring-launch.md).
+The owner authorized the 20 December 2026 amendment. Sections 2.2, 5C, 10B and 19 cover account capacity, project consent, cache and cost analysis, provider coverage, account isolation and integrations. AT-02 to AT-04 replace the ten-slot acceptance rule. SC-047 adds independent compact surfaces and the roster pace checks in AT-151–152. It leaves individual workload control operations open. The ten-profile benchmark remains. Section 25 identifies promoted requirements. Earlier decisions and comparison tables are historical where they conflict with this amendment. See the [research and implementation gaps](requirements/monitoring-launch.md).
 
 ### 22.0 Changes from baseline 3.2
 
@@ -2286,6 +2310,8 @@ Baseline 2.0 remains in Git history at commit `5f1c2c7`. No other baseline 2.0 r
 
 ### 22.2 Changes from baseline 1.0
 
+Historical comparison only. The old capacity ceiling is superseded by §2.2. Ten remains a reference workload under §15.1.
+
 | Item | Baseline 1.0 | Baseline 2.0 |
 |---|---|---|
 | Profile capacity | At least 50 profiles | At most 10 active profiles; archived history retained |
@@ -2330,7 +2356,7 @@ No other baseline 1.0 feature is removed. A provider limitation shall produce an
 
 ## 24. Final release rule
 
-**Each release stage in Section 0.4 shall implement and test every mandatory requirement in that stage.** The application shall preserve provider truth, account isolation, local privacy, and data recovery.
+**The single launch requires every mandatory requirement in §0.4, including §10B, implemented and tested together.** Engineering order and time spent do not waive a gate. The application shall preserve provider truth, account isolation, local privacy, and data recovery.
 
 If the provider does not expose a required measurement, OpenUsage shall report the documented Not available or Unsupported state. It shall not guess, scrape pages, or send workload requests to fill that gap.
 

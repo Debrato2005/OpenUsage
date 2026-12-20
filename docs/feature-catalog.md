@@ -21,7 +21,7 @@ Each ID links to its owning section. The first nineteen requirements are part of
 
 | ID | Feature | User action |
 |---|---|---|
-| [WB-01](workbench-requirements.md#local-monitor) | Tray and background monitoring | Close the window, monitor in the tray, opt into login start or quit fully. |
+| [WB-01](workbench-requirements.md#local-monitor) | Widgets, tray and background monitoring | [Required compact modes](SRS.md#10b4-interfaces-and-defaults) include widget, panel and icon-only use. Configure, inspect, export or quit without opening the dashboard. |
 | [WB-02](workbench-requirements.md#local-monitor) | Global shortcut | Check the tightest limit without leaving the editor. |
 | [WB-03](workbench-requirements.md#local-monitor) | Monitoring health | See why a reading stopped updating and recover the affected source. |
 | [WB-04](workbench-requirements.md#local-monitor) | Presentation mode | Hide sensitive details while screen sharing. |

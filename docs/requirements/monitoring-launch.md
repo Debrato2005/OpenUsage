@@ -26,12 +26,28 @@ These are the maintainers’ descriptions, not hands-on compatibility results. T
 
 | Reference in supplied order | What the user can do | OpenUsage decision or gap |
 |---|---|---|
-| [1. Claude Code Usage Monitor](https://github.com/CodeZeno/Claude-Code-Usage-Monitor#features) | Switch used and remaining, check several accounts from a taskbar, choose providers, startup and layout | Compare now switches direction. Keep tray and panel preferences. Multi-monitor taskbar placement and a theme editor are not established here. |
+| [1. Claude Code Usage Monitor](https://github.com/CodeZeno/Claude-Code-Usage-Monitor#features) | Switch used and remaining, check several accounts from a taskbar, choose providers, startup and layout | Compare now switches direction. Keep tray and panel preferences. Use host placement and monitor recovery under OU-PORT-006. A free-form theme editor is outside the current requirement. |
 | [2. Codenotch](https://github.com/vinzdg/codenotch#what-it-reads) | Check phone and desktop readings, distinguish local activity, paid balances and provider limits | Use the linked private website for phones. Keep balances, local counts and reported limits separate. Its use of other apps’ saved credentials conflicts with OU-SRC-007. Local runtime memory and model control are outside the current reading contract. |
 | [3. Token Monitor](https://github.com/Javis603/token-monitor#features) | Explore sessions, cache, cost, quotas, history, trends, subscriptions and exports | Reuse Usage, history, subscription and export views. Live generation rate, custom pricing, currency conversion and automatic exports require separate evidence. Do not collect prompt text for a usage breakdown. |
 | [4. Claude Code Local](https://github.com/nicedreamzapp/claude-code-local) | Continue work on a local model after reaching a hosted limit | Surface available alternatives. Downloading weights and executing inference would add a runtime and change the product's resource and trust boundaries. No automatic switch. |
 | [5. Quotio](https://github.com/nguyenphutrong/quotio) | Check quota from a menu, app or CLI, manage accounts, route requests and configure agents | Keep read-only CLI status and account comparison. Proxy operation, writing other tools’ settings and serving a local REST API are separate decisions. |
 | Supplied account roster | Find depleted accounts, check several windows, inspect pace and spot revoked sign-ins | Filter saved readings, select accounts, inspect observed times and find sign-in needs. Keep pace subject to OU-INS-001–003. Do not adopt the sample’s five-second poll, 14 accounts or QR authentication by inference. |
+
+## Launch decisions
+
+The owner requires one production launch, multiple providers and accounts, project analysis by permission and customizable monitoring without opening the dashboard. The following rules translate those outcomes into checks. They describe required behavior. [Implementation status](../implementation-status.md) records what actually works.
+
+| Need or reference | Launch behavior and boundary | Check |
+|---|---|---|
+| Widget, tray, bar or icon alone | Start and manage monitoring from any supported compact surface. Use separate per-monitor settings and a shared collector. Recover when the host disappears. A status icon can open a compact menu. No forced overlay or dashboard. | AT-90, 120, 125, 127, 129, 151 |
+| Screenshot roster | Group account rows by provider. Show visible and total counts, high burn, nominal, sign-in and missing states. Offer 12 or 16 rows, one or two columns and paused cycling. These are layout choices, never account caps. | AT-139, 151–152 |
+| Screenshot pace and recovery | Show observed rate, fixed-window even pace and conditional projection separately. Five seconds on the sample does not authorize faster collection. Reconnect through the provider. No reusable login QR. | AT-121, 139, 152 |
+| Personalization | Preview and reset appearance, icon content, ordering, metrics and scope per surface. Respect system contrast, placement and reduced motion. No scripting engine or required template editor. | AT-129, 151 |
+| Token Monitor, AI Quota Monitor and lcost | User-triggered redacted CSV and JSON, with preview and cancellation. No scheduled CSV, automatic HTML or GitHub Pages publication, or live iCloud database copy. Explicit demonstration data under OU-UI-020 is optional and never production evidence. | AT-31, 142, 151 |
+| Integrations and controls | Versioned adapters, read-only stdio and isolated future launches are defined. Bundled editor extensions, embedded terminals, local models, REST routing, auto-failover and remote commands stay outside authorized operations pending [SC-047](../srs-clarifications.md#sc-047-independent-monitoring-and-control-scope). | AT-140–141, 148 |
+| Billing and storage | Permitted channel evidence does not authorize pasted keys or provider billing imports. Optional local rates are manual. Keep project attribution out of default backups and restored grants off. Cap disposable files separately from accepted history. | AT-125, 142, 145 |
+
+The workspace research dossier points to [CodexBar](https://github.com/steipete/CodexBar), [T3 Code](https://github.com/pingdotgg/t3code), [ARIA interaction patterns](https://www.w3.org/WAI/ARIA/apg/) and [WCAG checks](https://www.w3.org/WAI/WCAG22/quickref/). Use these for panel behavior, host integration questions, keyboard operation and contrast. [KodexBar](https://github.com/tylxr59/KodexBar) documents a Plasma launch-path mismatch. Verify first use from the graphical session without relying on an interactive shell environment.
 
 ## Capability boundaries
 
@@ -106,6 +122,64 @@ The 45 previously linked repositories returned default-branch READMEs. Two furth
 - [OpenCode Quota](https://github.com/slkiser/opencode-quota) puts information inside the working tool. For AT-148, show only the granted subset and preserve its observation time. A denied account and an unknown identifier must not expose the rest of the roster. Revocation must take effect without restarting the client.
 - [Codex Auth](https://github.com/Loongphy/codex-auth) describes restarting the client after switching. For an existing T3 Code thread, distinguish the running session from a future launch. If the host cannot select an isolated home, leave that launch unavailable. Never imply the thread changed account.
 - [AI Usage Bar](https://github.com/jaypopat/ai-usage-bar) and [AI Quota Tray](https://github.com/opas-tr/AI-Quota-Tray) illustrate a quick panel check. Exercise panel-only monitoring with the dashboard closed. Opening a second surface must not double polling or deliver another notification for the same crossing.
+
+## Competitor coverage and license inventory
+
+All 47 distinct names in the supplied lists have a repository entry below. Repeated recommendations count once. The two OpenUsage projects and two AIUsage projects are separate. The middle column specifies the OpenUsage check inspired by the reference. It makes no promise of identical behavior. The seven submitted URLs above are exact. For name-only entries the repository is a match by name and described purpose. In particular, UsageDeck describes Windows, and the screenshot's author and code remain unconfirmed.
+
+License links point to the GitHub repository metadata checked on 20 December 2026. Read the `license.spdx_id` field. “Unidentified” means GitHub returned no license object. NOASSERTION means it did not identify a standard license. AIQ's [earlier address](https://github.com/elyase/aiq) resolves to the repository listed below.
+
+| Reference | User outcome to verify in OpenUsage | Acceptance | GitHub license metadata |
+|---|---|---|---|
+| [Agent HUD](https://github.com/jazzenchen/agent-hud-open) | Surface pending approvals without granting them | AT-146 | [Apache-2.0](https://api.github.com/repos/jazzenchen/agent-hud-open) |
+| [AgentMonitor](https://github.com/davisbuilds/agentmonitor) | Distinguish observed telemetry from stalled sessions | AT-146 | [MIT](https://api.github.com/repos/davisbuilds/agentmonitor) |
+| [AI Quota Monitor](https://github.com/insistgang/ai-quota-monitor) | Show several windows and the last successful refresh | AT-139 | [MIT](https://api.github.com/repos/insistgang/ai-quota-monitor) |
+| [AI Quota Tracker](https://github.com/WongYC19/ai-quota-tracker) | Check Google and Codex attribution separately | AT-141 | [Unidentified](https://api.github.com/repos/WongYC19/ai-quota-tracker) |
+| [AI Quota Tray](https://github.com/opas-tr/AI-Quota-Tray) | Check Linux desktop indicator behavior | AT-147 | [Unidentified](https://api.github.com/repos/opas-tr/AI-Quota-Tray) |
+| [AI Usage Bar](https://github.com/jaypopat/ai-usage-bar) | Check Plasma tray access with the window closed | AT-147 | [Unidentified](https://api.github.com/repos/jaypopat/ai-usage-bar) |
+| [AIQ](https://github.com/elyase/aiq-monitor) | Compare headroom before a user chooses an account | AT-140 | [MIT](https://api.github.com/repos/elyase/aiq-monitor) |
+| [AIUsage · juliantanx](https://github.com/juliantanx/aiusage) | Reconcile requests, tools and session totals | AT-146 | [MIT](https://api.github.com/repos/juliantanx/aiusage) |
+| [AIUsage · sylearn](https://github.com/sylearn/AIUsage) | Distinguish account quotas, subscriptions and costs | AT-145 | [Apache-2.0](https://api.github.com/repos/sylearn/AIUsage) |
+| [Athena Usage Tracker](https://github.com/luckeyfaraday/athena-usage-tracker) | Keep Codex homes separate during comparison | AT-140 | [Unidentified](https://api.github.com/repos/luckeyfaraday/athena-usage-tracker) |
+| [CCDeck](https://github.com/BarganConstantin/ccdeck) | Identify the session waiting for attention | AT-146 | [AGPL-3.0](https://api.github.com/repos/BarganConstantin/ccdeck) |
+| [cclimits](https://github.com/cruzanstx/cclimits) | Make compact terminal output agree with desktop | AT-147 | [MIT](https://api.github.com/repos/cruzanstx/cclimits) |
+| [ccswap](https://github.com/errhythm/ccswap) | Keep Claude and Codex choices independent | AT-140 | [MIT](https://api.github.com/repos/errhythm/ccswap) |
+| [ccusage](https://github.com/ccusage/ccusage) | Verify offline parser totals and pricing coverage | AT-65 | [MIT](https://api.github.com/repos/ccusage/ccusage) |
+| [Claude Code Local](https://github.com/nicedreamzapp/claude-code-local) | Find alternatives at exhaustion without automatic execution | AT-140 | [MIT](https://api.github.com/repos/nicedreamzapp/claude-code-local) |
+| [Claude Code Usage Monitor](https://github.com/CodeZeno/Claude-Code-Usage-Monitor) | Choose taskbar accounts and display direction | AT-139 | [MIT](https://api.github.com/repos/CodeZeno/Claude-Code-Usage-Monitor) |
+| [Clausona](https://github.com/larcane97/clausona) | Isolate profiles without sharing transcripts | AT-140 | [MIT](https://api.github.com/repos/larcane97/clausona) |
+| [Cockpit Tools](https://github.com/jlcodes99/cockpit-tools) | Run isolated instances and preserve active threads | AT-140 | [Unidentified](https://api.github.com/repos/jlcodes99/cockpit-tools) |
+| [Codeburn](https://github.com/getagentseal/codeburn) | Compare model and task costs at supported granularity | AT-145 | [MIT](https://api.github.com/repos/getagentseal/codeburn) |
+| [Codenotch](https://github.com/vinzdg/codenotch) | Compare phone and desktop balances and limits | AT-147 | [MIT](https://api.github.com/repos/vinzdg/codenotch) |
+| [Codex Account Manager](https://github.com/jojo23333/Codex-Account-Manager) | Reconnect without losing local history | AT-140 | [MIT](https://api.github.com/repos/jojo23333/Codex-Account-Manager) |
+| [Codex Auth](https://github.com/Loongphy/codex-auth) | Distinguish future login selection from a running client | AT-140 | [MIT](https://api.github.com/repos/Loongphy/codex-auth) |
+| [CodexBar](https://github.com/steipete/CodexBar) | Qualify each provider capability independently | AT-141 | [MIT](https://api.github.com/repos/steipete/CodexBar) |
+| [Coding Agent Account Manager (CAAM)](https://github.com/Dicklesworthstone/coding_agent_account_manager) | Keep authentication isolated across simultaneous profiles | AT-140 | [NOASSERTION](https://api.github.com/repos/Dicklesworthstone/coding_agent_account_manager) |
+| [Coding Agent Usage Tracker](https://github.com/Dicklesworthstone/coding_agent_usage_tracker) | Expose only authorized saved readings to clients | AT-148 | [NOASSERTION](https://api.github.com/repos/Dicklesworthstone/coding_agent_usage_tracker) |
+| [KodexBar Suite](https://github.com/tylxr59/KodexBar) | Verify Plasma panel and Waybar parity | AT-147 | [MIT](https://api.github.com/repos/tylxr59/KodexBar) |
+| [lcost](https://github.com/brfid/lcost) | Break down local cost by project and model | AT-143–145 | [MIT](https://api.github.com/repos/brfid/lcost) |
+| [onWatch](https://github.com/onllm-dev/onWatch) | Keep shared pools and cycle history consistent | AT-139, AT-150 | [GPL-3.0](https://api.github.com/repos/onllm-dev/onWatch) |
+| [OpenCode Quota](https://github.com/slkiser/opencode-quota) | Read status in context with restricted access | AT-148 | [MIT](https://api.github.com/repos/slkiser/opencode-quota) |
+| [OpenLimiter](https://github.com/lucaswebsystems/openlimiter) | Share selected threshold information without enforcing it | AT-148 | [Apache-2.0](https://api.github.com/repos/lucaswebsystems/openlimiter) |
+| [OpenQuota](https://github.com/deviffyy/OpenQuota) | Keep estimated spend distinct from balances | AT-145 | [MIT](https://api.github.com/repos/deviffyy/OpenQuota) |
+| [OpenUsage · Janek Baraniewski](https://github.com/janekbaraniewski/openusage) | Use saved readings in tmux | AT-147 | [MIT](https://api.github.com/repos/janekbaraniewski/openusage) |
+| [OpenUsage · Robin Ebers](https://github.com/robinebers/openusage) | Group accounts without merging independent limits | AT-139 | [MIT](https://api.github.com/repos/robinebers/openusage) |
+| [Quosparr](https://github.com/Licoy/Quosparr) | Compare provider accounts across platforms | AT-141 | [AGPL-3.0](https://api.github.com/repos/Licoy/Quosparr) |
+| [Quota Desk](https://github.com/isanchez-aguilar/quota-desk) | Inspect sessions without collecting work content | AT-146 | [Apache-2.0](https://api.github.com/repos/isanchez-aguilar/quota-desk) |
+| [Quota · Pink Pixel](https://github.com/pinkpixel-dev/quota) | Expose the same readings to approved external clients | AT-148 | [Apache-2.0](https://api.github.com/repos/pinkpixel-dev/quota) |
+| [Quotio](https://github.com/nguyenphutrong/quotio) | Inspect accounts without routing traffic | AT-141 | [MIT](https://api.github.com/repos/nguyenphutrong/quotio) |
+| [Runway](https://github.com/s3ntin3l8/runway-ai-usage-tracker) | Check forecasts against completed windows | AT-121 | [NOASSERTION](https://api.github.com/repos/s3ntin3l8/runway-ai-usage-tracker) |
+| [Tidemark](https://github.com/zbndev/tidemark) | Keep adapter failures isolated and bar output consistent | AT-141, AT-147 | [MIT](https://api.github.com/repos/zbndev/tidemark) |
+| [Token Monitor](https://github.com/Javis603/token-monitor) | Reconcile cache and costs across sessions | AT-144–145 | [MIT](https://api.github.com/repos/Javis603/token-monitor) |
+| [TokenBar](https://github.com/lwh0630/TokenBar) | Check mobile access against the same saved readings | AT-147 | [MIT](https://api.github.com/repos/lwh0630/TokenBar) |
+| [TokensLeft](https://github.com/tokensleft/tokensleft) | Suppress unreliable run-out predictions | AT-121 | [MIT](https://api.github.com/repos/tokensleft/tokensleft) |
+| [Tokscale](https://github.com/junhoyeo/tokscale) | Compare hourly usage and weighted input cache hits | AT-144 | [MIT](https://api.github.com/repos/junhoyeo/tokscale) |
+| [UsageAtlas](https://github.com/SRX9/UsageAtlas) | Keep limits distinct from combined tool activity | AT-141 | [MIT](https://api.github.com/repos/SRX9/UsageAtlas) |
+| [UsageDeck](https://github.com/CallMeLewis/UsageDeck) | Separate reset and incident notifications by provider | AT-139 | [Unidentified](https://api.github.com/repos/CallMeLewis/UsageDeck) |
+| [VibeBar](https://github.com/yelog/vibebar) | Separate cache, generation speed and first-token latency | AT-144, AT-146 | [MIT](https://api.github.com/repos/yelog/vibebar) |
+| [ZeroLimit](https://github.com/0xtbug/zero-limit) | Monitor accounts without assuming a proxy is installed | AT-141 | [MIT](https://api.github.com/repos/0xtbug/zero-limit) |
+
+This review used documentation and metadata. No competitor implementation was imported. Before reusing code, assets or packages, pin the revision and check its actual license files, file headers, dependencies, notices and distribution terms against [OpenUsage’s Apache-2.0 license](../../LICENSE). Review GPL and AGPL components separately, including any hosted use. Leave unidentified terms unresolved until verified. Existing bundled ccusage has its own attribution and patch history. A repository label alone does not clear redistribution.
 
 ## What must change before production
 

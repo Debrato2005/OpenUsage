@@ -51,18 +51,18 @@ The renderer uses synthetic IPC. Worker tests use local SQLite. The CLI fixture 
 
 At `4fe2636`, the [Rank lifecycle journeys](../website/leaderboard/test/account-lifecycle.test.mjs) passed three of three on Linux with fixed UTC instants and local SQLite. Repeating the scheduled fold left one old monthly row, one recent daily row, 579 tokens and 1,158 estimated micros. Renaming the GitHub login preserved the account totals and moved its public URL. Full departure removed league membership, weather votes, profile and credential access. These are service checks only.
 
-## SRS 3.3 case inventory
+## SRS 3.4 case inventory
 
 Each row follows [§19](SRS.md#19-acceptance-tests). The queue column assigns every [R, F, V and P item](task-queue.md) a primary check. Related requirements can span rows, including R4 in AT-119, R11 in AT-115, R12 in AT-131, R14 in AT-123 and R15 in AT-130. Review R17 against the Arch/Hyprland matrix and tray setup documentation. V25 also needs a deployment budget calculation. V29 requires 30 days of rotation evidence.
 
-The inventory has 129 cases and assigns all 78 queue IDs. Fourteen rows have no identified direct check. These links locate related assertions and partial journeys. **No row is a pass claim.** Check the last column against the complete SRS oracle before signing off. Gap means no direct check identified. The prefixes denote native journeys (n), synthetic renderer (r), built site (w), Rank (b), private sync (p), storage (s and x), Codex (c), CLI (k) and local logs (l). Worker harnesses use local databases. Authorized provider, machine, hosted, platform and artifact qualification remain separate.
+The 3.3 inventory mapped 129 cases and 78 queue IDs. Baseline 3.4 adds sixteen cases. AT-20–24 and AT-48–49 remain retired. The 3.3 regression baseline above is historical. These links locate related assertions and partial journeys. **No row is a pass claim.** Check the last column against the complete SRS oracle before signing off. Gap means no direct check identified. The prefixes denote native journeys (n), synthetic renderer (r), built site (w), Rank (b), private sync (p), storage (s and x), Codex (c), CLI (k) and local logs (l). Worker harnesses use local databases. Authorized provider, machine, hosted, platform and artifact qualification remain separate.
 
 | Acceptance | Queue | Related checks | Required evidence or remaining scope |
 |---|---|---|---|
 | AT-01 | — | [n/profiles](../tests/native/profiles.mjs) | Five-plan distribution and plan fidelity |
-| AT-02 | — | [n/profiles](../tests/native/profiles.mjs) | Collector at ten active profiles |
-| AT-03 | — | [n/profiles](../tests/native/profiles.mjs) | Capacity message after eleventh attempt |
-| AT-04 | — | [n/profiles](../tests/native/profiles.mjs) | Archive and history through restart |
+| AT-02 | — | [n/profiles](../tests/native/profiles.mjs) | All ten visible with at most two concurrent reads. Ten is a benchmark |
+| AT-03 | — | [n/profiles](../tests/native/profiles.mjs) | Blocked. The old native refusal contradicts AT-03. Require eleven selectable IDs after restart |
+| AT-04 | — | [n/profiles](../tests/native/profiles.mjs) | Stop scheduled work on archive and preserve identity and history on reactivation |
 | AT-05 | — | [n/browser-login](../tests/native/browser-login.mjs), [n/device-login](../tests/native/device-login.mjs) | Cancellation scope on both flows |
 | AT-06 | — | [n/provider-lifecycle](../tests/native/provider-lifecycle.mjs) | Wrong-home read and prior values |
 | AT-07 | — | [duplicate identity](../desktop/src-tauri/src/workspace/activity_storage/heatmap/aggregation.rs#L472) | Verified duplicate identity aggregation |
@@ -163,7 +163,7 @@ The inventory has 129 cases and assigns all 78 queue IDs. Fourteen rows have no 
 | AT-109 | — | Gap | Manual clean Ubuntu and phone pairing through revocation |
 | AT-110 | — | [b/worker](../website/leaderboard/test/worker.test.mjs) | Published profile and immediate removal |
 | AT-111 | V1, V2, V4 | [all roots](../crates/openusage-locallogs/tests/catalog_discovery.rs), [n/local-log-consent](../tests/native/local-log-consent.mjs), [l/agent_periods](../crates/openusage-locallogs/tests/agent_periods.rs) | Every catalog root and variable with minimal real format |
-| AT-112 | F1, F2, V17 | [withdrawals](../desktop/src-tauri/src/workspace/local_logs.rs#L791), [r/catalog-consent](../tests/renderer/catalog-consent.spec.ts), [r/consent-refresh](../tests/renderer/consent-refresh.spec.ts), [n/local-log-consent](../tests/native/local-log-consent.mjs) | Legacy withdrawal repair with explicit opt-outs preserved |
+| AT-112 | F1, F2, V17 | [withdrawals](../desktop/src-tauri/src/workspace/local_logs.rs#L805), [r/catalog-consent](../tests/renderer/catalog-consent.spec.ts), [r/consent-refresh](../tests/renderer/consent-refresh.spec.ts), [n/local-log-consent](../tests/native/local-log-consent.mjs) | [Restart](../desktop/src-tauri/src/workspace/tests/consent_restart.rs), deliberate and ambiguous withdrawals preserved. Proven legacy repair remains unverified |
 | AT-113 | F3, V3, P1 | [r/catalog-consent](../tests/renderer/catalog-consent.spec.ts), [r/local-usage](../tests/renderer/local-usage.spec.ts), [n/local-log-consent](../tests/native/local-log-consent.mjs) | Off badge and one-step scan resume |
 | AT-114 | V5, V6, V9 | [l/agent_periods](../crates/openusage-locallogs/tests/agent_periods.rs) | All-tool differential and authorized owner-machine parity |
 | AT-115 | V7, P3 | [r/local-usage](../tests/renderer/local-usage.spec.ts) | Repricing, attribution, table date and unknown codes |
@@ -188,6 +188,22 @@ The inventory has 129 cases and assigns all 78 queue IDs. Fourteen rows have no 
 | AT-134 | P4 | Gap | Compare today and week on desktop, tray, web and card |
 | AT-135 | R12 | [r/workbench](../tests/renderer/workbench.spec.ts) | Three accounts, rename and propagation to all destinations |
 | AT-136 | V37, R13 | [k/acceptance_33](../crates/openusage-cli/tests/acceptance_33.rs), [r/diagnostics](../tests/renderer/diagnostics.spec.ts), [w/disclosures](../apps/web/test/disclosures.spec.mjs) | README and full clipboard marker audit |
+| AT-137 | OU-CAP, OU-ACCT, OU-SCALE | Blocked by the old CP-01 refusal | Upgrade, interrupt and restore. Check all IDs and final account at 11, 14, 50 and 100. Repeat §15 budgets |
+| AT-138 | OU-SCALE | Single-packet sync only | Measure two-slot fairness, delayed work, missing parts, replay and atomic publication |
+| AT-139 | OU-FLEET-001–003 | [Comparison](../tests/renderer/workspace-design.spec.ts) covers a subset | Duplicate aliases, group and sort, counts, pace, unknown duration, stale low, focus pause and restart with 14 accounts |
+| AT-140 | OU-FLEET-004 | AT-118 covers profile isolation only | Change future launch, preserve running sessions and refuse unsupported isolation |
+| AT-141 | OU-FLEET-005–006 | [Provider evidence](provider-evidence.md) incomplete | Per-capability sources, real gates, failures and disablement |
+| AT-142 | OU-PROJ-001–003 | Folder access alone insufficient | Revoke mid-scan, delete, restore inactive, inspect every outbound surface |
+| AT-143 | OU-PROJ-002–004 | Open | Link and unlink same-name projects without changing the total or Unknown |
+| AT-144 | OU-CACHE | Open | Weighted 18% fixture, subset overlap, writes, zero and absent denominators |
+| AT-145 | OU-COST | Open | Separate channels, partial prices, dated conversion and reversible overrides |
+| AT-146 | OU-RATE, OU-AGENT | Open | First token, output rate, concurrent child deduplication and stalled approvals |
+| AT-147 | OU-PORT-001, 003 | Open | CachyOS install through removal, shared readings and preference reset |
+| AT-148 | OU-PORT-002 | Open | Default denial, restricted stdio, lock and immediate revocation |
+| AT-149 | OU-ENG-013–014 | Existing guard is partial | Independent baseline, unauthorized mutations, five product faults and control |
+| AT-150 | OU-ENG-015 | Existing reset checks are partial | Bounded compatibility combinations, deadline mutation and replay |
+| AT-151 | OU-PORT-004–006 | Open. AT-31, 90, 120, 125, 127 and 129 cover portions only | Compact-only setup, settings, host loss, independent instances, privacy, export and quit |
+| AT-152 | OU-FLEET-002–003 | Open. AT-121 covers prediction suppression | Measured pace, projection, distinct counts and unknown boundaries |
 
 ## Baseline 3.2 coverage
 
@@ -494,7 +510,7 @@ Newest first. Rows keep the requirement text of their date. [SRS Section 22.1](S
 | NATIVE-STORAGE-001 | Real private Secret Service, OS-protected setup, saved theme after application/key-store restart, fallback unlock, wrong-passphrase preservation, missing-key/database recovery, encrypted WAL and private modes. See `evidence/native-persistence/`. | passed on Linux |
 | NATIVE-BACKUP-001 | Actual UI save with explicit selection and password, private encrypted archive, full authentication, wrong-password/tamper rejection, schema/theme checked in memory. See `evidence/native-backup/`. | passed on Linux |
 | NATIVE-VISUAL-001 | 46 real WebKit captures in both themes: setup, locked, ready, recovery, backup, desktop/narrow viewports, loaded Geist, keyboard focus, and password-error association. See `evidence/native-design/`. | passed on Linux |
-| NATIVE-PROFILES-001, AT-03 | Actual GUI creates ten profiles and refuses the eleventh with capacity guidance. Rename/archive/restore/restart preserve UUIDs and private homes. File/symlink faults preserve records. See `evidence/native-profiles/`. | passed on Linux |
+| NATIVE-PROFILES-001, historical AT-03 (3.3 only) | Actual GUI creates ten profiles and refuses the eleventh with capacity guidance. Rename/archive/restore/restart preserve UUIDs and private homes. File/symlink faults preserve records. See `evidence/native-profiles/`. | passed on Linux |
 | NATIVE-BACKUP-INSPECTION-001 | Actual GUI lists candidates, rejects wrong passwords, and shows authenticated metadata with database contents unchecked and restore unavailable. Corrupt/unsafe files are rejected without changing the workspace or source. Both narrow themes and error focus passed. See `evidence/native-backup-inspection/`. | passed on Linux |
 | NATIVE-BACKUP-CONTENT-001 | Later rebuilt GUI validates current-schema records in isolated RAM and shows exact counts from three GUI-created profiles. Authenticated invalid records and unsupported versions retain metadata without counts. Archive/workspace preservation and narrow themes passed. See `evidence/native-backup-content/`. | passed on Linux |
 | NATIVE-RESTORE-PREVIEW-001 | Actual GUI prepares a comparison after a durable encrypted checkpoint. Read-only verification matches exact live records under the original protected key. Cancel, invalid inputs, stale tokens, normal exit, restart, private homes, five images, and enlarged text passed. See `evidence/native-restore-preview/`. No Apply action exists in this slice. | passed on Linux |

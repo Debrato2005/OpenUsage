@@ -2,6 +2,10 @@
 
 **Stop after Slice 1.** Wait for the owner to start Slice 2. Local `main` contains the reconciliation and the [December 20 fixes](implementation-status.md#december-20-follow-up). No push, deployment or release occurred.
 
+Baseline 3.4 governs the [combined launch](requirements/monitoring-launch.md). The slice boundary below concerns engineering order only. Use the [current case inventory](acceptance-traceability.md#srs-34-case-inventory) for qualification.
+
+[SC-047](srs-clarifications.md#sc-047-independent-monitoring-and-control-scope) requires independent compact surfaces. Control operations await the owner’s list. The [competitor inventory](requirements/monitoring-launch.md#competitor-coverage-and-license-inventory) maps each named reference to a launch check.
+
 ## What to keep
 
 - Use the single checkout on `main`. The original 31 worktree registrations are down to one. Older agent branches include patch-equivalent and superseded changes. Do not merge them in bulk.
@@ -21,7 +25,7 @@ The full renderer run passed 823 of 826. All three failures passed in a 48-case 
 
 **Slice 2 covers multi-provider accounts.** Start with [SC-042](srs-clarifications.md#sc-042-several-accounts-per-tool-and-how-tools-sign-in), [SRS §19](SRS.md#19-acceptance-tests) and the [acceptance matrix](acceptance-traceability.md). Reproduce the first missing behavior on the built app before editing.
 
-- **AT-118.** Verify official sign-in routing, two isolated Codex homes, provider attribution and deletion of only the selected profile's data. Check ten active accounts and refusal of an eleventh.
+- **AT-118.** Verify official sign-in routing, two isolated Codex homes, provider attribution and deletion of only the selected profile's data. Track capacity separately under AT-02–04 and AT-137–138. Eleven must succeed after restart. The frozen refusal is a 3.3 blocker. Reconcile it independently before product changes.
 - **AT-119.** Verify Claude hook chaining, missing CLI fallback, original exit status and exact restoration on Undo.
 - **Entry points.** Start with `desktop/src-tauri/src/provider/multi.rs`, `desktop/src-tauri/src/workspace/multi_provider.rs`, `desktop/src/accounts/` and `tests/renderer/multi-provider-accounts.spec.ts`.
 - **Boundaries.** Prefer affected native journeys and regressions. Preserve frozen tests. No new unit tests except necessary arithmetic or parser coverage. No real credential homes, logs or external publication without explicit approval.

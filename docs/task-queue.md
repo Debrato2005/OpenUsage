@@ -1,6 +1,6 @@
 # Task queue
 
-Updated December 19, 2026. Work one item at a time, top to bottom. Each item has frozen tests first ([practices](engineering-practices.md)). Status of what already works: [implementation status](implementation-status.md). Slice detail: [implementation slices](implementation-slices.md).
+Updated December 20, 2026. Work one item at a time, top to bottom. Each item has frozen tests first ([practices](engineering-practices.md)). Status of what already works: [implementation status](implementation-status.md). Slice detail: [implementation slices](implementation-slices.md).
 
 Keep routine work inside the app. Show the outcome and ask for a decision only when the user needs to make one. Everyday use should require no documentation.
 
@@ -8,7 +8,9 @@ Keep routine work inside the app. Show the outcome and ask for a decision only w
 
 ## Production gate for SRS 3.4
 
-Before capacity implementation, independently reconcile the frozen ten-account expectations with AT-02–04 and AT-137–138. Keep the old results. Verify migration, restore and account isolation together. Then close the [§10B requirements](SRS.md#10b-account-and-usage-analysis-for-the-first-release) under AT-139–150 alongside the outstanding launch work below. No design pass takes priority over these functional gates. Existing dated tables describe the 3.3 baseline.
+Before capacity implementation, independently reconcile the frozen ten-account expectations with AT-02–04 and AT-137–138. Keep the old results. Verify migration, restore and account isolation together. Then close the [§10B requirements](SRS.md#10b-account-and-usage-analysis-for-the-first-release) under AT-139–152 alongside the outstanding launch work below. No design pass takes priority over these functional gates. Use the [3.4 inventory](acceptance-traceability.md#srs-34-case-inventory). Dated results retain their original scope. The elapsed month is a planning concern. No ship date overrides a mandatory gate.
+
+AT-151 requires a complete journey without the main dashboard. AT-152 checks pace separately from low quota. Keep the [control expansion](srs-clarifications.md#sc-047-independent-monitoring-and-control-scope) open for the owner's operation list. Continue independent monitoring work.
 
 ## Ordered queue
 
@@ -29,14 +31,14 @@ Before capacity implementation, independently reconcile the frozen ten-account e
 
 ## Implicit requirements tasks (2026-12-19)
 
-The requirements and their acceptance tests now live in [SRS 3.3](SRS.md). [Appendix A](SRS.md#appendix-a-earlier-requirement-ids) maps each earlier ID to its requirement and AT test. Each task is done only when its acceptance check passes with evidence (frozen test first, [practices](engineering-practices.md)). Work the likely failures first, then the checks. Likely-pass items still need Phase 2 evidence and are listed in the last table.
+The requirements and their acceptance tests now live in [SRS 3.4](SRS.md). [Appendix A](SRS.md#appendix-a-earlier-requirement-ids) maps each earlier ID to its requirement and AT test. Each task is done only when its acceptance check passes with evidence (frozen test first, [practices](engineering-practices.md)). Work the likely failures first, then the checks. Likely-pass items still need Phase 2 evidence and are listed in the last table.
 
 ### Likely failures: fix
 
 | # | ID | Task | Acceptance check | Evidence |
 |---|---|---|---|---|
 | F1 | OU-LOG-022 (IMP-DISC-03) | Saving Settings never turns off a tool the person did not untick, including tools hidden, not yet rendered, or found after the view loaded. | Journey: 18 tools on; open Settings > Tools; untick only Codex; Save. Exactly 17 stay on. Repeat with a tool added after the view loaded. | `desktop/src-tauri/src/workspace/local_logs.rs:50-58` withdraws every saved tool not in the renderer's list, so correctness rests on the renderer sending every visible and invisible tool. |
-| F2 | OU-LOG-022 (IMP-DISC-04) | A database that already holds an unchosen withdrawal from an older buggy Save is repaired on upgrade, so the tool shows again with no step. | Fixture DB with `antigravity` withdrawn by a Save that never listed it; launch; Antigravity shows and is scanned. A withdrawal the person made on purpose stays. | on an existing database: `restore_unchosen_withdrawals` (`workspace/local_logs.rs:82`) must prove it covers them. |
+| F2 | OU-LOG-022 (IMP-DISC-04) | Preserve deliberate and ambiguous withdrawals. | Test first save, same timestamps, restart, discovery and selective re-enablement. Test a proven defect separately with an affected synthetic database. | No earlier owner workspace needs recovery. Upgrade evidence remains open. |
 | F3 | OU-STATE-003 (IMP-NUM-05) | A zero is shown as 0; only a missing value is "Not available". | Fixture day with 0 tokens for a tool: shows 0 and 0%. | `desktop/src/viz.tsx:145` returns "Not available" when the total is 0, so a period with zero usage reads as missing. |
 | F4 | OU-LOG-010 (IMP-TIME-01) | Day boundaries follow the system time zone, including in a workspace created before a zone change, unless the person picked another zone. | Workspace created under `TZ=UTC`; relaunch under `TZ=Asia/Kolkata`; a 23:30 UTC event lands on the Kolkata date. | `desktop/src-tauri/src/workspace.rs:452-455` sets the zone only when a workspace is created; later system zone changes are ignored. |
 | F5 | OU-UI-032 (IMP-TIME-02) | A date-only value is shown as that calendar date in every zone. | Renderer test under `TZ=America/Los_Angeles`: day `2026-12-19` reads "Dec 19". | where formatted in local time: `desktop/src/local-usage.tsx:17` parses dates as UTC midnight. Verify the formatter's zone. |
@@ -111,13 +113,13 @@ The requirements and their acceptance tests now live in [SRS 3.3](SRS.md). [Appe
 
 | # | Decision | Recommended | Blocks |
 |---|---|---|---|
-| D1 | Prices `ccusage` cannot provide (Antigravity rates in `pricing.rs`) make our cost differ from `ccusage` | Decided in SRS 3.3 (OU-LOG-026): keep our rates, mark them as OpenUsage prices, compare with `ccusage` only where it prices the model | IMP-NUM-02, IMP-NUM-08 |
-| D2 | Time zone after the system zone changes | Decided in SRS 3.3 (OU-LOG-010): follow the system zone at each launch unless the person picked one; saved days keep their dates | IMP-TIME-01 |
+| D1 | Prices `ccusage` cannot provide (Antigravity rates in `pricing.rs`) make our cost differ from `ccusage` | Retained in SRS 3.4 (OU-LOG-026): keep our rates, mark them as OpenUsage prices, compare with `ccusage` only where it prices the model | IMP-NUM-02, IMP-NUM-08 |
+| D2 | Time zone after the system zone changes | Retained in SRS 3.4 (OU-LOG-010): follow the system zone at each launch unless the person picked one; saved days keep their dates | IMP-TIME-01 |
 | D3 | Tray memory if 80 MiB RSS is out of reach | Owner chooses a higher target or fewer tray features | IMP-RES-01 |
 
 ### Requirements research tasks (2026-12-19)
 
-New first-release requirements from the [requirements research](requirements/research-2026-12-19.md), now in SRS 3.3. Items already above are left out. Blockers first.
+New first-release requirements from the [requirements research](requirements/research-2026-12-19.md), retained in SRS 3.4. Items already above are left out. Blockers first.
 
 | # | Requirement | Test | Task |
 |---|---|---|---|

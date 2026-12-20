@@ -52,6 +52,13 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-044 | One requirement set in the SRS | Owner decision. Baseline 3.3 |
 | SC-045 | Claude `statusLine` hook default target | Implementation reading under OU-SRC-016 |
 | SC-046 | Profile counts, project consent and monitoring integrations | Owner requested an SRS update. Baseline 3.4. Qualification open. |
+| SC-047 | Independent monitoring and control scope | Widget, tray, icon and bar use required. Control operations pending owner list. |
+
+## SC-047. Independent monitoring and control scope
+
+20 December 2026. The owner requires customizable standalone widgets, tray, bar and icon use without the main dashboard. This supersedes the native widget exclusion in §0.10. Keep one combined launch. See OU-PORT-004–006 and AT-151–152. The owner also chose to expand controls and will specify which operations. That choice establishes direction only. No blanket approval for proxies, credential changes, command execution, remote triggers, automatic switching or writes to other applications. Before implementing each selected operation, record its initiating user, target, privileges, confirmation, effect on running sessions, cancellation, rollback and failure test. Until then §1.3 applies.
+
+Engineering interpretations in this reconciliation include independent surface settings, accessible accents, local CSV/JSON export on request, manual exchange rates, explicit encrypted project backup selection, disabled restored permissions, scale benchmarks and the fixed-window pace classification. No automatic publishing, arbitrary theme code or external login changes were inferred. See the [decision table](requirements/monitoring-launch.md#launch-decisions).
 
 ## SC-046. Account capacity and monitoring scope
 
@@ -140,7 +147,7 @@ Each limit shows one picture: the current value, a ghost mark for the usual valu
 
 **Credit for ccusage.** `ccusage` is MIT-licensed by ryoppippi. Installers and the npm package already carry its license. Before launch, the README, the desktop Settings and the website footer name `ccusage` with a link and its license. When the bundled scanner carries OpenUsage patches, say it is modified and link the patches. Offer the useful fixes upstream.
 
-**Tray panel and bar widgets.** This replaces the November 2 rule of no floating widget (Section 0.5, item 24) for the tray only. The tray icon shows the tightest remaining limit. Its compact panel shows the chosen limits with bars and reset countdowns. A person chooses which tools, accounts and limits appear, their order, what the icon shows and the refresh interval. On Linux the tray opens a menu whose first item opens the panel, and the WB-02 shortcut also opens it. GNOME needs the AppIndicator extension; say so in install docs. `openusage status --json` feeds documented Waybar, KDE and GNOME bar widgets. No always-on-top window and no native OS widgets at launch.
+**Tray panel and bar widgets.** The 20 December SC-047 amendment supersedes the widget exclusion in this historical entry. This replaces the November 2 rule of no floating widget (Section 0.5, item 24) for the tray only. The tray icon shows the tightest remaining limit. Its compact panel shows the chosen limits with bars and reset countdowns. A person chooses which tools, accounts and limits appear, their order, what the icon shows and the refresh interval. On Linux the tray opens a menu whose first item opens the panel, and the WB-02 shortcut also opens it. GNOME needs the AppIndicator extension; say so in install docs. `openusage status --json` feeds documented Waybar, KDE and GNOME bar widgets. No always-on-top window and no native OS widgets at launch.
 
 **Definition of done.** A feature is done when its end-to-end journey drives the real built app and passes in CI on its pull request, with a screenshot attached. CI gives deterministic feedback: synthetic data, fixed clocks, no network, no real accounts and no model calls. Tests check what a person sees and does, not configuration snapshots. A test that fails because the product was deliberately changed, such as enabling Pi, is a test defect: fix the test in the same change. Unit tests are required only for exact arithmetic and parsers. Owner checks on real machines remain for the three proven tools and the release.
 

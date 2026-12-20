@@ -34,10 +34,10 @@ WB-01–29 share one proposed release and one acceptance decision. **Baseline** 
 
 ## Local monitor
 
-- **WB-01 · Baseline.** Minimize to tray keeps the same monitor running. Start at login is optional and initially off. Opening another window must not start a second collection cycle. Quit stops collection, scans and uploads. OU-UI-008/021/022/024, OU-MON-013–017.
+- **WB-01 · Baseline.** Support widget, panel, tray and icon-only use from setup through recovery and export under OU-PORT-004–006. Minimize to tray keeps the same monitor running. Start at login is optional and initially off. Opening another window must not start a second collection cycle. Quit stops collection, scans and uploads. OU-UI-008/021/022/024, OU-MON-013–017.
 - **WB-02 · Addition.** Offer an optional system shortcut to open the same compact account view as the tray. Show the lowest remaining window with its state, then each applicable limit separately. If registration fails, keep the tray and keyboard navigation usable.
 - **WB-03 · Addition.** Show the last successful collection and the current reason a source is waiting, such as pause, offline, cooldown or sign-in required. Open the applicable recovery action. Refresh respects existing limits. A healthy tool remains usable when another fails.
-- **WB-04 · Addition.** Offer a presentation mode. Hide account identifiers, project names and amounts in the tray, window previews and notifications. Keep collection unchanged. Where the OS cannot protect previews, hide the sensitive content in the window itself. This is display privacy only.
+- **WB-04 · Addition.** Offer a presentation mode. Hide account identifiers, project names and amounts in widgets, panel items, the tray, window previews and notifications. Keep collection unchanged. Where the OS cannot protect previews, hide the sensitive content in the window itself. This is display privacy only.
 
 ## Capacity
 
