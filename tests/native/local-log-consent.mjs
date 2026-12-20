@@ -192,8 +192,12 @@ try {
   assert.equal(saved.differences, 0);
 
   await open();
+  const cached = await scanned('');
+  assert.equal(cached.scan.lastScanAtUtc, first.scan.lastScanAtUtc, 'Unchanged logs retain the original observation after restart.');
+  evidence.steps.push('The restart reused the original observation time without a consent prompt.');
+  assert.equal((await call('scan_local_logs')).scan.state, 'running');
   const second = await scanned(first.scan.lastScanAtUtc);
-  evidence.steps.push(`A restart asked no consent, and the second scan finished at ${second.scan.lastScanAtUtc}.`);
+  evidence.steps.push(`The manual scan finished at ${second.scan.lastScanAtUtc}.`);
   await close();
   const again = await oracle('after restart and second scan');
   assert.deepEqual(again, saved, 'The same logs give the same totals (OU-LOG-012).');
