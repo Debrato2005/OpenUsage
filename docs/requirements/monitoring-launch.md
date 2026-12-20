@@ -4,6 +4,22 @@ The first screen should answer three questions. What have I used? What is left? 
 
 [SRS 3.4 §0.10](../SRS.md#010-owner-decisions-11-to-19-december-2026) sets one release including the desktop, CLI, workbench, private sync, website, public Rank, Friends, Leagues, Weather and predictions. The order below is for engineering. The [release rule](../SRS.md#24-final-release-rule) applies to the combined product. No separate launch is proposed.
 
+## Original links in submission order
+
+On 20 December 2026 all four short links returned HTTP 301 to the repositories below. Keep the direct links for routine use. The first table preserves the submission even if a redirect changes.
+
+| Order | Submitted URL | GitHub repository | Acceptance focus |
+|---|---|---|---|
+| 1 | [icz3ciQ0sP](https://t.co/icz3ciQ0sP) | [CodeZeno/Claude-Code-Usage-Monitor](https://github.com/CodeZeno/Claude-Code-Usage-Monitor) | Change quota direction without changing risk or alerts (AT-139) |
+| 2 | [TkDu2z7fwe](https://t.co/TkDu2z7fwe) | [vinzdg/codenotch](https://github.com/vinzdg/codenotch) | Distinguish balances from usage across devices (AT-141, AT-147) |
+| 3 | [hVhqrVp7p5](https://t.co/hVhqrVp7p5) | [Javis603/token-monitor](https://github.com/Javis603/token-monitor) | Reconcile cache, cost and session measurements (AT-144–146) |
+| 4 | [4bhfjvBGPJ](https://t.co/4bhfjvBGPJ) | [nicedreamzapp/claude-code-local](https://github.com/nicedreamzapp/claude-code-local) | Find another available account without redirecting a running session (AT-139–140) |
+| 5 | [Quotio](https://github.com/nguyenphutrong/quotio) | nguyenphutrong/quotio | Compare desktop and CLI readings (AT-147) |
+| 6 | [AI Quota Monitor](https://github.com/insistgang/ai-quota-monitor) | insistgang/ai-quota-monitor | Distinguish observation time, refresh and reset (AT-139, AT-150) |
+| 7 | [lcost](https://github.com/brfid/lcost) | brfid/lcost | Reconcile project totals and costs after replay (AT-142–145) |
+
+The supplied image is independent evidence of the requested workflow. Its 12 visible rows and 14 accounts illustrate why users need both the matching count and the total. The image does not establish why two rows are absent. An account can need sign-in and retain an old low reading. Count it once in the active roster, flag sign-in, and exclude the old reading from fresh low counts. Never subtract overlapping category counts to derive a healthy count. A countdown reaching zero means confirmation is due.
+
 ## Reference review
 
 These are the maintainers’ descriptions, not hands-on compatibility results. The screenshot is a separate functional reference.
@@ -32,7 +48,7 @@ Additional quota candidates from the references include Cursor, Copilot, OpenCod
 
 ## Work order and exit checks
 
-1. **Connect and compare.** Add several accounts, preserve aliases, isolate readings and handle expiry. In Overview → Left → Compare, choose accounts, switch Used or Remaining and filter by sign-in, missing readings or any window with at most 25% left. This is a view of saved readings. A low value can be stale. Check the mark and observed time before acting. Reset filters restores the roster. Preferences here last for the mounted view. OU-ACCT, OU-UI-004, WB-09 and AT-65 govern different parts of this flow.
+1. **Connect and compare.** Add several accounts, preserve aliases, isolate readings and handle expiry. In Overview → Left → Compare, search aliases, narrow by provider, choose accounts, switch Used or Remaining and filter by sign-in, missing readings or any window with at most 25% left. This is a view of saved readings. A low value can be stale. Check the mark and observed time before acting. Reset filters restores the roster. Preferences here last for the mounted view. OU-ACCT, OU-UI-004, WB-09 and AT-65 govern different parts of this flow.
 2. **Reconcile usage.** Check grants, changed folders, duplicate imports, cached restarts, account attribution, model totals, missing prices, subscription scope and exact export round trips. Compare Claude Code, Codex and Gemini CLI with approved real sources. Preserve the unknown account group and distinguish estimates from bills. Follow §§5A–9.
 3. **Monitor in the background.** Check tray-only alerts, startup, wake, offline operation, rate limits and reset confirmation. Validate predictions on comparable histories. A prediction cannot choose accounts or trigger a notification. Measure the ten-profile memory and latency budgets under §15. Treat ten as a benchmark. Qualify larger rosters under AT-137–138.
 4. **Exercise sharing and recovery.** Verify backup, restore, revocation, opt-in sync, phone refresh, private groups, public exclusions and deletion. Check a running update and uninstall on supported platforms. Use §§11–18, the [workbench matrix](../acceptance-traceability.md#coordinated-build-matrix) and [implicit requirements queue](../task-queue.md#implicit-requirements-tasks-2026-12-19). The SRS appendix maps implicit requirements to their current IDs. This document does not certify those rows.
@@ -79,8 +95,17 @@ The following links are matching projects whose README descriptions informed the
 Several names have more than one match. The owner supplied the following use cases. Candidate links are discovery leads only. Identity and feature parity remain unverified.
 
 - [VibeBar](https://github.com/yelog/vibebar) and [AgentMonitor](https://github.com/davisbuilds/agentmonitor) suggest cache, speed, first-token latency and session state. See AT-144 and AT-146.
-- [Codex Account Manager](https://github.com/jojo23333/Codex-Account-Manager), [Codex Auth](https://github.com/Loongphy/codex-auth), [ccswap](https://github.com/errhythm/ccswap) and AIQ on PyPI suggest persistent, independent logins. See AT-140. No cross-tool token import.
-- [AI Usage Bar](https://github.com/jaypopat/ai-usage-bar), [AI Quota Tray](https://github.com/opas-tr/AI-Quota-Tray) and OpenCode Quota suggest panel and editor access. See AT-147–148. The exact OpenCode extension remains unresolved.
+- [Codex Account Manager](https://github.com/jojo23333/Codex-Account-Manager), [Codex Auth](https://github.com/Loongphy/codex-auth), [ccswap](https://github.com/errhythm/ccswap) and [AIQ on PyPI](https://pypi.org/project/aiq-monitor/) suggest persistent, independent logins. See AT-140. No cross-tool token import.
+- [AI Usage Bar](https://github.com/jaypopat/ai-usage-bar), [AI Quota Tray](https://github.com/opas-tr/AI-Quota-Tray) and [OpenCode Quota](https://github.com/slkiser/opencode-quota) suggest panel and editor access. See AT-147–148. The linked extension describes multiple OpenCode interfaces. The supplied name alone does not establish a unique match.
+
+### Additional source checks
+
+The 45 previously linked repositories returned default-branch READMEs. Two further matches bring the inventory to 47 GitHub repositories. These are moving references. Retrieval confirms availability, not a code audit or a compatibility test.
+
+- The [AIQ package](https://pypi.org/project/aiq-monitor/) identifies [elyase/aiq](https://github.com/elyase/aiq). Its account selection uses available headroom. In OpenUsage a user chooses the destination. A fresh high percentage in a different pool cannot establish that the requested model is available. Test changing the default while another account is busy.
+- [OpenCode Quota](https://github.com/slkiser/opencode-quota) puts information inside the working tool. For AT-148, show only the granted subset and preserve its observation time. A denied account and an unknown identifier must not expose the rest of the roster. Revocation must take effect without restarting the client.
+- [Codex Auth](https://github.com/Loongphy/codex-auth) describes restarting the client after switching. For an existing T3 Code thread, distinguish the running session from a future launch. If the host cannot select an isolated home, leave that launch unavailable. Never imply the thread changed account.
+- [AI Usage Bar](https://github.com/jaypopat/ai-usage-bar) and [AI Quota Tray](https://github.com/opas-tr/AI-Quota-Tray) illustrate a quick panel check. Exercise panel-only monitoring with the dashboard closed. Opening a second surface must not double polling or deliver another notification for the same crossing.
 
 ## What must change before production
 

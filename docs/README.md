@@ -9,6 +9,7 @@ One fact has one home. Change it there, and link to it from anywhere else.
 | What is OpenUsage? | [README](../README.md) |
 | Where can I find a feature by name or trace an earlier idea? | [Feature catalog](feature-catalog.md) |
 | Which ideas from the chats are done, open or rejected? | [Idea ledger](idea-ledger.md) |
+| Where are the original links, competitor findings and launch checks? | [Monitoring and reference review](requirements/monitoring-launch.md#original-links-in-submission-order) |
 | What must it do? | [SRS](SRS.md) |
 | What belongs in the combined workbench and website release? | [Workbench requirements](workbench-requirements.md) and [ten additions](workbench-requirements.md#playful-workbench) |
 | How must the design improve on the current workbench? | [Design baseline and comparison](design/interactive-dashboard.md#workbench-design-baseline) |
