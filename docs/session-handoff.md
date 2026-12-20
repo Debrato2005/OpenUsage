@@ -81,7 +81,30 @@ No change needed: `interrupted_upgrade` detects any commit, but `upgrade_and_res
    - A fixed clock for native journeys. The app has no test clock. Slice 2b defines the interface for Claude review. The implementer builds it.
    - The 30-second and 2-minute targets. Measure them on the core suite after the merges.
    - A page clock in the 20 renderer specs that still lack one. Add it when a slice session works on the spec.
-2. **One session for each slice part** (2a, 2b, 2c, 3a and so on, see the slice table). Write the part's cases. Run them on the current build. Record the expected red list. Get Astra's review. Commit and freeze.
+2. **Four steps for each slice part** (2a, 2b, 2c, 3a and so on, see the slice table). Each step runs in a fresh session.
+   1. Tests. The writer writes the cases, runs them on the current build and records the red list with reasons. Claude writes them unless the owner assigns another writer, as for Slice 2.
+   2. Review. A different model reviews the tests against the SRS. A writer never reviews its own tests. Findings go into this file as R1, R2 and so on. The writer fixes them, and a fresh review checks the changed cases. The reviewer then records the freeze commit here.
+   3. Build. A new session in its own worktree changes product code until the frozen tests pass. It can use the writer's model, but never the writer's session. Use the build prompt below.
+   4. Check. A fresh Claude session runs `bash tests/check-frozen.sh FREEZE_SHA`, runs the slice groups, reviews the full product diff for inline tests or bypasses, and merges the worktree branch into local `main` when every check passes.
+
+   Threads: use a new Claude thread for each review and each check. The writer can keep one thread for its fixes. Start the build in a new worktree thread.
+
+**Build prompt.** The reviewer fills in the slice and the freeze commit.
+
+```
+Implement Slice N of OpenUsage so that its frozen acceptance tests pass. Base commit: FREEZE_SHA.
+
+Read AGENTS.md, docs/session-handoff.md (red list and decisions) and the Slice N rows in docs/task-queue.md. Read each SRS ID in docs/SRS.md before you change code.
+
+Rules:
+1. Change product files only. Never add, edit, skip, weaken or delete a test, fixture, clock, evidence check, test command or CI file, including inline tests. tests/protected-paths lists the protected files.
+2. Work one red case at a time: reproduce it, change product code, run the affected cases through tests/acceptance.sh.
+3. If a test looks wrong, do not change it. Report the SRS ID and a reproducer, and go to the next case.
+4. Build any test interface that the frozen tests define, such as the native test clock.
+5. Rust owns secrets, provider sessions, processes, storage and exact arithmetic. Use synthetic data in private temporary homes only.
+
+After three failed attempts at one fix, stop and report. Done when every case of the slice passes, bash tests/check-frozen.sh FREEZE_SHA passes and python3 scripts/engineering.py verify passes. Commit each part locally with exact paths. Update docs/implementation-status.md. Do not push. Report the checks you ran and stop.
+```
 
 **Verification layers.**
 
