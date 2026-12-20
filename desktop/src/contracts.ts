@@ -29,6 +29,7 @@ export interface ProfileMonitoringStatus {
   profileId: string; state: MonitoringState; eligible: boolean;
   issue: null | 'sign_in_required' | 'account_changed' | 'source_changed' | 'profile_unavailable' | 'unsupported' | 'storage_unavailable' | 'provider_error';
   nextReadInSeconds: number | null; readingActive: boolean;
+  queue?: 'queued' | 'delayed' | null; intervalSeconds?: number;
 }
 export interface MonitoringStatus {
   state: MonitoringState; readingRevision: string; profiles: ProfileMonitoringStatus[];
@@ -782,6 +783,7 @@ interface Commands {
   get_display_scale: { args: undefined; result: { percent: number } };
   set_display_scale: { args: { percent: number }; result: { percent: number } };
   load_profile_plan: { args: { profileId: string; bindingId: string }; result: { profileId: string; bindingId: string; plan: string | null } };
+  collection_minutes: { args: { minutes: number | null }; result: number };
   load_monitoring: { args: undefined; result: MonitoringStatus };
   start_profile_monitoring: { args: { profileId: string; approvalId: string }; result: MonitoringStatus };
   pause_profile_monitoring: { args: { profileId: string }; result: MonitoringStatus };
@@ -916,6 +918,7 @@ export async function invoke<K extends keyof Commands>(
     : command === 'load_profile_quota_history' ? isQuotaHistoryPage(response) && response.profileId === selected?.profileId
     : (command === 'get_display_scale' || command === 'set_display_scale') ? isDisplayScale(response)
     : command === 'load_profile_plan' ? isProfilePlan(response)
+    : command === 'collection_minutes' ? Number.isInteger(response) && Number(response) >= 1 && Number(response) <= 60
     : ['load_monitoring', 'start_profile_monitoring', 'pause_profile_monitoring'].includes(command) ? isMonitoringStatus(response)
     : (command === 'begin_profile_collection_read' || command === 'begin_profile_collection_reassociation') ? isProfileQuotaRequest(response)
     : command === 'complete_profile_collection_read' ? isProfileCollectionOutcome(response)
@@ -1219,7 +1222,7 @@ function isProfilePlan(value: unknown): boolean {
 function isMonitoringState(value: unknown): value is MonitoringState {
   return value === 'stopped' || value === 'running' || value === 'paused';
 }
-function isMonitoringStatus(value: unknown): value is MonitoringStatus {
+export function isMonitoringStatus(value: unknown): value is MonitoringStatus {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
   if (Object.keys(v).length !== 3 || !isMonitoringState(v.state) || !isUuid(v.readingRevision) || !Array.isArray(v.profiles)) return false;
@@ -1227,7 +1230,8 @@ function isMonitoringStatus(value: unknown): value is MonitoringStatus {
   return v.profiles.every(value => {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
     const p = value as Record<string, unknown>;
-    if (Object.keys(p).length !== 6 || !isUuid(p.profileId) || ids.has(p.profileId) || !isMonitoringState(p.state)
+    if ((Object.keys(p).length !== 6 && !(Object.keys(p).length === 8 && (p.queue === null || p.queue === 'queued' || p.queue === 'delayed')
+      && Number.isSafeInteger(p.intervalSeconds) && Number(p.intervalSeconds) >= 60)) || !isUuid(p.profileId) || ids.has(p.profileId) || !isMonitoringState(p.state)
       || typeof p.eligible !== 'boolean' || typeof p.readingActive !== 'boolean'
       || !(p.issue === null || ['sign_in_required', 'account_changed', 'source_changed', 'profile_unavailable', 'unsupported', 'storage_unavailable', 'provider_error'].includes(p.issue as string))
       || !(p.nextReadInSeconds === null || (Number.isInteger(p.nextReadInSeconds) && Number(p.nextReadInSeconds) >= 0 && Number(p.nextReadInSeconds) <= 4320))) return false;
@@ -1374,7 +1378,7 @@ function isProfileQuotaSavedRead(value: unknown): value is ProfileQuotaSavedRead
   const v = value as Record<string, unknown>;
   return Object.keys(v).length === 15 && isQuotaBinding(v, true) && isUuid(v.bindingId) && isUuid(v.collectionRunId) && isQuotaValues(v);
 }
-function isSavedProfileQuota(value: unknown): value is SavedProfileQuota | null {
+export function isSavedProfileQuota(value: unknown): value is SavedProfileQuota | null {
   if (value === null) return true;
   if (typeof value !== 'object' || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
@@ -1827,7 +1831,7 @@ function isProfileRemovalPreview(value: unknown): value is ProfileRemovalPreview
     && (preview.history === 'archive' || preview.history === 'delete');
 }
 
-function isProfileView(value: unknown): value is ProfileView {
+export function isProfileView(value: unknown): value is ProfileView {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
   if (Object.keys(v).length !== 2 || !Array.isArray(v.profiles)

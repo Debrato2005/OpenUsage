@@ -64,7 +64,7 @@ impl Workspace {
             .quota_sessions
             .get(id)
             .filter(|(run, _)| run == &saved.commit.collection_run_id);
-        let now = SystemTime::now();
+        let now = self.wall_time();
         let freshness = freshness_for(
             session,
             &saved.commit.observed_at_utc,

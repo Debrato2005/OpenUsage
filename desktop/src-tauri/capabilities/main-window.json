@@ -52,6 +52,8 @@
     "allow-set-display-scale",
     "allow-load-profile-plan",
     "allow-load-monitoring",
+    "allow-collection-minutes",
+    "allow-native-test-step",
     "allow-start-profile-monitoring",
     "allow-pause-profile-monitoring",
     "allow-setup-workspace",

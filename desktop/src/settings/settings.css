@@ -34,7 +34,10 @@ main > [data-workspace-view='settings'] > .deck[data-settings-open='all'] {
   grid-template-rows: auto minmax(0, 1fr);
   background: color-mix(in srgb, var(--bg) 45%, var(--surface));
 }
-.settings-find { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .875rem 1.5rem; border-bottom: 1px solid var(--line); }
+.collection-interval { display: flex; align-items: center; gap: .5rem; font-size: .875rem; }
+.collection-interval select { color: var(--text); background: var(--bg); border: 1px solid var(--control-border); padding: .35rem; font: inherit; }
+.collection-interval select:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.settings-find { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; padding: .875rem 1.5rem; border-bottom: 1px solid var(--line); }
 .settings-find h2 { margin: 0; font: 600 1.25rem var(--font-display); letter-spacing: -.025em; color: var(--text-strong); }
 .settings-find [role='status'] { margin-inline-start: auto; color: var(--muted); font-size: .875rem; }
 .settings-find input {

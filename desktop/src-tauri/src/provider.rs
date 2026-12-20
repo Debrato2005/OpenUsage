@@ -280,11 +280,11 @@ fn remaining_seconds(remaining: Duration) -> u16 {
     (remaining.as_secs() + u64::from(remaining.subsec_nanos() > 0)).min(4320) as u16
 }
 
-fn backoff_base(failures: u8) -> u64 {
+pub(crate) fn backoff_base(failures: u8) -> u64 {
     [30, 60, 120, 240, 480, 960, 1920, 3600][usize::from(failures.saturating_sub(1).min(7))]
 }
 
-fn jittered_backoff(base: u64, sample: u64) -> Duration {
+pub(crate) fn jittered_backoff(base: u64, sample: u64) -> Duration {
     let spread = base / 5;
     Duration::from_secs(base - spread + sample % (spread * 2 + 1))
 }

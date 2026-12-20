@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useActivityDashboard } from '../activity-dashboard';
-import type { NotificationPreferences, ProfileRecord } from '../contracts';
+import { invoke, type NotificationPreferences, type ProfileRecord } from '../contracts';
 import { localLogToolNames, localLogToolTints, type LocalLogTool } from '../local-tools';
 import { pixels } from '../stage/glyphs';
 import { useZone } from '../time-display';
@@ -88,6 +88,27 @@ const keywords: Record<SettingsPaneId, string> = {
   privacy: 'storage encryption delete local data key file telemetry prompts',
 };
 
+function CollectionInterval() {
+  const [minutes, setMinutes] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let mounted = true;
+    void invoke('collection_minutes', { minutes: null }).then(value => { if (mounted) setMinutes(value); }, () => { if (mounted) setFailed(true); });
+    return () => { mounted = false; };
+  }, []);
+  return <label className="collection-interval">Collection interval (minutes)
+    <select value={minutes ?? ''} disabled={minutes === null} onChange={event => {
+      const value = Number(event.target.value);
+      if (!Number.isInteger(value) || value < 1 || value > 60) return;
+      setFailed(false);
+      void invoke('collection_minutes', { minutes: value }).then(setMinutes, () => setFailed(true));
+    }}>
+      {Array.from({ length: 60 }, (_, n) => <option key={n + 1} value={n + 1}>{n + 1}</option>)}
+    </select>
+    {failed && <span role="alert">Interval unavailable. Try again.</span>}
+  </label>;
+}
+
 export function SettingsBoard({ open, onOpen, active, states, children }: { open: SettingsPaneId | null; onOpen: (id: SettingsPaneId | null) => void; active: boolean; states: Record<Exclude<SettingsPaneId, 'time'>, TileState>; children: ReactNode }) {
   const list = useRef<HTMLElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -145,6 +166,7 @@ export function SettingsBoard({ open, onOpen, active, states, children }: { open
   return <div className="deck settings-board" data-settings-open={open ?? 'all'}>
     {!open && <div className="settings-find">
       <h2>Settings</h2>
+      <CollectionInterval />
       <span role="status">{term && (results.length ? <>
         {results.length === 1 ? '1 match' : `${results.length} matches`}
         <span className="sr-only">: {results.map(id => settingsPanes[id]).join(', ')}</span>

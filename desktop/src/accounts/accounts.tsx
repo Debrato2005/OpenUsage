@@ -293,6 +293,7 @@ export function AccountRow({
   working,
   busy,
   nowSec,
+  queue,
   onSelect,
   onQuickSignIn,
   onKeyMove,
@@ -304,6 +305,7 @@ export function AccountRow({
   working: boolean;
   busy: boolean;
   nowSec: number;
+  queue?: 'queued' | 'delayed' | null | undefined;
   onSelect: () => void;
   onQuickSignIn: () => void;
   onKeyMove: (direction: -1 | 1) => void;
@@ -313,7 +315,7 @@ export function AccountRow({
   const connected = profile.connectionState === 'connected' && !profile.archived;
   const needsSignIn = !profile.archived && profile.connectionState !== 'connected';
   const ago = formatRelativeObserved(quota?.observedAtUtc, nowSec * 1000);
-  const statusText = working
+  const statusText = queue ? queue === 'delayed' ? 'Delayed' : 'Queued' : working
     ? 'Refreshing…'
     : connected && ago
       ? `Connected, ${ago}`

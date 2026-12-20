@@ -1,0 +1,9 @@
+[[permission]]
+identifier = "allow-collection-minutes"
+description = "Read or change the collection interval in the dashboard."
+commands.allow = ["collection_minutes"]
+
+[[permission]]
+identifier = "allow-native-test-step"
+description = "Advance the local fixture adapter when compiled into a native test build."
+commands.allow = ["native_test_step"]

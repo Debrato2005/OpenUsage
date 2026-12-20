@@ -6,6 +6,8 @@ December 20, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the pro
 
 Schema 21 removes the active profile triggers in the existing transactional migration. Creation, reactivation, comparison, export and restore use the full roster. Accounts can search archived aliases. The frozen reference for this slice is `386d0c6`.
 
+Settings stores the collection interval in schema 22. The scheduler uses two collection slots, per-provider spacing and per-profile deadlines. Native builds with the `native-test` feature and an isolated fixture home can step the scheduler with synthetic adapters.
+
 ## Current assignment
 
 The owner authorized the [coordinated build](implementation-slices.md#workbench-priorities-for-review) on December 12. Main at `732dc23` includes the Workbench, merged on December 14. Check the [WB-01–29 matrix](acceptance-traceability.md#coordinated-build-matrix) for implementation and remaining gates. [SC-039](srs-clarifications.md#sc-039-playful-workbench-and-community-scope) remains open. On December 17 the owner put the whole specification in the first launch and settled predicted usage, Ghost Mode, Leagues and Capacity Weather ([SC-041](srs-clarifications.md#sc-041-launch-scope-and-limit-insights)). No release decision.

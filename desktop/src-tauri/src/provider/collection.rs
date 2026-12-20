@@ -168,9 +168,7 @@ impl ProviderCoordinator {
             .supervisor
             .start_collection_diagnostic(&executable, &home)
             .map_err(collection_error)?;
-        if manual_refresh {
-            state.refresh_starts.insert(profile_id.into(), started);
-        }
+        state.refresh_starts.insert(profile_id.into(), started);
         let binding = ProfileBinding {
             profile_id: profile_id.into(),
             home_reference: home_reference.into(),

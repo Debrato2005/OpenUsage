@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from './components/ui/button';
-import { invoke, type MonitoringStatus, type ProfileMonitoringStatus, type ProviderExecutableApproval } from './contracts';
+import { invoke, isMonitoringStatus, type MonitoringStatus, type ProfileMonitoringStatus, type ProviderExecutableApproval } from './contracts';
 import { providerFailure } from './provider-errors';
 
 export type MonitoringAction = (profileId: string, action: 'start' | 'pause', approvalId?: string) => Promise<void>;
@@ -23,6 +23,12 @@ export function useMonitoring(ready: boolean, workspaceRevision: number, onReadi
   }, []);
   useEffect(() => {
     const currentEpoch = ++epoch.current;
+    const unlisten = ready && window.__TAURI__?.event?.listen<{ monitoring: unknown }>('openusage:monitoring', event => {
+      if (currentEpoch === epoch.current && isMonitoringStatus(event.payload.monitoring)) {
+        sequence.current++;
+        accept(event.payload.monitoring);
+      }
+    });
     let timer: number | undefined;
     setStatus(null); setUnavailable(false); readingRevision.current = null;
     if (!ready) return;
@@ -41,7 +47,7 @@ export function useMonitoring(ready: boolean, workspaceRevision: number, onReadi
     }
     // Deferring the initial call also avoids duplicate development StrictMode probes.
     timer = window.setTimeout(() => { void poll(); }, 0);
-    return () => { epoch.current += 1; window.clearTimeout(timer); };
+    return () => { epoch.current += 1; window.clearTimeout(timer); if (unlisten) void unlisten.then(stop => stop()); };
   }, [ready, workspaceRevision, accept]);
   const action = useCallback<MonitoringAction>(async (profileId, operation, approvalId) => {
     if (!ready) throw 'workspace_locked';

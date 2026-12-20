@@ -123,6 +123,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("schema_v19.sql"),
     include_str!("schema_v20.sql"),
     include_str!("schema_v21.sql"),
+    include_str!("schema_v22.sql"),
 ];
 pub const CURRENT_SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 const MAX_BACKUP_SNAPSHOT_SIZE: u64 = 5 * 1024 * 1024 * 1024;
@@ -514,6 +515,24 @@ fn unlock(connection: &Connection, key: &[u8; 32]) -> Result<u32, StorageError> 
     connection
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(|_| StorageError::UnlockFailed)
+}
+
+impl Storage {
+    pub fn collection_minutes(&self) -> Result<u16, StorageError> {
+        self.connection
+            .query_row(
+                "SELECT collection_minutes FROM settings WHERE id=1",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|_| StorageError::ReadFailed)
+    }
+
+    pub fn set_collection_minutes(&mut self, minutes: u16) -> Result<(), StorageError> {
+        self.connection.execute("UPDATE settings SET collection_minutes=?1, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=1", [minutes])
+            .map_err(|_| StorageError::WriteFailed)?;
+        Ok(())
+    }
 }
 
 fn migrate(connection: &mut Connection, migrations: &[&str]) -> Result<(), StorageError> {

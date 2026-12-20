@@ -74,12 +74,6 @@ fn sha256_hex(bytes: &[u8]) -> String {
     out
 }
 
-fn now_utc() -> Result<String, CommandError> {
-    Ok(jiff::Timestamp::now()
-        .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
-        .to_string())
-}
-
 fn random_uuid() -> Result<String, CommandError> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).map_err(|_| CommandError::ProviderUnavailable)?;
@@ -194,6 +188,8 @@ impl Workspace {
         parsed: ParsedQuota,
         plan: Option<String>,
     ) -> Result<Option<SavedProfileQuota>, CommandError> {
+        let now =
+            restore::timestamp(self.wall_time()).ok_or(CommandError::ProviderQuotaSaveFailed)?;
         let storage = self.storage.as_mut().ok_or(CommandError::WorkspaceLocked)?;
         // Storage requires a non-empty descriptive field, so retain the existing sentinel
         // format for provisional CLI bindings without promoting identity.
@@ -255,7 +251,6 @@ impl Workspace {
             }
         };
         let run_id = random_uuid()?;
-        let now = now_utc()?;
         let evidence = ReadingEvidenceInput {
             context: ReadingEvidenceContext {
                 method: EvidenceMethod::Quota,

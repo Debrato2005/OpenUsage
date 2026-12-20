@@ -149,6 +149,9 @@ export function ProfileRuntime(props: InspectorProps) {
 
   return <li id={`managed-profile-${profile.id}`} className="inspector-profile" data-profile-id={profile.id} hidden={!selected} inert={!selected}>
     <header className="inspector-head">
+      {monitoringStatus?.intervalSeconds && monitoringStatus.state === 'running' && <span className="accounts-muted">
+        Collection interval · {monitoringStatus.intervalSeconds / 60} min
+      </span>}
       <div className="inspector-head-top">
         <div className="inspector-head-title">
           <Button type="button" variant="ghost" className="inspector-back" data-inspector-close aria-label="Back to accounts" title="Back" onClick={onCloseNarrowInspector}><CloseIcon /></Button>

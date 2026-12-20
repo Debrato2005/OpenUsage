@@ -48,7 +48,7 @@ pub(crate) fn dispatch_passes() -> u64 {
 }
 
 pub(crate) struct MonitoringWorker {
-    stop: Arc<(AtomicBool, Mutex<()>, Condvar)>,
+    stop: Arc<(AtomicBool, Mutex<bool>, Condvar)>,
     thread: Mutex<Option<JoinHandle<()>>>,
     provider: ProviderCoordinator,
 }
@@ -57,9 +57,10 @@ impl MonitoringWorker {
         workspace: Arc<Mutex<Option<Workspace>>>,
         provider: ProviderCoordinator,
     ) -> Self {
-        let stop = Arc::new((AtomicBool::new(false), Mutex::new(()), Condvar::new()));
+        let stop = Arc::new((AtomicBool::new(false), Mutex::new(false), Condvar::new()));
         let signal = stop.clone();
         let thread = std::thread::spawn(move || {
+            let mut jobs: Vec<JoinHandle<()>> = Vec::new();
             let notifications = crate::notifications::NotificationSink::default();
             let mut next_notification_check = Instant::now();
             let mut last_clock = suspend_clock();
@@ -119,6 +120,9 @@ impl MonitoringWorker {
                         let Some(ws) = state.as_mut() else {
                             return (None, None);
                         };
+                        if ws.driven_by_clock() {
+                            return (None, None);
+                        }
                         let job = ws.next_scheduled_collection();
                         let due = job
                             .is_none()
@@ -128,8 +132,15 @@ impl MonitoringWorker {
                     })
                     .unwrap_or((None, None));
                 if let Some(job) = job {
-                    job.run(&workspace);
-                    crate::tray::changed();
+                    jobs.retain(|job| !job.is_finished());
+                    let state = workspace.clone();
+                    let completed = signal.clone();
+                    jobs.push(std::thread::spawn(move || {
+                        job.run(&state);
+                        crate::tray::changed();
+                        *completed.1.lock().unwrap_or_else(|p| p.into_inner()) = true;
+                        completed.2.notify_one();
+                    }));
                     continue;
                 }
                 let notification_wait = next_notification_check
@@ -140,9 +151,16 @@ impl MonitoringWorker {
                     None => notification_wait,
                 };
                 let guard = signal.1.lock().unwrap_or_else(|p| p.into_inner());
-                let _ = signal
+                let (mut woken, _) = signal
                     .2
-                    .wait_timeout_while(guard, wait, |_| !signal.0.load(Ordering::Acquire));
+                    .wait_timeout_while(guard, wait, |woken| {
+                        !*woken && !signal.0.load(Ordering::Acquire)
+                    })
+                    .unwrap_or_else(|p| p.into_inner());
+                *woken = false;
+            }
+            for job in jobs {
+                let _ = job.join();
             }
         });
         Self {
@@ -154,16 +172,16 @@ impl MonitoringWorker {
     pub(crate) fn waker(&self) -> Arc<dyn Fn() + Send + Sync> {
         let stop = self.stop.clone();
         Arc::new(move || {
-            let _guard = stop.1.lock().unwrap_or_else(|p| p.into_inner());
+            *stop.1.lock().unwrap_or_else(|p| p.into_inner()) = true;
             stop.2.notify_all();
         })
     }
     pub(crate) fn wake(&self) {
-        let _guard = self.stop.1.lock().unwrap_or_else(|p| p.into_inner());
+        *self.stop.1.lock().unwrap_or_else(|p| p.into_inner()) = true;
         self.stop.2.notify_all();
     }
     pub(crate) fn request_stop(&self) {
-        let _guard = self.stop.1.lock().unwrap_or_else(|p| p.into_inner());
+        *self.stop.1.lock().unwrap_or_else(|p| p.into_inner()) = true;
         self.stop.0.store(true, Ordering::Release);
         self.stop.2.notify_all();
     }

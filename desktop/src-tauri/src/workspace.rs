@@ -400,6 +400,7 @@ impl Workspace {
                 {
                     let _ = storage.set_time_zone(zone);
                 }
+                self.monitoring.load_interval(&storage);
                 self.storage = Some(storage);
                 self.ready()
             }
@@ -706,6 +707,8 @@ impl Workspace {
             // for core provider workers, which never acquire the Workspace lock.
             self.provider.cancel_profile_operations(id)?;
             self.monitoring_profile_cancelled(id);
+        } else {
+            self.resume_archived(id);
         }
         self.restore_preview.clear();
         self.list_profiles()
@@ -776,6 +779,7 @@ impl Workspace {
         let applied = restore::apply(storage, &self.directory, prepared)?;
         // Restored descriptive connection states never restore runtime monitoring permission.
         self.monitoring.reset_after_restore();
+        self.monitoring.load_interval(storage);
         self.activity_sessions.clear();
         self.quota_sessions.clear();
         self.quota_requests.clear();
@@ -1191,7 +1195,7 @@ impl Workspace {
             .insert(id.into(), receipt.request_id.clone());
         self.activity_requests
             .insert(id.into(), receipt.request_id.clone());
-        self.record_monitoring_read(id, &receipt.request_id);
+        self.record_manual_read(id, &receipt.request_id);
         receipt.monitoring = self.monitoring_state().as_str();
         Ok(receipt)
     }
@@ -1278,7 +1282,7 @@ impl Workspace {
         )?;
         self.quota_requests
             .insert(id.into(), receipt.request_id.clone());
-        self.record_monitoring_read(id, &receipt.request_id);
+        self.record_manual_read(id, &receipt.request_id);
         receipt.monitoring = self.monitoring_state().as_str();
         Ok(receipt)
     }
@@ -1356,7 +1360,7 @@ impl Workspace {
         )?;
         self.activity_requests
             .insert(id.into(), receipt.request_id.clone());
-        self.record_monitoring_read(id, &receipt.request_id);
+        self.record_manual_read(id, &receipt.request_id);
         receipt.monitoring = self.monitoring_state().as_str();
         Ok(receipt)
     }

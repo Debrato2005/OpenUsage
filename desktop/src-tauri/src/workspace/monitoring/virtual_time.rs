@@ -1,0 +1,440 @@
+//! Native-only adapter boundary. Time advances on demand. Admission, eligibility,
+//! interval changes, archives and quota commits go through the workspace.
+use super::*;
+use openusage_storage::{ProfileProvider, QuotaLimit, QuotaWindow};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{collections::VecDeque, time::SystemTime};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Account {
+    id: String,
+    label: String,
+    provider: String,
+    plan: String,
+    duration_ms: u64,
+    used_percent: u8,
+    #[serde(default)]
+    archived: bool,
+    #[serde(default)]
+    blocked: bool,
+    #[serde(default)]
+    floor_ms: u64,
+    #[serde(default)]
+    outcomes: VecDeque<Outcome>,
+    #[serde(skip)]
+    finish: Option<Instant>,
+    #[serde(skip)]
+    failures: u8,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Outcome {
+    Status(String),
+    Retry {
+        #[serde(rename = "retryAtMs")]
+        retry_at_ms: u64,
+    },
+}
+
+pub(super) struct Simulation {
+    origin: Instant,
+    wall: SystemTime,
+    elapsed: Duration,
+    seed: u64,
+    random: u64,
+    adapters: BTreeMap<String, Account>,
+    events: Vec<Value>,
+}
+
+impl Simulation {
+    #[cfg(not(unix))]
+    pub(super) fn from_environment() -> Option<Self> {
+        None
+    }
+
+    #[cfg(unix)]
+    pub(super) fn from_environment() -> Option<Self> {
+        use std::os::unix::fs::MetadataExt;
+        let root = PathBuf::from(std::env::var_os("OPENUSAGE_NATIVE_FIXTURE_ROOT")?)
+            .canonicalize()
+            .ok()?;
+        let home = PathBuf::from(std::env::var_os("HOME")?)
+            .canonicalize()
+            .ok()?;
+        let data = PathBuf::from(std::env::var_os("XDG_DATA_HOME")?)
+            .canonicalize()
+            .ok()?;
+        let metadata = home.metadata().ok()?;
+        if home.parent()? != root
+            || data != home.join("data")
+            || metadata.mode() & 0o077 != 0
+            || metadata.uid() != unsafe { libc::geteuid() }
+        {
+            return None;
+        }
+        let wall = std::env::var("OPENUSAGE_NATIVE_CLOCK")
+            .ok()?
+            .parse::<jiff::Timestamp>()
+            .ok()?;
+        let seed = std::env::var("OPENUSAGE_NATIVE_SEED").ok()?.parse().ok()?;
+        Some(Self {
+            origin: Instant::now(),
+            wall: wall.into(),
+            elapsed: Duration::ZERO,
+            seed,
+            random: seed,
+            adapters: BTreeMap::new(),
+            events: Vec::new(),
+        })
+    }
+    pub(super) fn archive(&mut self, id: &str) {
+        if let Some(account) = self.adapters.get_mut(id) {
+            account.finish = None;
+        }
+    }
+    pub(super) fn eligible(&self, id: &str) -> bool {
+        self.adapters
+            .get(id)
+            .is_some_and(|account| !account.blocked)
+    }
+    pub(super) fn now(&self) -> Instant {
+        self.origin + self.elapsed
+    }
+    pub(super) fn wall_time(&self) -> SystemTime {
+        self.wall + self.elapsed
+    }
+    fn deadline(&self, ms: u64) -> Result<Instant, CommandError> {
+        self.origin
+            .checked_add(Duration::from_millis(ms))
+            .ok_or(CommandError::InvalidArguments)
+    }
+}
+
+fn number(input: &Value, key: &str) -> Result<u64, CommandError> {
+    input[key].as_u64().ok_or(CommandError::InvalidArguments)
+}
+
+impl Workspace {
+    fn clock(&self) -> &Simulation {
+        self.monitoring
+            .simulation
+            .as_ref()
+            .expect("guarded native clock")
+    }
+    fn clock_mut(&mut self) -> &mut Simulation {
+        self.monitoring
+            .simulation
+            .as_mut()
+            .expect("guarded native clock")
+    }
+
+    fn save_observation(&mut self, id: &str) -> Result<(), CommandError> {
+        let adapter = &self.clock().adapters[id];
+        let value = adapter.used_percent;
+        let plan = adapter.plan.clone();
+        let observation = provider::multi::ParsedQuota {
+            limits: vec![QuotaLimit {
+                limit_id: adapter.provider.clone(),
+                limit_name: Some(adapter.provider.clone()),
+                primary: Some(QuotaWindow {
+                    used_percent: value,
+                    window_duration_mins: Some(300),
+                    resets_at_unix: None,
+                }),
+                secondary: None,
+                reached_type: None,
+                monthly_credit_limit: None,
+                spend_control_reached: None,
+            }],
+            provider_version: "native-adapter/1".into(),
+            observed_at_utc: restore::timestamp(self.wall_time())
+                .ok_or(CommandError::InvalidArguments)?,
+            redacted_payload: vec![value],
+            format_tag: "usage-percent",
+        };
+        self.commit_cli_quota(id, ProfileProvider::Codex, id, observation, Some(plan))?;
+        self.monitoring.reading_revision = provider::new_id()?;
+        Ok(())
+    }
+
+    fn set_interval_ms(&mut self, ms: u64) -> Result<(), CommandError> {
+        if !ms.is_multiple_of(60_000) || ms > 3_600_000 {
+            return Err(CommandError::InvalidArguments);
+        }
+        self.collection_minutes(Some((ms / 60_000) as u16))?;
+        Ok(())
+    }
+
+    fn install_adapter(&mut self, account: Account) -> Result<(), CommandError> {
+        let id = account.id.clone();
+        validate_profile_id(&id)?;
+        if account.duration_ms == 0 || account.used_percent > 100 || account.provider.is_empty() {
+            return Err(CommandError::InvalidArguments);
+        }
+        self.storage
+            .as_mut()
+            .ok_or(CommandError::WorkspaceLocked)?
+            .create_profile(&id, &account.label, &id)
+            .map_err(profile_error)?;
+        let archived = account.archived;
+        self.monitoring.entries.insert(
+            id.clone(),
+            Entry {
+                state: if account.blocked {
+                    MonitoringState::Paused
+                } else {
+                    MonitoringState::Running
+                },
+                due: Some(self.clock().now()),
+                group: account.provider.clone(),
+                floor: Duration::from_millis(account.floor_ms),
+                ..Entry::default()
+            },
+        );
+        self.clock_mut().adapters.insert(id.clone(), account);
+        self.save_observation(&id)?;
+        if archived {
+            self.set_profile_archived(&id, true)?;
+        }
+        Ok(())
+    }
+
+    fn reset_scenario(&mut self, input: &Value) -> Result<(), CommandError> {
+        let accounts: Vec<Account> = serde_json::from_value(input["accounts"].clone())
+            .map_err(|_| CommandError::InvalidArguments)?;
+        let previous = std::mem::take(&mut self.clock_mut().adapters);
+        let store = self.storage.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+        for id in previous.into_keys() {
+            let rev = store
+                .restore_state()
+                .map_err(|_| CommandError::StorageUnavailable)?
+                .revision;
+            store
+                .remove_profile(
+                    openusage_storage::ProfileRemovalRequest {
+                        profile_id: id.clone(),
+                        expected_home_reference: id,
+                        history: openusage_storage::ProfileHistoryChoice::Delete,
+                    },
+                    &rev,
+                )
+                .map_err(|_| CommandError::ProfileRemovalFailed)?;
+        }
+        self.monitoring.reset_after_restore();
+        let clock = self.clock_mut();
+        clock.elapsed = Duration::ZERO;
+        clock.events.clear();
+        clock.random = clock.seed;
+        self.set_interval_ms(
+            input["intervalMs"]
+                .as_u64()
+                .unwrap_or(DEFAULT_CYCLE.as_millis() as u64),
+        )?;
+        for account in accounts {
+            self.install_adapter(account)?;
+        }
+        Ok(())
+    }
+
+    fn finish_adapter(&mut self, id: &str) -> Result<(), CommandError> {
+        let clock = self.clock_mut();
+        let now = clock.now();
+        let adapter = clock
+            .adapters
+            .get_mut(id)
+            .ok_or(CommandError::ProfileNotFound)?;
+        adapter.finish = None;
+        clock
+            .events
+            .push(json!({"kind":"finish","id":id,"atMs":clock.elapsed.as_millis()}));
+        let outcome = adapter
+            .outcomes
+            .pop_front()
+            .unwrap_or_else(|| Outcome::Status("success".into()));
+        let retry = match outcome {
+            Outcome::Retry { retry_at_ms } => Some(clock.deadline(retry_at_ms)?),
+            Outcome::Status(ref status) if status == "transient" || status == "offline" => {
+                adapter.failures = adapter.failures.saturating_add(1);
+                clock.random = clock
+                    .random
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1);
+                Some(
+                    now + provider::jittered_backoff(
+                        provider::backoff_base(adapter.failures),
+                        clock.random,
+                    ),
+                )
+            }
+            Outcome::Status(ref status) if status == "invalid_auth" => {
+                self.revoke_monitoring_profile(id, MonitoringIssue::SignInRequired);
+                None
+            }
+            Outcome::Status(ref status) if status == "success" => {
+                adapter.failures = 0;
+                self.save_observation(id)?;
+                None
+            }
+            _ => return Err(CommandError::InvalidArguments),
+        };
+        let entry = self
+            .monitoring
+            .entries
+            .get_mut(id)
+            .ok_or(CommandError::ProfileNotFound)?;
+        entry.request = None;
+        entry.retry = retry;
+        Ok(())
+    }
+
+    fn advance(&mut self, target: Instant) -> Result<(), CommandError> {
+        loop {
+            let now = self.clock().now();
+            let finished: Vec<_> = self
+                .clock()
+                .adapters
+                .iter()
+                .filter(|(_, a)| a.finish.is_some_and(|t| t <= now))
+                .map(|(id, _)| id.clone())
+                .collect();
+            for id in finished {
+                self.finish_adapter(&id)?;
+            }
+            while let Some(id) = self.monitoring.next(now) {
+                let clock = self.clock_mut();
+                let adapter = clock
+                    .adapters
+                    .get_mut(&id)
+                    .ok_or(CommandError::MonitoringNotEligible)?;
+                adapter.finish = Some(
+                    now.checked_add(Duration::from_millis(adapter.duration_ms))
+                        .ok_or(CommandError::InvalidArguments)?,
+                );
+                clock
+                    .events
+                    .push(json!({"kind":"start","id":id,"atMs":clock.elapsed.as_millis()}));
+                self.monitoring
+                    .admitted(&id, now, Some(provider::new_id()?));
+            }
+            if now >= target {
+                return Ok(());
+            }
+            let finish = self
+                .clock()
+                .adapters
+                .values()
+                .filter_map(|a| a.finish)
+                .min();
+            let due = self.next_scheduled_wait(now).map(|delay| now + delay);
+            let next = finish
+                .into_iter()
+                .chain(due)
+                .min()
+                .unwrap_or(target)
+                .min(target);
+            self.clock_mut().elapsed += next - now;
+        }
+    }
+
+    fn inject(&mut self, input: &Value) -> Result<(), CommandError> {
+        let id = input["id"].as_str().ok_or(CommandError::InvalidArguments)?;
+        let now = self.clock().now();
+        match input["kind"].as_str() {
+            Some("interval") => self.set_interval_ms(number(input, "intervalMs")?)?,
+            Some("manual" | "update") => {
+                self.monitoring.request_early(id, now);
+            }
+            Some("reconnect") => {
+                let e = self
+                    .monitoring
+                    .entries
+                    .get_mut(id)
+                    .ok_or(CommandError::ProfileNotFound)?;
+                if e.issue == Some(MonitoringIssue::SignInRequired) {
+                    e.state = MonitoringState::Running;
+                    e.issue = None;
+                    e.due = Some(now);
+                }
+            }
+            Some("wake" | "restart") => {
+                self.clock_mut().elapsed += Duration::from_millis(number(input, "gapMs")?);
+                if input["kind"] == "restart" {
+                    let storage = self.storage.as_ref().ok_or(CommandError::WorkspaceLocked)?;
+                    let profiles = storage.list_profiles().map_err(profile_error)?;
+                    self.monitoring.reset_after_restore();
+                    self.monitoring.load_interval(storage);
+                    let now = self.clock().now();
+                    for profile in profiles.into_iter().filter(|p| !p.archived) {
+                        let Some(a) = self.clock_mut().adapters.get_mut(&profile.id) else {
+                            continue;
+                        };
+                        a.finish = None;
+                        let entry = Entry {
+                            group: a.provider.clone(),
+                            floor: Duration::from_millis(a.floor_ms),
+                            state: if a.blocked
+                                || profile.connection_state != ProfileConnectionState::Connected
+                            {
+                                MonitoringState::Paused
+                            } else {
+                                MonitoringState::Running
+                            },
+                            due: Some(now),
+                            ..Entry::default()
+                        };
+                        self.monitoring.entries.insert(profile.id, entry);
+                    }
+                }
+            }
+            _ => return Err(CommandError::InvalidArguments),
+        }
+        Ok(())
+    }
+
+    pub(crate) fn native_step(&mut self, input: Value) -> Result<Value, CommandError> {
+        if !self.driven_by_clock() {
+            return Err(CommandError::InvalidArguments);
+        }
+        let mut delta = 0;
+        match input["op"].as_str() {
+            Some("setup") => self.reset_scenario(&input)?,
+            Some("advance") => delta = number(&input, "ms")?,
+            Some("event") => self.inject(&input)?,
+            Some("settle") => (),
+            _ => return Err(CommandError::InvalidArguments),
+        }
+        let target = self
+            .clock()
+            .now()
+            .checked_add(Duration::from_millis(delta))
+            .ok_or(CommandError::InvalidArguments)?;
+        self.advance(target)?;
+        let saved = self.collection_minutes(None)?;
+        let clock = self.clock();
+        let pending: Vec<_> = self
+            .monitoring
+            .entries
+            .iter()
+            .filter(|(_, e)| {
+                e.state == MonitoringState::Running
+                    && e.request.is_none()
+                    && e.due.is_some_and(|at| at <= target)
+                    && e.retry.is_none_or(|at| at <= target)
+            })
+            .map(|(id, _)| id)
+            .collect();
+        let retry: BTreeMap<_, _> = self
+            .monitoring
+            .entries
+            .iter()
+            .filter_map(|(id, e)| Some((id, (e.retry? - clock.origin).as_millis())))
+            .collect();
+        Ok(
+            json!({"nowMs":clock.elapsed.as_millis(),"intervalMs":u64::from(saved)*60000,
+            "pending":pending, "retryAtMs":retry,"events":clock.events}),
+        )
+    }
+}

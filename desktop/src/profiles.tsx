@@ -1,3 +1,4 @@
+import { isProfileView, isSavedProfileQuota } from './contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AccountActionRequest } from './account-actions';
 import {
@@ -185,6 +186,23 @@ export function ProfileManager({
   useEffect(() => { reportSelection.current = onSelectProfile; }, [onSelectProfile]);
   useEffect(() => { reportOperation.current = onAccountOperation; }, [onAccountOperation]);
   useEffect(() => { reportRefresh.current = onRefreshState; }, [onRefreshState]);
+
+  useEffect(() => {
+    const unlisten = window.__TAURI__?.event?.listen<{ view: unknown; readings: unknown[] }>('openusage:monitoring', ({ payload }) => {
+      if (!isProfileView(payload.view)) return;
+      setView(payload.view);
+      reportCount.current(payload.view.activeProfiles);
+      reportProfiles.current?.(payload.view.profiles);
+      if (payload.readings.length) {
+        const snapshots: Record<string, QuotaSnapshot> = {};
+        for (const value of payload.readings) {
+          if (value && isSavedProfileQuota(value)) snapshots[value.profileId] = { value, loading: false, error: false };
+        }
+        setQuotaSnapshots(snapshots);
+      }
+    });
+    return () => { if (unlisten) void unlisten.then(stop => stop()); };
+  }, []);
 
   const quotasById = Object.fromEntries(Object.entries(quotaSnapshots).map(([id, snap]) => [id, snap.value]));
   const activeProfiles = view ? sortAccounts(view.profiles.filter(profile => !profile.archived), quotasById, sort) : [];
@@ -623,6 +641,7 @@ export function ProfileManager({
                 history={historyByProfile[profile.id]}
                 selected={selectedId === profile.id}
                 working={!!providerWorking[profile.id]}
+                queue={monitoring?.profiles.find(item => item.profileId === profile.id)?.queue}
                 busy={busy || loading || !!monitoring?.profiles.find(item => item.profileId === profile.id)?.readingActive}
                 nowSec={nowSec}
                 onSelect={() => selectAccount(profile.id)}

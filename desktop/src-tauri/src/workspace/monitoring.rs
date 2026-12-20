@@ -5,8 +5,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-const CYCLE: Duration = Duration::from_secs(300);
-const STAGGER: Duration = Duration::from_secs(5);
+const DEFAULT_CYCLE: Duration = Duration::from_secs(300);
+const STAGGER: Duration = Duration::from_secs(2);
+const COOLDOWN: Duration = Duration::from_secs(30);
+#[cfg(feature = "native-test")]
+mod virtual_time;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -52,6 +55,8 @@ pub(crate) struct MonitoringProfileStatus {
     issue: Option<MonitoringIssue>,
     next_read_in_seconds: Option<u16>,
     reading_active: bool,
+    queue: Option<&'static str>,
+    interval_seconds: u64,
 }
 #[derive(Default)]
 struct Entry {
@@ -62,24 +67,115 @@ struct Entry {
     issue: Option<MonitoringIssue>,
     due: Option<Instant>,
     previous_start: Option<Instant>,
+    group: String,
+    floor: Duration,
+    retry: Option<Instant>,
     request: Option<String>,
 }
 pub(super) struct RuntimeMonitoring {
     entries: BTreeMap<String, Entry>,
-    last_start: Option<Instant>,
+    starts: BTreeMap<String, Instant>,
+    cycle: Duration,
+    #[cfg(feature = "native-test")]
+    simulation: Option<virtual_time::Simulation>,
     reading_revision: String,
 }
 impl RuntimeMonitoring {
     pub(super) fn new() -> Result<Self, CommandError> {
         Ok(Self {
             entries: BTreeMap::new(),
-            last_start: None,
+            starts: BTreeMap::new(),
+            cycle: DEFAULT_CYCLE,
+            #[cfg(feature = "native-test")]
+            simulation: virtual_time::Simulation::from_environment(),
             reading_revision: provider::new_id()?,
         })
     }
+    fn now(&self) -> Instant {
+        #[cfg(feature = "native-test")]
+        if let Some(clock) = &self.simulation {
+            return clock.now();
+        }
+        Instant::now()
+    }
+
+    pub(super) fn load_interval(&mut self, storage: &Storage) {
+        self.cycle = Duration::from_secs(u64::from(storage.collection_minutes().unwrap_or(5)) * 60);
+        for entry in self.entries.values_mut() {
+            if entry.state == MonitoringState::Running
+                && let Some(previous) = entry.previous_start
+            {
+                entry.due = Some(previous + self.cycle.max(entry.floor));
+            }
+        }
+    }
+
+    fn ready_at(&self, entry: &Entry) -> Option<Instant> {
+        if entry.state != MonitoringState::Running || entry.request.is_some() {
+            return None;
+        }
+        let due = entry.due?.max(entry.retry.unwrap_or(entry.due?));
+        Some(
+            self.starts
+                .get(&entry.group)
+                .map_or(due, |last| due.max(*last + STAGGER)),
+        )
+    }
+
+    fn has_slot(&self) -> bool {
+        self.entries
+            .values()
+            .filter(|e| e.request.is_some())
+            .take(2)
+            .count()
+            < 2
+    }
+
+    fn next(&self, now: Instant) -> Option<String> {
+        if !self.has_slot() {
+            return None;
+        }
+        self.entries
+            .iter()
+            .filter_map(|(id, entry)| {
+                let ready = self.ready_at(entry)?;
+                (ready <= now).then_some((entry.due?.max(entry.retry.unwrap_or(entry.due?)), id))
+            })
+            .min()
+            .map(|(_, id)| id.clone())
+    }
+
+    fn admitted(&mut self, id: &str, now: Instant, request: Option<String>) {
+        let entry = self.entries.entry(id.into()).or_default();
+        self.starts.insert(entry.group.clone(), now);
+        entry.previous_start = Some(now);
+        entry.retry = None;
+        entry.request = request;
+        if entry.state == MonitoringState::Running {
+            entry.due = Some(now + self.cycle.max(entry.floor));
+        }
+    }
+
+    fn request_early(&mut self, id: &str, now: Instant) -> bool {
+        let Some(entry) = self.entries.get_mut(id) else {
+            return false;
+        };
+        if entry.state != MonitoringState::Running
+            || entry.request.is_some()
+            || entry.retry.is_some_and(|at| now < at)
+            || entry
+                .previous_start
+                .is_some_and(|at| now < at + COOLDOWN.max(entry.floor))
+        {
+            return false;
+        }
+        entry.due = Some(entry.due.map_or(now, |due| due.min(now)));
+        true
+    }
+
     pub(super) fn reset_after_restore(&mut self) {
         self.entries.clear();
-        self.last_start = None;
+        self.starts.clear();
     }
 }
 pub(crate) struct ScheduledCollection {
@@ -90,6 +186,44 @@ pub(crate) struct ScheduledCollection {
 }
 
 impl Workspace {
+    pub(crate) fn collection_minutes(&mut self, value: Option<u16>) -> Result<u16, CommandError> {
+        let storage = self.storage.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+        if let Some(minutes) = value {
+            if !(1..=60).contains(&minutes) {
+                return Err(CommandError::InvalidArguments);
+            }
+            storage
+                .set_collection_minutes(minutes)
+                .map_err(|_| CommandError::StorageUnavailable)?;
+            self.monitoring.load_interval(storage);
+            self.restore_preview.clear();
+        }
+        storage
+            .collection_minutes()
+            .map_err(|_| CommandError::StorageUnavailable)
+    }
+
+    pub(crate) fn driven_by_clock(&self) -> bool {
+        #[cfg(feature = "native-test")]
+        if self.monitoring.simulation.is_some() {
+            return true;
+        }
+        false
+    }
+
+    pub(crate) fn wall_time(&self) -> std::time::SystemTime {
+        #[cfg(feature = "native-test")]
+        if let Some(clock) = &self.monitoring.simulation {
+            return clock.wall_time();
+        }
+        std::time::SystemTime::now()
+    }
+
+    pub(super) fn record_manual_read(&mut self, id: &str, request: &str) {
+        self.monitoring.admitted(id, self.monitoring.now(), None);
+        self.record_monitoring_read(id, request);
+    }
+
     pub(super) fn live_quota(&self, id: &str) -> bool {
         self.monitoring.entries.get(id).is_some_and(|entry| {
             entry.state == MonitoringState::Running
@@ -103,12 +237,37 @@ impl Workspace {
         })
     }
 
+    pub(super) fn resume_archived(&mut self, id: &str) {
+        #[cfg(feature = "native-test")]
+        let permitted = self
+            .monitoring
+            .simulation
+            .as_ref()
+            .is_some_and(|clock| clock.eligible(id));
+        #[cfg(not(feature = "native-test"))]
+        let permitted = false;
+        let now = self.monitoring.now();
+        if let Some(entry) = self.monitoring.entries.get_mut(id)
+            && entry.issue == Some(MonitoringIssue::ProfileUnavailable)
+            && (permitted || entry.eligibility.is_some())
+        {
+            entry.state = MonitoringState::Running;
+            entry.issue = None;
+            entry.due = Some(
+                entry
+                    .previous_start
+                    .map_or(now, |at| at + self.monitoring.cycle.max(entry.floor)),
+            );
+        }
+    }
+
     pub(crate) fn monitoring_state(&self) -> MonitoringState {
         if self.monitoring.entries.values().any(|e| {
             e.state == MonitoringState::Running
-                && e.eligibility
-                    .as_ref()
-                    .is_some_and(|b| self.provider.binding_is_current(b))
+                && (self.driven_by_clock()
+                    || e.eligibility
+                        .as_ref()
+                        .is_some_and(|b| self.provider.binding_is_current(b)))
         }) {
             MonitoringState::Running
         } else if self
@@ -245,7 +404,7 @@ impl Workspace {
         for id in unavailable {
             self.revoke_monitoring_profile(&id, MonitoringIssue::ProfileUnavailable);
         }
-        let now = Instant::now();
+        let now = self.monitoring.now();
         let mut statuses = Vec::new();
         for profile in profiles.into_iter().filter(|p| !p.archived) {
             let binding = self
@@ -259,29 +418,38 @@ impl Workspace {
                 self.revoke_monitoring_profile(&profile.id, issue);
             }
             let entry = self.monitoring.entries.get(&profile.id);
-            let due = entry
-                .filter(|e| e.state == MonitoringState::Running && e.request.is_none())
-                .and_then(|e| e.due);
-            let wait = due.map(|due| {
-                let stagger = self
-                    .monitoring
-                    .last_start
-                    .map_or(due, |last| due.max(last + STAGGER));
-                let duration = stagger.saturating_duration_since(now);
-                let seconds =
-                    (duration.as_secs() + u64::from(duration.subsec_nanos() > 0)).min(4320) as u16;
-                seconds.max(
-                    self.provider
-                        .scheduled_retry_after_seconds(&profile.id)
-                        .unwrap_or(0),
-                )
+            let interval = self
+                .monitoring
+                .cycle
+                .max(entry.map_or(Duration::ZERO, |e| e.floor));
+            let due = entry.and_then(|e| self.monitoring.ready_at(e));
+            let wait = due.map(|at| {
+                let duration = at.saturating_duration_since(now);
+                (duration.as_secs() + u64::from(duration.subsec_nanos() > 0)).min(4320) as u16
             });
+            let queue = entry
+                .filter(|e| {
+                    e.state == MonitoringState::Running
+                        && e.request.is_none()
+                        && e.retry.is_none_or(|retry| retry <= now)
+                })
+                .and_then(|e| e.due)
+                .filter(|at| *at <= now)
+                .map(|at| {
+                    if now >= at + interval {
+                        "delayed"
+                    } else {
+                        "queued"
+                    }
+                });
             statuses.push(MonitoringProfileStatus {
                 profile_id: profile.id,
                 state: entry.map_or(MonitoringState::Stopped, |e| e.state),
                 eligible: entry.is_some_and(|e| e.eligibility.is_some()),
                 issue: entry.map_or(Some(MonitoringIssue::SignInRequired), |e| e.issue),
                 next_read_in_seconds: wait,
+                queue,
+                interval_seconds: interval.as_secs(),
                 reading_active: entry.is_some_and(|e| e.request.is_some()),
             });
         }
@@ -316,7 +484,7 @@ impl Workspace {
             entry.due = Some(
                 entry
                     .previous_start
-                    .map_or(now, |last| now.max(last + CYCLE)),
+                    .map_or(now, |last| now.max(last + self.monitoring.cycle)),
             );
         }
         self.load_monitoring()
@@ -351,6 +519,10 @@ impl Workspace {
         }
     }
     pub(super) fn monitoring_profile_cancelled(&mut self, id: &str) {
+        #[cfg(feature = "native-test")]
+        if let Some(clock) = self.monitoring.simulation.as_mut() {
+            clock.archive(id);
+        }
         if let Some(entry) = self.monitoring.entries.get_mut(id) {
             entry.request = None;
         }
@@ -367,13 +539,11 @@ impl Workspace {
     /// backoff and the manual-refresh cooldown still apply when the collection starts.
     /// Returns false when no profile is running.
     pub(crate) fn request_refresh_now(&mut self) -> bool {
-        let now = Instant::now();
+        let now = self.monitoring.now();
+        let ids: Vec<_> = self.monitoring.entries.keys().cloned().collect();
         let mut any = false;
-        for entry in self.monitoring.entries.values_mut() {
-            if entry.state == MonitoringState::Running && entry.request.is_none() {
-                entry.due = Some(entry.due.map_or(now, |due| due.min(now)));
-                any = true;
-            }
+        for id in ids {
+            any |= self.monitoring.request_early(&id, now);
         }
         any
     }
@@ -399,39 +569,21 @@ impl Workspace {
     }
     /// How long the monitoring worker should sleep before the next eligible profile becomes due.
     pub(crate) fn next_scheduled_wait(&self, now: Instant) -> Option<Duration> {
-        let earliest = self
-            .monitoring
+        if !self.monitoring.has_slot() {
+            return None;
+        }
+        self.monitoring
             .entries
             .values()
-            .filter(|e| e.state == MonitoringState::Running && e.request.is_none())
-            .filter_map(|e| e.due)
-            .min()?;
-        let stagger_due = self.monitoring.last_start.map(|last| last + STAGGER);
-        let ready_at = stagger_due.map_or(earliest, |s| earliest.max(s));
-        Some(ready_at.saturating_duration_since(now))
+            .filter_map(|e| self.monitoring.ready_at(e))
+            .min()
+            .map(|at| at.saturating_duration_since(now))
     }
     pub(super) fn next_scheduled_collection_at(
         &mut self,
         now: Instant,
     ) -> Option<ScheduledCollection> {
-        if self
-            .monitoring
-            .last_start
-            .is_some_and(|last| now.saturating_duration_since(last) < STAGGER)
-        {
-            return None;
-        }
-        let id = self
-            .monitoring
-            .entries
-            .iter()
-            .filter(|(_, e)| {
-                e.state == MonitoringState::Running
-                    && e.request.is_none()
-                    && e.due.is_some_and(|due| due <= now)
-            })
-            .min_by_key(|(_, e)| e.due)
-            .map(|(id, _)| id.clone())?;
+        let id = self.monitoring.next(now)?;
         let binding = self.monitoring.entries[&id].eligibility.clone()?;
         if let Some(issue) = self.monitoring_binding_issue(&id, &binding) {
             self.revoke_monitoring_profile(&id, issue);
@@ -472,8 +624,11 @@ impl Workspace {
                 };
                 let entry = self.monitoring.entries.get_mut(&id)?;
                 entry.due = Some(
-                    (now + Duration::from_secs(u64::from(wait)))
-                        .max(entry.previous_start.map_or(now, |last| last + CYCLE)),
+                    (now + Duration::from_secs(u64::from(wait))).max(
+                        entry
+                            .previous_start
+                            .map_or(now, |last| last + self.monitoring.cycle),
+                    ),
                 );
                 if !matches!(
                     error,
@@ -490,14 +645,11 @@ impl Workspace {
                 return None;
             }
         };
-        // Validation and admission can take time. The next cycle starts no sooner than
-        // 300 seconds after this successful admission has returned.
-        let admitted = now.max(Instant::now());
-        self.monitoring.last_start = Some(admitted);
-        let entry = self.monitoring.entries.get_mut(&id)?;
-        entry.previous_start = Some(admitted);
-        entry.due = Some(admitted + CYCLE);
-        entry.request = Some(receipt.request_id.clone());
+        self.monitoring.admitted(
+            &id,
+            now.max(Instant::now()),
+            Some(receipt.request_id.clone()),
+        );
         self.record_monitoring_read(&id, &receipt.request_id);
         self.quota_requests
             .insert(id.clone(), receipt.request_id.clone());
@@ -562,6 +714,12 @@ impl Workspace {
                 }
             }
             Err(error) => {
+                if let Ok(seconds) = self.provider.scheduled_retry_after_seconds(id)
+                    && seconds > 0
+                    && let Some(entry) = self.monitoring.entries.get_mut(id)
+                {
+                    entry.retry = Some(Instant::now() + Duration::from_secs(seconds.into()));
+                }
                 self.note_collection_failure(id, request);
                 self.note_monitoring_read_error(id, request, error);
             }

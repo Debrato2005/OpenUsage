@@ -420,6 +420,56 @@ fn revoke_scheduled(
     cancel_revoked_scheduled(service, provider)
 }
 
+#[cfg(feature = "native-test")]
+#[tauri::command]
+fn native_test_step(
+    input: serde_json::Value,
+    service: State<'_, WorkspaceService>,
+    window: tauri::WebviewWindow,
+) -> Result<serde_json::Value, CommandError> {
+    use tauri::Emitter;
+    let mut guard = service
+        .0
+        .lock()
+        .map_err(|_| CommandError::StorageUnavailable)?;
+    let ws = guard.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+    let reset = input["op"] == "setup";
+    let result = ws.native_step(input)?;
+    let state = ws.load_monitoring()?;
+    let view = ws.list_profiles()?;
+    let readings = if reset {
+        view.profiles
+            .iter()
+            .map(|p| ws.load_profile_quota(&p.id))
+            .collect::<Result<Vec<_>, _>>()?
+    } else {
+        Vec::new()
+    };
+    let snapshot = serde_json::json!({"monitoring":state, "view":view, "readings":readings});
+    drop(guard);
+    window
+        .emit("openusage:monitoring", snapshot)
+        .map_err(|_| CommandError::ProviderUnavailable)?;
+    Ok(result)
+}
+
+#[tauri::command]
+fn collection_minutes(
+    service: State<'_, WorkspaceService>,
+    minutes: Option<u16>,
+) -> Result<u16, CommandError> {
+    let mut guard = service
+        .0
+        .lock()
+        .map_err(|_| CommandError::StorageUnavailable)?;
+    let workspace = guard.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+    let saved = workspace.collection_minutes(minutes)?;
+    if minutes.is_some() {
+        service.3.wake();
+    }
+    Ok(saved)
+}
+
 #[tauri::command]
 async fn load_monitoring(
     request: tauri::ipc::Request<'_>,
@@ -2848,6 +2898,9 @@ fn main() {
             install_claude_statusline_hook,
             uninstall_claude_statusline_hook,
             discover_provider_executables,
+            collection_minutes,
+            #[cfg(feature = "native-test")]
+            native_test_step,
             load_monitoring,
             start_profile_monitoring,
             pause_profile_monitoring,
