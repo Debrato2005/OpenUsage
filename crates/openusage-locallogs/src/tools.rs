@@ -69,6 +69,9 @@ pub struct AgentReportPolicy {
 #[serde(rename_all = "snake_case")]
 pub enum ProviderConnection {
     Codex,
+    Claude,
+    Gemini,
+    Antigravity,
 }
 
 #[derive(Debug, Deserialize)]

@@ -160,6 +160,43 @@ fn existing_capture_is_duplicate(
 }
 
 impl Workspace {
+    /// Consume only the hook's sanitized, per-profile file. No provider process
+    /// runs on this path and a duplicate capture cannot refresh its timestamp.
+    pub(crate) fn consume_captures(&mut self) {
+        if !self.directory.join("captured").is_dir() {
+            return;
+        }
+        let Ok(view) = self.list_profiles() else {
+            return;
+        };
+        for p in view
+            .profiles
+            .into_iter()
+            .filter(|p| !p.archived && p.provider == "claude" && p.connection_state == "connected")
+        {
+            let Ok(Some(parsed)) = multi::read_claude_capture(&self.directory, &p.id) else {
+                continue;
+            };
+            if self
+                .storage
+                .as_ref()
+                .and_then(|s| s.current_quota(&p.id).ok().flatten())
+                .is_some_and(|q| q.commit.observed_at_utc >= parsed.observed_at_utc)
+            {
+                continue;
+            }
+            let Ok((provider, _, _, home)) = self.cli_profile_context(&p.id) else {
+                continue;
+            };
+            if self
+                .commit_cli_quota(&p.id, provider, &home, parsed, None)
+                .is_ok()
+            {
+                self.monitoring.readings_changed();
+            }
+        }
+    }
+
     pub(crate) fn cli_profile_context(
         &mut self,
         profile_id: &str,

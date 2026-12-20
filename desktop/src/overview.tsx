@@ -109,8 +109,8 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onAccountAction
     return () => window.clearInterval(timer);
   }, [active, ids]);
   const act = (action: AccountAction) => onAccountAction ? onAccountAction(action) : onAccounts();
-  const suggestion = activeProfiles.some(profile => profile.connectionState === 'connected') ? undefined : connections[0];
-  const accountAction = () => suggestion ? onAccounts() : act({ kind: 'add' });
+  const suggestion = connections.find(hint => !activeProfiles.some(p => (p.provider ?? 'codex') === hint.connection && p.connectionState === 'connected'));
+  const accountAction = () => act(suggestion ? { kind: 'add', provider: suggestion.connection } : { kind: 'add' });
   const connectionLabel = suggestion ? `Connect ${providerConnectionNames[suggestion.connection]}` : null;
   const loadedQuotas = useMemo(() => Object.fromEntries(activeProfiles.map(profile => [profile.id, readings[profile.id]?.quota])), [ids, readings]);
   const synthetic = Object.values(readings).some(reading => reading.activity?.sourceKind === 'test_fixture' || reading.quota?.sourceKind === 'test_fixture');
@@ -264,7 +264,7 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onAccountAction
   const tabs = scenes.map(id => ({ id, name: sceneNames[id] }));
   const connect = <Button disabled={busy} variant={scene === null ? 'default' : 'outline'} onClick={accountAction}
     data-overview-add-account data-connection-suggestion={suggestion?.connection}>
-    {scene === null && (suggestion ? <ArrowIcon /> : <PlusIcon />)}{connectionLabel ?? 'Add OpenAI account'}
+    {scene === null && (suggestion ? <ArrowIcon /> : <PlusIcon />)}{connectionLabel ?? 'Add account'}
   </Button>;
 
   // A first run has no logs and no accounts: one calm state with the one action.

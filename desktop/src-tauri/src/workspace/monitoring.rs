@@ -173,6 +173,12 @@ impl RuntimeMonitoring {
         true
     }
 
+    pub(super) fn readings_changed(&mut self) {
+        if let Ok(id) = provider::new_id() {
+            self.reading_revision = id;
+        }
+    }
+
     pub(super) fn reset_after_restore(&mut self) {
         self.entries.clear();
         self.starts.clear();

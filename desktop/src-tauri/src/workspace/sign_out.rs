@@ -1,6 +1,22 @@
 use super::*;
 
 impl Workspace {
+    pub(crate) fn disconnect_provider(&mut self, id: &str) -> Result<ProfileView, CommandError> {
+        let (provider, _, _, home) = self.cli_profile_context(id)?;
+        if provider == openusage_storage::ProfileProvider::Codex {
+            return Err(CommandError::InvalidArguments);
+        }
+        self.provider.cancel_profile_operations(id)?;
+        self.revoke_monitoring_profile(id, MonitoringIssue::SignInRequired);
+        self.commit_cli_connection_state(
+            id,
+            &home,
+            ProfileConnectionState::AuthenticationRequired,
+        )?;
+        self.restore_preview.clear();
+        self.list_profiles()
+    }
+
     pub(crate) fn begin_profile_sign_out(
         &mut self,
         id: &str,

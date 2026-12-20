@@ -352,34 +352,39 @@ export function ProfileManager({
     else createToggle.current?.focus();
   }
 
-  function quickAddCodex() {
-    if (!view) return;
-    const previousIds = new Set(view.profiles.map(profile => profile.id));
-    const names = new Set(view.profiles.map(profile => profile.label));
-    const name = Array.from('ABCDEFGHIJ', suffix => `Account ${suffix}`).find(value => !names.has(value)) ?? `Account ${view.profiles.length + 1}`;
-    void change(() => invoke('create_profile', { label: name }), { target: 'create', id: null }, next => {
-      const added = next.profiles.filter(profile => !previousIds.has(profile.id));
-      setCreateOpen(false);
-      setStatus('Account added. Sign in to connect it.');
-      if (added.length === 1) {
-        reportSelection.current?.(added[0]!.id);
-        setNarrowInspectorOpen(true);
-        connectingProfile.current = added[0]!.id;
-      }
-      if (!providerApproval) onConnectAccount?.();
-    });
-  }
-
   function reconnect(profile: ProfileRecord) {
     if (busy || loading || profile.archived) return;
+    if (profileProvider(profile) !== 'codex') {
+      void refreshCli([profile]);
+      return;
+    }
     setReconnectProfiles(current => ({ ...current, [profile.id]: true }));
     if (!providerApproval) onConnectAccount?.();
   }
 
+  async function refreshCli(accounts: ProfileRecord[]) {
+    for (const { id } of accounts) {
+      handleRefreshState(id, true, 0);
+      try {
+        const result = await invoke('refresh_provider_quota', { profileId: id });
+        if (result.profileId !== id || result.quota && result.quota.profileId !== id) throw new Error();
+        if (result.quota) handleQuotaSnapshot(id, { value: result.quota, loading: false, error: false });
+        handleOperationOutcome(id, result.status === 'saved' ? 'saved' : 'failed');
+      } catch {
+        handleOperationOutcome(id, 'failed');
+      } finally {
+        handleRefreshState(id, false, 0);
+      }
+    }
+  }
+
   function refreshAll() {
     if (busy || loading) return;
-    const eligible = activeProfiles.filter(profile =>
-      profileProvider(profile) === 'codex' && profile.connectionState === 'connected' && !providerWorking[profile.id] && (waitSecondsByProfile[profile.id] ?? 0) === 0,
+    const available = activeProfiles.filter(profile => profile.connectionState === 'connected' &&
+      !providerWorking[profile.id] && !monitoring?.profiles.some(s => s.profileId === profile.id && s.readingActive));
+    void refreshCli(available.filter(p => profileProvider(p) !== 'codex' && profileProvider(p) !== 'gemini'));
+    const eligible = available.filter(profile =>
+      profileProvider(profile) === 'codex' && (waitSecondsByProfile[profile.id] ?? 0) === 0,
     );
     if (eligible.length === 0) return;
     setReconnectProfiles(current => {
@@ -407,7 +412,14 @@ export function ProfileManager({
     if (!requestedAction || handledAction.current === requestedAction.sequence || busy || loading || !view) return;
     handledAction.current = requestedAction.sequence;
     onActionHandled?.(requestedAction.sequence);
-    if (requestedAction.kind === 'add') { quickAddCodex(); return; }
+    if (requestedAction.kind === 'add') {
+      setPageView('accounts');
+      setNarrowInspectorOpen(false);
+      setNewProvider(requestedAction.provider ?? 'codex');
+      setCreateOpen(true);
+      setFocusTarget('create');
+      return;
+    }
     const profile = view.profiles.find(item => item.id === requestedAction.profileId && (!item.archived || requestedAction.kind === 'manage' || requestedAction.kind === 'usage'));
     if (!profile) return;
     reportSelection.current?.(profile.id);
@@ -485,7 +497,7 @@ export function ProfileManager({
     setView(next); reportCount.current(next.activeProfiles); reportProfiles.current?.(next.profiles);
     reportReading.current?.(); reportRefresh.current?.(profileId, false, 0);
     setProviderRevision(value => ({ ...value, [profileId]: (value[profileId] ?? 0) + 1 }));
-    setManaged(null); setStatus('Signed out. Saved readings and history remain available.');
+    setManaged(null); setStatus('Disconnected. Saved readings and history remain available.');
     if (!next.profiles.find(profile => profile.id === profileId)?.archived) {
       connectingProfile.current = profileId;
       setFocusIntent(value => value + 1);
@@ -767,7 +779,7 @@ export function ProfileManager({
               {onOpenSettings && <Button type="button" variant="ghost" onClick={() => onOpenSettings('connection')}>Connection details</Button>}
             </div>
           </div>}
-          {!connectionPreparing && !connectionError && <p>Add an OpenAI account to inspect quotas, saved readings, and monitoring settings.</p>}
+          {!connectionPreparing && !connectionError && <p>No account selected.</p>}
         </div>}
       </aside>
     </div>

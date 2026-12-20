@@ -1,6 +1,7 @@
 {
   "claude": {
     "name": "Claude Code",
+    "providerConnection": "claude",
     "order": 0,
     "tint": 2,
     "enabled": true,
@@ -233,6 +234,7 @@
   },
   "gemini": {
     "name": "Gemini CLI",
+    "providerConnection": "gemini",
     "order": 11,
     "tint": 6,
     "enabled": true,
@@ -255,6 +257,7 @@
   },
   "antigravity": {
     "name": "Antigravity",
+    "providerConnection": "antigravity",
     "order": 12,
     "tint": 7,
     "enabled": true,

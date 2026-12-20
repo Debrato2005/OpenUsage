@@ -96,7 +96,7 @@ struct DeleteLocalDataArgs {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SignOutArgs {
     profile_id: String,
-    approval_id: String,
+    approval_id: Option<String>,
     confirmed: bool,
 }
 
@@ -1468,17 +1468,17 @@ async fn sign_out_profile(
         return Err(CommandError::InvalidArguments);
     }
     workspace::validate_profile_id(&args.profile_id)?;
-    restore::validate_preview_id(&args.approval_id)?;
     let service = Arc::clone(&service.0);
     tauri::async_runtime::spawn_blocking(move || {
         let pending = {
             let mut state = service
                 .lock()
                 .map_err(|_| CommandError::ProviderUnavailable)?;
-            state
-                .as_mut()
-                .ok_or(CommandError::WorkspaceLocked)?
-                .begin_profile_sign_out(&args.profile_id, &args.approval_id)?
+            let ws = state.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+            match args.approval_id {
+                Some(approval) => ws.begin_profile_sign_out(&args.profile_id, &approval)?,
+                None => return ws.disconnect_provider(&args.profile_id),
+            }
         };
         let joined = pending.wait()?;
         let mut state = service
@@ -1969,7 +1969,7 @@ async fn install_claude_statusline_hook(
     }
     let service = Arc::clone(&service.0);
     tauri::async_runtime::spawn_blocking(move || {
-        let (provider, home, _, _) = {
+        let (provider, home, _, home_ref) = {
             let mut state = service
                 .lock()
                 .map_err(|_| CommandError::ProviderUnavailable)?;
@@ -2011,7 +2011,19 @@ async fn install_claude_statusline_hook(
             }
             Some(_) => return Err(CommandError::InvalidArguments),
         };
-        provider::multi::install_claude_hook(&target, &args.profile_id, &openusage_cli, true)
+        if !matches!(provider::multi::check_claude_logged_in(&target), Some((true, _))) {
+            return Err(CommandError::ProviderAuthenticationRequired);
+        }
+        let mut state = service.lock().map_err(|_| CommandError::ProviderUnavailable)?;
+        let ws = state.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+        if ws.cli_profile_context(&args.profile_id)?.3 != home_ref {
+            return Err(CommandError::ProfileUnavailable);
+        }
+        let result = provider::multi::install_claude_hook(&target, &args.profile_id, &openusage_cli, true)?;
+        if result.hook_installed {
+            ws.commit_cli_connection_state(&args.profile_id, &home_ref, openusage_storage::ProfileConnectionState::Connected)?;
+        }
+        Ok(result)
     })
     .await
     .map_err(|_| CommandError::ProviderUnavailable)?

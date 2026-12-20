@@ -60,8 +60,10 @@ export function CliProviderPanel({ profile, active = true, busy, onQuotaUpdated,
       const result = await invoke('start_provider_cli_login', { profileId: profile.id, mode, confirmed: true });
       setMessage(result.message);
       setAuthUrl(result.authUrl);
-    } catch {
-      setError(`Could not start ${PROVIDER_TITLES[provider]} sign-in.`);
+    } catch (reason) {
+      setError(reason === 'provider_capacity_reached' || reason === 'provider_login_in_progress'
+        ? 'Another sign-in is in progress. Finish or cancel it, then try again.'
+        : `Could not start ${PROVIDER_TITLES[provider]} sign-in. Check the CLI installation and try again.`);
     } finally {
       setWorking(false);
     }

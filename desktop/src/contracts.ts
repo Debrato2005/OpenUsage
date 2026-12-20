@@ -831,7 +831,7 @@ interface Commands {
   apply_profile_removal: { args: { approvalId: string; profileId: string; history: ProfileHistoryChoice; confirmed: true }; result: ProfileView };
   cancel_profile_removal: { args: { approvalId: string }; result: { cancelled: boolean } };
   delete_all_local_data: { args: { confirmed: true }; result: Bootstrap };
-  sign_out_profile: { args: { profileId: string; approvalId: string; confirmed: true }; result: ProfileView };
+  sign_out_profile: { args: { profileId: string; approvalId?: string; confirmed: true }; result: ProfileView };
   bootstrap: { args: undefined; result: Bootstrap };
   setup_workspace: { args: Record<string, never>; result: Bootstrap };
   load_time_zone: { args: undefined; result: { timeZone: string } };

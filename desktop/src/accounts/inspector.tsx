@@ -122,8 +122,8 @@ function InspectorManagementActions(props: {
       onClick={() => onRestoreProfile(profile)}>Restore</Button>}
     <ProfileRemoval profile={profile} busy={busy || loading} setBusy={setBusy} onStarted={() => onStartProfileChange(profile.id)}
       onRemoved={(next, history) => onRemovalFinished(profile, next, history)} onRechecked={next => onRemovalFinished(profile, next, 'delete', false)} />
-    {profile.connectionState === 'connected' && providerApproval && selected && <AccountSignout
-      key={`${profile.id}:${providerApproval.approvalId}`} profile={profile} approval={providerApproval}
+    {profile.connectionState === 'connected' && (profileProvider(profile) !== 'codex' || providerApproval) && selected && <AccountSignout
+      key={profile.id} profile={profile} approval={profileProvider(profile) === 'codex' ? providerApproval : null}
       busy={busy || loading || providerWorking || !!monitoringStatus?.readingActive} setBusy={setBusy}
       onStarted={() => onStartProfileChange(profile.id)} onSignedOut={next => onSignedOut(profile.id, next)} onRechecked={onSignedOutRecheck} />}
   </div>;

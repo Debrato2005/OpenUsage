@@ -63,6 +63,7 @@ impl MonitoringWorker {
             let mut jobs: Vec<JoinHandle<()>> = Vec::new();
             let notifications = crate::notifications::NotificationSink::default();
             let mut next_notification_check = Instant::now();
+            let mut next_capture = Instant::now();
             let mut last_clock = suspend_clock();
             let mut last_mono = Instant::now();
             // Keep 10 s cadence for native-test alert timing assertions; idle builds check every 60 s.
@@ -123,6 +124,10 @@ impl MonitoringWorker {
                         if ws.driven_by_clock() {
                             return (None, None);
                         }
+                        if now >= next_capture {
+                            ws.consume_captures();
+                            next_capture = now + Duration::from_secs(5);
+                        }
                         let job = ws.next_scheduled_collection();
                         let due = job
                             .is_none()
@@ -149,6 +154,11 @@ impl MonitoringWorker {
                 let wait = match next_due_wait {
                     Some(due) => notification_wait.min(due.max(Duration::from_millis(250))),
                     None => notification_wait,
+                };
+                let wait = if next_capture > now {
+                    wait.min(next_capture - now)
+                } else {
+                    wait
                 };
                 let guard = signal.1.lock().unwrap_or_else(|p| p.into_inner());
                 let (mut woken, _) = signal

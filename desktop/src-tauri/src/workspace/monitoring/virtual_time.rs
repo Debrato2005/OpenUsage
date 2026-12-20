@@ -403,7 +403,7 @@ impl Workspace {
             Some("setup") => self.reset_scenario(&input)?,
             Some("advance") => delta = number(&input, "ms")?,
             Some("event") => self.inject(&input)?,
-            Some("settle") => (),
+            Some("settle") => self.consume_captures(),
             _ => return Err(CommandError::InvalidArguments),
         }
         let target = self

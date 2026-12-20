@@ -4,7 +4,7 @@ import { invoke, type ProfileRecord, type ProfileView, type ProviderExecutableAp
 import { providerFailure } from './provider-errors';
 
 type Props = {
-  profile: ProfileRecord; approval: ProviderExecutableApproval; busy: boolean;
+  profile: ProfileRecord; approval: ProviderExecutableApproval | null; busy: boolean;
   setBusy: (value: boolean) => void; onStarted: () => void; onSignedOut: (value: ProfileView) => void; onRechecked: (value: ProfileView) => void;
 };
 
@@ -15,6 +15,7 @@ function failureMessage(error: unknown) {
 
 export function AccountSignout({ profile, approval, busy, setBusy, onStarted, onSignedOut, onRechecked }: Props) {
   const id = useId();
+  const action = approval ? 'Sign out' : 'Disconnect';
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,7 +30,7 @@ export function AccountSignout({ profile, approval, busy, setBusy, onStarted, on
   useEffect(() => {
     generation.current += 1;
     return () => { generation.current += 1; if (ownsBusy.current) { ownsBusy.current = false; setBusy(false); } };
-  }, [profile.id, approval.approvalId, setBusy]);
+  }, [profile.id, approval?.approvalId, setBusy]);
   useEffect(() => {
     const node = dialog.current;
     if (!node) return;
@@ -49,7 +50,7 @@ export function AccountSignout({ profile, approval, busy, setBusy, onStarted, on
     setBusy(true); setSaving(true); setError(null); onStarted();
     let next: ProfileView | null = null;
     try {
-      const value = await invoke('sign_out_profile', { profileId: profile.id, approvalId: approval.approvalId, confirmed: true });
+      const value = await invoke('sign_out_profile', { profileId: profile.id, ...(approval && { approvalId: approval.approvalId }), confirmed: true });
       if (generation.current !== epoch) return;
       const signedOut = value.profiles.find(item => item.id === profile.id);
       if (!signedOut || signedOut.connectionState !== 'authentication_required' || signedOut.archived !== profile.archived) throw new Error('Invalid sign-out result');
@@ -74,16 +75,16 @@ export function AccountSignout({ profile, approval, busy, setBusy, onStarted, on
   }
 
   return <>
-    <Button ref={trigger} variant="ghost" className="text-button" disabled={busy} data-account-signout-open={profile.id} onClick={() => { setError(null); setOpen(true); }}>Sign out</Button>
+    <Button ref={trigger} variant="ghost" className="text-button" disabled={busy} data-account-signout-open={profile.id} onClick={() => { setError(null); setOpen(true); }}>{action}</Button>
     <dialog ref={dialog} className="noir-dialog" data-dialog-size="compact" role="alertdialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-scope`} data-account-signout-dialog={profile.id} onCancel={event => { event.preventDefault(); event.stopPropagation(); dismiss(); }} onClose={event => { event.stopPropagation(); dismiss(); }}>
-      <div className="noir-dialog-head"><h2 id={`${id}-title`}>Sign out of {profile.label}?</h2></div>
+      <div className="noir-dialog-head"><h2 id={`${id}-title`}>{approval ? 'Sign out of' : action} {profile.label}?</h2></div>
       <div className="noir-dialog-section">
-        <p id={`${id}-scope`}>OpenAI may revoke this app session. Saved readings and history will remain on this device.</p>
+        <p id={`${id}-scope`}>{approval ? 'OpenAI may revoke this app session.' : 'OpenUsage will stop reading this account. Its CLI session stays with the provider.'} Saved readings and history will remain on this device.</p>
       </div>
       <div className="noir-dialog-foot">
         <div className="profile-actions" aria-busy={saving}>
           <Button ref={cancel} variant="outline" disabled={saving} data-account-signout-cancel onClick={dismiss}>Cancel</Button>
-          <Button variant="destructive" disabled={busy} data-account-signout-submit onClick={() => { void signOut(); }}>{saving ? 'Signing out…' : 'Sign out'}</Button>
+          <Button variant="destructive" disabled={busy} data-account-signout-submit onClick={() => { void signOut(); }}>{saving ? 'Disconnecting…' : action}</Button>
         </div>
         {error && <p ref={failure} className="operation-error" role="alert" tabIndex={-1} data-account-signout-error>{error}</p>}
       </div>
