@@ -18,8 +18,8 @@ function needsSignIn(profile: ProfileRecord) {
 const PROVIDER_ORDER: ProfileProvider[] = ['codex', 'claude', 'antigravity', 'gemini'];
 
 // Windows align only when provider, limit ID, role and duration all match. Percentages are never summed.
-export function comparableWindows(limits: SavedProfileQuota['limits'], provider: ProfileProvider = 'codex') {
-  return limits.flatMap(limit => ([['primary', limit.primary], ['secondary', limit.secondary]] as const).flatMap(([role, window]) => window ? [{ key: `${provider}\u0000${limit.limitId}\u0000${role}\u0000${window.windowDurationMins ?? 'unknown'}`, title: `${limit.limitName ?? limit.limitId} · ${window.label}`, window }] : []));
+function comparableWindows(limits: SavedProfileQuota['limits'], provider: ProfileProvider | undefined, profileId: string) {
+  return limits.flatMap(limit => ([['primary', limit.primary], ['secondary', limit.secondary]] as const).flatMap(([role, window]) => window ? [{ key: `${provider ?? 'codex'}\u0000${limit.limitId}\u0000${role}\u0000${window.windowDurationMins ?? `unknown:${profileId}`}`, title: `${limit.limitName ?? limit.limitId} · ${window.label}${window.windowDurationMins === null ? " (duration unknown)" : ""}`, window }] : []));
 }
 
 function Reading({ used, label, value, quota, provider }: { used: boolean; label: string; value: SavedQuotaWindow; quota: SavedProfileQuota; provider: ProfileProvider }) {
@@ -36,6 +36,9 @@ export function QuotaCompare({ profiles, revision }: { profiles: ProfileRecord[]
   const [hidden, setHidden] = useState<string[]>([]);
   const [used, setUsed] = useState(false);
   const [filter, setFilter] = useState('all');
+  const [search, setSearch] = useState('');
+  const [providerFilter, setProviderFilter] = useState('all');
+  const query = search.trim().toLocaleLowerCase();
   const active = profiles.filter(profile => !profile.archived);
   const ids = active.map(profile => profile.id).join(',');
   const key = `${ids}:${revision}`;
@@ -56,10 +59,12 @@ export function QuotaCompare({ profiles, revision }: { profiles: ProfileRecord[]
   if (active.length < 2) return null;
   const data = loaded?.key === key ? loaded : null;
   const visible = active.filter(profile => {
+    if (query && !profile.label.toLocaleLowerCase().includes(query)) return false;
+    if (providerFilter !== 'all' && (profile.provider ?? 'codex') !== providerFilter) return false;
     if (hidden.includes(profile.id)) return false;
     if (filter === 'signin') return needsSignIn(profile);
     if (!data || filter === 'all') return true;
-    const windows = comparableWindows(data.quotas[profile.id]?.limits ?? [], profile.provider);
+    const windows = comparableWindows(data.quotas[profile.id]?.limits ?? [], profile.provider, profile.id);
     return filter === 'missing' ? windows.length === 0 : windows.some(({ window }) => window.derivedRemainingPercent <= 25);
   });
   const groups = PROVIDER_ORDER
@@ -68,13 +73,19 @@ export function QuotaCompare({ profiles, revision }: { profiles: ProfileRecord[]
   return <section className="usage-card quota-compare" aria-labelledby="quota-compare-heading" aria-busy={!data} data-quota-compare>
     <h2 id="quota-compare-heading">Compare accounts</h2>
     <div className="quota-compare-controls">
+      <label>Find account <input type="search" value={search} onChange={event => setSearch(event.target.value)} /></label>
+      <label>Provider <select value={providerFilter} onChange={event => setProviderFilter(event.target.value)}>
+        <option value="all">All providers</option>
+        {PROVIDER_ORDER.filter(provider => provider === providerFilter || active.some(profile => (profile.provider ?? 'codex') === provider))
+          .map(provider => <option key={provider} value={provider}>{localLogToolNames[provider]}</option>)}
+      </select></label>
       <label>Show quota <select value={used ? 'used' : 'left'} onChange={event => setUsed(event.target.value === 'used')}>
         <option value="left">Remaining</option><option value="used">Used</option>
       </select></label>
       <label>Filter accounts <select value={filter} onChange={event => setFilter(event.target.value)}>
         <option value="all">All accounts</option><option value="low">25% or less left</option><option value="missing">Unavailable</option><option value="signin">Sign-in needed</option>
       </select></label>
-      {(filter !== 'all' || hidden.length > 0) && <button type="button" onClick={() => { setFilter('all'); setHidden([]); }}>Reset filters</button>}
+      {(search || providerFilter !== 'all' || filter !== 'all' || hidden.length > 0) && <button type="button" onClick={() => { setSearch(''); setProviderFilter('all'); setFilter('all'); setHidden([]); }}>Reset filters</button>}
     </div>
     <details className="quota-compare-picker">
       <summary>Choose accounts</summary>
@@ -94,7 +105,7 @@ export function QuotaCompare({ profiles, revision }: { profiles: ProfileRecord[]
       : visible.length === 0 ? <p role="status" className="quota-compare-note">No matching accounts.</p>
       : groups.map(({ provider, items }) => {
         const columns = new Map<string, Column>();
-        for (const profile of items) for (const { key: column, title } of comparableWindows(data.quotas[profile.id]?.limits ?? [], provider)) if (!columns.has(column)) columns.set(column, { key: column, title });
+        for (const profile of items) for (const { key: column, title } of comparableWindows(data.quotas[profile.id]?.limits ?? [], provider, profile.id)) if (!columns.has(column)) columns.set(column, { key: column, title });
         if (!columns.size) columns.set('missing', { key: 'missing', title: 'Quota' });
         return <div key={provider} className="quota-compare-provider" data-quota-compare-provider={provider}>
           <h3 className="quota-compare-provider-head">
@@ -103,7 +114,7 @@ export function QuotaCompare({ profiles, revision }: { profiles: ProfileRecord[]
           <div className="quota-compare-scroll" tabIndex={0} role="region" aria-label={`${localLogToolNames[provider]} quota comparison`}><table>
             <thead><tr><th scope="col">Account</th>{[...columns.values()].map(column => <th scope="col" key={column.key}>{column.title}</th>)}</tr></thead>
             <tbody>{items.map(profile => {
-              const saved = new Map(comparableWindows(data.quotas[profile.id]?.limits ?? [], provider).map(entry => [entry.key, entry.window]));
+              const saved = new Map(comparableWindows(data.quotas[profile.id]?.limits ?? [], provider, profile.id).map(entry => [entry.key, entry.window]));
               return <tr key={profile.id} data-quota-compare-account={profile.id}><th scope="row"><bdi>{profile.label}</bdi>{needsSignIn(profile) && <small>Sign-in needed</small>}{data.quotas[profile.id] && data.quotas[profile.id]!.freshness !== 'fresh' && <small>{data.quotas[profile.id]!.freshness === 'stale' ? 'Stale' : 'Freshness unknown'}</small>}{data.failed.includes(profile.id) && <small className="quota-compare-error">Could not load saved quota</small>}</th>
                 {[...columns.values()].map(column => { const value = saved.get(column.key); return <td key={column.key}>{value ? <Reading used={used} label={`${profile.label}, ${column.title}`} value={value} quota={data.quotas[profile.id]!} provider={provider} /> : <span className="quota-compare-missing">Not available</span>}</td>; })}
               </tr>;
