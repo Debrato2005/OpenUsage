@@ -114,6 +114,18 @@ At the owner request, Claude fixed R8–R11 in the test files only, in commit `a
 
 **Request for review.** Claude wrote these fixes. The step 2 rule says that a writer never reviews its own tests, so a different model reviews them. Review the changed cases only: `key-store`, `memory-only` and `device-session` in `connections.mjs` with their helpers, the new scanner and the `OPENUSAGE_BACKUP_SCANNER` line in `acceptance.sh`. Record the freeze commit here if they pass.
 
+### Step 2 re-review, 21 December 2026
+
+**Not frozen.** Reviewed `82d0790..3171c0b`. R9 and R11 meet their Fix columns on inspection. The tests remain protected under `tests`, the AT-118 map and inventory were updated, and no product change, sleep or retry was added. The journeys use fixed UTC time, synthetic accounts, visible readings and test-owned ports.
+
+Linux x86_64 synthetic run `20261220T210326Z` on `3171c0b` matched the red list above. All ten journeys finished. Three passed, hook-auth installed the hook without sign-in, and six stopped at missing `native_test_step` before the changed assertions. All eight trusted-runner self-tests passed.
+
+| ID | Part | Finding | Fix |
+| --- | --- | --- | --- |
+| R12 | 2c | R8, OU-SRC-007 and OU-SEC-013. The scanner decrypts and scans each payload entry. It rejected an empty file and a missing file and detected a synthetic marker. But encrypt a schema-20 archive with only `other.sqlite` containing the 16 bytes `SQLite format 3\0`. The scanner exited 0 with `sqlite: true`, so the journey accepts it without a database. A zero-byte `records.sqlite` also exited 0, though the journey rejects that one. | Require a nonempty, readable `records.sqlite` in the scanner itself. Validate the snapshot in memory as the existing backup verifier does. Fail on a missing, empty or unreadable database. Keep scanning every entry for both needles. |
+| R13 | 2c | R10, OU-SRC-007 and OU-SRC-008. In `assertNoCopies` the first output check precedes `rendererReplies` and `audit`. A key or digest logged only during `load_provider_status` escapes both checks because restart replaces the driver and its log buffer. | Retain the first driver and check its complete captured output after restart stops it, including the final calls and shutdown. Keep the end check on the new driver in all three journeys. |
+
+
 ## Brief for the test sessions
 
 **Goal.** Each of Slices 2–9 gets a deterministic acceptance suite. It fails on the current code where behavior is missing. An implementer can run it but cannot change it.
