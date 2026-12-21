@@ -36,6 +36,11 @@ The owner's working rules, kept here so any agent can follow them without being 
 18. **For beginners.** Explain a diagnosis and why the fix works in plain words. Use a Mermaid diagram when a flow or architecture is easier to see than to read.
 19. **Prototype with the owner's real numbers**, labelled "Example" where data is stand-in. Show screenshots, not artifact links. Artifacts are public by the owner's wish, but the tool cannot set sharing, so point to the Share menu.
 
+## Competitor code
+
+21. **Learn from competitors first.** Before you invent a provider request, a response shape or a design, read how the competitors do it. Any agent may read any public competitor code for direction, whatever its license. Code under MIT, Apache or BSD may be copied: keep its copyright notice and name the source in the commit. Do not copy code from a GPL or unlicensed repository. Write it again in your own way (owner rule, 2026-12-21).
+22. **Low-cost model first.** Give reading, research and tightly bounded tasks with a full check to Antigravity Gemini Helium at extra high. Opus and Astra are expensive, so use them only for work that needs a strong model (owner rule, 2026-12-21).
+
 ## Design bar
 
 20. Matte noir. No gloss, glass, glow, gradients or green accent. Extend the 2026-11-29 baseline in place instead of redesigning. Motion must carry meaning. No taglines or helper text; one short context line per number (OU-DES-003, OU-DES-005).
