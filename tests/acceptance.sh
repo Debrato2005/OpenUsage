@@ -119,6 +119,7 @@ if has slice3b; then check slice3b cargo test --offline --locked -p openusage-cl
 # R1: the production worker with injected time. A missing private bus keeps keys off every keyring.
 # The group fails unless exactly the one R1 test runs and passes.
 if has dispatch; then
+  check dispatch-build bun run build
   check dispatch env DBUS_SESSION_BUS_ADDRESS="unix:path=$root/no-session-bus" bash -c 'out=$(cargo test --offline --locked -p openusage-desktop --features native-test -- --ignored --exact workspace::tests::adapter_dispatch::r1_production_worker_staggers_and_repeats_adapter_reads 2>&1); rc=$?; printf "%s\n" "$out"; (( rc == 0 )) && grep -q "test result: ok. 1 passed" <<<"$out"'
 fi
 if has catalog; then check catalog cargo test --offline --locked -p openusage-locallogs --test catalog_discovery; fi
