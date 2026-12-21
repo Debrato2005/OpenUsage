@@ -4,9 +4,13 @@ December 20, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the pro
 
 ## December 21 · Slice 2
 
-Schema 21 removes the active profile triggers in the existing transactional migration. Creation, reactivation, comparison, export and restore use the full roster. Accounts can search archived aliases. The frozen reference for this slice is `386d0c6`.
+Schema 21 removes the active profile triggers in the existing transactional migration. Creation, reactivation, comparison, export and restore use the full roster. Accounts can search archived aliases. The frozen reference for this slice is `0b3c476`.
 
 Settings stores the collection interval in schema 22. The scheduler uses two collection slots, per-provider spacing and per-profile deadlines. Native builds with the `native-test` feature and an isolated fixture home can step the scheduler with synthetic adapters.
+
+Overview offers provider selection and suggests connections for enabled tools without creating profiles. On narrow screens, removing a profile closes the inspector and returns focus to the adjacent active row, or to Add account if none remain.
+
+On Linux x86_64 with synthetic data in UTC, `e6ef131` passed 36 Chromium and WebKit cases, the roster and legacy checks (including interrupted migration), three installed-wrapper tests and the native interval and connections journeys. The profiles journey stopped after active deletion because the open inspector blocked the archive list at 720 px. With the focus fix in `b33661d`, the profiles journey passed, including the exact remaining homes after active deletion and after archived deletion and restart. Evidence under `.recovery/acceptance/` is in `20261221T004421Z-cf32b0a5d6a2` and `20261221T004904Z-5a2a099ce15f`. Independent review is pending.
 
 ## Current assignment
 
