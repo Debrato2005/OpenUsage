@@ -914,7 +914,16 @@ pub(crate) fn sign_in_command(provider: ProfileProvider, home: &Path) -> String 
         ProfileProvider::Antigravity => {
             format!("HOME={quoted} ANTIGRAVITY_DATA_DIR={quoted} agy login")
         }
-        ProfileProvider::FixtureApi | ProfileProvider::FixtureDevice => String::new(),
+        ProfileProvider::FixtureApi
+        | ProfileProvider::FixtureDevice
+        | ProfileProvider::GithubCopilot
+        | ProfileProvider::Kiro
+        | ProfileProvider::OpenRouter
+        | ProfileProvider::Glm
+        | ProfileProvider::DeepSeek
+        | ProfileProvider::Kimi
+        | ProfileProvider::MiniMax
+        | ProfileProvider::Cline => String::new(),
         ProfileProvider::Gemini => format!("GEMINI_CLI_HOME={quoted} gemini"),
     }
 }
@@ -938,7 +947,7 @@ fn is_executable_file(path: &Path) -> bool {
 }
 
 pub(crate) fn find_cli(name: &str) -> Option<PathBuf> {
-    if !matches!(name, "claude" | "agy" | "gemini" | "openusage") {
+    if !matches!(name, "claude" | "agy" | "gemini" | "kiro-cli" | "openusage") {
         return None;
     }
     if name == "openusage"
@@ -1580,7 +1589,16 @@ pub(crate) fn load_status(
         ProfileProvider::Claude => "claude",
         ProfileProvider::Antigravity => "agy",
         ProfileProvider::Gemini => "gemini",
-        ProfileProvider::FixtureApi | ProfileProvider::FixtureDevice => "",
+        ProfileProvider::FixtureApi
+        | ProfileProvider::FixtureDevice
+        | ProfileProvider::GithubCopilot
+        | ProfileProvider::OpenRouter
+        | ProfileProvider::Glm
+        | ProfileProvider::DeepSeek
+        | ProfileProvider::Kimi
+        | ProfileProvider::MiniMax
+        | ProfileProvider::Cline => "",
+        ProfileProvider::Kiro => "kiro-cli",
     };
     let exe = (!bin_name.is_empty()).then(|| find_cli(bin_name)).flatten();
     let (hook_installed, hook_chained, hook_blocked_reason) = if provider == ProfileProvider::Claude
@@ -1630,7 +1648,16 @@ pub(crate) fn load_status(
             ProfileProvider::Codex => "codex",
             ProfileProvider::Claude | ProfileProvider::Antigravity => "command",
             ProfileProvider::Gemini => "interactive_terminal",
-            ProfileProvider::FixtureApi | ProfileProvider::FixtureDevice => "in_app",
+            ProfileProvider::FixtureApi
+            | ProfileProvider::FixtureDevice
+            | ProfileProvider::GithubCopilot
+            | ProfileProvider::OpenRouter
+            | ProfileProvider::Glm
+            | ProfileProvider::DeepSeek
+            | ProfileProvider::Kimi
+            | ProfileProvider::MiniMax
+            | ProfileProvider::Cline => "in_app",
+            ProfileProvider::Kiro => "command",
         },
         sign_in_command: sign_in_command(provider, home),
         last_capture_at_utc,
@@ -1665,7 +1692,17 @@ pub(crate) fn resolve_cli_login_plan(
     no_browser: bool,
 ) -> Result<Option<CliLoginPlan>, CommandError> {
     match provider {
-        ProfileProvider::Codex | ProfileProvider::FixtureApi | ProfileProvider::FixtureDevice => {
+        ProfileProvider::Codex
+        | ProfileProvider::FixtureApi
+        | ProfileProvider::FixtureDevice
+        | ProfileProvider::GithubCopilot
+        | ProfileProvider::Kiro
+        | ProfileProvider::OpenRouter
+        | ProfileProvider::Glm
+        | ProfileProvider::DeepSeek
+        | ProfileProvider::Kimi
+        | ProfileProvider::MiniMax
+        | ProfileProvider::Cline => {
             Err(CommandError::InvalidArguments)
         }
         ProfileProvider::Claude => Ok(Some(CliLoginPlan::Claude {

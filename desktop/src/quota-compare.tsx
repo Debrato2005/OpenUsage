@@ -15,7 +15,7 @@ function needsSignIn(profile: ProfileRecord) {
   return profile.connectionState === 'authentication_required' || profile.connectionState === 'unauthorized';
 }
 
-const PROVIDER_ORDER: ProfileProvider[] = ['codex', 'claude', 'antigravity', 'gemini', 'fixture_api', 'fixture_device'];
+const PROVIDER_ORDER: ProfileProvider[] = ['codex', 'claude', 'antigravity', 'gemini', 'github-copilot', 'kiro', 'openrouter', 'glm', 'deepseek', 'kimi', 'minimax', 'cline', 'fixture_api', 'fixture_device'];
 
 // Windows align only when provider, limit ID, role and duration all match. Percentages are never summed.
 function comparableWindows(limits: SavedProfileQuota['limits'], provider: ProfileProvider | undefined, profileId: string) {

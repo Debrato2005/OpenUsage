@@ -16,7 +16,7 @@ use zeroize::Zeroizing;
 mod activity_storage;
 mod alert_history;
 mod collection_storage;
-mod connections;
+pub(crate) mod connections;
 mod local_deletion;
 pub(crate) use local_deletion::LocalCredentialErasure;
 #[cfg(all(test, unix))]
@@ -630,6 +630,17 @@ impl Workspace {
                 | (P::Claude, A::StatusLine)
                 | (P::Antigravity, A::Cli)
                 | (P::Gemini, A::LocalOnly)
+                | (P::GithubCopilot, A::DeviceCode)
+                | (P::Kiro, A::Cli)
+                | (
+                    P::OpenRouter
+                        | P::Glm
+                        | P::DeepSeek
+                        | P::Kimi
+                        | P::MiniMax
+                        | P::Cline,
+                    A::ApiKey
+                )
         ) || (self.available_routes()
             && matches!(
                 (provider, auth_mode),
@@ -677,6 +688,12 @@ impl Workspace {
             return Err(error);
         }
         self.restore_preview.clear();
+        if matches!(
+            provider,
+            P::Antigravity | P::Kiro | P::GithubCopilot
+        ) {
+            self.register_adapter_entry(&id, provider);
+        }
         self.list_profiles()
     }
 

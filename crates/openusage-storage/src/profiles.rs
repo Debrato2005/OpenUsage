@@ -28,6 +28,14 @@ pub enum ProfileProvider {
     Antigravity,
     FixtureApi,
     FixtureDevice,
+    GithubCopilot,
+    Kiro,
+    OpenRouter,
+    Glm,
+    DeepSeek,
+    Kimi,
+    MiniMax,
+    Cline,
 }
 impl ProfileProvider {
     pub fn as_str(self) -> &'static str {
@@ -38,6 +46,14 @@ impl ProfileProvider {
             Self::Antigravity => "antigravity",
             Self::FixtureApi => "fixture_api",
             Self::FixtureDevice => "fixture_device",
+            Self::GithubCopilot => "github-copilot",
+            Self::Kiro => "kiro",
+            Self::OpenRouter => "openrouter",
+            Self::Glm => "glm",
+            Self::DeepSeek => "deepseek",
+            Self::Kimi => "kimi",
+            Self::MiniMax => "minimax",
+            Self::Cline => "cline",
         }
     }
     pub fn parse(value: &str) -> Option<Self> {
@@ -48,6 +64,14 @@ impl ProfileProvider {
             "antigravity" => Some(Self::Antigravity),
             "fixture_api" => Some(Self::FixtureApi),
             "fixture_device" => Some(Self::FixtureDevice),
+            "github-copilot" => Some(Self::GithubCopilot),
+            "kiro" => Some(Self::Kiro),
+            "openrouter" => Some(Self::OpenRouter),
+            "glm" => Some(Self::Glm),
+            "deepseek" => Some(Self::DeepSeek),
+            "kimi" => Some(Self::Kimi),
+            "minimax" => Some(Self::MiniMax),
+            "cline" => Some(Self::Cline),
             _ => None,
         }
     }

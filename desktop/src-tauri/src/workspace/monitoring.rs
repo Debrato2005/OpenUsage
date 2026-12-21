@@ -58,21 +58,21 @@ pub(crate) struct MonitoringProfileStatus {
     interval_seconds: u64,
 }
 #[derive(Default)]
-struct Entry {
+pub(super) struct Entry {
     eligibility: Option<provider::ProfileBinding>,
     grant_id: Option<String>,
     read_grant: Option<(String, String)>,
-    state: MonitoringState,
-    issue: Option<MonitoringIssue>,
-    due: Option<Instant>,
+    pub(super) state: MonitoringState,
+    pub(super) issue: Option<MonitoringIssue>,
+    pub(super) due: Option<Instant>,
     previous_start: Option<Instant>,
-    group: String,
-    floor: Duration,
-    retry: Option<Instant>,
+    pub(super) group: String,
+    pub(super) floor: Duration,
+    pub(super) retry: Option<Instant>,
     request: Option<String>,
 }
 pub(super) struct RuntimeMonitoring {
-    entries: BTreeMap<String, Entry>,
+    pub(super) entries: BTreeMap<String, Entry>,
     pub(super) observations: BTreeMap<String, (String, MonitoringState)>,
     starts: BTreeMap<String, Instant>,
     cycle: Duration,

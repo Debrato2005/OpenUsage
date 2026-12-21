@@ -4,6 +4,7 @@ import { invoke, type NotificationPreferences, type ProfileRecord } from '../con
 import { localLogToolNames, localLogToolTints, type LocalLogTool } from '../local-tools';
 import { pixels } from '../stage/glyphs';
 import { useZone } from '../time-display';
+import { ProviderCapabilities } from './capabilities';
 import './settings.css';
 
 export const settingsPanes = { general: 'General', time: 'Date and time', accounts: 'Accounts and plans', tools: 'Tools', notifications: 'Alerts', tray: 'Tray and startup', data: 'Backups and exports', connection: 'Connection', website: 'Website', privacy: 'Privacy and data' } as const;
@@ -185,6 +186,7 @@ export function SettingsBoard({ open, onOpen, active, states, children }: { open
         <span><b>{settingsPanes[id]}</b><small>{all[id].text || (!open && id === 'data' ? 'Create or restore a backup' : '')}</small></span>
       </button>)}
     </nav>
+    {!open && <ProviderCapabilities />}
     <div className="settings-pane" hidden={!open}>
       {open && <div className="settings-pane-head">
         <h2>{settingsPanes[open]}</h2>

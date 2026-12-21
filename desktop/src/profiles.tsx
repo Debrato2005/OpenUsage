@@ -10,6 +10,7 @@ import {
   groupAccountsByProvider,
   profileProvider,
   sortAccounts,
+  USER_KEY_PROVIDERS,
   type AccountSort,
   type AccountsPageView,
 } from './accounts/accounts';
@@ -347,12 +348,12 @@ export function ProfileManager({
     const field = form.elements.namedItem('apiKey');
     const apiKey = field instanceof HTMLInputElement ? field.value : undefined;
     if (field instanceof HTMLInputElement) field.value = '';
-    const authMode: ProfileAuthMode = selectedProvider === 'fixture_api' ? 'api_key'
-      : selectedProvider === 'fixture_device' ? 'device_code'
+    const authMode: ProfileAuthMode = selectedProvider === 'fixture_api' || USER_KEY_PROVIDERS.includes(selectedProvider) ? 'api_key'
+      : selectedProvider === 'fixture_device' || selectedProvider === 'github-copilot' ? 'device_code'
       : selectedProvider === 'codex'
       ? (newAuthMode === 'browser' ? 'browser' : 'device_code')
       : selectedProvider === 'claude' ? 'status_line'
-        : selectedProvider === 'antigravity' ? 'cli'
+        : selectedProvider === 'antigravity' || selectedProvider === 'kiro' ? 'cli'
           : 'local_only';
     void change(() => invoke('create_profile', { label: label.trim(), provider: selectedProvider, authMode, ...(apiKey && { apiKey }) }), { target: 'create', id: null }, next => {
       const added = next.profiles.filter(profile => !previousIds.has(profile.id));
@@ -453,7 +454,7 @@ export function ProfileManager({
     if (requestedAction.kind !== 'refresh') setNarrowInspectorOpen(true);
     if (requestedAction.kind === 'signin') {
       if (profileProvider(profile) !== 'codex') {
-        if (profileProvider(profile) !== 'fixture_api') {
+        if (profileProvider(profile) !== 'fixture_api' && !USER_KEY_PROVIDERS.includes(profileProvider(profile))) {
           setCliSignInRequests(current => ({ ...current, [profile.id]: (current[profile.id] ?? 0) + 1 }));
         }
         return;
@@ -588,7 +589,7 @@ export function ProfileManager({
     reportSelection.current?.(profileId);
     setNarrowInspectorOpen(true);
     if (target && profileProvider(target) !== 'codex') {
-      if (profileProvider(target) === 'fixture_api') return;
+      if (profileProvider(target) === 'fixture_api' || USER_KEY_PROVIDERS.includes(profileProvider(target))) return;
       const button = section.current?.querySelector<HTMLButtonElement>(`[data-provider-login="${CSS.escape(profileId)}"]`);
       if (button && !button.disabled && button.getClientRects().length && !button.closest('[hidden]')) {
         button.click();

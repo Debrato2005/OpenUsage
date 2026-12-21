@@ -17,7 +17,16 @@ const PROVIDER_TITLES: Record<Exclude<ProfileProvider, 'codex'>, string> = {
   gemini: 'Gemini CLI',
   fixture_api: 'Fixture API',
   fixture_device: 'Fixture Device',
+  'github-copilot': 'GitHub Copilot',
+  kiro: 'Kiro',
+  openrouter: 'OpenRouter',
+  glm: 'GLM',
+  deepseek: 'DeepSeek',
+  kimi: 'Kimi',
+  minimax: 'MiniMax',
+  cline: 'Cline',
 };
+const KEYED_PROVIDERS: ReadonlySet<string> = new Set(['fixture_api', 'openrouter', 'glm', 'deepseek', 'kimi', 'minimax', 'cline']);
 
 /** Official CLI sign-in, opt-in Claude statusLine hook, and manual quota controls for non-Codex profiles. */
 export function CliProviderPanel({ profile, active = true, busy, signInRequest = 0, onQuotaUpdated, onProfilesChanged }: {
@@ -60,10 +69,10 @@ export function CliProviderPanel({ profile, active = true, busy, signInRequest =
 
   useEffect(() => {
     if (!signInRequest || handledSignIn.current === signInRequest || busy || working) return;
-    const isFixture = provider === 'fixture_api' || provider === 'fixture_device';
+    const isFixture = provider === 'fixture_api' || provider === 'fixture_device' || provider === 'github-copilot' || provider === 'kiro' || KEYED_PROVIDERS.has(provider);
     if (!isFixture && (loadingStatus || (status ? !status.installed : false))) return;
     handledSignIn.current = signInRequest;
-    if (provider !== 'fixture_api') void startLogin('browser');
+    if (!KEYED_PROVIDERS.has(provider) && provider !== 'kiro') void startLogin('browser');
   }, [signInRequest, busy, working, loadingStatus, status, provider]);
 
   async function startLogin(mode: 'browser' | 'no_browser') {
@@ -144,12 +153,16 @@ export function CliProviderPanel({ profile, active = true, busy, signInRequest =
     }
   }
 
-  if (provider === 'fixture_api' || provider === 'fixture_device') {
+  if (provider === 'fixture_api' || provider === 'fixture_device' || provider === 'github-copilot' || provider === 'kiro' || KEYED_PROVIDERS.has(provider)) {
+    const needsDeviceSignIn = (provider === 'fixture_device' || provider === 'github-copilot') && profile.connectionState !== 'connected';
     return <div className="cli-provider-actions">
-      {provider === 'fixture_device' && profile.connectionState !== 'connected' && <Button type="button" data-provider-login={profile.id} disabled={busy || working}
-        onClick={() => void startLogin('browser')}>Sign in with Fixture Device</Button>}
-      {provider === 'fixture_api' && profile.connectionState === 'connected' && <Button type="button" disabled={busy || working}
+      {needsDeviceSignIn && <Button type="button" data-provider-login={profile.id} disabled={busy || working}
+        onClick={() => void startLogin('browser')}>Sign in with {PROVIDER_TITLES[provider]}</Button>}
+      {!needsDeviceSignIn && <Button type="button" disabled={busy || working}
         onClick={() => void refreshQuota()}>Refresh now</Button>}
+      {authUrl && <div className="cli-provider-code">
+        <a href={authUrl} target="_blank" rel="noreferrer">{authUrl}</a>
+      </div>}
       {message && <span role="status">{message}</span>}
       {error && <span role="alert">{error}</span>}
     </div>;

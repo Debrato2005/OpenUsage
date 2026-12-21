@@ -94,8 +94,17 @@ impl Workspace {
                         })
                         .transpose()
                 };
+                let fallback = if limit
+                    .limit_name
+                    .as_deref()
+                    .is_some_and(|name| name.to_ascii_lowercase().contains("month"))
+                {
+                    "Monthly"
+                } else {
+                    "Primary window"
+                };
                 Ok(provider::QuotaLimitView {
-                    primary: window(limit.primary, QuotaWindowRole::Primary, "Primary window")?,
+                    primary: window(limit.primary, QuotaWindowRole::Primary, fallback)?,
                     secondary: window(
                         limit.secondary,
                         QuotaWindowRole::Secondary,
