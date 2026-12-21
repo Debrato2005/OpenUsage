@@ -68,7 +68,7 @@ type Failure = {
 };
 
 type FocusTarget = 'create' | 'rename' | 'error'
-  | { id: string; action: 'options' | 'rename' | 'restore' };
+  | { id: string; action: 'options' | 'rename' | 'restore' | 'row' };
 
 function invalidLabel(value: string): boolean {
   if (new TextEncoder().encode(value).length > 1024 || /\p{Cc}/u.test(value)) return true;
@@ -277,7 +277,9 @@ export function ProfileManager({
   useEffect(() => {
     if (busy || loading || !focusTarget) return;
     const target = typeof focusTarget === 'object'
-      ? section.current?.querySelector<HTMLButtonElement>(`[data-profile-id="${CSS.escape(focusTarget.id)}"] [data-profile-action="${focusTarget.action}"]`)
+      ? focusTarget.action === 'row'
+        ? section.current?.querySelector<HTMLButtonElement>(`[data-account-row="${CSS.escape(focusTarget.id)}"]`)
+        : section.current?.querySelector<HTMLButtonElement>(`[data-profile-id="${CSS.escape(focusTarget.id)}"] [data-profile-action="${focusTarget.action}"]`)
       : focusTarget === 'create' ? createInput.current
       : focusTarget === 'rename' ? renameInput.current
       : section.current?.querySelector<HTMLElement>('#profiles-error');
@@ -493,7 +495,8 @@ export function ProfileManager({
     const remaining = next.profiles.filter(item => !item.archived);
     const adjacent = remaining.find(item => item.id === profile.id) ?? remaining[Math.min(Math.max(index, 0), remaining.length - 1)];
     reportSelection.current?.(adjacent?.id ?? null);
-    setFocusTarget(adjacent ? { id: adjacent.id, action: 'options' } : 'create');
+    setNarrowInspectorOpen(false);
+    setFocusTarget(adjacent ? { id: adjacent.id, action: narrowLayout ? 'row' : 'options' } : 'create');
   }
 
   function restoreProfile(profile: ProfileRecord) {
