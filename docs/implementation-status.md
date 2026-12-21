@@ -4,6 +4,12 @@ December 20, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the pro
 
 ## December 21 · Slice 5b build
 
+Candidate `de4a243` addresses B1–B3 from the check of `5c2a8d1`. Rust computes the selected cache rate after combining tool counts. Last-only Codex copies share a key based on thread, timestamp, model and counters. Ordinary scans use the [pinned LiteLLM snapshot](https://github.com/BerriAI/litellm/commit/1046716b6d3d45f30d5efad42becbd440d6187ee) only for the recorded date of November 2, 2026. The commit date is evidence of the snapshot, with no verified price interval. Other dates retain scanner estimates and report unpriced tokens.
+
+Linux x86_64 synthetic UTC run `20261221T142421Z-a6d3f0b9b9cf` passed native build, 12 cache-cost and 13 log-parity journeys. Separate private native probes returned 90% with a zero-input tool, 16 total and 6 output for the archived last-only copy, and 4,600 priced tokens on November 2 versus 4,600 unpriced on November 3. Both scans kept the estimate of 9,875 USD micros. Doctor, frozen paths, changed Rust formatting and staged secret checks passed. Verification passed whitespace, hygiene and renderer build before workspace formatting failed. TypeScript reported TS2322 in the frozen roster spec at line 346. Independent check pending.
+
+### Earlier fixes
+
 Candidate `9e97803` on `slice5b-build` addresses the independent check of `b3a6f57` for OU-CACHE-001–002, OU-COST-001 and OU-LOG-011. The base is `d26e7f4` and the freeze is `018819d2d615805ea1f0ac47804337395079e591`. Independent recheck pending.
 
 Scan evidence now shares the source transaction and retains the higher day/model total. Selected sources include earlier saved days. The view computes records from days before combining weekly or monthly buckets. The scanner retains its original USD estimates. Ordinary scans use component rates from the pinned LiteLLM snapshot for five exact model identifiers with assumed model availability dates. Unknown models and writes without a known duration remain unpriced. Unresolved quantities count toward incomplete coverage. Arithmetic and restore reads reject out-of-range values.
