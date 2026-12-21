@@ -6,11 +6,11 @@
 
 | Work | Provider instance | Model | Effort |
 |---|---|---|---|
-| Bounded work with an exact brief: first build pass, competitor scout, test runs and red lists, `check-frozen.sh` runs, doc and handoff edits with given text, lint and secret scans | `antigravity_2` | `gemini-helium` | `thought_level: xhigh` |
+| Bounded work with an exact brief: first build pass, competitor scout, test runs and red lists, `check-frozen.sh` runs, doc and handoff edits with given text, lint and secret scans | `antigravity_2`, else `antigravity` | `gemini-helium` | `thought_level: xhigh` |
 | Planning and briefs, test review, fixes for red cases, hard bugs, code review when Astra wrote no build code | `codex` | `gpt-6.3-astra` | `reasoningEffort: medium` |
 | Frozen tests, test defect fixes, code review when Astra fixed red cases | `claudeAgent` | `claude-opus-5-5` | `effort: high` |
 
-Use Gemini Helium first, then Astra, then Claude (owner rule, 21 December). Claude does only the work in its row, because Claude usage is the tightest. A bounded brief gives the goal, the files, the commands, the expected output and the stop point. Astra or Claude writes the brief and checks the result from the command output. The writer of the code never reviews it.
+Use Gemini Helium first, then Astra, then Claude (owner rule, 21 December). Gemini Helium has two accounts. If `antigravity_2` stops at its usage limit, start the same task on `antigravity`. Give the task to Astra only when both accounts stop. Claude does only the work in its row, because Claude usage is the tightest. A bounded brief gives the goal, the files, the commands, the expected output and the stop point. Astra or Claude writes the brief and checks the result from the command output. The writer of the code never reviews it.
 
 A build starts with `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Others use the main checkout. Stop the chain and ask the owner only for an owner decision, an SRS conflict, a usage limit or three failed attempts. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can still write `next` or any prompt in any thread.
 
