@@ -14,28 +14,22 @@ Opus and Astra are the strong models. Gemini Helium is the low-cost model. Give 
 
 A build starts with `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Others use the main checkout. Stop the chain and ask the owner only for an owner decision, an SRS conflict, a usage limit or three failed attempts. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can still write `next` or any prompt in any thread.
 
-**Now: Slice 3, step 1 continued, in a new Claude thread named "Slice 3 tests".** Write the Slice 3b tests. Then the chain goes to step 2, "Slice 3 review", for 3a and 3b together.
+**Now: Slice 3, step 2, in a new Codex thread named "Slice 3 review".** Astra reviews the 3a and 3b tests together against the SRS, SC-048, SC-049, SC-050 and SC-051 before they freeze (SC-048). Astra reports each defect with its SRS ID and a reproducer. Claude corrects a demonstrated defect in a separate change. Then the chain goes to step 3, the first build pass on Gemini Helium.
 
-Owner decisions of 21 December are in [SC-050](srs-clarifications.md#sc-050-first-release-deferrals-and-the-competitor-floor). Slice 5c has no first-release work. Compact surfaces have no account controls and no refresh button. Apply SC-050 to every later slice.
+**Open owner decision (SC-051).** Qwen has no public user-key interface. The options are the `bl` provider CLI, Not available, or the unconfirmed key endpoint. The 3b tests leave Qwen out until the owner decides. The review does not wait for it.
 
 **Done in this step.**
 
-- SC-050 and its two owner corrections: `d9b5025`, `0c40e8b`, `93360d7`.
-- The stale labels in `tests/native/profiles.mjs:447`: `ffe5eb4`. No assertion changed. Astra reviews it in step 2.
-- 3a tests: `77e44ed`. `crates/openusage-cli/tests/slice3a_capabilities.rs` defines the `openusage capabilities --json` record (schema 1, contract in the file header). `tests/native/capabilities.mjs` checks the Settings table "Provider capabilities", the per-adapter "Use TOOL" switches and their restart persistence. Run `bash tests/acceptance.sh slice3a native=capabilities`.
+- 3a tests: `77e44ed`. 3b tests and SC-051: `4f8fc0a`.
+- `tests/contract/adapters/` has one fixture for each of nine adapters: GitHub Copilot (device flow), Kiro and Antigravity (provider CLI), OpenRouter, GLM, DeepSeek, Kimi, MiniMax and Cline (user key). Each fixture names its sources and licenses. `fake-server.mjs` is the one fake server for all providers. It routes by the Host header.
+- `crates/openusage-cli/tests/slice3b_fixtures.rs` checks each fixture against `openusage capabilities --json`: route, declared hosts or command, sources, scenario rules, AT-10 windows, AT-13 sparse update and AT-59 canaries.
+- `tests/native/adapters.mjs` has ten journeys: one for each HTTP adapter, `adapter-kiro`, `adapter-antigravity` and `adapter-fleet`. Its header defines the new product contract: `native_test_step` op `adapters`, `create_profile` with record provider ids, `load_profile_balance`, `load_adapter_changes`, monitoring issues and an OpenUsage User-Agent. `tests/native/fixtures/access-watch.py` reports with inotify any open of cookie stores and other tools' credentials (AT-62).
+- Run `bash tests/acceptance.sh slice3a slice3b native=capabilities,adapters`.
 
-**3a red list** on `77e44ed`, evidence `20261221T011445Z-e7488b0b051f`, Linux x86_64, synthetic, UTC. Native build and CLI build passed.
+**3b red list** on `4f8fc0a`, evidence `20261221T013828Z-bd5c2e0c2684`, Linux x86_64, synthetic, UTC. Native build and CLI build passed.
 
-- `slice3a`: all 6 cases fail. `openusage capabilities --json` exits 2, because the command does not exist.
-- `native=capabilities`: fails at its first step for the same reason. The Settings table, the "Use TOOL" switches and their persistence are not reached yet. Recheck them after the command exists.
-
-**3b brief.** Goal: one contract fixture for each adapter that the 3a record must contain, and one native journey that replays them through the built app.
-
-1. Research the public interface of each SC-048 route provider: Copilot device flow, Kiro CLI, OpenRouter, GLM (z.ai), DeepSeek, Kimi (Moonshot), MiniMax, Cline and Qwen (Alibaba Coding Plan). Do not invent provider responses. Take each endpoint, request and response shape from public documents and from the competitor repositories in SC-049 and the idea ledger, for example their adapters and test fixtures. Follow rules 21 and 22 in the [engineering practices](engineering-practices.md): competitor code licenses, and Gemini Helium at extra high for the reading. Name the source of each fake response. Put each fixture under `tests/contract/adapters/`.
-2. Build one small fake server for all providers in the test harness, not one for each provider ("Left from T0"). The `native-test` build sends an adapter's declared host to the fake server. A shipped build never accepts that override (OU-SRC-009).
-3. Replay valid, missing, expired, changed-format, wrong-account and rate-limited inputs for each adapter (AT-141). Include an added unused field (AT-58), a changed used field (AT-57), a missing method (AT-46), 300-minute, weekly and custom windows (AT-10), a sparse update (AT-13) and evidence canaries (AT-59).
-4. Disable one adapter: its collection stops, its history stays, and the other adapters keep their readings (OU-FLEET-006, OU-SRC-010).
-5. Trace file and network access: only declared hosts, no cookie store, no other tool's credentials, and the key reaches only its host (AT-62, AT-37). Antigravity: no schedule starts agy, a manual refresh runs only `agy -p /usage --output-format json` in the profile's own home, and the reading lands on that profile (SC-049). Each adapter's interval floor holds.
+- `slice3b`: 4 of 6 cases pass. The fixtures are valid. The two record cases fail because `openusage capabilities --json` exits 2.
+- `native=adapters`: all ten journeys launch the app and fail at their first step. `native_test_step` op `adapters` returns `invalid_arguments`.
 
 ### Slice 2 check · 21 December
 

@@ -72,10 +72,10 @@ The 3.3 inventory mapped 129 cases and 78 queue IDs. Baseline 3.4 adds sixteen c
 | AT-07 | 5a | Open | — | [duplicate identity](../desktop/src-tauri/src/workspace/activity_storage/heatmap/aggregation.rs#L472) | Verified duplicate identity aggregation |
 | AT-08 | 5a | Open | — | [verified exclusions](../tests/native/activity-dashboard.mjs#L74), [c/quota](../crates/openusage-codex/tests/quota.rs) | Email exclusion reason in combined view |
 | AT-09 | 5a | Open | — | [s/activity](../crates/openusage-storage/src/activity.rs) | Reconnect to a changed verified ID |
-| AT-10 | 3a | Open | — | [c/quota](../crates/openusage-codex/tests/quota.rs), [r/overview](../tests/renderer/overview.spec.ts) | Custom duration labels |
+| AT-10 | 3a | Open | — | [c/quota](../crates/openusage-codex/tests/quota.rs), [r/overview](../tests/renderer/overview.spec.ts), [c/slice3b_fixtures](../crates/openusage-cli/tests/slice3b_fixtures.rs), [n/adapters](../tests/native/adapters.mjs) | Custom duration labels |
 | AT-11 | 4 | Open | — | [r/overview](../tests/renderer/overview.spec.ts) | Exact expected reset instant and 75 percent |
 | AT-12 | 3a | Open | — | [n/reset-countdown](../tests/native/reset-countdown.mjs), [s/quota_reset_tests](../crates/openusage-storage/src/quota_reset_tests.rs) | New provider evidence versus elapsed time |
-| AT-13 | 3a | Open | — | [c/quota](../crates/openusage-codex/tests/quota.rs) | Sparse update merging into previous credit state |
+| AT-13 | 3a | Open | — | [c/quota](../crates/openusage-codex/tests/quota.rs), [c/slice3b_fixtures](../crates/openusage-cli/tests/slice3b_fixtures.rs), [n/adapters](../tests/native/adapters.mjs) | Sparse update merging into previous credit state |
 | AT-14 | 4 | Open | — | [n/activity-dashboard](../tests/native/activity-dashboard.mjs), [r/overview](../tests/renderer/overview.spec.ts) | Missing summary and daily series together |
 | AT-15 | 4 | Open | — | [s/activity](../crates/openusage-storage/src/activity.rs) | Replacement through encrypted reopen |
 | AT-16 | 4 | Open | — | [daily and weekly](../desktop/src-tauri/src/workspace/activity_storage/heatmap/aggregation.rs#L422), [n/activity-history](../tests/native/activity-history.mjs) | ISO week and cumulative exact oracle |
@@ -94,7 +94,7 @@ The 3.3 inventory mapped 129 cases and 78 queue IDs. Baseline 3.4 adds sixteen c
 | AT-34 | 7 | Open | — | Gap | Benchmark ten accounts and 365 days |
 | AT-35 | 7 | Open | — | Gap | Benchmark current state over 2.1 million rows |
 | AT-36 | 9 | Open | — | [r/startup](../tests/renderer/startup.spec.ts), [r/stage](../tests/renderer/stage.spec.ts) | Manual screen-reader matrix |
-| AT-37 | 3b | Open | — | [c/boundary](../crates/openusage-codex/tests/boundary.rs), [n/provider-source-gate](../tests/native/provider-source-gate.mjs) | Full request trace |
+| AT-37 | 3b | Open | — | [c/boundary](../crates/openusage-codex/tests/boundary.rs), [n/provider-source-gate](../tests/native/provider-source-gate.mjs), [n/adapters](../tests/native/adapters.mjs) | Full request trace |
 | AT-38 | 9 | Open | V35, R17 | Gap | Manual Windows, Mac and Ubuntu hardware matrix |
 | AT-39 | 9 | Open | — | Gap | Manual WSL approval and isolation |
 | AT-40 | 9 | Open | V33 | [s/activity](../crates/openusage-storage/src/activity.rs) | Interrupted installation and upgrade |
@@ -103,7 +103,7 @@ The 3.3 inventory mapped 129 cases and 78 queue IDs. Baseline 3.4 adds sixteen c
 | AT-43 | 9 | Open | — | [SBOM generation](../tests/tools/test_sbom.py) | Release provenance, SBOM, license and signing audit |
 | AT-44 | 7 | Open | — | [n/monitoring](../tests/native/monitoring.mjs) | Native sleep and wake |
 | AT-45 | 9 | Open | — | Gap | Authorized live identity contract |
-| AT-46 | 3a | Open | — | [n/provider-discovery](../tests/native/provider-discovery.mjs) | Missing method in an otherwise supported version |
+| AT-46 | 3a | Open | — | [n/provider-discovery](../tests/native/provider-discovery.mjs), [c/slice3b_fixtures](../crates/openusage-cli/tests/slice3b_fixtures.rs), [n/adapters](../tests/native/adapters.mjs) | Missing method in an otherwise supported version |
 | AT-47 | 3b | Open | — | [c/quota](../crates/openusage-codex/tests/quota.rs) | Shared Work attribution and credit labels |
 | AT-50 | 7 | Open | — | [s/activity](../crates/openusage-storage/src/activity.rs) | SQLCipher power loss fault injection |
 | AT-51 | 7 | Open | — | [n/backup-inspection](../tests/native/backup-inspection.mjs), [n/restore-preview](../tests/native/restore-preview.mjs) | Chunk reordering and unchanged live state |
@@ -112,12 +112,12 @@ The 3.3 inventory mapped 129 cases and 78 queue IDs. Baseline 3.4 adds sixteen c
 | AT-54 | 7 | Open | — | [s/threshold_alert_tests](../crates/openusage-storage/src/threshold_alert_tests.rs) | First 95 percent reading through delivery |
 | AT-55 | 9 | Open | — | [n/local-data-deletion](../tests/native/local-data-deletion.mjs) | External WSL home preservation |
 | AT-56 | 3a | Open | — | [s/quota_reset_tests](../crates/openusage-storage/src/quota_reset_tests.rs), [r/overview](../tests/renderer/overview.spec.ts) | All marks and alert combinations |
-| AT-57 | 3a | Open | — | [c/response_evidence](../crates/openusage-codex/tests/response_evidence.rs) | Used-field mutation voids prior qualification |
-| AT-58 | 3a | Open | — | [c/response_evidence](../crates/openusage-codex/tests/response_evidence.rs) | Additive schema change recorded |
-| AT-59 | 3a | Open | — | [x/reading_evidence](../crates/openusage-storage/tests/reading_evidence.rs) | Email, prompt, code and path canaries |
+| AT-57 | 3a | Open | — | [c/response_evidence](../crates/openusage-codex/tests/response_evidence.rs), [c/slice3b_fixtures](../crates/openusage-cli/tests/slice3b_fixtures.rs), [n/adapters](../tests/native/adapters.mjs) | Used-field mutation voids prior qualification |
+| AT-58 | 3a | Open | — | [c/response_evidence](../crates/openusage-codex/tests/response_evidence.rs), [c/slice3b_fixtures](../crates/openusage-cli/tests/slice3b_fixtures.rs), [n/adapters](../tests/native/adapters.mjs) | Additive schema change recorded |
+| AT-59 | 3a | Open | — | [x/reading_evidence](../crates/openusage-storage/tests/reading_evidence.rs), [c/slice3b_fixtures](../crates/openusage-cli/tests/slice3b_fixtures.rs), [n/adapters](../tests/native/adapters.mjs) | Email, prompt, code and path canaries |
 | AT-60 | 9 | Open | — | Gap | Authorized live Codex and Claude comparison |
 | AT-61 | 3a | Open | — | [c/slice3a_capabilities](../crates/openusage-cli/tests/slice3a_capabilities.rs), [n/capabilities](../tests/native/capabilities.mjs) | Unofficial adapter defaults |
-| AT-62 | 3b | Open | — | Gap | File and network trace with synthetic credential canaries |
+| AT-62 | 3b | Open | — | [n/adapters](../tests/native/adapters.mjs) | File and network trace with synthetic credential canaries |
 | AT-63 | 5a | Open | — | Gap | Two adapters merged into one account |
 | AT-64 | 5a | Open | — | [c/quota](../crates/openusage-codex/tests/quota.rs) | Duplicate question mark on both accounts |
 | AT-65 | 5a | Open | — | [l/codex_snapshot](../crates/openusage-locallogs/tests/codex_snapshot.rs) | Forked, copied, compacted and replayed per-tool oracle |
@@ -196,7 +196,7 @@ The 3.3 inventory mapped 129 cases and 78 queue IDs. Baseline 3.4 adds sixteen c
 | AT-138 | 2b, passes in 8 | Open | OU-SCALE | [Native clock](../tests/native/interval.mjs), OU-MON-001–014, OU-NFR-003–004, OU-CAP-003 archive of a queued account. Sync in 8 | Measure two-slot fairness, delayed work, missing parts, replay and atomic publication |
 | AT-139 | 4 | Open | OU-FLEET-001–003 | [Comparison](../tests/renderer/workspace-design.spec.ts) covers a subset | Duplicate aliases, group and sort, counts, pace, unknown duration, stale low, focus pause and restart with 14 accounts |
 | AT-140 | — | Retired | OU-FLEET-004 | Retired in baseline 3.5 (SC-048) | Observe only. No launch or default-account case. AT-118 keeps profile isolation. |
-| AT-141 | 3a, passes in 3b | Open | OU-FLEET-005–006 | [c/slice3a_capabilities](../crates/openusage-cli/tests/slice3a_capabilities.rs), [n/capabilities](../tests/native/capabilities.mjs). 3b adds the replay fixtures | Per-capability sources, real gates, failures and disablement |
+| AT-141 | 3a, passes in 3b | Open | OU-FLEET-005–006 | [c/slice3a_capabilities](../crates/openusage-cli/tests/slice3a_capabilities.rs), [n/capabilities](../tests/native/capabilities.mjs), [c/slice3b_fixtures](../crates/openusage-cli/tests/slice3b_fixtures.rs), [n/adapters](../tests/native/adapters.mjs) | Per-capability sources, real gates, failures and disablement |
 | AT-142 | 5d | Open | OU-PROJ-001–003 | Folder access alone insufficient | Revoke mid-scan, delete, restore inactive, inspect every outbound surface |
 | AT-143 | 5d | Open | OU-PROJ-002–004 | Open | Link and unlink same-name projects without changing the total or Unknown |
 | AT-144 | 5b | Open | OU-CACHE | Open | Weighted 18% fixture, subset overlap, writes, zero and absent denominators |
