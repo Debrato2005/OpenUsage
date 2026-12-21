@@ -71,6 +71,24 @@ pub(super) struct Entry {
     pub(super) retry: Option<Instant>,
     request: Option<String>,
 }
+impl Entry {
+    pub(super) fn adapter(
+        group: String,
+        floor: Duration,
+        state: MonitoringState,
+        issue: Option<MonitoringIssue>,
+        due: Option<Instant>,
+    ) -> Self {
+        Self {
+            state,
+            issue,
+            due,
+            group,
+            floor,
+            ..Self::default()
+        }
+    }
+}
 pub(super) struct RuntimeMonitoring {
     pub(super) entries: BTreeMap<String, Entry>,
     pub(super) observations: BTreeMap<String, (String, MonitoringState)>,

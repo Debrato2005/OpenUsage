@@ -259,37 +259,34 @@ impl Workspace {
         let now = self.monitoring.now();
         let entry = if manifest.schedule == "manual" {
             // SC-049: manual adapters are never scheduled.
-            Entry {
-                state: MonitoringState::Paused,
-                issue: None,
-                due: None,
-                group: provider.as_str().into(),
+            Entry::adapter(
+                provider.as_str().into(),
                 floor,
-                ..Entry::default()
-            }
+                MonitoringState::Paused,
+                None,
+                None,
+            )
         } else if provider == P::GithubCopilot {
             // Wait until device flow authorizes before scheduling reads.
-            Entry {
-                state: MonitoringState::Paused,
-                issue: Some(MonitoringIssue::SignInRequired),
-                due: None,
-                group: provider.as_str().into(),
+            Entry::adapter(
+                provider.as_str().into(),
                 floor,
-                ..Entry::default()
-            }
+                MonitoringState::Paused,
+                Some(MonitoringIssue::SignInRequired),
+                None,
+            )
         } else {
-            Entry {
-                state: if enabled {
+            Entry::adapter(
+                provider.as_str().into(),
+                floor,
+                if enabled {
                     MonitoringState::Running
                 } else {
                     MonitoringState::Paused
                 },
-                issue: None,
-                due: enabled.then_some(now),
-                group: provider.as_str().into(),
-                floor,
-                ..Entry::default()
-            }
+                None,
+                enabled.then_some(now),
+            )
         };
         self.monitoring.entries.insert(id.into(), entry);
     }
