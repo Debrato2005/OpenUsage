@@ -11,8 +11,8 @@ pub use identity::{
 mod usage_evidence;
 pub use usage_evidence::{
     CacheHitReason, ChannelCostSummary, MoneyAmount, NormalizedObservation, RawUsageObservation,
-    UsageCostSummary, UsageEvidenceBatch, UsageEvidenceSummary, UsagePriceEntry, UsageToolSummary,
-    compute_cache_hit_rate, normalize_observation,
+    UsageCostSummary, UsageEvidenceBatch, UsageEvidenceSummary, UsageModelSummary, UsagePriceEntry,
+    UsageToolSummary, compute_cache_hit_rate, normalize_observation,
 };
 pub mod pace;
 pub use adapters::{

@@ -245,6 +245,7 @@ fn load_selected_view(
             &ids,
             selection == "combined",
         )?;
+        let mut models = Vec::new();
         for summary in evidence.tools {
             view.buckets.retain(|b| b.tool != summary.tool);
             for (date, total) in summary.day_totals {
@@ -254,32 +255,47 @@ fn load_selected_view(
                     total_tokens: total.to_string(),
                 });
             }
-            if let Some(entry) = view.tools.iter_mut().find(|t| t.tool == summary.tool) {
-                entry.input_tokens = summary.input_tokens.map(|v| v.to_string());
-                entry.cache_read_tokens = summary.cache_read_tokens.map(|v| v.to_string());
-                entry.cache_write_tokens = summary.cache_write_tokens.map(|v| v.to_string());
-                entry.output_tokens = summary.output_tokens.map(|v| v.to_string());
-                entry.reasoning_tokens = summary.reasoning_tokens.map(|v| v.to_string());
-                entry.total_tokens = summary.total_tokens.to_string();
-                entry.input_cache_hit_percent = summary.input_cache_hit_percent;
-                entry.cache_hit_reason = summary.cache_hit_reason;
-            } else {
-                view.tools.push(ToolTotals {
-                    tool: summary.tool.clone(),
-                    input_tokens: summary.input_tokens.map(|v| v.to_string()),
-                    output_tokens: summary.output_tokens.map(|v| v.to_string()),
-                    cache_write_tokens: summary.cache_write_tokens.map(|v| v.to_string()),
-                    cache_read_tokens: summary.cache_read_tokens.map(|v| v.to_string()),
-                    reasoning_tokens: summary.reasoning_tokens.map(|v| v.to_string()),
-                    input_cache_hit_percent: summary.input_cache_hit_percent,
-                    cache_hit_reason: summary.cache_hit_reason,
-                    total_tokens: summary.total_tokens.to_string(),
-                    estimated_value_usd_micros: None,
-                    estimate_complete: false,
-                    logs_gone: false,
-                });
+            view.models.retain(|row| row.tool != summary.tool);
+            for (model, row) in summary.models {
+                models.push((
+                    std::cmp::Reverse(row.total_tokens),
+                    summary.tool.clone(),
+                    model,
+                    row.estimated_value_usd_micros,
+                ));
             }
+            let logs_gone = view
+                .tools
+                .iter()
+                .any(|t| t.tool == summary.tool && t.logs_gone);
+            view.tools.retain(|t| t.tool != summary.tool);
+            view.tools.push(ToolTotals {
+                tool: summary.tool.clone(),
+                input_tokens: summary.input_tokens.map(|v| v.to_string()),
+                output_tokens: summary.output_tokens.map(|v| v.to_string()),
+                cache_write_tokens: summary.cache_write_tokens.map(|v| v.to_string()),
+                cache_read_tokens: summary.cache_read_tokens.map(|v| v.to_string()),
+                reasoning_tokens: summary.reasoning_tokens.map(|v| v.to_string()),
+                input_cache_hit_percent: summary.input_cache_hit_percent,
+                cache_hit_reason: summary.cache_hit_reason,
+                total_tokens: summary.total_tokens.to_string(),
+                estimated_value_usd_micros: summary
+                    .estimated_value_usd_micros
+                    .map(|v| v.to_string()),
+                estimate_complete: summary.estimate_complete,
+                logs_gone,
+            });
         }
+        // Keep the same cross-tool ordering as summarize.
+        models.sort_unstable();
+        view.models.extend(models.into_iter().map(
+            |(std::cmp::Reverse(total), tool, model, estimate)| ModelTotals {
+                tool,
+                model,
+                total_tokens: Some(total.to_string()),
+                estimated_value_usd_micros: estimate.map(|v| v.to_string()),
+            },
+        ));
         view.cost = evidence.cost;
         view.tools.sort_by_key(|t| tool(&t.tool).map(|t| t.order));
     }

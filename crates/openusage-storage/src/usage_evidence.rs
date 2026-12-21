@@ -106,7 +106,16 @@ pub struct NormalizedObservation {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UsageModelSummary {
+    pub total_tokens: u128,
+    pub estimated_value_usd_micros: Option<u128>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UsageToolSummary {
+    pub models: BTreeMap<String, UsageModelSummary>,
+    pub estimated_value_usd_micros: Option<u128>,
+    pub estimate_complete: bool,
     pub tool: String,
     pub input_tokens: Option<u128>,
     pub cache_read_tokens: Option<u128>,
@@ -1003,18 +1012,8 @@ impl Storage {
             return Ok(UsageEvidenceSummary::default());
         }
 
-        struct ToolAcc {
-            input: Option<u128>,
-            reads: Option<u128>,
-            writes: Option<u128>,
-            output: Option<u128>,
-            reasoning: Option<u128>,
-            total: u128,
-            reason: Option<CacheHitReason>,
-            day_totals: BTreeMap<String, u128>,
-        }
-
-        let mut by_tool: BTreeMap<String, ToolAcc> = BTreeMap::new();
+        let mut by_tool: BTreeMap<&str, (UsageToolSummary, Option<CacheHitReason>)> =
+            BTreeMap::new();
         let mut scanner_estimates: Vec<MoneyAmount> = Vec::new();
         let mut has_cost_data = subscription_price.is_some()
             || reported_balance.is_some()
@@ -1034,45 +1033,64 @@ impl Storage {
 
         for obs in &obs_rows {
             let norm = normalize_observation(obs);
-            match by_tool.get_mut(&obs.tool) {
-                None => {
-                    let mut day_totals = BTreeMap::new();
-                    day_totals.insert(obs.local_date.clone(), norm.total_tokens);
-                    by_tool.insert(
-                        obs.tool.clone(),
-                        ToolAcc {
-                            input: norm.uncached_input,
-                            reads: norm.cache_reads,
-                            writes: norm.cache_writes,
-                            output: norm.output_total,
-                            reasoning: norm.reasoning,
-                            total: norm.total_tokens,
-                            reason: norm.reason,
-                            day_totals,
-                        },
-                    );
-                }
-                Some(acc) => {
-                    acc.input = add_opt(acc.input, norm.uncached_input)?;
-                    acc.reads = add_opt(acc.reads, norm.cache_reads)?;
-                    acc.writes = add_opt(acc.writes, norm.cache_writes)?;
-                    acc.output = add_opt(acc.output, norm.output_total)?;
-                    acc.reasoning = add_opt(acc.reasoning, norm.reasoning)?;
-                    acc.total = acc
-                        .total
-                        .checked_add(norm.total_tokens)
-                        .ok_or(StorageError::ReadFailed)?;
-                    acc.reason = match (acc.reason, norm.reason) {
-                        (Some(a), Some(b)) => Some(a.min(b)),
-                        (Some(a), None) => Some(a),
-                        (None, Some(b)) => Some(b),
-                        (None, None) => None,
-                    };
-                    let day = acc.day_totals.entry(obs.local_date.clone()).or_default();
-                    *day = day
-                        .checked_add(norm.total_tokens)
-                        .ok_or(StorageError::ReadFailed)?;
-                }
+            let (acc, reason) = by_tool.entry(&obs.tool).or_insert_with(|| {
+                (
+                    UsageToolSummary {
+                        tool: obs.tool.clone(),
+                        models: BTreeMap::new(),
+                        estimated_value_usd_micros: None,
+                        estimate_complete: true,
+                        input_tokens: Some(0),
+                        cache_read_tokens: Some(0),
+                        cache_write_tokens: Some(0),
+                        output_tokens: Some(0),
+                        reasoning_tokens: Some(0),
+                        total_tokens: 0,
+                        input_cache_hit_percent: None,
+                        cache_hit_reason: None,
+                        day_totals: BTreeMap::new(),
+                    },
+                    None,
+                )
+            });
+            acc.input_tokens = add_opt(acc.input_tokens, norm.uncached_input)?;
+            acc.cache_read_tokens = add_opt(acc.cache_read_tokens, norm.cache_reads)?;
+            acc.cache_write_tokens = add_opt(acc.cache_write_tokens, norm.cache_writes)?;
+            acc.output_tokens = add_opt(acc.output_tokens, norm.output_total)?;
+            acc.reasoning_tokens = add_opt(acc.reasoning_tokens, norm.reasoning)?;
+            if let Some(next) = norm.reason {
+                *reason = Some(reason.map_or(next, |prior| prior.min(next)));
+            }
+            let day = acc.day_totals.entry(obs.local_date.clone()).or_default();
+            let model = acc
+                .models
+                .entry(obs.model.clone())
+                .or_insert(UsageModelSummary {
+                    total_tokens: 0,
+                    estimated_value_usd_micros: Some(0),
+                });
+            for total in [&mut acc.total_tokens, day, &mut model.total_tokens] {
+                *total = total
+                    .checked_add(norm.total_tokens)
+                    .ok_or(StorageError::ReadFailed)?;
+            }
+            // A tool can show a partial estimate. A model needs a price for every row.
+            let usd = obs
+                .scanner_estimate
+                .as_ref()
+                .filter(|m| m.currency == "USD")
+                .map(|m| {
+                    m.micros
+                        .parse::<u128>()
+                        .map_err(|_| StorageError::ReadFailed)
+                })
+                .transpose()?;
+            model.estimated_value_usd_micros = add_opt(model.estimated_value_usd_micros, usd)?;
+            if let Some(value) = usd {
+                let sum = acc.estimated_value_usd_micros.get_or_insert(0);
+                *sum = sum.checked_add(value).ok_or(StorageError::ReadFailed)?;
+            } else {
+                acc.estimate_complete = false;
             }
 
             if let Some(ref est) = obs.scanner_estimate {
@@ -1165,22 +1183,17 @@ impl Storage {
         }
 
         let tools = by_tool
-            .into_iter()
-            .map(|(tool, acc)| {
-                let (rate, reason) =
-                    compute_cache_hit_rate(acc.input, acc.reads, acc.writes, acc.reason);
-                UsageToolSummary {
-                    tool,
-                    input_tokens: acc.input,
-                    cache_read_tokens: acc.reads,
-                    cache_write_tokens: acc.writes,
-                    output_tokens: acc.output,
-                    reasoning_tokens: acc.reasoning,
-                    total_tokens: acc.total,
-                    input_cache_hit_percent: rate,
-                    cache_hit_reason: reason.map(|r| r.message().to_string()),
-                    day_totals: acc.day_totals,
-                }
+            .into_values()
+            .map(|(mut acc, reason)| {
+                let (rate, reason) = compute_cache_hit_rate(
+                    acc.input_tokens,
+                    acc.cache_read_tokens,
+                    acc.cache_write_tokens,
+                    reason,
+                );
+                acc.input_cache_hit_percent = rate;
+                acc.cache_hit_reason = reason.map(|r| r.message().to_string());
+                acc
             })
             .collect();
 
