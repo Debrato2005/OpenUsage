@@ -14,7 +14,24 @@ Opus and Astra are the strong models. Gemini Helium is the low-cost model. Give 
 
 A build starts with `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Others use the main checkout. Stop the chain and ask the owner only for an owner decision, an SRS conflict, a usage limit or three failed attempts. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can still write `next` or any prompt in any thread.
 
-**Now: Slice 3 check (step 5).** Claude checks `slice3-build` at `7eda436` against freeze `4f07e7d`. Confirm the two suspected test defects below before integration. Only the test owner can correct a demonstrated defect, in a separate change for Astra review. Keep the build branch separate while cases remain red. Also review production dispatch and GitHub client registration before accepting the build.
+**Now: Slice 3 review of the test correction (step 2 for `b8e4821`).** Astra reviews `b8e4821` once against OU-MON-002, OU-SRC-007, AT-46, AT-62 and AT-141. Astra also decides if a frozen test must cover check finding 1 below, because every frozen case passes on a build with that bug. Record each blocking finding as R1, R2 and so on, with the exact change. With no blocking finding, record `b8e4821` as the freeze. Then Claude writes any listed test (step 3), and Astra fixes findings 1 and 2 in `slice3-build` (step 4). Do not merge `slice3-build` until both findings are fixed.
+
+**Slice 3 check · 21 December.** Claude confirmed both suspected defects and corrected them in `b8e4821`. That commit changes only `tests/native/adapters.mjs`.
+
+- OU-MON-002 requires a 2-second gap between starts for one provider, and `settle` advances no time. Main starts at the instant that Gone or Expired is created. Now `addProfile` advances one 2-second stagger for each other profile of the provider. The stagger stays.
+- A private synthetic `config/gh/hosts.yml` under `access-watch.py`, read with Node `readFile`, gave one `open` and one `access` event. Now the AT-59 file scan skips the watched files. An app write to a watched file needs an open, so the AT-62 watch still sees it.
+
+Results on the unreferenced merge `7e0e098` (`7eda436` with `b8e4821`), freeze `b8e4821`, Linux x86_64, synthetic, UTC. No branch moved.
+
+- `bash tests/check-frozen.sh b8e4821 7e0e098` passed.
+- Native builds, `capabilities` and all ten `adapters` journeys passed (evidence `20261221T093347Z-7e0e098427c9`).
+- `slice3a` and `slice3b` passed (evidence `20261221T093620Z-7e0e098427c9`).
+- `python3 scripts/engineering.py verify` did not run. Step 4 runs it after the fixes.
+
+Findings in the product code. The build is not accepted.
+
+1. Production dispatch. `Entry::adapter` has no `eligibility`. In the real worker, `next_scheduled_collection_at` (`workspace/monitoring.rs:603`) takes the earliest due entry and returns `None` for an adapter entry. It does not admit the entry. Thus an adapter profile gets no scheduled read after its first read. The due entry stays the earliest, so no other profile gets a scheduled read. Only `monitoring/virtual_time.rs:329` dispatches live adapters. Outside the clock, `add_adapter_key_profile` reads at once without `admitted`, so that read skips the stagger and the interval record.
+2. `COPILOT_CLIENT_ID` in `provider/adapters.rs:23` is the placeholder `openusage-github-copilot-app`. GitHub rejects an unregistered client ID. Owner action: register an OpenUsage GitHub OAuth app with device flow on, and give its client ID. A client ID is public, so it can be in source. The token check against `copilot_internal/user` still needs a real account under OU-AUD-006.
 
 **Second build pass · 21 December.** Run from main with `bash tests/acceptance.sh --freeze 4f07e7d --candidate 7eda436 slice3a slice3b native=capabilities,adapters`. Linux x86_64, synthetic, UTC. Both CLI groups passed on `9508b97`. Native builds, capabilities and fleet passed on `0fdc9a6` (evidence `20261221T092834Z-0fdc9a6d14b8`). Frozen guard and whitespace passed at `7eda436`. The runner rejected an intermediate build script edit in `93c5455`. It was restored in `9508b97`, which uses standalone Tauri permissions. No frozen test or clock was edited in this pass.
 

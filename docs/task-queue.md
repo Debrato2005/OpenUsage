@@ -202,3 +202,4 @@ Measured on release builds on both normal laptop and simulated old PC (`taskset 
 4. **Push.** First milestone push of local `main` (several commits ahead of `origin/main`).
 5. **Hosting.** Cloudflare paid plan at launch (proposed), branch protection for `main`, deleting stale remote branches, the 6.9 GB `.recovery` cleanup.
 6. **Later.** Domain, npm name, release.
+7. **GitHub OAuth app for Copilot (OU-SRC-009, Slice 3).** Register an OpenUsage OAuth app with device flow on and give its client ID. The build uses the placeholder `openusage-github-copilot-app`, which GitHub rejects. A real-account check of `copilot_internal/user` follows under OU-AUD-006.
