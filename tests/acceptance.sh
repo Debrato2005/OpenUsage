@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Trusted acceptance runner (OU-ENG-013, OU-ENG-014, AT-149). Run it from the test owner's checkout.
 #   bash tests/acceptance.sh [--freeze REV] [--candidate REV] [--check-only] [GROUP...]
-# Groups: slice2a slice2c cli catalog hook workers renderer web native=JOURNEY[,JOURNEY...]
+# Groups: slice2a slice2c slice3a cli catalog hook workers renderer web native=JOURNEY[,JOURNEY...]
 # Default groups: cli catalog workers renderer. Default revisions: HEAD for both.
 # The runner takes the tests, fixtures and runner scripts from the freeze commit. It never runs the
 # candidate's own copies. It refuses a candidate that changes a protected path. It builds a clean copy
@@ -62,9 +62,9 @@ if (( ${#groups[@]} == 0 )); then groups=(cli catalog workers renderer); fi
 journeys=""
 for group in "${groups[@]}"; do
   case "$group" in
-    cli|catalog|workers|renderer|web|hook|slice2a|slice2c) ;;
+    cli|catalog|workers|renderer|web|hook|slice2a|slice2c|slice3a) ;;
     native=*) journeys=${group#native=} ;;
-    *) die 'choose groups from slice2a slice2c cli catalog hook workers renderer web native=JOURNEY,...' ;;
+    *) die 'choose groups from slice2a slice2c slice3a cli catalog hook workers renderer web native=JOURNEY,...' ;;
   esac
 done
 
@@ -114,6 +114,7 @@ check() {
 has() { local g; for g in "${groups[@]}"; do [[ $g == "$1" ]] && return 0; done; return 1; }
 
 if has cli; then check cli cargo test --offline --locked -p openusage-cli --test acceptance_33; fi
+if has slice3a; then check slice3a cargo test --offline --locked -p openusage-cli --test slice3a_capabilities; fi
 if has catalog; then check catalog cargo test --offline --locked -p openusage-locallogs --test catalog_discovery; fi
 if has hook; then
   check hook-build bun run build
@@ -143,7 +144,7 @@ if [[ -n $journeys ]]; then
   # The pinned scanner is an untracked build output. Journeys check its digest against packaging/ccusage-build.json.
   scanner=$trusted/desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu
   if [[ -x $scanner ]]; then export OPENUSAGE_NATIVE_CCUSAGE=$scanner; fi
-  if [[ ,$journeys, == *,connections,* ]]; then check capture-build cargo build --offline --locked -p openusage-cli --bin openusage; fi
+  if [[ ,$journeys, == *,connections,* || ,$journeys, == *,capabilities,* ]]; then check capture-build cargo build --offline --locked -p openusage-cli --bin openusage; fi
   # The verifiers come from frozen sources in this tree, so their digests are pinned here per run.
   export OPENUSAGE_NATIVE_BINARY=$bin/openusage-desktop OPENUSAGE_NATIVE_SOURCE_ROOT=$cand \
     OPENUSAGE_BACKUP_VERIFIER=$bin/openusage-native-backup-verifier OPENUSAGE_BACKUP_SCANNER=$bin/openusage-native-backup-scan \
