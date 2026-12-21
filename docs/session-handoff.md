@@ -2,7 +2,15 @@
 
 ## Next step
 
-The owner writes `next` in the named thread. That thread reads this section, does the step, updates this section in its commit and ends its reply with one line: "Next: write `next` in the THREAD thread."
+**Automatic hand-off (owner rule, 21 December).** At the end of each step, the agent commits, updates this section and starts the next step itself in a new top-level thread with `t3_thread_launch`. The message is `next`. The title is "Slice N · step", for example "Slice 3 · review". Use these models:
+
+| Work | Provider instance | Model | Effort |
+|---|---|---|---|
+| Tests, test fixes, checks, planning | `claudeAgent` | `claude-opus-5-5` | `effort: high` |
+| Test review, build | `codex` | `gpt-6.3-astra` | `reasoningEffort: medium` |
+| Small bounded task with an exact spec and a full check | `antigravity_2` | `gemini-helium` | `thought_level: xhigh` |
+
+A build starts with `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Others use the main checkout. Stop the chain and ask the owner only for an owner decision, an SRS conflict, a usage limit or three failed attempts. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can still write `next` or any prompt in any thread.
 
 **Now: second Slice 2 test fix, then step 4 (build) and step 5 (check).** The Slice 2 freeze commit stays `2dc83d4515e663acfa051bb07045ecee3bc8f259` until the second test fix records a new one. The owner approved this fix on 21 December.
 
