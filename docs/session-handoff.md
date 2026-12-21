@@ -14,7 +14,7 @@ Use Gemini Helium first, then Astra, then Claude (owner rule, 21 December). Clau
 
 A build starts with `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Others use the main checkout. Stop the chain and ask the owner only for an owner decision, an SRS conflict, a usage limit or three failed attempts. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can still write `next` or any prompt in any thread.
 
-**Now: Slice 4 build (step 4).** Freeze `452a3ca`. Gemini Helium builds first in a worktree from local `main`, under the build rules below. Then Astra fixes only the cases that stay red. Run `bash tests/acceptance.sh slice4 native=roster` and `bash tests/check-frozen.sh 452a3ca`. Then start Slice 4 · check in the main checkout.
+**Now: Slice 4 build (step 4).** Freeze `452a3ca`. Astra does the whole build in the `slice4-build` worktree from local `main`, under the build rules below. The owner told Claude to continue the chain. Run `bash tests/acceptance.sh slice4 native=roster` and `bash tests/check-frozen.sh 452a3ca`. Then start Slice 4 · check in the main checkout.
 
 **Slice 4 fix · 21 December.** Claude fixed R1–R7 in `452a3ca`. That is the freeze. No second review.
 
