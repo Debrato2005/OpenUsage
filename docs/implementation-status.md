@@ -4,7 +4,7 @@ December 20, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the pro
 
 ## December 21 · Slice 5a follow-up to 3b1f765
 
-Fingerprint checks no longer open files to test readability. Missing markers do not expand the scan to the tool home. Flat Claude sources use only direct JSONL files. Incomplete Codex directory traversal discards partial account mappings. Lower rescans keep the saved session and its attribution together. Overview allocations use the selected saved sources and session end times in the displayed zone, before the session list limit.
+Fingerprint checks no longer open files to test readability. Missing markers do not expand the scan to the tool home. Flat Claude sources use only direct JSONL files. Incomplete Codex directory traversal or an unresolved JSONL header discards partial account mappings across the source. The review of 9dcfd60 reproduced a hidden conflict in an oversized header under a different archive path. Lower rescans keep the saved session and its attribution together. Overview allocations use the selected saved sources and session end times in the displayed zone, before the session list limit.
 
 ## December 21 · Slice 5a check fixes
 

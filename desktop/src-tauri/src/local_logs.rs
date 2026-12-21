@@ -522,28 +522,13 @@ fn read_codex_session_meta(path: &Path, check: &mut impl FnMut() -> bool) -> Met
             break;
         }
         if buf.len() > MAX_LINE_BYTES {
-            // Drain the remainder of this oversized line before inspecting the next.
-            let mut byte = [0u8; 1024];
-            loop {
-                if !check() {
-                    return MetaRead::Aborted;
-                }
-                match reader.read(&mut byte) {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) if byte[..n].contains(&b'\n') => break,
-                    Ok(_) => continue,
-                }
-            }
+            return MetaRead::Missing;
+        }
+        if buf.iter().all(u8::is_ascii_whitespace) {
             continue;
         }
-        let Ok(line) = std::str::from_utf8(&buf) else {
-            continue;
-        };
-        if !line.contains("\"session_meta\"") {
-            continue;
-        }
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
-            continue;
+        let Ok(value) = serde_json::from_slice::<serde_json::Value>(&buf) else {
+            return MetaRead::Missing;
         };
         if value.get("type").and_then(serde_json::Value::as_str) != Some("session_meta") {
             continue;
@@ -635,7 +620,7 @@ fn read_codex_session_accounts(
                     continue;
                 }
                 let Ok(rel) = path.strip_prefix(&root) else {
-                    continue;
+                    return unknown();
                 };
                 let stem = rel.with_extension("");
                 let Some(rel_key) = stem.components()
@@ -643,18 +628,13 @@ fn read_codex_session_accounts(
                     .collect::<Option<Vec<_>>>() else { return unknown() };
                 let rel_key = rel_key.join("/");
                 if rel_key.is_empty() || rel_key.len() > 256 {
-                    continue;
+                    return unknown();
                 }
                 match read_codex_session_meta(&path, &mut check) {
                     MetaRead::Aborted => return None,
-                    MetaRead::Missing => {
-                        // A missing/unreadable sibling at the same relative key makes it ambiguous.
-                        if by_rel_key.contains_key(&rel_key) {
-                            by_rel_key.insert(rel_key, None);
-                        } else {
-                            by_rel_key.insert(rel_key, Some((None, None)));
-                        }
-                    }
+                    // A different path can still carry the same session ID.
+                    // An unreadable or truncated header hides that conflict.
+                    MetaRead::Missing => return unknown(),
                     MetaRead::Found(session_id, account_id) => {
                         if let Some(ref sid) = session_id {
                             let slot = by_session_id
