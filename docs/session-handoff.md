@@ -14,15 +14,15 @@ Opus and Astra are the strong models. Gemini Helium is the low-cost model. Give 
 
 A build starts with `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Others use the main checkout. Stop the chain and ask the owner only for an owner decision, an SRS conflict, a usage limit or three failed attempts. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can still write `next` or any prompt in any thread.
 
-**Now: Slice 3 build fixes (step 4) blocked on the owner.** Finding 1 is fixed in `792adcf` on `slice3-build` after merging local main `e5ce744`. Finding 2 needs the public client ID of the registered OpenUsage GitHub OAuth app with device flow enabled. Stop here until the owner provides it. Do not merge into main.
+**Now: Slice 3 check (step 5).** Claude Opus checks `slice3-build` from local main. Freeze `c5cf7a4`. Review the full product diff for bypasses, inline tests and both previous findings. Run the frozen guard and the slice groups from main against the branch head:
 
-After receiving the ID, replace the placeholder in `desktop/src-tauri/src/provider/adapters.rs` on this branch. Run from main:
+`bash tests/acceptance.sh --freeze c5cf7a4 --candidate slice3-build dispatch slice3a slice3b native=capabilities,adapters`
 
-`bash tests/acceptance.sh --freeze c5cf7a4 --candidate CANDIDATE dispatch slice3a slice3b native=capabilities,adapters`
+Follow step 5 below. Merge locally only after the check passes, then start Slice 4 tests. No GitHub writes.
 
-Then run `python3 scripts/engineering.py verify`. Keep the integration gates and OU-AUD-006 real-account check outstanding until separately verified.
+**Build fixes · 21 December.** Production dispatch and device polling landed in `792adcf`. The owner identified the existing OpenUsage OAuth registration in local build records. `89a747b` uses that public ID without requesting extra permissions. `72535bf` requests JSON on the production transport. The frozen Copilot response grants `read:user`. Live device authorization, the unscoped token and `copilot_internal/user` still need OU-AUD-006 qualification.
 
-On `792adcf` the frozen guard, R1, both CLI groups, native builds, capabilities and all ten adapter journeys passed on Linux x86_64 with synthetic data in UTC. Evidence `20261221T095630Z-23f242873043`. Doctor found no local node dependencies in the worktree. The acceptance runner built its own candidate. Plain verify returned a plan only for a clean checkout.
+On `72535bf` the frozen guard, R1, both CLI groups, native builds, capabilities and all ten adapter journeys passed on Linux x86_64 with synthetic data in UTC. Evidence `20261221T101839Z-335612927277`. Plain engineering verify returned a clean-checkout plan only.
 
 **R1 freeze · 21 December.** Claude added R1 in `940268c` and fixed its group in `c5cf7a4`. The new freeze is `c5cf7a4`. No second review.
 

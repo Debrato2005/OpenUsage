@@ -6,7 +6,7 @@ December 20, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the pro
 
 Key creation queues the first read. The production worker reserves an adapter slot and records the start before dispatching a read outside the workspace lock. It checks the request, profile and home before saving the result. Device polls now contribute to the worker wake time.
 
-On Linux x86_64, synthetic data, UTC, candidate `792adcf` passed the frozen guard, dispatch regression, both CLI groups, native builds, capabilities and ten adapter journeys against `c5cf7a4` (evidence `20261221T095630Z-23f242873043`). R1 covered repeated DeepSeek and OpenRouter reads, provider spacing and balance persistence. Copilot still needs a registered client ID and real-account qualification. Integration is blocked.
+On Linux x86_64, synthetic data, UTC, candidate `792adcf` passed the frozen guard, dispatch regression, both CLI groups, native builds, capabilities and ten adapter journeys against `c5cf7a4` (evidence `20261221T095630Z-23f242873043`). R1 covered repeated DeepSeek and OpenRouter reads, provider spacing and balance persistence. Candidate `72535bf` passed the same groups with the existing OpenUsage GitHub OAuth client ID and JSON requests on the production transport (evidence `20261221T101839Z-335612927277`). Copilot requests no additional scopes. The synthetic response grants `read:user`. Live device authorization, quota access and subsequent leaderboard and sync sign-in remain unverified under OU-AUD-006.
 
 ## December 21 · Slice 3 second build pass
 
