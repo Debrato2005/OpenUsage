@@ -2,6 +2,12 @@
 
 December 20, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
+## December 21 · Slice 5a accepted
+
+Merged `slice5a-build` at `30978e0` into local main after independent review against `ddb226d`. Frozen paths and whitespace passed. Linux x86_64 synthetic UTC run `20261221T132519Z-5d61d06a3ff3` passed the native build and all 13 log-parity journeys. An independent check with an oversized conflicting archive header confirmed all 4,600 tokens stayed Unattributed in storage and Overview. Live provider identity and other platforms remain unverified.
+
+The targeted Chromium and WebKit run passed 56 of 68 cases. All 12 failures reproduced on the build base, as did six contract failures and the TypeScript mismatch in `tests/renderer/roster.spec.ts:346` (AT-139). Frozen tests remain unchanged.
+
 ## December 21 · Slice 5a follow-up to 3b1f765
 
 Fingerprint checks no longer open files to test readability. Missing markers do not expand the scan to the tool home. Flat Claude sources use only direct JSONL files. Incomplete Codex directory traversal or an unresolved JSONL header discards partial account mappings across the source. The review of 9dcfd60 reproduced a hidden conflict in an oversized header under a different archive path. Lower rescans keep the saved session and its attribution together. Overview allocations use the selected saved sources and session end times in the displayed zone, before the session list limit.
