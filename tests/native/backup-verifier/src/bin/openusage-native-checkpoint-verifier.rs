@@ -1,3 +1,6 @@
+#[path = "../profile_state.rs"]
+mod profile_state;
+
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 use std::{
@@ -93,7 +96,7 @@ fn main() {
     let accounts: i64 = database
         .query_row("SELECT count(*) FROM accounts", [], |row| row.get(0))
         .expect("Missing accounts.");
-    let profiles = database.prepare("SELECT id,name,archived,environment,connection_state FROM profiles ORDER BY id").expect("Missing profiles.").query_map([], |row| Ok(json!({"id":row.get::<_,String>(0)?,"label":row.get::<_,String>(1)?,"archived":row.get::<_,bool>(2)?,"environment":row.get::<_,String>(3)?,"connectionState":row.get::<_,String>(4)?}))).expect("Cannot read profiles.").collect::<Result<Vec<_>,_>>().expect("Cannot read profiles.");
+    let profiles = profile_state::profiles(&database).expect("Cannot read profiles.");
     let actual = json!({"theme":theme,"profiles":profiles,"accounts":accounts.to_string()});
     assert!(
         actual == request["expected"],
