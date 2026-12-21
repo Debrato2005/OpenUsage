@@ -166,7 +166,7 @@ pub fn window_pace(input: &PaceInput) -> WindowPace {
     let Bounds::Fixed { start_ms, end_ms } = input.bounds else {
         return not_available(actual_used_bp, None);
     };
-    if end_ms <= start_ms || t < start_ms || t > end_ms {
+    if end_ms <= start_ms || t < start_ms || t >= end_ms {
         return not_available(actual_used_bp, None);
     }
     let Some(span_ms) = i128::from(end_ms).checked_sub(i128::from(start_ms)) else {
@@ -285,7 +285,8 @@ pub fn window_pace(input: &PaceInput) -> WindowPace {
     else {
         return not_available(actual_used_bp, even_pace_bp);
     };
-    let state = if i128::from(projected_used_bp) > FULL_BP {
+    // A projection just above 100% can round back to 10,000 basis points.
+    let state = if projected_rat.num > FULL_BP.saturating_mul(projected_rat.den) {
         PaceState::FastBurn
     } else {
         PaceState::OnPace

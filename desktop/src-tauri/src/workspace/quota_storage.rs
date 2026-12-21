@@ -124,7 +124,7 @@ impl Workspace {
                                 &openusage_storage::pace::PaceInput {
                                     bounds,
                                     points,
-                                    fresh,
+                                    fresh: fresh && !reset_due(w.resets_at_unix, now),
                                     complete,
                                 },
                             );
