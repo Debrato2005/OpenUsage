@@ -227,6 +227,62 @@ fn at152_rate_that_more_than_doubles_between_halves_gives_no_forecast() {
     assert_eq!(pace.projected_used_bp, None);
 }
 
+// Points every three minutes, oldest first, ending at the halfway point of a four-hour window.
+fn every_three_minutes(used: &[u8]) -> Vec<PacePoint> {
+    let t = 2 * HOUR;
+    let last = used.len() as i64 - 1;
+    used.iter()
+        .enumerate()
+        .map(|(k, &used_percent)| PacePoint {
+            at_ms: t - (last - k as i64) * 3 * MINUTE,
+            used_percent,
+        })
+        .collect()
+}
+
+#[test]
+fn at152_rate_uses_only_the_last_thirty_minutes() {
+    // 0% to 30% in the first nine minutes, then 3 points a step to 60% over the last 30 minutes.
+    let points = every_three_minutes(&[0, 10, 20, 30, 33, 36, 39, 42, 45, 48, 51, 54, 57, 60]);
+    assert_eq!(
+        points.first().map(|p| p.at_ms),
+        Some(2 * HOUR - 39 * MINUTE)
+    );
+    let pace = window_pace(&input(fixed(0, 4 * HOUR), points));
+    assert_eq!(pace.even_pace_bp, Some(5_000));
+    assert_eq!(
+        pace.rate_bp_per_hour,
+        Some(6_000),
+        "30 points in the last 30 minutes, not the whole-history average"
+    );
+    assert_eq!(
+        pace.projected_used_bp,
+        Some(18_000),
+        "60% plus 60 points an hour for two hours"
+    );
+    assert_eq!(pace.actual_used_bp, Some(6_000));
+    assert_eq!(pace.state, PaceState::FastBurn);
+}
+
+#[test]
+fn at152_rate_that_falls_by_more_than_half_between_halves_gives_no_forecast() {
+    // 80 points an hour from 30 to 15 minutes before the observation, then 20 points an hour.
+    let points = every_three_minutes(&[26, 30, 34, 38, 42, 46, 50, 51, 52, 53, 54, 55]);
+    assert_eq!(
+        points.first().map(|p| p.at_ms),
+        Some(2 * HOUR - 33 * MINUTE)
+    );
+    assert!(
+        points
+            .windows(2)
+            .all(|w| w[1].at_ms - w[0].at_ms < 10 * MINUTE),
+        "coverage is continuous"
+    );
+    let pace = window_pace(&input(fixed(0, 4 * HOUR), points));
+    assert_eq!(pace.state, PaceState::NotAvailable);
+    assert_eq!(pace.projected_used_bp, None);
+}
+
 #[test]
 fn at152_falling_usage_inside_one_generation_is_inconsistent() {
     let mut points = line(2 * HOUR, 60, 15, STEP, 1);

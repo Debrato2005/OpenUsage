@@ -82,7 +82,11 @@ await journey('roster-pace', async (driver, restart) => {
 
   await openCompare(driver);
   await waitFor(async () => driver.execute('const n=document.querySelector(arguments[0]+" [data-pace]");return n?.getAttribute("data-pace")==="fast_burn"&&/Fast burn/.test(n.textContent);', [row(1)]), 'Fast burn on the Fast row');
-  assert.match(await driver.execute('return document.querySelector(arguments[0]+" [data-projection]")?.textContent??"";', [row(1)]), /1(19|20)%/);
+  // The displayed projection may carry decimals. It is the one percentage in its element.
+  const shownProjection = await driver.execute('return document.querySelector(arguments[0]+" [data-projection]")?.textContent??"";', [row(1)]);
+  const percents = [...shownProjection.matchAll(/(?<![\d.])(\d+(?:\.\d+)?)\s*%/g)].map(m => Number(m[1]));
+  assert.equal(percents.length, 1, `one projected percentage in "${shownProjection}"`);
+  assert.ok(Math.abs(percents[0] - projected / 100) <= 1, `displayed projection ${percents[0]}% near ${projected / 100}%`);
   assert.match(await driver.execute('return document.querySelector(arguments[0]+" [data-pace]")?.textContent??"";', [row(2)]), /Idle/);
   assert.equal(await driver.execute('return document.querySelector(arguments[0]+" [data-even-pace]");', [row(3)]), null);
   assert.equal(await driver.execute('return document.querySelector("[data-roster-count=high_burn]")?.getAttribute("data-count");'), '1');
