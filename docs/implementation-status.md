@@ -2,6 +2,26 @@
 
 December 20, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
+## December 21 · Slice 5a build
+
+Implemented Slice 5a on `slice5a-build` at `1d4d143` from build base `ddb226d` (whose frozen test files match freeze `165e5c8`; only `docs/acceptance-traceability.md` and `docs/session-handoff.md` changed between `165e5c8` and `ddb226d`).
+
+- Added `crates/openusage-storage/src/schema_v26.sql` (`profile_identities`, `local_session_accounts`) and `crates/openusage-storage/src/identity.rs` with production verified-identity grouping, duplicate detection (same normalized email within a provider family without a shared verified provider account ID), and OQ-1 local-session attribution (exact `u128` totals; unmatched sessions stay Unattributed). Wired backup validation/copy for schema v26 in `crates/openusage-storage/src/backup_validation.rs`.
+- Kept `local_usage_sessions.log_account_key` null so existing storage validation rules remain intact. Added `save_complete_local_scan_with_accounts` and `save_complete_log_reports_with_accounts`, reading only `session_meta.payload.{id, creator_account_id}` from consented Codex `.jsonl` files under `sessions/` and `archived_sessions/` (keyed to `ccusage` relative session IDs; conflicting IDs fail closed to unattributed; emails and prompts are never read).
+- Added `inspect_group_paths` and worker `incomplete_tools` tracking in `desktop/src-tauri/src/local_logs.rs`, returning optional `incomplete` on `load_local_log_tool_status` when a consented log folder contains compressed archives (`.gz`, `.zst`, `.zstd`, `.xz`, `.bz2`, `.zip`, `.tar`, `.tgz`, `.lz4`, `.br`, `.7z`) or unreadable files/directories. Kept `Outcome::Scanned` unchanged for existing inline unit tests.
+- Rendered ` · Incomplete` within the affected tool entry in `desktop/src/local-logs.tsx` (OU-LOG-027) and excluded `replacement` (Folder changed) tools from `usedTools` so old-folder 30-day totals are not shown beside `Folder changed`.
+- Added optional `possibleDuplicate` on `ProfileRecord` (computed in Rust; raw email is not sent to Compare) and rendered `Duplicate?` on each affected row in `desktop/src/quota-compare.tsx` (AT-64). Updated `desktop/src/contracts.ts` validators with optional keys so existing mock shapes remain compatible.
+- Extended `native_test_step` (`setup` / `settle`) in `desktop/src-tauri/src/workspace/monitoring/virtual_time.rs` to persist synthetic official identity metadata via `Storage::save_profile_identity` and return production `combined_accounts()` and `log_allocations()` outputs without grouping or allocating inside the adapter.
+
+Verification (Linux x86_64, synthetic, UTC):
+- `OPENUSAGE_TRUSTED=/home/debrato/Projects/OpenUsage bash tests/acceptance.sh --freeze ddb226d --candidate 1d4d143 native=log-parity`: passed native build and all 13 journeys (`daily-parity`, `copy`, `fork`, `replay`, `compaction`, `archived`, `unreadable`, `folder-change`, `verified-once`, `two-sources`, `same-email-distinct`, `same-email-provisional`, `log-attribution`). Evidence: `.recovery/acceptance/20261221T125211Z-aabb13699407`.
+- `bash tests/check-frozen.sh ddb226d`: passed (protected paths and frozen Rust test regions unchanged from `ddb226d`; note `ddb226d` itself modified `docs/acceptance-traceability.md` relative to `165e5c8`).
+- `cargo test --offline --locked -p openusage-storage --lib local_logs`: 8/8 passed.
+- `cargo test --offline --locked -p openusage-storage --lib backup_validation`: 9 passed, 1 pre-existing failure (`altered_schema_and_broken_record_invariants_are_rejected`: `no such trigger: active_profiles_limit`, removed in schema v21).
+- `cargo clippy --offline --locked -p openusage-storage --lib -- -D warnings`: passed (0 warnings).
+- `python3 scripts/engineering.py verify`: clean-tree plan only (`whitespace`). `git diff --check ddb226d..HEAD` passed.
+- Not run/unavailable here: `cargo fmt --check` (`rustfmt` is not installed for toolchain `1.97.1-x86_64-unknown-linux-gnu`), live providers, other OSes, and full suite. Existing test-owner notes: `table_count == 49` assertions remain in `crates/openusage-storage/tests/reading_evidence.rs:612` and `crates/openusage-storage/src/application_export.rs:317,536`.
+
 ## December 21 · Slice 4 accepted
 
 Merged `slice4-build` at `3761eea` into local main after independent review. Linux x86_64 synthetic UTC run `20261221T122401Z-c2f10e71d050` passed 18 arithmetic cases, 18 Chromium and WebKit cases, the native build and the native roster journey. Frozen paths matched the build base `b2addcc`.
