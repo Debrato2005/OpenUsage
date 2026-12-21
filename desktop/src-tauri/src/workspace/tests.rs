@@ -2,6 +2,9 @@ use super::*;
 use crate::keyvault::DatabaseKey;
 use std::cell::RefCell;
 
+#[cfg(unix)]
+mod adapter_dispatch;
+
 struct FakeVault {
     key: RefCell<Option<DatabaseKey>>,
     available: bool,
