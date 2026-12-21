@@ -7,8 +7,10 @@
 | Work | Provider instance | Model | Effort |
 |---|---|---|---|
 | Tests, test fixes, checks, planning | `claudeAgent` | `claude-opus-5-5` | `effort: high` |
-| Test review, build | `codex` | `gpt-6.3-astra` | `reasoningEffort: medium` |
-| Small bounded task with an exact spec and a full check | `antigravity_2` | `gemini-helium` | `thought_level: xhigh` |
+| Test review, fixes for cases the first build leaves red, hard bugs | `codex` | `gpt-6.3-astra` | `reasoningEffort: medium` |
+| First build pass against frozen tests, small bounded tasks with an exact spec and a full check | `antigravity_2` | `gemini-helium` | `thought_level: xhigh` |
+
+Opus and Astra are the strong models. Gemini Helium is the low-cost model. Give each task to the lowest-cost model that can finish it, because usage limits are tight. The build runs in two passes: Gemini Helium builds first, then Astra fixes only the cases that stay red. Opus reviews the code that both wrote.
 
 A build starts with `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Others use the main checkout. Stop the chain and ask the owner only for an owner decision, an SRS conflict, a usage limit or three failed attempts. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can still write `next` or any prompt in any thread.
 
@@ -45,7 +47,7 @@ On Linux with synthetic data in Chromium and WebKit, no case changed result betw
 
 ## Steps for each slice
 
-From Slice 3, each slice uses three threads: "Slice N tests" (Claude Opus), "Slice N review" (Astra 6.3 medium) and "Slice N build" (Astra 6.3 medium, a worktree thread from local `main`). The models follow rule 14 in [engineering practices](engineering-practices.md). "Next step" never changes them. Slice 2 had the roles reversed: Astra wrote and Claude reviewed and checks.
+From Slice 3, each slice uses three threads: "Slice N tests" (Claude Opus), "Slice N review" (Astra 6.3 medium) and "Slice N build" (Gemini Helium first, then Astra 6.3 medium for red cases, in a worktree from local `main`). The models follow rule 14 in [engineering practices](engineering-practices.md). "Next step" never changes them. Slice 2 had the roles reversed: Astra wrote and Claude reviewed and checks.
 
 | Step | Thread | Does | Next |
 |---|---|---|---|
