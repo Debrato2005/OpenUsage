@@ -975,14 +975,47 @@ fn scan_source(
         timeout: locallogs::DEFAULT_TIMEOUT,
         max_output: locallogs::DEFAULT_MAX_OUTPUT,
     };
-    let check = || {
+    let mut check = || {
         !cancellation.is_cancelled()
             && sources_consented(workspace, std::slice::from_ref(source), false)
     };
     if !check() {
         return None;
     }
-    let rows = locallogs::scan_with_cancellation(&request, cancellation).ok()?;
+    let rows = match locallogs::scan_with_cancellation(&request, cancellation) {
+        Ok(rows) => rows,
+        Err(locallogs::ScanError::Report(locallogs::ReportError::Inconsistent(_)))
+            if source.tool == "codex" =>
+        {
+            if !check() {
+                return None;
+            }
+            let evidence =
+                inspect_codex_usage_evidence(Path::new(&source.folder), zone, &mut check)?;
+            if !evidence.complete
+                || !evidence.has_missing_input
+                || evidence.raw_observations.is_empty()
+            {
+                return None;
+            }
+            let scanned_at = now_utc();
+            let mut state = workspace.lock().ok()?;
+            if cancellation.is_cancelled() {
+                return None;
+            }
+            state
+                .as_mut()?
+                .mark_log_source_scanned_with_observations(
+                    source,
+                    zone,
+                    &scanned_at,
+                    &evidence.raw_observations,
+                )
+                .ok()?;
+            return Some(scanned_at);
+        }
+        Err(_) => return None,
+    };
     if !check() {
         return None;
     }
@@ -995,10 +1028,35 @@ fn scan_source(
     } else {
         None
     };
-    let session_accounts = if source.tool == "codex" {
-        read_codex_session_accounts(Path::new(&source.folder), check)?
+    let (session_accounts, observations) = if source.tool == "codex" {
+        let accounts = read_codex_session_accounts(Path::new(&source.folder), &mut check)?;
+        let evidence = inspect_codex_usage_evidence(Path::new(&source.folder), zone, &mut check)?;
+        let obs = build_codex_observations(&rows, &sessions, zone, &evidence);
+        (accounts, obs)
     } else {
-        std::collections::BTreeMap::new()
+        let obs = rows
+            .iter()
+            .map(|row| openusage_storage::RawUsageObservation {
+                tool: row.tool.into(),
+                model: row.model.clone(),
+                local_date: row.date.clone(),
+                channel: None,
+                scope: "session".into(),
+                read_scope: None,
+                input: Some(u128::from(row.input_tokens)),
+                reads: Some(u128::from(row.cache_read_tokens)),
+                writes: Some(u128::from(row.cache_write_tokens)),
+                output: Some(u128::from(row.output_tokens)),
+                reasoning: None,
+                total_tokens: u128::from(row.total_tokens),
+                input_includes_reads: Some(false),
+                input_includes_writes: Some(false),
+                output_includes_reasoning: Some(true),
+                scanner_estimate: None,
+                anomaly: None,
+            })
+            .collect();
+        (std::collections::BTreeMap::new(), obs)
     };
     let scanned_at = now_utc();
     let mut state = workspace.lock().ok()?;
@@ -1007,7 +1065,7 @@ fn scan_source(
     }
     state
         .as_mut()?
-        .save_complete_log_reports_with_accounts(
+        .save_complete_log_reports_with_evidence(
             source,
             zone,
             &scanned_at,
@@ -1015,9 +1073,339 @@ fn scan_source(
             &sessions,
             hours.as_deref(),
             &session_accounts,
+            &observations,
         )
         .ok()?;
     Some(scanned_at)
+}
+
+#[derive(Default)]
+struct CodexUsageAnomaly {
+    missing_input: bool,
+    missing_reads: bool,
+    excess_reads: bool,
+}
+
+struct CodexUsageEvidence {
+    complete: bool,
+    has_missing_input: bool,
+    anomalies: std::collections::BTreeMap<(String, String), CodexUsageAnomaly>,
+    reasoning_by_day_model: std::collections::BTreeMap<(String, String), (u128, u128)>,
+    raw_observations: Vec<openusage_storage::RawUsageObservation>,
+}
+
+fn timestamp_to_local_date(timestamp: &str, tz: &jiff::tz::TimeZone) -> Option<String> {
+    timestamp
+        .parse::<jiff::Timestamp>()
+        .ok()
+        .map(|ts| ts.to_zoned(tz.clone()).date().to_string())
+}
+
+fn json_opt_u128(obj: &serde_json::Map<String, serde_json::Value>, key: &str) -> Option<u128> {
+    obj.get(key)
+        .and_then(serde_json::Value::as_u64)
+        .map(u128::from)
+}
+
+/// Inspects only numeric token fields, timestamps, and model names in consented Codex JSONL files
+/// (OU-CACHE-001, OU-CACHE-002). Prompts, messages, and emails are never read or retained.
+fn inspect_codex_usage_evidence(
+    folder: &Path,
+    zone: &str,
+    check: &mut impl FnMut() -> bool,
+) -> Option<CodexUsageEvidence> {
+    use std::io::{BufRead, BufReader, Read};
+    const MAX_LINES: usize = 10_000;
+    const MAX_LINE_BYTES: usize = 1_048_576;
+    if !check() {
+        return None;
+    }
+    let tz = jiff::tz::TimeZone::get(zone).unwrap_or_else(|_| jiff::tz::TimeZone::UTC);
+    let mut out = CodexUsageEvidence {
+        complete: true,
+        has_missing_input: false,
+        anomalies: std::collections::BTreeMap::new(),
+        reasoning_by_day_model: std::collections::BTreeMap::new(),
+        raw_observations: Vec::new(),
+    };
+    let mut seen = 0usize;
+    for sub in ["sessions", "archived_sessions"] {
+        if !check() {
+            return None;
+        }
+        let root = folder.join(sub);
+        let meta = match std::fs::symlink_metadata(&root) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => {
+                out.complete = false;
+                return Some(out);
+            }
+        };
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            out.complete = false;
+            return Some(out);
+        }
+        let mut stack = vec![(root, 0usize)];
+        while let Some((dir, depth)) = stack.pop() {
+            if !check() {
+                return None;
+            }
+            let Ok(rd) = std::fs::read_dir(&dir) else {
+                out.complete = false;
+                return Some(out);
+            };
+            for entry in rd {
+                let Ok(entry) = entry else {
+                    out.complete = false;
+                    return Some(out);
+                };
+                if !check() {
+                    return None;
+                }
+                seen += 1;
+                if seen > MAX_FINGERPRINT_ENTRIES {
+                    out.complete = false;
+                    return Some(out);
+                }
+                let path = entry.path();
+                let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                    out.complete = false;
+                    return Some(out);
+                };
+                if meta.file_type().is_symlink() {
+                    out.complete = false;
+                    return Some(out);
+                }
+                if meta.is_dir() {
+                    if depth >= MAX_FINGERPRINT_DEPTH {
+                        out.complete = false;
+                        return Some(out);
+                    }
+                    stack.push((path, depth + 1));
+                    continue;
+                }
+                if !meta.is_file() || path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+                    continue;
+                }
+                if !check() {
+                    return None;
+                }
+                let Ok(file) = std::fs::File::open(&path) else {
+                    out.complete = false;
+                    continue;
+                };
+                let mut reader = BufReader::new(file);
+                let mut buf = Vec::new();
+                let mut current_model = "unknown".to_string();
+                let mut lines = 0usize;
+                loop {
+                    if !check() {
+                        return None;
+                    }
+                    lines += 1;
+                    if lines > MAX_LINES {
+                        out.complete = false;
+                        break;
+                    }
+                    buf.clear();
+                    let Ok(read) = (&mut reader)
+                        .take((MAX_LINE_BYTES + 1) as u64)
+                        .read_until(b'\n', &mut buf)
+                    else {
+                        out.complete = false;
+                        break;
+                    };
+                    if read == 0 {
+                        break;
+                    }
+                    if buf.len() > MAX_LINE_BYTES {
+                        out.complete = false;
+                        break;
+                    }
+                    if buf.iter().all(u8::is_ascii_whitespace) {
+                        continue;
+                    }
+                    let Ok(value) = serde_json::from_slice::<serde_json::Value>(&buf) else {
+                        out.complete = false;
+                        break;
+                    };
+                    match value.get("type").and_then(serde_json::Value::as_str) {
+                        Some("turn_context") => {
+                            if let Some(model) = value
+                                .get("payload")
+                                .and_then(|p| p.get("model"))
+                                .and_then(serde_json::Value::as_str)
+                                .filter(|m| !m.trim().is_empty() && m.len() <= 128)
+                            {
+                                current_model = model.to_string();
+                            }
+                        }
+                        Some("event_msg") => {
+                            let Some(payload) = value.get("payload") else {
+                                continue;
+                            };
+                            if payload.get("type").and_then(serde_json::Value::as_str)
+                                != Some("token_count")
+                            {
+                                continue;
+                            }
+                            let Some(info) = payload.get("info") else {
+                                continue;
+                            };
+                            let Some(counts) = info
+                                .get("last_token_usage")
+                                .or_else(|| info.get("total_token_usage"))
+                                .and_then(serde_json::Value::as_object)
+                            else {
+                                continue;
+                            };
+                            let Some(date) = value
+                                .get("timestamp")
+                                .and_then(serde_json::Value::as_str)
+                                .and_then(|ts| timestamp_to_local_date(ts, &tz))
+                            else {
+                                out.complete = false;
+                                continue;
+                            };
+                            let input = json_opt_u128(counts, "input_tokens");
+                            let reads = json_opt_u128(counts, "cached_input_tokens");
+                            let output = json_opt_u128(counts, "output_tokens");
+                            let reasoning = json_opt_u128(counts, "reasoning_output_tokens");
+                            let total = json_opt_u128(counts, "total_tokens");
+                            let key = (date.clone(), current_model.clone());
+                            let anomaly_entry = out.anomalies.entry(key.clone()).or_default();
+                            let mut row_anomaly = None;
+                            if input.is_none() {
+                                anomaly_entry.missing_input = true;
+                                out.has_missing_input = true;
+                                row_anomaly = Some("missing_input".to_string());
+                            } else if reads.is_none() {
+                                anomaly_entry.missing_reads = true;
+                                row_anomaly = Some("missing_reads".to_string());
+                            } else if reads > input {
+                                anomaly_entry.excess_reads = true;
+                                row_anomaly = Some("excess_reads".to_string());
+                            }
+                            if let (Some(tot), Some(reas)) = (total, reasoning) {
+                                let entry =
+                                    out.reasoning_by_day_model.entry(key).or_insert((0, 0));
+                                entry.0 = entry.0.saturating_add(tot);
+                                entry.1 = entry.1.saturating_add(reas);
+                            }
+                            if let Some(total_tokens) = total {
+                                out.raw_observations
+                                    .push(openusage_storage::RawUsageObservation {
+                                        tool: "codex".into(),
+                                        model: current_model.clone(),
+                                        local_date: date,
+                                        channel: None,
+                                        scope: "session".into(),
+                                        read_scope: None,
+                                        input,
+                                        reads,
+                                        writes: Some(0),
+                                        output,
+                                        reasoning,
+                                        total_tokens,
+                                        input_includes_reads: Some(true),
+                                        input_includes_writes: Some(true),
+                                        output_includes_reasoning: Some(true),
+                                        scanner_estimate: None,
+                                        anomaly: row_anomaly,
+                                    });
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    Some(out)
+}
+
+fn build_codex_observations(
+    rows: &[locallogs::UsageRow],
+    sessions: &[locallogs::SessionRow],
+    zone: &str,
+    evidence: &CodexUsageEvidence,
+) -> Vec<openusage_storage::RawUsageObservation> {
+    let tz = jiff::tz::TimeZone::get(zone).unwrap_or_else(|_| jiff::tz::TimeZone::UTC);
+    let mut day_counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for row in rows {
+        *day_counts.entry(row.date.as_str()).or_default() += 1;
+    }
+    let mut session_by_day: std::collections::BTreeMap<String, (u128, Option<u128>)> =
+        std::collections::BTreeMap::new();
+    for s in sessions {
+        let Some(date) = timestamp_to_local_date(&s.end_utc, &tz) else {
+            continue;
+        };
+        let entry = session_by_day.entry(date).or_insert((0, Some(0)));
+        entry.0 = entry.0.saturating_add(u128::from(s.total_tokens));
+        entry.1 = entry
+            .1
+            .zip(s.reasoning_tokens)
+            .map(|(acc, r)| acc.saturating_add(u128::from(r)));
+    }
+    rows.iter()
+        .map(|row| {
+            let key = (row.date.clone(), row.model.clone());
+            let anom = evidence.anomalies.get(&key);
+            let anomaly = if anom.is_some_and(|a| a.missing_input) {
+                Some("missing_input".to_string())
+            } else if anom.is_some_and(|a| a.excess_reads) {
+                Some("excess_reads".to_string())
+            } else if anom.is_some_and(|a| a.missing_reads) {
+                Some("missing_reads".to_string())
+            } else {
+                None
+            };
+            let reasoning = if day_counts.get(row.date.as_str()) == Some(&1) {
+                session_by_day
+                    .get(&row.date)
+                    .filter(|(tot, _)| *tot == u128::from(row.total_tokens))
+                    .and_then(|(_, r)| *r)
+            } else {
+                None
+            }
+            .or_else(|| {
+                evidence
+                    .reasoning_by_day_model
+                    .get(&key)
+                    .filter(|(tot, _)| *tot == u128::from(row.total_tokens))
+                    .map(|(_, r)| *r)
+            });
+            openusage_storage::RawUsageObservation {
+                tool: row.tool.into(),
+                model: row.model.clone(),
+                local_date: row.date.clone(),
+                channel: None,
+                scope: "session".into(),
+                read_scope: None,
+                input: if anom.is_some_and(|a| a.missing_input) {
+                    None
+                } else {
+                    Some(u128::from(row.input_tokens))
+                },
+                reads: if anom.is_some_and(|a| a.missing_reads) {
+                    None
+                } else {
+                    Some(u128::from(row.cache_read_tokens))
+                },
+                writes: Some(u128::from(row.cache_write_tokens)),
+                output: Some(u128::from(row.output_tokens)),
+                reasoning,
+                total_tokens: u128::from(row.total_tokens),
+                input_includes_reads: Some(false),
+                input_includes_writes: Some(false),
+                output_includes_reasoning: Some(true),
+                scanner_estimate: None,
+                anomaly,
+            }
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

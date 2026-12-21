@@ -1,0 +1,1037 @@
+//! Production cache normalization, weighted input cache hit rate, and separated
+//! billing-channel cost calculation (OU-CACHE-001, OU-CACHE-002, OU-COST-001, SC-050).
+//!
+//! All arithmetic uses exact `u128` integers. Missing components, unknown overlaps,
+//! incompatible scopes, and excess reads remain unavailable with an explicit reason
+//! while retaining the reported source total.
+
+use crate::{BackupValidationError, Storage, StorageError, activity};
+use rusqlite::{Connection, Row, TransactionBehavior, params};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(crate) const TABLES: &[(&str, &str)] = &[
+    (
+        "usage_observations",
+        "id,source_kind,tool,model,local_date,channel,scope,read_scope,input_raw,reads_raw,writes_raw,output_raw,reasoning_raw,total_tokens,input_includes_reads,input_includes_writes,output_includes_reasoning,scanner_estimate_currency,scanner_estimate_micros,anomaly,recorded_at_utc",
+    ),
+    (
+        "usage_prices",
+        "model,effective_date,component,currency,micros_per_million",
+    ),
+    ("usage_account_amounts", "kind,currency,micros"),
+];
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MoneyAmount {
+    pub currency: String,
+    pub micros: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RawUsageObservation {
+    pub tool: String,
+    pub model: String,
+    pub local_date: String,
+    pub channel: Option<String>,
+    pub scope: String,
+    pub read_scope: Option<String>,
+    pub input: Option<u128>,
+    pub reads: Option<u128>,
+    pub writes: Option<u128>,
+    pub output: Option<u128>,
+    pub reasoning: Option<u128>,
+    pub total_tokens: u128,
+    pub input_includes_reads: Option<bool>,
+    pub input_includes_writes: Option<bool>,
+    pub output_includes_reasoning: Option<bool>,
+    pub scanner_estimate: Option<MoneyAmount>,
+    pub anomaly: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UsagePriceEntry {
+    pub model: String,
+    pub date: String,
+    pub component: String,
+    pub currency: String,
+    pub micros_per_million: u128,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UsageEvidenceBatch {
+    pub observations: Vec<RawUsageObservation>,
+    pub prices: Vec<UsagePriceEntry>,
+    pub subscription_price: Option<MoneyAmount>,
+    pub reported_balance: Option<MoneyAmount>,
+    pub metered_usage: Option<MoneyAmount>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CacheHitReason {
+    IncompatibleScope,
+    UnknownOverlap,
+    ExcessReads,
+    MissingInput,
+    MissingReads,
+    MissingWrites,
+    ZeroInput,
+}
+
+impl CacheHitReason {
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::IncompatibleScope => "Incompatible scope",
+            Self::UnknownOverlap => "Overlap unknown",
+            Self::ExcessReads => "Cache reads exceed input",
+            Self::MissingInput => "Input tokens missing",
+            Self::MissingReads => "Cache reads missing",
+            Self::MissingWrites => "Cache writes missing",
+            Self::ZeroInput => "No input tokens",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NormalizedObservation {
+    pub uncached_input: Option<u128>,
+    pub cache_reads: Option<u128>,
+    pub cache_writes: Option<u128>,
+    pub output_total: Option<u128>,
+    pub output_non_reasoning: Option<u128>,
+    pub reasoning: Option<u128>,
+    pub total_tokens: u128,
+    pub reason: Option<CacheHitReason>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UsageToolSummary {
+    pub tool: String,
+    pub input_tokens: Option<u128>,
+    pub cache_read_tokens: Option<u128>,
+    pub cache_write_tokens: Option<u128>,
+    pub output_tokens: Option<u128>,
+    pub reasoning_tokens: Option<u128>,
+    pub total_tokens: u128,
+    pub input_cache_hit_percent: Option<String>,
+    pub cache_hit_reason: Option<String>,
+    pub day_totals: BTreeMap<String, u128>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelCostSummary {
+    pub channel: Option<String>,
+    pub equivalent_api: Vec<MoneyAmount>,
+    pub estimated_cache_savings: Option<MoneyAmount>,
+    pub priced_tokens: String,
+    pub unpriced_tokens: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageCostSummary {
+    pub subscription_price: Option<MoneyAmount>,
+    pub reported_balance: Option<MoneyAmount>,
+    pub metered_usage: Option<MoneyAmount>,
+    pub combined_micros: Option<String>,
+    pub scanner_estimates: Vec<MoneyAmount>,
+    pub channels: Vec<ChannelCostSummary>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UsageEvidenceSummary {
+    pub tools: Vec<UsageToolSummary>,
+    pub cost: Option<UsageCostSummary>,
+}
+
+fn valid_text(value: &str, max_bytes: usize) -> bool {
+    !value.trim().is_empty() && value.len() <= max_bytes && !value.chars().any(char::is_control)
+}
+
+fn valid_decimal(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 39
+        && (value == "0" || (!value.starts_with('0') && value.bytes().all(|b| b.is_ascii_digit())))
+}
+
+fn valid_currency(value: &str) -> bool {
+    value.len() == 3 && value.bytes().all(|b| b.is_ascii_uppercase())
+}
+
+fn valid_channel(value: &str) -> bool {
+    matches!(value, "direct" | "subscription" | "bedrock" | "vertex")
+}
+
+fn valid_component(value: &str) -> bool {
+    matches!(value, "input" | "read" | "write" | "output" | "reasoning")
+}
+
+fn valid_anomaly(value: &str) -> bool {
+    matches!(value, "missing_input" | "missing_reads" | "excess_reads")
+}
+
+fn valid_money(amount: &MoneyAmount) -> bool {
+    valid_currency(&amount.currency)
+        && valid_decimal(&amount.micros)
+        && amount.micros.parse::<u128>().is_ok()
+}
+
+fn valid_observation(obs: &RawUsageObservation) -> bool {
+    valid_text(&obs.tool, 64)
+        && valid_text(&obs.model, 128)
+        && activity::activity_date(&obs.local_date)
+        && obs.channel.as_deref().is_none_or(valid_channel)
+        && valid_text(&obs.scope, 64)
+        && obs.read_scope.as_deref().is_none_or(|s| valid_text(s, 64))
+        && obs.scanner_estimate.as_ref().is_none_or(valid_money)
+        && obs.anomaly.as_deref().is_none_or(valid_anomaly)
+}
+
+fn valid_price(entry: &UsagePriceEntry) -> bool {
+    valid_text(&entry.model, 128)
+        && activity::activity_date(&entry.date)
+        && valid_component(&entry.component)
+        && valid_currency(&entry.currency)
+}
+
+fn normalize_output(obs: &RawUsageObservation) -> (Option<u128>, Option<u128>, Option<u128>, bool) {
+    match (obs.output, obs.reasoning, obs.output_includes_reasoning) {
+        (Some(out), Some(reas), Some(true)) => {
+            if reas > out {
+                (None, None, None, true)
+            } else {
+                (Some(out), Some(out - reas), Some(reas), false)
+            }
+        }
+        (Some(out), Some(reas), Some(false)) => match out.checked_add(reas) {
+            Some(total_out) if total_out <= obs.total_tokens => {
+                (Some(total_out), Some(out), Some(reas), false)
+            }
+            _ => (None, None, None, true),
+        },
+        (Some(out), Some(0), None) => (Some(out), Some(out), Some(0), false),
+        (Some(_), Some(_), None) => (None, None, None, true),
+        (Some(out), None, _) => (Some(out), Some(out), None, false),
+        (None, Some(reas), _) => (None, None, Some(reas), false),
+        (None, None, _) => (None, None, None, false),
+    }
+}
+
+/// Normalizes a single raw observation into disjoint token buckets without inflating totals.
+pub fn normalize_observation(obs: &RawUsageObservation) -> NormalizedObservation {
+    let (output_total, output_non_reasoning, reasoning, output_overlap_bad) = normalize_output(obs);
+    let mut reason = if output_overlap_bad {
+        Some(CacheHitReason::UnknownOverlap)
+    } else {
+        None
+    };
+
+    let (uncached_input, cache_reads, cache_writes) = if obs
+        .read_scope
+        .as_deref()
+        .is_some_and(|rs| rs != obs.scope)
+    {
+        reason = Some(CacheHitReason::IncompatibleScope);
+        (None, None, obs.writes)
+    } else if let Some(anomaly) = obs.anomaly.as_deref() {
+        match anomaly {
+            "missing_input" => {
+                reason = reason.or(Some(CacheHitReason::MissingInput));
+                let fits = obs.reads.and_then(|r| {
+                    r.checked_add(obs.writes.unwrap_or(0))?
+                        .checked_add(output_total.unwrap_or(0))
+                        .map(|s| s <= obs.total_tokens)
+                });
+                let reads = if fits == Some(true) { obs.reads } else { None };
+                (None, reads, obs.writes)
+            }
+            "missing_reads" => {
+                reason = reason.or(Some(CacheHitReason::MissingReads));
+                (None, None, obs.writes)
+            }
+            "excess_reads" => {
+                reason = reason.or(Some(CacheHitReason::ExcessReads));
+                (None, None, obs.writes)
+            }
+            _ => {
+                reason = reason.or(Some(CacheHitReason::UnknownOverlap));
+                (None, None, obs.writes)
+            }
+        }
+    } else if let (Some(input), Some(reads)) = (obs.input, obs.reads) {
+        match obs.input_includes_reads {
+            None => {
+                reason = reason.or(Some(CacheHitReason::UnknownOverlap));
+                (None, None, obs.writes)
+            }
+            Some(true) => {
+                if reads > input {
+                    reason = reason.or(Some(CacheHitReason::ExcessReads));
+                    (None, None, obs.writes)
+                } else {
+                    match (obs.writes, obs.input_includes_writes) {
+                        (None, _) => {
+                            reason = reason.or(Some(CacheHitReason::MissingWrites));
+                            (None, Some(reads), None)
+                        }
+                        (Some(w), None) if w > 0 => {
+                            reason = reason.or(Some(CacheHitReason::UnknownOverlap));
+                            (None, None, Some(w))
+                        }
+                        (Some(w), Some(true)) => match reads.checked_add(w) {
+                            Some(sub) if sub <= input => (Some(input - sub), Some(reads), Some(w)),
+                            _ => {
+                                reason = reason.or(Some(CacheHitReason::UnknownOverlap));
+                                (None, None, Some(w))
+                            }
+                        },
+                        (Some(w), Some(false)) | (Some(w), None) => {
+                            (Some(input - reads), Some(reads), Some(w))
+                        }
+                    }
+                }
+            }
+            Some(false) => match obs.writes {
+                None => {
+                    reason = reason.or(Some(CacheHitReason::MissingWrites));
+                    (None, Some(reads), None)
+                }
+                Some(w) => {
+                    if obs.input_includes_writes == Some(true) {
+                        if w > input {
+                            reason = reason.or(Some(CacheHitReason::UnknownOverlap));
+                            (None, None, Some(w))
+                        } else {
+                            (Some(input - w), Some(reads), Some(w))
+                        }
+                    } else if w > 0 && obs.input_includes_writes.is_none() {
+                        reason = reason.or(Some(CacheHitReason::UnknownOverlap));
+                        (None, None, Some(w))
+                    } else {
+                        (Some(input), Some(reads), Some(w))
+                    }
+                }
+            },
+        }
+    } else if obs.input.is_none() {
+        reason = reason.or(Some(CacheHitReason::MissingInput));
+        let fits = obs.reads.and_then(|r| {
+            r.checked_add(obs.writes.unwrap_or(0))?
+                .checked_add(output_total.unwrap_or(0))
+                .map(|s| s <= obs.total_tokens)
+        });
+        let reads = if fits == Some(true) { obs.reads } else { None };
+        (None, reads, obs.writes)
+    } else {
+        reason = reason.or(Some(CacheHitReason::MissingReads));
+        (None, None, obs.writes)
+    };
+
+    // Subset rule (OU-CACHE-001): disjoint components must never exceed the source total.
+    let (uncached_input, cache_reads, cache_writes) =
+        if let (Some(u), Some(r), Some(w)) = (uncached_input, cache_reads, cache_writes) {
+            let sum = u
+                .checked_add(r)
+                .and_then(|s| s.checked_add(w))
+                .and_then(|s| s.checked_add(output_total.unwrap_or(0)));
+            match sum {
+                Some(s) if s <= obs.total_tokens => (Some(u), Some(r), Some(w)),
+                _ => {
+                    reason = reason.or(Some(CacheHitReason::UnknownOverlap));
+                    (None, None, None)
+                }
+            }
+        } else {
+            (uncached_input, cache_reads, cache_writes)
+        };
+
+    NormalizedObservation {
+        uncached_input,
+        cache_reads,
+        cache_writes,
+        output_total,
+        output_non_reasoning,
+        reasoning,
+        total_tokens: obs.total_tokens,
+        reason,
+    }
+}
+
+fn format_percent(reads: u128, denom: u128) -> Option<String> {
+    let scaled = reads.checked_mul(100)?;
+    let whole = scaled / denom;
+    let rem = scaled % denom;
+    if rem == 0 {
+        return Some(whole.to_string());
+    }
+    // Two decimal places, half-up, stripping trailing zeroes. Exact integer math only.
+    let hundredths = rem.checked_mul(100)?.checked_add(denom / 2)? / denom;
+    let (whole, frac) = if hundredths >= 100 {
+        (whole + 1, 0)
+    } else {
+        (whole, hundredths)
+    };
+    if frac == 0 {
+        Some(whole.to_string())
+    } else if frac.is_multiple_of(10) {
+        Some(format!("{whole}.{}", frac / 10))
+    } else {
+        Some(format!("{whole}.{frac:02}"))
+    }
+}
+
+/// Computes the weighted input cache hit percentage from summed disjoint input components.
+pub fn compute_cache_hit_rate(
+    uncached_input: Option<u128>,
+    cache_reads: Option<u128>,
+    cache_writes: Option<u128>,
+    reason: Option<CacheHitReason>,
+) -> (Option<String>, Option<CacheHitReason>) {
+    if let Some(reason) = reason {
+        return (None, Some(reason));
+    }
+    let Some(u) = uncached_input else {
+        return (None, Some(CacheHitReason::MissingInput));
+    };
+    let Some(r) = cache_reads else {
+        return (None, Some(CacheHitReason::MissingReads));
+    };
+    let Some(w) = cache_writes else {
+        return (None, Some(CacheHitReason::MissingWrites));
+    };
+    let Some(denom) = u.checked_add(r).and_then(|s| s.checked_add(w)) else {
+        return (None, Some(CacheHitReason::UnknownOverlap));
+    };
+    if denom == 0 {
+        return (None, Some(CacheHitReason::ZeroInput));
+    }
+    if r > denom {
+        return (None, Some(CacheHitReason::ExcessReads));
+    }
+    (format_percent(r, denom), None)
+}
+
+fn channel_order(channel: Option<&str>) -> u8 {
+    match channel {
+        Some("direct") => 0,
+        Some("subscription") => 1,
+        Some("bedrock") => 2,
+        Some("vertex") => 3,
+        _ => 4,
+    }
+}
+
+fn effective_price<'a>(
+    prices: &'a [UsagePriceEntry],
+    model: &str,
+    date: &str,
+    component: &str,
+) -> Option<&'a UsagePriceEntry> {
+    prices
+        .iter()
+        .filter(|p| p.model == model && p.component == component && p.date.as_str() <= date)
+        .max_by(|a, b| a.date.cmp(&b.date))
+}
+
+fn round_micros(numerator: u128) -> Option<u128> {
+    numerator.checked_add(500_000).map(|n| n / 1_000_000)
+}
+
+fn add_opt(a: Option<u128>, b: Option<u128>) -> Option<u128> {
+    a.zip(b).and_then(|(x, y)| x.checked_add(y))
+}
+
+fn write_err(_: rusqlite::Error) -> StorageError {
+    StorageError::WriteFailed
+}
+
+fn read_err(_: rusqlite::Error) -> StorageError {
+    StorageError::ReadFailed
+}
+
+fn parse_opt_u128(text: Option<String>) -> Option<u128> {
+    text.and_then(|s| s.parse::<u128>().ok())
+}
+
+fn read_observation(row: &Row<'_>) -> rusqlite::Result<RawUsageObservation> {
+    let input_raw: Option<String> = row.get(8)?;
+    let reads_raw: Option<String> = row.get(9)?;
+    let writes_raw: Option<String> = row.get(10)?;
+    let output_raw: Option<String> = row.get(11)?;
+    let reasoning_raw: Option<String> = row.get(12)?;
+    let total_raw: String = row.get(13)?;
+    let iir: Option<i64> = row.get(14)?;
+    let iiw: Option<i64> = row.get(15)?;
+    let oir: Option<i64> = row.get(16)?;
+    let est_cur: Option<String> = row.get(17)?;
+    let est_mic: Option<String> = row.get(18)?;
+    let scanner_estimate = est_cur.zip(est_mic).map(|(currency, micros)| MoneyAmount {
+        currency,
+        micros,
+    });
+    Ok(RawUsageObservation {
+        tool: row.get(2)?,
+        model: row.get(3)?,
+        local_date: row.get(4)?,
+        channel: row.get(5)?,
+        scope: row.get(6)?,
+        read_scope: row.get(7)?,
+        input: parse_opt_u128(input_raw),
+        reads: parse_opt_u128(reads_raw),
+        writes: parse_opt_u128(writes_raw),
+        output: parse_opt_u128(output_raw),
+        reasoning: parse_opt_u128(reasoning_raw),
+        total_tokens: total_raw.parse::<u128>().unwrap_or(0),
+        input_includes_reads: iir.map(|v| v != 0),
+        input_includes_writes: iiw.map(|v| v != 0),
+        output_includes_reasoning: oir.map(|v| v != 0),
+        scanner_estimate,
+        anomaly: row.get(19)?,
+    })
+}
+
+fn insert_observation(
+    conn: &Connection,
+    id: &str,
+    source_kind: &str,
+    obs: &RawUsageObservation,
+    recorded_at_utc: &str,
+) -> Result<(), StorageError> {
+    if !valid_observation(obs) {
+        return Err(StorageError::WriteFailed);
+    }
+    let to_text = |v: Option<u128>| v.map(|n| n.to_string());
+    let to_flag = |v: Option<bool>| v.map(i64::from);
+    conn.execute(
+        "INSERT INTO usage_observations(\
+         id,source_kind,tool,model,local_date,channel,scope,read_scope,\
+         input_raw,reads_raw,writes_raw,output_raw,reasoning_raw,total_tokens,\
+         input_includes_reads,input_includes_writes,output_includes_reasoning,\
+         scanner_estimate_currency,scanner_estimate_micros,anomaly,recorded_at_utc\
+         ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)",
+        params![
+            id,
+            source_kind,
+            obs.tool,
+            obs.model,
+            obs.local_date,
+            obs.channel,
+            obs.scope,
+            obs.read_scope,
+            to_text(obs.input),
+            to_text(obs.reads),
+            to_text(obs.writes),
+            to_text(obs.output),
+            to_text(obs.reasoning),
+            obs.total_tokens.to_string(),
+            to_flag(obs.input_includes_reads),
+            to_flag(obs.input_includes_writes),
+            to_flag(obs.output_includes_reasoning),
+            obs.scanner_estimate.as_ref().map(|m| m.currency.as_str()),
+            obs.scanner_estimate.as_ref().map(|m| m.micros.as_str()),
+            obs.anomaly,
+            recorded_at_utc,
+        ],
+    )
+    .map_err(write_err)?;
+    Ok(())
+}
+
+pub(crate) fn validate(connection: &Connection, schema: &str) -> Result<(), BackupValidationError> {
+    let mut stmt = connection
+        .prepare(&format!(
+            "SELECT {} FROM {schema}.usage_observations",
+            TABLES[0].1
+        ))
+        .map_err(|_| BackupValidationError::InvalidDatabase)?;
+    let rows = stmt
+        .query_map([], read_observation)
+        .map_err(|_| BackupValidationError::InvalidDatabase)?;
+    for row in rows {
+        let obs = row.map_err(|_| BackupValidationError::InvalidDatabase)?;
+        if !valid_observation(&obs) {
+            return Err(BackupValidationError::InvalidDatabase);
+        }
+    }
+    let mut stmt = connection
+        .prepare(&format!(
+            "SELECT {} FROM {schema}.usage_prices",
+            TABLES[1].1
+        ))
+        .map_err(|_| BackupValidationError::InvalidDatabase)?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+            ))
+        })
+        .map_err(|_| BackupValidationError::InvalidDatabase)?;
+    for row in rows {
+        let (model, date, component, currency, micros) =
+            row.map_err(|_| BackupValidationError::InvalidDatabase)?;
+        if !valid_text(&model, 128)
+            || !activity::activity_date(&date)
+            || !valid_component(&component)
+            || !valid_currency(&currency)
+            || !valid_decimal(&micros)
+            || micros.parse::<u128>().is_err()
+        {
+            return Err(BackupValidationError::InvalidDatabase);
+        }
+    }
+    let mut stmt = connection
+        .prepare(&format!(
+            "SELECT {} FROM {schema}.usage_account_amounts",
+            TABLES[2].1
+        ))
+        .map_err(|_| BackupValidationError::InvalidDatabase)?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })
+        .map_err(|_| BackupValidationError::InvalidDatabase)?;
+    for row in rows {
+        let (kind, currency, micros) = row.map_err(|_| BackupValidationError::InvalidDatabase)?;
+        if !matches!(
+            kind.as_str(),
+            "subscription_price" | "reported_balance" | "metered_usage"
+        ) || !valid_currency(&currency)
+            || !valid_decimal(&micros)
+            || micros.parse::<u128>().is_err()
+        {
+            return Err(BackupValidationError::InvalidDatabase);
+        }
+    }
+    Ok(())
+}
+
+impl Storage {
+    /// Replaces synthetic/bundled usage evidence observations, unit prices, and account amounts.
+    pub fn replace_usage_evidence(
+        &mut self,
+        batch: &UsageEvidenceBatch,
+        recorded_at_utc: &str,
+    ) -> Result<(), StorageError> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(write_err)?;
+        tx.execute("DELETE FROM usage_observations WHERE source_kind='evidence'", [])
+            .map_err(write_err)?;
+        tx.execute("DELETE FROM usage_prices", []).map_err(write_err)?;
+        tx.execute("DELETE FROM usage_account_amounts", [])
+            .map_err(write_err)?;
+        for (idx, obs) in batch.observations.iter().enumerate() {
+            let id = format!("ev-{idx}");
+            insert_observation(&tx, &id, "evidence", obs, recorded_at_utc)?;
+        }
+        for price in &batch.prices {
+            if !valid_price(price) {
+                return Err(StorageError::WriteFailed);
+            }
+            tx.execute(
+                "INSERT INTO usage_prices(model,effective_date,component,currency,micros_per_million) VALUES (?1,?2,?3,?4,?5)",
+                params![
+                    price.model,
+                    price.date,
+                    price.component,
+                    price.currency,
+                    price.micros_per_million.to_string(),
+                ],
+            )
+            .map_err(write_err)?;
+        }
+        for (kind, amount) in [
+            ("subscription_price", &batch.subscription_price),
+            ("reported_balance", &batch.reported_balance),
+            ("metered_usage", &batch.metered_usage),
+        ] {
+            if let Some(amount) = amount {
+                if !valid_money(amount) {
+                    return Err(StorageError::WriteFailed);
+                }
+                tx.execute(
+                    "INSERT INTO usage_account_amounts(kind,currency,micros) VALUES (?1,?2,?3)",
+                    params![kind, amount.currency, amount.micros],
+                )
+                .map_err(write_err)?;
+            }
+        }
+        tx.commit().map_err(write_err)
+    }
+
+    /// Replaces scan-derived observations for the given `(tool, local_date)` pairs.
+    pub fn replace_scan_usage_observations(
+        &mut self,
+        tool: &str,
+        observations: &[RawUsageObservation],
+        recorded_at_utc: &str,
+    ) -> Result<(), StorageError> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(write_err)?;
+        let dates: BTreeSet<&str> = observations
+            .iter()
+            .map(|o| o.local_date.as_str())
+            .collect();
+        for date in dates {
+            tx.execute(
+                "DELETE FROM usage_observations WHERE source_kind='scan' AND tool=?1 AND local_date=?2",
+                params![tool, date],
+            )
+            .map_err(write_err)?;
+        }
+        for (idx, obs) in observations.iter().enumerate() {
+            let id = format!("sc-{tool}-{}-{idx}", obs.local_date);
+            insert_observation(&tx, &id, "scan", obs, recorded_at_utc)?;
+        }
+        tx.commit().map_err(write_err)
+    }
+
+    /// Marks a consented source scanned and persists raw observations when `ccusage` could not
+    /// emit reconciled rows (for example, missing `input_tokens`).
+    pub fn mark_log_source_scanned_with_observations(
+        &mut self,
+        source_id: &str,
+        tool: &str,
+        zone: &str,
+        scanned_at_utc: &str,
+        observations: &[RawUsageObservation],
+    ) -> Result<(), StorageError> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(write_err)?;
+        let consent: Option<String> = tx
+            .query_row(
+                "SELECT consent FROM log_sources WHERE id=?1 AND tool=?2",
+                params![source_id, tool],
+                |row| row.get(0),
+            )
+            .ok();
+        if consent.as_deref() != Some("granted") {
+            return Err(StorageError::WriteFailed);
+        }
+        tx.execute(
+            "UPDATE log_sources SET time_zone=coalesce(time_zone,?2),last_scan_at_utc=?3,updated_at_utc=?3 WHERE id=?1",
+            params![source_id, zone, scanned_at_utc],
+        )
+        .map_err(write_err)?;
+        let dates: BTreeSet<&str> = observations
+            .iter()
+            .map(|o| o.local_date.as_str())
+            .collect();
+        for date in dates {
+            tx.execute(
+                "DELETE FROM usage_observations WHERE source_kind='scan' AND tool=?1 AND local_date=?2",
+                params![tool, date],
+            )
+            .map_err(write_err)?;
+        }
+        for (idx, obs) in observations.iter().enumerate() {
+            let id = format!("sc-{tool}-{}-{idx}", obs.local_date);
+            insert_observation(&tx, &id, "scan", obs, recorded_at_utc(scanned_at_utc))?;
+        }
+        tx.commit().map_err(write_err)
+    }
+
+    /// Summarizes normalized cache/token counts and separated billing-channel costs for `from..=to`.
+    pub fn usage_evidence_summary(
+        &self,
+        from: &str,
+        to: &str,
+    ) -> Result<UsageEvidenceSummary, StorageError> {
+        let mut stmt = self
+            .connection
+            .prepare(&format!(
+                "SELECT {} FROM usage_observations WHERE local_date >= ?1 AND local_date <= ?2 ORDER BY local_date, id",
+                TABLES[0].1
+            ))
+            .map_err(read_err)?;
+        let obs_rows = stmt
+            .query_map(params![from, to], read_observation)
+            .map_err(read_err)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(read_err)?;
+
+        let mut stmt = self
+            .connection
+            .prepare(&format!(
+                "SELECT {} FROM usage_prices ORDER BY model, component, effective_date",
+                TABLES[1].1
+            ))
+            .map_err(read_err)?;
+        let prices = stmt
+            .query_map([], |row| {
+                Ok(UsagePriceEntry {
+                    model: row.get(0)?,
+                    date: row.get(1)?,
+                    component: row.get(2)?,
+                    currency: row.get(3)?,
+                    micros_per_million: row.get::<_, String>(4)?.parse::<u128>().unwrap_or(0),
+                })
+            })
+            .map_err(read_err)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(read_err)?;
+
+        let mut stmt = self
+            .connection
+            .prepare(&format!(
+                "SELECT {} FROM usage_account_amounts",
+                TABLES[2].1
+            ))
+            .map_err(read_err)?;
+        let mut subscription_price = None;
+        let mut reported_balance = None;
+        let mut metered_usage = None;
+        let account_rows = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(read_err)?;
+        for row in account_rows {
+            let (kind, currency, micros) = row.map_err(read_err)?;
+            let amount = MoneyAmount { currency, micros };
+            match kind.as_str() {
+                "subscription_price" => subscription_price = Some(amount),
+                "reported_balance" => reported_balance = Some(amount),
+                "metered_usage" => metered_usage = Some(amount),
+                _ => {}
+            }
+        }
+
+        if obs_rows.is_empty()
+            && subscription_price.is_none()
+            && reported_balance.is_none()
+            && metered_usage.is_none()
+        {
+            return Ok(UsageEvidenceSummary::default());
+        }
+
+        struct ToolAcc {
+            input: Option<u128>,
+            reads: Option<u128>,
+            writes: Option<u128>,
+            output: Option<u128>,
+            reasoning: Option<u128>,
+            total: u128,
+            reason: Option<CacheHitReason>,
+            day_totals: BTreeMap<String, u128>,
+        }
+
+        let mut by_tool: BTreeMap<String, ToolAcc> = BTreeMap::new();
+        let mut scanner_estimates: Vec<MoneyAmount> = Vec::new();
+        let mut has_cost_data = subscription_price.is_some()
+            || reported_balance.is_some()
+            || metered_usage.is_some()
+            || !prices.is_empty();
+
+        struct ChannelAcc {
+            currency_nums: BTreeMap<String, u128>,
+            priced_tokens: u128,
+            unpriced_tokens: u128,
+            savings_currency: Option<String>,
+            savings_num: u128,
+            savings_has_reads: bool,
+            savings_invalid: bool,
+        }
+        let mut by_channel: BTreeMap<Option<String>, ChannelAcc> = BTreeMap::new();
+
+        for obs in &obs_rows {
+            let norm = normalize_observation(obs);
+            match by_tool.get_mut(&obs.tool) {
+                None => {
+                    let mut day_totals = BTreeMap::new();
+                    day_totals.insert(obs.local_date.clone(), norm.total_tokens);
+                    by_tool.insert(
+                        obs.tool.clone(),
+                        ToolAcc {
+                            input: norm.uncached_input,
+                            reads: norm.cache_reads,
+                            writes: norm.cache_writes,
+                            output: norm.output_total,
+                            reasoning: norm.reasoning,
+                            total: norm.total_tokens,
+                            reason: norm.reason,
+                            day_totals,
+                        },
+                    );
+                }
+                Some(acc) => {
+                    acc.input = add_opt(acc.input, norm.uncached_input);
+                    acc.reads = add_opt(acc.reads, norm.cache_reads);
+                    acc.writes = add_opt(acc.writes, norm.cache_writes);
+                    acc.output = add_opt(acc.output, norm.output_total);
+                    acc.reasoning = add_opt(acc.reasoning, norm.reasoning);
+                    acc.total = acc.total.saturating_add(norm.total_tokens);
+                    acc.reason = match (acc.reason, norm.reason) {
+                        (Some(a), Some(b)) => Some(a.min(b)),
+                        (Some(a), None) => Some(a),
+                        (None, Some(b)) => Some(b),
+                        (None, None) => None,
+                    };
+                    *acc.day_totals.entry(obs.local_date.clone()).or_default() += norm.total_tokens;
+                }
+            }
+
+            if let Some(ref est) = obs.scanner_estimate {
+                has_cost_data = true;
+                scanner_estimates.push(est.clone());
+            }
+
+            if !prices.is_empty() {
+                let ch = by_channel
+                    .entry(obs.channel.clone())
+                    .or_insert_with(|| ChannelAcc {
+                        currency_nums: BTreeMap::new(),
+                        priced_tokens: 0,
+                        unpriced_tokens: 0,
+                        savings_currency: None,
+                        savings_num: 0,
+                        savings_has_reads: false,
+                        savings_invalid: false,
+                    });
+                for (component, count) in [
+                    ("input", norm.uncached_input),
+                    ("read", norm.cache_reads),
+                    ("write", norm.cache_writes),
+                    ("output", norm.output_non_reasoning),
+                    ("reasoning", norm.reasoning),
+                ] {
+                    let Some(tokens) = count.filter(|&t| t > 0) else {
+                        continue;
+                    };
+                    if let Some(price) =
+                        effective_price(&prices, &obs.model, &obs.local_date, component)
+                    {
+                        if let Some(num) = tokens.checked_mul(price.micros_per_million) {
+                            let entry = ch
+                                .currency_nums
+                                .entry(price.currency.clone())
+                                .or_default();
+                            *entry = entry.saturating_add(num);
+                            ch.priced_tokens = ch.priced_tokens.saturating_add(tokens);
+                        } else {
+                            ch.unpriced_tokens = ch.unpriced_tokens.saturating_add(tokens);
+                        }
+                    } else {
+                        ch.unpriced_tokens = ch.unpriced_tokens.saturating_add(tokens);
+                    }
+                }
+                if let Some(read_tokens) = norm.cache_reads.filter(|&t| t > 0) {
+                    ch.savings_has_reads = true;
+                    let input_p = effective_price(&prices, &obs.model, &obs.local_date, "input");
+                    let read_p = effective_price(&prices, &obs.model, &obs.local_date, "read");
+                    match (input_p, read_p) {
+                        (Some(inp), Some(rd))
+                            if inp.currency == rd.currency
+                                && inp.micros_per_million >= rd.micros_per_million =>
+                        {
+                            let diff = inp.micros_per_million - rd.micros_per_million;
+                            match &ch.savings_currency {
+                                None => ch.savings_currency = Some(inp.currency.clone()),
+                                Some(cur) if cur != &inp.currency => ch.savings_invalid = true,
+                                _ => {}
+                            }
+                            if let Some(num) = read_tokens.checked_mul(diff) {
+                                ch.savings_num = ch.savings_num.saturating_add(num);
+                            } else {
+                                ch.savings_invalid = true;
+                            }
+                        }
+                        _ => ch.savings_invalid = true,
+                    }
+                }
+            }
+        }
+
+        let tools = by_tool
+            .into_iter()
+            .map(|(tool, acc)| {
+                let (rate, reason) =
+                    compute_cache_hit_rate(acc.input, acc.reads, acc.writes, acc.reason);
+                UsageToolSummary {
+                    tool,
+                    input_tokens: acc.input,
+                    cache_read_tokens: acc.reads,
+                    cache_write_tokens: acc.writes,
+                    output_tokens: acc.output,
+                    reasoning_tokens: acc.reasoning,
+                    total_tokens: acc.total,
+                    input_cache_hit_percent: rate,
+                    cache_hit_reason: reason.map(|r| r.message().to_string()),
+                    day_totals: acc.day_totals,
+                }
+            })
+            .collect();
+
+        let cost = if has_cost_data {
+            let mut channels: Vec<(Option<String>, ChannelAcc)> = by_channel.into_iter().collect();
+            channels.sort_by_key(|(ch, _)| channel_order(ch.as_deref()));
+            let channel_summaries = channels
+                .into_iter()
+                .map(|(channel, acc)| {
+                    let equivalent_api = acc
+                        .currency_nums
+                        .into_iter()
+                        .filter_map(|(currency, num)| {
+                            Some(MoneyAmount {
+                                currency,
+                                micros: round_micros(num)?.to_string(),
+                            })
+                        })
+                        .collect();
+                    let estimated_cache_savings = if acc.savings_has_reads && !acc.savings_invalid {
+                        acc.savings_currency.and_then(|currency| {
+                            Some(MoneyAmount {
+                                currency,
+                                micros: round_micros(acc.savings_num)?.to_string(),
+                            })
+                        })
+                    } else {
+                        None
+                    };
+                    ChannelCostSummary {
+                        channel,
+                        equivalent_api,
+                        estimated_cache_savings,
+                        priced_tokens: acc.priced_tokens.to_string(),
+                        unpriced_tokens: acc.unpriced_tokens.to_string(),
+                    }
+                })
+                .collect();
+            Some(UsageCostSummary {
+                subscription_price,
+                reported_balance,
+                metered_usage,
+                combined_micros: None,
+                scanner_estimates,
+                channels: channel_summaries,
+            })
+        } else {
+            None
+        };
+
+        Ok(UsageEvidenceSummary { tools, cost })
+    }
+}
+
+fn recorded_at_utc(value: &str) -> &str {
+    value
+}
