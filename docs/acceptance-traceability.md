@@ -194,7 +194,7 @@ The 3.3 inventory mapped 129 cases and 78 queue IDs. Baseline 3.4 adds sixteen c
 | AT-136 | 9 | Open | V37, R13 | [k/acceptance_33](../crates/openusage-cli/tests/acceptance_33.rs), [r/diagnostics](../tests/renderer/diagnostics.spec.ts), [w/disclosures](../apps/web/test/disclosures.spec.mjs) | README and full clipboard marker audit |
 | AT-137 | 2a, passes in 7 | Open | OU-CAP, OU-ACCT, OU-SCALE | [v20 and candidate](../tests/harness/roster.sh), [Compare](../tests/renderer/multi-provider-accounts.spec.ts) | Upgrade, interrupt and restore. Check all IDs and final account at 11, 14, 50 and 100. Repeat §15 budgets |
 | AT-138 | 2b, passes in 8 | Open | OU-SCALE | [Native clock](../tests/native/interval.mjs), OU-MON-001–014, OU-NFR-003–004, OU-CAP-003 archive of a queued account. Sync in 8 | Measure two-slot fairness, delayed work, missing parts, replay and atomic publication |
-| AT-139 | 4 | Open | OU-FLEET-001–003 | [Comparison](../tests/renderer/workspace-design.spec.ts) covers a subset | Duplicate aliases, group and sort, counts, pace, unknown duration, stale low, focus pause and restart with 14 accounts |
+| AT-139 | 4 | Open | OU-FLEET-001–003, OU-UI-005 | [Roster](../tests/renderer/roster.spec.ts) and native [roster](../tests/native/roster.mjs). Run `bash tests/acceptance.sh slice4 native=roster` | 14 accounts, duplicate aliases, counts and members, intersecting filters, separate states, unknown durations, hide, reorder, direction and restart. Compact view and page cycling are Slice 6b (SC-050 item 7). User-defined groups are deferred (SC-050 item 10) |
 | AT-140 | — | Retired | OU-FLEET-004 | Retired in baseline 3.5 (SC-048) | Observe only. No launch or default-account case. AT-118 keeps profile isolation. |
 | AT-141 | 3a, passes in 3b | Open | OU-FLEET-005–006 | [c/slice3a_capabilities](../crates/openusage-cli/tests/slice3a_capabilities.rs), [n/capabilities](../tests/native/capabilities.mjs), [c/slice3b_fixtures](../crates/openusage-cli/tests/slice3b_fixtures.rs), [n/adapters](../tests/native/adapters.mjs), [d/adapter_dispatch](../desktop/src-tauri/src/workspace/tests/adapter_dispatch.rs) | Per-capability sources, real gates, failures and disablement |
 | AT-142 | 5d | Open | OU-PROJ-001–003 | Folder access alone insufficient | Revoke mid-scan, delete, restore inactive, inspect every outbound surface |
@@ -207,7 +207,7 @@ The 3.3 inventory mapped 129 cases and 78 queue IDs. Baseline 3.4 adds sixteen c
 | AT-149 | 9 | Open | OU-ENG-013–014 | Existing guard is partial | Independent baseline, unauthorized mutations, five product faults and control |
 | AT-150 | 9 | Open | OU-ENG-015 | Existing reset checks are partial | Bounded compatibility combinations, deadline mutation and replay |
 | AT-151 | 6a, passes in 6b | Open | OU-PORT-004–006 | Open. AT-31, 90, 120, 125, 127 and 129 cover portions only | Compact-only setup, settings, host loss, independent instances, privacy, export and quit |
-| AT-152 | 4 | Open | OU-FLEET-002–003 | Open. AT-121 covers prediction suppression | Measured pace, projection, distinct counts and unknown boundaries |
+| AT-152 | 4 | Open | OU-FLEET-002–003 | [Pace arithmetic](../crates/openusage-storage/tests/slice4_pace.rs), the pace display in [roster](../tests/renderer/roster.spec.ts) and the Rust-to-screen path in native [roster](../tests/native/roster.mjs). AT-121 covers prediction suppression | Measured pace, projection, distinct counts and unknown boundaries |
 
 ## Baseline 3.2 coverage
 
