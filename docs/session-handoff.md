@@ -14,11 +14,15 @@ Opus and Astra are the strong models. Gemini Helium is the low-cost model. Give 
 
 A build starts with `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Others use the main checkout. Stop the chain and ask the owner only for an owner decision, an SRS conflict, a usage limit or three failed attempts. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can still write `next` or any prompt in any thread.
 
-**Now: Slice 3 build fixes (step 4).** Astra fixes check findings 1 and 2 in `slice3-build`. First merge main at `c5cf7a4` or later into the branch, so that the new frozen test compiles. Then run from main:
+**Now: Slice 3 check (step 5).** Claude Opus checks `slice3-build` from local main. Freeze `c5cf7a4`. Review the full product diff for bypasses, inline tests and both previous findings. Run the frozen guard and the slice groups from main against the branch head:
 
-`bash tests/acceptance.sh --freeze c5cf7a4 --candidate CANDIDATE dispatch slice3a slice3b native=capabilities,adapters`
+`bash tests/acceptance.sh --freeze c5cf7a4 --candidate slice3-build dispatch slice3a slice3b native=capabilities,adapters`
 
-Then run `python3 scripts/engineering.py verify`. Do not merge until both findings are fixed and every group passes. Finding 2 needs the registered Copilot client ID from the owner. If the owner has not given it, fix finding 1, report finding 2 as blocked and stop.
+Follow step 5 below. Merge locally only after the check passes, then start Slice 4 tests. No GitHub writes.
+
+**Build fixes · 21 December.** Production dispatch and device polling landed in `23f2428`. The owner identified the existing OpenUsage OAuth registration in local build records. `8a91ad7` uses that public ID without requesting extra permissions. `3356129` requests JSON on the production transport. The frozen Copilot response grants `read:user`. Live device authorization, the unscoped token and `copilot_internal/user` still need OU-AUD-006 qualification.
+
+On `3356129` the frozen guard, R1, both CLI groups, native builds, capabilities and all ten adapter journeys passed on Linux x86_64 with synthetic data in UTC. Evidence `20261221T101839Z-335612927277`. Plain engineering verify returned a clean-checkout plan only.
 
 **R1 freeze · 21 December.** Claude added R1 in `940268c` and fixed its group in `c5cf7a4`. The new freeze is `c5cf7a4`. No second review.
 
