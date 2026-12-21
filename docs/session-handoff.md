@@ -12,13 +12,13 @@ The owner writes `next` in the named thread. That thread reads this section, doe
    - In `tests/renderer/accounts.spec.ts:126` (Slice 4, same defect), change it to `scan: { state: 'idle', lastScanAtUtc: nowIso(-60) }`. Change nothing else.
    - Commit only these two files. Run `bash tests/acceptance.sh slice2c` and `bun run test:renderer tests/renderer/accounts.spec.ts --workers=1`. Record each case whose result changes, with the reason. Do not run the runner against `30edf2d`, because the runner refuses a candidate whose protected files differ from the freeze commit.
    - Record that commit here as the Slice 2 freeze commit in place of `386d0c6`. Set "Now" to the build and the check.
-2. **Build.** The build branch is `t3/slice-two-acceptance-build` at `30edf2d`. The 2a cases `interrupted_upgrade` and the `profiles` journey still fail. The owner moved them to the `antigravity_2` account, at xhigh, in a new worktree from `30edf2d`, because `antigravity` failed twice with provider errors. The build merges `main` after the test fix and uses the new freeze commit.
+2. **Build.** The build branch is `t3/slice-two-acceptance-build` at `30edf2d`. The 2a cases `interrupted_upgrade` and the `profiles` journey still fail. Astra 6.3 medium builds them in a new worktree from `30edf2d`. The owner stopped the Antigravity run on 21 December. The build merges `main` after the test fix and uses the new freeze commit.
 3. **Check.** Then write `next` in a Claude thread in the main checkout. It reviews the test fix commit first, then checks the build as in step 5. The groups are `slice2a native=profiles`, `native=interval` and `slice2c hook native=connections`.
 - After the merge: Slice 3, step 1, in a new Claude thread named "Slice 3 tests". Before that thread writes tests, it lists the SRS rules of Slices 3–9 that the first release can defer. The owner accepts or rejects each one, and the owner edits the SRS.
 
 ## Steps for each slice
 
-From Slice 3, each slice uses three threads: "Slice N tests" (Claude), "Slice N review" (Astra 6.3 medium) and "Slice N build" (a worktree thread from local `main`). Slice 2 had the roles reversed: Astra wrote and Claude reviewed and checks.
+From Slice 3, each slice uses three threads: "Slice N tests" (Claude Opus), "Slice N review" (Astra 6.3 medium) and "Slice N build" (Astra 6.3 medium, a worktree thread from local `main`). The models follow rule 14 in [engineering practices](engineering-practices.md). "Next step" never changes them. Slice 2 had the roles reversed: Astra wrote and Claude reviewed and checks.
 
 | Step | Thread | Does | Next |
 |---|---|---|---|
@@ -201,7 +201,7 @@ At the owner request, Claude fixed R12 and R13 in the test files only, in commit
 
 **Owner exception for Slice 2 only.** The owner assigned Astra the tests for 2a, 2b and 2c. Claude reviews them against SRS 3.5 before they freeze. This overrides the test-owner line in AGENTS.md for Slice 2 only.
 
-**Other slices.** Claude writes the tests. Astra 6.3 medium reviews them against the SRS before they freeze. The owner chooses the implementer later.
+**Other slices.** Claude writes the tests. Astra 6.3 medium reviews them against the SRS before they freeze. Astra 6.3 medium builds, and Claude Opus reviews the build.
 
 **Owner rules for tests** (Audit implementation against requirements, 19 December, and Deterministic quota tests, 20 December):
 
