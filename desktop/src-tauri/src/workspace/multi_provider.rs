@@ -228,10 +228,8 @@ impl Workspace {
         let now =
             restore::timestamp(self.wall_time()).ok_or(CommandError::ProviderQuotaSaveFailed)?;
         let source = if self.driven_by_clock()
-            && matches!(
-                provider,
-                ProfileProvider::FixtureApi | ProfileProvider::Codex
-            ) {
+            && !matches!(provider, ProfileProvider::Claude | ProfileProvider::Gemini)
+        {
             ActivitySourceKind::TestFixture
         } else {
             ActivitySourceKind::OfficialArtifact

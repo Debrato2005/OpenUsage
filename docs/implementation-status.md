@@ -2,6 +2,24 @@
 
 December 20, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
+## December 21 · Slice 3 accepted
+
+The test owner accepted `slice3-build` at `5307d07` against freeze `c5cf7a4` and merged it into local `main`. Every Slice 3 group passed on Linux x86_64 with synthetic data in UTC (evidence `20261221T102201Z-30184addc8e0`). The merge formats six product files and fixes four clippy errors. Clippy passes. Seven old tests fail before and after Slice 3 and stay with the test owner (see the handoff). Open item: the Copilot device poll makes a blocking request while the worker holds the workspace lock. Live Copilot access stays unverified under OU-AUD-006.
+
+## December 21 · Slice 3 production scheduling
+
+Key creation queues the first read. The production worker reserves an adapter slot and records the start before dispatching a read outside the workspace lock. It checks the request, profile and home before saving the result. Device polls now contribute to the worker wake time.
+
+On Linux x86_64, synthetic data, UTC, candidate `792adcf` passed the frozen guard, dispatch regression, both CLI groups, native builds, capabilities and ten adapter journeys against `c5cf7a4` (evidence `20261221T095630Z-23f242873043`). R1 covered repeated DeepSeek and OpenRouter reads, provider spacing and balance persistence. Candidate `72535bf` passed the same groups with the existing OpenUsage GitHub OAuth client ID and JSON requests on the production transport (evidence `20261221T101839Z-335612927277`). Copilot requests no additional scopes. The synthetic response grants `read:user`. Live device authorization, quota access and subsequent leaderboard and sync sign-in remain unverified under OU-AUD-006.
+
+## December 21 · Slice 3 second build pass
+
+The main window has four explicit adapter permissions. Accounts receives the roster after profile creation. Capability labels and their descriptions have separate words. Schema 24 uses an integer primary key for adapter changes so SQLite does not add an internal sequence table to application exports.
+
+Linux x86_64, synthetic data, UTC, freeze `4f07e7d`. The CLI contract suites passed 12 cases on `72c6118` (evidence `20261221T092651Z-9508b97fa670`). On `a75cf3e`, both native builds, Settings capabilities and the fleet passed (evidence `20261221T092834Z-0fdc9a6d14b8`). Seven journeys stopped before a second profile could run under OU-MON-002. GitHub Copilot and Antigravity reached AT-62 where the test scanner itself opens watched files. Awaiting test-owner review.
+
+Live scheduling remains a separate concern. Device polling and periodic adapter dispatch appear only in the virtual scheduler. The GitHub client ID is a literal with no registration evidence. These synthetic runs do not qualify real provider access.
+
 ## December 21 · Slice 2
 
 Schema 21 removes the active profile triggers in the existing transactional migration. Creation, reactivation, comparison, export and restore use the full roster. Accounts can search archived aliases. The frozen reference for this slice is `0b3c476`.

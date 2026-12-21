@@ -14,22 +14,33 @@ Opus and Astra are the strong models. Gemini Helium is the low-cost model. Give 
 
 A build starts with `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Others use the main checkout. Stop the chain and ask the owner only for an owner decision, an SRS conflict, a usage limit or three failed attempts. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can still write `next` or any prompt in any thread.
 
-**Now: Slice 3 check (step 5).** Claude Opus checks `slice3-build` from local main. Freeze `c5cf7a4`. Review the full product diff for bypasses, inline tests and both previous findings. Run the frozen guard and the slice groups from main against the branch head:
+**Now: Slice 4 tests (step 1).** Claude Opus writes the Slice 4 tests on local `main` in the main checkout. Slice 4 is "Account roster, pace and comparison" in [the slice table](task-queue.md#slices-for-srs-35): OU-FLEET-001–003 and OU-UI-005, cases AT-139 and AT-152. SC-050 excludes user-defined groups from the first release. Follow step 1 below. Record the red list here, commit, then start "Slice 4 · review" on Astra. No GitHub writes.
 
-`bash tests/acceptance.sh --freeze c5cf7a4 --candidate slice3-build dispatch slice3a slice3b native=capabilities,adapters`
+**Slice 3 check · 21 December.** Claude accepted `slice3-build` at `5307d07` and merged it into local `main`. Freeze `c5cf7a4`.
 
-Follow step 5 below. Merge locally only after the check passes, then start Slice 4 tests. No GitHub writes.
+- `bash tests/acceptance.sh --freeze c5cf7a4 --candidate slice3-build dispatch slice3a slice3b native=capabilities,adapters` passed every group: the frozen guard, R1, both CLI groups, native builds, capabilities and all ten adapter journeys. Evidence `20261221T102201Z-30184addc8e0`, Linux x86_64, synthetic, UTC.
+- The product diff adds no inline tests or bypasses. The loopback transport runs only with the test clock and a test origin. Production uses the TLS client in `openusage-board`.
+- Both previous findings are fixed. `next_scheduled_collection_at` dispatches adapter entries through `admitted`, and key creation queues the first read. Copilot uses the registered public client ID `Ov23liLbT0NvBuBsQEJE` and accepts only `read:user` or no scope.
+- Note, no block: `next_scheduled_collection_at` calls `poll_due_device_flows`, which makes a blocking HTTP request while the worker holds the workspace lock. During a Copilot sign-in, each poll can block all IPC for up to the transport timeout. Move the poll outside the lock in a later fix.
+- Not verified: live Copilot device authorization and `copilot_internal/user` with a real account (OU-AUD-006, task-queue item 7).
+- In the merge, Claude ran `rustfmt` on six product files and fixed four clippy errors in the build code: the argument count lint on `official_adapter`, the unused `adapter_routes`, a nested `if` in `fetch_deepseek` and a boxed `PendingRead::Cli`. After these changes clippy passed and R1 passed again.
+- Test-owner work, no block. These old tests fail on `cff7f1a`, before Slice 3, and they fail the same way after the merge:
+  - `workspace-design.spec.ts:245` expects "Add OpenAI account". OU-ACCT-021 and AT-118 now offer every provider.
+  - `workspace::tests::native_profile_capacity_failure_removes_only_the_new_empty_home` expects the ten-account cap that OU-CAP-001 removed.
+  - Five scheduling tests expect the rules from before Slice 2b: `provider::tests::scheduled_collection_ignores_and_does_not_consume_or_extend_manual_cooldown`, `provider::tests::scheduled_collection_retains_typed_auth_identity_and_conflict_failures_without_backoff` and the `monitoring_tests` cases `busy_due_profile_does_not_starve_another_eligible_profile`, `deadlines_stagger_and_skip_missed_intervals_without_replay` and `requires_committed_runtime_login_then_saves_both_and_keeps_manual_admission_independent`.
+  - `crates/openusage-cli/tests/slice3b_fixtures.rs` fails `cargo fmt --check`.
+  - The test owner corrects these in a separate change that Astra reviews.
 
-**Build fixes · 21 December.** Production dispatch and device polling landed in `23f2428`. The owner identified the existing OpenUsage OAuth registration in local build records. `8a91ad7` uses that public ID without requesting extra permissions. `3356129` requests JSON on the production transport. The frozen Copilot response grants `read:user`. Live device authorization, the unscoped token and `copilot_internal/user` still need OU-AUD-006 qualification.
+**Build fixes · 21 December.** Production dispatch and device polling landed in `792adcf`. The owner identified the existing OpenUsage OAuth registration in local build records. `89a747b` uses that public ID without requesting extra permissions. `72535bf` requests JSON on the production transport. The frozen Copilot response grants `read:user`. Live device authorization, the unscoped token and `copilot_internal/user` still need OU-AUD-006 qualification.
 
-On `3356129` the frozen guard, R1, both CLI groups, native builds, capabilities and all ten adapter journeys passed on Linux x86_64 with synthetic data in UTC. Evidence `20261221T101839Z-335612927277`. Plain engineering verify returned a clean-checkout plan only.
+On `72535bf` the frozen guard, R1, both CLI groups, native builds, capabilities and all ten adapter journeys passed on Linux x86_64 with synthetic data in UTC. Evidence `20261221T101839Z-335612927277`. Plain engineering verify returned a clean-checkout plan only.
 
 **R1 freeze · 21 December.** Claude added R1 in `940268c` and fixed its group in `c5cf7a4`. The new freeze is `c5cf7a4`. No second review.
 
 - R1 is `desktop/src-tauri/src/workspace/tests/adapter_dispatch.rs`, wired from the protected `workspace/tests.rs`. Group `dispatch` runs it with a missing session bus, so no synthetic key reaches a keyring. The group fails unless exactly one test runs and passes.
 - R1 makes the production worker calls with an injected clock: `next_scheduled_collection_at(now)`, `job.run` and `next_scheduled_wait(now)`. A private loopback server answers the DeepSeek and OpenRouter fixtures through `connections.adapter_origin`. The file header lists this seam. The fix keeps these names.
 - It creates two DeepSeek key profiles together and then a queued OpenRouter profile. It asserts that DeepSeek starts are at least 2 seconds apart, that each profile reads again at its interval, and that Main saves the updated balance 95.50 CNY.
-- On the unreferenced merge `96d5160` (`7eda436` with `c5cf7a4`), `check-frozen.sh` passed. `slice3a`, `slice3b` and `dispatch-build` passed. `dispatch` failed as expected: all three profiles read only at creation, at 0 ms, and no scheduled read started within 610 s (evidence `20261221T095315Z-96d51608f673`, Linux x86_64, synthetic, UTC).
+- On the unreferenced merge `96d5160` (`fda06f9` with `c5cf7a4`), `check-frozen.sh` passed. `slice3a`, `slice3b` and `dispatch-build` passed. `dispatch` failed as expected: all three profiles read only at creation, at 0 ms, and no scheduled read started within 610 s (evidence `20261221T095315Z-96d51608f673`, Linux x86_64, synthetic, UTC).
 - A throwaway probe in a scratch copy showed that the test can pass. The probe dispatched adapters in `next_scheduled_collection_at` and removed the creation read. It is not in any commit.
 
 **Astra review · 21 December.** Both corrections in `b8e4821` pass review. The OU-SRC-007 / AT-62 watch stays active and the AT-59 evidence scan remains in place. Astra asked for R1 before the freeze.
@@ -39,7 +50,7 @@ On `3356129` the frozen guard, R1, both CLI groups, native builds, capabilities 
 - OU-MON-002 requires a 2-second gap between starts for one provider, and `settle` advances no time. Main starts at the instant that Gone or Expired is created. Now `addProfile` advances one 2-second stagger for each other profile of the provider. The stagger stays.
 - A private synthetic `config/gh/hosts.yml` under `access-watch.py`, read with Node `readFile`, gave one `open` and one `access` event. Now the AT-59 file scan skips the watched files. An app write to a watched file needs an open, so the AT-62 watch still sees it.
 
-Results on the unreferenced merge `7e0e098` (`7eda436` with `b8e4821`), freeze `b8e4821`, Linux x86_64, synthetic, UTC. No branch moved.
+Results on the unreferenced merge `7e0e098` (`fda06f9` with `b8e4821`), freeze `b8e4821`, Linux x86_64, synthetic, UTC. No branch moved.
 
 - `bash tests/check-frozen.sh b8e4821 7e0e098` passed.
 - Native builds, `capabilities` and all ten `adapters` journeys passed (evidence `20261221T093347Z-7e0e098427c9`).
@@ -51,17 +62,17 @@ Findings in the product code. The build is not accepted.
 1. Production dispatch. `Entry::adapter` has no `eligibility`. In the real worker, `next_scheduled_collection_at` (`workspace/monitoring.rs:603`) takes the earliest due entry and returns `None` for an adapter entry. It does not admit the entry. Thus an adapter profile gets no scheduled read after its first read. The due entry stays the earliest, so no other profile gets a scheduled read. Only `monitoring/virtual_time.rs:329` dispatches live adapters. Outside the clock, `add_adapter_key_profile` reads at once without `admitted`, so that read skips the stagger and the interval record.
 2. `COPILOT_CLIENT_ID` in `provider/adapters.rs:23` is the placeholder `openusage-github-copilot-app`. GitHub rejects an unregistered client ID. Owner action: register an OpenUsage GitHub OAuth app with device flow on, and give its client ID. A client ID is public, so it can be in source. The token check against `copilot_internal/user` still needs a real account under OU-AUD-006.
 
-**Second build pass · 21 December.** Run from main with `bash tests/acceptance.sh --freeze 4f07e7d --candidate 7eda436 slice3a slice3b native=capabilities,adapters`. Linux x86_64, synthetic, UTC. Both CLI groups passed on `9508b97`. Native builds, capabilities and fleet passed on `0fdc9a6` (evidence `20261221T092834Z-0fdc9a6d14b8`). Frozen guard and whitespace passed at `7eda436`. The runner rejected an intermediate build script edit in `93c5455`. It was restored in `9508b97`, which uses standalone Tauri permissions. No frozen test or clock was edited in this pass.
+**Second build pass · 21 December.** Run from main with `bash tests/acceptance.sh --freeze 4f07e7d --candidate fda06f9 slice3a slice3b native=capabilities,adapters`. Linux x86_64, synthetic, UTC. Both CLI groups passed on `72c6118`. Native builds, capabilities and fleet passed on `a75cf3e` (evidence `20261221T092834Z-0fdc9a6d14b8`). Frozen guard and whitespace passed at `fda06f9`. The runner rejected an intermediate build script edit in `8f3d8a5`. It was restored in `72c6118`, which uses standalone Tauri permissions. No frozen test or clock was edited in this pass.
 
 1. OU-MON-002, AT-46 and AT-141. Six key adapters and Kiro report null instead of unsupported for Gone. In tests/native/adapters.mjs:416–441, Main starts at the end of the last advance (for HTTP, retryAt plus one interval). Gone is created at that instant. addProfile calls settle with zero elapsed time, then check expects the result immediately. The provider's next legal start is 2,000 ms later. Check Expired for the same issue. Do not remove the stagger.
 2. OU-SRC-007, AT-62 and AT-59. GitHub Copilot and Antigravity fail forbiddenOpens. canaryFree at tests/native/adapters.mjs:355–363 recursively reads f.dirs.config while access-watch.py watches six files there. Reproduce without the app by watching a private synthetic config/gh/hosts.yml with that script, waiting for its ready marker, then calling Node fs.promises.readFile on it. This produced both open and access. Preserve detection of app reads and the canary scan.
 3. Review the first pass beyond replay. Only monitoring/virtual_time.rs calls poll_due_device_flows and dispatches scheduled live adapters. Check the normal monitoring path and the literal COPILOT_CLIENT_ID. Real accounts were not used.
 
-**Slice 3 first build pass · 21 December.** Gemini Helium made three commits: `8ea9f49`, `c7ecd22` and `372dafa`. The worktree is clean. On `372dafa`, `bash tests/check-frozen.sh 4f07e7d` passed, and the product diff adds no inline tests.
+**Slice 3 first build pass · 21 December.** Gemini Helium made three commits: `7e004ab`, `6d9eeb4` and `7cd2b2b`. The worktree is clean. On `7cd2b2b`, `bash tests/check-frozen.sh 4f07e7d` passed, and the product diff adds no inline tests.
 
 Red list, Linux x86_64, synthetic, UTC:
 
-- `slice3a` and `slice3b` passed on `8ea9f49` (evidence `20261221T021145Z-8ea9f49c9026`). The two later commits change only native Rust.
+- `slice3a` and `slice3b` passed on `7e004ab` (evidence `20261221T021145Z-8ea9f49c9026`). The two later commits change only native Rust.
 - Evidence `20261221T021434Z-372dafa83352`: both native builds passed. `native=capabilities` and all ten `adapters` journeys fail.
 - `capabilities` times out at "one Provider capabilities table in Settings".
 - DeepSeek, Kimi and OpenRouter fail because the app does not register the `load_profile_balance` command.

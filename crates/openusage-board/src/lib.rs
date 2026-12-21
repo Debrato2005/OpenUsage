@@ -1,4 +1,5 @@
 //! Bounded opt-in leaderboard transport and serialized OS enrollment.
+pub mod adapter_http;
 mod configuration;
 mod departure;
 mod device;

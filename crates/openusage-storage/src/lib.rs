@@ -2,6 +2,11 @@ use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use std::{fmt, fs, path::Path, sync::Arc, time::Duration};
 use zeroize::Zeroizing;
 
+mod adapters;
+pub use adapters::{
+    AdapterChangeRecord, BalanceEntryInput, BalanceEntryRecord, ProfileBalanceRecord,
+    valid_decimal_string,
+};
 mod backup_validation;
 mod checkpoint;
 pub mod keywrap;
@@ -125,6 +130,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("schema_v21.sql"),
     include_str!("schema_v22.sql"),
     include_str!("schema_v23.sql"),
+    include_str!("schema_v24.sql"),
 ];
 pub const CURRENT_SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 const MAX_BACKUP_SNAPSHOT_SIZE: u64 = 5 * 1024 * 1024 * 1024;

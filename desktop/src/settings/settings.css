@@ -53,6 +53,45 @@ main > [data-workspace-view='settings'] > .deck[data-settings-open='all'] {
   grid-template-rows: repeat(2, minmax(14rem, 1fr)); grid-auto-rows: minmax(14rem, 1fr);
   min-height: 0; overflow: auto; border: 0;
 }
+main > [data-workspace-view='settings'] > .deck[data-settings-open='all'] {
+  overflow: auto;
+  grid-template-rows: auto auto auto;
+}
+.provider-capabilities {
+  grid-column: 1 / -1;
+  overflow-x: auto;
+  padding: 1rem 1.5rem 2rem;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+.provider-capabilities table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .8125rem;
+}
+.provider-capabilities th,
+.provider-capabilities td {
+  padding: .5rem .625rem;
+  border-bottom: 1px solid var(--line);
+  text-align: start;
+  vertical-align: middle;
+}
+.provider-capabilities thead th {
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.provider-capabilities tbody th {
+  color: var(--text-strong);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.provider-capabilities .capability-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+  white-space: nowrap;
+}
 [data-settings-open='all'] .settings-tiles button {
   grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; align-items: center; gap: 1.25rem;
   padding: clamp(1rem, 2vw, 2rem); border-right: 1px solid var(--line);

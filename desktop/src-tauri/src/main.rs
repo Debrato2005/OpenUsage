@@ -956,8 +956,105 @@ async fn list_profiles(
     run_profiles(Arc::clone(&service.0), ProfileOperation::List).await
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SetAdapterEnabledArgs {
+    adapter_id: String,
+    enabled: bool,
+}
+
+#[tauri::command]
+async fn load_capabilities(
+    request: tauri::ipc::Request<'_>,
+    service: State<'_, WorkspaceService>,
+) -> Result<serde_json::Value, CommandError> {
+    let _: ListProfilesArgs = arguments(&request)?;
+    let service = Arc::clone(&service.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        service
+            .lock()
+            .map_err(|_| CommandError::StorageUnavailable)?
+            .as_ref()
+            .ok_or(CommandError::WorkspaceLocked)?
+            .load_capabilities_state()
+    })
+    .await
+    .map_err(|_| CommandError::StorageUnavailable)?
+}
+
+#[tauri::command]
+async fn set_adapter_enabled(
+    request: tauri::ipc::Request<'_>,
+    service: State<'_, WorkspaceService>,
+) -> Result<serde_json::Value, CommandError> {
+    let args: SetAdapterEnabledArgs = arguments(&request)?;
+    let service = Arc::clone(&service.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        service
+            .lock()
+            .map_err(|_| CommandError::StorageUnavailable)?
+            .as_mut()
+            .ok_or(CommandError::WorkspaceLocked)?
+            .set_adapter_enabled(&args.adapter_id, args.enabled)
+    })
+    .await
+    .map_err(|_| CommandError::StorageUnavailable)?
+}
+
+#[tauri::command]
+async fn load_profile_balance(
+    request: tauri::ipc::Request<'_>,
+    service: State<'_, WorkspaceService>,
+) -> Result<Option<openusage_storage::ProfileBalanceRecord>, CommandError> {
+    let args: CliProfileIdArgs = arguments(&request)?;
+    workspace::validate_profile_id(&args.profile_id)?;
+    let service = Arc::clone(&service.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        service
+            .lock()
+            .map_err(|_| CommandError::StorageUnavailable)?
+            .as_ref()
+            .ok_or(CommandError::WorkspaceLocked)?
+            .load_profile_balance(&args.profile_id)
+    })
+    .await
+    .map_err(|_| CommandError::StorageUnavailable)?
+}
+
+#[tauri::command]
+async fn load_adapter_changes(
+    request: tauri::ipc::Request<'_>,
+    service: State<'_, WorkspaceService>,
+) -> Result<serde_json::Value, CommandError> {
+    let args: CliProfileIdArgs = arguments(&request)?;
+    workspace::validate_profile_id(&args.profile_id)?;
+    let service = Arc::clone(&service.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        service
+            .lock()
+            .map_err(|_| CommandError::StorageUnavailable)?
+            .as_ref()
+            .ok_or(CommandError::WorkspaceLocked)?
+            .load_adapter_changes(&args.profile_id)
+    })
+    .await
+    .map_err(|_| CommandError::StorageUnavailable)?
+}
+
 #[tauri::command]
 async fn create_profile(
+    request: tauri::ipc::Request<'_>,
+    window: tauri::WebviewWindow,
+    service: State<'_, WorkspaceService>,
+) -> Result<ProfileView, CommandError> {
+    use tauri::Emitter;
+    let view = create_profile_view(request, service).await?;
+    // Creation has committed even if the window closes before it receives the roster.
+    let _ = window.emit("openusage:profiles-created", &view);
+    Ok(view)
+}
+
+async fn create_profile_view(
     request: tauri::ipc::Request<'_>,
     service: State<'_, WorkspaceService>,
 ) -> Result<ProfileView, CommandError> {
@@ -971,22 +1068,40 @@ async fn create_profile(
         }
     };
     if let Some(key) = args.api_key {
-        if provider != openusage_storage::ProfileProvider::FixtureApi {
-            return Err(CommandError::InvalidArguments);
-        }
         let workspace = service.0.clone();
-        return tauri::async_runtime::spawn_blocking(move || {
-            workspace
-                .lock()
-                .map_err(|_| CommandError::StorageUnavailable)?
-                .as_mut()
-                .ok_or(CommandError::WorkspaceLocked)?
-                .add_key(&args.label, Zeroizing::new(key.0.as_bytes().to_vec()))
-        })
-        .await
-        .map_err(|_| CommandError::ProviderUnavailable)?;
+        if provider == openusage_storage::ProfileProvider::FixtureApi {
+            return tauri::async_runtime::spawn_blocking(move || {
+                workspace
+                    .lock()
+                    .map_err(|_| CommandError::StorageUnavailable)?
+                    .as_mut()
+                    .ok_or(CommandError::WorkspaceLocked)?
+                    .add_key(&args.label, Zeroizing::new(key.0.as_bytes().to_vec()))
+            })
+            .await
+            .map_err(|_| CommandError::ProviderUnavailable)?;
+        }
+        if workspace::connections::is_user_key_provider(provider) {
+            return tauri::async_runtime::spawn_blocking(move || {
+                workspace
+                    .lock()
+                    .map_err(|_| CommandError::StorageUnavailable)?
+                    .as_mut()
+                    .ok_or(CommandError::WorkspaceLocked)?
+                    .add_adapter_key_profile(
+                        provider,
+                        &args.label,
+                        Zeroizing::new(key.0.as_bytes().to_vec()),
+                    )
+            })
+            .await
+            .map_err(|_| CommandError::ProviderUnavailable)?;
+        }
+        return Err(CommandError::InvalidArguments);
     }
-    if provider == openusage_storage::ProfileProvider::FixtureApi {
+    if provider == openusage_storage::ProfileProvider::FixtureApi
+        || workspace::connections::is_user_key_provider(provider)
+    {
         return Err(CommandError::InvalidArguments);
     }
     let auth_mode = match args.auth_mode.as_deref() {
@@ -995,18 +1110,19 @@ async fn create_profile(
                 return Err(CommandError::InvalidArguments);
             }
             openusage_storage::ProfileProvider::FixtureDevice
-            | openusage_storage::ProfileProvider::Codex => {
+            | openusage_storage::ProfileProvider::Codex
+            | openusage_storage::ProfileProvider::GithubCopilot => {
                 openusage_storage::ProfileAuthMode::DeviceCode
             }
             openusage_storage::ProfileProvider::Claude => {
                 openusage_storage::ProfileAuthMode::StatusLine
             }
-            openusage_storage::ProfileProvider::Antigravity => {
-                openusage_storage::ProfileAuthMode::Cli
-            }
+            openusage_storage::ProfileProvider::Antigravity
+            | openusage_storage::ProfileProvider::Kiro => openusage_storage::ProfileAuthMode::Cli,
             openusage_storage::ProfileProvider::Gemini => {
                 openusage_storage::ProfileAuthMode::LocalOnly
             }
+            _ => return Err(CommandError::InvalidArguments),
         },
         Some(raw) => {
             openusage_storage::ProfileAuthMode::parse(raw).ok_or(CommandError::InvalidArguments)?
@@ -1796,6 +1912,9 @@ async fn start_provider_cli_login(
         if provider == openusage_storage::ProfileProvider::FixtureDevice {
             return workspace.start_device(&args.profile_id);
         }
+        if provider == openusage_storage::ProfileProvider::GithubCopilot {
+            return workspace.start_adapter_device_flow(&args.profile_id);
+        }
         provider
     };
     tauri::async_runtime::spawn_blocking(move || {
@@ -1893,12 +2012,25 @@ async fn refresh_provider_quota(
             return service.lock().map_err(|_| CommandError::ProviderUnavailable)?.as_mut()
                 .ok_or(CommandError::WorkspaceLocked)?.refresh_key(&args.profile_id);
         }
+        if provider == P::Antigravity || workspace::connections::is_live_adapter_provider(provider) {
+            return service.lock().map_err(|_| CommandError::ProviderUnavailable)?.as_mut()
+                .ok_or(CommandError::WorkspaceLocked)?
+                .execute_adapter_read(&args.profile_id, provider, true);
+        }
         let _slot = {
             let guard = service.lock().map_err(|_| CommandError::ProviderUnavailable)?;
             guard.as_ref().ok_or(CommandError::WorkspaceLocked)?.reserve_adapter(&args.profile_id)?
         };
         match provider {
             P::Codex | P::FixtureApi | P::FixtureDevice => Err(CommandError::InvalidArguments),
+            P::GithubCopilot
+            | P::Kiro
+            | P::OpenRouter
+            | P::Glm
+            | P::DeepSeek
+            | P::Kimi
+            | P::MiniMax
+            | P::Cline => Err(CommandError::InvalidArguments),
             P::Gemini => Ok(workspace::multi_provider::ProviderRefreshResult {
                 profile_id: args.profile_id,
                 provider: provider.as_str(),
@@ -2897,6 +3029,10 @@ fn main() {
         .manage(display_scale::DisplayScaleService::default())
         .invoke_handler(dashboard_handler(tauri::generate_handler![
             load_tray,
+            load_capabilities,
+            set_adapter_enabled,
+            load_profile_balance,
+            load_adapter_changes,
             save_tray_preferences,
             set_start_at_login,
             tray_action,

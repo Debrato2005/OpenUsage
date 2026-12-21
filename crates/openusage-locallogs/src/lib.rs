@@ -4,6 +4,7 @@
 pub mod agent_period;
 pub mod agent_report;
 mod agent_snapshot;
+pub mod capabilities;
 mod codex_snapshot;
 pub mod detect;
 pub mod grouped;

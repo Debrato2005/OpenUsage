@@ -307,23 +307,40 @@ impl Workspace {
             for id in finished {
                 self.finish_adapter(&id)?;
             }
+            self.poll_due_device_flows(now)?;
             while let Some(id) = self.monitoring.next(now) {
-                let slot = self.provider.reserve_adapter(&id)?;
-                let clock = self.clock_mut();
-                let adapter = clock
-                    .adapters
-                    .get_mut(&id)
-                    .ok_or(CommandError::MonitoringNotEligible)?;
-                adapter.slot = Some(slot);
-                adapter.finish = Some(
-                    now.checked_add(Duration::from_millis(adapter.duration_ms))
-                        .ok_or(CommandError::InvalidArguments)?,
-                );
-                clock
-                    .events
-                    .push(json!({"kind":"start","id":id,"atMs":clock.elapsed.as_millis()}));
-                self.monitoring
-                    .admitted(&id, now, Some(provider::new_id()?));
+                if self.clock().adapters.contains_key(&id) {
+                    let slot = self.provider.reserve_adapter(&id)?;
+                    let clock = self.clock_mut();
+                    let adapter = clock
+                        .adapters
+                        .get_mut(&id)
+                        .ok_or(CommandError::MonitoringNotEligible)?;
+                    adapter.slot = Some(slot);
+                    adapter.finish = Some(
+                        now.checked_add(Duration::from_millis(adapter.duration_ms))
+                            .ok_or(CommandError::InvalidArguments)?,
+                    );
+                    clock
+                        .events
+                        .push(json!({"kind":"start","id":id,"atMs":clock.elapsed.as_millis()}));
+                    self.monitoring
+                        .admitted(&id, now, Some(provider::new_id()?));
+                } else if let Some(provider) = self.live_adapter_provider(&id) {
+                    let _slot = self.provider.reserve_adapter(&id)?;
+                    let start_ms = self.clock().elapsed.as_millis();
+                    self.clock_mut()
+                        .events
+                        .push(json!({"kind":"start","id":id,"atMs":start_ms}));
+                    self.monitoring.admitted(&id, now, None);
+                    let _ = self.execute_adapter_read(&id, provider, false);
+                    let finish_ms = self.clock().elapsed.as_millis();
+                    self.clock_mut()
+                        .events
+                        .push(json!({"kind":"finish","id":id,"atMs":finish_ms}));
+                } else {
+                    break;
+                }
             }
             if now >= target {
                 return Ok(());
@@ -334,9 +351,16 @@ impl Workspace {
                 .values()
                 .filter_map(|a| a.finish)
                 .min();
+            let poll = self
+                .connections
+                .device_flows
+                .values()
+                .map(|f| f.next_poll)
+                .min();
             let due = self.next_scheduled_wait(now).map(|delay| now + delay);
             let next = finish
                 .into_iter()
+                .chain(poll)
                 .chain(due)
                 .min()
                 .unwrap_or(target)
@@ -435,6 +459,11 @@ impl Workspace {
                     .as_str()
                     .ok_or(CommandError::InvalidArguments)?,
                 input["redirect"]
+                    .as_str()
+                    .ok_or(CommandError::InvalidArguments)?,
+            )?,
+            Some("adapters") => self.configure_adapter_origin(
+                input["origin"]
                     .as_str()
                     .ok_or(CommandError::InvalidArguments)?,
             )?,

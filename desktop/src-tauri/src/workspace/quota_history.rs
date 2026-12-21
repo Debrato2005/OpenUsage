@@ -102,15 +102,26 @@ impl Workspace {
                         limits: entry
                             .limits
                             .into_iter()
-                            .map(|limit| QuotaHistoryLimit {
-                                limit_id: limit.limit_id,
-                                limit_name: limit.limit_name,
-                                primary: limit
-                                    .primary
-                                    .map(|window| historical_window(window, "Primary window")),
-                                secondary: limit
-                                    .secondary
-                                    .map(|window| historical_window(window, "Secondary window")),
+                            .map(|limit| {
+                                let fallback = if limit
+                                    .limit_name
+                                    .as_deref()
+                                    .is_some_and(|n| n.to_ascii_lowercase().contains("month"))
+                                {
+                                    "Monthly"
+                                } else {
+                                    "Primary window"
+                                };
+                                QuotaHistoryLimit {
+                                    limit_id: limit.limit_id,
+                                    limit_name: limit.limit_name,
+                                    primary: limit
+                                        .primary
+                                        .map(|window| historical_window(window, fallback)),
+                                    secondary: limit.secondary.map(|window| {
+                                        historical_window(window, "Secondary window")
+                                    }),
+                                }
                             })
                             .collect(),
                     },

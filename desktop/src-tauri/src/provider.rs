@@ -20,6 +20,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) mod adapters;
 mod collection;
 mod companion;
 pub(crate) mod credentials;

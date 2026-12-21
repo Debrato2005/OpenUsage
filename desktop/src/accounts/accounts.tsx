@@ -41,7 +41,23 @@ const FRESHNESS_LABELS = {
 } as const;
 
 export const CODEX_TINT = localLogToolTints.codex;
-export const PROVIDER_ORDER: ProfileProvider[] = ['codex', 'claude', 'antigravity', 'gemini', 'fixture_api', 'fixture_device'];
+export const USER_KEY_PROVIDERS: ProfileProvider[] = ['openrouter', 'glm', 'deepseek', 'kimi', 'minimax', 'cline'];
+export const PROVIDER_ORDER: ProfileProvider[] = [
+  'codex',
+  'claude',
+  'antigravity',
+  'gemini',
+  'github-copilot',
+  'kiro',
+  'openrouter',
+  'glm',
+  'deepseek',
+  'kimi',
+  'minimax',
+  'cline',
+  'fixture_api',
+  'fixture_device',
+];
 
 export function profileProvider(profile: ProfileRecord): ProfileProvider {
   return profile.provider ?? 'codex';
@@ -215,6 +231,14 @@ export function AccountsBar({
                 <option value="claude">Claude Code</option>
                 <option value="gemini">Gemini CLI</option>
                 <option value="antigravity">Antigravity</option>
+                <option value="github-copilot">GitHub Copilot</option>
+                <option value="kiro">Kiro</option>
+                <option value="openrouter">OpenRouter</option>
+                <option value="glm">GLM</option>
+                <option value="deepseek">DeepSeek</option>
+                <option value="kimi">Kimi</option>
+                <option value="minimax">MiniMax</option>
+                <option value="cline">Cline</option>
                 {routes && <>
                   <option value="fixture_api">Fixture API</option>
                   <option value="fixture_device">Fixture Device</option>
@@ -251,7 +275,7 @@ export function AccountsBar({
                 onChange={event => onLabelChange(event.target.value)}
               />
             </Field>
-            {provider === 'fixture_api' && createOpen && <div className="profile-create-field">
+            {(provider === 'fixture_api' || USER_KEY_PROVIDERS.includes(provider)) && createOpen && <div className="profile-create-field">
               <label htmlFor="account-key">API key</label>
               <input id="account-key" name="apiKey" type="password" required autoComplete="off" maxLength={8192} disabled={busy} />
             </div>}

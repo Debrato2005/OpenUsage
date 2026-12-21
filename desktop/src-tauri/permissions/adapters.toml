@@ -1,0 +1,19 @@
+[[permission]]
+identifier = "allow-load-capabilities"
+description = "Enables the load_capabilities command without any pre-configured scope."
+commands.allow = ["load_capabilities"]
+
+[[permission]]
+identifier = "allow-set-adapter-enabled"
+description = "Enables the set_adapter_enabled command without any pre-configured scope."
+commands.allow = ["set_adapter_enabled"]
+
+[[permission]]
+identifier = "allow-load-profile-balance"
+description = "Enables the load_profile_balance command without any pre-configured scope."
+commands.allow = ["load_profile_balance"]
+
+[[permission]]
+identifier = "allow-load-adapter-changes"
+description = "Enables the load_adapter_changes command without any pre-configured scope."
+commands.allow = ["load_adapter_changes"]

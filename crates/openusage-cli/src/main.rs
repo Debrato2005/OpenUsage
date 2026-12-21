@@ -166,6 +166,7 @@ Commands:
   status       Saved quotas and today's local usage. This is the default
   statusline   One line for tmux and shell prompts
   widget       The tray's limit for Waybar, KDE and GNOME bars
+  capabilities Provider and adapter capability record
   report       Local log totals for this device, with no database
   capture      Opt-in rate-limit capture from a tool's own output
   board        Join, preview, sync, or leave the leaderboard
@@ -227,6 +228,7 @@ pub fn run(
         Some("status") => status::status(&args[1..], env),
         Some("statusline") => status::statusline(&args[1..], env),
         Some("widget") => widget::command(&args[1..], env),
+        Some("capabilities") => capabilities(&args[1..]),
         Some("report") => report::command(&args[1..], env, input, prompt),
         Some("capture") => capture::command(&args[1..], env, input),
         Some("uninstall") => uninstall::command(&args[1..], env),
@@ -300,6 +302,15 @@ pub fn grouped(value: u128) -> String {
 pub fn dollars(micros: u128) -> String {
     let cents = (micros + 5_000) / 10_000;
     format!("${}.{:02}", grouped(cents / 100), cents % 100)
+}
+
+/// Prints the canonical capability record without reading any home folder or writing files.
+fn capabilities(args: &[String]) -> Result<String, CliError> {
+    known_options(args, &["--json"])?;
+    let record = openusage_locallogs::capabilities::capability_record();
+    let json = serde_json::to_string_pretty(&record)
+        .map_err(|_| CliError::usage("Could not encode capability record."))?;
+    Ok(format!("{json}\n"))
 }
 
 /// Prints the package version from build metadata without reading local state.

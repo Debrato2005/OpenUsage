@@ -720,6 +720,11 @@ pub(crate) fn copy_activity_records(
             crate::workbench::remove(target, None, true).map_err(sql_error)?;
         }
     }
+    if version >= 24 {
+        for (table, columns) in crate::adapters::TABLES {
+            copy_fields(source, target, schema, table, columns, columns)?;
+        }
+    }
     if version >= 6 {
         crate::reset_notifications::copy_records(source, target, schema, restore, version)?;
     }

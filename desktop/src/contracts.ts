@@ -137,8 +137,42 @@ export interface ApplicationExportReceipt {
   exportedAt: string;
 }
 
-export type ProfileProvider = 'codex' | 'claude' | 'gemini' | 'antigravity' | 'fixture_api' | 'fixture_device';
+export type ProfileProvider =
+  | 'codex'
+  | 'claude'
+  | 'gemini'
+  | 'antigravity'
+  | 'fixture_api'
+  | 'fixture_device'
+  | 'github-copilot'
+  | 'kiro'
+  | 'openrouter'
+  | 'glm'
+  | 'deepseek'
+  | 'kimi'
+  | 'minimax'
+  | 'cline';
 export type ProfileAuthMode = 'device_code' | 'browser' | 'status_line' | 'cli' | 'local_only' | 'api_key';
+
+export type CapabilityEntry =
+  | { state: 'available'; adapter: string; level: string; interface: string; accountScope: string; authentication: string; terms: string; version: string; platforms: string[]; fields: string[]; acceptance: string; mark: string | null }
+  | { state: 'not_available' | 'unsupported'; reason: string; detail: string; evidence: string };
+export interface AdapterManifest {
+  id: string; contractVersion: number; provider: string; tool: string;
+  level: 'official' | 'unofficial' | 'local_log'; metrics: string[]; signIn: string;
+  hosts: string[]; folders: string[]; commands: string[]; fingerprints: string[];
+  tolerances: Record<string, unknown>; schedule: string; intervalFloorMinutes: number | null;
+  document?: string; termsReview?: { date: string; url: string; result: string }; defaultEnabled: boolean;
+}
+export interface CapabilityProviderRecord {
+  id: string; name: string; quotaRoute: string; logSources: string[];
+  adapters: AdapterManifest[];
+  capabilities: { quota: CapabilityEntry; balance: CapabilityEntry; activity: CapabilityEntry; cost: CapabilityEntry; history: CapabilityEntry; signIn: CapabilityEntry };
+}
+export interface CapabilityRecord { schemaVersion: number; providers: CapabilityProviderRecord[]; }
+export interface CapabilitiesState { record: CapabilityRecord; enabled: Record<string, boolean>; }
+export interface ProfileBalanceRecord { profileId: string; observedAtUtc: string; entries: { kind: string; unit: string; amount: string; observedAtUtc: string }[]; }
+export interface AdapterChangesRecord { changes: { observedAtUtc: string; kind: 'added_field' | 'changed_field' | 'missing_method'; fields: string[] }[]; }
 
 export interface ProviderCliStatus {
   profileId: string;
@@ -437,7 +471,21 @@ const evidenceLocations = ['activity_result', 'activity_summary', 'activity_dail
 export type EvidenceLocation = (typeof evidenceLocations)[number];
 const evidenceChecks = ['rpc_envelope', 'request_id', 'response_fields'] as const;
 export interface ReadingEvidenceRecord {
-  runId: string; method: EvidenceMethod; adapterId: 'codex_app_server' | 'claude_status_line' | 'antigravity_cli' | 'key_api'; adapterRevision: number;
+  runId: string; method: EvidenceMethod;
+  adapterId:
+    | 'codex_app_server'
+    | 'claude_status_line'
+    | 'antigravity_cli'
+    | 'key_api'
+    | 'github_copilot_device'
+    | 'kiro_cli'
+    | 'openrouter_credits'
+    | 'glm_quota'
+    | 'deepseek_balance'
+    | 'kimi_balance'
+    | 'minimax_token_plan'
+    | 'cline_pass';
+  adapterRevision: number;
   sourceLevel: 'official' | 'unofficial'; readingStatus: 'official' | 'unofficial'; sourceKind: 'official_artifact' | 'test_fixture';
   providerVersion: string; observedAtUtc: string; projectionVersion: 1;
   redactedResponseHash: string; formatFingerprint: string;
@@ -784,6 +832,10 @@ interface Commands {
   set_display_scale: { args: { percent: number }; result: { percent: number } };
   load_profile_plan: { args: { profileId: string; bindingId: string }; result: { profileId: string; bindingId: string; plan: string | null } };
   collection_minutes: { args: { minutes: number | null }; result: number };
+  load_capabilities: { args: undefined; result: CapabilitiesState };
+  set_adapter_enabled: { args: { adapterId: string; enabled: boolean }; result: CapabilitiesState };
+  load_profile_balance: { args: { profileId: string }; result: ProfileBalanceRecord | null };
+  load_adapter_changes: { args: { profileId: string }; result: AdapterChangesRecord };
   load_monitoring: { args: undefined; result: MonitoringStatus };
   start_profile_monitoring: { args: { profileId: string; approvalId: string }; result: MonitoringStatus };
   pause_profile_monitoring: { args: { profileId: string }; result: MonitoringStatus };
@@ -919,6 +971,9 @@ export async function invoke<K extends keyof Commands>(
     : (command === 'get_display_scale' || command === 'set_display_scale') ? isDisplayScale(response)
     : command === 'load_profile_plan' ? isProfilePlan(response)
     : command === 'collection_minutes' ? Number.isInteger(response) && Number(response) >= 1 && Number(response) <= 60
+    : command === 'load_capabilities' || command === 'set_adapter_enabled' ? typeof response === 'object' && response !== null && 'record' in response && 'enabled' in response
+    : command === 'load_profile_balance' ? response === null || (typeof response === 'object' && response !== null && 'entries' in response)
+    : command === 'load_adapter_changes' ? typeof response === 'object' && response !== null && 'changes' in response
     : ['load_monitoring', 'start_profile_monitoring', 'pause_profile_monitoring'].includes(command) ? isMonitoringStatus(response)
     : (command === 'begin_profile_collection_read' || command === 'begin_profile_collection_reassociation') ? isProfileQuotaRequest(response)
     : command === 'complete_profile_collection_read' ? isProfileCollectionOutcome(response)
@@ -1252,10 +1307,24 @@ function isUtcTimestamp(value: unknown): value is string {
     && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
 }
 
+const ADAPTER_VERSIONS: Record<string, { adapter: ReadingEvidenceRecord['adapterId']; level: 'official' | 'unofficial' }> = {
+  statusLine: { adapter: 'claude_status_line', level: 'official' },
+  'agy-cli': { adapter: 'antigravity_cli', level: 'unofficial' },
+  'key-api': { adapter: 'key_api', level: 'official' },
+  'copilot-api': { adapter: 'github_copilot_device', level: 'unofficial' },
+  'kiro-cli': { adapter: 'kiro_cli', level: 'unofficial' },
+  'openrouter-api': { adapter: 'openrouter_credits', level: 'official' },
+  'glm-api': { adapter: 'glm_quota', level: 'unofficial' },
+  'deepseek-api': { adapter: 'deepseek_balance', level: 'official' },
+  'kimi-api': { adapter: 'kimi_balance', level: 'official' },
+  'minimax-api': { adapter: 'minimax_token_plan', level: 'unofficial' },
+  'cline-api': { adapter: 'cline_pass', level: 'unofficial' },
+};
+
 function isEvidenceObservation(version: unknown, observedAt: unknown): boolean {
   if (typeof version !== 'string' || version.length > 32
     || !isUtcTimestamp(observedAt) || observedAt.startsWith('0000-')) return false;
-  if (version === 'statusLine' || version === 'agy-cli' || version === 'key-api') return true;
+  if (Object.hasOwn(ADAPTER_VERSIONS, version)) return true;
   const parts = version.split('.');
   return parts.length === 3 && parts.every(part => /^[0-9]+$/.test(part) && Number(part) <= 4294967295);
 }
@@ -1263,9 +1332,10 @@ function isEvidenceObservation(version: unknown, observedAt: unknown): boolean {
 function isReadingEvidenceRecord(value: unknown): value is ReadingEvidenceRecord {
   const v = value as ReadingEvidenceRecord;
   if (!exactKeys(value, ['runId', 'method', 'adapterId', 'adapterRevision', 'sourceLevel', 'readingStatus', 'sourceKind', 'providerVersion', 'observedAtUtc', 'projectionVersion', 'redactedResponseHash', 'formatFingerprint', 'checkResults', 'comparisonResult', 'unusedFields'])) return false;
-  const adapter = v.providerVersion === 'key-api' ? 'key_api' : v.providerVersion === 'statusLine' ? 'claude_status_line' : v.providerVersion === 'agy-cli' ? 'antigravity_cli' : 'codex_app_server';
+  const mapped = Object.hasOwn(ADAPTER_VERSIONS, v.providerVersion) ? ADAPTER_VERSIONS[v.providerVersion] : undefined;
+  const adapter = mapped?.adapter ?? 'codex_app_server';
   const expectedChecks = adapter === 'codex_app_server' ? evidenceChecks : ['response_fields'];
-  const level = adapter === 'antigravity_cli' ? 'unofficial' : 'official';
+  const level = mapped?.level ?? 'official';
   if (!isUuid(v.runId) || !['activity', 'quota'].includes(v.method) || v.adapterId !== adapter
     || (adapter !== 'codex_app_server' && v.method !== 'quota')
     || !Number.isInteger(v.adapterRevision) || v.adapterRevision < 1 || v.adapterRevision > 65535
@@ -1537,8 +1607,9 @@ function isSavedProfileHeatmap(value: unknown): value is SavedProfileHeatmap | n
 
 function isReadingAudit(value: unknown, version: unknown, observedAt: unknown): value is ReadingAudit {
   if (exactKeys(value, ['availability'])) return value.availability === 'legacy_gap';
+  const expectedLevel = typeof version === 'string' && Object.hasOwn(ADAPTER_VERSIONS, version) ? ADAPTER_VERSIONS[version]!.level : 'official';
   return exactKeys(value, ['availability', 'readingStatus', 'sourceLevel'])
-    && value.availability === 'complete' && value.readingStatus === (version === 'agy-cli' ? 'unofficial' : 'official') && value.sourceLevel === value.readingStatus
+    && value.availability === 'complete' && value.readingStatus === expectedLevel && value.sourceLevel === value.readingStatus
     && isEvidenceObservation(version, observedAt);
 }
 
@@ -1856,7 +1927,20 @@ export function isProfileView(value: unknown): value is ProfileView {
 }
 
 function isProfileProvider(value: unknown): value is ProfileProvider {
-  return value === 'codex' || value === 'claude' || value === 'gemini' || value === 'antigravity' || value === 'fixture_api' || value === 'fixture_device';
+  return value === 'codex'
+    || value === 'claude'
+    || value === 'gemini'
+    || value === 'antigravity'
+    || value === 'fixture_api'
+    || value === 'fixture_device'
+    || value === 'github-copilot'
+    || value === 'kiro'
+    || value === 'openrouter'
+    || value === 'glm'
+    || value === 'deepseek'
+    || value === 'kimi'
+    || value === 'minimax'
+    || value === 'cline';
 }
 
 function isProviderCliStatus(value: unknown, profileId: string | undefined): value is ProviderCliStatus {

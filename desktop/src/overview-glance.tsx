@@ -26,6 +26,14 @@ export function providerSourceLabel(provider?: ProfileProvider | undefined): str
   const normalized = provider ?? 'codex';
   if (normalized === 'fixture_api') return 'Fixture API';
   if (normalized === 'fixture_device') return 'Fixture Device';
+  if (normalized === 'github-copilot') return 'GitHub Copilot';
+  if (normalized === 'kiro') return 'Kiro';
+  if (normalized === 'openrouter') return 'OpenRouter';
+  if (normalized === 'glm') return 'GLM';
+  if (normalized === 'deepseek') return 'DeepSeek';
+  if (normalized === 'kimi') return 'Kimi';
+  if (normalized === 'minimax') return 'MiniMax';
+  if (normalized === 'cline') return 'Cline';
   if (normalized === 'claude') return 'Claude Code statusLine hook';
   if (normalized === 'antigravity') return 'Antigravity CLI (agy)';
   if (normalized === 'gemini') return 'Gemini CLI';
