@@ -430,7 +430,7 @@ try {
   await waitFor(async () => !(await list()).profiles.some(profile => profile.id === first.id), 'profile deleted through explicit native consent');
   let deleted = await list();
   assert.deepEqual(sorted(deleted), sorted({ activeProfiles: 9, profiles: final.profiles.filter(profile => profile.id !== first.id) }));
-  await privateHomes(final);
+  await privateHomes(deleted);
   if (!await driver.execute('return document.querySelector(".archived-profiles").open;')) await driver.click('.archived-profiles > summary');
   const archivedDialog = await openDelete(another);
   await driver.click(`${archivedDialog} [data-profile-removal-consent]`);
@@ -440,11 +440,11 @@ try {
   assert.deepEqual(sorted(deleted), sorted({ activeProfiles: 9, profiles: final.profiles.filter(profile => ![first.id, another.id].includes(profile.id)) }));
   await closeApp(); await openApp(); await unlock();
   assert.deepEqual(sorted(await list()), sorted(deleted));
-  await privateHomes(final);
+  await privateHomes(deleted);
   evidence.removalKeyboard = { arrowSelectsHistory: true, tabReachesConsent: true, spaceChangesConsent: true, escapeCancels: true, focusReturnsToTrigger: true, noDatabaseWrite: true };
   evidence.beforeRemovalProfileView = final;
   evidence.finalProfileView = deleted;
-  evidence.steps.push({ tenProfilesCreatedThroughGui: true, eleventhRejectedThroughGuiAndNativeIpc: true, renameAndArchiveThroughGui: true, appRestartPreservedProfiles: true, archivedSlotReusedThroughGui: true, restoreAtCapacityRejectedThroughNativeIpc: true, successfulRestoreThroughGui: true, renameAndRestoreFocusAndStatus: true, encryptedSqliteAndPrivateHomes: true, freshProfilesRequireExplicitAuthentication: true, managedHomesContainOnlyExplicitSyntheticMarker: true, syntheticHomeMarkerPreservedAcrossArchiveAndRestore: true, syntheticCodexHomeUnchanged: true, explicitActiveAndArchivedHistoryDeletion: true, cancelledPreviewsPreserveDatabaseBytes: true, staleConfirmationRefusedBeforeDeletion: true, removalLightDarkNarrowAndEnlargedText: true, genuineRestartPreservesRemoval: true, deletedProfileHomesAndMarkersRetained: true });
+  evidence.steps.push({ tenProfilesCreatedThroughGui: true, eleventhRejectedThroughGuiAndNativeIpc: true, renameAndArchiveThroughGui: true, appRestartPreservedProfiles: true, archivedSlotReusedThroughGui: true, restoreAtCapacityRejectedThroughNativeIpc: true, successfulRestoreThroughGui: true, renameAndRestoreFocusAndStatus: true, encryptedSqliteAndPrivateHomes: true, freshProfilesRequireExplicitAuthentication: true, managedHomesContainOnlyExplicitSyntheticMarker: true, syntheticHomeMarkerPreservedAcrossArchiveAndRestore: true, syntheticCodexHomeUnchanged: true, explicitActiveAndArchivedHistoryDeletion: true, cancelledPreviewsPreserveDatabaseBytes: true, staleConfirmationRefusedBeforeDeletion: true, removalLightDarkNarrowAndEnlargedText: true, genuineRestartPreservesRemoval: true, deletedProfileHomesRemoved: true });
   assert.equal(await hash(application), evidence.application.sha256);
   for (const [path, digest] of Object.entries(evidence.sourceHashes)) assert.equal(await hash(join(repository, path)), digest, `Source changed during native profile run: ${path}`);
   for (const [path, digest] of Object.entries(evidence.harnessHashes)) assert.equal(await hash(join(harness, path)), digest, `The native profile harness changed during the run: ${path}`);
