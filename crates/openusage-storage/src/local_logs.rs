@@ -546,16 +546,25 @@ pub(crate) fn validate(
     }
     // Since v28 the parent may be a raw observation instead of a complete day.
     if version >= 28 {
-        let orphan = connection.query_row(&format!(
-            "SELECT EXISTS(SELECT 1 FROM {schema}.local_usage_differences d
-             WHERE NOT EXISTS (SELECT 1 FROM {schema}.local_usage_days u
-               WHERE u.log_source_id=d.log_source_id AND u.local_date=d.local_date AND u.model=d.model)
-             AND NOT EXISTS (SELECT 1 FROM {schema}.usage_observations o
-               JOIN {schema}.log_sources s ON s.id=d.log_source_id AND s.tool=o.tool
-               WHERE o.source_kind='scan' AND instr(o.id,'scan:' || s.id || ':')=1
-               AND o.local_date=d.local_date AND o.model=d.model))"
-        ), [], |row| row.get::<_, bool>(0)).map_err(|_| crate::BackupValidationError::InvalidDatabase)?;
-        if orphan {
+        // Keep this flat for the restricted backup connection's expression depth limit.
+        let orphan = connection
+            .query_row(
+                &format!(
+                    "SELECT 1 FROM {schema}.local_usage_differences d
+                     JOIN {schema}.log_sources s ON s.id=d.log_source_id
+                     LEFT JOIN {schema}.local_usage_days u ON u.log_source_id=d.log_source_id
+                       AND u.local_date=d.local_date AND u.model=d.model
+                     LEFT JOIN {schema}.usage_observations o ON o.source_kind='scan'
+                       AND o.tool=s.tool AND o.local_date=d.local_date AND o.model=d.model
+                       AND instr(o.id,'scan:' || s.id || ':')=1
+                     WHERE u.id IS NULL AND o.id IS NULL LIMIT 1"
+                ),
+                [],
+                |_| Ok(()),
+            )
+            .optional()
+            .map_err(|_| crate::BackupValidationError::InvalidDatabase)?;
+        if orphan.is_some() {
             return Err(crate::BackupValidationError::InvalidDatabase);
         }
     }
