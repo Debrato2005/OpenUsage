@@ -116,7 +116,7 @@ The 3.3 inventory mapped 129 cases and 78 queue IDs. Baseline 3.4 adds sixteen c
 | AT-58 | 3a | Open | — | [c/response_evidence](../crates/openusage-codex/tests/response_evidence.rs) | Additive schema change recorded |
 | AT-59 | 3a | Open | — | [x/reading_evidence](../crates/openusage-storage/tests/reading_evidence.rs) | Email, prompt, code and path canaries |
 | AT-60 | 9 | Open | — | Gap | Authorized live Codex and Claude comparison |
-| AT-61 | 3a | Open | — | Gap | Unofficial adapter defaults |
+| AT-61 | 3a | Open | — | [c/slice3a_capabilities](../crates/openusage-cli/tests/slice3a_capabilities.rs), [n/capabilities](../tests/native/capabilities.mjs) | Unofficial adapter defaults |
 | AT-62 | 3b | Open | — | Gap | File and network trace with synthetic credential canaries |
 | AT-63 | 5a | Open | — | Gap | Two adapters merged into one account |
 | AT-64 | 5a | Open | — | [c/quota](../crates/openusage-codex/tests/quota.rs) | Duplicate question mark on both accounts |
@@ -196,7 +196,7 @@ The 3.3 inventory mapped 129 cases and 78 queue IDs. Baseline 3.4 adds sixteen c
 | AT-138 | 2b, passes in 8 | Open | OU-SCALE | [Native clock](../tests/native/interval.mjs), OU-MON-001–014, OU-NFR-003–004, OU-CAP-003 archive of a queued account. Sync in 8 | Measure two-slot fairness, delayed work, missing parts, replay and atomic publication |
 | AT-139 | 4 | Open | OU-FLEET-001–003 | [Comparison](../tests/renderer/workspace-design.spec.ts) covers a subset | Duplicate aliases, group and sort, counts, pace, unknown duration, stale low, focus pause and restart with 14 accounts |
 | AT-140 | — | Retired | OU-FLEET-004 | Retired in baseline 3.5 (SC-048) | Observe only. No launch or default-account case. AT-118 keeps profile isolation. |
-| AT-141 | 3a, passes in 3b | Open | OU-FLEET-005–006 | [Provider evidence](provider-evidence.md) incomplete | Per-capability sources, real gates, failures and disablement |
+| AT-141 | 3a, passes in 3b | Open | OU-FLEET-005–006 | [c/slice3a_capabilities](../crates/openusage-cli/tests/slice3a_capabilities.rs), [n/capabilities](../tests/native/capabilities.mjs). 3b adds the replay fixtures | Per-capability sources, real gates, failures and disablement |
 | AT-142 | 5d | Open | OU-PROJ-001–003 | Folder access alone insufficient | Revoke mid-scan, delete, restore inactive, inspect every outbound surface |
 | AT-143 | 5d | Open | OU-PROJ-002–004 | Open | Link and unlink same-name projects without changing the total or Unknown |
 | AT-144 | 5b | Open | OU-CACHE | Open | Weighted 18% fixture, subset overlap, writes, zero and absent denominators |

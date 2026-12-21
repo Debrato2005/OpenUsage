@@ -14,11 +14,28 @@ Opus and Astra are the strong models. Gemini Helium is the low-cost model. Give 
 
 A build starts with `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Others use the main checkout. Stop the chain and ask the owner only for an owner decision, an SRS conflict, a usage limit or three failed attempts. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can still write `next` or any prompt in any thread.
 
-**Now: Slice 3, step 1, in a new Claude thread named "Slice 3 tests".** Slice 2 is done and merged into local `main` at `5b4f5f7`.
+**Now: Slice 3, step 1 continued, in a new Claude thread named "Slice 3 tests".** Write the Slice 3b tests. Then the chain goes to step 2, "Slice 3 review", for 3a and 3b together.
 
-1. Before you write tests, list the SRS rules of Slices 3–9 that the first release can defer. The owner accepts or rejects each one, and the owner edits the SRS. Stop and wait for the owner after the list.
-2. Then write the Slice 3 tests (3a and 3b in docs/task-queue.md) as in step 1 below. Do not invent provider responses. Take the endpoint, request and response shape for each provider from public documents and from the competitor repositories in [SC-049](srs-clarifications.md) and the idea ledger, for example their adapters and test fixtures. Follow rule 21 in the [engineering practices](engineering-practices.md) for competitor code, and name the source of each fake response. Keep one small fake server for all providers, not one for each provider.
-3. In a separate commit for Astra review, correct two stale evidence labels in `tests/native/profiles.mjs:447` (OU-CAP-001, OU-CAP-004). `eleventhRejectedThroughGuiAndNativeIpc` and `restoreAtCapacityRejectedThroughNativeIpc` say the app rejects an eleventh account, but the assertions at line 359 accept it. No assertion changes. The labels do not affect a result.
+Owner decisions of 21 December are in [SC-050](srs-clarifications.md#sc-050-first-release-deferrals-and-the-competitor-floor). Slice 5c has no first-release work. Compact surfaces have no account controls and no refresh button. Apply SC-050 to every later slice.
+
+**Done in this step.**
+
+- SC-050 and its two owner corrections: `d9b5025`, `0c40e8b`, `93360d7`.
+- The stale labels in `tests/native/profiles.mjs:447`: `ffe5eb4`. No assertion changed. Astra reviews it in step 2.
+- 3a tests: `77e44ed`. `crates/openusage-cli/tests/slice3a_capabilities.rs` defines the `openusage capabilities --json` record (schema 1, contract in the file header). `tests/native/capabilities.mjs` checks the Settings table "Provider capabilities", the per-adapter "Use TOOL" switches and their restart persistence. Run `bash tests/acceptance.sh slice3a native=capabilities`.
+
+**3a red list** on `77e44ed`, evidence `20261221T011445Z-e7488b0b051f`, Linux x86_64, synthetic, UTC. Native build and CLI build passed.
+
+- `slice3a`: all 6 cases fail. `openusage capabilities --json` exits 2, because the command does not exist.
+- `native=capabilities`: fails at its first step for the same reason. The Settings table, the "Use TOOL" switches and their persistence are not reached yet. Recheck them after the command exists.
+
+**3b brief.** Goal: one contract fixture for each adapter that the 3a record must contain, and one native journey that replays them through the built app.
+
+1. Research the public interface of each SC-048 route provider: Copilot device flow, Kiro CLI, OpenRouter, GLM (z.ai), DeepSeek, Kimi (Moonshot), MiniMax, Cline and Qwen (Alibaba Coding Plan). Do not invent provider responses. Take each endpoint, request and response shape from public documents and from the competitor repositories in SC-049 and the idea ledger, for example their adapters and test fixtures. Follow rules 21 and 22 in the [engineering practices](engineering-practices.md): competitor code licenses, and Gemini Helium at extra high for the reading. Name the source of each fake response. Put each fixture under `tests/contract/adapters/`.
+2. Build one small fake server for all providers in the test harness, not one for each provider ("Left from T0"). The `native-test` build sends an adapter's declared host to the fake server. A shipped build never accepts that override (OU-SRC-009).
+3. Replay valid, missing, expired, changed-format, wrong-account and rate-limited inputs for each adapter (AT-141). Include an added unused field (AT-58), a changed used field (AT-57), a missing method (AT-46), 300-minute, weekly and custom windows (AT-10), a sparse update (AT-13) and evidence canaries (AT-59).
+4. Disable one adapter: its collection stops, its history stays, and the other adapters keep their readings (OU-FLEET-006, OU-SRC-010).
+5. Trace file and network access: only declared hosts, no cookie store, no other tool's credentials, and the key reaches only its host (AT-62, AT-37). Antigravity: no schedule starts agy, a manual refresh runs only `agy -p /usage --output-format json` in the profile's own home, and the reading lands on that profile (SC-049). Each adapter's interval floor holds.
 
 ### Slice 2 check · 21 December
 
