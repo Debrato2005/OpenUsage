@@ -156,7 +156,8 @@ fn current_schema_is_explicit_and_mismatch_refusal_preserves_the_synthetic_works
         "expectedSchemaVersion": CURRENT_SCHEMA_VERSION,
         "expected": {"theme":"dark", "accounts":"0", "profiles":[{
             "id":id, "label":"Synthetic current-schema profile", "archived":false,
-            "environment":"native", "connectionState":"authentication_required"
+            "environment":"native", "connectionState":"authentication_required",
+            "provider":"codex", "authMode":"device_code"
         }]},
         "homeRoot": root.0,
         "homeMode":"fresh",
@@ -371,7 +372,8 @@ fn current_schema_is_explicit_and_mismatch_refusal_preserves_the_synthetic_works
                 }
                 let settings = tables.remove("settings").unwrap();
                 assert_eq!(settings.as_array().unwrap().len(), 1);
-                assert_eq!(settings[0].as_object().unwrap().len(), 8);
+                assert_eq!(settings[0].as_object().unwrap().len(), 9);
+                assert_eq!(settings[0]["collection_minutes"].as_i64(), Some(5));
                 assert_eq!(settings[0]["theme"], "dark");
                 assert_eq!(settings[0]["monitoring"], "stopped");
                 assert_eq!(tables.remove("accounts").unwrap(), json!([]));
