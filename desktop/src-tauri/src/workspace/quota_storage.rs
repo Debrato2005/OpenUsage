@@ -413,8 +413,8 @@ impl Workspace {
             evidence: None,
         };
         let profile_id = binding.profile_id.clone();
-        let email = evidence.email.clone();
-        let identity_observed = observed.clone();
+        let email = reading.identity_evidence.email.clone();
+        let identity_observed = reading.observed_at_utc.clone();
         reading.evidence = Some(super::reading_evidence::quota(&reading, &probe.quota));
         let now =
             restore::timestamp(SystemTime::now()).ok_or(CommandError::ProviderQuotaSaveFailed)?;

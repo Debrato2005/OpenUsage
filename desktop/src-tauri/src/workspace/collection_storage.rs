@@ -166,6 +166,7 @@ impl Workspace {
                 .binding_id
                 .clone()
         };
+        let identity_observed = observed.clone();
         let input = create_binding.then(|| ProfileBindingInput {
             profile_id: binding.profile_id.clone(),
             expected_home_reference: binding.home_reference.clone(),
@@ -279,7 +280,6 @@ impl Workspace {
             .transpose()?;
         let profile_id = binding.profile_id.clone();
         let email = evidence.email.clone();
-        let identity_observed = observed.clone();
         let has_activity = activity.is_some();
         let activity_tokens = activity
             .as_ref()
