@@ -577,10 +577,10 @@ impl Workspace {
             O::RateLimited {
                 retry_after_seconds,
             } => {
+                let retry_at = self.monitoring.now() + Duration::from_secs(retry_after_seconds);
                 let entry = self.monitoring.entries.entry(id.into()).or_default();
                 entry.group = provider.as_str().into();
-                entry.retry =
-                    Some(self.monitoring.now() + Duration::from_secs(retry_after_seconds));
+                entry.retry = Some(retry_at);
                 Ok(multi_provider::ProviderRefreshResult {
                     profile_id: id.into(),
                     provider: provider.as_str(),
