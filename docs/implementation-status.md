@@ -2,6 +2,12 @@
 
 December 20, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
+## December 21 · Slice 5b grouped cost coverage
+
+Product `45d90ce` addresses E1 (OU-COST-001). The desktop counts each selected grouped period once as unpriced and retains its scanner estimate. A private SQLCipher probe reproduced the missing 90 tokens at `1251a4b`. The corrected mixed result had 160 priced and 90 unpriced tokens, both scanner estimates (160 and 4321 USD micros), unknown channel and no savings. Grouped alone had 90 unpriced tokens. Replacing legacy Codex with 50 grouped tokens left 140 unpriced and only the OpenCode estimate.
+
+Linux x86_64 synthetic UTC run `20261221T151930Z-d3e912f28d86` passed native build, 12 cache-cost and 13 log-parity journeys. Doctor, frozen guard against `cd24307`, hygiene, whitespace and staged secret checks passed. Engineering verify against `1251a4b` stopped at rustfmt in unchanged slice3b_fixtures.rs, identity.rs and virtual_time.rs. The E1 probe checked Rust summaries. Independent UI confirmation remains open.
+
 ## December 21 · Slice 5b build
 
 Candidate `347bbd4` addresses C1 and C2. Complete and missing-input scans compare each source, date and model with the higher saved total in the same transaction. Schema 28 lets a difference refer to a source with raw evidence only. Backup validation requires a corresponding day or observation. The existing detail list reads these differences. Only the requested parser signature changed in virtual time.
