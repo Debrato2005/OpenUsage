@@ -14,11 +14,15 @@ Opus and Astra are the strong models. Gemini Helium is the low-cost model. Give 
 
 A build starts with `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Others use the main checkout. Stop the chain and ask the owner only for an owner decision, an SRS conflict, a usage limit or three failed attempts. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can still write `next` or any prompt in any thread.
 
-**Now: Slice 3 build fixes (step 4).** Astra fixes check findings 1 and 2 in `slice3-build`. First merge main at `c5cf7a4` or later into the branch, so that the new frozen test compiles. Then run from main:
+**Now: Slice 3 build fixes (step 4) blocked on the owner.** Finding 1 is fixed in `792adcf` on `slice3-build` after merging local main `e5ce744`. Finding 2 needs the public client ID of the registered OpenUsage GitHub OAuth app with device flow enabled. Stop here until the owner provides it. Do not merge into main.
+
+After receiving the ID, replace the placeholder in `desktop/src-tauri/src/provider/adapters.rs` on this branch. Run from main:
 
 `bash tests/acceptance.sh --freeze c5cf7a4 --candidate CANDIDATE dispatch slice3a slice3b native=capabilities,adapters`
 
-Then run `python3 scripts/engineering.py verify`. Do not merge until both findings are fixed and every group passes. Finding 2 needs the registered Copilot client ID from the owner. If the owner has not given it, fix finding 1, report finding 2 as blocked and stop.
+Then run `python3 scripts/engineering.py verify`. Keep the integration gates and OU-AUD-006 real-account check outstanding until separately verified.
+
+On `792adcf` the frozen guard, R1, both CLI groups, native builds, capabilities and all ten adapter journeys passed on Linux x86_64 with synthetic data in UTC. Evidence `20261221T095630Z-23f242873043`. Doctor found no local node dependencies in the worktree. The acceptance runner built its own candidate. Plain verify returned a plan only for a clean checkout.
 
 **R1 freeze · 21 December.** Claude added R1 in `940268c` and fixed its group in `c5cf7a4`. The new freeze is `c5cf7a4`. No second review.
 

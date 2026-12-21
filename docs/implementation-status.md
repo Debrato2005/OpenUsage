@@ -2,6 +2,12 @@
 
 December 20, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
+## December 21 · Slice 3 production scheduling
+
+Key creation queues the first read. The production worker reserves an adapter slot and records the start before dispatching a read outside the workspace lock. It checks the request, profile and home before saving the result. Device polls now contribute to the worker wake time.
+
+On Linux x86_64, synthetic data, UTC, candidate `792adcf` passed the frozen guard, dispatch regression, both CLI groups, native builds, capabilities and ten adapter journeys against `c5cf7a4` (evidence `20261221T095630Z-23f242873043`). R1 covered repeated DeepSeek and OpenRouter reads, provider spacing and balance persistence. Copilot still needs a registered client ID and real-account qualification. Integration is blocked.
+
 ## December 21 · Slice 3 second build pass
 
 The main window has four explicit adapter permissions. Accounts receives the roster after profile creation. Capability labels and their descriptions have separate words. Schema 24 uses an integer primary key for adapter changes so SQLite does not add an internal sequence table to application exports.
