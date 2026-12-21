@@ -1067,3 +1067,31 @@ fn manual_refresh_cooldown_refuses_repeat_and_cross_kind_reads_before_spawn() {
         )
     );
 }
+
+#[test]
+fn direct_spacing_quota_between_profiles_uses_actual_starts() {
+    let mut f = Fixture::new("multi");
+    let approval = f.approve();
+    // Accept both requests before waiting. Reserving a slot is not a provider start.
+    let mut requests = Vec::new();
+    for id in &f.profiles[..2] {
+        let receipt = f.workspace.begin_profile_quota_read(id, &approval).unwrap();
+        requests.push((id, receipt.request_id));
+    }
+    let mut starts = Vec::new();
+    for (id, request_id) in requests {
+        let completed = f
+            .workspace
+            .complete_profile_quota_read(id, &request_id)
+            .unwrap()
+            .wait()
+            .unwrap();
+        f.workspace.finish_profile_quota_read(completed).unwrap();
+        starts.push(provider::tests::manual_start(&f.workspace.provider, id));
+    }
+    let gap = starts[1].duration_since(starts[0]);
+    assert!(
+        (std::time::Duration::from_secs(2)..std::time::Duration::from_secs(30)).contains(&gap),
+        "OU-MON-002/005: quota starts on distinct Codex profiles were {gap:?} apart"
+    );
+}

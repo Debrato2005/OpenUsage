@@ -1,5 +1,6 @@
 // AT-118, AT-119. OU-ACCT-020–023, OU-AUTH-010, OU-SRC-007/008/012–016.
 import assert from 'node:assert/strict';
+import { checkDirectSpacing } from './direct-spacing.mjs';
 import { execFile, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
@@ -445,4 +446,33 @@ await journey('device-session', async (driver, restart, f) => {
 }, async f => {
   await prepare(f);
   await startSecretService(f);
+});
+
+// OU-MON-002/005. Exercise refresh_key through the direct IPC, not a scheduler event.
+await journey('direct-key-spacing', async driver => {
+  const server = await endpoints();
+  try {
+    await step(driver, 'routes', server.routes);
+    const addKey = async label => {
+      const view = await read(driver, 'create_profile', {
+        provider: 'fixture_api', label, apiKey: 'synthetic-spacing-' + label,
+      });
+      return view.profiles.find(p => p.label === label).id;
+    };
+    const first = await addKey('First');
+    await step(driver, 'advance', { ms: 2000 });
+    const second = await addKey('Second');
+    await step(driver, 'advance', { ms: 30000 });
+    assert.equal(server.seen.declared.length, 2);
+    await read(driver, 'refresh_provider_quota', { profileId: first });
+    assert.equal(carrying(server.seen.declared, ['synthetic-spacing-First']).length, 2);
+    await checkDirectSpacing(driver, second, () => {
+      assert.equal(server.seen.declared.length, 3, 'no second key request inside provider spacing');
+    });
+    assert.equal(carrying(server.seen.declared, ['synthetic-spacing-Second']).length, 2);
+    assert.equal(server.seen.declared.length, 4);
+    assert.deepEqual(server.seen.redirect, []);
+  } finally {
+    server.close();
+  }
 });

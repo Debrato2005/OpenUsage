@@ -980,3 +980,104 @@ fn unavailable_identity_does_not_assert_an_expired_session() {
             .is_empty()
     );
 }
+
+// Use real admission time here. The separate deadline test passes a future Instant
+// to the scheduler and cannot measure elapsed time on the manual path.
+fn scheduled_then_direct(same_profile: bool) {
+    let mut f = Fixture::new("success");
+    let approval = f.approve();
+    let first = f.profiles[0].clone();
+    let target = f.profiles[usize::from(!same_profile)].clone();
+    login(&mut f, &first, &approval);
+    if !same_profile {
+        login(&mut f, &target, &approval);
+    }
+    f.workspace
+        .start_profile_monitoring(&first, &approval)
+        .unwrap();
+    let job = f.workspace.next_scheduled_collection().unwrap();
+    assert_eq!(job.profile_id, first);
+    let scheduled = f.workspace.monitoring.entries[&first].due.unwrap() - Duration::from_secs(300);
+    publish(&mut f.workspace, job);
+    let receipt = f
+        .workspace
+        .begin_profile_collection_read(&target, &approval)
+        .unwrap();
+    let completed = f
+        .workspace
+        .complete_profile_collection_read(&target, &receipt.request_id)
+        .unwrap()
+        .wait()
+        .unwrap();
+    f.workspace
+        .finish_profile_collection_read(completed)
+        .unwrap();
+    let gap =
+        provider::tests::manual_start(&f.workspace.provider, &target).duration_since(scheduled);
+    assert!(
+        (Duration::from_secs(2)..Duration::from_secs(30)).contains(&gap),
+        "OU-MON-002/005: scheduled to manual gap {gap:?}"
+    );
+    assert_eq!(
+        f.workspace
+            .begin_profile_collection_read(&target, &approval)
+            .err(),
+        Some(CommandError::ProviderRefreshCooldown)
+    );
+}
+
+#[test]
+fn direct_spacing_after_schedule_same_profile() {
+    scheduled_then_direct(true);
+}
+
+#[test]
+fn direct_spacing_after_schedule_other_profile() {
+    scheduled_then_direct(false);
+}
+
+#[test]
+fn direct_spacing_manual_then_scheduled_other_profile() {
+    let mut f = Fixture::new("success");
+    let approval = f.approve();
+    let first = f.profiles[0].clone();
+    let other = f.profiles[1].clone();
+    for id in [&first, &other] {
+        login(&mut f, id, &approval);
+        f.workspace.start_profile_monitoring(id, &approval).unwrap();
+    }
+    let receipt = f
+        .workspace
+        .begin_profile_collection_read(&first, &approval)
+        .unwrap();
+    let completed = f
+        .workspace
+        .complete_profile_collection_read(&first, &receipt.request_id)
+        .unwrap()
+        .wait()
+        .unwrap();
+    f.workspace
+        .finish_profile_collection_read(completed)
+        .unwrap();
+    let start = f.workspace.monitoring.entries[&first].due.unwrap() - Duration::from_secs(300);
+    assert!(
+        f.workspace
+            .next_scheduled_collection_at(start + Duration::from_millis(1999))
+            .is_none()
+    );
+    let job = f
+        .workspace
+        .next_scheduled_collection_at(start + Duration::from_secs(2))
+        .unwrap();
+    assert_eq!(job.profile_id, other);
+    publish(&mut f.workspace, job);
+    assert!(
+        f.workspace
+            .storage
+            .as_ref()
+            .unwrap()
+            .current_activity(&other)
+            .unwrap()
+            .is_some()
+    );
+}

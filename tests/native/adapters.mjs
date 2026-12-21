@@ -24,6 +24,7 @@
 //   or account_changed.
 // - Every adapter HTTP request names OpenUsage in its User-Agent.
 import assert from 'node:assert/strict';
+import { checkDirectSpacing } from './direct-spacing.mjs';
 import { execFile, spawn } from 'node:child_process';
 import { access, copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -695,3 +696,38 @@ await journey('adapter-fleet', async (driver, _restart, f) => {
     await server.close();
   }
 }, prepare);
+
+// OU-MON-002/005. Leave all profiles past their adapter floors and short of the
+// next routine read. Only the direct Refresh Now command can cause these requests.
+await journey('direct-adapter-spacing', async driver => {
+  const server = await startFakeProviders(fixtures);
+  try {
+    await step(driver, 'adapters', { origin: server.origin });
+    const create = async (provider, label) => {
+      server.use(provider, 'valid');
+      const view = await read(driver, 'create_profile', { provider, label, apiKey: keyFor(provider, label) });
+      return view.profiles.find(p => p.label === label).id;
+    };
+    const first = await create('deepseek', 'First');
+    await step(driver, 'event', { kind: 'interval', id: first, intervalMs: 600000 });
+    const independent = await create('openrouter', 'Independent');
+    await step(driver, 'settle');
+    await step(driver, 'advance', { ms: STAGGER_MS });
+    const second = await create('deepseek', 'Second');
+    await step(driver, 'settle');
+    await step(driver, 'advance', { ms: 300000 });
+    const counts = () => ['deepseek', 'openrouter'].map(p => server.requests.filter(r => r.provider === p).length);
+    assert.deepEqual(counts(), [2, 1]);
+    const refresh = profileId => read(driver, 'refresh_provider_quota', { profileId });
+    await refresh(first);
+    await refresh(independent);
+    assert.deepEqual(counts(), [3, 2], 'another provider is free to start');
+    await checkDirectSpacing(driver, second, () => {
+      assert.deepEqual(counts(), [3, 2], 'the same provider must wait');
+    });
+    assert.deepEqual(counts(), [4, 2]);
+    sendsOwnKey(server, fixtures.get('deepseek'), 5, 'Second');
+  } finally {
+    await server.close();
+  }
+});

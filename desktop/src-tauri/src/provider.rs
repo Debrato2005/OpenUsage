@@ -1175,6 +1175,11 @@ pub(crate) mod tests {
         time::{Duration, Instant},
     };
 
+    // Inspect the recorded start, not the time the child first writes its observation.
+    pub(crate) fn manual_start(provider: &ProviderCoordinator, id: &str) -> Instant {
+        provider.0.lock().unwrap().refresh_starts[id]
+    }
+
     // Only Rust tests advance this timestamp. Native journeys use the real thirty-second wait.
     pub(crate) fn elapse_refresh(provider: &ProviderCoordinator, profile_id: &str) {
         let mut state = provider.0.lock().unwrap();
