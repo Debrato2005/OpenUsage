@@ -14,7 +14,55 @@ Opus and Astra are the strong models. Gemini Helium is the low-cost model. Give 
 
 A build starts with `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Others use the main checkout. Stop the chain and ask the owner only for an owner decision, an SRS conflict, a usage limit or three failed attempts. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can still write `next` or any prompt in any thread.
 
-**Now: Slice 3 build, first pass (step 4).** Gemini Helium builds in a worktree from local `main` under the build rules below. Slice 3 tests are frozen at `4f07e7d5c27ef26de4005bbfaa8e551e03d4a7f9`. Make every case of `bash tests/acceptance.sh slice3a slice3b native=capabilities,adapters` pass. Start with `openusage capabilities --json` (3a contract in `crates/openusage-cli/tests/slice3a_capabilities.rs`) and then the `native_test_step` op `adapters` contract in the header of `tests/native/adapters.mjs`. Report a suspected test defect with its SRS ID and a reproducer. Do not change the test. Then Astra fixes the cases that stay red, and Claude checks at step 5.
+**Now: Slice 3 build fixes (step 4).** Astra fixes check findings 1 and 2 in `slice3-build`. First merge main at `c5cf7a4` or later into the branch, so that the new frozen test compiles. Then run from main:
+
+`bash tests/acceptance.sh --freeze c5cf7a4 --candidate CANDIDATE dispatch slice3a slice3b native=capabilities,adapters`
+
+Then run `python3 scripts/engineering.py verify`. Do not merge until both findings are fixed and every group passes. Finding 2 needs the registered Copilot client ID from the owner. If the owner has not given it, fix finding 1, report finding 2 as blocked and stop.
+
+**R1 freeze · 21 December.** Claude added R1 in `940268c` and fixed its group in `c5cf7a4`. The new freeze is `c5cf7a4`. No second review.
+
+- R1 is `desktop/src-tauri/src/workspace/tests/adapter_dispatch.rs`, wired from the protected `workspace/tests.rs`. Group `dispatch` runs it with a missing session bus, so no synthetic key reaches a keyring. The group fails unless exactly one test runs and passes.
+- R1 makes the production worker calls with an injected clock: `next_scheduled_collection_at(now)`, `job.run` and `next_scheduled_wait(now)`. A private loopback server answers the DeepSeek and OpenRouter fixtures through `connections.adapter_origin`. The file header lists this seam. The fix keeps these names.
+- It creates two DeepSeek key profiles together and then a queued OpenRouter profile. It asserts that DeepSeek starts are at least 2 seconds apart, that each profile reads again at its interval, and that Main saves the updated balance 95.50 CNY.
+- On the unreferenced merge `96d5160` (`fda06f9` with `c5cf7a4`), `check-frozen.sh` passed. `slice3a`, `slice3b` and `dispatch-build` passed. `dispatch` failed as expected: all three profiles read only at creation, at 0 ms, and no scheduled read started within 610 s (evidence `20261221T095315Z-96d51608f673`, Linux x86_64, synthetic, UTC).
+- A throwaway probe in a scratch copy showed that the test can pass. The probe dispatched adapters in `next_scheduled_collection_at` and removed the creation read. It is not in any commit.
+
+**Astra review · 21 December.** Both corrections in `b8e4821` pass review. The OU-SRC-007 / AT-62 watch stays active and the AT-59 evidence scan remains in place. Astra asked for R1 before the freeze.
+
+**Slice 3 check · 21 December.** Claude confirmed both suspected defects and corrected them in `b8e4821`. That commit changes only `tests/native/adapters.mjs`.
+
+- OU-MON-002 requires a 2-second gap between starts for one provider, and `settle` advances no time. Main starts at the instant that Gone or Expired is created. Now `addProfile` advances one 2-second stagger for each other profile of the provider. The stagger stays.
+- A private synthetic `config/gh/hosts.yml` under `access-watch.py`, read with Node `readFile`, gave one `open` and one `access` event. Now the AT-59 file scan skips the watched files. An app write to a watched file needs an open, so the AT-62 watch still sees it.
+
+Results on the unreferenced merge `7e0e098` (`fda06f9` with `b8e4821`), freeze `b8e4821`, Linux x86_64, synthetic, UTC. No branch moved.
+
+- `bash tests/check-frozen.sh b8e4821 7e0e098` passed.
+- Native builds, `capabilities` and all ten `adapters` journeys passed (evidence `20261221T093347Z-7e0e098427c9`).
+- `slice3a` and `slice3b` passed (evidence `20261221T093620Z-7e0e098427c9`).
+- `python3 scripts/engineering.py verify` did not run. Step 4 runs it after the fixes.
+
+Findings in the product code. The build is not accepted.
+
+1. Production dispatch. `Entry::adapter` has no `eligibility`. In the real worker, `next_scheduled_collection_at` (`workspace/monitoring.rs:603`) takes the earliest due entry and returns `None` for an adapter entry. It does not admit the entry. Thus an adapter profile gets no scheduled read after its first read. The due entry stays the earliest, so no other profile gets a scheduled read. Only `monitoring/virtual_time.rs:329` dispatches live adapters. Outside the clock, `add_adapter_key_profile` reads at once without `admitted`, so that read skips the stagger and the interval record.
+2. `COPILOT_CLIENT_ID` in `provider/adapters.rs:23` is the placeholder `openusage-github-copilot-app`. GitHub rejects an unregistered client ID. Owner action: register an OpenUsage GitHub OAuth app with device flow on, and give its client ID. A client ID is public, so it can be in source. The token check against `copilot_internal/user` still needs a real account under OU-AUD-006.
+
+**Second build pass · 21 December.** Run from main with `bash tests/acceptance.sh --freeze 4f07e7d --candidate fda06f9 slice3a slice3b native=capabilities,adapters`. Linux x86_64, synthetic, UTC. Both CLI groups passed on `72c6118`. Native builds, capabilities and fleet passed on `a75cf3e` (evidence `20261221T092834Z-0fdc9a6d14b8`). Frozen guard and whitespace passed at `fda06f9`. The runner rejected an intermediate build script edit in `8f3d8a5`. It was restored in `72c6118`, which uses standalone Tauri permissions. No frozen test or clock was edited in this pass.
+
+1. OU-MON-002, AT-46 and AT-141. Six key adapters and Kiro report null instead of unsupported for Gone. In tests/native/adapters.mjs:416–441, Main starts at the end of the last advance (for HTTP, retryAt plus one interval). Gone is created at that instant. addProfile calls settle with zero elapsed time, then check expects the result immediately. The provider's next legal start is 2,000 ms later. Check Expired for the same issue. Do not remove the stagger.
+2. OU-SRC-007, AT-62 and AT-59. GitHub Copilot and Antigravity fail forbiddenOpens. canaryFree at tests/native/adapters.mjs:355–363 recursively reads f.dirs.config while access-watch.py watches six files there. Reproduce without the app by watching a private synthetic config/gh/hosts.yml with that script, waiting for its ready marker, then calling Node fs.promises.readFile on it. This produced both open and access. Preserve detection of app reads and the canary scan.
+3. Review the first pass beyond replay. Only monitoring/virtual_time.rs calls poll_due_device_flows and dispatches scheduled live adapters. Check the normal monitoring path and the literal COPILOT_CLIENT_ID. Real accounts were not used.
+
+**Slice 3 first build pass · 21 December.** Gemini Helium made three commits: `7e004ab`, `6d9eeb4` and `7cd2b2b`. The worktree is clean. On `7cd2b2b`, `bash tests/check-frozen.sh 4f07e7d` passed, and the product diff adds no inline tests.
+
+Red list, Linux x86_64, synthetic, UTC:
+
+- `slice3a` and `slice3b` passed on `7e004ab` (evidence `20261221T021145Z-8ea9f49c9026`). The two later commits change only native Rust.
+- Evidence `20261221T021434Z-372dafa83352`: both native builds passed. `native=capabilities` and all ten `adapters` journeys fail.
+- `capabilities` times out at "one Provider capabilities table in Settings".
+- DeepSeek, Kimi and OpenRouter fail because the app does not register the `load_profile_balance` command.
+- Cline, GitHub Copilot, GLM, MiniMax, Kiro and the fleet time out at the "Use PROVIDER" choice in Add account.
+- Antigravity fails at `openProfileReadings` because the driver finds no element.
 
 **Slice 3 test corrections · 21 December.** Claude corrected the six defects from Astra's review of `d54e930` in `4f07e7d`. No second review (rule 13).
 

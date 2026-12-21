@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Trusted acceptance runner (OU-ENG-013, OU-ENG-014, AT-149). Run it from the test owner's checkout.
 #   bash tests/acceptance.sh [--freeze REV] [--candidate REV] [--check-only] [GROUP...]
-# Groups: slice2a slice2c slice3a slice3b cli catalog hook workers renderer web native=JOURNEY[,JOURNEY...]
+# Groups: slice2a slice2c slice3a slice3b dispatch cli catalog hook workers renderer web native=JOURNEY[,JOURNEY...]
 # Default groups: cli catalog workers renderer. Default revisions: HEAD for both.
 # The runner takes the tests, fixtures and runner scripts from the freeze commit. It never runs the
 # candidate's own copies. It refuses a candidate that changes a protected path. It builds a clean copy
@@ -62,9 +62,9 @@ if (( ${#groups[@]} == 0 )); then groups=(cli catalog workers renderer); fi
 journeys=""
 for group in "${groups[@]}"; do
   case "$group" in
-    cli|catalog|workers|renderer|web|hook|slice2a|slice2c|slice3a|slice3b) ;;
+    cli|catalog|workers|renderer|web|hook|slice2a|slice2c|slice3a|slice3b|dispatch) ;;
     native=*) journeys=${group#native=} ;;
-    *) die 'choose groups from slice2a slice2c slice3a slice3b cli catalog hook workers renderer web native=JOURNEY,...' ;;
+    *) die 'choose groups from slice2a slice2c slice3a slice3b dispatch cli catalog hook workers renderer web native=JOURNEY,...' ;;
   esac
 done
 
@@ -116,6 +116,12 @@ has() { local g; for g in "${groups[@]}"; do [[ $g == "$1" ]] && return 0; done;
 if has cli; then check cli cargo test --offline --locked -p openusage-cli --test acceptance_33; fi
 if has slice3a; then check slice3a cargo test --offline --locked -p openusage-cli --test slice3a_capabilities; fi
 if has slice3b; then check slice3b cargo test --offline --locked -p openusage-cli --test slice3b_fixtures; fi
+# R1: the production worker with injected time. A missing private bus keeps keys off every keyring.
+# The group fails unless exactly the one R1 test runs and passes.
+if has dispatch; then
+  check dispatch-build bun run build
+  check dispatch env DBUS_SESSION_BUS_ADDRESS="unix:path=$root/no-session-bus" bash -c 'out=$(cargo test --offline --locked -p openusage-desktop --features native-test -- --ignored --exact workspace::tests::adapter_dispatch::r1_production_worker_staggers_and_repeats_adapter_reads 2>&1); rc=$?; printf "%s\n" "$out"; (( rc == 0 )) && grep -q "test result: ok. 1 passed" <<<"$out"'
+fi
 if has catalog; then check catalog cargo test --offline --locked -p openusage-locallogs --test catalog_discovery; fi
 if has hook; then
   check hook-build bun run build

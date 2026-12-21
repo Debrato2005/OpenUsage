@@ -43,6 +43,7 @@ const CANARIES = [
   'fn ou3b_canary_code() {}',
 ];
 const WATCHER = fileURLToPath(new URL('./fixtures/access-watch.py', import.meta.url));
+const STAGGER_MS = 2000;
 const keyFor = (provider, label) => `ou3b-synthetic-${provider}-${label.toLowerCase()}-key`;
 const home = (f, id) => join(dirname(f.database), 'profiles', id);
 
@@ -183,6 +184,13 @@ async function addProfile(driver, server, fixture, label) {
   const profile = view.profiles.find(p => p.label === label);
   assert.equal(profile?.provider, fixture.provider, label);
   await step(driver, 'settle');
+  // OU-MON-002: starts for profiles of one provider are at least 2 seconds apart, and settle
+  // advances no time. The new profile can wait one stagger for each other profile of its provider.
+  const others = view.profiles.filter(p => p.provider === fixture.provider && p.id !== profile.id).length;
+  if (others) {
+    await step(driver, 'advance', { ms: others * STAGGER_MS });
+    await step(driver, 'settle');
+  }
   return profile.id;
 }
 
@@ -354,9 +362,12 @@ async function canaryFree(driver, f, ids) {
   texts.push(await driver.execute('return document.body.innerText;'));
   texts.push(Buffer.concat(driver.logs).toString('utf8'));
   for (const value of CANARIES) assert.ok(!texts.some(t => t.includes(value)), 'AT-59: ' + value);
+  // The AT-62 watch reports any open of a forbidden file, so the scan skips those files. An
+  // app write to one of them needs an open, and the watch reports it.
   const files = [];
   for (const dir of [f.dirs.data, f.dirs.config, f.dirs.cache, f.dirs.state]) {
     for (const path of await list(dir)) {
+      if (f.forbidden.includes(path)) continue;
       const bytes = await readFile(path);
       if (CANARIES.some(c => bytes.includes(c))) files.push(path);
     }
