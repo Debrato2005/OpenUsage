@@ -16,7 +16,8 @@
 //!       "metrics": ["quota", ...], "signIn": "sign_in" | "status_line" | "provider_cli" | "user_key" | "none",
 //!       "hosts": ["api.example.com"], "folders": ["..."], "commands": ["codex"],
 //!       "fingerprints": ["..."], "tolerances": { ... },
-//!       "intervalFloorMinutes": 1..=60, "schedule": "interval" | "manual",
+//!       "schedule": "interval" | "manual" | "passive" | "local_scan",
+//!       "intervalFloorMinutes": 1..=60 for interval and manual, null for passive and local_scan,
 //!       "document": "https://...",                  // required for official
 //!       "termsReview": { "date": "YYYY-MM-DD", "url": "https://...", "result": "permitted" }, // required for unofficial
 //!       "defaultEnabled": true | false } ],
@@ -239,6 +240,12 @@ fn every_capability_has_source_evidence_or_a_specific_reason() {
                     let manifest = own.get(&adapter).unwrap_or_else(|| {
                         panic!("{context}: adapter {adapter} is not one of {id}'s adapters")
                     });
+                    assert!(
+                        manifest["metrics"]
+                            .as_array()
+                            .is_some_and(|m| m.iter().any(|v| v == name)),
+                        "{context}: adapter {adapter} does not declare the {name} metric"
+                    );
                     // Never use one tool's adapter to infer another tool's results.
                     assert_eq!(
                         manifest["provider"],
@@ -395,17 +402,36 @@ fn every_adapter_declares_a_versioned_contract() {
                 "{context}: fingerprints is empty"
             );
             assert!(adapter["tolerances"].is_object(), "{context}: tolerances");
-            let floor = adapter["intervalFloorMinutes"]
-                .as_u64()
-                .unwrap_or_else(|| panic!("{context}: intervalFloorMinutes"));
-            assert!(
-                (1..=60).contains(&floor),
-                "{context}: interval floor {floor}"
-            );
+            // OU-MON-002: scheduled and manual provider reads keep an interval floor. Passive
+            // capture has no interval. The local log scan keeps its own 10-minute schedule
+            // (OU-LOG-028, AT-117).
             let schedule = text(&adapter, "schedule", &context);
-            assert!(
-                ["interval", "manual"].contains(&schedule.as_str()),
-                "{context}: schedule {schedule}"
+            let floor = &adapter["intervalFloorMinutes"];
+            match schedule.as_str() {
+                "interval" | "manual" => {
+                    let floor = floor
+                        .as_u64()
+                        .unwrap_or_else(|| panic!("{context}: intervalFloorMinutes"));
+                    assert!(
+                        (1..=60).contains(&floor),
+                        "{context}: interval floor {floor}"
+                    );
+                }
+                "passive" | "local_scan" => assert!(
+                    floor.is_null(),
+                    "{context}: a {schedule} adapter declares no interval floor"
+                ),
+                other => panic!("{context}: schedule {other}"),
+            }
+            assert_eq!(
+                level == "local_log",
+                schedule == "local_scan",
+                "{context}: local log adapters, and only they, use the local scan schedule"
+            );
+            assert_eq!(
+                sign_in == "status_line" && level != "local_log",
+                schedule == "passive",
+                "{context}: passive capture, and only it, is passive"
             );
             let enabled = adapter["defaultEnabled"]
                 .as_bool()
@@ -493,8 +519,18 @@ fn quota_routes_follow_the_sc048_table() {
     }
     assert_eq!(quota("gemini-cli")["reason"], "borrowed_credentials");
     assert_eq!(quota("droid")["reason"], "cookie_only");
-    // SC-051 owner decision: no public interface reads the Coding Plan quota with a user key.
-    assert_eq!(quota("qwen")["reason"], "no_documented_interface");
+    // SC-051 owner decision, option 2: no public interface reads the Coding Plan quota with a
+    // user key. The quota is Not available with that entry as evidence. Qwen local logs stay.
+    let qwen = quota("qwen");
+    assert_eq!(qwen["state"], "not_available", "qwen: SC-051 quota state");
+    assert_eq!(qwen["reason"], "no_documented_interface");
+    assert!(
+        qwen["evidence"]
+            .as_str()
+            .is_some_and(|e| e.starts_with("docs/srs-clarifications.md#sc-051")),
+        "qwen: SC-051 evidence, found {}",
+        qwen["evidence"]
+    );
     // The first release has working sources with real evidence for these rows (§5A.4).
     for id in ["codex", "claude-code"] {
         let quota = quota(id);
@@ -530,18 +566,35 @@ fn antigravity_refresh_is_manual_and_off_by_default() {
         assert_eq!(adapter["defaultEnabled"], false);
         assert_eq!(antigravity["capabilities"]["quota"]["mark"], "Unverified");
     }
-    // Every other adapter runs on the user interval.
+    // No other adapter is manual. Every other provider read runs on the user interval.
+    // Passive capture and the local log scan follow every_adapter_declares_a_versioned_contract.
     for (id, provider) in &map {
         for adapter in adapters(provider).values() {
-            if adapter["id"] != cli[0]["id"] {
+            if adapter["id"] == cli[0]["id"] {
+                continue;
+            }
+            let passive = adapter["level"] == "local_log" || adapter["signIn"] == "status_line";
+            if !passive {
                 assert_eq!(
                     adapter["schedule"], "interval",
                     "{id}/{}: schedule",
                     adapter["id"]
                 );
             }
+            assert_ne!(
+                adapter["schedule"], "manual",
+                "{id}/{}: manual",
+                adapter["id"]
+            );
         }
     }
+    // OU-MON-002: the Claude status line is passive capture.
+    assert!(
+        adapters(&map["claude-code"])
+            .values()
+            .any(|a| a["signIn"] == "status_line" && a["schedule"] == "passive"),
+        "claude-code: a passive status line adapter"
+    );
 }
 
 #[test]

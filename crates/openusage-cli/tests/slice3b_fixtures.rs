@@ -172,6 +172,25 @@ fn every_kept_adapter_has_one_fixture_that_matches_the_record() {
                 .collect();
             assert_eq!(strings(&adapter["hosts"]), hosts, "{id}: declared hosts (OU-SRC-009)");
         }
+        // AT-141: each metric that the valid replay returns is available through this adapter.
+        let expect = &fixture["scenarios"]["valid"]["expect"];
+        for metric in ["quota", "balance"] {
+            if expect[metric].as_array().is_some_and(|l| !l.is_empty()) {
+                let cap = &provider["capabilities"][metric];
+                assert_eq!(
+                    cap["state"], "available",
+                    "{id}: the valid replay returns {metric}"
+                );
+                assert_eq!(
+                    cap["adapter"], adapter["id"],
+                    "{id}.{metric}: through the {route} adapter"
+                );
+                assert!(
+                    strings(&adapter["metrics"]).contains(metric),
+                    "{id}: the {route} adapter declares {metric}"
+                );
+            }
+        }
     }
     // SC-049: OpenUsage itself contacts no Antigravity host and runs only this command.
     assert_eq!(

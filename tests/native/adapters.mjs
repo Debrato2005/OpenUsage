@@ -186,10 +186,16 @@ async function addProfile(driver, server, fixture, label) {
   return profile.id;
 }
 
-// The newest reading of a profile, flattened to windows and balance entries.
+// No reading yet: no windows, no balance entries and no quota history.
+const NONE = Object.freeze({ stamp: JSON.stringify([null, null]), windows: [], entries: [], history: [], quotaAt: null });
+
+// The newest reading of a profile, flattened to windows and balance entries, with the newest
+// page of its quota history.
 async function reading(driver, id) {
   const quota = await read(driver, 'load_profile_quota', { profileId: id });
   const balance = await read(driver, 'load_profile_balance', { profileId: id });
+  const history = await read(driver, 'load_profile_quota_history', { profileId: id, beforeRunId: null });
+  assert.equal(history.profileId, id);
   const windows = (quota?.limits ?? []).flatMap(limit => [limit.primary, limit.secondary].filter(Boolean)
     .map(window => ({ ...window, limitName: limit.limitName })));
   if (balance) {
@@ -197,7 +203,7 @@ async function reading(driver, id) {
     for (const entry of balance.entries) assert.equal(typeof entry.amount, 'string', 'an exact decimal string');
   }
   return {
-    windows, entries: balance?.entries ?? [],
+    windows, entries: balance?.entries ?? [], history: history.entries,
     stamp: JSON.stringify([quota?.observedAtUtc ?? null, balance?.observedAtUtc ?? null]),
     quotaAt: quota?.observedAtUtc ?? null,
   };
@@ -241,7 +247,14 @@ async function check(driver, id, where, expect, before, extra = {}) {
       assert.ok(!now.entries.some(b => entryMatches(b, e)), `${where}: balance ${JSON.stringify(e)} must be Not available`);
     }
   }
-  if (expect.history === 'unchanged') assert.equal(now.stamp, before.stamp, `${where}: no new reading and no guessed value`);
+  // The saved values stay, not only their timestamps. A reading that replaces the windows
+  // under the old timestamp fails (OU-FLEET-006, AT-57).
+  if (expect.history === 'unchanged') {
+    assert.equal(now.stamp, before.stamp, `${where}: no new reading and no guessed value`);
+    assert.deepEqual(now.windows, before.windows, `${where}: the saved windows stay`);
+    assert.deepEqual(now.entries, before.entries, `${where}: the saved balance stays`);
+    assert.deepEqual(now.history, before.history, `${where}: the quota history stays`);
+  }
   // AT-13: a sparse update keeps the prior credit state until a full read.
   for (const e of expect.kept?.balance ?? []) {
     const prior = before.entries.find(b => entryMatches(b, e));
@@ -273,11 +286,42 @@ async function scheduled(driver, id, interval) {
   return { state: await step(driver, 'settle'), start };
 }
 
-function assertTrace(requests, fixture, keys) {
+// The credential in the Authorization header for each declared scheme. GLM takes the key with
+// or without Bearer (opencode-quota source). GitHub takes an OAuth token as "token" or "Bearer".
+const SCHEMES = {
+  bearer: header => /^Bearer (\S+)$/i.exec(header)?.[1],
+  bearer_or_raw: header => /^Bearer (\S+)$/i.exec(header)?.[1] ?? (/^\S+$/.test(header) ? header : undefined),
+  token: header => /^(?:token|Bearer) (\S+)$/i.exec(header)?.[1],
+};
+
+// null for a request that the fixture declares without auth, '' for a keyed request that
+// carries no credential in the declared scheme.
+function credential(fixture, request) {
+  const scheme = fixture.requests.find(r => r.method === request.method && r.host === request.host && r.path === request.path)?.auth;
+  if (!scheme) return null;
+  assert.ok(SCHEMES[scheme], `${fixture.provider}: auth scheme ${scheme}`);
+  return SCHEMES[scheme](String(request.headers.authorization ?? '').trim()) ?? '';
+}
+
+// The first read of a new key profile sends that profile's own key (OU-SRC-007). With
+// assertTrace, every keyed read then carries the key of one known profile.
+function sendsOwnKey(server, fixture, from, label) {
+  if (fixture.route !== 'user_key') return;
+  const own = keyFor(fixture.provider, label);
+  assert.ok(server.requests.slice(from).some(r => r.provider === fixture.provider && credential(fixture, r) === own),
+    `${label}: the read sends the ${label} key`);
+}
+
+// allowed: the credentials of this provider's profiles in the journey.
+function assertTrace(requests, fixture, keys, allowed) {
   const hosts = new Set(fixture.requests.map(r => r.host));
   for (const request of requests) {
     const where = `${request.method} ${request.host}${request.path}`;
     assert.ok(request.provider === fixture.provider, `${where}: only declared methods and hosts (AT-37, OU-SRC-009)`);
+    const presented = credential(fixture, request);
+    if (presented !== null) {
+      assert.ok(allowed.includes(presented), `${where}: ${presented ? 'an unknown credential' : 'no credential'} in the declared scheme (OU-SRC-007)`);
+    }
     assert.match(String(request.headers['user-agent'] ?? ''), /OpenUsage/, `${where}: OpenUsage names itself`);
     assert.ok(!/GitHubCopilotChat|vscode/i.test(String(request.headers['user-agent'] ?? '')), `${where}: no borrowed client`);
     assert.equal(request.headers['editor-version'], undefined, `${where}: no borrowed editor header`);
@@ -349,8 +393,10 @@ async function replay(driver, f, server, fixture, record) {
   const select = name => cli ? cli.use(name) : server.use(fixture.provider, name);
   const scenarios = fixture.scenarios;
   await select('valid');
+  let from = server.requests.length;
   const main = await addProfile(driver, server, fixture, 'Main');
-  let last = await check(driver, main, 'valid', scenarios.valid.expect, { stamp: null, entries: [] }, { clean: true });
+  let last = await check(driver, main, 'valid', scenarios.valid.expect, NONE, { clean: true });
+  sendsOwnKey(server, fixture, from, 'Main');
   assert.ok(last.quotaAt || last.entries.length, 'the first read saves a reading');
 
   const order = ['addedField', 'canary', 'missing', 'valid', 'changedField', 'valid'];
@@ -389,8 +435,10 @@ async function replay(driver, f, server, fixture, record) {
   if (!scenarios.missingMethod.notApplicable) {
     await select('missingMethod');
     const runs = cli ? (await cli.runs()).length : 0;
+    from = server.requests.length;
     const gone = await addProfile(driver, server, fixture, 'Gone');
-    await check(driver, gone, 'missingMethod', scenarios.missingMethod.expect, { stamp: null, entries: [] });
+    await check(driver, gone, 'missingMethod', scenarios.missingMethod.expect, NONE);
+    sendsOwnKey(server, fixture, from, 'Gone');
     if (scenarios.missingMethod.expect.runs) {
       assert.equal((await cli.runs()).length - runs, scenarios.missingMethod.expect.runs, 'no fallback command (AT-37)');
     }
@@ -408,8 +456,10 @@ async function replay(driver, f, server, fixture, record) {
 
   // OU-MON-011: a rejected key or session pauses that profile until reconnect.
   await select('expired');
+  from = server.requests.length;
   const expired = await addProfile(driver, server, fixture, 'Expired');
-  await check(driver, expired, 'expired', scenarios.expired.expect, { stamp: null, entries: [] });
+  await check(driver, expired, 'expired', scenarios.expired.expect, NONE);
+  sendsOwnKey(server, fixture, from, 'Expired');
   const pausedAt = (await step(driver, 'settle')).nowMs;
   const paused = await step(driver, 'advance', { ms: 2 * interval });
   assert.deepEqual(paused.events.filter(e => e.kind === 'start' && e.id === expired && e.atMs > pausedAt), [],
@@ -430,8 +480,9 @@ for (const fixture of fixtures.values()) {
       await replay(driver, f, server, fixture, record);
       const keys = ['Main', 'Gone', 'Expired'].map(label => [fixture.provider, keyFor(fixture.provider, label)]);
       if (fixture.signIn) keys.push([fixture.provider, fixture.signIn.token]);
+      const allowed = fixture.signIn ? [fixture.signIn.token] : keys.map(([, key]) => key);
       assert.ok(server.requests.length > 0, 'the fake server saw the reads');
-      assertTrace(server.requests, fixture, keys);
+      assertTrace(server.requests, fixture, keys, allowed);
       assert.deepEqual(await forbiddenOpens(f), [], 'AT-62: no cookie store or other tool credentials');
     } finally {
       f.watch.child.kill('SIGTERM');
@@ -501,7 +552,7 @@ await journey('adapter-antigravity', async (driver, _restart, f) => {
       assert.equal(runs[0].args, expected, `${scenario}: only agy ${expected}`);
       assert.equal(runs[0].home, home(f, id), `${scenario}: the profile's own home`);
     };
-    let last = { stamp: null, entries: [] };
+    let last = NONE;
     await manual(first, 'valid');
     last = await check(driver, first, 'valid', fixture.scenarios.valid.expect, last, { clean: true });
     assert.equal((await reading(driver, second)).quotaAt, null, 'the reading lands only on the refreshed profile');
@@ -512,7 +563,7 @@ await journey('adapter-antigravity', async (driver, _restart, f) => {
     await canaryFree(driver, f, [first, second]);
     assert.equal((await reading(driver, second)).quotaAt, null, 'the second profile has no reading');
     await manual(second, 'valid');
-    await check(driver, second, 'second valid', fixture.scenarios.valid.expect, { stamp: null, entries: [] }, { clean: true });
+    await check(driver, second, 'second valid', fixture.scenarios.valid.expect, NONE, { clean: true });
     const quietFrom = (await step(driver, 'settle')).nowMs;
     const state = await step(driver, 'advance', { ms: 3 * Math.max(5, adapter.intervalFloorMinutes) * 60000 });
     assert.equal((await agy.runs()).length, 9, 'only the nine manual refreshes ran agy');
@@ -535,11 +586,13 @@ await journey('adapter-fleet', async (driver, _restart, f) => {
     const record = await capabilities(f);
     const keyed = [...fixtures.values()].filter(x => x.route === 'user_key');
     const profiles = new Map();
+    const effective = new Map();
     let interval = 5 * 60000;
     for (const fixture of keyed) {
       const { adapter } = adapterOf(record, fixture);
       if (!adapter.defaultEnabled) await setAdapter(driver, adapter.tool, true);
-      interval = Math.max(interval, adapter.intervalFloorMinutes * 60000);
+      effective.set(fixture.provider, Math.max(5, adapter.intervalFloorMinutes) * 60000);
+      interval = Math.max(interval, effective.get(fixture.provider));
       server.use(fixture.provider, 'valid');
     }
 
@@ -584,7 +637,7 @@ await journey('adapter-fleet', async (driver, _restart, f) => {
     const last = new Map();
     for (const fixture of keyed) {
       last.set(fixture.provider, await check(driver, profiles.get(fixture.provider), fixture.provider + ' valid',
-        fixture.scenarios.valid.expect, { stamp: null, entries: [] }, { clean: true }));
+        fixture.scenarios.valid.expect, NONE, { clean: true }));
     }
 
     // One adapter fails its format and one loses its key. The others read as before.
@@ -597,7 +650,7 @@ await journey('adapter-fleet', async (driver, _restart, f) => {
     await check(driver, profiles.get(rejected.provider), rejected.provider + ' expired', rejected.scenarios.expired.expect, last.get(rejected.provider));
     for (const fixture of [disabled, ...healthy]) {
       const now = await check(driver, profiles.get(fixture.provider), fixture.provider + ' beside the failures',
-        fixture.scenarios.valid.expect, { stamp: null, entries: [] }, { clean: true });
+        fixture.scenarios.valid.expect, NONE, { clean: true });
       assert.notEqual(now.stamp, last.get(fixture.provider).stamp, fixture.provider + ': a new reading');
       last.set(fixture.provider, now);
     }
@@ -606,6 +659,7 @@ await journey('adapter-fleet', async (driver, _restart, f) => {
     const { adapter } = adapterOf(record, disabled);
     const disabledId = profiles.get(disabled.provider);
     const history = await read(driver, 'load_profile_quota_history', { profileId: disabledId, beforeRunId: null });
+    assert.ok(history.entries.length > 0, 'the disabled adapter has history to keep');
     await setAdapter(driver, adapter.tool, false);
     const seen = server.requests.filter(r => r.provider === disabled.provider).length;
     await step(driver, 'advance', { ms: 2 * interval });
@@ -617,10 +671,12 @@ await journey('adapter-fleet', async (driver, _restart, f) => {
       const now = await reading(driver, profiles.get(fixture.provider));
       assert.notEqual(now.stamp, last.get(fixture.provider).stamp, fixture.provider + ': reads go on');
     }
-    for (const id of profiles.values()) assertSpacing(state, id, interval);
+    for (const fixture of keyed) assertSpacing(state, profiles.get(fixture.provider), effective.get(fixture.provider));
 
     const keys = keyed.map(fixture => [fixture.provider, keyFor(fixture.provider, 'Fleet')]);
-    for (const fixture of keyed) assertTrace(server.requests.filter(r => r.provider === fixture.provider), fixture, keys);
+    for (const fixture of keyed) {
+      assertTrace(server.requests.filter(r => r.provider === fixture.provider), fixture, keys, [keyFor(fixture.provider, 'Fleet')]);
+    }
     assert.deepEqual(server.requests.filter(r => r.provider === null), [], 'no request outside the declared hosts and methods');
     assert.deepEqual(await forbiddenOpens(f), [], 'AT-62: no cookie store or other tool credentials');
   } finally {
