@@ -20,7 +20,7 @@ Keep routine work inside the app. Show the outcome and ask for a decision only w
 | 3b | Adapters by route | The SC-048 route table: device flow, provider CLI and user-key providers. Each adapter declares its interval floor. Antigravity follows the SC-049 rule | AT-141, one contract fixture per adapter |
 | 4 | Account roster, pace and comparison | OU-FLEET-001–003, OU-UI-005. First release: no user-defined groups (SC-050). | AT-139, AT-152 |
 | 5a | Log parity and duplicates | Local log parity on fixtures, OQ-1 attribution, Incomplete mark for unreadable or archived logs (OU-LOG-027), no old-folder total beside Folder changed | AT-07, AT-63–65, AT-114 fixture part |
-| 5b | Cache and cost | OU-CACHE-001–002, OU-COST-001 | AT-144, AT-145 |
+| 5b | Cache and cost | OU-CACHE-001–002, OU-COST-001. First release: no local price overrides or exchange rates (SC-050). | AT-144, AT-145 |
 | 5c | Speed and agent activity | OU-RATE-001, OU-AGENT-001, approval wait time (SC-049). First release: deferred in full until after launch (SC-050). | AT-146 |
 | 5d | Projects | OU-PROJ-001–004 | AT-142, AT-143 |
 | 6a | Bar and terminal surfaces | Waybar, tmux, GNOME entry, Plasma panel text, OU-UI-029, pace on each surface (SC-049) | Bar cases of AT-151, AT-147 bar part |
