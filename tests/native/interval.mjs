@@ -53,6 +53,20 @@ const advance = (driver, ms) => step(driver, 'advance', { ms });
 const event = (driver, kind, n = 1, extra = {}) => step(driver, 'event', { kind, id: id(n), ...extra });
 const setup = (driver, accounts, options = {}) => step(driver, 'setup', { accounts, ...options });
 
+// Saved measurements stay fixed. OU-FLEET-003 evaluates pace at the time of each view.
+function expectedSavedQuota(prior, elapsedMs) {
+  const expected = structuredClone(prior);
+  assert.ok(expected.limits[0].primary.pace);
+  for (const limit of expected.limits) {
+    for (const window of [limit.primary, limit.secondary]) {
+      if (!window) continue;
+      assert.ok(Number.isSafeInteger(window.pace.evaluatedAtMs));
+      window.pace.evaluatedAtMs += elapsedMs;
+    }
+  }
+  return expected;
+}
+
 // AT-02, AT-04, AT-138. OU-MON-003/004, OU-NFR-004, OU-SCALE-001.
 // Deliberately reverse insertion order. The extra two entries never occupy slots.
 await journey('two-slots', async driver => {
@@ -78,7 +92,7 @@ await journey('two-slots', async driver => {
       const delayed = await row();
       assert.match(delayed, /Delayed/i);
       assert.match(delayed, /75%|25%/);
-      assert.deepEqual(await read(driver, 'load_profile_quota', { profileId: id(size) }), prior);
+      assert.deepEqual(await read(driver, 'load_profile_quota', { profileId: id(size) }), expectedSavedQuota(prior, 60001));
     }
     const finish = 10000 * Math.ceil(size / 2);
     const state = await advance(driver, finish - (size === 100 ? 60001 : 0));
@@ -189,7 +203,7 @@ await journey('retry-precedence', async driver => {
     assert.ok(prior?.observedAtUtc);
     await advance(driver, 31000);
     assert.equal(starts(await event(driver, 'manual')).length, 1);
-    assert.deepEqual(await read(driver, 'load_profile_quota', { profileId: id(1) }), prior);
+    assert.deepEqual(await read(driver, 'load_profile_quota', { profileId: id(1) }), expectedSavedQuota(prior, 31000));
     if (reason === 'invalid_auth') {
       assert.equal(starts(await advance(driver, 86400000)).length, 1);
       await event(driver, 'reconnect');
