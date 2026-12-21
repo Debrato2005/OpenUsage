@@ -205,10 +205,29 @@ impl RuntimeMonitoring {
         self.starts.clear();
     }
 }
+pub(super) enum PendingRead {
+    Cli(provider::CompletingCollection),
+    Adapter(connections::AdapterRead, provider::AdapterSlot),
+}
+
+impl PendingRead {
+    pub(super) fn wait_with_failure(
+        self,
+    ) -> Result<provider::CompletedCollection, provider::JoinedReadError> {
+        match self {
+            Self::Cli(read) => read.wait_with_failure(),
+            Self::Adapter(..) => Err(provider::JoinedReadError {
+                error: CommandError::InvalidArguments,
+                failure: None,
+            }),
+        }
+    }
+}
+
 pub(crate) struct ScheduledCollection {
     pub profile_id: String,
     pub request_id: String,
-    pub pending: provider::CompletingCollection,
+    pub(super) pending: PendingRead,
     pub(super) revision: String,
 }
 
@@ -597,6 +616,12 @@ impl Workspace {
             .entries
             .values()
             .filter_map(|e| self.monitoring.ready_at(e))
+            .chain(
+                self.connections
+                    .device_flows
+                    .values()
+                    .map(|flow| flow.next_poll),
+            )
             .min()
             .map(|at| at.saturating_duration_since(now))
     }
@@ -604,8 +629,35 @@ impl Workspace {
         &mut self,
         now: Instant,
     ) -> Option<ScheduledCollection> {
+        let _ = self.poll_due_device_flows(now);
         let id = self.monitoring.next(now)?;
-        let binding = self.monitoring.entries[&id].eligibility.clone()?;
+        let Some(binding) = self.monitoring.entries[&id].eligibility.clone() else {
+            let Some(provider) = self.live_adapter_provider(&id) else {
+                self.monitoring.entries.get_mut(&id)?.due = None;
+                return None;
+            };
+            let Ok(slot) = self.provider.reserve_adapter(&id) else {
+                self.monitoring.entries.get_mut(&id)?.due = Some(now + Duration::from_secs(1));
+                return None;
+            };
+            let request_id = provider::new_id().ok()?;
+            let read = match self.prepare_adapter_read(&id, provider) {
+                Ok(Some(read)) => read,
+                Ok(None) => return None,
+                Err(error) => {
+                    self.monitoring.entries.get_mut(&id)?.due = Some(now + self.monitoring.cycle);
+                    self.note_monitoring_error(&id, error);
+                    return None;
+                }
+            };
+            self.monitoring.admitted(&id, now, Some(request_id.clone()));
+            return Some(ScheduledCollection {
+                profile_id: id,
+                revision: request_id.clone(),
+                request_id,
+                pending: PendingRead::Adapter(read, slot),
+            });
+        };
         if let Some(issue) = self.monitoring_binding_issue(&id, &binding) {
             self.revoke_monitoring_profile(&id, issue);
             return None;
@@ -680,7 +732,7 @@ impl Workspace {
             Ok(pending) => Some(ScheduledCollection {
                 profile_id: id,
                 request_id: receipt.request_id,
-                pending,
+                pending: PendingRead::Cli(pending),
                 revision,
             }),
             Err(error) => {
@@ -750,6 +802,33 @@ impl Workspace {
 
 impl ScheduledCollection {
     pub(crate) fn run(self, workspace: &std::sync::Arc<std::sync::Mutex<Option<Workspace>>>) {
+        if let PendingRead::Adapter(read, _slot) = self.pending {
+            let outcome = (read.fetch)();
+            if let Ok(mut state) = workspace.lock()
+                && let Some(ws) = state.as_mut()
+                && let Some(entry) = ws.monitoring.entries.get_mut(&self.profile_id)
+                && entry.request.as_ref() == Some(&self.request_id)
+            {
+                entry.request = None;
+                if entry.state == MonitoringState::Running
+                    && ws.live_adapter_provider(&self.profile_id) == Some(read.provider)
+                    && ws
+                        .cli_profile_context(&self.profile_id)
+                        .is_ok_and(|(_, _, _, home)| home == read.home_ref)
+                    && let Err(error) = ws.apply_adapter_outcome(
+                        &self.profile_id,
+                        read.provider,
+                        &read.home_ref,
+                        &read.observed,
+                        outcome,
+                        false,
+                    )
+                {
+                    ws.note_monitoring_error(&self.profile_id, error);
+                }
+            }
+            return;
+        }
         let result = self.pending.wait_with_failure();
         if let Ok(mut state) = workspace.lock()
             && let Some(workspace) = state.as_mut()

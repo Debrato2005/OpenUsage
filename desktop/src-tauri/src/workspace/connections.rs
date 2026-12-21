@@ -12,6 +12,13 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(super) struct AdapterRead {
+    pub provider: P,
+    pub home_ref: String,
+    pub observed: String,
+    pub fetch: Box<dyn FnOnce() -> provider::adapters::AdapterOutcome + Send>,
+}
+
 pub(super) struct DeviceFlowState {
     pub(super) device_code: Zeroizing<String>,
     pub(super) next_poll: Instant,
@@ -254,7 +261,8 @@ impl Workspace {
         else {
             return;
         };
-        let floor = Duration::from_secs(u64::from(manifest.interval_floor_minutes.unwrap_or(5)) * 60);
+        let floor =
+            Duration::from_secs(u64::from(manifest.interval_floor_minutes.unwrap_or(5)) * 60);
         let enabled = self.adapter_enabled(&manifest.id);
         let now = self.monitoring.now();
         let entry = if manifest.schedule == "manual" {
@@ -293,7 +301,11 @@ impl Workspace {
 
     pub(crate) fn live_adapter_provider(&self, id: &str) -> Option<P> {
         let storage = self.storage.as_ref()?;
-        let profile = storage.list_profiles().ok()?.into_iter().find(|p| p.id == id)?;
+        let profile = storage
+            .list_profiles()
+            .ok()?
+            .into_iter()
+            .find(|p| p.id == id)?;
         (!profile.archived && is_live_adapter_provider(profile.provider))
             .then_some(profile.provider)
     }
@@ -320,9 +332,6 @@ impl Workspace {
         let (_, _, _, home_ref) = self.cli_profile_context(&id)?;
         self.commit_cli_connection_state(&id, &home_ref, ProfileConnectionState::Connected)?;
         self.register_adapter_entry(&id, provider);
-        if !self.driven_by_clock() {
-            let _ = self.execute_adapter_read(&id, provider, false);
-        }
         self.list_profiles()
     }
 
@@ -391,8 +400,9 @@ impl Workspace {
                         &home_ref,
                         ProfileConnectionState::Connected,
                     )?;
-                    let enabled = openusage_locallogs::capabilities::provider_adapter(provider.as_str())
-                        .is_none_or(|m| self.adapter_enabled(&m.id));
+                    let enabled =
+                        openusage_locallogs::capabilities::provider_adapter(provider.as_str())
+                            .is_none_or(|m| self.adapter_enabled(&m.id));
                     let entry = self.monitoring.entries.entry(id.clone()).or_default();
                     entry.group = provider.as_str().into();
                     entry.issue = None;
@@ -420,7 +430,10 @@ impl Workspace {
         manual_refresh: bool,
     ) -> Result<multi_provider::ProviderRefreshResult, CommandError> {
         let manifest = openusage_locallogs::capabilities::provider_adapter(provider.as_str());
-        if manifest.as_ref().is_some_and(|m| !self.adapter_enabled(&m.id)) {
+        if manifest
+            .as_ref()
+            .is_some_and(|m| !self.adapter_enabled(&m.id))
+        {
             return Ok(multi_provider::ProviderRefreshResult {
                 profile_id: id.into(),
                 provider: provider.as_str(),
@@ -429,14 +442,42 @@ impl Workspace {
                 quota: None,
             });
         }
+        let Some(read) = self.prepare_adapter_read(id, provider)? else {
+            return Ok(multi_provider::ProviderRefreshResult {
+                profile_id: id.into(),
+                provider: provider.as_str(),
+                status: "auth_required",
+                message: "Sign in required.".into(),
+                quota: None,
+            });
+        };
+        self.apply_adapter_outcome(
+            id,
+            provider,
+            &read.home_ref,
+            &read.observed,
+            (read.fetch)(),
+            manual_refresh,
+        )
+    }
+
+    pub(super) fn prepare_adapter_read(
+        &mut self,
+        id: &str,
+        provider: P,
+    ) -> Result<Option<AdapterRead>, CommandError> {
         let (_, home, _, home_ref) = self.cli_profile_context(id)?;
         let observed_at_utc =
             restore::timestamp(self.wall_time()).ok_or(CommandError::ProviderQuotaSaveFailed)?;
-        let outcome = match provider {
-            P::Antigravity => {
-                provider::adapters::fetch_antigravity_outcome(&home, observed_at_utc.clone())
+        let observed = observed_at_utc.clone();
+        let origin = self.connections.adapter_origin;
+        let fetch: Box<dyn FnOnce() -> provider::adapters::AdapterOutcome + Send> = match provider {
+            P::Antigravity => Box::new(move || {
+                provider::adapters::fetch_antigravity_outcome(&home, observed_at_utc)
+            }),
+            P::Kiro => {
+                Box::new(move || provider::adapters::fetch_kiro_outcome(&home, observed_at_utc))
             }
-            P::Kiro => provider::adapters::fetch_kiro_outcome(&home, observed_at_utc.clone()),
             P::GithubCopilot
             | P::OpenRouter
             | P::Glm
@@ -456,13 +497,7 @@ impl Workspace {
                         entry.state = MonitoringState::Paused;
                         entry.due = None;
                         entry.issue = Some(MonitoringIssue::SignInRequired);
-                        return Ok(multi_provider::ProviderRefreshResult {
-                            profile_id: id.into(),
-                            provider: provider.as_str(),
-                            status: "auth_required",
-                            message: "Sign in required.".into(),
-                            quota: None,
-                        });
+                        return Ok(None);
                     }
                 };
                 let expected = if provider == P::GithubCopilot {
@@ -473,20 +508,27 @@ impl Workspace {
                 } else {
                     None
                 };
-                provider::adapters::fetch_http_provider(
-                    provider,
-                    self.connections.adapter_origin,
-                    &cred,
-                    expected.as_deref(),
-                    observed_at_utc.clone(),
-                )
+                Box::new(move || {
+                    provider::adapters::fetch_http_provider(
+                        provider,
+                        origin,
+                        &cred,
+                        expected.as_deref(),
+                        observed_at_utc,
+                    )
+                })
             }
             _ => return Err(CommandError::InvalidArguments),
         };
-        self.apply_adapter_outcome(id, provider, &home_ref, &observed_at_utc, outcome, manual_refresh)
+        Ok(Some(AdapterRead {
+            provider,
+            home_ref,
+            observed,
+            fetch,
+        }))
     }
 
-    fn apply_adapter_outcome(
+    pub(super) fn apply_adapter_outcome(
         &mut self,
         id: &str,
         provider: P,
@@ -496,11 +538,17 @@ impl Workspace {
         manual_refresh: bool,
     ) -> Result<multi_provider::ProviderRefreshResult, CommandError> {
         use provider::adapters::AdapterOutcome as O;
-        let record_changes = |storage: &mut Storage, changes: &[provider::adapters::ChangeRecord]| {
-            for change in changes {
-                let _ = storage.record_adapter_change(id, observed_at_utc, change.kind, &change.fields);
-            }
-        };
+        let record_changes =
+            |storage: &mut Storage, changes: &[provider::adapters::ChangeRecord]| {
+                for change in changes {
+                    let _ = storage.record_adapter_change(
+                        id,
+                        observed_at_utc,
+                        change.kind,
+                        &change.fields,
+                    );
+                }
+            };
         let is_manual_provider = provider == P::Antigravity;
         match outcome {
             O::Reading {
