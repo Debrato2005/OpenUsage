@@ -39,7 +39,7 @@ The owner's working rules, kept here so any agent can follow them without being 
 ## Competitor code
 
 21. **Learn from competitors first.** Before you invent a provider request, a response shape or a design, read how the competitors do it. Any agent may read any public competitor code for direction, whatever its license. Code under MIT, Apache or BSD may be copied: keep its copyright notice and name the source in the commit. Do not copy code from a GPL or unlicensed repository. Write it again in your own way (owner rule, 2026-12-21).
-22. **Low-cost model first.** Give reading, research and tightly bounded tasks with a full check to Antigravity Gemini Helium at extra high. Opus and Astra are expensive, so use them only for work that needs a strong model (owner rule, 2026-12-21).
+22. **Low-cost scout for competitor code.** When Opus or Astra needs to know how competitors solve a task, it first sends a scout task to Antigravity Gemini Helium at extra high. The scout reads the competitor repositories and reports the relevant files, links, licenses and a short summary of each. Opus or Astra then reads only those parts and does the work. Gemini Helium also takes small tasks with an exact spec and a full check. Opus and Astra are expensive, so they do only the work that needs a strong model (owner rule, 2026-12-21).
 
 ## Design bar
 
