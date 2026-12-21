@@ -138,7 +138,7 @@ pub struct ChannelCostSummary {
     pub unpriced_tokens: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageCostSummary {
     pub subscription_price: Option<MoneyAmount>,
@@ -153,6 +153,54 @@ pub struct UsageCostSummary {
 pub struct UsageEvidenceSummary {
     pub tools: Vec<UsageToolSummary>,
     pub cost: Option<UsageCostSummary>,
+}
+
+impl UsageEvidenceSummary {
+    /// Grouped periods have scanner values but no billing channel or verified price coverage.
+    pub fn include_grouped_cost<'a>(
+        &mut self,
+        periods: impl IntoIterator<Item = &'a crate::SavedLocalPeriod>,
+    ) -> Result<(), StorageError> {
+        let mut unpriced = 0u128;
+        for saved in periods {
+            let period = &saved.period;
+            unpriced = unpriced
+                .checked_add(u128::from(period.total_tokens))
+                .ok_or(StorageError::ReadFailed)?;
+            if let Some(micros) = period.estimated_value_micros {
+                self.cost
+                    .get_or_insert_default()
+                    .scanner_estimates
+                    .push(MoneyAmount {
+                        currency: "USD".into(),
+                        micros: micros.to_string(),
+                    });
+            }
+        }
+        if unpriced == 0 {
+            return Ok(());
+        }
+        let channels = &mut self.cost.get_or_insert_default().channels;
+        if let Some(unknown) = channels.iter_mut().find(|c| c.channel.is_none()) {
+            unknown.unpriced_tokens = unknown
+                .unpriced_tokens
+                .parse::<u128>()
+                .ok()
+                .and_then(|n| n.checked_add(unpriced))
+                .ok_or(StorageError::ReadFailed)?
+                .to_string();
+            unknown.estimated_cache_savings = None;
+        } else {
+            channels.push(ChannelCostSummary {
+                channel: None,
+                equivalent_api: Vec::new(),
+                estimated_cache_savings: None,
+                priced_tokens: "0".into(),
+                unpriced_tokens: unpriced.to_string(),
+            });
+        }
+        Ok(())
+    }
 }
 
 fn valid_text(value: &str, max_bytes: usize) -> bool {
@@ -868,6 +916,34 @@ impl Storage {
     }
 
     pub fn scoped_usage_evidence(
+        &self,
+        from: &str,
+        to: &str,
+        sources: Option<&BTreeSet<&str>>,
+        combined: bool,
+    ) -> Result<UsageEvidenceSummary, StorageError> {
+        let mut summary = self.observation_evidence(from, to, sources, combined)?;
+        if combined {
+            for tool in openusage_locallogs::tools() {
+                let scope = self
+                    .local_tool_scope(&tool.id)
+                    .map_err(|_| StorageError::ReadFailed)?;
+                if scope.is_some_and(|s| s.time_zone.is_some()) {
+                    let periods = self
+                        .local_periods(&tool.id)
+                        .map_err(|_| StorageError::ReadFailed)?;
+                    summary.include_grouped_cost(periods.iter().filter(|saved| {
+                        matches!(&saved.period.period, openusage_locallogs::UsagePeriod::Day(day)
+                            if day.as_str() >= from && day.as_str() <= to)
+                    }))?;
+                }
+            }
+        }
+        Ok(summary)
+    }
+
+    /// The desktop already has the selected grouped periods from its usage projection.
+    pub fn observation_evidence(
         &self,
         from: &str,
         to: &str,

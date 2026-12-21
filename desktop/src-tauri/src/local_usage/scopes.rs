@@ -239,12 +239,22 @@ fn load_selected_view(
     if view.available && view.dated && (selection == "combined" || selection.starts_with("legacy:"))
     {
         let (_, ids) = selected_legacy(&read, selection);
-        let evidence = workspace.usage_evidence_summary(
+        let mut evidence = workspace.usage_evidence_summary(
             &start.to_string(),
             &end.to_string(),
             &ids,
             selection == "combined",
         )?;
+        if selection == "combined" {
+            evidence
+                .include_grouped_cost(
+                    read.grouped
+                        .iter()
+                        .filter(|g| g.scope.time_zone.is_some())
+                        .flat_map(|g| &g.dated),
+                )
+                .map_err(|_| CommandError::StorageUnavailable)?;
+        }
         let mut models = Vec::new();
         for summary in evidence.tools {
             view.buckets.retain(|b| b.tool != summary.tool);
@@ -452,6 +462,18 @@ fn project(
     if !groups.is_empty() {
         // Combined adds grouped tools to the legacy tools that have no grouped scope.
         view.hour_tools.retain(|tool| legacy_tools.contains(tool));
+        if selection != "combined" {
+            let mut coverage = openusage_storage::UsageEvidenceSummary::default();
+            for group in &groups {
+                if dated {
+                    coverage.include_grouped_cost(&group.dated)
+                } else {
+                    coverage.include_grouped_cost(&group.unplaced)
+                }
+                .map_err(|_| CommandError::StorageUnavailable)?;
+            }
+            view.cost = coverage.cost;
+        }
         grouped(&mut view, &groups, dated, start, end, period, legacy_days);
     }
     if !dated || !available {

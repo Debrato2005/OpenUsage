@@ -351,7 +351,7 @@ impl Workspace {
         combined: bool,
     ) -> Result<openusage_storage::UsageEvidenceSummary, CommandError> {
         self.local_logs_storage()?
-            .scoped_usage_evidence(from, to, Some(sources), combined)
+            .observation_evidence(from, to, Some(sources), combined)
             .map_err(|_| CommandError::StorageUnavailable)
     }
 
