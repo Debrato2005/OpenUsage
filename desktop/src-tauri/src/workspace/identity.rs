@@ -60,7 +60,9 @@ impl Workspace {
         window: (&str, &str),
         sources: &std::collections::BTreeSet<&str>,
     ) -> Result<Vec<LogAllocation>, CommandError> {
-        self.storage.as_ref().ok_or(CommandError::WorkspaceLocked)?
+        self.storage
+            .as_ref()
+            .ok_or(CommandError::WorkspaceLocked)?
             .log_allocations_for(Some(window), Some(sources))
             .map_err(|_| CommandError::StorageUnavailable)
     }

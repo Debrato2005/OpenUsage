@@ -326,11 +326,15 @@ impl Workspace {
         {
             return Err(CommandError::InvalidArguments);
         }
-        let updated_at = restore::timestamp(self.wall_time()).ok_or(CommandError::InvalidArguments)?;
+        let updated_at =
+            restore::timestamp(self.wall_time()).ok_or(CommandError::InvalidArguments)?;
         let activity_tokens = account
             .activity_tokens
             .as_deref()
-            .map(|text| text.parse::<u128>().map_err(|_| CommandError::InvalidArguments))
+            .map(|text| {
+                text.parse::<u128>()
+                    .map_err(|_| CommandError::InvalidArguments)
+            })
             .transpose()?;
         let source_level = if account.verified_account_id.is_some() {
             "official"
