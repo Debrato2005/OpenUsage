@@ -2,6 +2,10 @@
 
 December 20, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
+## December 21 · Slice 5b independent check pending merge
+
+Candidate `ca042a5` passed all 25 cache-cost and log-parity journeys on synthetic Linux x86_64 data in UTC. SQLCipher and static renderer checks confirmed partial coverage for mixed and grouped-only usage, with superseded legacy usage excluded. [Verification details](session-handoff.md#next-step) include the existing formatting failures in slice3b_fixtures.rs, identity.rs and virtual_time.rs. The full engineering gate remains open.
+
 ## December 21 · Slice 5a accepted
 
 Merged `slice5a-build` at `30978e0` into local main after independent review against `ddb226d`. Frozen paths and whitespace passed. Linux x86_64 synthetic UTC run `20261221T132519Z-5d61d06a3ff3` passed the native build and all 13 log-parity journeys. An independent check with an oversized conflicting archive header confirmed all 4,600 tokens stayed Unattributed in storage and Overview. Live provider identity and other platforms remain unverified.
