@@ -382,6 +382,9 @@ pub(crate) fn validate_schema_connection(
     if manifest_version >= 26 {
         crate::identity::validate(connection, schema)?;
     }
+    if manifest_version >= 27 {
+        crate::usage_evidence::validate(connection, schema)?;
+    }
     if !settings_supported || !accounts_supported {
         return Err(BackupValidationError::UnsupportedContent);
     }
@@ -730,6 +733,11 @@ pub(crate) fn copy_activity_records(
     }
     if version >= 26 {
         for (table, columns) in crate::identity::TABLES {
+            copy_fields(source, target, schema, table, columns, columns)?;
+        }
+    }
+    if version >= 27 {
+        for (table, columns) in crate::usage_evidence::TABLES {
             copy_fields(source, target, schema, table, columns, columns)?;
         }
     }

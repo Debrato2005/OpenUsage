@@ -527,25 +527,19 @@ fn read_codex_session_meta(path: &Path, check: &mut impl FnMut() -> bool) -> Met
         if buf.iter().all(u8::is_ascii_whitespace) {
             continue;
         }
-        let Ok(value) = serde_json::from_slice::<serde_json::Value>(&buf) else {
+        let Ok(record) = serde_json::from_slice::<CodexRecord>(&buf) else {
             return MetaRead::Missing;
         };
-        if value.get("type").and_then(serde_json::Value::as_str) != Some("session_meta") {
+        if record.kind != "session_meta" {
             continue;
         }
-        let Some(payload) = value.get("payload") else {
+        let Some(payload) = record.payload else {
             return MetaRead::Missing;
         };
-        let id = payload
-            .get("id")
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_owned);
-        // Never read email or prompt content; keep only the provider account ID if valid.
+        let id = payload.id;
         let creator_account_id = payload
-            .get("creator_account_id")
-            .and_then(serde_json::Value::as_str)
-            .filter(|id| openusage_storage::valid_account_id(id))
-            .map(str::to_owned);
+            .creator_account_id
+            .filter(|id| openusage_storage::valid_account_id(id));
         return MetaRead::Found(id, creator_account_id);
     }
     MetaRead::Missing
@@ -623,9 +617,13 @@ fn read_codex_session_accounts(
                     return unknown();
                 };
                 let stem = rel.with_extension("");
-                let Some(rel_key) = stem.components()
+                let Some(rel_key) = stem
+                    .components()
                     .map(|c| c.as_os_str().to_str())
-                    .collect::<Option<Vec<_>>>() else { return unknown() };
+                    .collect::<Option<Vec<_>>>()
+                else {
+                    return unknown();
+                };
                 let rel_key = rel_key.join("/");
                 if rel_key.is_empty() || rel_key.len() > 256 {
                     return unknown();
@@ -735,8 +733,9 @@ fn scan_all_controlled_with_incomplete(
             break;
         }
         let grouped = grouped_period(&group.sources[0].tool).is_some();
-        let mut check =
-            || !cancellation.is_cancelled() && sources_consented(workspace, &group.sources, grouped);
+        let mut check = || {
+            !cancellation.is_cancelled() && sources_consented(workspace, &group.sources, grouped)
+        };
         let mark_invalid_folder = |failed: &mut bool, failed_tools: &mut Vec<String>| {
             let still_granted = workspace
                 .lock()
@@ -768,7 +767,9 @@ fn scan_all_controlled_with_incomplete(
             let paths = tool_scan_paths(&source.tool, folder);
             // Flat Claude folders have no projects marker. Only fingerprint
             // direct session files, never recurse through the tool home.
-            if paths.is_empty() && source.tool == "claude" && check()
+            if paths.is_empty()
+                && source.tool == "claude"
+                && check()
                 && let Ok(entries) = std::fs::read_dir(folder)
             {
                 for entry in entries.take(MAX_FINGERPRINT_ENTRIES).flatten() {
@@ -975,14 +976,48 @@ fn scan_source(
         timeout: locallogs::DEFAULT_TIMEOUT,
         max_output: locallogs::DEFAULT_MAX_OUTPUT,
     };
-    let check = || {
+    let mut check = || {
         !cancellation.is_cancelled()
             && sources_consented(workspace, std::slice::from_ref(source), false)
     };
     if !check() {
         return None;
     }
-    let rows = locallogs::scan_with_cancellation(&request, cancellation).ok()?;
+    let evidence = if source.tool == "codex" {
+        Some(inspect_codex_usage_evidence(
+            Path::new(&source.folder),
+            zone,
+            &mut check,
+        )?)
+    } else {
+        None
+    };
+    if !check() {
+        return None;
+    }
+    let rows = if let Some(ev) = evidence.as_ref().filter(|ev| !ev.gaps.is_empty()) {
+        if !ev.complete {
+            return None;
+        }
+        let rows =
+            locallogs::scan_codex_with_missing_input(&request, cancellation, &ev.gaps).ok()?;
+        let observations = build_codex_observations(&rows, &[], zone, ev);
+        let scanned_at = now_utc();
+        if !check() {
+            return None;
+        }
+        let mut state = workspace.lock().ok()?;
+        if cancellation.is_cancelled() {
+            return None;
+        }
+        state
+            .as_mut()?
+            .mark_log_source_scanned_with_observations(source, zone, &scanned_at, &observations)
+            .ok()?;
+        return Some(scanned_at);
+    } else {
+        locallogs::scan_with_cancellation(&request, cancellation).ok()?
+    };
     if !check() {
         return None;
     }
@@ -995,29 +1030,452 @@ fn scan_source(
     } else {
         None
     };
-    let session_accounts = if source.tool == "codex" {
-        read_codex_session_accounts(Path::new(&source.folder), check)?
+    let (session_accounts, observations) = if source.tool == "codex" {
+        let accounts = read_codex_session_accounts(Path::new(&source.folder), &mut check)?;
+        let evidence = evidence.as_ref()?;
+        let obs = build_codex_observations(&rows, &sessions, zone, evidence);
+        (accounts, obs)
     } else {
-        std::collections::BTreeMap::new()
+        let obs = rows
+            .iter()
+            .map(|row| openusage_storage::RawUsageObservation {
+                tool: row.tool.into(),
+                model: row.model.clone(),
+                local_date: row.date.clone(),
+                channel: None,
+                scope: "session".into(),
+                read_scope: None,
+                input: Some(u128::from(row.input_tokens)),
+                reads: Some(u128::from(row.cache_read_tokens)),
+                writes: Some(u128::from(row.cache_write_tokens)),
+                output: Some(u128::from(row.output_tokens)),
+                reasoning: None,
+                total_tokens: u128::from(row.total_tokens),
+                input_includes_reads: Some(false),
+                input_includes_writes: Some(false),
+                output_includes_reasoning: Some(true),
+                scanner_estimate: row.estimated_value_micros.map(|n| {
+                    openusage_storage::MoneyAmount {
+                        currency: "USD".into(),
+                        micros: n.to_string(),
+                    }
+                }),
+                anomaly: None,
+            })
+            .collect();
+        (std::collections::BTreeMap::new(), obs)
     };
     let scanned_at = now_utc();
     let mut state = workspace.lock().ok()?;
     if cancellation.is_cancelled() {
         return None;
     }
-    state
-        .as_mut()?
-        .save_complete_log_reports_with_accounts(
-            source,
-            zone,
-            &scanned_at,
-            &rows,
-            &sessions,
-            hours.as_deref(),
-            &session_accounts,
-        )
-        .ok()?;
+    let workspace = state.as_mut()?;
+    if observations.is_empty() && session_accounts.is_empty() {
+        workspace
+            .save_complete_log_reports(
+                source,
+                zone,
+                &scanned_at,
+                &rows,
+                &sessions,
+                hours.as_deref(),
+            )
+            .ok()?;
+    } else {
+        workspace
+            .save_complete_log_reports_with_evidence(
+                source,
+                zone,
+                &scanned_at,
+                &rows,
+                &sessions,
+                hours.as_deref(),
+                &session_accounts,
+                &observations,
+            )
+            .ok()?;
+    }
     Some(scanned_at)
+}
+
+#[derive(Default)]
+struct CodexUsageAnomaly {
+    missing_input: bool,
+    missing_reads: bool,
+    excess_reads: bool,
+}
+
+struct CodexUsageEvidence {
+    complete: bool,
+    gaps: std::collections::BTreeMap<(String, String), u64>,
+    anomalies: std::collections::BTreeMap<(String, String), CodexUsageAnomaly>,
+    reasoning_by_day_model: std::collections::BTreeMap<(String, String), (u128, u128)>,
+}
+
+fn timestamp_to_local_date(timestamp: &str, tz: &jiff::tz::TimeZone) -> Option<String> {
+    timestamp
+        .parse::<jiff::Timestamp>()
+        .ok()
+        .map(|ts| ts.to_zoned(tz.clone()).date().to_string())
+}
+
+#[derive(Deserialize)]
+struct CodexRecord {
+    #[serde(rename = "type")]
+    kind: String,
+    timestamp: Option<String>,
+    payload: Option<CodexPayload>,
+}
+#[derive(Deserialize)]
+struct CodexPayload {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    id: Option<String>,
+    creator_account_id: Option<String>,
+    model: Option<String>,
+    info: Option<CodexInfo>,
+}
+#[derive(Deserialize)]
+struct CodexInfo {
+    last_token_usage: Option<CodexCounts>,
+    total_token_usage: Option<CodexCounts>,
+}
+#[derive(Deserialize)]
+struct CodexCounts {
+    cache_creation_tokens: Option<u64>,
+    input_tokens: Option<u64>,
+    cached_input_tokens: Option<u64>,
+    output_tokens: Option<u64>,
+    reasoning_output_tokens: Option<u64>,
+    total_tokens: Option<u64>,
+}
+
+/// Reads bounded JSONL lines. Serde skips unrelated fields without constructing message trees.
+fn inspect_codex_usage_evidence(
+    folder: &Path,
+    zone: &str,
+    check: &mut impl FnMut() -> bool,
+) -> Option<CodexUsageEvidence> {
+    use std::io::{BufRead, BufReader, Read};
+    const MAX_LINES: usize = 10_000;
+    const MAX_LINE_BYTES: usize = 1_048_576;
+    if !check() {
+        return None;
+    }
+    let tz = jiff::tz::TimeZone::get(zone).unwrap_or(jiff::tz::TimeZone::UTC);
+    let mut out = CodexUsageEvidence {
+        complete: true,
+        gaps: Default::default(),
+        anomalies: std::collections::BTreeMap::new(),
+        reasoning_by_day_model: std::collections::BTreeMap::new(),
+    };
+    let mut seen = 0usize;
+    let mut snapshots = BTreeSet::new();
+    let mut last_events = std::collections::BTreeMap::new();
+    for sub in ["sessions", "archived_sessions"] {
+        if !check() {
+            return None;
+        }
+        let root = folder.join(sub);
+        let meta = match std::fs::symlink_metadata(&root) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => {
+                out.complete = false;
+                return Some(out);
+            }
+        };
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            out.complete = false;
+            return Some(out);
+        }
+        let mut stack = vec![(root, 0usize)];
+        while let Some((dir, depth)) = stack.pop() {
+            if !check() {
+                return None;
+            }
+            let Ok(rd) = std::fs::read_dir(&dir) else {
+                out.complete = false;
+                return Some(out);
+            };
+            for entry in rd {
+                let Ok(entry) = entry else {
+                    out.complete = false;
+                    return Some(out);
+                };
+                if !check() {
+                    return None;
+                }
+                seen += 1;
+                if seen > MAX_FINGERPRINT_ENTRIES {
+                    out.complete = false;
+                    return Some(out);
+                }
+                let path = entry.path();
+                let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                    out.complete = false;
+                    return Some(out);
+                };
+                if meta.file_type().is_symlink() {
+                    out.complete = false;
+                    return Some(out);
+                }
+                if meta.is_dir() {
+                    if depth >= MAX_FINGERPRINT_DEPTH {
+                        out.complete = false;
+                        return Some(out);
+                    }
+                    stack.push((path, depth + 1));
+                    continue;
+                }
+                if !meta.is_file() || path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+                    continue;
+                }
+                if !check() {
+                    return None;
+                }
+                let Ok(file) = std::fs::File::open(&path) else {
+                    out.complete = false;
+                    continue;
+                };
+                let mut reader = BufReader::new(file);
+                let mut buf = Vec::new();
+                let mut session = None;
+                let mut previous = (0u64, 0u64);
+                let mut current_model = "unknown".to_string();
+                let mut lines = 0usize;
+                loop {
+                    if !check() {
+                        return None;
+                    }
+                    lines += 1;
+                    if lines > MAX_LINES {
+                        out.complete = false;
+                        break;
+                    }
+                    buf.clear();
+                    let Ok(read) = (&mut reader)
+                        .take((MAX_LINE_BYTES + 1) as u64)
+                        .read_until(b'\n', &mut buf)
+                    else {
+                        out.complete = false;
+                        break;
+                    };
+                    if read == 0 {
+                        break;
+                    }
+                    if buf.len() > MAX_LINE_BYTES {
+                        out.complete = false;
+                        break;
+                    }
+                    if buf.iter().all(u8::is_ascii_whitespace) {
+                        continue;
+                    }
+                    let Ok(record) = serde_json::from_slice::<CodexRecord>(&buf) else {
+                        out.complete = false;
+                        break;
+                    };
+                    let Some(payload) = record.payload else {
+                        continue;
+                    };
+                    match record.kind.as_str() {
+                        "session_meta" => {
+                            session = payload.id.filter(|id| !id.is_empty() && id.len() <= 128)
+                        }
+                        "turn_context" => {
+                            if let Some(model) = payload
+                                .model
+                                .filter(|m| !m.trim().is_empty() && m.len() <= 128)
+                            {
+                                current_model = model;
+                            }
+                        }
+                        "event_msg" if payload.kind.as_deref() == Some("token_count") => {
+                            let Some(info) = payload.info else {
+                                continue;
+                            };
+                            let Some(counts) = info
+                                .last_token_usage
+                                .as_ref()
+                                .or(info.total_token_usage.as_ref())
+                            else {
+                                continue;
+                            };
+                            let Some(date) = record
+                                .timestamp
+                                .as_deref()
+                                .and_then(|ts| timestamp_to_local_date(ts, &tz))
+                            else {
+                                out.complete = false;
+                                continue;
+                            };
+                            let key = (date, current_model.clone());
+                            let anomaly = out.anomalies.entry(key.clone()).or_default();
+                            anomaly.missing_input |= counts.input_tokens.is_none();
+                            anomaly.missing_reads |= counts.cached_input_tokens.is_none();
+                            anomaly.excess_reads |= counts
+                                .input_tokens
+                                .zip(counts.cached_input_tokens)
+                                .is_some_and(|(i, r)| r > i);
+                            // A cumulative snapshot is a checkpoint, not an independent event.
+                            let delta = if let Some(cumulative) = info.total_token_usage.as_ref() {
+                                let now = (cumulative.total_tokens?, cumulative.output_tokens?);
+                                let delta = (
+                                    now.0.checked_sub(previous.0)?,
+                                    now.1.checked_sub(previous.1)?,
+                                );
+                                previous = now;
+                                if delta.0 == 0 {
+                                    continue;
+                                }
+                                if let Some(id) = session.as_ref()
+                                    && !snapshots.insert((id.clone(), now.0))
+                                {
+                                    continue;
+                                }
+                                delta
+                            } else {
+                                // Last-only records have no checkpoint. Match the scanner's
+                                // thread, millisecond timestamp, model and usage counters.
+                                let delta = (counts.total_tokens?, counts.output_tokens?);
+                                let instant = record
+                                    .timestamp
+                                    .as_deref()?
+                                    .parse::<jiff::Timestamp>()
+                                    .ok()?;
+                                let content = (
+                                    instant.as_millisecond(),
+                                    current_model.clone(),
+                                    counts.input_tokens.unwrap_or_default(),
+                                    counts.cached_input_tokens.unwrap_or_default(),
+                                    counts.cache_creation_tokens.unwrap_or_default(),
+                                    counts.reasoning_output_tokens.unwrap_or_default(),
+                                    delta,
+                                );
+                                // A copy without an identity cannot establish another thread.
+                                let threads =
+                                    last_events.entry(content).or_insert_with(BTreeSet::new);
+                                if (session.is_none() && !threads.is_empty())
+                                    || threads.contains(&None)
+                                    || !threads.insert(session.clone())
+                                {
+                                    continue;
+                                }
+                                delta
+                            };
+                            if counts.input_tokens.is_none() {
+                                let gap = out.gaps.entry(key.clone()).or_default();
+                                *gap = gap.checked_add(delta.0.checked_sub(delta.1)?)?;
+                            }
+                            if let Some(reasoning) = counts
+                                .reasoning_output_tokens
+                                .filter(|_| info.last_token_usage.is_some())
+                            {
+                                let entry = out.reasoning_by_day_model.entry(key).or_default();
+                                entry.0 = entry.0.checked_add(delta.0.into())?;
+                                entry.1 = entry.1.checked_add(reasoning.into())?;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    Some(out)
+}
+
+fn build_codex_observations(
+    rows: &[locallogs::UsageRow],
+    sessions: &[locallogs::SessionRow],
+    zone: &str,
+    evidence: &CodexUsageEvidence,
+) -> Vec<openusage_storage::RawUsageObservation> {
+    let tz = jiff::tz::TimeZone::get(zone).unwrap_or(jiff::tz::TimeZone::UTC);
+    let mut day_counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for row in rows {
+        *day_counts.entry(row.date.as_str()).or_default() += 1;
+    }
+    let mut session_by_day: std::collections::BTreeMap<String, (u128, Option<u128>)> =
+        std::collections::BTreeMap::new();
+    for s in sessions {
+        let Some(date) = timestamp_to_local_date(&s.end_utc, &tz) else {
+            continue;
+        };
+        let entry = session_by_day.entry(date).or_insert((0, Some(0)));
+        entry.0 = entry.0.saturating_add(u128::from(s.total_tokens));
+        entry.1 = entry
+            .1
+            .zip(s.reasoning_tokens)
+            .map(|(acc, r)| acc.saturating_add(u128::from(r)));
+    }
+    rows.iter()
+        .map(|row| {
+            let key = (row.date.clone(), row.model.clone());
+            let anom = evidence.anomalies.get(&key);
+            let anomaly = if !evidence.complete || anom.is_none() {
+                Some("missing_reads".into())
+            } else if anom.is_some_and(|a| a.missing_input) {
+                Some("missing_input".to_string())
+            } else if anom.is_some_and(|a| a.excess_reads) {
+                Some("excess_reads".to_string())
+            } else if anom.is_some_and(|a| a.missing_reads) {
+                Some("missing_reads".to_string())
+            } else {
+                None
+            };
+            let reasoning = if day_counts.get(row.date.as_str()) == Some(&1) {
+                session_by_day
+                    .get(&row.date)
+                    .filter(|(tot, _)| *tot == u128::from(row.total_tokens))
+                    .and_then(|(_, r)| *r)
+            } else {
+                None
+            }
+            .or_else(|| {
+                evidence
+                    .reasoning_by_day_model
+                    .get(&key)
+                    .filter(|(tot, _)| *tot == u128::from(row.total_tokens))
+                    .map(|(_, r)| *r)
+            });
+            openusage_storage::RawUsageObservation {
+                tool: row.tool.into(),
+                model: row.model.clone(),
+                local_date: row.date.clone(),
+                channel: None,
+                scope: "session".into(),
+                read_scope: None,
+                input: if anom.is_some_and(|a| a.missing_input) {
+                    None
+                } else {
+                    Some(u128::from(row.input_tokens))
+                },
+                reads: if !evidence.complete
+                    || anom.is_none_or(|a| a.missing_reads || a.missing_input)
+                {
+                    None
+                } else {
+                    Some(u128::from(row.cache_read_tokens))
+                },
+                writes: Some(u128::from(row.cache_write_tokens)),
+                output: Some(u128::from(row.output_tokens)),
+                reasoning,
+                total_tokens: u128::from(row.total_tokens),
+                input_includes_reads: Some(false),
+                input_includes_writes: Some(false),
+                output_includes_reasoning: Some(true),
+                scanner_estimate: row.estimated_value_micros.map(|n| {
+                    openusage_storage::MoneyAmount {
+                        currency: "USD".into(),
+                        micros: n.to_string(),
+                    }
+                }),
+                anomaly,
+            }
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -1083,13 +1541,7 @@ impl LocalLogWorker {
         };
         let shared = Arc::new(Shared {
             stop: locallogs::ScanCancellation::default(),
-            state: Mutex::new((
-                initial_delay.is_zero(),
-                false,
-                idle,
-                Vec::new(),
-                Vec::new(),
-            )),
+            state: Mutex::new((initial_delay.is_zero(), false, idle, Vec::new(), Vec::new())),
             signal: Condvar::new(),
         });
         let owned = shared.clone();
@@ -1116,18 +1568,18 @@ impl LocalLogWorker {
                     }
                     force
                 };
-                let (outcome, incomplete_tools) = scanner.as_ref().map_or(
-                    (Outcome::Unavailable, Vec::new()),
-                    |scanner| {
-                        scan_all_controlled_with_incomplete(
-                            &workspace,
-                            scanner,
-                            &owned.stop,
-                            force,
-                            &mut fingerprints,
-                        )
-                    },
-                );
+                let (outcome, incomplete_tools) =
+                    scanner
+                        .as_ref()
+                        .map_or((Outcome::Unavailable, Vec::new()), |scanner| {
+                            scan_all_controlled_with_incomplete(
+                                &workspace,
+                                scanner,
+                                &owned.stop,
+                                force,
+                                &mut fingerprints,
+                            )
+                        });
                 let mut refresh_usage = None;
                 let available = !matches!(outcome, Outcome::Unavailable);
                 let mut guard = owned.state.lock().unwrap_or_else(|p| p.into_inner());

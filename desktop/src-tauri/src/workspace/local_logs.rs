@@ -223,7 +223,7 @@ impl Workspace {
         session_rows: &[SessionRow],
         hour_rows: Option<&[HourRow]>,
     ) -> Result<(), CommandError> {
-        self.save_complete_log_reports_with_accounts(
+        self.save_complete_log_reports_with_evidence(
             source,
             zone,
             scanned_at_utc,
@@ -231,11 +231,12 @@ impl Workspace {
             session_rows,
             hour_rows,
             &BTreeMap::new(),
+            &[],
         )
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn save_complete_log_reports_with_accounts(
+    pub(crate) fn save_complete_log_reports_with_evidence(
         &mut self,
         source: &LogSource,
         zone: &str,
@@ -244,6 +245,7 @@ impl Workspace {
         session_rows: &[SessionRow],
         hour_rows: Option<&[HourRow]>,
         session_accounts: &BTreeMap<String, String>,
+        observations: &[openusage_storage::RawUsageObservation],
     ) -> Result<(), CommandError> {
         let rows: Vec<LocalUsageRow> = rows
             .iter()
@@ -292,7 +294,7 @@ impl Workspace {
         let storage = self.local_logs_storage()?;
         validate_sources(storage, std::slice::from_ref(source), false)?;
         storage
-            .save_complete_local_scan_with_accounts(
+            .save_complete_local_scan_with_evidence(
                 &LocalUsageScan {
                     log_source_ids: std::slice::from_ref(&source.id),
                     scanner_version: CCUSAGE_VERSION,
@@ -316,7 +318,50 @@ impl Workspace {
                     })
                     .as_ref(),
                 session_accounts,
+                observations,
             )
+            .map_err(|_| CommandError::StorageUnavailable)
+    }
+
+    pub(crate) fn mark_log_source_scanned_with_observations(
+        &mut self,
+        source: &LogSource,
+        zone: &str,
+        scanned_at_utc: &str,
+        observations: &[openusage_storage::RawUsageObservation],
+    ) -> Result<(), CommandError> {
+        let storage = self.local_logs_storage()?;
+        validate_sources(storage, std::slice::from_ref(source), false)?;
+        storage
+            .mark_log_source_scanned_with_observations(
+                &source.id,
+                &source.tool,
+                zone,
+                scanned_at_utc,
+                observations,
+            )
+            .map_err(|_| CommandError::StorageUnavailable)
+    }
+
+    pub(crate) fn usage_evidence_summary(
+        &mut self,
+        from: &str,
+        to: &str,
+        sources: &std::collections::BTreeSet<&str>,
+        combined: bool,
+    ) -> Result<openusage_storage::UsageEvidenceSummary, CommandError> {
+        self.local_logs_storage()?
+            .observation_evidence(from, to, Some(sources), combined)
+            .map_err(|_| CommandError::StorageUnavailable)
+    }
+
+    pub(crate) fn replace_usage_evidence(
+        &mut self,
+        batch: &openusage_storage::UsageEvidenceBatch,
+        recorded_at_utc: &str,
+    ) -> Result<(), CommandError> {
+        self.local_logs_storage()?
+            .replace_usage_evidence(batch, recorded_at_utc)
             .map_err(|_| CommandError::StorageUnavailable)
     }
 

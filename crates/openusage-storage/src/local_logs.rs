@@ -544,6 +544,30 @@ pub(crate) fn validate(
     {
         return Err(crate::BackupValidationError::InvalidDatabase);
     }
+    // Since v28 the parent may be a raw observation instead of a complete day.
+    if version >= 28 {
+        // Keep this flat for the restricted backup connection's expression depth limit.
+        let orphan = connection
+            .query_row(
+                &format!(
+                    "SELECT 1 FROM {schema}.local_usage_differences d
+                     JOIN {schema}.log_sources s ON s.id=d.log_source_id
+                     LEFT JOIN {schema}.local_usage_days u ON u.log_source_id=d.log_source_id
+                       AND u.local_date=d.local_date AND u.model=d.model
+                     LEFT JOIN {schema}.usage_observations o ON o.source_kind='scan'
+                       AND o.tool=s.tool AND o.local_date=d.local_date AND o.model=d.model
+                       AND instr(o.id,'scan:' || s.id || ':')=1
+                     WHERE u.id IS NULL AND o.id IS NULL LIMIT 1"
+                ),
+                [],
+                |_| Ok(()),
+            )
+            .optional()
+            .map_err(|_| crate::BackupValidationError::InvalidDatabase)?;
+        if orphan.is_some() {
+            return Err(crate::BackupValidationError::InvalidDatabase);
+        }
+    }
     Ok(())
 }
 
@@ -588,6 +612,17 @@ impl Storage {
         hours: Option<&LocalHourScan<'_>>,
         session_accounts: &BTreeMap<String, String>,
     ) -> Result<()> {
+        self.save_complete_local_scan_with_evidence(days, sessions, hours, session_accounts, &[])
+    }
+
+    pub fn save_complete_local_scan_with_evidence(
+        &mut self,
+        days: &LocalUsageScan<'_>,
+        sessions: &LocalSessionScan<'_>,
+        hours: Option<&LocalHourScan<'_>>,
+        session_accounts: &BTreeMap<String, String>,
+        observations: &[crate::RawUsageObservation],
+    ) -> Result<()> {
         if days.log_source_ids != [sessions.log_source_id]
             || days.scanner_version != sessions.scanner_version
             || days.scanned_at_utc != sessions.scanned_at_utc
@@ -604,7 +639,27 @@ impl Storage {
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| LocalLogError::WriteFailed)?;
-        save_days(&tx, days)?;
+        save_days(&tx, days, &[])?;
+        if let Some(first) = observations.first() {
+            if observations.len() != days.rows.len()
+                || observations.iter().zip(days.rows).any(|(o, r)| {
+                    o.model != r.model
+                        || o.local_date != r.local_date
+                        || o.tool != r.tool
+                        || o.total_tokens != u128::from(r.total_tokens)
+                })
+            {
+                return Err(LocalLogError::InvalidInput);
+            }
+            crate::usage_evidence::save_scan_evidence(
+                &tx,
+                sessions.log_source_id,
+                &first.tool,
+                observations,
+                days.scanned_at_utc,
+            )
+            .map_err(|_| LocalLogError::WriteFailed)?;
+        }
         save_sessions(&tx, sessions, session_accounts)?;
         if let Some(hours) = hours {
             save_hours(&tx, hours)?;
@@ -702,7 +757,7 @@ impl Storage {
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| LocalLogError::WriteFailed)?;
-        let summary = save_days(&tx, scan)?;
+        let summary = save_days(&tx, scan, &[])?;
         tx.commit().map_err(|_| LocalLogError::WriteFailed)?;
         Ok(summary)
     }
@@ -838,7 +893,11 @@ impl Storage {
     }
 }
 
-fn save_days(tx: &Connection, scan: &LocalUsageScan<'_>) -> Result<LocalUsageScanSummary> {
+pub(crate) fn save_days(
+    tx: &Connection,
+    scan: &LocalUsageScan<'_>,
+    partial: &[crate::RawUsageObservation],
+) -> Result<LocalUsageScanSummary> {
     let unique_sources: BTreeSet<&String> = scan.log_source_ids.iter().collect();
     if !valid_version(scan.scanner_version)
         || !valid_time_zone(scan.time_zone)
@@ -846,7 +905,7 @@ fn save_days(tx: &Connection, scan: &LocalUsageScan<'_>) -> Result<LocalUsageSca
             .since
             .is_some_and(|since| !activity::activity_date(since))
         || !activity::activity_utc_timestamp(scan.scanned_at_utc)
-        || scan.rows.len() > MAX_ROWS
+        || scan.rows.len() + partial.len() > MAX_ROWS
         || scan.log_source_ids.is_empty()
         || scan.log_source_ids.len() > MAX_SOURCES
         || unique_sources.len() != scan.log_source_ids.len()
@@ -854,9 +913,8 @@ fn save_days(tx: &Connection, scan: &LocalUsageScan<'_>) -> Result<LocalUsageSca
     {
         return Err(LocalLogError::InvalidInput);
     }
-    let mut keys = BTreeSet::new();
     for row in scan.rows {
-        if !valid_row(row) || !keys.insert((&row.tool, &row.local_date, &row.model)) {
+        if !valid_row(row) {
             return Err(LocalLogError::InvalidInput);
         }
     }
@@ -908,8 +966,77 @@ fn save_days(tx: &Connection, scan: &LocalUsageScan<'_>) -> Result<LocalUsageSca
         .map_err(write)?;
         Ok(())
     };
+    // Compare each key once against the higher of its evidence and complete day.
+    // A missing key in a full scan is a zero result, not a deletion.
+    let mut incoming = BTreeMap::new();
+    for obs in partial {
+        let total = u64::try_from(obs.total_tokens).map_err(|_| LocalLogError::InvalidInput)?;
+        if !sources.contains_key(&obs.tool)
+            || !valid_model(&obs.model)
+            || total > MAX_COUNT
+            || incoming
+                .insert((&obs.tool, &obs.local_date, &obs.model), total)
+                .is_some()
+        {
+            return Err(LocalLogError::InvalidInput);
+        }
+    }
+    for row in scan.rows {
+        if incoming
+            .insert((&row.tool, &row.local_date, &row.model), row.total_tokens)
+            .is_some()
+        {
+            return Err(LocalLogError::InvalidInput);
+        }
+    }
+    let mut lower = BTreeSet::new();
+    for (tool, source) in &sources {
+        let mut saved = BTreeMap::new();
+        let mut stmt = tx
+            .prepare(
+                "SELECT local_date,model,total_tokens FROM usage_observations
+             WHERE source_kind='scan' AND instr(id,?1)=1 AND tool=?2 AND local_date>=?3
+             UNION ALL SELECT local_date,model,total_tokens FROM local_usage_days
+             WHERE log_source_id=?4 AND local_date>=?3",
+            )
+            .map_err(|_| LocalLogError::ReadFailed)?;
+        let rows = stmt
+            .query_map(
+                params![
+                    format!("scan:{source}:"),
+                    tool,
+                    scan.since.unwrap_or(""),
+                    source
+                ],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                },
+            )
+            .map_err(|_| LocalLogError::ReadFailed)?;
+        for row in rows {
+            let (date, model, text) = row.map_err(|_| LocalLogError::ReadFailed)?;
+            let total = token(&text).ok_or(LocalLogError::ReadFailed)?;
+            let entry = saved.entry((date, model)).or_insert(0);
+            *entry = total.max(*entry);
+        }
+        for ((date, model), total) in saved {
+            let new = incoming.get(&(tool, &date, &model)).copied().unwrap_or(0);
+            if new < total {
+                save_difference(source, &date, &model, total, new)?;
+                lower.insert((tool, date, model));
+                summary.kept_higher += 1;
+            }
+        }
+    }
     for row in scan.rows {
         let source = *sources.get(&row.tool).ok_or(LocalLogError::InvalidInput)?;
+        if lower.contains(&(&row.tool, row.local_date.clone(), row.model.clone())) {
+            continue;
+        }
         let saved: Option<String> = tx
                 .query_row(
                     "SELECT total_tokens FROM local_usage_days WHERE log_source_id=?1 AND local_date=?2 AND model=?3",
@@ -956,30 +1083,6 @@ fn save_days(tx: &Connection, scan: &LocalUsageScan<'_>) -> Result<LocalUsageSca
             }
             Some(saved) => {
                 save_difference(source, &row.local_date, &row.model, saved, row.total_tokens)?;
-                summary.kept_higher += 1;
-            }
-        }
-    }
-    // A saved day inside the scanned range that the scan did not read lost its logs.
-    for (tool, source) in &sources {
-        let saved: Vec<(String, String, String)> = {
-            let mut statement = tx
-                .prepare(
-                    "SELECT local_date,model,total_tokens FROM local_usage_days
-                         WHERE log_source_id=?1 AND local_date>=?2 ORDER BY local_date,model",
-                )
-                .map_err(|_| LocalLogError::ReadFailed)?;
-            statement
-                .query_map(params![source, scan.since.unwrap_or("")], |r| {
-                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-                })
-                .and_then(|rows| rows.collect())
-                .map_err(|_| LocalLogError::ReadFailed)?
-        };
-        for (date, model, total) in saved {
-            let total = token(&total).ok_or(LocalLogError::ReadFailed)?;
-            if total > 0 && !keys.contains(&(tool, &date, &model)) {
-                save_difference(source, &date, &model, total, 0)?;
                 summary.kept_higher += 1;
             }
         }

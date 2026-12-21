@@ -223,7 +223,11 @@ fn load_selected_view(
         selection,
         start,
         end,
-        args.period,
+        if args.period == Period::Hour {
+            Period::Hour
+        } else {
+            Period::Day
+        },
         zone,
     )?;
     if with_sessions {
@@ -231,6 +235,139 @@ fn load_selected_view(
         if !ids.is_empty() {
             view.log_allocations = workspace.scoped_log_allocations((&since, &until), &ids)?;
         }
+    }
+    if view.available && view.dated && (selection == "combined" || selection.starts_with("legacy:"))
+    {
+        let (_, ids) = selected_legacy(&read, selection);
+        let mut evidence = workspace.usage_evidence_summary(
+            &start.to_string(),
+            &end.to_string(),
+            &ids,
+            selection == "combined",
+        )?;
+        if selection == "combined" {
+            evidence
+                .include_grouped_cost(
+                    read.grouped
+                        .iter()
+                        .filter(|g| g.scope.time_zone.is_some())
+                        .flat_map(|g| &g.dated),
+                )
+                .map_err(|_| CommandError::StorageUnavailable)?;
+        }
+        let mut models = Vec::new();
+        for summary in evidence.tools {
+            view.buckets.retain(|b| b.tool != summary.tool);
+            for (date, total) in summary.day_totals {
+                view.buckets.push(Bucket {
+                    start_date: date,
+                    tool: summary.tool.clone(),
+                    total_tokens: total.to_string(),
+                });
+            }
+            view.models.retain(|row| row.tool != summary.tool);
+            for (model, row) in summary.models {
+                models.push((
+                    std::cmp::Reverse(row.total_tokens),
+                    summary.tool.clone(),
+                    model,
+                    row.estimated_value_usd_micros,
+                ));
+            }
+            let logs_gone = view
+                .tools
+                .iter()
+                .any(|t| t.tool == summary.tool && t.logs_gone);
+            view.tools.retain(|t| t.tool != summary.tool);
+            view.tools.push(ToolTotals {
+                tool: summary.tool.clone(),
+                input_tokens: summary.input_tokens.map(|v| v.to_string()),
+                output_tokens: summary.output_tokens.map(|v| v.to_string()),
+                cache_write_tokens: summary.cache_write_tokens.map(|v| v.to_string()),
+                cache_read_tokens: summary.cache_read_tokens.map(|v| v.to_string()),
+                reasoning_tokens: summary.reasoning_tokens.map(|v| v.to_string()),
+                input_cache_hit_percent: summary.input_cache_hit_percent,
+                cache_hit_reason: summary.cache_hit_reason,
+                total_tokens: summary.total_tokens.to_string(),
+                estimated_value_usd_micros: summary
+                    .estimated_value_usd_micros
+                    .map(|v| v.to_string()),
+                estimate_complete: summary.estimate_complete,
+                logs_gone,
+            });
+        }
+        // Keep the same cross-tool ordering as summarize.
+        models.sort_unstable();
+        view.models.extend(models.into_iter().map(
+            |(std::cmp::Reverse(total), tool, model, estimate)| ModelTotals {
+                tool,
+                model,
+                total_tokens: Some(total.to_string()),
+                estimated_value_usd_micros: estimate.map(|v| v.to_string()),
+            },
+        ));
+        view.cost = evidence.cost;
+        view.tools.sort_by_key(|t| tool(&t.tool).map(|t| t.order));
+    }
+    if !view.buckets.is_empty() {
+        let mut by_day = BTreeMap::<Date, u128>::new();
+        let mut buckets = BTreeMap::<_, u128>::new();
+        for b in view.buckets.drain(..) {
+            let date = b
+                .start_date
+                .parse::<Date>()
+                .map_err(|_| CommandError::StorageUnavailable)?;
+            let total = b
+                .total_tokens
+                .parse::<u128>()
+                .map_err(|_| CommandError::StorageUnavailable)?;
+            let day = by_day.entry(date).or_default();
+            *day = day
+                .checked_add(total)
+                .ok_or(CommandError::StorageUnavailable)?;
+            let bucket = buckets
+                .entry((bucket_start(date, args.period), b.tool))
+                .or_default();
+            *bucket = bucket
+                .checked_add(total)
+                .ok_or(CommandError::StorageUnavailable)?;
+        }
+        view.buckets = buckets
+            .into_iter()
+            .map(|((date, tool), total)| Bucket {
+                start_date: date.to_string(),
+                tool,
+                total_tokens: total.to_string(),
+            })
+            .collect();
+        let (active, streak, busiest) = records(&by_day, start, end);
+        view.active_days = Some(active);
+        view.longest_streak_days = Some(streak);
+        view.busiest_day = busiest;
+    }
+    // Only the selection's denominator determines whether there is any input.
+    let zero = openusage_storage::CacheHitReason::ZeroInput.message();
+    let reason = view
+        .tools
+        .iter()
+        .filter_map(|t| t.cache_hit_reason.as_deref())
+        .find(|&reason| reason != zero);
+    if let Some(reason) = reason {
+        view.cache_hit_reason = Some(reason.to_owned());
+    } else if !view.tools.is_empty() {
+        let sum = |pick: fn(&ToolTotals) -> &Option<String>| {
+            view.tools.iter().try_fold(0u128, |total, row| {
+                total.checked_add(pick(row).as_ref()?.parse().ok()?)
+            })
+        };
+        let (rate, reason) = openusage_storage::compute_cache_hit_rate(
+            sum(|t| &t.input_tokens),
+            sum(|t| &t.cache_read_tokens),
+            sum(|t| &t.cache_write_tokens),
+            None,
+        );
+        view.input_cache_hit_percent = rate;
+        view.cache_hit_reason = reason.map(|r| r.message().to_owned());
     }
     Ok(view)
 }
@@ -325,6 +462,18 @@ fn project(
     if !groups.is_empty() {
         // Combined adds grouped tools to the legacy tools that have no grouped scope.
         view.hour_tools.retain(|tool| legacy_tools.contains(tool));
+        if selection != "combined" {
+            let mut coverage = openusage_storage::UsageEvidenceSummary::default();
+            for group in &groups {
+                if dated {
+                    coverage.include_grouped_cost(&group.dated)
+                } else {
+                    coverage.include_grouped_cost(&group.unplaced)
+                }
+                .map_err(|_| CommandError::StorageUnavailable)?;
+            }
+            view.cost = coverage.cost;
+        }
         grouped(&mut view, &groups, dated, start, end, period, legacy_days);
     }
     if !dated || !available {
@@ -383,6 +532,13 @@ fn grouped(
         };
         if let Some(total) = total {
             let d = &total.details;
+            let (input_cache_hit_percent, cache_hit_reason) =
+                openusage_storage::compute_cache_hit_rate(
+                    d.input_tokens,
+                    d.cache_read_tokens,
+                    d.cache_write_tokens,
+                    None,
+                );
             view.tools.push(ToolTotals {
                 tool: tool.clone(),
                 input_tokens: d.input_tokens.map(|v| v.to_string()),
@@ -390,6 +546,8 @@ fn grouped(
                 cache_write_tokens: d.cache_write_tokens.map(|v| v.to_string()),
                 cache_read_tokens: d.cache_read_tokens.map(|v| v.to_string()),
                 reasoning_tokens: d.reasoning_tokens.map(|v| v.to_string()),
+                input_cache_hit_percent,
+                cache_hit_reason: cache_hit_reason.map(|r| r.message().to_string()),
                 total_tokens: total.total_tokens.to_string(),
                 estimated_value_usd_micros: total.estimated_value_micros.map(|v| v.to_string()),
                 estimate_complete: total.estimated_value_micros.is_some(),

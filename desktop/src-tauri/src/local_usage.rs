@@ -87,6 +87,9 @@ pub(crate) struct ToolTotals {
     pub(crate) output_tokens: Option<String>,
     pub(crate) cache_write_tokens: Option<String>,
     pub(crate) cache_read_tokens: Option<String>,
+    pub(crate) input_cache_hit_percent: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) cache_hit_reason: Option<String>,
     pub(crate) total_tokens: String,
     /// The sum of the priced rows. None when no row has a price.
     pub(crate) estimated_value_usd_micros: Option<String>,
@@ -173,6 +176,8 @@ pub(crate) struct LocalUsageView {
     pub(crate) time_zone: String,
     pub(crate) scanner_versions: Vec<String>,
     pub(crate) tools: Vec<ToolTotals>,
+    pub(crate) input_cache_hit_percent: Option<String>,
+    pub(crate) cache_hit_reason: Option<String>,
     pub(crate) models: Vec<ModelTotals>,
     pub(crate) buckets: Vec<Bucket>,
     pub(crate) differences: Vec<Difference>,
@@ -183,6 +188,8 @@ pub(crate) struct LocalUsageView {
     /// Sessions that ended in the range, newest first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) log_allocations: Vec<openusage_storage::LogAllocation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) cost: Option<openusage_storage::UsageCostSummary>,
     pub(crate) sessions: Vec<SessionView>,
     pub(crate) projects: Vec<ProjectView>,
     /// The UTC instants of the range start and of the day after it ends.
@@ -338,6 +345,9 @@ pub(crate) fn summarize(
         },
         hour_tools: hour_tools().map(|tool| tool.id.clone()).collect(),
         log_allocations: Vec::new(),
+        cost: None,
+        input_cache_hit_percent: None,
+        cache_hit_reason: None,
         sessions: range
             .sessions
             .iter()
@@ -374,18 +384,29 @@ pub(crate) fn summarize(
         scanner_versions: versions.into_iter().collect(),
         tools: tool_rows
             .into_iter()
-            .map(|(tool, c)| ToolTotals {
-                reasoning_tokens: None,
-                tool: tool.into(),
-                input_tokens: Some(c.input.to_string()),
-                output_tokens: Some(c.output.to_string()),
-                cache_write_tokens: Some(c.cache_write.to_string()),
-                cache_read_tokens: Some(c.cache_read.to_string()),
-                total_tokens: c.total.to_string(),
-                // With no priced row there is no estimate at all, not an estimate of zero.
-                estimated_value_usd_micros: (c.priced_rows > 0).then(|| c.priced.to_string()),
-                estimate_complete: c.unpriced_rows == 0,
-                logs_gone: gone.contains(tool),
+            .map(|(tool, c)| {
+                let (input_cache_hit_percent, cache_hit_reason) =
+                    openusage_storage::compute_cache_hit_rate(
+                        Some(c.input),
+                        Some(c.cache_read),
+                        Some(c.cache_write),
+                        None,
+                    );
+                ToolTotals {
+                    reasoning_tokens: None,
+                    tool: tool.into(),
+                    input_tokens: Some(c.input.to_string()),
+                    output_tokens: Some(c.output.to_string()),
+                    cache_write_tokens: Some(c.cache_write.to_string()),
+                    cache_read_tokens: Some(c.cache_read.to_string()),
+                    input_cache_hit_percent,
+                    cache_hit_reason: cache_hit_reason.map(|r| r.message().to_string()),
+                    total_tokens: c.total.to_string(),
+                    // With no priced row there is no estimate at all, not an estimate of zero.
+                    estimated_value_usd_micros: (c.priced_rows > 0).then(|| c.priced.to_string()),
+                    estimate_complete: c.unpriced_rows == 0,
+                    logs_gone: gone.contains(tool),
+                }
             })
             .collect(),
         models: model_rows

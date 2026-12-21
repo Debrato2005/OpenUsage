@@ -136,6 +136,124 @@ impl Simulation {
     }
 }
 
+fn parse_money_opt(value: &Value) -> Result<Option<openusage_storage::MoneyAmount>, CommandError> {
+    if value.is_null() {
+        return Ok(None);
+    }
+    let money: openusage_storage::MoneyAmount =
+        serde_json::from_value(value.clone()).map_err(|_| CommandError::InvalidArguments)?;
+    Ok(Some(money))
+}
+
+fn parse_opt_decimal(value: &Value) -> Result<Option<u128>, CommandError> {
+    if value.is_null() {
+        return Ok(None);
+    }
+    let text = value.as_str().ok_or(CommandError::InvalidArguments)?;
+    text.parse::<u128>()
+        .map(Some)
+        .map_err(|_| CommandError::InvalidArguments)
+}
+
+fn parse_usage_evidence(
+    input: &Value,
+) -> Result<openusage_storage::UsageEvidenceBatch, CommandError> {
+    let items = input["observations"]
+        .as_array()
+        .ok_or(CommandError::InvalidArguments)?;
+    let mut observations = Vec::with_capacity(items.len());
+    for item in items {
+        let total = parse_opt_decimal(&item["total"])?.ok_or(CommandError::InvalidArguments)?;
+        let channel = if item["channel"].is_null() {
+            None
+        } else {
+            Some(
+                item["channel"]
+                    .as_str()
+                    .ok_or(CommandError::InvalidArguments)?
+                    .to_string(),
+            )
+        };
+        let read_scope = if item["readScope"].is_null() {
+            None
+        } else {
+            Some(
+                item["readScope"]
+                    .as_str()
+                    .ok_or(CommandError::InvalidArguments)?
+                    .to_string(),
+            )
+        };
+        observations.push(openusage_storage::RawUsageObservation {
+            tool: item["tool"]
+                .as_str()
+                .ok_or(CommandError::InvalidArguments)?
+                .to_string(),
+            model: item["model"]
+                .as_str()
+                .ok_or(CommandError::InvalidArguments)?
+                .to_string(),
+            local_date: item["date"]
+                .as_str()
+                .ok_or(CommandError::InvalidArguments)?
+                .to_string(),
+            channel,
+            scope: item["scope"]
+                .as_str()
+                .ok_or(CommandError::InvalidArguments)?
+                .to_string(),
+            read_scope,
+            input: parse_opt_decimal(&item["input"])?,
+            reads: parse_opt_decimal(&item["reads"])?,
+            writes: parse_opt_decimal(&item["writes"])?,
+            output: parse_opt_decimal(&item["output"])?,
+            reasoning: parse_opt_decimal(&item["reasoning"])?,
+            total_tokens: total,
+            input_includes_reads: item["inputIncludesReads"].as_bool(),
+            input_includes_writes: item["inputIncludesWrites"].as_bool(),
+            output_includes_reasoning: item["outputIncludesReasoning"].as_bool(),
+            scanner_estimate: parse_money_opt(&item["scannerEstimate"])?,
+            anomaly: None,
+        });
+    }
+    let mut prices = Vec::new();
+    if let Some(price_items) = input["prices"].as_array() {
+        for p in price_items {
+            let micros_per_million = p["micros"]
+                .as_str()
+                .ok_or(CommandError::InvalidArguments)?
+                .parse::<u128>()
+                .map_err(|_| CommandError::InvalidArguments)?;
+            prices.push(openusage_storage::UsagePriceEntry {
+                model: p["model"]
+                    .as_str()
+                    .ok_or(CommandError::InvalidArguments)?
+                    .to_string(),
+                date: p["date"]
+                    .as_str()
+                    .ok_or(CommandError::InvalidArguments)?
+                    .to_string(),
+                component: p["component"]
+                    .as_str()
+                    .ok_or(CommandError::InvalidArguments)?
+                    .to_string(),
+                currency: p["currency"]
+                    .as_str()
+                    .ok_or(CommandError::InvalidArguments)?
+                    .to_string(),
+                micros_per_million,
+            });
+        }
+    }
+    Ok(openusage_storage::UsageEvidenceBatch {
+        observations,
+        prices,
+        subscription_price: parse_money_opt(&input["subscriptionPrice"])?,
+        reported_balance: parse_money_opt(&input["reportedBalance"])?,
+        metered_usage: parse_money_opt(&input["meteredUsage"])?,
+    })
+}
+
 fn number(input: &Value, key: &str) -> Result<u64, CommandError> {
     input[key].as_u64().ok_or(CommandError::InvalidArguments)
 }
@@ -549,6 +667,12 @@ impl Workspace {
                 let id = input["id"].as_str().ok_or(CommandError::InvalidArguments)?;
                 validate_profile_id(id)?;
                 return Ok(json!({"sync":self.connections.sent}));
+            }
+            Some("usageEvidence") => {
+                let batch = parse_usage_evidence(&input)?;
+                let recorded_at =
+                    restore::timestamp(self.wall_time()).ok_or(CommandError::InvalidArguments)?;
+                self.replace_usage_evidence(&batch, &recorded_at)?;
             }
             _ => return Err(CommandError::InvalidArguments),
         }

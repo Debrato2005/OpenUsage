@@ -657,17 +657,35 @@ export type LocalUsagePeriod = 'hour' | 'day' | 'week' | 'month';
 export type LocalUsageDays = 7 | 30 | 90 | 365;
 // A fixed range ending today, or a custom range of at most 366 days that Rust checks again (OU-LOG-017).
 export type LocalUsageRange = { days: LocalUsageDays } | { since: string; until: string };
-export type LocalToolTotals = { tool: LocalLogTool; inputTokens: string | null; outputTokens: string | null; cacheWriteTokens: string | null; cacheReadTokens: string | null; reasoningTokens: string | null; totalTokens: string; estimatedValueUsdMicros: string | null; estimateComplete: boolean; logsGone: boolean };
+export type MoneyAmount = { currency: string; micros: string };
+export type ChannelCostSummary = {
+  channel: 'direct' | 'subscription' | 'bedrock' | 'vertex' | null;
+  equivalentApi: MoneyAmount[];
+  estimatedCacheSavings: MoneyAmount | null;
+  pricedTokens: string;
+  unpricedTokens: string;
+};
+export type UsageCostSummary = {
+  subscriptionPrice: MoneyAmount | null;
+  reportedBalance: MoneyAmount | null;
+  meteredUsage: MoneyAmount | null;
+  combinedMicros: string | null;
+  scannerEstimates: MoneyAmount[];
+  channels: ChannelCostSummary[];
+};
+export type LocalToolTotals = { tool: LocalLogTool; inputTokens: string | null; outputTokens: string | null; cacheWriteTokens: string | null; cacheReadTokens: string | null; reasoningTokens: string | null; inputCacheHitPercent?: string | null; cacheHitReason?: string | null; totalTokens: string; estimatedValueUsdMicros: string | null; estimateComplete: boolean; logsGone: boolean };
 export type LocalSavedScope = { id: string; kind: 'combined' | 'grouped' | 'legacy' | 'unplaced'; tool: LocalLogTool | null; timeZone: string | null; folder: string | null; totalTokens: string | null };
 export type LocalUsageView = {
   scope: string; scopes: LocalSavedScope[]; available: boolean; dated: boolean;
   startDate: string; endDate: string; timeZone: string; scannerVersions: string[];
   tools: LocalToolTotals[];
+  inputCacheHitPercent?: string | null; cacheHitReason?: string | null;
   models: { tool: LocalLogTool; model: string; totalTokens: string | null; estimatedValueUsdMicros: string | null }[];
   buckets: { startDate: string; tool: LocalLogTool; totalTokens: string }[];
   differences: { date: string | null; tool: LocalLogTool; model: string | null; savedTotalTokens: string; newTotalTokens: string; scanAtUtc: string }[];
   activeDays: number | null; longestStreakDays: number | null; busiestDay: { date: string; totalTokens: string } | null;
   logAllocations?: LogAllocation[];
+  cost?: UsageCostSummary;
   sessions: LocalSession[];
   projects: LocalProject[];
   // The range in UTC, and saved UTC hours for the hourly view. Only the tools in hourTools report hours (SC-021).
@@ -678,11 +696,37 @@ export type LocalUsageView = {
 // Keep only reported metadata. Missing activity times and reasoning remain null (SC-022).
 export type LocalSession = { key: string; tool: LocalLogTool; project: string | null; startUtc: string | null; endUtc: string | null; totalTokens: string; reasoningTokens: string | null; estimatedValueUsdMicros: string | null };
 export type LocalProject = { tool: LocalLogTool; project: string; sessions: number; totalTokens: string };
-const localCount = (value: unknown): value is string => typeof value === 'string' && /^(0|[1-9]\d{0,38})$/.test(value);
+const localCount = (value: unknown): value is string => typeof value === 'string' && /^(0|[1-9]\d{0,38})$/.test(value)
+  && (value.length < 39 || value <= '340282366920938463463374607431768211455');
 const localTool = (value: unknown): value is LocalLogTool => allTools.includes(value as LocalLogTool);
 const localModel = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9._:/@+-]{1,128}$/.test(value);
 const exactKeys = (value: unknown, keys: string[]): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
   && Object.keys(value).length === keys.length && keys.every(key => key in (value as object));
+const hasKeysWithin = (value: unknown, required: string[], optional: string[]): value is Record<string, unknown> => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const obj = value as Record<string, unknown>;
+  const allowed = new Set([...required, ...optional]);
+  return required.every(key => key in obj) && Object.keys(obj).every(key => allowed.has(key));
+};
+const isMoneyAmount = (value: unknown): value is MoneyAmount =>
+  exactKeys(value, ['currency', 'micros'])
+  && typeof value.currency === 'string' && /^[A-Z]{3}$/.test(value.currency)
+  && localCount(value.micros);
+const costChannels = new Set(['direct', 'subscription', 'bedrock', 'vertex']);
+const isChannelCost = (value: unknown): value is ChannelCostSummary =>
+  exactKeys(value, ['channel', 'equivalentApi', 'estimatedCacheSavings', 'pricedTokens', 'unpricedTokens'])
+  && (value.channel === null || (typeof value.channel === 'string' && costChannels.has(value.channel)))
+  && Array.isArray(value.equivalentApi) && value.equivalentApi.every(isMoneyAmount)
+  && (value.estimatedCacheSavings === null || isMoneyAmount(value.estimatedCacheSavings))
+  && localCount(value.pricedTokens) && localCount(value.unpricedTokens);
+const isUsageCostSummary = (value: unknown): value is UsageCostSummary =>
+  exactKeys(value, ['subscriptionPrice', 'reportedBalance', 'meteredUsage', 'combinedMicros', 'scannerEstimates', 'channels'])
+  && (value.subscriptionPrice === null || isMoneyAmount(value.subscriptionPrice))
+  && (value.reportedBalance === null || isMoneyAmount(value.reportedBalance))
+  && (value.meteredUsage === null || isMoneyAmount(value.meteredUsage))
+  && value.combinedMicros === null
+  && Array.isArray(value.scannerEstimates) && value.scannerEstimates.every(isMoneyAmount)
+  && Array.isArray(value.channels) && value.channels.every(isChannelCost);
 const localProject = (value: unknown): value is string => typeof value === 'string' && value.length >= 1 && value.length <= 512 && !/[\u0000-\u001f\u007f-\u009f]/.test(value);
 const isLocalSession = (s: unknown) => exactKeys(s, ['key', 'tool', 'project', 'startUtc', 'endUtc', 'totalTokens', 'reasoningTokens', 'estimatedValueUsdMicros'])
   && typeof s.key === 'string' && /^[A-Za-z0-9_./:-]{1,256}$/.test(s.key) && localTool(s.tool) && (s.project === null || localProject(s.project))
@@ -713,10 +757,18 @@ function localScannerVersion(value: unknown): value is string {
     && value.slice(separator + 1).split('.').every(part => part.length > 0
       && (!/^[0-9]+$/.test(part) || numeric(part)));
 }
+function validCacheRate(t: Pick<LocalToolTotals, 'inputCacheHitPercent' | 'cacheHitReason'>) {
+  return (!('inputCacheHitPercent' in t) || t.inputCacheHitPercent === null || (typeof t.inputCacheHitPercent === 'string' && /^(?:100(?:\.0{1,2})?|(?:0|[1-9]\d?)(?:\.\d{1,2})?)$/.test(t.inputCacheHitPercent)))
+    && (!('cacheHitReason' in t) || t.cacheHitReason === null || (typeof t.cacheHitReason === 'string' && t.cacheHitReason.length > 0 && t.cacheHitReason.length <= 128));
+}
+
 function isLocalUsageView(value: unknown): value is LocalUsageView {
   const keys = ['scope', 'scopes', 'available', 'dated', 'startDate', 'endDate', 'timeZone', 'scannerVersions', 'tools', 'models', 'buckets', 'differences', 'activeDays', 'longestStreakDays', 'busiestDay', 'sessions', 'projects', 'startUtc', 'endUtc', 'hours', 'hourTools'];
-  if (!exactKeys(value, keys) && !(exactKeys(value, [...keys, 'logAllocations']) && validAllocations(value.logAllocations))) return false;
+  if (!hasKeysWithin(value, keys, ['logAllocations', 'cost', 'inputCacheHitPercent', 'cacheHitReason'])) return false;
+  if ('logAllocations' in value && !validAllocations(value.logAllocations)) return false;
+  if ('cost' in value && !isUsageCostSummary(value.cost)) return false;
   const v = value as LocalUsageView;
+  if (!validCacheRate(v)) return false;
   if (typeof v.scope !== 'string' || typeof v.available !== 'boolean' || typeof v.dated !== 'boolean'
     || !Array.isArray(v.scopes) || v.scopes.length > 1200 || !v.scopes.every(isLocalSavedScope)
     || new Set(v.scopes.map(s => s.id)).size !== v.scopes.length || !v.scopes.some(s => s.id === v.scope)
@@ -740,8 +792,10 @@ function isLocalUsageView(value: unknown): value is LocalUsageView {
     || !Array.isArray(v.tools) || !Array.isArray(v.models) || !Array.isArray(v.buckets) || !Array.isArray(v.differences)
     || v.tools.length > allTools.length || v.models.length > 10_000 || v.buckets.length > 2 * 366 * allTools.length || v.differences.length > 100_000) return false;
   const tools = new Set<string>();
-  const toolsValid = v.tools.every(t => exactKeys(t, ['tool', 'inputTokens', 'outputTokens', 'cacheWriteTokens', 'cacheReadTokens', 'reasoningTokens', 'totalTokens', 'estimatedValueUsdMicros', 'estimateComplete', 'logsGone'])
+  const toolKeys = ['tool', 'inputTokens', 'outputTokens', 'cacheWriteTokens', 'cacheReadTokens', 'reasoningTokens', 'totalTokens', 'estimatedValueUsdMicros', 'estimateComplete', 'logsGone'];
+  const toolsValid = v.tools.every(t => hasKeysWithin(t, toolKeys, ['inputCacheHitPercent', 'cacheHitReason'])
     && localTool(t.tool) && !tools.has(t.tool) && tools.add(t.tool) !== undefined
+    && validCacheRate(t)
     && localCount(t.totalTokens) && [t.inputTokens, t.outputTokens, t.cacheWriteTokens, t.cacheReadTokens, t.reasoningTokens].every(nullableLocalCount)
     && [t.inputTokens, t.outputTokens, t.cacheWriteTokens, t.cacheReadTokens].reduce<bigint>((sum, n) => sum + (n === null ? 0n : BigInt(n)), 0n) <= BigInt(t.totalTokens)
     && (t.reasoningTokens === null || BigInt(t.reasoningTokens) <= (t.outputTokens === null ? BigInt(t.totalTokens) - [t.inputTokens, t.cacheWriteTokens, t.cacheReadTokens].reduce<bigint>((sum, n) => sum + (n === null ? 0n : BigInt(n)), 0n) : BigInt(t.outputTokens)))

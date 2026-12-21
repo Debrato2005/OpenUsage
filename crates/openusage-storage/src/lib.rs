@@ -8,6 +8,12 @@ pub use identity::{
     CombinedAccount, CombinedAccountsSummary, LogAllocation, ProfileIdentityInput,
     local_log_provider, provider_family, valid_account_id,
 };
+mod usage_evidence;
+pub use usage_evidence::{
+    CacheHitReason, ChannelCostSummary, MoneyAmount, NormalizedObservation, RawUsageObservation,
+    UsageCostSummary, UsageEvidenceBatch, UsageEvidenceSummary, UsageModelSummary, UsagePriceEntry,
+    UsageToolSummary, compute_cache_hit_rate, normalize_observation,
+};
 pub mod pace;
 pub use adapters::{
     AdapterChangeRecord, BalanceEntryInput, BalanceEntryRecord, ProfileBalanceRecord,
@@ -139,6 +145,8 @@ const MIGRATIONS: &[&str] = &[
     include_str!("schema_v24.sql"),
     include_str!("schema_v25.sql"),
     include_str!("schema_v26.sql"),
+    include_str!("schema_v27.sql"),
+    include_str!("schema_v28.sql"),
 ];
 pub const CURRENT_SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 const MAX_BACKUP_SNAPSHOT_SIZE: u64 = 5 * 1024 * 1024 * 1024;

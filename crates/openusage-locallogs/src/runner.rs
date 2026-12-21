@@ -4,7 +4,7 @@
 //! default folders of other tools do not exist for ccusage (OU-LOG-001).
 
 use crate::hours::{HourRow, parse_hours};
-use crate::report::{ReportError, UsageRow, parse_daily_by_agent};
+use crate::report::{ReportError, UsageRow, parse_daily_with_gaps};
 use crate::session::{SessionRow, parse_sessions};
 use crate::tools::tool;
 use sha2::{Digest, Sha256};
@@ -186,7 +186,12 @@ pub fn scan_with_cancellation(
     request: &ScanRequest<'_>,
     cancellation: &ScanCancellation,
 ) -> Result<Vec<UsageRow>, ScanError> {
-    scan_daily_roots_controlled(request, &[request.folder], Some(cancellation))
+    scan_daily_roots_controlled(
+        request,
+        &[request.folder],
+        Some(cancellation),
+        &Default::default(),
+    )
 }
 
 /// One complete daily report for all consented roots of an enabled legacy tool.
@@ -195,13 +200,25 @@ pub fn scan_daily_roots(
     request: &ScanRequest<'_>,
     folders: &[&Path],
 ) -> Result<Vec<UsageRow>, ScanError> {
-    scan_daily_roots_controlled(request, folders, None)
+    scan_daily_roots_controlled(request, folders, None, &Default::default())
+}
+
+pub fn scan_codex_with_missing_input(
+    request: &ScanRequest<'_>,
+    cancellation: &ScanCancellation,
+    gaps: &std::collections::BTreeMap<(String, String), u64>,
+) -> Result<Vec<UsageRow>, ScanError> {
+    if request.tool != "codex" {
+        return Err(ScanError::InvalidRequest);
+    }
+    scan_daily_roots_controlled(request, &[request.folder], Some(cancellation), gaps)
 }
 
 fn scan_daily_roots_controlled(
     request: &ScanRequest<'_>,
     folders: &[&Path],
     cancellation: Option<&ScanCancellation>,
+    gaps: &std::collections::BTreeMap<(String, String), u64>,
 ) -> Result<Vec<UsageRow>, ScanError> {
     check_cancelled(cancellation)?;
     let _one = ONE_RUN.try_lock().map_err(|_| ScanError::Busy)?;
@@ -220,7 +237,7 @@ fn scan_daily_roots_controlled(
         folders,
         cancellation,
     )?;
-    let rows = parse_daily_by_agent(&output).map_err(ScanError::Report)?;
+    let rows = parse_daily_with_gaps(&output, gaps).map_err(ScanError::Report)?;
     // A row of another tool means that ccusage read a folder that it was not given.
     if rows.iter().any(|row| row.tool != request.tool) {
         return Err(ScanError::Report(ReportError::Shape(

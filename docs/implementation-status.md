@@ -2,9 +2,56 @@
 
 December 20, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
-## December 21 · Slice 5b independent check pending merge
+## December 21 · Slice 5b accepted locally
 
-Candidate `ca042a5` passed all 25 cache-cost and log-parity journeys on synthetic Linux x86_64 data in UTC. SQLCipher and static renderer checks confirmed partial coverage for mixed and grouped-only usage, with superseded legacy usage excluded. [Verification details](session-handoff.md#next-step) include the existing formatting failures in slice3b_fixtures.rs, identity.rs and virtual_time.rs. The full engineering gate remains open.
+Merged `slice5b-build` at `50de352` into local main. The candidate passed all 25 cache-cost and log-parity journeys on synthetic Linux x86_64 data in UTC. SQLCipher and static renderer checks confirmed partial coverage for mixed and grouped-only usage, with superseded legacy usage excluded. [Verification details](session-handoff.md#next-step) include the existing formatting failures in slice3b_fixtures.rs, identity.rs and virtual_time.rs. The full engineering gate remains open.
+
+## December 21 · Slice 5b grouped cost coverage
+
+Product `45d90ce` addresses E1 (OU-COST-001). The desktop counts each selected grouped period once as unpriced and retains its scanner estimate. A private SQLCipher probe reproduced the missing 90 tokens at `1251a4b`. The corrected mixed result had 160 priced and 90 unpriced tokens, both scanner estimates (160 and 4321 USD micros), unknown channel and no savings. Grouped alone had 90 unpriced tokens. Replacing legacy Codex with 50 grouped tokens left 140 unpriced and only the OpenCode estimate.
+
+Linux x86_64 synthetic UTC run `20261221T151930Z-d3e912f28d86` passed native build, 12 cache-cost and 13 log-parity journeys. Doctor, frozen guard against `cd24307`, hygiene, whitespace and staged secret checks passed. Engineering verify against `1251a4b` stopped at rustfmt in unchanged slice3b_fixtures.rs, identity.rs and virtual_time.rs. The E1 probe checked Rust summaries. The subsequent independent check confirmed static rendering of the coverage counts.
+
+## December 21 · Slice 5b build
+
+Candidate `347bbd4` addresses C1 and C2. Complete and missing-input scans compare each source, date and model with the higher saved total in the same transaction. Schema 28 lets a difference refer to a source with raw evidence only. Backup validation requires a corresponding day or observation. The existing detail list reads these differences. Only the requested parser signature changed in virtual time.
+
+Linux x86_64 synthetic UTC run `20261221T144304Z-d0a8bea28692` passed native build, 12 cache-cost and 13 log-parity journeys. Private SQLCipher probes kept 100 after repeated scans of 40, recorded one difference, raised another day and recorded disappearing days once. Snapshots validated after each scan. The earlier build also passed mixed scan transitions, rollback and backup export. A synthetic SQLite migration preserved an existing difference. Native backup inspection passed after flattening the validation query to respect the SQL depth limit. Doctor, protected paths, whitespace, staged secret checks, hygiene and renderer build passed. Engineering verify stopped at workspace rustfmt. The remaining virtual time hunks predate the slice.
+
+OU-BACKUP-008 remains unverified. Run the unchanged native restore-preview, restore-checkpoint and restore-apply journeys in the Git checkout with the candidate binaries and a short private fixture root. All reached checkpoint verifier line 98. The expected profiles from list_profiles include provider and authMode. The verifier builds five fields without either and requires exact equality. Independent confirmation needed. The acceptance archive lacks Git metadata required by these three scripts and backup inspection.
+
+### Earlier candidate
+
+Candidate `de4a243` addresses B1–B3 from the check of `5c2a8d1`. Rust computes the selected cache rate after combining tool counts. Last-only Codex copies share a key based on thread, timestamp, model and counters. Ordinary scans use the [pinned LiteLLM snapshot](https://github.com/BerriAI/litellm/commit/1046716b6d3d45f30d5efad42becbd440d6187ee) only for the recorded date of November 2, 2026. The commit date is evidence of the snapshot, with no verified price interval. Other dates retain scanner estimates and report unpriced tokens.
+
+Linux x86_64 synthetic UTC run `20261221T142421Z-a6d3f0b9b9cf` passed native build, 12 cache-cost and 13 log-parity journeys. Separate private native probes returned 90% with a zero-input tool, 16 total and 6 output for the archived last-only copy, and 4,600 priced tokens on November 2 versus 4,600 unpriced on November 3. Both scans kept the estimate of 9,875 USD micros. Doctor, frozen paths, changed Rust formatting and staged secret checks passed. Verification passed whitespace, hygiene and renderer build before workspace formatting failed. TypeScript reported TS2322 in the frozen roster spec at line 346. Independent check pending.
+
+### Earlier fixes
+
+Candidate `9e97803` on `slice5b-build` addresses the independent check of `b3a6f57` for OU-CACHE-001–002, OU-COST-001 and OU-LOG-011. The base is `d26e7f4` and the freeze is `018819d2d615805ea1f0ac47804337395079e591`. Independent recheck pending.
+
+Scan evidence now shares the source transaction and retains the higher day/model total. Selected sources include earlier saved days. The view computes records from days before combining weekly or monthly buckets. The scanner retains its original USD estimates. Ordinary scans use component rates from the pinned LiteLLM snapshot for five exact model identifiers with assumed model availability dates. Unknown models and writes without a known duration remain unpriced. Unresolved quantities count toward incomplete coverage. Arithmetic and restore reads reject out-of-range values.
+
+Linux x86_64, synthetic UTC run `20261221T141553Z-a3082b1abeb0` passed native build, 12 cache-cost journeys and 13 log-parity journeys. Frozen paths, whitespace, staged secrets, formatting of the Rust files changed in this fix and 15 report tests passed. Separate storage probes retained 100 tokens at 10% after a 40-token rescan, reported 6 priced and 100 unpriced with missing reads, returned 100% for maximum reads and rejected MAX + 1. A copied missing-input fixture produced 16 tokens in the pinned scanner.
+
+`engineering.py verify --base d26e7f4 --run` passed whitespace, test hygiene and renderer build, then stopped at workspace rustfmt differences including frozen tests. Desktop Clippy has four remaining diagnostics in unchanged code. Storage checks passed 22 of 23, with the existing missing `active_profiles_limit` trigger in `altered_schema_and_broken_record_invariants_are_rejected`. Live accounts, historical price effective dates, full renderer coverage and other platforms remain unverified.
+
+### Initial build and checks at 1a4cc8e
+
+- Added `crates/openusage-storage/src/schema_v27.sql` (`usage_observations`, `usage_prices`, `usage_account_amounts`) and `crates/openusage-storage/src/usage_evidence.rs` with exact `u128` normalization of inclusive/disjoint token counts, weighted input cache hit rate calculation with explicit unavailable reasons (`Incompatible scope`, `Overlap unknown`, `Cache reads exceed input`, `Input tokens missing`, `Cache reads missing`, `Cache writes missing`, `No input tokens`), and separated billing-channel API-equivalent value and cache savings calculation (no cross-currency totals, no subscription/balance/metered mixing, partial price coverage counts, dated bundled rates). Wired schema v27 validation and copy in `crates/openusage-storage/src/backup_validation.rs`.
+- The revised Codex reader processes bounded JSONL lines under consent and cancellation checks. Serde skips unrelated fields. The scanner reconciles missing input against deduplicated cumulative deltas at model, agent, day and report boundaries. Incomplete inspection withholds the split.
+- Added `inputCacheHitPercent`, optional `cacheHitReason`, and optional `cost` to `LocalUsageView` (`desktop/src-tauri/src/local_usage.rs`, `desktop/src-tauri/src/local_usage/scopes.rs`, `desktop/src/contracts.ts`), keeping older mock fixture shapes valid while rejecting unknown keys.
+- Added the `native-test`-only `usageEvidence` operation in `desktop/src-tauri/src/workspace/monitoring/virtual_time.rs` feeding raw observations, dated bundled prices, and account amounts directly into production storage/normalization/pricing.
+- Added `[data-usage-breakdown="cache"]` and `[data-usage-breakdown="cost"]` with labelled `data-cost-row` entries (`price`, `balance`, `metered`, `direct`, `subscription`, `bedrock`, `vertex`, `unknown`, `scanner`) in `desktop/src/report/token-types.tsx` and `desktop/src/report/token-types.css` (matte noir, no combined currency totals, no `paid` or `saved on subscription` wording).
+
+Verification (Linux x86_64, synthetic, UTC):
+- `OPENUSAGE_TRUSTED=/home/debrato/Projects/OpenUsage TZ=UTC bash tests/acceptance.sh --freeze 018819d2d615805ea1f0ac47804337395079e591 --candidate 1a4cc8e3ea5be6f133795166772a761385337e08 native=cache-cost`: `native-build` passed and all 12 journeys passed (`weighted-codex`, `weighted-claude`, `measured-zero`, `zero-input`, `missing-input`, `missing-reads`, `excess-reads`, `mixed-missing-reads`, `unknown-overlap`, `different-scopes`, `effective-prices`, `partial-price`). Evidence: `.recovery/acceptance/20261221T135855Z-9c944e6d6c71`.
+- `OPENUSAGE_TRUSTED=/home/debrato/Projects/OpenUsage TZ=UTC bash tests/acceptance.sh --freeze 018819d2d615805ea1f0ac47804337395079e591 --candidate 1a4cc8e3ea5be6f133795166772a761385337e08 native=log-parity`: `native-build` passed and all 13 Slice 5a journeys passed. Evidence: `.recovery/acceptance/20261221T140534Z-9c944e6d6c71`.
+- `cargo clippy --offline --locked -p openusage-storage --lib -- -D warnings`: passed (0 warnings).
+- `cargo test --offline --locked -p openusage-storage --lib -- --test-threads=1 local_logs local_usage_read backup_validation`: 22 passed, 1 pre-existing failure (`altered_schema_and_broken_record_invariants_are_rejected`: `no such trigger: active_profiles_limit`).
+- `node --test tests/contract/bootstrap.test.mjs`: 73 passed, 6 pre-existing failures (tests 18, 21, 31, 32, 33, 60; `load_local_usage` tests passed).
+- `bash tests/check-frozen.sh 018819d2d615805ea1f0ac47804337395079e591`, `python3 scripts/engineering.py verify`, and `git diff --check 018819d2d615805ea1f0ac47804337395079e591..HEAD`: passed.
+- Not verified here: live providers, user price overrides/FX (deferred under SC-050), other operating systems, full renderer suite, and `openusage-desktop` Clippy (compiled cleanly with 1 pre-existing dead-code warning on `scan_all_controlled` and 1 non-test dead-code warning on `save_complete_log_reports*`, retained because existing `workspace/local_logs/tests.rs` calls `save_complete_log_reports`).
 
 ## December 21 · Slice 5a accepted
 
