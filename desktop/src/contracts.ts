@@ -387,6 +387,7 @@ export interface QuotaHistoryEntry {
 export interface QuotaHistoryPage { profileId: string; entries: QuotaHistoryEntry[]; nextBeforeRunId: string | null }
 export type PaceState = 'idle' | 'on_pace' | 'fast_burn' | 'not_available';
 export interface WindowPace {
+  evaluatedAtMs?: number;
   state: PaceState;
   evenPaceBp: number | null;
   rateBpPerHour: number | null;
@@ -941,6 +942,7 @@ export async function invoke<K extends keyof Commands>(
 ): Promise<Commands[K]['result']> {
   const core = window.__TAURI__?.core;
   if (!core) throw new DesktopUnavailable('Open the installed OpenUsage desktop application.');
+  const requestedAt = command === 'load_profile_quota' ? Date.now() : undefined;
   const response = await core.invoke<unknown>(command, args[0]);
   const selected = args[0] as { profileId?: string; runId?: string; method?: EvidenceMethod; subscriptionId?: string; history?: ProfileHistoryChoice; kind?: LeaderboardKind; operationId?: string; period?: LeaderboardPeriod; metric?: LeaderboardMetric } | undefined;
   const valid = command === 'load_tray' || command === 'save_tray_preferences' || command === 'set_start_at_login' ? isTrayState(response)
@@ -1041,6 +1043,19 @@ export async function invoke<K extends keyof Commands>(
     ? isProfileView(response) : isBootstrap(response);
   if (!valid) {
     throw new Error('The desktop response is incompatible. Restart OpenUsage after updating the application.');
+  }
+  if (requestedAt !== undefined && response) {
+    const receivedAt = Date.now();
+    for (const limit of (response as SavedProfileQuota).limits) {
+      for (const value of [limit.primary, limit.secondary]) {
+        const evaluated = value?.pace?.evaluatedAtMs;
+        // Keep absolute deadlines when the workspace and webview share a clock.
+        // Otherwise translate the remaining duration once, before caching the reading.
+        if (value && evaluated !== undefined && (evaluated < requestedAt || evaluated > receivedAt)) {
+          resetOffsets.set(value, receivedAt - evaluated);
+        }
+      }
+    }
   }
   return response as Commands[K]['result'];
 }
@@ -1432,8 +1447,14 @@ function isQuotaBinding(v: Record<string, unknown>, accepted: false | true = fal
 function quotaText(value: unknown, maximum: number): value is string {
   return typeof value === 'string' && value.length <= maximum && value.trim().length > 0 && !/\p{Cc}/u.test(value);
 }
+const resetOffsets = new WeakMap<SavedQuotaWindow, number>();
+export function resetDeadlineMs(value: SavedQuotaWindow) {
+  return value.resetsAtUnix === null ? null : value.resetsAtUnix * 1000 + (resetOffsets.get(value) ?? 0);
+}
+
 function isWindowPace(value: unknown): value is WindowPace {
-  if (!exactKeys(value, ['state', 'evenPaceBp', 'rateBpPerHour', 'projectedUsedBp'])) return false;
+  const keys = ['state', 'evenPaceBp', 'rateBpPerHour', 'projectedUsedBp'];
+  if (!exactKeys(value, keys) && !(exactKeys(value, [...keys, 'evaluatedAtMs']) && Number.isSafeInteger(value.evaluatedAtMs))) return false;
   const nullableBp = (n: unknown) => n === null || Number.isSafeInteger(n);
   return ['idle', 'on_pace', 'fast_burn', 'not_available'].includes(value.state as string)
     && nullableBp(value.evenPaceBp)

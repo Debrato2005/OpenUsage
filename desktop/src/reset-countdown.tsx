@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 
 // Display time only. A local clock never changes saved quotas or confirms a reset.
-export function ResetCountdown({ resetsAtUnix, detached = false, phrase = false }: { resetsAtUnix: number | null; detached?: boolean; phrase?: boolean }) {
-  const deadline = resetsAtUnix === null ? NaN : resetsAtUnix * 1000;
+export function ResetCountdown({ resetsAtUnix, deadlineMs, detached = false, phrase = false }: { resetsAtUnix: number | null; deadlineMs?: number | null; detached?: boolean; phrase?: boolean }) {
+  const deadline = deadlineMs ?? (resetsAtUnix === null ? NaN : resetsAtUnix * 1000);
   const valid = Number.isSafeInteger(resetsAtUnix) && Number.isFinite(new Date(deadline).getTime());
   const [now, setNow] = useState(Date.now);
   useEffect(() => {

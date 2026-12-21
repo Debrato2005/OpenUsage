@@ -49,15 +49,17 @@ pub(crate) struct QuotaLimitView {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct QuotaWindowPaceView {
+    pub evaluated_at_ms: i64,
     pub state: &'static str,
     pub even_pace_bp: Option<i64>,
     pub rate_bp_per_hour: Option<i64>,
     pub projected_used_bp: Option<i64>,
 }
 
-impl From<openusage_storage::pace::WindowPace> for QuotaWindowPaceView {
-    fn from(pace: openusage_storage::pace::WindowPace) -> Self {
+impl QuotaWindowPaceView {
+    pub(crate) fn new(pace: openusage_storage::pace::WindowPace, evaluated_at_ms: i64) -> Self {
         Self {
+            evaluated_at_ms,
             state: pace.state.as_str(),
             even_pace_bp: pace.even_pace_bp,
             rate_bp_per_hour: pace.rate_bp_per_hour,

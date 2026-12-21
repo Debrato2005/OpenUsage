@@ -476,7 +476,9 @@ fn window_view(
         fallback,
     );
     view.reset_state = Some(state);
-    view.pace = Some(pace.into());
+    view.pace = jiff::Timestamp::try_from(now)
+        .ok()
+        .map(|at| provider::QuotaWindowPaceView::new(pace, at.as_millisecond()));
     view
 }
 pub(super) fn save_error(e: ActivityError) -> CommandError {

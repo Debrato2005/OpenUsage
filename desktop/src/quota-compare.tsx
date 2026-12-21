@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Meter, MeterIndicator, MeterTrack } from './components/ui/meter';
-import { invoke, type MonitoringStatus, type PaceState, type ProfileProvider, type ProfileRecord, type RosterLayout, type SavedProfileQuota, type SavedQuotaWindow } from './contracts';
+import { invoke, resetDeadlineMs, type MonitoringStatus, type PaceState, type ProfileProvider, type ProfileRecord, type RosterLayout, type SavedProfileQuota, type SavedQuotaWindow } from './contracts';
 import type { Reading as AccountReading } from './accounts/readings';
 import { DetailLink } from './detail-panel';
 import { providerNames, providerTints } from './local-tools';
@@ -62,9 +62,9 @@ function usePaceTime(data: Loaded | null) {
   for (const quota of Object.values(data?.quotas ?? {})) {
     for (const limit of quota?.limits ?? []) {
       for (const value of [limit.primary, limit.secondary]) {
-        if (!value?.pace || value.resetsAtUnix === null) continue;
-        const reset = value.resetsAtUnix * 1000;
-        if (reset > now) deadline = Math.min(deadline, reset);
+        if (!value?.pace) continue;
+        const reset = resetDeadlineMs(value);
+        if (reset !== null && reset > now) deadline = Math.min(deadline, reset);
       }
     }
   }
@@ -87,7 +87,8 @@ function usePaceTime(data: Loaded | null) {
 }
 
 function currentPace(value: SavedQuotaWindow, now: number) {
-  return value.resetsAtUnix !== null && value.resetsAtUnix * 1000 <= now ? undefined : value.pace;
+  const reset = resetDeadlineMs(value);
+  return reset !== null && reset <= now ? undefined : value.pace;
 }
 
 function Reading({ used, label, value, quota, provider, now }: { now: number; used: boolean; label: string; value: SavedQuotaWindow; quota: SavedProfileQuota; provider: ProfileProvider }) {
@@ -110,7 +111,7 @@ function Reading({ used, label, value, quota, provider, now }: { now: number; us
       {rateBp !== null && <span className="quota-compare-rate" data-pace-rate="">{formatBp(rateBp)} pts/h</span>}
       {projectedBp !== null && <span className="quota-compare-projection" data-projection="">{formatBp(projectedBp)}% projected</span>}
     </div>
-    {value.resetState === 'due' ? <span>Reset due</span> : <ResetCountdown detached resetsAtUnix={value.resetsAtUnix} />}
+    {value.resetState === 'due' ? <span>Reset due</span> : <ResetCountdown detached deadlineMs={resetDeadlineMs(value)} resetsAtUnix={value.resetsAtUnix} />}
   </div>;
 }
 
