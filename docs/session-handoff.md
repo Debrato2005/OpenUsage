@@ -14,7 +14,25 @@ Use Gemini Helium first, then Astra, then Claude (owner rule, 21 December). Clau
 
 A build starts with `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Others use the main checkout. Stop the chain and ask the owner only for an owner decision, an SRS conflict, a usage limit or three failed attempts. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can still write `next` or any prompt in any thread.
 
-**Now: Slice 4 fix (step 3).** Claude fixes R1–R7 on local `main`, runs `bash tests/acceptance.sh slice4 native=roster`, records the red list and freeze commit, then starts Slice 4 · build as above. No second review or GitHub writes.
+**Now: Slice 4 build (step 4).** Freeze `452a3ca`. Gemini Helium builds first in a worktree from local `main`, under the build rules below. Then Astra fixes only the cases that stay red. Run `bash tests/acceptance.sh slice4 native=roster` and `bash tests/check-frozen.sh 452a3ca`. Then start Slice 4 · check in the main checkout.
+
+**Slice 4 fix · 21 December.** Claude fixed R1–R7 in `452a3ca`. That is the freeze. No second review.
+
+- R1: each fixed window ends at its observation plus its time left. Time left is the duration × (1 − even-pace mark). The renderer clock is fixed at `2026-10-20T00:00Z`. Codex primaries are four-hour windows, so 60% + 25 × 2 h = 110% and 80% + 10 × 2 h = 100%. Every other projection agrees with its rate and end. The two stale rows have no forecast.
+- R2: Work (row 0) has a 40%-left primary and exactly 25% left on the secondary. Work (row 1) has two low windows. Low is rows 0, 1 and 6 in both directions, with count 3. Row 0 is now excluded from Nominal.
+- R3: the query is `  oR `. Row 4 is now "Old work", so the status filter removes the stale row from the intersection. Each Choose accounts checkbox has the profile id as its `value`. This is a new contract item. Deselecting row 0 changes the result to row 1 only. Reset filters restores all 14 rows in order, the checkbox and the Used direction.
+- R4: Paused (row 10) and Unknown span (row 13) each have a Claude `Session` window with unknown duration, at 65% and 85% left. Each value is only in its own column.
+- R5: the order journey removes fast evidence from Codex and puts it on Team A and Team B. High burn is exactly those two rows, and the order stays the same.
+- R6: two new cases in `slice4_pace.rs`, now 18 cases. The case with a change before the last 30 minutes requires 6000 bp/hour and 18000 bp. The slowdown case requires no projection.
+- R7: the native check finds the one percentage in the projection element, decimals included. The value must be within one percentage point of the independent projection.
+
+Red list on `452a3ca`, evidence `20261221T111449Z-d2e160254b6e`, Linux x86_64, synthetic, UTC. Native build passed.
+
+- `slice4-pace` does not compile: `openusage_storage::pace` does not exist.
+- `slice4-roster`: 0 of 18 pass. The order case now fails too, because the High burn count does not exist. The window parser rejects `pace`, so each row shows "Could not load saved quota".
+- `native-roster` fails at `native_test_step setup` with `invalid_arguments`.
+
+Test-owner notes, no block. Row 10 has the alias "Paused", so its `Paused` text check also matches the alias. `tsc` reports `saved(page, () => direction(page).selectOption(...))` in the hide journey, because `selectOption` returns `string[]`. Playwright runs the file without the type check. Correct both in a later reviewed change.
 
 **Slice 4 review · 21 December.** Astra reviewed all 16 arithmetic cases, nine renderer journeys and the native journey at `a3e82c8`. Freeze blocked. Keep the three count readings below and the SC-050 deferrals.
 
