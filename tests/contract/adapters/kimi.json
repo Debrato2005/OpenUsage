@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "provider": "kimi",
+  "route": "user_key",
+  "sources": [
+    { "id": "docs", "url": "https://platform.kimi.ai/docs/api/balance", "license": "provider document", "use": "endpoint on api.moonshot.ai, Bearer header, field names and the error body" },
+    { "id": "tidemark", "url": "https://github.com/zbndev/tidemark/blob/256debfb026101dad8f0c715966aaf2ca0411e89/crates/tidemark-core/src/providers/keyed/moonshot.rs#L48-L245", "license": "MIT", "use": "success body with code 0 and the in-body 401 with zero balances, both quoted from CodexBar tests. The .ai host reports USD" },
+    { "id": "codexbar", "url": "https://github.com/steipete/CodexBar/blob/1a9a8cba8b445d351b10a263bbe7317e8b0cd486/Sources/CodexBarCore/Resources/Plugins/moonshot.ts#L1-L62", "license": "MIT", "use": "code other than 0 or status false is an API error. A non-numeric balance fails the read" }
+  ],
+  "requests": [
+    { "method": "GET", "host": "api.moonshot.ai", "path": "/v1/users/me/balance", "auth": "bearer" }
+  ],
+  "scenarios": {
+    "valid": {
+      "source": "tidemark",
+      "responses": { "GET api.moonshot.ai/v1/users/me/balance": { "status": 200, "body": { "code": 0, "data": { "available_balance": 49.58, "voucher_balance": 50.00, "cash_balance": 12.34 }, "scode": "0x0", "status": true } } },
+      "expect": { "balance": [ { "unit": "USD", "amount": "49.58" } ] }
+    },
+    "addedField": {
+      "source": "tidemark, with one added field",
+      "responses": { "GET api.moonshot.ai/v1/users/me/balance": { "status": 200, "body": { "code": 0, "data": { "available_balance": 49.58, "voucher_balance": 50.00, "cash_balance": 12.34, "openusage_probe_unused": "added" }, "scode": "0x0", "status": true } } },
+      "expect": { "balance": [ { "unit": "USD", "amount": "49.58" } ], "change": { "kind": "added_field", "field": "openusage_probe_unused" } }
+    },
+    "canary": {
+      "source": "tidemark, with canary values in fields that the adapter does not use",
+      "responses": { "GET api.moonshot.ai/v1/users/me/balance": { "status": 200, "body": { "code": 0, "data": { "available_balance": 3.00001, "voucher_balance": 0, "cash_balance": 3.00001, "email": "canary.person.3b@example.com", "token": "ou3b-canary-token-5f1e9c", "path": "/home/canary3b/private/prompt.txt", "prompt": "OU3B CANARY PROMPT refactor the billing module", "code": "fn ou3b_canary_code() {}" }, "scode": "0x0", "status": true } } },
+      "expect": { "balance": [ { "unit": "USD", "amount": "3.00001" } ] }
+    },
+    "missing": {
+      "source": "codexbar: a missing balance fails the read",
+      "responses": { "GET api.moonshot.ai/v1/users/me/balance": { "status": 200, "body": { "code": 0, "data": { "voucher_balance": 50.00, "cash_balance": 12.34 }, "scode": "0x0", "status": true } } },
+      "expect": { "absent": { "balance": [ { "unit": "USD", "kind": "available" } ] } }
+    },
+    "changedField": {
+      "source": "codexbar: a non-numeric balance fails the read",
+      "responses": { "GET api.moonshot.ai/v1/users/me/balance": { "status": 200, "body": { "code": 0, "data": { "available_balance": "49.58 USD", "voucher_balance": 50.00, "cash_balance": 12.34 }, "scode": "0x0", "status": true } } },
+      "expect": { "issue": "source_changed", "history": "unchanged", "change": { "kind": "changed_field", "field": "available_balance" } }
+    },
+    "expired": {
+      "source": "tidemark: in-body 401 on HTTP 200 with zero balances that are not real",
+      "responses": { "GET api.moonshot.ai/v1/users/me/balance": { "status": 200, "body": { "code": 401, "data": { "available_balance": 0, "voucher_balance": 0, "cash_balance": 0 }, "scode": "unauthorized", "status": false } } },
+      "expect": { "issue": "sign_in_required", "history": "unchanged" }
+    },
+    "rateLimited": {
+      "source": "HTTP 429 with the Retry-After header of RFC 9110 and the docs error body shape",
+      "responses": { "GET api.moonshot.ai/v1/users/me/balance": { "status": 429, "headers": { "retry-after": "420" }, "body": { "error": { "message": "rate limit reached", "type": "rate_limit_reached_error", "code": "429" } } } },
+      "expect": { "retryAfterSeconds": 420, "history": "unchanged" }
+    },
+    "missingMethod": {
+      "source": "HTTP 404 for a method that the provider removed, with the docs error body shape",
+      "responses": { "GET api.moonshot.ai/v1/users/me/balance": { "status": 404, "body": { "error": { "message": "Not Found", "type": "not_found", "code": "404" } } } },
+      "expect": { "issue": "unsupported", "change": { "kind": "missing_method", "field": "/v1/users/me/balance" } }
+    },
+    "wrongAccount": { "notApplicable": "The balance response carries no account identity. The key alone selects the account." }
+  }
+}

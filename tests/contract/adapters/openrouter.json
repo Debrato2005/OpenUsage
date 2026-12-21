@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "provider": "openrouter",
+  "route": "user_key",
+  "sources": [
+    { "id": "docs", "url": "https://openrouter.ai/docs/api/api-reference/credits/get-remaining-credits", "license": "provider document", "use": "endpoint, Bearer header, 200 example and the 401, 403 and 500 error bodies" },
+    { "id": "codexbar", "url": "https://github.com/steipete/CodexBar/blob/1a9a8cba8b445d351b10a263bbe7317e8b0cd486/Sources/CodexBarCore/Resources/Plugins/openrouter.js#L1-L299", "license": "MIT", "use": "balance is total_credits minus total_usage. A missing or non-numeric total fails the read" },
+    { "id": "tidemark", "url": "https://github.com/zbndev/tidemark/blob/256debfb026101dad8f0c715966aaf2ca0411e89/crates/tidemark-core/src/providers/keyed/openrouter.rs#L1-L300", "license": "MIT", "use": "the same totals and the same parse failures" }
+  ],
+  "requests": [
+    { "method": "GET", "host": "openrouter.ai", "path": "/api/v1/credits", "auth": "bearer" }
+  ],
+  "scenarios": {
+    "valid": {
+      "source": "docs",
+      "responses": { "GET openrouter.ai/api/v1/credits": { "status": 200, "body": { "data": { "total_credits": 100.5, "total_usage": 25.75 } } } },
+      "expect": { "balance": [ { "unit": "USD", "amount": "74.75" } ] }
+    },
+    "addedField": {
+      "source": "docs, with one added field",
+      "responses": { "GET openrouter.ai/api/v1/credits": { "status": 200, "body": { "data": { "total_credits": 100.5, "total_usage": 25.75, "openusage_probe_unused": "added" } } } },
+      "expect": { "balance": [ { "unit": "USD", "amount": "74.75" } ], "change": { "kind": "added_field", "field": "openusage_probe_unused" } }
+    },
+    "canary": {
+      "source": "docs, with canary values in fields that the adapter does not use",
+      "responses": { "GET openrouter.ai/api/v1/credits": { "status": 200, "body": { "data": { "total_credits": 20.1, "total_usage": 0.35, "email": "canary.person.3b@example.com", "token": "ou3b-canary-token-5f1e9c", "path": "/home/canary3b/private/prompt.txt", "prompt": "OU3B CANARY PROMPT refactor the billing module", "code": "fn ou3b_canary_code() {}" } } } },
+      "expect": { "balance": [ { "unit": "USD", "amount": "19.75" } ] }
+    },
+    "missing": {
+      "source": "codexbar: a missing total fails the read",
+      "responses": { "GET openrouter.ai/api/v1/credits": { "status": 200, "body": { "data": { "total_credits": 100.5 } } } },
+      "expect": { "absent": { "balance": [ { "unit": "USD" } ] } }
+    },
+    "changedField": {
+      "source": "codexbar and tidemark: a string total fails the read",
+      "responses": { "GET openrouter.ai/api/v1/credits": { "status": 200, "body": { "data": { "total_credits": "100.5", "total_usage": "25.75" } } } },
+      "expect": { "issue": "source_changed", "history": "unchanged", "change": { "kind": "changed_field", "field": "total_credits" } }
+    },
+    "expired": {
+      "source": "docs: 401 body",
+      "responses": { "GET openrouter.ai/api/v1/credits": { "status": 401, "body": { "error": { "code": 401, "message": "Missing Authentication header" } } } },
+      "expect": { "issue": "sign_in_required" }
+    },
+    "rateLimited": {
+      "source": "HTTP 429 with the Retry-After header of RFC 9110. The docs list no 429 body for this endpoint",
+      "responses": { "GET openrouter.ai/api/v1/credits": { "status": 429, "headers": { "retry-after": "900" }, "body": { "error": { "code": 429, "message": "Rate limit exceeded" } } } },
+      "expect": { "retryAfterSeconds": 900, "history": "unchanged" }
+    },
+    "missingMethod": {
+      "source": "HTTP 404 for a method that the provider removed",
+      "responses": { "GET openrouter.ai/api/v1/credits": { "status": 404, "body": { "error": { "code": 404, "message": "Not Found" } } } },
+      "expect": { "issue": "unsupported", "change": { "kind": "missing_method", "field": "/api/v1/credits" } }
+    },
+    "wrongAccount": { "notApplicable": "The credits response carries no account identity. The key alone selects the account." }
+  }
+}

@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "provider": "minimax",
+  "route": "user_key",
+  "sources": [
+    { "id": "codexbar-fixture", "url": "https://github.com/steipete/CodexBar/blob/1a9a8cba8b445d351b10a263bbe7317e8b0cd486/Tests/CodexBarTests/Fixtures/Providers/MiniMax/token-plan-normal.json", "license": "MIT", "use": "response body. Window times moved after the fixed clock 2026-12-19T01:00:00Z with the same 5-hour and 7-day lengths" },
+    { "id": "codexbar", "url": "https://github.com/steipete/CodexBar/blob/1a9a8cba8b445d351b10a263bbe7317e8b0cd486/Sources/CodexBarCore/Providers/MiniMax/MiniMaxAPIRegion.swift#L3-L73", "license": "MIT", "use": "endpoint on api.minimax.io, Bearer header, base_resp status 1004 means invalid credentials, remaining percent may be a string" },
+    { "id": "tokscale", "url": "https://github.com/junhoyeo/tokscale/blob/fa4556adde26cad9631d6f888556d4ff27306977/crates/tokscale-cli/src/commands/usage/minimax_tokenplan.rs#L7-L273", "license": "MIT", "use": "a real response can omit the data wrapper and points_balance" }
+  ],
+  "requests": [
+    { "method": "GET", "host": "api.minimax.io", "path": "/v1/token_plan/remains", "auth": "bearer" }
+  ],
+  "scenarios": {
+    "valid": {
+      "source": "codexbar-fixture",
+      "responses": { "GET api.minimax.io/v1/token_plan/remains": { "status": 200, "body": { "base_resp": { "status_code": 0, "status_msg": "success" }, "data": { "current_subscribe_title": "Token Plan Plus", "points_balance": "14000", "model_remains": [ { "model_name": "general", "current_interval_total_count": 0, "current_interval_usage_count": 0, "current_interval_remaining_percent": "96", "start_time": 1797638400000, "end_time": 1797656400000, "current_weekly_total_count": 0, "current_weekly_usage_count": 0, "current_weekly_remaining_percent": "99", "weekly_start_time": 1797638400000, "weekly_end_time": 1798243200000 } ] } } } },
+      "expect": { "quota": [
+        { "label": "Five-hour", "windowDurationMins": 300, "usedPercent": 4, "resetsAtUnix": 1797656400 },
+        { "label": "Seven-day", "windowDurationMins": 10080, "usedPercent": 1, "resetsAtUnix": 1798243200 } ],
+        "balance": [ { "unit": "points", "amount": "14000" } ] }
+    },
+    "addedField": {
+      "source": "codexbar-fixture, with one added field",
+      "responses": { "GET api.minimax.io/v1/token_plan/remains": { "status": 200, "body": { "base_resp": { "status_code": 0, "status_msg": "success" }, "data": { "current_subscribe_title": "Token Plan Plus", "points_balance": "14000", "openusage_probe_unused": "added", "model_remains": [ { "model_name": "general", "current_interval_total_count": 0, "current_interval_usage_count": 0, "current_interval_remaining_percent": "96", "start_time": 1797638400000, "end_time": 1797656400000, "current_weekly_total_count": 0, "current_weekly_usage_count": 0, "current_weekly_remaining_percent": "99", "weekly_start_time": 1797638400000, "weekly_end_time": 1798243200000 } ] } } } },
+      "expect": { "quota": [
+        { "label": "Five-hour", "windowDurationMins": 300, "usedPercent": 4, "resetsAtUnix": 1797656400 },
+        { "label": "Seven-day", "windowDurationMins": 10080, "usedPercent": 1, "resetsAtUnix": 1798243200 } ],
+        "change": { "kind": "added_field", "field": "openusage_probe_unused" } }
+    },
+    "canary": {
+      "source": "codexbar-fixture, with canary values in fields that the adapter does not use",
+      "responses": { "GET api.minimax.io/v1/token_plan/remains": { "status": 200, "body": { "base_resp": { "status_code": 0, "status_msg": "success" }, "data": { "current_subscribe_title": "Token Plan Plus", "points_balance": "14000", "email": "canary.person.3b@example.com", "token": "ou3b-canary-token-5f1e9c", "path": "/home/canary3b/private/prompt.txt", "prompt": "OU3B CANARY PROMPT refactor the billing module", "code": "fn ou3b_canary_code() {}", "model_remains": [ { "model_name": "general", "current_interval_total_count": 0, "current_interval_usage_count": 0, "current_interval_remaining_percent": "80", "start_time": 1797638400000, "end_time": 1797656400000, "current_weekly_total_count": 0, "current_weekly_usage_count": 0, "current_weekly_remaining_percent": "95", "weekly_start_time": 1797638400000, "weekly_end_time": 1798243200000 } ] } } } },
+      "expect": { "quota": [ { "label": "Five-hour", "windowDurationMins": 300, "usedPercent": 20, "resetsAtUnix": 1797656400 } ] }
+    },
+    "sparse": {
+      "source": "tokscale: a real response without the data wrapper and without points_balance",
+      "responses": { "GET api.minimax.io/v1/token_plan/remains": { "status": 200, "body": { "model_remains": [ { "start_time": 1797638400000, "end_time": 1797656400000, "current_interval_total_count": 0, "current_interval_usage_count": 0, "model_name": "general", "current_weekly_total_count": 0, "current_weekly_usage_count": 0, "weekly_start_time": 1797638400000, "weekly_end_time": 1798243200000, "current_interval_status": 1, "current_interval_remaining_percent": 90, "current_weekly_status": 1, "current_weekly_remaining_percent": 97 } ], "base_resp": { "status_code": 0, "status_msg": "success" } } } },
+      "expect": { "quota": [
+        { "label": "Five-hour", "windowDurationMins": 300, "usedPercent": 10, "resetsAtUnix": 1797656400 },
+        { "label": "Seven-day", "windowDurationMins": 10080, "usedPercent": 3, "resetsAtUnix": 1798243200 } ],
+        "balance": [ { "unit": "points", "amount": "14000" } ], "kept": { "balance": [ { "unit": "points" } ] } }
+    },
+    "missing": {
+      "source": "codexbar-fixture without the weekly fields",
+      "responses": { "GET api.minimax.io/v1/token_plan/remains": { "status": 200, "body": { "base_resp": { "status_code": 0, "status_msg": "success" }, "data": { "current_subscribe_title": "Token Plan Plus", "points_balance": "14000", "model_remains": [ { "model_name": "general", "current_interval_total_count": 0, "current_interval_usage_count": 0, "current_interval_remaining_percent": "70", "start_time": 1797638400000, "end_time": 1797656400000 } ] } } } },
+      "expect": { "quota": [ { "label": "Five-hour", "windowDurationMins": 300, "usedPercent": 30, "resetsAtUnix": 1797656400 } ], "absent": { "quota": [ { "windowDurationMins": 10080 } ] } }
+    },
+    "changedField": {
+      "source": "codexbar-fixture with a remaining percent that is not a number",
+      "responses": { "GET api.minimax.io/v1/token_plan/remains": { "status": 200, "body": { "base_resp": { "status_code": 0, "status_msg": "success" }, "data": { "current_subscribe_title": "Token Plan Plus", "points_balance": "14000", "model_remains": [ { "model_name": "general", "current_interval_total_count": 0, "current_interval_usage_count": 0, "current_interval_remaining_percent": "ninety-six", "start_time": 1797638400000, "end_time": 1797656400000, "current_weekly_total_count": 0, "current_weekly_usage_count": 0, "current_weekly_remaining_percent": "99", "weekly_start_time": 1797638400000, "weekly_end_time": 1798243200000 } ] } } } },
+      "expect": { "issue": "source_changed", "history": "unchanged", "change": { "kind": "changed_field", "field": "current_interval_remaining_percent" } }
+    },
+    "expired": {
+      "source": "codexbar: base_resp status_code 1004 on HTTP 200",
+      "responses": { "GET api.minimax.io/v1/token_plan/remains": { "status": 200, "body": { "base_resp": { "status_code": 1004, "status_msg": "login fail: bad secret" } } } },
+      "expect": { "issue": "sign_in_required" }
+    },
+    "rateLimited": {
+      "source": "HTTP 429 with the Retry-After header of RFC 9110",
+      "responses": { "GET api.minimax.io/v1/token_plan/remains": { "status": 429, "headers": { "retry-after": "900" }, "body": { "base_resp": { "status_code": 429, "status_msg": "rate limit" } } } },
+      "expect": { "retryAfterSeconds": 900, "history": "unchanged" }
+    },
+    "missingMethod": {
+      "source": "codexbar: 404 means the endpoint is not available",
+      "responses": { "GET api.minimax.io/v1/token_plan/remains": { "status": 404, "body": { "base_resp": { "status_code": 404, "status_msg": "Not Found" } } } },
+      "expect": { "issue": "unsupported", "change": { "kind": "missing_method", "field": "/v1/token_plan/remains" } }
+    },
+    "wrongAccount": { "notApplicable": "The quota response carries no account identity. The key alone selects the account." }
+  }
+}

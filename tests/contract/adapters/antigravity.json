@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "provider": "antigravity",
+  "route": "provider_cli",
+  "sources": [
+    { "id": "sc-049", "url": "docs/srs-clarifications.md#sc-049-competitive-analysis-and-the-antigravity-rule", "license": "this repository", "use": "the only command, manual refresh only, the profile's own home" },
+    { "id": "codexbar-test", "url": "https://github.com/steipete/CodexBar/blob/1a9a8cba8b445d351b10a263bbe7317e8b0cd486/Tests/CodexBarTests/AntigravityCLIUsageReportTests.swift#L48-L270", "license": "MIT", "use": "usage JSON body. Reset times moved after the fixed clock 2026-12-19T01:00:00Z" },
+    { "id": "tokscale", "url": "https://github.com/junhoyeo/tokscale/blob/fa4556adde26cad9631d6f888556d4ff27306977/crates/tokscale-cli/src/commands/usage/antigravity.rs#L1875-L1918", "license": "MIT", "use": "agy -p /usage --output-format json prints the same JSON shape" },
+    { "id": "robinebers", "url": "https://github.com/robinebers/openusage/blob/164413960885dbe7e240ab17a36aa8e605247061/Sources/OpenUsage/Providers/Antigravity/AntigravityCLI.swift#L58-L148", "license": "MIT", "use": "the sign-in message, a bucket without remaining_fraction is dropped, a remaining_fraction that is not a number is rejected" }
+  ],
+  "command": { "name": "agy", "args": ["-p", "/usage", "--output-format", "json"] },
+  "scenarios": {
+    "valid": {
+      "source": "codexbar-test",
+      "responses": { "exitCode": 0, "stdout": { "conversation_id": "", "status": "SUCCESS", "response": "Synthetic quota report", "duration_seconds": 0, "num_turns": 0, "usage": { "input_tokens": 0, "output_tokens": 0, "thinking_tokens": 0, "cache_read_tokens": 0, "total_tokens": 0 }, "command": { "name": "usage", "data": { "description": "Models share limits", "groups": [
+        { "name": "Gemini Models", "description": "Gemini models", "buckets": [
+          { "id": "gemini-weekly", "name": "Weekly Limit Remaining", "description": "Weekly limit", "window": "weekly", "remaining_fraction": 0.86, "reset_time": "2026-12-24T18:40:27Z" },
+          { "id": "gemini-5h", "name": "Five Hour Limit Remaining", "description": "5-hour limit", "window": "5h", "remaining_fraction": 0.95, "reset_time": "2026-12-19T03:48:04Z" } ] },
+        { "name": "Claude and GPT models", "description": "3p models", "buckets": [
+          { "id": "3p-weekly", "name": "Weekly Limit Remaining", "description": "Weekly limit", "window": "weekly", "remaining_fraction": 0.89, "reset_time": "2026-12-24T02:38:46Z" },
+          { "id": "3p-5h", "name": "Five Hour Limit Remaining", "window": "5h", "remaining_fraction": 1.0, "reset_time": "2026-12-19T05:29:19Z" } ] } ] } } } },
+      "expect": { "quota": [
+        { "limitName": "Gemini Models", "label": "Five-hour", "windowDurationMins": 300, "usedPercent": 5, "resetsAtUnix": 1797652084 },
+        { "limitName": "Gemini Models", "label": "Seven-day", "windowDurationMins": 10080, "usedPercent": 14, "resetsAtUnix": 1798137627 },
+        { "limitName": "Claude and GPT models", "label": "Five-hour", "windowDurationMins": 300, "usedPercent": 0, "resetsAtUnix": 1797658159 },
+        { "limitName": "Claude and GPT models", "label": "Seven-day", "windowDurationMins": 10080, "usedPercent": 11, "resetsAtUnix": 1798079926 } ] }
+    },
+    "addedField": {
+      "source": "codexbar-test, with one added field",
+      "responses": { "exitCode": 0, "stdout": { "status": "SUCCESS", "num_turns": 0, "openusage_probe_unused": "added", "command": { "name": "usage", "data": { "groups": [
+        { "name": "Gemini Models", "buckets": [
+          { "id": "gemini-weekly", "name": "Weekly Limit Remaining", "window": "weekly", "remaining_fraction": 0.86, "reset_time": "2026-12-24T18:40:27Z" },
+          { "id": "gemini-5h", "name": "Five Hour Limit Remaining", "window": "5h", "remaining_fraction": 0.95, "reset_time": "2026-12-19T03:48:04Z" } ] } ] } } } },
+      "expect": { "quota": [
+        { "limitName": "Gemini Models", "label": "Five-hour", "windowDurationMins": 300, "usedPercent": 5, "resetsAtUnix": 1797652084 },
+        { "limitName": "Gemini Models", "label": "Seven-day", "windowDurationMins": 10080, "usedPercent": 14, "resetsAtUnix": 1798137627 } ],
+        "change": { "kind": "added_field", "field": "openusage_probe_unused" } }
+    },
+    "canary": {
+      "source": "codexbar-test, with canary values in fields that the adapter does not use",
+      "responses": { "exitCode": 0, "stdout": { "conversation_id": "ou3b-canary-token-5f1e9c", "status": "SUCCESS", "response": "OU3B CANARY PROMPT refactor the billing module", "account": "canary.person.3b@example.com", "workspace": "/home/canary3b/private/prompt.txt", "snippet": "fn ou3b_canary_code() {}", "num_turns": 0, "command": { "name": "usage", "data": { "groups": [
+        { "name": "Gemini Models", "buckets": [
+          { "id": "gemini-5h", "name": "Five Hour Limit Remaining", "window": "5h", "remaining_fraction": 0.5, "reset_time": "2026-12-19T03:48:04Z" } ] } ] } } } },
+      "expect": { "quota": [ { "limitName": "Gemini Models", "label": "Five-hour", "windowDurationMins": 300, "usedPercent": 50, "resetsAtUnix": 1797652084 } ] }
+    },
+    "missing": {
+      "source": "robinebers: a bucket without remaining_fraction is dropped",
+      "responses": { "exitCode": 0, "stdout": { "status": "SUCCESS", "num_turns": 0, "command": { "name": "usage", "data": { "groups": [
+        { "name": "Gemini Models", "buckets": [
+          { "id": "gemini-weekly", "name": "Weekly Limit Remaining", "window": "weekly", "reset_time": "2026-12-24T18:40:27Z" },
+          { "id": "gemini-5h", "name": "Five Hour Limit Remaining", "window": "5h", "remaining_fraction": 0.7, "reset_time": "2026-12-19T03:48:04Z" } ] } ] } } } },
+      "expect": { "quota": [ { "limitName": "Gemini Models", "label": "Five-hour", "windowDurationMins": 300, "usedPercent": 30, "resetsAtUnix": 1797652084 } ], "absent": { "quota": [ { "limitName": "Gemini Models", "windowDurationMins": 10080 } ] } }
+    },
+    "changedField": {
+      "source": "robinebers: a remaining_fraction that is not a number is rejected",
+      "responses": { "exitCode": 0, "stdout": { "status": "SUCCESS", "num_turns": 0, "command": { "name": "usage", "data": { "groups": [
+        { "name": "Gemini Models", "buckets": [
+          { "id": "gemini-5h", "name": "Five Hour Limit Remaining", "window": "5h", "remaining_fraction": "0.95", "reset_time": "2026-12-19T03:48:04Z" } ] } ] } } } },
+      "expect": { "issue": "source_changed", "history": "unchanged", "change": { "kind": "changed_field", "field": "remaining_fraction" } }
+    },
+    "expired": {
+      "source": "robinebers: the sign-in message",
+      "responses": { "exitCode": 1, "stdout": "Please sign in to view account usage\n" },
+      "expect": { "issue": "sign_in_required" }
+    },
+    "rateLimited": { "notApplicable": "No source shows a rate-limit output from agy. A person starts every Antigravity read (SC-049)." },
+    "missingMethod": { "notApplicable": "No source shows the output of an agy version without /usage." },
+    "wrongAccount": { "notApplicable": "The usage output carries no account identity." }
+  }
+}

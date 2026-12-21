@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "provider": "cline",
+  "route": "user_key",
+  "sources": [
+    { "id": "codexbar-test", "url": "https://github.com/steipete/CodexBar/blob/1a9a8cba8b445d351b10a263bbe7317e8b0cd486/Tests/CodexBarTests/ClinePassPluginTests.swift#L43-L152", "license": "MIT", "use": "response body, the unknown type experimental_pool and the non-numeric percentUsed forty. Reset times moved after the fixed clock 2026-12-19T01:00:00Z" },
+    { "id": "codexbar", "url": "https://github.com/steipete/CodexBar/blob/1a9a8cba8b445d351b10a263bbe7317e8b0cd486/Sources/CodexBarCore/Resources/Plugins/clinepass.ts#L1-L122", "license": "MIT", "use": "endpoint on api.cline.bot, Bearer header, success must be true, 401 and 403 mean the key is rejected, 429 is a rate limit" },
+    { "id": "tidemark", "url": "https://github.com/zbndev/tidemark/blob/256debfb026101dad8f0c715966aaf2ca0411e89/crates/tidemark-core/src/providers/keyed/clinepass.rs#L1-L207", "license": "MIT", "use": "the same types and failures" }
+  ],
+  "requests": [
+    { "method": "GET", "host": "api.cline.bot", "path": "/api/v1/users/me/plan/usage-limits", "auth": "bearer" }
+  ],
+  "scenarios": {
+    "valid": {
+      "source": "codexbar-test",
+      "responses": { "GET api.cline.bot/api/v1/users/me/plan/usage-limits": { "status": 200, "body": { "data": { "limits": [
+        { "type": "five_hour", "percentUsed": 12.5, "resetsAt": "2026-12-19T04:12:30Z" },
+        { "type": "weekly", "percentUsed": 34, "resetsAt": "2026-12-21T00:00:00Z" },
+        { "type": "monthly", "percentUsed": 56.75, "resetsAt": "2027-01-01T00:00:00Z" } ] }, "success": true } } },
+      "expect": { "quota": [
+        { "label": "Five-hour", "windowDurationMins": 300, "usedPercent": 12.5, "resetsAtUnix": 1797653550 },
+        { "label": "Seven-day", "windowDurationMins": 10080, "usedPercent": 34, "resetsAtUnix": 1797811200 },
+        { "label": { "pattern": "month", "flags": "i" }, "windowDurationMins": null, "usedPercent": 56.75, "resetsAtUnix": 1798761600 } ] }
+    },
+    "addedField": {
+      "source": "codexbar-test: the unknown type experimental_pool is skipped. One added field",
+      "responses": { "GET api.cline.bot/api/v1/users/me/plan/usage-limits": { "status": 200, "body": { "data": { "openusage_probe_unused": "added", "limits": [
+        { "type": "five_hour", "percentUsed": 12.5, "resetsAt": "2026-12-19T04:12:30Z" },
+        { "type": "experimental_pool", "percentUsed": 99, "resetsAt": "2026-12-19T04:12:30Z" },
+        { "type": "weekly", "percentUsed": 34, "resetsAt": "2026-12-21T00:00:00Z" } ] }, "success": true } } },
+      "expect": { "quota": [
+        { "label": "Five-hour", "windowDurationMins": 300, "usedPercent": 12.5, "resetsAtUnix": 1797653550 },
+        { "label": "Seven-day", "windowDurationMins": 10080, "usedPercent": 34, "resetsAtUnix": 1797811200 } ],
+        "change": { "kind": "added_field", "field": "openusage_probe_unused" } }
+    },
+    "canary": {
+      "source": "codexbar-test, with canary values in fields that the adapter does not use",
+      "responses": { "GET api.cline.bot/api/v1/users/me/plan/usage-limits": { "status": 200, "body": { "data": { "email": "canary.person.3b@example.com", "token": "ou3b-canary-token-5f1e9c", "path": "/home/canary3b/private/prompt.txt", "prompt": "OU3B CANARY PROMPT refactor the billing module", "code": "fn ou3b_canary_code() {}", "limits": [
+        { "type": "five_hour", "percentUsed": 61, "resetsAt": "2026-12-19T04:12:30Z" } ] }, "success": true } } },
+      "expect": { "quota": [ { "label": "Five-hour", "windowDurationMins": 300, "usedPercent": 61, "resetsAtUnix": 1797653550 } ] }
+    },
+    "missing": {
+      "source": "codexbar-test without the weekly limit and with resetsAt null, which keeps the window without a reset time",
+      "responses": { "GET api.cline.bot/api/v1/users/me/plan/usage-limits": { "status": 200, "body": { "data": { "limits": [
+        { "type": "five_hour", "percentUsed": 20, "resetsAt": null } ] }, "success": true } } },
+      "expect": { "quota": [ { "label": "Five-hour", "windowDurationMins": 300, "usedPercent": 20, "resetsAtUnix": null } ], "absent": { "quota": [ { "windowDurationMins": 10080 } ] } }
+    },
+    "changedField": {
+      "source": "codexbar-test: a known type with percentUsed forty fails the read",
+      "responses": { "GET api.cline.bot/api/v1/users/me/plan/usage-limits": { "status": 200, "body": { "data": { "limits": [
+        { "type": "five_hour", "percentUsed": "forty", "resetsAt": "2026-12-19T04:12:30Z" } ] }, "success": true } } },
+      "expect": { "issue": "source_changed", "history": "unchanged", "change": { "kind": "changed_field", "field": "percentUsed" } }
+    },
+    "expired": {
+      "source": "codexbar: 401 means the key is rejected",
+      "responses": { "GET api.cline.bot/api/v1/users/me/plan/usage-limits": { "status": 401, "body": { "success": false, "error": "Unauthorized" } } },
+      "expect": { "issue": "sign_in_required" }
+    },
+    "rateLimited": {
+      "source": "codexbar: 429 is a rate limit. Retry-After is the HTTP header of RFC 9110",
+      "responses": { "GET api.cline.bot/api/v1/users/me/plan/usage-limits": { "status": 429, "headers": { "retry-after": "1800" }, "body": { "success": false, "error": "Too Many Requests" } } },
+      "expect": { "retryAfterSeconds": 1800, "history": "unchanged" }
+    },
+    "missingMethod": {
+      "source": "HTTP 404 for a method that the provider removed",
+      "responses": { "GET api.cline.bot/api/v1/users/me/plan/usage-limits": { "status": 404, "body": { "success": false, "error": "Not Found" } } },
+      "expect": { "issue": "unsupported", "change": { "kind": "missing_method", "field": "/api/v1/users/me/plan/usage-limits" } }
+    },
+    "wrongAccount": { "notApplicable": "The usage-limits response carries no account identity. The key alone selects the account." }
+  }
+}

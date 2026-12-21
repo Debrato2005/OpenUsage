@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "provider": "glm",
+  "route": "user_key",
+  "sources": [
+    { "id": "codexbar-test", "url": "https://github.com/steipete/CodexBar/blob/1a9a8cba8b445d351b10a263bbe7317e8b0cd486/Tests/CodexBarTests/ZaiProviderTests.swift#L421-L428", "license": "MIT", "use": "response body. Reset times moved after the fixed clock 2026-12-19T01:00:00Z" },
+    { "id": "codexbar", "url": "https://github.com/steipete/CodexBar/blob/1a9a8cba8b445d351b10a263bbe7317e8b0cd486/Sources/CodexBarCore/Resources/Plugins/zai.js#L1-L265", "license": "MIT", "use": "endpoint on api.z.ai, Bearer header, unit table (3 hour, 6 week), TIME_LIMIT is the monthly tool pool, unknown limit types are skipped, nextResetTime in epoch milliseconds" },
+    { "id": "opencode-quota", "url": "https://github.com/slkiser/opencode-quota/blob/04c3f21b8290eacb3c7e10a6a8ecf13c87997723/src/providers/glm-coding-plan.ts#L43-L280", "license": "MIT", "use": "the raw key without Bearer is also sent. success false is an error" }
+  ],
+  "requests": [
+    { "method": "GET", "host": "api.z.ai", "path": "/api/monitor/usage/quota/limit", "auth": "bearer_or_raw" }
+  ],
+  "scenarios": {
+    "valid": {
+      "source": "codexbar-test",
+      "responses": { "GET api.z.ai/api/monitor/usage/quota/limit": { "status": 200, "body": { "code": 200, "msg": "success", "success": true, "data": { "planName": "Pro", "limits": [
+        { "type": "TOKENS_LIMIT", "unit": 3, "number": 5, "percentage": 25, "nextResetTime": 1797656400000 },
+        { "type": "TOKENS_LIMIT", "unit": 6, "number": 1, "percentage": 9, "nextResetTime": 1798243200000 },
+        { "type": "TIME_LIMIT", "unit": 5, "number": 1, "usage": 1000, "currentValue": 224, "remaining": 776, "percentage": 22, "nextResetTime": 1798761600000, "usageDetails": [ { "modelCode": "search-prime", "usage": 210 } ] } ] } } } },
+      "expect": { "quota": [
+        { "label": "Five-hour", "windowDurationMins": 300, "usedPercent": 25, "resetsAtUnix": 1797656400 },
+        { "label": "Seven-day", "windowDurationMins": 10080, "usedPercent": 9, "resetsAtUnix": 1798243200 },
+        { "label": { "pattern": "month", "flags": "i" }, "windowDurationMins": null, "usedPercent": 22, "resetsAtUnix": 1798761600 } ] }
+    },
+    "addedField": {
+      "source": "codexbar: an unknown limit type is skipped. One added field",
+      "responses": { "GET api.z.ai/api/monitor/usage/quota/limit": { "status": 200, "body": { "code": 200, "msg": "success", "success": true, "openusage_probe_unused": "added", "data": { "planName": "Pro", "limits": [
+        { "type": "TOKENS_LIMIT", "unit": 3, "number": 5, "percentage": 25, "nextResetTime": 1797656400000 },
+        { "type": "TOKENS_LIMIT", "unit": 6, "number": 1, "percentage": 9, "nextResetTime": 1798243200000 },
+        { "type": "FUTURE_POINTS_POOL", "unit": 1, "number": 30, "percentage": 50 } ] } } } },
+      "expect": { "quota": [
+        { "label": "Five-hour", "windowDurationMins": 300, "usedPercent": 25, "resetsAtUnix": 1797656400 },
+        { "label": "Seven-day", "windowDurationMins": 10080, "usedPercent": 9, "resetsAtUnix": 1798243200 } ],
+        "change": { "kind": "added_field", "field": "openusage_probe_unused" } }
+    },
+    "canary": {
+      "source": "codexbar-test, with canary values in fields that the adapter does not use",
+      "responses": { "GET api.z.ai/api/monitor/usage/quota/limit": { "status": 200, "body": { "code": 200, "msg": "success", "success": true, "data": { "planName": "Pro", "email": "canary.person.3b@example.com", "token": "ou3b-canary-token-5f1e9c", "path": "/home/canary3b/private/prompt.txt", "prompt": "OU3B CANARY PROMPT refactor the billing module", "code": "fn ou3b_canary_code() {}", "limits": [
+        { "type": "TOKENS_LIMIT", "unit": 3, "number": 5, "percentage": 40, "nextResetTime": 1797656400000 } ] } } } },
+      "expect": { "quota": [ { "label": "Five-hour", "windowDurationMins": 300, "usedPercent": 40, "resetsAtUnix": 1797656400 } ] }
+    },
+    "missing": {
+      "source": "codexbar-test without the weekly limit",
+      "responses": { "GET api.z.ai/api/monitor/usage/quota/limit": { "status": 200, "body": { "code": 200, "msg": "success", "success": true, "data": { "planName": "Pro", "limits": [
+        { "type": "TOKENS_LIMIT", "unit": 3, "number": 5, "percentage": 30, "nextResetTime": 1797656400000 } ] } } } },
+      "expect": { "quota": [ { "label": "Five-hour", "windowDurationMins": 300, "usedPercent": 30, "resetsAtUnix": 1797656400 } ], "absent": { "quota": [ { "windowDurationMins": 10080 } ] } }
+    },
+    "changedField": {
+      "source": "codexbar-test with a non-numeric percentage",
+      "responses": { "GET api.z.ai/api/monitor/usage/quota/limit": { "status": 200, "body": { "code": 200, "msg": "success", "success": true, "data": { "planName": "Pro", "limits": [
+        { "type": "TOKENS_LIMIT", "unit": 3, "number": 5, "percentage": "twenty-five", "nextResetTime": 1797656400000 },
+        { "type": "TOKENS_LIMIT", "unit": 6, "number": 1, "percentage": 9, "nextResetTime": 1798243200000 } ] } } } },
+      "expect": { "issue": "source_changed", "history": "unchanged", "change": { "kind": "changed_field", "field": "percentage" } }
+    },
+    "expired": {
+      "source": "codexbar-test envelope with success false and code 401",
+      "responses": { "GET api.z.ai/api/monitor/usage/quota/limit": { "status": 401, "body": { "code": 401, "msg": "token expired or incorrect", "success": false } } },
+      "expect": { "issue": "sign_in_required" }
+    },
+    "rateLimited": {
+      "source": "HTTP 429 with the Retry-After header of RFC 9110",
+      "responses": { "GET api.z.ai/api/monitor/usage/quota/limit": { "status": 429, "headers": { "retry-after": "1200" }, "body": { "code": 429, "msg": "rate limited", "success": false } } },
+      "expect": { "retryAfterSeconds": 1200, "history": "unchanged" }
+    },
+    "missingMethod": {
+      "source": "HTTP 404 for a method that the provider removed",
+      "responses": { "GET api.z.ai/api/monitor/usage/quota/limit": { "status": 404, "body": { "code": 404, "msg": "Not Found", "success": false } } },
+      "expect": { "issue": "unsupported", "change": { "kind": "missing_method", "field": "/api/monitor/usage/quota/limit" } }
+    },
+    "wrongAccount": { "notApplicable": "The quota response carries no account identity. The key alone selects the account." }
+  }
+}

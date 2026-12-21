@@ -56,6 +56,30 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-048 | Observe-only scope, provider access and test ownership | Owner decision. Adopted in baseline 3.5. |
 | SC-049 | Competitive analysis and the Antigravity rule | Decided by Claude and Astra for the owner, with owner changes. Slices 3b, 4, 5c, 6a, 6b and 8. |
 | SC-050 | First-release deferrals and the competitor floor | Owner decision, 21 December 2026. SRS text unchanged. Slices 4, 5b, 5c (deferred), 6b, 7 and 8. |
+| SC-051 | Slice 3b provider evidence: Qwen route and Copilot client | Open. Owner decision for Qwen. Slice 3b fixtures cover nine adapters. |
+
+## SC-051. Slice 3b provider evidence: Qwen route and Copilot client
+
+21 December 2026. Claude wrote the Slice 3b fixtures. A Gemini Helium scout read the competitor adapters and fixtures under rule 22. Claude then read the cited parts and the provider documents. Each fixture under `tests/contract/adapters/` names its sources.
+
+**Owner decision needed: Qwen.** No public interface reads the Alibaba Coding Plan quota with a user key. CodexBar (`docs/alibaba-coding-plan.md`, `docs/qwen-cloud.md`), tidemark (`alibaba.rs`) and onWatch read it through console cookies and a `sec_token`. Their API-key attempts return `ConsoleNeedLogin`. OU-SRC-008 and SC-048 prohibit cookies. opencode-quota runs Alibaba's own `bl usage token-plan --output json`, which is the provider CLI route. Only `janekbaraniewski/openusage` calls `dashscope.aliyuncs.com/api/v1/quotas` with a key. No document or other project confirms that endpoint. The SC-048 table and the 3a test (`quota_routes_follow_the_sc048_table`) still say `user_key`. The options:
+
+1. Provider CLI. Read `bl usage token-plan --output json` in the profile's own home. The 3a route changes to `provider_cli`. A test-owner change corrects the 3a row, and Astra reviews it.
+2. Not available. Show `no_documented_interface` with this entry as evidence. The 3a row changes to `none`.
+3. Keep the user key route and test the unconfirmed `/api/v1/quotas` endpoint. Claude does not recommend this: no source shows its response.
+
+Until the owner decides, the 3b test leaves Qwen out (`crates/openusage-cli/tests/slice3b_fixtures.rs`).
+
+**Copilot client identity.** CodexBar and quotio sign in with the public client ID of VS Code (`Iv1.b507a08c87ecfe98`). AIUsage uses the one of the GitHub CLI (`178c6fc778ccc68e1d6a`). CodexBar also sends VS Code editor headers and a Copilot Chat user agent. OU-SRC-009 prohibits a hidden client identity, so the 3b journey rejects both client IDs and those headers. OpenUsage needs its own OAuth app. Nobody has checked that `copilot_internal/user` accepts a token from another OAuth app. That check needs a real account under OU-AUD-006.
+
+**Other readings.**
+
+- Kiro: `kiro-cli chat --no-interactive /usage --v2` prints text, not JSON. CodexBar reports that kiro-cli 3 sends `/usage` to the model as a prompt without `--v2`. The fixture therefore requires one run and no retry without `--v2` (AT-37).
+- Antigravity: CodexBar and two other projects now run `agy usage --json` on agy 1.5.22 and later. tokscale runs `agy -p /usage --output-format json`. Both print the same JSON. The fixture keeps the SC-049 command.
+- Kimi: the fixture reads the Moonshot balance on `api.moonshot.ai` in USD (SC-048). The Kimi Code plan endpoint needs a different key and stays out.
+- MiniMax: projects disagree on the meaning of the usage counts on the China host. The fixture reads the remaining percentages on `api.minimax.io` only.
+- GLM: projects send the key with and without `Bearer`. The fixture accepts both.
+- License: `Dicklesworthstone/coding_agent_usage_tracker` adds a rider for OpenAI and Anthropic to MIT. onWatch is GPL-3.0 and cockpit-tools has no license. No fixture copies from them.
 
 ## SC-050. First-release deferrals and the competitor floor
 

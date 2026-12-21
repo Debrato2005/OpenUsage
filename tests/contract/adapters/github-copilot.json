@@ -1,0 +1,96 @@
+{
+  "schema": 1,
+  "provider": "github-copilot",
+  "route": "sign_in",
+  "sources": [
+    { "id": "github-device-flow", "url": "https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow", "license": "provider document", "use": "device code and access token requests, form fields, interval, authorization_pending, slow_down, expired_token and access_denied" },
+    { "id": "github-user", "url": "https://docs.github.com/en/rest/users/users#get-the-authenticated-user", "license": "provider document", "use": "GET /user returns the numeric account id and login" },
+    { "id": "codexbar-device-test", "url": "https://github.com/steipete/CodexBar/blob/1a9a8cba8b445d351b10a263bbe7317e8b0cd486/Tests/CodexBarTests/CopilotDeviceFlowTests.swift#L71-L166", "license": "MIT", "use": "device code and token poll bodies" },
+    { "id": "codexbar-usage-test", "url": "https://github.com/steipete/CodexBar/blob/1a9a8cba8b445d351b10a263bbe7317e8b0cd486/Tests/CodexBarTests/CopilotUsageFetcherTests.swift#L8-L249", "license": "MIT", "use": "copilot_internal/user body. Counts changed to show use and the reset date moved after the fixed clock" },
+    { "id": "codexbar-models", "url": "https://github.com/steipete/CodexBar/blob/1a9a8cba8b445d351b10a263bbe7317e8b0cd486/Sources/CodexBarCore/CopilotUsageModels.swift#L19-L360", "license": "MIT", "use": "quota_reset_date is a UTC date, an unlimited snapshot has no percentage, a zero placeholder is dropped instead of 0 percent" }
+  ],
+  "requests": [
+    { "method": "POST", "host": "github.com", "path": "/login/device/code" },
+    { "method": "POST", "host": "github.com", "path": "/login/oauth/access_token" },
+    { "method": "GET", "host": "api.github.com", "path": "/copilot_internal/user", "auth": "token" },
+    { "method": "GET", "host": "api.github.com", "path": "/user", "auth": "token" }
+  ],
+  "borrowedClientIds": ["Iv1.b507a08c87ecfe98", "178c6fc778ccc68e1d6a"],
+  "signIn": {
+    "userCode": "ABCD-EFGH",
+    "verificationUri": "https://github.com/login/device",
+    "intervalSeconds": 5,
+    "token": "gho_ou3bSyntheticCopilotToken0000000001",
+    "responses": {
+      "POST github.com/login/device/code": { "status": 200, "body": { "device_code": "device-code", "user_code": "ABCD-EFGH", "verification_uri": "https://github.com/login/device", "verification_uri_complete": "https://github.com/login/device?user_code=ABCD-EFGH", "expires_in": 900, "interval": 5 } },
+      "POST github.com/login/oauth/access_token": [
+        { "status": 200, "body": { "error": "authorization_pending" } },
+        { "status": 200, "body": { "access_token": "gho_ou3bSyntheticCopilotToken0000000001", "token_type": "bearer", "scope": "read:user" } } ]
+    }
+  },
+  "scenarios": {
+    "valid": {
+      "source": "codexbar-usage-test and github-user",
+      "responses": {
+        "GET api.github.com/user": { "status": 200, "body": { "login": "octocat", "id": 1 } },
+        "GET api.github.com/copilot_internal/user": { "status": 200, "body": { "copilot_plan": "individual", "token_based_billing": true, "quota_reset_date": "2027-01-01", "quota_snapshots": { "premium_interactions": { "entitlement": 300, "remaining": 120, "quota_remaining": 120, "percent_remaining": 40, "credits_used": 0, "overage_count": 0, "quota_id": "premium_interactions", "unlimited": false, "token_based_billing": true }, "chat": { "unlimited": true, "credits_used": 0 } } } } },
+      "expect": { "quota": [ { "label": { "pattern": "month", "flags": "i" }, "windowDurationMins": null, "usedPercent": 60, "resetsAtUnix": 1798761600 } ] }
+    },
+    "addedField": {
+      "source": "codexbar-usage-test, with one added field",
+      "responses": {
+        "GET api.github.com/user": { "status": 200, "body": { "login": "octocat", "id": 1 } },
+        "GET api.github.com/copilot_internal/user": { "status": 200, "body": { "copilot_plan": "individual", "openusage_probe_unused": "added", "token_based_billing": true, "quota_reset_date": "2027-01-01", "quota_snapshots": { "premium_interactions": { "entitlement": 300, "remaining": 120, "quota_remaining": 120, "percent_remaining": 40, "credits_used": 0, "overage_count": 0, "quota_id": "premium_interactions", "unlimited": false, "token_based_billing": true }, "chat": { "unlimited": true, "credits_used": 0 } } } } },
+      "expect": { "quota": [ { "label": { "pattern": "month", "flags": "i" }, "windowDurationMins": null, "usedPercent": 60, "resetsAtUnix": 1798761600 } ], "change": { "kind": "added_field", "field": "openusage_probe_unused" } }
+    },
+    "canary": {
+      "source": "codexbar-usage-test and github-user, with canary values in fields that the adapter does not use",
+      "responses": {
+        "GET api.github.com/user": { "status": 200, "body": { "login": "octocat", "id": 1, "email": "canary.person.3b@example.com", "bio": "/home/canary3b/private/prompt.txt" } },
+        "GET api.github.com/copilot_internal/user": { "status": 200, "body": { "copilot_plan": "individual", "token": "ou3b-canary-token-5f1e9c", "prompt": "OU3B CANARY PROMPT refactor the billing module", "code": "fn ou3b_canary_code() {}", "token_based_billing": true, "quota_reset_date": "2027-01-01", "quota_snapshots": { "premium_interactions": { "entitlement": 300, "remaining": 30, "quota_remaining": 30, "percent_remaining": 10, "credits_used": 0, "overage_count": 0, "quota_id": "premium_interactions", "unlimited": false, "token_based_billing": true } } } } },
+      "expect": { "quota": [ { "label": { "pattern": "month", "flags": "i" }, "windowDurationMins": null, "usedPercent": 90, "resetsAtUnix": 1798761600 } ] }
+    },
+    "missing": {
+      "source": "codexbar-models: entitlement 0 and remaining 0 without unlimited is a placeholder, dropped instead of 0 percent",
+      "responses": {
+        "GET api.github.com/user": { "status": 200, "body": { "login": "octocat", "id": 1 } },
+        "GET api.github.com/copilot_internal/user": { "status": 200, "body": { "copilot_plan": "individual", "quota_reset_date": "2027-01-01", "quota_snapshots": { "premium_interactions": { "entitlement": 0, "remaining": 0, "quota_id": "premium_interactions", "unlimited": false }, "chat": { "unlimited": true } } } } },
+      "expect": { "absent": { "quota": [ { "windowDurationMins": null } ] } }
+    },
+    "changedField": {
+      "source": "codexbar-usage-test with quota_snapshots changed from an object to a list",
+      "responses": {
+        "GET api.github.com/user": { "status": 200, "body": { "login": "octocat", "id": 1 } },
+        "GET api.github.com/copilot_internal/user": { "status": 200, "body": { "copilot_plan": "individual", "quota_reset_date": "2027-01-01", "quota_snapshots": [ { "quota_id": "premium_interactions", "entitlement": 300, "remaining": 120 } ] } } },
+      "expect": { "issue": "source_changed", "history": "unchanged", "change": { "kind": "changed_field", "field": "quota_snapshots" } }
+    },
+    "wrongAccount": {
+      "source": "github-user: the numeric id differs from the id of the first read",
+      "responses": {
+        "GET api.github.com/user": { "status": 200, "body": { "login": "octocat", "id": 2 } },
+        "GET api.github.com/copilot_internal/user": { "status": 200, "body": { "copilot_plan": "individual", "quota_reset_date": "2027-01-01", "quota_snapshots": { "premium_interactions": { "entitlement": 300, "remaining": 3, "percent_remaining": 1, "quota_id": "premium_interactions", "unlimited": false } } } } },
+      "expect": { "issue": "account_changed", "history": "unchanged" }
+    },
+    "expired": {
+      "source": "codexbar: 401 is an authentication failure",
+      "responses": {
+        "GET api.github.com/user": { "status": 401, "body": { "message": "Bad credentials", "status": "401" } },
+        "GET api.github.com/copilot_internal/user": { "status": 401, "body": { "message": "Bad credentials", "status": "401" } } },
+      "expect": { "issue": "sign_in_required" }
+    },
+    "rateLimited": {
+      "source": "HTTP 429 with the Retry-After header of RFC 9110",
+      "responses": {
+        "GET api.github.com/user": { "status": 429, "headers": { "retry-after": "600" }, "body": { "message": "API rate limit exceeded" } },
+        "GET api.github.com/copilot_internal/user": { "status": 429, "headers": { "retry-after": "600" }, "body": { "message": "API rate limit exceeded" } } },
+      "expect": { "retryAfterSeconds": 600, "history": "unchanged" }
+    },
+    "missingMethod": {
+      "source": "HTTP 404 for a method that the provider removed",
+      "responses": {
+        "GET api.github.com/user": { "status": 200, "body": { "login": "octocat", "id": 1 } },
+        "GET api.github.com/copilot_internal/user": { "status": 404, "body": { "message": "Not Found" } } },
+      "expect": { "issue": "unsupported", "change": { "kind": "missing_method", "field": "/copilot_internal/user" } }
+    }
+  }
+}

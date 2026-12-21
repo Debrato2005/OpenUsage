@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "provider": "kiro",
+  "route": "provider_cli",
+  "sources": [
+    { "id": "codexbar-test", "url": "https://github.com/steipete/CodexBar/blob/1a9a8cba8b445d351b10a263bbe7317e8b0cd486/Tests/CodexBarTests/KiroStatusProbeTests.swift#L12-L1495", "license": "MIT", "use": "the usage text, the managed plan text, the unrecognized text and the sign-in text. The reset date moved after the fixed clock 2026-12-19T01:00:00Z" },
+    { "id": "codexbar", "url": "https://github.com/steipete/CodexBar/blob/1a9a8cba8b445d351b10a263bbe7317e8b0cd486/Sources/CodexBarCore/Providers/Kiro/KiroStatusProbe.swift#L565-L1080", "license": "MIT", "use": "the command kiro-cli chat --no-interactive /usage --v2. Without --v2, kiro-cli 3 sends the slash command to the model as a prompt. resets on YYYY-MM-DD is local midnight. A managed plan has no credit metrics" }
+  ],
+  "command": { "name": "kiro-cli", "args": ["chat", "--no-interactive", "/usage", "--v2"] },
+  "scenarios": {
+    "valid": {
+      "source": "codexbar-test",
+      "responses": { "exitCode": 0, "stdout": "Estimated Usage | resets on 2027-01-01 | KIRO FREE\nCredits (12.50 of 50 covered in plan)\n████████████████████ 25%\n" },
+      "expect": { "quota": [ { "label": { "pattern": "month", "flags": "i" }, "windowDurationMins": null, "usedPercent": 25, "resetsAtUnix": 1798761600 } ] }
+    },
+    "addedField": {
+      "source": "codexbar-test, with the tip line of the managed plan text added",
+      "responses": { "exitCode": 0, "stdout": "Estimated Usage | resets on 2027-01-01 | KIRO FREE\nCredits (12.50 of 50 covered in plan)\n████████████████████ 25%\n\nTip: to see context window usage, run /context\n" },
+      "expect": { "quota": [ { "label": { "pattern": "month", "flags": "i" }, "windowDurationMins": null, "usedPercent": 25, "resetsAtUnix": 1798761600 } ], "change": { "kind": "added_field" } }
+    },
+    "canary": {
+      "source": "codexbar-test, with canary lines that the adapter does not use",
+      "responses": { "exitCode": 0, "stdout": "Estimated Usage | resets on 2027-01-01 | KIRO FREE\nEmail: canary.person.3b@example.com\nSession: ou3b-canary-token-5f1e9c\nWorkspace: /home/canary3b/private/prompt.txt\nLast prompt: OU3B CANARY PROMPT refactor the billing module\nfn ou3b_canary_code() {}\nCredits (40.00 of 50 covered in plan)\n████████████████████ 80%\n" },
+      "expect": { "quota": [ { "label": { "pattern": "month", "flags": "i" }, "windowDurationMins": null, "usedPercent": 80, "resetsAtUnix": 1798761600 } ] }
+    },
+    "missing": {
+      "source": "codexbar-test: a managed plan has no credit metrics. The window is Not available, never 0 percent",
+      "responses": { "exitCode": 0, "stdout": "Plan: Q Developer Pro\nYour plan is managed by admin\n\nTip: to see context window usage, run /context\n" },
+      "expect": { "absent": { "quota": [ { "windowDurationMins": null } ] } }
+    },
+    "changedField": {
+      "source": "codexbar-test: unrecognized format",
+      "responses": { "exitCode": 0, "stdout": "Welcome to Kiro!\nYour account is active.\nUsage: unknown format\n" },
+      "expect": { "issue": "source_changed", "history": "unchanged", "change": { "kind": "changed_field" } }
+    },
+    "expired": {
+      "source": "codexbar-test: login prompt",
+      "responses": { "exitCode": 1, "stdout": "Failed to initialize auth portal.\nPlease try again with: kiro-cli login --use-device-flow\nerror: OAuth error: All callback ports are in use.\n" },
+      "expect": { "issue": "sign_in_required" }
+    },
+    "missingMethod": {
+      "source": "codexbar: an older kiro-cli rejects --v2. OpenUsage never retries without --v2, because kiro-cli 3 then sends /usage to the model",
+      "responses": { "exitCode": 2, "stdout": "error: unexpected argument '--v2' found\n" },
+      "expect": { "issue": "unsupported", "change": { "kind": "missing_method", "field": "--v2" }, "runs": 1 }
+    },
+    "rateLimited": { "notApplicable": "No source shows a rate-limit output from kiro-cli." },
+    "wrongAccount": { "notApplicable": "The usage output carries no account identity. An email line cannot verify identity." }
+  }
+}

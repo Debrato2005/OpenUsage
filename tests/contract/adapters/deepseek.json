@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "provider": "deepseek",
+  "route": "user_key",
+  "sources": [
+    { "id": "docs", "url": "https://api-docs.deepseek.com/api/get-user-balance/", "license": "provider document", "use": "endpoint, Bearer header, response schema and example, 401 and 429 codes" },
+    { "id": "tidemark", "url": "https://github.com/zbndev/tidemark/blob/256debfb026101dad8f0c715966aaf2ca0411e89/crates/tidemark-core/src/providers/keyed/deepseek.rs#L40-L235", "license": "MIT", "use": "amounts are decimal strings, a non-numeric amount fails instead of becoming 0, USD rows" }
+  ],
+  "requests": [
+    { "method": "GET", "host": "api.deepseek.com", "path": "/user/balance", "auth": "bearer" }
+  ],
+  "scenarios": {
+    "valid": {
+      "source": "docs",
+      "responses": { "GET api.deepseek.com/user/balance": { "status": 200, "body": { "is_available": true, "balance_infos": [ { "currency": "CNY", "total_balance": "110.00", "granted_balance": "10.00", "topped_up_balance": "100.00" } ] } } },
+      "expect": { "balance": [ { "unit": "CNY", "amount": "110.00" } ] }
+    },
+    "addedField": {
+      "source": "docs, with one added field in the root and in the row",
+      "responses": { "GET api.deepseek.com/user/balance": { "status": 200, "body": { "is_available": true, "openusage_probe_unused": "added", "balance_infos": [ { "currency": "CNY", "total_balance": "110.00", "granted_balance": "10.00", "topped_up_balance": "100.00", "openusage_probe_unused": "added" } ] } } },
+      "expect": { "balance": [ { "unit": "CNY", "amount": "110.00" } ], "change": { "kind": "added_field", "field": "openusage_probe_unused" } }
+    },
+    "canary": {
+      "source": "docs, with canary values in fields that the adapter does not use",
+      "responses": { "GET api.deepseek.com/user/balance": { "status": 200, "body": { "is_available": true, "account_email": "canary.person.3b@example.com", "session": "ou3b-canary-token-5f1e9c", "note": "/home/canary3b/private/prompt.txt", "last_prompt": "OU3B CANARY PROMPT refactor the billing module", "snippet": "fn ou3b_canary_code() {}", "balance_infos": [ { "currency": "USD", "total_balance": "50.00", "granted_balance": "10.00", "topped_up_balance": "40.00" } ] } } },
+      "expect": { "balance": [ { "unit": "USD", "amount": "50.00" } ] }
+    },
+    "missing": {
+      "source": "docs schema without the used field total_balance",
+      "responses": { "GET api.deepseek.com/user/balance": { "status": 200, "body": { "is_available": true, "balance_infos": [ { "currency": "CNY", "granted_balance": "10.00", "topped_up_balance": "100.00" } ] } } },
+      "expect": { "absent": { "balance": [ { "unit": "CNY" } ] } }
+    },
+    "changedField": {
+      "source": "tidemark: a non-numeric amount string fails the read",
+      "responses": { "GET api.deepseek.com/user/balance": { "status": 200, "body": { "is_available": true, "balance_infos": [ { "currency": "CNY", "total_balance": "one hundred ten", "granted_balance": "10.00", "topped_up_balance": "100.00" } ] } } },
+      "expect": { "issue": "source_changed", "history": "unchanged", "change": { "kind": "changed_field", "field": "total_balance" } }
+    },
+    "expired": {
+      "source": "docs: 401 Authentication Fails",
+      "responses": { "GET api.deepseek.com/user/balance": { "status": 401, "body": { "error": { "message": "Authentication Fails, Your api key is invalid", "type": "authentication_error", "code": "invalid_request_error" } } } },
+      "expect": { "issue": "sign_in_required" }
+    },
+    "rateLimited": {
+      "source": "docs: 429 Rate Limit Reached. Retry-After is the HTTP header of RFC 9110, not seen in the docs",
+      "responses": { "GET api.deepseek.com/user/balance": { "status": 429, "headers": { "retry-after": "600" }, "body": { "error": { "message": "Rate Limit Reached", "type": "rate_limit_error" } } } },
+      "expect": { "retryAfterSeconds": 600, "history": "unchanged" }
+    },
+    "missingMethod": {
+      "source": "HTTP 404 for a method that the provider removed",
+      "responses": { "GET api.deepseek.com/user/balance": { "status": 404, "body": { "error": { "message": "Not Found" } } } },
+      "expect": { "issue": "unsupported", "change": { "kind": "missing_method", "field": "/user/balance" } }
+    },
+    "wrongAccount": { "notApplicable": "The balance response carries no account identity. The key alone selects the account." }
+  }
+}
