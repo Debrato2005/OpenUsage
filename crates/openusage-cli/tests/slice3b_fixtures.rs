@@ -162,7 +162,10 @@ fn every_kept_adapter_has_one_fixture_that_matches_the_record() {
                 "{id}: the record declares the command {}",
                 command["name"]
             );
-            assert!(fixture.get("requests").is_none(), "{id}: a CLI fixture has no HTTP requests");
+            assert!(
+                fixture.get("requests").is_none(),
+                "{id}: a CLI fixture has no HTTP requests"
+            );
         } else {
             let hosts: BTreeSet<_> = fixture["requests"]
                 .as_array()
@@ -170,7 +173,11 @@ fn every_kept_adapter_has_one_fixture_that_matches_the_record() {
                 .iter()
                 .map(|r| r["host"].as_str().unwrap().to_owned())
                 .collect();
-            assert_eq!(strings(&adapter["hosts"]), hosts, "{id}: declared hosts (OU-SRC-009)");
+            assert_eq!(
+                strings(&adapter["hosts"]),
+                hosts,
+                "{id}: declared hosts (OU-SRC-009)"
+            );
         }
         // AT-141: each metric that the valid replay returns is available through this adapter.
         let expect = &fixture["scenarios"]["valid"]["expect"];
@@ -208,27 +215,40 @@ fn every_fixture_names_a_permitted_source_for_each_scenario() {
             let url = source["url"].as_str().unwrap();
             if let Some(path) = url.strip_prefix("docs/") {
                 let file = path.split('#').next().unwrap();
-                assert!(repository().join("docs").join(file).is_file(), "{id}: {url}");
+                assert!(
+                    repository().join("docs").join(file).is_file(),
+                    "{id}: {url}"
+                );
             } else {
                 assert!(url.starts_with("https://"), "{id}: {url}");
             }
             if url.starts_with("https://github.com/") {
                 assert!(
-                    url.contains("/blob/") && url.split('/').nth(6).is_some_and(|sha| sha.len() == 40),
+                    url.contains("/blob/")
+                        && url.split('/').nth(6).is_some_and(|sha| sha.len() == 40),
                     "{id}: {url} names a fixed commit"
                 );
             }
             let license = source["license"].as_str().unwrap();
-            assert!(LICENSES.contains(&license), "{id}: {url} has license {license}");
+            assert!(
+                LICENSES.contains(&license),
+                "{id}: {url} has license {license}"
+            );
             for field in ["id", "use"] {
-                assert!(!source[field].as_str().unwrap().trim().is_empty(), "{id}: source {field}");
+                assert!(
+                    !source[field].as_str().unwrap().trim().is_empty(),
+                    "{id}: source {field}"
+                );
             }
         }
         for name in SCENARIOS {
             let scenario = &fixture["scenarios"][name];
             assert!(scenario.is_object(), "{id}: scenario {name}");
             if applicable(scenario) {
-                assert!(!scenario["source"].as_str().unwrap().trim().is_empty(), "{id}/{name}: source");
+                assert!(
+                    !scenario["source"].as_str().unwrap().trim().is_empty(),
+                    "{id}/{name}: source"
+                );
                 assert!(scenario["responses"].is_object(), "{id}/{name}: responses");
                 assert!(scenario["expect"].is_object(), "{id}/{name}: expect");
             } else {
@@ -265,16 +285,28 @@ fn http_scenarios_answer_only_declared_requests() {
         }
         for (name, responses) in answers {
             for (key, answer) in responses.as_object().unwrap() {
-                assert!(declared.contains(key), "{id}/{name}: {key} is not a declared request");
-                let list = answer.as_array().cloned().unwrap_or_else(|| vec![answer.clone()]);
+                assert!(
+                    declared.contains(key),
+                    "{id}/{name}: {key} is not a declared request"
+                );
+                let list = answer
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_else(|| vec![answer.clone()]);
                 for item in list {
-                    assert!(item["status"].as_u64().is_some(), "{id}/{name}: {key} status");
+                    assert!(
+                        item["status"].as_u64().is_some(),
+                        "{id}/{name}: {key} status"
+                    );
                 }
             }
         }
         // AT-141: every HTTP adapter replays a rate limit and a missing method.
         for name in ["rateLimited", "missingMethod"] {
-            assert!(applicable(&fixture["scenarios"][name]), "{id}: {name} applies to HTTP");
+            assert!(
+                applicable(&fixture["scenarios"][name]),
+                "{id}: {name} applies to HTTP"
+            );
         }
     }
 }
@@ -307,47 +339,90 @@ fn expectations_follow_the_scenario_rules() {
                     assert_eq!(window["label"], label, "{id}: AT-10 label");
                 }
                 None => {
-                    assert!(window["label"]["pattern"].is_string(), "{id}: a custom window names its label");
+                    assert!(
+                        window["label"]["pattern"].is_string(),
+                        "{id}: a custom window names its label"
+                    );
                     custom = true;
                 }
             }
         }
-        assert_eq!(expect("addedField")["change"]["kind"], "added_field", "{id}: AT-58");
+        assert_eq!(
+            expect("addedField")["change"]["kind"],
+            "added_field",
+            "{id}: AT-58"
+        );
         let changed = expect("changedField");
         assert_eq!(changed["issue"], "source_changed", "{id}: AT-57");
-        assert_eq!(changed["history"], "unchanged", "{id}: AT-57 no guessed value");
-        assert_eq!(changed["change"]["kind"], "changed_field", "{id}: AT-57 record");
-        assert!(expect("missing")["absent"].is_object(), "{id}: missing is not zero");
-        assert_eq!(expect("expired")["issue"], "sign_in_required", "{id}: expired");
+        assert_eq!(
+            changed["history"], "unchanged",
+            "{id}: AT-57 no guessed value"
+        );
+        assert_eq!(
+            changed["change"]["kind"], "changed_field",
+            "{id}: AT-57 record"
+        );
+        assert!(
+            expect("missing")["absent"].is_object(),
+            "{id}: missing is not zero"
+        );
+        assert_eq!(
+            expect("expired")["issue"],
+            "sign_in_required",
+            "{id}: expired"
+        );
         if applicable(&scenarios["missingMethod"]) {
             let missing = expect("missingMethod");
             assert_eq!(missing["issue"], "unsupported", "{id}: AT-46");
-            assert_eq!(missing["change"]["kind"], "missing_method", "{id}: AT-46 record");
+            assert_eq!(
+                missing["change"]["kind"], "missing_method",
+                "{id}: AT-46 record"
+            );
         }
         if applicable(&scenarios["rateLimited"]) {
             let limited = &scenarios["rateLimited"];
             let seconds = limited["expect"]["retryAfterSeconds"].as_u64().unwrap();
-            assert!(seconds > 300, "{id}: Retry-After {seconds} s extends the 300 s interval");
+            assert!(
+                seconds > 300,
+                "{id}: Retry-After {seconds} s extends the 300 s interval"
+            );
             for answer in limited["responses"].as_object().unwrap().values() {
                 assert_eq!(answer["status"], 429, "{id}: rate limit status");
-                assert_eq!(answer["headers"]["retry-after"], seconds.to_string(), "{id}: Retry-After");
+                assert_eq!(
+                    answer["headers"]["retry-after"],
+                    seconds.to_string(),
+                    "{id}: Retry-After"
+                );
             }
         }
         if applicable(&scenarios["wrongAccount"]) {
-            assert_eq!(expect("wrongAccount")["issue"], "account_changed", "{id}: wrong account");
+            assert_eq!(
+                expect("wrongAccount")["issue"],
+                "account_changed",
+                "{id}: wrong account"
+            );
             wrong_account += 1;
         }
         if let Some(scenario) = scenarios.get("sparse") {
-            assert!(scenario["expect"]["kept"].is_object(), "{id}: AT-13 names the kept state");
+            assert!(
+                scenario["expect"]["kept"].is_object(),
+                "{id}: AT-13 names the kept state"
+            );
             sparse += 1;
         }
         let canary = serde_json::to_string(&scenarios["canary"]["responses"]).unwrap();
         for value in CANARIES {
             let escaped = serde_json::to_string(value).unwrap();
-            assert!(canary.contains(&escaped[1..escaped.len() - 1]), "{id}: canary {value}");
+            assert!(
+                canary.contains(&escaped[1..escaped.len() - 1]),
+                "{id}: canary {value}"
+            );
         }
     }
-    assert!(durations.contains(&300) && durations.contains(&10080) && custom, "AT-10 windows");
+    assert!(
+        durations.contains(&300) && durations.contains(&10080) && custom,
+        "AT-10 windows"
+    );
     assert!(wrong_account >= 1, "AT-141 wrong account");
     assert!(sparse >= 1, "AT-13 sparse update");
 }
