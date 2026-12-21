@@ -20,7 +20,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 use zeroize::Zeroizing;
 
-pub(crate) const COPILOT_CLIENT_ID: &str = "openusage-github-copilot-app";
+pub(crate) const COPILOT_CLIENT_ID: &str = "Ov23liLbT0NvBuBsQEJE";
 const MAX_HTTP_BYTES: usize = 256 * 1024;
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 const DECIMAL_SCALE: i128 = 1_000_000_000_000;
@@ -337,7 +337,9 @@ fn parsed_quota(
 // ---------------------------------------------------------------------------
 
 pub(crate) fn start_copilot_device(origin: Option<SocketAddrV4>) -> Result<DeviceStart, CommandError> {
-    let body = format!("client_id={COPILOT_CLIENT_ID}&scope=read%3Auser");
+    // The shared OpenUsage app also signs in to the leaderboard and sync.
+    // Request no additional grants for the public numeric account ID.
+    let body = format!("client_id={COPILOT_CLIENT_ID}");
     let response = send_declared(
         origin,
         "POST",
@@ -393,6 +395,10 @@ pub(crate) fn poll_copilot_device(
     let json: Value =
         serde_json::from_slice(&response.body).map_err(|_| CommandError::ProviderProtocolFailed)?;
     if let Some(token) = json["access_token"].as_str().filter(|s| !s.is_empty()) {
+        // Existing authorizations can include profile access. Reject broader grants.
+        if !matches!(json["scope"].as_str(), Some("" | "read:user")) {
+            return Ok(DevicePoll::Failed);
+        }
         return Ok(DevicePoll::Token(Zeroizing::new(token.as_bytes().to_vec())));
     }
     match json["error"].as_str() {
