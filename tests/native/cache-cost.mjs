@@ -11,7 +11,7 @@ const fixtures = 'crates/openusage-locallogs/tests/fixtures';
 const codex = await readFile(join(fixtures, 'codex/sessions/2026/11/05/rollout-2026-11-05T12-00-00-22222222-bbbb-4bbb-8bbb-222222222222.jsonl'), 'utf8');
 const claude = await readFile(join(fixtures, 'home/.claude/projects/-home-dev-alpha/11111111-aaaa-4aaa-8aaa-111111111111.jsonl'), 'utf8');
 const days = ['2026-12-17', '2026-12-18'];
-const usage = (d, since = days[0]) => read(d, 'load_local_usage', { since, until: days[1], period: 'day' });
+const usage = (d, since = days[0], until = days[1]) => read(d, 'load_local_usage', { since, until, period: 'day' });
 const prepare = (tool, rows) => async f => {
   const home = f.environment.OPENUSAGE_NATIVE_LOG_HOME = join(f.root, 'logs');
   for (const [i, [input, reads, writes]] of rows.entries()) {
@@ -45,13 +45,42 @@ async function scanned(d) {
     return scan.state === 'idle' && !!scan.lastScanAtUtc;
   }, 'private log scan', 30000);
 }
-async function visible(d, section) {
+async function overview(d) {
   await d.navigate('overview');
   await d.openScene('parts', 'Waffle');
-  const selector = '[data-usage-breakdown="' + section + '"]';
-  await waitFor(() => d.execute('return !!document.querySelector(arguments[0])?.getClientRects().length', [selector]),
-    'visible ' + section + ' breakdown', 5000);
-  return d.execute('return document.querySelector(arguments[0]).innerText', [selector]);
+}
+
+async function selectDates(d, from, to) {
+  const summary = '.deck-dates summary';
+  await waitFor(() => d.execute('return !!document.querySelector(arguments[0])?.getClientRects().length', [summary]), 'Dates control');
+  await d.click(summary);
+  for (const [index, value] of [from, to].entries()) {
+    await d.execute('const input=document.querySelectorAll(".deck-dates[open] input")[arguments[0]];' +
+      'Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,arguments[1]);' +
+      'input.dispatchEvent(new Event("input",{bubbles:true}));return true;', [index, value]);
+  }
+  await d.click('.deck-dates button[type=submit]');
+  const label = date => 'Dec ' + date.slice(-2);
+  const range = from === to ? label(from) : label(from) + ' – ' + label(to);
+  await waitFor(() => d.execute('const chip=document.querySelector("[data-range-chip]");' +
+    'return !!chip?.getClientRects().length && chip.getAttribute("aria-label")===arguments[0]', ['Remove ' + range]), range);
+}
+
+async function rendered(d, section, expected, row = '') {
+  const selector = '[data-usage-breakdown="' + section + '"]' + row;
+  let text;
+  await waitFor(async () => {
+    text = await d.execute('const node=document.querySelector(arguments[0]);' +
+      'return node?.getClientRects().length ? node.innerText : "";', [selector]);
+    return !!text && expected.test(text);
+  }, selector + ' showing ' + expected, 5000);
+  return text;
+}
+
+async function cache(d, expected) {
+  await overview(d);
+  await selectDates(d, ...days);
+  return rendered(d, 'cache', expected);
 }
 
 // AT-144. Two different days exercise date selection as well as weighted aggregation.
@@ -69,13 +98,14 @@ for (const [tool, rows, uncached, writes] of [
     assert.equal(t.reasoningTokens, tool === 'codex' ? '4' : null);
     assert.equal(t.inputCacheHitPercent, '18');
     assert.equal((await usage(d, days[1])).tools[0].inputCacheHitPercent, '10');
-    const text = await visible(d, 'cache');
-    assert.match(text, /input cache hit rate\s+18%/i);
+    const text = await cache(d, /input cache hit rate\s+18%/i);
     assert.doesNotMatch(text, /request hit rate/i);
     for (const [label, count] of [['Uncached input', uncached], ['Cache reads?', 18], ['Cache writes?', writes],
       ['Output', 12], ...(tool === 'codex' ? [['Reasoning', 4]] : [])]) {
       assert.match(text, new RegExp(label + '\\s+' + count + '\\b', 'i'));
     }
+    await selectDates(d, days[1], days[1]);
+    await rendered(d, 'cache', /input cache hit rate\s+10%/i);
   }, prepare(tool, rows));
 }
 
@@ -89,10 +119,10 @@ for (const [name, input, reads, reason] of [
     await scanned(d);
     const [t] = (await usage(d)).tools;
     assert.equal(t?.totalTokens, String((input ?? 10) + 6), 'retain reported total');
-    if (input === undefined || reads > input) assert.equal(t.inputTokens, null);
+    if (input === undefined || reads === undefined || reads > input) assert.equal(t.inputTokens, null);
     if (reads === undefined) assert.equal(t.cacheReadTokens, null);
     assert.equal(t.inputCacheHitPercent, reason ? null : '0');
-    const text = await visible(d, 'cache');
+    const text = await cache(d, reason ?? /input cache hit rate\s+0%/i);
     assert.match(text, /input cache hit rate/i);
     if (reason) {
       assert.doesNotMatch(text, /\d\s*%/);
@@ -100,6 +130,20 @@ for (const [name, input, reads, reason] of [
     } else assert.match(text, /input cache hit rate\s+0%/i);
   }, prepare('codex', [[input, reads]]));
 }
+
+await journey('mixed-missing-reads', async d => {
+  await scanned(d);
+  const [mixed] = (await usage(d)).tools;
+  assert.equal(mixed.totalTokens, '112');
+  assert.deepEqual([mixed.inputTokens, mixed.cacheReadTokens, mixed.inputCacheHitPercent], [null, null, null]);
+  const [complete] = (await usage(d, days[0], days[0])).tools;
+  assert.equal(complete.inputCacheHitPercent, '90');
+  const text = await cache(d, /(?:reads?\s*[:–—-]?\s*(?:are\s+)?(?:missing|unavailable|unknown)|(?:missing|unavailable|unknown)\s+(?:cache\s+)?reads?)/i);
+  assert.match(text, /input cache hit rate/i);
+  assert.doesNotMatch(text, /\d\s*%|(?:uncached input|cache reads?)\s+\d/i);
+  await selectDates(d, days[0], days[0]);
+  await rendered(d, 'cache', /input cache hit rate\s+90%/i);
+}, prepare('codex', [[10, 9], [90, undefined]]));
 
 // Native-only source boundary. Feed raw observations to production normalization,
 // persistence and pricing. No precomputed rates, costs or view models enter setup.
@@ -115,7 +159,7 @@ for (const [name, changes, reason] of [
     d = await restart();
     const [t] = (await usage(d)).tools;
     assert.deepEqual([t.totalTokens, t.inputTokens, t.inputCacheHitPercent], ['16', null, null]);
-    const text = await visible(d, 'cache');
+    const text = await cache(d, reason ?? /input cache hit rate\s+0%/i);
     assert.match(text, reason);
     assert.doesNotMatch(text, /\d\s*%/);
   });
@@ -128,6 +172,22 @@ const price = (date, component, micros, currency = 'USD') =>
   ({ model: observation.model, date, component, ...money(currency, micros) });
 const event = (channel, date = days[1], extra = {}) => ({ ...observation, channel, date,
   input: '1000000', reads: '250000', output: '100000', reasoning: '0', total: '1100000', ...extra });
+const amount = (currency, value) => {
+  const number = value.replace('.', '\\.') + (value.includes('.') ? '0*' : '(?:\\.0+)?');
+  return new RegExp('\\b' + currency + '\\s+' + number + '(?![\\w.]|,\\d)');
+};
+const costRow = (d, key, expected) => rendered(d, 'cost', expected, ' [data-cost-row="' + key + '"]');
+async function channelCost(d, channel, eur, usd, savings) {
+  const row = await costRow(d, channel, amount('USD', usd));
+  assert.match(row, channel === 'unknown' ? /unknown|unattributed/i : new RegExp('\\b' + channel + '\\b', 'i'));
+  const [api, saved] = row.split(/estimated cache savings/i);
+  assert.match(api, /equivalent API value/i);
+  assert.match(api, amount('EUR', eur));
+  assert.match(api, amount('USD', usd));
+  assert.match(saved, amount('USD', savings));
+  assert.equal(row.match(/\b(?:USD|EUR)\s+\d/g)?.length, 3);
+}
+
 await journey('effective-prices', async (d, restart) => {
   await step(d, 'usageEvidence', {
     observations: [event('direct', days[0], { scannerEstimate: money('USD', '8123456') }),
@@ -152,11 +212,21 @@ await journey('effective-prices', async (d, restart) => {
   }
   const today = (await usage(d, days[1])).cost.channels.find(c => c.channel === 'direct');
   assert.equal(today.equivalentApi.find(x => x.currency === 'USD').micros, '3250000');
-  const text = await visible(d, 'cost');
-  for (const label of [/subscription price\s+USD 20\b/i, /balance\s+USD 7\b/i, /metered usage\s+USD 9\b/i,
-    /equivalent API value/i, /direct/i, /bedrock/i, /vertex/i, /unknown|unattributed/i,
-    /EUR 1\b/, /USD 5\b/, /estimated cache savings/i]) assert.match(text, label);
+  await overview(d);
+  await selectDates(d, ...days);
+  for (const [key, label, value] of [['price', /subscription price/i, '20'], ['balance', /balance/i, '7'],
+    ['metered', /metered usage/i, '9']]) {
+    assert.match(await costRow(d, key, amount('USD', value)), label);
+  }
+  await channelCost(d, 'direct', '1', '5', '1');
+  for (const channel of ['subscription', 'bedrock', 'vertex', 'unknown']) {
+    await channelCost(d, channel, '0.5', '3.25', '0.75');
+  }
+  const text = await rendered(d, 'cost', /equivalent API value/i);
   assert.doesNotMatch(text, /paid|saved on (a )?subscription/i);
+  assert.doesNotMatch(text, /\b(?:combined|(?:grand\s+)?total)\b(?:\s+(?:api|cost|value|equivalent|currencies|total))*\s*[:=]?\s*(?:USD|EUR|[$€]|\d)/i);
+  await selectDates(d, days[1], days[1]);
+  await channelCost(d, 'direct', '0.5', '3.25', '0.75');
 });
 
 await journey('partial-price', async (d, restart) => {
@@ -166,10 +236,15 @@ await journey('partial-price', async (d, restart) => {
   const [c] = (await usage(d)).cost.channels;
   assert.deepEqual(c.equivalentApi, [money('USD', '2000000')]);
   assert.deepEqual([c.pricedTokens, c.unpricedTokens, c.estimatedCacheSavings], ['850000', '250000', null]);
-  const text = (await visible(d, 'cost')).replaceAll(',', '');
+  await overview(d);
+  await selectDates(d, ...days);
+  const text = (await costRow(d, 'direct', amount('USD', '2'))).replaceAll(',', '');
+  assert.match(text, /\bdirect\b/i);
+  assert.match(text, /equivalent API value/i);
   assert.match(text, /partial/i);
   assert.match(text, /\bpriced\s+850000\b/i);
   assert.match(text, /unpriced\s+250000\b/i);
-  assert.match(text, /USD 2\b/);
-  assert.doesNotMatch(text, /savings\s+(USD|\$|\d)/i);
+  const [api, savings] = text.split(/(?:estimated cache )?savings/i);
+  assert.match(api, amount('USD', '2'));
+  if (savings !== undefined) assert.match(savings, /^\s*(?:unavailable|unknown|n\/a|—|–)(?:\s|$)/i);
 });
