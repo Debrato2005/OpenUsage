@@ -18,7 +18,9 @@ Use Gemini Helium first, then Astra, then Claude (owner rule, 21 December). Gemi
 
 A build starts with `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Others use the main checkout. Stop the chain and ask the owner only for an owner decision, an SRS conflict, a usage limit or three failed attempts. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can still write `next` or any prompt in any thread.
 
-**Now: Slice 5b tests (step 1).** A dedicated Codex test owner starts from local main. Follow the [slice steps](#steps-for-each-slice) and the 5b row in [the queue](task-queue.md). Cover cache and cost (OU-CACHE-001–002, OU-COST-001, AT-144 and AT-145). SC-050 excludes local price overrides and exchange rates from the first release. Run the new cases, record the red list and hand off for independent review. Leave product code unchanged.
+**Now: Slice 5b review (step 2).** Fresh independent Codex Astra 6.3 medium on local main. Review `454ce5d` against OU-CACHE-001–002, OU-COST-001, AT-144, AT-145 and SC-050. Follow the [slice steps](#steps-for-each-slice). Review the proposed native evidence boundary, date selection, missing fields, price coverage and visible checks. Record exact blocking findings here for the dedicated test owner or record the freeze and launch the build. Leave tests and product unchanged.
+
+**Slice 5b tests · 21 December.** Started at `62f3c31`. Linux synthetic UTC run `20261221T134405Z-a8e7325df817` passed native build. [All 11 journeys failed](acceptance-traceability.md#slice-5b-cache-and-cost-journeys), four at the missing native input operation. No product edits.
 
 **Slice 5a accepted · 21 December.** Merged `slice5a-build` at `30978e0` after independent review. Linux synthetic UTC run `20261221T132519Z-5d61d06a3ff3` passed the native build and all 13 log-parity journeys. The oversized archive conflict left all 4,600 tokens Unattributed in storage and Overview.
 

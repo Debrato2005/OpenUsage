@@ -2,6 +2,21 @@
 
 Updated December 20, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
 
+## Slice 5b cache and cost journeys
+
+December 21, 2026. Run `TZ=UTC bash tests/acceptance.sh native=cache-cost`. At `454ce5d`, Linux x86_64 synthetic run `20261221T134405Z-a8e7325df817` passed the native build. All 11 [journeys](../tests/native/cache-cost.mjs) failed before reaching their visible checks. First failures follow.
+
+| Requirement | Journey | Observed |
+|---|---|---|
+| AT-144, OU-CACHE-001 | weighted-codex | The total was 112 as expected. Tool reasoning was null instead of 4. |
+| AT-144, OU-CACHE-002 | weighted-claude, measured-zero, zero-input | Missing rate field. Expected 18%, 0% and no rate respectively. |
+| AT-144, OU-CACHE-001–002 | missing-input | Scan failed despite a reported total of 16. |
+| AT-144, OU-CACHE-001–002 | missing-reads, excess-reads | Missing reads and indeterminate uncached input respectively became zero. |
+| AT-144, OU-CACHE-001–002 | unknown-overlap, different-scopes | Native test input rejected before normalization. |
+| AT-145, OU-COST-001 | effective-prices, partial-price | Native test input rejected before pricing. No pricing result established. |
+
+The last four cases require a native-test-only `usageEvidence` operation for raw synthetic observations and bundled price history. It must use production normalization, storage and pricing. Read back after restart through `load_local_usage`. Check the visible Overview → Parts → Waffle breakdown. The proposed IPC fields and breakdown selectors are test contracts for review. SC-050 defers user price overrides, undo and exchange rates. The changed price is a dated bundled rate.
+
 ## Slice 5a native log journeys
 
 Freeze `165e5c8` on December 21, 2026. Linux x86_64 synthetic UTC run `20261221T123906Z-a352aa172ffa` reproduced the five passes and eight failures below. AT-07 expects 384 tokens from two 271-token readings of one OpenAI identity and 113 from another with the same email. AT-63 requires separate OpenAI groups with two sources and one source respectively, plus the other provider’s group. AT-64 requires two distinct visible rows, each with its own alias and Duplicate? mark. OU-LOG-027 checks Incomplete within the Codex entry for each failure.
