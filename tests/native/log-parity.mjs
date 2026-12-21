@@ -97,8 +97,10 @@ for (const kind of ['archived', 'unreadable']) {
   await journey(kind, async d => {
     await scanned(d);
     await tools(d, 'Codex');
-    await waitFor(async () => /Codex\s+[^\n]*Incomplete/.test(await d.execute('return document.body.innerText')),
-      'Codex marked Incomplete', 5000);
+    await waitFor(async () => d.execute(`
+      const entry = document.querySelector('#local-log-codex')?.closest('.tool-list > div');
+      return !!entry?.getClientRects().length && /\\bIncomplete\\b/.test(entry.innerText);
+    `), 'Codex marked Incomplete', 5000);
   }, prepare(async f => {
     await log(f, records());
     const rows = records();
@@ -137,18 +139,22 @@ function account(n, verifiedAccountId, provider = 'openai') {
 }
 const setup = (d, accounts) => step(d, 'setup', { intervalMs: 60000, accounts });
 
+const openAIReadings = () => [
+  account(1, 'alpha'), account(2, 'alpha'), { ...account(4, 'beta'), activityTokens: '113' },
+];
+
 await journey('verified-once', async d => {
-  await setup(d, [account(1, 'alpha'), account(2, 'alpha')]);
+  await setup(d, openAIReadings());
   const { verifiedActivityTokens } = await step(d, 'settle');
-  assert.equal(verifiedActivityTokens, '271', 'AT-07 combined verified provider activity');
+  assert.equal(verifiedActivityTokens, '384', 'AT-07 combined verified provider activity');
 });
 
 await journey('two-sources', async d => {
-  await setup(d, [account(1, 'alpha'), account(2, 'alpha'), account(3, 'alpha', 'other')]);
+  await setup(d, [...openAIReadings(), account(3, 'alpha', 'other')]);
   const { combinedAccounts } = await step(d, 'settle');
   assert.ok(Array.isArray(combinedAccounts), 'AT-63 combined accounts missing');
   assert.deepEqual(combinedAccounts.map(a => [a.provider, a.sources.slice().sort()]).sort(),
-    [['openai', ['adapter-1', 'adapter-2']], ['other', ['adapter-3']]]);
+    [['openai', ['adapter-1', 'adapter-2']], ['openai', ['adapter-4']], ['other', ['adapter-3']]]);
 });
 
 for (const [name, ids] of [['distinct', ['alpha', 'beta']], ['provisional', [null, null]]]) {
@@ -161,9 +167,11 @@ for (const [name, ids] of [['distinct', ['alpha', 'beta']], ['provisional', [nul
       return text.includes('Ledger 1') && text.includes('Ledger 2');
     }, 'both same-email accounts visible', 5000);
     await waitFor(async () => d.execute(`
-      const rows = [...document.querySelectorAll('tr,[role="row"]')].filter(row => row.getClientRects().length);
-      return ['Ledger 1', 'Ledger 2'].every(label => rows.some(row =>
-        row.innerText.includes(label) && row.innerText.includes('Duplicate?')));
+      const rows = [...document.querySelectorAll('tr,[role="row"]')]
+        .filter(row => row.getClientRects().length).map(row => row.innerText);
+      const labels = ['Ledger 1', 'Ledger 2'];
+      return labels.every((label, i) => rows.some(text =>
+        text.includes(label) && !text.includes(labels[1 - i]) && text.includes('Duplicate?')));
     `), 'AT-64 visible Duplicate? mark on each account', 5000);
   });
 }
