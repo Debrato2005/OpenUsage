@@ -175,10 +175,31 @@ await journey('cadence', async driver => {
   assert.deepEqual(starts(await advance(driver, 2000)), [[id(1), 0], [id(2), 0], [id(3), 2000]]);
   await setup(driver, [account(1, { floorMs: 600000 })]);
   check(await advance(driver, 599999), 0);
+  for (const kind of ['manual', 'update']) check(await event(driver, kind), 0);
   check(await advance(driver, 1), 0, 600000);
   await driver.navigate('accounts');
   await driver.openProfileReadings(id(1));
   assert.match(await driver.execute('return document.body.innerText;'), /10 min|600 sec/i);
+});
+
+// OU-MON-002/005/006. Changing the routine interval must not displace an early
+// request waiting for provider spacing. Its cooldown begins when the read starts.
+await journey('queued-early-interval', async driver => {
+  for (const kind of ['manual', 'update']) {
+    const check = (state, ...times) => assert.deepEqual(starts(state), times.map(t => [id(1), t]));
+    check(await setup(driver, [account(1, { durationMs: 1000 })]), 0);
+    check(await advance(driver, 1000), 0);
+    check(await event(driver, kind), 0);
+    check(await event(driver, 'interval', 1, { intervalMs: 60000 }), 0);
+    check(await advance(driver, 999), 0);
+    check(await advance(driver, 1), 0, 2000);
+    check(await advance(driver, 29999), 0, 2000);
+    check(await event(driver, kind), 0, 2000);
+    check(await advance(driver, 1), 0, 2000);
+    check(await event(driver, kind), 0, 2000, 32000);
+    check(await advance(driver, 59999), 0, 2000, 32000);
+    check(await advance(driver, 1), 0, 2000, 32000, 92000);
+  }
 });
 
 // OU-MON-007–012. Inspect real adapter starts, including manual and event bypass attempts.

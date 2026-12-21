@@ -538,19 +538,23 @@ async function keyboardPause(profile) {
   await driver.openProfileOptions(profile.id); const manage = `[data-profile-id="${profile.id}"] [data-profile-action="options"]`; await driver.click(manage); await driver.click(manage);
   const focus = JSON.parse(execFileSync('/usr/bin/python3', [join(harness, 'x11-close.py'), String(await ownedPid()), 'focus'], { env: fixture.environment, encoding: 'utf8', timeout: 10000 }));
   await waitFor(async () => driver.execute('return document.hasFocus()&&document.activeElement===document.querySelector(arguments[0]);', [manage]), 'owned native window focused on Manage');
+  // Pause precedes Manage profile in the inspector's keyboard order.
   let tabs = 0;
   for (; tabs < 16; tabs++) {
     if (await driver.execute('return document.activeElement===document.querySelector(arguments[0]);', [pauseButton(profile)])) break;
     await driver.execute('window.__monitorTabFrom=document.activeElement;return true;');
-    await driver.request('POST', `/session/${driver.session}/actions`, { actions: [{ type: 'key', id: 'monitoring-tab', actions: [{ type: 'keyDown', value: '\uE004' }, { type: 'keyUp', value: '\uE004' }] }] }); await driver.request('DELETE', `/session/${driver.session}/actions`);
-    await waitFor(async () => driver.execute('return document.activeElement!==window.__monitorTabFrom;'), 'native Tab focus transition', 1500);
+    await driver.request('POST', `/session/${driver.session}/actions`, { actions: [{ type: 'key', id: 'monitoring-tab', actions: [
+      { type: 'keyDown', value: '\uE008' }, { type: 'keyDown', value: '\uE004' },
+      { type: 'keyUp', value: '\uE004' }, { type: 'keyUp', value: '\uE008' },
+    ] }] }); await driver.request('DELETE', `/session/${driver.session}/actions`);
+    await waitFor(async () => driver.execute('return document.activeElement!==window.__monitorTabFrom;'), 'native Shift+Tab focus transition', 1500);
   }
-  assert.equal(await driver.execute('return document.activeElement===document.querySelector(arguments[0]);', [pauseButton(profile)]), true, 'Real Tab must reach the selected Pause control.');
+  assert.equal(await driver.execute('return document.activeElement===document.querySelector(arguments[0]);', [pauseButton(profile)]), true, 'Real Shift+Tab must reach the selected Pause control.');
   await capture('monitoring-pending-keyboard-pause.png', pauseButton(profile));
   assert.equal(await driver.execute('return document.activeElement===document.querySelector(arguments[0]);', [pauseButton(profile)]), true);
   await driver.request('POST', `/session/${driver.session}/actions`, { actions: [{ type: 'key', id: 'monitoring-pause-enter', actions: [{ type: 'keyDown', value: '\uE007' }, { type: 'keyUp', value: '\uE007' }] }] }); await driver.request('DELETE', `/session/${driver.session}/actions`);
   await waitFor(async () => { const value = await status(profile); return value.state === 'paused' && !value.readingActive; }, 'keyboard pause reaps exact scheduled request', 45000);
-  evidence.keyboardPause = { method: 'Native WebDriver Tab and Enter', onlyOwnedWindow: focus, tabs, exactPauseDestination: true, noSyntheticDomKeyDispatch: true };
+  evidence.keyboardPause = { method: 'Native WebDriver Shift+Tab and Enter', onlyOwnedWindow: focus, tabs, exactPauseDestination: true, noSyntheticDomKeyDispatch: true };
 }
 
 await mkdir(output, { recursive: true, mode: 0o700 });
@@ -661,9 +665,9 @@ try {
   assert.ok(pending, 'The second real scheduled start must reach pending activity.');
   checkScheduledStart(pending, beforeManual, 'manual request to second scheduled process');
   const delta = BigInt(pending.monotonicNs) - BigInt(firstStart.monotonicNs); assert.ok(delta >= 300_000_000_000n, `Actual app-server interval below 300 seconds: ${delta}`);
-  evidence.steps.push({ actualScheduledAppServerIntervalNanoseconds: delta.toString(), realWaitNoClockInjection: true, firstScheduledCommitted: true, secondScheduledCancelledBeforeCommit: true });
   assert.deepEqual(await oracle('pending second scheduled quota cannot publish half a pair'), beforePending); assert.equal((await status(first)).readingActive, true);
   await keyboardPause(first); await reaped(pending); assert.deepEqual(await oracle('explicit pause preserves every accepted table column'), beforePending);
+  evidence.steps.push({ actualScheduledAppServerIntervalNanoseconds: delta.toString(), realWaitNoClockInjection: true, firstScheduledCommitted: true, secondScheduledCancelledBeforeCommit: true });
   await capture('monitoring-paused-retained-light-360.png', `[data-profile-id="${first.id}"]`, 360); await capture('monitoring-paused-retained-text200-360.png', startButton(first), 360, 2); await driver.execute('document.documentElement.style.fontSize="";return true;');
   await closeNormally(); await open(); const restarted = await status(first); assert.equal(restarted.eligible, false); assert.equal(restarted.state, 'stopped'); assert.equal(restarted.globalState, 'stopped');
   assert.equal((await call('list_profiles')).profiles.find(profile => profile.id === first.id).connectionState, 'connected');
