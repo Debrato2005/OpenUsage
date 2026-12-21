@@ -29,7 +29,7 @@ const exportScope = 'Actual native CSV/JSON export of selected latest saved synt
 const removalScope = 'Synthetic Linux native profile deletion during the first scheduled worker. Public typed commands seed accepted pairs and complete actual synthetic device-code sign-in for both profiles. Matching login completion and account validation grant runtime eligibility. GUI Start reaches pending activity. GUI Delete History consent revokes that grant and reaps the owned worker. Independent checks compare all 44 schema-14 tables, retained private homes, provider markers, and the protected key. An earlier manual receipt and deleted-profile start and refresh calls are refused. No automatic post-login read, direct replay of the hidden scheduled request, 300-second interval, real-provider, or other-platform acceptance.';
 const evidence = {
   requirement: profileRemoval ? 'NATIVE-MONITORING-PROFILE-REMOVAL-001' : readingsExport ? 'NATIVE-SAVED-READINGS-EXPORT-001' : 'NATIVE-RUNTIME-MONITORING-001', result: 'failed', startedAt: new Date().toISOString(),
-  scope: profileRemoval ? removalScope : readingsExport ? exportScope : 'Actual native synthetic login and explicit Start/Pause; a real 300-second scheduled interval, one accepted scheduled pair, an independent manual pair, and one pending scheduled pair cancelled before COMMIT. Independent encrypted-copy checks cover every column in forty-four schema-14 tables. Runtime eligibility is not inferred from saved connection status, a provider-owned synthetic marker, or metric bindings. No live authentication, real credentials, verified identity, populated daily or credit history, sleep injection, crash durability, OS scaling, or release-platform qualification.',
+  scope: profileRemoval ? removalScope : readingsExport ? exportScope : 'Actual native synthetic login and explicit Start/Pause; a real 300-second scheduled interval, one accepted scheduled pair, an independent manual pair, and one pending scheduled pair cancelled before COMMIT. Independent encrypted-copy checks cover every column in the current schema except private sync state. Runtime eligibility is not inferred from saved connection status, a provider-owned synthetic marker, or metric bindings. No live authentication, real credentials, verified identity, populated daily or credit history, sleep injection, crash durability, OS scaling, or release-platform qualification.',
   steps: [], screenshots: [], oracles: [], closes: [],
 };
 let fixture, driver, workspace, executable, approvalId, sequence = 0;
@@ -113,6 +113,21 @@ async function seed(profile) {
   return receipt;
 }
 async function start(profile) { await driver.openProfileOptions(profile.id); await waitFor(async () => driver.execute('const button=document.querySelector(arguments[0]);return Boolean(button&&!button.disabled&&button.getClientRects().length);', [startButton(profile)]), 'eligible Start monitoring'); await driver.click(startButton(profile)); await waitFor(async () => (await status(profile)).state === 'running', 'explicit monitoring start'); }
+// OU-MON-002 starts the five-minute interval at the preceding read, even before Start.
+// Include only the outstanding interval in addition to the original dispatch deadline.
+async function scheduledDeadline(profile, beforeRead, dispatchMs) {
+  const { nextReadInSeconds } = await status(profile);
+  assert.ok(Number.isInteger(nextReadInSeconds) && nextReadInSeconds > 0 && nextReadInSeconds <= 300);
+  const elapsed = process.hrtime.bigint() - beforeRead;
+  assert.ok(elapsed + BigInt(nextReadInSeconds) * 1_000_000_000n >= 300_000_000_000n);
+  return nextReadInSeconds * 1000 + dispatchMs;
+}
+function checkScheduledStart(child, beforeRead, label) {
+  const elapsed = BigInt(child.monotonicNs) - beforeRead;
+  assert.ok(elapsed >= 300_000_000_000n, label);
+  evidence.steps.push({ label, elapsedNanoseconds: elapsed.toString() });
+}
+
 async function capture(name, selector, width = 1280, scale = 1) { for (let count = 0; count < 3; count++) { const viewport = await driver.execute('return {width:innerWidth,height:innerHeight};'); if (viewport.width === width && viewport.height === 850) break; const rect = await driver.request('GET', `/session/${driver.session}/window/rect`); await driver.request('POST', `/session/${driver.session}/window/rect`, { width: rect.width + width - viewport.width, height: rect.height + 850 - viewport.height }); } await driver.execute('document.documentElement.style.fontSize=arguments[0]===1?"":`${16*arguments[0]}px`;document.querySelector(arguments[1])?.scrollIntoView({block:"center"});return true;', [scale, selector]); await driver.screenshot(join(output, name)); evidence.screenshots.push(name); }
 
 // Removal setup uses the real login commands without the renderer's automatic read after sign-in.
@@ -550,7 +565,7 @@ try {
   await open(true); const protectedKeyHash = await hash(join(workspace, 'database-key.file.v1'));
   for (const [command, args] of [['load_monitoring', { unexpected: true }], ['start_profile_monitoring', { profileId: randomUUID(), approvalId: randomUUID(), confirmed: true }], ['pause_profile_monitoring', { profileId: randomUUID(), unexpected: true }]]) assert.deepEqual(await driver.invoke(command, args), { ok: false, error: 'invalid_arguments' });
   const first = await create('Synthetic monitored profile'), other = await create('Synthetic expired sign-in');
-  await configure(first, 'success', false); await approve(first); const earlierReceipt = await seed(first);
+  await configure(first, 'success', false); await approve(first); const beforeSeed = process.hrtime.bigint(); const earlierReceipt = await seed(first);
   assert.equal((await status(first)).eligible, false); const seedStarts = (await appStarts(first)).length;
   assert.deepEqual(await driver.invoke('start_profile_monitoring', { profileId: first.id, approvalId }), { ok: false, error: 'monitoring_not_eligible' }); assert.equal((await appStarts(first)).length, seedStarts);
   if (profileRemoval) await loginForRemoval(first);
@@ -589,15 +604,21 @@ try {
   } else if (restoreRace) {
     await restoreWhilePending(first); evidence.result = 'passed';
   } else {
+  // Finish the other profile's automatic login read before taking the first storage snapshot.
+  // Its next scheduled read can then expire independently while the first profile is running.
+  await login(other);
+  await waitFor(async () => { const value = await saved(other); return Boolean(value.quota && value.activity); }, 'automatic reading for second profile', 45000);
   await driver.waitForProfileRefresh(first.id); const beforeScheduled = await saved(first), beforeScheduledOracle = await oracle('seed before explicit monitoring start'), initialRevision = (await status(first)).readingRevision, offset = (await appStarts(first)).length;
   await start(first);
-  await waitFor(async () => { const value = await status(first); return value.readingRevision !== initialRevision && !value.readingActive; }, 'first scheduled atomic COMMIT', 45000);
+  await waitFor(async () => { const value = await status(first); return value.readingRevision !== initialRevision && !value.readingActive; }, 'first scheduled atomic COMMIT', await scheduledDeadline(first, beforeSeed, 45000));
   const firstScheduled = await saved(first); pair(firstScheduled, first); assert.notEqual(firstScheduled.quota.collectionRunId, beforeScheduled.quota.collectionRunId);
   assert.equal((await call('bootstrap')).monitoring, 'running'); const firstStart = (await appStarts(first))[offset]; assert.ok(firstStart); await reaped(firstStart);
+  checkScheduledStart(firstStart, beforeSeed, 'seed request to first scheduled process');
   await waitFor(async () => driver.execute('const quota=document.querySelector(arguments[0]),activity=document.querySelector(arguments[1]);return Boolean(quota&&activity&&quota.textContent.includes("75%")&&activity.textContent.includes("9007199254740993"));', [`[data-quota-saved="${first.id}"]`, `[data-activity-saved="${first.id}"]`]), 'background revision quietly reloads both real caches');
   assert.equal(await driver.execute('return document.activeElement===document.querySelector(arguments[0]);', [pauseButton(first)]), true, 'Background publication must not steal monitoring-control focus.');
   await driver.navigate('overview'); await capture('monitoring-running-overview-light.png', '.page-heading');
   const afterFirst = await oracle('first scheduled pair and existing history'); corroboratePair(beforeScheduledOracle, afterFirst, first, firstScheduled);
+  const beforeManual = process.hrtime.bigint();
   await manual(first); const afterManual = await saved(first); assert.notEqual(afterManual.quota.collectionRunId, firstScheduled.quota.collectionRunId);
   corroboratePair(afterFirst, await oracle('manual pair after scheduled collection'), first, afterManual);
   const manualStart = (await appStarts(first))[offset + 1]; assert.ok(manualStart);
@@ -617,7 +638,7 @@ try {
   assert.equal((await appStarts(first)).length, startsBeforeProfileEdits);
   evidence.steps.push({ unrelatedCreateRenameArchiveAndFailedRenamePreserveRunningGrant: true, noProviderExecutionForProfileEdits: true });
   await configure(first, 'activity_hang');
-  await login(other); await configure(other, 'signed_out'); await start(other);
+  await configure(other, 'signed_out'); await start(other);
   await waitFor(async () => { const value = await status(other); return value.state === 'paused' && !value.eligible && !value.readingActive; }, 'invalid authentication revokes only selected eligibility', 45000);
   assert.equal((await status(first)).state, 'running'); assert.equal((await status(other)).issue, 'sign_in_required');
   await waitFor(async () => driver.execute('const panel=document.querySelector(arguments[0]);return panel?.dataset.monitoringState==="paused"&&panel.textContent.includes("Sign in again");', [`[data-monitoring-profile="${other.id}"]`]), 'renderer displays selected-profile sign-in expiry');
@@ -638,6 +659,7 @@ try {
     await delay(1000);
   }
   assert.ok(pending, 'The second real scheduled start must reach pending activity.');
+  checkScheduledStart(pending, beforeManual, 'manual request to second scheduled process');
   const delta = BigInt(pending.monotonicNs) - BigInt(firstStart.monotonicNs); assert.ok(delta >= 300_000_000_000n, `Actual app-server interval below 300 seconds: ${delta}`);
   evidence.steps.push({ actualScheduledAppServerIntervalNanoseconds: delta.toString(), realWaitNoClockInjection: true, firstScheduledCommitted: true, secondScheduledCancelledBeforeCommit: true });
   assert.deepEqual(await oracle('pending second scheduled quota cannot publish half a pair'), beforePending); assert.equal((await status(first)).readingActive, true);
@@ -650,10 +672,11 @@ try {
   assert.deepEqual(await driver.invoke('start_profile_monitoring', { profileId: first.id, approvalId }), { ok: false, error: 'monitoring_not_eligible' }); assert.equal((await appStarts(first)).length, noStart);
   await driver.openProfileOptions(first.id); await capture('monitoring-restart-needs-sign-in-light-360.png', `[data-profile-id="${first.id}"]`, 360);
   // A completed sign-in starts one automatic reading. Let it save before the read-only oracle.
-  const beforeSessionLogin = await saved(first);
+  const beforeSessionLogin = await saved(first), loginRequested = process.hrtime.bigint();
   await login(first); await waitFor(async () => { const value = await saved(first); return Boolean(value.quota && value.activity && value.quota.collectionRunId !== beforeSessionLogin.quota?.collectionRunId && value.activity.collectionRunId !== beforeSessionLogin.activity?.collectionRunId); }, 'automatic reading after session sign-in', 45000);
   await configure(first, 'activity_hang'); const beforeExit = await oracle('before exit cancels pending fresh-runtime scheduled read'), exitOffset = (await appStarts(first)).length; await start(first);
-  let exitChild; await waitFor(async () => { exitChild = (await appStarts(first))[exitOffset]; return Boolean(exitChild && (await observations(first)).some(row => row.pid === exitChild.pid && row.kind === 'activity-pending')); }, 'owned pending scheduled child before normal exit');
+  let exitChild; await waitFor(async () => { exitChild = (await appStarts(first))[exitOffset]; return Boolean(exitChild && (await observations(first)).some(row => row.pid === exitChild.pid && row.kind === 'activity-pending')); }, 'owned pending scheduled child before normal exit', await scheduledDeadline(first, loginRequested, 15000));
+  checkScheduledStart(exitChild, loginRequested, 'session sign-in to scheduled process');
   await closeNormally(); await reaped(exitChild); assert.deepEqual(await oracle('normal exit joins scheduler without accepting pending half'), beforeExit);
   assert.deepEqual(await readdir(fixture.dirs.codex), ['synthetic-fixture.txt']); assert.equal(await hash(join(fixture.dirs.codex, 'synthetic-fixture.txt')), sentinel);
   assert.equal(await hash(join(workspace, 'database-key.file.v1')), protectedKeyHash);

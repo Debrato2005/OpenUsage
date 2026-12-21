@@ -316,6 +316,22 @@ fn current_schema_is_explicit_and_mismatch_refusal_preserves_the_synthetic_works
                     assert_eq!(tables.remove(name), Some(json!([])), "{name}");
                 }
             }
+            // Neither projection may omit the new tables, even in an empty account ledger.
+            for name in [
+                "adapter_settings",
+                "profile_balances",
+                "profile_balance_entries",
+                "adapter_changes",
+                "provider_account_ids",
+                "roster_layout",
+                "profile_identities",
+                "local_session_accounts",
+                "usage_observations",
+                "usage_prices",
+                "usage_account_amounts",
+            ] {
+                assert_eq!(tables.remove(name), Some(json!([])), "{name}");
+            }
             if flag.is_none() {
                 assert_eq!(tables.len(), 41);
                 assert_eq!(tables["log_sources"].as_array().unwrap().len(), 1);
