@@ -377,7 +377,7 @@ fn native_profiles_use_empty_private_homes_and_survive_restart() {
 }
 
 #[test]
-fn native_profile_capacity_failure_removes_only_the_new_empty_home() {
+fn native_profile_capacity_failure_is_not_imposed_at_ten_on_create_or_restore() {
     let temporary = tempfile::tempdir().unwrap();
     let directory = temporary.path().join("workspace");
     let vault = FakeVault::new(&directory, true);
@@ -400,35 +400,44 @@ fn native_profile_capacity_failure_removes_only_the_new_empty_home() {
     let id = original.profiles[0].id.clone();
     let sentinel = parent.join(&id).join("synthetic-owned-marker");
     fs::write(&sentinel, b"preserve this synthetic file").unwrap();
+    let eleven = workspace.create_profile("Eleventh profile").unwrap();
+    assert_eq!(eleven.active_profiles, 11);
+    assert_eq!(fs::read_dir(&parent).unwrap().count(), 11);
     assert_eq!(
-        workspace.create_profile("Eleventh profile"),
-        Err(CommandError::ProfileCapacityReached)
+        workspace
+            .set_profile_archived(&id, true)
+            .unwrap()
+            .active_profiles,
+        10
     );
-    assert_eq!(fs::read_dir(&parent).unwrap().count(), 10);
-    assert_eq!(workspace.list_profiles().unwrap(), original);
-    assert_eq!(
-        fs::read(&sentinel).unwrap(),
-        b"preserve this synthetic file"
-    );
-    workspace.set_profile_archived(&id, true).unwrap();
     assert_eq!(
         workspace
             .create_profile("New active profile")
             .unwrap()
             .active_profiles,
-        10
+        11
     );
-    assert_eq!(fs::read_dir(&parent).unwrap().count(), 11);
-    assert_eq!(
-        workspace.set_profile_archived(&id, false),
-        Err(CommandError::ProfileCapacityReached)
-    );
-    workspace
-        .set_profile_archived(&original.profiles[1].id, true)
-        .unwrap();
     let current = workspace.set_profile_archived(&id, false).unwrap();
-    assert_eq!(current.active_profiles, 10);
-    assert_eq!(current.profiles.len(), 11);
+    assert_eq!(current.active_profiles, 12);
+    assert_eq!(current.profiles.len(), 12);
+    let ids: std::collections::BTreeSet<_> =
+        current.profiles.iter().map(|profile| &profile.id).collect();
+    assert_eq!(ids.len(), 12);
+    assert!(
+        original
+            .profiles
+            .iter()
+            .all(|profile| ids.contains(&profile.id))
+    );
+    drop(workspace);
+    let mut workspace = Workspace::new(directory.clone()).unwrap();
+    workspace.bootstrap(Ok(&vault));
+    assert_eq!(workspace.list_profiles().unwrap(), current);
+    assert_eq!(fs::read_dir(&parent).unwrap().count(), 12);
+    for profile_id in ids {
+        validate_profile_id(profile_id).unwrap();
+        assert!(parent.join(profile_id).symlink_metadata().unwrap().is_dir());
+    }
     assert_eq!(
         fs::read(&sentinel).unwrap(),
         b"preserve this synthetic file"

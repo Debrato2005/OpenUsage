@@ -345,7 +345,18 @@ fn saved_quota_reset_state_keeps_every_accepted_measurement_unchanged() {
         ("secondary", "expected", 75, 25, 253_402_300_799),
     ] {
         let window = &saved["limits"][0][role];
-        assert_eq!(window.as_object().unwrap().len(), 6);
+        assert_eq!(window.as_object().unwrap().len(), 7);
+        let pace = &window["pace"];
+        assert_eq!(pace.as_object().unwrap().len(), 5);
+        assert!(pace["evaluatedAtMs"].as_i64().is_some_and(|ms| ms > 0));
+        assert_eq!(
+            pace["evaluatedAtMs"],
+            saved["limits"][0]["primary"]["pace"]["evaluatedAtMs"]
+        );
+        assert_eq!(pace["state"], "not_available");
+        for key in ["evenPaceBp", "rateBpPerHour", "projectedUsedBp"] {
+            assert_eq!(pace.get(key), Some(&serde_json::Value::Null));
+        }
         assert_eq!(window["resetState"], state);
         assert_eq!(window["usedPercent"], used);
         assert_eq!(window["derivedRemainingPercent"], remaining);

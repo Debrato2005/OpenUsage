@@ -136,7 +136,9 @@ fn monitoring_requires_committed_runtime_login_then_saves_both_and_keeps_manual_
     let id = f.profiles[0].clone();
     let other = f.profiles[1].clone();
     let approval = f.approve();
+    let before_save = Instant::now();
     f.save(&id, &approval);
+    let after_save = Instant::now();
     f.workspace
         .storage
         .as_mut()
@@ -158,16 +160,29 @@ fn monitoring_requires_committed_runtime_login_then_saves_both_and_keeps_manual_
         .start_profile_monitoring(&id, &approval)
         .unwrap();
     assert_eq!(started.state, MonitoringState::Running);
-    let job = f.workspace.next_scheduled_collection().unwrap();
+    let due = f.workspace.monitoring.entries[&id].due.unwrap();
+    assert!(
+        (before_save + Duration::from_secs(300)..=after_save + Duration::from_secs(300))
+            .contains(&due)
+    );
+    assert!(
+        f.workspace
+            .next_scheduled_collection_at(due - Duration::from_millis(1))
+            .is_none()
+    );
+    let job = f.workspace.next_scheduled_collection_at(due).unwrap();
     assert_eq!(status(&mut f.workspace, &id)["readingActive"], true);
     publish(&mut f.workspace, job);
     let after = f.workspace.load_monitoring().unwrap();
     assert_ne!(after.reading_revision, previous);
-    assert!(
-        status(&mut f.workspace, &id)["nextReadInSeconds"]
-            .as_u64()
-            .is_some_and(|s| (295..=300).contains(&s))
-    );
+    let next = due + Duration::from_secs(300);
+    assert_eq!(f.workspace.monitoring.entries[&id].due, Some(next));
+    let before_status = Instant::now();
+    let seconds = status(&mut f.workspace, &id)["nextReadInSeconds"]
+        .as_u64()
+        .unwrap();
+    let remaining = |now| next.saturating_duration_since(now).as_secs_f64().ceil() as u64;
+    assert!((remaining(Instant::now())..=remaining(before_status)).contains(&seconds));
     let storage = f.workspace.storage.as_ref().unwrap();
     let q = storage.current_quota(&id).unwrap().unwrap();
     let a = storage.current_activity(&id).unwrap().unwrap();
@@ -334,12 +349,12 @@ fn monitoring_deadlines_stagger_and_skip_missed_intervals_without_replay() {
     publish(&mut f.workspace, first);
     assert!(
         f.workspace
-            .next_scheduled_collection_at(at + Duration::from_secs(4))
+            .next_scheduled_collection_at(at + Duration::from_millis(1999))
             .is_none()
     );
     let second = f
         .workspace
-        .next_scheduled_collection_at(at + Duration::from_secs(5))
+        .next_scheduled_collection_at(at + Duration::from_secs(2))
         .unwrap();
     assert_eq!(second.profile_id, other);
     publish(&mut f.workspace, second);
@@ -354,12 +369,12 @@ fn monitoring_deadlines_stagger_and_skip_missed_intervals_without_replay() {
     publish(&mut f.workspace, job);
     assert!(
         f.workspace
-            .next_scheduled_collection_at(catchup + Duration::from_secs(4))
+            .next_scheduled_collection_at(catchup + Duration::from_millis(1999))
             .is_none()
     );
     let job = f
         .workspace
-        .next_scheduled_collection_at(catchup + Duration::from_secs(5))
+        .next_scheduled_collection_at(catchup + Duration::from_secs(2))
         .unwrap();
     assert_eq!(job.profile_id, other);
     publish(&mut f.workspace, job);
@@ -770,11 +785,26 @@ fn monitoring_busy_due_profile_does_not_starve_another_eligible_profile() {
     f.workspace
         .start_profile_monitoring(&other, &approval)
         .unwrap();
-    let now = Instant::now();
-    assert!(f.workspace.next_scheduled_collection_at(now).is_none());
+    let busy_due = f.workspace.monitoring.entries[&id].due.unwrap();
+    let manual_start = busy_due - Duration::from_secs(300);
+    assert!(
+        f.workspace
+            .next_scheduled_collection_at(manual_start + Duration::from_millis(1999))
+            .is_none()
+    );
+    let healthy_start = manual_start + Duration::from_secs(2);
     let healthy = f
         .workspace
-        .next_scheduled_collection_at(now + Duration::from_millis(250))
+        .next_scheduled_collection_at(healthy_start)
+        .unwrap();
+    assert_eq!(healthy.profile_id, other);
+    publish(&mut f.workspace, healthy);
+    // The held read is now due first. One busy dispatch must not starve the next profile.
+    let both_due = healthy_start + Duration::from_secs(300);
+    assert!(f.workspace.next_scheduled_collection_at(both_due).is_none());
+    let healthy = f
+        .workspace
+        .next_scheduled_collection_at(both_due + Duration::from_millis(250))
         .unwrap();
     assert_eq!(healthy.profile_id, other);
     publish(&mut f.workspace, healthy);

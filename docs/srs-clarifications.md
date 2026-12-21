@@ -57,6 +57,15 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-049 | Competitive analysis and the Antigravity rule | Decided by Claude and Astra for the owner, with owner changes. Slices 3b, 4, 5c, 6a, 6b and 8. |
 | SC-050 | First-release deferrals and the competitor floor | Owner decision, 21 December 2026. SRS text unchanged. Slices 4, 5b, 5c (deferred), 6b, 7 and 8. |
 | SC-051 | Slice 3b provider evidence: Qwen route and Copilot client | Owner decision, 21 December 2026: Qwen quota Not available. Slices 3a and 3b. |
+| SC-052 | Which reads start the manual cooldown | Open, 21 December 2026 |
+
+## SC-052. Which reads start the manual cooldown
+
+OU-MON-002 applies OU-MON-005 to Refresh Now and provider updates. It explicitly restarts the scheduled interval after any read. OU-MON-005 calls the separate 30-second limit a per-profile manual-refresh cooldown without naming its starting event.
+
+The Slice 2b [interval journey](../tests/native/interval.mjs#L134) starts scheduled work at zero, rejects both early triggers at 29,999 ms and admits them at 30,000 ms through `request_early`. The [live monitoring journey](../tests/native/monitoring.mjs#L601) requires the same profile to start a manual read less than 30 seconds after a scheduled start. The provider tests also expect no manual delay after scheduled success or typed authentication and identity failures. Commit `4162f0f` records every start in both paths.
+
+**Open decision.** Does a scheduled start also begin the 30-second wait? Both readings retain active-request exclusion, provider retry times, backoff, provider floors and spacing. Neither permits time to establish identity or confirm a reset.
 
 ## SC-051. Slice 3b provider evidence: Qwen route and Copilot client
 
