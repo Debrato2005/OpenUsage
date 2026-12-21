@@ -526,15 +526,37 @@ impl Workspace {
             }),
             evidence: None,
         };
+        let profile_id = binding.profile_id.clone();
+        let email = reading.identity_evidence.email.clone();
+        let identity_observed = reading.observed_at_utc.clone();
+        let activity_tokens = reading
+            .summary
+            .lifetime_tokens
+            .as_deref()
+            .and_then(|text| text.parse::<u128>().ok());
         reading.evidence = Some(super::reading_evidence::activity(&reading, &probe.activity));
         let now = restore::timestamp(SystemTime::now())
             .ok_or(CommandError::ProviderActivitySaveFailed)?;
-        if probe.observed_monotonic.elapsed() < Duration::from_secs(600) {
+        let saved = if probe.observed_monotonic.elapsed() < Duration::from_secs(600) {
             storage.accept_live_activity_with_binding(reading, new_association, &now)
         } else {
             storage.accept_activity_with_binding(reading, new_association)
         }
-        .map_err(save_error)
+        .map_err(save_error)?;
+        self.record_profile_identity(
+            openusage_storage::ProfileIdentityInput {
+                profile_id,
+                provider_group: "openai".into(),
+                source_label: "codex-app-server".into(),
+                source_level: "provisional".into(),
+                returned_email: Some(email),
+                verified_account_id: None,
+                activity_tokens,
+                updated_at: identity_observed,
+            },
+            false,
+        )?;
+        Ok(saved)
     }
 }
 

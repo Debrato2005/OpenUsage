@@ -219,6 +219,26 @@ export interface ProviderRefreshResult {
   quota: SavedProfileQuota | null;
 }
 
+export interface CombinedAccount {
+  provider: string;
+  verifiedAccountId?: string;
+  sources: string[];
+  profileIds: string[];
+  activityTokens?: string;
+}
+
+export interface LogAllocation {
+  tool: string;
+  profileId: string | null;
+  totalTokens: string;
+}
+
+export interface AccountIdentitiesView {
+  verifiedActivityTokens: string | null;
+  combinedAccounts: CombinedAccount[];
+  logAllocations: LogAllocation[];
+}
+
 export interface ProfileRecord {
   id: string;
   label: string;
@@ -872,6 +892,7 @@ interface Commands {
   begin_profile_quota_read: { args: { profileId: string; approvalId: string }; result: ProfileQuotaRequest };
   complete_profile_quota_read: { args: { profileId: string; requestId: string }; result: ProfileQuotaSavedRead };
   load_profile_quota: { args: { profileId: string }; result: SavedProfileQuota | null };
+  load_account_identities: { args: undefined; result: AccountIdentitiesView };
   load_roster_layout: { args: undefined; result: RosterLayout | null };
   save_roster_layout: { args: { layout: RosterLayout | null }; result: RosterLayout | null };
   review_profile_quota_association: { args: { profileId: string; approvalId: string }; result: ProfileActivityAssociationReview };
@@ -1017,6 +1038,7 @@ export async function invoke<K extends keyof Commands>(
     : (command === 'begin_profile_quota_read' || command === 'begin_profile_quota_reassociation') ? isProfileQuotaRequest(response)
     : command === 'complete_profile_quota_read' ? isProfileQuotaSavedRead(response)
     : command === 'load_profile_quota' ? isSavedProfileQuota(response)
+    : command === 'load_account_identities' ? isAccountIdentitiesView(response)
     : command === 'load_roster_layout' || command === 'save_roster_layout' ? isRosterLayout(response)
     : command === 'review_profile_quota_association' ? isActivityAssociationReview(response)
     : command === 'cancel_profile_quota_read' ? isPreviewCancellation(response)
@@ -1958,6 +1980,32 @@ function isProfileRemovalPreview(value: unknown): value is ProfileRemovalPreview
     && Array.from(preview.label).length >= 1 && Array.from(preview.label).length <= 100
     && !/[\u0000-\u001f\u007f-\u009f]/u.test(preview.label)
     && (preview.history === 'archive' || preview.history === 'delete');
+}
+
+function isAccountIdentitiesView(value: unknown): value is AccountIdentitiesView {
+  if (!exactKeys(value, ['verifiedActivityTokens', 'combinedAccounts', 'logAllocations'])) return false;
+  const v = value as Record<string, unknown>;
+  const dec = (x: unknown) => typeof x === 'string' && /^(?:0|[1-9][0-9]{0,38})$/.test(x);
+  if (!(v.verifiedActivityTokens === null || dec(v.verifiedActivityTokens))) return false;
+  if (!Array.isArray(v.combinedAccounts) || !Array.isArray(v.logAllocations)) return false;
+  const accountsOk = v.combinedAccounts.every(item => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+    const a = item as Record<string, unknown>;
+    return Object.keys(a).every(k => ['provider', 'verifiedAccountId', 'sources', 'profileIds', 'activityTokens'].includes(k))
+      && typeof a.provider === 'string' && a.provider.length >= 1 && a.provider.length <= 64
+      && (a.verifiedAccountId === undefined || (typeof a.verifiedAccountId === 'string' && a.verifiedAccountId.length >= 1 && a.verifiedAccountId.length <= 128))
+      && Array.isArray(a.sources) && a.sources.every(s => typeof s === 'string' && s.length >= 1 && s.length <= 128)
+      && Array.isArray(a.profileIds) && a.profileIds.every(id => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id))
+      && (a.activityTokens === undefined || dec(a.activityTokens));
+  });
+  const allocationsOk = v.logAllocations.every(item => {
+    if (!exactKeys(item, ['tool', 'profileId', 'totalTokens'])) return false;
+    const a = item as Record<string, unknown>;
+    return typeof a.tool === 'string' && a.tool.length >= 1 && a.tool.length <= 64
+      && (a.profileId === null || (typeof a.profileId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(a.profileId)))
+      && dec(a.totalTokens);
+  });
+  return accountsOk && allocationsOk;
 }
 
 export function isProfileView(value: unknown): value is ProfileView {

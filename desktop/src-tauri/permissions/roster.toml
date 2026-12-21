@@ -7,3 +7,8 @@ commands.allow = ["load_roster_layout"]
 identifier = "allow-save-roster-layout"
 description = "Save the Compare roster presentation layout."
 commands.allow = ["save_roster_layout"]
+
+[[permission]]
+identifier = "allow-load-account-identities"
+description = "Read combined verified account groups and local-log allocations."
+commands.allow = ["load_account_identities"]

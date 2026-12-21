@@ -17,6 +17,8 @@ mod activity_storage;
 mod alert_history;
 mod collection_storage;
 pub(crate) mod connections;
+mod identity;
+pub(crate) use identity::AccountIdentitiesView;
 mod local_deletion;
 pub(crate) use local_deletion::LocalCredentialErasure;
 #[cfg(all(test, unix))]

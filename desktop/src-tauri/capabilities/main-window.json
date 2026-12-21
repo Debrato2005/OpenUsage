@@ -124,6 +124,7 @@
     "allow-load-profile-balance",
     "allow-load-adapter-changes",
     "allow-load-profile-quota",
+    "allow-load-account-identities",
     "allow-load-roster-layout",
     "allow-save-roster-layout",
     "allow-load-profile-quota-history",

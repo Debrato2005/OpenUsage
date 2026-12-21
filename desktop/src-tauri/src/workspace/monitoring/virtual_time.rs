@@ -214,22 +214,27 @@ impl Workspace {
             .as_deref()
             .map(|text| text.parse::<u128>().map_err(|_| CommandError::InvalidArguments))
             .transpose()?;
+        let source_level = if account.verified_account_id.is_some() {
+            "official"
+        } else {
+            "provisional"
+        };
         let identity = openusage_storage::ProfileIdentityInput {
             profile_id: id.clone(),
             provider_group: account.provider.clone(),
             source_label: account.source.clone().unwrap_or_else(|| id.clone()),
+            source_level: source_level.into(),
             returned_email: account.email.clone(),
             verified_account_id: account.verified_account_id.clone(),
             activity_tokens,
             updated_at,
         };
-        let storage = self.storage.as_mut().ok_or(CommandError::WorkspaceLocked)?;
-        storage
+        self.storage
+            .as_mut()
+            .ok_or(CommandError::WorkspaceLocked)?
             .create_profile(&id, &account.label, &id)
             .map_err(profile_error)?;
-        storage
-            .save_profile_identity(&identity)
-            .map_err(|_| CommandError::StorageUnavailable)?;
+        self.record_profile_identity(identity, false)?;
         let archived = account.archived;
         self.monitoring.entries.insert(
             id.clone(),
@@ -576,16 +581,10 @@ impl Workspace {
         let mut response = json!({"nowMs":clock.elapsed.as_millis(),"intervalMs":u64::from(saved)*60000,
             "pending":pending, "retryAtMs":retry,"events":clock.events});
         if is_settle {
-            let storage = self.storage.as_ref().ok_or(CommandError::WorkspaceLocked)?;
-            let combined = storage
-                .combined_accounts()
-                .map_err(|_| CommandError::StorageUnavailable)?;
-            let allocations = storage
-                .log_allocations()
-                .map_err(|_| CommandError::StorageUnavailable)?;
-            response["verifiedActivityTokens"] = json!(combined.verified_activity_tokens);
-            response["combinedAccounts"] = json!(combined.combined_accounts);
-            response["logAllocations"] = json!(allocations);
+            let identities = self.load_account_identities()?;
+            response["verifiedActivityTokens"] = json!(identities.verified_activity_tokens);
+            response["combinedAccounts"] = json!(identities.combined_accounts);
+            response["logAllocations"] = json!(identities.log_allocations);
         }
         Ok(response)
     }

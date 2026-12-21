@@ -1,9 +1,10 @@
 //! Production identity grouping, duplicate detection, and local-log attribution
-//! (OU-DUP-001, OU-DUP-002, AT-07, AT-63, AT-64, OQ-1).
+//! (OU-DUP-001, OU-DUP-002, OU-ID-013, AT-07, AT-63, AT-64, OQ-1).
 //!
-//! Two readings represent one account only when both carry the same provider-issued
-//! account ID from the same provider family. Email, label, folder, and matching
-//! numbers never merge accounts or attribute logs.
+//! Two readings represent one account only when both carry the same official
+//! provider-issued account ID from the same provider family. Unofficial adapter
+//! IDs, local-log IDs, email, label, folder, and matching numbers never merge
+//! accounts or attribute logs as verified identity.
 
 use crate::{BackupValidationError, Storage, StorageError, activity};
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -13,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) const TABLES: &[(&str, &str)] = &[
     (
         "profile_identities",
-        "profile_id,provider_group,source_label,returned_email,verified_account_id,activity_tokens,updated_at",
+        "profile_id,provider_group,source_label,source_level,returned_email,verified_account_id,activity_tokens,updated_at",
     ),
     (
         "local_session_accounts",
@@ -26,6 +27,7 @@ pub struct ProfileIdentityInput {
     pub profile_id: String,
     pub provider_group: String,
     pub source_label: String,
+    pub source_level: String,
     pub returned_email: Option<String>,
     pub verified_account_id: Option<String>,
     pub activity_tokens: Option<u128>,
@@ -91,6 +93,10 @@ fn valid_text(value: &str, max_bytes: usize) -> bool {
     !value.trim().is_empty() && value.len() <= max_bytes && !value.chars().any(char::is_control)
 }
 
+fn valid_source_level(value: &str) -> bool {
+    matches!(value, "official" | "unofficial" | "provisional")
+}
+
 pub fn valid_account_id(value: &str) -> bool {
     valid_text(value, 128)
 }
@@ -123,9 +129,9 @@ fn read_active_identity(row: &Row<'_>) -> rusqlite::Result<Option<ActiveIdentity
     let profile_provider: String = row.get(1)?;
     let identity_provider: Option<String> = row.get(2)?;
     let source_label: Option<String> = row.get(3)?;
-    let returned_email: Option<String> = row.get(4)?;
-    let verified_id: Option<String> = row.get(5)?;
-    let adapter_account_id: Option<String> = row.get(6)?;
+    let source_level: Option<String> = row.get(4)?;
+    let returned_email: Option<String> = row.get(5)?;
+    let verified_id: Option<String> = row.get(6)?;
     let activity_tokens: Option<String> = row.get(7)?;
     let parsed_tokens = match activity_tokens {
         Some(text) => match valid_decimal_u128(&text) {
@@ -136,9 +142,12 @@ fn read_active_identity(row: &Row<'_>) -> rusqlite::Result<Option<ActiveIdentity
     };
     let provider_group = identity_provider.unwrap_or(profile_provider);
     let source_label = source_label.unwrap_or_else(|| profile_id.clone());
-    let verified_account_id = verified_id
-        .or(adapter_account_id)
-        .filter(|id| valid_account_id(id));
+    // OU-ID-013: only official adapter account IDs qualify as verified identity keys.
+    let verified_account_id = if source_level.as_deref() == Some("official") {
+        verified_id.filter(|id| valid_account_id(id))
+    } else {
+        None
+    };
     let normalized_email = returned_email.and_then(|email| normalize_email(&email));
     Ok(Some(ActiveIdentity {
         profile_id,
@@ -153,11 +162,10 @@ fn read_active_identity(row: &Row<'_>) -> rusqlite::Result<Option<ActiveIdentity
 fn load_active_identities(connection: &Connection) -> Result<Vec<ActiveIdentity>, StorageError> {
     let mut statement = connection
         .prepare(
-            "SELECT p.id, p.provider, i.provider_group, i.source_label, i.returned_email, \
-             i.verified_account_id, a.account_id, i.activity_tokens \
+            "SELECT p.id, p.provider, i.provider_group, i.source_label, i.source_level, \
+             i.returned_email, i.verified_account_id, i.activity_tokens \
              FROM profiles p \
              LEFT JOIN profile_identities i ON i.profile_id = p.id \
-             LEFT JOIN provider_account_ids a ON a.profile_id = p.id \
              WHERE p.archived = 0 \
              ORDER BY p.created_at, p.id",
         )
@@ -226,7 +234,7 @@ pub(crate) fn validate(
     }
     let mut statement = connection
         .prepare(&format!(
-            "SELECT profile_id, provider_group, source_label, returned_email, verified_account_id, activity_tokens, updated_at \
+            "SELECT profile_id, provider_group, source_label, source_level, returned_email, verified_account_id, activity_tokens, updated_at \
              FROM {schema}.profile_identities"
         ))
         .map_err(|_| BackupValidationError::InvalidDatabase)?;
@@ -246,23 +254,29 @@ pub(crate) fn validate(
         let source_label: String = row
             .get(2)
             .map_err(|_| BackupValidationError::InvalidDatabase)?;
-        let email: Option<String> = row
+        let source_level: String = row
             .get(3)
             .map_err(|_| BackupValidationError::InvalidDatabase)?;
-        let verified_id: Option<String> = row
+        let email: Option<String> = row
             .get(4)
             .map_err(|_| BackupValidationError::InvalidDatabase)?;
-        let tokens: Option<String> = row
+        let verified_id: Option<String> = row
             .get(5)
             .map_err(|_| BackupValidationError::InvalidDatabase)?;
-        let updated_at: String = row
+        let tokens: Option<String> = row
             .get(6)
+            .map_err(|_| BackupValidationError::InvalidDatabase)?;
+        let updated_at: String = row
+            .get(7)
             .map_err(|_| BackupValidationError::InvalidDatabase)?;
         if !canonical_uuid(&profile_id)
             || !valid_text(&provider_group, 64)
             || !valid_text(&source_label, 128)
+            || !valid_source_level(&source_level)
             || email.as_deref().is_some_and(|e| !valid_text(e, 254))
-            || verified_id.as_deref().is_some_and(|v| !valid_account_id(v))
+            || verified_id
+                .as_deref()
+                .is_some_and(|v| source_level != "official" || !valid_account_id(v))
             || tokens
                 .as_deref()
                 .is_some_and(|t| valid_decimal_u128(t).is_none())
@@ -312,6 +326,28 @@ pub(crate) fn validate(
 }
 
 impl Storage {
+    pub fn load_profile_activity_tokens(
+        &self,
+        profile_id: &str,
+    ) -> Result<Option<u128>, StorageError> {
+        let text: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT activity_tokens FROM profile_identities WHERE profile_id=?1",
+                [profile_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|_| StorageError::ReadFailed)?
+            .flatten();
+        match text {
+            Some(value) => valid_decimal_u128(&value)
+                .map(Some)
+                .ok_or(StorageError::ReadFailed),
+            None => Ok(None),
+        }
+    }
+
     pub fn save_profile_identity(
         &mut self,
         input: &ProfileIdentityInput,
@@ -319,6 +355,7 @@ impl Storage {
         if !canonical_uuid(&input.profile_id)
             || !valid_text(&input.provider_group, 64)
             || !valid_text(&input.source_label, 128)
+            || !valid_source_level(&input.source_level)
             || input
                 .returned_email
                 .as_deref()
@@ -326,7 +363,7 @@ impl Storage {
             || input
                 .verified_account_id
                 .as_deref()
-                .is_some_and(|v| !valid_account_id(v))
+                .is_some_and(|v| input.source_level != "official" || !valid_account_id(v))
             || !activity::activity_utc_timestamp(&input.updated_at)
         {
             return Err(StorageError::WriteFailed);
@@ -334,16 +371,18 @@ impl Storage {
         let tokens = input.activity_tokens.map(|v| v.to_string());
         self.connection
             .execute(
-                "INSERT INTO profile_identities(profile_id, provider_group, source_label, returned_email, verified_account_id, activity_tokens, updated_at) \
-                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7) \
+                "INSERT INTO profile_identities(profile_id, provider_group, source_label, source_level, returned_email, verified_account_id, activity_tokens, updated_at) \
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) \
                  ON CONFLICT(profile_id) DO UPDATE SET \
                  provider_group=excluded.provider_group, source_label=excluded.source_label, \
-                 returned_email=excluded.returned_email, verified_account_id=excluded.verified_account_id, \
-                 activity_tokens=excluded.activity_tokens, updated_at=excluded.updated_at",
+                 source_level=excluded.source_level, returned_email=excluded.returned_email, \
+                 verified_account_id=excluded.verified_account_id, activity_tokens=excluded.activity_tokens, \
+                 updated_at=excluded.updated_at",
                 params![
                     input.profile_id,
                     input.provider_group,
                     input.source_label,
+                    input.source_level,
                     input.returned_email.as_deref().map(str::trim),
                     input.verified_account_id.as_deref().map(str::trim),
                     tokens,
@@ -355,7 +394,7 @@ impl Storage {
     }
 
     /// Profiles that share a normalized email within the same provider family without
-    /// sharing a verified provider account ID (OU-DUP-002, AT-64).
+    /// sharing an official verified provider account ID (OU-DUP-002, OU-ID-013, AT-64).
     pub fn duplicate_profile_ids(&self) -> Result<BTreeSet<String>, StorageError> {
         let identities = load_active_identities(&self.connection)?;
         let mut by_email: BTreeMap<(&str, &str), Vec<&ActiveIdentity>> = BTreeMap::new();
@@ -386,9 +425,9 @@ impl Storage {
         Ok(flagged)
     }
 
-    /// Groups active profiles only when both carry the same verified provider account ID
-    /// from the same provider family, counting each verified identity's activity once
-    /// (OU-DUP-001, AT-07, AT-63).
+    /// Groups active profiles only when both carry the same official verified provider
+    /// account ID from the same provider family, counting each verified identity's
+    /// activity once (OU-DUP-001, OU-ID-013, AT-07, AT-63).
     pub fn combined_accounts(&self) -> Result<CombinedAccountsSummary, StorageError> {
         let identities = load_active_identities(&self.connection)?;
         let mut verified_groups: BTreeMap<(String, String), CombinedAccount> = BTreeMap::new();
@@ -457,9 +496,9 @@ impl Storage {
     }
 
     /// Allocates saved local-session token totals to an active profile only when the
-    /// session's provider account ID matches the profile's verified account ID in the
-    /// same provider family. All other sessions stay Unattributed (`profile_id: None`)
-    /// (OQ-1).
+    /// session's provider account ID matches the profile's official verified account ID
+    /// in the same provider family. All other sessions stay Unattributed (`profile_id: None`)
+    /// (OQ-1, OU-ID-013).
     pub fn log_allocations(&self) -> Result<Vec<LogAllocation>, StorageError> {
         let identities = load_active_identities(&self.connection)?;
         let mut by_verified: BTreeMap<(String, String), String> = BTreeMap::new();

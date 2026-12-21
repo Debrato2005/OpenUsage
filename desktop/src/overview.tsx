@@ -287,7 +287,7 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onOpenAccount, 
     if (!usedView) return null;
     switch (`${scene}:${option}`) {
       case 'parts:waffle': return <TokenTypes view={usedView} />;
-      case 'days:bars': return <LocalUsed view={priced?.view ?? usedView} range={rangeName} onOpen={() => goTo('table')} active={active} dates={range} tool={tool} />;
+      case 'days:bars': return <LocalUsed view={priced?.view ?? usedView} range={rangeName} onOpen={() => goTo('table')} active={active} dates={range} tool={tool} profileLabels={Object.fromEntries(activeProfiles.map(profile => [profile.id, profile.label]))} />;
       case 'days:models': return <ModelRiver view={usedView} active={active} {...(value ? { measure: 'value' as const } : { measure: 'tokens' as const })} />;
       case 'week:average': return <div className="explore-pair"><Rhythm view={usedView} active={active} days={localDays} tool={tool} /><DayClock active={active} tool={tool} /></div>;
       case 'year:months': return <YearAndMonths active={active} tool={tool} priced={value ? yearFacts.daysReady ? pricedYear?.view ?? null : null : undefined} />;

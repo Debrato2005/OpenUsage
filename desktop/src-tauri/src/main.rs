@@ -2518,6 +2518,23 @@ struct RosterLayoutArgs {
 }
 
 #[tauri::command]
+async fn load_account_identities(
+    service: State<'_, WorkspaceService>,
+) -> Result<workspace::AccountIdentitiesView, CommandError> {
+    let service = service.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        service
+            .lock()
+            .map_err(|_| CommandError::StorageUnavailable)?
+            .as_ref()
+            .ok_or(CommandError::WorkspaceLocked)?
+            .load_account_identities()
+    })
+    .await
+    .map_err(|_| CommandError::StorageUnavailable)?
+}
+
+#[tauri::command]
 async fn load_roster_layout(
     service: State<'_, WorkspaceService>,
 ) -> Result<Option<workspace::RosterLayout>, CommandError> {
@@ -3177,6 +3194,7 @@ fn main() {
             workspace::workbench::change_workbench,
             workspace::workbench::subscription_coverage,
             load_profile_quota,
+            load_account_identities,
             load_roster_layout,
             save_roster_layout,
             load_profile_quota_history,

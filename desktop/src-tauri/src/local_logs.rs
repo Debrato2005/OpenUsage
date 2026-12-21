@@ -350,13 +350,20 @@ fn is_compressed_archive(name: &std::ffi::OsStr) -> bool {
     .any(|ext| lower.ends_with(ext))
 }
 
-fn inspect_group_paths(paths: &[&Path]) -> (Option<FolderFingerprint>, bool) {
+fn inspect_group_paths(
+    paths: &[&Path],
+    check_readable: bool,
+    mut allow_open: impl FnMut() -> bool,
+) -> (Option<FolderFingerprint>, bool, bool) {
     let mut out = FolderFingerprint::default();
     let mut incomplete = false;
     let mut complete_fp = true;
     let mut stack: Vec<(PathBuf, usize)> = Vec::new();
     let mut seen = 0usize;
     for path in paths {
+        if !allow_open() {
+            return (None, false, true);
+        }
         let Ok(meta) = std::fs::symlink_metadata(path) else {
             incomplete = true;
             complete_fp = false;
@@ -368,10 +375,15 @@ fn inspect_group_paths(paths: &[&Path]) -> (Option<FolderFingerprint>, bool) {
         if meta.is_dir() {
             stack.push(((*path).to_path_buf(), 0));
         } else if meta.is_file() {
-            if is_compressed_archive(path.file_name().unwrap_or_default())
-                || std::fs::File::open(path).is_err()
-            {
+            if is_compressed_archive(path.file_name().unwrap_or_default()) {
                 incomplete = true;
+            } else if check_readable {
+                if !allow_open() {
+                    return (None, false, true);
+                }
+                if std::fs::File::open(path).is_err() {
+                    incomplete = true;
+                }
             }
             out.files += 1;
             out.bytes = out.bytes.saturating_add(meta.len());
@@ -387,6 +399,9 @@ fn inspect_group_paths(paths: &[&Path]) -> (Option<FolderFingerprint>, bool) {
         }
     }
     while let Some((dir, depth)) = stack.pop() {
+        if !allow_open() {
+            return (None, false, true);
+        }
         let rd = match std::fs::read_dir(&dir) {
             Ok(rd) => rd,
             Err(_) => {
@@ -409,6 +424,9 @@ fn inspect_group_paths(paths: &[&Path]) -> (Option<FolderFingerprint>, bool) {
             if is_transient_log_noise(&entry.file_name()) {
                 continue;
             }
+            if !allow_open() {
+                return (None, false, true);
+            }
             let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
                 incomplete = true;
                 continue;
@@ -423,10 +441,15 @@ fn inspect_group_paths(paths: &[&Path]) -> (Option<FolderFingerprint>, bool) {
                 }
                 stack.push((entry.path(), depth + 1));
             } else if meta.is_file() {
-                if is_compressed_archive(&entry.file_name())
-                    || std::fs::File::open(entry.path()).is_err()
-                {
+                if is_compressed_archive(&entry.file_name()) {
                     incomplete = true;
+                } else if check_readable {
+                    if !allow_open() {
+                        return (None, false, true);
+                    }
+                    if std::fs::File::open(entry.path()).is_err() {
+                        incomplete = true;
+                    }
                 }
                 out.files += 1;
                 out.bytes = out.bytes.saturating_add(meta.len());
@@ -442,29 +465,45 @@ fn inspect_group_paths(paths: &[&Path]) -> (Option<FolderFingerprint>, bool) {
             }
         }
     }
-    (complete_fp.then_some(out), incomplete)
+    (complete_fp.then_some(out), incomplete, false)
 }
 
 /// Fast metadata-only directory fingerprint. Never reads file contents or follows symlinks.
 /// Returns `None` if an error occurs or if the depth/entry cap is hit (so the caller scans).
 #[allow(dead_code)]
 fn group_fingerprint(paths: &[&Path]) -> Option<FolderFingerprint> {
-    inspect_group_paths(paths).0
+    inspect_group_paths(paths, false, || true).0
 }
 
-fn read_codex_session_meta(path: &Path) -> Option<(Option<String>, Option<String>)> {
+enum MetaRead {
+    Found(Option<String>, Option<String>),
+    Missing,
+    Aborted,
+}
+
+fn read_codex_session_meta(path: &Path, check: &mut impl FnMut() -> bool) -> MetaRead {
     use std::io::{BufRead, BufReader, Read};
     const MAX_LINES: usize = 64;
     const MAX_LINE_BYTES: usize = 65_536;
-    let file = std::fs::File::open(path).ok()?;
+    if !check() {
+        return MetaRead::Aborted;
+    }
+    let Ok(file) = std::fs::File::open(path) else {
+        return MetaRead::Missing;
+    };
     let mut reader = BufReader::new(file);
     let mut buf = Vec::new();
     for _ in 0..MAX_LINES {
+        if !check() {
+            return MetaRead::Aborted;
+        }
         buf.clear();
-        let read = (&mut reader)
+        let Ok(read) = (&mut reader)
             .take((MAX_LINE_BYTES + 1) as u64)
             .read_until(b'\n', &mut buf)
-            .ok()?;
+        else {
+            return MetaRead::Missing;
+        };
         if read == 0 {
             break;
         }
@@ -472,6 +511,9 @@ fn read_codex_session_meta(path: &Path) -> Option<(Option<String>, Option<String
             // Drain the remainder of this oversized line before inspecting the next.
             let mut byte = [0u8; 1024];
             loop {
+                if !check() {
+                    return MetaRead::Aborted;
+                }
                 match reader.read(&mut byte) {
                     Ok(0) | Err(_) => break,
                     Ok(n) if byte[..n].contains(&b'\n') => break,
@@ -492,7 +534,9 @@ fn read_codex_session_meta(path: &Path) -> Option<(Option<String>, Option<String
         if value.get("type").and_then(serde_json::Value::as_str) != Some("session_meta") {
             continue;
         }
-        let payload = value.get("payload")?;
+        let Some(payload) = value.get("payload") else {
+            return MetaRead::Missing;
+        };
         let id = payload
             .get("id")
             .and_then(serde_json::Value::as_str)
@@ -503,20 +547,34 @@ fn read_codex_session_meta(path: &Path) -> Option<(Option<String>, Option<String
             .and_then(serde_json::Value::as_str)
             .filter(|id| openusage_storage::valid_account_id(id))
             .map(str::to_owned);
-        return Some((id, creator_account_id));
+        return MetaRead::Found(id, creator_account_id);
     }
-    None
+    MetaRead::Missing
 }
 
 /// Reads only `session_meta.payload.{id, creator_account_id}` from Codex JSONL files inside a
-/// consented Codex folder. Keys match `ccusage`'s relative sessionId (without `.jsonl`).
-/// Conflicting account IDs for the same `payload.id` fail closed to unattributed.
-fn read_codex_session_accounts(folder: &Path) -> std::collections::BTreeMap<String, String> {
-    let mut entries: Vec<(String, Option<String>, Option<String>)> = Vec::new();
+/// consented Codex folder, rechecking consent and cancellation before every directory/file open.
+/// Keys match `ccusage`'s relative sessionId (without `.jsonl`). Collisions between `sessions/`
+/// and `archived_sessions/` or conflicting account IDs for the same `payload.id` fail closed to
+/// unattributed. Returns `None` if consent was withdrawn or the scan was cancelled.
+fn read_codex_session_accounts(
+    folder: &Path,
+    mut check: impl FnMut() -> bool,
+) -> Option<std::collections::BTreeMap<String, String>> {
+    if !check() {
+        return None;
+    }
+    let mut by_rel_key: std::collections::BTreeMap<
+        String,
+        Option<(Option<String>, Option<String>)>,
+    > = std::collections::BTreeMap::new();
     let mut by_session_id: std::collections::BTreeMap<String, Option<Option<String>>> =
         std::collections::BTreeMap::new();
     let mut seen = 0usize;
     for sub in ["sessions", "archived_sessions"] {
+        if !check() {
+            return None;
+        }
         let root = folder.join(sub);
         let Ok(meta) = std::fs::symlink_metadata(&root) else {
             continue;
@@ -526,10 +584,16 @@ fn read_codex_session_accounts(folder: &Path) -> std::collections::BTreeMap<Stri
         }
         let mut stack = vec![(root.clone(), 0usize)];
         while let Some((dir, depth)) = stack.pop() {
+            if !check() {
+                return None;
+            }
             let Ok(rd) = std::fs::read_dir(&dir) else {
                 continue;
             };
             for entry in rd.flatten() {
+                if !check() {
+                    return None;
+                }
                 seen += 1;
                 if seen > MAX_FINGERPRINT_ENTRIES {
                     break;
@@ -562,25 +626,46 @@ fn read_codex_session_accounts(folder: &Path) -> std::collections::BTreeMap<Stri
                 if rel_key.is_empty() || rel_key.len() > 256 {
                     continue;
                 }
-                if let Some((session_id, account_id)) = read_codex_session_meta(&path) {
-                    if let Some(ref sid) = session_id {
-                        let slot = by_session_id
-                            .entry(sid.clone())
-                            .or_insert_with(|| Some(account_id.clone()));
-                        if let Some(existing) = slot
-                            && *existing != account_id
-                        {
-                            *slot = None;
+                match read_codex_session_meta(&path, &mut check) {
+                    MetaRead::Aborted => return None,
+                    MetaRead::Missing => {
+                        // A missing/unreadable sibling at the same relative key makes it ambiguous.
+                        if by_rel_key.contains_key(&rel_key) {
+                            by_rel_key.insert(rel_key, None);
+                        } else {
+                            by_rel_key.insert(rel_key, Some((None, None)));
                         }
                     }
-                    entries.push((rel_key, session_id, account_id));
+                    MetaRead::Found(session_id, account_id) => {
+                        if let Some(ref sid) = session_id {
+                            let slot = by_session_id
+                                .entry(sid.clone())
+                                .or_insert_with(|| Some(account_id.clone()));
+                            if let Some(existing) = slot
+                                && *existing != account_id
+                            {
+                                *slot = None;
+                            }
+                        }
+                        let identity = (session_id, account_id);
+                        match by_rel_key.get_mut(&rel_key) {
+                            None => {
+                                by_rel_key.insert(rel_key, Some(identity));
+                            }
+                            Some(slot) => {
+                                if slot.as_ref() != Some(&identity) {
+                                    *slot = None;
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
     }
     let mut out = std::collections::BTreeMap::new();
-    for (rel_key, session_id, account_id) in entries {
-        let Some(account_id) = account_id else {
+    for (rel_key, slot) in by_rel_key {
+        let Some((session_id, Some(account_id))) = slot else {
             continue;
         };
         if let Some(ref sid) = session_id
@@ -590,7 +675,7 @@ fn read_codex_session_accounts(folder: &Path) -> std::collections::BTreeMap<Stri
         }
         out.insert(rel_key, account_id);
     }
-    out
+    Some(out)
 }
 
 fn group_cache_key(group: &ScanGroup, scanner: &Scanner) -> String {
@@ -650,13 +735,28 @@ fn scan_all_controlled_with_incomplete(
         if cancellation.is_cancelled() {
             break;
         }
+        let grouped = grouped_period(&group.sources[0].tool).is_some();
+        let mut check =
+            || !cancellation.is_cancelled() && sources_consented(workspace, &group.sources, grouped);
+        if !check() {
+            if cancellation.is_cancelled() {
+                break;
+            }
+            continue;
+        }
         let owned_paths: Vec<PathBuf> = group
             .sources
             .iter()
             .flat_map(|s| tool_scan_paths(&s.tool, Path::new(&s.folder)))
             .collect();
         let path_refs: Vec<&Path> = owned_paths.iter().map(PathBuf::as_path).collect();
-        let (fp, incomplete) = inspect_group_paths(&path_refs);
+        let (fp, incomplete, aborted) = inspect_group_paths(&path_refs, true, &mut check);
+        if aborted {
+            if cancellation.is_cancelled() {
+                break;
+            }
+            continue;
+        }
         if incomplete {
             let tool = &group.sources[0].tool;
             if !incomplete_tools.contains(tool) {
@@ -683,7 +783,13 @@ fn scan_all_controlled_with_incomplete(
             }
             continue;
         }
-        let result = if grouped_period(&group.sources[0].tool).is_some() {
+        if !check() {
+            if cancellation.is_cancelled() {
+                break;
+            }
+            continue;
+        }
+        let result = if grouped {
             scan_group(workspace, scanner, &group, cancellation)
         } else {
             scan_source(
@@ -848,7 +954,7 @@ fn scan_source(
         None
     };
     let session_accounts = if source.tool == "codex" {
-        read_codex_session_accounts(Path::new(&source.folder))
+        read_codex_session_accounts(Path::new(&source.folder), check)?
     } else {
         std::collections::BTreeMap::new()
     };
