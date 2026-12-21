@@ -14,7 +14,21 @@ Opus and Astra are the strong models. Gemini Helium is the low-cost model. Give 
 
 A build starts with `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Others use the main checkout. Stop the chain and ask the owner only for an owner decision, an SRS conflict, a usage limit or three failed attempts. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can still write `next` or any prompt in any thread.
 
-**Now: Slice 4 tests (step 1).** Claude Opus writes the Slice 4 tests on local `main` in the main checkout. Slice 4 is "Account roster, pace and comparison" in [the slice table](task-queue.md#slices-for-srs-35): OU-FLEET-001–003 and OU-UI-005, cases AT-139 and AT-152. SC-050 excludes user-defined groups from the first release. Follow step 1 below. Record the red list here, commit, then start "Slice 4 · review" on Astra. No GitHub writes.
+**Now: Slice 4 review (step 2).** Astra 6.3 medium reviews the Slice 4 tests at `a3e82c8` once, in the main checkout on local `main`. Follow step 2 below and the blocking rule under the step table. Check each case against OU-FLEET-001–003, OU-UI-005, AT-139, AT-152 and SC-050. Record blocking findings here as R1, R2 and so on, each with the exact change. With no blocking finding, record `a3e82c8` as the freeze. Commit, then start "Slice 4 · fix" on Claude, or "Slice 4 · build" with no finding. No GitHub writes.
+
+**Slice 4 tests · 21 December.** Claude wrote the tests in `a3e82c8`. Run `bash tests/acceptance.sh slice4 native=roster`.
+
+- `crates/openusage-storage/tests/slice4_pace.rs`: 16 cases of AT-152 arithmetic. They define `openusage_storage::pace::window_pace`, the one Rust pace calculation (SC-049). Values are in basis points. Every case is exact, so the tests set no rounding rule.
+- `tests/renderer/roster.spec.ts`: 9 journeys of AT-139 with 14 accounts and synthetic IPC. They cover counts and their members, intersecting filters, separate states, Sign in, Reconnect and Retry, shared pools, unknown durations, direction, the pace display, hide, reorder, saved layout across reload and Reset layout. The file header defines the contract: an optional `pace` on each saved quota window, `load_roster_layout`, `save_roster_layout`, and the `data-roster-count`, `data-pace`, `data-even-pace`, `data-projection` and `data-pace-rate` attributes.
+- `tests/native/roster.mjs`: one journey. Rust pace reaches `load_profile_quota` and the Compare view, and a layout survives a restart. It adds `windowMins`, `resetAtMs` and `{ usedPercent }` outcomes to the existing `setup` operation. It adds no new operation.
+- Not in Slice 4: compact view and page cycling go to Slice 6b (SC-050 item 7). User-defined groups are deferred (SC-050 item 10). The live alert part of "stale low" stays with `historical_stale_and_disabled_crossings_never_replay_after_a_dip` in `threshold_alert_tests.rs`.
+- Open readings for the review: a failed load is not counted as Missing, because OU-FLEET-002 separates failed and missing states. Counts describe the whole roster, not the current filter. Hiding an account keeps it in Active and in the provider total.
+
+Red list on `a3e82c8`, evidence `20261221T105843Z-316c8c277f94`, Linux x86_64, synthetic, UTC. Native build passed.
+
+- `slice4-pace` does not compile: `openusage_storage::pace` does not exist.
+- `slice4-roster`: 2 of 18 pass (pace never reorders accounts, in Chromium and WebKit). 16 fail. The current window parser rejects the `pace` key, so each row shows "Could not load saved quota". The count buttons, group counts, Move buttons and Reset layout do not exist.
+- `native-roster` fails at `native_test_step setup` with `invalid_arguments`, because `setup` does not accept a `{ usedPercent }` outcome.
 
 **Slice 3 check · 21 December.** Claude accepted `slice3-build` at `5307d07` and merged it into local `main`. Freeze `c5cf7a4`.
 
