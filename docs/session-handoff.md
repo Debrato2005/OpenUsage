@@ -16,7 +16,9 @@ Use Gemini Helium first, then Astra, then Claude (owner rule, 21 December). Gemi
 
 A build starts with `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Others use the main checkout. Stop the chain and ask the owner only for an owner decision, an SRS conflict, a usage limit or three failed attempts. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can still write `next` or any prompt in any thread.
 
-**Now: Slice 5a test fixes (step 3).** Dedicated Codex Astra medium test owner on local main. Correct R1–R3 in [log-parity.mjs](../tests/native/log-parity.mjs), run `bash tests/acceptance.sh native=log-parity`, record results and freeze per step 3. No product edits. Check temporary routing on main before launching the build.
+**Now: Slice 5a build (step 4).** Freeze `165e5c81f7d2343a1d0a2626b90f9f2ba1af26f7`. Start from local main in a clean worktree. Follow the [build rules](#steps-for-each-slice) and the 5a row in [the queue](task-queue.md). Change only product code in desktop, apps and crates plus implementation status. Preserve all tests, fixtures, clocks, evidence checks, commands and CI, including inline tests. Run `bash tests/acceptance.sh --freeze 165e5c8 native=log-parity`, `bash tests/check-frozen.sh 165e5c8` and `python3 scripts/engineering.py verify`. Commit locally. Hand remaining red cases to Astra or a green build to a fresh independent Codex check.
+
+**Slice 5a freeze · 21 December.** R1–R3 corrected in `165e5c8`. Linux synthetic UTC run `20261221T123906Z-a352aa172ffa` passed native build, daily parity, copy, fork, replay and compaction. All eight failures below remain. See [the corrected expectations](acceptance-traceability.md#slice-5a-native-log-journeys).
 
 **Slice 5a review · 21 December.** Freeze blocked at `815d58c` after review from `90bfad9`.
 

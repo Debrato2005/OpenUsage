@@ -4,6 +4,8 @@ Updated December 20, 2026. Native startup, encrypted persistence, backups, resto
 
 ## Slice 5a native log journeys
 
+Freeze `165e5c8` on December 21, 2026. Linux x86_64 synthetic UTC run `20261221T123906Z-a352aa172ffa` reproduced the five passes and eight failures below. AT-07 expects 384 tokens from two 271-token readings of one OpenAI identity and 113 from another with the same email. AT-63 requires separate OpenAI groups with two sources and one source respectively, plus the other provider’s group. AT-64 requires two distinct visible rows, each with its own alias and Duplicate? mark. OU-LOG-027 checks Incomplete within the Codex entry for each failure.
+
 December 21, 2026. Run `bash tests/acceptance.sh native=log-parity` on Linux with the pinned scanner. At `868adb6`, the [journeys](../tests/native/log-parity.mjs) ran in private synthetic homes under UTC. The native build and five cases passed. Eight cases failed. No product changes or owner logs.
 
 - AT-114 fixture comparison passed for Claude Code and Codex. The encrypted snapshot matched the recorded daily rows by tool, date, model, token type and estimated USD millionths, including a missing price. Codex reported 200 reasoning tokens within 4,600 total. AT-65 passed for the Codex copy, fork, replay and compaction fixtures. Other tools and real-log acceptance remain open.
