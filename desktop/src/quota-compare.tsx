@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Meter, MeterIndicator, MeterTrack } from './components/ui/meter';
-import { invoke, resetDeadlineMs, type MonitoringStatus, type PaceState, type ProfileProvider, type ProfileRecord, type RosterLayout, type SavedProfileQuota, type SavedQuotaWindow } from './contracts';
+import { invoke, resetDeadlineMs, type AccountIdentitiesView, type MonitoringStatus, type PaceState, type ProfileProvider, type ProfileRecord, type RosterLayout, type SavedProfileQuota, type SavedQuotaWindow } from './contracts';
 import type { Reading as AccountReading } from './accounts/readings';
 import { DetailLink } from './detail-panel';
 import { providerNames, providerTints } from './local-tools';
@@ -129,7 +129,16 @@ export function QuotaCompare({ profiles, revision, readings, monitoring, onOpenA
   const ids = active.map(profile => profile.id).join(',');
   const key = `${ids}:${revision}`;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [identities, setIdentities] = useState<AccountIdentitiesView | null>(null);
   const [retried, setRetried] = useState<{ key: string; quotas: Record<string, SavedProfileQuota | null>; failed: string[] } | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    void invoke('load_account_identities')
+      .then(saved => { if (current) setIdentities(saved); })
+      .catch(() => { if (current) setIdentities(null); });
+    return () => { current = false; };
+  }, [key]);
 
   useEffect(() => {
     let current = true;
@@ -319,9 +328,16 @@ export function QuotaCompare({ profiles, revision, readings, monitoring, onOpenA
   };
 
   const hasFilters = Boolean(search || providerFilter !== 'all' || countFilter !== null || hidden.length > 0);
+  const mergedGroups = identities?.combinedAccounts.filter(account => account.sources.length > 1) ?? [];
+  const verifiedTotal = identities?.verifiedActivityTokens ?? null;
 
   return <section className="usage-card quota-compare" aria-labelledby="quota-compare-heading" aria-busy={!data || !layoutReady} data-quota-compare>
     <h2 id="quota-compare-heading">Compare accounts</h2>
+    {(mergedGroups.length > 0 || verifiedTotal !== null) && <p className="quota-compare-note" data-identity-summary>
+      {mergedGroups.length > 0 && `${mergedGroups.length} combined ${mergedGroups.length === 1 ? 'account' : 'accounts'} (${mergedGroups.map(group => `${group.sources.length} sources`).join(', ')})`}
+      {mergedGroups.length > 0 && verifiedTotal !== null && ' · '}
+      {verifiedTotal !== null && `Verified activity: ${new Intl.NumberFormat('en-US').format(BigInt(verifiedTotal))} tokens`}
+    </p>}
     <div className="quota-compare-counts" role="group" aria-label="Account status counts">
       {COUNT_ORDER.map(category => {
         const total = countMembers[category].length;
@@ -381,6 +397,7 @@ export function QuotaCompare({ profiles, revision, readings, monitoring, onOpenA
               const saved = new Map(comparableWindows(savedQuota?.limits ?? [], provider, profile.id).map(entry => [entry.key, entry.window]));
               return <tr key={profile.id} data-quota-compare-account={profile.id}><th scope="row">
                 <span className="quota-compare-account-name"><bdi>{profile.label}</bdi></span>
+                {profile.possibleDuplicate && <small>Duplicate?</small>}
                 {signIn && <small>Sign-in needed</small>}
                 {paused && <small>Paused</small>}
                 {savedQuota && savedQuota.freshness !== 'fresh' && <small>{savedQuota.freshness === 'stale' ? 'Stale' : 'Freshness unknown'}</small>}

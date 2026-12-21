@@ -352,15 +352,18 @@ export function customRange(start: string, end: string): Extract<LocalUsageRange
 
 const groupings: [LocalUsagePeriod, string][] = [['hour', 'Hourly'], ['day', 'Daily'], ['week', 'Weekly'], ['month', 'Monthly']];
 /** Used on Overview: tool cards as the legend, the share bar and the bars by hour, day, week or month (OU-UI-025). */
-export function LocalUsed({ view, range, onOpen, active, dates, tool }: { view: LocalUsageView; range: string; onOpen: () => void; active: boolean; dates: LocalUsageRange; tool: LocalLogTool | null }) {
+export function LocalUsed({ view, range, onOpen, active, dates, tool, profileLabels }: { view: LocalUsageView; range: string; onOpen: () => void; active: boolean; dates: LocalUsageRange; tool: LocalLogTool | null; profileLabels?: Record<string, string> }) {
   const u = useUnit();
   const [picked, setChosen] = useState<LocalUsagePeriod>('day'), chosen = u.value ? 'day' : picked;
   // Hours cover at most 7 days. A longer range falls back to days (SC-021).
   const hourly = view.dated && (day(view.endDate).getTime() - day(view.startDate).getTime()) / 86_400_000 < 7, period = chosen === 'hour' && !hourly ? 'day' : chosen;
   const { view: grouped } = useLocalUsage(active && period !== 'day', dates, period, view.scope, true), shown = period === 'day' ? view : grouped && scopeView(grouped, tool);
+  const shownTools = new Set(view.tools.map(t => t.tool));
+  const allocations = (view.logAllocations ?? []).filter(entry => shownTools.has(entry.tool as LocalLogTool));
   return <section className="local-overview" aria-labelledby="local-overview-heading" data-local-overview>
     <div className="overview-section-heading"><h2 id="local-overview-heading">Used on this device</h2><span className="local-overview-range">{range}</span>{view.available && view.dated && !u.value && <Segmented label="Grouping" value={period} options={groupings.filter(([id]) => id !== 'hour' || hourly)} onChange={setChosen} />}<Button variant="outline" onClick={onOpen} data-local-overview-open>Open the table</Button></div>
     {view.available ? <><div className="local-tool-grid">{view.tools.map(totals => <ToolCard key={totals.tool} totals={totals} view={view} />)}</div>
+    {allocations.length > 0 && <p className="local-tool-context" data-log-allocations>{allocations.map((entry, index) => <span key={`${entry.tool}:${entry.profileId ?? 'unattributed'}:${index}`}>{index > 0 && ' · '}{localLogToolNames[entry.tool as LocalLogTool] ?? entry.tool}: {entry.profileId === null ? 'Unattributed' : (profileLabels?.[entry.profileId] ?? 'Matched')} {exact.format(BigInt(entry.totalTokens))}</span>)}</p>}
     {view.tools.length > 0 && shown && <div className="overview-days local-used-chart"><ShareBar view={view} /><LocalBars view={shown} period={period} legend={period === 'hour'} /></div>}</> : <UnavailableHistory view={view} />}
   </section>;
 }

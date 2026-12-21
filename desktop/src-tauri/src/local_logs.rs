@@ -299,11 +299,10 @@ fn is_transient_log_noise(name: &std::ffi::OsStr) -> bool {
 }
 
 /// Scopes fingerprinting to the exact subpaths `tools.json` declares for a tool (plus
-/// `archived_sessions` for Codex and SQLite `-wal` sidecars). Falls back to `folder` when a
-/// fixture folder does not use the catalog marker layout.
+/// `archived_sessions` for Codex and SQLite `-wal` sidecars). Missing markers never authorize a wider search.
 fn tool_scan_paths(tool: &str, folder: &Path) -> Vec<PathBuf> {
     let Some(spec) = locallogs::tool(tool) else {
-        return vec![folder.to_path_buf()];
+        return Vec::new();
     };
     let mut paths = Vec::new();
     let mut push_unique = |path: PathBuf| {
@@ -334,22 +333,53 @@ fn tool_scan_paths(tool: &str, folder: &Path) -> Vec<PathBuf> {
             push_unique(archived);
         }
     }
-    if paths.is_empty() {
-        vec![folder.to_path_buf()]
-    } else {
-        paths
-    }
+    paths
 }
 
-/// Fast metadata-only directory fingerprint. Never reads file contents or follows symlinks.
-/// Returns `None` if an error occurs or if the depth/entry cap is hit (so the caller scans).
-fn group_fingerprint(paths: &[&Path]) -> Option<FolderFingerprint> {
+// Fingerprinting can encounter unrelated files even under a catalog root.
+// Ask the OS about permissions without opening any of them.
+#[cfg(unix)]
+fn unreadable(path: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(name) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return true;
+    };
+    // SAFETY: name owns a NUL-terminated path for the duration of access.
+    unsafe { libc::access(name.as_ptr(), libc::R_OK) != 0 }
+}
+
+#[cfg(not(unix))]
+fn unreadable(path: &Path) -> bool {
+    std::fs::metadata(path).is_err()
+}
+
+fn is_compressed_archive(name: &std::ffi::OsStr) -> bool {
+    let lower = name.to_string_lossy().to_ascii_lowercase();
+    [
+        ".gz", ".zst", ".zstd", ".xz", ".bz2", ".zip", ".tar", ".tgz", ".lz4", ".br", ".7z",
+    ]
+    .iter()
+    .any(|ext| lower.ends_with(ext))
+}
+
+fn inspect_group_paths(
+    paths: &[&Path],
+    check_readable: bool,
+    mut allow_open: impl FnMut() -> bool,
+) -> (Option<FolderFingerprint>, bool, bool) {
     let mut out = FolderFingerprint::default();
+    let mut incomplete = false;
+    let mut complete_fp = true;
     let mut stack: Vec<(PathBuf, usize)> = Vec::new();
     let mut seen = 0usize;
     for path in paths {
+        if !allow_open() {
+            return (None, false, true);
+        }
         let Ok(meta) = std::fs::symlink_metadata(path) else {
-            return None;
+            incomplete = true;
+            complete_fp = false;
+            continue;
         };
         if meta.file_type().is_symlink() {
             continue;
@@ -357,6 +387,16 @@ fn group_fingerprint(paths: &[&Path]) -> Option<FolderFingerprint> {
         if meta.is_dir() {
             stack.push(((*path).to_path_buf(), 0));
         } else if meta.is_file() {
+            if is_compressed_archive(path.file_name().unwrap_or_default()) {
+                incomplete = true;
+            } else if check_readable {
+                if !allow_open() {
+                    return (None, false, true);
+                }
+                if unreadable(path) {
+                    incomplete = true;
+                }
+            }
             out.files += 1;
             out.bytes = out.bytes.saturating_add(meta.len());
             let mtime_ns = meta
@@ -371,22 +411,37 @@ fn group_fingerprint(paths: &[&Path]) -> Option<FolderFingerprint> {
         }
     }
     while let Some((dir, depth)) = stack.pop() {
+        if !allow_open() {
+            return (None, false, true);
+        }
         let rd = match std::fs::read_dir(&dir) {
             Ok(rd) => rd,
-            Err(_) => return None,
+            Err(_) => {
+                incomplete = true;
+                complete_fp = false;
+                continue;
+            }
         };
         for entry in rd {
             seen += 1;
             if seen > MAX_FINGERPRINT_ENTRIES {
-                return None;
+                complete_fp = false;
+                incomplete = true;
+                break;
             }
             let Ok(entry) = entry else {
-                return None;
+                incomplete = true;
+                complete_fp = false;
+                continue;
             };
             if is_transient_log_noise(&entry.file_name()) {
                 continue;
             }
+            if !allow_open() {
+                return (None, false, true);
+            }
             let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
+                incomplete = true;
                 continue;
             };
             if meta.file_type().is_symlink() {
@@ -394,10 +449,22 @@ fn group_fingerprint(paths: &[&Path]) -> Option<FolderFingerprint> {
             }
             if meta.is_dir() {
                 if depth >= MAX_FINGERPRINT_DEPTH {
-                    return None;
+                    incomplete = true;
+                    complete_fp = false;
+                    continue;
                 }
                 stack.push((entry.path(), depth + 1));
             } else if meta.is_file() {
+                if is_compressed_archive(&entry.file_name()) {
+                    incomplete = true;
+                } else if check_readable {
+                    if !allow_open() {
+                        return (None, false, true);
+                    }
+                    if unreadable(&entry.path()) {
+                        incomplete = true;
+                    }
+                }
                 out.files += 1;
                 out.bytes = out.bytes.saturating_add(meta.len());
                 let mtime_ns = meta
@@ -411,6 +478,201 @@ fn group_fingerprint(paths: &[&Path]) -> Option<FolderFingerprint> {
                 out.name_xor ^= fnv_hash(entry.path().as_os_str().as_encoded_bytes());
             }
         }
+    }
+    (complete_fp.then_some(out), incomplete, false)
+}
+
+/// Fast metadata-only directory fingerprint. Never reads file contents or follows symlinks.
+/// Returns `None` if an error occurs or if the depth/entry cap is hit (so the caller scans).
+#[allow(dead_code)]
+fn group_fingerprint(paths: &[&Path]) -> Option<FolderFingerprint> {
+    inspect_group_paths(paths, false, || true).0
+}
+
+enum MetaRead {
+    Found(Option<String>, Option<String>),
+    Missing,
+    Aborted,
+}
+
+fn read_codex_session_meta(path: &Path, check: &mut impl FnMut() -> bool) -> MetaRead {
+    use std::io::{BufRead, BufReader, Read};
+    const MAX_LINES: usize = 64;
+    const MAX_LINE_BYTES: usize = 65_536;
+    if !check() {
+        return MetaRead::Aborted;
+    }
+    let Ok(file) = std::fs::File::open(path) else {
+        return MetaRead::Missing;
+    };
+    let mut reader = BufReader::new(file);
+    let mut buf = Vec::new();
+    for _ in 0..MAX_LINES {
+        if !check() {
+            return MetaRead::Aborted;
+        }
+        buf.clear();
+        let Ok(read) = (&mut reader)
+            .take((MAX_LINE_BYTES + 1) as u64)
+            .read_until(b'\n', &mut buf)
+        else {
+            return MetaRead::Missing;
+        };
+        if read == 0 {
+            break;
+        }
+        if buf.len() > MAX_LINE_BYTES {
+            return MetaRead::Missing;
+        }
+        if buf.iter().all(u8::is_ascii_whitespace) {
+            continue;
+        }
+        let Ok(value) = serde_json::from_slice::<serde_json::Value>(&buf) else {
+            return MetaRead::Missing;
+        };
+        if value.get("type").and_then(serde_json::Value::as_str) != Some("session_meta") {
+            continue;
+        }
+        let Some(payload) = value.get("payload") else {
+            return MetaRead::Missing;
+        };
+        let id = payload
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        // Never read email or prompt content; keep only the provider account ID if valid.
+        let creator_account_id = payload
+            .get("creator_account_id")
+            .and_then(serde_json::Value::as_str)
+            .filter(|id| openusage_storage::valid_account_id(id))
+            .map(str::to_owned);
+        return MetaRead::Found(id, creator_account_id);
+    }
+    MetaRead::Missing
+}
+
+/// Reads only `session_meta.payload.{id, creator_account_id}` from Codex JSONL files inside a
+/// consented Codex folder, rechecking consent and cancellation before every directory/file open.
+/// Keys match `ccusage`'s relative sessionId (without `.jsonl`). Collisions between `sessions/`
+/// and `archived_sessions/` or conflicting account IDs for the same `payload.id` fail closed to
+/// unattributed. Returns `None` if consent was withdrawn or the scan was cancelled.
+fn read_codex_session_accounts(
+    folder: &Path,
+    mut check: impl FnMut() -> bool,
+) -> Option<std::collections::BTreeMap<String, String>> {
+    if !check() {
+        return None;
+    }
+    // Partial traversal cannot rule out a conflicting archived copy.
+    let unknown = || Some(std::collections::BTreeMap::new());
+    let mut by_rel_key: std::collections::BTreeMap<
+        String,
+        Option<(Option<String>, Option<String>)>,
+    > = std::collections::BTreeMap::new();
+    let mut by_session_id: std::collections::BTreeMap<String, Option<Option<String>>> =
+        std::collections::BTreeMap::new();
+    let mut seen = 0usize;
+    for sub in ["sessions", "archived_sessions"] {
+        if !check() {
+            return None;
+        }
+        let root = folder.join(sub);
+        let meta = match std::fs::symlink_metadata(&root) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return unknown(),
+        };
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return unknown();
+        }
+        let mut stack = vec![(root.clone(), 0usize)];
+        while let Some((dir, depth)) = stack.pop() {
+            if !check() {
+                return None;
+            }
+            let Ok(rd) = std::fs::read_dir(&dir) else {
+                return unknown();
+            };
+            for entry in rd {
+                let Ok(entry) = entry else { return unknown() };
+                if !check() {
+                    return None;
+                }
+                seen += 1;
+                if seen > MAX_FINGERPRINT_ENTRIES {
+                    return unknown();
+                }
+                let path = entry.path();
+                let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                    return unknown();
+                };
+                if meta.file_type().is_symlink() {
+                    return unknown();
+                }
+                if meta.is_dir() {
+                    if depth >= MAX_FINGERPRINT_DEPTH {
+                        return unknown();
+                    }
+                    stack.push((path, depth + 1));
+                    continue;
+                }
+                if !meta.is_file() || path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+                    continue;
+                }
+                let Ok(rel) = path.strip_prefix(&root) else {
+                    return unknown();
+                };
+                let stem = rel.with_extension("");
+                let Some(rel_key) = stem.components()
+                    .map(|c| c.as_os_str().to_str())
+                    .collect::<Option<Vec<_>>>() else { return unknown() };
+                let rel_key = rel_key.join("/");
+                if rel_key.is_empty() || rel_key.len() > 256 {
+                    return unknown();
+                }
+                match read_codex_session_meta(&path, &mut check) {
+                    MetaRead::Aborted => return None,
+                    // A different path can still carry the same session ID.
+                    // An unreadable or truncated header hides that conflict.
+                    MetaRead::Missing => return unknown(),
+                    MetaRead::Found(session_id, account_id) => {
+                        if let Some(ref sid) = session_id {
+                            let slot = by_session_id
+                                .entry(sid.clone())
+                                .or_insert_with(|| Some(account_id.clone()));
+                            if let Some(existing) = slot
+                                && *existing != account_id
+                            {
+                                *slot = None;
+                            }
+                        }
+                        let identity = (session_id, account_id);
+                        match by_rel_key.get_mut(&rel_key) {
+                            None => {
+                                by_rel_key.insert(rel_key, Some(identity));
+                            }
+                            Some(slot) => {
+                                if slot.as_ref() != Some(&identity) {
+                                    *slot = None;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut out = std::collections::BTreeMap::new();
+    for (rel_key, slot) in by_rel_key {
+        let Some((session_id, Some(account_id))) = slot else {
+            continue;
+        };
+        if let Some(ref sid) = session_id
+            && matches!(by_session_id.get(sid), Some(None))
+        {
+            continue;
+        }
+        out.insert(rel_key, account_id);
     }
     Some(out)
 }
@@ -439,6 +701,16 @@ fn scan_all_controlled(
     force: bool,
     cache: &mut FingerprintCache,
 ) -> Outcome {
+    scan_all_controlled_with_incomplete(workspace, scanner, cancellation, force, cache).0
+}
+
+fn scan_all_controlled_with_incomplete(
+    workspace: &Mutex<Option<Workspace>>,
+    scanner: &Scanner,
+    cancellation: &locallogs::ScanCancellation,
+    force: bool,
+    cache: &mut FingerprintCache,
+) -> (Outcome, Vec<String>) {
     let detected = detect_user_home();
     let plan = workspace.lock().ok().and_then(|mut state| {
         state
@@ -446,23 +718,92 @@ fn scan_all_controlled(
             .map(|w| (w.directory_path(), w.discovered_log_plan(&detected)))
     });
     let Some((ws_dir, Ok(groups))) = plan else {
-        return Outcome::Locked;
+        return (Outcome::Locked, Vec::new());
     };
     cache.load_if_needed(&ws_dir);
-    let (mut failed, mut failed_tools, mut at, mut skipped_at, mut changed) =
-        (false, Vec::<String>::new(), None, None::<String>, false);
+    let (mut failed, mut failed_tools, mut incomplete_tools, mut at, mut skipped_at, mut changed) = (
+        false,
+        Vec::<String>::new(),
+        Vec::<String>::new(),
+        None,
+        None::<String>,
+        false,
+    );
     let group_count = groups.len();
     for (index, group) in groups.into_iter().enumerate() {
         if cancellation.is_cancelled() {
             break;
         }
-        let owned_paths: Vec<PathBuf> = group
-            .sources
-            .iter()
-            .flat_map(|s| tool_scan_paths(&s.tool, Path::new(&s.folder)))
-            .collect();
+        let grouped = grouped_period(&group.sources[0].tool).is_some();
+        let mut check =
+            || !cancellation.is_cancelled() && sources_consented(workspace, &group.sources, grouped);
+        let mark_invalid_folder = |failed: &mut bool, failed_tools: &mut Vec<String>| {
+            let still_granted = workspace
+                .lock()
+                .ok()
+                .and_then(|mut state| {
+                    state
+                        .as_mut()
+                        .map(|w| w.local_scan_sources_granted(&group.sources, grouped))
+                })
+                .unwrap_or(false);
+            if still_granted {
+                *failed = true;
+                let tool = &group.sources[0].tool;
+                if !failed_tools.contains(tool) {
+                    failed_tools.push(tool.clone());
+                }
+            }
+        };
+        if !check() {
+            if cancellation.is_cancelled() {
+                break;
+            }
+            mark_invalid_folder(&mut failed, &mut failed_tools);
+            continue;
+        }
+        let mut owned_paths = Vec::new();
+        for source in &group.sources {
+            let folder = Path::new(&source.folder);
+            let paths = tool_scan_paths(&source.tool, folder);
+            // Flat Claude folders have no projects marker. Only fingerprint
+            // direct session files, never recurse through the tool home.
+            if paths.is_empty() && source.tool == "claude" && check()
+                && let Ok(entries) = std::fs::read_dir(folder)
+            {
+                for entry in entries.take(MAX_FINGERPRINT_ENTRIES).flatten() {
+                    if !check() {
+                        break;
+                    }
+                    let path = entry.path();
+                    if path.extension().is_some_and(|ext| ext == "jsonl")
+                        && entry.file_type().is_ok_and(|kind| kind.is_file())
+                    {
+                        owned_paths.push(path);
+                    }
+                }
+            }
+            owned_paths.extend(paths);
+        }
+        if owned_paths.is_empty() {
+            mark_invalid_folder(&mut failed, &mut failed_tools);
+            continue;
+        }
         let path_refs: Vec<&Path> = owned_paths.iter().map(PathBuf::as_path).collect();
-        let fp = group_fingerprint(&path_refs);
+        let (fp, incomplete, aborted) = inspect_group_paths(&path_refs, true, &mut check);
+        if aborted {
+            if cancellation.is_cancelled() {
+                break;
+            }
+            mark_invalid_folder(&mut failed, &mut failed_tools);
+            continue;
+        }
+        if incomplete {
+            let tool = &group.sources[0].tool;
+            if !incomplete_tools.contains(tool) {
+                incomplete_tools.push(tool.clone());
+            }
+        }
         let key = group_cache_key(&group, scanner);
         let saved_at = group
             .sources
@@ -483,7 +824,14 @@ fn scan_all_controlled(
             }
             continue;
         }
-        let result = if grouped_period(&group.sources[0].tool).is_some() {
+        if !check() {
+            if cancellation.is_cancelled() {
+                break;
+            }
+            mark_invalid_folder(&mut failed, &mut failed_tools);
+            continue;
+        }
+        let result = if grouped {
             scan_group(workspace, scanner, &group, cancellation)
         } else {
             scan_source(
@@ -520,11 +868,14 @@ fn scan_all_controlled(
     }
     // A cache hit reuses the source observation, including its original timestamp.
     let at = if failed { at } else { at.or(skipped_at) };
-    Outcome::Scanned {
-        failed,
-        failed_tools,
-        at,
-    }
+    (
+        Outcome::Scanned {
+            failed,
+            failed_tools,
+            at,
+        },
+        incomplete_tools,
+    )
 }
 
 fn scan_group(
@@ -644,6 +995,11 @@ fn scan_source(
     } else {
         None
     };
+    let session_accounts = if source.tool == "codex" {
+        read_codex_session_accounts(Path::new(&source.folder), check)?
+    } else {
+        std::collections::BTreeMap::new()
+    };
     let scanned_at = now_utc();
     let mut state = workspace.lock().ok()?;
     if cancellation.is_cancelled() {
@@ -651,13 +1007,14 @@ fn scan_source(
     }
     state
         .as_mut()?
-        .save_complete_log_reports(
+        .save_complete_log_reports_with_accounts(
             source,
             zone,
             &scanned_at,
             &rows,
             &sessions,
             hours.as_deref(),
+            &session_accounts,
         )
         .ok()?;
     Some(scanned_at)
@@ -677,6 +1034,8 @@ pub(crate) struct ToolScanEntry {
     tool: String,
     last_scan_at_utc: Option<String>,
     scan_failed: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    incomplete: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -688,7 +1047,7 @@ pub(crate) struct LocalLogToolStatus {
 
 struct Shared {
     stop: locallogs::ScanCancellation,
-    state: Mutex<(bool, bool, ScanStatus, Vec<String>)>,
+    state: Mutex<(bool, bool, ScanStatus, Vec<String>, Vec<String>)>,
     signal: Condvar,
 }
 
@@ -724,7 +1083,13 @@ impl LocalLogWorker {
         };
         let shared = Arc::new(Shared {
             stop: locallogs::ScanCancellation::default(),
-            state: Mutex::new((initial_delay.is_zero(), false, idle, Vec::new())),
+            state: Mutex::new((
+                initial_delay.is_zero(),
+                false,
+                idle,
+                Vec::new(),
+                Vec::new(),
+            )),
             signal: Condvar::new(),
         });
         let owned = shared.clone();
@@ -736,7 +1101,7 @@ impl LocalLogWorker {
                     let guard = owned.state.lock().unwrap_or_else(|p| p.into_inner());
                     let (mut guard, _) = owned
                         .signal
-                        .wait_timeout_while(guard, wait, |(due, _, _, _)| {
+                        .wait_timeout_while(guard, wait, |(due, _, _, _, _)| {
                             !*due && !owned.stop.is_cancelled()
                         })
                         .unwrap_or_else(|p| p.into_inner());
@@ -751,9 +1116,18 @@ impl LocalLogWorker {
                     }
                     force
                 };
-                let outcome = scanner.as_ref().map_or(Outcome::Unavailable, |scanner| {
-                    scan_all_controlled(&workspace, scanner, &owned.stop, force, &mut fingerprints)
-                });
+                let (outcome, incomplete_tools) = scanner.as_ref().map_or(
+                    (Outcome::Unavailable, Vec::new()),
+                    |scanner| {
+                        scan_all_controlled_with_incomplete(
+                            &workspace,
+                            scanner,
+                            &owned.stop,
+                            force,
+                            &mut fingerprints,
+                        )
+                    },
+                );
                 let mut refresh_usage = None;
                 let available = !matches!(outcome, Outcome::Unavailable);
                 let mut guard = owned.state.lock().unwrap_or_else(|p| p.into_inner());
@@ -776,6 +1150,7 @@ impl LocalLogWorker {
                             Some(force || at.is_some() && at != guard.2.last_scan_at_utc);
                         guard.2.state = if failed { "failed" } else { "idle" };
                         guard.3 = failed_tools;
+                        guard.4 = incomplete_tools;
                         if at.is_some() {
                             guard.2.last_scan_at_utc = at;
                         }
@@ -848,6 +1223,15 @@ impl LocalLogWorker {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .3
+            .clone()
+    }
+
+    pub(crate) fn incomplete_tools(&self) -> Vec<String> {
+        self.shared
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .4
             .clone()
     }
 
@@ -1050,6 +1434,7 @@ pub async fn load_local_log_tool_status(
     service: State<'_, WorkspaceService>,
 ) -> Result<LocalLogToolStatus, CommandError> {
     let failed_tools = service.4.failed_tools();
+    let incomplete_tools = service.4.incomplete_tools();
     crate::subscriptions::access(service, move |w| {
         let sources = match w.log_sources() {
             Err(CommandError::WorkspaceLocked) => Vec::new(),
@@ -1059,7 +1444,9 @@ pub async fn load_local_log_tool_status(
             .iter()
             .filter(|tool| tool_allowed(&tool.id))
             .filter(|tool| {
-                sources.iter().any(|s| s.tool == tool.id) || failed_tools.contains(&tool.id)
+                sources.iter().any(|s| s.tool == tool.id)
+                    || failed_tools.contains(&tool.id)
+                    || incomplete_tools.contains(&tool.id)
             })
             .map(|tool| ToolScanEntry {
                 tool: tool.id.clone(),
@@ -1070,6 +1457,7 @@ pub async fn load_local_log_tool_status(
                     .max()
                     .map(str::to_owned),
                 scan_failed: failed_tools.contains(&tool.id),
+                incomplete: incomplete_tools.contains(&tool.id),
             })
             .collect();
         Ok(LocalLogToolStatus {

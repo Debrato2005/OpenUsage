@@ -219,6 +219,26 @@ export interface ProviderRefreshResult {
   quota: SavedProfileQuota | null;
 }
 
+export interface CombinedAccount {
+  provider: string;
+  verifiedAccountId?: string;
+  sources: string[];
+  profileIds: string[];
+  activityTokens?: string;
+}
+
+export interface LogAllocation {
+  tool: string;
+  profileId: string | null;
+  totalTokens: string;
+}
+
+export interface AccountIdentitiesView {
+  verifiedActivityTokens: string | null;
+  combinedAccounts: CombinedAccount[];
+  logAllocations: LogAllocation[];
+}
+
 export interface ProfileRecord {
   id: string;
   label: string;
@@ -227,6 +247,7 @@ export interface ProfileRecord {
   archived: boolean;
   provider?: ProfileProvider;
   authMode?: ProfileAuthMode;
+  possibleDuplicate?: boolean;
 }
 
 export interface ProfileView {
@@ -574,7 +595,7 @@ function isSubscriptionsView(value: unknown): value is SubscriptionsView {
 }
 export type LocalLogToolStatus = {
   failedTools: LocalLogTool[];
-  tools: { tool: LocalLogTool; lastScanAtUtc: string | null; scanFailed: boolean }[];
+  tools: { tool: LocalLogTool; lastScanAtUtc: string | null; scanFailed: boolean; incomplete?: boolean }[];
 };
 function isLocalLogToolStatus(value: unknown): value is LocalLogToolStatus {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -584,7 +605,8 @@ function isLocalLogToolStatus(value: unknown): value is LocalLogToolStatus {
     && Array.isArray(v.tools) && v.tools.every(item => {
       if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
       const t = item as Record<string, unknown>;
-      return exactKeys(t, ['tool', 'lastScanAtUtc', 'scanFailed'])
+      return (exactKeys(item, ['tool', 'lastScanAtUtc', 'scanFailed'])
+        || (exactKeys(t, ['tool', 'lastScanAtUtc', 'scanFailed', 'incomplete']) && typeof t.incomplete === 'boolean'))
         && allTools.includes(t.tool as LocalLogTool)
         && (t.lastScanAtUtc === null || isUtcTimestamp(t.lastScanAtUtc))
         && typeof t.scanFailed === 'boolean';
@@ -645,6 +667,7 @@ export type LocalUsageView = {
   buckets: { startDate: string; tool: LocalLogTool; totalTokens: string }[];
   differences: { date: string | null; tool: LocalLogTool; model: string | null; savedTotalTokens: string; newTotalTokens: string; scanAtUtc: string }[];
   activeDays: number | null; longestStreakDays: number | null; busiestDay: { date: string; totalTokens: string } | null;
+  logAllocations?: LogAllocation[];
   sessions: LocalSession[];
   projects: LocalProject[];
   // The range in UTC, and saved UTC hours for the hourly view. Only the tools in hourTools report hours (SC-021).
@@ -691,7 +714,8 @@ function localScannerVersion(value: unknown): value is string {
       && (!/^[0-9]+$/.test(part) || numeric(part)));
 }
 function isLocalUsageView(value: unknown): value is LocalUsageView {
-  if (!exactKeys(value, ['scope', 'scopes', 'available', 'dated', 'startDate', 'endDate', 'timeZone', 'scannerVersions', 'tools', 'models', 'buckets', 'differences', 'activeDays', 'longestStreakDays', 'busiestDay', 'sessions', 'projects', 'startUtc', 'endUtc', 'hours', 'hourTools'])) return false;
+  const keys = ['scope', 'scopes', 'available', 'dated', 'startDate', 'endDate', 'timeZone', 'scannerVersions', 'tools', 'models', 'buckets', 'differences', 'activeDays', 'longestStreakDays', 'busiestDay', 'sessions', 'projects', 'startUtc', 'endUtc', 'hours', 'hourTools'];
+  if (!exactKeys(value, keys) && !(exactKeys(value, [...keys, 'logAllocations']) && validAllocations(value.logAllocations))) return false;
   const v = value as LocalUsageView;
   if (typeof v.scope !== 'string' || typeof v.available !== 'boolean' || typeof v.dated !== 'boolean'
     || !Array.isArray(v.scopes) || v.scopes.length > 1200 || !v.scopes.every(isLocalSavedScope)
@@ -870,6 +894,7 @@ interface Commands {
   begin_profile_quota_read: { args: { profileId: string; approvalId: string }; result: ProfileQuotaRequest };
   complete_profile_quota_read: { args: { profileId: string; requestId: string }; result: ProfileQuotaSavedRead };
   load_profile_quota: { args: { profileId: string }; result: SavedProfileQuota | null };
+  load_account_identities: { args: undefined; result: AccountIdentitiesView };
   load_roster_layout: { args: undefined; result: RosterLayout | null };
   save_roster_layout: { args: { layout: RosterLayout | null }; result: RosterLayout | null };
   review_profile_quota_association: { args: { profileId: string; approvalId: string }; result: ProfileActivityAssociationReview };
@@ -1015,6 +1040,7 @@ export async function invoke<K extends keyof Commands>(
     : (command === 'begin_profile_quota_read' || command === 'begin_profile_quota_reassociation') ? isProfileQuotaRequest(response)
     : command === 'complete_profile_quota_read' ? isProfileQuotaSavedRead(response)
     : command === 'load_profile_quota' ? isSavedProfileQuota(response)
+    : command === 'load_account_identities' ? isAccountIdentitiesView(response)
     : command === 'load_roster_layout' || command === 'save_roster_layout' ? isRosterLayout(response)
     : command === 'review_profile_quota_association' ? isActivityAssociationReview(response)
     : command === 'cancel_profile_quota_read' ? isPreviewCancellation(response)
@@ -1958,6 +1984,35 @@ function isProfileRemovalPreview(value: unknown): value is ProfileRemovalPreview
     && (preview.history === 'archive' || preview.history === 'delete');
 }
 
+function isAccountIdentitiesView(value: unknown): value is AccountIdentitiesView {
+  if (!exactKeys(value, ['verifiedActivityTokens', 'combinedAccounts', 'logAllocations'])) return false;
+  const v = value as Record<string, unknown>;
+  const dec = (x: unknown) => typeof x === 'string' && /^(?:0|[1-9][0-9]{0,38})$/.test(x);
+  if (!(v.verifiedActivityTokens === null || dec(v.verifiedActivityTokens))) return false;
+  if (!Array.isArray(v.combinedAccounts) || !Array.isArray(v.logAllocations)) return false;
+  const accountsOk = v.combinedAccounts.every(item => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+    const a = item as Record<string, unknown>;
+    return Object.keys(a).every(k => ['provider', 'verifiedAccountId', 'sources', 'profileIds', 'activityTokens'].includes(k))
+      && typeof a.provider === 'string' && a.provider.length >= 1 && a.provider.length <= 64
+      && (a.verifiedAccountId === undefined || (typeof a.verifiedAccountId === 'string' && a.verifiedAccountId.length >= 1 && a.verifiedAccountId.length <= 128))
+      && Array.isArray(a.sources) && a.sources.every(s => typeof s === 'string' && s.length >= 1 && s.length <= 128)
+      && Array.isArray(a.profileIds) && a.profileIds.every(id => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id))
+      && (a.activityTokens === undefined || dec(a.activityTokens));
+  });
+  return accountsOk && validAllocations(v.logAllocations);
+}
+
+function validAllocations(value: unknown): boolean {
+  return Array.isArray(value) && value.every(item => {
+    if (!exactKeys(item, ['tool', 'profileId', 'totalTokens'])) return false;
+    const a = item as Record<string, unknown>;
+    return typeof a.tool === 'string' && a.tool.length >= 1 && a.tool.length <= 64
+      && (a.profileId === null || (typeof a.profileId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(a.profileId)))
+      && localCount(a.totalTokens);
+  });
+}
+
 export function isProfileView(value: unknown): value is ProfileView {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
@@ -1967,7 +2022,7 @@ export function isProfileView(value: unknown): value is ProfileView {
   for (const value of v.profiles) {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
     const p = value as Record<string, unknown>;
-    if (Object.keys(p).some(key => !['id', 'label', 'environment', 'connectionState', 'archived', 'provider', 'authMode'].includes(key)) || typeof p.id !== 'string'
+    if (Object.keys(p).some(key => !['id', 'label', 'environment', 'connectionState', 'archived', 'provider', 'authMode', 'possibleDuplicate'].includes(key)) || typeof p.id !== 'string'
       || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(p.id)
       || ids.has(p.id) || typeof p.label !== 'string' || p.label.length > 400
       || Array.from(p.label).length < 1 || Array.from(p.label).length > 100 || /[\u0000-\u001f\u007f-\u009f]/u.test(p.label)
@@ -1976,7 +2031,8 @@ export function isProfileView(value: unknown): value is ProfileView {
       || !['connected', 'authentication_required', 'unauthorized', 'offline', 'unsupported', 'error'].includes(p.connectionState)
       || typeof p.archived !== 'boolean'
       || (p.provider !== undefined && (typeof p.provider !== 'string' || !isProfileProvider(p.provider)))
-      || (p.authMode !== undefined && (typeof p.authMode !== 'string' || !['device_code', 'browser', 'status_line', 'cli', 'local_only', 'api_key'].includes(p.authMode)))) return false;
+      || (p.authMode !== undefined && (typeof p.authMode !== 'string' || !['device_code', 'browser', 'status_line', 'cli', 'local_only', 'api_key'].includes(p.authMode)))
+      || (p.possibleDuplicate !== undefined && typeof p.possibleDuplicate !== 'boolean')) return false;
     ids.add(p.id);
   }
   return v.profiles.filter(p => !(p as ProfileRecord).archived).length === v.activeProfiles;

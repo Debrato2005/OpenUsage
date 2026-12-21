@@ -578,6 +578,16 @@ impl Storage {
         sessions: &LocalSessionScan<'_>,
         hours: Option<&LocalHourScan<'_>>,
     ) -> Result<()> {
+        self.save_complete_local_scan_with_accounts(days, sessions, hours, &BTreeMap::new())
+    }
+
+    pub fn save_complete_local_scan_with_accounts(
+        &mut self,
+        days: &LocalUsageScan<'_>,
+        sessions: &LocalSessionScan<'_>,
+        hours: Option<&LocalHourScan<'_>>,
+        session_accounts: &BTreeMap<String, String>,
+    ) -> Result<()> {
         if days.log_source_ids != [sessions.log_source_id]
             || days.scanner_version != sessions.scanner_version
             || days.scanned_at_utc != sessions.scanned_at_utc
@@ -595,7 +605,7 @@ impl Storage {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| LocalLogError::WriteFailed)?;
         save_days(&tx, days)?;
-        save_sessions(&tx, sessions)?;
+        save_sessions(&tx, sessions, session_accounts)?;
         if let Some(hours) = hours {
             save_hours(&tx, hours)?;
         }
@@ -707,7 +717,7 @@ impl Storage {
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| LocalLogError::WriteFailed)?;
-        let summary = save_sessions(&tx, scan)?;
+        let summary = save_sessions(&tx, scan, &BTreeMap::new())?;
         tx.commit().map_err(|_| LocalLogError::WriteFailed)?;
         Ok(summary)
     }
@@ -984,7 +994,11 @@ fn save_days(tx: &Connection, scan: &LocalUsageScan<'_>) -> Result<LocalUsageSca
     Ok(summary)
 }
 
-fn save_sessions(tx: &Connection, scan: &LocalSessionScan<'_>) -> Result<LocalUsageScanSummary> {
+fn save_sessions(
+    tx: &Connection,
+    scan: &LocalSessionScan<'_>,
+    accounts: &BTreeMap<String, String>,
+) -> Result<LocalUsageScanSummary> {
     let mut keys = BTreeSet::new();
     if !canonical_uuid(scan.log_source_id)
         || !valid_version(scan.scanner_version)
@@ -1061,8 +1075,21 @@ fn save_sessions(tx: &Connection, scan: &LocalSessionScan<'_>) -> Result<LocalUs
                     summary.unchanged += 1;
                 }
             }
-            Some(_) => summary.kept_higher += 1,
+            Some(_) => {
+                // The retained total and its original attribution are one observation.
+                summary.kept_higher += 1;
+                continue;
+            }
         }
+        crate::identity::save_session_account(
+            tx,
+            scan.log_source_id,
+            &session.tool,
+            &session.session_key,
+            accounts.get(&session.session_key).map(String::as_str),
+            scan.scanned_at_utc,
+        )
+        .map_err(|_| LocalLogError::WriteFailed)?;
     }
     Ok(summary)
 }

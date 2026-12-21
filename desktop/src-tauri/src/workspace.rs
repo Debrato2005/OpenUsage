@@ -17,6 +17,8 @@ mod activity_storage;
 mod alert_history;
 mod collection_storage;
 pub(crate) mod connections;
+mod identity;
+pub(crate) use identity::AccountIdentitiesView;
 mod local_deletion;
 pub(crate) use local_deletion::LocalCredentialErasure;
 #[cfg(all(test, unix))]
@@ -210,6 +212,8 @@ pub struct ProfileRecord {
     pub archived: bool,
     pub provider: &'static str,
     pub auth_mode: &'static str,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub possible_duplicate: bool,
 }
 
 #[derive(Serialize)]
@@ -576,35 +580,40 @@ impl Workspace {
     }
 
     pub fn list_profiles(&self) -> Result<ProfileView, CommandError> {
-        let profiles = self
-            .storage
-            .as_ref()
-            .ok_or(CommandError::WorkspaceLocked)?
-            .list_profiles()
-            .map_err(profile_error)?;
+        let storage = self.storage.as_ref().ok_or(CommandError::WorkspaceLocked)?;
+        let profiles = storage.list_profiles().map_err(profile_error)?;
+        let duplicates = storage
+            .duplicate_profile_ids()
+            .map_err(|_| CommandError::StorageUnavailable)?;
         let active_profiles = profiles.iter().filter(|profile| !profile.archived).count();
         Ok(ProfileView {
             active_profiles: active_profiles as u32,
             profiles: profiles
                 .into_iter()
-                .map(|profile| ProfileRecord {
-                    id: profile.id,
-                    label: profile.label,
-                    environment: match profile.environment {
-                        ProfileEnvironment::Native => "native",
-                        ProfileEnvironment::Wsl => "wsl",
-                    },
-                    connection_state: match profile.connection_state {
-                        ProfileConnectionState::Connected => "connected",
-                        ProfileConnectionState::AuthenticationRequired => "authentication_required",
-                        ProfileConnectionState::Unauthorized => "unauthorized",
-                        ProfileConnectionState::Offline => "offline",
-                        ProfileConnectionState::Unsupported => "unsupported",
-                        ProfileConnectionState::Error => "error",
-                    },
-                    archived: profile.archived,
-                    provider: profile.provider.as_str(),
-                    auth_mode: profile.auth_mode.as_str(),
+                .map(|profile| {
+                    let possible_duplicate = duplicates.contains(&profile.id);
+                    ProfileRecord {
+                        id: profile.id,
+                        label: profile.label,
+                        environment: match profile.environment {
+                            ProfileEnvironment::Native => "native",
+                            ProfileEnvironment::Wsl => "wsl",
+                        },
+                        connection_state: match profile.connection_state {
+                            ProfileConnectionState::Connected => "connected",
+                            ProfileConnectionState::AuthenticationRequired => {
+                                "authentication_required"
+                            }
+                            ProfileConnectionState::Unauthorized => "unauthorized",
+                            ProfileConnectionState::Offline => "offline",
+                            ProfileConnectionState::Unsupported => "unsupported",
+                            ProfileConnectionState::Error => "error",
+                        },
+                        archived: profile.archived,
+                        provider: profile.provider.as_str(),
+                        auth_mode: profile.auth_mode.as_str(),
+                        possible_duplicate,
+                    }
                 })
                 .collect(),
         })

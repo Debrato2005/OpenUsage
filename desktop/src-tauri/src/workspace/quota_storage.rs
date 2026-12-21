@@ -412,15 +412,32 @@ impl Workspace {
             }),
             evidence: None,
         };
+        let profile_id = binding.profile_id.clone();
+        let email = reading.identity_evidence.email.clone();
+        let identity_observed = reading.observed_at_utc.clone();
         reading.evidence = Some(super::reading_evidence::quota(&reading, &probe.quota));
         let now =
             restore::timestamp(SystemTime::now()).ok_or(CommandError::ProviderQuotaSaveFailed)?;
-        if probe.observed_monotonic.elapsed() < Duration::from_secs(600) {
+        let saved = if probe.observed_monotonic.elapsed() < Duration::from_secs(600) {
             storage.accept_live_quota(reading, input, &now)
         } else {
             storage.accept_quota(reading, input)
         }
-        .map_err(save_error)
+        .map_err(save_error)?;
+        self.record_profile_identity(
+            openusage_storage::ProfileIdentityInput {
+                profile_id,
+                provider_group: "openai".into(),
+                source_label: "codex-app-server".into(),
+                source_level: "provisional".into(),
+                returned_email: Some(email),
+                verified_account_id: None,
+                activity_tokens: None,
+                updated_at: identity_observed,
+            },
+            true,
+        )?;
+        Ok(saved)
     }
 }
 

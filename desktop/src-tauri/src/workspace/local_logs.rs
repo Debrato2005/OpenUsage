@@ -180,6 +180,39 @@ impl Workspace {
         validate_sources(self.local_logs_storage()?, sources, grouped)
     }
 
+    pub(crate) fn local_scan_sources_granted(
+        &mut self,
+        sources: &[LogSource],
+        grouped: bool,
+    ) -> bool {
+        let Ok(storage) = self.local_logs_storage() else {
+            return false;
+        };
+        let Some(first) = sources.first() else {
+            return false;
+        };
+        let Ok(current) = storage.log_sources() else {
+            return false;
+        };
+        let all_granted = sources.iter().all(|source| {
+            source.tool == first.tool
+                && current.iter().any(|s| {
+                    s.id == source.id
+                        && s.tool == source.tool
+                        && s.folder == source.folder
+                        && s.consent == LogConsent::Granted
+                })
+        });
+        all_granted
+            && (!grouped
+                || !current.iter().any(|s| {
+                    s.tool == first.tool
+                        && s.consent == LogConsent::Granted
+                        && Path::new(&s.folder).exists()
+                        && !sources.iter().any(|x| x.id == s.id)
+                }))
+    }
+
     /// Save days, sessions and required hours together after the final consent check.
     pub(crate) fn save_complete_log_reports(
         &mut self,
@@ -189,6 +222,28 @@ impl Workspace {
         rows: &[UsageRow],
         session_rows: &[SessionRow],
         hour_rows: Option<&[HourRow]>,
+    ) -> Result<(), CommandError> {
+        self.save_complete_log_reports_with_accounts(
+            source,
+            zone,
+            scanned_at_utc,
+            rows,
+            session_rows,
+            hour_rows,
+            &BTreeMap::new(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn save_complete_log_reports_with_accounts(
+        &mut self,
+        source: &LogSource,
+        zone: &str,
+        scanned_at_utc: &str,
+        rows: &[UsageRow],
+        session_rows: &[SessionRow],
+        hour_rows: Option<&[HourRow]>,
+        session_accounts: &BTreeMap<String, String>,
     ) -> Result<(), CommandError> {
         let rows: Vec<LocalUsageRow> = rows
             .iter()
@@ -237,7 +292,7 @@ impl Workspace {
         let storage = self.local_logs_storage()?;
         validate_sources(storage, std::slice::from_ref(source), false)?;
         storage
-            .save_complete_local_scan(
+            .save_complete_local_scan_with_accounts(
                 &LocalUsageScan {
                     log_source_ids: std::slice::from_ref(&source.id),
                     scanner_version: CCUSAGE_VERSION,
@@ -260,6 +315,7 @@ impl Workspace {
                         hours: &hours,
                     })
                     .as_ref(),
+                session_accounts,
             )
             .map_err(|_| CommandError::StorageUnavailable)
     }

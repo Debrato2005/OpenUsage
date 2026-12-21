@@ -166,6 +166,7 @@ impl Workspace {
                 .binding_id
                 .clone()
         };
+        let identity_observed = observed.clone();
         let input = create_binding.then(|| ProfileBindingInput {
             profile_id: binding.profile_id.clone(),
             expected_home_reference: binding.home_reference.clone(),
@@ -277,6 +278,13 @@ impl Workspace {
                 Ok(reading)
             })
             .transpose()?;
+        let profile_id = binding.profile_id.clone();
+        let email = evidence.email.clone();
+        let has_activity = activity.is_some();
+        let activity_tokens = activity
+            .as_ref()
+            .and_then(|read| read.summary.lifetime_tokens.as_deref())
+            .and_then(|text| text.parse::<u128>().ok());
         let fresh = probe
             .quota
             .as_ref()
@@ -285,13 +293,27 @@ impl Workspace {
             .is_some_and(|observed| observed.elapsed() < Duration::from_secs(600));
         let now = restore::timestamp(SystemTime::now())
             .ok_or(CommandError::ProviderCollectionSaveFailed)?;
-        if fresh {
+        let saved = if fresh {
             storage.accept_live_collection(quota, activity, input, &now)
         } else {
             storage.accept_collection(quota, activity, input)
         }
         .map(Some)
-        .map_err(save_error)
+        .map_err(save_error)?;
+        self.record_profile_identity(
+            openusage_storage::ProfileIdentityInput {
+                profile_id,
+                provider_group: "openai".into(),
+                source_label: "codex-app-server".into(),
+                source_level: "provisional".into(),
+                returned_email: Some(email),
+                verified_account_id: None,
+                activity_tokens,
+                updated_at: identity_observed,
+            },
+            !has_activity,
+        )?;
+        Ok(saved)
     }
 }
 fn save_error(error: ActivityError) -> CommandError {

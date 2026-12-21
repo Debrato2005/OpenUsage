@@ -564,6 +564,7 @@ impl Workspace {
                 } else {
                     None
                 };
+                let balance_saved = balance.is_some();
                 if let Some(bal) = balance {
                     self.storage
                         .as_mut()
@@ -574,6 +575,24 @@ impl Workspace {
                         id,
                         home_ref,
                         ProfileConnectionState::Connected,
+                    )?;
+                }
+                if saved_quota.is_some() || balance_saved {
+                    // OU-ID-013: unofficial adapter account IDs never become verified identity keys.
+                    let (provider_group, source_label, source_level) =
+                        super::identity::provider_adapter_identity(provider);
+                    self.record_profile_identity(
+                        openusage_storage::ProfileIdentityInput {
+                            profile_id: id.into(),
+                            provider_group: provider_group.into(),
+                            source_label: source_label.into(),
+                            source_level: source_level.into(),
+                            returned_email: None,
+                            verified_account_id: None,
+                            activity_tokens: None,
+                            updated_at: observed_at_utc.into(),
+                        },
+                        true,
                     )?;
                 }
                 let entry = self.monitoring.entries.entry(id.into()).or_default();
