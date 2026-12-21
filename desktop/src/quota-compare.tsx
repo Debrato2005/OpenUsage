@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Meter, MeterIndicator, MeterTrack } from './components/ui/meter';
 import { invoke, type MonitoringStatus, type PaceState, type ProfileProvider, type ProfileRecord, type RosterLayout, type SavedProfileQuota, type SavedQuotaWindow } from './contracts';
+import type { Reading as AccountReading } from './accounts/readings';
 import { DetailLink } from './detail-panel';
 import { providerNames, providerTints } from './local-tools';
 import { ReadingDetails } from './overview-glance';
@@ -78,7 +79,7 @@ function Reading({ used, label, value, quota, provider }: { used: boolean; label
   </div>;
 }
 
-export function QuotaCompare({ profiles, revision, monitoring, onOpenAccount }: { profiles: ProfileRecord[]; revision: number; monitoring?: MonitoringStatus | null | undefined; onOpenAccount?: ((profileId: string) => void) | undefined }) {
+export function QuotaCompare({ profiles, revision, readings, monitoring, onOpenAccount }: { profiles: ProfileRecord[]; revision: number; readings?: Record<string, AccountReading> | undefined; monitoring?: MonitoringStatus | null | undefined; onOpenAccount?: ((profileId: string) => void) | undefined }) {
   const [hidden, setHidden] = useState<string[]>([]);
   const [order, setOrder] = useState<string[]>([]);
   const [used, setUsed] = useState(false);
@@ -92,6 +93,7 @@ export function QuotaCompare({ profiles, revision, monitoring, onOpenAccount }: 
   const ids = active.map(profile => profile.id).join(',');
   const key = `${ids}:${revision}`;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [retried, setRetried] = useState<{ key: string; quotas: Record<string, SavedProfileQuota | null>; failed: string[] } | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -112,7 +114,7 @@ export function QuotaCompare({ profiles, revision, monitoring, onOpenAccount }: 
   }, []);
 
   useEffect(() => {
-    if (active.length < 2) return;
+    if (readings !== undefined || active.length < 2) return;
     let current = true;
     const list = ids.split(',');
     void Promise.allSettled(list.map(id => invoke('load_profile_quota', { profileId: id }).then(value => {
@@ -123,7 +125,7 @@ export function QuotaCompare({ profiles, revision, monitoring, onOpenAccount }: 
       setLoaded({ key, quotas: Object.fromEntries(list.map((id, index) => { const result = results[index]!; return [id, result.status === 'fulfilled' ? result.value : null]; })), failed: list.filter((_, index) => results[index]!.status === 'rejected') });
     });
     return () => { current = false; };
-  }, [key]);
+  }, [key, readings !== undefined]);
 
   const persistLayout = (next: RosterLayout) => {
     userChangedLayout.current = true;
@@ -134,24 +136,64 @@ export function QuotaCompare({ profiles, revision, monitoring, onOpenAccount }: 
     const requestKey = key;
     void invoke('load_profile_quota', { profileId }).then(value => {
       if (value && value.profileId !== profileId) throw new Error('Incompatible saved quota profile.');
-      setLoaded(prev => {
-        if (!prev || prev.key !== requestKey) return prev;
-        return {
-          key: prev.key,
-          quotas: { ...prev.quotas, [profileId]: value },
-          failed: prev.failed.filter(id => id !== profileId),
-        };
-      });
+      if (readings !== undefined) {
+        setRetried(prev => {
+          const base = prev?.key === requestKey ? prev : { key: requestKey, quotas: {}, failed: [] };
+          return { key: requestKey, quotas: { ...base.quotas, [profileId]: value }, failed: base.failed.filter(id => id !== profileId) };
+        });
+      } else {
+        setLoaded(prev => {
+          if (!prev || prev.key !== requestKey) return prev;
+          return {
+            key: prev.key,
+            quotas: { ...prev.quotas, [profileId]: value },
+            failed: prev.failed.filter(id => id !== profileId),
+          };
+        });
+      }
     }).catch(() => {
-      setLoaded(prev => {
-        if (!prev || prev.key !== requestKey) return prev;
-        return prev.failed.includes(profileId) ? prev : { ...prev, failed: [...prev.failed, profileId] };
-      });
+      if (readings !== undefined) {
+        setRetried(prev => {
+          const base = prev?.key === requestKey ? prev : { key: requestKey, quotas: {}, failed: [] };
+          return { key: requestKey, quotas: base.quotas, failed: base.failed.includes(profileId) ? base.failed : [...base.failed, profileId] };
+        });
+      } else {
+        setLoaded(prev => {
+          if (!prev || prev.key !== requestKey) return prev;
+          return prev.failed.includes(profileId) ? prev : { ...prev, failed: [...prev.failed, profileId] };
+        });
+      }
     });
   };
 
   if (active.length < 2) return null;
-  const data = loaded?.key === key ? loaded : null;
+  let data: Loaded | null;
+  if (readings !== undefined) {
+    const list = ids.split(',');
+    const settled = list.every(id => Object.hasOwn(readings, id) && !readings[id]!.loading);
+    if (!settled) {
+      data = null;
+    } else {
+      const patch = retried?.key === key ? retried : null;
+      const quotas: Record<string, SavedProfileQuota | null> = {};
+      const failed: string[] = [];
+      for (const id of list) {
+        if (patch && Object.hasOwn(patch.quotas, id)) {
+          quotas[id] = patch.quotas[id]!;
+        } else if (patch && patch.failed.includes(id)) {
+          quotas[id] = null;
+          failed.push(id);
+        } else {
+          const entry = readings[id]!;
+          quotas[id] = entry.quota;
+          if (entry.quotaFailed) failed.push(id);
+        }
+      }
+      data = { key, quotas, failed };
+    }
+  } else {
+    data = loaded?.key === key ? loaded : null;
+  }
   const pausedIds = new Set((monitoring?.profiles ?? []).filter(entry => entry.state === 'paused').map(entry => entry.profileId));
 
   const membership = (profile: ProfileRecord): Record<CountKey, boolean> => {
