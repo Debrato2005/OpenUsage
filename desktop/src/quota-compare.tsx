@@ -55,10 +55,45 @@ function applyOrder(items: ProfileRecord[], order: string[]): ProfileRecord[] {
     .map(entry => entry.profile);
 }
 
-function Reading({ used, label, value, quota, provider }: { used: boolean; label: string; value: SavedQuotaWindow; quota: SavedProfileQuota; provider: ProfileProvider }) {
+// One deadline for the whole roster, including accounts hidden by a filter.
+function usePaceTime(data: Loaded | null) {
+  const [now, setNow] = useState(Date.now);
+  let deadline = Infinity;
+  for (const quota of Object.values(data?.quotas ?? {})) {
+    for (const limit of quota?.limits ?? []) {
+      for (const value of [limit.primary, limit.secondary]) {
+        if (!value?.pace || value.resetsAtUnix === null) continue;
+        const reset = value.resetsAtUnix * 1000;
+        if (reset > now) deadline = Math.min(deadline, reset);
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (!Number.isFinite(deadline)) return;
+    const update = () => setNow(Date.now());
+    const timer = window.setTimeout(update, Math.min(deadline - Date.now(), 2_147_483_647));
+    document.addEventListener('visibilitychange', update);
+    window.addEventListener('focus', update);
+    window.addEventListener('pageshow', update);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', update);
+      window.removeEventListener('focus', update);
+      window.removeEventListener('pageshow', update);
+    };
+  }, [deadline, now]);
+  return now;
+}
+
+function currentPace(value: SavedQuotaWindow, now: number) {
+  return value.resetsAtUnix !== null && value.resetsAtUnix * 1000 <= now ? undefined : value.pace;
+}
+
+function Reading({ used, label, value, quota, provider, now }: { now: number; used: boolean; label: string; value: SavedQuotaWindow; quota: SavedProfileQuota; provider: ProfileProvider }) {
   const percent = used ? value.usedPercent : value.derivedRemainingPercent;
   const level = value.derivedRemainingPercent <= 10 ? 'low' : value.derivedRemainingPercent <= 25 ? 'warn' : undefined;
-  const pace = value.pace;
+  const pace = currentPace(value, now);
   const paceState: PaceState = pace?.state ?? 'not_available';
   const evenMarkBp = pace?.evenPaceBp ?? null;
   const evenMarkValue = evenMarkBp === null ? null : formatBp(used ? evenMarkBp : 10000 - evenMarkBp);
@@ -166,7 +201,6 @@ export function QuotaCompare({ profiles, revision, readings, monitoring, onOpenA
     });
   };
 
-  if (active.length < 2) return null;
   let data: Loaded | null;
   if (readings !== undefined) {
     const list = ids.split(',');
@@ -194,6 +228,8 @@ export function QuotaCompare({ profiles, revision, readings, monitoring, onOpenA
   } else {
     data = loaded?.key === key ? loaded : null;
   }
+  const now = usePaceTime(data);
+  if (active.length < 2) return null;
   const pausedIds = new Set((monitoring?.profiles ?? []).filter(entry => entry.state === 'paused').map(entry => entry.profileId));
 
   const membership = (profile: ProfileRecord): Record<CountKey, boolean> => {
@@ -204,7 +240,7 @@ export function QuotaCompare({ profiles, revision, readings, monitoring, onOpenA
     const missing = data !== null && !failed && windows.length === 0;
     const fresh = quota?.freshness === 'fresh';
     const low = fresh && windows.some(({ window }) => window.derivedRemainingPercent <= 25);
-    const highBurn = fresh && windows.some(({ window }) => window.pace?.state === 'fast_burn');
+    const highBurn = fresh && windows.some(({ window }) => currentPace(window, now)?.state === 'fast_burn');
     const nominal = data !== null
       && !signIn
       && !failed
@@ -356,7 +392,7 @@ export function QuotaCompare({ profiles, revision, readings, monitoring, onOpenA
                   <button type="button" aria-label={`Move ${profile.label} down`} disabled={index === items.length - 1} onClick={() => moveRow(provider, profile.id, 1)}>Down</button>
                 </span>
               </th>
-                {[...columns.values()].map(column => { const value = saved.get(column.key); return <td key={column.key}>{value ? <Reading used={used} label={`${profile.label}, ${column.title}`} value={value} quota={savedQuota!} provider={provider} /> : <span className="quota-compare-missing">Not available</span>}</td>; })}
+                {[...columns.values()].map(column => { const value = saved.get(column.key); return <td key={column.key}>{value ? <Reading now={now} used={used} label={`${profile.label}, ${column.title}`} value={value} quota={savedQuota!} provider={provider} /> : <span className="quota-compare-missing">Not available</span>}</td>; })}
               </tr>;
             })}</tbody>
           </table></div>
