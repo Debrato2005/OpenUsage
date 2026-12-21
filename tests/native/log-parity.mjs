@@ -160,8 +160,11 @@ for (const [name, ids] of [['distinct', ['alpha', 'beta']], ['provisional', [nul
       const text = await d.execute('return document.body.innerText');
       return text.includes('Ledger 1') && text.includes('Ledger 2');
     }, 'both same-email accounts visible', 5000);
-    await waitFor(async () => (await d.execute('return document.body.innerText')).includes('Duplicate?'),
-      'AT-64 visible Duplicate? mark', 5000);
+    await waitFor(async () => d.execute(`
+      const rows = [...document.querySelectorAll('tr,[role="row"]')].filter(row => row.getClientRects().length);
+      return ['Ledger 1', 'Ledger 2'].every(label => rows.some(row =>
+        row.innerText.includes(label) && row.innerText.includes('Duplicate?')));
+    `), 'AT-64 visible Duplicate? mark on each account', 5000);
   });
 }
 

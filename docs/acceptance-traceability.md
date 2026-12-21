@@ -2,6 +2,15 @@
 
 Updated December 20, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
 
+## Slice 5a native log journeys
+
+December 21, 2026. Run `bash tests/acceptance.sh native=log-parity` on Linux with the pinned scanner. At `868adb6`, the [journeys](../tests/native/log-parity.mjs) ran in private synthetic homes under UTC. The native build and five cases passed. Eight cases failed. No product changes or owner logs.
+
+- AT-114 fixture comparison passed for Claude Code and Codex. The encrypted snapshot matched the recorded daily rows by tool, date, model, token type and estimated USD millionths, including a missing price. Codex reported 200 reasoning tokens within 4,600 total. AT-65 passed for the Codex copy, fork, replay and compaction fixtures. Other tools and real-log acceptance remain open.
+- OU-LOG-027 failed for a compressed archive and a file without read permission. Neither showed Incomplete for Codex. Plain archived sessions were readable in a separate probe. After replacing the log folder, Settings showed Folder changed and the old 4.6K chart value together.
+- AT-64 failed for distinct IDs and for missing IDs with one email. Both profiles appeared without a Duplicate? warning. A direct native rerun with the stricter check on each visible account row reproduced the same five passes and eight failures.
+- AT-07, AT-63 and OQ-1 failed at the missing native observation contract. The existing synthetic adapter takes quota readings and does not expose combined verified activity, grouped sources or saved allocations. These failures do not establish a specific arithmetic error. OQ-1 retained all 19,000 local tokens before the allocation check. The expected split is 4,600 matched and 14,400 Unattributed.
+
 ## Concurrent accounts and persisted consent
 
 December 20, Linux x86_64. At `7ca18fb`, both [AT-112 restart journeys](../desktop/src-tauri/src/workspace/tests/consent_restart.rs) failed. An explicit Claude withdrawal was saved as Withdrawn and came back Granted after reopening the encrypted database and discovering another folder. This occurred both at the first save and when grant and withdrawal shared a timestamp. Run `cargo test --offline --locked -p openusage-desktop --features native-test at112_`. These private SQLCipher checks stop at the scanner plan and do not read logs.
