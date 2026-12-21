@@ -14,11 +14,21 @@ Opus and Astra are the strong models. Gemini Helium is the low-cost model. Give 
 
 A build starts with `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Others use the main checkout. Stop the chain and ask the owner only for an owner decision, an SRS conflict, a usage limit or three failed attempts. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can still write `next` or any prompt in any thread.
 
-**Now: Slice 3 tests (step 3).** Claude adds R1, demonstrates the failure on the current build with the corrected tests, and records the new freeze. No second review. Then Astra fixes check findings 1 and 2 in `slice3-build` (step 4). Do not merge until both are fixed. The registered Copilot client ID still requires owner input.
+**Now: Slice 3 build fixes (step 4).** Astra fixes check findings 1 and 2 in `slice3-build`. First merge main at `c5cf7a4` or later into the branch, so that the new frozen test compiles. Then run from main:
 
-**Astra review · 21 December.** Both corrections in `b8e4821` pass review. The advance allows OU-MON-002 spacing without changing the AT-46 and AT-141 outcome checks. Excluding the exact watched fixtures from the scanner prevents self-generated opens. The OU-SRC-007 / AT-62 watch stays active and the AT-59 evidence scan remains in place. Freeze pending R1.
+`bash tests/acceptance.sh --freeze c5cf7a4 --candidate CANDIDATE dispatch slice3a slice3b native=capabilities,adapters`
 
-**R1 · OU-MON-001–002 and AT-141.** Add a deterministic regression for check finding 1. Exercise the production worker's scheduling and dispatch path with synthetic time and isolated fake I/O. The existing virtual-time dispatch alone cannot prove this. On `7eda436`, adapter entries lack the binding required at `monitoring.rs:608`, so the worker returns before admission. Key creation also reads directly outside the clock. Create two same-provider key profiles together. Assert actual starts are at least 2 seconds apart, each first start sets its interval, and the first profile reads again when due with an updated result. Queue another eligible profile behind the due adapter and assert it also runs. Bound the check and fail on missing starts. Keep network access synthetic. The existing loopback origin requires the virtual clock, so use an isolated worker harness or shared production dispatch with injected time and transport. Preserve all replay cases.
+Then run `python3 scripts/engineering.py verify`. Do not merge until both findings are fixed and every group passes. Finding 2 needs the registered Copilot client ID from the owner. If the owner has not given it, fix finding 1, report finding 2 as blocked and stop.
+
+**R1 freeze · 21 December.** Claude added R1 in `940268c` and fixed its group in `c5cf7a4`. The new freeze is `c5cf7a4`. No second review.
+
+- R1 is `desktop/src-tauri/src/workspace/tests/adapter_dispatch.rs`, wired from the protected `workspace/tests.rs`. Group `dispatch` runs it with a missing session bus, so no synthetic key reaches a keyring. The group fails unless exactly one test runs and passes.
+- R1 makes the production worker calls with an injected clock: `next_scheduled_collection_at(now)`, `job.run` and `next_scheduled_wait(now)`. A private loopback server answers the DeepSeek and OpenRouter fixtures through `connections.adapter_origin`. The file header lists this seam. The fix keeps these names.
+- It creates two DeepSeek key profiles together and then a queued OpenRouter profile. It asserts that DeepSeek starts are at least 2 seconds apart, that each profile reads again at its interval, and that Main saves the updated balance 95.50 CNY.
+- On the unreferenced merge `96d5160` (`7eda436` with `c5cf7a4`), `check-frozen.sh` passed. `slice3a`, `slice3b` and `dispatch-build` passed. `dispatch` failed as expected: all three profiles read only at creation, at 0 ms, and no scheduled read started within 610 s (evidence `20261221T095315Z-96d51608f673`, Linux x86_64, synthetic, UTC).
+- A throwaway probe in a scratch copy showed that the test can pass. The probe dispatched adapters in `next_scheduled_collection_at` and removed the creation read. It is not in any commit.
+
+**Astra review · 21 December.** Both corrections in `b8e4821` pass review. The OU-SRC-007 / AT-62 watch stays active and the AT-59 evidence scan remains in place. Astra asked for R1 before the freeze.
 
 **Slice 3 check · 21 December.** Claude confirmed both suspected defects and corrected them in `b8e4821`. That commit changes only `tests/native/adapters.mjs`.
 
