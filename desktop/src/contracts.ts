@@ -679,6 +679,7 @@ export type LocalUsageView = {
   scope: string; scopes: LocalSavedScope[]; available: boolean; dated: boolean;
   startDate: string; endDate: string; timeZone: string; scannerVersions: string[];
   tools: LocalToolTotals[];
+  inputCacheHitPercent?: string | null; cacheHitReason?: string | null;
   models: { tool: LocalLogTool; model: string; totalTokens: string | null; estimatedValueUsdMicros: string | null }[];
   buckets: { startDate: string; tool: LocalLogTool; totalTokens: string }[];
   differences: { date: string | null; tool: LocalLogTool; model: string | null; savedTotalTokens: string; newTotalTokens: string; scanAtUtc: string }[];
@@ -756,12 +757,18 @@ function localScannerVersion(value: unknown): value is string {
     && value.slice(separator + 1).split('.').every(part => part.length > 0
       && (!/^[0-9]+$/.test(part) || numeric(part)));
 }
+function validCacheRate(t: Pick<LocalToolTotals, 'inputCacheHitPercent' | 'cacheHitReason'>) {
+  return (!('inputCacheHitPercent' in t) || t.inputCacheHitPercent === null || (typeof t.inputCacheHitPercent === 'string' && /^(?:100(?:\.0{1,2})?|(?:0|[1-9]\d?)(?:\.\d{1,2})?)$/.test(t.inputCacheHitPercent)))
+    && (!('cacheHitReason' in t) || t.cacheHitReason === null || (typeof t.cacheHitReason === 'string' && t.cacheHitReason.length > 0 && t.cacheHitReason.length <= 128));
+}
+
 function isLocalUsageView(value: unknown): value is LocalUsageView {
   const keys = ['scope', 'scopes', 'available', 'dated', 'startDate', 'endDate', 'timeZone', 'scannerVersions', 'tools', 'models', 'buckets', 'differences', 'activeDays', 'longestStreakDays', 'busiestDay', 'sessions', 'projects', 'startUtc', 'endUtc', 'hours', 'hourTools'];
-  if (!hasKeysWithin(value, keys, ['logAllocations', 'cost'])) return false;
+  if (!hasKeysWithin(value, keys, ['logAllocations', 'cost', 'inputCacheHitPercent', 'cacheHitReason'])) return false;
   if ('logAllocations' in value && !validAllocations(value.logAllocations)) return false;
   if ('cost' in value && !isUsageCostSummary(value.cost)) return false;
   const v = value as LocalUsageView;
+  if (!validCacheRate(v)) return false;
   if (typeof v.scope !== 'string' || typeof v.available !== 'boolean' || typeof v.dated !== 'boolean'
     || !Array.isArray(v.scopes) || v.scopes.length > 1200 || !v.scopes.every(isLocalSavedScope)
     || new Set(v.scopes.map(s => s.id)).size !== v.scopes.length || !v.scopes.some(s => s.id === v.scope)
@@ -788,8 +795,7 @@ function isLocalUsageView(value: unknown): value is LocalUsageView {
   const toolKeys = ['tool', 'inputTokens', 'outputTokens', 'cacheWriteTokens', 'cacheReadTokens', 'reasoningTokens', 'totalTokens', 'estimatedValueUsdMicros', 'estimateComplete', 'logsGone'];
   const toolsValid = v.tools.every(t => hasKeysWithin(t, toolKeys, ['inputCacheHitPercent', 'cacheHitReason'])
     && localTool(t.tool) && !tools.has(t.tool) && tools.add(t.tool) !== undefined
-    && (!('inputCacheHitPercent' in t) || t.inputCacheHitPercent === null || (typeof t.inputCacheHitPercent === 'string' && /^(?:100(?:\.0{1,2})?|(?:0|[1-9]\d?)(?:\.\d{1,2})?)$/.test(t.inputCacheHitPercent)))
-    && (!('cacheHitReason' in t) || t.cacheHitReason === null || (typeof t.cacheHitReason === 'string' && t.cacheHitReason.length > 0 && t.cacheHitReason.length <= 128))
+    && validCacheRate(t)
     && localCount(t.totalTokens) && [t.inputTokens, t.outputTokens, t.cacheWriteTokens, t.cacheReadTokens, t.reasoningTokens].every(nullableLocalCount)
     && [t.inputTokens, t.outputTokens, t.cacheWriteTokens, t.cacheReadTokens].reduce<bigint>((sum, n) => sum + (n === null ? 0n : BigInt(n)), 0n) <= BigInt(t.totalTokens)
     && (t.reasoningTokens === null || BigInt(t.reasoningTokens) <= (t.outputTokens === null ? BigInt(t.totalTokens) - [t.inputTokens, t.cacheWriteTokens, t.cacheReadTokens].reduce<bigint>((sum, n) => sum + (n === null ? 0n : BigInt(n)), 0n) : BigInt(t.outputTokens)))

@@ -50,18 +50,6 @@ function formatMoney(amount: MoneyAmount): string {
   return `${amount.currency} ${whole}.${decimals}`;
 }
 
-function formatCachePercent(reads: bigint, denom: bigint): string {
-  const scaled = reads * 100n;
-  const whole = scaled / denom;
-  const rem = scaled % denom;
-  if (rem === 0n) return String(whole);
-  const hundredths = (rem * 100n + denom / 2n) / denom;
-  const carry = hundredths >= 100n ? 1n : 0n;
-  const frac = carry ? 0n : hundredths;
-  if (frac === 0n) return String(whole + carry);
-  return `${whole + carry}.${frac.toString().padStart(2, '0').replace(/0$/, '')}`;
-}
-
 function sumOptional(rows: LocalToolTotals[], pick: (t: LocalToolTotals) => string | null): bigint | null {
   let sum = 0n;
   for (const row of rows) {
@@ -72,27 +60,14 @@ function sumOptional(rows: LocalToolTotals[], pick: (t: LocalToolTotals) => stri
   return rows.length ? sum : null;
 }
 
-function cacheSummary(rows: LocalToolTotals[]) {
+function cacheSummary(rows: LocalToolTotals[], selection: LocalUsageView | LocalToolTotals) {
   const uncached = sumOptional(rows, t => t.inputTokens);
   const reads = sumOptional(rows, t => t.cacheReadTokens);
   const writes = sumOptional(rows, t => t.cacheWriteTokens);
   const output = sumOptional(rows, t => t.outputTokens);
   const reasoning = rows.some(t => t.reasoningTokens !== null) ? sumOptional(rows, t => t.reasoningTokens) : null;
-  if (rows.length === 1) {
-    const only = rows[0]!;
-    if (only.inputCacheHitPercent !== undefined) {
-      return { uncached, reads, writes, output, reasoning, rate: only.inputCacheHitPercent, reason: only.cacheHitReason ?? null };
-    }
-  }
-  const reason = rows.map(t => t.cacheHitReason).find(r => r != null) ?? null;
-  if (reason) return { uncached, reads, writes, output, reasoning, rate: null, reason };
-  if (uncached === null) return { uncached, reads, writes, output, reasoning, rate: null, reason: 'Input tokens missing' };
-  if (reads === null) return { uncached, reads, writes, output, reasoning, rate: null, reason: 'Cache reads missing' };
-  if (writes === null) return { uncached, reads, writes, output, reasoning, rate: null, reason: 'Cache writes missing' };
-  const denom = uncached + reads + writes;
-  if (denom === 0n) return { uncached, reads, writes, output, reasoning, rate: null, reason: 'No input tokens' };
-  if (reads > denom) return { uncached, reads, writes, output, reasoning, rate: null, reason: 'Cache reads exceed input' };
-  return { uncached, reads, writes, output, reasoning, rate: formatCachePercent(reads, denom), reason: null };
+  return { uncached, reads, writes, output, reasoning,
+    rate: selection.inputCacheHitPercent ?? null, reason: selection.cacheHitReason ?? null };
 }
 
 const channelNames: Record<string, string> = {
@@ -119,7 +94,7 @@ export function TokenTypes({ view }: { view: LocalUsageView }) {
   const counted = cells.filter(c => c.tokens !== null && c.tokens > 0n);
   const total = counted.reduce((sum, c) => sum + c.tokens!, 0n);
   const incomplete = cells.some(c => c.tokens === null);
-  const cache = shown.length > 0 ? cacheSummary(shown) : null;
+  const cache = shown.length > 0 ? cacheSummary(shown, scope === 'all' ? view : shown[0]!) : null;
   const cost = view.cost ?? null;
   if (total === 0n && !cache && !cost) return null;
   const squares = total > 0n ? apportion(counted.map(c => c.tokens!), 100).flatMap((n, i) => Array.from({ length: n }, () => counted[i]!)) : [];

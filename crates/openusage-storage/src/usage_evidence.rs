@@ -677,38 +677,18 @@ pub(crate) fn save_scan_evidence(
 
 // USD micros per million from the pinned LiteLLM snapshot in packaging/ccusage-build.json.
 // Only exact model names with known component rates are eligible. Write duration is unknown.
+// The pinned commit 1046716b was recorded at 2026-11-02T13:57:51Z.
+// It establishes a snapshot for that day only, without an effective interval.
+const SNAPSHOT_DATE: &str = "2026-11-02";
+
 fn bundled_prices() -> Vec<UsagePriceEntry> {
     let mut prices = Vec::new();
-    for (model, date, input, read, output) in [
-        ("gpt-5-codex", "2025-09-15", 1_250_000, 125_000, 10_000_000),
-        (
-            "gpt-5.1-codex",
-            "2025-11-13",
-            1_250_000,
-            125_000,
-            10_000_000,
-        ),
-        (
-            "gpt-5.2-codex",
-            "2025-12-18",
-            1_750_000,
-            175_000,
-            14_000_000,
-        ),
-        (
-            "gpt-5.3-codex",
-            "2026-02-05",
-            1_750_000,
-            175_000,
-            14_000_000,
-        ),
-        (
-            "claude-sonnet-4-5-20250929",
-            "2025-09-29",
-            3_000_000,
-            300_000,
-            15_000_000,
-        ),
+    for (model, input, read, output) in [
+        ("gpt-5-codex", 1_250_000, 125_000, 10_000_000),
+        ("gpt-5.1-codex", 1_250_000, 125_000, 10_000_000),
+        ("gpt-5.2-codex", 1_750_000, 175_000, 14_000_000),
+        ("gpt-5.3-codex", 1_750_000, 175_000, 14_000_000),
+        ("claude-sonnet-4-5-20250929", 3_000_000, 300_000, 15_000_000),
     ] {
         for (component, rate) in [
             ("input", input),
@@ -718,7 +698,7 @@ fn bundled_prices() -> Vec<UsagePriceEntry> {
         ] {
             prices.push(UsagePriceEntry {
                 model: model.into(),
-                date: date.into(),
+                date: SNAPSHOT_DATE.into(),
                 component: component.into(),
                 currency: "USD".into(),
                 micros_per_million: rate,
@@ -948,7 +928,8 @@ impl Storage {
                 TABLES[2].1
             ))
             .map_err(read_err)?;
-        if scanned && prices.is_empty() {
+        let snapshot_only = scanned && prices.is_empty();
+        if snapshot_only {
             prices = bundled_prices();
         }
         let mut subscription_price = None;
@@ -1066,6 +1047,11 @@ impl Storage {
             }
 
             if !prices.is_empty() {
+                let applicable = if snapshot_only && obs.local_date != SNAPSHOT_DATE {
+                    &[][..]
+                } else {
+                    prices.as_slice()
+                };
                 let ch = by_channel
                     .entry(obs.channel.clone())
                     .or_insert_with(|| ChannelAcc {
@@ -1092,7 +1078,7 @@ impl Storage {
                         .checked_sub(tokens)
                         .ok_or(StorageError::ReadFailed)?;
                     if let Some(price) =
-                        effective_price(&prices, &obs.model, &obs.local_date, component)
+                        effective_price(applicable, &obs.model, &obs.local_date, component)
                     {
                         let num = tokens
                             .checked_mul(price.micros_per_million)
@@ -1117,8 +1103,8 @@ impl Storage {
                 ch.savings_invalid |= unresolved != 0 || norm.reason.is_some();
                 if let Some(read_tokens) = norm.cache_reads.filter(|&t| t > 0) {
                     ch.savings_has_reads = true;
-                    let input_p = effective_price(&prices, &obs.model, &obs.local_date, "input");
-                    let read_p = effective_price(&prices, &obs.model, &obs.local_date, "read");
+                    let input_p = effective_price(applicable, &obs.model, &obs.local_date, "input");
+                    let read_p = effective_price(applicable, &obs.model, &obs.local_date, "read");
                     match (input_p, read_p) {
                         (Some(inp), Some(rd))
                             if inp.currency == rd.currency

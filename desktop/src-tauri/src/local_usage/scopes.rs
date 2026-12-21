@@ -319,6 +319,30 @@ fn load_selected_view(
         view.longest_streak_days = Some(streak);
         view.busiest_day = busiest;
     }
+    // Only the selection's denominator determines whether there is any input.
+    let zero = openusage_storage::CacheHitReason::ZeroInput.message();
+    let reason = view
+        .tools
+        .iter()
+        .filter_map(|t| t.cache_hit_reason.as_deref())
+        .find(|&reason| reason != zero);
+    if let Some(reason) = reason {
+        view.cache_hit_reason = Some(reason.to_owned());
+    } else if !view.tools.is_empty() {
+        let sum = |pick: fn(&ToolTotals) -> &Option<String>| {
+            view.tools.iter().try_fold(0u128, |total, row| {
+                total.checked_add(pick(row).as_ref()?.parse().ok()?)
+            })
+        };
+        let (rate, reason) = openusage_storage::compute_cache_hit_rate(
+            sum(|t| &t.input_tokens),
+            sum(|t| &t.cache_read_tokens),
+            sum(|t| &t.cache_write_tokens),
+            None,
+        );
+        view.input_cache_hit_percent = rate;
+        view.cache_hit_reason = reason.map(|r| r.message().to_owned());
+    }
     Ok(view)
 }
 

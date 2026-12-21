@@ -1143,6 +1143,7 @@ struct CodexInfo {
 }
 #[derive(Deserialize)]
 struct CodexCounts {
+    cache_creation_tokens: Option<u64>,
     input_tokens: Option<u64>,
     cached_input_tokens: Option<u64>,
     output_tokens: Option<u64>,
@@ -1171,6 +1172,7 @@ fn inspect_codex_usage_evidence(
     };
     let mut seen = 0usize;
     let mut snapshots = BTreeSet::new();
+    let mut last_events = std::collections::BTreeMap::new();
     for sub in ["sessions", "archived_sessions"] {
         if !check() {
             return None;
@@ -1334,7 +1336,33 @@ fn inspect_codex_usage_evidence(
                                 }
                                 delta
                             } else {
-                                (counts.total_tokens?, counts.output_tokens?)
+                                // Last-only records have no checkpoint. Match the scanner's
+                                // thread, millisecond timestamp, model and usage counters.
+                                let delta = (counts.total_tokens?, counts.output_tokens?);
+                                let instant = record
+                                    .timestamp
+                                    .as_deref()?
+                                    .parse::<jiff::Timestamp>()
+                                    .ok()?;
+                                let content = (
+                                    instant.as_millisecond(),
+                                    current_model.clone(),
+                                    counts.input_tokens.unwrap_or_default(),
+                                    counts.cached_input_tokens.unwrap_or_default(),
+                                    counts.cache_creation_tokens.unwrap_or_default(),
+                                    counts.reasoning_output_tokens.unwrap_or_default(),
+                                    delta,
+                                );
+                                // A copy without an identity cannot establish another thread.
+                                let threads =
+                                    last_events.entry(content).or_insert_with(BTreeSet::new);
+                                if (session.is_none() && !threads.is_empty())
+                                    || threads.contains(&None)
+                                    || !threads.insert(session.clone())
+                                {
+                                    continue;
+                                }
+                                delta
                             };
                             if counts.input_tokens.is_none() {
                                 let gap = out.gaps.entry(key.clone()).or_default();

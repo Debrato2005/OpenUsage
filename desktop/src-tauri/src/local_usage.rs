@@ -176,6 +176,8 @@ pub(crate) struct LocalUsageView {
     pub(crate) time_zone: String,
     pub(crate) scanner_versions: Vec<String>,
     pub(crate) tools: Vec<ToolTotals>,
+    pub(crate) input_cache_hit_percent: Option<String>,
+    pub(crate) cache_hit_reason: Option<String>,
     pub(crate) models: Vec<ModelTotals>,
     pub(crate) buckets: Vec<Bucket>,
     pub(crate) differences: Vec<Difference>,
@@ -344,6 +346,8 @@ pub(crate) fn summarize(
         hour_tools: hour_tools().map(|tool| tool.id.clone()).collect(),
         log_allocations: Vec::new(),
         cost: None,
+        input_cache_hit_percent: None,
+        cache_hit_reason: None,
         sessions: range
             .sessions
             .iter()
