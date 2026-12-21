@@ -2,6 +2,14 @@
 
 December 20, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
+## December 21 · Slice 3 second build pass
+
+The main window has four explicit adapter permissions. Accounts receives the roster after profile creation. Capability labels and their descriptions have separate words. Schema 24 uses an integer primary key for adapter changes so SQLite does not add an internal sequence table to application exports.
+
+Linux x86_64, synthetic data, UTC, freeze `4f07e7d`. The CLI contract suites passed 12 cases on `72c6118` (evidence `20261221T092651Z-9508b97fa670`). On `a75cf3e`, both native builds, Settings capabilities and the fleet passed (evidence `20261221T092834Z-0fdc9a6d14b8`). Seven journeys stopped before a second profile could run under OU-MON-002. GitHub Copilot and Antigravity reached AT-62 where the test scanner itself opens watched files. Awaiting test-owner review.
+
+Live scheduling remains a separate concern. Device polling and periodic adapter dispatch appear only in the virtual scheduler. The GitHub client ID is a literal with no registration evidence. These synthetic runs do not qualify real provider access.
+
 ## December 21 · Slice 2
 
 Schema 21 removes the active profile triggers in the existing transactional migration. Creation, reactivation, comparison, export and restore use the full roster. Accounts can search archived aliases. The frozen reference for this slice is `0b3c476`.
