@@ -55,6 +55,44 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-047 | Independent monitoring and control scope | Widget, tray, icon and bar use required. Control question closed by SC-048. |
 | SC-048 | Observe-only scope, provider access and test ownership | Owner decision. Adopted in baseline 3.5. |
 | SC-049 | Competitive analysis and the Antigravity rule | Decided by Claude and Astra for the owner, with owner changes. Slices 3b, 4, 5c, 6a, 6b and 8. |
+| SC-050 | First-release deferrals and the competitor floor | Owner decision, 21 December 2026. SRS text unchanged. Slices 4, 5c, 6b, 7 and 8. |
+
+## SC-050. First-release deferrals and the competitor floor
+
+December 21, 2026. Claude listed 15 Slice 3–9 rules that the first release could defer. The owner decided each one. The owner told the agents to apply this entry without an SRS edit. Where SRS 3.5 conflicts with this entry, this entry governs the first release. The SRS text stays as it is until the owner edits it.
+
+**Competitor floor (owner rule).** The first release has at least every feature that a competitor ships. Every feature that the release keeps must work. A competitor is a project in the [SC-049 analysis](#sc-049-competitive-analysis-and-the-antigravity-rule), the [launch research](requirements/monitoring-launch.md) or the [idea ledger](idea-ledger.md#competitive-analysis-december-20). This rule does not override observe-only scope (SC-048), the access rules of OU-SRC-007 or §1.3.
+
+**Kept for launch.**
+
+| # | Rule | Slice |
+|---|---|---|
+| 1 | OU-FLEET-005 and the SC-048 route table: Copilot device flow, Kiro CLI and the seven user-key providers | 3b |
+| 4 | OU-PROJ-001–004, all project analysis | 5d |
+| 6 | OU-PORT-004 and OU-UI-029: floating widget, Plasma 6 widget, GNOME panel entry | 6b |
+| 7 | OU-PORT-006 and the OU-FLEET-003 compact roster and page cycling | 6b |
+| 13 | OU-NFR-017, at most 30 MiB PSS closed to the tray | 7 |
+| 14 | Kani proofs and mutation gates | 9 |
+| 15 | AT-137 scale runs at 50 and 100 profiles | 7 |
+
+**Deferred until after launch.**
+
+| # | Rule | What the first release does |
+|---|---|---|
+| 8 | OU-PORT-005 controls on compact surfaces | Compact surfaces show readings only. They have no account controls and no refresh button. Collection runs automatically on the user interval (default 5 minutes, OU-MON-002). The tray menu keeps Open dashboard and Quit. AT-151 checks this reduced journey. |
+| 11 | Suspend-aware clocks on Windows and macOS (Slice 7) | Sleep and wake are tested on Linux only. Windows and macOS stay labelled previews (§0.6.3). |
+
+**Decided by competitor evidence.** The owner rule: keep a feature when a competitor ships it, defer it when none does. Claude read each competitor README on 21 December 2026. These are the maintainers' own descriptions. Nobody installed a competitor.
+
+| # | Rule | Decision | Evidence |
+|---|---|---|---|
+| 2 | OU-AGENT-001 and approval wait time (SC-049) | Keep | [ccdeck](https://github.com/BarganConstantin/ccdeck) shows which session "is working, which is waiting for you, which is done". [VibeBar](https://github.com/yelog/vibebar) shows the states running, awaiting_input, idle, stopped and unknown. [Agent HUD](https://github.com/jazzenchen/agent-hud-open) shows "who is working and who is waiting". [Token Monitor](https://github.com/Javis603/token-monitor) groups parent and subagent sessions. OpenUsage still never answers an approval (SC-048). |
+| 3a | OU-RATE-001 generation speed and token burn | Keep | Token Monitor: "an optional live readout of generation speed in `tok/s` or total burn in `tok/min`". |
+| 3b | OU-RATE-001 time to first token | Defer | No README names it. The launch research cited VibeBar for first-token latency, but its README does not show it. |
+| 5 | OU-PORT-002, the read-only MCP interface | Keep | [Codeburn](https://github.com/getagentseal/codeburn) registers `codeburn mcp` as an MCP server. [Coding Agent Usage Tracker](https://github.com/Dicklesworthstone/coding_agent_usage_tracker) exposes account health through MCP. |
+| 9 | OU-COST-001 local price overrides and manual exchange rates | Keep | Token Monitor shows cost in several currencies, lets the user override exchange rates and override the price of any model. Codeburn documents currency and price overrides. OpenUsage keeps manual dated rates only and contacts no rate service. |
+| 10 | OU-FLEET-001 user-defined account groups | Defer | No README shows a group that the user defines. [CodexBar](https://github.com/steipete/CodexBar) groups by provider and currency. [Robin Ebers' OpenUsage](https://github.com/robinebers/openusage) puts several accounts on one provider card. The provider group of OU-FLEET-003 stays. |
+| 12 | Capacity Weather on the website | Defer | No competitor has community Weather. The ccdeck incident chip reads provider status pages, which is the post-launch outage badge (CA-09). Weather stays on the desktop. |
 
 ## SC-049. Competitive analysis and the Antigravity rule
 
