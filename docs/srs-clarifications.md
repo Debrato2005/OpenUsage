@@ -56,7 +56,7 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-048 | Observe-only scope, provider access and test ownership | Owner decision. Adopted in baseline 3.5. |
 | SC-049 | Competitive analysis and the Antigravity rule | Decided by Claude and Astra for the owner, with owner changes. Slices 3b, 4, 5c, 6a, 6b and 8. |
 | SC-050 | First-release deferrals and the competitor floor | Owner decision, 21 December 2026. SRS text unchanged. Slices 4, 5b, 5c (deferred), 6b, 7 and 8. |
-| SC-051 | Slice 3b provider evidence: Qwen route and Copilot client | Open. Owner decision for Qwen. Slice 3b fixtures cover nine adapters. |
+| SC-051 | Slice 3b provider evidence: Qwen route and Copilot client | Owner decision, 21 December 2026: Qwen quota Not available. Slices 3a and 3b. |
 
 ## SC-051. Slice 3b provider evidence: Qwen route and Copilot client
 
@@ -68,7 +68,7 @@ This is the record of how requirements were read. Entries keep their original da
 2. Not available. Show `no_documented_interface` with this entry as evidence. The 3a row changes to `none`.
 3. Keep the user key route and test the unconfirmed `/api/v1/quotas` endpoint. Claude does not recommend this: no source shows its response.
 
-Until the owner decides, the 3b test leaves Qwen out (`crates/openusage-cli/tests/slice3b_fixtures.rs`).
+**Owner decision, 21 December 2026: option 2.** OpenUsage does not read the Qwen quota, as for Cursor and Grok. The Qwen quota route is `none` with the reason `no_documented_interface` and this entry as evidence. Qwen local logs stay as the catalog lists them. Where SC-048 and SC-050 item 1 list Qwen as a user key provider, this decision governs. The 3a test row moved from `user_key` to `none`. Astra reviews that correction in the Slice 3 review. Slice 3b has no Qwen fixture.
 
 **Copilot client identity.** CodexBar and quotio sign in with the public client ID of VS Code (`Iv1.b507a08c87ecfe98`). AIUsage uses the one of the GitHub CLI (`178c6fc778ccc68e1d6a`). CodexBar also sends VS Code editor headers and a Copilot Chat user agent. OU-SRC-009 prohibits a hidden client identity, so the 3b journey rejects both client IDs and those headers. OpenUsage needs its own OAuth app. Nobody has checked that `copilot_internal/user` accepts a token from another OAuth app. That check needs a real account under OU-AUD-006.
 

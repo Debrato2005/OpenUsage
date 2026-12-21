@@ -6,8 +6,7 @@
 //! fixture against `openusage capabilities --json` and against its sources. The native journey
 //! `tests/native/adapters.mjs` replays the fixtures through the built app.
 //!
-//! Qwen is not in the list. No public interface reads the Coding Plan quota with a user key
-//! (SC-051). Its fixture waits for the owner decision.
+//! Qwen has no quota route (SC-051 owner decision), so it has no fixture.
 #![cfg(target_os = "linux")]
 use serde_json::Value;
 use std::{

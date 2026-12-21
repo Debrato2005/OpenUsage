@@ -16,7 +16,7 @@ A build starts with `workspaceStrategy` worktree from local `main` (`startFromOr
 
 **Now: Slice 3, step 2, in a new Codex thread named "Slice 3 review".** Astra reviews the 3a and 3b tests together against the SRS, SC-048, SC-049, SC-050 and SC-051 before they freeze (SC-048). Astra reports each defect with its SRS ID and a reproducer. Claude corrects a demonstrated defect in a separate change. Then the chain goes to step 3, the first build pass on Gemini Helium.
 
-**Open owner decision (SC-051).** Qwen has no public user-key interface. The options are the `bl` provider CLI, Not available, or the unconfirmed key endpoint. The 3b tests leave Qwen out until the owner decides. The review does not wait for it.
+**Owner decision (SC-051).** Qwen quota is Not available with the reason `no_documented_interface`, as for Cursor and Grok. The 3a test row for Qwen moved from `user_key` to `none`. The review checks that correction with the 3a and 3b tests.
 
 **Done in this step.**
 

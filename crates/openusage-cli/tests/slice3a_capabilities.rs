@@ -464,7 +464,6 @@ fn quota_routes_follow_the_sc048_table() {
         ("kimi", "user_key"),
         ("minimax", "user_key"),
         ("cline", "user_key"),
-        ("qwen", "user_key"),
     ] {
         assert_eq!(route(id), expected, "{id}: SC-048 route");
         let adapters = adapters(&map[id]);
@@ -483,6 +482,7 @@ fn quota_routes_follow_the_sc048_table() {
         "mistral",
         "droid",
         "gemini-cli",
+        "qwen",
     ] {
         assert_eq!(route(id), "none", "{id}: SC-048 permits no quota route");
         assert_ne!(
@@ -493,6 +493,8 @@ fn quota_routes_follow_the_sc048_table() {
     }
     assert_eq!(quota("gemini-cli")["reason"], "borrowed_credentials");
     assert_eq!(quota("droid")["reason"], "cookie_only");
+    // SC-051 owner decision: no public interface reads the Coding Plan quota with a user key.
+    assert_eq!(quota("qwen")["reason"], "no_documented_interface");
     // The first release has working sources with real evidence for these rows (§5A.4).
     for id in ["codex", "claude-code"] {
         let quota = quota(id);
