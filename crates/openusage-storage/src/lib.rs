@@ -3,6 +3,11 @@ use std::{fmt, fs, path::Path, sync::Arc, time::Duration};
 use zeroize::Zeroizing;
 
 mod adapters;
+mod identity;
+pub use identity::{
+    CombinedAccount, CombinedAccountsSummary, LogAllocation, ProfileIdentityInput,
+    local_log_provider, provider_family, valid_account_id,
+};
 pub mod pace;
 pub use adapters::{
     AdapterChangeRecord, BalanceEntryInput, BalanceEntryRecord, ProfileBalanceRecord,
@@ -133,6 +138,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("schema_v23.sql"),
     include_str!("schema_v24.sql"),
     include_str!("schema_v25.sql"),
+    include_str!("schema_v26.sql"),
 ];
 pub const CURRENT_SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 const MAX_BACKUP_SNAPSHOT_SIZE: u64 = 5 * 1024 * 1024 * 1024;

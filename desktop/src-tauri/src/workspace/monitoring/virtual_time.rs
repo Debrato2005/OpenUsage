@@ -30,6 +30,14 @@ struct Account {
     #[serde(default)]
     floor_ms: u64,
     #[serde(default)]
+    source: Option<String>,
+    #[serde(default)]
+    email: Option<String>,
+    #[serde(default)]
+    verified_account_id: Option<String>,
+    #[serde(default)]
+    activity_tokens: Option<String>,
+    #[serde(default)]
     outcomes: VecDeque<Outcome>,
     #[serde(skip)]
     finish: Option<Instant>,
@@ -200,11 +208,28 @@ impl Workspace {
         {
             return Err(CommandError::InvalidArguments);
         }
-        self.storage
-            .as_mut()
-            .ok_or(CommandError::WorkspaceLocked)?
+        let updated_at = restore::timestamp(self.wall_time()).ok_or(CommandError::InvalidArguments)?;
+        let activity_tokens = account
+            .activity_tokens
+            .as_deref()
+            .map(|text| text.parse::<u128>().map_err(|_| CommandError::InvalidArguments))
+            .transpose()?;
+        let identity = openusage_storage::ProfileIdentityInput {
+            profile_id: id.clone(),
+            provider_group: account.provider.clone(),
+            source_label: account.source.clone().unwrap_or_else(|| id.clone()),
+            returned_email: account.email.clone(),
+            verified_account_id: account.verified_account_id.clone(),
+            activity_tokens,
+            updated_at,
+        };
+        let storage = self.storage.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+        storage
             .create_profile(&id, &account.label, &id)
             .map_err(profile_error)?;
+        storage
+            .save_profile_identity(&identity)
+            .map_err(|_| CommandError::StorageUnavailable)?;
         let archived = account.archived;
         self.monitoring.entries.insert(
             id.clone(),
@@ -462,6 +487,7 @@ impl Workspace {
             return Err(CommandError::InvalidArguments);
         }
         let mut delta = 0;
+        let is_settle = input["op"].as_str() == Some("settle");
         match input["op"].as_str() {
             Some("setup") => self.reset_scenario(&input)?,
             Some("advance") => delta = number(&input, "ms")?,
@@ -481,6 +507,10 @@ impl Workspace {
                         blocked: false,
                         archived: false,
                         floor_ms: 0,
+                        source: None,
+                        email: None,
+                        verified_account_id: None,
+                        activity_tokens: None,
                         outcomes: VecDeque::new(),
                         finish: None,
                         slot: None,
@@ -543,9 +573,20 @@ impl Workspace {
             .iter()
             .filter_map(|(id, e)| Some((id, (e.retry? - clock.origin).as_millis())))
             .collect();
-        Ok(
-            json!({"nowMs":clock.elapsed.as_millis(),"intervalMs":u64::from(saved)*60000,
-            "pending":pending, "retryAtMs":retry,"events":clock.events}),
-        )
+        let mut response = json!({"nowMs":clock.elapsed.as_millis(),"intervalMs":u64::from(saved)*60000,
+            "pending":pending, "retryAtMs":retry,"events":clock.events});
+        if is_settle {
+            let storage = self.storage.as_ref().ok_or(CommandError::WorkspaceLocked)?;
+            let combined = storage
+                .combined_accounts()
+                .map_err(|_| CommandError::StorageUnavailable)?;
+            let allocations = storage
+                .log_allocations()
+                .map_err(|_| CommandError::StorageUnavailable)?;
+            response["verifiedActivityTokens"] = json!(combined.verified_activity_tokens);
+            response["combinedAccounts"] = json!(combined.combined_accounts);
+            response["logAllocations"] = json!(allocations);
+        }
+        Ok(response)
     }
 }

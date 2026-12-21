@@ -381,6 +381,7 @@ export function QuotaCompare({ profiles, revision, readings, monitoring, onOpenA
               const saved = new Map(comparableWindows(savedQuota?.limits ?? [], provider, profile.id).map(entry => [entry.key, entry.window]));
               return <tr key={profile.id} data-quota-compare-account={profile.id}><th scope="row">
                 <span className="quota-compare-account-name"><bdi>{profile.label}</bdi></span>
+                {profile.possibleDuplicate && <small>Duplicate?</small>}
                 {signIn && <small>Sign-in needed</small>}
                 {paused && <small>Paused</small>}
                 {savedQuota && savedQuota.freshness !== 'fresh' && <small>{savedQuota.freshness === 'stale' ? 'Stale' : 'Freshness unknown'}</small>}

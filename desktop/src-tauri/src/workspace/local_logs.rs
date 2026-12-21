@@ -190,6 +190,28 @@ impl Workspace {
         session_rows: &[SessionRow],
         hour_rows: Option<&[HourRow]>,
     ) -> Result<(), CommandError> {
+        self.save_complete_log_reports_with_accounts(
+            source,
+            zone,
+            scanned_at_utc,
+            rows,
+            session_rows,
+            hour_rows,
+            &BTreeMap::new(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn save_complete_log_reports_with_accounts(
+        &mut self,
+        source: &LogSource,
+        zone: &str,
+        scanned_at_utc: &str,
+        rows: &[UsageRow],
+        session_rows: &[SessionRow],
+        hour_rows: Option<&[HourRow]>,
+        session_accounts: &BTreeMap<String, String>,
+    ) -> Result<(), CommandError> {
         let rows: Vec<LocalUsageRow> = rows
             .iter()
             .map(|row| LocalUsageRow {
@@ -237,7 +259,7 @@ impl Workspace {
         let storage = self.local_logs_storage()?;
         validate_sources(storage, std::slice::from_ref(source), false)?;
         storage
-            .save_complete_local_scan(
+            .save_complete_local_scan_with_accounts(
                 &LocalUsageScan {
                     log_source_ids: std::slice::from_ref(&source.id),
                     scanner_version: CCUSAGE_VERSION,
@@ -260,6 +282,7 @@ impl Workspace {
                         hours: &hours,
                     })
                     .as_ref(),
+                session_accounts,
             )
             .map_err(|_| CommandError::StorageUnavailable)
     }

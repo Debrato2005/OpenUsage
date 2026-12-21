@@ -156,7 +156,7 @@ export function usedTools(logs: LocalLogsView | null, usage: ToolUsage) {
   if (!logs || typeof usage === 'string') return null;
   return orderedTools(logs.tools.filter(t => {
     const count = usage.get(t.tool);
-    return t.detected && t.granted && count !== undefined && count > 0n;
+    return t.detected && t.granted && !t.replacement && count !== undefined && count > 0n;
   }).map(t => t.tool));
 }
 
@@ -227,6 +227,7 @@ export function LocalLogSettings({ busy, setBusy, onSaved, scan, view, usage }: 
             {view.tools.map(({ tool, detected, granted: allowed, replacement }) => {
               const status = toolStatus?.tools.find(entry => entry.tool === tool);
               const scanFailed = status?.scanFailed ?? false;
+              const incomplete = status?.incomplete ?? false;
               const lastScanAtUtc = status?.lastScanAtUtc ?? null;
               const enabled = detected || allowed;
               const count = usage instanceof Map ? usage.get(tool) : undefined;
@@ -237,7 +238,7 @@ export function LocalLogSettings({ busy, setBusy, onSaved, scan, view, usage }: 
                 onFocus={() => setFocused(tool)} onBlur={() => setFocused(null)}>
                 <span>
                   <b>{localLogToolNames[tool]}</b>
-                  <span id={`source-${tool}`}>{replacement ? 'Folder changed' : scanFailed ? 'Scan failed' : detected ? 'Logs found' : 'Logs not found'}{!replacement && lastScanAtUtc ? <> · <DisplayTime value={lastScanAtUtc} /></> : null}</span>
+                  <span id={`source-${tool}`}>{replacement ? 'Folder changed' : scanFailed ? 'Scan failed' : detected ? 'Logs found' : 'Logs not found'}{incomplete ? ' · Incomplete' : ''}{!replacement && lastScanAtUtc ? <> · <DisplayTime value={lastScanAtUtc} /></> : null}</span>
                   {value !== null && <span id={`usage-${tool}`} className={recent?.includes(tool) ? 'sr-only' : undefined}>
                     <span aria-hidden="true"> · </span><span className="sr-only">Tokens in 30 days: </span>{value}{count === 0n && <span aria-hidden="true"> tokens</span>}
                   </span>}

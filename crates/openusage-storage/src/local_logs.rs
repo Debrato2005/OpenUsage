@@ -578,6 +578,16 @@ impl Storage {
         sessions: &LocalSessionScan<'_>,
         hours: Option<&LocalHourScan<'_>>,
     ) -> Result<()> {
+        self.save_complete_local_scan_with_accounts(days, sessions, hours, &BTreeMap::new())
+    }
+
+    pub fn save_complete_local_scan_with_accounts(
+        &mut self,
+        days: &LocalUsageScan<'_>,
+        sessions: &LocalSessionScan<'_>,
+        hours: Option<&LocalHourScan<'_>>,
+        session_accounts: &BTreeMap<String, String>,
+    ) -> Result<()> {
         if days.log_source_ids != [sessions.log_source_id]
             || days.scanner_version != sessions.scanner_version
             || days.scanned_at_utc != sessions.scanned_at_utc
@@ -596,6 +606,22 @@ impl Storage {
             .map_err(|_| LocalLogError::WriteFailed)?;
         save_days(&tx, days)?;
         save_sessions(&tx, sessions)?;
+        if let Some(tool) = sessions.sessions.first().map(|s| s.tool.as_str()) {
+            let session_keys: Vec<&str> = sessions
+                .sessions
+                .iter()
+                .map(|s| s.session_key.as_str())
+                .collect();
+            crate::identity::save_session_accounts(
+                &tx,
+                sessions.log_source_id,
+                tool,
+                &session_keys,
+                session_accounts,
+                sessions.scanned_at_utc,
+            )
+            .map_err(|_| LocalLogError::WriteFailed)?;
+        }
         if let Some(hours) = hours {
             save_hours(&tx, hours)?;
         }

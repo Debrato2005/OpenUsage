@@ -227,6 +227,7 @@ export interface ProfileRecord {
   archived: boolean;
   provider?: ProfileProvider;
   authMode?: ProfileAuthMode;
+  possibleDuplicate?: boolean;
 }
 
 export interface ProfileView {
@@ -574,7 +575,7 @@ function isSubscriptionsView(value: unknown): value is SubscriptionsView {
 }
 export type LocalLogToolStatus = {
   failedTools: LocalLogTool[];
-  tools: { tool: LocalLogTool; lastScanAtUtc: string | null; scanFailed: boolean }[];
+  tools: { tool: LocalLogTool; lastScanAtUtc: string | null; scanFailed: boolean; incomplete?: boolean }[];
 };
 function isLocalLogToolStatus(value: unknown): value is LocalLogToolStatus {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -584,7 +585,8 @@ function isLocalLogToolStatus(value: unknown): value is LocalLogToolStatus {
     && Array.isArray(v.tools) && v.tools.every(item => {
       if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
       const t = item as Record<string, unknown>;
-      return exactKeys(t, ['tool', 'lastScanAtUtc', 'scanFailed'])
+      return (exactKeys(t, ['tool', 'lastScanAtUtc', 'scanFailed'])
+        || (exactKeys(t, ['tool', 'lastScanAtUtc', 'scanFailed', 'incomplete']) && typeof t.incomplete === 'boolean'))
         && allTools.includes(t.tool as LocalLogTool)
         && (t.lastScanAtUtc === null || isUtcTimestamp(t.lastScanAtUtc))
         && typeof t.scanFailed === 'boolean';
@@ -1967,7 +1969,7 @@ export function isProfileView(value: unknown): value is ProfileView {
   for (const value of v.profiles) {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
     const p = value as Record<string, unknown>;
-    if (Object.keys(p).some(key => !['id', 'label', 'environment', 'connectionState', 'archived', 'provider', 'authMode'].includes(key)) || typeof p.id !== 'string'
+    if (Object.keys(p).some(key => !['id', 'label', 'environment', 'connectionState', 'archived', 'provider', 'authMode', 'possibleDuplicate'].includes(key)) || typeof p.id !== 'string'
       || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(p.id)
       || ids.has(p.id) || typeof p.label !== 'string' || p.label.length > 400
       || Array.from(p.label).length < 1 || Array.from(p.label).length > 100 || /[\u0000-\u001f\u007f-\u009f]/u.test(p.label)
@@ -1976,7 +1978,8 @@ export function isProfileView(value: unknown): value is ProfileView {
       || !['connected', 'authentication_required', 'unauthorized', 'offline', 'unsupported', 'error'].includes(p.connectionState)
       || typeof p.archived !== 'boolean'
       || (p.provider !== undefined && (typeof p.provider !== 'string' || !isProfileProvider(p.provider)))
-      || (p.authMode !== undefined && (typeof p.authMode !== 'string' || !['device_code', 'browser', 'status_line', 'cli', 'local_only', 'api_key'].includes(p.authMode)))) return false;
+      || (p.authMode !== undefined && (typeof p.authMode !== 'string' || !['device_code', 'browser', 'status_line', 'cli', 'local_only', 'api_key'].includes(p.authMode)))
+      || (p.possibleDuplicate !== undefined && typeof p.possibleDuplicate !== 'boolean')) return false;
     ids.add(p.id);
   }
   return v.profiles.filter(p => !(p as ProfileRecord).archived).length === v.activeProfiles;
