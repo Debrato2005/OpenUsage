@@ -12,16 +12,21 @@
 
 A build starts with `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Others use the main checkout. Stop the chain and ask the owner only for an owner decision, an SRS conflict, a usage limit or three failed attempts. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can still write `next` or any prompt in any thread.
 
-**Now: second Slice 2 test fix, then step 4 (build) and step 5 (check).** The Slice 2 freeze commit stays `2dc83d4515e663acfa051bb07045ecee3bc8f259` until the second test fix records a new one. The owner approved this fix on 21 December.
+**Now: Slice 2 build (step 4), then check (step 5).** The Slice 2 freeze commit is `0b3c476d1caf6fa91b2ce1b23427fdfb2a4d27ed`.
 
-1. **Second test fix.** Astra 6.3 medium in the main checkout, because Astra owns the Slice 2 tests. The Antigravity build reported both 2a failures as test defects, and the Claude supervisor confirmed both against the source. No product build can pass them.
-   - `roster::interrupted_upgrade`, `tests/harness/roster.rs:8-22` (OU-SCALE-003, AT-137). In rusqlite 0.40.1, `init_auto_extension` wraps the handle as not owned. `commit_hook` then fails with "Connection is not owned". `Storage::open` fails before the migration, so the hook never fires. In `interrupt()`, register the hook with `ffi::sqlite3_commit_hook` on the raw `db` handle. The callback sets `INTERRUPTED` and returns 1, so SQLite rolls back the commit. `interrupt()` returns `ffi::SQLITE_OK`.
-   - `native=profiles`, `tests/native/profiles.mjs` (OU-ACCT-023, AT-118, SC-024 owner update of 19 December). After Delete History, lines 433 and 443 expect the home of the deleted profile to remain. `tests/native/connections.mjs:92` expects `ENOENT` for the same IPC call. On lines 433 and 443, change `privateHomes(final)` to `privateHomes(deleted)`. On line 447, rename `deletedProfileHomesAndMarkersRetained` to `deletedProfileHomesRemoved`. Keep lines 338 and 345, because Archive keeps the home.
-   - Change nothing else. Commit only these two files, in one commit. Run `bash tests/acceptance.sh slice2a native=profiles` on main before and after the change. Record each case whose result changes, with the reason.
-   - Record that commit here as the Slice 2 freeze commit in place of `2dc83d4`. Set "Now" to the build and the check.
-2. **Build.** Astra 6.3 medium, in a new worktree from `30edf2d`, the tip of `t3/slice-two-acceptance-build`. Do not use `t3/slice-2a-build`, because its only commit changes the status doc. The owner moved the build from Antigravity to Astra on 21 December. The build merges `main`, uses the new freeze commit and runs all Slice 2 groups. The 2c case "Enabled detected tools suggest a connection without creating an identity" (OU-ACCT-021) still failed on `b89ae7f`.
-3. **Check.** Then write `next` in a Claude thread in the main checkout. It reviews `2dc83d4` and the second test fix commit first, then checks the build as in step 5. The groups are `slice2a native=profiles`, `native=interval` and `slice2c hook native=connections`.
+1. **Build.** Astra 6.3 medium, in a new worktree from `30edf2d`, the tip of `t3/slice-two-acceptance-build`. Do not use `t3/slice-2a-build`, because its only commit changes the status doc. The owner moved the build from Antigravity to Astra on 21 December. The build merges `main`, uses the new freeze commit and runs all Slice 2 groups. The 2c case "Enabled detected tools suggest a connection without creating an identity" (OU-ACCT-021) still failed on `b89ae7f`.
+2. **Check.** The next Claude thread runs in the main checkout. It reviews `2dc83d4` and `0b3c476` first, then checks the build as in step 5. The groups are `slice2a native=profiles`, `native=interval` and `slice2c hook native=connections`.
 - After the merge: Slice 3, step 1, in a new Claude thread named "Slice 3 tests". Before that thread writes tests, it lists the SRS rules of Slices 3–9 that the first release can defer. The owner accepts or rejects each one, and the owner edits the SRS.
+
+### Slice 2 second test fix · 21 December
+
+The owner approved both corrections in `0b3c476`. For OU-SCALE-003 and AT-137, the SQLite commit hook now registers directly on the borrowed handle and returns 1 synchronously to force rollback. For OU-ACCT-023 and AT-118, Delete History checks the exact remaining homes after active deletion and after archived deletion and restart. Archive still retains the home.
+
+No case changed result in `bash tests/acceptance.sh slice2a native=profiles` on Linux x86_64 with synthetic data. Evidence under `.recovery/acceptance/` is in `20261221T003857Z-40d2a2b6e3dd` and `20261221T004103Z-41077a6ec3b7`. Only workflow instructions and docs changed between the starting commit `8a24000` and the baseline `472aa57`.
+
+- Legacy seed passed. All six roster cases and legacy refusal failed. Main still uses v20, so `interrupted_upgrade` reported “no v20 upgrade attempted” in both runs.
+- Chromium and WebKit together passed 2 and failed 14. Both native builds passed. Both profiles journeys stopped at AT-03 because Add account was unavailable at ten.
+- The build must demonstrate rollback of a real upgrade and reach both deletion checks. Neither run tested `30edf2d`.
 
 ### Slice 2 fixture correction · 21 December
 
@@ -66,7 +71,7 @@ T0 is done except the items under "Left from T0". [Baseline 3.5](SRS.md) and the
 
 ## Slice 2 review candidates
 
-Linux x86_64, offline synthetic fixtures, UTC. Use the trusted runner with the review commit as both revisions. Slice 2 tests are frozen at `2dc83d4515e663acfa051bb07045ecee3bc8f259`. Cases stay Open pending implementation and acceptance.
+Linux x86_64, offline synthetic fixtures, UTC. Use the trusted runner with the review commit as both revisions. Slice 2 tests are frozen at `0b3c476d1caf6fa91b2ce1b23427fdfb2a4d27ed`. Cases stay Open pending implementation and acceptance.
 
 ### 2a · `bash tests/acceptance.sh slice2a native=profiles`
 
