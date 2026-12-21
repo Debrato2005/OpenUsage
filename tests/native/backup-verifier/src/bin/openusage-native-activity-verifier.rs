@@ -184,6 +184,31 @@ fn state(connection: &Connection, include_profile_state: bool) -> Value {
             ("workbench_preferences", "profile_id"),
         ]);
     }
+    if schema_version(connection) >= 24 {
+        selected.extend([
+            ("adapter_settings", "adapter_id"),
+            ("profile_balances", "profile_id"),
+            ("profile_balance_entries", "profile_id,entry_key"),
+            ("adapter_changes", "id"),
+            ("provider_account_ids", "profile_id"),
+        ]);
+    }
+    if schema_version(connection) >= 25 {
+        selected.push(("roster_layout", "id"));
+    }
+    if schema_version(connection) >= 26 {
+        selected.extend([
+            ("profile_identities", "profile_id"),
+            ("local_session_accounts", "log_source_id,session_key"),
+        ]);
+    }
+    if schema_version(connection) >= 27 {
+        selected.extend([
+            ("usage_observations", "id"),
+            ("usage_prices", "model,effective_date,component"),
+            ("usage_account_amounts", "kind"),
+        ]);
+    }
     if include_profile_state {
         selected.extend([("profiles", "id"), ("settings", "id"), ("accounts", "id")]);
     }
