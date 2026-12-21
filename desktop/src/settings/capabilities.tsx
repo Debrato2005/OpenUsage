@@ -19,7 +19,7 @@ function CapabilityCell({ id, cap }: { id: string; cap: CapabilityEntry }) {
   const label = cap.state === 'unsupported' ? 'Unsupported' : 'Not available';
   const descId = `cap-detail-${id}`;
   return <td aria-describedby={descId}>
-    {label}
+    {label}{' '}
     <span id={descId} className="sr-only">{cap.detail}</span>
   </td>;
 }

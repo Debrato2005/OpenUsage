@@ -1044,6 +1044,18 @@ async fn load_adapter_changes(
 #[tauri::command]
 async fn create_profile(
     request: tauri::ipc::Request<'_>,
+    window: tauri::WebviewWindow,
+    service: State<'_, WorkspaceService>,
+) -> Result<ProfileView, CommandError> {
+    use tauri::Emitter;
+    let view = create_profile_view(request, service).await?;
+    // Creation has committed even if the window closes before it receives the roster.
+    let _ = window.emit("openusage:profiles-created", &view);
+    Ok(view)
+}
+
+async fn create_profile_view(
+    request: tauri::ipc::Request<'_>,
     service: State<'_, WorkspaceService>,
 ) -> Result<ProfileView, CommandError> {
     let _tray = tray::Changed;

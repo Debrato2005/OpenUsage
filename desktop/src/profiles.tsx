@@ -194,6 +194,16 @@ export function ProfileManager({
   useEffect(() => { reportRefresh.current = onRefreshState; }, [onRefreshState]);
 
   useEffect(() => {
+    const unlisten = window.__TAURI__?.event?.listen<unknown>('openusage:profiles-created', ({ payload }) => {
+      if (!isProfileView(payload)) return;
+      setView(payload);
+      reportCount.current(payload.activeProfiles);
+      reportProfiles.current?.(payload.profiles);
+    });
+    return () => { if (unlisten) void unlisten.then(stop => stop()); };
+  }, []);
+
+  useEffect(() => {
     const unlisten = window.__TAURI__?.event?.listen<{ view: unknown; readings: unknown[]; routes: boolean }>('openusage:monitoring', ({ payload }) => {
       if (!isProfileView(payload.view)) return;
       setRoutes(payload.routes === true);

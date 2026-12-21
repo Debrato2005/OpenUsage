@@ -59,7 +59,7 @@ CREATE TABLE profile_balance_entries (
 
 -- Field-name-only schema change log (AT-46, AT-57, AT-58, AT-59).
 CREATE TABLE adapter_changes (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
+ id INTEGER PRIMARY KEY,
  profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
  observed_at_utc TEXT NOT NULL,
  kind TEXT NOT NULL CHECK(kind IN ('added_field','changed_field','missing_method')),
