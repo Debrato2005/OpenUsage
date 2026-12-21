@@ -806,11 +806,45 @@ impl Storage {
         if consent.as_deref() != Some("granted") {
             return Err(StorageError::WriteFailed);
         }
-        tx.execute(
-            "UPDATE log_sources SET time_zone=coalesce(time_zone,?2),last_scan_at_utc=?3,updated_at_utc=?3 WHERE id=?1",
-            params![source_id, zone, scanned_at_utc],
+        let mut complete = Vec::new();
+        let mut partial = Vec::new();
+        for obs in observations {
+            if let (Some(input), Some(reads), Some(writes), Some(output)) =
+                (obs.input, obs.reads, obs.writes, obs.output)
+            {
+                let count = |n| u64::try_from(n).map_err(|_| StorageError::WriteFailed);
+                complete.push(crate::LocalUsageRow {
+                    tool: obs.tool.clone(),
+                    local_date: obs.local_date.clone(),
+                    model: obs.model.clone(),
+                    input_tokens: count(input)?,
+                    cache_read_tokens: count(reads)?,
+                    cache_write_tokens: count(writes)?,
+                    output_tokens: count(output)?,
+                    total_tokens: count(obs.total_tokens)?,
+                    estimated_value_usd_micros: obs
+                        .scanner_estimate
+                        .as_ref()
+                        .map(|m| m.micros.parse().map_err(|_| StorageError::WriteFailed))
+                        .transpose()?,
+                });
+            } else {
+                partial.push(obs.clone());
+            }
+        }
+        crate::local_logs::save_days(
+            &tx,
+            &crate::LocalUsageScan {
+                log_source_ids: &[source_id.to_owned()],
+                scanner_version: openusage_locallogs::CCUSAGE_VERSION,
+                time_zone: zone,
+                scanned_at_utc,
+                since: None,
+                rows: &complete,
+            },
+            &partial,
         )
-        .map_err(write_err)?;
+        .map_err(|_| StorageError::WriteFailed)?;
         save_scan_evidence(&tx, source_id, tool, observations, scanned_at_utc)?;
         tx.commit().map_err(write_err)
     }

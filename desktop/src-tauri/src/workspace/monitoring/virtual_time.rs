@@ -155,7 +155,9 @@ fn parse_opt_decimal(value: &Value) -> Result<Option<u128>, CommandError> {
         .map_err(|_| CommandError::InvalidArguments)
 }
 
-fn parse_usage_evidence(input: &Value) -> Result<openusage_storage::UsageEvidenceBatch, CommandError> {
+fn parse_usage_evidence(
+    input: &Value,
+) -> Result<openusage_storage::UsageEvidenceBatch, CommandError> {
     let items = input["observations"]
         .as_array()
         .ok_or(CommandError::InvalidArguments)?;

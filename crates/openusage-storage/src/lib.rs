@@ -146,6 +146,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("schema_v25.sql"),
     include_str!("schema_v26.sql"),
     include_str!("schema_v27.sql"),
+    include_str!("schema_v28.sql"),
 ];
 pub const CURRENT_SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 const MAX_BACKUP_SNAPSHOT_SIZE: u64 = 5 * 1024 * 1024 * 1024;
