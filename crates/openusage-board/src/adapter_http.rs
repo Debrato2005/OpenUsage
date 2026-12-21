@@ -70,6 +70,7 @@ pub fn send(
         "POST" => client.post(&url),
         _ => return Err(AdapterHttpError::InvalidTarget),
     };
+    request = request.header(reqwest::header::ACCEPT, "application/json");
     for (name, value) in headers {
         if name.eq_ignore_ascii_case("cookie")
             || name.eq_ignore_ascii_case("host")
