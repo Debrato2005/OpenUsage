@@ -335,7 +335,9 @@ impl Workspace {
             .map_err(profile_error)?;
         self.monitoring
             .observations
-            .insert(profile_id.into(), (run_id, self.monitoring_state()));
+            .insert(profile_id.into(), (run_id.clone(), self.monitoring_state()));
+        self.quota_sessions
+            .insert(profile_id.into(), (run_id, Some(std::time::Instant::now())));
         self.load_profile_quota(profile_id)
     }
 

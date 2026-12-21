@@ -48,6 +48,26 @@ pub(crate) struct QuotaLimitView {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub(crate) struct QuotaWindowPaceView {
+    pub state: &'static str,
+    pub even_pace_bp: Option<i64>,
+    pub rate_bp_per_hour: Option<i64>,
+    pub projected_used_bp: Option<i64>,
+}
+
+impl From<openusage_storage::pace::WindowPace> for QuotaWindowPaceView {
+    fn from(pace: openusage_storage::pace::WindowPace) -> Self {
+        Self {
+            state: pace.state.as_str(),
+            even_pace_bp: pace.even_pace_bp,
+            rate_bp_per_hour: pace.rate_bp_per_hour,
+            projected_used_bp: pace.projected_used_bp,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct QuotaWindowView {
     pub used_percent: u8,
     pub derived_remaining_percent: u8,
@@ -56,6 +76,8 @@ pub(crate) struct QuotaWindowView {
     pub label: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reset_state: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pace: Option<QuotaWindowPaceView>,
 }
 
 impl QuotaWindowView {
@@ -73,6 +95,7 @@ impl QuotaWindowView {
             resets_at_unix: window.resets_at_unix,
             label,
             reset_state: None,
+            pace: None,
         }
     }
 }

@@ -432,6 +432,128 @@ pub(crate) fn utc_to_unix(value: &str) -> Result<i64> {
     require(valid_unix(value))?;
     Ok(value)
 }
+pub fn utc_to_unix_ms(value: &str) -> Result<i64> {
+    require(activity_utc_timestamp(value))?;
+    let number = |start, end| {
+        value[start..end]
+            .parse::<i64>()
+            .map_err(|_| ActivityError::ReadFailed)
+    };
+    let year = number(0, 4)?;
+    let month = number(5, 7)?;
+    let day = number(8, 10)?;
+    let year = year - i64::from(month <= 2);
+    let era = year.div_euclid(400);
+    let year_of_era = year - era * 400;
+    let month_part = month + if month > 2 { -3 } else { 9 };
+    let day_of_year = (153 * month_part + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let days = era * 146_097 + day_of_era - 719_468;
+    let seconds = days * 86_400 + number(11, 13)? * 3_600 + number(14, 16)? * 60 + number(17, 19)?;
+    require(valid_unix(seconds))?;
+    let millis = if value.as_bytes().get(19) == Some(&b'.') {
+        let frac = &value[20..value.len() - 1];
+        let mut digits = [0u8; 3];
+        for (i, b) in frac.bytes().take(3).enumerate() {
+            require(b.is_ascii_digit())?;
+            digits[i] = b - b'0';
+        }
+        i64::from(digits[0]) * 100 + i64::from(digits[1]) * 10 + i64::from(digits[2])
+    } else {
+        0
+    };
+    seconds
+        .checked_mul(1_000)
+        .and_then(|s| s.checked_add(millis))
+        .ok_or(ActivityError::ReadFailed)
+}
+
+impl Storage {
+    /// Returns accepted points (oldest first) for one window generation ending at `current`.
+    pub fn window_pace_points(
+        &self,
+        current: &StoredQuota,
+        limit_id: &str,
+        role: crate::QuotaWindowRole,
+        window_duration_mins: Option<u64>,
+        resets_at_unix: Option<i64>,
+    ) -> Result<Vec<crate::pace::PacePoint>> {
+        let (used_col, dur_col, reset_col) = match role {
+            crate::QuotaWindowRole::Primary => (
+                "primary_used_percent",
+                "primary_duration_mins",
+                "primary_resets_at_utc",
+            ),
+            crate::QuotaWindowRole::Secondary => (
+                "secondary_used_percent",
+                "secondary_duration_mins",
+                "secondary_resets_at_utc",
+            ),
+        };
+        let expected_gen = current
+            .reset_assessments
+            .iter()
+            .find(|a| a.limit_id == limit_id && a.window_role == role)
+            .and_then(|a| a.generation_run_id.as_deref());
+        let expected_dur = window_duration_mins.map(|v| v as i64);
+        let expected_reset = resets_at_unix.map(unix_to_utc);
+        let sql = format!(
+            "SELECT r.id, r.binding_id, r.provider_version, r.source_kind, r.observed_at_utc, \
+                    l.{used_col}, l.{dur_col}, l.{reset_col}, a.generation_run_id \
+             FROM collection_runs r \
+             JOIN quota_snapshots q ON q.id=r.id AND q.profile_id=r.profile_id AND q.binding_id=r.binding_id \
+             LEFT JOIN quota_limits l ON l.collection_run_id=r.id AND l.profile_id=r.profile_id AND l.binding_id=r.binding_id AND l.limit_id=?2 \
+             LEFT JOIN quota_reset_assessments a ON a.collection_run_id=r.id AND a.profile_id=r.profile_id AND a.binding_id=r.binding_id AND a.limit_id=?2 AND a.window_role=?3 \
+             WHERE r.profile_id=?1 AND r.source_method=?4 AND r.outcome='accepted' \
+               AND (r.observed_at_utc, r.id) <= (?5, ?6) \
+             ORDER BY r.observed_at_utc DESC, r.id DESC LIMIT 128"
+        );
+        let mut stmt = self.connection.prepare(&sql).map_err(read_error)?;
+        let mut rows = stmt
+            .query(params![
+                current.binding.profile_id,
+                limit_id,
+                role.as_str(),
+                QUOTA_SOURCE_METHOD,
+                current.commit.observed_at_utc,
+                current.commit.collection_run_id,
+            ])
+            .map_err(read_error)?;
+        let mut points = Vec::new();
+        while let Some(row) = rows.next().map_err(read_error)? {
+            let run_id: String = row.get(0).map_err(read_error)?;
+            let binding_id: String = row.get(1).map_err(read_error)?;
+            let provider_version: String = row.get(2).map_err(read_error)?;
+            let source_kind: String = row.get(3).map_err(read_error)?;
+            let observed_at_utc: String = row.get(4).map_err(read_error)?;
+            let used: Option<u8> = row.get(5).map_err(read_error)?;
+            let dur: Option<i64> = row.get(6).map_err(read_error)?;
+            let reset_utc: Option<String> = row.get(7).map_err(read_error)?;
+            let gen_run_id: Option<String> = row.get(8).map_err(read_error)?;
+            if binding_id != current.binding.binding_id
+                || provider_version != current.provider_version
+                || source_kind != current.source_kind.as_str()
+                || dur != expected_dur
+                || reset_utc != expected_reset
+                || gen_run_id.as_deref() != expected_gen
+            {
+                break;
+            }
+            let Some(used_percent) = used else {
+                break;
+            };
+            let at_ms = utc_to_unix_ms(&observed_at_utc)?;
+            points.push(crate::pace::PacePoint {
+                at_ms,
+                used_percent,
+            });
+            let _ = run_id;
+        }
+        points.reverse();
+        Ok(points)
+    }
+}
+
 pub(crate) fn validate_reading(r: &QuotaReading) -> Result<()> {
     crate::reading_evidence::validate(
         r.evidence.as_ref(),

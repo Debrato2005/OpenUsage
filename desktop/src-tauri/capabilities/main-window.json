@@ -124,6 +124,8 @@
     "allow-load-profile-balance",
     "allow-load-adapter-changes",
     "allow-load-profile-quota",
+    "allow-load-roster-layout",
+    "allow-save-roster-layout",
     "allow-load-profile-quota-history",
     "allow-load-profile-refresh-status",
     "allow-review-profile-quota-association",

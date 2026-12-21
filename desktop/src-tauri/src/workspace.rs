@@ -32,6 +32,7 @@ mod quota_history;
 mod quota_storage;
 mod reading_evidence;
 mod reset_notifications;
+mod roster;
 mod sign_out;
 pub(crate) mod subscriptions;
 mod tray_summary;
@@ -50,6 +51,7 @@ pub(crate) use quota_history::ProfileQuotaHistory;
 pub(crate) use quota_storage::SavedProfileQuota;
 pub(crate) use reading_evidence::ProfileReadingEvidence;
 pub(crate) use reset_notifications::{NotificationPreferences, ResetNotificationPreferences};
+pub(crate) use roster::RosterLayout;
 pub(crate) use tray_summary::{TrayLimit, TraySummary};
 
 const DATABASE_FILE: &str = "openusage.db";

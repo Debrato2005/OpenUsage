@@ -2,7 +2,7 @@ import type { AccountAction } from './account-actions';
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from './components/ui/button';
-import type { LocalLogsView, ProfileRecord } from './contracts';
+import type { LocalLogsView, MonitoringStatus, ProfileRecord } from './contracts';
 import './overview.css';
 import { useOpenDetail } from './detail-panel';
 import { useDateFormat } from './time-display';
@@ -45,7 +45,7 @@ import { Stage } from './stage/stage';
 import { YearStrip } from './stage/strip';
 import './stage/stage.css';
 
-type Props = { scanButton: ReactNode; profiles: ProfileRecord[]; revision: number; onAccounts: () => void; onAccountAction?: (action: AccountAction) => void; connections?: LocalLogsView['connections']; busy?: boolean; active?: boolean; expectedProfiles?: number; notices?: ReactNode };
+type Props = { scanButton: ReactNode; profiles: ProfileRecord[]; revision: number; onAccounts: () => void; onOpenAccount?: ((profileId: string) => void) | undefined; monitoring?: MonitoringStatus | null | undefined; onAccountAction?: (action: AccountAction) => void; connections?: LocalLogsView['connections']; busy?: boolean; active?: boolean; expectedProfiles?: number; notices?: ReactNode };
 const periods = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [365, '1 year']] as const;
 // The tool that its provider connection gates.
 const accountTool = allTools.find(tool => providerConnectionFor(tool) === 'codex') ?? null;
@@ -96,7 +96,7 @@ export function Overview(props: Props) {
   return <TooltipProvider><HighlightProvider><Dashboard {...props} /></HighlightProvider></TooltipProvider>;
 }
 
-function Dashboard({ scanButton, profiles, revision, onAccounts, onAccountAction, connections = [], busy = false, active = true, expectedProfiles = 0, notices }: Props) {
+function Dashboard({ scanButton, profiles, revision, onAccounts, onOpenAccount, monitoring, onAccountAction, connections = [], busy = false, active = true, expectedProfiles = 0, notices }: Props) {
   const activeProfiles = profiles.filter(profile => !profile.archived);
   const ids = activeProfiles.map(profile => profile.id).join(',');
   const profileKey = activeProfiles.map(profile => `${profile.id}:${profile.connectionState}:${profile.label}`).join('|');
@@ -278,7 +278,7 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onAccountAction
       return <Workbench state={work} profiles={activeProfiles} quotas={loadedQuotas} option="plan" now={Math.floor(minute * 1000)}
         change={mode => pick('left', mode === 'replay' ? 'history' : mode)} usage={yearView} inspect={date => { select(date, date); goTo('days', 'squares'); }} pin={pin} />;
     }
-    if (scene === 'left') return option === 'compare' ? <div className="stage-stack"><div className="left-donuts">{activeProfiles.map(profile => { const limit = loadedQuotas[profile.id]?.limits[0]; return <AccountDonut key={profile.id} label={profile.label} provider={profile.provider ?? 'codex'} window={limit?.primary ?? limit?.secondary ?? null} />; })}</div><QuotaCompare profiles={activeProfiles} revision={revision} /></div>
+    if (scene === 'left') return option === 'compare' ? <div className="stage-stack"><div className="left-donuts">{activeProfiles.map(profile => { const limit = loadedQuotas[profile.id]?.limits[0]; return <AccountDonut key={profile.id} label={profile.label} provider={profile.provider ?? 'codex'} window={limit?.primary ?? limit?.secondary ?? null} />; })}</div><QuotaCompare profiles={activeProfiles} revision={revision} monitoring={monitoring} onOpenAccount={onOpenAccount} /></div>
       : <div className="stage-stack">
           <div className="explore-pair"><ResetTrack profiles={activeProfiles} quotas={loadedQuotas} tool={accountTool} /><QuotaLines profiles={activeProfiles} revision={revision} active={active} tool={accountTool} autoLoad /></div>
           <Workbench state={work} profiles={activeProfiles} quotas={loadedQuotas} option="history" now={Math.floor(minute * 1000)}

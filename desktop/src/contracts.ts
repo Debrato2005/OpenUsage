@@ -385,7 +385,22 @@ export interface QuotaHistoryEntry {
   limits: { limitId: string; limitName: string | null; primary: QuotaWindow | null; secondary: QuotaWindow | null }[];
 }
 export interface QuotaHistoryPage { profileId: string; entries: QuotaHistoryEntry[]; nextBeforeRunId: string | null }
-export interface SavedQuotaWindow extends QuotaWindow { resetState: 'expected' | 'due' | 'unconfirmed' | 'confirmed' }
+export type PaceState = 'idle' | 'on_pace' | 'fast_burn' | 'not_available';
+export interface WindowPace {
+  state: PaceState;
+  evenPaceBp: number | null;
+  rateBpPerHour: number | null;
+  projectedUsedBp: number | null;
+}
+export interface SavedQuotaWindow extends QuotaWindow {
+  resetState: 'expected' | 'due' | 'unconfirmed' | 'confirmed';
+  pace?: WindowPace;
+}
+export interface RosterLayout {
+  hidden: string[];
+  order: string[];
+  direction: 'left' | 'used';
+}
 export interface ResetCreditDetail {
   title: string | null; status: 'available' | 'redeeming' | 'redeemed' | 'unknown';
   grantedAtUnix: number; expiresAtUnix: number | null;
@@ -854,6 +869,8 @@ interface Commands {
   begin_profile_quota_read: { args: { profileId: string; approvalId: string }; result: ProfileQuotaRequest };
   complete_profile_quota_read: { args: { profileId: string; requestId: string }; result: ProfileQuotaSavedRead };
   load_profile_quota: { args: { profileId: string }; result: SavedProfileQuota | null };
+  load_roster_layout: { args: undefined; result: RosterLayout | null };
+  save_roster_layout: { args: { layout: RosterLayout | null }; result: RosterLayout | null };
   review_profile_quota_association: { args: { profileId: string; approvalId: string }; result: ProfileActivityAssociationReview };
   begin_profile_quota_reassociation: { args: { profileId: string; approvalId: string; reviewId: string; confirmed: true }; result: ProfileQuotaRequest };
   cancel_profile_quota_read: { args: { profileId: string; requestId: string }; result: { cancelled: boolean } };
@@ -996,6 +1013,7 @@ export async function invoke<K extends keyof Commands>(
     : (command === 'begin_profile_quota_read' || command === 'begin_profile_quota_reassociation') ? isProfileQuotaRequest(response)
     : command === 'complete_profile_quota_read' ? isProfileQuotaSavedRead(response)
     : command === 'load_profile_quota' ? isSavedProfileQuota(response)
+    : command === 'load_roster_layout' || command === 'save_roster_layout' ? isRosterLayout(response)
     : command === 'review_profile_quota_association' ? isActivityAssociationReview(response)
     : command === 'cancel_profile_quota_read' ? isPreviewCancellation(response)
     : command === 'discover_provider_executables' ? isProviderExecutableDiscovery(response)
@@ -1414,12 +1432,29 @@ function isQuotaBinding(v: Record<string, unknown>, accepted: false | true = fal
 function quotaText(value: unknown, maximum: number): value is string {
   return typeof value === 'string' && value.length <= maximum && value.trim().length > 0 && !/\p{Cc}/u.test(value);
 }
+function isWindowPace(value: unknown): value is WindowPace {
+  if (!exactKeys(value, ['state', 'evenPaceBp', 'rateBpPerHour', 'projectedUsedBp'])) return false;
+  const nullableBp = (n: unknown) => n === null || Number.isSafeInteger(n);
+  return ['idle', 'on_pace', 'fast_burn', 'not_available'].includes(value.state as string)
+    && nullableBp(value.evenPaceBp)
+    && nullableBp(value.rateBpPerHour)
+    && nullableBp(value.projectedUsedBp);
+}
+function isRosterLayout(value: unknown): value is RosterLayout | null {
+  if (value === null) return true;
+  if (!exactKeys(value, ['hidden', 'order', 'direction'])) return false;
+  const idList = (list: unknown) => Array.isArray(list) && list.length <= 2048 && list.every(isUuid);
+  return idList(value.hidden) && idList(value.order) && (value.direction === 'left' || value.direction === 'used');
+}
 function isQuotaWindow(value: unknown, saved = false): value is QuotaWindow | null {
   if (value === null) return true;
   if (typeof value !== 'object' || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
-  return Object.keys(v).length === (saved ? 6 : 5)
+  const keys = Object.keys(v);
+  const validCount = saved ? keys.length === 6 || (keys.length === 7 && Object.hasOwn(v, 'pace')) : keys.length === 5;
+  return validCount
     && (!saved || v.resetState === 'expected' || v.resetState === 'due' || v.resetState === 'unconfirmed' || v.resetState === 'confirmed')
+    && (!saved || !Object.hasOwn(v, 'pace') || isWindowPace(v.pace))
     && Number.isInteger(v.usedPercent) && Number(v.usedPercent) >= 0 && Number(v.usedPercent) <= 100
     && Number.isInteger(v.derivedRemainingPercent) && Number(v.derivedRemainingPercent) >= 0 && Number(v.derivedRemainingPercent) <= 100
     && (v.windowDurationMins === null || (Number.isSafeInteger(v.windowDurationMins) && Number(v.windowDurationMins) > 0))
