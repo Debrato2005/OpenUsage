@@ -57,15 +57,19 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-049 | Competitive analysis and the Antigravity rule | Decided by Claude and Astra for the owner, with owner changes. Slices 3b, 4, 5c, 6a, 6b and 8. |
 | SC-050 | First-release deferrals and the competitor floor | Owner decision, 21 December 2026. SRS text unchanged. Slices 4, 5b, 5c (deferred), 6b, 7 and 8. |
 | SC-051 | Slice 3b provider evidence: Qwen route and Copilot client | Owner decision, 21 December 2026: Qwen quota Not available. Slices 3a and 3b. |
-| SC-052 | Which reads start the manual cooldown | Open, 21 December 2026 |
+| SC-052 | Which reads start the manual cooldown | SRS reading for review, 22 December 2026 |
 
 ## SC-052. Which reads start the manual cooldown
 
 OU-MON-002 applies OU-MON-005 to Refresh Now and provider updates. It explicitly restarts the scheduled interval after any read. OU-MON-005 calls the separate 30-second limit a per-profile manual-refresh cooldown without naming its starting event.
 
-The Slice 2b [interval journey](../tests/native/interval.mjs#L134) starts scheduled work at zero, rejects both early triggers at 29,999 ms and admits them at 30,000 ms through `request_early`. The [live monitoring journey](../tests/native/monitoring.mjs#L601) requires the same profile to start a manual read less than 30 seconds after a scheduled start. The provider tests also expect no manual delay after scheduled success or typed authentication and identity failures. Commit `4162f0f` records every start in both paths.
+At `b45886d`, the Slice 2b [interval journey](../tests/native/interval.mjs#L148) starts scheduled work at zero, rejects both early triggers at 29,999 ms and admits them at 30,000 ms through `request_early`. The [live monitoring journey](../tests/native/monitoring.mjs#L601) requires the same profile to start a manual read less than 30 seconds after a scheduled start. The provider tests also expect no manual delay after scheduled success or typed authentication and identity failures. Commit `4162f0f` records every start in both paths.
 
-**Open decision.** Does a scheduled start also begin the 30-second wait? Both readings retain active-request exclusion, provider retry times, backoff, provider floors and spacing. Neither permits time to establish identity or confirm a reset.
+**Reading for independent review, 22 December.** The owner asked to follow the SRS and competitor practice. OU-MON-005 names a manual cooldown. OU-MON-002 extends it to provider updates and explicitly applies the scheduled interval to every read. A scheduled start therefore resets the interval alone. A started Refresh Now or provider update resets both timers for that profile, even on failure. Rejected requests reset neither. Active requests, provider retry times, transient backoff, adapter floors and two-second same-provider spacing still apply.
+
+The competitor review found that [OpenUsage for macOS](https://github.com/robinebers/openusage/blob/164413960885dbe7e240ab17a36aa8e605247061/Sources/OpenUsage/Stores/RefreshBackoff.swift#L16-L22) distinguishes forced refreshes while retaining provider-requested waits. [CodexBar](https://github.com/steipete/CodexBar/blob/ef89323e28c36716a57b18d836d0760cacbda5dc/Sources/CodexBar/Providers/Claude/ClaudeOAuthUsageRateLimitGate.swift#L32-L43) also distinguishes user interaction. Its provider-limit exception does not apply here. Neither source defines the OpenUsage 30-second duration.
+
+The interval journey checks both trigger orders, rejection at 29,999 ms and admission at 30,000 ms from an early start, plus the new scheduled deadline. The live journey retains its under-30-second admission check.
 
 ## SC-051. Slice 3b provider evidence: Qwen route and Copilot client
 

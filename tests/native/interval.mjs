@@ -147,13 +147,18 @@ await journey('cadence', async driver => {
   check(await advance(driver, 1), 0, 300000, 390000, 450000);
   for (const kind of ['manual', 'update']) {
     await setup(driver, [one]);
+    // A scheduled start resets the interval, but only early reads share the manual cooldown.
+    await advance(driver, 10000);
+    check(await event(driver, kind), 0, 10000);
+    check(await event(driver, kind), 0, 10000);
     await advance(driver, 29999);
-    check(await event(driver, kind), 0);
+    for (const trigger of ['manual', 'update']) check(await event(driver, trigger), 0, 10000);
     await advance(driver, 1);
-    check(await event(driver, kind), 0, 30000);
-    check(await event(driver, kind), 0, 30000);
-    check(await advance(driver, 299999), 0, 30000);
-    check(await advance(driver, 1), 0, 30000, 330000);
+    const other = kind === 'manual' ? 'update' : 'manual';
+    check(await event(driver, other), 0, 10000, 40000);
+    check(await event(driver, other), 0, 10000, 40000);
+    check(await advance(driver, 299999), 0, 10000, 40000);
+    check(await advance(driver, 1), 0, 10000, 40000, 340000);
   }
   for (const kind of ['wake', 'restart']) {
     await setup(driver, [one]);
