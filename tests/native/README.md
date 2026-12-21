@@ -376,6 +376,7 @@ Keep `OPENUSAGE_BACKUP_FIXTURE_GENERATOR` set for invalid-content cases.
 `NATIVE-RESTORE-PREVIEW-001` exports GUI state A, changes profiles and appearance to state B, then prepares a restore preview.
 The preview must follow publication of a private encrypted checkpoint containing exact state B.
 The Rust verifier unwraps only the synthetic fixture key, opens the checkpoint read-only, and checks its schema and records.
+Checkpoint and live verifiers compare the full expected profile records, including the stored provider and authentication mode. The database column `auth_mode` maps to `authMode` in the profile response.
 It runs no migration, changes no journal mode, returns no key, and writes no plaintext database.
 The test checks unchanged checkpoint bytes, live records, wrapped key, and synthetic home markers.
 
