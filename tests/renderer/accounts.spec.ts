@@ -123,7 +123,7 @@ async function openAccounts(page: Page) {
         case 'get_display_scale': return { percent: 100 } as T;
         case 'list_profiles': return { activeProfiles: profiles.length, profiles } as T;
         case 'load_monitoring': return { state: 'running', readingRevision: bindingId, profiles: profiles.map(p => ({ profileId: p.id, state: p.id === ids[0] || p.id === ids[1] ? 'running' : 'stopped', eligible: p.connectionState === 'connected', issue: p.connectionState === 'connected' ? null : 'sign_in_required', nextReadInSeconds: p.id === ids[0] ? 120 : null, readingActive: false })) } as T;
-        case 'load_local_logs': return { consentRequired: false, tools: [{ tool: 'codex', detected: true, granted: true }, { tool: 'claude', detected: true, granted: true }], scan: { status: 'idle', updatedAtUtc: nowIso(-60) }, connections: [{ tool: 'codex', connection: 'codex' }] } as T;
+        case 'load_local_logs': return { consentRequired: false, tools: [{ tool: 'codex', detected: true, granted: true }, { tool: 'claude', detected: true, granted: true }], scan: { state: 'idle', lastScanAtUtc: nowIso(-60) }, connections: [{ tool: 'codex', connection: 'codex' }] } as T;
         case 'load_profile_refresh_status': return { profileId: args.profileId, retryAfterSeconds: args.profileId === ids[2] ? 20 : 0 } as T;
         case 'load_profile_quota': return (quotas[String(args.profileId)] ?? null) as T;
         case 'load_profile_activity': return (activities[String(args.profileId)] ?? null) as T;

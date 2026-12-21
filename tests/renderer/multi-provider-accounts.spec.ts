@@ -242,7 +242,7 @@ async function installFixture(page: Page, initial?: {
                   { tool: 'antigravity', detected: true, granted: true },
                   { tool: 'gemini', detected: true, granted: !suggestClaude },
                 ],
-                scan: { status: 'idle', updatedAtUtc: nowIso },
+                scan: { state: 'idle', lastScanAtUtc: nowIso },
                 connections: suggestClaude ? [{ tool: 'claude', connection: 'claude' }] : [],
               } as T;
             case 'load_local_usage':

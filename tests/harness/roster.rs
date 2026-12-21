@@ -7,19 +7,16 @@ static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
 unsafe extern "C" fn interrupt(
     db: *mut ffi::sqlite3,
-    err: *mut *mut std::ffi::c_char,
+    _: *mut *mut std::ffi::c_char,
     _: *const ffi::sqlite3_api_routines,
 ) -> i32 {
     // SQLite owns the handle. Abort at commit, after migration writes, without a timing race.
-    unsafe {
-        auto_extension::init_auto_extension(db, err, |conn| {
-            conn.commit_hook(Some(|| {
-                INTERRUPTED.store(true, Ordering::SeqCst);
-                true
-            }))?;
-            Ok(())
-        })
+    unsafe extern "C" fn abort_commit(_: *mut std::ffi::c_void) -> i32 {
+        INTERRUPTED.store(true, Ordering::SeqCst);
+        1
     }
+    unsafe { ffi::sqlite3_commit_hook(db, Some(abort_commit), std::ptr::null_mut()) };
+    ffi::SQLITE_OK
 }
 
 fn source() -> PathBuf {

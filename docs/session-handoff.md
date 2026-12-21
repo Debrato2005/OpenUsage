@@ -1,10 +1,77 @@
-# OpenUsage session handoff · 20 December 2026
+# OpenUsage session handoff · 21 December 2026
 
-**Slice 2 acceptance review. No product code.** T0 is done except the items under "Left from T0". [Baseline 3.5](SRS.md) and the [slice table](task-queue.md#slices-for-srs-35) govern. [SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership) records the owner decisions. Slice 1 is done. Local `main` holds all work. No push, deployment or release without owner approval.
+## Next step
+
+**Automatic hand-off (owner rule, 21 December).** At the end of each step, the agent commits, updates this section and starts the next step itself in a new top-level thread with `t3_thread_launch`. The message is `next`. The title is "Slice N · step", for example "Slice 3 · review". Use these models:
+
+| Work | Provider instance | Model | Effort |
+|---|---|---|---|
+| Tests, test fixes, checks, planning | `claudeAgent` | `claude-opus-5-5` | `effort: high` |
+| Test review, build | `codex` | `gpt-6.3-astra` | `reasoningEffort: medium` |
+| Small bounded task with an exact spec and a full check | `antigravity_2` | `gemini-helium` | `thought_level: xhigh` |
+
+A build starts with `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Others use the main checkout. Stop the chain and ask the owner only for an owner decision, an SRS conflict, a usage limit or three failed attempts. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can still write `next` or any prompt in any thread.
+
+**Now: Slice 2 build (step 4), then check (step 5).** The Slice 2 freeze commit is `0b3c476d1caf6fa91b2ce1b23427fdfb2a4d27ed`.
+
+1. **Build.** Astra 6.3 medium, in a new worktree from `30edf2d`, the tip of `t3/slice-two-acceptance-build`. Do not use `t3/slice-2a-build`, because its only commit changes the status doc. The owner moved the build from Antigravity to Astra on 21 December. The build merges `main`, uses the new freeze commit and runs all Slice 2 groups. The 2c case "Enabled detected tools suggest a connection without creating an identity" (OU-ACCT-021) still failed on `b89ae7f`.
+2. **Check.** The next Claude thread runs in the main checkout. It reviews `2dc83d4` and `0b3c476` first, then checks the build as in step 5. The groups are `slice2a native=profiles`, `native=interval` and `slice2c hook native=connections`.
+- After the merge: Slice 3, step 1, in a new Claude thread named "Slice 3 tests". Before that thread writes tests, it lists the SRS rules of Slices 3–9 that the first release can defer. The owner accepts or rejects each one, and the owner edits the SRS.
+
+### Slice 2 second test fix · 21 December
+
+The owner approved both corrections in `0b3c476`. For OU-SCALE-003 and AT-137, the SQLite commit hook now registers directly on the borrowed handle and returns 1 synchronously to force rollback. For OU-ACCT-023 and AT-118, Delete History checks the exact remaining homes after active deletion and after archived deletion and restart. Archive still retains the home.
+
+No case changed result in `bash tests/acceptance.sh slice2a native=profiles` on Linux x86_64 with synthetic data. Evidence under `.recovery/acceptance/` is in `20261221T003857Z-40d2a2b6e3dd` and `20261221T004103Z-41077a6ec3b7`. Only workflow instructions and docs changed between the starting commit `8a24000` and the baseline `472aa57`.
+
+- Legacy seed passed. All six roster cases and legacy refusal failed. Main still uses v20, so `interrupted_upgrade` reported “no v20 upgrade attempted” in both runs.
+- Chromium and WebKit together passed 2 and failed 14. Both native builds passed. Both profiles journeys stopped at AT-03 because Add account was unavailable at ten.
+- The build must demonstrate rollback of a real upgrade and reach both deletion checks. Neither run tested `30edf2d`.
+
+### Slice 2 fixture correction · 21 December
+
+The owner approved the two `load_local_logs` fixture corrections in `2dc83d4` for Slices 2 and 4. Both now supply `state` and `lastScanAtUtc`. The clocks and assertions are unchanged.
+
+On Linux with synthetic data in Chromium and WebKit, no case changed result between main at `4cb7055` and `2dc83d4`. The build at `30edf2d` was not tested.
+
+- `bash tests/acceptance.sh slice2c` passed 6 and failed 14 in both runs (003033Z and 003240Z). For OU-ACCT-021, the scan now validates but main's catalog still lacks a Claude connection, so the IPC check rejects the suggestion. Overview Add still shows “Add OpenAI account” and opens no provider chooser in either browser.
+- `bun run test:renderer tests/renderer/accounts.spec.ts --workers=1` passed all 10 both times.
+
+## Steps for each slice
+
+From Slice 3, each slice uses three threads: "Slice N tests" (Claude Opus), "Slice N review" (Astra 6.3 medium) and "Slice N build" (Astra 6.3 medium, a worktree thread from local `main`). The models follow rule 14 in [engineering practices](engineering-practices.md). "Next step" never changes them. Slice 2 had the roles reversed: Astra wrote and Claude reviewed and checks.
+
+| Step | Thread | Does | Next |
+|---|---|---|---|
+| 1 Tests | Slice N tests | Writes one journey for each main user flow from the SRS. Uses unit or property tests only for arithmetic, parsers and state machines. Runs the cases and records the red list with reasons. | 2 |
+| 2 Review | Slice N review | Reviews once. Records blocking findings here as R1, R2 and so on, each with the exact change. With no blocking finding, records the freeze commit. | 3, or 4 with no finding |
+| 3 Fix | Slice N tests | Makes each listed change and records the freeze commit. No second review. | 4 |
+| 4 Build | Slice N build | Follows the build rules below. Commits on its own branch and does not edit this section. Its reply names the Slice N tests thread. | 5 |
+| 5 Check | Slice N tests | Runs `bash tests/check-frozen.sh FREEZE_SHA` and the slice groups, reviews the product diff for inline tests or bypasses, and merges the build branch into local `main`. | Slice N+1, step 1 |
+
+- A finding blocks the freeze only for a test that fails on a correct build, a test that passes on a likely wrong build, or a broken test rule: real data, secrets, sleeps, wall clock or retries. Record other notes without a block.
+- Reuse `native_test_step` and its operations. Add a test-only operation only when no journey can reach the state in another way.
+- If the build reports a test defect, step 5 confirms it. The test writer fixes it in a separate commit, and the reviewer checks that commit in its thread.
+- At steps 4 and 5, a thread in a worktree does the build. A thread in the main checkout does the check, and first finds the branch that holds the freeze commit and has newer commits.
+- If a thread gets long, it updates "Next step" and stops. The owner writes `next` in a new thread with the same name.
+
+**Build rules (step 4).** Take the slice and the freeze commit from "Next step".
+
+1. Read AGENTS.md, the red list for the slice and its rows in docs/task-queue.md. Read each SRS ID in docs/SRS.md before you change code.
+2. Change product files only. Never add, edit, skip, weaken or delete a test, fixture, clock, evidence check, test command or CI file, including inline tests. tests/protected-paths lists the protected files.
+3. Work one red case at a time: reproduce it, change product code, and run the affected cases through tests/acceptance.sh.
+4. If a test looks wrong, do not change it. Report the SRS ID and a reproducer, and go to the next case. Build any test interface that the frozen tests define.
+5. Rust owns secrets, provider sessions, processes, storage and exact arithmetic. Use synthetic data in private temporary homes only.
+
+After three failed attempts at one fix, stop and report. The build is done when every case of the slice passes, `bash tests/check-frozen.sh FREEZE_SHA` passes and `python3 scripts/engineering.py verify` passes. Commit each part locally with exact paths and update docs/implementation-status.md. Do not push.
+
+## Context
+
+T0 is done except the items under "Left from T0". [Baseline 3.5](SRS.md) and the [slice table](task-queue.md#slices-for-srs-35) govern. [SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership) records the owner decisions. Slice 1 is done. Local `main` holds all work. No push, deployment or release without owner approval.
 
 ## Slice 2 review candidates
 
-Linux x86_64, offline synthetic fixtures, UTC. Use the trusted runner with the review commit as both revisions. Slice 2 tests are frozen at `386d0c6243d963eb220764ebab6124adadfd71aa`. Cases stay Open pending implementation and acceptance.
+Linux x86_64, offline synthetic fixtures, UTC. Use the trusted runner with the review commit as both revisions. Slice 2 tests are frozen at `0b3c476d1caf6fa91b2ce1b23427fdfb2a4d27ed`. Cases stay Open pending implementation and acceptance.
 
 ### 2a · `bash tests/acceptance.sh slice2a native=profiles`
 
@@ -155,7 +222,7 @@ At the owner request, Claude fixed R12 and R13 in the test files only, in commit
 
 **Owner exception for Slice 2 only.** The owner assigned Astra the tests for 2a, 2b and 2c. Claude reviews them against SRS 3.5 before they freeze. This overrides the test-owner line in AGENTS.md for Slice 2 only.
 
-**Other slices.** Claude writes the tests. Astra 6.3 medium reviews them against the SRS before they freeze. The owner chooses the implementer later.
+**Other slices.** Claude writes the tests. Astra 6.3 medium reviews them against the SRS before they freeze. Astra 6.3 medium builds, and Claude Opus reviews the build.
 
 **Owner rules for tests** (Audit implementation against requirements, 19 December, and Deterministic quota tests, 20 December):
 
@@ -165,7 +232,7 @@ At the owner request, Claude fixed R12 and R13 in the test files only, in commit
 - A frozen test changes only for a proven defect against the SRS, or a check that slows the loop without adding coverage.
 - The test suite must get smaller and stable, not larger. Confidence per test counts, not the number of tests.
 
-**Sessions.** One fresh session for each step. Tests for a slice freeze before its implementation starts.
+**Sessions.** Tests for a slice freeze before its implementation starts. [Steps for each slice](#steps-for-each-slice) gives the threads.
 
 1. **T0 (done 20 December 2026).**
    - The [test inventory](test-inventory.md) marks 309 files: 197 Keep, 46 Merge, 59 Move and 7 Helper. It names 16 core journeys. No file tests a retired feature.
@@ -180,30 +247,7 @@ At the owner request, Claude fixed R12 and R13 in the test files only, in commit
    - A fixed clock for native journeys. The app has no test clock. Slice 2b defines the interface for Claude review. The implementer builds it.
    - The 30-second and 2-minute targets. Measure them on the core suite after the merges.
    - A page clock in the 20 renderer specs that still lack one. Add it when a slice session works on the spec.
-2. **Four steps for each slice part** (2a, 2b, 2c, 3a and so on, see the slice table). Each step runs in a fresh session.
-   1. Tests. The writer writes the cases, runs them on the current build and records the red list with reasons. Claude writes them unless the owner assigns another writer, as for Slice 2.
-   2. Review. A different model reviews the tests against the SRS. A writer never reviews its own tests. Findings go into this file as R1, R2 and so on. The writer fixes them, and a fresh review checks the changed cases. The reviewer then records the freeze commit here.
-   3. Build. A new session in its own worktree changes product code until the frozen tests pass. It can use the writer's model, but never the writer's session. Use the build prompt below.
-   4. Check. A fresh Claude session runs `bash tests/check-frozen.sh FREEZE_SHA`, runs the slice groups, reviews the full product diff for inline tests or bypasses, and merges the worktree branch into local `main` when every check passes.
-
-   Threads: use a new Claude thread for each review and each check. The writer can keep one thread for its fixes. Start the build in a new worktree thread.
-
-**Build prompt.** The reviewer fills in the slice and the freeze commit.
-
-```
-Implement Slice N of OpenUsage so that its frozen acceptance tests pass. Base commit: FREEZE_SHA.
-
-Read AGENTS.md, docs/session-handoff.md (red list and decisions) and the Slice N rows in docs/task-queue.md. Read each SRS ID in docs/SRS.md before you change code.
-
-Rules:
-1. Change product files only. Never add, edit, skip, weaken or delete a test, fixture, clock, evidence check, test command or CI file, including inline tests. tests/protected-paths lists the protected files.
-2. Work one red case at a time: reproduce it, change product code, run the affected cases through tests/acceptance.sh.
-3. If a test looks wrong, do not change it. Report the SRS ID and a reproducer, and go to the next case.
-4. Build any test interface that the frozen tests define, such as the native test clock.
-5. Rust owns secrets, provider sessions, processes, storage and exact arithmetic. Use synthetic data in private temporary homes only.
-
-After three failed attempts at one fix, stop and report. Done when every case of the slice passes, bash tests/check-frozen.sh FREEZE_SHA passes and python3 scripts/engineering.py verify passes. Commit each part locally with exact paths. Update docs/implementation-status.md. Do not push. Report the checks you ran and stop.
-```
+2. **Steps and threads.** See [Steps for each slice](#steps-for-each-slice) at the top of this file.
 
 **Verification layers.**
 
