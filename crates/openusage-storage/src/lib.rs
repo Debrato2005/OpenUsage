@@ -3,6 +3,7 @@ use std::{fmt, fs, path::Path, sync::Arc, time::Duration};
 use zeroize::Zeroizing;
 
 mod adapters;
+pub mod pace;
 pub use adapters::{
     AdapterChangeRecord, BalanceEntryInput, BalanceEntryRecord, ProfileBalanceRecord,
     valid_decimal_string,
@@ -131,6 +132,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("schema_v22.sql"),
     include_str!("schema_v23.sql"),
     include_str!("schema_v24.sql"),
+    include_str!("schema_v25.sql"),
 ];
 pub const CURRENT_SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 const MAX_BACKUP_SNAPSHOT_SIZE: u64 = 5 * 1024 * 1024 * 1024;
@@ -538,6 +540,42 @@ impl Storage {
     pub fn set_collection_minutes(&mut self, minutes: u16) -> Result<(), StorageError> {
         self.connection.execute("UPDATE settings SET collection_minutes=?1, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=1", [minutes])
             .map_err(|_| StorageError::WriteFailed)?;
+        Ok(())
+    }
+
+    pub fn load_roster_layout(&self) -> Result<Option<String>, StorageError> {
+        use rusqlite::OptionalExtension;
+        self.connection
+            .query_row(
+                "SELECT layout_json FROM roster_layout WHERE id=1",
+                [],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|_| StorageError::ReadFailed)
+    }
+
+    pub fn save_roster_layout(&mut self, layout_json: Option<&str>) -> Result<(), StorageError> {
+        match layout_json {
+            None => {
+                self.connection
+                    .execute("DELETE FROM roster_layout WHERE id=1", [])
+                    .map_err(|_| StorageError::WriteFailed)?;
+            }
+            Some(json) => {
+                if !(2..=65_536).contains(&json.len()) {
+                    return Err(StorageError::WriteFailed);
+                }
+                self.connection
+                    .execute(
+                        "INSERT INTO roster_layout(id, layout_json, updated_at) \
+                         VALUES(1, ?1, strftime('%Y-%m-%dT%H:%M:%fZ','now')) \
+                         ON CONFLICT(id) DO UPDATE SET layout_json=excluded.layout_json, updated_at=excluded.updated_at",
+                        [json],
+                    )
+                    .map_err(|_| StorageError::WriteFailed)?;
+            }
+        }
         Ok(())
     }
 }

@@ -1,0 +1,9 @@
+[[permission]]
+identifier = "allow-load-roster-layout"
+description = "Read the saved Compare roster layout."
+commands.allow = ["load_roster_layout"]
+
+[[permission]]
+identifier = "allow-save-roster-layout"
+description = "Save the Compare roster presentation layout."
+commands.allow = ["save_roster_layout"]

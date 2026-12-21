@@ -78,19 +78,63 @@ impl Workspace {
             now,
             Duration::from_secs(600),
         );
+        let fresh = freshness == ActivityFreshness::Fresh;
+        let complete = view.audit.reading_status().is_some();
         let limits = saved
             .limits
-            .into_iter()
+            .iter()
             .map(|limit| {
-                let window = |value: Option<openusage_storage::QuotaWindow>, role, fallback| {
+                let window = |value: &Option<openusage_storage::QuotaWindow>, role, fallback| {
                     value
+                        .as_ref()
                         .map(|w| {
                             let assessment = saved
                                 .reset_assessments
                                 .iter()
                                 .find(|a| a.limit_id == limit.limit_id && a.window_role == role)
                                 .ok_or(CommandError::ProviderQuotaLoadFailed)?;
-                            Ok::<_, CommandError>(window_view(w, fallback, assessment, now))
+                            let bounds = match (w.resets_at_unix, w.window_duration_mins) {
+                                (Some(reset_sec), Some(mins)) if mins > 0 => {
+                                    let end_ms = reset_sec.checked_mul(1_000);
+                                    let span_ms = i64::try_from(mins)
+                                        .ok()
+                                        .and_then(|m| m.checked_mul(60_000));
+                                    match (end_ms, span_ms.and_then(|s| end_ms?.checked_sub(s))) {
+                                        (Some(end_ms), Some(start_ms)) if end_ms > start_ms => {
+                                            openusage_storage::pace::Bounds::Fixed {
+                                                start_ms,
+                                                end_ms,
+                                            }
+                                        }
+                                        _ => openusage_storage::pace::Bounds::Unknown,
+                                    }
+                                }
+                                _ => openusage_storage::pace::Bounds::Unknown,
+                            };
+                            let points = storage
+                                .window_pace_points(
+                                    &saved,
+                                    &limit.limit_id,
+                                    role,
+                                    w.window_duration_mins,
+                                    w.resets_at_unix,
+                                )
+                                .map_err(|_| CommandError::ProviderQuotaLoadFailed)?;
+                            let pace = openusage_storage::pace::window_pace(
+                                &openusage_storage::pace::PaceInput {
+                                    bounds,
+                                    points,
+                                    fresh: fresh && !reset_due(w.resets_at_unix, now),
+                                    complete,
+                                },
+                            );
+                            Ok::<_, CommandError>(window_view(
+                                w.clone(),
+                                fallback,
+                                assessment,
+                                now,
+                                pace,
+                            ))
                         })
                         .transpose()
                 };
@@ -104,16 +148,16 @@ impl Workspace {
                     "Primary window"
                 };
                 Ok(provider::QuotaLimitView {
-                    primary: window(limit.primary, QuotaWindowRole::Primary, fallback)?,
+                    primary: window(&limit.primary, QuotaWindowRole::Primary, fallback)?,
                     secondary: window(
-                        limit.secondary,
+                        &limit.secondary,
                         QuotaWindowRole::Secondary,
                         "Secondary window",
                     )?,
-                    limit_id: limit.limit_id,
-                    limit_name: limit.limit_name,
-                    reached_type: limit.reached_type,
-                    monthly_credit_limit: limit.monthly_credit_limit,
+                    limit_id: limit.limit_id.clone(),
+                    limit_name: limit.limit_name.clone(),
+                    reached_type: limit.reached_type.clone(),
+                    monthly_credit_limit: limit.monthly_credit_limit.clone(),
                     spend_control_reached: limit.spend_control_reached,
                 })
             })
@@ -410,6 +454,7 @@ fn window_view(
     fallback: &str,
     assessment: &QuotaResetAssessment,
     now: SystemTime,
+    pace: openusage_storage::pace::WindowPace,
 ) -> provider::QuotaWindowView {
     // Keep a prior unresolved deadline visible even if the provider moves or omits it.
     let state = if reset_due(assessment.pending_reset_at_unix, now) {
@@ -431,6 +476,9 @@ fn window_view(
         fallback,
     );
     view.reset_state = Some(state);
+    view.pace = jiff::Timestamp::try_from(now)
+        .ok()
+        .map(|at| provider::QuotaWindowPaceView::new(pace, at.as_millisecond()));
     view
 }
 pub(super) fn save_error(e: ActivityError) -> CommandError {

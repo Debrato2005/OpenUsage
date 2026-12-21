@@ -2511,6 +2511,48 @@ async fn cancel_profile_quota_read(
     .map_err(|_| CommandError::ProviderUnavailable)?
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RosterLayoutArgs {
+    layout: Option<workspace::RosterLayout>,
+}
+
+#[tauri::command]
+async fn load_roster_layout(
+    service: State<'_, WorkspaceService>,
+) -> Result<Option<workspace::RosterLayout>, CommandError> {
+    let service = Arc::clone(&service.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        service
+            .lock()
+            .map_err(|_| CommandError::StorageUnavailable)?
+            .as_ref()
+            .ok_or(CommandError::WorkspaceLocked)?
+            .load_roster_layout()
+    })
+    .await
+    .map_err(|_| CommandError::StorageUnavailable)?
+}
+
+#[tauri::command]
+async fn save_roster_layout(
+    request: tauri::ipc::Request<'_>,
+    service: State<'_, WorkspaceService>,
+) -> Result<Option<workspace::RosterLayout>, CommandError> {
+    let args: RosterLayoutArgs = arguments(&request)?;
+    let service = Arc::clone(&service.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        service
+            .lock()
+            .map_err(|_| CommandError::StorageUnavailable)?
+            .as_mut()
+            .ok_or(CommandError::WorkspaceLocked)?
+            .save_roster_layout(args.layout)
+    })
+    .await
+    .map_err(|_| CommandError::StorageUnavailable)?
+}
+
 #[tauri::command]
 async fn load_profile_quota(
     request: tauri::ipc::Request<'_>,
@@ -3135,6 +3177,8 @@ fn main() {
             workspace::workbench::change_workbench,
             workspace::workbench::subscription_coverage,
             load_profile_quota,
+            load_roster_layout,
+            save_roster_layout,
             load_profile_quota_history,
             load_profile_activity_history,
             load_alert_history,

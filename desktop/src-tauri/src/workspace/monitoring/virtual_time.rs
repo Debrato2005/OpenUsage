@@ -6,6 +6,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::VecDeque, time::SystemTime};
 
+fn default_window_mins() -> u64 {
+    300
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Account {
@@ -15,6 +19,10 @@ struct Account {
     plan: String,
     duration_ms: u64,
     used_percent: u8,
+    #[serde(default = "default_window_mins")]
+    window_mins: u64,
+    #[serde(default)]
+    reset_at_ms: Option<u64>,
     #[serde(default)]
     archived: bool,
     #[serde(default)]
@@ -38,6 +46,10 @@ enum Outcome {
     Retry {
         #[serde(rename = "retryAtMs")]
         retry_at_ms: u64,
+    },
+    UsedPercent {
+        #[serde(rename = "usedPercent")]
+        used_percent: u8,
     },
 }
 
@@ -137,6 +149,13 @@ impl Workspace {
     fn save_observation(&mut self, id: &str) -> Result<(), CommandError> {
         let adapter = &self.clock().adapters[id];
         let value = adapter.used_percent;
+        let window_mins = adapter.window_mins;
+        let resets_at_unix = adapter.reset_at_ms.and_then(|ms| {
+            let reset_time = self.clock().wall.checked_add(Duration::from_millis(ms))?;
+            jiff::Timestamp::try_from(reset_time)
+                .ok()
+                .map(jiff::Timestamp::as_second)
+        });
         let plan = adapter.plan.clone();
         let observation = provider::multi::ParsedQuota {
             limits: vec![QuotaLimit {
@@ -144,8 +163,8 @@ impl Workspace {
                 limit_name: Some(adapter.provider.clone()),
                 primary: Some(QuotaWindow {
                     used_percent: value,
-                    window_duration_mins: Some(300),
-                    resets_at_unix: None,
+                    window_duration_mins: Some(window_mins),
+                    resets_at_unix,
                 }),
                 secondary: None,
                 reached_type: None,
@@ -174,7 +193,11 @@ impl Workspace {
     fn install_adapter(&mut self, account: Account) -> Result<(), CommandError> {
         let id = account.id.clone();
         validate_profile_id(&id)?;
-        if account.duration_ms == 0 || account.used_percent > 100 || account.provider.is_empty() {
+        if account.duration_ms == 0
+            || account.used_percent > 100
+            || account.window_mins == 0
+            || account.provider.is_empty()
+        {
             return Err(CommandError::InvalidArguments);
         }
         self.storage
@@ -275,6 +298,15 @@ impl Workspace {
             }
             Outcome::Status(ref status) if status == "invalid_auth" => {
                 self.revoke_monitoring_profile(id, MonitoringIssue::SignInRequired);
+                None
+            }
+            Outcome::UsedPercent { used_percent } => {
+                if used_percent > 100 {
+                    return Err(CommandError::InvalidArguments);
+                }
+                adapter.failures = 0;
+                adapter.used_percent = used_percent;
+                self.save_observation(id)?;
                 None
             }
             Outcome::Status(ref status) if status == "success" => {
@@ -444,6 +476,8 @@ impl Workspace {
                         plan: "Synthetic".into(),
                         duration_ms: number(&input, "durationMs")?,
                         used_percent: 0,
+                        window_mins: default_window_mins(),
+                        reset_at_ms: None,
                         blocked: false,
                         archived: false,
                         floor_ms: 0,
