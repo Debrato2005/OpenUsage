@@ -4,17 +4,20 @@
 
 The owner writes `next` in the named thread. That thread reads this section, does the step, updates this section in its commit and ends its reply with one line: "Next: write `next` in the THREAD thread."
 
-**Now: Slice 2 test fix, then step 4 (build) and step 5 (check).** The freeze commit stays `386d0c6243d963eb220764ebab6124adadfd71aa` until the test fix records a new one. The owner approved this fix on 21 December.
+**Now: Slice 2 step 4 (build), then step 5 (check).** The Slice 2 freeze commit is `2dc83d4515e663acfa051bb07045ecee3bc8f259`.
 
-1. **Test fix.** A new Astra 6.3 medium thread in the main checkout, because Astra owns the Slice 2 tests.
-   - The defect: the fake `load_local_logs` reply gives `scan: { status, updatedAtUtc }`. The app's IPC check at `desktop/src/contracts.ts:542` requires `{ state, lastScanAtUtc }`. A correct build rejects the reply and shows no Claude suggestion. The same reply lets the "Overview Add" case pass for the wrong reason.
-   - In `tests/renderer/multi-provider-accounts.spec.ts:245`, change it to `scan: { state: 'idle', lastScanAtUtc: nowIso }`.
-   - In `tests/renderer/accounts.spec.ts:126` (Slice 4, same defect), change it to `scan: { state: 'idle', lastScanAtUtc: nowIso(-60) }`. Change nothing else.
-   - Commit only these two files. Run `bash tests/acceptance.sh slice2c` and `bun run test:renderer tests/renderer/accounts.spec.ts --workers=1`. Record each case whose result changes, with the reason. Do not run the runner against `30edf2d`, because the runner refuses a candidate whose protected files differ from the freeze commit.
-   - Record that commit here as the Slice 2 freeze commit in place of `386d0c6`. Set "Now" to the build and the check.
-2. **Build.** The build branch is `t3/slice-two-acceptance-build` at `30edf2d`. The 2a cases `interrupted_upgrade` and the `profiles` journey still fail. Astra 6.3 medium builds them in a new worktree from `30edf2d`. The owner stopped the Antigravity run on 21 December. The build merges `main` after the test fix and uses the new freeze commit.
-3. **Check.** Then write `next` in a Claude thread in the main checkout. It reviews the test fix commit first, then checks the build as in step 5. The groups are `slice2a native=profiles`, `native=interval` and `slice2c hook native=connections`.
+1. **Build.** The build branch is `t3/slice-two-acceptance-build` at `30edf2d`. The 2a cases `interrupted_upgrade` and the `profiles` journey still fail. Astra 6.3 medium builds them in a new worktree from `30edf2d`. The owner stopped the Antigravity run on 21 December. The build merges `main` after the test fix and uses the new freeze commit.
+2. **Check.** Then write `next` in a Claude thread in the main checkout. It reviews the test fix commit first, then checks the build as in step 5. The groups are `slice2a native=profiles`, `native=interval` and `slice2c hook native=connections`.
 - After the merge: Slice 3, step 1, in a new Claude thread named "Slice 3 tests". Before that thread writes tests, it lists the SRS rules of Slices 3–9 that the first release can defer. The owner accepts or rejects each one, and the owner edits the SRS.
+
+### Slice 2 fixture correction · 21 December
+
+The owner approved the two `load_local_logs` fixture corrections in `2dc83d4` for Slices 2 and 4. Both now supply `state` and `lastScanAtUtc`. The clocks and assertions are unchanged.
+
+On Linux with synthetic data in Chromium and WebKit, no case changed result between main at `4cb7055` and `2dc83d4`. The build at `30edf2d` was not tested.
+
+- `bash tests/acceptance.sh slice2c` passed 6 and failed 14 in both runs (003033Z and 003240Z). For OU-ACCT-021, the scan now validates but main's catalog still lacks a Claude connection, so the IPC check rejects the suggestion. Overview Add still shows “Add OpenAI account” and opens no provider chooser in either browser.
+- `bun run test:renderer tests/renderer/accounts.spec.ts --workers=1` passed all 10 both times.
 
 ## Steps for each slice
 
@@ -50,7 +53,7 @@ T0 is done except the items under "Left from T0". [Baseline 3.5](SRS.md) and the
 
 ## Slice 2 review candidates
 
-Linux x86_64, offline synthetic fixtures, UTC. Use the trusted runner with the review commit as both revisions. Slice 2 tests are frozen at `386d0c6243d963eb220764ebab6124adadfd71aa`. Cases stay Open pending implementation and acceptance.
+Linux x86_64, offline synthetic fixtures, UTC. Use the trusted runner with the review commit as both revisions. Slice 2 tests are frozen at `2dc83d4515e663acfa051bb07045ecee3bc8f259`. Cases stay Open pending implementation and acceptance.
 
 ### 2a · `bash tests/acceptance.sh slice2a native=profiles`
 
