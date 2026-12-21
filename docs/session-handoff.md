@@ -2,6 +2,8 @@
 
 ## Next step
 
+**Account override (owner, 21 December).** For all Antigravity work use only `antigravity`. Skip `antigravity_2` until the owner restores it. This overrides the account order below.
+
 **Temporary routing (21 December 2026).** Use only Antigravity and Codex for every OpenUsage thread, continuation and delegated task until at least 00:00 IST on 22 December 2026. Resume normal routing only after that time and confirmation that Claude access has returned. Check this rule on local main before every launch, including from older worktrees. Keep Helium extra high first for bounded tasks, trying the other account on quota exhaustion. Use Codex Astra 6.3 medium for all remaining work, including Claude’s usual roles. Assign test ownership and test corrections to a dedicated Codex thread. Use fresh, independent Codex threads for test review and build checks, even when another Codex thread wrote the changes. Never combine author and reviewer or test owner and implementer. All freeze and verification requirements still apply. This overrides all model assignments below while active.
 
 **Automatic hand-off (owner rule, 21 December).** At the end of each step, the agent commits, updates this section and starts the next step itself in a new top-level thread with `t3_thread_launch`. The message is `next`. The title is "Slice N · step", for example "Slice 3 · review". Use these models:
