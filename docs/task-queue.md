@@ -21,7 +21,7 @@ Keep routine work inside the app. Show the outcome and ask for a decision only w
 | 4 | Account roster, pace and comparison | OU-FLEET-001–003, OU-UI-005. First release: no user-defined groups (SC-050). | AT-139, AT-152 |
 | 5a | Log parity and duplicates | Local log parity on fixtures, OQ-1 attribution, Incomplete mark for unreadable or archived logs (OU-LOG-027), no old-folder total beside Folder changed | AT-07, AT-63–65, AT-114 fixture part |
 | 5b | Cache and cost | OU-CACHE-001–002, OU-COST-001 | AT-144, AT-145 |
-| 5c | Speed and agent activity | OU-RATE-001, OU-AGENT-001, approval wait time (SC-049). First release: no time to first token (SC-050). | AT-146 |
+| 5c | Speed and agent activity | OU-RATE-001, OU-AGENT-001, approval wait time (SC-049). First release: deferred in full until after launch (SC-050). | AT-146 |
 | 5d | Projects | OU-PROJ-001–004 | AT-142, AT-143 |
 | 6a | Bar and terminal surfaces | Waybar, tmux, GNOME entry, Plasma panel text, OU-UI-029, pace on each surface (SC-049) | Bar cases of AT-151, AT-147 bar part |
 | 6b | Widgets, tray and icon | Floating widget, Plasma 6 widget, tray panel, icon-only, OU-PORT-003–006, OU-UI-026. Notification snooze and test, preview sample states, pace on each surface and its settings (SC-049). First release: compact surfaces have no account controls or refresh button, and the tray keeps Open dashboard and Quit (SC-050). | AT-151 |

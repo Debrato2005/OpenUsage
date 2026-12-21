@@ -55,7 +55,7 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-047 | Independent monitoring and control scope | Widget, tray, icon and bar use required. Control question closed by SC-048. |
 | SC-048 | Observe-only scope, provider access and test ownership | Owner decision. Adopted in baseline 3.5. |
 | SC-049 | Competitive analysis and the Antigravity rule | Decided by Claude and Astra for the owner, with owner changes. Slices 3b, 4, 5c, 6a, 6b and 8. |
-| SC-050 | First-release deferrals and the competitor floor | Owner decision, 21 December 2026. SRS text unchanged. Slices 4, 5c, 6b, 7 and 8. |
+| SC-050 | First-release deferrals and the competitor floor | Owner decision, 21 December 2026. SRS text unchanged. Slices 4, 5c (deferred), 6b, 7 and 8. |
 
 ## SC-050. First-release deferrals and the competitor floor
 
@@ -86,13 +86,15 @@ December 21, 2026. Claude listed 15 Slice 3–9 rules that the first release cou
 
 | # | Rule | Decision | Evidence |
 |---|---|---|---|
-| 2 | OU-AGENT-001 and approval wait time (SC-049) | Keep | [ccdeck](https://github.com/BarganConstantin/ccdeck) shows which session "is working, which is waiting for you, which is done". [VibeBar](https://github.com/yelog/vibebar) shows the states running, awaiting_input, idle, stopped and unknown. [Agent HUD](https://github.com/jazzenchen/agent-hud-open) shows "who is working and who is waiting". [Token Monitor](https://github.com/Javis603/token-monitor) groups parent and subagent sessions. OpenUsage still never answers an approval (SC-048). |
-| 3a | OU-RATE-001 generation speed and token burn | Keep | Token Monitor: "an optional live readout of generation speed in `tok/s` or total burn in `tok/min`". |
+| 2 | OU-AGENT-001 and approval wait time (SC-049) | Defer (owner correction) | [ccdeck](https://github.com/BarganConstantin/ccdeck) shows which session "is working, which is waiting for you, which is done". [VibeBar](https://github.com/yelog/vibebar) shows the states running, awaiting_input, idle, stopped and unknown. [Agent HUD](https://github.com/jazzenchen/agent-hud-open) shows "who is working and who is waiting". [Token Monitor](https://github.com/Javis603/token-monitor) groups parent and subagent sessions. OpenUsage still never answers an approval (SC-048). |
+| 3a | OU-RATE-001 generation speed and token burn | Defer (owner correction) | Token Monitor: "an optional live readout of generation speed in `tok/s` or total burn in `tok/min`". |
 | 3b | OU-RATE-001 time to first token | Defer | No README names it. The launch research cited VibeBar for first-token latency, but its README does not show it. |
 | 5 | OU-PORT-002, the read-only MCP interface | Keep | [Codeburn](https://github.com/getagentseal/codeburn) registers `codeburn mcp` as an MCP server. [Coding Agent Usage Tracker](https://github.com/Dicklesworthstone/coding_agent_usage_tracker) exposes account health through MCP. |
 | 9 | OU-COST-001 local price overrides and manual exchange rates | Keep | Token Monitor shows cost in several currencies, lets the user override exchange rates and override the price of any model. Codeburn documents currency and price overrides. OpenUsage keeps manual dated rates only and contacts no rate service. |
 | 10 | OU-FLEET-001 user-defined account groups | Defer | No README shows a group that the user defines. [CodexBar](https://github.com/steipete/CodexBar) groups by provider and currency. [Robin Ebers' OpenUsage](https://github.com/robinebers/openusage) puts several accounts on one provider card. The provider group of OU-FLEET-003 stays. |
 | 12 | Capacity Weather on the website | Defer | No competitor has community Weather. The ccdeck incident chip reads provider status pages, which is the post-launch outage badge (CA-09). Weather stays on the desktop. |
+
+**Owner correction, same day.** The owner deferred items 2 and 3a until after launch, although competitors ship them. The evidence above stays as the record. With 3b also deferred, Slice 5c has no first-release work. Agent activity, approval wait time, generation speed, token burn and time to first token all wait for a later release.
 
 ## SC-049. Competitive analysis and the Antigravity rule
 
