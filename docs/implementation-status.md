@@ -10,7 +10,9 @@ Settings stores the collection interval in schema 22. The scheduler uses two col
 
 Overview offers provider selection and suggests connections for enabled tools without creating profiles. On narrow screens, removing a profile closes the inspector and returns focus to the adjacent active row, or to Add account if none remain.
 
-On Linux x86_64 with synthetic data in UTC, `e6ef131` passed 36 Chromium and WebKit cases, the roster and legacy checks (including interrupted migration), three installed-wrapper tests and the native interval and connections journeys. The profiles journey stopped after active deletion because the open inspector blocked the archive list at 720 px. With the focus fix in `b33661d`, the profiles journey passed, including the exact remaining homes after active deletion and after archived deletion and restart. Evidence under `.recovery/acceptance/` is in `20261221T004421Z-cf32b0a5d6a2` and `20261221T004904Z-5a2a099ce15f`. Independent review is pending.
+On Linux x86_64 with synthetic data in UTC, `e6ef131` passed 36 Chromium and WebKit cases, the roster and legacy checks (including interrupted migration), three installed-wrapper tests and the native interval and connections journeys. The profiles journey stopped after active deletion because the open inspector blocked the archive list at 720 px. With the focus fix in `b33661d`, the profiles journey passed, including the exact remaining homes after active deletion and after archived deletion and restart. Evidence under `.recovery/acceptance/` is in `20261221T004421Z-cf32b0a5d6a2` and `20261221T004904Z-5a2a099ce15f`.
+
+Claude checked the build at `5b4f5f7` and merged it into local `main` by fast-forward. `bash tests/check-frozen.sh 0b3c476` passed. One trusted run of `slice2a slice2c hook native=profiles,interval,connections` passed every group on Linux x86_64 with synthetic data (evidence `20261221T005200Z-2cd7fca257ab`). The product diff adds no inline tests. The `native-test` feature gates the fixture providers and the clock step, and release builds refuse fixture profiles. Slice 2 is done.
 
 ## Current assignment
 
