@@ -305,6 +305,9 @@ export function QuotaCompare({ profiles, revision, readings, monitoring, onOpenA
       <label>Show quota <select value={used ? 'used' : 'left'} onChange={event => changeDirection(event.target.value === 'used')}>
         <option value="left">Remaining</option><option value="used">Used</option>
       </select></label>
+      <label>Filter accounts <select value={countFilter ?? 'all'} onChange={event => setCountFilter(event.target.value === 'all' ? null : event.target.value as CountKey)}>
+        <option value="all">All accounts</option><option value="low">25% or less left</option><option value="high_burn">High burn</option><option value="missing">Unavailable</option><option value="sign_in">Sign-in needed</option><option value="nominal">Nominal</option>
+      </select></label>
       {hasFilters && <button type="button" onClick={() => { setSearch(''); setProviderFilter('all'); setCountFilter(null); setHidden([]); }}>Reset filters</button>}
       <button type="button" onClick={resetLayout}>Reset layout</button>
     </div>
