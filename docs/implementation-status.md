@@ -2,6 +2,10 @@
 
 December 20, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
+## December 21 · Slice 5a follow-up to 3b1f765
+
+Fingerprint checks no longer open files to test readability. Missing markers do not expand the scan to the tool home. Flat Claude sources use only direct JSONL files. Incomplete Codex directory traversal discards partial account mappings. Lower rescans keep the saved session and its attribution together. Overview allocations use the selected saved sources and session end times in the displayed zone, before the session list limit.
+
 ## December 21 · Slice 5a check fixes
 
 Addressed all three findings from the independent check of `a20526d` across `aa03b61`, `8538470`, and `9c179b4` on `slice5a-build` (base `ddb226d`, frozen test files matching `165e5c8`).

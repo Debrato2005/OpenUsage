@@ -605,7 +605,7 @@ function isLocalLogToolStatus(value: unknown): value is LocalLogToolStatus {
     && Array.isArray(v.tools) && v.tools.every(item => {
       if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
       const t = item as Record<string, unknown>;
-      return (exactKeys(t, ['tool', 'lastScanAtUtc', 'scanFailed'])
+      return (exactKeys(item, ['tool', 'lastScanAtUtc', 'scanFailed'])
         || (exactKeys(t, ['tool', 'lastScanAtUtc', 'scanFailed', 'incomplete']) && typeof t.incomplete === 'boolean'))
         && allTools.includes(t.tool as LocalLogTool)
         && (t.lastScanAtUtc === null || isUtcTimestamp(t.lastScanAtUtc))
@@ -667,6 +667,7 @@ export type LocalUsageView = {
   buckets: { startDate: string; tool: LocalLogTool; totalTokens: string }[];
   differences: { date: string | null; tool: LocalLogTool; model: string | null; savedTotalTokens: string; newTotalTokens: string; scanAtUtc: string }[];
   activeDays: number | null; longestStreakDays: number | null; busiestDay: { date: string; totalTokens: string } | null;
+  logAllocations?: LogAllocation[];
   sessions: LocalSession[];
   projects: LocalProject[];
   // The range in UTC, and saved UTC hours for the hourly view. Only the tools in hourTools report hours (SC-021).
@@ -713,7 +714,8 @@ function localScannerVersion(value: unknown): value is string {
       && (!/^[0-9]+$/.test(part) || numeric(part)));
 }
 function isLocalUsageView(value: unknown): value is LocalUsageView {
-  if (!exactKeys(value, ['scope', 'scopes', 'available', 'dated', 'startDate', 'endDate', 'timeZone', 'scannerVersions', 'tools', 'models', 'buckets', 'differences', 'activeDays', 'longestStreakDays', 'busiestDay', 'sessions', 'projects', 'startUtc', 'endUtc', 'hours', 'hourTools'])) return false;
+  const keys = ['scope', 'scopes', 'available', 'dated', 'startDate', 'endDate', 'timeZone', 'scannerVersions', 'tools', 'models', 'buckets', 'differences', 'activeDays', 'longestStreakDays', 'busiestDay', 'sessions', 'projects', 'startUtc', 'endUtc', 'hours', 'hourTools'];
+  if (!exactKeys(value, keys) && !(exactKeys(value, [...keys, 'logAllocations']) && validAllocations(value.logAllocations))) return false;
   const v = value as LocalUsageView;
   if (typeof v.scope !== 'string' || typeof v.available !== 'boolean' || typeof v.dated !== 'boolean'
     || !Array.isArray(v.scopes) || v.scopes.length > 1200 || !v.scopes.every(isLocalSavedScope)
@@ -1998,14 +2000,17 @@ function isAccountIdentitiesView(value: unknown): value is AccountIdentitiesView
       && Array.isArray(a.profileIds) && a.profileIds.every(id => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id))
       && (a.activityTokens === undefined || dec(a.activityTokens));
   });
-  const allocationsOk = v.logAllocations.every(item => {
+  return accountsOk && validAllocations(v.logAllocations);
+}
+
+function validAllocations(value: unknown): boolean {
+  return Array.isArray(value) && value.every(item => {
     if (!exactKeys(item, ['tool', 'profileId', 'totalTokens'])) return false;
     const a = item as Record<string, unknown>;
     return typeof a.tool === 'string' && a.tool.length >= 1 && a.tool.length <= 64
       && (a.profileId === null || (typeof a.profileId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(a.profileId)))
-      && dec(a.totalTokens);
+      && localCount(a.totalTokens);
   });
-  return accountsOk && allocationsOk;
 }
 
 export function isProfileView(value: unknown): value is ProfileView {

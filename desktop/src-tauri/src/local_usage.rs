@@ -181,6 +181,8 @@ pub(crate) struct LocalUsageView {
     pub(crate) longest_streak_days: Option<usize>,
     pub(crate) busiest_day: Option<BusiestDay>,
     /// Sessions that ended in the range, newest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) log_allocations: Vec<openusage_storage::LogAllocation>,
     pub(crate) sessions: Vec<SessionView>,
     pub(crate) projects: Vec<ProjectView>,
     /// The UTC instants of the range start and of the day after it ends.
@@ -335,6 +337,7 @@ pub(crate) fn summarize(
             Vec::new()
         },
         hour_tools: hour_tools().map(|tool| tool.id.clone()).collect(),
+        log_allocations: Vec::new(),
         sessions: range
             .sessions
             .iter()

@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Button } from './components/ui/button';
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from './components/ui/select';
-import { invoke, type AccountIdentitiesView, type LocalSavedScope, type LocalToolTotals, type LocalUsagePeriod, type LocalUsageRange, type LocalUsageView } from './contracts';
+import { invoke, type LocalSavedScope, type LocalToolTotals, type LocalUsagePeriod, type LocalUsageRange, type LocalUsageView } from './contracts';
 import { DetailLink, Mark, useOpenDetail } from './detail-panel';
 import { BigNumber } from './overview-charts';
 import { localLogToolNames } from './local-logs';
@@ -355,22 +355,11 @@ const groupings: [LocalUsagePeriod, string][] = [['hour', 'Hourly'], ['day', 'Da
 export function LocalUsed({ view, range, onOpen, active, dates, tool, profileLabels }: { view: LocalUsageView; range: string; onOpen: () => void; active: boolean; dates: LocalUsageRange; tool: LocalLogTool | null; profileLabels?: Record<string, string> }) {
   const u = useUnit();
   const [picked, setChosen] = useState<LocalUsagePeriod>('day'), chosen = u.value ? 'day' : picked;
-  const [identities, setIdentities] = useState<AccountIdentitiesView | null>(null);
-  useEffect(() => {
-    if (!active) return;
-    let current = true;
-    const load = () => void invoke('load_account_identities')
-      .then(value => { if (current) setIdentities(value); })
-      .catch(() => { if (current) setIdentities(null); });
-    load();
-    window.addEventListener('openusage:scanned', load);
-    return () => { current = false; window.removeEventListener('openusage:scanned', load); };
-  }, [active]);
   // Hours cover at most 7 days. A longer range falls back to days (SC-021).
   const hourly = view.dated && (day(view.endDate).getTime() - day(view.startDate).getTime()) / 86_400_000 < 7, period = chosen === 'hour' && !hourly ? 'day' : chosen;
   const { view: grouped } = useLocalUsage(active && period !== 'day', dates, period, view.scope, true), shown = period === 'day' ? view : grouped && scopeView(grouped, tool);
   const shownTools = new Set(view.tools.map(t => t.tool));
-  const allocations = (identities?.logAllocations ?? []).filter(entry => shownTools.has(entry.tool as LocalLogTool));
+  const allocations = (view.logAllocations ?? []).filter(entry => shownTools.has(entry.tool as LocalLogTool));
   return <section className="local-overview" aria-labelledby="local-overview-heading" data-local-overview>
     <div className="overview-section-heading"><h2 id="local-overview-heading">Used on this device</h2><span className="local-overview-range">{range}</span>{view.available && view.dated && !u.value && <Segmented label="Grouping" value={period} options={groupings.filter(([id]) => id !== 'hour' || hourly)} onChange={setChosen} />}<Button variant="outline" onClick={onOpen} data-local-overview-open>Open the table</Button></div>
     {view.available ? <><div className="local-tool-grid">{view.tools.map(totals => <ToolCard key={totals.tool} totals={totals} view={view} />)}</div>

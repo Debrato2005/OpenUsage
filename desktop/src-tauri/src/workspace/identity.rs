@@ -55,6 +55,16 @@ impl Workspace {
             .map_err(|_| CommandError::StorageUnavailable)
     }
 
+    pub(crate) fn scoped_log_allocations(
+        &self,
+        window: (&str, &str),
+        sources: &std::collections::BTreeSet<&str>,
+    ) -> Result<Vec<LogAllocation>, CommandError> {
+        self.storage.as_ref().ok_or(CommandError::WorkspaceLocked)?
+            .log_allocations_for(Some(window), Some(sources))
+            .map_err(|_| CommandError::StorageUnavailable)
+    }
+
     /// Reads combined verified accounts and saved local-log allocations without
     /// exposing emails, prompts, or local paths.
     pub(crate) fn load_account_identities(&self) -> Result<AccountIdentitiesView, CommandError> {

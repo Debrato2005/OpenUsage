@@ -299,11 +299,10 @@ fn is_transient_log_noise(name: &std::ffi::OsStr) -> bool {
 }
 
 /// Scopes fingerprinting to the exact subpaths `tools.json` declares for a tool (plus
-/// `archived_sessions` for Codex and SQLite `-wal` sidecars). Falls back to `folder` when a
-/// fixture folder does not use the catalog marker layout.
+/// `archived_sessions` for Codex and SQLite `-wal` sidecars). Missing markers never authorize a wider search.
 fn tool_scan_paths(tool: &str, folder: &Path) -> Vec<PathBuf> {
     let Some(spec) = locallogs::tool(tool) else {
-        return vec![folder.to_path_buf()];
+        return Vec::new();
     };
     let mut paths = Vec::new();
     let mut push_unique = |path: PathBuf| {
@@ -334,11 +333,24 @@ fn tool_scan_paths(tool: &str, folder: &Path) -> Vec<PathBuf> {
             push_unique(archived);
         }
     }
-    if paths.is_empty() {
-        vec![folder.to_path_buf()]
-    } else {
-        paths
-    }
+    paths
+}
+
+// Fingerprinting can encounter unrelated files even under a catalog root.
+// Ask the OS about permissions without opening any of them.
+#[cfg(unix)]
+fn unreadable(path: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(name) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return true;
+    };
+    // SAFETY: name owns a NUL-terminated path for the duration of access.
+    unsafe { libc::access(name.as_ptr(), libc::R_OK) != 0 }
+}
+
+#[cfg(not(unix))]
+fn unreadable(path: &Path) -> bool {
+    std::fs::metadata(path).is_err()
 }
 
 fn is_compressed_archive(name: &std::ffi::OsStr) -> bool {
@@ -381,7 +393,7 @@ fn inspect_group_paths(
                 if !allow_open() {
                     return (None, false, true);
                 }
-                if std::fs::File::open(path).is_err() {
+                if unreadable(path) {
                     incomplete = true;
                 }
             }
@@ -414,6 +426,7 @@ fn inspect_group_paths(
             seen += 1;
             if seen > MAX_FINGERPRINT_ENTRIES {
                 complete_fp = false;
+                incomplete = true;
                 break;
             }
             let Ok(entry) = entry else {
@@ -436,6 +449,7 @@ fn inspect_group_paths(
             }
             if meta.is_dir() {
                 if depth >= MAX_FINGERPRINT_DEPTH {
+                    incomplete = true;
                     complete_fp = false;
                     continue;
                 }
@@ -447,7 +461,7 @@ fn inspect_group_paths(
                     if !allow_open() {
                         return (None, false, true);
                     }
-                    if std::fs::File::open(entry.path()).is_err() {
+                    if unreadable(&entry.path()) {
                         incomplete = true;
                     }
                 }
@@ -564,6 +578,8 @@ fn read_codex_session_accounts(
     if !check() {
         return None;
     }
+    // Partial traversal cannot rule out a conflicting archived copy.
+    let unknown = || Some(std::collections::BTreeMap::new());
     let mut by_rel_key: std::collections::BTreeMap<
         String,
         Option<(Option<String>, Option<String>)>,
@@ -576,11 +592,13 @@ fn read_codex_session_accounts(
             return None;
         }
         let root = folder.join(sub);
-        let Ok(meta) = std::fs::symlink_metadata(&root) else {
-            continue;
+        let meta = match std::fs::symlink_metadata(&root) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return unknown(),
         };
         if meta.file_type().is_symlink() || !meta.is_dir() {
-            continue;
+            return unknown();
         }
         let mut stack = vec![(root.clone(), 0usize)];
         while let Some((dir, depth)) = stack.pop() {
@@ -588,27 +606,29 @@ fn read_codex_session_accounts(
                 return None;
             }
             let Ok(rd) = std::fs::read_dir(&dir) else {
-                continue;
+                return unknown();
             };
-            for entry in rd.flatten() {
+            for entry in rd {
+                let Ok(entry) = entry else { return unknown() };
                 if !check() {
                     return None;
                 }
                 seen += 1;
                 if seen > MAX_FINGERPRINT_ENTRIES {
-                    break;
+                    return unknown();
                 }
                 let path = entry.path();
                 let Ok(meta) = std::fs::symlink_metadata(&path) else {
-                    continue;
+                    return unknown();
                 };
                 if meta.file_type().is_symlink() {
-                    continue;
+                    return unknown();
                 }
                 if meta.is_dir() {
-                    if depth < MAX_FINGERPRINT_DEPTH {
-                        stack.push((path, depth + 1));
+                    if depth >= MAX_FINGERPRINT_DEPTH {
+                        return unknown();
                     }
+                    stack.push((path, depth + 1));
                     continue;
                 }
                 if !meta.is_file() || path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
@@ -617,12 +637,11 @@ fn read_codex_session_accounts(
                 let Ok(rel) = path.strip_prefix(&root) else {
                     continue;
                 };
-                let rel_key = rel
-                    .with_extension("")
-                    .components()
-                    .filter_map(|c| c.as_os_str().to_str())
-                    .collect::<Vec<_>>()
-                    .join("/");
+                let stem = rel.with_extension("");
+                let Some(rel_key) = stem.components()
+                    .map(|c| c.as_os_str().to_str())
+                    .collect::<Option<Vec<_>>>() else { return unknown() };
+                let rel_key = rel_key.join("/");
                 if rel_key.is_empty() || rel_key.len() > 256 {
                     continue;
                 }
@@ -763,11 +782,33 @@ fn scan_all_controlled_with_incomplete(
             mark_invalid_folder(&mut failed, &mut failed_tools);
             continue;
         }
-        let owned_paths: Vec<PathBuf> = group
-            .sources
-            .iter()
-            .flat_map(|s| tool_scan_paths(&s.tool, Path::new(&s.folder)))
-            .collect();
+        let mut owned_paths = Vec::new();
+        for source in &group.sources {
+            let folder = Path::new(&source.folder);
+            let paths = tool_scan_paths(&source.tool, folder);
+            // Flat Claude folders have no projects marker. Only fingerprint
+            // direct session files, never recurse through the tool home.
+            if paths.is_empty() && source.tool == "claude" && check()
+                && let Ok(entries) = std::fs::read_dir(folder)
+            {
+                for entry in entries.take(MAX_FINGERPRINT_ENTRIES).flatten() {
+                    if !check() {
+                        break;
+                    }
+                    let path = entry.path();
+                    if path.extension().is_some_and(|ext| ext == "jsonl")
+                        && entry.file_type().is_ok_and(|kind| kind.is_file())
+                    {
+                        owned_paths.push(path);
+                    }
+                }
+            }
+            owned_paths.extend(paths);
+        }
+        if owned_paths.is_empty() {
+            mark_invalid_folder(&mut failed, &mut failed_tools);
+            continue;
+        }
         let path_refs: Vec<&Path> = owned_paths.iter().map(PathBuf::as_path).collect();
         let (fp, incomplete, aborted) = inspect_group_paths(&path_refs, true, &mut check);
         if aborted {

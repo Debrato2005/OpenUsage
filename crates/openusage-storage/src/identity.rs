@@ -177,12 +177,12 @@ fn load_active_identities(connection: &Connection) -> Result<Vec<ActiveIdentity>
         .collect()
 }
 
-pub(crate) fn save_session_accounts(
+pub(crate) fn save_session_account(
     tx: &Connection,
     log_source_id: &str,
     tool: &str,
-    session_keys: &[&str],
-    accounts: &BTreeMap<String, String>,
+    key: &str,
+    account: Option<&str>,
     updated_at_utc: &str,
 ) -> Result<(), StorageError> {
     if !canonical_uuid(log_source_id)
@@ -191,36 +191,24 @@ pub(crate) fn save_session_accounts(
     {
         return Err(StorageError::WriteFailed);
     }
-    for key in session_keys {
-        if let Some(account_id) = accounts.get(*key) {
-            if !valid_account_id(account_id) {
-                return Err(StorageError::WriteFailed);
-            }
-            let exists: Option<i64> = tx
-                .query_row(
-                    "SELECT 1 FROM local_usage_sessions WHERE log_source_id=?1 AND session_key=?2",
-                    params![log_source_id, key],
-                    |row| row.get(0),
-                )
-                .optional()
-                .map_err(|_| StorageError::ReadFailed)?;
-            if exists.is_some() {
-                tx.execute(
-                    "INSERT INTO local_session_accounts(log_source_id, tool, session_key, provider_account_id, updated_at_utc) \
-                     VALUES(?1, ?2, ?3, ?4, ?5) \
-                     ON CONFLICT(log_source_id, session_key) DO UPDATE SET \
-                     tool=excluded.tool, provider_account_id=excluded.provider_account_id, updated_at_utc=excluded.updated_at_utc",
-                    params![log_source_id, tool, key, account_id, updated_at_utc],
-                )
-                .map_err(|_| StorageError::WriteFailed)?;
-            }
-        } else {
-            tx.execute(
-                "DELETE FROM local_session_accounts WHERE log_source_id=?1 AND session_key=?2",
-                params![log_source_id, key],
-            )
-            .map_err(|_| StorageError::WriteFailed)?;
+    if let Some(account_id) = account {
+        if !valid_account_id(account_id) {
+            return Err(StorageError::WriteFailed);
         }
+        tx.execute(
+            "INSERT INTO local_session_accounts(log_source_id, tool, session_key, provider_account_id, updated_at_utc) \
+             VALUES(?1, ?2, ?3, ?4, ?5) \
+             ON CONFLICT(log_source_id, session_key) DO UPDATE SET \
+             tool=excluded.tool, provider_account_id=excluded.provider_account_id, updated_at_utc=excluded.updated_at_utc",
+            params![log_source_id, tool, key, account_id, updated_at_utc],
+        )
+        .map_err(|_| StorageError::WriteFailed)?;
+    } else {
+        tx.execute(
+            "DELETE FROM local_session_accounts WHERE log_source_id=?1 AND session_key=?2",
+            params![log_source_id, key],
+        )
+        .map_err(|_| StorageError::WriteFailed)?;
     }
     Ok(())
 }
@@ -500,6 +488,15 @@ impl Storage {
     /// in the same provider family. All other sessions stay Unattributed (`profile_id: None`)
     /// (OQ-1, OU-ID-013).
     pub fn log_allocations(&self) -> Result<Vec<LogAllocation>, StorageError> {
+        self.log_allocations_for(None, None)
+    }
+
+    pub fn log_allocations_for(
+        &self,
+        window: Option<(&str, &str)>,
+        sources: Option<&BTreeSet<&str>>,
+    ) -> Result<Vec<LogAllocation>, StorageError> {
+        let (since, until) = window.unzip();
         let identities = load_active_identities(&self.connection)?;
         let mut by_verified: BTreeMap<(String, String), String> = BTreeMap::new();
         for identity in identities {
@@ -515,17 +512,24 @@ impl Storage {
         let mut statement = self
             .connection
             .prepare(
-                "SELECT s.tool, s.total_tokens, a.provider_account_id \
+                "SELECT s.tool, s.total_tokens, a.provider_account_id, s.log_source_id \
                  FROM local_usage_sessions s \
                  LEFT JOIN local_session_accounts a \
-                 ON a.log_source_id = s.log_source_id AND a.session_key = s.session_key",
+                 ON a.log_source_id = s.log_source_id AND a.session_key = s.session_key \
+                 WHERE ?1 IS NULL OR (s.end_utc >= ?1 AND s.end_utc < ?2)",
             )
             .map_err(|_| StorageError::ReadFailed)?;
         let mut rows = statement
-            .query([])
+            .query(params![since, until])
             .map_err(|_| StorageError::ReadFailed)?;
         let mut totals: BTreeMap<(String, Option<String>), u128> = BTreeMap::new();
         while let Some(row) = rows.next().map_err(|_| StorageError::ReadFailed)? {
+            if let Some(ids) = sources {
+                let source: String = row.get(3).map_err(|_| StorageError::ReadFailed)?;
+                if !ids.contains(source.as_str()) {
+                    continue;
+                }
+            }
             let tool: String = row.get(0).map_err(|_| StorageError::ReadFailed)?;
             let tokens_text: String = row.get(1).map_err(|_| StorageError::ReadFailed)?;
             let account_id: Option<String> = row.get(2).map_err(|_| StorageError::ReadFailed)?;

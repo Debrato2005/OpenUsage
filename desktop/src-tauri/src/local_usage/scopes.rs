@@ -214,10 +214,10 @@ fn load_selected_view(
                 sources: Vec::new(),
                 sessions: Vec::new(),
                 hours: Vec::new(),
-                window: Some((since, until)),
+                window: Some((since.clone(), until.clone())),
             }
         };
-    project(
+    let mut view = project(
         &read,
         legacy_details,
         selection,
@@ -225,27 +225,21 @@ fn load_selected_view(
         end,
         args.period,
         zone,
-    )
+    )?;
+    if with_sessions {
+        let (_, ids) = selected_legacy(&read, selection);
+        if !ids.is_empty() {
+            view.log_allocations = workspace.scoped_log_allocations((&since, &until), &ids)?;
+        }
+    }
+    Ok(view)
 }
 
-fn project(
-    read: &LocalUsageRead,
-    mut legacy: LocalUsageRange,
-    selection: &str,
-    start: Date,
-    end: Date,
-    period: Period,
-    zone: String,
-) -> Result<LocalUsageView, CommandError> {
-    let scopes = options(read);
-    if !scopes.iter().any(|s| s.id == selection) {
-        return Err(CommandError::InvalidArguments);
-    }
+fn selected_legacy<'a>(read: &'a LocalUsageRead, selection: &str) -> (bool, BTreeSet<&'a str>) {
     let saved_sources: Vec<_> = read.legacy.iter().map(|s| s.source.clone()).collect();
     let saved_groups: Vec<_> = read.grouped.iter().map(|s| s.scope.clone()).collect();
     let compatible = compatible(&saved_sources, &saved_groups);
     let available = selection != "combined" || compatible;
-    let dated = !selection.starts_with("unplaced:");
     let combined: BTreeSet<&str> = combined_legacy(&saved_sources, &saved_groups)
         .into_iter()
         .map(|s| s.id.as_str())
@@ -264,6 +258,24 @@ fn project(
         })
         .map(|l| l.source.id.as_str())
         .collect();
+    (available, legacy_ids)
+}
+
+fn project(
+    read: &LocalUsageRead,
+    mut legacy: LocalUsageRange,
+    selection: &str,
+    start: Date,
+    end: Date,
+    period: Period,
+    zone: String,
+) -> Result<LocalUsageView, CommandError> {
+    let scopes = options(read);
+    if !scopes.iter().any(|s| s.id == selection) {
+        return Err(CommandError::InvalidArguments);
+    }
+    let (available, legacy_ids) = selected_legacy(read, selection);
+    let dated = !selection.starts_with("unplaced:");
     legacy.days = read
         .legacy
         .iter()
