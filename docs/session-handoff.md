@@ -18,7 +18,9 @@ Use Gemini Helium first, then Astra, then Claude (owner rule, 21 December). Gemi
 
 A build starts with `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Others use the main checkout. Stop the chain and ask the owner only for an owner decision, an SRS conflict, a usage limit or three failed attempts. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can still write `next` or any prompt in any thread.
 
-**Now: Slice 5b test corrections (step 3).** Dedicated Codex Astra 6.3 medium on local main. Correct R1–R3 in `tests/native/cache-cost.mjs`, run the synthetic UTC group, update traceability and record the freeze per [slice steps](#steps-for-each-slice). Leave product unchanged. Launch the build from local main.
+**Now: Slice 5b build (step 4).** Start from local main in a clean worktree. Freeze `d5a92e2e168100e6378253b56ceb08499ffb7bab`. Follow the [build rules](#steps-for-each-slice) for OU-CACHE-001–002 and OU-COST-001 under SC-050. Implement the [12 red journeys](acceptance-traceability.md#slice-5b-cache-and-cost-journeys) in product files only. Run `TZ=UTC bash tests/acceptance.sh native=cache-cost`, frozen checks and engineering verification. Commit locally, then hand off for an independent Codex check. Leave tests, fixtures, clocks, evidence checks, commands and CI unchanged, including inline tests.
+
+**Slice 5b freeze · 21 December.** R1–R3 corrected in `d5a92e2`. Linux synthetic UTC run `20261221T134832Z-559b7a136dd4` passed native build. All 12 journeys failed before visible checks. Mixed missing reads retained 112 tokens but returned a split of 91 and 9. Four journeys still need native-test input support.
 
 **Slice 5b independent review · 21 December.** Freeze blocked at `454ce5d`. Raw observations and dated bundled prices are suitable only through native-test setup with production normalization, persistence and pricing. Keep restart and ordinary IPC readback. Weighted rates, channel arithmetic and partial coverage are correct. SC-050 defers price overrides and FX.
 

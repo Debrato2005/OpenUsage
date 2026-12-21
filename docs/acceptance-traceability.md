@@ -4,18 +4,19 @@ Updated December 20, 2026. Native startup, encrypted persistence, backups, resto
 
 ## Slice 5b cache and cost journeys
 
-December 21, 2026. Run `TZ=UTC bash tests/acceptance.sh native=cache-cost`. At `454ce5d`, Linux x86_64 synthetic run `20261221T134405Z-a8e7325df817` passed the native build. All 11 [journeys](../tests/native/cache-cost.mjs) failed before reaching their visible checks. First failures follow.
+December 21, 2026. Run `TZ=UTC bash tests/acceptance.sh native=cache-cost`. At freeze `d5a92e2`, Linux x86_64 synthetic UTC run `20261221T134832Z-559b7a136dd4` passed the native build. All 12 [journeys](../tests/native/cache-cost.mjs) failed before reaching their visible checks. First failures follow.
 
 | Requirement | Journey | Observed |
 |---|---|---|
 | AT-144, OU-CACHE-001 | weighted-codex | The total was 112 as expected. Tool reasoning was null instead of 4. |
 | AT-144, OU-CACHE-002 | weighted-claude, measured-zero, zero-input | Missing rate field. Expected 18%, 0% and no rate respectively. |
 | AT-144, OU-CACHE-001–002 | missing-input | Scan failed despite a reported total of 16. |
-| AT-144, OU-CACHE-001–002 | missing-reads, excess-reads | Missing reads and indeterminate uncached input respectively became zero. |
+| AT-144, OU-CACHE-001–002 | missing-reads, excess-reads | Uncached input was 10 with missing reads and 0 with excess reads. Both should be unavailable. |
+| AT-144, OU-CACHE-001–002 | mixed-missing-reads | Total 112 survived. Uncached input and reads were 91 and 9. The rate field was absent. All three should be null. |
 | AT-144, OU-CACHE-001–002 | unknown-overlap, different-scopes | Native test input rejected before normalization. |
 | AT-145, OU-COST-001 | effective-prices, partial-price | Native test input rejected before pricing. No pricing result established. |
 
-The last four cases require a native-test-only `usageEvidence` operation for raw synthetic observations and bundled price history. It must use production normalization, storage and pricing. Read back after restart through `load_local_usage`. Check the visible Overview → Parts → Waffle breakdown. The proposed IPC fields and breakdown selectors are test contracts for review. SC-050 defers user price overrides, undo and exchange rates. The changed price is a dated bundled rate.
+The last four cases require a native-test-only `usageEvidence` operation for raw synthetic observations and bundled price history. It must use production normalization, storage and pricing. Read back after restart through `load_local_usage`. Check the visible Overview → Parts → Waffle breakdown. The frozen journeys apply Dec 17–18 and single-day ranges through Dates and check the range chip. The cost breakdown uses visible labelled `data-cost-row` elements for price, balance, metered, direct, subscription, bedrock, vertex and unknown. Each full channel row shows equivalent API amounts followed by estimated cache savings. SC-050 defers user price overrides, undo and exchange rates. The changed price is a dated bundled rate.
 
 ## Slice 5a native log journeys
 
