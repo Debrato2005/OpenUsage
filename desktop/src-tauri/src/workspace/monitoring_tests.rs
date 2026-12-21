@@ -799,6 +799,18 @@ fn monitoring_busy_due_profile_does_not_starve_another_eligible_profile() {
         .unwrap();
     assert_eq!(healthy.profile_id, other);
     publish(&mut f.workspace, healthy);
+    let healthy_run = |workspace: &Workspace| {
+        workspace
+            .storage
+            .as_ref()
+            .unwrap()
+            .current_activity(&other)
+            .unwrap()
+            .unwrap()
+            .commit
+            .collection_run_id
+    };
+    let first_run = healthy_run(&f.workspace);
     // The held read is now due first. One busy dispatch must not starve the next profile.
     let both_due = healthy_start + Duration::from_secs(300);
     assert!(f.workspace.next_scheduled_collection_at(both_due).is_none());
@@ -808,15 +820,7 @@ fn monitoring_busy_due_profile_does_not_starve_another_eligible_profile() {
         .unwrap();
     assert_eq!(healthy.profile_id, other);
     publish(&mut f.workspace, healthy);
-    assert!(
-        f.workspace
-            .storage
-            .as_ref()
-            .unwrap()
-            .current_activity(&other)
-            .unwrap()
-            .is_some()
-    );
+    assert_ne!(healthy_run(&f.workspace), first_run);
     assert!(
         f.workspace
             .storage
