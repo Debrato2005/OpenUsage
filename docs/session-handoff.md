@@ -14,7 +14,18 @@ Opus and Astra are the strong models. Gemini Helium is the low-cost model. Give 
 
 A build starts with `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Others use the main checkout. Stop the chain and ask the owner only for an owner decision, an SRS conflict, a usage limit or three failed attempts. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can still write `next` or any prompt in any thread.
 
-**Now: Slice 3 build, first pass (step 4).** Gemini Helium builds in a worktree from local `main` under the build rules below. Slice 3 tests are frozen at `4f07e7d5c27ef26de4005bbfaa8e551e03d4a7f9`. Make every case of `bash tests/acceptance.sh slice3a slice3b native=capabilities,adapters` pass. Start with `openusage capabilities --json` (3a contract in `crates/openusage-cli/tests/slice3a_capabilities.rs`) and then the `native_test_step` op `adapters` contract in the header of `tests/native/adapters.mjs`. Report a suspected test defect with its SRS ID and a reproducer. Do not change the test. Then Astra fixes the cases that stay red, and Claude checks at step 5.
+**Now: Slice 3 build, second pass (step 4).** Astra fixes the cases that stay red under the build rules below. Use the existing worktree `/home/debrato/.t3/worktrees/OpenUsage/slice3-build-131902bacd877c7f` on branch `slice3-build` at `372dafa`. Slice 3 tests are frozen at `4f07e7d5c27ef26de4005bbfaa8e551e03d4a7f9`. Make every case of `bash tests/acceptance.sh slice3a slice3b native=capabilities,adapters` pass. Report a suspected test defect with its SRS ID and a reproducer. Do not change the test. Then Claude checks at step 5.
+
+**Slice 3 first build pass · 21 December.** Gemini Helium made three commits: `8ea9f49`, `c7ecd22` and `372dafa`. The worktree is clean. On `372dafa`, `bash tests/check-frozen.sh 4f07e7d` passed, and the product diff adds no inline tests.
+
+Red list, Linux x86_64, synthetic, UTC:
+
+- `slice3a` and `slice3b` passed on `8ea9f49` (evidence `20261221T021145Z-8ea9f49c9026`). The two later commits change only native Rust.
+- Evidence `20261221T021434Z-372dafa83352`: both native builds passed. `native=capabilities` and all ten `adapters` journeys fail.
+- `capabilities` times out at "one Provider capabilities table in Settings".
+- DeepSeek, Kimi and OpenRouter fail because the app does not register the `load_profile_balance` command.
+- Cline, GitHub Copilot, GLM, MiniMax, Kiro and the fleet time out at the "Use PROVIDER" choice in Add account.
+- Antigravity fails at `openProfileReadings` because the driver finds no element.
 
 **Slice 3 test corrections · 21 December.** Claude corrected the six defects from Astra's review of `d54e930` in `4f07e7d`. No second review (rule 13).
 
