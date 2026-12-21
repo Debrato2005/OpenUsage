@@ -4,17 +4,19 @@
 
 **Account override (owner, 21 December).** For all Antigravity work use only `antigravity`. Skip `antigravity_2` until the owner restores it. This overrides the account order below.
 
-**Temporary routing (21 December 2026).** Use only Antigravity and Codex for every OpenUsage thread, continuation and delegated task until at least 00:00 IST on 22 December 2026. Resume normal routing only after that time and confirmation that Claude access has returned. Check this rule on local main before every launch, including from older worktrees. Keep Helium extra high first for bounded tasks, trying the other account on quota exhaustion. Use Codex Astra 6.3 medium for all remaining work, including Claude’s usual roles. Assign test ownership and test corrections to a dedicated Codex thread. Use fresh, independent Codex threads for test review and build checks, even when another Codex thread wrote the changes. Never combine author and reviewer or test owner and implementer. All freeze and verification requirements still apply. This overrides all model assignments below while active.
+**Routing from 22 December 2026.** Before every launch or continuation, read rule 14 on local main, including from worktrees. Before 05:30 IST on 22 December use only Codex Astra 6.3 medium and Antigravity Gemini Helium extra high. From 05:30 IST prefer Claude Opus 5.6 high for coordination, planning, test ownership and independent product checks. Keep Astra for independent test review, hard fixes and fallback. Keep the current step on its existing model. This overrides older assignments below.
+
+At the first safe handoff from 05:30 IST, run one Opus 5.6 high review of slices 1–10 before resuming the queued step. Use the T3 title “OpenUsage · all slices review · 22 Dec” and launch key `openusage-slices-review-20261222`. Check for an existing run first. Compare local main, SRS, owner decisions, queue and verification evidence. Report gaps, dependencies and priorities without changing scope or reopening accepted work automatically. Preserve the pending step and resume it once after review. If Claude fails authentication or quota, report it and continue with Astra. Do not loop or start duplicate work.
 
 **Automatic hand-off (owner rule, 21 December).** At the end of each step, the agent commits, updates this section and starts the next step itself in a new top-level thread with `t3_thread_launch`. The message is `next`. The title is "Slice N · step", for example "Slice 3 · review". Use these models:
 
 | Work | Provider instance | Model | Effort |
 |---|---|---|---|
-| Bounded work with an exact brief: first build pass, competitor scout, test runs and red lists, `check-frozen.sh` runs, doc and handoff edits with given text, lint and secret scans | `antigravity_2`, else `antigravity` | `gemini-helium` | `thought_level: xhigh` |
-| Planning and briefs, test review, fixes for red cases, hard bugs, code review when Astra wrote no build code | `codex` | `gpt-6.3-astra` | `reasoningEffort: medium` |
-| Frozen tests, test defect fixes, code review when Astra fixed red cases | `claudeAgent` | `claude-opus-5-5` | `effort: high` |
+| Product builds, bounded implementation, scouting and checks | `antigravity` | `gemini-helium` | `thought_level: xhigh` |
+| Lead before reset, independent test review, hard fixes and fallback | `codex` | `gpt-6.3-astra` | `reasoningEffort: medium` |
+| Lead from reset, all-slice review, planning, tests and independent product checks | `claudeAgent` | `claude-opus-5-6` | `effort: high` |
 
-Use Gemini Helium first, then Astra, then Claude (owner rule, 21 December). Gemini Helium has two accounts. If `antigravity_2` stops at its usage limit, start the same task on `antigravity`. Give the task to Astra only when both accounts stop. Claude does only the work in its row, because Claude usage is the tightest. A bounded brief gives the goal, the files, the commands, the expected output and the stop point. Astra or Claude writes the brief and checks the result from the command output. The writer of the code never reviews it.
+Helium scouts competitor code and handles product builds and bounded implementation from an exact brief. Use only `antigravity` until the owner restores the other account. Report sources, licenses, changes, command results and remaining failures to Astra for diagnosis. Astra takes over if Helium is unavailable. Before the switch or if Claude cannot start, Astra leads and a dedicated Astra thread owns tests. Keep test owner, implementer and reviewer separate. Never review your own work. Preserve all frozen-test safeguards.
 
 A build starts with `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Others use the main checkout. Stop the chain and ask the owner only for an owner decision, an SRS conflict, a usage limit or three failed attempts. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can still write `next` or any prompt in any thread.
 
@@ -267,7 +269,7 @@ On Linux with synthetic data in Chromium and WebKit, no case changed result betw
 
 ## Steps for each slice
 
-From Slice 3, each slice uses three threads: "Slice N tests" (Claude Opus), "Slice N review" (Astra 6.3 medium) and "Slice N build" (Gemini Helium first, then Astra 6.3 medium for red cases, in a worktree from local `main`). The check goes to Astra if Astra wrote no build code, else to Claude. Gemini Helium does the bounded parts of each step. The models follow rule 14 in [engineering practices](engineering-practices.md). "Next step" never changes them. Slice 2 had the roles reversed: Astra wrote and Claude reviewed and checks.
+Use distinct threads for tests, review and build. Assign the independent check and all other roles under [rule 14](engineering-practices.md) on local main.
 
 | Step | Thread | Does | Next |
 |---|---|---|---|
