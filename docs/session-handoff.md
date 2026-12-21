@@ -17,7 +17,7 @@ A build starts with `workspaceStrategy` worktree from local `main` (`startFromOr
 **Now: Slice 3, step 1, in a new Claude thread named "Slice 3 tests".** Slice 2 is done and merged into local `main` at `5b4f5f7`.
 
 1. Before you write tests, list the SRS rules of Slices 3–9 that the first release can defer. The owner accepts or rejects each one, and the owner edits the SRS. Stop and wait for the owner after the list.
-2. Then write the Slice 3 tests (3a and 3b in docs/task-queue.md) as in step 1 below.
+2. Then write the Slice 3 tests (3a and 3b in docs/task-queue.md) as in step 1 below. Do not invent provider responses. Take the endpoint, request and response shape for each provider from public documents and from the competitor repositories in [SC-049](srs-clarifications.md) and the idea ledger, for example their adapters and test fixtures. Read only code with a permissive license, and name the source of each fake response. Copy no code from a GPL or unlicensed repository. Keep one small fake server for all providers, not one for each provider.
 3. In a separate commit for Astra review, correct two stale evidence labels in `tests/native/profiles.mjs:447` (OU-CAP-001, OU-CAP-004). `eleventhRejectedThroughGuiAndNativeIpc` and `restoreAtCapacityRejectedThroughNativeIpc` say the app rejects an eleventh account, but the assertions at line 359 accept it. No assertion changes. The labels do not affect a result.
 
 ### Slice 2 check · 21 December
