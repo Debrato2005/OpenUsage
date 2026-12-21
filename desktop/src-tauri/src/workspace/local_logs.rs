@@ -180,6 +180,39 @@ impl Workspace {
         validate_sources(self.local_logs_storage()?, sources, grouped)
     }
 
+    pub(crate) fn local_scan_sources_granted(
+        &mut self,
+        sources: &[LogSource],
+        grouped: bool,
+    ) -> bool {
+        let Ok(storage) = self.local_logs_storage() else {
+            return false;
+        };
+        let Some(first) = sources.first() else {
+            return false;
+        };
+        let Ok(current) = storage.log_sources() else {
+            return false;
+        };
+        let all_granted = sources.iter().all(|source| {
+            source.tool == first.tool
+                && current.iter().any(|s| {
+                    s.id == source.id
+                        && s.tool == source.tool
+                        && s.folder == source.folder
+                        && s.consent == LogConsent::Granted
+                })
+        });
+        all_granted
+            && (!grouped
+                || !current.iter().any(|s| {
+                    s.tool == first.tool
+                        && s.consent == LogConsent::Granted
+                        && Path::new(&s.folder).exists()
+                        && !sources.iter().any(|x| x.id == s.id)
+                }))
+    }
+
     /// Save days, sessions and required hours together after the final consent check.
     pub(crate) fn save_complete_log_reports(
         &mut self,

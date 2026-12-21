@@ -738,10 +738,29 @@ fn scan_all_controlled_with_incomplete(
         let grouped = grouped_period(&group.sources[0].tool).is_some();
         let mut check =
             || !cancellation.is_cancelled() && sources_consented(workspace, &group.sources, grouped);
+        let mark_invalid_folder = |failed: &mut bool, failed_tools: &mut Vec<String>| {
+            let still_granted = workspace
+                .lock()
+                .ok()
+                .and_then(|mut state| {
+                    state
+                        .as_mut()
+                        .map(|w| w.local_scan_sources_granted(&group.sources, grouped))
+                })
+                .unwrap_or(false);
+            if still_granted {
+                *failed = true;
+                let tool = &group.sources[0].tool;
+                if !failed_tools.contains(tool) {
+                    failed_tools.push(tool.clone());
+                }
+            }
+        };
         if !check() {
             if cancellation.is_cancelled() {
                 break;
             }
+            mark_invalid_folder(&mut failed, &mut failed_tools);
             continue;
         }
         let owned_paths: Vec<PathBuf> = group
@@ -755,6 +774,7 @@ fn scan_all_controlled_with_incomplete(
             if cancellation.is_cancelled() {
                 break;
             }
+            mark_invalid_folder(&mut failed, &mut failed_tools);
             continue;
         }
         if incomplete {
@@ -787,6 +807,7 @@ fn scan_all_controlled_with_incomplete(
             if cancellation.is_cancelled() {
                 break;
             }
+            mark_invalid_folder(&mut failed, &mut failed_tools);
             continue;
         }
         let result = if grouped {
