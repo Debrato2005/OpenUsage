@@ -14,7 +14,7 @@ Use Gemini Helium first, then Astra, then Claude (owner rule, 21 December). Gemi
 
 A build starts with `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Others use the main checkout. Stop the chain and ask the owner only for an owner decision, an SRS conflict, a usage limit or three failed attempts. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can still write `next` or any prompt in any thread.
 
-**Now: Slice 4 build (step 4).** Freeze `452a3ca`. Gemini Helium on `antigravity` builds first in the `slice4-build` worktree from local `main`, under the build rules below. Then Astra fixes only the cases that stay red. Run `bash tests/acceptance.sh slice4 native=roster` and `bash tests/check-frozen.sh 452a3ca`. Then start Slice 4 · check in the main checkout.
+**Now: Slice 4 check (step 5).** Claude Opus high checks `slice4-build` at `e904122` because Astra fixed two product defects in `e1ac30a` after Gemini's build. Review the full product diff from `b2addcc` for bypasses and inline tests, including AT-152 expiry at reset and classification before rounding. Run `bash tests/check-frozen.sh b2addcc e904122`. Freeze `452a3ca` to base `b2addcc` changed only engineering practices and handoff. Verify `20261221T120129Z-e1ac30a2fc5a` for `slice4 native=roster` on `e1ac30a` and confirm only implementation status changed since. Review both legacy test notes in the branch's implementation status. Keep test-owner fixes separate under SC-048. If accepted, merge locally, update this section and launch Slice 5a · tests with `next`. If product fixes remain, route them to Astra in the existing build worktree and continue the chain.
 
 **Slice 4 fix · 21 December.** Claude fixed R1–R7 in `452a3ca`. That is the freeze. No second review.
 
@@ -188,7 +188,7 @@ From Slice 3, each slice uses three threads: "Slice N tests" (Claude Opus), "Sli
 - Reuse `native_test_step` and its operations. Add a test-only operation only when no journey can reach the state in another way.
 - If the build reports a test defect, step 5 confirms it. The test writer fixes it in a separate commit, and the reviewer checks that commit in its thread.
 - At steps 4 and 5, a thread in a worktree does the build. A thread in the main checkout does the check, and first finds the branch that holds the freeze commit and has newer commits.
-- If a thread gets long, it updates "Next step" and stops. The owner writes `next` in a new thread with the same name.
+- If a thread gets long, update "Next step" and launch a new thread with the same name and `next` to finish the step.
 
 **Build rules (step 4).** Take the slice and the freeze commit from "Next step".
 
