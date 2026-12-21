@@ -280,6 +280,12 @@ impl Storage {
         }
         let days = self.local_usage_days(from, to)?;
         let differences = self.local_usage_differences(from, to)?;
+        let mut stmt = self.connection.prepare("SELECT DISTINCT substr(id,6,36) FROM usage_observations WHERE source_kind='scan' AND local_date BETWEEN ?1 AND ?2 AND id LIKE 'scan:%'").map_err(|_|LocalLogError::ReadFailed)?;
+        let evidence_ids = stmt
+            .query_map([from, to], |r| r.get::<_, String>(0))
+            .map_err(|_| LocalLogError::ReadFailed)?
+            .collect::<rusqlite::Result<BTreeSet<_>>>()
+            .map_err(|_| LocalLogError::ReadFailed)?;
         let legacy = self
             .log_sources()?
             .into_iter()
@@ -294,11 +300,12 @@ impl Storage {
                     .filter(|d| d.log_source_id == source.id)
                     .cloned()
                     .collect();
-                (!days.is_empty() || !differences.is_empty()).then_some(LegacyUsageRead {
-                    source,
-                    days,
-                    differences,
-                })
+                (!days.is_empty() || !differences.is_empty() || evidence_ids.contains(&source.id))
+                    .then_some(LegacyUsageRead {
+                        source,
+                        days,
+                        differences,
+                    })
             })
             .collect();
         transaction

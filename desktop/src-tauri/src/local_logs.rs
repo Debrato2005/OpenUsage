@@ -527,25 +527,19 @@ fn read_codex_session_meta(path: &Path, check: &mut impl FnMut() -> bool) -> Met
         if buf.iter().all(u8::is_ascii_whitespace) {
             continue;
         }
-        let Ok(value) = serde_json::from_slice::<serde_json::Value>(&buf) else {
+        let Ok(record) = serde_json::from_slice::<CodexRecord>(&buf) else {
             return MetaRead::Missing;
         };
-        if value.get("type").and_then(serde_json::Value::as_str) != Some("session_meta") {
+        if record.kind != "session_meta" {
             continue;
         }
-        let Some(payload) = value.get("payload") else {
+        let Some(payload) = record.payload else {
             return MetaRead::Missing;
         };
-        let id = payload
-            .get("id")
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_owned);
-        // Never read email or prompt content; keep only the provider account ID if valid.
+        let id = payload.id;
         let creator_account_id = payload
-            .get("creator_account_id")
-            .and_then(serde_json::Value::as_str)
-            .filter(|id| openusage_storage::valid_account_id(id))
-            .map(str::to_owned);
+            .creator_account_id
+            .filter(|id| openusage_storage::valid_account_id(id));
         return MetaRead::Found(id, creator_account_id);
     }
     MetaRead::Missing
@@ -623,9 +617,13 @@ fn read_codex_session_accounts(
                     return unknown();
                 };
                 let stem = rel.with_extension("");
-                let Some(rel_key) = stem.components()
+                let Some(rel_key) = stem
+                    .components()
                     .map(|c| c.as_os_str().to_str())
-                    .collect::<Option<Vec<_>>>() else { return unknown() };
+                    .collect::<Option<Vec<_>>>()
+                else {
+                    return unknown();
+                };
                 let rel_key = rel_key.join("/");
                 if rel_key.is_empty() || rel_key.len() > 256 {
                     return unknown();
@@ -735,8 +733,9 @@ fn scan_all_controlled_with_incomplete(
             break;
         }
         let grouped = grouped_period(&group.sources[0].tool).is_some();
-        let mut check =
-            || !cancellation.is_cancelled() && sources_consented(workspace, &group.sources, grouped);
+        let mut check = || {
+            !cancellation.is_cancelled() && sources_consented(workspace, &group.sources, grouped)
+        };
         let mark_invalid_folder = |failed: &mut bool, failed_tools: &mut Vec<String>| {
             let still_granted = workspace
                 .lock()
@@ -768,7 +767,9 @@ fn scan_all_controlled_with_incomplete(
             let paths = tool_scan_paths(&source.tool, folder);
             // Flat Claude folders have no projects marker. Only fingerprint
             // direct session files, never recurse through the tool home.
-            if paths.is_empty() && source.tool == "claude" && check()
+            if paths.is_empty()
+                && source.tool == "claude"
+                && check()
                 && let Ok(entries) = std::fs::read_dir(folder)
             {
                 for entry in entries.take(MAX_FINGERPRINT_ENTRIES).flatten() {
@@ -982,39 +983,40 @@ fn scan_source(
     if !check() {
         return None;
     }
-    let rows = match locallogs::scan_with_cancellation(&request, cancellation) {
-        Ok(rows) => rows,
-        Err(locallogs::ScanError::Report(locallogs::ReportError::Inconsistent(_)))
-            if source.tool == "codex" =>
-        {
-            if !check() {
-                return None;
-            }
-            let evidence =
-                inspect_codex_usage_evidence(Path::new(&source.folder), zone, &mut check)?;
-            if !evidence.complete
-                || !evidence.has_missing_input
-                || evidence.raw_observations.is_empty()
-            {
-                return None;
-            }
-            let scanned_at = now_utc();
-            let mut state = workspace.lock().ok()?;
-            if cancellation.is_cancelled() {
-                return None;
-            }
-            state
-                .as_mut()?
-                .mark_log_source_scanned_with_observations(
-                    source,
-                    zone,
-                    &scanned_at,
-                    &evidence.raw_observations,
-                )
-                .ok()?;
-            return Some(scanned_at);
+    let evidence = if source.tool == "codex" {
+        Some(inspect_codex_usage_evidence(
+            Path::new(&source.folder),
+            zone,
+            &mut check,
+        )?)
+    } else {
+        None
+    };
+    if !check() {
+        return None;
+    }
+    let rows = if let Some(ev) = evidence.as_ref().filter(|ev| !ev.gaps.is_empty()) {
+        if !ev.complete {
+            return None;
         }
-        Err(_) => return None,
+        let rows =
+            locallogs::scan_codex_with_missing_input(&request, cancellation, &ev.gaps).ok()?;
+        let observations = build_codex_observations(&rows, &[], zone, ev);
+        let scanned_at = now_utc();
+        if !check() {
+            return None;
+        }
+        let mut state = workspace.lock().ok()?;
+        if cancellation.is_cancelled() {
+            return None;
+        }
+        state
+            .as_mut()?
+            .mark_log_source_scanned_with_observations(source, zone, &scanned_at, &observations)
+            .ok()?;
+        return Some(scanned_at);
+    } else {
+        locallogs::scan_with_cancellation(&request, cancellation).ok()?
     };
     if !check() {
         return None;
@@ -1030,8 +1032,8 @@ fn scan_source(
     };
     let (session_accounts, observations) = if source.tool == "codex" {
         let accounts = read_codex_session_accounts(Path::new(&source.folder), &mut check)?;
-        let evidence = inspect_codex_usage_evidence(Path::new(&source.folder), zone, &mut check)?;
-        let obs = build_codex_observations(&rows, &sessions, zone, &evidence);
+        let evidence = evidence.as_ref()?;
+        let obs = build_codex_observations(&rows, &sessions, zone, evidence);
         (accounts, obs)
     } else {
         let obs = rows
@@ -1052,7 +1054,12 @@ fn scan_source(
                 input_includes_reads: Some(false),
                 input_includes_writes: Some(false),
                 output_includes_reasoning: Some(true),
-                scanner_estimate: None,
+                scanner_estimate: row.estimated_value_micros.map(|n| {
+                    openusage_storage::MoneyAmount {
+                        currency: "USD".into(),
+                        micros: n.to_string(),
+                    }
+                }),
                 anomaly: None,
             })
             .collect();
@@ -1063,19 +1070,32 @@ fn scan_source(
     if cancellation.is_cancelled() {
         return None;
     }
-    state
-        .as_mut()?
-        .save_complete_log_reports_with_evidence(
-            source,
-            zone,
-            &scanned_at,
-            &rows,
-            &sessions,
-            hours.as_deref(),
-            &session_accounts,
-            &observations,
-        )
-        .ok()?;
+    let workspace = state.as_mut()?;
+    if observations.is_empty() && session_accounts.is_empty() {
+        workspace
+            .save_complete_log_reports(
+                source,
+                zone,
+                &scanned_at,
+                &rows,
+                &sessions,
+                hours.as_deref(),
+            )
+            .ok()?;
+    } else {
+        workspace
+            .save_complete_log_reports_with_evidence(
+                source,
+                zone,
+                &scanned_at,
+                &rows,
+                &sessions,
+                hours.as_deref(),
+                &session_accounts,
+                &observations,
+            )
+            .ok()?;
+    }
     Some(scanned_at)
 }
 
@@ -1088,10 +1108,9 @@ struct CodexUsageAnomaly {
 
 struct CodexUsageEvidence {
     complete: bool,
-    has_missing_input: bool,
+    gaps: std::collections::BTreeMap<(String, String), u64>,
     anomalies: std::collections::BTreeMap<(String, String), CodexUsageAnomaly>,
     reasoning_by_day_model: std::collections::BTreeMap<(String, String), (u128, u128)>,
-    raw_observations: Vec<openusage_storage::RawUsageObservation>,
 }
 
 fn timestamp_to_local_date(timestamp: &str, tz: &jiff::tz::TimeZone) -> Option<String> {
@@ -1101,14 +1120,37 @@ fn timestamp_to_local_date(timestamp: &str, tz: &jiff::tz::TimeZone) -> Option<S
         .map(|ts| ts.to_zoned(tz.clone()).date().to_string())
 }
 
-fn json_opt_u128(obj: &serde_json::Map<String, serde_json::Value>, key: &str) -> Option<u128> {
-    obj.get(key)
-        .and_then(serde_json::Value::as_u64)
-        .map(u128::from)
+#[derive(Deserialize)]
+struct CodexRecord {
+    #[serde(rename = "type")]
+    kind: String,
+    timestamp: Option<String>,
+    payload: Option<CodexPayload>,
+}
+#[derive(Deserialize)]
+struct CodexPayload {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    id: Option<String>,
+    creator_account_id: Option<String>,
+    model: Option<String>,
+    info: Option<CodexInfo>,
+}
+#[derive(Deserialize)]
+struct CodexInfo {
+    last_token_usage: Option<CodexCounts>,
+    total_token_usage: Option<CodexCounts>,
+}
+#[derive(Deserialize)]
+struct CodexCounts {
+    input_tokens: Option<u64>,
+    cached_input_tokens: Option<u64>,
+    output_tokens: Option<u64>,
+    reasoning_output_tokens: Option<u64>,
+    total_tokens: Option<u64>,
 }
 
-/// Inspects only numeric token fields, timestamps, and model names in consented Codex JSONL files
-/// (OU-CACHE-001, OU-CACHE-002). Prompts, messages, and emails are never read or retained.
+/// Reads bounded JSONL lines. Serde skips unrelated fields without constructing message trees.
 fn inspect_codex_usage_evidence(
     folder: &Path,
     zone: &str,
@@ -1120,15 +1162,15 @@ fn inspect_codex_usage_evidence(
     if !check() {
         return None;
     }
-    let tz = jiff::tz::TimeZone::get(zone).unwrap_or_else(|_| jiff::tz::TimeZone::UTC);
+    let tz = jiff::tz::TimeZone::get(zone).unwrap_or(jiff::tz::TimeZone::UTC);
     let mut out = CodexUsageEvidence {
         complete: true,
-        has_missing_input: false,
+        gaps: Default::default(),
         anomalies: std::collections::BTreeMap::new(),
         reasoning_by_day_model: std::collections::BTreeMap::new(),
-        raw_observations: Vec::new(),
     };
     let mut seen = 0usize;
+    let mut snapshots = BTreeSet::new();
     for sub in ["sessions", "archived_sessions"] {
         if !check() {
             return None;
@@ -1197,6 +1239,8 @@ fn inspect_codex_usage_evidence(
                 };
                 let mut reader = BufReader::new(file);
                 let mut buf = Vec::new();
+                let mut session = None;
+                let mut previous = (0u64, 0u64);
                 let mut current_model = "unknown".to_string();
                 let mut lines = 0usize;
                 loop {
@@ -1226,94 +1270,83 @@ fn inspect_codex_usage_evidence(
                     if buf.iter().all(u8::is_ascii_whitespace) {
                         continue;
                     }
-                    let Ok(value) = serde_json::from_slice::<serde_json::Value>(&buf) else {
+                    let Ok(record) = serde_json::from_slice::<CodexRecord>(&buf) else {
                         out.complete = false;
                         break;
                     };
-                    match value.get("type").and_then(serde_json::Value::as_str) {
-                        Some("turn_context") => {
-                            if let Some(model) = value
-                                .get("payload")
-                                .and_then(|p| p.get("model"))
-                                .and_then(serde_json::Value::as_str)
+                    let Some(payload) = record.payload else {
+                        continue;
+                    };
+                    match record.kind.as_str() {
+                        "session_meta" => {
+                            session = payload.id.filter(|id| !id.is_empty() && id.len() <= 128)
+                        }
+                        "turn_context" => {
+                            if let Some(model) = payload
+                                .model
                                 .filter(|m| !m.trim().is_empty() && m.len() <= 128)
                             {
-                                current_model = model.to_string();
+                                current_model = model;
                             }
                         }
-                        Some("event_msg") => {
-                            let Some(payload) = value.get("payload") else {
-                                continue;
-                            };
-                            if payload.get("type").and_then(serde_json::Value::as_str)
-                                != Some("token_count")
-                            {
-                                continue;
-                            }
-                            let Some(info) = payload.get("info") else {
+                        "event_msg" if payload.kind.as_deref() == Some("token_count") => {
+                            let Some(info) = payload.info else {
                                 continue;
                             };
                             let Some(counts) = info
-                                .get("last_token_usage")
-                                .or_else(|| info.get("total_token_usage"))
-                                .and_then(serde_json::Value::as_object)
+                                .last_token_usage
+                                .as_ref()
+                                .or(info.total_token_usage.as_ref())
                             else {
                                 continue;
                             };
-                            let Some(date) = value
-                                .get("timestamp")
-                                .and_then(serde_json::Value::as_str)
+                            let Some(date) = record
+                                .timestamp
+                                .as_deref()
                                 .and_then(|ts| timestamp_to_local_date(ts, &tz))
                             else {
                                 out.complete = false;
                                 continue;
                             };
-                            let input = json_opt_u128(counts, "input_tokens");
-                            let reads = json_opt_u128(counts, "cached_input_tokens");
-                            let output = json_opt_u128(counts, "output_tokens");
-                            let reasoning = json_opt_u128(counts, "reasoning_output_tokens");
-                            let total = json_opt_u128(counts, "total_tokens");
-                            let key = (date.clone(), current_model.clone());
-                            let anomaly_entry = out.anomalies.entry(key.clone()).or_default();
-                            let mut row_anomaly = None;
-                            if input.is_none() {
-                                anomaly_entry.missing_input = true;
-                                out.has_missing_input = true;
-                                row_anomaly = Some("missing_input".to_string());
-                            } else if reads.is_none() {
-                                anomaly_entry.missing_reads = true;
-                                row_anomaly = Some("missing_reads".to_string());
-                            } else if reads > input {
-                                anomaly_entry.excess_reads = true;
-                                row_anomaly = Some("excess_reads".to_string());
+                            let key = (date, current_model.clone());
+                            let anomaly = out.anomalies.entry(key.clone()).or_default();
+                            anomaly.missing_input |= counts.input_tokens.is_none();
+                            anomaly.missing_reads |= counts.cached_input_tokens.is_none();
+                            anomaly.excess_reads |= counts
+                                .input_tokens
+                                .zip(counts.cached_input_tokens)
+                                .is_some_and(|(i, r)| r > i);
+                            // A cumulative snapshot is a checkpoint, not an independent event.
+                            let delta = if let Some(cumulative) = info.total_token_usage.as_ref() {
+                                let now = (cumulative.total_tokens?, cumulative.output_tokens?);
+                                let delta = (
+                                    now.0.checked_sub(previous.0)?,
+                                    now.1.checked_sub(previous.1)?,
+                                );
+                                previous = now;
+                                if delta.0 == 0 {
+                                    continue;
+                                }
+                                if let Some(id) = session.as_ref()
+                                    && !snapshots.insert((id.clone(), now.0))
+                                {
+                                    continue;
+                                }
+                                delta
+                            } else {
+                                (counts.total_tokens?, counts.output_tokens?)
+                            };
+                            if counts.input_tokens.is_none() {
+                                let gap = out.gaps.entry(key.clone()).or_default();
+                                *gap = gap.checked_add(delta.0.checked_sub(delta.1)?)?;
                             }
-                            if let (Some(tot), Some(reas)) = (total, reasoning) {
-                                let entry =
-                                    out.reasoning_by_day_model.entry(key).or_insert((0, 0));
-                                entry.0 = entry.0.saturating_add(tot);
-                                entry.1 = entry.1.saturating_add(reas);
-                            }
-                            if let Some(total_tokens) = total {
-                                out.raw_observations
-                                    .push(openusage_storage::RawUsageObservation {
-                                        tool: "codex".into(),
-                                        model: current_model.clone(),
-                                        local_date: date,
-                                        channel: None,
-                                        scope: "session".into(),
-                                        read_scope: None,
-                                        input,
-                                        reads,
-                                        writes: Some(0),
-                                        output,
-                                        reasoning,
-                                        total_tokens,
-                                        input_includes_reads: Some(true),
-                                        input_includes_writes: Some(true),
-                                        output_includes_reasoning: Some(true),
-                                        scanner_estimate: None,
-                                        anomaly: row_anomaly,
-                                    });
+                            if let Some(reasoning) = counts
+                                .reasoning_output_tokens
+                                .filter(|_| info.last_token_usage.is_some())
+                            {
+                                let entry = out.reasoning_by_day_model.entry(key).or_default();
+                                entry.0 = entry.0.checked_add(delta.0.into())?;
+                                entry.1 = entry.1.checked_add(reasoning.into())?;
                             }
                         }
                         _ => {}
@@ -1331,7 +1364,7 @@ fn build_codex_observations(
     zone: &str,
     evidence: &CodexUsageEvidence,
 ) -> Vec<openusage_storage::RawUsageObservation> {
-    let tz = jiff::tz::TimeZone::get(zone).unwrap_or_else(|_| jiff::tz::TimeZone::UTC);
+    let tz = jiff::tz::TimeZone::get(zone).unwrap_or(jiff::tz::TimeZone::UTC);
     let mut day_counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
     for row in rows {
         *day_counts.entry(row.date.as_str()).or_default() += 1;
@@ -1353,7 +1386,9 @@ fn build_codex_observations(
         .map(|row| {
             let key = (row.date.clone(), row.model.clone());
             let anom = evidence.anomalies.get(&key);
-            let anomaly = if anom.is_some_and(|a| a.missing_input) {
+            let anomaly = if !evidence.complete || anom.is_none() {
+                Some("missing_reads".into())
+            } else if anom.is_some_and(|a| a.missing_input) {
                 Some("missing_input".to_string())
             } else if anom.is_some_and(|a| a.excess_reads) {
                 Some("excess_reads".to_string())
@@ -1389,7 +1424,9 @@ fn build_codex_observations(
                 } else {
                     Some(u128::from(row.input_tokens))
                 },
-                reads: if anom.is_some_and(|a| a.missing_reads) {
+                reads: if !evidence.complete
+                    || anom.is_none_or(|a| a.missing_reads || a.missing_input)
+                {
                     None
                 } else {
                     Some(u128::from(row.cache_read_tokens))
@@ -1401,7 +1438,12 @@ fn build_codex_observations(
                 input_includes_reads: Some(false),
                 input_includes_writes: Some(false),
                 output_includes_reasoning: Some(true),
-                scanner_estimate: None,
+                scanner_estimate: row.estimated_value_micros.map(|n| {
+                    openusage_storage::MoneyAmount {
+                        currency: "USD".into(),
+                        micros: n.to_string(),
+                    }
+                }),
                 anomaly,
             }
         })
@@ -1471,13 +1513,7 @@ impl LocalLogWorker {
         };
         let shared = Arc::new(Shared {
             stop: locallogs::ScanCancellation::default(),
-            state: Mutex::new((
-                initial_delay.is_zero(),
-                false,
-                idle,
-                Vec::new(),
-                Vec::new(),
-            )),
+            state: Mutex::new((initial_delay.is_zero(), false, idle, Vec::new(), Vec::new())),
             signal: Condvar::new(),
         });
         let owned = shared.clone();
@@ -1504,18 +1540,18 @@ impl LocalLogWorker {
                     }
                     force
                 };
-                let (outcome, incomplete_tools) = scanner.as_ref().map_or(
-                    (Outcome::Unavailable, Vec::new()),
-                    |scanner| {
-                        scan_all_controlled_with_incomplete(
-                            &workspace,
-                            scanner,
-                            &owned.stop,
-                            force,
-                            &mut fingerprints,
-                        )
-                    },
-                );
+                let (outcome, incomplete_tools) =
+                    scanner
+                        .as_ref()
+                        .map_or((Outcome::Unavailable, Vec::new()), |scanner| {
+                            scan_all_controlled_with_incomplete(
+                                &workspace,
+                                scanner,
+                                &owned.stop,
+                                force,
+                                &mut fingerprints,
+                            )
+                        });
                 let mut refresh_usage = None;
                 let available = !matches!(outcome, Outcome::Unavailable);
                 let mut guard = owned.state.lock().unwrap_or_else(|p| p.into_inner());

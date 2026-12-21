@@ -223,7 +223,11 @@ fn load_selected_view(
         selection,
         start,
         end,
-        args.period,
+        if args.period == Period::Hour {
+            Period::Hour
+        } else {
+            Period::Day
+        },
         zone,
     )?;
     if with_sessions {
@@ -232,40 +236,23 @@ fn load_selected_view(
             view.log_allocations = workspace.scoped_log_allocations((&since, &until), &ids)?;
         }
     }
-    if view.dated && (selection == "combined" || selection.starts_with("legacy:") || selection.starts_with("grouped:")) {
-        let evidence = workspace.usage_evidence_summary(&start.to_string(), &end.to_string())?;
-        let selected_tool = selection
-            .strip_prefix("grouped:")
-            .map(str::to_owned)
-            .or_else(|| {
-                selection.strip_prefix("legacy:").and_then(|id| {
-                    sources
-                        .iter()
-                        .find(|s| s.id == id)
-                        .map(|s| s.tool.clone())
-                })
-            });
-        let mut added_bucket = false;
-        let mut by_day: BTreeMap<Date, u128> = BTreeMap::new();
-        for bucket in &view.buckets {
-            if let (Ok(date), Ok(total)) = (
-                bucket.start_date.parse::<Date>(),
-                bucket.total_tokens.parse::<u128>(),
-            ) {
-                *by_day.entry(date).or_default() += total;
-            }
-        }
-        let mut bucket_keys: BTreeSet<(String, String)> = view
-            .buckets
-            .iter()
-            .map(|b| (b.start_date.clone(), b.tool.clone()))
-            .collect();
+    if view.available && view.dated && (selection == "combined" || selection.starts_with("legacy:"))
+    {
+        let (_, ids) = selected_legacy(&read, selection);
+        let evidence = workspace.usage_evidence_summary(
+            &start.to_string(),
+            &end.to_string(),
+            &ids,
+            selection == "combined",
+        )?;
         for summary in evidence.tools {
-            if selected_tool
-                .as_deref()
-                .is_some_and(|tool| tool != summary.tool)
-            {
-                continue;
+            view.buckets.retain(|b| b.tool != summary.tool);
+            for (date, total) in summary.day_totals {
+                view.buckets.push(Bucket {
+                    start_date: date,
+                    tool: summary.tool.clone(),
+                    total_tokens: total.to_string(),
+                });
             }
             if let Some(entry) = view.tools.iter_mut().find(|t| t.tool == summary.tool) {
                 entry.input_tokens = summary.input_tokens.map(|v| v.to_string());
@@ -291,32 +278,46 @@ fn load_selected_view(
                     estimate_complete: false,
                     logs_gone: false,
                 });
-                for (date_str, total) in summary.day_totals {
-                    if let Ok(date) = date_str.parse::<Date>() {
-                        let start_date = bucket_start(date, args.period).to_string();
-                        if bucket_keys.insert((start_date.clone(), summary.tool.clone())) {
-                            view.buckets.push(Bucket {
-                                start_date,
-                                tool: summary.tool.clone(),
-                                total_tokens: total.to_string(),
-                            });
-                            *by_day.entry(date).or_default() += total;
-                            added_bucket = true;
-                        }
-                    }
-                }
             }
         }
-        if added_bucket {
-            view.tools.sort_by_key(|t| tool(&t.tool).map(|t| t.order));
-            let (active, streak, busiest) = records(&by_day, start, end);
-            view.active_days = (!by_day.is_empty()).then_some(active);
-            view.longest_streak_days = (!by_day.is_empty()).then_some(streak);
-            view.busiest_day = busiest;
+        view.cost = evidence.cost;
+        view.tools.sort_by_key(|t| tool(&t.tool).map(|t| t.order));
+    }
+    if !view.buckets.is_empty() {
+        let mut by_day = BTreeMap::<Date, u128>::new();
+        let mut buckets = BTreeMap::<_, u128>::new();
+        for b in view.buckets.drain(..) {
+            let date = b
+                .start_date
+                .parse::<Date>()
+                .map_err(|_| CommandError::StorageUnavailable)?;
+            let total = b
+                .total_tokens
+                .parse::<u128>()
+                .map_err(|_| CommandError::StorageUnavailable)?;
+            let day = by_day.entry(date).or_default();
+            *day = day
+                .checked_add(total)
+                .ok_or(CommandError::StorageUnavailable)?;
+            let bucket = buckets
+                .entry((bucket_start(date, args.period), b.tool))
+                .or_default();
+            *bucket = bucket
+                .checked_add(total)
+                .ok_or(CommandError::StorageUnavailable)?;
         }
-        if selection == "combined" {
-            view.cost = evidence.cost;
-        }
+        view.buckets = buckets
+            .into_iter()
+            .map(|((date, tool), total)| Bucket {
+                start_date: date.to_string(),
+                tool,
+                total_tokens: total.to_string(),
+            })
+            .collect();
+        let (active, streak, busiest) = records(&by_day, start, end);
+        view.active_days = Some(active);
+        view.longest_streak_days = Some(streak);
+        view.busiest_day = busiest;
     }
     Ok(view)
 }

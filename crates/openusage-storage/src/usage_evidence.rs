@@ -228,106 +228,105 @@ pub fn normalize_observation(obs: &RawUsageObservation) -> NormalizedObservation
         None
     };
 
-    let (uncached_input, cache_reads, cache_writes) = if obs
-        .read_scope
-        .as_deref()
-        .is_some_and(|rs| rs != obs.scope)
-    {
-        reason = Some(CacheHitReason::IncompatibleScope);
-        (None, None, obs.writes)
-    } else if let Some(anomaly) = obs.anomaly.as_deref() {
-        match anomaly {
-            "missing_input" => {
-                reason = reason.or(Some(CacheHitReason::MissingInput));
-                let fits = obs.reads.and_then(|r| {
-                    r.checked_add(obs.writes.unwrap_or(0))?
-                        .checked_add(output_total.unwrap_or(0))
-                        .map(|s| s <= obs.total_tokens)
-                });
-                let reads = if fits == Some(true) { obs.reads } else { None };
-                (None, reads, obs.writes)
-            }
-            "missing_reads" => {
-                reason = reason.or(Some(CacheHitReason::MissingReads));
-                (None, None, obs.writes)
-            }
-            "excess_reads" => {
-                reason = reason.or(Some(CacheHitReason::ExcessReads));
-                (None, None, obs.writes)
-            }
-            _ => {
-                reason = reason.or(Some(CacheHitReason::UnknownOverlap));
-                (None, None, obs.writes)
-            }
-        }
-    } else if let (Some(input), Some(reads)) = (obs.input, obs.reads) {
-        match obs.input_includes_reads {
-            None => {
-                reason = reason.or(Some(CacheHitReason::UnknownOverlap));
-                (None, None, obs.writes)
-            }
-            Some(true) => {
-                if reads > input {
+    let (uncached_input, cache_reads, cache_writes) =
+        if obs.read_scope.as_deref().is_some_and(|rs| rs != obs.scope) {
+            reason = Some(CacheHitReason::IncompatibleScope);
+            (None, None, obs.writes)
+        } else if let Some(anomaly) = obs.anomaly.as_deref() {
+            match anomaly {
+                "missing_input" => {
+                    reason = reason.or(Some(CacheHitReason::MissingInput));
+                    let fits = obs.reads.and_then(|r| {
+                        r.checked_add(obs.writes.unwrap_or(0))?
+                            .checked_add(output_total.unwrap_or(0))
+                            .map(|s| s <= obs.total_tokens)
+                    });
+                    let reads = if fits == Some(true) { obs.reads } else { None };
+                    (None, reads, obs.writes)
+                }
+                "missing_reads" => {
+                    reason = reason.or(Some(CacheHitReason::MissingReads));
+                    (None, None, obs.writes)
+                }
+                "excess_reads" => {
                     reason = reason.or(Some(CacheHitReason::ExcessReads));
                     (None, None, obs.writes)
-                } else {
-                    match (obs.writes, obs.input_includes_writes) {
-                        (None, _) => {
-                            reason = reason.or(Some(CacheHitReason::MissingWrites));
-                            (None, Some(reads), None)
-                        }
-                        (Some(w), None) if w > 0 => {
-                            reason = reason.or(Some(CacheHitReason::UnknownOverlap));
-                            (None, None, Some(w))
-                        }
-                        (Some(w), Some(true)) => match reads.checked_add(w) {
-                            Some(sub) if sub <= input => (Some(input - sub), Some(reads), Some(w)),
-                            _ => {
+                }
+                _ => {
+                    reason = reason.or(Some(CacheHitReason::UnknownOverlap));
+                    (None, None, obs.writes)
+                }
+            }
+        } else if let (Some(input), Some(reads)) = (obs.input, obs.reads) {
+            match obs.input_includes_reads {
+                None => {
+                    reason = reason.or(Some(CacheHitReason::UnknownOverlap));
+                    (None, None, obs.writes)
+                }
+                Some(true) => {
+                    if reads > input {
+                        reason = reason.or(Some(CacheHitReason::ExcessReads));
+                        (None, None, obs.writes)
+                    } else {
+                        match (obs.writes, obs.input_includes_writes) {
+                            (None, _) => {
+                                reason = reason.or(Some(CacheHitReason::MissingWrites));
+                                (None, Some(reads), None)
+                            }
+                            (Some(w), None) if w > 0 => {
                                 reason = reason.or(Some(CacheHitReason::UnknownOverlap));
                                 (None, None, Some(w))
                             }
-                        },
-                        (Some(w), Some(false)) | (Some(w), None) => {
-                            (Some(input - reads), Some(reads), Some(w))
+                            (Some(w), Some(true)) => match reads.checked_add(w) {
+                                Some(sub) if sub <= input => {
+                                    (Some(input - sub), Some(reads), Some(w))
+                                }
+                                _ => {
+                                    reason = reason.or(Some(CacheHitReason::UnknownOverlap));
+                                    (None, None, Some(w))
+                                }
+                            },
+                            (Some(w), Some(false)) | (Some(w), None) => {
+                                (Some(input - reads), Some(reads), Some(w))
+                            }
                         }
                     }
                 }
-            }
-            Some(false) => match obs.writes {
-                None => {
-                    reason = reason.or(Some(CacheHitReason::MissingWrites));
-                    (None, Some(reads), None)
-                }
-                Some(w) => {
-                    if obs.input_includes_writes == Some(true) {
-                        if w > input {
+                Some(false) => match obs.writes {
+                    None => {
+                        reason = reason.or(Some(CacheHitReason::MissingWrites));
+                        (None, Some(reads), None)
+                    }
+                    Some(w) => {
+                        if obs.input_includes_writes == Some(true) {
+                            if w > input {
+                                reason = reason.or(Some(CacheHitReason::UnknownOverlap));
+                                (None, None, Some(w))
+                            } else {
+                                (Some(input - w), Some(reads), Some(w))
+                            }
+                        } else if w > 0 && obs.input_includes_writes.is_none() {
                             reason = reason.or(Some(CacheHitReason::UnknownOverlap));
                             (None, None, Some(w))
                         } else {
-                            (Some(input - w), Some(reads), Some(w))
+                            (Some(input), Some(reads), Some(w))
                         }
-                    } else if w > 0 && obs.input_includes_writes.is_none() {
-                        reason = reason.or(Some(CacheHitReason::UnknownOverlap));
-                        (None, None, Some(w))
-                    } else {
-                        (Some(input), Some(reads), Some(w))
                     }
-                }
-            },
-        }
-    } else if obs.input.is_none() {
-        reason = reason.or(Some(CacheHitReason::MissingInput));
-        let fits = obs.reads.and_then(|r| {
-            r.checked_add(obs.writes.unwrap_or(0))?
-                .checked_add(output_total.unwrap_or(0))
-                .map(|s| s <= obs.total_tokens)
-        });
-        let reads = if fits == Some(true) { obs.reads } else { None };
-        (None, reads, obs.writes)
-    } else {
-        reason = reason.or(Some(CacheHitReason::MissingReads));
-        (None, None, obs.writes)
-    };
+                },
+            }
+        } else if obs.input.is_none() {
+            reason = reason.or(Some(CacheHitReason::MissingInput));
+            let fits = obs.reads.and_then(|r| {
+                r.checked_add(obs.writes.unwrap_or(0))?
+                    .checked_add(output_total.unwrap_or(0))
+                    .map(|s| s <= obs.total_tokens)
+            });
+            let reads = if fits == Some(true) { obs.reads } else { None };
+            (None, reads, obs.writes)
+        } else {
+            reason = reason.or(Some(CacheHitReason::MissingReads));
+            (None, None, obs.writes)
+        };
 
     // Subset rule (OU-CACHE-001): disjoint components must never exceed the source total.
     let (uncached_input, cache_reads, cache_writes) =
@@ -360,19 +359,24 @@ pub fn normalize_observation(obs: &RawUsageObservation) -> NormalizedObservation
 }
 
 fn format_percent(reads: u128, denom: u128) -> Option<String> {
-    let scaled = reads.checked_mul(100)?;
-    let whole = scaled / denom;
-    let rem = scaled % denom;
-    if rem == 0 {
-        return Some(whole.to_string());
+    // Long division keeps the remainder below the denominator even at u128::MAX.
+    let mut scaled = reads / denom;
+    let mut rem = reads % denom;
+    for _ in 0..4 {
+        let mut next = 0;
+        scaled *= 10;
+        for _ in 0..10 {
+            if next >= denom - rem {
+                next -= denom - rem;
+                scaled += 1;
+            } else {
+                next += rem;
+            }
+        }
+        rem = next;
     }
-    // Two decimal places, half-up, stripping trailing zeroes. Exact integer math only.
-    let hundredths = rem.checked_mul(100)?.checked_add(denom / 2)? / denom;
-    let (whole, frac) = if hundredths >= 100 {
-        (whole + 1, 0)
-    } else {
-        (whole, hundredths)
-    };
+    scaled += u128::from(rem >= denom - rem);
+    let (whole, frac) = (scaled / 100, scaled % 100);
     if frac == 0 {
         Some(whole.to_string())
     } else if frac.is_multiple_of(10) {
@@ -436,11 +440,13 @@ fn effective_price<'a>(
 }
 
 fn round_micros(numerator: u128) -> Option<u128> {
-    numerator.checked_add(500_000).map(|n| n / 1_000_000)
+    Some(numerator / 1_000_000 + u128::from(numerator % 1_000_000 >= 500_000))
 }
 
-fn add_opt(a: Option<u128>, b: Option<u128>) -> Option<u128> {
-    a.zip(b).and_then(|(x, y)| x.checked_add(y))
+fn add_opt(a: Option<u128>, b: Option<u128>) -> Result<Option<u128>, StorageError> {
+    a.zip(b)
+        .map(|(x, y)| x.checked_add(y).ok_or(StorageError::ReadFailed))
+        .transpose()
 }
 
 fn write_err(_: rusqlite::Error) -> StorageError {
@@ -451,8 +457,11 @@ fn read_err(_: rusqlite::Error) -> StorageError {
     StorageError::ReadFailed
 }
 
-fn parse_opt_u128(text: Option<String>) -> Option<u128> {
-    text.and_then(|s| s.parse::<u128>().ok())
+fn decimal(text: String) -> rusqlite::Result<u128> {
+    if !valid_decimal(&text) {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    text.parse().map_err(|_| rusqlite::Error::InvalidQuery)
 }
 
 fn read_observation(row: &Row<'_>) -> rusqlite::Result<RawUsageObservation> {
@@ -467,10 +476,12 @@ fn read_observation(row: &Row<'_>) -> rusqlite::Result<RawUsageObservation> {
     let oir: Option<i64> = row.get(16)?;
     let est_cur: Option<String> = row.get(17)?;
     let est_mic: Option<String> = row.get(18)?;
-    let scanner_estimate = est_cur.zip(est_mic).map(|(currency, micros)| MoneyAmount {
-        currency,
-        micros,
-    });
+    let scanner_estimate = est_cur
+        .zip(est_mic)
+        .map(|(currency, micros)| MoneyAmount { currency, micros });
+    if scanner_estimate.as_ref().is_some_and(|m| !valid_money(m)) {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
     Ok(RawUsageObservation {
         tool: row.get(2)?,
         model: row.get(3)?,
@@ -478,12 +489,12 @@ fn read_observation(row: &Row<'_>) -> rusqlite::Result<RawUsageObservation> {
         channel: row.get(5)?,
         scope: row.get(6)?,
         read_scope: row.get(7)?,
-        input: parse_opt_u128(input_raw),
-        reads: parse_opt_u128(reads_raw),
-        writes: parse_opt_u128(writes_raw),
-        output: parse_opt_u128(output_raw),
-        reasoning: parse_opt_u128(reasoning_raw),
-        total_tokens: total_raw.parse::<u128>().unwrap_or(0),
+        input: input_raw.map(decimal).transpose()?,
+        reads: reads_raw.map(decimal).transpose()?,
+        writes: writes_raw.map(decimal).transpose()?,
+        output: output_raw.map(decimal).transpose()?,
+        reasoning: reasoning_raw.map(decimal).transpose()?,
+        total_tokens: decimal(total_raw)?,
         input_includes_reads: iir.map(|v| v != 0),
         input_includes_writes: iiw.map(|v| v != 0),
         output_includes_reasoning: oir.map(|v| v != 0),
@@ -615,6 +626,108 @@ pub(crate) fn validate(connection: &Connection, schema: &str) -> Result<(), Back
     Ok(())
 }
 
+pub(crate) fn save_scan_evidence(
+    tx: &Connection,
+    source: &str,
+    tool: &str,
+    observations: &[RawUsageObservation],
+    at: &str,
+) -> Result<(), StorageError> {
+    let mut groups = BTreeMap::<_, Vec<_>>::new();
+    for obs in observations {
+        if obs.tool != tool || !valid_observation(obs) {
+            return Err(StorageError::WriteFailed);
+        }
+        groups
+            .entry((&obs.local_date, &obs.model))
+            .or_default()
+            .push(obs);
+    }
+    for ((date, model), rows) in groups {
+        let total = rows
+            .iter()
+            .try_fold(0u128, |n, o| n.checked_add(o.total_tokens))
+            .ok_or(StorageError::WriteFailed)?;
+        let prefix = format!("scan:{source}:");
+        let mut stmt = tx.prepare("SELECT total_tokens FROM usage_observations WHERE source_kind='scan' AND instr(id,?1)=1 AND tool=?2 AND local_date=?3 AND model=?4").map_err(read_err)?;
+        let mut saved = 0u128;
+        for n in stmt
+            .query_map(params![prefix, tool, date, model], |r| decimal(r.get(0)?))
+            .map_err(read_err)?
+        {
+            saved = saved
+                .checked_add(n.map_err(read_err)?)
+                .ok_or(StorageError::ReadFailed)?;
+        }
+        let legacy = tx.query_row("SELECT max(total_tokens) FROM local_usage_days WHERE log_source_id=?1 AND local_date=?2 AND model=?3", params![source,date,model], |r| r.get::<_,Option<String>>(0)?.map(decimal).transpose()).map_err(read_err)?;
+        if total < saved || legacy.is_some_and(|n| n > total) {
+            continue;
+        }
+        tx.execute("DELETE FROM usage_observations WHERE source_kind='scan' AND instr(id,?1)=1 AND tool=?2 AND local_date=?3 AND model=?4",params![prefix,tool,date,model]).map_err(write_err)?;
+        for obs in rows {
+            let id = format!(
+                "{prefix}{}",
+                activity::new_uuid().map_err(|_| StorageError::WriteFailed)?
+            );
+            insert_observation(tx, &id, "scan", obs, at)?;
+        }
+    }
+    Ok(())
+}
+
+// USD micros per million from the pinned LiteLLM snapshot in packaging/ccusage-build.json.
+// Only exact model names with known component rates are eligible. Write duration is unknown.
+fn bundled_prices() -> Vec<UsagePriceEntry> {
+    let mut prices = Vec::new();
+    for (model, date, input, read, output) in [
+        ("gpt-5-codex", "2025-09-15", 1_250_000, 125_000, 10_000_000),
+        (
+            "gpt-5.1-codex",
+            "2025-11-13",
+            1_250_000,
+            125_000,
+            10_000_000,
+        ),
+        (
+            "gpt-5.2-codex",
+            "2025-12-18",
+            1_750_000,
+            175_000,
+            14_000_000,
+        ),
+        (
+            "gpt-5.3-codex",
+            "2026-02-05",
+            1_750_000,
+            175_000,
+            14_000_000,
+        ),
+        (
+            "claude-sonnet-4-5-20250929",
+            "2025-09-29",
+            3_000_000,
+            300_000,
+            15_000_000,
+        ),
+    ] {
+        for (component, rate) in [
+            ("input", input),
+            ("read", read),
+            ("output", output),
+            ("reasoning", output),
+        ] {
+            prices.push(UsagePriceEntry {
+                model: model.into(),
+                date: date.into(),
+                component: component.into(),
+                currency: "USD".into(),
+                micros_per_million: rate,
+            });
+        }
+    }
+    prices
+}
+
 impl Storage {
     /// Replaces synthetic/bundled usage evidence observations, unit prices, and account amounts.
     pub fn replace_usage_evidence(
@@ -626,9 +739,13 @@ impl Storage {
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(write_err)?;
-        tx.execute("DELETE FROM usage_observations WHERE source_kind='evidence'", [])
+        tx.execute(
+            "DELETE FROM usage_observations WHERE source_kind='evidence'",
+            [],
+        )
+        .map_err(write_err)?;
+        tx.execute("DELETE FROM usage_prices", [])
             .map_err(write_err)?;
-        tx.execute("DELETE FROM usage_prices", []).map_err(write_err)?;
         tx.execute("DELETE FROM usage_account_amounts", [])
             .map_err(write_err)?;
         for (idx, obs) in batch.observations.iter().enumerate() {
@@ -681,21 +798,7 @@ impl Storage {
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(write_err)?;
-        let dates: BTreeSet<&str> = observations
-            .iter()
-            .map(|o| o.local_date.as_str())
-            .collect();
-        for date in dates {
-            tx.execute(
-                "DELETE FROM usage_observations WHERE source_kind='scan' AND tool=?1 AND local_date=?2",
-                params![tool, date],
-            )
-            .map_err(write_err)?;
-        }
-        for (idx, obs) in observations.iter().enumerate() {
-            let id = format!("sc-{tool}-{}-{idx}", obs.local_date);
-            insert_observation(&tx, &id, "scan", obs, recorded_at_utc)?;
-        }
+        save_scan_evidence(&tx, "", tool, observations, recorded_at_utc)?;
         tx.commit().map_err(write_err)
     }
 
@@ -728,21 +831,7 @@ impl Storage {
             params![source_id, zone, scanned_at_utc],
         )
         .map_err(write_err)?;
-        let dates: BTreeSet<&str> = observations
-            .iter()
-            .map(|o| o.local_date.as_str())
-            .collect();
-        for date in dates {
-            tx.execute(
-                "DELETE FROM usage_observations WHERE source_kind='scan' AND tool=?1 AND local_date=?2",
-                params![tool, date],
-            )
-            .map_err(write_err)?;
-        }
-        for (idx, obs) in observations.iter().enumerate() {
-            let id = format!("sc-{tool}-{}-{idx}", obs.local_date);
-            insert_observation(&tx, &id, "scan", obs, recorded_at_utc(scanned_at_utc))?;
-        }
+        save_scan_evidence(&tx, source_id, tool, observations, scanned_at_utc)?;
         tx.commit().map_err(write_err)
     }
 
@@ -752,6 +841,16 @@ impl Storage {
         from: &str,
         to: &str,
     ) -> Result<UsageEvidenceSummary, StorageError> {
+        self.scoped_usage_evidence(from, to, None, true)
+    }
+
+    pub fn scoped_usage_evidence(
+        &self,
+        from: &str,
+        to: &str,
+        sources: Option<&BTreeSet<&str>>,
+        combined: bool,
+    ) -> Result<UsageEvidenceSummary, StorageError> {
         let mut stmt = self
             .connection
             .prepare(&format!(
@@ -759,11 +858,67 @@ impl Storage {
                 TABLES[0].1
             ))
             .map_err(read_err)?;
-        let obs_rows = stmt
-            .query_map(params![from, to], read_observation)
-            .map_err(read_err)?
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(read_err)?;
+        let mut obs_rows = Vec::new();
+        let mut covered = BTreeSet::new();
+        let mut scanned = false;
+        let mut rows = stmt.query(params![from, to]).map_err(read_err)?;
+        while let Some(row) = rows.next().map_err(read_err)? {
+            let id: String = row.get(0).map_err(read_err)?;
+            let obs = read_observation(row).map_err(read_err)?;
+            if row.get::<_, String>(1).map_err(read_err)? == "scan" {
+                let source = id
+                    .strip_prefix("scan:")
+                    .and_then(|s| s.split_once(':'))
+                    .map(|v| v.0);
+                if sources.is_some_and(|ids| !source.is_some_and(|id| ids.contains(id))) {
+                    continue;
+                }
+                if let Some(source) = source {
+                    covered.insert((source.to_owned(), obs.local_date.clone(), obs.model.clone()));
+                }
+                scanned = true;
+            } else if !combined {
+                continue;
+            }
+            obs_rows.push(obs);
+        }
+        // Older days have no evidence row. Include their saved disjoint components once.
+        if let Some(ids) = sources {
+            for day in self
+                .local_usage_days(from, to)
+                .map_err(|_| StorageError::ReadFailed)?
+            {
+                let r = day.counts;
+                if !ids.contains(day.log_source_id.as_str())
+                    || covered.contains(&(day.log_source_id, r.local_date.clone(), r.model.clone()))
+                {
+                    continue;
+                }
+                scanned = true;
+                obs_rows.push(RawUsageObservation {
+                    tool: r.tool,
+                    model: r.model,
+                    local_date: r.local_date,
+                    channel: None,
+                    scope: "session".into(),
+                    read_scope: None,
+                    input: Some(r.input_tokens.into()),
+                    reads: Some(r.cache_read_tokens.into()),
+                    writes: Some(r.cache_write_tokens.into()),
+                    output: Some(r.output_tokens.into()),
+                    reasoning: None,
+                    total_tokens: r.total_tokens.into(),
+                    input_includes_reads: Some(false),
+                    input_includes_writes: Some(false),
+                    output_includes_reasoning: Some(true),
+                    scanner_estimate: r.estimated_value_usd_micros.map(|n| MoneyAmount {
+                        currency: "USD".into(),
+                        micros: n.to_string(),
+                    }),
+                    anomaly: None,
+                });
+            }
+        }
 
         let mut stmt = self
             .connection
@@ -772,14 +927,14 @@ impl Storage {
                 TABLES[1].1
             ))
             .map_err(read_err)?;
-        let prices = stmt
+        let mut prices = stmt
             .query_map([], |row| {
                 Ok(UsagePriceEntry {
                     model: row.get(0)?,
                     date: row.get(1)?,
                     component: row.get(2)?,
                     currency: row.get(3)?,
-                    micros_per_million: row.get::<_, String>(4)?.parse::<u128>().unwrap_or(0),
+                    micros_per_million: decimal(row.get(4)?)?,
                 })
             })
             .map_err(read_err)?
@@ -793,6 +948,9 @@ impl Storage {
                 TABLES[2].1
             ))
             .map_err(read_err)?;
+        if scanned && prices.is_empty() {
+            prices = bundled_prices();
+        }
         let mut subscription_price = None;
         let mut reported_balance = None;
         let mut metered_usage = None;
@@ -807,7 +965,13 @@ impl Storage {
             .map_err(read_err)?;
         for row in account_rows {
             let (kind, currency, micros) = row.map_err(read_err)?;
+            if !combined {
+                continue;
+            }
             let amount = MoneyAmount { currency, micros };
+            if !valid_money(&amount) {
+                return Err(StorageError::ReadFailed);
+            }
             match kind.as_str() {
                 "subscription_price" => subscription_price = Some(amount),
                 "reported_balance" => reported_balance = Some(amount),
@@ -874,19 +1038,25 @@ impl Storage {
                     );
                 }
                 Some(acc) => {
-                    acc.input = add_opt(acc.input, norm.uncached_input);
-                    acc.reads = add_opt(acc.reads, norm.cache_reads);
-                    acc.writes = add_opt(acc.writes, norm.cache_writes);
-                    acc.output = add_opt(acc.output, norm.output_total);
-                    acc.reasoning = add_opt(acc.reasoning, norm.reasoning);
-                    acc.total = acc.total.saturating_add(norm.total_tokens);
+                    acc.input = add_opt(acc.input, norm.uncached_input)?;
+                    acc.reads = add_opt(acc.reads, norm.cache_reads)?;
+                    acc.writes = add_opt(acc.writes, norm.cache_writes)?;
+                    acc.output = add_opt(acc.output, norm.output_total)?;
+                    acc.reasoning = add_opt(acc.reasoning, norm.reasoning)?;
+                    acc.total = acc
+                        .total
+                        .checked_add(norm.total_tokens)
+                        .ok_or(StorageError::ReadFailed)?;
                     acc.reason = match (acc.reason, norm.reason) {
                         (Some(a), Some(b)) => Some(a.min(b)),
                         (Some(a), None) => Some(a),
                         (None, Some(b)) => Some(b),
                         (None, None) => None,
                     };
-                    *acc.day_totals.entry(obs.local_date.clone()).or_default() += norm.total_tokens;
+                    let day = acc.day_totals.entry(obs.local_date.clone()).or_default();
+                    *day = day
+                        .checked_add(norm.total_tokens)
+                        .ok_or(StorageError::ReadFailed)?;
                 }
             }
 
@@ -907,6 +1077,7 @@ impl Storage {
                         savings_has_reads: false,
                         savings_invalid: false,
                     });
+                let mut unresolved = norm.total_tokens;
                 for (component, count) in [
                     ("input", norm.uncached_input),
                     ("read", norm.cache_reads),
@@ -917,23 +1088,33 @@ impl Storage {
                     let Some(tokens) = count.filter(|&t| t > 0) else {
                         continue;
                     };
+                    unresolved = unresolved
+                        .checked_sub(tokens)
+                        .ok_or(StorageError::ReadFailed)?;
                     if let Some(price) =
                         effective_price(&prices, &obs.model, &obs.local_date, component)
                     {
-                        if let Some(num) = tokens.checked_mul(price.micros_per_million) {
-                            let entry = ch
-                                .currency_nums
-                                .entry(price.currency.clone())
-                                .or_default();
-                            *entry = entry.saturating_add(num);
-                            ch.priced_tokens = ch.priced_tokens.saturating_add(tokens);
-                        } else {
-                            ch.unpriced_tokens = ch.unpriced_tokens.saturating_add(tokens);
-                        }
+                        let num = tokens
+                            .checked_mul(price.micros_per_million)
+                            .ok_or(StorageError::ReadFailed)?;
+                        let entry = ch.currency_nums.entry(price.currency.clone()).or_default();
+                        *entry = entry.checked_add(num).ok_or(StorageError::ReadFailed)?;
+                        ch.priced_tokens = ch
+                            .priced_tokens
+                            .checked_add(tokens)
+                            .ok_or(StorageError::ReadFailed)?;
                     } else {
-                        ch.unpriced_tokens = ch.unpriced_tokens.saturating_add(tokens);
+                        ch.unpriced_tokens = ch
+                            .unpriced_tokens
+                            .checked_add(tokens)
+                            .ok_or(StorageError::ReadFailed)?;
                     }
                 }
+                ch.unpriced_tokens = ch
+                    .unpriced_tokens
+                    .checked_add(unresolved)
+                    .ok_or(StorageError::ReadFailed)?;
+                ch.savings_invalid |= unresolved != 0 || norm.reason.is_some();
                 if let Some(read_tokens) = norm.cache_reads.filter(|&t| t > 0) {
                     ch.savings_has_reads = true;
                     let input_p = effective_price(&prices, &obs.model, &obs.local_date, "input");
@@ -949,11 +1130,13 @@ impl Storage {
                                 Some(cur) if cur != &inp.currency => ch.savings_invalid = true,
                                 _ => {}
                             }
-                            if let Some(num) = read_tokens.checked_mul(diff) {
-                                ch.savings_num = ch.savings_num.saturating_add(num);
-                            } else {
-                                ch.savings_invalid = true;
-                            }
+                            let num = read_tokens
+                                .checked_mul(diff)
+                                .ok_or(StorageError::ReadFailed)?;
+                            ch.savings_num = ch
+                                .savings_num
+                                .checked_add(num)
+                                .ok_or(StorageError::ReadFailed)?;
                         }
                         _ => ch.savings_invalid = true,
                     }
@@ -1030,8 +1213,4 @@ impl Storage {
 
         Ok(UsageEvidenceSummary { tools, cost })
     }
-}
-
-fn recorded_at_utc(value: &str) -> &str {
-    value
 }

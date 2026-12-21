@@ -588,6 +588,17 @@ impl Storage {
         hours: Option<&LocalHourScan<'_>>,
         session_accounts: &BTreeMap<String, String>,
     ) -> Result<()> {
+        self.save_complete_local_scan_with_evidence(days, sessions, hours, session_accounts, &[])
+    }
+
+    pub fn save_complete_local_scan_with_evidence(
+        &mut self,
+        days: &LocalUsageScan<'_>,
+        sessions: &LocalSessionScan<'_>,
+        hours: Option<&LocalHourScan<'_>>,
+        session_accounts: &BTreeMap<String, String>,
+        observations: &[crate::RawUsageObservation],
+    ) -> Result<()> {
         if days.log_source_ids != [sessions.log_source_id]
             || days.scanner_version != sessions.scanner_version
             || days.scanned_at_utc != sessions.scanned_at_utc
@@ -605,6 +616,26 @@ impl Storage {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| LocalLogError::WriteFailed)?;
         save_days(&tx, days)?;
+        if let Some(first) = observations.first() {
+            if observations.len() != days.rows.len()
+                || observations.iter().zip(days.rows).any(|(o, r)| {
+                    o.model != r.model
+                        || o.local_date != r.local_date
+                        || o.tool != r.tool
+                        || o.total_tokens != u128::from(r.total_tokens)
+                })
+            {
+                return Err(LocalLogError::InvalidInput);
+            }
+            crate::usage_evidence::save_scan_evidence(
+                &tx,
+                sessions.log_source_id,
+                &first.tool,
+                observations,
+                days.scanned_at_utc,
+            )
+            .map_err(|_| LocalLogError::WriteFailed)?;
+        }
         save_sessions(&tx, sessions, session_accounts)?;
         if let Some(hours) = hours {
             save_hours(&tx, hours)?;

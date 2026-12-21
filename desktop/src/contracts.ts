@@ -695,7 +695,8 @@ export type LocalUsageView = {
 // Keep only reported metadata. Missing activity times and reasoning remain null (SC-022).
 export type LocalSession = { key: string; tool: LocalLogTool; project: string | null; startUtc: string | null; endUtc: string | null; totalTokens: string; reasoningTokens: string | null; estimatedValueUsdMicros: string | null };
 export type LocalProject = { tool: LocalLogTool; project: string; sessions: number; totalTokens: string };
-const localCount = (value: unknown): value is string => typeof value === 'string' && /^(0|[1-9]\d{0,38})$/.test(value);
+const localCount = (value: unknown): value is string => typeof value === 'string' && /^(0|[1-9]\d{0,38})$/.test(value)
+  && (value.length < 39 || value <= '340282366920938463463374607431768211455');
 const localTool = (value: unknown): value is LocalLogTool => allTools.includes(value as LocalLogTool);
 const localModel = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9._:/@+-]{1,128}$/.test(value);
 const exactKeys = (value: unknown, keys: string[]): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)

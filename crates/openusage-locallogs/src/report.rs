@@ -188,6 +188,17 @@ pub(crate) fn micros(cost: f64) -> Result<u64, ReportError> {
 }
 
 pub fn parse_daily_by_agent(bytes: &[u8]) -> Result<Vec<UsageRow>, ReportError> {
+    parse_daily_with_gaps(bytes, &Default::default())
+}
+
+/// Only a separately measured missing-input delta can explain a Codex total
+/// above its reported components. The scanner still owns deduplication and totals.
+pub(crate) fn parse_daily_with_gaps(
+    bytes: &[u8],
+    gaps: &std::collections::BTreeMap<(String, String), u64>,
+) -> Result<Vec<UsageRow>, ReportError> {
+    let mut remaining = gaps.clone();
+    let mut grand_gap = 0u64;
     let report: Report =
         serde_json::from_slice(bytes).map_err(|error| ReportError::Shape(error.to_string()))?;
     let mut rows = Vec::new();
@@ -202,6 +213,7 @@ pub fn parse_daily_by_agent(bytes: &[u8]) -> Result<Vec<UsageRow>, ReportError> 
             return Err(ReportError::Shape(format!("day {:?}", day.period)));
         }
         let mut seen = BTreeSet::new();
+        let mut day_gap = 0u64;
         let mut day_sum = Sum::default();
         for agent in &day.agents {
             let tool = crate::tools::tool(&agent.agent)
@@ -211,6 +223,7 @@ pub fn parse_daily_by_agent(bytes: &[u8]) -> Result<Vec<UsageRow>, ReportError> 
                 return Err(ReportError::Shape(format!("repeated tool {tool}")));
             }
             let mut models = BTreeSet::new();
+            let mut agent_gap = 0u64;
             let mut agent_sum = Sum::default();
             for model in &agent.model_breakdowns {
                 if !valid_model(&model.model_name) || !models.insert(model.model_name.as_str()) {
@@ -227,6 +240,17 @@ pub fn parse_daily_by_agent(bytes: &[u8]) -> Result<Vec<UsageRow>, ReportError> 
                 if model.missing_pricing {
                     unpriced.insert(model.model_name.clone());
                 }
+                let gap = if tool == "codex" {
+                    remaining
+                        .remove(&(day.period.clone(), model.model_name.clone()))
+                        .unwrap_or(0)
+                } else {
+                    0
+                };
+                agent_gap = agent_gap
+                    .checked_add(gap)
+                    .filter(|n| *n <= MAX_COUNT)
+                    .ok_or_else(|| ReportError::Inconsistent("input gap".into()))?;
                 rows.push(UsageRow {
                     date: day.period.clone(),
                     tool,
@@ -235,7 +259,7 @@ pub fn parse_daily_by_agent(bytes: &[u8]) -> Result<Vec<UsageRow>, ReportError> 
                     output_tokens: sum.output,
                     cache_write_tokens: sum.write,
                     cache_read_tokens: sum.read,
-                    total_tokens: sum.total()?,
+                    total_tokens: sum.total()? + gap,
                     estimated_value_micros: (!model.missing_pricing).then_some(value),
                 });
                 if rows.len() > MAX_ROWS {
@@ -250,7 +274,7 @@ pub fn parse_daily_by_agent(bytes: &[u8]) -> Result<Vec<UsageRow>, ReportError> 
             )?;
             let used: BTreeSet<&str> = agent.models_used.iter().map(String::as_str).collect();
             if stated != agent_sum
-                || agent.total_tokens != agent_sum.total()?
+                || agent.total_tokens != agent_sum.total()? + agent_gap
                 || used != models
                 || !agent.total_cost.is_finite()
             {
@@ -259,6 +283,7 @@ pub fn parse_daily_by_agent(bytes: &[u8]) -> Result<Vec<UsageRow>, ReportError> 
                     tool, day.period
                 )));
             }
+            day_gap += agent_gap;
             day_sum.add(agent_sum)?;
         }
         let listed: BTreeSet<&str> = day.metadata.agents.iter().map(String::as_str).collect();
@@ -270,13 +295,17 @@ pub fn parse_daily_by_agent(bytes: &[u8]) -> Result<Vec<UsageRow>, ReportError> 
         )?;
         if listed != seen
             || stated != day_sum
-            || day.total_tokens != day_sum.total()?
+            || day.total_tokens != day_sum.total()? + day_gap
             || day.model_breakdowns.is_empty() != day.agents.is_empty()
             || day.models_used.is_empty() != day.agents.is_empty()
             || !day.total_cost.is_finite()
         {
             return Err(ReportError::Inconsistent(format!("day {}", day.period)));
         }
+        grand_gap = grand_gap
+            .checked_add(day_gap)
+            .filter(|n| *n <= MAX_COUNT)
+            .ok_or_else(|| ReportError::Inconsistent("input gap".into()))?;
         grand.add(day_sum)?;
         previous = Some(day.period);
     }
@@ -288,7 +317,8 @@ pub fn parse_daily_by_agent(bytes: &[u8]) -> Result<Vec<UsageRow>, ReportError> 
     )?;
     let listed: BTreeSet<String> = report.totals.unpriced_models.iter().cloned().collect();
     if totals != grand
-        || report.totals.total_tokens != grand.total()?
+        || !remaining.is_empty()
+        || report.totals.total_tokens != grand.total()? + grand_gap
         || !report.totals.total_cost.is_finite()
         || listed != unpriced
     {
