@@ -40,15 +40,16 @@ The owner's working rules, kept here so any agent can follow them without being 
     - Use the existing independent review for verification. For mixed builds, Opus reviews Astra’s changes and Astra reviews Opus’s changes. Assign Helium’s changes within that review. Routine measurements need no extra review round.
     - Choose the Slice 10 product design and UX lead with the owner when that slice starts. Keep functional UX checks in earlier slices.
     - A complex defect, such as a cross-module failure or a recurring bug, goes to a fresh Opus product thread with the reproducer and the frozen baseline.
-    - **When a model is unavailable, use the one that is.** This covers a usage limit, a failed start and a model the owner says is out. Do not wait for it to return.
+    - **When a model is unavailable, the work goes on with a stand-in.** This always applies: a usage limit, a failed start or a model the owner says is out. Do not wait for the model to return. Opus 5.6 is the main stand-in.
 
-      | Unavailable | Takes its work |
+      | Stand-in work | Model and effort |
       |---|---|
-      | Astra | Opus 5.6 at `effort: xhigh` |
-      | Opus | Astra at medium |
-      | Helium | Opus 5.6 at high, or Astra if Opus is out too |
+      | Reviews, architecture, complex or recurring defects | Opus 5.6 at `effort: xhigh` |
+      | Other tests, builds and fixes | Opus 5.6 at `effort: high` |
+      | Very basic work, such as a small text edit or running a listed command | Helium at `thought_level: xhigh`, or Opus 5.6 at `effort: medium` |
+      | Any of these while Opus is out | Astra at medium, with Helium for bounded work |
 
-      The stand-in always works in a new thread that did not write the tests or code it reviews. With that separation, its review counts wherever AGENTS.md, an SC entry or the handoff names the missing model, even when both threads run the same model. Record which model reviewed. After each launch, check once that the thread started. If a model stops partway, the stand-in continues from its committed and uncommitted work. Return to the table above for the next assignment once the model works again.
+      The stand-in always works in a new thread that did not write the tests or code it reviews. With that separation, its review counts wherever AGENTS.md, an SC entry or the handoff names the missing model, even when both threads run the same model. Record which model reviewed. After each launch, check once that the thread started. If a model stops partway, the stand-in continues from its committed and uncommitted work. Once the model works again, use the main table at the top of this rule for the next assignment.
 
     **One-time reviews, 22 December 2026. Both are complete.** Do not launch them again. Git holds the owner's brief at `3df4fd7`.
 
