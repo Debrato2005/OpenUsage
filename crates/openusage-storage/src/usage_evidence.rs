@@ -146,6 +146,7 @@ pub struct UsageCostSummary {
     pub metered_usage: Option<MoneyAmount>,
     pub combined_micros: Option<String>,
     pub scanner_estimates: Vec<MoneyAmount>,
+    pub price_table_date: Option<String>,
     pub channels: Vec<ChannelCostSummary>,
 }
 
@@ -168,13 +169,8 @@ impl UsageEvidenceSummary {
                 .checked_add(u128::from(period.total_tokens))
                 .ok_or(StorageError::ReadFailed)?;
             if let Some(micros) = period.estimated_value_micros {
-                self.cost
-                    .get_or_insert_default()
-                    .scanner_estimates
-                    .push(MoneyAmount {
-                        currency: "USD".into(),
-                        micros: micros.to_string(),
-                    });
+                let estimates = &mut self.cost.get_or_insert_default().scanner_estimates;
+                add_estimate(estimates, "USD", micros.into())?;
             }
         }
         if unpriced == 0 {
@@ -201,6 +197,28 @@ impl UsageEvidenceSummary {
         }
         Ok(())
     }
+}
+
+fn add_estimate(
+    totals: &mut Vec<MoneyAmount>,
+    currency: &str,
+    micros: u128,
+) -> Result<(), StorageError> {
+    if let Some(total) = totals.iter_mut().find(|t| t.currency == currency) {
+        total.micros = total
+            .micros
+            .parse::<u128>()
+            .ok()
+            .and_then(|sum| sum.checked_add(micros))
+            .ok_or(StorageError::ReadFailed)?
+            .to_string();
+    } else {
+        totals.push(MoneyAmount {
+            currency: currency.into(),
+            micros: micros.to_string(),
+        });
+    }
+    Ok(())
 }
 
 fn valid_text(value: &str, max_bytes: usize) -> bool {
@@ -487,12 +505,13 @@ fn channel_order(channel: Option<&str>) -> u8 {
 fn effective_price<'a>(
     prices: &'a [UsagePriceEntry],
     model: &str,
-    date: &str,
+    date: Option<&str>,
     component: &str,
 ) -> Option<&'a UsagePriceEntry> {
     prices
         .iter()
-        .filter(|p| p.model == model && p.component == component && p.date.as_str() <= date)
+        .filter(|p| p.model == model && p.component == component)
+        .filter(|p| date.is_none_or(|day| p.date.as_str() <= day))
         .max_by(|a, b| a.date.cmp(&b.date))
 }
 
@@ -735,7 +754,7 @@ pub(crate) fn save_scan_evidence(
 // USD micros per million from the pinned LiteLLM snapshot in packaging/ccusage-build.json.
 // Only exact model names with known component rates are eligible. Write duration is unknown.
 // The pinned commit 1046716b was recorded at 2026-11-02T13:57:51Z.
-// It establishes a snapshot for that day only, without an effective interval.
+// It prices every saved day, and the page shows its date (SC-053).
 const SNAPSHOT_DATE: &str = "2026-11-02";
 
 fn bundled_prices() -> Vec<UsagePriceEntry> {
@@ -1171,15 +1190,12 @@ impl Storage {
 
             if let Some(ref est) = obs.scanner_estimate {
                 has_cost_data = true;
-                scanner_estimates.push(est.clone());
+                let micros = est.micros.parse().map_err(|_| StorageError::ReadFailed)?;
+                add_estimate(&mut scanner_estimates, &est.currency, micros)?;
             }
 
             if !prices.is_empty() {
-                let applicable = if snapshot_only && obs.local_date != SNAPSHOT_DATE {
-                    &[][..]
-                } else {
-                    prices.as_slice()
-                };
+                let day = (!snapshot_only).then_some(obs.local_date.as_str());
                 let ch = by_channel
                     .entry(obs.channel.clone())
                     .or_insert_with(|| ChannelAcc {
@@ -1205,9 +1221,7 @@ impl Storage {
                     unresolved = unresolved
                         .checked_sub(tokens)
                         .ok_or(StorageError::ReadFailed)?;
-                    if let Some(price) =
-                        effective_price(applicable, &obs.model, &obs.local_date, component)
-                    {
+                    if let Some(price) = effective_price(&prices, &obs.model, day, component) {
                         let num = tokens
                             .checked_mul(price.micros_per_million)
                             .ok_or(StorageError::ReadFailed)?;
@@ -1231,8 +1245,8 @@ impl Storage {
                 ch.savings_invalid |= unresolved != 0 || norm.reason.is_some();
                 if let Some(read_tokens) = norm.cache_reads.filter(|&t| t > 0) {
                     ch.savings_has_reads = true;
-                    let input_p = effective_price(applicable, &obs.model, &obs.local_date, "input");
-                    let read_p = effective_price(applicable, &obs.model, &obs.local_date, "read");
+                    let input_p = effective_price(&prices, &obs.model, day, "input");
+                    let read_p = effective_price(&prices, &obs.model, day, "read");
                     match (input_p, read_p) {
                         (Some(inp), Some(rd))
                             if inp.currency == rd.currency
@@ -1314,6 +1328,7 @@ impl Storage {
                 metered_usage,
                 combined_micros: None,
                 scanner_estimates,
+                price_table_date: snapshot_only.then(|| SNAPSHOT_DATE.into()),
                 channels: channel_summaries,
             })
         } else {

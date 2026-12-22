@@ -53,8 +53,8 @@
 @media (max-width: 540px) {
   .workspace-appearance { gap: 8px; }
   .workspace-header .brand-wordmark { width: 112px; height: 28px; }
-  .workspace-nav { display: grid; order: 3; flex-basis: 100%; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
-  .workspace-nav a { min-width: 0; overflow-wrap: anywhere; padding-inline: 4px; }
+  .workspace-nav { order: 3; flex-basis: 100%; gap: 4px; }
+  .workspace-nav a { flex: 1 1 4rem; min-width: min-content; padding-inline: 4px; }
   .workspace-nav .nav-icon { display: none; }
 }
 
@@ -174,7 +174,6 @@
 main:has(> [data-workspace-view]:not([hidden], dialog)) > .page-heading { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .workspace > main:has(> [data-workspace-view]:not([hidden], dialog)) { padding: 0; }
 @media (max-width: 380px) {
-  .workspace-nav { grid-template-columns: 1.2fr 1.2fr .72fr 1fr; }
   .workspace-nav a { font-size: .8125rem; padding-inline: 1px; }
 }
 @media (min-width: 761px) {
@@ -185,5 +184,4 @@ main:has(> [data-workspace-view]:not([hidden], dialog)) > .page-heading { positi
 @media (max-width: 380px) {
   .workspace-tools, .workspace-appearance { min-width: 0; flex-wrap: wrap; }
   .workspace-header .status-pill, .workspace-appearance .repository-star { white-space: normal; overflow-wrap: anywhere; }
-  .workspace-nav { grid-template-columns: repeat(auto-fit, minmax(min(100%, 5rem), 1fr)); }
 }

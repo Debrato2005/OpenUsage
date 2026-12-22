@@ -16,6 +16,7 @@ export function useAccountReadings(ids: string, revision: number, refresh: numbe
   const [readings, setReadings] = useState<Record<string, Reading>>(() => sharedReadings);
   const [plans, setPlans] = useState<Record<string, { bindingId: string; plan: string | null }>>(() => sharedPlans);
   const focused = useRef(focus);
+  const pass = useRef(0);
   const lastFetched = useRef<{ ids: string; revision: number; refresh: number; at: number } | null>(sharedFetched);
   // Every account loads with the page, and an account chosen at the top loads again so its card is current.
   const reload = (list: string[], isCurrent: () => boolean, onSettled?: () => void) => {
@@ -78,6 +79,7 @@ export function useAccountReadings(ids: string, revision: number, refresh: numbe
     }
   };
   useEffect(() => {
+    pass.current += 1;
     if (!active) { setReadings(previous => Object.fromEntries(Object.entries(previous).map(([id, value]) => [id, { ...value, loading: false }]))); return; }
     const now = Date.now();
     const cached = sharedFetched ?? lastFetched.current;
@@ -102,5 +104,12 @@ export function useAccountReadings(ids: string, revision: number, refresh: numbe
     reload([focus], () => current);
     return () => { current = false; };
   }, [focus]);
-  return { readings, plans };
+  // A failed load stays visible until Retry or the next full reload (AT-139).
+  const reread = () => {
+    const mine = pass.current;
+    lastFetched.current = null;
+    sharedFetched = null;
+    reload(ids.split(',').filter(id => readings[id] && !readings[id].loading && !readings[id].quotaFailed), () => pass.current === mine);
+  };
+  return { readings, plans, reread };
 }

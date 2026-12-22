@@ -129,6 +129,7 @@ export function QuotaCompare({ profiles, revision, readings, monitoring, onOpenA
   const ids = active.map(profile => profile.id).join(',');
   const key = `${ids}:${revision}`;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const settledData = useRef<{ ids: string; data: Loaded } | null>(null);
   const [identities, setIdentities] = useState<AccountIdentitiesView | null>(null);
   const [retried, setRetried] = useState<{ key: string; quotas: Record<string, SavedProfileQuota | null>; failed: string[] } | null>(null);
 
@@ -216,7 +217,8 @@ export function QuotaCompare({ profiles, revision, readings, monitoring, onOpenA
     const list = ids.split(',');
     const settled = list.every(id => Object.hasOwn(readings, id) && !readings[id]!.loading);
     if (!settled) {
-      data = null;
+      // A reload keeps the table, its scroll position and the focused button.
+      data = settledData.current?.ids === ids ? settledData.current.data : null;
     } else {
       const patch = retried?.key === key ? retried : null;
       const quotas: Record<string, SavedProfileQuota | null> = {};
@@ -234,6 +236,7 @@ export function QuotaCompare({ profiles, revision, readings, monitoring, onOpenA
         }
       }
       data = { key, quotas, failed };
+      settledData.current = { ids, data };
     }
   } else {
     data = loaded?.key === key ? loaded : null;
@@ -388,28 +391,29 @@ export function QuotaCompare({ profiles, revision, readings, monitoring, onOpenA
             <span className="quota-compare-provider-count">{items.length} of {totalForProvider}</span>
           </h3>
           <div className="quota-compare-scroll" tabIndex={0} role="region" aria-label={`${providerNames[provider]} quota comparison`}><table>
-            <thead><tr><th scope="col">Account</th>{[...columns.values()].map(column => <th scope="col" key={column.key}>{column.title}</th>)}</tr></thead>
+            <thead><tr><th scope="col">Account</th><td />{[...columns.values()].map(column => <th scope="col" key={column.key}>{column.title}</th>)}</tr></thead>
             <tbody>{items.map((profile, index) => {
               const savedQuota = data.quotas[profile.id] ?? null;
               const failed = data.failed.includes(profile.id);
               const signIn = needsSignIn(profile);
               const paused = pausedIds.has(profile.id);
               const saved = new Map(comparableWindows(savedQuota?.limits ?? [], provider, profile.id).map(entry => [entry.key, entry.window]));
-              return <tr key={profile.id} data-quota-compare-account={profile.id}><th scope="row">
-                <span className="quota-compare-account-name"><bdi>{profile.label}</bdi></span>
-                {profile.possibleDuplicate && <small>Duplicate?</small>}
-                {signIn && <small>Sign-in needed</small>}
-                {paused && <small>Paused</small>}
-                {savedQuota && savedQuota.freshness !== 'fresh' && <small>{savedQuota.freshness === 'stale' ? 'Stale' : 'Freshness unknown'}</small>}
-                {savedQuota && <small><DisplayTime value={savedQuota.observedAtUtc} /></small>}
-                {failed && <small className="quota-compare-error">Could not load saved quota</small>}
-                <span className="quota-compare-row-actions">
-                  {signIn && <button type="button" onClick={() => onOpenAccount?.(profile.id)}>{profile.connectionState === 'unauthorized' ? 'Reconnect' : 'Sign in'}</button>}
-                  {failed && <button type="button" onClick={() => retryProfile(profile.id)}>Retry</button>}
-                  <button type="button" aria-label={`Move ${profile.label} up`} disabled={index === 0} onClick={() => moveRow(provider, profile.id, -1)}>Up</button>
-                  <button type="button" aria-label={`Move ${profile.label} down`} disabled={index === items.length - 1} onClick={() => moveRow(provider, profile.id, 1)}>Down</button>
-                </span>
-              </th>
+              return <tr key={profile.id} data-quota-compare-account={profile.id}>
+                <th scope="row"><bdi>{profile.label}</bdi></th>
+                <td role="gridcell" className="quota-compare-status">
+                  {profile.possibleDuplicate && <small>Duplicate?</small>}
+                  {signIn && <small>Sign-in needed</small>}
+                  {paused && <small>Paused</small>}
+                  {savedQuota && savedQuota.freshness !== 'fresh' && <small>{savedQuota.freshness === 'stale' ? 'Stale' : 'Freshness unknown'}</small>}
+                  {savedQuota && <small><DisplayTime value={savedQuota.observedAtUtc} /></small>}
+                  {failed && <small className="quota-compare-error">Could not load saved quota</small>}
+                  <span className="quota-compare-row-actions">
+                    {signIn && <button type="button" onClick={() => onOpenAccount?.(profile.id)}>{profile.connectionState === 'unauthorized' ? 'Reconnect' : 'Sign in'}</button>}
+                    {failed && <button type="button" onClick={() => retryProfile(profile.id)}>Retry</button>}
+                    <button type="button" aria-label={`Move ${profile.label} up`} disabled={index === 0} onClick={() => moveRow(provider, profile.id, -1)}>Up</button>
+                    <button type="button" aria-label={`Move ${profile.label} down`} disabled={index === items.length - 1} onClick={() => moveRow(provider, profile.id, 1)}>Down</button>
+                  </span>
+                </td>
                 {[...columns.values()].map(column => { const value = saved.get(column.key); return <td key={column.key}>{value ? <Reading now={now} used={used} label={`${profile.label}, ${column.title}`} value={value} quota={savedQuota!} provider={provider} /> : <span className="quota-compare-missing">Not available</span>}</td>; })}
               </tr>;
             })}</tbody>

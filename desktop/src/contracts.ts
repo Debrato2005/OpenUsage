@@ -671,6 +671,7 @@ export type UsageCostSummary = {
   meteredUsage: MoneyAmount | null;
   combinedMicros: string | null;
   scannerEstimates: MoneyAmount[];
+  priceTableDate: string | null;
   channels: ChannelCostSummary[];
 };
 export type LocalToolTotals = { tool: LocalLogTool; inputTokens: string | null; outputTokens: string | null; cacheWriteTokens: string | null; cacheReadTokens: string | null; reasoningTokens: string | null; inputCacheHitPercent?: string | null; cacheHitReason?: string | null; totalTokens: string; estimatedValueUsdMicros: string | null; estimateComplete: boolean; logsGone: boolean };
@@ -720,12 +721,13 @@ const isChannelCost = (value: unknown): value is ChannelCostSummary =>
   && (value.estimatedCacheSavings === null || isMoneyAmount(value.estimatedCacheSavings))
   && localCount(value.pricedTokens) && localCount(value.unpricedTokens);
 const isUsageCostSummary = (value: unknown): value is UsageCostSummary =>
-  exactKeys(value, ['subscriptionPrice', 'reportedBalance', 'meteredUsage', 'combinedMicros', 'scannerEstimates', 'channels'])
+  exactKeys(value, ['subscriptionPrice', 'reportedBalance', 'meteredUsage', 'combinedMicros', 'scannerEstimates', 'priceTableDate', 'channels'])
   && (value.subscriptionPrice === null || isMoneyAmount(value.subscriptionPrice))
   && (value.reportedBalance === null || isMoneyAmount(value.reportedBalance))
   && (value.meteredUsage === null || isMoneyAmount(value.meteredUsage))
   && value.combinedMicros === null
   && Array.isArray(value.scannerEstimates) && value.scannerEstimates.every(isMoneyAmount)
+  && (value.priceTableDate === null || isProviderDate(value.priceTableDate))
   && Array.isArray(value.channels) && value.channels.every(isChannelCost);
 const localProject = (value: unknown): value is string => typeof value === 'string' && value.length >= 1 && value.length <= 512 && !/[\u0000-\u001f\u007f-\u009f]/.test(value);
 const isLocalSession = (s: unknown) => exactKeys(s, ['key', 'tool', 'project', 'startUtc', 'endUtc', 'totalTokens', 'reasoningTokens', 'estimatedValueUsdMicros'])

@@ -188,6 +188,10 @@ export function TokenTypes({ view }: { view: LocalUsageView }) {
             <span className="token-cost-detail">Estimated cache savings {ch.estimatedCacheSavings ? formatMoney(ch.estimatedCacheSavings) : 'Unavailable'}</span>
           </div>;
         })}
+        {cost.priceTableDate && <div className="token-cost-row" data-cost-row="prices">
+          <span className="token-cost-name">Price table</span>
+          <span className="token-cost-value">{new Date(`${cost.priceTableDate}T00:00:00Z`).toLocaleDateString('en-US', { dateStyle: 'medium', timeZone: 'UTC' })}</span>
+        </div>}
         {cost.scannerEstimates.length > 0 && <div className="token-cost-row" data-cost-row="scanner">
           <span className="token-cost-name">Scanner estimate</span>
           <span className="token-cost-value">{cost.scannerEstimates.map(formatMoney).join(' · ')}</span>
