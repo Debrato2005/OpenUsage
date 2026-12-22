@@ -64,11 +64,13 @@ For the paused test thread, before it writes Slice 5d tests. Then a fresh Astra 
 | `tests/tools/test_engineering.py:63`, GitHub check "Storage policy" | `check-frozen.sh` reads `tests/protected-paths` from the base commit since the T0 harness. The temporary repository of this case has no such file, so the guard exits 2. |
 | `tests/native/idle-budget.mjs` | It still tests 300 and 80 MiB. OU-NFR-017 now sets 200 and 30 MiB PSS. Correct it with Slice 7a. |
 
-Also add a case with several models and days to the cost panel tests ([SC-053](srs-clarifications.md#sc-053-which-days-the-bundled-price-table-covers)). The page repairs below include the fix.
+Also add a case with several models and days to the cost panel tests ([SC-053](srs-clarifications.md#sc-053-which-days-the-bundled-price-table-covers)). For Slice 4, cover Compare staying visible during reload and reaching the last column at 360 pixels. Reproduce the intermittent failures in `ledger.spec.ts:219` and `explore.spec.ts:196` under load before attributing them to timing. A pass in isolation does not resolve a suite failure. Keep the existing assertions and deadlines.
 
 ### Page repairs
 
-One small build on its own branch, after the green baseline freezes. One Astra check. It fixes the cost panel ([SC-053](srs-clarifications.md#sc-053-which-days-the-bundled-price-table-covers)) and the four defects in the [review](reviews/2026-12-22-all-slices-review.md#usability), which gives the cause and the failing test of each: the menu at 360 pixels, Next resets, late readings in Compare and the row names in Compare. After it, the CI list is green, and Slice 5d can start.
+After the baseline tests freeze, reuse the product change `8c608821` from `page-repairs` (base `d86ded0d`). Apply only that commit in a clean worktree from the new freeze. Leave the original branch intact. Its notes at `d21679b7` predate this handoff. Do not rebuild the same fixes or bring back the older queue.
+
+A fresh Astra review checks the full product diff, frozen guard and CI on the integrated candidate. Verify Slice 5b pricing across dates, missing prices and one scanner estimate per currency ([SC-053](srs-clarifications.md#sc-053-which-days-the-bundled-price-table-covers)). Check Slice 4 reset details, late readings, accessible row names, focus and scrolling across reloads, and access to all columns at 360 pixels. Inspect the status cell's grid role in the native table for accessibility and test bypasses. Verify menu access at that width. Leave visual polish to Slice 10. After acceptance and green checks, merge locally and resume the paused Slice 5d thread once.
 
 **Slice 5d** covers OU-PROJ-001 to OU-PROJ-004, AT-142 and AT-143. A frozen consent journey expects project names before opt-in. Check it against OU-PROJ-001 and follow SC-048. SC-050 defers Slice 5c.
 
