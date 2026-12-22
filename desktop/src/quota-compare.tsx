@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Meter, MeterIndicator, MeterTrack } from './components/ui/meter';
 import { invoke, resetDeadlineMs, type AccountIdentitiesView, type MonitoringStatus, type PaceState, type ProfileProvider, type ProfileRecord, type RosterLayout, type SavedProfileQuota, type SavedQuotaWindow } from './contracts';
 import type { Reading as AccountReading } from './accounts/readings';
@@ -127,6 +127,7 @@ export function QuotaCompare({ profiles, revision, readings, monitoring, onOpenA
   const query = search.trim().toLocaleLowerCase();
   const active = profiles.filter(profile => !profile.archived);
   const ids = active.map(profile => profile.id).join(',');
+  const labelPrefix = useId();
   const key = `${ids}:${revision}`;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const settledData = useRef<{ ids: string; data: Loaded } | null>(null);
@@ -391,16 +392,17 @@ export function QuotaCompare({ profiles, revision, readings, monitoring, onOpenA
             <span className="quota-compare-provider-count">{items.length} of {totalForProvider}</span>
           </h3>
           <div className="quota-compare-scroll" tabIndex={0} role="region" aria-label={`${providerNames[provider]} quota comparison`}><table>
-            <thead><tr><th scope="col">Account</th><td />{[...columns.values()].map(column => <th scope="col" key={column.key}>{column.title}</th>)}</tr></thead>
+            <thead><tr><th scope="col">Account</th>{[...columns.values()].map(column => <th scope="col" key={column.key}>{column.title}</th>)}</tr></thead>
             <tbody>{items.map((profile, index) => {
               const savedQuota = data.quotas[profile.id] ?? null;
               const failed = data.failed.includes(profile.id);
               const signIn = needsSignIn(profile);
               const paused = pausedIds.has(profile.id);
+              const labelId = `${labelPrefix}-${profile.id}`;
               const saved = new Map(comparableWindows(savedQuota?.limits ?? [], provider, profile.id).map(entry => [entry.key, entry.window]));
               return <tr key={profile.id} data-quota-compare-account={profile.id}>
-                <th scope="row"><bdi>{profile.label}</bdi></th>
-                <td role="gridcell" className="quota-compare-status">
+                <th scope="row" aria-labelledby={labelId}>
+                  <span id={labelId} className="quota-compare-account-name"><bdi>{profile.label}</bdi></span>
                   {profile.possibleDuplicate && <small>Duplicate?</small>}
                   {signIn && <small>Sign-in needed</small>}
                   {paused && <small>Paused</small>}
@@ -413,7 +415,7 @@ export function QuotaCompare({ profiles, revision, readings, monitoring, onOpenA
                     <button type="button" aria-label={`Move ${profile.label} up`} disabled={index === 0} onClick={() => moveRow(provider, profile.id, -1)}>Up</button>
                     <button type="button" aria-label={`Move ${profile.label} down`} disabled={index === items.length - 1} onClick={() => moveRow(provider, profile.id, 1)}>Down</button>
                   </span>
-                </td>
+                </th>
                 {[...columns.values()].map(column => { const value = saved.get(column.key); return <td key={column.key}>{value ? <Reading now={now} used={used} label={`${profile.label}, ${column.title}`} value={value} quota={savedQuota!} provider={provider} /> : <span className="quota-compare-missing">Not available</span>}</td>; })}
               </tr>;
             })}</tbody>
