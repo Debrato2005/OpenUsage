@@ -43,9 +43,10 @@ export async function weatherBoard(root, shares, start = Date.now()) {
       if (request.url === '/login/oauth/access_token') return answer(200, { access_token: appToken, token_type: 'bearer', scope: '' });
       const { pathname: path, searchParams } = new URL(request.url, 'https://board.invalid');
       const vote = request.method === 'POST' && path === '/v1/weather';
+      // The query is every name and value in a fixed order, so a repeated or an extra one stays visible.
       // Evidence keeps the kind of authorization, never its value.
       const sent = request.headers.authorization;
-      const entry = { method: request.method, path, query: Object.fromEntries(searchParams), block: weatherBlock(now), authorization: sent === undefined ? 'none' : /^Bearer \S+$/.test(sent) ? 'bearer' : 'other', body: vote ? JSON.parse(body) : null, status: null };
+      const entry = { method: request.method, path, query: [...searchParams].sort(), block: weatherBlock(now), authorization: sent === undefined ? 'none' : /^Bearer \S+$/.test(sent) ? 'bearer' : 'other', body: vote ? JSON.parse(body) : null, status: null };
       requests.push(entry);
       if (vote && board.refuseVotes) { entry.status = 503; return answer(503, { error: 'unavailable' }); }
       const headers = Object.fromEntries(['authorization', 'content-type'].filter(name => request.headers[name]).map(name => [name, request.headers[name]]));

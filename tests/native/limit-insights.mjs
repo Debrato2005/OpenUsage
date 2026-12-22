@@ -151,7 +151,7 @@ try {
   assert.equal((await call('load_workbench', { profileId: profile.id, from: now - 86400000, to: Date.now() + 1, minutes: 60 })).weather, true);
   const reads = board.requests();
   assert.ok(reads.length >= 1);
-  for (const { method, path, query, authorization } of reads) assert.deepEqual({ method, path, query, authorization }, { method: 'GET', path: '/v1/weather', query: { provider: 'codex', plan: 'plus', minutes: '300' }, authorization: 'none' }, 'a public share, no vote and no token');
+  for (const { method, path, query, authorization } of reads) assert.deepEqual({ method, path, query, authorization }, { method: 'GET', path: '/v1/weather', query: [['minutes', '300'], ['plan', 'plus'], ['provider', 'codex']], authorization: 'none' }, 'a public share, no vote and no token');
   evidence.steps.push({ weather: reads });
   await driver.screenshot(join(output, 'limit-insights-weather.png')); evidence.screenshots.push('limit-insights-weather.png');
 
@@ -182,7 +182,7 @@ try {
   await waitFor(() => board.votes().length > refused, 'vote sent again after the next reading', 30000);
   await waitFor(() => board.votes().at(-1).status === 200, 'accepted vote');
   for (const vote of board.votes()) {
-    assert.equal(vote.authorization, 'bearer');
+    assert.equal(vote.authorization, 'bearer'); assert.deepEqual(vote.query, []);
     assert.deepEqual(vote.body, { votes: [{ provider: 'codex', plan: 'plus', minutes: 300, unusual: true }] });
   }
   assert.deepEqual(board.saved(), { 'codex|plus|300': true });

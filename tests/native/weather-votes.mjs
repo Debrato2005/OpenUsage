@@ -63,7 +63,7 @@ await journey('weather-votes', async driver => {
     }, why, 30000);
     for (const vote of votes) {
       assert.equal(vote.status, status, why); assert.equal(vote.authorization, 'bearer', why);
-      assert.deepEqual(Object.keys(vote.body), ['votes'], why);
+      assert.deepEqual(vote.query, [], why); assert.deepEqual(Object.keys(vote.body), ['votes'], why);
       const groups = vote.body.votes.map(group);
       assert.equal(new Set(groups).size, groups.length, `${why}: each group once in a request`);
       for (const answer of vote.body.votes) {
@@ -96,8 +96,8 @@ await journey('weather-votes', async driver => {
   }
   const shares = board.shares();
   assert.ok(shares.every(share => share.authorization === 'none'), 'a public share needs no token');
-  assert.ok(shares.every(share => Object.keys(share.query).sort().join() === 'minutes,plan,provider'), 'a public share names only its group');
-  assert.deepEqual([...new Set(shares.map(share => group(share.query)))].sort(), [CLAUDE, 'codex|plus|10080', CODEX]);
+  for (const share of shares) assert.deepEqual(share.query.map(([name]) => name), ['minutes', 'plan', 'provider'], 'a public share names only its group');
+  assert.deepEqual([...new Set(shares.map(share => group(Object.fromEntries(share.query))))].sort(), [CLAUDE, 'codex|plus|10080', CODEX]);
 
   // 2. Ten windows complete while the person is on another page.
   const calm = { [CLAUDE]: false, [CODEX]: false }, high = { [CLAUDE]: false, [CODEX]: true };
