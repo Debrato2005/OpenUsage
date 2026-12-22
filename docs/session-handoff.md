@@ -6,7 +6,7 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 **Lane 1: Repair · Page repairs · build.** The tests are frozen. Start at [step 4](#steps-for-each-slice) in a clean worktree from local main. Use `72430e02` as FREEZE_SHA. The Codex refresh merge after it changed no protected paths. Apply only `8c608821` as described in [Page repairs](#page-repairs), run the affected checks and hand the candidate to a fresh Astra review thread in the main checkout. Keep all work local. Run the guard on the candidate branch. `main` also holds later rule changes to AGENTS.md that the owner approved.
 
-**Lane 2: Slice 4 insights · tests** ([queue item 3a](task-queue.md#priority-order)). The tests are being written on the branch `slice4-insights-tests`, under the rules for [two lanes](#two-lanes). They are not frozen yet.
+**Lane 2: Slice 4 insights · tests** ([queue item 3a](task-queue.md#priority-order)). The tests are being written on the branch `slice4-insights-tests`, under the rules for [two lanes](#two-lanes). They are not frozen yet. The tests thread is `mcp:launch:e245be391e7274ef3dbb509573d70892ce3ce764b00e929bdbb99507fefdc495`.
 
 The owner explicitly approved resuming the chain on 22 December. Apply [SC-056](srs-clarifications.md#sc-056-personal-usage-weather-and-launch-usability) in the assigned slices. Users should not have to tune internal calculations. Keep sharing and activity opt-in.
 
