@@ -2,7 +2,11 @@
 
 Updated December 20, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
 
-## December 22 · Baseline test corrections awaiting review
+## December 22 · Baseline tests frozen at fc3415b5
+
+Independent Astra review of `c38e81cd..fc3415b5` found no material test defect. Freeze `fc3415b5` under SC-048. The inline Rust changes stay in test code. The historical fixtures rebuild the original catalogs and check foreign keys. OU-CAP-001 supports accepting eleven profiles. The adapter assertions still compare the saved readings and check pace at the virtual clock time. The two pricing days agree with SC-053 and OU-LOG-026. These cases do not establish full AT-115 coverage.
+
+On Linux x86_64 with synthetic data the reviewer reran all 79 contract cases successfully and reproduced `WriteFailed` at profile_removal.rs line 617 after the fresh restore passed. The renderer and native results below come from the test owner.
 
 On Linux x86_64 with synthetic data, the tests below ran against the product at `c38e81cd`. The two new pricing journeys and the two Compare cases are expected to fail until the page repairs. Existing checks still apply.
 

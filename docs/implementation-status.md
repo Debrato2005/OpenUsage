@@ -2,9 +2,9 @@
 
 December 22, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
-## December 22 · Baseline tests awaiting independent review
+## December 22 · Baseline tests frozen at fc3415b5
 
-**Baseline open.** The [test results and reproducers](acceptance-traceability.md#december-22--baseline-test-corrections-awaiting-review) cover synthetic Linux x86_64 data on product `c38e81cd`. No product files changed outside test regions. Restoring the checkpoint over an existing workspace fails with `WriteFailed` (OU-BACKUP-008). The [next step](session-handoff.md#next-step) keeps the failure visible.
+**Baseline open.** The [test results and reproducers](acceptance-traceability.md#december-22--baseline-tests-frozen-at-fc3415b5) cover synthetic Linux x86_64 data on product `c38e81cd`. No product files changed outside test regions. Restoring the checkpoint over an existing workspace fails with `WriteFailed` (OU-BACKUP-008). The [next step](session-handoff.md#next-step) keeps the failure visible.
 
 - Doctor, type check, all 79 contract cases, native script syntax, test hygiene, Python tools, renderer build and Rust formatting passed. Workspace Clippy passed with the pinned Rust 1.99.1. System 1.100.1 separately flagged `needless_bool` in monitoring.rs and `needless_range_loop` in provider.rs.
 - Engineering verify against `c38e81cd` stopped at the storage tests. A focused storage run passed 49 library cases. Running all five default storage integration targets with pinned Rust gave 44 passes and the checkpoint failure. The remaining workspace packages on system Rust gave 475 passes and two ignored cases (dispatch and a child entry point). No full pinned workspace pass claimed.
