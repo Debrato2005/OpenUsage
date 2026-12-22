@@ -61,6 +61,7 @@ For the paused test thread, before it writes Slice 5d tests. Then a fresh Astra 
 | `local-usage.spec.ts:60` | It expects "Unsupported" for Claude Code, which now has a quota connection. |
 | `catalog-consent.spec.ts:58`, table | It expects the columns from before Slice 5b and passes only when it reads the row early. |
 | Seven native adapter cases | They differ only in `pace.evaluatedAtMs`. Read OU-FLEET-003 and OU-FLEET-006 first, because this one can also be a product defect. |
+| `tests/tools/test_engineering.py:63`, GitHub check "Storage policy" | `check-frozen.sh` reads `tests/protected-paths` from the base commit since the T0 harness. The temporary repository of this case has no such file, so the guard exits 2. |
 | `tests/native/idle-budget.mjs` | It still tests 300 and 80 MiB. OU-NFR-017 now sets 200 and 30 MiB PSS. Correct it with Slice 7a. |
 
 Also add a case with several models and days to the cost panel tests ([SC-053](srs-clarifications.md#sc-053-which-days-the-bundled-price-table-covers)). The page repairs below include the fix.
