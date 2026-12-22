@@ -696,10 +696,16 @@ test('Compare keeps missing accounts visible and filters on remaining quota in e
   await view.getByRole('combobox', { name: 'Show quota' }).selectOption({ label: 'Used' });
   await expect(view.getByRole('row', { name: /Oak/ })).toContainText('90% used');
   const filter = view.getByRole('combobox', { name: 'Filter accounts' });
+  const expectOnlyAccount = async (alias: string) => {
+    const header = view.getByRole('rowheader');
+    await expect(header).toHaveCount(1);
+    await expect(header).toHaveAccessibleName(alias);
+    await expect(view.getByRole('row').getByText(alias, { exact: true })).toBeVisible();
+  };
   await filter.selectOption({ label: '25% or less left' });
-  await expect(view.getByRole('rowheader')).toHaveText(['Oak']);
+  await expectOnlyAccount('Oak');
   await filter.selectOption({ label: 'Unavailable' });
-  await expect(view.getByRole('rowheader')).toHaveText(['Elm']);
+  await expectOnlyAccount('Elm');
   await expect(view.getByRole('meter')).toHaveCount(0);
   await filter.selectOption({ label: 'All accounts' });
   await expect(view.getByRole('rowheader')).toHaveCount(3);
