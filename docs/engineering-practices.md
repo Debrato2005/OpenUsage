@@ -40,7 +40,15 @@ The owner's working rules, kept here so any agent can follow them without being 
     - Use the existing independent review for verification. For mixed builds, Opus reviews Astra’s changes and Astra reviews Opus’s changes. Assign Helium’s changes within that review. Routine measurements need no extra review round.
     - Choose the Slice 10 product design and UX lead with the owner when that slice starts. Keep functional UX checks in earlier slices.
     - A complex defect, such as a cross-module failure or a recurring bug, goes to a fresh Opus product thread with the reproducer and the frozen baseline.
-    - If Helium is unavailable, Astra takes its work. If Claude cannot start, Astra leads and a separate Astra thread owns the tests.
+    - **When a model is unavailable, use the one that is.** This covers a usage limit, a failed start and a model the owner says is out. Do not wait for it to return.
+
+      | Unavailable | Takes its work |
+      |---|---|
+      | Astra | Opus 5.6 at `effort: xhigh` |
+      | Opus | Astra at medium |
+      | Helium | Opus 5.6 at high, or Astra if Opus is out too |
+
+      The stand-in always works in a new thread that did not write the tests or code it reviews. With that separation, its review counts wherever AGENTS.md, an SC entry or the handoff names the missing model, even when both threads run the same model. Record which model reviewed. After each launch, check once that the thread started. If a model stops partway, the stand-in continues from its committed and uncommitted work. Return to the table above for the next assignment once the model works again.
 
     **One-time reviews, 22 December 2026. Both are complete.** Do not launch them again. Git holds the owner's brief at `3df4fd7`.
 
@@ -49,7 +57,7 @@ The owner's working rules, kept here so any agent can follow them without being 
 
     "Baseline repairs · direct spacing build" (`openusage-spacing-build-20261222`) finished the spacing build and does the refresh repairs. Do not launch it again. The [handoff](session-handoff.md#next-step) has the live work.
 
-    If Claude cannot start, report the failure, keep the unfinished work and let Astra coordinate available work with Helium. Resolve uncertainty through investigation, Astra consultation or targeted research before escalating material owner decisions. This routing overrides earlier role assignments only. A bounded brief specifies goal, files, commands, expected output and stop point. Follow the delegation checks in [AGENTS.md](../AGENTS.md).
+    Resolve uncertainty through investigation, consultation or targeted research before escalating material owner decisions. This routing overrides earlier role assignments only. A bounded brief specifies goal, files, commands, expected output and stop point. Follow the delegation checks in [AGENTS.md](../AGENTS.md).
 
 ## Delivery
 
