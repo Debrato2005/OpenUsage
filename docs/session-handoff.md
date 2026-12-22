@@ -4,47 +4,20 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-**Now: [step 3](#step-3--direct-spacing-build), "Baseline repairs · direct spacing build".** Steps 1 and 2 of the 22 December sequence are finished. The [review of Slices 1 to 10](reviews/2026-12-22-all-slices-review.md) has the evidence and the [task queue](task-queue.md#priority-order) has the order. After step 3 come the [green baseline](#green-baseline), the [page repairs](#page-repairs) and Slice 5d.
+**Now: two assignments.** The [direct spacing build](implementation-status.md#december-22--direct-spacing-accepted-locally) is merged. The paused test thread does the [green baseline](#green-baseline). The [refresh repairs](#refresh-repairs) run on their own branch. Then come the [page repairs](#page-repairs) and Slice 5d. The [task queue](task-queue.md#priority-order) has the order.
 
 **Hand-off.** Read [rule 14](engineering-practices.md#routing) on local main for each new assignment. Route bounded performance investigations to Helium first and pass the evidence to the independent reviewer. At the end of a step, commit the work together with its update to this section, then start the next step in a new top-level thread with `t3_thread_launch`. The message is `next` unless rule 14 gives a brief. The title is "Slice N · step", for example "Slice 3 · review". A build uses `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Other steps use the main checkout. Stop the chain only for an owner decision, an SRS conflict, a usage limit or three failed attempts at one defect. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can write `next` or any other prompt in any thread.
 
-### Step 3 · Direct spacing build
+### Refresh repairs
 
-A fresh Opus 5.6 high thread. Launch key `openusage-spacing-build-20261222`.
+The owner asked on 22 December to fix serious older defects as well. The product change is on branch `refresh-repairs`, worktree `/home/debrato/.t3/worktrees/OpenUsage/baseline-direct-spacing-71c2180f78bf678d`, in the thread "Baseline repairs · direct spacing build". It changes product files only and needs an independent Astra check.
 
-**Outcome.** Two reads of the same provider never start less than two seconds apart, whatever starts them: a schedule, Refresh Now, a provider update, activity, an adapter read or a key check (OU-MON-002, OU-MON-003, OU-MON-005, [SC-052](srs-clarifications.md#sc-052-which-reads-start-the-manual-cooldown)). No wait and no provider network read holds the workspace lock (OU-REL-002, OU-NFR-014). Cancellation, slot limits, eligibility, provider floors and an early read that waits through an interval edit keep working. Eligibility, capacity and cancellation are checked again at dispatch.
+**Outcome.**
 
-**Where.** Worktree `/home/debrato/.t3/worktrees/OpenUsage/baseline-direct-spacing-71c2180f78bf678d`, branch `baseline-direct-spacing-c800e01`, BASE_SHA `c800e01` until the rebase below. The work is uncommitted in two layers: staged, 2 files (78 lines added), and unstaged, 12 files (1,591 added, 168 removed). Save both layers as patches in the main checkout's `.recovery` before you replace any of it. No native monitoring run was active there at 06:00 on 22 December.
+1. A connected account of a tool other than Codex refreshes automatically again after the app restarts (OU-MON-001, OU-MON-013). `register_adapter_entry` runs only when an account is created, so today it shows "sign in required" and has no next read.
+2. While Codex is turned off in Settings, no new read of it starts, by Refresh Now or by Start monitoring (OU-MON-001, AT-72, AT-97).
 
-**Decide first: one gate or the present build.** The review read all paths. The present build has three start clocks (Codex, adapters and keys, the schedule) and two waiting queues, with calls that copy times between them. That is the shape in which three candidates each missed a path. Try this instead, and keep the present build only if a frozen case rules it out:
-
-- One gate for each provider owns the last start. Every path asks it: the scheduler, the direct Codex reads (`workspace.rs:1225`, `:1312`, `:1390`), `execute_adapter_read` and `refresh_key`.
-- The gate records the start and returns that same instant. `refresh_starts`, `previous_start` and the next due time all use it. Two separate readings of the clock make the frozen gaps fail by microseconds.
-- A read that must wait does so in the thread it already has: the supervisor worker for Codex (`supervisor.rs:684`, before `before_start`) and the blocking task for adapters. It waits in order, can be cancelled and holds no lock.
-- The gate uses `monitoring.now()`, and a virtual clock step wakes the waiting reads.
-- A refusal for capacity stays immediate. The start cannot wait for `complete_*`: `sign_in_starts_beside_two_active_reads`, `two_reads_start_beside_one_sign_in` and `quota_exact_cancel` call `begin` only and expect the second child to start.
-- Manual adapter reads can use the path that scheduled reads already use: prepare under the lock, fetch without it, apply under it (`PendingRead::Adapter`). That also ends the frozen window during a refresh (`main.rs:2016`).
-- Keep the cooldown and schedule effects of SC-052 separate from the gate. On `main` a scheduled start wrongly uses up the manual cooldown.
-
-This is a design from reading, not a prototype. Request counts alone do not prove that a worker started before a clock step, so check the dispatch order.
-
-**Also in this branch, as a separate commit.** Clippy fails on `main` with three errors in `desktop/src-tauri/src/local_logs.rs` (`:562`, `:695`, `:1508`). `verify` runs Clippy, so fix them there. Leave the Copilot sign-in poll alone unless it shares the changed code.
-
-**Limits.** Change Rust product code only. The [frozen boundaries](../AGENTS.md#frozen-acceptance-tests) apply. Run the frozen guard against `c800e01` before you bring newer `main` commits into the branch, because `main` has changed protected documents since then.
-
-**Checks**, on Linux with synthetic data, one Cargo command at a time:
-
-1. The five red cases and their controls: `cargo test --offline --locked -p openusage-desktop -- direct_spacing quota_exact_cancel_shared_slots_and_quiescence sign_in_starts_beside_two_active_reads two_reads_start_beside_one_sign_in monitoring_requires_committed`
-2. The original seven: `cargo test --offline --locked -p openusage-desktop -- scheduled_collection_ignores scheduled_collection_retains monitoring_requires_committed monitoring_deadlines_stagger monitoring_busy_due saved_quota_reset_state native_profile_capacity_failure`
-3. The desktop suite and the isolated dispatch test. Then rebuild with `native-test`, because the tests replace the executable.
-4. `connections.mjs`, `adapters.mjs`, `interval.mjs` and `monitoring.mjs` with `openusage-native-run`, the CLI beside the desktop binary and `OPENUSAGE_BACKUP_SCANNER` set. Plain `xvfb-run` stalled at Start once. Run monitoring from a clean checkout with its Git data and allow 1,200 s.
-5. `python3 scripts/engineering.py doctor`, `verify --base c800e01 --run`, the affected security checks and the frozen guard.
-
-Filter `WARN MEMORY sqlcipher_mlock` out of saved Rust logs. The storage tests print gigabytes of it, and it filled `/tmp` twice on 22 December.
-
-The [green baseline](#green-baseline) list fails before this change and is not yours to fix. Neither are seven native adapter cases (Cline, GitHub Copilot, GLM, MiniMax, Kiro, Antigravity and the fleet case), which differ only in `pace.evaluatedAtMs`.
-
-**Then.** Commit locally and start an independent Astra check of the full diff. The branch starts from the old history, which must not return to `main`. After acceptance, with a clean worktree, run `git rebase --onto f2032a2 c800e01`, then the frozen guard against `f2032a2`, and only then merge into local `main` and resume the paused test thread `mcp:c85752c9-4845-4644-92b9-17ef87d5eb98` with `t3_thread_read`, then `t3_thread_send`. Do not start a second Slice 5d thread. Its first task is the green baseline. The Slice 5d tests follow the page repairs. Do not push at the end of this step: `main` stays red until the page repairs.
+**For the test thread, after the green baseline.** Freeze a journey for each of the two outcomes. Then settle the Codex part: after a restart Codex needs a new sign-in and the Start monitoring button, and `tests/native/monitoring.mjs` (`:528`, `:672`) expects that. The owner expects automatic refresh every 5 minutes without that step ([SC-055](srs-clarifications.md#sc-055-automatic-refresh-is-fixed-at-5-minutes)). Read OU-MON-013 and the approval requirements first, and report a conflict instead of guessing. The interval setting goes in the same way: tests first, then the build.
 
 ### Green baseline
 

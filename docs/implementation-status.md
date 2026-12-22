@@ -2,6 +2,16 @@
 
 December 22, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
+## December 22 · Direct spacing accepted locally
+
+Slice 2b. Astra accepted `aef369b4`, rebased as `621e25bf` and merged at `f358f958`. Two reads of one provider start at least 2 seconds apart, whatever starts them (OU-MON-002, OU-MON-003, OU-MON-005, SC-052). `provider/start_gate.rs` holds one gate for each provider, and the 2 seconds run from the moment the contact is certain. Waits and direct reads no longer hold the workspace lock. Turning a tool off, Pause, a revoked permission and a longer interval stop a read that has not contacted its provider. `clock.rs` gives all limits one clock that counts sleep, as most comparable open-source tools do.
+
+Linux x86_64, synthetic data: `verify --base c800e01 --run`, the frozen guard, the isolated dispatch test and the native monitoring, interval and connections (two runs) journeys passed on `aef369b4`. The adapters journey fails only the seven known `evaluatedAtMs` cases. After the rebase the desktop tests, Clippy and the guard passed again. Sleep was simulated.
+
+Changed for the user: Refresh Now for an adapter respects the 30-second cooldown, the retry time of the provider and the adapter floor. A slow answer delays only the next read of the same provider.
+
+Open: the Copilot sign-in poll still waits for the network under the workspace lock. Codex connection checks and sign-outs are not spaced. A read that falls due during sleep can start up to 60 seconds after waking. The page contract refuses the answers `rate_limited`, `disabled` and `error` of a refresh (`desktop/src/contracts.ts:2152`). Real suspend, live providers, macOS and Windows are not verified. The [refresh repairs](session-handoff.md#refresh-repairs) cover two older defects.
+
 ## December 22 · Review of Slices 1 to 10
 
 The [review](reviews/2026-12-22-all-slices-review.md) has a verdict for each slice. On local `main` at `3df4fd7`, type check, contract tests, Clippy, the Rust workspace tests and the page tests fail, so CI would refuse it. Most failures are old test expectations. Eight page cases show four small product defects. Slice 2b is not complete, because direct reads ignore the two-second spacing. The Slice 5b cost panel prices one day only and lists one scanner amount for each saved row. The [task queue](task-queue.md#priority-order) has the order of repair.

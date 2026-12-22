@@ -60,6 +60,13 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-052 | Which reads start the manual cooldown | SRS reading for review, 22 December 2026 |
 | SC-053 | Which days the bundled price table covers | SRS reading for review, 22 December 2026. Slice 5b. |
 | SC-054 | When agents push | Owner decision, 22 December 2026 |
+| SC-055 | Automatic refresh is fixed at 5 minutes | Owner decision, 22 December 2026. SRS text unchanged and in conflict. |
+
+## SC-055. Automatic refresh is fixed at 5 minutes
+
+OU-MON-001 lets the user select 1 to 60 minutes, and OU-MON-002 and OU-UI-029 refer to that choice. Settings offers it today.
+
+**Owner decision, 22 December 2026.** There is no choice of interval. Automatic refresh runs every 5 minutes, and a person who wants a reading sooner presses the refresh button. The setting and its tests go in a separate change, tests first. This also settles the 5-minute floor that the Codex adapter declares and nothing reads: 5 minutes is the interval for every provider. The owner alone edits the SRS, so its text still differs.
 
 ## SC-054. When agents push
 

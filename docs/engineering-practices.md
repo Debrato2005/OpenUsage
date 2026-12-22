@@ -47,7 +47,7 @@ The owner's working rules, kept here so any agent can follow them without being 
     1. **OpenUsage · instruction overhaul** (`openusage-instructions-20261222`). [Sources, findings and open points](session-handoff.md#instruction-review-22-december).
     2. **OpenUsage · all slices review · 22 Dec** (`openusage-slices-review-20261222`). [Verdicts and evidence](reviews/2026-12-22-all-slices-review.md).
 
-    The queued work resumes in "Baseline repairs · direct spacing build" (`openusage-spacing-build-20261222`), a Claude thread at high. Check that key before a launch, because it starts once. The [handoff](session-handoff.md#next-step) has its brief.
+    "Baseline repairs · direct spacing build" (`openusage-spacing-build-20261222`) finished the spacing build and does the refresh repairs. Do not launch it again. The [handoff](session-handoff.md#next-step) has the live work.
 
     If Claude cannot start, report the failure, keep the unfinished work and let Astra coordinate available work with Helium. Resolve uncertainty through investigation, Astra consultation or targeted research before escalating material owner decisions. This routing overrides earlier role assignments only. A bounded brief specifies goal, files, commands, expected output and stop point. Follow the delegation checks in [AGENTS.md](../AGENTS.md).
 
