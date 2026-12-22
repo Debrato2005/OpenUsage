@@ -4,7 +4,7 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-**Now: Repair · Codex refresh · build.** The tests for [Refresh repairs](#refresh-repairs) are frozen at `1c0efc17` ([red list](acceptance-traceability.md#december-22--refresh-repair-tests-frozen-at-1c0efc17)). A fresh Opus thread builds items 3 and 4 in its own worktree under the [build rules](#steps-for-each-slice). Then "Repair · Codex refresh · check" verifies and merges it.
+**Now: Repair · Codex refresh · build.** The tests for [Refresh repairs](#refresh-repairs) are frozen at `1c0efc17` ([red list](acceptance-traceability.md#december-22--refresh-repair-tests-frozen-at-1c0efc17)). Use `be049cfc` as FREEZE_SHA for `tests/check-frozen.sh` and `tests/acceptance.sh`: it holds the same tests and adds the red list, which is a protected file. A fresh Opus thread builds items 3 and 4 in its own worktree under the [build rules](#steps-for-each-slice). Then "Repair · Codex refresh · check" verifies and merges it.
 
 **After the check.** [Page repairs](#page-repairs) follow. Follow the [task queue](task-queue.md#priority-order).
 
