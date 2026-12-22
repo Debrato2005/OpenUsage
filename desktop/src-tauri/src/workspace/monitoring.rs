@@ -505,7 +505,7 @@ impl Workspace {
                 && (self.driven_by_clock()
                     || e.eligibility
                         .as_ref()
-                        .is_some_and(|b| self.provider.binding_is_current(b)))
+                        .is_none_or(|b| self.provider.binding_is_current(b)))
         }) {
             MonitoringState::Running
         } else if self
@@ -716,6 +716,7 @@ impl Workspace {
     ) -> Result<MonitoringStatus, CommandError> {
         validate_profile_id(id)?;
         restore::validate_preview_id(approval)?;
+        self.require_codex_enabled()?;
         self.load_monitoring()?;
         let entry = self
             .monitoring
