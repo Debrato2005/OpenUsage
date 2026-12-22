@@ -559,10 +559,9 @@ fn read_codex_session_accounts(
     }
     // Partial traversal cannot rule out a conflicting archived copy.
     let unknown = || Some(std::collections::BTreeMap::new());
-    let mut by_rel_key: std::collections::BTreeMap<
-        String,
-        Option<(Option<String>, Option<String>)>,
-    > = std::collections::BTreeMap::new();
+    type Identity = (Option<String>, Option<String>);
+    let mut by_rel_key: std::collections::BTreeMap<String, Option<Identity>> =
+        std::collections::BTreeMap::new();
     let mut by_session_id: std::collections::BTreeMap<String, Option<Option<String>>> =
         std::collections::BTreeMap::new();
     let mut seen = 0usize;
@@ -692,6 +691,8 @@ fn group_cache_key(group: &ScanGroup, scanner: &Scanner) -> String {
     parts.join("\u{0}")
 }
 
+// Only the frozen tests call this form. The frozen guard refuses a new test attribute here.
+#[allow(dead_code)]
 fn scan_all_controlled(
     workspace: &Mutex<Option<Workspace>>,
     scanner: &Scanner,
@@ -1503,9 +1504,11 @@ pub(crate) struct LocalLogToolStatus {
     tools: Vec<ToolScanEntry>,
 }
 
+type WorkerState = (bool, bool, ScanStatus, Vec<String>, Vec<String>);
+
 struct Shared {
     stop: locallogs::ScanCancellation,
-    state: Mutex<(bool, bool, ScanStatus, Vec<String>, Vec<String>)>,
+    state: Mutex<WorkerState>,
     signal: Condvar,
 }
 
