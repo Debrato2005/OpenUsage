@@ -2,7 +2,9 @@
 
 Updated December 20, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
 
-## December 23 · Slice 4 limit insight tests, for review
+## December 23 · Slice 4 limit insight tests frozen at 31ccfd0e
+
+Frozen at `31ccfd0e` under SC-048. GPT-6.3 Astra reviewed `0d687b02` and each set of changes after it, and accepted `31ccfd0e` without a remaining blocker. Its reviews were static. The runs below come from the test owner.
 
 Written from the SRS and [SC-056](srs-clarifications.md#sc-056-personal-usage-weather-and-launch-usability) items 1 to 3 on the branch `slice4-insights-tests`, with the rules of [SC-058](srs-clarifications.md#sc-058-pace-period-one-prediction-and-weather-votes). No product code changed. All runs used Linux x86_64, synthetic data and private homes, with the product of `3d614312` and freshly rebuilt sources. "Trial build" is a throwaway build of these rules that shows that a correct build can pass. It is deleted and does not go to the implementer.
 
@@ -27,6 +29,8 @@ Written from the SRS and [SC-056](srs-clarifications.md#sc-056-personal-usage-we
 - A range that reaches the reset no longer shows Lasts until reset, or "or at reset", while Compare shows Fast burn. Two cases depend on this reading of SC-056 item 3, and SC-058 asks the owner to confirm it.
 
 **Faults.** Each fault below, seeded in the vote sender of the trial build, fails `weather-votes`: an unchanged answer that is not sent in the next block, a changed answer that waits for the next block, a refused vote that is lost, and a vote after every reading.
+
+**Run at the freeze.** Every case in the table ran again at `31ccfd0e` on today's code and fails for the reasons above. Next to these cases, the trial build passed the other 236 storage tests, all 218 desktop Rust tests with `native-test`, and 655 of 656 cases in 25 of the 41 page specs, including every spec that names Left, pace, Ghost Mode or Weather. The remaining case is not part of this slice: `activity-history.spec.ts:267` also fails on today's page code, in 10 of 15 Chromium runs. The other 16 page specs and the `pi_grouped` and `pi_scale` targets did not run.
 
 **Not covered.** Whether more left than usual is a yes in Weather, which waits for the owner (SC-058). The hosted service, live accounts, macOS and Windows. The service accepts votes for Codex, Claude and Gemini only. Slice 8 owns that list.
 

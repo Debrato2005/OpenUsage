@@ -23,7 +23,7 @@ No existing file tests a feature that baseline 3.5 retires, so T0 proposes no re
 | J4 Collection on the interval | 2b | monitoring |
 | J5 Quota reading and reset | 3a | quota-read |
 | J6 Alerts and notifications | 7 | reset-notifications |
-| J7 Roster, pace and comparison | 4 | limit-insights |
+| J7 Roster, pace and comparison | 4 | limit-insights, weather-votes |
 | J8 Usage history | 4 | activity-history |
 | J9 Local logs and consent | 5a | local-log-consent |
 | J10 Backup and restore | 7 | backup-inspection, restore-apply |
@@ -70,6 +70,8 @@ No existing file tests a feature that baseline 3.5 retires, so T0 proposes no re
 | [tests/native/leaderboard.mjs](../tests/native/leaderboard.mjs) | — | 8 | Keep | J14 | clock |
 | [tests/native/leagues.mjs](../tests/native/leagues.mjs) | — | 8 | Merge | into J14 | clock |
 | [tests/native/limit-insights.mjs](../tests/native/limit-insights.mjs) | — | 4 | Keep | J7 (AT-84, AT-121) | clock |
+| [tests/native/weather-votes.mjs](../tests/native/weather-votes.mjs) | — | 4 | Keep | J7. Weather votes for each group and three-hour block on the native clock (OU-INS-005, OU-INS-006). Added for Slice 4 insights |  |
+| [tests/native/weather-board.mjs](../tests/native/weather-board.mjs) | — | 4 | Helper | The leaderboard Worker behind local HTTPS for the two Weather journeys |  |
 | [tests/native/local-data-deletion.mjs](../tests/native/local-data-deletion.mjs) | — | 6c | Keep | J11 | clock |
 | [tests/native/local-log-consent.mjs](../tests/native/local-log-consent.mjs) | — | 5a | Keep | J9 | clock |
 | [tests/native/local-log-performance.mjs](../tests/native/local-log-performance.mjs) | — | 5a | Keep | Soak outside the 2-minute suite (AT-116 size part) | clock |
