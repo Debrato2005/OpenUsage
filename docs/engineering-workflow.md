@@ -2,7 +2,7 @@
 
 Follow [AGENTS.md](../AGENTS.md) for scope, permissions and stopping. Name the outcome and checks before editing. When delegation is authorized, the primary agent owns shared contracts, migrations, storage, security and review. Assign independent files only. Workers do not delegate or interpret requirements. The primary agent serializes Cargo builds with `CARGO_TARGET_DIR=.tools/build-target`, `CARGO_HOME=.tools/cargo-home` and `CARGO_INCREMENTAL=0`.
 
-Prefer end-to-end tests of behavior. For UI changes, run the full Chromium and WebKit renderer suite and inspect light and dark screenshots at 720 px height with empty, populated and error states. Check for clipping, repeated content, keyboard access, visible focus and reduced motion. Run the full Rust workspace at the integration milestone. Run affected native and security checks separately.
+Prefer end-to-end tests of behavior. For UI changes, run the affected renderer specs in Chromium and WebKit while fixing and the full renderer suite in both at the milestone. Inspect light and dark screenshots at 720 px height with empty, populated and error states. Check for clipping, repeated content, keyboard access, visible focus and reduced motion. Run the full Rust workspace at the integration milestone. Run affected native and security checks separately.
 
 ## Commands
 

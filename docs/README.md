@@ -20,8 +20,8 @@ One fact has one home. Change it there, and link to it from anywhere else.
 | What can each usage source measure? | [Provider capabilities](provider-capabilities.md) |
 | What proves a source matches the live provider? | [Provider evidence](provider-evidence.md) |
 | What works today? | [Implementation status](implementation-status.md) |
-| What is next? | [Implementation slices](implementation-slices.md) |
-| Where do I resume? | [Current assignment](implementation-status.md#current-assignment) |
+| What is next, and what waits on the owner? | [Task queue](task-queue.md) |
+| Where do I resume? | [Next step](session-handoff.md#next-step) |
 | What proves it? | [Acceptance traceability](acceptance-traceability.md) |
 | Which existing tests stay, merge or move? | [Test inventory](test-inventory.md) |
 | What does it cost in time and memory? | [Performance report](performance-report.md) |
@@ -49,7 +49,6 @@ One fact has one home. Change it there, and link to it from anywhere else.
 | How do I report a vulnerability? | [Security](../SECURITY.md) |
 | What are the rules for agents? | [AGENTS.md](../AGENTS.md) |
 | How does the owner want work done? | [Engineering practices](engineering-practices.md) |
-| What is next, and what waits on the owner? | [Task queue](task-queue.md) |
 
 ## Reading order
 

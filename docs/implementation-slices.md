@@ -1,6 +1,6 @@
 # Implementation slices
 
-December 13, 2026. This plan owns work order and acceptance criteria. See [current status](implementation-status.md#current-assignment) for the active assignment and [the SRS](SRS.md) for requirements.
+December 13, 2026. This plan holds the acceptance criteria of the launch and workbench slices. The [task queue](task-queue.md) owns the current order, the [handoff](session-handoff.md#next-step) holds the live step, and [the SRS](SRS.md) holds the requirements.
 
 ## Rules for every slice
 

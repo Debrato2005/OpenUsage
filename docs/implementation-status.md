@@ -4,7 +4,7 @@ December 20, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the pro
 
 ## December 21 · Slice 5b accepted locally
 
-Merged `slice5b-build` at `50de352` into local main. The candidate passed all 25 cache-cost and log-parity journeys on synthetic Linux x86_64 data in UTC. SQLCipher and static renderer checks confirmed partial coverage for mixed and grouped-only usage, with superseded legacy usage excluded. [Verification details](session-handoff.md#next-step) include the existing formatting failures in slice3b_fixtures.rs, identity.rs and virtual_time.rs. The full engineering gate remains open.
+Merged `slice5b-build` at `50de352` into local main. The candidate passed all 25 cache-cost and log-parity journeys on synthetic Linux x86_64 data in UTC. SQLCipher and static renderer checks confirmed partial coverage for mixed and grouped-only usage, with superseded legacy usage excluded. [Verification details](reviews/2026-12-22-slice-evidence.md) include the existing formatting failures in slice3b_fixtures.rs, identity.rs and virtual_time.rs. The full engineering gate remains open.
 
 ## December 21 · Slice 5b grouped cost coverage
 
