@@ -4,13 +4,13 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-Up to three items run at once, under the rules for [parallel items](#parallel-items). Update this list only when an item starts or merges.
+Two items run at once, under the rules for [parallel items](#parallel-items). Update this list only when an item starts or merges.
 
 **Item 1: Repair · Page repairs.** Branch `page-repairs-build`. The tests are frozen. Start at [step 4](#steps-for-each-slice) in a clean worktree from local main. Use `72430e02` as FREEZE_SHA. The Codex refresh merge after it changed no protected paths. Apply only `8c608821` as described in [Page repairs](#page-repairs), run the affected checks and hand the candidate to a fresh Astra review thread. Keep all work local. Run the guard on the candidate branch before you merge `main` into it. `main` also holds later rule changes to AGENTS.md and the practices file that the owner approved.
 
 **Item 2: Slice 4 insights** ([queue item 3a](task-queue.md#priority-order)). Branch `slice4-insights-tests`, tests thread `mcp:launch:e245be391e7274ef3dbb509573d70892ce3ce764b00e929bdbb99507fefdc495`.
 
-**Item 3: Slice 5c** ([queue item 3b](task-queue.md#priority-order)). Branch `slice5c`, tests thread "Slice 5c · tests".
+**Next, not started: Slice 5c** ([queue item 3b](task-queue.md#priority-order)). It starts when one of the two items merges.
 
 The owner explicitly approved resuming the chain on 22 December. Apply [SC-056](srs-clarifications.md#sc-056-personal-usage-weather-and-launch-usability) in the assigned slices. Users should not have to tune internal calculations. Keep sharing and activity opt-in.
 
@@ -117,14 +117,14 @@ Slices and repairs both use three threads: tests, review and build. [Rule 14](en
 
 ### Parallel items
 
-The owner approved two to three queue items at once on 23 December. Each item has its own branch, worktree and three threads.
+The owner approved two to three queue items at once on 23 December. Astra advised two for now, because builds and checks already keep the shared lock busy. Each item has its own branch, worktree and three threads.
 
-- **Start the next one.** The review thread that merges an item launches the tests thread for the next queue item that has not started. Keep at most three open, and start one only with 5 GB of disk free. Skip an item that needs an unfinished one: 6b needs 7a, and 6c and 8 need 5d.
+- **Start the next one.** The review thread that merges an item launches the tests thread for the next queue item that has not started. First commit that item and its branch to the list under "Next step" on `main`, so that two threads cannot start the same one. If the launch fails, remove the line. Keep two open. A third may start only with 15 GB of disk free and 6 GB of memory available. Skip an item that needs an unfinished one: 6b needs 7a, and 6c and 8 need 5d.
 - **One branch for tests and code.** The tests thread records the freeze commit on the item's branch, and the build continues there. Tests and code reach `main` together, so `main` never holds a test that is expected to fail.
-- **Check and merge.** The review thread first runs the guard on the branch against the freeze commit. Then it merges `main` into the branch, runs the item's checks and the checks of anything merged since the branch started, and fast-forwards `main`. If `main` moved meanwhile, it repeats this. A conflict in tests goes to the tests thread and a conflict in product code to the build thread. In documents, keep both entries.
+- **Check and merge.** The review thread first runs the guard on the branch against the freeze commit. Then it merges `main` into the branch and reads each protected file that both sides changed. It runs the item's checks and the checks of anything merged since the branch started, with the merge commit as both `--freeze` and `--candidate`, because the runner refuses the other item's tests against the older freeze. Then it fast-forwards `main`. If `main` moved meanwhile, it repeats this. A conflict in tests goes to the tests thread and a conflict in product code to the build thread. In documents, keep both entries.
 - **One heavy job at a time.** The computer has 15 GB of memory. Run Cargo, the browser suites, native journeys and `tests/acceptance.sh` through one lock, with the deadline inside it: `flock -o /home/debrato/Projects/OpenUsage/.tools/heavy.lock timeout 900 COMMAND`. Builds and checks wait for the lock. Tests threads add `-n -E 75` and continue writing when the exit code is 75.
 - **Build and test in one lock hold.** All worktrees share one build folder, so the next item's build replaces your app. Put the build and the tests that use it in one command.
-- **`monitoring` runs beside the lock.** It waits about 15 minutes in real time and uses little of the computer. Copy the built app first and run the journey on the copy.
+- **`monitoring` runs beside the lock.** It waits about 15 minutes in real time and uses little of the computer. While you hold the lock, copy the built app and the matching login verifier to a private folder. Then run the journey on those copies.
 - **Temporary files use memory,** because `/tmp` is a RAM disk. Leave the repeated `sqlcipher_mlock` warnings out of saved logs, which reach over 1 GB with them. Delete your own temporary files at the end of a step.
 
 **Build rules (step 4).** Take the slice and the freeze commit from "Next step".
