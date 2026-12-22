@@ -2,6 +2,18 @@
 
 December 23, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
+## December 23 · Page repairs accepted locally
+
+Astra accepted `89b47d88` after reviewing the product diff and the test owner's separate correction `987c3f3a`. Compare keeps status and controls inside the native row header and uses the visible alias as its accessible name. The corrected filter journey checks one header, its exact name and the visible alias. The old assertion also counted the timestamp and button text. The frozen guard passed against `72430e02` before integration and against `987c3f3a` afterwards.
+
+The bundled table now prices saved days and shows its date. Unknown components remain unpriced and scanner estimates sum exactly per currency (SC-053). Account and window links use each profile's tool. Compare retains the table during reloads and opening Left skips failed quota loads.
+
+Linux x86_64 checks used synthetic data and private native homes.
+
+- Type checking, frontend build, 79 contracts, four hygiene checks and 276 affected Chromium and WebKit cases passed. Direct checks confirmed menu access at 320 and 360 pixels and no reread of the failed quota.
+- Trusted run `20261222T204217Z-89b47d88cd69` used the integrated commit for both revisions. All 18 pace tests, 22 roster and 14 renderer cases, 14 native cache and pricing cases and the native roster journey passed.
+- Formatting, Clippy and 257 storage tests passed with four test threads, including the concurrent export case. The crash helper runs only through its parent. A shared target reused another worktree's binaries in the first run (30 pace tests instead of 18). These results come from a fresh export that rebuilt the candidate under the shared lock.
+
 ## December 23 · Codex refresh accepted locally
 
 GPT-6.3 Astra reviewed the Opus 5.6 build through `2be50dc2` against [the frozen cases](acceptance-traceability.md#december-22--refresh-repair-tests-frozen-at-1c0efc17). The candidate passed `bash tests/check-frozen.sh be049cfc`. Review of all 17 product files found no inline test changes or bypasses. The merge retains the owner’s workflow update at `72430e02`.

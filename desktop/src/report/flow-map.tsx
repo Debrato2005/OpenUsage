@@ -1,5 +1,5 @@
-import type { LocalUsageView, SavedProfileQuota, SavedQuotaWindow } from '../contracts';
-import { providerConnectionFor, type LocalLogTool } from '../local-tools';
+import type { LocalUsageView, ProfileRecord, SavedProfileQuota, SavedQuotaWindow } from '../contracts';
+import { allTools, providerConnectionFor, type LocalLogTool } from '../local-tools';
 import type { Group } from './groups';
 import './explore.css';
 
@@ -18,10 +18,11 @@ export function typeGroups(view: LocalUsageView): Group[] {
   return [...groups, unknown].filter(group => group.parts.size > 0);
 }
 
-export const accountKey = (tool: LocalLogTool | null, id: string) => `account:${tool ?? 'none'}:${id}`;
-export const windowKey = (tool: LocalLogTool | null, id: string, limit: string, label: string) => `window:${tool ?? 'none'}:${id}:${limit}:${label}`;
+/** The local tool of an account's provider, if OpenUsage reads the logs of that tool. */
+export const accountTool = (profile: ProfileRecord): LocalLogTool | null => allTools.find(tool => providerConnectionFor(tool) === (profile.provider ?? 'codex')) ?? null;
+export const accountKey = (profile: ProfileRecord) => `account:${accountTool(profile) ?? 'none'}:${profile.id}`;
+export const windowKey = (profile: ProfileRecord, limit: string, label: string) => `window:${accountTool(profile) ?? 'none'}:${profile.id}:${limit}:${label}`;
 export const windowsOf = (quota: SavedProfileQuota | null | undefined) => (quota?.limits ?? []).flatMap(limit => [limit.primary, limit.secondary].filter((w): w is SavedQuotaWindow => w !== null).map(window => ({ limit: limit.limitId, name: limit.limitName ?? limit.limitId, window })));
-export const gatedTool = (view: LocalUsageView | null): LocalLogTool | null => view?.tools.map(t => t.tool).find(tool => providerConnectionFor(tool) !== null) ?? null;
 
 /** Concentric arcs of what is left, the longest window inside. */
 export function Rings({ windows, size = 44 }: { windows: SavedQuotaWindow[]; size?: number }) {

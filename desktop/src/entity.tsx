@@ -6,7 +6,7 @@ import { ArrowIcon, CloseIcon, SearchIcon } from './icons';
 import { dollars, monthDay } from './local-usage';
 import { localLogToolNames, localLogToolTints, type LocalLogTool } from './local-tools';
 import { compactCount } from './overview-charts';
-import { accountKey, gatedTool, typeGroups, windowKey, windowsOf } from './report/flow-map';
+import { accountKey, accountTool, typeGroups, windowKey, windowsOf } from './report/flow-map';
 import { duration, minutesOf, sessionKey } from './report/session-field';
 import { ResetCountdown } from './reset-countdown';
 import { groupsOf, tokensOf } from './report/groups';
@@ -30,8 +30,7 @@ const bySize = <T extends { totalTokens: string | null }>(rows: T[]) => [...rows
 /** Every entity of the world in tree order. The dock, Find and the step keys read this one list. */
 export function entitiesOf({ view, profiles, quotas }: World): Entity[] {
   const list: Entity[] = [];
-  const gate = gatedTool(view);
-  const account = (p: ProfileRecord): Link => ({ key: accountKey(gate, p.id), name: p.label, note: 'Account', tool: gate });
+  const account = (p: ProfileRecord): Link => ({ key: accountKey(p), name: p.label, note: 'Account', tool: accountTool(p) });
   const used: Link = { key: '', name: 'Used on this device', note: '', tool: null }, left: Link = { key: '', name: 'Left on your accounts', note: '', tool: null };
   if (view?.available) {
     const total = view.tools.reduce((sum, t) => sum + BigInt(t.totalTokens), 0n);
@@ -46,7 +45,7 @@ export function entitiesOf({ view, profiles, quotas }: World): Entity[] {
       const models = bySize(own(view.models)), projects = bySize(own(view.projects)), sessions = own(view.sessions);
       list.push({ key: `tool:${t.tool}`, kind: 'Tool', name: localLogToolNames[t.tool], tool: t.tool, path: [used], value: t.totalTokens, unit: 'tokens', share: [tokens, total], spark, left: null,
         facts: [['Estimated value', t.estimatedValueUsdMicros === null ? na : dollars(t.estimatedValueUsdMicros)], ['Days', `${spark.filter(d => d.tokens !== null && d.tokens > 0n).length} of ${spark.length}`], ['Cache read', t.cacheReadTokens === null ? na : percentText(BigInt(t.cacheReadTokens), tokens)]],
-        related: [{ name: 'Models', links: models.map(modelLink) }, { name: 'Projects', links: projects.map(projectLink) }, { name: 'Sessions', links: sessions.map(sessionLink) }, { name: 'Accounts', links: t.tool === gate ? profiles.filter(p => !p.archived).map(account) : [] }] });
+        related: [{ name: 'Models', links: models.map(modelLink) }, { name: 'Projects', links: projects.map(projectLink) }, { name: 'Sessions', links: sessions.map(sessionLink) }, { name: 'Accounts', links: profiles.filter(p => !p.archived && accountTool(p) === t.tool).map(account) }] });
       for (const m of models) {
         const amount = m.totalTokens === null ? null : BigInt(m.totalTokens), micros = m.estimatedValueUsdMicros === null ? null : BigInt(m.estimatedValueUsdMicros);
         list.push({ key: `model:${t.tool}:${m.model}`, kind: 'Model', name: m.model, tool: t.tool, path: [used, toolLink(t.tool)], value: m.totalTokens ?? '', unit: 'tokens', share: amount === null ? null : [amount, total], spark: [], left: null,
@@ -70,12 +69,12 @@ export function entitiesOf({ view, profiles, quotas }: World): Entity[] {
       facts: [...group.parts].map(([tool, tokens]): [string, string] => [localLogToolNames[tool], `${compactCount(tokens)}, ${percentText(tokens, tokensOf(group))}`]), related: [{ name: 'Tools', links: [...group.parts.keys()].map(toolLink) }] });
   }
   for (const p of profiles.filter(x => !x.archived)) {
-    const windows = windowsOf(quotas[p.id]), lowest = windows.reduce<(typeof windows)[number] | null>((best, w) => !best || w.window.derivedRemainingPercent < best.window.derivedRemainingPercent ? w : best, null);
-    const link = ({ limit, window }: (typeof windows)[number]): Link => ({ key: windowKey(gate, p.id, limit, window.label), name: window.label, note: `${window.derivedRemainingPercent}%`, tool: gate });
-    const tool: Link[] = gate ? [{ key: `tool:${gate}`, name: localLogToolNames[gate], note: 'Tool', tool: gate }] : [];
-    list.push({ key: accountKey(gate, p.id), kind: 'Account', name: p.label, tool: gate, path: [left], value: lowest ? String(lowest.window.derivedRemainingPercent) : '', unit: '% least left', share: null, spark: [], left: lowest?.window.derivedRemainingPercent ?? null,
+    const own = accountTool(p), windows = windowsOf(quotas[p.id]), lowest = windows.reduce<(typeof windows)[number] | null>((best, w) => !best || w.window.derivedRemainingPercent < best.window.derivedRemainingPercent ? w : best, null);
+    const link = ({ limit, window }: (typeof windows)[number]): Link => ({ key: windowKey(p, limit, window.label), name: window.label, note: `${window.derivedRemainingPercent}%`, tool: own });
+    const tool: Link[] = own ? [{ key: `tool:${own}`, name: localLogToolNames[own], note: 'Tool', tool: own }] : [];
+    list.push({ key: accountKey(p), kind: 'Account', name: p.label, tool: own, path: [left], value: lowest ? String(lowest.window.derivedRemainingPercent) : '', unit: '% least left', share: null, spark: [], left: lowest?.window.derivedRemainingPercent ?? null,
       facts: windows.slice(0, 3).map(({ window }): [string, ReactNode] => [`${window.label} resets`, window.resetsAtUnix === null ? na : <ResetCountdown phrase resetsAtUnix={window.resetsAtUnix} />]), related: [{ name: 'Windows', links: windows.map(link) }, { name: 'Tool', links: tool }] });
-    for (const w of windows) list.push({ key: windowKey(gate, p.id, w.limit, w.window.label), kind: 'Window', name: w.window.label, tool: gate, path: [left, account(p)], value: String(w.window.derivedRemainingPercent), unit: '% left', share: null, spark: [], left: w.window.derivedRemainingPercent,
+    for (const w of windows) list.push({ key: windowKey(p, w.limit, w.window.label), kind: 'Window', name: w.window.label, tool: own, path: [left, account(p)], value: String(w.window.derivedRemainingPercent), unit: '% left', share: null, spark: [], left: w.window.derivedRemainingPercent,
       facts: [['Limit', w.name], ['Used', `${w.window.usedPercent}%`], ['Resets', w.window.resetsAtUnix === null ? na : <ResetCountdown phrase resetsAtUnix={w.window.resetsAtUnix} />]], related: [{ name: 'Other windows', links: windows.filter(x => x !== w).map(link) }, { name: 'Tool', links: tool }] });
   }
   return list;

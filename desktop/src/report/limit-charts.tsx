@@ -3,11 +3,11 @@ import { Button } from '../components/ui/button';
 import { invoke, type ProfileRecord, type QuotaHistoryEntry, type SavedProfileQuota } from '../contracts';
 import { useOpenDetail } from '../detail-panel';
 import { useWidth } from '../local-usage';
-import { providerNames, localLogToolTints, type LocalLogTool } from '../local-tools';
+import { providerNames, localLogToolTints } from '../local-tools';
 import { ResetCountdown } from '../reset-countdown';
 import { useDateFormat } from '../time-display';
 import { Segmented, TipRow, TipTitle, relates, step, useHighlight, usePin, useTall, useTooltip } from '../viz';
-import { windowKey, windowsOf } from './flow-map';
+import { accountTool, windowKey, windowsOf } from './flow-map';
 import './charts.css';
 import './explore.css';
 
@@ -18,7 +18,7 @@ const marks = [[0, 'Now'], [HOUR, '1h'], [5 * HOUR, '5h'], [24 * HOUR, '1d'], [3
 const place = (seconds: number) => Math.sqrt(Math.min(1, Math.max(0, seconds / (7.5 * 24 * HOUR)))) * 100;
 
 /** What comes back, and when. Each bar runs from now to the reported reset, and its fill is what is left. */
-export function ResetTrack({ profiles, quotas, tool }: { profiles: ProfileRecord[]; quotas: Quotas; tool: LocalLogTool | null }) {
+export function ResetTrack({ profiles, quotas }: { profiles: ProfileRecord[]; quotas: Quotas }) {
   const { focus, setFocus } = useHighlight();
   const { pin, toggle } = usePin();
   const tip = useTooltip();
@@ -26,7 +26,7 @@ export function ResetTrack({ profiles, quotas, tool }: { profiles: ProfileRecord
   const heading = useId();
   const [now, setNow] = useState(() => Date.now() / 1000);
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now() / 1000), 30_000); return () => window.clearInterval(timer); }, []);
-  const rows = profiles.flatMap(profile => windowsOf(quotas[profile.id]).map(({ limit, name, window }) => ({ profile, name, window, key: windowKey(tool, profile.id, limit, window.label), reset: window.resetsAtUnix })))
+  const rows = profiles.flatMap(profile => windowsOf(quotas[profile.id]).map(({ limit, name, window }) => ({ profile, name, window, key: windowKey(profile, limit, window.label), reset: window.resetsAtUnix })))
     .sort((a, b) => (a.reset ?? Infinity) - (b.reset ?? Infinity));
   if (rows.length === 0) return null;
   return <section className="explore-card reset-track" aria-labelledby={heading} data-reset-track>
@@ -34,7 +34,7 @@ export function ResetTrack({ profiles, quotas, tool }: { profiles: ProfileRecord
     <div className="reset-track-axis" aria-hidden="true">{marks.map(([at, text]) => <span key={text} style={{ left: `${place(at)}%` }}>{text}</span>)}</div>
     <ul>{rows.map((row, index) => { const left = row.window.derivedRemainingPercent, ahead = row.reset === null ? null : row.reset - now, clear = () => { setFocus(null); tip.hide(); };
       const content = <><TipTitle><bdi>{row.profile.label}</bdi></TipTitle><TipRow name="Limit" value={<bdi>{row.name}</bdi>} /><TipRow name="Window" value={row.window.label} /><TipRow name="Left" value={`${left}%`} /><TipRow name="Resets" value={row.reset === null ? 'Not available' : dates.format(new Date(row.reset * 1000))} /></>;
-      return <li key={`${row.key}:${index}`}><button type="button" className="reset-track-row viz-dimmable" data-attention={left <= 10 ? 'low' : left <= 25 ? 'warn' : undefined} data-dim={relates(focus, row.key, tool) ? undefined : ''} aria-pressed={pin === row.key} data-reset-row={row.key} onClick={() => toggle(row.key)}
+      return <li key={`${row.key}:${index}`}><button type="button" className="reset-track-row viz-dimmable" data-attention={left <= 10 ? 'low' : left <= 25 ? 'warn' : undefined} data-dim={relates(focus, row.key, accountTool(row.profile)) ? undefined : ''} aria-pressed={pin === row.key} data-reset-row={row.key} onClick={() => toggle(row.key)}
         onMouseMove={event => { setFocus(row.key); tip.show(content, { x: event.clientX, y: event.clientY }); }} onMouseLeave={clear} onFocus={event => { setFocus(row.key); tip.show(content, event.currentTarget.getBoundingClientRect()); }} onBlur={clear}>
         <span className="reset-track-name"><b><bdi>{row.profile.label}</bdi></b> {row.window.label}</span><span className="reset-track-left">{left}%</span>
         <span className="reset-track-when">{ahead === null ? 'Not available' : <ResetCountdown phrase resetsAtUnix={row.reset} />}</span>
@@ -45,11 +45,12 @@ export function ResetTrack({ profiles, quotas, tool }: { profiles: ProfileRecord
 
 const PAGES = 6;
 /** What was left over time. Every step is a saved reading, and the line claims nothing between two readings. */
-export function QuotaLines({ profiles, revision, active, tool, autoLoad = false }: { profiles: ProfileRecord[]; revision: number; active: boolean; tool: LocalLogTool | null; autoLoad?: boolean }) {
+export function QuotaLines({ profiles, revision, active, autoLoad = false }: { profiles: ProfileRecord[]; revision: number; active: boolean; autoLoad?: boolean }) {
   // Saved history loads only on request (opening History or pressing Show history).
   const [asked, setAsked] = useState(autoLoad);
   const [chosen, setChosen] = useState<string | null>(null);
   const profile = profiles.find(p => p.id === chosen) ?? profiles[0];
+  const tool = profile ? accountTool(profile) : null;
   const [pages, setPages] = useState<{ id: string; entries: QuotaHistoryEntry[] } | null>(null);
   const [failed, setFailed] = useState(false);
   const [frame, measured] = useWidth<HTMLDivElement>(560);

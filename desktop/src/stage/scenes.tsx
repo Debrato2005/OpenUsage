@@ -35,7 +35,7 @@ export type Scope = {
   weather?: (quota: SavedProfileQuota, minutes: number | null) => { text: string; unusual: boolean } | null;
   weatherToggle?: ReactNode;
   w: number; h: number; view: LocalUsageView; year: LocalUsageView | null; facts: Facts; pin: string | null; tool: LocalLogTool | null; by: By; side: Exclude<By, 'tool'>; row?: MapRow; column?: MapColumn; measure: Measure; /** True when a part in view has tokens and no estimate. */ missing?: boolean; /** The days with tokens and no estimate. */ gaps?: Set<string>; today: string | null;
-  ink: (model: string) => string; profiles: ProfileRecord[]; quotas: Record<string, SavedProfileQuota | null | undefined>; gate: LocalLogTool | null; now: number; when: (time: Date) => string;
+  ink: (model: string) => string; profiles: ProfileRecord[]; quotas: Record<string, SavedProfileQuota | null | undefined>; now: number; when: (time: Date) => string;
   /** The records of Usage: the sessions after the filters, the visible time and the square of each session. */
   records?: { list: LocalSession[]; from: number; to: number; slots: Map<string, number>; pool: number; names: (project: string) => string };
   toggle: (key: string) => void; select: (from: string, to: string) => void; open: (detail: Detail) => void;

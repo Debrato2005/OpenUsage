@@ -1,5 +1,5 @@
 import { ReadingDetails } from '../overview-glance';
-import { accountKey, windowKey, windowsOf } from '../report/flow-map';
+import { accountKey, accountTool, windowKey, windowsOf } from '../report/flow-map';
 import { ResetCountdown } from '../reset-countdown';
 import { TipRow, TipTitle } from '../viz';
 import { useLimitTimes } from '../workbench/use-capacity';
@@ -17,7 +17,7 @@ function windows(s: Scope) {
     const quota = s.quotas[profile.id];
     if (!quota) return [];
     return windowsOf(quota).map(({ limit, name, window }) => {
-      const key = windowKey(s.gate, profile.id, limit, window.label);
+      const key = windowKey(profile, limit, window.label);
       const role = quota.limits.find(l => l.limitId === limit)?.primary === window ? 'primary' : 'secondary';
       const reset = window.resetsAtUnix;
       const due = window.resetState === 'due' || reset !== null && reset <= s.now;
@@ -38,7 +38,7 @@ function windows(s: Scope) {
       const ghost = comparison && { ...comparison, inspect: () => s.open({
         label: 'Usual remaining (Ghost Mode)', title: <>{profile.label} · {window.label}</>, content: comparison.content
       }) };
-      return { profile, quota, name, window, key, account: accountKey(s.gate, profile.id), status, value, ghost, prediction, weather, inspect };
+      return { profile, quota, name, window, key, account: accountKey(profile), status, value, ghost, prediction, weather, inspect };
     });
   }).slice(0, 32);
 }
@@ -113,7 +113,7 @@ function Lead({ s, row }: { s: Scope; row: WindowRow }) {
 /** Pins change the subject, never the order of the grids. The pool still adapts to
  * every measured window, including accounts beyond the first four. */
 export function left(s: Scope): Layout {
-  const { w, h, gate, now } = s;
+  const { w, h, now } = s;
   const own = windows(s), n = own.length;
   const targets: Target[] = [], hits: Hit[] = [], labels: Label[] = [], lines: Line[] = [];
   if (!n) return { targets, hits, labels, lines, square: false, caption: <>{na} {s.ghostToggle}</>,
@@ -194,7 +194,7 @@ export function left(s: Scope): Layout {
       const filled = j < full, different = filled !== (j < reference);
       targets.push({
         x: x + (j % gridW + .5) * c, y: y + head + (gridH - 1 - Math.floor(j / gridW) + .5) * c,
-        s: c * .82, hit, key: o.key, tool: gate,
+        s: c * .82, hit, key: o.key, tool: accountTool(o.profile),
         hollow: !filled, ink: filled ? level : different ? 'usual' : 'empty',
         ...(different && filled ? { outline: 'usual' } : {}),
       });

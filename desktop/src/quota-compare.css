@@ -1,4 +1,4 @@
-.quota-compare { display: grid; gap: .75rem; min-width: 0; }
+.quota-compare { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; min-width: 0; }
 .quota-compare h2 { font-size: 1rem; }
 .quota-compare-note { color: var(--muted); font-size: .8125rem; }
 .quota-compare-counts { display: flex; flex-wrap: wrap; gap: .375rem; }
@@ -48,6 +48,9 @@
 .quota-compare-picker time { color: var(--muted); margin-inline-start: auto; }
 .quota-compare-picker :focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 @media (max-width: 420px) {
+  .quota-compare :is(th, td) { padding-inline: .5rem; }
+  .quota-compare tbody th { min-width: 6.5rem; }
+  .quota-compare tbody th time { white-space: normal; }
   .quota-compare-controls label { width: 100%; display: grid; gap: .25rem; }
   .quota-compare-controls :is(select, input) { width: 100%; }
 }

@@ -30,10 +30,9 @@ The owner's working rules, kept here so any agent can follow them without being 
 
     | Work | Provider instance | Model | Effort |
     |---|---|---|---|
-    | Acceptance tests, product builds, fixes and review of Astra's work | `claudeAgent` | `claude-opus-5-6` | `effort: xhigh` |
-    | Coordination, planning and architecture | `claudeAgent` | `claude-opus-5-6` | `effort: high` |
+    | Coordination, planning, architecture, acceptance tests, complex fixes and review of Astra's work | `claudeAgent` | `claude-opus-5-6` | `effort: high` |
     | Review of tests and builds, requirements analysis, documentation, consultation and fallback | `codex` | `gpt-6.3-astra` | `reasoningEffort: medium` |
-    | Competitor scouting, bounded investigations, diagnostics, performance measurement and very basic work | `antigravity` | `gemini-helium` | `thought_level: xhigh` |
+    | Competitor scouting, product builds, bounded implementation, diagnostics and performance measurement | `antigravity` | `gemini-helium` | `thought_level: xhigh` |
 
     - **Each slice and each repair uses three threads: tests, review and build** (owner, 23 December). The review thread reviews the tests and later checks the build, so one model does both. That is Astra, or Opus 5.6 at `effort: xhigh` when Astra wrote the tests or any part of the build. The [steps](session-handoff.md#steps-for-each-slice) say which thread does what. Nobody reviews their own work.
     - Give bounded investigations to Helium first. Use only `antigravity` until the owner restores `antigravity_2`. Include the goal, files, commands, expected result and stop point. Follow the [delegation limits](../AGENTS.md#frozen-acceptance-tests).
@@ -46,7 +45,7 @@ The owner's working rules, kept here so any agent can follow them without being 
       | Stand-in work | Model and effort |
       |---|---|
       | Reviews, architecture, complex or recurring defects | Opus 5.6 at `effort: xhigh` |
-      | Other work, such as scouting, measurements and documents | Opus 5.6 at `effort: high` |
+      | Other tests, builds and fixes | Opus 5.6 at `effort: high` |
       | Very basic work, such as a small text edit or running a listed command | Helium at `thought_level: xhigh`, or Opus 5.6 at `effort: medium` |
       | Any of these while Opus is out | Astra at medium, with Helium for bounded work |
 

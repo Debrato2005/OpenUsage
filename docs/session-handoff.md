@@ -4,17 +4,13 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-Two items run at once, under the rules for [parallel items](#parallel-items). Update this list only when an item starts or merges.
+**Slice 4 insights** ([queue item 3a](task-queue.md#priority-order)) continues on `slice4-insights-tests`. Tests thread: `mcp:launch:e245be391e7274ef3dbb509573d70892ce3ce764b00e929bdbb99507fefdc495`. The page repairs have merged locally. Once test review is complete, the tests thread merges local `main` into its branch, runs the cases again, brings them to `main`, records that commit as the freeze and launches the build.
 
-**Item 1: Repair · Page repairs.** Branch `page-repairs-build`. The tests are frozen. Start at [step 4](#steps-for-each-slice) in a clean worktree from local main. Use `72430e02` as FREEZE_SHA. The Codex refresh merge after it changed no protected paths. Apply only `8c608821` as described in [Page repairs](#page-repairs), run the affected checks and hand the candidate to a fresh Astra review thread. Keep all work local. Run the guard on the candidate branch before you merge `main` into it. `main` also holds later rule changes to AGENTS.md and the practices file that the owner approved.
-
-**Item 2: Slice 4 insights** ([queue item 3a](task-queue.md#priority-order)). Branch `slice4-insights-tests`, tests thread `mcp:launch:e245be391e7274ef3dbb509573d70892ce3ce764b00e929bdbb99507fefdc495`.
-
-**Next, not started: Slice 5c** ([queue item 3b](task-queue.md#priority-order)). It starts when one of the two items merges.
+Work on one queue item at a time (owner, 23 December). The Design thread makes mockups only and is separate from this chain.
 
 The owner explicitly approved resuming the chain on 22 December. Apply [SC-056](srs-clarifications.md#sc-056-personal-usage-weather-and-launch-usability) in the assigned slices. Users should not have to tune internal calculations. Keep sharing and activity opt-in.
 
-**Hand-off.** Read [rule 14](engineering-practices.md#routing) on local main for each new assignment. Route bounded performance investigations to Helium first and pass the evidence to the independent reviewer. At the end of a step, commit the work, then hand over the next step. Each slice or repair has [three threads](#steps-for-each-slice): tests, review and build. Start each one once, as a new top-level thread with `t3_thread_launch`. The message is `next` unless rule 14 gives a brief. After that, continue the same thread with `t3_thread_send` and give it the commit and the findings. Never end a turn with findings that no thread has received. New slice work is titled "Slice N · tests", "Slice N · review" or "Slice N · build". A fix to work that was already accepted is titled "Repair · subject · tests" and so on, for example "Repair · Codex refresh · build", so it does not look like the slice restarted. The first thread of an item gets a new worktree from local `main` (`workspaceStrategy` worktree, `startFromOrigin: false`). The other two use the same one (`existing_worktree`). Stop the chain only for an owner decision, an SRS conflict, three failed attempts at one defect, or when no model in rule 14 is available. If only one model is out, its stand-in takes the step. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can write `next` or any other prompt in any thread.
+**Hand-off.** Read [rule 14](engineering-practices.md#routing) on local main for each new assignment. Route bounded performance investigations to Helium first and pass the evidence to the independent reviewer. At the end of a step, commit the work together with its update to this section, then hand over the next step. Each slice or repair has [three threads](#steps-for-each-slice): tests, review and build. Start each one once, as a new top-level thread with `t3_thread_launch`. The message is `next` unless rule 14 gives a brief. After that, continue the same thread with `t3_thread_send` and give it the commit and the findings. Never end a turn with findings that no thread has received. New slice work is titled "Slice N · tests", "Slice N · review" or "Slice N · build". A fix to work that was already accepted is titled "Repair · subject · tests" and so on, for example "Repair · Codex refresh · build", so it does not look like the slice restarted. A build uses `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Other steps use the main checkout. Stop the chain only for an owner decision, an SRS conflict, three failed attempts at one defect, or when no model in rule 14 is available. If only one model is out, its stand-in takes the step. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can write `next` or any other prompt in any thread.
 
 ### Refresh repairs
 
@@ -28,7 +24,7 @@ All four items are accepted locally. See the [December 23 results](implementatio
 
 ### Green baseline
 
-Closed on 22 December at `787ae14b`, except for the page repairs. Keep the pricing and Compare failures visible until then. Three small gaps are older than the baseline and wait as [queue item 8a](task-queue.md#priority-order):
+Closed on 22 December at `787ae14b`. The remaining pricing and Compare repairs passed on 23 December. Three small gaps are older than the baseline and wait as [queue item 8a](task-queue.md#priority-order):
 
 1. **Compare layout in a restore (OU-FLEET-001, OU-BACKUP-001).** A backup contains `roster_layout`, but a restore neither writes nor clears it. On a new computer the hidden accounts, their order and the direction are lost. On the same computer the current layout stays, also after going back to a checkpoint. `copy_activity_records` and the delete phase of `restore_apply.rs` both leave the table out. The archive format does not have to change.
 2. **Export receipt.** The page accepts an unsafe numeric profile count (`desktop/src/contracts.ts:1979`). With `profileCount: Number.MAX_SAFE_INTEGER + 1` in the invalid changes of the export contract case, `bun run test:contract` reports a missing rejection. Native receipts use u32.
@@ -38,9 +34,7 @@ Keep the AT-125 performance targets in Slice 7a per SC-056.
 
 ### Page repairs
 
-Reuse the product change `8c608821` from `page-repairs` (base `d86ded0d`). Apply only that commit in a clean worktree from the new freeze. Leave the original branch intact. Its notes at `d21679b7` predate this handoff. Do not rebuild the same fixes or bring back the older queue.
-
-A fresh Astra review checks the full product diff, frozen guard and CI on the integrated candidate. Verify Slice 5b pricing across dates, missing prices and one scanner estimate per currency ([SC-053](srs-clarifications.md#sc-053-which-days-the-bundled-price-table-covers)). Check Slice 4 reset details, late readings, accessible row names, focus and scrolling across reloads, and access to all columns at 360 pixels. Inspect the status cell's grid role in the native table for accessibility and test bypasses. Verify menu access at that width. Leave visual polish to Slice 10. After acceptance and green checks, merge locally and continue with queue items 3a and 3b before the paused Slice 5d project work.
+Accepted locally on 23 December. See the [integrated results](implementation-status.md#december-23--page-repairs-accepted-locally). The original `page-repairs` branch remains intact.
 
 **Slice 5d** covers OU-PROJ-001 to OU-PROJ-004, AT-142 and AT-143. A frozen consent journey expects project names before opt-in. Check it against OU-PROJ-001 and follow SC-048. SC-056 restores only measured Tokens/min and opt-in agent activity in Slice 5c.
 
@@ -112,20 +106,10 @@ Slices and repairs both use three threads: tests, review and build. [Rule 14](en
 - A finding blocks the freeze only for a test that fails on a correct build, a test that passes on a likely wrong build, or a broken test rule: real data, secrets, sleeps, wall clock or retries. Record other notes without a block.
 - Reuse `native_test_step` and its operations. Add a test-only operation only when no journey can reach the state in another way.
 - If the build reports a test defect, step 5 confirms it. The test writer fixes it in a separate commit, and the reviewer checks that commit in its thread.
-- The three threads of an item take turns in its worktree. Only one of them works there at a time.
+- The build thread works in a worktree. The tests and review threads work in the main checkout. Before the check, the review thread finds the branch that holds the freeze commit and has newer commits.
+- After a merge, settle the item's three threads with `t3_thread_organize`, so the owner's list shows only live work.
+- `/tmp` is a RAM disk. Leave the repeated `sqlcipher_mlock` warnings out of saved logs, which reach over 1 GB with them. Delete your own temporary files at the end of a step.
 - If a thread gets long, update "Next step" and launch a new thread with the same name and `next` to finish the step.
-
-### Parallel items
-
-The owner approved two to three queue items at once on 23 December. Astra advised two for now, because builds and checks already keep the shared lock busy. Each item has its own branch, worktree and three threads.
-
-- **Start the next one.** The review thread that merges an item launches the tests thread for the next queue item that has not started. First commit that item and its branch to the list under "Next step" on `main`, so that two threads cannot start the same one. If the launch fails, remove the line. Keep two open. A third may start only with 15 GB of disk free and 6 GB of memory available. Skip an item that needs an unfinished one: 6b needs 7a, and 6c and 8 need 5d.
-- **One branch for tests and code.** The tests thread records the freeze commit on the item's branch, and the build continues there. Tests and code reach `main` together, so `main` never holds a test that is expected to fail.
-- **Check and merge.** The review thread first runs the guard on the branch against the freeze commit. Then it merges `main` into the branch and reads each protected file that both sides changed. It runs the item's checks and the checks of anything merged since the branch started, with the merge commit as both `--freeze` and `--candidate`, because the runner refuses the other item's tests against the older freeze. Then it fast-forwards `main`. If `main` moved meanwhile, it repeats this. A conflict in tests goes to the tests thread and a conflict in product code to the build thread. In documents, keep both entries. After the merge, settle the item's three threads with `t3_thread_organize`, so the owner's list shows only live work.
-- **One heavy job at a time.** The computer has 15 GB of memory. Run Cargo, the browser suites, native journeys and `tests/acceptance.sh` through one lock, with the deadline inside it: `flock -o /home/debrato/Projects/OpenUsage/.tools/heavy.lock timeout 900 COMMAND`. Builds and checks wait for the lock. Tests threads add `-n -E 75` and continue writing when the exit code is 75.
-- **Build and test in one lock hold.** All worktrees share one build folder, so the next item's build replaces your app. Put the build and the tests that use it in one command.
-- **`monitoring` runs beside the lock.** It waits about 15 minutes in real time and uses little of the computer. While you hold the lock, copy the built app and the matching login verifier to a private folder. Then run the journey on those copies.
-- **Temporary files use memory,** because `/tmp` is a RAM disk. Leave the repeated `sqlcipher_mlock` warnings out of saved logs, which reach over 1 GB with them. Delete your own temporary files at the end of a step.
 
 **Build rules (step 4).** Take the slice and the freeze commit from "Next step".
 

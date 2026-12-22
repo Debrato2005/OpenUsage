@@ -8,7 +8,7 @@ import { useOpenDetail } from './detail-panel';
 import { useDateFormat } from './time-display';
 import { ArrowIcon, PlusIcon } from './icons';
 import { HistoryScope, ScopeChoice, LocalUsed, customRange, monthDay, scopeView, useLocalUsage } from './local-usage';
-import { allTools, localLogToolNames, localLogToolTints, providerConnectionFor, providerConnectionNames, type LocalLogTool } from './local-tools';
+import { allTools, localLogToolNames, localLogToolTints, providerConnectionNames, type LocalLogTool } from './local-tools';
 import type { LocalUsageDays, LocalUsageRange, LocalUsageView } from './contracts';
 import { ShareButton } from './share';
 import { StatStrip } from './overview-strip';
@@ -16,7 +16,6 @@ import { TokenTypes } from './report/token-types';
 import { Rhythm } from './report/rhythm';
 import { YearHeatmap } from './report/year-heatmap';
 import { Monthly } from './report/monthly';
-import { gatedTool } from './report/flow-map';
 import { Ledger } from './ledger/ledger';
 import { ModelRiver } from './report/model-river';
 import { Sunburst, sessionKey } from './report/session-field';
@@ -47,8 +46,6 @@ import './stage/stage.css';
 
 type Props = { scanButton: ReactNode; profiles: ProfileRecord[]; revision: number; onAccounts: () => void; onOpenAccount?: ((profileId: string) => void) | undefined; monitoring?: MonitoringStatus | null | undefined; onAccountAction?: (action: AccountAction) => void; connections?: LocalLogsView['connections']; busy?: boolean; active?: boolean; expectedProfiles?: number; notices?: ReactNode };
 const periods = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [365, '1 year']] as const;
-// The tool that its provider connection gates.
-const accountTool = allTools.find(tool => providerConnectionFor(tool) === 'codex') ?? null;
 function YearAndMonths({ active, tool, priced }: { active: boolean; tool: LocalLogTool | null; priced?: LocalUsageView | null | undefined }) {
   const tall = useContext(Tall);
   return <div className="stage-stack"><YearHeatmap active={active} tool={tool} priced={priced} /><Tall.Provider value={tall === null ? null : tall - 300}><Monthly active={active} tool={tool} priced={priced} /></Tall.Provider></div>;
@@ -102,7 +99,7 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onOpenAccount, 
   const profileKey = activeProfiles.map(profile => `${profile.id}:${profile.connectionState}:${profile.label}`).join('|');
   const [refresh, setRefresh] = useState(0);
   const [periodDays, setPeriodDays] = useState<number>(30);
-  const { readings } = useAccountReadings(ids, revision, refresh, active, null);
+  const { readings, reread } = useAccountReadings(ids, revision, refresh, active, null);
   useEffect(() => {
     if (!active || !ids) return;
     const timer = window.setInterval(() => setRefresh(value => value + 1), 60_000);
@@ -167,7 +164,7 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onOpenAccount, 
   const off = tokensOnly(scene, option), value = measure === 'value' && !off;
   const options = listed.map(([id, name]) => id === 'tokens' && scene === 'sessions' && value ? [id, 'Value'] as const : [id, name] as const);
   const pick = (id: View, value: string) => { tip.hide(); setFocus(null); setPicked(now => ({ ...now, [id]: value })); };
-  const goTo = (id: View, value?: string) => { tip.hide(); setFocus(null); setChoice(id); if (value) pick(id, value); };
+  const goTo = (id: View, value?: string) => { tip.hide(); setFocus(null); setChoice(id); if (id === 'left') reread(); if (value) pick(id, value); };
   const hasPicture = scene !== null && drawn.includes(option), records = scene === 'sessions' || scene === 'table';
   // A column of the Map must have room, so a long range has no weeks and one month has no months.
   const columns = ([['weekday', 'Weekday'], ['week', 'Week'], ['month', 'Month']] as [MapColumn, string][]).filter(([id]) => id === 'weekday' || (id === 'week' ? length > 7 && length <= 98 : !!localView?.dated && localView.startDate.slice(0, 7) !== localView.endDate.slice(0, 7))), column = columns.some(([id]) => id === wish) ? wish : 'weekday';
@@ -203,7 +200,6 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onOpenAccount, 
     const mates = all.filter(s => s.tool === own.tool && s.project === own.project), k = mates.indexOf(own);
     return { ...rest, view: { ...usedView, sessions: mates.slice(Math.max(0, k - 24), k + 25) } };
   }, [usedView, facts, pin, profileKey, loadedQuotas]);
-  const gate = gatedTool(usedView) ?? accountTool;
   const acts = useRef({ toggle, openDetail, dates }); acts.current = { toggle, openDetail, dates };
   const select = (since: string, until: string) => setCustom({ since, until });
   const from = custom?.since ?? localView?.startDate;
@@ -225,8 +221,8 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onOpenAccount, 
     weather: (quota, minutes) => weatherLine(weatherFor(weather.view, quota.profileId, minutes), weather.settled && !!work.reports[quota.profileId]?.weather),
     comparison: (quota, limit, role, minutes) => comparisonFor(work.reports[quota.profileId], quota, limit, role, minutes),
     prediction: (quota, limit, role, minutes) => predictionFor(work.reports[quota.profileId], quota, limit, role, minutes),
-    today: yearView?.endDate ?? null, ink, profiles: activeProfiles, quotas: loadedQuotas, gate, now: minute, when: time => acts.current.dates.format(time), toggle: key => acts.current.toggle(key), select, open: detail => acts.current.openDetail(detail),
-  }), [stageView, yearView, facts, yearFacts, priced, pricedYear, value, pin, tool, scene, option, column, ink, profileKey, loadedQuotas, gate, minute, work.reports, ghost, weather, weatherButton]);
+    today: yearView?.endDate ?? null, ink, profiles: activeProfiles, quotas: loadedQuotas, now: minute, when: time => acts.current.dates.format(time), toggle: key => acts.current.toggle(key), select, open: detail => acts.current.openDetail(detail),
+  }), [stageView, yearView, facts, yearFacts, priced, pricedYear, value, pin, tool, scene, option, column, ink, profileKey, loadedQuotas, minute, work.reports, ghost, weather, weatherButton]);
   const step = (by: number) => { const next = scenes[scenes.indexOf(scene ?? scenes[0]!) + by]; if (next) goTo(next); };
   const [stageNode, setStageNode] = useState<HTMLElement | null>(null);
   useWheel(stageNode, step);
@@ -280,7 +276,7 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onOpenAccount, 
     }
     if (scene === 'left') return option === 'compare' ? <div className="stage-stack"><div className="left-donuts">{activeProfiles.map(profile => { const limit = loadedQuotas[profile.id]?.limits[0]; return <AccountDonut key={profile.id} label={profile.label} provider={profile.provider ?? 'codex'} window={limit?.primary ?? limit?.secondary ?? null} />; })}</div><QuotaCompare profiles={activeProfiles} revision={revision} readings={readings} monitoring={monitoring} onOpenAccount={onOpenAccount} /></div>
       : <div className="stage-stack">
-          <div className="explore-pair"><ResetTrack profiles={activeProfiles} quotas={loadedQuotas} tool={accountTool} /><QuotaLines profiles={activeProfiles} revision={revision} active={active} tool={accountTool} autoLoad /></div>
+          <div className="explore-pair"><ResetTrack profiles={activeProfiles} quotas={loadedQuotas} /><QuotaLines profiles={activeProfiles} revision={revision} active={active} autoLoad /></div>
           <Workbench state={work} profiles={activeProfiles} quotas={loadedQuotas} option="history" now={Math.floor(minute * 1000)}
             change={mode => pick('left', mode === 'replay' ? 'history' : mode)} usage={yearView} inspect={date => { select(date, date); goTo('days', 'squares'); }} pin={pin} />
         </div>;
@@ -297,7 +293,7 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onOpenAccount, 
   };
   const showStats = activeProfiles.length > 0 || showReport;
   // A view change leaves these parts as they are, so only the stage renders again.
-  const side = useMemo(() => showReport && usedView && <Side view={usedView} profiles={activeProfiles} quotas={loadedQuotas} gate={gate} ink={ink} onScene={(id, by) => {
+  const side = useMemo(() => showReport && usedView && <Side view={usedView} profiles={activeProfiles} quotas={loadedQuotas} ink={ink} onScene={(id, by) => {
     goTo(id, id === 'left' ? 'squares' : by);
     if (id === 'left' && stageNode) {
       requestAnimationFrame(() => {
@@ -305,7 +301,7 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onOpenAccount, 
         stageNode.scrollIntoView({ block: 'start' });
       });
     }
-  }} />, [showReport, usedView, profileKey, loadedQuotas, gate, ink, stageNode]);
+  }} />, [showReport, usedView, profileKey, loadedQuotas, ink, stageNode]);
   const capacity = scene === 'left';
   const strip = !capacity && showReport && yearView?.dated && localView?.dated && <YearStrip year={yearView} tool={tool} from={custom?.since ?? localView.startDate} to={custom?.until ?? localView.endDate} onRange={select} onDrag={setDragging} onReset={() => setCustom(null)} />;
   const stats = useMemo(() => showStats && <div className="deck-stats"><StatStrip view={shownView} previous={deep ? null : previousView && scopeView(previousView, tool)} periodName={custom ? `${length} ${length === 1 ? 'day' : 'days'}` : periodName} profiles={activeProfiles} quotas={loadedQuotas} /></div>, [showStats, shownView, deep, previousView, tool, custom, length, periodName, profileKey, loadedQuotas]);
