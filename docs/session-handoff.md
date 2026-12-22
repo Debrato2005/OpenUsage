@@ -44,7 +44,7 @@ Filter `WARN MEMORY sqlcipher_mlock` out of saved Rust logs. The storage tests p
 
 The [green baseline](#green-baseline) list fails before this change and is not yours to fix. Neither are seven native adapter cases (Cline, GitHub Copilot, GLM, MiniMax, Kiro, Antigravity and the fleet case), which differ only in `pace.evaluatedAtMs`.
 
-**Then.** Commit locally and start an independent Astra check of the full diff. After acceptance, merge into local `main` and resume the paused test thread `mcp:c85752c9-4845-4644-92b9-17ef87d5eb98` with `t3_thread_read`, then `t3_thread_send`. Do not start a second Slice 5d thread. Its first task is the green baseline. The Slice 5d tests follow the page repairs. Do not push at the end of this step: `main` stays red until the page repairs, and the first push waits for an [owner answer](task-queue.md#open-owner-decisions).
+**Then.** Commit locally and start an independent Astra check of the full diff. After acceptance, merge into local `main` and resume the paused test thread `mcp:c85752c9-4845-4644-92b9-17ef87d5eb98` with `t3_thread_read`, then `t3_thread_send`. Do not start a second Slice 5d thread. Its first task is the green baseline. The Slice 5d tests follow the page repairs. Do not push at the end of this step: `main` stays red until the page repairs, and the [first push](task-queue.md#first-push) comes after the names are removed.
 
 ### Green baseline
 
@@ -116,7 +116,7 @@ Gaps: Boris Cherny's own posts on X returned no text, and we did not watch the t
 **Open points for the owner**
 
 - **Push permission.** Answered on 22 December: agents push `main` when a slice is complete ([SC-054](srs-clarifications.md#sc-054-when-agents-push)). Local `main` is more than 300 commits ahead of `origin/main` and exists only on this computer.
-- Four older unpushed commits contain account handles and a person's name. No current file does. The [first push](task-queue.md#open-owner-decisions) waits for the owner's answer.
+- Four older unpushed commits contain account handles and a person's name. No current file does. Answered on 22 December: remove them before the [first push](task-queue.md#first-push).
 
 **Checked.** Instruction text that loads in every OpenUsage session fell from 20.3 KB to about 11 KB, and the starting context of a fresh Claude session from about 55,800 to 45,900 tokens. That session, asked from its loaded context alone, gave the right answers about pushes, a second failed fix, web tools and the live step, and named the remaining conflicts, which are now fixed. Every line of the old handoff is in this file, the record or rule 14, and links resolve.
 

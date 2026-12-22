@@ -39,5 +39,5 @@ Before delegating, record the starting commit, use an isolated clean checkout an
 ## Publishing
 
 - When a slice is complete, push `main` without asking (owner, 22 December). Complete means every part is accepted and merged into `main` and its checks pass. First, `gh api user --jq .login` must print `Debrato2005`.
-- The very first push waits for the owner's answer about a person's name and account handles in older unpushed commits. The repository is public.
+- The repository is public, and older unpushed commits contain a person's name and account handles. The owner wants them removed first (22 December), so pushing is blocked on this computer until the [first push steps](docs/task-queue.md#first-push) are done.
 - Pull requests, releases, deployments and any other branch still need explicit owner approval. Never force-push, publish all refs or create a mirror.
