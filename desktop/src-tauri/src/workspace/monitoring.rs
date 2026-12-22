@@ -509,9 +509,13 @@ impl Workspace {
     }
 
     /// A completed sign-in asks for one reading. It is due as soon as the limits of Refresh Now
-    /// permit, and it takes their cooldown, so a second request for it starts nothing.
+    /// permit, and it takes their cooldown, so a second request for it starts nothing. A reading
+    /// that was saved within that cooldown is the one, and the schedule continues from it.
     pub(crate) fn request_sign_in_reading(&mut self, id: &str) {
         self.monitoring.collect_starts();
+        if self.saved_in_cooldown(id) {
+            return;
+        }
         let at = self.monitoring.early_from(id, true);
         let now = self.monitoring.now();
         if let Some(entry) = self.monitoring.entries.get_mut(id)
@@ -520,6 +524,24 @@ impl Workspace {
             entry.due = Some(at.map_or(now, |at| at.max(now)));
             entry.early = true;
         }
+    }
+
+    fn saved_in_cooldown(&self, id: &str) -> bool {
+        let now = self.monitoring.now();
+        self.monitoring
+            .manual_starts
+            .get(id)
+            .filter(|started| now < **started + COOLDOWN)
+            .is_some_and(|started| {
+                [&self.quota_sessions, &self.activity_sessions]
+                    .iter()
+                    .any(|saved| {
+                        saved
+                            .get(id)
+                            .and_then(|(_, observed)| *observed)
+                            .is_some_and(|observed| observed >= *started)
+                    })
+            })
     }
 
     /// Connected Codex accounts that have no permission to read in this session and lost none.
