@@ -61,6 +61,23 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-053 | Which days the bundled price table covers | SRS reading for review, 22 December 2026. Slice 5b. |
 | SC-054 | When agents push | Owner decision, 22 December 2026 |
 | SC-055 | Automatic refresh is fixed at 5 minutes | Owner decision, 22 December 2026. SRS text unchanged and in conflict. |
+| SC-056 | Personal usage, Weather and launch usability | Owner approved all nine decisions on 22 December 2026. |
+
+## SC-056. Personal usage, Weather and launch usability
+
+The owner approved these changes on 22 December 2026. They supersede conflicting parts of SC-041, SC-049 and SC-050 for launch. Only the owner edits the SRS. The test owner and an independent reviewer must reconcile affected acceptance cases before implementation. These decisions do not authorize weakening existing checks.
+
+A new user should see what is left, when it resets and whether it will last without configuring calculations or understanding the provider. Choose the measurement period, comparison history and confidence checks automatically. Put the explanation and source behind the number. Keep privacy choices explicit and optional. The four concepts (tokens used, limits left, activity and community) need no new tabs.
+
+1. **Pace (Slice 4, OU-FLEET-003, AT-152).** Adapt the observation period to the quota window. The fixed 30 minutes can mistake rounded weekly readings for inactivity or rapid use. Test short and weekly windows, flat readings, sparse changes and gaps. Retain the even-pace mark, Idle, On pace, Fast burn and the distinct-account High burn count. Insufficient evidence means Not available. Choose and verify the period against representative traces before freezing cases.
+2. **Ghost Mode (Slice 4, OU-INS-004).** Show the hideable usual-value marker by default after five comparable completed windows. Personal Weather remains the Unusual badge. Require ten comparable windows and two consecutive readings outside the same side of the historical band for the badge. Require ten comparable windows for Weather votes too. Insufficient history is no vote, never a negative vote. Expand history selection beyond the current nine-window cap.
+3. **One prediction and separate consent (Slices 4 and 8, OU-INS-001–006).** Use the same accepted observations and projection across views. Show a forecast range only when it beats the simple forecast under OU-INS-002. Test for contradictory outcomes. Keep Ghost visibility independent of Weather consent. Verify actual provider, plan and window grouping, eligible votes outside the Left view, enrollment requirements and failed submissions. Explain what is shared before opt-in. Preserve retention, minimum participation and revocation rules.
+4. **Tokens/min (Slice 5c, OU-RATE-001).** Use deduplicated log counts over elapsed minutes, with interval, coverage and cache breakdown available. Show a measured average, never an unsupported live rate. Keep token counts distinct from quota percentages. Missing evidence is not zero.
+5. **Agent activity (Slice 5c, OU-AGENT-001).** Off by default with separate opt-in per tool. Show working, awaiting approval, idle or finished only from reliable events. Silence means unknown. Keep activity distinct from quota pace. Approval wait duration, generation speed and first-token latency stay deferred.
+6. **Community Weather (Slice 8).** Include it on desktop and web at launch. Show only eligible aggregate results. Do not infer provider changes or enroll someone through a website visit.
+7. **MCP (Slice 6c, OU-PORT-002).** Prefer a thin optional read-only interface over saved status with desktop grants. If substantial extra implementation is necessary, record the reason and allow MCP to wait. CSV and JSON export remain in scope.
+8. **Performance (Slices 7a and 9, OU-NFR-017, AT-125).** Treat 30 MiB tray and 200 MiB open PSS as optimization targets. Exceeding either alone does not block release. Keep memory measurement, no closed web view, idle CPU, responsiveness and regression checks mandatory. Compare release builds on the same workload, including constrained older hardware and interaction during scans (OU-NFR-002/018/021). Investigate regressions and record evidence for tradeoffs. No replacement memory ceiling.
+9. **Website (Slices 8 and 10, OU-WEB-001–004).** Follow desktop terminology, visual hierarchy and behavior on desktop and phone. Preserve private sync, public Rank, Friends and Leagues, installation and linking. The homepage layout and landing choice remain open. Tokenmaxxing is a reference only.
 
 ## SC-055. Automatic refresh is fixed at 5 minutes
 

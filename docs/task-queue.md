@@ -8,14 +8,16 @@ Work one item at a time, from the top. Each feature has frozen tests first ([pra
 
 | # | Work | Who | Done when | Why here |
 |---|---|---|---|---|
-| 1 | **[Rest of the refresh repairs](session-handoff.md#refresh-repairs).** Codex refreshes by itself after an app restart, and the interval setting goes, so automatic refresh is always every 5 minutes ([SC-055](srs-clarifications.md#sc-055-automatic-refresh-is-fixed-at-5-minutes)). Tests first, after item 2. The other accounts are done. | Tests from the test thread, Opus build, Astra check | Codex readings stay current after a restart without a new step, and Settings has no interval choice | People see old Codex numbers after each restart |
-| 2 | **Green baseline.** Correct the [old test expectations](session-handoff.md#green-baseline) and add a cost panel case with several models and days. | The paused Slice 5d test thread, then Astra review | Type check, contract tests, Clippy, the Rust workspace tests and the page tests pass on `main`, except the cases of item 3 | CI would refuse `main` today, and old failures hid the defects of item 3 |
+| 1 | **Green baseline.** Correct the [old test expectations](session-handoff.md#green-baseline) and add a cost panel case with several models and days. | The paused Slice 5d test thread, then Astra review | Type check, contract tests, Clippy, the Rust workspace tests and the page tests pass on `main`, except the cases of item 3 | CI would refuse `main` today, and old failures hid the defects of item 3 |
+| 2 | **[Rest of the refresh repairs](session-handoff.md#refresh-repairs).** Codex refreshes by itself after an app restart, and the interval setting goes, so automatic refresh is always every 5 minutes ([SC-055](srs-clarifications.md#sc-055-automatic-refresh-is-fixed-at-5-minutes)). Tests first, after item 1. The other accounts are done. | Tests from the test thread, Opus build, Astra check | Codex readings stay current after a restart without a new step, and Settings has no interval choice | People see old Codex numbers after each restart |
 | 3 | **[Page repairs](session-handoff.md#page-repairs).** Verify the existing candidate for Slice 4 (Next resets, Compare readings, accessible names, reloads and narrow screens) and Slice 5b (multi-day pricing and currency totals). | Reuse `8c608821` after the baseline freeze, then independent Astra review | AT-145, page regressions and CI pass | Required for reliable cost and account views before Slice 5d |
+| 3a | **Slice 4 limit insights.** Apply [SC-056](srs-clarifications.md#sc-056-personal-usage-weather-and-launch-usability) items 1–3 separately from the page candidate. | Normal routing | Short and weekly pace agree across views, Ghost and Weather respect history and consent | Shared by widgets and web |
+| 3b | **Slice 5c.** Measured Tokens/min and optional activity (SC-056 items 4–5). | Normal routing | Coverage and unknown states verified, no inference from silence | Keep token rate separate from quota pace |
 | 4 | **Slice 5d, Projects.** Tests, review, build, check. | Normal routing | AT-142 and AT-143 pass | Last data slice. Slices 6c and 8 depend on it. |
 | 5 | **Slice 7a, the background process.** Split it from the web view, measure OU-NFR-017 on a named commit, and keep one instance with a long socket path. | Opus build | AT-125 and the one-process part of AT-127 pass | It replaces the process that hosts the tray and widgets, so it comes before 6b |
-| 6 | **Slice 6a, 6b, 6c.** Bar and terminal, then widgets and tray, then MCP and export. | Normal routing | AT-147 (bar part), AT-148, AT-151 | |
+| 6 | **Slice 6a, 6b, 6c.** Bar and terminal, then widgets and tray, then export and conditional MCP (SC-056). | Normal routing | AT-147 (bar part), AT-148 for retained scope, AT-151 | |
 | 7 | **Rest of Slice 7.** Verified Codex download, offline, expired sign-in, 10 to 100 accounts. | Normal routing | The other Slice 7 cases pass | |
-| 8 | **Slice 8.** Stop all sharing, public profile controls, multipart sync, web parity. | Normal routing | AT-133, AT-134, AT-138 | Hosting waits for the owner |
+| 8 | **Slice 8.** Stop all sharing, public profile controls, multipart sync, web parity and Community Weather. | Normal routing | AT-133, AT-134, AT-138 | Hosting waits for the owner |
 | 9 | **Slice 9.** Release qualification with the owner's real accounts. | Fresh agent and the owner | See the slice row | |
 | 10 | **Slice 10.** Design polish and launch. | The owner judges the design | AT-85 | |
 
@@ -28,21 +30,21 @@ A slice is not accepted while a step of the CI list fails on `main`, also when t
 | Slice | Outcome | Requirements | Cases |
 |---|---|---|---|
 | 1 | Codebase reconciliation | Done: `b148a80`, `8336ac5`, `dafd793`, `8f1adfe`, `1ea9930` | — |
-| 2a | Any number of accounts | OU-CAP-001–008, OU-ACCT-002, OU-SCALE-003. Accepted. Old ten-account expectations remain in some tests (item 2 above) | AT-02–04, AT-137 |
-| 2b | Collection on the user interval | OU-MON-001–014, OU-SCALE-001, OU-NFR-003–004 | Scheduler cases of AT-138 (sync part stays in 8) |
+| 2a | Any number of accounts | OU-CAP-001–008, OU-ACCT-002, OU-SCALE-003. Accepted. Old ten-account expectations remain in some tests (item 1 above) | AT-02–04, AT-137 |
+| 2b | Automatic five-minute collection (SC-055) | OU-MON-001–014, OU-SCALE-001, OU-NFR-003–004 | Scheduler cases of AT-138 (sync part stays in 8) |
 | 2c | Sign-in, sign-out and keys for every account | OU-ACCT-020–023, OU-SRC-007–008, OU-AUTH-010. Accepted. Open: the Copilot sign-in poll waits for the network under the workspace lock (`poll_due_device_flows`, OU-REL-002) | AT-118, AT-119 |
 | 3a | Adapter contract and capability record | OU-FLEET-005–006, OU-SRC-001–010 | AT-141 framework |
 | 3b | Adapters by route | The SC-048 route table: device flow, provider CLI and user-key providers. Each adapter declares its interval floor. Antigravity follows the SC-049 rule | AT-141, one contract fixture per adapter |
-| 4 | Account roster, pace and comparison | OU-FLEET-001–003, OU-UI-005. First release: no user-defined groups (SC-050). | AT-139, AT-152 |
+| 4 | Account roster, pace and comparison | OU-FLEET-001–003, OU-UI-005. Apply SC-056 items 1–3. First release: no user-defined groups (SC-050). | AT-139, AT-152 |
 | 5a | Log parity and duplicates | Local log parity on fixtures, OQ-1 attribution, Incomplete mark for unreadable or archived logs (OU-LOG-027), no old-folder total beside Folder changed | AT-07, AT-63–65, AT-114 fixture part |
 | 5b | Cache and cost | OU-CACHE-001–002, OU-COST-001. First release: no local price overrides or exchange rates (SC-050). | AT-144, AT-145 |
-| 5c | Speed and agent activity | OU-RATE-001, OU-AGENT-001, approval wait time (SC-049). First release: deferred in full until after launch (SC-050). | AT-146 |
+| 5c | Tokens/min and optional agent activity | SC-056 items 4–5 narrow OU-RATE-001 and OU-AGENT-001. | AT-146 for approved scope |
 | 5d | Projects | OU-PROJ-001–004 | AT-142, AT-143 |
 | 6a | Bar and terminal surfaces | Waybar, tmux, GNOME entry, Plasma panel text, OU-UI-029, pace on each surface (SC-049) | Bar cases of AT-151, AT-147 bar part |
 | 6b | Widgets, tray and icon | Floating widget, Plasma 6 widget, tray panel, icon-only, OU-PORT-003–006, OU-UI-026. Notification snooze and test, preview sample states, pace on each surface and its settings (SC-049). First release: compact surfaces have no account controls or refresh button, and the tray keeps Open dashboard and Quit (SC-050). | AT-151 |
-| 6c | MCP and export | OU-PORT-002, local CSV and JSON export | AT-148, AT-31 |
-| 7 | Light background and reliability | OU-NFR-017, OU-NFR-018, OU-NFR-022, OU-DIST-003. **7a, before 6b:** a separate small background process and a single instance with long socket paths. **Then:** the verified Codex download, sleep and wake (suspend-aware clock on Windows and macOS too), offline, expired sign-in. First release: Windows and macOS suspend clocks wait for Stage 2 (SC-050). | AT-44, AT-52, AT-81, AT-125, AT-137 scale runs at 10, 14, 50 and 100 profiles |
-| 8 | Website, sync and sharing | Stop all sharing, public profile controls, multipart sync, web parity including pace (SC-049), Weather on the website. First release: Weather stays on the desktop (SC-050). | AT-133, AT-134, AT-138 |
+| 6c | Export and conditional MCP | SC-056 item 7, OU-PORT-002, local CSV and JSON export | AT-148 for retained scope, AT-31 |
+| 7 | Light background and reliability | OU-NFR-017 (memory targets per SC-056), OU-NFR-018, OU-NFR-022, OU-DIST-003. **7a, before 6b:** a separate small background process and a single instance with long socket paths. **Then:** the verified Codex download, sleep and wake (suspend-aware clock on Windows and macOS too), offline, expired sign-in. First release: Windows and macOS suspend clocks wait for Stage 2 (SC-050). | AT-44, AT-52, AT-81, AT-125, AT-137 scale runs at 10, 14, 50 and 100 profiles |
+| 8 | Website, sync and sharing | Stop all sharing, public profile controls, multipart sync, web parity including pace (SC-049), Weather on the website. Match the desktop experience on phones too (SC-056). | AT-133, AT-134, AT-138 |
 | 9 | Release qualification | Install, upgrade and removal, full suites, real accounts with the owner, owner-PC log parity, backup password mismatch, display scaling 125% to 100%, Kani and mutation gates, name check for npm, AUR, crates.io and the installed `openusage` binary (SC-049), an independent review by a fresh agent that uses the app as a CodexBar user with only the SRS | AT-126, AT-147, AT-149, AT-150, AT-114 owner-PC part, OU-AUD-006 |
 | 10 | Design polish and launch | 29 November baseline, 1 December Rank reference, public profile panel, tab underline that crosses inactive tabs, Settings text, the `deck-in` keyframe change in `stage.css:31`, menu and Compare button wrapping at 360 pixels, and scanner estimate decimal precision. Deploy and release only with owner approval | AT-85 final review |
 
@@ -141,7 +143,7 @@ New first-release requirements from the [requirements research](requirements/res
 ## Open owner decisions
 
 1. **Real accounts.** Codex browser sign-in, Claude capture, Antigravity and Copilot need one check each with your accounts (OU-AUD-006, OU-ACCT-005). They can wait for Slice 9.
-2. **Text only you can change in the SRS:** SC-032, SC-035, SC-036, SC-041 and the page names in OU-UI-001.
+2. **Text only you can change in the SRS:** SC-032, SC-035, SC-036, SC-041, SC-055, SC-056 and the page names in OU-UI-001.
 3. **Hosting.** A paid Cloudflare plan at launch, the contact for the privacy page (R2), and branch protection for `main`.
 4. **Local disk.** `/home` has about 10 GB free. `.recovery` holds 7.7 GB and `.tools/build-target-candidate` 11 GB. [Artifact retention](artifact-retention.md) protects them until you approve a cleanup.
-5. **Later.** Domain, npm name and release.
+5. **Later.** Website homepage and landing choice, domain, npm name and release.
