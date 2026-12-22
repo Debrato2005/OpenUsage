@@ -30,14 +30,14 @@ The owner's working rules, kept here so any agent can follow them without being 
 
     | Work | Provider instance | Model | Effort |
     |---|---|---|---|
-    | Coordination, planning, architecture, acceptance tests, complex fixes and review of Astra or Helium code | `claudeAgent` | `claude-opus-5-6` | `effort: high` |
-    | Test review, review of Opus code, requirements analysis, documentation, consultation and fallback | `codex` | `gpt-6.3-astra` | `reasoningEffort: medium` |
+    | Coordination, planning, architecture, acceptance tests, complex fixes and review of Astra's work | `claudeAgent` | `claude-opus-5-6` | `effort: high` |
+    | Review of tests and builds, requirements analysis, documentation, consultation and fallback | `codex` | `gpt-6.3-astra` | `reasoningEffort: medium` |
     | Competitor scouting, product builds, bounded implementation, diagnostics and performance measurement | `antigravity` | `gemini-helium` | `thought_level: xhigh` |
 
-    - The test owner, the implementer and the reviewer are always different threads. Nobody reviews their own work.
+    - **Each slice and each repair uses three threads: tests, review and build** (owner, 23 December). The review thread reviews the tests and later checks the build, so one model does both. That is Astra, or Opus 5.6 at `effort: xhigh` when Astra wrote the tests or any part of the build. The [steps](session-handoff.md#steps-for-each-slice) say which thread does what. Nobody reviews their own work.
     - Give bounded investigations to Helium first. Use only `antigravity` until the owner restores `antigravity_2`. Include the goal, files, commands, expected result and stop point. Follow the [delegation limits](../AGENTS.md#frozen-acceptance-tests).
     - Helium reproduces regressions, runs benchmarks and profilers, compares CPU, memory and startup time under the same workload, and identifies expensive calls. Return commands, measurements, relevant sources and licenses, changes and unresolved failures. Escalate only the unresolved question with its evidence to Astra or Opus, for example when a concurrency bottleneck has several plausible causes.
-    - Use the existing independent review for verification. For mixed builds, Opus reviews Astra’s changes and Astra reviews Opus’s changes. Assign Helium’s changes within that review. Routine measurements need no extra review round.
+    - Use the existing independent review for verification. Routine measurements need no extra review round.
     - Choose the Slice 10 product design and UX lead with the owner when that slice starts. Keep functional UX checks in earlier slices.
     - A complex defect, such as a cross-module failure or a recurring bug, goes to a fresh Opus product thread with the reproducer and the frozen baseline.
     - **When a model is unavailable, the work goes on with a stand-in.** This always applies: a usage limit, a failed start or a model the owner says is out. Do not wait for the model to return. Opus 5.6 is the main stand-in.

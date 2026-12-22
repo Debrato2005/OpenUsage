@@ -10,7 +10,7 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 The owner explicitly approved resuming the chain on 22 December. Apply [SC-056](srs-clarifications.md#sc-056-personal-usage-weather-and-launch-usability) in the assigned slices. Users should not have to tune internal calculations. Keep sharing and activity opt-in.
 
-**Hand-off.** Read [rule 14](engineering-practices.md#routing) on local main for each new assignment. Route bounded performance investigations to Helium first and pass the evidence to the independent reviewer. At the end of a step, commit the work together with its update to this section, then start the next step in a new top-level thread with `t3_thread_launch`. The message is `next` unless rule 14 gives a brief. New slice work is titled "Slice N · step", for example "Slice 5d · review". A fix to work that was already accepted is titled "Repair · subject · step", for example "Repair · Codex refresh · build", so it does not look like the slice restarted. A build uses `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Other steps use the main checkout. Stop the chain only for an owner decision, an SRS conflict, three failed attempts at one defect, or when no model in rule 14 is available. If only one model is out, its stand-in takes the step. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can write `next` or any other prompt in any thread.
+**Hand-off.** Read [rule 14](engineering-practices.md#routing) on local main for each new assignment. Route bounded performance investigations to Helium first and pass the evidence to the independent reviewer. At the end of a step, commit the work together with its update to this section, then hand over the next step. Each slice or repair has [three threads](#steps-for-each-slice): tests, review and build. Start each one once, as a new top-level thread with `t3_thread_launch`. The message is `next` unless rule 14 gives a brief. After that, continue the same thread with `t3_thread_send` and give it the commit and the findings. Never end a turn with findings that no thread has received. New slice work is titled "Slice N · tests", "Slice N · review" or "Slice N · build". A fix to work that was already accepted is titled "Repair · subject · tests" and so on, for example "Repair · Codex refresh · build", so it does not look like the slice restarted. A build uses `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Other steps use the main checkout. Stop the chain only for an owner decision, an SRS conflict, three failed attempts at one defect, or when no model in rule 14 is available. If only one model is out, its stand-in takes the step. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can write `next` or any other prompt in any thread.
 
 ### Refresh repairs
 
@@ -39,7 +39,7 @@ The product change is merged at `066c7e62` ([evidence](implementation-status.md#
 
 ### Green baseline
 
-Closed on 22 December at `787ae14b`, except for the page repairs. Keep the pricing and Compare failures visible until then. Three small gaps are older than the baseline and wait as [queue item 3c](task-queue.md#priority-order):
+Closed on 22 December at `787ae14b`, except for the page repairs. Keep the pricing and Compare failures visible until then. Three small gaps are older than the baseline and wait as [queue item 8a](task-queue.md#priority-order):
 
 1. **Compare layout in a restore (OU-FLEET-001, OU-BACKUP-001).** A backup contains `roster_layout`, but a restore neither writes nor clears it. On a new computer the hidden accounts, their order and the direction are lost. On the same computer the current layout stays, also after going back to a checkpoint. `copy_activity_records` and the delete phase of `restore_apply.rs` both leave the table out. The archive format does not have to change.
 2. **Export receipt.** The page accepts an unsafe numeric profile count (`desktop/src/contracts.ts:1979`). With `profileCount: Number.MAX_SAFE_INTEGER + 1` in the invalid changes of the export contract case, `bun run test:contract` reports a missing rejection. Native receipts use u32.
@@ -110,20 +110,20 @@ Gaps: Boris Cherny's own posts on X returned no text, and we did not watch the t
 
 ## Steps for each slice
 
-Use separate threads for tests, review, build and check. [Rule 14](engineering-practices.md#routing) picks the model for each role.
+Slices and repairs both use three threads: tests, review and build. [Rule 14](engineering-practices.md#routing) picks the model for each. If the tests are already frozen, start at step 4.
 
 | Step | Thread | Does | Next |
 |---|---|---|---|
 | 1 Tests | Slice N tests | Writes one journey for each main user flow from the SRS. Uses unit or property tests only for arithmetic, parsers and state machines. Runs the cases and records the red list with reasons. For a rule that several paths share, covers every path. | 2 |
-| 2 Review | Slice N review | Reviews once. Records blocking findings as R1, R2 and so on, each with the exact change. With no blocking finding, records the freeze commit. | 3, or 4 with no finding |
+| 2 Review | Slice N review | Reviews once. Records blocking findings as R1, R2 and so on, each with the exact change. With no blocking finding, records the freeze commit. | 3 in the tests thread, or 4 with no finding |
 | 3 Fix | Slice N tests | Makes each listed change and records the freeze commit. No second review. | 4 |
 | 4 Build | Slice N build | Follows the build rules below on its own branch. | 5 |
-| 5 Check | Slice N check | Runs `bash tests/check-frozen.sh FREEZE_SHA` and the slice groups, reviews the product diff for inline tests or bypasses, and merges the build branch into local `main`. | Slice N+1, step 1, or 4 with all findings in one list |
+| 5 Check | Slice N review, the same thread as step 2 | Runs `bash tests/check-frozen.sh FREEZE_SHA` and the slice groups, reviews the product diff for inline tests or bypasses, and merges the build branch into local `main`. | Accepted: step 1 of the next queue item. Rejected: 4 in the same build thread, with all findings in one list |
 
 - A finding blocks the freeze only for a test that fails on a correct build, a test that passes on a likely wrong build, or a broken test rule: real data, secrets, sleeps, wall clock or retries. Record other notes without a block.
 - Reuse `native_test_step` and its operations. Add a test-only operation only when no journey can reach the state in another way.
 - If the build reports a test defect, step 5 confirms it. The test writer fixes it in a separate commit, and the reviewer checks that commit in its thread.
-- At steps 4 and 5, a thread in a worktree does the build. A thread in the main checkout does the check, and first finds the branch that holds the freeze commit and has newer commits.
+- The build thread works in a worktree. The tests and review threads work in the main checkout. Before the check, the review thread finds the branch that holds the freeze commit and has newer commits.
 - If a thread gets long, update "Next step" and launch a new thread with the same name and `next` to finish the step.
 
 **Build rules (step 4).** Take the slice and the freeze commit from "Next step".
@@ -134,7 +134,7 @@ Use separate threads for tests, review, build and check. [Rule 14](engineering-p
 4. If a test looks wrong, do not change it. Report the SRS ID and a reproducer, and go to the next case. Build any test interface that the frozen tests define.
 5. Rust owns secrets, provider sessions, processes, storage and exact arithmetic. Use synthetic data in private temporary homes only.
 
-After three failed attempts at one defect, stop and report. The build is done when every case of the slice passes, `bash tests/check-frozen.sh FREEZE_SHA` passes and `python3 scripts/engineering.py verify` passes. Commit each part locally with exact paths, product files only. The check thread updates docs/implementation-status.md and this file when it accepts the build. A build thread does not push.
+After three failed attempts at one defect, stop and report. The build is done when every case of the slice passes, `bash tests/check-frozen.sh FREEZE_SHA` passes and `python3 scripts/engineering.py verify` passes. Commit each part locally with exact paths, product files only. The review thread updates docs/implementation-status.md and this file when it accepts the build. A build thread does not push.
 
 ## Context
 
