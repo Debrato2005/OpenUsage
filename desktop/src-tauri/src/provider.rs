@@ -29,6 +29,8 @@ mod activity;
 pub(crate) use activity::*;
 mod quota;
 pub(crate) use quota::*;
+mod start_gate;
+pub(crate) use start_gate::*;
 mod login;
 pub(crate) use login::*;
 mod discovery;
@@ -191,6 +193,8 @@ pub(crate) struct ProfileBinding {
 
 struct ProviderState {
     closed: bool,
+    gate: StartGate,
+    requested_starts: std::collections::HashSet<String>,
     refresh_starts: std::collections::HashMap<String, Instant>,
     refresh_backoff: std::collections::HashMap<String, RetryState>,
     generation: u64,
@@ -231,14 +235,17 @@ impl ProviderState {
 }
 impl Default for ProviderState {
     fn default() -> Self {
+        let gate = StartGate::default();
         Self {
             closed: false,
+            supervisor: gated_supervisor(&gate),
+            gate,
+            requested_starts: std::collections::HashSet::new(),
             refresh_starts: std::collections::HashMap::new(),
             refresh_backoff: std::collections::HashMap::new(),
             generation: 0,
             candidate: None,
             approved: None,
-            supervisor: Arc::new(Supervisor::new()),
             checks: std::collections::HashMap::new(),
             logins: std::collections::HashMap::new(),
             cli_login: None,
@@ -253,6 +260,77 @@ impl Default for ProviderState {
 #[derive(Clone, Default)]
 pub(crate) struct ProviderCoordinator(Arc<Mutex<ProviderState>>);
 const MANUAL_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
+
+fn gated_supervisor(gate: &StartGate) -> Arc<Supervisor> {
+    Arc::new(Supervisor::new().with_start_admission(Arc::new(gate.clone())))
+}
+
+/// Connection checks, sign-ins and sign-outs have no ticket, so they have no turn to wait for.
+impl openusage_codex::supervisor::StartAdmission for StartGate {
+    fn wait(&self, profile: &ProfileId, cancelled: &dyn Fn() -> bool) -> bool {
+        let id = profile.as_str();
+        !self.has_ticket(id) || StartGate::wait(self, id, cancelled)
+    }
+
+    fn dispatch(&self, profile: &ProfileId) -> bool {
+        let id = profile.as_str();
+        !self.has_ticket(id) || StartGate::dispatch(self, id).is_some()
+    }
+
+    fn launched(&self, profile: &ProfileId) {
+        self.contacted(profile.as_str());
+    }
+
+    fn finish(&self, profile: &ProfileId) {
+        StartGate::finish(self, profile.as_str());
+    }
+}
+
+/// Owned workers cannot take the provider lock, so the gate keeps their starts until this call.
+fn collect_requested_starts(state: &mut ProviderState) {
+    let ProviderState {
+        gate,
+        requested_starts,
+        refresh_starts,
+        ..
+    } = state;
+    requested_starts.retain(|id| match gate.state(id) {
+        StartState::Pending => true,
+        StartState::Started(at) => {
+            refresh_starts.insert(id.clone(), at);
+            false
+        }
+        StartState::None => false,
+    });
+}
+
+/// Starts a read for Refresh Now or a provider update. Its worker waits for the gate.
+fn start_requested<H>(
+    state: &mut ProviderState,
+    profile_id: &str,
+    start: impl FnOnce(&Supervisor) -> Result<H, SupervisorError>,
+) -> Result<H, SupervisorError> {
+    collect_requested_starts(state);
+    if !state.gate.request(CODEX_GROUP, profile_id) {
+        return Err(SupervisorError::DuplicateProfile);
+    }
+    let handle = start(&state.supervisor).inspect_err(|_| state.gate.finish(profile_id))?;
+    state.requested_starts.insert(profile_id.into());
+    Ok(handle)
+}
+
+/// Starts a read that the scheduler found due.
+fn start_scheduled<H>(
+    state: &mut ProviderState,
+    profile_id: &str,
+    start: impl FnOnce(&Supervisor) -> Result<H, SupervisorError>,
+) -> Result<H, SupervisorError> {
+    collect_requested_starts(state);
+    if !state.gate.grant(CODEX_GROUP, profile_id, None) {
+        return Err(SupervisorError::DuplicateProfile);
+    }
+    start(&state.supervisor).inspect_err(|_| state.gate.finish(profile_id))
+}
 
 struct RetryState {
     failures: u8,
@@ -290,6 +368,17 @@ pub(crate) fn backoff_base(failures: u8) -> u64 {
     [30, 60, 120, 240, 480, 960, 1920, 3600][usize::from(failures.saturating_sub(1).min(7))]
 }
 
+/// OU-MON-008 with the jitter of OU-MON-009.
+pub(crate) fn transient_delay(failures: u8) -> Duration {
+    let base = backoff_base(failures);
+    let mut bytes = [0; 8];
+    if getrandom::fill(&mut bytes).is_ok() {
+        jittered_backoff(base, u64::from_ne_bytes(bytes))
+    } else {
+        Duration::from_secs(base)
+    }
+}
+
 pub(crate) fn jittered_backoff(base: u64, sample: u64) -> Duration {
     let spread = base / 5;
     Duration::from_secs(base - spread + sample % (spread * 2 + 1))
@@ -323,24 +412,19 @@ fn record_refresh_failure(
         .refresh_backoff
         .get(&binding.profile_id)
         .map_or(1, |retry| retry.failures.saturating_add(1).min(8));
-    let base = backoff_base(failures);
-    let mut bytes = [0; 8];
-    let delay = if getrandom::fill(&mut bytes).is_ok() {
-        jittered_backoff(base, u64::from_ne_bytes(bytes))
-    } else {
-        Duration::from_secs(base)
-    };
+    let delay = transient_delay(failures);
     state.refresh_backoff.insert(
         binding.profile_id.clone(),
         RetryState {
             failures,
-            not_before: Instant::now() + delay,
+            not_before: state.gate.now() + delay,
         },
     );
 }
 
 fn require_refresh_ready(state: &mut ProviderState, profile_id: &str) -> Result<(), CommandError> {
-    let now = Instant::now();
+    collect_requested_starts(state);
+    let now = state.gate.now();
     state
         .refresh_starts
         .retain(|_, started| now.saturating_duration_since(*started) < MANUAL_REFRESH_INTERVAL);
@@ -378,6 +462,18 @@ fn binding_current(state: &ProviderState, binding: &ProfileBinding) -> bool {
 }
 
 impl ProviderCoordinator {
+    pub fn start_gate(&self) -> StartGate {
+        self.0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .gate
+            .clone()
+    }
+
+    fn collect_requested_starts(&self) {
+        collect_requested_starts(&mut self.0.lock().unwrap_or_else(|p| p.into_inner()));
+    }
+
     /// Runtime login grants remain valid only for the same approval, generation and physical home.
     pub fn binding_is_current(&self, binding: &ProfileBinding) -> bool {
         let Ok(state) = self.0.lock() else {
@@ -397,20 +493,21 @@ impl ProviderCoordinator {
             .refresh_backoff
             .get(profile_id)
             .map_or(Duration::ZERO, |retry| {
-                retry.not_before.saturating_duration_since(Instant::now())
+                retry.not_before.saturating_duration_since(state.gate.now())
             });
         Ok(remaining_seconds(remaining))
     }
 
     pub fn refresh_status(&self, profile_id: &str) -> Result<ProfileRefreshStatus, CommandError> {
-        let state = self
+        let mut state = self
             .0
             .lock()
             .map_err(|_| CommandError::ProviderUnavailable)?;
         require_open(&state)?;
+        collect_requested_starts(&mut state);
         Ok(ProfileRefreshStatus {
             profile_id: profile_id.into(),
-            retry_after_seconds: refresh_wait(&state, profile_id, Instant::now()),
+            retry_after_seconds: refresh_wait(&state, profile_id, state.gate.now()),
         })
     }
 
@@ -633,6 +730,7 @@ impl ProviderCoordinator {
                     .collections
                     .values()
                     .any(|e| e.binding.profile_id == profile_id);
+            state.gate.withdraw(profile_id);
             // Core workers do not acquire Workspace; callers keep Workspace -> Provider lock order.
             let result = state.supervisor.cancel(&profile).map_err(provider_error);
             state.checks.remove(profile_id);
@@ -672,6 +770,7 @@ impl ProviderCoordinator {
                 .lock()
                 .map_err(|_| CommandError::ProviderUnavailable)?;
             require_open(&state)?;
+            state.gate.withdraw_all();
             let codex_result = reset(&mut state);
             let cli_stop = multi::begin_cli_login_stop(&coordinator, &mut state, None, None);
             (codex_result, cli_stop)
@@ -695,6 +794,8 @@ impl ProviderCoordinator {
             let codex_result = reset(&mut state);
             state.candidate = None;
             state.approved = None;
+            state.gate.withdraw_all();
+            state.requested_starts.clear();
             state.refresh_starts.clear();
             state.refresh_backoff.clear();
             let cli_stop = multi::begin_cli_login_stop(&coordinator, &mut state, None, None);
@@ -718,6 +819,7 @@ impl ProviderCoordinator {
             state.closed = true;
             state.candidate = None;
             state.approved = None;
+            state.gate.withdraw_all();
             let codex_result = state.supervisor.shutdown().map_err(provider_error);
             state.logins.clear();
             state.quotas.clear();
@@ -815,7 +917,7 @@ fn reset(state: &mut ProviderState) -> Result<(), CommandError> {
         .generation
         .checked_add(1)
         .ok_or(CommandError::ProviderUnavailable)?;
-    state.supervisor = Arc::new(Supervisor::new());
+    state.supervisor = gated_supervisor(&state.gate);
     Ok(())
 }
 fn require_open(state: &ProviderState) -> Result<(), CommandError> {

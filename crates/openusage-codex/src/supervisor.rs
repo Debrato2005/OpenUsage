@@ -11,7 +11,7 @@ use crate::session::{ActivityProbe, CollectionProbe, ProviderProbe, QuotaProbe, 
 use std::{fmt, path::Path};
 
 #[cfg(unix)]
-use crate::session::unix::{ProcessControl, Timeouts, absolute_normal_path};
+use crate::session::unix::{LaunchGate, ProcessControl, Timeouts, absolute_normal_path};
 #[cfg(unix)]
 use std::{
     collections::HashMap,
@@ -435,6 +435,7 @@ struct Registry {
     jobs: Vec<Arc<Job>>,
     bindings: HashMap<ProfileId, (PathBuf, (u64, u64))>,
     homes: HashMap<PathBuf, ProfileId>,
+    admission: Option<Arc<dyn StartAdmission>>,
 }
 
 #[cfg(unix)]
@@ -539,6 +540,48 @@ enum OperationResult {
     Collection(CollectionProbe),
 }
 
+/// The worker of each operation calls these in order.
+pub trait StartAdmission: Send + Sync {
+    /// Can block until `cancelled` returns true. False refuses the operation.
+    fn wait(&self, profile: &ProfileId, cancelled: &dyn Fn() -> bool) -> bool;
+    /// Runs immediately before the app-server starts. False refuses the start.
+    fn dispatch(&self, profile: &ProfileId) -> bool;
+    /// Runs immediately after the app-server started.
+    fn launched(&self, profile: &ProfileId);
+    /// Runs when the operation ends, also after a refusal or a panic.
+    fn finish(&self, profile: &ProfileId);
+}
+
+#[cfg(unix)]
+struct Launch {
+    owner: Arc<dyn StartAdmission>,
+    profile: ProfileId,
+}
+
+#[cfg(unix)]
+impl LaunchGate for Launch {
+    fn allow(&self) -> bool {
+        self.owner.dispatch(&self.profile)
+    }
+
+    fn launched(&self) {
+        self.owner.launched(&self.profile);
+    }
+}
+
+#[cfg(unix)]
+struct Admission<'a> {
+    owner: Arc<dyn StartAdmission>,
+    profile: &'a ProfileId,
+}
+
+#[cfg(unix)]
+impl Drop for Admission<'_> {
+    fn drop(&mut self) {
+        self.owner.finish(self.profile);
+    }
+}
+
 pub struct Supervisor {
     #[cfg(unix)]
     registry: Arc<Mutex<Registry>>,
@@ -560,6 +603,19 @@ impl Supervisor {
             #[cfg(unix)]
             timeouts: Timeouts::default(),
         }
+    }
+
+    pub fn with_start_admission(self, admission: std::sync::Arc<dyn StartAdmission>) -> Self {
+        #[cfg(unix)]
+        {
+            self.registry
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .admission = Some(admission);
+        }
+        #[cfg(not(unix))]
+        let _ = admission;
+        self
     }
 
     pub fn start_check(
@@ -751,6 +807,7 @@ impl Supervisor {
             let executable = executable.clone();
             let home = home.clone();
             let timeouts = self.timeouts;
+            let admission = registry.admission.clone();
             registry.bindings.insert(
                 home.profile_id.clone(),
                 (home.directory.clone(), home.identity),
@@ -767,6 +824,20 @@ impl Supervisor {
                 .spawn(move || {
                     let mut prompt_sent = false;
                     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        let admission = admission.map(|owner| Admission {
+                            owner,
+                            profile: &worker_job.profile_id,
+                        });
+                        if let Some(Admission { owner, profile }) = &admission {
+                            let cancelled = || worker_job.control.check_cancelled().is_err();
+                            if !owner.wait(profile, &cancelled) {
+                                return Err(SupervisorError::Cancelled);
+                            }
+                            let _ = worker_job.control.launch_gate.set(Box::new(Launch {
+                                owner: Arc::clone(owner),
+                                profile: (*profile).clone(),
+                            }));
+                        }
                         executable.recheck()?;
                         home.recheck()?;
                         let before_start = || {

@@ -1,5 +1,6 @@
 //! One owned timer waits outside the workspace lock and exits after provider cleanup.
 use crate::{
+    clock,
     provider::ProviderCoordinator,
     workspace::{CommandError, Workspace},
 };
@@ -14,30 +15,6 @@ use std::time::{Duration, Instant};
 
 const WAKE_JUMP_THRESHOLD: Duration = Duration::from_secs(60);
 const MAX_NOTIFICATIONS_PER_WAKE: usize = 20;
-
-// Linux BOOTTIME includes suspend, like wall time, but ignores clock corrections.
-#[cfg(target_os = "linux")]
-fn suspend_clock() -> Option<Duration> {
-    let mut time = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
-    // SAFETY: time is writable for the entire call and the OS retains no pointer.
-    if unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut time) } != 0 {
-        return None;
-    }
-    Some(Duration::new(
-        time.tv_sec.try_into().ok()?,
-        time.tv_nsec.try_into().ok()?,
-    ))
-}
-
-#[cfg(not(target_os = "linux"))]
-fn suspend_clock() -> Option<Duration> {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()
-}
 
 #[cfg(feature = "native-test")]
 static DISPATCH_PASSES: AtomicU64 = AtomicU64::new(0);
@@ -62,10 +39,10 @@ impl MonitoringWorker {
         let thread = std::thread::spawn(move || {
             let mut jobs: Vec<JoinHandle<()>> = Vec::new();
             let notifications = crate::notifications::NotificationSink::default();
-            let mut next_notification_check = Instant::now();
-            let mut next_capture = Instant::now();
-            let mut last_clock = suspend_clock();
-            let mut last_mono = Instant::now();
+            let mut next_notification_check = clock::now();
+            let mut next_capture = clock::now();
+            let mut last_pass = clock::now();
+            let mut last_awake = Instant::now();
             // Keep 10 s cadence for native-test alert timing assertions; idle builds check every 60 s.
             let check_interval = if cfg!(feature = "native-test") {
                 Duration::from_secs(10)
@@ -73,26 +50,13 @@ impl MonitoringWorker {
                 Duration::from_secs(60)
             };
             while !signal.0.load(Ordering::Acquire) {
-                let now = Instant::now();
-                let clock = suspend_clock();
-                let elapsed = clock
-                    .zip(last_clock)
-                    .map_or(Duration::ZERO, |(now, last)| now.saturating_sub(last));
-                let mono_elapsed = now.saturating_duration_since(last_mono);
-                last_clock = clock;
-                last_mono = now;
-                let sleep_gap = elapsed.saturating_sub(mono_elapsed);
-                let woke = sleep_gap > WAKE_JUMP_THRESHOLD;
-                if woke {
-                    // Advance paused monotonic deadlines once and recheck overdue alerts immediately
-                    // without repeating already-submitted reminders (OU-PROC-013, OU-MON-013, OU-ALERT-014/015).
-                    if let Ok(mut state) = workspace.lock()
-                        && let Some(workspace) = state.as_mut()
-                    {
-                        workspace.request_wake_recheck(sleep_gap);
-                    }
-                    next_notification_check = now;
-                }
+                let now = clock::now();
+                let awake = Instant::now();
+                let asleep = now
+                    .saturating_duration_since(last_pass)
+                    .saturating_sub(awake.saturating_duration_since(last_awake));
+                (last_pass, last_awake) = (now, awake);
+                let woke = asleep > WAKE_JUMP_THRESHOLD;
                 if now >= next_notification_check {
                     let limit = if woke { MAX_NOTIFICATIONS_PER_WAKE } else { 1 };
                     for _ in 0..limit {
@@ -131,7 +95,7 @@ impl MonitoringWorker {
                         let job = ws.next_scheduled_collection();
                         let due = job
                             .is_none()
-                            .then(|| ws.next_scheduled_wait(Instant::now()))
+                            .then(|| ws.next_scheduled_wait(clock::now()))
                             .flatten();
                         (job, due)
                     })
@@ -149,7 +113,7 @@ impl MonitoringWorker {
                     continue;
                 }
                 let notification_wait = next_notification_check
-                    .saturating_duration_since(Instant::now())
+                    .saturating_duration_since(clock::now())
                     .max(Duration::from_secs(1));
                 let wait = match next_due_wait {
                     Some(due) => notification_wait.min(due.max(Duration::from_millis(250))),

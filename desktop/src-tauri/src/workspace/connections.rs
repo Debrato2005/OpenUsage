@@ -9,6 +9,7 @@ use std::{
     collections::BTreeMap,
     io::{Read, Write},
     net::{Ipv4Addr, SocketAddrV4, TcpStream},
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -17,6 +18,162 @@ pub(super) struct AdapterRead {
     pub home_ref: String,
     pub observed: String,
     pub fetch: Box<dyn FnOnce() -> provider::adapters::AdapterOutcome + Send>,
+}
+
+const SLOT_POLL: Duration = Duration::from_millis(50);
+
+/// One Refresh Now read that waits and fetches without the workspace lock.
+struct DirectRead {
+    id: String,
+    provider: P,
+    // Fields drop in this order: the turn must end while the read is still active.
+    turn: provider::Turn,
+    active: Arc<()>,
+    slot: Option<provider::AdapterSlot>,
+}
+
+enum DirectStep {
+    Done(Box<multi_provider::ProviderRefreshResult>),
+    Fetch(DirectFetch),
+}
+
+enum DirectFetch {
+    Adapter(AdapterRead),
+    Key {
+        endpoint: SocketAddrV4,
+        key: Zeroizing<Vec<u8>>,
+        home_ref: String,
+    },
+}
+
+enum DirectFetched {
+    Adapter {
+        home_ref: String,
+        observed: String,
+        outcome: Box<provider::adapters::AdapterOutcome>,
+    },
+    Key {
+        home_ref: String,
+        used: Result<u8, CommandError>,
+    },
+}
+
+impl DirectFetch {
+    fn run(self) -> DirectFetched {
+        match self {
+            Self::Adapter(read) => DirectFetched::Adapter {
+                home_ref: read.home_ref,
+                observed: read.observed,
+                outcome: Box::new(run_fetch(read.fetch)),
+            },
+            Self::Key {
+                endpoint,
+                key,
+                home_ref,
+            } => DirectFetched::Key {
+                home_ref,
+                used: read_percent(endpoint, &key),
+            },
+        }
+    }
+}
+
+/// A panic in an adapter must not leave its read active (OU-MON-003).
+pub(super) fn run_fetch(
+    fetch: Box<dyn FnOnce() -> provider::adapters::AdapterOutcome + Send>,
+) -> provider::adapters::AdapterOutcome {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(fetch))
+        .unwrap_or(provider::adapters::AdapterOutcome::Transient)
+}
+
+fn adapter_floor(manifest: &openusage_locallogs::capabilities::AdapterManifest) -> Duration {
+    Duration::from_secs(u64::from(manifest.interval_floor_minutes.unwrap_or(5)) * 60)
+}
+
+impl DirectRead {
+    fn run(
+        mut self,
+        service: &Mutex<Option<Workspace>>,
+    ) -> Result<multi_provider::ProviderRefreshResult, CommandError> {
+        if !self.turn.wait() {
+            return Err(CommandError::ProviderCollectionCancelled);
+        }
+        let fetch = loop {
+            match with_workspace(service, |ws| ws.dispatch_direct_read(&mut self)) {
+                // Other reads took both slots while this one waited. The scheduler counts this read
+                // now, so the next free slot is for it.
+                Err(CommandError::ProviderCapacityReached) => std::thread::sleep(SLOT_POLL),
+                Err(error) => return Err(error),
+                Ok(DirectStep::Done(result)) => return Ok(*result),
+                Ok(DirectStep::Fetch(fetch)) => break fetch,
+            }
+        };
+        let fetched = fetch.run();
+        with_workspace(service, |ws| ws.finish_direct_read(&self, fetched))
+    }
+}
+
+fn with_workspace<T>(
+    service: &Mutex<Option<Workspace>>,
+    action: impl FnOnce(&mut Workspace) -> Result<T, CommandError>,
+) -> Result<T, CommandError> {
+    let mut guard = service
+        .lock()
+        .map_err(|_| CommandError::ProviderUnavailable)?;
+    action(guard.as_mut().ok_or(CommandError::WorkspaceLocked)?)
+}
+
+/// Refresh Now for an adapter or a key. Call it without the workspace lock.
+pub(crate) fn refresh_direct(
+    service: &Arc<Mutex<Option<Workspace>>>,
+    id: &str,
+    provider: P,
+) -> Result<multi_provider::ProviderRefreshResult, CommandError> {
+    with_workspace(service, |ws| ws.begin_direct_read(id, provider))?.run(service)
+}
+
+/// Creates the account and reserves its first read together.
+pub(crate) fn add_key_account(
+    service: &Mutex<Option<Workspace>>,
+    label: &str,
+    key: Zeroizing<Vec<u8>>,
+) -> Result<ProfileView, CommandError> {
+    let read = with_workspace(service, |ws| {
+        let id = ws.add_key(label, key)?;
+        ws.begin_direct_read(&id, P::FixtureApi)
+    })?;
+    read.run(service)?;
+    with_workspace(service, |ws| ws.list_profiles())
+}
+
+fn refresh_result(
+    id: &str,
+    provider: P,
+    status: &'static str,
+    message: &str,
+    quota: Option<SavedProfileQuota>,
+) -> multi_provider::ProviderRefreshResult {
+    multi_provider::ProviderRefreshResult {
+        profile_id: id.into(),
+        provider: provider.as_str(),
+        status,
+        message: message.into(),
+        quota,
+    }
+}
+
+fn disabled_result(id: &str, provider: P) -> multi_provider::ProviderRefreshResult {
+    refresh_result(
+        id,
+        provider,
+        "disabled",
+        "Adapter is disabled in Settings.",
+        None,
+    )
+}
+
+fn sign_in_result(id: &str, provider: P) -> multi_provider::ProviderRefreshResult {
+    refresh_result(id, provider, "auth_required", "Sign in required.", None)
 }
 
 pub(super) struct DeviceFlowState {
@@ -33,7 +190,6 @@ pub(super) struct Connections {
     memory: BTreeMap<String, Zeroizing<Vec<u8>>>,
     device: Option<(String, provider::multi::CliLoginLease)>,
     pub(super) device_flows: BTreeMap<String, DeviceFlowState>,
-    last_start: BTreeMap<String, Instant>,
     pub(super) sent: Vec<String>,
 }
 
@@ -195,10 +351,14 @@ impl Workspace {
             .into_iter()
             .filter(|p| !p.archived && p.provider == target_provider)
         {
+            if !enabled {
+                self.monitoring.gate.withdraw(&profile.id);
+            }
             if let Some(entry) = self.monitoring.entries.get_mut(&profile.id) {
                 if !enabled {
                     entry.state = MonitoringState::Paused;
                     entry.due = None;
+                    entry.early = false;
                 } else if manifest.schedule != "manual"
                     && manifest.schedule != "passive"
                     && entry.state == MonitoringState::Paused
@@ -206,7 +366,11 @@ impl Workspace {
                     && profile.connection_state == "connected"
                 {
                     entry.state = MonitoringState::Running;
-                    entry.due = Some(now);
+                    entry.due = Some(
+                        entry
+                            .next_start(self.monitoring.cycle)
+                            .map_or(now, |at| at.max(now)),
+                    );
                 }
             }
         }
@@ -257,8 +421,7 @@ impl Workspace {
         else {
             return;
         };
-        let floor =
-            Duration::from_secs(u64::from(manifest.interval_floor_minutes.unwrap_or(5)) * 60);
+        let floor = adapter_floor(&manifest);
         let enabled = self.adapter_enabled(&manifest.id);
         let now = self.monitoring.now();
         let entry = if manifest.schedule == "manual" {
@@ -396,15 +559,22 @@ impl Workspace {
                         &home_ref,
                         ProfileConnectionState::Connected,
                     )?;
-                    let enabled =
-                        openusage_locallogs::capabilities::provider_adapter(provider.as_str())
-                            .is_none_or(|m| self.adapter_enabled(&m.id));
+                    let manifest =
+                        openusage_locallogs::capabilities::provider_adapter(provider.as_str());
+                    let enabled = manifest
+                        .as_ref()
+                        .is_none_or(|m| self.adapter_enabled(&m.id));
+                    self.monitoring.set_group(
+                        &id,
+                        provider.as_str(),
+                        manifest.as_ref().map_or(Duration::ZERO, adapter_floor),
+                    );
+                    let cycle = self.monitoring.cycle;
                     let entry = self.monitoring.entries.entry(id.clone()).or_default();
-                    entry.group = provider.as_str().into();
                     entry.issue = None;
                     if enabled {
                         entry.state = MonitoringState::Running;
-                        entry.due = Some(now);
+                        entry.due = Some(entry.next_start(cycle).map_or(now, |at| at.max(now)));
                     } else {
                         entry.state = MonitoringState::Paused;
                         entry.due = None;
@@ -425,34 +595,20 @@ impl Workspace {
         provider: P,
         manual_refresh: bool,
     ) -> Result<multi_provider::ProviderRefreshResult, CommandError> {
-        let manifest = openusage_locallogs::capabilities::provider_adapter(provider.as_str());
-        if manifest
-            .as_ref()
-            .is_some_and(|m| !self.adapter_enabled(&m.id))
-        {
-            return Ok(multi_provider::ProviderRefreshResult {
-                profile_id: id.into(),
-                provider: provider.as_str(),
-                status: "disabled",
-                message: "Adapter is disabled in Settings.".into(),
-                quota: None,
-            });
+        if !self.direct_provider_enabled(provider) {
+            return Ok(disabled_result(id, provider));
         }
         let Some(read) = self.prepare_adapter_read(id, provider)? else {
-            return Ok(multi_provider::ProviderRefreshResult {
-                profile_id: id.into(),
-                provider: provider.as_str(),
-                status: "auth_required",
-                message: "Sign in required.".into(),
-                quota: None,
-            });
+            return Ok(sign_in_result(id, provider));
         };
+        let outcome = (read.fetch)();
+        self.record_limits(id, &outcome);
         self.apply_adapter_outcome(
             id,
             provider,
             &read.home_ref,
             &read.observed,
-            (read.fetch)(),
+            outcome,
             manual_refresh,
         )
     }
@@ -522,6 +678,28 @@ impl Workspace {
             observed,
             fetch,
         }))
+    }
+
+    /// Records what an answer means for the next read. Call it for each answer before any check that
+    /// can discard the reading, because the limits hold either way (OU-MON-002, OU-MON-008).
+    pub(super) fn record_limits(&mut self, id: &str, outcome: &provider::adapters::AdapterOutcome) {
+        use provider::adapters::AdapterOutcome as O;
+        let now = self.monitoring.now();
+        let Some(entry) = self.monitoring.entries.get_mut(id) else {
+            return;
+        };
+        entry.failures = match outcome {
+            O::Transient => entry.failures.saturating_add(1).min(8),
+            _ => 0,
+        };
+        let wait = match outcome {
+            O::RateLimited {
+                retry_after_seconds,
+            } => Duration::from_secs(*retry_after_seconds),
+            O::Transient => provider::transient_delay(entry.failures),
+            _ => return,
+        };
+        entry.retry = entry.retry.max(Some(now + wait));
     }
 
     pub(super) fn apply_adapter_outcome(
@@ -637,10 +815,8 @@ impl Workspace {
             O::RateLimited {
                 retry_after_seconds,
             } => {
-                let retry_at = self.monitoring.now() + Duration::from_secs(retry_after_seconds);
-                let entry = self.monitoring.entries.entry(id.into()).or_default();
-                entry.group = provider.as_str().into();
-                entry.retry = Some(retry_at);
+                self.monitoring.entries.entry(id.into()).or_default().group =
+                    provider.as_str().into();
                 Ok(multi_provider::ProviderRefreshResult {
                     profile_id: id.into(),
                     provider: provider.as_str(),
@@ -708,13 +884,17 @@ impl Workspace {
                     quota: None,
                 })
             }
-            O::Transient => Ok(multi_provider::ProviderRefreshResult {
-                profile_id: id.into(),
-                provider: provider.as_str(),
-                status: "error",
-                message: "Provider could not be reached.".into(),
-                quota: None,
-            }),
+            O::Transient => {
+                self.monitoring.entries.entry(id.into()).or_default().group =
+                    provider.as_str().into();
+                Ok(multi_provider::ProviderRefreshResult {
+                    profile_id: id.into(),
+                    provider: provider.as_str(),
+                    status: "error",
+                    message: "Provider could not be reached.".into(),
+                    quota: None,
+                })
+            }
         }
     }
 
@@ -815,15 +995,11 @@ impl Workspace {
                     .map_err(|_| CommandError::StorageUnavailable)?;
             }
         }
-        self.connections.last_start.remove(id);
+        self.monitoring.forget_manual_start(id);
         Ok(())
     }
 
-    pub(crate) fn add_key(
-        &mut self,
-        label: &str,
-        key: Zeroizing<Vec<u8>>,
-    ) -> Result<ProfileView, CommandError> {
+    fn add_key(&mut self, label: &str, key: Zeroizing<Vec<u8>>) -> Result<String, CommandError> {
         let before = self.list_profiles()?;
         let after = self.create_profile_for(
             label,
@@ -837,35 +1013,26 @@ impl Workspace {
             .ok_or(CommandError::ProfileUnavailable)?
             .id;
         self.protect_credential(&id, key)?;
-        self.refresh_key(&id)?;
-        self.list_profiles()
+        Ok(id)
     }
 
-    pub(crate) fn refresh_key(
+    fn prepare_key_read(&self, id: &str, home_ref: String) -> Result<DirectFetch, CommandError> {
+        Ok(DirectFetch::Key {
+            endpoint: self
+                .connections
+                .endpoint
+                .ok_or(CommandError::ProviderUnsupported)?,
+            key: self.credential(id)?,
+            home_ref,
+        })
+    }
+
+    fn save_key_reading(
         &mut self,
         id: &str,
+        home_ref: &str,
+        used: u8,
     ) -> Result<multi_provider::ProviderRefreshResult, CommandError> {
-        let endpoint = self
-            .connections
-            .endpoint
-            .ok_or(CommandError::ProviderUnsupported)?;
-        let (provider, _, _, home) = self.cli_profile_context(id)?;
-        if provider != P::FixtureApi {
-            return Err(CommandError::InvalidArguments);
-        }
-        let now = self.monitoring.now();
-        if self
-            .connections
-            .last_start
-            .get(id)
-            .is_some_and(|start| now < *start + Duration::from_secs(30))
-        {
-            return Err(CommandError::ProviderRefreshCooldown);
-        }
-        let _slot = self.provider.reserve_adapter(id)?;
-        let key = self.credential(id)?;
-        self.connections.last_start.insert(id.into(), now);
-        let used = read_percent(endpoint, &key)?;
         let parsed = provider::multi::ParsedQuota {
             provider_version: "key-api".into(),
             observed_at_utc: restore::timestamp(self.wall_time())
@@ -886,15 +1053,144 @@ impl Workspace {
             redacted_payload: vec![used],
             format_tag: "api/used-percent/v1",
         };
-        let quota = self.commit_cli_quota(id, provider, &home, parsed, None)?;
+        let quota = self.commit_cli_quota(id, P::FixtureApi, home_ref, parsed, None)?;
         self.monitoring.readings_changed();
-        Ok(multi_provider::ProviderRefreshResult {
-            profile_id: id.into(),
-            provider: provider.as_str(),
-            status: "saved",
-            message: "Quota updated.".into(),
+        Ok(refresh_result(
+            id,
+            P::FixtureApi,
+            "saved",
+            "Quota updated.",
             quota,
+        ))
+    }
+
+    /// Takes a place at the gate. The read takes its slot when it has its turn.
+    fn begin_direct_read(&mut self, id: &str, provider: P) -> Result<DirectRead, CommandError> {
+        if self.cli_profile_context(id)?.0 != provider {
+            return Err(CommandError::InvalidArguments);
+        }
+        let manifest = openusage_locallogs::capabilities::provider_adapter(provider.as_str());
+        let scheduled = manifest
+            .as_ref()
+            .is_none_or(|manifest| manifest.schedule != "manual");
+        self.monitoring.set_group(
+            id,
+            provider.as_str(),
+            manifest.as_ref().map_or(Duration::ZERO, adapter_floor),
+        );
+        if !self.monitoring.refresh_ready(id, scheduled) {
+            return Err(CommandError::ProviderRefreshCooldown);
+        }
+        if self.monitoring.direct_active(id) {
+            return Err(CommandError::ProviderCollectionInProgress);
+        }
+        // Refuses at once if the profile is busy or both slots are taken.
+        drop(self.provider.reserve_adapter(id)?);
+        if !self.monitoring.gate.request(provider.as_str(), id) {
+            return Err(CommandError::ProviderCollectionInProgress);
+        }
+        let active = Arc::new(());
+        self.monitoring
+            .direct
+            .insert(id.into(), Arc::downgrade(&active));
+        Ok(DirectRead {
+            id: id.into(),
+            provider,
+            turn: self.monitoring.gate.turn(id),
+            active,
+            slot: None,
         })
+    }
+
+    /// A read that still waits at the gate does not count.
+    pub(crate) fn direct_read_running(&self) -> bool {
+        self.monitoring.direct_with_turn() > 0
+    }
+
+    fn require_direct_read(&self, read: &DirectRead) -> Result<(), CommandError> {
+        if self
+            .monitoring
+            .direct
+            .get(&read.id)
+            .is_some_and(|active| active.ptr_eq(&Arc::downgrade(&read.active)))
+        {
+            Ok(())
+        } else {
+            Err(CommandError::ProviderCollectionCancelled)
+        }
+    }
+
+    fn direct_provider_enabled(&self, provider: P) -> bool {
+        openusage_locallogs::capabilities::provider_adapter(provider.as_str())
+            .is_none_or(|manifest| self.adapter_enabled(&manifest.id))
+    }
+
+    /// Checks eligibility again, because the profile can change while the read waits.
+    fn dispatch_direct_read(&mut self, read: &mut DirectRead) -> Result<DirectStep, CommandError> {
+        self.require_direct_read(read)?;
+        if !self.direct_provider_enabled(read.provider) {
+            return Ok(DirectStep::Done(Box::new(disabled_result(
+                &read.id,
+                read.provider,
+            ))));
+        }
+        read.slot = Some(self.provider.reserve_adapter(&read.id)?);
+        let (provider, _, _, home_ref) = self.cli_profile_context(&read.id)?;
+        let fetch = if provider != read.provider {
+            return Err(CommandError::ProviderCollectionCancelled);
+        } else if provider == P::FixtureApi {
+            self.prepare_key_read(&read.id, home_ref)?
+        } else {
+            match self.prepare_adapter_read(&read.id, provider)? {
+                Some(read) => DirectFetch::Adapter(read),
+                None => {
+                    return Ok(DirectStep::Done(Box::new(sign_in_result(
+                        &read.id, provider,
+                    ))));
+                }
+            }
+        };
+        let started = read
+            .turn
+            .dispatch()
+            .ok_or(CommandError::ProviderCollectionCancelled)?;
+        self.monitoring.started(&read.id, started, true);
+        Ok(DirectStep::Fetch(fetch))
+    }
+
+    fn finish_direct_read(
+        &mut self,
+        read: &DirectRead,
+        fetched: DirectFetched,
+    ) -> Result<multi_provider::ProviderRefreshResult, CommandError> {
+        if let DirectFetched::Adapter { outcome, .. } = &fetched {
+            self.record_limits(&read.id, outcome);
+        }
+        self.require_direct_read(read)?;
+        if !self.direct_provider_enabled(read.provider) {
+            return Ok(disabled_result(&read.id, read.provider));
+        }
+        let (provider, _, _, current_home) = self.cli_profile_context(&read.id)?;
+        let home_ref = match &fetched {
+            DirectFetched::Adapter { home_ref, .. } | DirectFetched::Key { home_ref, .. } => {
+                home_ref
+            }
+        };
+        if provider != read.provider || current_home != *home_ref {
+            return Err(CommandError::ProviderCollectionCancelled);
+        }
+        match fetched {
+            DirectFetched::Adapter {
+                home_ref,
+                observed,
+                outcome,
+            } => {
+                self.apply_adapter_outcome(&read.id, provider, &home_ref, &observed, *outcome, true)
+            }
+            DirectFetched::Key { home_ref, used } => {
+                self.save_key_reading(&read.id, &home_ref, used?)
+            }
+        }
     }
 
     pub(crate) fn start_device(

@@ -162,7 +162,7 @@ impl Workspace {
         };
         // Hold credential coordination until the complete local deletion returns.
         let enrollment = prepare_erasure()?;
-        let monitoring = monitoring::RuntimeMonitoring::new()?;
+        let monitoring = monitoring::RuntimeMonitoring::new(self.provider.start_gate())?;
         self.provider.reset_for_local_deletion()?;
         root.check()?;
         lease.check()?;

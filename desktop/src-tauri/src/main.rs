@@ -4,6 +4,7 @@ mod application_export;
 mod autostart;
 mod backup;
 mod backup_inspection;
+mod clock;
 mod display_scale;
 mod instance;
 mod keyvault;
@@ -459,10 +460,19 @@ fn native_test_step(
     window: tauri::WebviewWindow,
 ) -> Result<serde_json::Value, CommandError> {
     use tauri::Emitter;
-    let mut guard = service
-        .0
-        .lock()
-        .map_err(|_| CommandError::StorageUnavailable)?;
+    let lock = || {
+        service
+            .0
+            .lock()
+            .map_err(|_| CommandError::StorageUnavailable)
+    };
+    let mut guard = lock()?;
+    // A started read runs without the lock, so settle waits for its result.
+    while input["op"] == "settle" && guard.as_ref().is_some_and(|ws| ws.direct_read_running()) {
+        drop(guard);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        guard = lock()?;
+    }
     let ws = guard.as_mut().ok_or(CommandError::WorkspaceLocked)?;
     let reset = input["op"] == "setup";
     let result = ws.native_step(input)?;
@@ -1071,12 +1081,11 @@ async fn create_profile_view(
         let workspace = service.0.clone();
         if provider == openusage_storage::ProfileProvider::FixtureApi {
             return tauri::async_runtime::spawn_blocking(move || {
-                workspace
-                    .lock()
-                    .map_err(|_| CommandError::StorageUnavailable)?
-                    .as_mut()
-                    .ok_or(CommandError::WorkspaceLocked)?
-                    .add_key(&args.label, Zeroizing::new(key.0.as_bytes().to_vec()))
+                workspace::connections::add_key_account(
+                    &workspace,
+                    &args.label,
+                    Zeroizing::new(key.0.as_bytes().to_vec()),
+                )
             })
             .await
             .map_err(|_| CommandError::ProviderUnavailable)?;
@@ -1996,8 +2005,9 @@ async fn refresh_provider_quota(
     let _tray = tray::Changed;
     let args: CliProfileIdArgs = arguments(&request)?;
     workspace::validate_profile_id(&args.profile_id)?;
-    let service = Arc::clone(&service.0);
-    tauri::async_runtime::spawn_blocking(move || {
+    let workspace = Arc::clone(&service.0);
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let service = workspace;
         use openusage_storage::{ProfileConnectionState as C, ProfileProvider as P};
         let (provider, home, ws_dir, home_ref) = {
             let mut state = service
@@ -2008,14 +2018,10 @@ async fn refresh_provider_quota(
                 .ok_or(CommandError::WorkspaceLocked)?
                 .cli_profile_context(&args.profile_id)?
         };
-        if provider == P::FixtureApi {
-            return service.lock().map_err(|_| CommandError::ProviderUnavailable)?.as_mut()
-                .ok_or(CommandError::WorkspaceLocked)?.refresh_key(&args.profile_id);
-        }
-        if provider == P::Antigravity || workspace::connections::is_live_adapter_provider(provider) {
-            return service.lock().map_err(|_| CommandError::ProviderUnavailable)?.as_mut()
-                .ok_or(CommandError::WorkspaceLocked)?
-                .execute_adapter_read(&args.profile_id, provider, true);
+        if matches!(provider, P::FixtureApi | P::Antigravity)
+            || workspace::connections::is_live_adapter_provider(provider)
+        {
+            return workspace::connections::refresh_direct(&service, &args.profile_id, provider);
         }
         let _slot = {
             let guard = service.lock().map_err(|_| CommandError::ProviderUnavailable)?;
@@ -2143,7 +2149,10 @@ async fn refresh_provider_quota(
         }
     })
     .await
-    .map_err(|_| CommandError::ProviderUnavailable)?
+    .map_err(|_| CommandError::ProviderUnavailable)?;
+    // The read held a slot, so a scheduled read can be due now.
+    service.3.wake();
+    result
 }
 
 #[tauri::command]
