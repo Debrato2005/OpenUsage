@@ -62,6 +62,26 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-054 | When agents push | Owner decision, 22 December 2026 |
 | SC-055 | Automatic refresh is fixed at 5 minutes | Owner decision, 22 December 2026. SRS text unchanged and in conflict. |
 | SC-056 | Personal usage, Weather and launch usability | Owner approved all nine decisions on 22 December 2026. |
+| SC-057 | Codex refreshes by itself after a restart | SRS reading for review, 22 December 2026. Two scope questions for the owner. |
+
+## SC-057. Codex refreshes by itself after a restart
+
+SC-055 expects automatic refresh every 5 minutes without a new sign-in or Start monitoring. The question was whether OU-MON-013 or the approval requirements forbid that for Codex. They do not:
+
+- OU-MON-013 says that a restart triggers at most one immediate read for each eligible profile. OU-MON-001 then gives the cycle.
+- OU-ACCT-019 wants a completed sign-in and a validated account. Both happened before the restart, and every read checks the account again. OU-AUTH-010 keeps the Codex sign-in in the managed home. The sign-in that OQ-5 asks for after a restart covers only keys and sessions held in memory.
+- Add or Connect approved the reviewed Codex program ([SC-004](#sc-004-trusted-companion-preparation-through-add)). OU-PROTO-004 asks for a check of path, version and source before a launch, and the app can repeat that check without a person.
+
+**Reading for independent review, 22 December 2026.** At launch the app prepares the reviewed Codex program in the same way as Add or Connect, when at least one connected Codex account is not archived. Each of those accounts then gets one read at once and its 5-minute schedule. Signed-out and archived accounts get none, and none starts while Codex is turned off. When Codex is turned on again, the connected accounts resume. Without a reviewed program the app starts nothing and keeps the saved readings. An approval by hand in Settings after the launch does not resume reads by itself, as today.
+
+**Test interface.** The implementer builds it. A `native-test` build also accepts the registered synthetic provider as `openusage-codex` beside the app when it prepares Codex at launch. A production build still refuses it.
+
+**A provider floor equal to the interval.** Every adapter declares a 5-minute floor, so today Refresh Now does nothing for these accounts until the next automatic read. SC-055 says that a person who wants a reading sooner presses the button, and that 5 minutes is the interval for every provider. A floor therefore delays Refresh Now only when it is higher than 5 minutes. The 30-second cooldown and provider backoff still apply.
+
+**Questions for the owner.** The tests do not cover these:
+
+1. Should Codex also start refreshing right after the first sign-in, without Start monitoring? Recommended: yes, as for the other tools.
+2. Should Pause last through a restart (OU-MON-015)? Recommended: yes. Today the other tools resume.
 
 ## SC-056. Personal usage, Weather and launch usability
 

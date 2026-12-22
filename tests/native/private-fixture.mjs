@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,11 +33,13 @@ export async function createFixture(name) {
     // sockaddr_un holds 108 bytes including the terminator.
     assert.ok(Buffer.byteLength(join(root, 'runtime', 'bus')) < 108, `The private D-Bus socket path is too long under ${temporary}. Set OPENUSAGE_NATIVE_FIXTURE_ROOT to a short directory.`);
     await chmod(root, 0o700);
-    const dirs = Object.fromEntries(['data', 'config', 'cache', 'state', 'runtime', 'control', 'codex', 'downloads'].map(part => [part, join(root, part)]));
+    const dirs = Object.fromEntries(['data', 'config', 'cache', 'state', 'runtime', 'control', 'codex', 'downloads', 'private-home'].map(part => [part, join(root, part)]));
     await Promise.all(Object.values(dirs).map(path => mkdir(path, { mode: 0o700 })));
     await writeFile(join(dirs.config, 'user-dirs.dirs'), `XDG_DOWNLOAD_DIR="${dirs.downloads}"\n`, { mode: 0o600 });
     await writeFile(join(dirs.codex, 'synthetic-fixture.txt'), CODEX_SENTINEL, { mode: 0o600 });
-    const environment = { ...process.env, XDG_DATA_HOME: dirs.data, XDG_CONFIG_HOME: dirs.config, XDG_CACHE_HOME: dirs.cache, XDG_STATE_HOME: dirs.state, XDG_RUNTIME_DIR: dirs.runtime, GNOME_KEYRING_CONTROL: dirs.control, CODEX_HOME: dirs.codex };
+    // The app looks for a Codex program at launch. It must never find the operator's own one.
+    const path = (process.env.PATH ?? '').split(':').filter(directory => directory && !existsSync(join(directory, 'codex'))).join(':');
+    const environment = { ...process.env, HOME: dirs['private-home'], PATH: path, XDG_DATA_HOME: dirs.data, XDG_CONFIG_HOME: dirs.config, XDG_CACHE_HOME: dirs.cache, XDG_STATE_HOME: dirs.state, XDG_RUNTIME_DIR: dirs.runtime, GNOME_KEYRING_CONTROL: dirs.control, CODEX_HOME: dirs.codex };
     const busConfig = join(root, 'session-bus.conf');
     // No service directories: only explicitly started test services can use this bus.
     await writeFile(busConfig, `<busconfig><type>session</type><listen>unix:path=${join(dirs.runtime, 'bus')}</listen><auth>EXTERNAL</auth><policy user="${process.getuid()}"><allow own="*"/><allow send_destination="*"/><allow receive_sender="*"/></policy></busconfig>\n`, { mode: 0o600 });

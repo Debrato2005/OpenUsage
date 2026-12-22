@@ -13,7 +13,8 @@ import { loginVerifierDigest, runLoginVerifier } from './login-verifier.mjs';
 const harness = dirname(fileURLToPath(import.meta.url));
 const repository = resolve(process.env.OPENUSAGE_NATIVE_SOURCE_ROOT ?? join(harness, '../..'));
 assert.ok(process.env.OPENUSAGE_NATIVE_BINARY && process.env.OPENUSAGE_LOGIN_VERIFIER, 'Select frozen application and oracle artifacts.');
-const application = resolve(process.env.OPENUSAGE_NATIVE_BINARY), verifier = resolve(process.env.OPENUSAGE_LOGIN_VERIFIER);
+let application = resolve(process.env.OPENUSAGE_NATIVE_BINARY);
+const verifier = resolve(process.env.OPENUSAGE_LOGIN_VERIFIER);
 const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE ?? join('/tmp', `openusage-monitoring-${randomUUID()}`));
 const providerPath = 'crates/openusage-codex/tests/fixtures/synthetic-collection-provider.py';
 const providerSha = '53a853b737ceca311649e9f1d9ebd1341154a5f782efd8e915f7f834c819a6dc';
@@ -29,7 +30,7 @@ const exportScope = 'Actual native CSV/JSON export of selected latest saved synt
 const removalScope = 'Synthetic Linux native profile deletion during the first scheduled worker. Public typed commands seed accepted pairs and complete actual synthetic device-code sign-in for both profiles. Matching login completion and account validation grant runtime eligibility. GUI Start reaches pending activity. GUI Delete History consent revokes that grant and reaps the owned worker. Independent checks compare all 44 schema-14 tables, retained private homes, provider markers, and the protected key. An earlier manual receipt and deleted-profile start and refresh calls are refused. No automatic post-login read, direct replay of the hidden scheduled request, 300-second interval, real-provider, or other-platform acceptance.';
 const evidence = {
   requirement: profileRemoval ? 'NATIVE-MONITORING-PROFILE-REMOVAL-001' : readingsExport ? 'NATIVE-SAVED-READINGS-EXPORT-001' : 'NATIVE-RUNTIME-MONITORING-001', result: 'failed', startedAt: new Date().toISOString(),
-  scope: profileRemoval ? removalScope : readingsExport ? exportScope : 'Actual native synthetic login and explicit Start/Pause; a real 300-second scheduled interval, one accepted scheduled pair, an independent manual pair, and one pending scheduled pair cancelled before COMMIT. Independent encrypted-copy checks cover every column in the current schema except private sync state. Runtime eligibility is not inferred from saved connection status, a provider-owned synthetic marker, or metric bindings. No live authentication, real credentials, verified identity, populated daily or credit history, sleep injection, crash durability, OS scaling, or release-platform qualification.',
+  scope: profileRemoval ? removalScope : readingsExport ? exportScope : 'Actual native synthetic login and explicit Start/Pause; a real 300-second scheduled interval, one accepted scheduled pair, an independent manual pair, one pending scheduled pair cancelled before COMMIT, and a restart that reads and schedules without a sign-in. Independent encrypted-copy checks cover every column in the current schema except private sync state. Runtime eligibility is not inferred from saved connection status, a provider-owned synthetic marker, or metric bindings. No live authentication, real credentials, verified identity, populated daily or credit history, sleep injection, crash durability, OS scaling, or release-platform qualification.',
   steps: [], screenshots: [], oracles: [], closes: [],
 };
 let fixture, driver, workspace, executable, approvalId, sequence = 0;
@@ -524,13 +525,16 @@ async function restoreWhilePending(profile) {
   assert.equal(await driver.execute('return document.querySelector(".restore-preview").dataset.sourceCheckpointId;'), checkpointId);
   const undone = await confirm(before, undoChild, 'checkpoint-undo');
   assert.equal(await hash(checkpoint), checkpointHash);
+  const startsBeforeRestart = (await appStarts(profile)).length;
   await closeNormally(); await open();
-  const restarted = await status(profile); assert.equal(restarted.state, 'stopped'); assert.equal(restarted.eligible, false); assert.equal(restarted.readingActive, false);
+  // No Codex program is beside this app or on its path, so the restart has nothing to read with.
+  assert.equal((await status(profile)).readingActive, false);
   assert.deepEqual((await oracle('genuine restart preserves recovered state B and no pending half')).tables, undone.tables);
+  assert.equal((await appStarts(profile)).length, startsBeforeRestart);
   assert.equal(home(profile), originalHome); const homeAfter = await stat(originalHome); assert.equal(homeAfter.ino, homeBefore.ino); assert.equal(homeAfter.dev, homeBefore.dev);
   assert.equal(await hash(join(workspace, 'database-key.file.v1')), keyHash); assert.equal(await hash(join(home(profile), 'synthetic-monitored-login-completed')), markerHash);
   assert.equal(restored.tables.settings[0].theme, 'light'); assert.equal(undone.tables.settings[0].theme, 'dark');
-  evidence.steps.push({ cancelledAndMissingTokensPreserveGrantAndPendingRead: true, selectedCheckpointUnchanged: true, archiveCreatedFreshEmptyPrivateHomes: true, undoRestoredExactSavedHomeMappings: true, originalHomeInodeAndProtectedKeyAndSyntheticMarkerPreserved: true, genuineRestartDoesNotRestoreEligibility: true, nativeExportAndRestoreAndUndoWithExplicitConsent: true });
+  evidence.steps.push({ cancelledAndMissingTokensPreserveGrantAndPendingRead: true, selectedCheckpointUnchanged: true, archiveCreatedFreshEmptyPrivateHomes: true, undoRestoredExactSavedHomeMappings: true, originalHomeInodeAndProtectedKeyAndSyntheticMarkerPreserved: true, genuineRestartWithoutProgramReadsNothing: true, nativeExportAndRestoreAndUndoWithExplicitConsent: true });
   await closeNormally();
 }
 
@@ -669,23 +673,32 @@ try {
   await keyboardPause(first); await reaped(pending); assert.deepEqual(await oracle('explicit pause preserves every accepted table column'), beforePending);
   evidence.steps.push({ actualScheduledAppServerIntervalNanoseconds: delta.toString(), realWaitNoClockInjection: true, firstScheduledCommitted: true, secondScheduledCancelledBeforeCommit: true });
   await capture('monitoring-paused-retained-light-360.png', `[data-profile-id="${first.id}"]`, 360); await capture('monitoring-paused-retained-text200-360.png', startButton(first), 360, 2); await driver.execute('document.documentElement.style.fontSize="";return true;');
-  await closeNormally(); await open(); const restarted = await status(first); assert.equal(restarted.eligible, false); assert.equal(restarted.state, 'stopped'); assert.equal(restarted.globalState, 'stopped');
-  assert.equal((await call('list_profiles')).profiles.find(profile => profile.id === first.id).connectionState, 'connected');
-  assert.equal(await readFile(join(home(first), 'synthetic-monitored-login-completed'), 'utf8'), 'Synthetic matching login completion. No credentials.\n');
-  await approve(first); assert.equal((await status(first)).eligible, false); const noStart = (await appStarts(first)).length;
-  assert.deepEqual(await driver.invoke('start_profile_monitoring', { profileId: first.id, approvalId }), { ok: false, error: 'monitoring_not_eligible' }); assert.equal((await appStarts(first)).length, noStart);
-  await driver.openProfileOptions(first.id); await capture('monitoring-restart-needs-sign-in-light-360.png', `[data-profile-id="${first.id}"]`, 360);
-  // A completed sign-in starts one automatic reading. Let it save before the read-only oracle.
-  const beforeSessionLogin = await saved(first), loginRequested = process.hrtime.bigint();
-  await login(first); await waitFor(async () => { const value = await saved(first); return Boolean(value.quota && value.activity && value.quota.collectionRunId !== beforeSessionLogin.quota?.collectionRunId && value.activity.collectionRunId !== beforeSessionLogin.activity?.collectionRunId); }, 'automatic reading after session sign-in', 45000);
-  await configure(first, 'activity_hang'); const beforeExit = await oracle('before exit cancels pending fresh-runtime scheduled read'), exitOffset = (await appStarts(first)).length; await start(first);
-  let exitChild; await waitFor(async () => { exitChild = (await appStarts(first))[exitOffset]; return Boolean(exitChild && (await observations(first)).some(row => row.pid === exitChild.pid && row.kind === 'activity-pending')); }, 'owned pending scheduled child before normal exit', await scheduledDeadline(first, loginRequested, 15000));
-  checkScheduledStart(exitChild, loginRequested, 'session sign-in to scheduled process');
+  // OU-MON-013, SC-055, SC-057. After a restart the connected account gets one read at once and then
+  // its schedule, with no approval, sign-in or Start. The reviewed program is beside the app.
+  await configure(first, 'success'); await start(first);
+  const beforeRestart = await saved(first), beforeRestartObservations = (await observations(first)).length;
+  await closeNormally();
+  const desktop = join(fixture.root, 'desktop'); await mkdir(desktop, { mode: 0o700 });
+  await copyFile(application, join(desktop, 'openusage-desktop')); await chmod(join(desktop, 'openusage-desktop'), 0o700);
+  await copyFile(executable, join(desktop, 'openusage-codex')); await chmod(join(desktop, 'openusage-codex'), 0o700);
+  application = join(desktop, 'openusage-desktop');
+  const restartRequested = process.hrtime.bigint(); await open();
+  await waitFor(async () => { const value = await saved(first); return value.quota.collectionRunId !== beforeRestart.quota.collectionRunId && value.activity.collectionRunId !== beforeRestart.activity.collectionRunId; }, 'automatic reading after a restart', 45000);
+  pair(await saved(first), first);
+  await waitFor(async () => { const value = await status(other); return value.state !== 'running' && !value.readingActive; }, 'expired sign-in has no schedule after the restart', 45000);
+  const afterRestart = await status(first); assert.equal(afterRestart.state, 'running'); assert.equal(afterRestart.globalState, 'running');
+  const sinceRestart = (await observations(first)).slice(beforeRestartObservations);
+  assert.equal(sinceRestart.filter(row => row.kind === 'start' && row.arguments[0] === 'app-server').length, 1, 'one read after the restart');
+  assert.ok(!sinceRestart.some(row => row.kind.startsWith('login-') || row.request?.method === 'account/login/start'), 'no new sign-in');
+  await driver.openProfileOptions(first.id); await capture('monitoring-after-restart-light-360.png', `[data-profile-id="${first.id}"]`, 360);
+  await configure(first, 'activity_hang'); const beforeExit = await oracle('before exit cancels the pending scheduled read'), exitOffset = (await appStarts(first)).length;
+  let exitChild; await waitFor(async () => { exitChild = (await appStarts(first))[exitOffset]; return Boolean(exitChild && (await observations(first)).some(row => row.pid === exitChild.pid && row.kind === 'activity-pending')); }, 'owned pending scheduled child before normal exit', await scheduledDeadline(first, restartRequested, 15000));
+  checkScheduledStart(exitChild, restartRequested, 'restart to second scheduled process');
   await closeNormally(); await reaped(exitChild); assert.deepEqual(await oracle('normal exit joins scheduler without accepting pending half'), beforeExit);
   assert.deepEqual(await readdir(fixture.dirs.codex), ['synthetic-fixture.txt']); assert.equal(await hash(join(fixture.dirs.codex, 'synthetic-fixture.txt')), sentinel);
   assert.equal(await hash(join(workspace, 'database-key.file.v1')), protectedKeyHash);
   assert.equal(await hash(application), evidence.application.sha256); assert.equal(await hash(executable), providerSha);
-  evidence.steps.push({ completedLoginRequiredDespiteMetricBindingAndPersistedConnected: true, providerOwnedSyntheticMarkerDoesNotGrantEligibilityAfterRestart: true, invalidAuthenticationPausesOnlySelectedProfile: true, exactScheduledPauseReaped: true, normalExitReapedWorkerChild: true, encryptedDatabaseKeyUnchangedByMonitoring: true });
+  evidence.steps.push({ restartReadsWithoutSignInOrStart: true, invalidAuthenticationPausesOnlySelectedProfile: true, exactScheduledPauseReaped: true, normalExitReapedWorkerChild: true, encryptedDatabaseKeyUnchangedByMonitoring: true });
   evidence.result = 'passed';
   }
 } catch (error) {

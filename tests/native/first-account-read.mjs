@@ -225,10 +225,10 @@ try {
     assert.equal(saved.quota.freshness, 'unknown'); assert.equal(saved.activity.freshness, 'unknown');
     assert.deepEqual(withoutFreshness(saved), withoutFreshness(value.saved));
     await savedGui(value.profile);
-    assert.deepEqual(await observations(value.profile), value.observations, 'Reopening saved views must not execute or automatically sign in/read.');
+    assert.deepEqual(await observations(value.profile), value.observations, 'Without a Codex program, reopening saved views must not execute or automatically sign in/read.');
   }
   const monitoring = await call('load_monitoring');
-  assert.equal(monitoring.state, 'stopped'); assert.ok(monitoring.profiles.every(profile => !profile.eligible && !profile.readingActive));
+  assert.ok(monitoring.profiles.every(profile => !profile.readingActive));
   assert.deepEqual(await liveHashes(), restartedHashes, 'Saved-cache navigation after restart preserves encrypted database/WAL/key bytes.');
   await driver.navigate('settings', 'general'); await driver.selectVisibleOption('#theme', 'Dark');
   const themedHashes = await liveHashes();

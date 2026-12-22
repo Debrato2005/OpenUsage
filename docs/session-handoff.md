@@ -4,9 +4,9 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-**Now: Slice 2b · refresh tests.** The [green baseline is closed](implementation-status.md#december-22--checkpoint-restore-repaired-and-baseline-closed). An Opus thread in the main checkout writes and freezes the acceptance tests listed under [Refresh repairs](#refresh-repairs), from the SRS. It changes no product code. Start with item 3 of that list. If OU-MON-013 or the approval requirements conflict with SC-055, record the conflict and ask the owner about that item only.
+**Now: Slice 2b · refresh test review.** The tests for [Refresh repairs](#refresh-repairs) are written. A thread that did not write them reviews them once against the SRS, following step 2 of [Steps for each slice](#steps-for-each-slice). Read [SC-057](srs-clarifications.md#sc-057-codex-refreshes-by-itself-after-a-restart) and the [red list](acceptance-traceability.md#december-22--refresh-repair-tests-waiting-for-review). With no blocking finding, record the freeze commit here. With findings, record them here and return them to a test thread.
 
-**After the tests.** A different thread reviews them before the freeze counts. Then a fresh Opus thread builds items 3 and 4, with an independent check. [Page repairs](#page-repairs) follow. Follow the [task queue](task-queue.md#priority-order).
+**After the review.** A fresh Opus thread builds items 3 and 4 in its own worktree, with an independent check. [Page repairs](#page-repairs) follow. Follow the [task queue](task-queue.md#priority-order).
 
 The owner explicitly approved resuming the chain on 22 December. Apply [SC-056](srs-clarifications.md#sc-056-personal-usage-weather-and-launch-usability) in the assigned slices. Users should not have to tune internal calculations. Keep sharing and activity opt-in.
 
@@ -16,14 +16,16 @@ The owner explicitly approved resuming the chain on 22 December. Apply [SC-056](
 
 The product change is merged at `066c7e62` ([evidence](implementation-status.md#december-22--refresh-repairs-accepted-locally)). Its regressions have only private probe tests so far.
 
-**For the test thread, after the green baseline.** Write from the SRS and freeze:
+**What the tests require.**
 
-1. A connected account of a tool other than Codex refreshes automatically again after the app restarts, with one immediate read (OU-MON-001, OU-MON-013). An archived, signed-out or turned-off account does not.
-2. While Codex is turned off in Settings, Refresh Now and Start monitoring start no read of it (OU-FLEET-006, AT-72, AT-97).
-3. Codex after a restart. Today it needs a new sign-in and the Start monitoring button, and `tests/native/monitoring.mjs` (`:528`, `:672`) expects that. The owner expects automatic refresh every 5 minutes without that step ([SC-055](srs-clarifications.md#sc-055-automatic-refresh-is-fixed-at-5-minutes)). Read OU-MON-013 and the approval requirements first, and report a conflict instead of guessing.
-4. No interval choice in Settings, and automatic refresh every 5 minutes (SC-055).
+1. A connected account of a tool other than Codex refreshes by itself after the app restarts, with one immediate read. An archived, signed-out or turned-off account does not. Merged, and the test passes.
+2. While Codex is turned off in Settings, Refresh Now and Start monitoring start no read of it. Merged, and the test passes.
+3. Codex refreshes by itself after a restart, without approval, sign-in or Start ([SC-057](srs-clarifications.md#sc-057-codex-refreshes-by-itself-after-a-restart)). To build.
+4. No interval choice in Settings, automatic refresh every 5 minutes, and Refresh Now works 30 seconds after an automatic read (SC-055, SC-057). To build.
 
-A fresh Opus thread builds items 3 and 4 after the freeze, with an Astra check.
+**For the build.** The app now looks for Codex at launch. Rust unit tests must not reach a real installation that way, because they do not use the private home of the native journeys. The backup verifier tests read the saved `collection_minutes` column, so keep the column.
+
+**Doubts for the reviewer.** The Codex journeys run in real time, because the virtual clock never starts Codex. The synthetic program beside the app stands in for the reviewed one. An approval by hand after the launch does not resume reads. A floor equal to the interval does not delay Refresh Now.
 
 ### Green baseline
 

@@ -19,8 +19,9 @@ import { waitFor } from './webdriver.mjs';
 const MIN = 60_000, HOUR = 60 * MIN;
 const id = n => '40000000-0000-4000-8000-' + String(n).padStart(12, '0');
 const RESET = 150 * MIN, SPAN = 240;
-// Fast: 45% to 60% used over 30 one-minute reads, 30 percentage points an hour.
-const fast = Array.from({ length: 31 }, (_, k) => ({ usedPercent: 45 + Math.floor(k / 2) }));
+// Fast: 45% to 60% used over 30 minutes of routine reads, 30 percentage points an hour.
+const EVERY = 5 * MIN;
+const fast = Array.from({ length: 7 }, (_, k) => ({ usedPercent: 45 + Math.floor(k * 2.5) }));
 const account = (n, label, options) => ({ id: id(n), label, provider: 'atlas', plan: 'Pro', durationMs: 1000, usedPercent: 30, ...options });
 const finishes = (state, n) => state.events.filter(e => e.kind === 'finish' && e.id === id(n)).map(e => e.atMs);
 
@@ -51,20 +52,20 @@ async function saves(driver, change) {
 }
 
 await journey('roster-pace', async (driver, restart) => {
-  await step(driver, 'setup', { intervalMs: MIN, accounts: [
+  await step(driver, 'setup', { accounts: [
     account(1, 'Fast', { windowMins: SPAN, resetAtMs: RESET, usedPercent: 45, outcomes: fast }),
     account(2, 'Flat', { windowMins: SPAN, resetAtMs: RESET }),
     account(3, 'Plain', { usedPercent: 20 }),
   ] });
   let state;
-  for (let minute = 0; minute <= 40; minute++) {
-    state = await step(driver, 'advance', { ms: MIN });
-    if (finishes(state, 1).length >= 31) break;
+  for (let tick = 0; tick <= fast.length; tick++) {
+    state = await step(driver, 'advance', { ms: EVERY });
+    if (finishes(state, 1).length >= fast.length) break;
   }
   const reads = finishes(state, 1);
-  assert.ok(reads.length >= 31, 'Fast has 31 reads');
+  assert.equal(reads.length, fast.length, 'Fast has a reading for each outcome');
   const observed = reads.at(-1);
-  assert.ok(reads.every((at, k) => k === 0 || at - reads[k - 1] === MIN), 'one read a minute');
+  assert.ok(reads.every((at, k) => k === 0 || at - reads[k - 1] === EVERY), 'one read every five minutes');
 
   const pace = async (n, limit = 0) => (await read(driver, 'load_profile_quota', { profileId: id(n) })).limits[limit].primary;
   const fastWindow = await pace(1);

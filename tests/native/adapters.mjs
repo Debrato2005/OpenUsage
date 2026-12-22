@@ -31,7 +31,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { installCommand, loadFixtures, startFakeProviders } from '../contract/adapters/fake-server.mjs';
-import { journey, read, step } from './slice-fixture.mjs';
+import { startSecretService } from './secret-service.mjs';
+import { journey, read, setAdapter, step } from './slice-fixture.mjs';
 import { waitFor } from './webdriver.mjs';
 
 const run = promisify(execFile);
@@ -109,28 +110,6 @@ function adapterOf(record, fixture) {
   const found = provider.adapters.filter(a => a.signIn === fixture.route && a.level !== 'local_log');
   assert.equal(found.length, 1, fixture.provider + ': one adapter');
   return { provider, adapter: found[0] };
-}
-
-// The "Use TOOL" switch from Slice 3a, in the Settings table "Provider capabilities".
-async function setAdapter(driver, tool, on) {
-  await driver.navigate('settings');
-  const label = 'Use ' + tool;
-  let state;
-  await waitFor(async () => (state = await driver.execute(`
-    const named = t => [t.getAttribute('aria-label'), t.querySelector(':scope > caption')?.textContent,
-      (t.getAttribute('aria-labelledby') ?? '').split(/\\s+/).map(id => document.getElementById(id)?.textContent ?? '').join(' ')]
-      .some(n => (n ?? '').trim() === 'Provider capabilities');
-    const table = [...document.querySelectorAll('table, [role=table], [role=grid]')].find(named);
-    const target = table && [...table.querySelectorAll('[role=switch], input[type=checkbox]')].find(s =>
-      (s.getAttribute('aria-label') || (s.id && document.querySelector('label[for="' + s.id + '"]')?.textContent) || s.closest('label')?.textContent || '').trim() === arguments[0]);
-    if (!target) return null;
-    const checked = target.getAttribute('aria-checked') === 'true' || target.checked === true;
-    if (checked !== arguments[1]) { target.scrollIntoView({ block: 'center' }); target.focus(); target.click(); }
-    return checked;`, [label, on])) !== null, label);
-  await waitFor(async () => (await driver.execute(`
-    const target = [...document.querySelectorAll('[role=switch], input[type=checkbox]')].find(s =>
-      (s.getAttribute('aria-label') || (s.id && document.querySelector('label[for="' + s.id + '"]')?.textContent) || s.closest('label')?.textContent || '').trim() === arguments[0]);
-    return target && (target.getAttribute('aria-checked') === 'true' || target.checked === true);`, [label])) === on, label + (on ? ' on' : ' off'));
 }
 
 async function refreshNow(driver, id) {
@@ -702,8 +681,10 @@ await journey('adapter-fleet', async (driver, _restart, f) => {
   }
 }, prepare);
 
-// OU-MON-002/005. Leave all profiles past their adapter floors and short of the
-// next routine read. Only the direct Refresh Now command can cause these requests.
+// OU-MON-002/005, SC-055. A person who wants a reading sooner than the next routine one presses
+// Refresh Now. Only the 30-second cooldown and the provider spacing delay it. All profiles are
+// past that cooldown and minutes short of the next routine read, so only the direct command can
+// cause these requests.
 await journey('direct-adapter-spacing', async driver => {
   const server = await startFakeProviders(fixtures);
   try {
@@ -714,13 +695,12 @@ await journey('direct-adapter-spacing', async driver => {
       return view.profiles.find(p => p.label === label).id;
     };
     const first = await create('deepseek', 'First');
-    await step(driver, 'event', { kind: 'interval', id: first, intervalMs: 600000 });
     const independent = await create('openrouter', 'Independent');
     await step(driver, 'settle');
     await step(driver, 'advance', { ms: STAGGER_MS });
     const second = await create('deepseek', 'Second');
     await step(driver, 'settle');
-    await step(driver, 'advance', { ms: 300000 });
+    await step(driver, 'advance', { ms: 30000 });
     const counts = () => ['deepseek', 'openrouter'].map(p => server.requests.filter(r => r.provider === p).length);
     assert.deepEqual(counts(), [2, 1]);
     const refresh = profileId => read(driver, 'refresh_provider_quota', { profileId });
@@ -736,3 +716,49 @@ await journey('direct-adapter-spacing', async driver => {
     await server.close();
   }
 });
+
+// OU-MON-001/013, OU-FLEET-006, SC-055. A restart gives a connected account one read at once and
+// then one every 5 minutes. An archived, signed-out or turned-off account gets none.
+await journey('adapter-restart', async (driver, restart, f) => {
+  const server = await startFakeProviders(fixtures);
+  try {
+    await step(driver, 'adapters', { origin: server.origin });
+    const add = async (provider, label, scenario = 'valid') => {
+      server.use(provider, scenario);
+      return addProfile(driver, server, fixtures.get(provider), label);
+    };
+    const kept = await add('deepseek', 'Kept');
+    const others = {
+      archived: await add('deepseek', 'Archived'),
+      'signed-out': await add('kimi', 'Expired', 'expired'),
+      'turned-off': await add('openrouter', 'Off'),
+    };
+    await read(driver, 'set_profile_archived', { id: others.archived, archived: true });
+    await setAdapter(driver, 'OpenRouter', false);
+    const before = await reading(driver, kept);
+    assert.ok(before.entries.length, 'a saved balance before the restart');
+    const saved = (await read(driver, 'list_profiles')).profiles;
+    assert.equal(saved.find(p => p.id === others['signed-out']).connectionState, 'authentication_required');
+
+    server.use('kimi', 'valid');
+    const sent = server.requests.length;
+    f.clock = '2026-12-19T03:00:00Z';
+    driver = await restart();
+    const starts = state => state.events.filter(e => e.kind === 'start').map(e => [e.id, e.atMs]);
+    assert.deepEqual(starts(await step(driver, 'adapters', { origin: server.origin })), [[kept, 0]], 'one read at once');
+    const now = await check(driver, kept, 'after the restart', fixtures.get('deepseek').scenarios.valid.expect, NONE, { clean: true });
+    assert.notEqual(now.stamp, before.stamp, 'a new reading');
+    assert.deepEqual(starts(await step(driver, 'advance', { ms: 299999 })), [[kept, 0]]);
+    assert.deepEqual(starts(await step(driver, 'advance', { ms: 1 })), [[kept, 0], [kept, 300000]]);
+    assert.ok(server.requests.length > sent);
+    sendsOwnKey(server, fixtures.get('deepseek'), sent, 'Kept');
+    assert.deepEqual([...new Set(server.requests.slice(sent).map(r => r.provider))], ['deepseek']);
+    const status = await read(driver, 'load_monitoring');
+    assert.equal(status.state, 'running');
+    for (const [name, id] of Object.entries(others)) {
+      assert.notEqual(status.profiles.find(p => p.profileId === id)?.state, 'running', `the ${name} account has no schedule`);
+    }
+  } finally {
+    await server.close();
+  }
+}, startSecretService);

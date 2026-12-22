@@ -269,7 +269,7 @@ fn monitoring_requires_committed_runtime_login_then_saves_both_and_keeps_manual_
 }
 
 #[test]
-fn monitoring_pause_after_wait_prevents_publication_and_restart_never_recovers_the_grant() {
+fn monitoring_pause_after_wait_prevents_publication_even_after_a_restart() {
     let mut f = Fixture::new("success");
     let id = f.profiles[0].clone();
     let approval = f.approve();
@@ -310,23 +310,34 @@ fn monitoring_pause_after_wait_prevents_publication_and_restart_never_recovers_t
     assert_eq!(f.workspace.pause_profile_monitoring(&id).unwrap(), None);
     assert!(fs::metadata(f.home(&id).join("synthetic-monitored-login-completed")).is_ok());
     let directory = f.workspace.directory.clone();
-    let executable = f.executable.clone();
     drop(f.workspace);
     let mut reopened = Workspace::new(directory).unwrap();
-    assert_eq!(reopened.bootstrap(Ok(&f.vault)).monitoring, "stopped");
-    let candidate = reopened
-        .inspect_provider_executable(executable.to_str().unwrap())
-        .unwrap();
-    let approval = reopened
-        .approve_provider_executable(&candidate.candidate_id, true)
-        .unwrap();
     assert_eq!(
-        reopened
-            .start_profile_monitoring(&id, &approval.approval_id)
-            .err(),
-        Some(CommandError::MonitoringNotEligible)
+        reopened.bootstrap(Ok(&f.vault)).storage,
+        StorageState::Ready
     );
-    assert_eq!(status(&mut reopened, &id)["eligible"], false);
+    let storage = reopened.storage.as_ref().unwrap();
+    assert!(storage.current_quota(&id).unwrap().is_none());
+    assert!(storage.current_activity(&id).unwrap().is_none());
+}
+
+// OU-MON-001, SC-055. An earlier version could save another interval. No screen can create that
+// value now, so the test writes it. A build that removed the column has nothing to ignore.
+#[test]
+fn an_interval_saved_by_an_earlier_version_does_not_change_the_five_minutes() {
+    let f = Fixture::new("success");
+    let id = f.profiles[0].clone();
+    let _ = f
+        .connection()
+        .execute("UPDATE settings SET collection_minutes=60 WHERE id=1", []);
+    let directory = f.workspace.directory.clone();
+    drop(f.workspace);
+    let mut reopened = Workspace::new(directory).unwrap();
+    assert_eq!(
+        reopened.bootstrap(Ok(&f.vault)).storage,
+        StorageState::Ready
+    );
+    assert_eq!(status(&mut reopened, &id)["intervalSeconds"], 300);
 }
 
 #[test]

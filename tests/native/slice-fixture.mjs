@@ -5,6 +5,8 @@ import { createFixture, stopGroup } from './private-fixture.mjs';
 import { NativeDriver, waitFor } from './webdriver.mjs';
 
 // Each journey owns a separate workspace. No provider can inherit the operator's home.
+// `fixture.clock` sets the virtual start time of the next launch. null leaves the app on real time,
+// which the production worker needs: the virtual clock stops it and never runs a Codex process.
 export async function journey(name, run, prepare) {
   const fixture = await createFixture(name);
   let driver;
@@ -13,7 +15,9 @@ export async function journey(name, run, prepare) {
     if (driver) await driver.stop();
     driver = new NativeDriver(fixture.application ?? process.env.OPENUSAGE_NATIVE_BINARY, {
       ...fixture.environment, HOME: fixture.root, TZ: 'UTC',
-      OPENUSAGE_NATIVE_CLOCK: '2026-12-19T01:00:00Z', OPENUSAGE_NATIVE_SEED: '138',
+      ...(fixture.clock === null ? {} : {
+        OPENUSAGE_NATIVE_CLOCK: fixture.clock ?? '2026-12-19T01:00:00Z', OPENUSAGE_NATIVE_SEED: '138',
+      }),
     }, join(process.env.OPENUSAGE_NATIVE_EVIDENCE, name + '-' + ++launch + '.log'));
     await driver.start();
     await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'private workspace');
@@ -79,3 +83,25 @@ export async function read(driver, command, args) {
 // or return predicted starts. All times below are integer milliseconds from boot.
 export const step = (driver, op, fields = {}) =>
   read(driver, 'native_test_step', { input: { op, ...fields } });
+
+// The "Use TOOL" switch from Slice 3a, in the Settings table "Provider capabilities".
+export async function setAdapter(driver, tool, on) {
+  await driver.navigate('settings');
+  const label = 'Use ' + tool;
+  let state;
+  await waitFor(async () => (state = await driver.execute(`
+    const named = t => [t.getAttribute('aria-label'), t.querySelector(':scope > caption')?.textContent,
+      (t.getAttribute('aria-labelledby') ?? '').split(/\\s+/).map(id => document.getElementById(id)?.textContent ?? '').join(' ')]
+      .some(n => (n ?? '').trim() === 'Provider capabilities');
+    const table = [...document.querySelectorAll('table, [role=table], [role=grid]')].find(named);
+    const target = table && [...table.querySelectorAll('[role=switch], input[type=checkbox]')].find(s =>
+      (s.getAttribute('aria-label') || (s.id && document.querySelector('label[for="' + s.id + '"]')?.textContent) || s.closest('label')?.textContent || '').trim() === arguments[0]);
+    if (!target) return null;
+    const checked = target.getAttribute('aria-checked') === 'true' || target.checked === true;
+    if (checked !== arguments[1]) { target.scrollIntoView({ block: 'center' }); target.focus(); target.click(); }
+    return checked;`, [label, on])) !== null, label);
+  await waitFor(async () => (await driver.execute(`
+    const target = [...document.querySelectorAll('[role=switch], input[type=checkbox]')].find(s =>
+      (s.getAttribute('aria-label') || (s.id && document.querySelector('label[for="' + s.id + '"]')?.textContent) || s.closest('label')?.textContent || '').trim() === arguments[0]);
+    return target && (target.getAttribute('aria-checked') === 'true' || target.checked === true);`, [label])) === on, label + (on ? ' on' : ' off'));
+}

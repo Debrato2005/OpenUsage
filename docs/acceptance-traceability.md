@@ -2,6 +2,26 @@
 
 Updated December 20, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
 
+## December 22 · Refresh repair tests, waiting for review
+
+Written from the SRS for [Refresh repairs](session-handoff.md#refresh-repairs). No product code changed. All runs used Linux x86_64, synthetic data and private homes, with the product of `787ae14b`. "Trial build" is a throwaway build of items 3 and 4 that showed that a correct build can pass. It is deleted and does not go to the implementer.
+
+| Item | Requirement | Reproducer | On main | Trial build |
+|---|---|---|---|---|
+| 1 | OU-MON-001, OU-MON-013, OU-FLEET-006 | [adapter-restart](../tests/native/adapters.mjs) | Passes | Passes |
+| 2 | OU-FLEET-006, AT-72, AT-97 | [codex-off](../tests/native/codex-refresh.mjs) | Passes | Passes |
+| 3 | OU-MON-001, OU-MON-013, SC-055, SC-057 | [codex-restart](../tests/native/codex-refresh.mjs) | **Fails.** No Codex read follows the restart within 45 seconds. | Passes |
+| 3 | Same, with a real 300-second wait | [monitoring](../tests/native/monitoring.mjs) | **Fails** at the same point after 11 minutes. All earlier steps pass. | Passes in 15 minutes |
+| 4 | OU-MON-001, SC-055 | [fixed-interval](../tests/native/interval.mjs) | **Fails.** Settings offers "Collection interval (minutes)". Past that check, the old command still changes the schedule. | Passes |
+| 4 | OU-MON-001, SC-055 | `cargo test --locked -p openusage-desktop --features native-test an_interval_saved_by_an_earlier_version` | **Fails.** A saved 60 minutes gives 3,600 seconds instead of 300. | Passes |
+| 4 | OU-MON-002, OU-MON-005, SC-055, SC-057 | [direct-adapter-spacing](../tests/native/adapters.mjs) | **Fails.** Refresh Now 30 seconds after a read returns `provider_refresh_cooldown`. | Passes |
+
+The other journeys in `interval`, `adapters`, `roster` and `log-parity` moved to the fixed interval and pass on both builds. All 219 desktop Rust tests pass on the trial build.
+
+**Faults.** Each fault below, seeded in the trial build, fails at least one of these tests: reads while a tool is off, reads of an archived account, reads of a signed-out account, no immediate read after a restart, and an old saved interval that still applies.
+
+**Not covered.** The official Codex program, live accounts, macOS and Windows. Two edited checks did not run, because their journeys already stop earlier on unchanged main: the restart checks in `first-account-read` (stops at the first Add account) and in the restore mode of `monitoring` (stops while waiting for its first pending read).
+
 ## December 22 · Baseline tests frozen at fc3415b5
 
 Independent Astra review of `c38e81cd..fc3415b5` found no material test defect. Freeze `fc3415b5` under SC-048. The inline Rust changes stay in test code. The historical fixtures rebuild the original catalogs and check foreign keys. OU-CAP-001 supports accepting eleven profiles. The adapter assertions still compare the saved readings and check pace at the virtual clock time. The two pricing days agree with SC-053 and OU-LOG-026. These cases do not establish full AT-115 coverage.
@@ -170,7 +190,7 @@ The 3.3 inventory mapped 129 cases and 78 queue IDs. Baseline 3.4 adds sixteen c
 | AT-69 | 5b | Open | P2 | [r/local-usage](../tests/renderer/local-usage.spec.ts) | Unknown model through full scanner |
 | AT-70 | 5a | Open | V32 | [l/pinned_binary](../crates/openusage-locallogs/tests/pinned_binary.rs), [n/local-log-consent](../tests/native/local-log-consent.mjs) | Rest of app after tampering |
 | AT-71 | 5a | Open | — | [l/pinned_binary](../crates/openusage-locallogs/tests/pinned_binary.rs) | Offline oversized and malformed responses |
-| AT-72 | 5a | Open | — | [n/local-log-consent](../tests/native/local-log-consent.mjs) | File trace before first read |
+| AT-72 | 5a | Open | — | [n/local-log-consent](../tests/native/local-log-consent.mjs), [n/codex-refresh codex-off](../tests/native/codex-refresh.mjs) | File trace before first read |
 | AT-73 | 5a | Open | — | [n/application-export](../tests/native/application-export.mjs), [n/share-images](../tests/native/share-images.mjs) | Prompt markers through every sink |
 | AT-74 | 5a | Open | V22 | [r/local-usage](../tests/renderer/local-usage.spec.ts) | Unknown attribution with and without ID |
 | AT-75 | 5a | Open | — | Gap | Disputed mark without provider and local addition |
@@ -195,7 +215,7 @@ The 3.3 inventory mapped 129 cases and 78 queue IDs. Baseline 3.4 adds sixteen c
 | AT-94 | 6c | Open | — | [n/local-data-deletion](../tests/native/local-data-deletion.mjs), [n/restore-apply](../tests/native/restore-apply.mjs) | End-to-end local evidence, source log integrity |
 | AT-95 | 8 | Open | — | [b/worker](../website/leaderboard/test/worker.test.mjs) | All ranking edge cases in one cohort |
 | AT-96 | 8 | Open | — | [k/board_native](../crates/openusage-cli/tests/board_native.rs), [n/board-cli](../tests/native/board-cli.mjs) | No credential creation on ambiguous refusal |
-| AT-97 | 5a | Open | — | [n/local-log-consent](../tests/native/local-log-consent.mjs), [n/onboarding-discovery](../tests/native/onboarding-discovery.mjs) | Clean package installation |
+| AT-97 | 5a | Open | — | [n/local-log-consent](../tests/native/local-log-consent.mjs), [n/onboarding-discovery](../tests/native/onboarding-discovery.mjs), [n/codex-refresh codex-off](../tests/native/codex-refresh.mjs) | Clean package installation |
 | AT-98 | 8 | Open | P10 | [r/website](../tests/renderer/website.spec.ts), [n/leaderboard](../tests/native/leaderboard.mjs) | Independent opt-ins and network trace |
 | AT-99 | 8 | Open | P9 | [s/private_sync_tests](../crates/openusage-storage/src/private_sync_tests.rs) | Raw sensitive markers through complete snapshot |
 | AT-100 | 8 | Open | — | [w/workspace](../apps/web/test/workspace.spec.mjs) | Desktop and website parity on identical snapshot |

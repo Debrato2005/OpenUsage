@@ -137,7 +137,7 @@ function account(n, verifiedAccountId, provider = 'openai') {
   return { id: id(n), label: 'Ledger ' + n, provider, plan: 'Pro', durationMs: 1000, usedPercent: 30,
     source: 'adapter-' + n, email, verifiedAccountId, activityTokens: '271' };
 }
-const setup = (d, accounts) => step(d, 'setup', { intervalMs: 60000, accounts });
+const setup = (d, accounts) => step(d, 'setup', { accounts });
 
 const openAIReadings = () => [
   account(1, 'alpha'), account(2, 'alpha'), { ...account(4, 'beta'), activityTokens: '113' },
