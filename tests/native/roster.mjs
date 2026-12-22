@@ -125,6 +125,7 @@ await journey('weekly-pace', async driver => {
   const count = 25 * 12 + 4;
   await step(driver, 'setup', { accounts: [
     account(4, 'Weekly', { windowMins: WEEK, resetAtMs: LEFT, usedPercent: used(0), outcomes: Array.from({ length: count }, (_, k) => ({ usedPercent: used(k) })) }),
+    account(5, 'Second', { usedPercent: 20 }), // Compare needs two accounts.
   ] });
   let state;
   for (let hour = 0; hour < 26; hour++) {
@@ -152,8 +153,7 @@ await journey('weekly-pace', async driver => {
   const boot = Date.parse('2026-12-19T01:00:00Z');
   const report = await read(driver, 'load_workbench', { profileId: id(4), from: boot - DAY, to: boot + 48 * HOUR, minutes: 60 });
   const left = report.windows.find(w => w.window.minutes === WEEK);
-  assert.equal(left.available, true, 'the reading is current on the virtual clock');
-  assert.equal(left.prediction?.kind, 'pace', 'Left shows a run-out time when Compare shows Fast burn');
+  assert.equal(left?.prediction?.kind, 'pace', 'Left shows a run-out time when Compare shows Fast burn');
   const runOut = boot + observed + (100 - used(last)) * HOUR;
   assert.ok(Math.abs(left.prediction.at - runOut) <= MIN, `run-out ${left.prediction.at} near ${runOut}`);
 

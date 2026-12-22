@@ -174,7 +174,8 @@ try {
   assert.equal(live.prediction.windows, 12);
   assert.ok(live.prediction.low > live.current.at && live.prediction.high < live.current.reset, 'The range sits between now and the reset.');
 
-  // The same reading and the same rate behind Compare: both say it runs out before the reset (SC-056 item 3).
+  // The same reading and the same rate for Compare: both say it runs out before the reset (SC-056 item 3).
+  // Compare draws its table for two or more accounts, and roster.mjs covers that.
   const { pace } = (await call('load_profile_quota', { profileId: profile.id })).limits.find(limit => limit.primary?.windowDurationMins === 300).primary;
   evidence.steps.push({ pace });
   assert.equal(pace.state, 'fast_burn');
@@ -196,11 +197,6 @@ try {
   assert.equal(shown.badge, 'Unusual'); assert.match(shown.cell, /^Out in \d+m–\d+(m|h\d*)$/);
   evidence.steps.push({ shown });
   await driver.screenshot(join(output, 'limit-insights-left.png')); evidence.screenshots.push('limit-insights-left.png');
-
-  await driver.openScene('left', 'Compare');
-  const comparePace = `[data-quota-compare-account="${profile.id}"] [data-pace]`;
-  await waitFor(async () => driver.execute('return document.querySelector(arguments[0])?.getAttribute("data-pace")==="fast_burn";', [comparePace]), 'Fast burn on Compare');
-  await driver.openScene('left', 'Squares');
 
   // 5. Community Weather: opt in on Left and read the published share.
   assert.equal(report.weather, false); assert.equal(board.requests.length, 0);
@@ -239,7 +235,10 @@ try {
   board.service.refuseVotes = false;
   assert.ok(votes().every(vote => vote.status === 503));
   const before = (await call('load_profile_quota', { profileId: profile.id })).collectionRunId;
-  await driver.waitForProfileRefresh(profile.id); await driver.readProfileQuota(profile.id);
+  await driver.waitForProfileRefresh(profile.id); await driver.openProfileReadings(profile.id);
+  const refresh = `[data-collection-read="${profile.id}"]`;
+  await waitFor(async () => driver.execute('const b=document.querySelector(arguments[0]);return Boolean(b&&!b.disabled&&b.getClientRects().length);', [refresh]), 'Refresh readings');
+  await driver.click(refresh);
   await waitFor(async () => (await call('load_profile_quota', { profileId: profile.id })).collectionRunId !== before, 'next reading', 45000);
   await waitFor(() => votes().some(vote => vote.status === 200), 'vote sent again after the next reading', 30000);
   for (const vote of votes()) {

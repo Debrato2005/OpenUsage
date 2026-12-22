@@ -147,6 +147,29 @@ fn compare_and_left_agree_for_official_and_unofficial_accounts() {
 }
 
 #[test]
+fn a_window_without_a_confirmed_reset_has_the_same_prediction() {
+    // No reset comes before an account's first window. A reset also stays unconfirmed when the
+    // first reading after it is not lower. Compare shows a pace for these readings.
+    let steady = |m: i64| 10 + m * 2 / 5;
+    let mut first = Account::new(FIVE_HOURS, ProfileProvider::Codex, "plus");
+    first.window(every(5, 150, steady));
+    assert_agreement("first window", &mut first, PaceState::FastBurn);
+
+    let mut week = Account::new(WEEK, ProfileProvider::Codex, "plus");
+    week.window(every(60, 48 * 60, |m| m / 60));
+    assert_agreement("first week", &mut week, PaceState::FastBurn);
+
+    let mut slow = Account::new(FIVE_HOURS, ProfileProvider::Codex, "plus");
+    slow.window(every(5, 150, |m| m / 10));
+    assert_agreement("slow first window", &mut slow, PaceState::OnPace);
+
+    let mut unconfirmed = account(FIVE_HOURS);
+    unconfirmed.window(every(5, 295, |_| 5));
+    unconfirmed.window(every(5, 150, steady));
+    assert_agreement("unconfirmed reset", &mut unconfirmed, PaceState::FastBurn);
+}
+
+#[test]
 fn weekly_pace_reads_a_whole_day_of_five_minute_readings() {
     // 26 hours at the automatic refresh interval: 313 readings, one point every 80 minutes.
     let mut account = account(WEEK);

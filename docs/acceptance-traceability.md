@@ -4,17 +4,18 @@ Updated December 20, 2026. Native startup, encrypted persistence, backups, resto
 
 ## December 23 · Slice 4 limit insight tests, for review
 
-Written from the SRS and [SC-056](srs-clarifications.md#sc-056-personal-usage-weather-and-launch-usability) items 1 to 3 on the branch `slice4-insights-tests`, with the rules of [SC-058](srs-clarifications.md#sc-058-pace-period-one-prediction-and-weather-votes). No product code changed. All runs used Linux x86_64, synthetic data and private homes, with the product of `b3de1e9e`. "Trial build" is a throwaway build of these rules that shows that a correct build can pass. It is deleted and does not go to the implementer.
+Written from the SRS and [SC-056](srs-clarifications.md#sc-056-personal-usage-weather-and-launch-usability) items 1 to 3 on the branch `slice4-insights-tests`, with the rules of [SC-058](srs-clarifications.md#sc-058-pace-period-one-prediction-and-weather-votes). No product code changed. All runs used Linux x86_64, synthetic data and private homes, with the product of `3d614312` and freshly rebuilt sources. "Trial build" is a throwaway build of these rules that shows that a correct build can pass. It is deleted and does not go to the implementer.
 
 | Requirement | Reproducer | On today's code | Trial build |
 |---|---|---|---|
 | OU-FLEET-003, OU-INS-001, OU-INS-003, AT-152 | [Pace arithmetic](../crates/openusage-storage/tests/slice4_pace.rs), `sc056_*` | **11 fail.** Every window uses 30 minutes. Weekly, 30-day and one-day readings give Idle, Not available or a wrong rate. The 19 earlier cases pass. | Passes |
-| OU-INS-001 to OU-INS-003, AT-121 | [Insights](../crates/openusage-storage/tests/slice4_insights.rs), the agreement and range cases | **6 fail.** A range says that the limit runs out while Compare says On pace. The two views calculate different run-out times when readings are not five minutes apart. Weekly limits have no prediction. An accepted Unofficial reading has none in Left. | Passes |
+| OU-INS-001 to OU-INS-003, AT-121 | [Insights](../crates/openusage-storage/tests/slice4_insights.rs), the agreement, range and first-window cases | **7 fail.** A range says that the limit runs out while Compare says On pace. The two views calculate different run-out times when readings are not five minutes apart. Weekly limits have no prediction. An accepted Unofficial reading has none in Left. A window without a confirmed reset, such as an account's first, has none either. | Passes |
 | OU-INS-004 | [Insights](../crates/openusage-storage/tests/slice4_insights.rs), `ins004_*` | **2 fail.** The comparison stops at nine windows. The Unusual badge shows after five. The usual value after five windows passes. | Passes |
 | OU-INS-005, OU-INS-006 | [Weather votes](../crates/openusage-storage/tests/slice4_weather.rs) | **Does not compile:** `WeatherVote` has no `provider`. Without that line three cases fail: five to nine windows vote No, hiding Ghost Mode stops the vote, and a GLM account has no vote. | Passes |
 | OU-INS-004 | [Contract](../tests/contract/bootstrap.test.mjs), "workbench refuses mismatched scope" | **Fails.** The page refuses a comparison of more than nine windows. | Passes |
 | OU-INS-004, OU-INS-005 | [Workbench](../tests/renderer/workbench.spec.ts) | **6 of 11 fail in both browsers.** Three show no usual value, because the page refuses the ten windows. Three find no explanation before Weather turns on. | Passes |
-NATIVE_ROWS
+| OU-INS-001, OU-INS-004, OU-INS-005, AT-121 | [limit-insights](../tests/native/limit-insights.mjs) | **Fails.** Ghost Mode compares 9 of the 12 finished windows. The later steps do not run: the explanation, a Rank sign-in without a vote, and a refused vote that is sent again. | Passes |
+| OU-FLEET-003, OU-INS-001, AT-152 | [roster](../tests/native/roster.mjs), `weekly-pace` | **Fails.** One hour of weekly readings shows Idle. `roster-pace` passes. | Passes |
 
 **Replaced cases.** SC-056 replaced these rules. No other check changed.
 

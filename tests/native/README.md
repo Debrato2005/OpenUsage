@@ -627,8 +627,8 @@ app and seeds thirteen finished five-hour Codex windows and the current one
 through the production storage API. It then approves the reviewed synthetic
 provider `crates/openusage-codex/tests/fixtures/synthetic-insights-provider.py`,
 signs in and checks that Overview, Left shows a run-out
-range and the Unusual badge, and that Compare shows Fast burn for the same
-reading (SC-056). It then accepts the explanation of community Weather and reads
+range and the Unusual badge, and that the pace for Compare is Fast burn for the
+same reading (SC-056). It then accepts the explanation of community Weather and reads
 a published share from the real leaderboard Worker, served on a local HTTPS
 stand-in seeded with 30 synthetic votes, and checks that no token or vote is
 sent without a Rank sign-in. Last, it signs in to Rank with a synthetic GitHub
