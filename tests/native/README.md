@@ -626,7 +626,7 @@ Set `OPENUSAGE_NATIVE_BINARY`, `OPENUSAGE_NATIVE_EVIDENCE`, `OPENUSAGE_NATIVE_TR
 app and seeds thirteen finished five-hour Codex windows and the current one
 through the production storage API. It then approves the reviewed synthetic
 provider `crates/openusage-codex/tests/fixtures/synthetic-insights-provider.py`,
-signs in, starts monitoring and checks that Overview, Left shows a run-out
+signs in and checks that Overview, Left shows a run-out
 range and the Unusual badge, and that Compare shows Fast burn for the same
 reading (SC-056). It then accepts the explanation of community Weather and reads
 a published share from the real leaderboard Worker, served on a local HTTPS

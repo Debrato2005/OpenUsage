@@ -81,7 +81,7 @@ fn ins006_a_vote_names_the_provider_plan_and_window_of_its_account() {
     for (provider, plan) in [
         (ProfileProvider::Codex, "plus"),
         (ProfileProvider::Claude, "max"),
-        (ProfileProvider::Gemini, "pro"),
+        (ProfileProvider::Glm, "pro"),
     ] {
         let mut account = account(provider, plan, 10, 75);
         account.set(Action::Weather { enabled: true });

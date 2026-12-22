@@ -763,13 +763,15 @@ await journey('adapter-restart', async (driver, restart, f) => {
   }
 }, startSecretService);
 
-// SC-056 item 3. A reading that Accounts and Compare show as current is current for the Left view
-// too: usual value, prediction and Weather vote. Contract: load_workbench follows the virtual clock
-// in a native-test build.
+// SC-056 item 3, SC-058, OU-INS-001. A reading that Accounts and Compare show as current is current
+// for the Left view too: usual value, prediction and Weather vote. This holds for each provider and
+// for an accepted reading with the Unverified mark. Contract: load_workbench follows the virtual
+// clock in a native-test build.
 await journey('adapter-left', async driver => {
   const server = await startFakeProviders(fixtures);
   try {
     await step(driver, 'adapters', { origin: server.origin });
+    await setAdapter(driver, 'GLM', true);
     server.use('glm', 'valid');
     const id = await addProfile(driver, server, fixtures.get('glm'), 'Left');
     const { windows, quotaAt } = await reading(driver, id);

@@ -2,6 +2,29 @@
 
 Updated December 20, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
 
+## December 23 · Slice 4 limit insight tests, for review
+
+Written from the SRS and [SC-056](srs-clarifications.md#sc-056-personal-usage-weather-and-launch-usability) items 1 to 3 on the branch `slice4-insights-tests`, with the rules of [SC-058](srs-clarifications.md#sc-058-pace-period-one-prediction-and-weather-votes). No product code changed. All runs used Linux x86_64, synthetic data and private homes, with the product of `b3de1e9e`. "Trial build" is a throwaway build of these rules that shows that a correct build can pass. It is deleted and does not go to the implementer.
+
+| Requirement | Reproducer | On today's code | Trial build |
+|---|---|---|---|
+| OU-FLEET-003, OU-INS-001, OU-INS-003, AT-152 | [Pace arithmetic](../crates/openusage-storage/tests/slice4_pace.rs), `sc056_*` | **11 fail.** Every window uses 30 minutes. Weekly, 30-day and one-day readings give Idle, Not available or a wrong rate. The 19 earlier cases pass. | Passes |
+| OU-INS-001 to OU-INS-003, AT-121 | [Insights](../crates/openusage-storage/tests/slice4_insights.rs), the agreement and range cases | **6 fail.** A range says that the limit runs out while Compare says On pace. The two views calculate different run-out times when readings are not five minutes apart. Weekly limits have no prediction. An accepted Unofficial reading has none in Left. | Passes |
+| OU-INS-004 | [Insights](../crates/openusage-storage/tests/slice4_insights.rs), `ins004_*` | **2 fail.** The comparison stops at nine windows. The Unusual badge shows after five. The usual value after five windows passes. | Passes |
+| OU-INS-005, OU-INS-006 | [Weather votes](../crates/openusage-storage/tests/slice4_weather.rs) | **Does not compile:** `WeatherVote` has no `provider`. Without that line three cases fail: five to nine windows vote No, hiding Ghost Mode stops the vote, and a GLM account has no vote. | Passes |
+| OU-INS-004 | [Contract](../tests/contract/bootstrap.test.mjs), "workbench refuses mismatched scope" | **Fails.** The page refuses a comparison of more than nine windows. | Passes |
+| OU-INS-004, OU-INS-005 | [Workbench](../tests/renderer/workbench.spec.ts) | **6 of 11 fail in both browsers.** Three show no usual value, because the page refuses the ten windows. Three find no explanation before Weather turns on. | Passes |
+NATIVE_ROWS
+
+**Replaced cases.** SC-056 replaced these rules. No other check changed.
+
+- Three inline tests in `crates/openusage-storage/src/workbench/history.rs` moved to `slice4_insights.rs`, because they fixed private function signatures and the badge at six windows: `pace_line_until_ten_windows_then_only_a_range_that_beats_it`, `prediction_hides_on_gaps_flat_pace_and_uneven_halves` and `unusual_needs_two_readings_outside_the_band_on_the_same_side`.
+- Two cases in `slice4_pace.rs` have new names, because the 30 minutes now belong to short windows. Their assertions are unchanged.
+- The ghost sample in `workbench.spec.ts` has ten windows in place of five, with the same usual value of 59%.
+- `limit-insights` no longer presses Start monitoring after the sign-in (SC-057).
+
+**Not covered.** The hosted service, live accounts, macOS and Windows. The service accepts votes for Codex, Claude and Gemini only. Slice 8 owns that list.
+
 ## December 22 · Refresh repair tests frozen at 1c0efc17
 
 Frozen at `1c0efc17` under SC-048. Opus 5.6 reviewed `efa98a91..bb3fdb68` in place of Astra, in a thread that did not write the tests, and asked for three changes. The freeze contains them. There is no second review.
@@ -247,7 +270,7 @@ The 3.3 inventory mapped 129 cases and 78 queue IDs. Baseline 3.4 adds sixteen c
 | AT-118 | 2c | Open | F7, F9, F10, V13, V20, V21, P8 | [r/AT-118](../tests/renderer/multi-provider-accounts.spec.ts), [n/connections](../tests/native/connections.mjs), [backend refusal](../desktop/src-tauri/src/workspace.rs#L2152), [r/multi-provider-accounts](../tests/renderer/multi-provider-accounts.spec.ts), [x/profile_removal](../crates/openusage-storage/tests/profile_removal.rs) | Backend official sign-in isolation and busy port. Disconnect cases cite OU-ACCT-012, OU-ACCT-014 and OU-SEC-010 and accept Sign out or Disconnect. Key cases observe the fixture root, a real export, the decrypted backup entries, the fixture Secret Service, the app output and test-owned local ports |
 | AT-119 | 2c | Open | F8 | [n/connections](../tests/native/connections.mjs), [hook](../tests/acceptance.sh), [k/acceptance_33](../crates/openusage-cli/tests/acceptance_33.rs), [shell](../desktop/src-tauri/src/provider/tests/status_line.rs) | Installed shell fallback, capture ingestion and Undo |
 | AT-120 | 7 | Open | R1, R8 | [n/tray-journey](../tests/native/tray-journey.mjs), [n/alert-history](../tests/native/alert-history.mjs) | Headless 80 percent crossing and no notification daemon |
-| AT-121 | 4 | Open | — | [n/limit-insights](../tests/native/limit-insights.mjs), [r/workbench](../tests/renderer/workbench.spec.ts) | Ten-window boundary, jump and gap |
+| AT-121 | 4 | Open | — | [Insights](../crates/openusage-storage/tests/slice4_insights.rs), [n/limit-insights](../tests/native/limit-insights.mjs), [r/workbench](../tests/renderer/workbench.spec.ts) | Ten-window boundary, jump and gap |
 | AT-122 | 8 | Open | — | [b/weather](../website/leaderboard/test/weather.test.mjs) | Verify scheduled purge in hosting |
 | AT-123 | 8 | Open | — | [b/account-lifecycle](../website/leaderboard/test/account-lifecycle.test.mjs), [b/leagues](../website/leaderboard/test/leagues.test.mjs), [r/leagues](../tests/renderer/leagues.spec.ts) | Hosted membership deletion and standings |
 | AT-124 | 8 | Open | F11, F12, V23, V24, V25 | [b/account-lifecycle](../website/leaderboard/test/account-lifecycle.test.mjs), [b/retention](../website/leaderboard/test/retention.test.mjs), [p/retention](../website/private-sync/test/retention.test.mjs), [k/acceptance_33](../crates/openusage-cli/tests/acceptance_33.rs) | Seven unchanged days and hosted scheduling |
@@ -278,7 +301,7 @@ The 3.3 inventory mapped 129 cases and 78 queue IDs. Baseline 3.4 adds sixteen c
 | AT-149 | 9 | Open | OU-ENG-013–014 | Existing guard is partial | Independent baseline, unauthorized mutations, five product faults and control |
 | AT-150 | 9 | Open | OU-ENG-015 | Existing reset checks are partial | Bounded compatibility combinations, deadline mutation and replay |
 | AT-151 | 6a, passes in 6b | Open | OU-PORT-004–006 | Open. AT-31, 90, 120, 125, 127 and 129 cover portions only | Compact-only setup, settings, host loss, independent instances, privacy, export and quit |
-| AT-152 | 4 | Open | OU-FLEET-002–003 | [Pace arithmetic](../crates/openusage-storage/tests/slice4_pace.rs), the pace display in [roster](../tests/renderer/roster.spec.ts) and the Rust-to-screen path in native [roster](../tests/native/roster.mjs). AT-121 covers prediction suppression | Measured pace, projection, distinct counts and unknown boundaries |
+| AT-152 | 4 | Open | OU-FLEET-002–003 | [Pace arithmetic](../crates/openusage-storage/tests/slice4_pace.rs), the pace display in [roster](../tests/renderer/roster.spec.ts) and the Rust-to-screen path in native [roster](../tests/native/roster.mjs). [Insights](../crates/openusage-storage/tests/slice4_insights.rs) compares it with the prediction. AT-121 covers prediction suppression | Measured pace, projection, distinct counts and unknown boundaries |
 
 ## Baseline 3.2 coverage
 

@@ -136,6 +136,17 @@ fn compare_and_left_agree_on_the_same_weekly_readings() {
 }
 
 #[test]
+fn compare_and_left_agree_for_official_and_unofficial_accounts() {
+    // OU-INS-001 and OU-STATE-010: a reading that passed its checks is an accepted reading.
+    for provider in [ProfileProvider::Claude, ProfileProvider::Glm] {
+        let mut account = Account::new(FIVE_HOURS, provider, "pro");
+        account.first_window();
+        account.window(every(5, 150, |m| m * 2 / 5));
+        assert_agreement(provider.as_str(), &mut account, PaceState::FastBurn);
+    }
+}
+
+#[test]
 fn weekly_pace_reads_a_whole_day_of_five_minute_readings() {
     // 26 hours at the automatic refresh interval: 313 readings, one point every 80 minutes.
     let mut account = account(WEEK);

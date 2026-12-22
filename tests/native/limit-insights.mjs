@@ -27,7 +27,7 @@ const output = resolve(process.env.OPENUSAGE_NATIVE_EVIDENCE ?? join(tmpdir(), `
 const providerPath = 'crates/openusage-codex/tests/fixtures/synthetic-insights-provider.py';
 const providerSha = 'e87b01a72ea5cd7d8a5e67ebedb65d83d3ba39289fb3ff3f41fb63e612313023';
 const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
-const evidence = { requirement: 'NATIVE-LIMIT-INSIGHTS-001', result: 'failed', startedAt: new Date().toISOString(), scope: 'Real native app with a reviewed synthetic Codex provider. Thirteen finished five-hour windows are seeded through the production storage API with the app closed. After restart, sign-in and Start monitoring, the live reading must show a predicted run-out range and the Unusual badge on Overview, Left. Turning on Weather must read the published share for its plan and window without a token, and send no vote without a Rank sign-in. With a Rank sign-in, a refused vote must be sent again after the next reading with the Left view closed.', steps: [], screenshots: [] };
+const evidence = { requirement: 'NATIVE-LIMIT-INSIGHTS-001', result: 'failed', startedAt: new Date().toISOString(), scope: 'Real native app with a reviewed synthetic Codex provider. Thirteen finished five-hour windows are seeded through the production storage API with the app closed. After restart and sign-in, the live reading must show a predicted run-out range and the Unusual badge on Overview, Left. Turning on Weather must read the published share for its plan and window without a token, and send no vote without a Rank sign-in. With a Rank sign-in, a refused vote must be sent again after the next reading with the Left view closed.', steps: [], screenshots: [] };
 let fixture, driver, workspace, executable, approvalId, server, sequence = 0;
 
 // The real Worker and schema in memory. 30 synthetic people vote in the current block, 12 of them yes.
@@ -131,15 +131,8 @@ async function turnOnWeather() {
   await waitFor(async () => Boolean(await driver.execute(accept)), 'explanation of Community Weather');
   await driver.execute(`const button=(()=>{${accept}})();button.click();return true;`);
 }
-async function start(profile) {
-  const revision = (await call('load_monitoring')).readingRevision;
-  if ((await status(profile))?.state !== 'running') {
-    await driver.openProfileOptions(profile.id);
-    await waitFor(async () => driver.execute('const b=document.querySelector(arguments[0]);return Boolean(b&&!b.disabled&&b.getClientRects().length);', [`[data-monitoring-start="${profile.id}"]`]), 'Start monitoring');
-    await driver.click(`[data-monitoring-start="${profile.id}"]`);
-  }
-  await waitFor(async () => { const value = await status(profile); return value?.state === 'running' && (await call('load_monitoring')).readingRevision !== revision && !value.readingActive; }, 'first scheduled reading', 60000);
-}
+// SC-057: a sign-in starts automatic refresh, so nobody presses Start monitoring.
+const running = profile => waitFor(async () => { const value = await status(profile); return value?.state === 'running' && !value.readingActive; }, 'automatic refresh after the sign-in', 60000);
 
 await mkdir(output, { recursive: true, mode: 0o700 });
 process.once('exit', () => { driver?.kill('SIGKILL'); stopGroup(fixture?.bus, 'SIGKILL'); });
@@ -150,7 +143,6 @@ try {
   // The board stand-in's certificate is trusted only inside a private fixture whose home is inside it.
   const fixtureHome = join(fixture.root, 'home'); await mkdir(fixtureHome, { mode: 0o700 });
   Object.assign(fixture.environment, { HOME: fixtureHome, OPENUSAGE_PRIVATE_KEYRING_FIXTURE: fixture.root });
-  await startSecretService(fixture);
   const board = await weatherBoard();
   fixture.environment.OPENUSAGE_NATIVE_BOARD_ORIGIN = board.origin;
   await copyFile(join(repository, providerPath), executable); await chmod(executable, 0o700); assert.equal(await hash(executable), providerSha);
@@ -166,8 +158,10 @@ try {
   evidence.steps.push({ seeded });
   await configure(profile, { usedPercent: seeded.nextUsedPercent, resetsAt: seeded.resetsAt, windowMins: 300 });
 
-  // 3. Restart. Runtime eligibility needs a fresh sign-in; then monitoring makes the reading live.
-  await open(); await approve(profile); await login(profile); await start(profile);
+  // 3. Restart. The sign-in starts automatic refresh, which makes the reading live.
+  // The Rank sign-in needs a credential store. The seeder needed the key file of a computer without one.
+  await startSecretService(fixture);
+  await open(); await approve(profile); await login(profile); await running(profile);
   const now = Date.now();
   const report = await call('load_workbench', { profileId: profile.id, from: now - 7 * 86400000, to: now + 1, minutes: 60 });
   const live = report.windows.find(w => w.window.limitId === 'codex' && w.window.role === 'primary' && w.window.minutes === 300);

@@ -32,6 +32,8 @@ pub struct Account {
     _directory: tempfile::TempDir,
     binding: ProfileBinding,
     evidence: ProfileIdentityEvidence,
+    /// Storage reads the adapter and its source level from this version.
+    version: &'static str,
     /// Length of the one window, in minutes.
     minutes: i64,
     readings: u32,
@@ -80,6 +82,12 @@ impl Account {
             _directory: directory,
             binding,
             evidence,
+            version: match provider {
+                ProfileProvider::Codex => "1.0.0",
+                ProfileProvider::Claude => "statusLine",
+                ProfileProvider::Glm => "glm-api",
+                other => panic!("no synthetic adapter for {}", other.as_str()),
+            },
             minutes,
             readings: 0,
             windows: 0,
@@ -99,7 +107,7 @@ impl Account {
                 run_id: format!("{:08x}-bbbb-4bbb-8bbb-bbbbbbbbbbbb", self.readings),
                 binding: self.binding.clone(),
                 identity_evidence: self.evidence.clone(),
-                provider_version: "1.0.0".into(),
+                provider_version: self.version.into(),
                 source_kind: ActivitySourceKind::TestFixture,
                 started_at_utc: at.clone(),
                 observed_at_utc: at.clone(),
