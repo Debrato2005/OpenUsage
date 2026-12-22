@@ -149,6 +149,8 @@ await journey('codex-sign-in', async (driver, _restart, f) => {
   const seen = await observed(f, id);
   assert.deepEqual([seen.reads, seen.signIns], [1, 1], 'one reading, not two');
   assert.equal(await run(driver, id), first);
+  assert.deepEqual(await driver.execute('return [...document.querySelectorAll("[role=alert]")].filter(node=>node.getClientRects().length).map(node=>node.textContent);'),
+    [], 'a sign-in that worked shows no error');
 
   await driver.openProfileOptions(id);
   await waitFor(() => present(`[data-monitoring-pause="${id}"]`), 'Pause');

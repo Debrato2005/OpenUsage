@@ -121,6 +121,12 @@ await journey('cadence', async driver => {
   }
   await setup(driver, [one, account(3), account(2, { durationMs: 45000 })]);
   assert.deepEqual(starts(await advance(driver, 2000)), [[id(1), 0], [id(2), 0], [id(3), 2000]]);
+  // A floor equal to the interval does not delay Refresh Now (SC-057).
+  for (const kind of ['manual', 'update']) {
+    await setup(driver, [account(1, { durationMs: 1000, floorMs: 300000 })]);
+    await advance(driver, 30000);
+    check(await event(driver, kind), 0, 30000);
+  }
   await setup(driver, [account(1, { floorMs: 600000 })]);
   check(await advance(driver, 599999), 0);
   for (const kind of ['manual', 'update']) check(await event(driver, kind), 0);

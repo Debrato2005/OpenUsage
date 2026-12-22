@@ -111,9 +111,11 @@ async function login(profile) {
 }
 async function start(profile) {
   const revision = (await call('load_monitoring')).readingRevision;
-  await driver.openProfileOptions(profile.id);
-  await waitFor(async () => driver.execute('const b=document.querySelector(arguments[0]);return Boolean(b&&!b.disabled&&b.getClientRects().length);', [`[data-monitoring-start="${profile.id}"]`]), 'Start monitoring');
-  await driver.click(`[data-monitoring-start="${profile.id}"]`);
+  if ((await status(profile))?.state !== 'running') {
+    await driver.openProfileOptions(profile.id);
+    await waitFor(async () => driver.execute('const b=document.querySelector(arguments[0]);return Boolean(b&&!b.disabled&&b.getClientRects().length);', [`[data-monitoring-start="${profile.id}"]`]), 'Start monitoring');
+    await driver.click(`[data-monitoring-start="${profile.id}"]`);
+  }
   await waitFor(async () => { const value = await status(profile); return value?.state === 'running' && (await call('load_monitoring')).readingRevision !== revision && !value.readingActive; }, 'first scheduled reading', 60000);
 }
 
