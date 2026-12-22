@@ -925,13 +925,12 @@ interface Commands {
   get_display_scale: { args: undefined; result: { percent: number } };
   set_display_scale: { args: { percent: number }; result: { percent: number } };
   load_profile_plan: { args: { profileId: string; bindingId: string }; result: { profileId: string; bindingId: string; plan: string | null } };
-  collection_minutes: { args: { minutes: number | null }; result: number };
   load_capabilities: { args: undefined; result: CapabilitiesState };
   set_adapter_enabled: { args: { adapterId: string; enabled: boolean }; result: CapabilitiesState };
   load_profile_balance: { args: { profileId: string }; result: ProfileBalanceRecord | null };
   load_adapter_changes: { args: { profileId: string }; result: AdapterChangesRecord };
   load_monitoring: { args: undefined; result: MonitoringStatus };
-  start_profile_monitoring: { args: { profileId: string; approvalId: string }; result: MonitoringStatus };
+  start_profile_monitoring: { args: { profileId: string; approvalId?: string }; result: MonitoringStatus };
   pause_profile_monitoring: { args: { profileId: string }; result: MonitoringStatus };
   begin_profile_collection_read: { args: { profileId: string; approvalId: string }; result: ProfileQuotaRequest };
   complete_profile_collection_read: { args: { profileId: string; requestId: string }; result: ProfileCollectionOutcome };
@@ -1068,7 +1067,6 @@ export async function invoke<K extends keyof Commands>(
     : command === 'load_profile_quota_history' ? isQuotaHistoryPage(response) && response.profileId === selected?.profileId
     : (command === 'get_display_scale' || command === 'set_display_scale') ? isDisplayScale(response)
     : command === 'load_profile_plan' ? isProfilePlan(response)
-    : command === 'collection_minutes' ? Number.isInteger(response) && Number(response) >= 1 && Number(response) <= 60
     : command === 'load_capabilities' || command === 'set_adapter_enabled' ? typeof response === 'object' && response !== null && 'record' in response && 'enabled' in response
     : command === 'load_profile_balance' ? response === null || (typeof response === 'object' && response !== null && 'entries' in response)
     : command === 'load_adapter_changes' ? typeof response === 'object' && response !== null && 'changes' in response

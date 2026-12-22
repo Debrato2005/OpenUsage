@@ -1,5 +1,5 @@
 //! Native-only adapter boundary. Time advances on demand. Admission, eligibility,
-//! interval changes, archives and quota commits go through the workspace.
+//! archives and quota commits go through the workspace.
 use super::*;
 use openusage_storage::{ProfileProvider, QuotaLimit, QuotaWindow};
 use serde::Deserialize;
@@ -308,14 +308,6 @@ impl Workspace {
         Ok(())
     }
 
-    fn set_interval_ms(&mut self, ms: u64) -> Result<(), CommandError> {
-        if !ms.is_multiple_of(60_000) || ms > 3_600_000 {
-            return Err(CommandError::InvalidArguments);
-        }
-        self.collection_minutes(Some((ms / 60_000) as u16))?;
-        Ok(())
-    }
-
     fn install_adapter(&mut self, account: Account) -> Result<(), CommandError> {
         let id = account.id.clone();
         validate_profile_id(&id)?;
@@ -406,11 +398,6 @@ impl Workspace {
         clock.elapsed = Duration::ZERO;
         clock.events.clear();
         clock.random = clock.seed;
-        self.set_interval_ms(
-            input["intervalMs"]
-                .as_u64()
-                .unwrap_or(DEFAULT_CYCLE.as_millis() as u64),
-        )?;
         for account in accounts {
             self.install_adapter(account)?;
         }
@@ -557,7 +544,6 @@ impl Workspace {
         let id = input["id"].as_str().ok_or(CommandError::InvalidArguments)?;
         let now = self.clock().now();
         match input["kind"].as_str() {
-            Some("interval") => self.set_interval_ms(number(input, "intervalMs")?)?,
             Some("manual" | "update") => {
                 self.monitoring.request_early(id, now);
             }
@@ -579,7 +565,6 @@ impl Workspace {
                     let storage = self.storage.as_ref().ok_or(CommandError::WorkspaceLocked)?;
                     let profiles = storage.list_profiles().map_err(profile_error)?;
                     self.monitoring.reset_after_restore();
-                    self.monitoring.load_interval(storage);
                     let now = self.clock().now();
                     for profile in profiles.into_iter().filter(|p| !p.archived) {
                         let Some(a) = self.clock_mut().adapters.get_mut(&profile.id) else {
@@ -686,7 +671,6 @@ impl Workspace {
             .checked_add(Duration::from_millis(delta))
             .ok_or(CommandError::InvalidArguments)?;
         self.advance(target)?;
-        let saved = self.collection_minutes(None)?;
         let clock = self.clock();
         let pending: Vec<_> = self
             .monitoring
@@ -706,7 +690,7 @@ impl Workspace {
             .iter()
             .filter_map(|(id, e)| Some((id, (e.retry? - clock.origin).as_millis())))
             .collect();
-        let mut response = json!({"nowMs":clock.elapsed.as_millis(),"intervalMs":u64::from(saved)*60000,
+        let mut response = json!({"nowMs":clock.elapsed.as_millis(),
             "pending":pending, "retryAtMs":retry,"events":clock.events});
         if is_settle {
             let identities = self.load_account_identities()?;

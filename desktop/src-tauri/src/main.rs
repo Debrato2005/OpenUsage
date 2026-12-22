@@ -281,6 +281,12 @@ struct LoginAttemptArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct StartMonitoringArgs {
+    profile_id: String,
+    approval_id: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct BeginReadArgs {
     profile_id: String,
     approval_id: String,
@@ -495,23 +501,6 @@ fn native_test_step(
 }
 
 #[tauri::command]
-fn collection_minutes(
-    service: State<'_, WorkspaceService>,
-    minutes: Option<u16>,
-) -> Result<u16, CommandError> {
-    let mut guard = service
-        .0
-        .lock()
-        .map_err(|_| CommandError::StorageUnavailable)?;
-    let workspace = guard.as_mut().ok_or(CommandError::WorkspaceLocked)?;
-    let saved = workspace.collection_minutes(minutes)?;
-    if minutes.is_some() {
-        service.3.wake();
-    }
-    Ok(saved)
-}
-
-#[tauri::command]
 async fn load_monitoring(
     request: tauri::ipc::Request<'_>,
     service: State<'_, WorkspaceService>,
@@ -543,15 +532,18 @@ async fn start_profile_monitoring(
     service: State<'_, WorkspaceService>,
 ) -> Result<workspace::MonitoringStatus, CommandError> {
     let _tray = tray::Changed;
-    let args: BeginReadArgs = arguments(&request)?;
+    let args: StartMonitoringArgs = arguments(&request)?;
     let workspace = service.0.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        workspace
+        let mut state = workspace
             .lock()
-            .map_err(|_| CommandError::ProviderUnavailable)?
-            .as_mut()
-            .ok_or(CommandError::WorkspaceLocked)?
-            .start_profile_monitoring(&args.profile_id, &args.approval_id)
+            .map_err(|_| CommandError::ProviderUnavailable)?;
+        let workspace = state.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+        let approval = match args.approval_id {
+            Some(approval) => approval,
+            None => workspace.monitoring_approval(&args.profile_id)?,
+        };
+        workspace.start_profile_monitoring(&args.profile_id, &approval)
     })
     .await
     .map_err(|_| CommandError::ProviderUnavailable)?;
@@ -623,6 +615,7 @@ async fn run_workspace(
             }
         }
         let workspace = state.as_mut().ok_or(CommandError::StorageUnavailable)?;
+        let was_open = workspace.is_open();
         let result = match operation {
             Operation::Bootstrap => Ok(workspace.bootstrap_with_key(|| OsVault::new()?.load())),
             Operation::Setup => {
@@ -635,6 +628,9 @@ async fn run_workspace(
             && bootstrap.storage == workspace::StorageState::Ready
         {
             native_app.state::<tray::TrayService>().wake();
+            if !was_open {
+                resume_codex(app.clone());
+            }
             // Queue native appearance in commit order. Unsupported decoration styling is cosmetic.
             native_app.set_theme(match bootstrap.theme {
                 "light" => Some(tauri::Theme::Light),
@@ -995,17 +991,28 @@ async fn load_capabilities(
 #[tauri::command]
 async fn set_adapter_enabled(
     request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+    app: AppHandle,
 ) -> Result<serde_json::Value, CommandError> {
     let args: SetAdapterEnabledArgs = arguments(&request)?;
-    let service = Arc::clone(&service.0);
     tauri::async_runtime::spawn_blocking(move || {
-        service
+        let service = app.state::<WorkspaceService>();
+        let result = service
+            .0
             .lock()
             .map_err(|_| CommandError::StorageUnavailable)?
             .as_mut()
             .ok_or(CommandError::WorkspaceLocked)?
-            .set_adapter_enabled(&args.adapter_id, args.enabled)
+            .set_adapter_enabled(&args.adapter_id, args.enabled);
+        if args.enabled && result.is_ok() {
+            service.3.wake();
+            let codex = openusage_locallogs::capabilities::provider_adapter(
+                openusage_storage::ProfileProvider::Codex.as_str(),
+            );
+            if codex.is_some_and(|codex| codex.id == args.adapter_id) {
+                resume_codex(app.clone());
+            }
+        }
+        result
     })
     .await
     .map_err(|_| CommandError::StorageUnavailable)?
@@ -1494,21 +1501,52 @@ async fn prepare_checkpoint_restore_preview(
     .map_err(|_| CommandError::RestoreCheckpointFailed)?
 }
 
-#[tauri::command]
-async fn prepare_provider_connection(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
-) -> Result<provider::ExecutableApproval, CommandError> {
-    let _: ListProfilesArgs = arguments(&request)?;
+fn codex_companion() -> Result<std::path::PathBuf, CommandError> {
     let executable = std::env::current_exe().map_err(|_| CommandError::ProviderSetupUnavailable)?;
-    let companion = executable
+    Ok(executable
         .parent()
         .ok_or(CommandError::ProviderSetupUnavailable)?
         .join(if cfg!(windows) {
             "openusage-codex.exe"
         } else {
             "openusage-codex"
+        }))
+}
+
+/// Prepares the reviewed Codex program for the connected accounts and starts their reads (SC-057).
+/// The program is read without the workspace lock. Without one, the saved readings stay.
+fn resume_codex(app: AppHandle) {
+    tauri::async_runtime::spawn_blocking(move || {
+        let service = app.state::<WorkspaceService>();
+        let profiles = service.0.lock().ok().and_then(|state| {
+            let workspace = state.as_ref()?;
+            workspace
+                .has_codex_to_resume()
+                .then(|| workspace.provider_discovery_profiles().ok())?
         });
+        let (Some(profiles), Ok(companion)) = (profiles, codex_companion()) else {
+            return;
+        };
+        let Ok(approval) = service.2.prepare_saved_connections(&companion, &profiles) else {
+            return;
+        };
+        if let Ok(mut state) = service.0.lock()
+            && let Some(workspace) = state.as_mut()
+        {
+            workspace.resume_codex(&approval.approval_id);
+        }
+        service.3.wake();
+        tray::changed();
+    });
+}
+
+#[tauri::command]
+async fn prepare_provider_connection(
+    request: tauri::ipc::Request<'_>,
+    service: State<'_, WorkspaceService>,
+) -> Result<provider::ExecutableApproval, CommandError> {
+    let _: ListProfilesArgs = arguments(&request)?;
+    let companion = codex_companion()?;
     let provider = service.2.clone();
     let workspace = Arc::clone(&service.0);
     tauri::async_runtime::spawn_blocking(move || {
@@ -1816,6 +1854,7 @@ async fn complete_profile_login(
 ) -> Result<provider::LoginOutcome, CommandError> {
     let _tray = tray::Changed;
     let args: LoginAttemptArgs = arguments(&request)?;
+    let wake = service.3.waker();
     let service = Arc::clone(&service.0);
     tauri::async_runtime::spawn_blocking(move || {
         let pending = {
@@ -1831,10 +1870,12 @@ async fn complete_profile_login(
         let mut state = service
             .lock()
             .map_err(|_| CommandError::ProviderUnavailable)?;
-        state
-            .as_mut()
-            .ok_or(CommandError::WorkspaceLocked)?
-            .finish_profile_login(completed)
+        let workspace = state.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+        let outcome = workspace.finish_profile_login(completed)?;
+        workspace.request_sign_in_reading(&args.profile_id);
+        drop(state);
+        wake();
+        Ok(outcome)
     })
     .await
     .map_err(|_| CommandError::ProviderUnavailable)?
@@ -3186,7 +3227,6 @@ fn main() {
             install_claude_statusline_hook,
             uninstall_claude_statusline_hook,
             discover_provider_executables,
-            collection_minutes,
             load_monitoring,
             start_profile_monitoring,
             pause_profile_monitoring,

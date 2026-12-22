@@ -4,9 +4,7 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-**Now: Repair · Codex refresh · build.** The tests for [Refresh repairs](#refresh-repairs) are frozen at `1c0efc17` ([red list](acceptance-traceability.md#december-22--refresh-repair-tests-frozen-at-1c0efc17)). Use `be049cfc` as FREEZE_SHA for `tests/check-frozen.sh` and `tests/acceptance.sh`: it holds the same tests and adds the red list, which is a protected file. A fresh Opus thread builds items 3 and 4 in its own worktree under the [build rules](#steps-for-each-slice). Then "Repair · Codex refresh · check" verifies and merges it.
-
-**After the check.** [Page repairs](#page-repairs) follow. Follow the [task queue](task-queue.md#priority-order).
+**Repair · Page repairs · build** is next. The tests are frozen. Start at [step 4](#steps-for-each-slice) in a clean worktree from local main. Use `72430e02` as FREEZE_SHA. The Codex refresh merge after it changed no protected paths. Apply only `8c608821` as described in [Page repairs](#page-repairs), run the affected checks and hand the candidate to a fresh Astra review thread in the main checkout. Keep all work local.
 
 The owner explicitly approved resuming the chain on 22 December. Apply [SC-056](srs-clarifications.md#sc-056-personal-usage-weather-and-launch-usability) in the assigned slices. Users should not have to tune internal calculations. Keep sharing and activity opt-in.
 
@@ -14,28 +12,13 @@ The owner explicitly approved resuming the chain on 22 December. Apply [SC-056](
 
 ### Refresh repairs
 
-The product change is merged at `066c7e62` ([evidence](implementation-status.md#december-22--refresh-repairs-accepted-locally)). Its regressions have only private probe tests so far.
+All four items are accepted locally. See the [December 23 results](implementation-status.md#december-23--codex-refresh-accepted-locally) and [frozen cases](acceptance-traceability.md#december-22--refresh-repair-tests-frozen-at-1c0efc17). Whether Pause persists through restart remains open under SC-057.
 
-**What the tests require.**
+**For the test owner** (SC-048). Run the unchanged native journeys in a clean checkout with the matching binaries and private homes.
 
-1. A connected account of a tool other than Codex refreshes by itself after the app restarts, with one immediate read. An archived, signed-out or turned-off account does not. Merged, and the test passes.
-2. While Codex is turned off in Settings, Refresh Now and Start monitoring start no read of it. Merged, and the test passes.
-3. Codex refreshes by itself after a sign-in, without Start monitoring, and after a restart, without approval, sign-in or Start ([SC-057](srs-clarifications.md#sc-057-codex-refreshes-by-itself-after-a-sign-in-and-after-a-restart)). To build.
-4. No interval choice in Settings, automatic refresh every 5 minutes, and Refresh Now works 30 seconds after an automatic read (SC-055, SC-057). To build.
-
-**For the build.** The app now looks for Codex at launch. Rust unit tests must not reach a real installation that way, because they do not use the private home of the native journeys. The backup verifier tests read the saved `collection_minutes` column, so keep the column.
-
-**From the review.** Two rules that a build can easily miss:
-
-- Refresh Now works 30 seconds after an automatic read on every path that can ask for a reading: the account page, the website, the tray and provider updates (OU-MON-002, OU-MON-005, OU-SYNC-017).
-- A sign-in that worked gives one reading and shows no error (OU-MON-001, SC-057).
-
-**For the check.**
-
-- `monitoring` in removal mode stops on main and also on a correct build: it waits 45 seconds for a read that is due after 5 minutes. `limit-insights` has the same kind of wait, with 60 seconds. Both waits are older than the repair.
-- `first-account-read` rightly expects a stopped state, because an approval by hand does not resume reads.
-- The journeys hide a `codex` on the search path, but the app also looks in fixed folders such as `/usr/bin`. On a computer with Codex there, a journey could start it, in a private home. This computer has none there.
-- `codex-restart` has one connected account, so no test shows two Codex accounts resuming together. Read that part of the product diff.
+- [collection.mjs:209](../tests/native/collection.mjs#L209) compares cached readings across restart. Pace evaluation time changes between calls on both builds (OU-FLEET-003). Monitoring also changes from running to stopped without a reviewed program on the candidate (SC-057). Check persisted values and assert runtime fields separately. Later steps remain unverified.
+- [account-signout.mjs:98](../tests/native/account-signout.mjs#L98) rejects both local verifier binaries at its pinned digest before launching the app. Check the verifier provenance and pin under OU-ENG-013.
+- The older removal mode of `monitoring` and `limit-insights` allow 45 and 60 seconds for a five-minute read. Manual approval alone in `first-account-read` should still leave monitoring stopped.
 
 ### Green baseline
 
@@ -49,7 +32,7 @@ Keep the AT-125 performance targets in Slice 7a per SC-056.
 
 ### Page repairs
 
-After the baseline tests freeze, reuse the product change `8c608821` from `page-repairs` (base `d86ded0d`). Apply only that commit in a clean worktree from the new freeze. Leave the original branch intact. Its notes at `d21679b7` predate this handoff. Do not rebuild the same fixes or bring back the older queue.
+Reuse the product change `8c608821` from `page-repairs` (base `d86ded0d`). Apply only that commit in a clean worktree from the new freeze. Leave the original branch intact. Its notes at `d21679b7` predate this handoff. Do not rebuild the same fixes or bring back the older queue.
 
 A fresh Astra review checks the full product diff, frozen guard and CI on the integrated candidate. Verify Slice 5b pricing across dates, missing prices and one scanner estimate per currency ([SC-053](srs-clarifications.md#sc-053-which-days-the-bundled-price-table-covers)). Check Slice 4 reset details, late readings, accessible row names, focus and scrolling across reloads, and access to all columns at 360 pixels. Inspect the status cell's grid role in the native table for accessibility and test bypasses. Verify menu access at that width. Leave visual polish to Slice 10. After acceptance and green checks, merge locally and continue with queue items 3a and 3b before the paused Slice 5d project work.
 

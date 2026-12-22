@@ -410,7 +410,6 @@ impl Workspace {
                 {
                     let _ = storage.set_time_zone(zone);
                 }
-                self.monitoring.load_interval(&storage);
                 self.storage = Some(storage);
                 self.schedule_saved_adapters();
                 self.ready()
@@ -521,6 +520,10 @@ impl Workspace {
 
     pub(crate) fn private_sync_storage_mut(&mut self) -> Option<&mut Storage> {
         self.storage.as_mut()
+    }
+
+    pub(crate) fn is_open(&self) -> bool {
+        self.storage.is_some()
     }
 
     pub fn leaderboard_ready(&self) -> bool {
@@ -809,7 +812,6 @@ impl Workspace {
         let applied = restore::apply(storage, &self.directory, prepared)?;
         // Restored descriptive connection states never restore runtime monitoring permission.
         self.monitoring.reset_after_restore();
-        self.monitoring.load_interval(storage);
         self.activity_sessions.clear();
         self.quota_sessions.clear();
         self.quota_requests.clear();
@@ -1037,6 +1039,13 @@ impl Workspace {
         })?;
         if changed {
             self.restore_preview.clear();
+        }
+        // Email and plan cannot prove that this is the account of the earlier reading (OU-ID-008).
+        // That reading stays in the history, and only a new one is live.
+        for sessions in [&mut self.quota_sessions, &mut self.activity_sessions] {
+            if let Some((_, observed)) = sessions.get_mut(&eligibility.profile_id) {
+                *observed = None;
+            }
         }
         if outcome.diagnostic.identity_confidence == provider::DiagnosticIdentity::Provisional {
             self.monitoring_login_committed(eligibility, outcome.attempt_id.clone());

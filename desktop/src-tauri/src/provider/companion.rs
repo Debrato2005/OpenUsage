@@ -7,19 +7,43 @@ impl ProviderCoordinator {
         companion: &Path,
         managed_profiles: &Path,
     ) -> Result<ExecutableApproval, CommandError> {
-        {
-            let mut state = self
-                .0
-                .lock()
-                .map_err(|_| CommandError::ProviderUnavailable)?;
-            require_open(&state)?;
-            if let Some(approved) = state.approved.as_mut() {
-                if approved.metadata.source_kind != ExecutableSourceKind::OfficialArtifact {
-                    return Err(CommandError::ProviderSourceUnverified);
-                }
-                approved.held.recheck()?;
-                return Ok(approved.metadata.clone());
+        self.prepare(companion, managed_profiles, |kind| {
+            kind == ExecutableSourceKind::OfficialArtifact
+        })
+    }
+
+    /// The same preparation without a person, for accounts that were connected before the launch.
+    /// A native-test build also has a reviewed synthetic source (SC-057).
+    pub fn prepare_saved_connections(
+        &self,
+        companion: &Path,
+        managed_profiles: &Path,
+    ) -> Result<ExecutableApproval, CommandError> {
+        self.prepare(companion, managed_profiles, |kind| {
+            kind != ExecutableSourceKind::Unverified
+        })
+    }
+
+    fn prepare(
+        &self,
+        companion: &Path,
+        managed_profiles: &Path,
+        accepts: impl Fn(ExecutableSourceKind) -> bool,
+    ) -> Result<ExecutableApproval, CommandError> {
+        let current = |state: &mut ProviderState| {
+            require_open(state)?;
+            let Some(approved) = state.approved.as_mut() else {
+                return Ok(None);
+            };
+            if !accepts(approved.metadata.source_kind) {
+                return Err(CommandError::ProviderSourceUnverified);
             }
+            approved.held.recheck()?;
+            Ok(Some(approved.metadata.clone()))
+        };
+        let lock = || self.0.lock().map_err(|_| CommandError::ProviderUnavailable);
+        if let Some(approval) = current(&mut *lock()?)? {
+            return Ok(approval);
         }
         // A present but corrupt companion must not silently fall back to a different installation.
         let paths = match fs::symlink_metadata(companion) {
@@ -40,14 +64,20 @@ impl ProviderCoordinator {
             {
                 return Err(CommandError::ProviderSourceUnverified);
             }
-            let candidate = self.inspect(
+            let candidate = Candidate::open(
                 path.to_str()
                     .ok_or(CommandError::InvalidProviderExecutable)?,
             )?;
-            if candidate.source_kind == ExecutableSourceKind::OfficialArtifact {
+            if accepts(candidate.metadata.source_kind) {
                 // All accepted bytes match the fixed official pin. Prefer the first safe location.
                 // Add/Connect authorizes this pinned source; account sign-in has separate consent.
-                return self.approve(&candidate.candidate_id, true);
+                let mut state = lock()?;
+                // A new approval ends the operations of an earlier one, so keep one that a person
+                // gave while this file was read.
+                return match current(&mut state)? {
+                    Some(approval) => Ok(approval),
+                    None => approve_candidate(&mut state, candidate),
+                };
             }
         }
         Err(CommandError::ProviderSetupUnavailable)

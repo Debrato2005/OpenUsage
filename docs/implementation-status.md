@@ -1,6 +1,18 @@
 # Implementation status
 
-December 22, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
+December 23, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
+
+## December 23 · Codex refresh accepted locally
+
+GPT-6.3 Astra reviewed the Opus 5.6 build through `2be50dc2` against [the frozen cases](acceptance-traceability.md#december-22--refresh-repair-tests-frozen-at-1c0efc17). The candidate passed `bash tests/check-frozen.sh be049cfc`. Review of all 17 product files found no inline test changes or bypasses. The merge retains the owner’s workflow update at `72430e02`.
+
+Codex resumes eligible accounts after restart with a reviewed program. Pause and Start work with that permission. Enabling another tool leaves Codex alone. Each successful sign-in ends the previous reading’s live status and requests one new reading, even with matching provisional descriptions (OU-ID-008, SC-057). The first read can occur during a manual cooldown. It respects provider spacing and backoff and leaves that cooldown unchanged (OU-MON-002, OU-MON-005, SC-052). The automatic cycle is five minutes regardless of legacy settings (SC-055).
+
+Independent checks on Linux x86_64 used synthetic data and private homes.
+
+- `codex-refresh`, `interval`, `adapters`, `roster`, `log-parity` and `monitoring` passed. The last ran for 912 seconds including restart. Desktop Rust with `native-test` passed 218 tests with one ignored.
+- Repeating sign-in made the old reading stale and produced a fresh run. A changed account entered review. The backoff probe waited 35 seconds. Pause and Start after restart and the unrelated tool toggle passed. Two connected Codex profiles each read once after restart, with quota requests 2.017 seconds apart.
+- The [test owner notes](session-handoff.md#refresh-repairs) cover two independently reproduced failures outside these groups. The builder also reported older failures in `device-login`, `first-account-read`, `refresh-cooldown` and `quota-read` on both builds. Full CI, real accounts, macOS and Windows remain unverified. No publication.
 
 ## December 22 · Checkpoint restore repaired and baseline closed
 

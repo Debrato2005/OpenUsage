@@ -1,14 +1,13 @@
 # Task queue
 
-Updated 22 December 2026 after the [review of Slices 1 to 10](reviews/2026-12-22-all-slices-review.md). This file holds open work only. Finished rows and their commits are in Git at `3df4fd7`. What works today is in the [implementation status](implementation-status.md).
+Updated 23 December 2026 after the [review of Slices 1 to 10](reviews/2026-12-22-all-slices-review.md). This file holds open work only. Finished rows and their commits are in Git at `3df4fd7`. What works today is in the [implementation status](implementation-status.md).
 
-Work one item at a time, from the top. Item 1, the green baseline, [closed on 22 December](implementation-status.md#december-22--checkpoint-restore-repaired-and-baseline-closed). Each feature has frozen tests first ([practices](engineering-practices.md)). Keep routine work inside the app, and ask a person for a decision only when they need to make one.
+Work one item at a time, from the top. Item 1, the green baseline, [closed on 22 December](implementation-status.md#december-22--checkpoint-restore-repaired-and-baseline-closed). [Item 2 closed on 23 December](implementation-status.md#december-23--codex-refresh-accepted-locally). Each feature has frozen tests first ([practices](engineering-practices.md)). Keep routine work inside the app, and ask a person for a decision only when they need to make one.
 
 ## Priority order
 
 | # | Work | Who | Done when | Why here |
 |---|---|---|---|---|
-| 2 | **[Rest of the refresh repairs](session-handoff.md#refresh-repairs).** Codex refreshes by itself after an app restart, and the interval setting goes, so automatic refresh is always every 5 minutes ([SC-055](srs-clarifications.md#sc-055-automatic-refresh-is-fixed-at-5-minutes)). Tests are frozen at `1c0efc17`. The other accounts are done. | Tests from the test thread, Opus build, Astra check | Codex readings stay current after a restart without a new step, and Settings has no interval choice | People see old Codex numbers after each restart |
 | 3 | **[Page repairs](session-handoff.md#page-repairs).** Verify the existing candidate for Slice 4 (Next resets, Compare readings, accessible names, reloads and narrow screens) and Slice 5b (multi-day pricing and currency totals). | Reuse `8c608821` after the baseline freeze, then independent Astra review | AT-145, page regressions and CI pass | Required for reliable cost and account views before Slice 5d |
 | 3a | **Slice 4 limit insights.** Apply [SC-056](srs-clarifications.md#sc-056-personal-usage-weather-and-launch-usability) items 1–3 separately from the page candidate. | Normal routing | Short and weekly pace agree across views, Ghost and Weather respect history and consent | Shared by widgets and web |
 | 3b | **Slice 5c.** Measured Tokens/min and optional activity (SC-056 items 4–5). | Normal routing | Coverage and unknown states verified, no inference from silence | Keep token rate separate from quota pace |

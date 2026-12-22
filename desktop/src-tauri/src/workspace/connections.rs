@@ -364,13 +364,9 @@ impl Workspace {
                     && entry.state == MonitoringState::Paused
                     && entry.issue.is_none()
                     && profile.connection_state == "connected"
+                    && (target_provider != P::Codex.as_str() || entry.has_grant())
                 {
-                    entry.state = MonitoringState::Running;
-                    entry.due = Some(
-                        entry
-                            .next_start(self.monitoring.cycle)
-                            .map_or(now, |at| at.max(now)),
-                    );
+                    entry.run_from(now);
                 }
             }
         }
@@ -584,13 +580,9 @@ impl Workspace {
                         provider.as_str(),
                         manifest.as_ref().map_or(Duration::ZERO, adapter_floor),
                     );
-                    let cycle = self.monitoring.cycle;
                     let entry = self.monitoring.entries.entry(id.clone()).or_default();
-                    entry.issue = None;
-                    if enabled {
-                        entry.state = MonitoringState::Running;
-                        entry.due = Some(entry.next_start(cycle).map_or(now, |at| at.max(now)));
-                    } else {
+                    entry.run_from(now);
+                    if !enabled {
                         entry.state = MonitoringState::Paused;
                         entry.due = None;
                     }

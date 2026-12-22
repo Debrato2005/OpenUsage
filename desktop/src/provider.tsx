@@ -201,7 +201,7 @@ export function ProviderSettings({ busy, setBusy, approval, onApproved, onOpenAc
   </section>;
 }
 
-export function ProfileProviderCheck({ profileId, profileLabel, approval, busy, managementActions, managementTrigger, renderInspectorControls, onConnectionChanged, reconnectRequested = false, onReconnectRequested, onRefreshState, loginContainerId = '', connected = false, loginActionLabel = 'Sign in', onActivitySaved, onActivityFailed, onQuotaSaved, onQuotaFailed, onCollectionSaved, onCollectionFailed, monitoring, monitoringUnavailable, onMonitoringAction }: { profileId: string; profileLabel: string; approval: ProviderExecutableApproval; busy: boolean; managementActions: ReactNode; managementTrigger: ReactNode; renderInspectorControls?: (parts: { collectionAction: ReactNode; cancelActions: ReactNode; quotaAction: ReactNode; activityAction: ReactNode; checkAction: ReactNode; monitoringControls: ReactNode }) => ReactNode; onConnectionChanged: () => Promise<void>; reconnectRequested?: boolean; onReconnectRequested?: () => void; onRefreshState?: (working: boolean, waitSeconds: number) => void; loginContainerId?: string; connected?: boolean; loginActionLabel?: string; onActivitySaved: (value: ProfileReadingReference) => Promise<void>; onActivityFailed: () => Promise<void>; onQuotaSaved: (value: ProfileReadingReference) => Promise<void>; onQuotaFailed: () => Promise<void>; onCollectionSaved: (value: ProfileCollectionOutcome) => Promise<void>; onCollectionFailed: () => Promise<void>; monitoring: ProfileMonitoringStatus | null; monitoringUnavailable: boolean; onMonitoringAction: MonitoringAction }) {
+export function ProfileProviderCheck({ profileId, profileLabel, approval, busy, managementActions, managementTrigger, renderInspectorControls, onConnectionChanged, reconnectRequested = false, onReconnectRequested, onRefreshState, loginContainerId = '', connected = false, loginActionLabel = 'Sign in', onActivitySaved, onActivityFailed, onQuotaSaved, onQuotaFailed, onCollectionSaved, onCollectionFailed, monitoring, monitoringRevision, monitoringUnavailable, onMonitoringAction }: { profileId: string; profileLabel: string; approval: ProviderExecutableApproval; busy: boolean; managementActions: ReactNode; managementTrigger: ReactNode; renderInspectorControls?: (parts: { collectionAction: ReactNode; cancelActions: ReactNode; quotaAction: ReactNode; activityAction: ReactNode; checkAction: ReactNode; monitoringControls: ReactNode }) => ReactNode; onConnectionChanged: () => Promise<void>; reconnectRequested?: boolean; onReconnectRequested?: () => void; onRefreshState?: (working: boolean, waitSeconds: number) => void; loginContainerId?: string; connected?: boolean; loginActionLabel?: string; onActivitySaved: (value: ProfileReadingReference) => Promise<void>; onActivityFailed: () => Promise<void>; onQuotaSaved: (value: ProfileReadingReference) => Promise<void>; onQuotaFailed: () => Promise<void>; onCollectionSaved: (value: ProfileCollectionOutcome) => Promise<void>; onCollectionFailed: () => Promise<void>; monitoring: ProfileMonitoringStatus | null; monitoringRevision?: string | undefined; monitoringUnavailable: boolean; onMonitoringAction: MonitoringAction }) {
   const [checking, setChecking] = useState(false);
   const [loggingIn, setLoggingIn] = useState(false);
   const [readingQuota, setReadingQuota] = useState(false);
@@ -266,7 +266,7 @@ export function ProfileProviderCheck({ profileId, profileLabel, approval, busy, 
       if (status.retryAfterSeconds > 0) timer = window.setInterval(update, 250);
     }).catch(() => { /* Rust still checks eligibility before every provider start. */ });
     return () => { current = false; window.clearInterval(timer); };
-  }, [profileId, readingQuota, activity.working, readingCollection]);
+  }, [profileId, readingQuota, activity.working, readingCollection, monitoringRevision]);
 
   async function check() {
     if (busy || loggingIn || readingQuota || readingCollection || activity.working || pending.current) return;
@@ -295,7 +295,7 @@ export function ProfileProviderCheck({ profileId, profileLabel, approval, busy, 
     finally { if (alive.current && checkGeneration.current === operation) setCancelling(false); }
   }
 
-  // Monitoring needs a sign-in in each app session, so a connected profile without one keeps Sign in.
+  // Without a Codex program at launch, a connected profile needs a sign-in in this session, so it keeps Sign in.
   const sessionSignIn = connected && !!monitoring && !monitoring.eligible && (!monitoring.issue || monitoring.issue === 'sign_in_required');
   const title = diagnostic?.authentication === 'authentication_required' ? 'Sign-in required'
     : diagnostic?.authentication === 'chatgpt' ? 'Account response received' : 'Account type not supported';

@@ -54,9 +54,8 @@ export function useMonitoring(ready: boolean, workspaceRevision: number, onReadi
     const currentEpoch = epoch.current, request = ++sequence.current;
     actions.current += 1;
     try {
-      if (operation === 'start' && !approvalId) throw 'monitoring_not_eligible';
       const value = operation === 'start'
-        ? await invoke('start_profile_monitoring', { profileId, approvalId: approvalId! })
+        ? await invoke('start_profile_monitoring', approvalId ? { profileId, approvalId } : { profileId })
         : await invoke('pause_profile_monitoring', { profileId });
       if (epoch.current === currentEpoch && request === sequence.current) accept(value);
     } finally { actions.current -= 1; }
@@ -74,7 +73,7 @@ export function ProfileMonitoringControls({ profileId, status, unavailable, appr
   const generation = useRef(0);
   useEffect(() => { alive.current = true; return () => { alive.current = false; generation.current += 1; }; }, [profileId, approval?.approvalId]);
   async function change(action: 'start' | 'pause') {
-    if (pending || (action === 'start' && (unavailable || busy || !status?.eligible || !approval || status.readingActive))) return;
+    if (pending || (action === 'start' && (unavailable || busy || !status?.eligible || status.readingActive))) return;
     const operation = ++generation.current; setPending(true); setError(null);
     try { await onAction(profileId, action, approval?.approvalId); }
     catch (failure) { if (alive.current && operation === generation.current) setError(providerFailure(failure)); }
@@ -88,13 +87,12 @@ export function ProfileMonitoringControls({ profileId, status, unavailable, appr
     : status.issue === 'unsupported' ? 'Codex does not support readings for this profile.'
     : status.issue === 'storage_unavailable' ? 'Monitoring cannot save readings. Check the workspace before starting again.'
     : status.issue === 'provider_error' ? 'Codex could not finish the reading. Check the connection before starting again.'
-    : !status.eligible ? 'Sign in again to enable monitoring for this session.'
-    : !approval ? 'Review Codex before starting monitoring.' : null;
+    : !status.eligible ? 'Sign in again to enable monitoring for this session.' : null;
   return <div className="profile-monitoring" data-monitoring-profile={profileId} data-monitoring-state={unavailable ? undefined : status?.state}>
     <div className="profile-monitoring-row">
       <p className="provider-help">{unavailable ? 'Monitoring status unavailable' : !status ? 'Loading monitoring status…' : `Monitoring ${status.state}`}{!unavailable && status?.state === 'running' && status.nextReadInSeconds !== null ? ` · Next read in ${status.nextReadInSeconds}s` : ''}{!unavailable && status?.readingActive ? ' · Reading in progress' : ''}</p>
       {status?.state === 'running' ? <Button type="button" variant="ghost" data-monitoring-pause={profileId} aria-disabled={pending} onClick={() => { void change('pause'); }}>{pending ? 'Pausing…' : 'Pause'}</Button>
-        : <Button type="button" variant="ghost" data-monitoring-start={profileId} aria-disabled={pending} disabled={busy || unavailable || !status?.eligible || !approval || status.readingActive} onClick={() => { void change('start'); }}>{pending ? 'Starting…' : 'Start monitoring'}</Button>}
+        : <Button type="button" variant="ghost" data-monitoring-start={profileId} aria-disabled={pending} disabled={busy || unavailable || !status?.eligible || status.readingActive} onClick={() => { void change('start'); }}>{pending ? 'Starting…' : 'Start monitoring'}</Button>}
     </div>
     {guidance && <p className="provider-help">{guidance}</p>}
     {error && <p role="alert" className="operation-error">{error}</p>}
