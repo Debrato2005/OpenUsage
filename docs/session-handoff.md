@@ -4,7 +4,9 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-**Repair · Page repairs · build** is next. The tests are frozen. Start at [step 4](#steps-for-each-slice) in a clean worktree from local main. Use `72430e02` as FREEZE_SHA. The Codex refresh merge after it changed no protected paths. Apply only `8c608821` as described in [Page repairs](#page-repairs), run the affected checks and hand the candidate to a fresh Astra review thread in the main checkout. Keep all work local.
+**Lane 1: Repair · Page repairs · build.** The tests are frozen. Start at [step 4](#steps-for-each-slice) in a clean worktree from local main. Use `72430e02` as FREEZE_SHA. The Codex refresh merge after it changed no protected paths. Apply only `8c608821` as described in [Page repairs](#page-repairs), run the affected checks and hand the candidate to a fresh Astra review thread in the main checkout. Keep all work local. Run the guard on the candidate branch. `main` also holds later rule changes to AGENTS.md that the owner approved.
+
+**Lane 2: Slice 4 insights · tests** ([queue item 3a](task-queue.md#priority-order)). The tests are being written on the branch `slice4-insights-tests`, under the rules for [two lanes](#two-lanes). They are not frozen yet.
 
 The owner explicitly approved resuming the chain on 22 December. Apply [SC-056](srs-clarifications.md#sc-056-personal-usage-weather-and-launch-usability) in the assigned slices. Users should not have to tune internal calculations. Keep sharing and activity opt-in.
 
@@ -108,6 +110,17 @@ Slices and repairs both use three threads: tests, review and build. [Rule 14](en
 - If the build reports a test defect, step 5 confirms it. The test writer fixes it in a separate commit, and the reviewer checks that commit in its thread.
 - The build thread works in a worktree. The tests and review threads work in the main checkout. Before the check, the review thread finds the branch that holds the freeze commit and has newer commits.
 - If a thread gets long, update "Next step" and launch a new thread with the same name and `next` to finish the step.
+
+### Two lanes
+
+The owner approved this on 23 December. While lane 1 builds and checks one item, lane 2 writes and reviews the tests for the next queue item. Lane 2 is never more than one item ahead, and there are never two builds at once.
+
+- **Start.** The thread that launches a build also launches the tests thread for the next queue item, unless one is running or ready.
+- **Separate branch.** The lane 2 tests thread works in its own worktree from local `main`, and its reviewer reads the branch there. Its tests stay off `main` until the lane 1 item is accepted, because their expected failures would break the checks on `main`.
+- **Tests ready first.** The tests thread writes "Lane 2 ready at SHA" with its thread ID under "Next step" on `main` and ends its turn.
+- **Lane 1 accepted.** Its review thread tells the lane 2 tests thread with `t3_thread_send`. When the review of the tests is also done, the tests thread merges `main` into its branch, runs its cases again, merges the branch into `main`, records that commit as the freeze and launches the build.
+- **One heavy job at a time.** The computer has 15 GB of memory. Run Cargo, the browser suites, native journeys and `tests/acceptance.sh` through one lock, with the deadline inside it: `flock -o /home/debrato/Projects/OpenUsage/.tools/heavy.lock timeout 900 COMMAND`. Lane 1 waits for the lock. Lane 2 adds `-n -E 75` and continues writing when the exit code is 75.
+- **Temporary files use memory,** because `/tmp` is a RAM disk. Leave the repeated `sqlcipher_mlock` warnings out of saved logs, which reach over 1 GB with them. Delete your own temporary files at the end of a step.
 
 **Build rules (step 4).** Take the slice and the freeze commit from "Next step".
 
