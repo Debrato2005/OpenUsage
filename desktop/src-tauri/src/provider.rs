@@ -174,6 +174,26 @@ struct Candidate {
     metadata: ExecutableCandidate,
     held: HeldExecutable,
 }
+impl Candidate {
+    fn open(path: &str) -> Result<Self, CommandError> {
+        let held = HeldExecutable::open(path)?;
+        let proof = reviewed_source(&held.digest);
+        Ok(Self {
+            metadata: ExecutableCandidate {
+                candidate_id: new_id()?,
+                path: path.into(),
+                file_bytes: held.metadata.len().to_string(),
+                sha256: hex(&held.digest),
+                tested_version: TESTED_PROVIDER_VERSION,
+                version_checked: false,
+                source_verified: proof.kind != ExecutableSourceKind::Unverified,
+                source_kind: proof.kind,
+                source_url: proof.url,
+            },
+            held,
+        })
+    }
+}
 struct Approved {
     metadata: ExecutableApproval,
     held: HeldExecutable,
@@ -518,23 +538,9 @@ impl ProviderCoordinator {
             .map_err(|_| CommandError::ProviderUnavailable)?;
         require_open(&state)?;
         state.candidate = None;
-        let held = HeldExecutable::open(path)?;
-        let proof = reviewed_source(&held.digest);
-        let metadata = ExecutableCandidate {
-            candidate_id: new_id()?,
-            path: path.into(),
-            file_bytes: held.metadata.len().to_string(),
-            sha256: hex(&held.digest),
-            tested_version: TESTED_PROVIDER_VERSION,
-            version_checked: false,
-            source_verified: proof.kind != ExecutableSourceKind::Unverified,
-            source_kind: proof.kind,
-            source_url: proof.url,
-        };
-        state.candidate = Some(Candidate {
-            metadata: metadata.clone(),
-            held,
-        });
+        let candidate = Candidate::open(path)?;
+        let metadata = candidate.metadata.clone();
+        state.candidate = Some(candidate);
         Ok(metadata)
     }
 
@@ -559,44 +565,43 @@ impl ProviderCoordinator {
         {
             return Err(CommandError::StaleProviderApproval);
         }
-        let mut candidate = state
+        let candidate = state
             .candidate
             .take()
             .ok_or(CommandError::StaleProviderApproval)?;
-        candidate.held.recheck()?;
-        let proof = reviewed_source(&candidate.held.digest);
-        if proof.kind == ExecutableSourceKind::Unverified {
-            return Err(CommandError::ProviderSourceUnverified);
-        }
-        // Source must match a reviewed build-time pin. Confirmation separately authorizes execution.
-        let executable = ApprovedExecutable::from_reviewed_source_with_sha256(
-            &candidate.held.path,
-            &format!(
-                "Reviewed native source approved for account operations: candidate {candidate_id}"
-            ),
-            candidate.held.digest,
-        )
-        .map_err(provider_error)?;
-        reset(&mut state)?;
-        state.approved = None;
-        candidate.held.recheck()?;
-        let metadata = ExecutableApproval {
-            approval_id: new_id()?,
-            path: candidate.metadata.path,
-            file_bytes: candidate.metadata.file_bytes,
-            sha256: candidate.metadata.sha256,
-            tested_version: TESTED_PROVIDER_VERSION,
-            version_checked: false,
-            source_verified: true,
-            source_kind: proof.kind,
-            source_url: proof.url,
-        };
-        state.approved = Some(Approved {
-            metadata: metadata.clone(),
-            held: candidate.held,
-            executable,
-        });
-        Ok(metadata)
+        approve_candidate(&mut state, candidate)
+    }
+
+    /// Permission for later reads of one connected profile through the approved program. Every read
+    /// checks the program, the home and the account again.
+    pub fn bind_profile(
+        &self,
+        profile_id: &str,
+        approval_id: &str,
+        home_reference: &str,
+        revision: openusage_storage::StorageRevision,
+        path: &Path,
+    ) -> Result<ProfileBinding, CommandError> {
+        let held_home = Arc::new(HeldHome::open(path)?);
+        let state = self
+            .0
+            .lock()
+            .map_err(|_| CommandError::ProviderUnavailable)?;
+        require_open(&state)?;
+        let approved = state
+            .approved
+            .as_ref()
+            .filter(|approved| approved.metadata.approval_id == approval_id)
+            .ok_or(CommandError::StaleProviderApproval)?;
+        Ok(ProfileBinding {
+            profile_id: profile_id.into(),
+            home_reference: home_reference.into(),
+            revision,
+            held_home,
+            approval_id: approval_id.into(),
+            source_kind: approved.metadata.source_kind,
+            generation: state.generation,
+        })
     }
 
     pub fn start(
@@ -835,6 +840,47 @@ impl ProviderCoordinator {
         codex_result?;
         cli_result
     }
+}
+
+fn approve_candidate(
+    state: &mut ProviderState,
+    mut candidate: Candidate,
+) -> Result<ExecutableApproval, CommandError> {
+    candidate.held.recheck()?;
+    let proof = reviewed_source(&candidate.held.digest);
+    if proof.kind == ExecutableSourceKind::Unverified {
+        return Err(CommandError::ProviderSourceUnverified);
+    }
+    // Source must match a reviewed build-time pin. Confirmation separately authorizes execution.
+    let executable = ApprovedExecutable::from_reviewed_source_with_sha256(
+        &candidate.held.path,
+        &format!(
+            "Reviewed native source approved for account operations: candidate {}",
+            candidate.metadata.candidate_id
+        ),
+        candidate.held.digest,
+    )
+    .map_err(provider_error)?;
+    reset(state)?;
+    state.approved = None;
+    candidate.held.recheck()?;
+    let metadata = ExecutableApproval {
+        approval_id: new_id()?,
+        path: candidate.metadata.path,
+        file_bytes: candidate.metadata.file_bytes,
+        sha256: candidate.metadata.sha256,
+        tested_version: TESTED_PROVIDER_VERSION,
+        version_checked: false,
+        source_verified: true,
+        source_kind: proof.kind,
+        source_url: proof.url,
+    };
+    state.approved = Some(Approved {
+        metadata: metadata.clone(),
+        held: candidate.held,
+        executable,
+    });
+    Ok(metadata)
 }
 
 /// Do not let a profile-only check or another operation consume a preview's token.

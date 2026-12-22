@@ -222,7 +222,7 @@ export function ProfileRuntime(props: InspectorProps) {
           busy={busy || loading || currentRename || !!monitoringStatus?.readingActive}
           managementActions={managementActions} managementTrigger={managementTrigger} loginContainerId={loginContainerId}
           connected={!needsSignIn} loginActionLabel={profile.connectionState === 'unauthorized' ? 'Reconnect' : 'Sign in'}
-          monitoring={monitoringStatus} monitoringUnavailable={monitoringUnavailable} onMonitoringAction={onMonitoringAction}
+          monitoring={monitoringStatus} monitoringRevision={monitoringRevision} monitoringUnavailable={monitoringUnavailable} onMonitoringAction={onMonitoringAction}
           reconnectRequested={reconnectRequested} onReconnectRequested={() => onReconnectRequested(profile.id)}
           onRefreshState={(working, waitSeconds) => onRefreshState(profile.id, working, waitSeconds)}
           onConnectionChanged={() => onRefreshConnection(profile.id)}

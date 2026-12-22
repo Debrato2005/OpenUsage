@@ -541,22 +541,6 @@ fn unlock(connection: &Connection, key: &[u8; 32]) -> Result<u32, StorageError> 
 }
 
 impl Storage {
-    pub fn collection_minutes(&self) -> Result<u16, StorageError> {
-        self.connection
-            .query_row(
-                "SELECT collection_minutes FROM settings WHERE id=1",
-                [],
-                |r| r.get(0),
-            )
-            .map_err(|_| StorageError::ReadFailed)
-    }
-
-    pub fn set_collection_minutes(&mut self, minutes: u16) -> Result<(), StorageError> {
-        self.connection.execute("UPDATE settings SET collection_minutes=?1, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=1", [minutes])
-            .map_err(|_| StorageError::WriteFailed)?;
-        Ok(())
-    }
-
     pub fn load_roster_layout(&self) -> Result<Option<String>, StorageError> {
         use rusqlite::OptionalExtension;
         self.connection

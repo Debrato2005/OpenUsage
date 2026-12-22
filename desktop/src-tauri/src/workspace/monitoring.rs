@@ -6,7 +6,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-const DEFAULT_CYCLE: Duration = Duration::from_secs(300);
+/// OU-MON-001 with SC-055: every provider has this one interval.
+pub(super) const CYCLE: Duration = Duration::from_secs(300);
 const COOLDOWN: Duration = Duration::from_secs(30);
 mod virtual_time;
 
@@ -66,7 +67,7 @@ pub(super) struct Entry {
     pub(super) issue: Option<MonitoringIssue>,
     pub(super) due: Option<Instant>,
     previous_start: Option<Instant>,
-    /// Refresh Now or a provider update set `due`.
+    /// Refresh Now, a provider update or a sign-in set `due`.
     pub(super) early: bool,
     /// A read of this profile that has not contacted its provider yet.
     dispatching: Option<Dispatching>,
@@ -78,8 +79,8 @@ pub(super) struct Entry {
     request: Option<String>,
 }
 struct Dispatching {
-    /// When the scheduler admitted a routine read. Refresh Now and provider updates have none.
-    routine: Option<Instant>,
+    /// Refresh Now, a provider update or a sign-in asked for the read.
+    requested: bool,
 }
 
 impl Entry {
@@ -109,8 +110,25 @@ impl Entry {
     }
 
     /// The earliest scheduled start after the previous one.
-    pub(super) fn next_start(&self, cycle: Duration) -> Option<Instant> {
-        self.previous_start.map(|at| at + cycle.max(self.floor))
+    pub(super) fn next_start(&self) -> Option<Instant> {
+        self.previous_start.map(|at| at + self.interval())
+    }
+
+    pub(super) fn interval(&self) -> Duration {
+        CYCLE.max(self.floor)
+    }
+
+    /// Starts the schedule: one read at once, or at the next routine start after a recent read.
+    pub(super) fn run_from(&mut self, now: Instant) {
+        self.state = MonitoringState::Running;
+        self.issue = None;
+        self.due = Some(self.next_start().map_or(now, |at| at.max(now)));
+        self.early = false;
+    }
+
+    /// Codex reads only with a permission from a sign-in or from the launch.
+    pub(super) fn has_grant(&self) -> bool {
+        self.eligibility.is_some()
     }
 
     fn start_group(&self) -> &str {
@@ -128,7 +146,6 @@ pub(super) struct RuntimeMonitoring {
     pub(super) direct: BTreeMap<String, Weak<()>>,
     manual_starts: BTreeMap<String, Instant>,
     pub(super) gate: provider::StartGate,
-    pub(super) cycle: Duration,
     simulation: Option<virtual_time::Simulation>,
     reading_revision: String,
 }
@@ -148,7 +165,6 @@ impl RuntimeMonitoring {
             direct: BTreeMap::new(),
             manual_starts: BTreeMap::new(),
             gate,
-            cycle: DEFAULT_CYCLE,
             simulation,
             reading_revision: provider::new_id()?,
         })
@@ -158,29 +174,6 @@ impl RuntimeMonitoring {
             return clock.now();
         }
         crate::clock::now()
-    }
-
-    pub(super) fn load_interval(&mut self, storage: &Storage) {
-        self.cycle = Duration::from_secs(u64::from(storage.collection_minutes().unwrap_or(5)) * 60);
-        for (id, entry) in &mut self.entries {
-            if entry.state == MonitoringState::Running
-                && let Some(previous) = entry.previous_start
-            {
-                let routine = previous + self.cycle.max(entry.floor);
-                if entry
-                    .dispatching
-                    .as_ref()
-                    .and_then(|read| read.routine)
-                    .is_some_and(|admitted| admitted < routine)
-                {
-                    self.gate.withdraw(id);
-                }
-                entry.due = match entry.due {
-                    Some(due) if entry.early => Some(due.min(routine)),
-                    _ => Some(routine),
-                };
-            }
-        }
     }
 
     fn ready_at(&self, id: &str, entry: &Entry) -> Option<Instant> {
@@ -248,10 +241,10 @@ impl RuntimeMonitoring {
         if let Some(entry) = self.entries.get_mut(id) {
             entry.request = Some(request);
             entry.dispatching = Some(Dispatching {
-                routine: (!entry.early).then_some(now),
+                requested: entry.early,
             });
             entry.early = false;
-            entry.due = Some(now + self.cycle.max(entry.floor));
+            entry.due = Some(now + entry.interval());
         }
     }
 
@@ -267,7 +260,7 @@ impl RuntimeMonitoring {
             entry.early = false;
             entry.dispatching = None;
             if entry.state == MonitoringState::Running {
-                entry.due = Some(at + self.cycle.max(entry.floor));
+                entry.due = Some(at + entry.interval());
             }
         }
     }
@@ -282,7 +275,7 @@ impl RuntimeMonitoring {
             match self.gate.state(id) {
                 provider::StartState::Pending => {}
                 provider::StartState::Started(at) => {
-                    started.push((id.clone(), at, read.routine.is_none()));
+                    started.push((id.clone(), at, read.requested));
                 }
                 provider::StartState::None => entry.dispatching = None,
             }
@@ -314,40 +307,32 @@ impl RuntimeMonitoring {
             .is_some_and(|read| read.strong_count() > 0)
     }
 
-    fn cooling_down(&self, id: &str, now: Instant) -> bool {
-        self.manual_starts
-            .get(id)
-            .is_some_and(|at| now < *at + COOLDOWN)
+    /// The limits of OU-MON-002 and OU-MON-005 on every read that a person or a provider update
+    /// asks for. `None` permits it at once. A floor counts only above the interval (SC-057), and a
+    /// manual adapter has no schedule for it to apply to.
+    fn early_from(&self, id: &str, scheduled: bool) -> Option<Instant> {
+        let cooldown = self.manual_starts.get(id).map(|at| *at + COOLDOWN);
+        let entry = self.entries.get(id);
+        let floor = entry
+            .filter(|entry| scheduled && entry.floor > CYCLE)
+            .and_then(Entry::next_start);
+        cooldown.max(entry.and_then(|entry| entry.retry)).max(floor)
     }
 
-    /// The limits of OU-MON-002 and OU-MON-005 for Refresh Now without a Codex worker.
-    /// A manual adapter has no schedule, so its interval floor does not apply.
+    /// Refresh Now without a Codex worker.
     pub(super) fn refresh_ready(&self, id: &str, scheduled: bool) -> bool {
-        let now = self.now();
-        !self.cooling_down(id, now)
-            && self.entries.get(id).is_none_or(|entry| {
-                entry.retry.is_none_or(|at| at <= now)
-                    && (!scheduled
-                        || entry
-                            .previous_start
-                            .is_none_or(|at| at + entry.floor <= now))
-            })
+        self.early_from(id, scheduled)
+            .is_none_or(|at| at <= self.now())
     }
 
     fn request_early(&mut self, id: &str, now: Instant) -> bool {
-        if self.direct_active(id) || self.cooling_down(id, now) {
+        if self.direct_active(id) || self.early_from(id, true).is_some_and(|at| now < at) {
             return false;
         }
         let Some(entry) = self.entries.get_mut(id) else {
             return false;
         };
-        if entry.state != MonitoringState::Running
-            || entry.request.is_some()
-            || entry.retry.is_some_and(|at| now < at)
-            || entry
-                .previous_start
-                .is_some_and(|at| now < at + entry.floor)
-        {
+        if entry.state != MonitoringState::Running || entry.request.is_some() {
             return false;
         }
         entry.due = Some(entry.due.map_or(now, |due| due.min(now)));
@@ -428,23 +413,6 @@ pub(crate) struct ScheduledCollection {
 }
 
 impl Workspace {
-    pub(crate) fn collection_minutes(&mut self, value: Option<u16>) -> Result<u16, CommandError> {
-        let storage = self.storage.as_mut().ok_or(CommandError::WorkspaceLocked)?;
-        if let Some(minutes) = value {
-            if !(1..=60).contains(&minutes) {
-                return Err(CommandError::InvalidArguments);
-            }
-            storage
-                .set_collection_minutes(minutes)
-                .map_err(|_| CommandError::StorageUnavailable)?;
-            self.monitoring.load_interval(storage);
-            self.restore_preview.clear();
-        }
-        storage
-            .collection_minutes()
-            .map_err(|_| CommandError::StorageUnavailable)
-    }
-
     pub(crate) fn driven_by_clock(&self) -> bool {
         if self.monitoring.simulation.is_some() {
             return true;
@@ -464,7 +432,7 @@ impl Workspace {
             .entries
             .entry(id.into())
             .or_default()
-            .dispatching = Some(Dispatching { routine: None });
+            .dispatching = Some(Dispatching { requested: true });
         self.monitoring.collect_starts();
         self.record_monitoring_read(id, request);
     }
@@ -493,9 +461,7 @@ impl Workspace {
             && entry.issue == Some(MonitoringIssue::ProfileUnavailable)
             && (permitted || entry.eligibility.is_some())
         {
-            entry.state = MonitoringState::Running;
-            entry.issue = None;
-            entry.due = Some(entry.next_start(self.monitoring.cycle).unwrap_or(now));
+            entry.run_from(now);
         }
     }
 
@@ -524,6 +490,8 @@ impl Workspace {
         binding: provider::ProfileBinding,
         grant_id: String,
     ) {
+        let enabled = self.require_codex_enabled().is_ok();
+        let now = self.monitoring.now();
         let entry = self
             .monitoring
             .entries
@@ -532,10 +500,76 @@ impl Workspace {
         entry.eligibility = Some(binding);
         entry.grant_id = Some(grant_id);
         entry.read_grant = None;
-        entry.state = MonitoringState::Stopped;
-        entry.issue = None;
-        entry.due = None;
-        entry.early = false;
+        entry.run_from(now);
+        // Turning Codex on again starts this schedule.
+        if !enabled {
+            entry.state = MonitoringState::Paused;
+            entry.due = None;
+        }
+    }
+
+    /// A completed sign-in asks for one reading. It is due as soon as the limits of Refresh Now
+    /// permit, and it takes their cooldown, so a second request for it starts nothing.
+    pub(crate) fn request_sign_in_reading(&mut self, id: &str) {
+        self.monitoring.collect_starts();
+        let at = self.monitoring.early_from(id, true);
+        let now = self.monitoring.now();
+        if let Some(entry) = self.monitoring.entries.get_mut(id)
+            && entry.state == MonitoringState::Running
+        {
+            entry.due = Some(at.map_or(now, |at| at.max(now)));
+            entry.early = true;
+        }
+    }
+
+    /// Connected Codex accounts that have no permission to read in this session and lost none.
+    fn codex_to_resume(&self) -> Vec<String> {
+        // The virtual clock never starts a Codex process.
+        if self.driven_by_clock() || self.require_codex_enabled().is_err() {
+            return Vec::new();
+        }
+        let Some(Ok(profiles)) = self.storage.as_ref().map(Storage::list_profiles) else {
+            return Vec::new();
+        };
+        profiles
+            .into_iter()
+            .filter(|profile| {
+                profile.provider == openusage_storage::ProfileProvider::Codex
+                    && !profile.archived
+                    && profile.connection_state == ProfileConnectionState::Connected
+                    && self
+                        .monitoring
+                        .entries
+                        .get(&profile.id)
+                        .is_none_or(|entry| entry.eligibility.is_none() && entry.issue.is_none())
+            })
+            .map(|profile| profile.id)
+            .collect()
+    }
+
+    pub(crate) fn has_codex_to_resume(&self) -> bool {
+        !self.codex_to_resume().is_empty()
+    }
+
+    /// Gives these accounts one read and their schedule again (OU-MON-013, SC-057).
+    pub(crate) fn resume_codex(&mut self, approval_id: &str) {
+        let now = self.monitoring.now();
+        for id in self.codex_to_resume() {
+            let Ok((home, revision, path)) = self.selected_provider_home(&id) else {
+                continue;
+            };
+            let (Ok(binding), Ok(grant)) = (
+                self.provider
+                    .bind_profile(&id, approval_id, &home, revision, &path),
+                provider::new_id(),
+            ) else {
+                continue;
+            };
+            let entry = self.monitoring.entries.entry(id).or_default();
+            entry.eligibility = Some(binding);
+            entry.grant_id = Some(grant);
+            entry.run_from(now);
+        }
     }
     pub(crate) fn revoke_monitoring_profile(&mut self, id: &str, issue: MonitoringIssue) {
         self.monitoring.direct.remove(id);
@@ -666,10 +700,7 @@ impl Workspace {
                 self.revoke_monitoring_profile(&profile.id, issue);
             }
             let entry = self.monitoring.entries.get(&profile.id);
-            let interval = self
-                .monitoring
-                .cycle
-                .max(entry.map_or(Duration::ZERO, |e| e.floor));
+            let interval = entry.map_or(CYCLE, Entry::interval);
             let due = entry.and_then(|e| self.monitoring.ready_at(&profile.id, e));
             let wait = due.map(|at| {
                 let duration = at.saturating_duration_since(now);
@@ -729,14 +760,7 @@ impl Workspace {
             })
             .ok_or(CommandError::MonitoringNotEligible)?;
         if entry.state != MonitoringState::Running {
-            entry.state = MonitoringState::Running;
-            entry.issue = None;
-            let now = self.monitoring.gate.now();
-            entry.due = Some(
-                entry
-                    .previous_start
-                    .map_or(now, |last| now.max(last + self.monitoring.cycle)),
-            );
+            entry.run_from(self.monitoring.gate.now());
         }
         self.load_monitoring()
     }
@@ -851,7 +875,7 @@ impl Workspace {
                 Ok(None) => return None,
                 Err(error) => {
                     let entry = self.monitoring.entries.get_mut(&id)?;
-                    entry.due = Some(now + self.monitoring.cycle);
+                    entry.due = Some(now + CYCLE);
                     entry.early = false;
                     self.note_monitoring_error(&id, error);
                     return None;
@@ -933,7 +957,7 @@ impl Workspace {
                 entry.early &= busy;
                 let retry = now + Duration::from_secs(u64::from(wait));
                 entry.due = Some(match entry.previous_start {
-                    Some(last) if !entry.early => retry.max(last + self.monitoring.cycle),
+                    Some(last) if !entry.early => retry.max(last + CYCLE),
                     _ => retry,
                 });
                 if !busy
@@ -1023,7 +1047,7 @@ impl Workspace {
                     entry.retry =
                         Some(self.monitoring.gate.now() + Duration::from_secs(seconds.into()));
                 }
-                // A read that an interval edit withdrew says nothing about the saved reading.
+                // A read that was withdrawn says nothing about the saved reading.
                 if error != CommandError::ProviderCollectionCancelled {
                     self.note_collection_failure(id, request);
                 }
@@ -1074,7 +1098,7 @@ impl Workspace {
         let manual = entry
             .dispatching
             .as_ref()
-            .is_some_and(|read| read.routine.is_none());
+            .is_some_and(|read| read.requested);
         self.monitoring.started(id, at, manual);
         true
     }

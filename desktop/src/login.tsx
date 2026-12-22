@@ -133,7 +133,8 @@ export function ProfileDeviceLogin({ profileId, profileLabel, approval, busy, on
           ? { kind: 'incomplete', message: 'OpenAI completed sign-in, but account details are unavailable. Try reconnecting. Your saved readings are still available.' }
           : { kind: 'success', message: 'Connected. Retrieving available usage…' });
         if (!cancelled.current && !cancellationFailure.current) {
-          if (completed.diagnostic.persisted && completed.diagnostic.authentication === 'chatgpt' && completed.diagnostic.identityConfidence === 'provisional') authenticatedOperation.current = operation;
+          // Rust starts the first reading with automatic refresh. A second request here would fail or read twice.
+          if (completed.diagnostic.monitoring === 'stopped' && completed.diagnostic.persisted && completed.diagnostic.authentication === 'chatgpt' && completed.diagnostic.identityConfidence === 'provisional') authenticatedOperation.current = operation;
           void refreshConnection(operation);
         }
       }

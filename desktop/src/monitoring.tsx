@@ -89,7 +89,7 @@ export function ProfileMonitoringControls({ profileId, status, unavailable, appr
     : status.issue === 'storage_unavailable' ? 'Monitoring cannot save readings. Check the workspace before starting again.'
     : status.issue === 'provider_error' ? 'Codex could not finish the reading. Check the connection before starting again.'
     : !status.eligible ? 'Sign in again to enable monitoring for this session.'
-    : !approval ? 'Review Codex before starting monitoring.' : null;
+    : !approval && status.state !== 'running' ? 'Review Codex before starting monitoring.' : null;
   return <div className="profile-monitoring" data-monitoring-profile={profileId} data-monitoring-state={unavailable ? undefined : status?.state}>
     <div className="profile-monitoring-row">
       <p className="provider-help">{unavailable ? 'Monitoring status unavailable' : !status ? 'Loading monitoring status…' : `Monitoring ${status.state}`}{!unavailable && status?.state === 'running' && status.nextReadInSeconds !== null ? ` · Next read in ${status.nextReadInSeconds}s` : ''}{!unavailable && status?.readingActive ? ' · Reading in progress' : ''}</p>

@@ -410,7 +410,6 @@ impl Workspace {
                 {
                     let _ = storage.set_time_zone(zone);
                 }
-                self.monitoring.load_interval(&storage);
                 self.storage = Some(storage);
                 self.schedule_saved_adapters();
                 self.ready()
@@ -521,6 +520,10 @@ impl Workspace {
 
     pub(crate) fn private_sync_storage_mut(&mut self) -> Option<&mut Storage> {
         self.storage.as_mut()
+    }
+
+    pub(crate) fn is_open(&self) -> bool {
+        self.storage.is_some()
     }
 
     pub fn leaderboard_ready(&self) -> bool {
@@ -809,7 +812,6 @@ impl Workspace {
         let applied = restore::apply(storage, &self.directory, prepared)?;
         // Restored descriptive connection states never restore runtime monitoring permission.
         self.monitoring.reset_after_restore();
-        self.monitoring.load_interval(storage);
         self.activity_sessions.clear();
         self.quota_sessions.clear();
         self.quota_requests.clear();
