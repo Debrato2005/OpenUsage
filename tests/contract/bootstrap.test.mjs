@@ -1278,6 +1278,19 @@ test('workbench refuses mismatched scope, unapproved fields and non-reconciling 
     desktopResponse({ ...report, ...bad });
     await assert.rejects(invoke('load_workbench', args), /desktop response is incompatible/);
   }
+  // Ghost Mode compares more than nine finished windows (SC-056 item 2).
+  const run = n => `${String(n).padStart(8, '0')}-4444-4444-8444-444444444444`;
+  const sample = (n, at, remaining) => ({ run: run(n), at, remaining, reset: at + 60000, generation: run(n), eligible: true, confirmedReset: false });
+  for (const count of [10, 12, 30]) {
+    const compared = { ...report, bindingId: run(1), runId: run(2), windows: [{
+      window: { limitId: 'codex', role: 'primary', minutes: 300 }, current: sample(2, 900000000, 40), available: true,
+      reserve: null, alerts: false, margin: null, watched: false,
+      ghost: { usualTwice: 120, differenceTwice: -40, matches: Array.from({ length: count }, (_, n) => sample(10 + n, 1000000 * (n + 1), 60)), unstable: 0, noSample: 0, unusual: 'below' },
+      weekly: { samples: 1, reached: 0, gaps: 0, crossings: 0, recoveries: 0 }, history: { above: null, eligible: 0, excluded: 0 },
+      changes: [], movement: null, prediction: { kind: 'lasts', windows: count } }] };
+    desktopResponse(compared);
+    assert.deepEqual(await invoke('load_workbench', args), compared, `${count} compared windows`);
+  }
   const compare = { first: profileId, second: '33333333-3333-4333-8333-333333333333', from: 0, to: 600000 };
   const coverage = { both: 0, onlyA: 1, onlyB: 0, neither: 0, unknown: 1, checks: [[0,'a'],[300000,'unknown']] };
   desktopResponse(coverage);

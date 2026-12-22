@@ -63,6 +63,43 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-055 | Automatic refresh is fixed at 5 minutes | Owner decision, 22 December 2026. SRS text unchanged and in conflict. |
 | SC-056 | Personal usage, Weather and launch usability | Owner approved all nine decisions on 22 December 2026. |
 | SC-057 | Codex refreshes by itself after a sign-in and after a restart | Sign-in: owner decision, 22 December 2026. Restart: SRS reading for review. One open question about Pause. |
+| SC-058 | Pace period, one prediction and Weather votes | Test-owner reading of SC-056 items 1 to 3 for review, 23 December 2026. One choice the owner can reverse. |
+
+## SC-058. Pace period, one prediction and Weather votes
+
+**Test-owner reading for review, 23 December 2026.** SC-056 asked for a period that fits the quota window, checked with traces before the freeze. The tests for Slice 4 limit insights use these rules.
+
+**Pace period (OU-FLEET-003, OU-INS-001, OU-INS-003).**
+
+- The period is one tenth of the window and at least 30 minutes. A 5-hour window uses 30 minutes, as before. A one-day window uses 144 minutes.
+- A window longer than five days uses whole days, because each day has working hours and a night: one tenth, rounded to the nearest day, at least one. A week uses 24 hours and 30 days use 72 hours.
+- The rate runs from the last reading at or before the start of the period to the current reading. When the readings do not reach back that far, the pace is Not available. A new weekly window therefore shows no pace on its first day.
+- Below a day, a gap of a third of the period or two halves that differ more than twofold give Not available. For 30 minutes these are the 10 minutes and the 15-minute rates of OU-INS-003.
+- A period of whole days has no check of its halves and allows a gap below two thirds of the period, 16 hours for a week.
+
+**Evidence.** `python3 tests/tools/pace_period.py` compares periods on synthetic traces: steady use, office hours and evenings, read every 5 minutes as whole percents. "Wrong" means that the forecast said the limit runs out when it does not, or the reverse.
+
+| Window | Period | Readings with a pace | Shown as Idle | Wrong | Median error at reset |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 5 hours | 30 minutes | 68% | 9% | 8% | 1 point |
+| One day | 30 minutes | 65% | 43% | 13% | 8 points |
+| One day | 144 minutes | 74% | 20% | 7% | 2 points |
+| Week | 30 minutes, today's rule | 81% | 96% | 48% | 387 points |
+| Week | 6 hours | 94% | 36% | 19% | 10 points |
+| Week | 24 hours | 83% | 8% | 9% | 4 points |
+| Week | 48 hours | 66% | 3% | 8% | 4 points |
+| 30 days | 24 hours | 96% | 9% | 11% | 9 points |
+| 30 days | 72 hours | 88% | 0% | 8% | 5 points |
+
+The traces are synthetic, so the percentages compare periods. They do not predict a person's accuracy.
+
+**The owner can reverse one choice: the gap for whole-day periods.** The usage meter only goes up, so a gap hides when the use happened and not how much. With the 10-minute limit of OU-INS-003, or a limit of 12 hours, a person who closes the laptop for 14 hours each night never sees a weekly pace. With 16 hours they see one for 83% of readings, and it is wrong as often as with the computer always on (15%, office hours only). Recommended: keep 16 hours. The tests use it.
+
+**One prediction (OU-INS-002).** The measured pace decides the state in every view. A forecast range makes the run-out time more precise and never reverses the state. On pace goes with Lasts until reset, Fast burn goes with a run-out time before the reset, and Idle or Not available shows no prediction. When a range disagrees with the state, the simple line stays.
+
+**Ghost Mode and Weather (OU-INS-004 to OU-INS-006).** Ghost Mode no longer stops at nine past windows. The build may keep a limit of 30, as the prediction does. The usual value shows from five windows. The badge and a vote need ten. Turning the marker off does not stop a vote, and signing in to Rank does not start one. The app sends due votes after each new reading, also when the Left view is closed, and sends a refused vote again after the next reading. A vote names the account's real provider, plan and window length. Turning Weather on first shows what is shared.
+
+**SRS text that only the owner can amend.** OU-FLEET-003 and OU-INS-001 still say the last 30 minutes. OU-INS-003 still says 10 minutes and 15-minute rates. AT-121 follows them for short windows.
 
 ## SC-057. Codex refreshes by itself after a sign-in and after a restart
 

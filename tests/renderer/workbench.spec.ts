@@ -55,7 +55,7 @@ async function open(page: Page, theme: string, width: number) {
         return { window: { limitId: 'codex', role: i ? 'secondary' : 'primary', minutes }, current,
           available: true, reserve: reserves[i], margin: remaining - reserves[i]!, alerts: true, watched: watch,
           ghost: !ghost || i ? null : { usualTwice: 118, differenceTwice: (remaining - 59) * 2,
-            matches: [46, 53, 59, 64, 72].map((v, j) => sample(20 + j, when - (j + 1) * 18000000, v)), unstable: 0, noSample: 2,
+            matches: [46, 49, 53, 56, 59, 59, 62, 64, 69, 72].map((v, j) => sample(20 + j, when - (j + 1) * 18000000, v)), unstable: 0, noSample: 2,
             unusual: remaining < 46 ? 'below' : null },
           weekly: { samples: 24, reached: 2, gaps: 1, crossings: 1, recoveries: 1 },
           history: { above: 4, eligible: 6, excluded: 1 }, changes, movement: null,
@@ -65,6 +65,12 @@ async function open(page: Page, theme: string, width: number) {
       return { profileId, bindingId: id(1), runId: id(2), windows, blocks: [], events: [], visitedAt: null, ghost, renewal: false, weather, truncated: false };
     };
   }, FIXED_NOW);
+}
+/** SC-056 item 3: turning Weather on first explains what is shared. */
+async function turnOnWeather(page: Page) {
+  await page.locator('[data-leading-window]').getByRole('button', { name: 'Community Weather: Off' }).click();
+  await page.getByRole('dialog', { name: 'Community Weather' }).getByRole('button', { name: 'Turn on Weather' }).click();
+  await expect(page.getByRole('dialog', { name: 'Community Weather' })).toHaveCount(0);
 }
 async function inspect(page: Page, label: string, width: number) {
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -129,7 +135,7 @@ test('Left follows the tightest window until the user pins a different one', asy
   await expect(page.locator('[data-stage-label^="predict:"] [data-prediction=pace]')).toHaveText('Out in ~1h30');
   await expect(page.locator('[data-stage-label^="predict:"] [data-prediction=lasts]')).toHaveCount(2);
   await expect(lead.locator('.limits-weather')).toHaveCount(0);
-  await lead.getByRole('button', { name: 'Community Weather: Off' }).click();
+  await turnOnWeather(page);
   await expect(lead.locator('.limits-weather')).toHaveText('Weather: 35% of plus users see unusual drain · Unusual');
   await lead.getByRole('button', { name: /59% usual/ }).press('Enter');
   await expect(page.getByText('Less left than in 9 of 10 matched windows, two readings in a row')).toBeVisible();
@@ -142,11 +148,58 @@ test('Left follows the tightest window until the user pins a different one', asy
   await lead.getByRole('button', { name: 'Ghost Mode: On' }).click();
   await expect(page.locator('[data-stage-label^="ghost:"]')).toHaveCount(0);
   await expect(lead).not.toContainText('59% usual');
+  await expect(lead.locator('.limits-weather')).toHaveText('Weather: not enough reports yet');
   await lead.getByRole('button', { name: 'Unpin' }).click();
   await expect(lead).toContainText('8% left');
   await lead.getByRole('button', { name: 'Ghost Mode: Off' }).click();
   await expect(page.locator('[data-stage-label^="ghost:"]')).toHaveCount(2);
   await expect(page.locator('[data-stage="left"]')).toHaveAttribute('data-stage-squares', '400');
+});
+
+// SC-056 item 3 and OU-INS-005. The person reads what is shared, then decides.
+test('Weather explains what it shares before it turns on, and closing the explanation sends nothing', async ({ page }) => {
+  await open(page, 'dark', 1366);
+  await page.evaluate(() => {
+    const core = (window as unknown as { __TAURI__: { core: { invoke: (command: string, args: Record<string, unknown>) => Promise<unknown> } } }).__TAURI__.core;
+    const invoke = core.invoke;
+    const sent: string[] = [];
+    Object.assign(window, { weatherCalls: sent });
+    core.invoke = (command, args) => {
+      if (command === 'exchange_weather') sent.push(command);
+      if (command === 'change_workbench') sent.push(JSON.stringify(args.action));
+      return invoke(command, args);
+    };
+  });
+  const calls = () => page.evaluate(() => (window as unknown as { weatherCalls: string[] }).weatherCalls);
+  await openScene(page, 'left', 'Squares');
+  const lead = page.locator('[data-leading-window]');
+  const off = lead.getByRole('button', { name: 'Community Weather: Off' });
+  const dialog = page.getByRole('dialog', { name: 'Community Weather' });
+  await off.press('Enter');
+  await expect(dialog).toBeVisible();
+  for (const fact of [
+    /yes or no/i, // One answer for each limit, not an amount.
+    /provider/i, /plan/i, /window/i, // The group of the answer.
+    /(three|3)[ -]hours?/i,
+    /(24 hours|one day|a day)/i, // When the service deletes the answer.
+    /Rank/, // An answer needs a Rank sign-in.
+  ]) await expect(dialog).toContainText(fact);
+  expect((await new AxeBuilder({ page }).include('dialog[open], [role=dialog]').analyze()).violations.map(v => v.id)).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(off).toBeFocused();
+  expect(await calls()).toEqual([]);
+
+  await turnOnWeather(page);
+  await expect(lead.getByRole('button', { name: 'Community Weather: On' })).toBeVisible();
+  await expect(lead.getByRole('button', { name: 'Ghost Mode: On' })).toBeVisible();
+  const changes = (await calls()).filter(call => call !== 'exchange_weather').map(call => JSON.parse(call) as unknown);
+  expect(changes.length).toBeGreaterThan(0);
+  for (const change of changes) expect(change).toEqual({ kind: 'weather', enabled: true });
+  // Leaving is immediate.
+  await lead.getByRole('button', { name: 'Community Weather: On' }).click();
+  await expect(off).toBeVisible();
+  await expect(dialog).toHaveCount(0);
 });
 
 type InsightsOptions = {
@@ -280,7 +333,7 @@ test.describe('reset-due consistency, Weather fallback and midnight ranges', () 
       await openScene(page, 'left', 'Squares');
       const lead = page.locator('[data-leading-window]');
       await expect(lead.locator('.limits-weather')).toHaveCount(0);
-      await lead.getByRole('button', { name: 'Community Weather: Off' }).click();
+      await turnOnWeather(page);
       await expect(lead.locator('.limits-weather')).toHaveText('Weather unavailable');
       await lead.getByRole('button', { name: 'Community Weather: On' }).click();
       await expect(lead.locator('.limits-weather')).toHaveCount(0);

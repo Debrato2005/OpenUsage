@@ -622,15 +622,19 @@ Set `OPENUSAGE_NATIVE_BINARY`, `OPENUSAGE_NATIVE_EVIDENCE`, `OPENUSAGE_NATIVE_TR
 
 ## Limit insights
 
-`NATIVE-LIMIT-INSIGHTS-001` (SC-041) creates an account in the GUI, closes the
+`NATIVE-LIMIT-INSIGHTS-001` (SC-041, SC-056) creates an account in the GUI, closes the
 app and seeds thirteen finished five-hour Codex windows and the current one
 through the production storage API. It then approves the reviewed synthetic
 provider `crates/openusage-codex/tests/fixtures/synthetic-insights-provider.py`,
 signs in, starts monitoring and checks that Overview, Left shows a run-out
-range and the Unusual badge. It then turns on community Weather and reads a
-published share from the real leaderboard Worker, served on a local HTTPS
+range and the Unusual badge, and that Compare shows Fast burn for the same
+reading (SC-056). It then accepts the explanation of community Weather and reads
+a published share from the real leaderboard Worker, served on a local HTTPS
 stand-in seeded with 30 synthetic votes, and checks that no token or vote is
-sent without a Rank sign-in. CI runs it in the Launch journey job.
+sent without a Rank sign-in. Last, it signs in to Rank with a synthetic GitHub
+device flow. The stand-in refuses the first vote, and the next reading must send
+it again with the Left view closed. It needs the private Secret Service of the
+`leagues` journey. CI runs it in the Launch journey job.
 
 ```sh
 OPENUSAGE_NATIVE_BINARY=$PWD/target/debug/openusage-desktop \

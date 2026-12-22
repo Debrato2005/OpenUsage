@@ -762,3 +762,27 @@ await journey('adapter-restart', async (driver, restart, f) => {
     await server.close();
   }
 }, startSecretService);
+
+// SC-056 item 3. A reading that Accounts and Compare show as current is current for the Left view
+// too: usual value, prediction and Weather vote. Contract: load_workbench follows the virtual clock
+// in a native-test build.
+await journey('adapter-left', async driver => {
+  const server = await startFakeProviders(fixtures);
+  try {
+    await step(driver, 'adapters', { origin: server.origin });
+    server.use('glm', 'valid');
+    const id = await addProfile(driver, server, fixtures.get('glm'), 'Left');
+    const { windows, quotaAt } = await reading(driver, id);
+    const known = windows.filter(w => w.windowDurationMins !== null && w.resetsAtUnix * 1000 > Date.parse(quotaAt));
+    assert.ok(known.length, 'a window with a known length and reset');
+    const at = Date.parse(quotaAt);
+    const report = await read(driver, 'load_workbench', { profileId: id, from: at - 3_600_000, to: at + 60_000, minutes: 60 });
+    for (const window of known) {
+      const left = report.windows.find(w => w.window.minutes === window.windowDurationMins);
+      assert.equal(left?.current.remaining, 100 - window.usedPercent);
+      assert.equal(left.available, true, `the ${window.windowDurationMins}-minute window is current`);
+    }
+  } finally {
+    await server.close();
+  }
+}, startSecretService);

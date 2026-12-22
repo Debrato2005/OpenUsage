@@ -113,3 +113,50 @@ await journey('roster-pace', async (driver, restart) => {
   await waitFor(async () => JSON.stringify(await shown(driver)) === JSON.stringify([id(1), id(2), id(3)]), 'default layout');
   assert.equal(await direction(driver), 'left');
 });
+
+// SC-056 items 1 and 3, SC-058. A weekly limit needs a day of readings. At 1% an hour, a whole
+// percent changes once an hour, so 30 minutes of readings show either no use or far too much.
+// load_profile_quota (Compare) and load_workbench (Left) must give one result.
+// Contract: in a native-test build load_workbench follows the workspace's virtual clock, as
+// load_profile_quota does.
+await journey('weekly-pace', async driver => {
+  const WEEK = 7 * 24 * 60, LEFT = 72 * HOUR, DAY = 24 * HOUR;
+  const used = k => 40 + Math.floor(k / 12);
+  const count = 25 * 12 + 4;
+  await step(driver, 'setup', { accounts: [
+    account(4, 'Weekly', { windowMins: WEEK, resetAtMs: LEFT, usedPercent: used(0), outcomes: Array.from({ length: count }, (_, k) => ({ usedPercent: used(k) })) }),
+  ] });
+  let state;
+  for (let hour = 0; hour < 26; hour++) {
+    state = await step(driver, 'advance', { ms: HOUR });
+    if (hour === 0) {
+      const early = (await read(driver, 'load_profile_quota', { profileId: id(4) })).limits[0].primary.pace;
+      assert.equal(early.state, 'not_available', 'one hour is not enough for a weekly limit');
+    }
+    if (finishes(state, 4).length >= count - 12) break;
+  }
+  const reads = finishes(state, 4);
+  assert.ok(reads.at(-1) - reads[0] >= DAY && reads.every((at, k) => k === 0 || at - reads[k - 1] === EVERY), 'a day of readings, one every five minutes');
+  const last = reads.length - 1, observed = reads[last];
+  const rate = used(last) - used(last - DAY / EVERY); // Percentage points in 24 hours.
+  assert.equal(rate, 24);
+
+  const window = (await read(driver, 'load_profile_quota', { profileId: id(4) })).limits[0].primary;
+  assert.equal(window.usedPercent, used(last));
+  assert.ok(Math.abs(window.pace.rateBpPerHour - 100) <= 1, `rate ${window.pace.rateBpPerHour}`);
+  const projected = 100 * used(last) + 100 * (LEFT - observed) / HOUR;
+  assert.ok(projected > 10000);
+  assert.ok(Math.abs(window.pace.projectedUsedBp - projected) <= 10, `projection ${window.pace.projectedUsedBp} near ${projected}`);
+  assert.equal(window.pace.state, 'fast_burn');
+
+  const boot = Date.parse('2026-12-19T01:00:00Z');
+  const report = await read(driver, 'load_workbench', { profileId: id(4), from: boot - DAY, to: boot + 48 * HOUR, minutes: 60 });
+  const left = report.windows.find(w => w.window.minutes === WEEK);
+  assert.equal(left.available, true, 'the reading is current on the virtual clock');
+  assert.equal(left.prediction?.kind, 'pace', 'Left shows a run-out time when Compare shows Fast burn');
+  const runOut = boot + observed + (100 - used(last)) * HOUR;
+  assert.ok(Math.abs(left.prediction.at - runOut) <= MIN, `run-out ${left.prediction.at} near ${runOut}`);
+
+  await openCompare(driver);
+  await waitFor(async () => driver.execute('return document.querySelector(arguments[0]+" [data-pace]")?.getAttribute("data-pace")==="fast_burn";', [row(4)]), 'Fast burn on the weekly account');
+});

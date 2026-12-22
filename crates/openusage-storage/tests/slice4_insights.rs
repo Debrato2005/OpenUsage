@@ -1,0 +1,327 @@
+//! Slice 4 frozen tests. SC-056 items 1 to 3: OU-INS-001 to OU-INS-004, AT-121, AT-152.
+//! Synthetic readings through the production storage API. Times are fixed.
+//!
+//! Two views read the same saved observations. Compare uses `window_pace_points` with the one
+//! pace calculation. Left uses the `workbench` report. They must never contradict each other:
+//! - Fast burn: Left gives a run-out time before the reset.
+//! - On pace: Left says that the limit lasts until the reset.
+//! - Idle or Not available: Left gives no prediction.
+//!
+//! OU-FLEET-003 defines the state from the measured pace. So a forecast range refines the
+//! run-out time and never reverses the state. Where the two disagree, the pace line stays.
+#[path = "support/insights.rs"]
+mod insights;
+
+use insights::{Account, MINUTE};
+use openusage_storage::{ProfileProvider, pace::PaceState, workbench::Action};
+use serde_json::{Value, json};
+
+const FIVE_HOURS: i64 = 300;
+const WEEK: i64 = 10_080;
+
+fn account(minutes: i64) -> Account {
+    let mut account = Account::new(minutes, ProfileProvider::Codex, "plus");
+    account.first_window();
+    account
+}
+
+/// One reading every `step` minutes from the window start, up to and including `last`.
+fn every(step: i64, last: i64, used: impl Fn(i64) -> i64) -> Vec<(i64, i64)> {
+    (0..=last / step)
+        .map(|k| (k * step, used(k * step).min(100)))
+        .collect()
+}
+
+fn assert_agreement(name: &str, account: &mut Account, expected: PaceState) -> Value {
+    let pace = account.compare();
+    let prediction = account.left(MINUTE)["prediction"].take();
+    let (now, reset) = (account.now, account.reset());
+    assert_eq!(pace.state, expected, "{name}: state");
+    match expected {
+        PaceState::FastBurn => {
+            let first = prediction["at"].as_i64().or(prediction["low"].as_i64());
+            let first = first.unwrap_or_else(|| panic!("{name}: no run-out time: {prediction}"));
+            assert!(now < first && first < reset, "{name}: {prediction}");
+            if prediction["kind"] == "pace" {
+                let left = 10_000 - pace.actual_used_bp.unwrap();
+                let hours = left as f64 / pace.rate_bp_per_hour.unwrap() as f64;
+                let expected = now + (hours * 3_600_000.0) as i64;
+                assert!(
+                    (first - expected).abs() <= MINUTE,
+                    "{name}: one pace gives one run-out time"
+                );
+            }
+        }
+        PaceState::OnPace => assert_eq!(prediction["kind"], "lasts", "{name}: {prediction}"),
+        PaceState::Idle | PaceState::NotAvailable => {
+            assert_eq!(prediction, Value::Null, "{name}")
+        }
+    }
+    prediction
+}
+
+#[test]
+fn compare_and_left_agree_on_the_same_five_hour_readings() {
+    let drop = |from: i64, to: i64, mut readings: Vec<(i64, i64)>| {
+        readings.retain(|(minute, _)| *minute <= from || *minute >= to);
+        readings
+    };
+    let steady = |m: i64| m * 2 / 5;
+    for (name, readings, expected) in [
+        ("fast", every(5, 150, steady), PaceState::FastBurn),
+        ("slow", every(5, 150, |m| m / 10), PaceState::OnPace),
+        ("exactly 100%", every(5, 150, |m| m / 3), PaceState::OnPace),
+        ("flat", every(5, 150, |m| m.min(60)), PaceState::Idle),
+        (
+            "burst",
+            every(5, 150, |m| 30 + (m - 135).max(0)),
+            PaceState::NotAvailable,
+        ),
+        (
+            "ten-minute gap",
+            drop(130, 140, every(5, 150, steady)),
+            PaceState::NotAvailable,
+        ),
+        (
+            "twenty minutes of readings",
+            every(5, 20, steady),
+            PaceState::NotAvailable,
+        ),
+        // Readings that do not fall on the start or the middle of the period.
+        (
+            "seven-minute readings",
+            every(7, 147, steady),
+            PaceState::FastBurn,
+        ),
+        (
+            "a reading four minutes after a scheduled one",
+            [every(5, 150, steady), vec![(154, 61)]].concat(),
+            PaceState::FastBurn,
+        ),
+    ] {
+        let mut account = account(FIVE_HOURS);
+        account.window(readings);
+        assert_agreement(name, &mut account, expected);
+    }
+}
+
+#[test]
+fn compare_and_left_agree_on_the_same_weekly_readings() {
+    let hours = |used: fn(i64) -> i64, off: Option<(i64, i64)>| {
+        (0..=84)
+            .filter(move |h| off.is_none_or(|(from, to)| *h <= from || *h >= to))
+            .map(move |h| (h * 60, used(h)))
+            .collect::<Vec<_>>()
+    };
+    let fast: fn(i64) -> i64 = |h| (h - 24).max(0);
+    for (name, readings, expected) in [
+        ("fast", hours(fast, None), PaceState::FastBurn),
+        ("slow", hours(|h| h / 4, None), PaceState::OnPace),
+        ("flat day", hours(|h| h.min(58), None), PaceState::Idle),
+        (
+            "computer off for 14 hours",
+            hours(fast, Some((62, 76))),
+            PaceState::FastBurn,
+        ),
+        (
+            "computer off for 16 hours",
+            hours(fast, Some((62, 78))),
+            PaceState::NotAvailable,
+        ),
+    ] {
+        let mut account = account(WEEK);
+        account.window(readings);
+        assert_agreement(name, &mut account, expected);
+    }
+}
+
+#[test]
+fn weekly_pace_reads_a_whole_day_of_five_minute_readings() {
+    // 26 hours at the automatic refresh interval: 313 readings, one point every 80 minutes.
+    let mut account = account(WEEK);
+    account.window(every(5, 26 * 60, |m| m / 80));
+    assert_agreement("weekly", &mut account, PaceState::FastBurn);
+    assert_eq!(account.compare().rate_bp_per_hour, Some(75), "18 in a day");
+}
+
+#[test]
+fn a_reading_that_is_no_longer_current_has_no_prediction() {
+    let mut account = account(FIVE_HOURS);
+    account.window(every(5, 100, |m| m * 2 / 5));
+    assert_eq!(account.left(MINUTE)["prediction"]["kind"], "pace");
+    assert_eq!(account.left(10 * MINUTE)["prediction"], Value::Null);
+}
+
+/// `past` finished five-hour windows, then the current one up to 100 minutes.
+fn five_hour_history(past: usize, used: impl Fn(i64) -> i64, now: impl Fn(i64) -> i64) -> Account {
+    let mut account = account(FIVE_HOURS);
+    for _ in 0..past {
+        account.window(every(5, 295, &used));
+    }
+    account.window(every(5, 100, now));
+    account
+}
+
+#[test]
+fn ins002_range_needs_ten_windows_and_a_lower_error_than_the_pace_line() {
+    // 40% used at 100 minutes at 24 points an hour: out in 150 minutes, before the reset.
+    let steady = |m: i64| m * 2 / 5;
+    // Earlier windows sped up after this point and ran out after another 100 minutes.
+    let faster = |m: i64| {
+        if m <= 100 {
+            m * 2 / 5
+        } else {
+            40 + (m - 100) * 3 / 5
+        }
+    };
+    let pace = |now: i64, windows: i64| json!({ "kind": "pace", "at": now + 150 * MINUTE, "windows": windows });
+
+    let mut same = five_hour_history(12, steady, steady);
+    let now = same.now;
+    let prediction = assert_agreement("no better", &mut same, PaceState::FastBurn);
+    assert_eq!(prediction, pace(now, 12), "the range is no better");
+
+    let mut nine = five_hour_history(9, faster, steady);
+    let now = nine.now;
+    let prediction = assert_agreement("nine windows", &mut nine, PaceState::FastBurn);
+    assert_eq!(prediction, pace(now, 9), "nine windows are not enough");
+
+    let mut twelve = five_hour_history(12, faster, steady);
+    let end = twelve.now + 100 * MINUTE;
+    let prediction = assert_agreement("twelve windows", &mut twelve, PaceState::FastBurn);
+    assert_eq!(
+        prediction,
+        json!({ "kind": "range", "low": end, "high": end, "windows": 12 })
+    );
+}
+
+#[test]
+fn a_range_never_reverses_the_measured_state() {
+    // 90% projected. Earlier windows sped up at this point and ran out before the reset.
+    let slow = |m: i64| m * 3 / 10;
+    let sped_up = |m: i64| {
+        if m <= 100 {
+            m * 3 / 10
+        } else {
+            30 + (m - 100) * 3 / 5
+        }
+    };
+    let mut on_pace = five_hour_history(12, sped_up, slow);
+    assert_agreement("on pace", &mut on_pace, PaceState::OnPace);
+
+    // 120% projected. Earlier windows slowed down at this point and lasted.
+    let fast = |m: i64| m * 2 / 5;
+    let slowed = |m: i64| {
+        if m <= 100 {
+            m * 2 / 5
+        } else {
+            40 + (m - 100) / 10
+        }
+    };
+    let mut fast_burn = five_hour_history(12, slowed, fast);
+    assert_agreement("fast burn", &mut fast_burn, PaceState::FastBurn);
+}
+
+#[test]
+fn ins002_weekly_range_uses_weekly_pace_in_past_windows() {
+    // 63% used halfway at 0.75 points an hour: out in 49 hours. Earlier weeks doubled their
+    // pace at this point and ran out after about 27 hours. Readings are three hours apart.
+    let steady = |m: i64| m * 3 / 240;
+    let doubled = |m: i64| {
+        if m <= 5_040 {
+            m * 3 / 240
+        } else {
+            63 + (m - 5_040) * 3 / 120
+        }
+    };
+    let mut account = account(WEEK);
+    for _ in 0..11 {
+        account.window(every(180, WEEK - 180, doubled));
+    }
+    account.window(every(180, 5_040, steady));
+    let prediction = assert_agreement("weekly", &mut account, PaceState::FastBurn);
+    assert_eq!(prediction["kind"], "range", "{prediction}");
+    assert_eq!(prediction["windows"], 11);
+    for end in ["low", "high"] {
+        let hours = (prediction[end].as_i64().unwrap() - account.now) / (60 * MINUTE);
+        assert!((25..=28).contains(&hours), "{end} after {hours} hours");
+    }
+}
+
+/// `past` finished windows that hold 38% to 42% used at 95 and 100 minutes. The current window
+/// has the given values at the same two points.
+fn ghosts(past: i64, before: i64, now: i64) -> Account {
+    let mut account = account(FIVE_HOURS);
+    for n in 0..past {
+        let used = 38 + n % 5;
+        account.window([(0, 0), (95, used), (100, used), (295, 80)]);
+    }
+    account.window([(0, 0), (95, before), (100, now)]);
+    account
+}
+
+#[test]
+fn ins004_usual_value_shows_by_default_after_five_windows() {
+    let mut four = ghosts(4, 40, 40);
+    assert_eq!(four.left(0)["ghost"]["usualTwice"], Value::Null);
+    let mut five = ghosts(5, 40, 50);
+    let ghost = five.left(0)["ghost"].take();
+    assert_eq!(ghost["usualTwice"], 120, "60% left is usual");
+    assert_eq!(ghost["differenceTwice"], -20, "10 points less left");
+}
+
+#[test]
+fn ins004_unusual_needs_ten_windows_and_two_readings_on_the_same_side() {
+    for (past, before, now, expected) in [
+        (5, 70, 75, Value::Null),
+        (9, 70, 75, Value::Null),
+        (10, 70, 75, json!("below")),
+        (10, 10, 10, json!("above")),
+        (10, 40, 75, Value::Null),
+        (10, 70, 70, json!("below")),
+        // Both readings are outside, on different sides.
+        (10, 10, 75, Value::Null),
+        (10, 40, 41, Value::Null),
+    ] {
+        let ghost = ghosts(past, before, now).left(0)["ghost"].take();
+        assert_ne!(ghost["usualTwice"], Value::Null);
+        assert_eq!(
+            ghost["unusual"], expected,
+            "{past} windows, {before}% then {now}% used"
+        );
+    }
+}
+
+#[test]
+fn ins004_comparison_uses_more_than_nine_windows() {
+    let ghost = ghosts(12, 40, 40).left(0)["ghost"].take();
+    assert_eq!(ghost["matches"].as_array().unwrap().len(), 12);
+    // Eight older windows at 20% used and five recent ones at 60%: the older ones decide.
+    let mut account = account(FIVE_HOURS);
+    for used in [20, 20, 20, 20, 20, 20, 20, 20, 60, 60, 60, 60, 60] {
+        account.window([(0, 0), (100, used), (295, 80)]);
+    }
+    account.window([(0, 0), (100, 20)]);
+    let ghost = account.left(0)["ghost"].take();
+    assert_eq!(ghost["matches"].as_array().unwrap().len(), 13);
+    assert_eq!(ghost["usualTwice"], 160);
+}
+
+#[test]
+fn ghost_and_weather_are_separate_choices() {
+    let mut account = ghosts(10, 70, 75);
+    let choices = |account: &mut Account| {
+        let window = account.left(0);
+        window["ghost"] != Value::Null
+    };
+    assert!(choices(&mut account), "Ghost Mode is on by default");
+    account.set(Action::Weather { enabled: true });
+    account.set(Action::Ghost { enabled: false });
+    assert!(
+        !choices(&mut account),
+        "Weather does not bring the marker back"
+    );
+    account.set(Action::Weather { enabled: false });
+    account.set(Action::Ghost { enabled: true });
+    assert!(choices(&mut account), "leaving Weather keeps the marker");
+}

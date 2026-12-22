@@ -116,7 +116,11 @@ has() { local g; for g in "${groups[@]}"; do [[ $g == "$1" ]] && return 0; done;
 if has cli; then check cli cargo test --offline --locked -p openusage-cli --test acceptance_33; fi
 if has slice3a; then check slice3a cargo test --offline --locked -p openusage-cli --test slice3a_capabilities; fi
 if has slice3b; then check slice3b cargo test --offline --locked -p openusage-cli --test slice3b_fixtures; fi
-if has slice4; then check slice4-pace cargo test --offline --locked -p openusage-storage --test slice4_pace; fi
+if has slice4; then
+  check slice4-pace cargo test --offline --locked -p openusage-storage --test slice4_pace
+  check slice4-insights cargo test --offline --locked -p openusage-storage --test slice4_insights
+  check slice4-weather cargo test --offline --locked -p openusage-storage --test slice4_weather
+fi
 # R1: the production worker with injected time. A missing private bus keeps keys off every keyring.
 # The group fails unless exactly the one R1 test runs and passes.
 if has dispatch; then
@@ -141,6 +145,7 @@ if has slice2a; then
 fi
 if has slice4; then
   check slice4-roster bun run test:renderer tests/renderer/roster.spec.ts --workers=1 --output="$evidence/4"
+  check slice4-workbench bun run test:renderer tests/renderer/workbench.spec.ts --workers=1 --output="$evidence/4-workbench"
 fi
 if has renderer; then
   check renderer bun run test:renderer tests/renderer/consent-refresh.spec.ts tests/renderer/diagnostics.spec.ts tests/renderer/catalog-consent.spec.ts --workers=1 --output="$evidence/renderer-results"
@@ -164,6 +169,7 @@ if [[ -n $journeys ]]; then
     OPENUSAGE_CHECKPOINT_VERIFIER=$bin/openusage-native-checkpoint-verifier \
     OPENUSAGE_NATIVE_ACTIVITY_HISTORY_FIXTURE=$bin/openusage-native-activity-history-fixture \
     OPENUSAGE_NATIVE_HISTORY_FIXTURE=$bin/openusage-native-quota-history-fixture OPENUSAGE_NATIVE_ALERT_FIXTURE=$bin/openusage-native-alert-fixture \
+    OPENUSAGE_NATIVE_INSIGHTS_FIXTURE=$bin/openusage-native-insights-fixture \
     OPENUSAGE_BACKUP_FIXTURE_GENERATOR=$bin/openusage-native-backup-fixtures OPENUSAGE_NATIVE_PRIVATE_XVFB=1
   if [[ -x $bin/openusage-native-activity-verifier ]]; then
     OPENUSAGE_LOGIN_VERIFIER_SHA256=$(sha256sum "$bin/openusage-native-activity-verifier" | cut -d' ' -f1)
