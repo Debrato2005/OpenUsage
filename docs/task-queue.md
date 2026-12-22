@@ -138,22 +138,10 @@ New first-release requirements from the [requirements research](requirements/res
 | R15 | OU-BOARD-009, OU-BOARD-011, OU-BOARD-015, OU-BOARD-016 | AT-132, AT-130 | Stable device ID; upload rate limit and daily cap; follow GitHub user ID; public profile preview card |
 | R16 | OU-WEB-010 | AT-130 | No third-party scripts, fonts, or trackers; content security policy |
 | R17 | OU-PLAT-007, Section 16.1 | Release review | Tray setup docs for GNOME, KDE, and Hyprland; Arch-based Hyprland in the test matrix |
-## First push
-
-Four older unpushed commits hold a person's name and two account handles. No current file does. The owner wants them out before anything is published. Removing them gives about half of the unpushed commits new IDs, and merging a branch that starts from the old history would bring the names back. So this is the last step before the first push, after items 1 to 3 of the [priority order](#priority-order).
-
-1. Merge every build branch that will be used. Start with a clean checkout and no other thread at work in the repository.
-2. Rehearse on a separate clone, then run `python3 -I .recovery/first-push/clean_history.py /home/debrato/Projects/OpenUsage --apply`. The script is private and stays out of Git, because it contains the names. It checks that no name is left, that authors and dates are unchanged and that every cited commit ID is updated. It keeps the old history on this computer as `refs/archive/before-name-removal`.
-3. Run the full checks again.
-4. Remove the block with `git config --unset remote.origin.pushurl`. When `gh api user --jq .login` prints `Debrato2005`, push `main`.
-5. Never merge a branch made before step 2. Bring its work over as a patch. `commit-map.tsv` beside the script lists the old and new IDs.
-6. Remove this section and the matching line in [AGENTS.md](../AGENTS.md#publishing).
-
 ## Open owner decisions
 
-1. **First push.** Answered on 22 December: remove the names, then push. The [steps](#first-push) are below.
-2. **Real accounts.** Codex browser sign-in, Claude capture, Antigravity and Copilot need one check each with your accounts (OU-AUD-006, OU-ACCT-005). They can wait for Slice 9.
-3. **Text only you can change in the SRS:** SC-032, SC-035, SC-036, SC-041 and the page names in OU-UI-001.
-4. **Hosting.** A paid Cloudflare plan at launch, the contact for the privacy page (R2), and branch protection for `main`.
-5. **Local disk.** `/home` has about 10 GB free. `.recovery` holds 7.7 GB and `.tools/build-target-candidate` 11 GB. [Artifact retention](artifact-retention.md) protects them until you approve a cleanup.
-6. **Later.** Domain, npm name and release.
+1. **Real accounts.** Codex browser sign-in, Claude capture, Antigravity and Copilot need one check each with your accounts (OU-AUD-006, OU-ACCT-005). They can wait for Slice 9.
+2. **Text only you can change in the SRS:** SC-032, SC-035, SC-036, SC-041 and the page names in OU-UI-001.
+3. **Hosting.** A paid Cloudflare plan at launch, the contact for the privacy page (R2), and branch protection for `main`.
+4. **Local disk.** `/home` has about 10 GB free. `.recovery` holds 7.7 GB and `.tools/build-target-candidate` 11 GB. [Artifact retention](artifact-retention.md) protects them until you approve a cleanup.
+5. **Later.** Domain, npm name and release.

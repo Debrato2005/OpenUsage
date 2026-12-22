@@ -14,7 +14,7 @@ A fresh Opus 5.6 high thread. Launch key `openusage-spacing-build-20261222`.
 
 **Outcome.** Two reads of the same provider never start less than two seconds apart, whatever starts them: a schedule, Refresh Now, a provider update, activity, an adapter read or a key check (OU-MON-002, OU-MON-003, OU-MON-005, [SC-052](srs-clarifications.md#sc-052-which-reads-start-the-manual-cooldown)). No wait and no provider network read holds the workspace lock (OU-REL-002, OU-NFR-014). Cancellation, slot limits, eligibility, provider floors and an early read that waits through an interval edit keep working. Eligibility, capacity and cancellation are checked again at dispatch.
 
-**Where.** Worktree `/home/debrato/.t3/worktrees/OpenUsage/baseline-direct-spacing-71c2180f78bf678d`, branch `baseline-direct-spacing-c800e01`, BASE_SHA `f2032a2`. The work is uncommitted in two layers: staged, 2 files (78 lines added), and unstaged, 12 files (1,591 added, 168 removed). Save both layers as patches in the main checkout's `.recovery` before you replace any of it. No native monitoring run was active there at 06:00 on 22 December.
+**Where.** Worktree `/home/debrato/.t3/worktrees/OpenUsage/baseline-direct-spacing-71c2180f78bf678d`, branch `baseline-direct-spacing-c800e01`, BASE_SHA `c800e01` until the rebase below. The work is uncommitted in two layers: staged, 2 files (78 lines added), and unstaged, 12 files (1,591 added, 168 removed). Save both layers as patches in the main checkout's `.recovery` before you replace any of it. No native monitoring run was active there at 06:00 on 22 December.
 
 **Decide first: one gate or the present build.** The review read all paths. The present build has three start clocks (Codex, adapters and keys, the schedule) and two waiting queues, with calls that copy times between them. That is the shape in which three candidates each missed a path. Try this instead, and keep the present build only if a frozen case rules it out:
 
@@ -30,7 +30,7 @@ This is a design from reading, not a prototype. Request counts alone do not prov
 
 **Also in this branch, as a separate commit.** Clippy fails on `main` with three errors in `desktop/src-tauri/src/local_logs.rs` (`:562`, `:695`, `:1508`). `verify` runs Clippy, so fix them there. Leave the Copilot sign-in poll alone unless it shares the changed code.
 
-**Limits.** Change Rust product code only. The [frozen boundaries](../AGENTS.md#frozen-acceptance-tests) apply. Run the frozen guard against `f2032a2` before you bring newer `main` commits into the branch, because `main` has changed protected documents since then.
+**Limits.** Change Rust product code only. The [frozen boundaries](../AGENTS.md#frozen-acceptance-tests) apply. Run the frozen guard against `c800e01` before you bring newer `main` commits into the branch, because `main` has changed protected documents since then.
 
 **Checks**, on Linux with synthetic data, one Cargo command at a time:
 
@@ -38,13 +38,13 @@ This is a design from reading, not a prototype. Request counts alone do not prov
 2. The original seven: `cargo test --offline --locked -p openusage-desktop -- scheduled_collection_ignores scheduled_collection_retains monitoring_requires_committed monitoring_deadlines_stagger monitoring_busy_due saved_quota_reset_state native_profile_capacity_failure`
 3. The desktop suite and the isolated dispatch test. Then rebuild with `native-test`, because the tests replace the executable.
 4. `connections.mjs`, `adapters.mjs`, `interval.mjs` and `monitoring.mjs` with `openusage-native-run`, the CLI beside the desktop binary and `OPENUSAGE_BACKUP_SCANNER` set. Plain `xvfb-run` stalled at Start once. Run monitoring from a clean checkout with its Git data and allow 1,200 s.
-5. `python3 scripts/engineering.py doctor`, `verify --base f2032a2 --run`, the affected security checks and the frozen guard.
+5. `python3 scripts/engineering.py doctor`, `verify --base c800e01 --run`, the affected security checks and the frozen guard.
 
 Filter `WARN MEMORY sqlcipher_mlock` out of saved Rust logs. The storage tests print gigabytes of it, and it filled `/tmp` twice on 22 December.
 
 The [green baseline](#green-baseline) list fails before this change and is not yours to fix. Neither are seven native adapter cases (Cline, GitHub Copilot, GLM, MiniMax, Kiro, Antigravity and the fleet case), which differ only in `pace.evaluatedAtMs`.
 
-**Then.** Commit locally and start an independent Astra check of the full diff. After acceptance, merge into local `main` and resume the paused test thread `mcp:c85752c9-4845-4644-92b9-17ef87d5eb98` with `t3_thread_read`, then `t3_thread_send`. Do not start a second Slice 5d thread. Its first task is the green baseline. The Slice 5d tests follow the page repairs. Do not push at the end of this step: `main` stays red until the page repairs, and the [first push](task-queue.md#first-push) comes after the names are removed.
+**Then.** Commit locally and start an independent Astra check of the full diff. The branch starts from the old history, which must not return to `main`. After acceptance, with a clean worktree, run `git rebase --onto f2032a2 c800e01`, then the frozen guard against `f2032a2`, and only then merge into local `main` and resume the paused test thread `mcp:c85752c9-4845-4644-92b9-17ef87d5eb98` with `t3_thread_read`, then `t3_thread_send`. Do not start a second Slice 5d thread. Its first task is the green baseline. The Slice 5d tests follow the page repairs. Do not push at the end of this step: `main` stays red until the page repairs.
 
 ### Green baseline
 
@@ -115,8 +115,8 @@ Gaps: Boris Cherny's own posts on X returned no text, and we did not watch the t
 
 **Open points for the owner**
 
-- **Push permission.** Answered on 22 December: agents push `main` when a slice is complete ([SC-054](srs-clarifications.md#sc-054-when-agents-push)). Local `main` is more than 300 commits ahead of `origin/main` and exists only on this computer.
-- Four older unpushed commits contain account handles and a person's name. No current file does. Answered on 22 December: remove them before the [first push](task-queue.md#first-push).
+- **Push permission.** Answered on 22 December: agents push `main` when a slice is complete ([SC-054](srs-clarifications.md#sc-054-when-agents-push)).
+- **History cleanup, 22 December.** Names, account handles, real usage data and two real screenshots were removed from the unpushed commits, so those commits have new IDs. The old history stays on this computer as `refs/archive/before-name-removal`, and `.recovery/first-push/commit-map.tsv` maps the IDs.
 
 **Checked.** Instruction text that loads in every OpenUsage session fell from 20.3 KB to about 11 KB, and the starting context of a fresh Claude session from about 55,800 to 45,900 tokens. That session, asked from its loaded context alone, gave the right answers about pushes, a second failed fix, web tools and the live step, and named the remaining conflicts, which are now fixed. Every line of the old handoff is in this file, the record or rule 14, and links resolve.
 

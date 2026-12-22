@@ -65,7 +65,7 @@ This is the record of how requirements were read. Entries keep their original da
 
 OU-ENG-012 lets agents push at milestones under a standing approval. [AGENTS.md](../AGENTS.md#publishing) asked for approval of each GitHub write.
 
-**Owner decision, 22 December 2026.** Agents push `main` when a slice is complete, without asking. A complete slice is the milestone of OU-ENG-012, so the SRS does not change. Pull requests need explicit approval, which is stricter than OU-ENG-012. Releases, deployments and other branches need it too. The owner also wants a person's name and two account handles removed from older commits before the [first push](task-queue.md#first-push).
+**Owner decision, 22 December 2026.** Agents push `main` when a slice is complete, without asking. A complete slice is the milestone of OU-ENG-012, so the SRS does not change. Pull requests need explicit approval, which is stricter than OU-ENG-012. Releases, deployments and other branches need it too. On the same day the owner asked for the first push after a privacy check. Names, account handles and real usage data were removed from the unpushed history first. Published data stays synthetic.
 
 ## SC-053. Which days the bundled price table covers
 

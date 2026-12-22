@@ -39,5 +39,6 @@ Before delegating, record the starting commit, use an isolated clean checkout an
 ## Publishing
 
 - When a slice is complete, push `main` without asking (owner, 22 December). Complete means every part is accepted and merged into `main` and its checks pass. First, `gh api user --jq .login` must print `Debrato2005`.
-- The repository is public, and older unpushed commits contain a person's name and account handles. The owner wants them removed first (22 December), so pushing is blocked on this computer until the [first push steps](docs/task-queue.md#first-push) are done.
+- The repository is public. Never commit real usage data, names or account details, also not in a commit message or test sample. Use synthetic data in screenshots and records (owner, 22 December).
+- The unpushed history was rewritten on 22 December to remove such data. Never merge a branch that starts from the old history: rebase it onto the matching new commit first. Before each push on this computer, `git merge-base --is-ancestor 4fc0de2 main; echo $?` must print exactly `1`.
 - Pull requests, releases, deployments and any other branch still need explicit owner approval. Never force-push, publish all refs or create a mirror.

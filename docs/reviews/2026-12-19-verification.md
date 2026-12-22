@@ -1,5 +1,7 @@
 # OpenUsage Verification Matrix — December 19, 2026
 
+Real usage figures and two screenshots are not published.
+
 Verified on Linux (CachyOS, Hyprland `wayland-1`, WebKitGTK `2.54.5`, pinned Rust toolchain and `openusage-ccusage` `20.0.48-openusage.2`, SHA-256 `86d6ccf645bb1d058a4066ba74d0df94890a18502012790cd518cc0797f326dc`).
 Release build compiled with `OPENUSAGE_WEB_ORIGIN` and `OPENUSAGE_BOARD_ORIGIN` (`OPENUSAGE_GITHUB_OAUTH_CLIENT_ID` unset in the follow-up perf shell; earlier native-test builds used all three):
 - `OPENUSAGE_WEB_ORIGIN=https://openusage-web.debrato.workers.dev`
