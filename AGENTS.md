@@ -36,4 +36,8 @@ Before delegating, record the starting commit, use an isolated clean checkout an
 - Fix the cause at the point every affected path shares, not only the path the last review named. After three failed attempts at one defect, counted across threads and branches, stop and report.
 - [docs/artifact-retention.md](docs/artifact-retention.md) and `scripts/storage.py` govern cleanup. Protect source, history, active work, credentials, databases, backups and unique evidence. Remove a worktree only when it is clean and integrated and its unique work is preserved.
 
-GitHub writes, pull requests and releases need explicit owner approval. Push only the requested branch, after `gh api user --jq .login` prints `Debrato2005`. Never publish all refs or create a mirror.
+## Publishing
+
+- When a slice is complete, push `main` without asking (owner, 22 December). Complete means every part is accepted and merged into `main` and its checks pass. First, `gh api user --jq .login` must print `Debrato2005`.
+- The very first push waits for the owner's answer about a person's name and account handles in older unpushed commits. The repository is public.
+- Pull requests, releases, deployments and any other branch still need explicit owner approval. Never force-push, publish all refs or create a mirror.
