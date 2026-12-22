@@ -281,6 +281,12 @@ struct LoginAttemptArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct StartMonitoringArgs {
+    profile_id: String,
+    approval_id: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct BeginReadArgs {
     profile_id: String,
     approval_id: String,
@@ -526,15 +532,18 @@ async fn start_profile_monitoring(
     service: State<'_, WorkspaceService>,
 ) -> Result<workspace::MonitoringStatus, CommandError> {
     let _tray = tray::Changed;
-    let args: BeginReadArgs = arguments(&request)?;
+    let args: StartMonitoringArgs = arguments(&request)?;
     let workspace = service.0.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        workspace
+        let mut state = workspace
             .lock()
-            .map_err(|_| CommandError::ProviderUnavailable)?
-            .as_mut()
-            .ok_or(CommandError::WorkspaceLocked)?
-            .start_profile_monitoring(&args.profile_id, &args.approval_id)
+            .map_err(|_| CommandError::ProviderUnavailable)?;
+        let workspace = state.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+        let approval = match args.approval_id {
+            Some(approval) => approval,
+            None => workspace.monitoring_approval(&args.profile_id)?,
+        };
+        workspace.start_profile_monitoring(&args.profile_id, &approval)
     })
     .await
     .map_err(|_| CommandError::ProviderUnavailable)?;
@@ -996,7 +1005,12 @@ async fn set_adapter_enabled(
             .set_adapter_enabled(&args.adapter_id, args.enabled);
         if args.enabled && result.is_ok() {
             service.3.wake();
-            resume_codex(app.clone());
+            let codex = openusage_locallogs::capabilities::provider_adapter(
+                openusage_storage::ProfileProvider::Codex.as_str(),
+            );
+            if codex.is_some_and(|codex| codex.id == args.adapter_id) {
+                resume_codex(app.clone());
+            }
         }
         result
     })

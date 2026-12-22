@@ -510,7 +510,8 @@ impl Workspace {
 
     /// A completed sign-in asks for one reading. It is due as soon as the limits of Refresh Now
     /// permit, and it takes their cooldown, so a second request for it starts nothing. A reading
-    /// that was saved within that cooldown is the one, and the schedule continues from it.
+    /// of the same account that was saved within that cooldown is the one, and the schedule
+    /// continues from it.
     pub(crate) fn request_sign_in_reading(&mut self, id: &str) {
         self.monitoring.collect_starts();
         if self.saved_in_cooldown(id) {
@@ -761,6 +762,17 @@ impl Workspace {
             reading_revision: self.monitoring.reading_revision.clone(),
             profiles: statuses,
         })
+    }
+    /// The reviewed program of the permission that this profile already has. After a restart the
+    /// dashboard has no approval of its own (SC-057).
+    pub(crate) fn monitoring_approval(&self, id: &str) -> Result<String, CommandError> {
+        self.monitoring
+            .entries
+            .get(id)
+            .and_then(|entry| entry.eligibility.as_ref())
+            .filter(|binding| self.provider.binding_is_current(binding))
+            .map(|binding| binding.approval_id.clone())
+            .ok_or(CommandError::MonitoringNotEligible)
     }
     pub(crate) fn start_profile_monitoring(
         &mut self,

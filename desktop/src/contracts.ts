@@ -930,7 +930,7 @@ interface Commands {
   load_profile_balance: { args: { profileId: string }; result: ProfileBalanceRecord | null };
   load_adapter_changes: { args: { profileId: string }; result: AdapterChangesRecord };
   load_monitoring: { args: undefined; result: MonitoringStatus };
-  start_profile_monitoring: { args: { profileId: string; approvalId: string }; result: MonitoringStatus };
+  start_profile_monitoring: { args: { profileId: string; approvalId?: string }; result: MonitoringStatus };
   pause_profile_monitoring: { args: { profileId: string }; result: MonitoringStatus };
   begin_profile_collection_read: { args: { profileId: string; approvalId: string }; result: ProfileQuotaRequest };
   complete_profile_collection_read: { args: { profileId: string; requestId: string }; result: ProfileCollectionOutcome };

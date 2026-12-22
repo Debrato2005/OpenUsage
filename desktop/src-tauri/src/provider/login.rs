@@ -466,6 +466,11 @@ impl CompletingLogin {
 }
 
 impl CompletedLogin {
+    /// What the signed-in account says about itself, for a comparison with the saved account.
+    pub fn account(&self) -> &openusage_codex::AccountSnapshot {
+        &self.probe.account
+    }
+
     pub fn abort(self) {
         self.coordinator.discard_login(&self.attempt_id);
     }
