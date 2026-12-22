@@ -4,11 +4,9 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-**Repair · Page repairs** is in progress on the branch `page-repairs-build`. The guard base is `72430e02`. Build thread: `mcp:launch:7e42e3cc3614ad7bb62a63e457191dd341ff4ef3c3b3e4ff7e6cd7086075d1af`. Review thread: `mcp:launch:4bc2e8e8560bb957e586c9602effc9606f47df264a6567ccf97c79451ca94c43`. The [details](#page-repairs) are below.
+**Slice 4 insights** ([queue item 3a](task-queue.md#priority-order)) continues on `slice4-insights-tests`. Tests thread: `mcp:launch:e245be391e7274ef3dbb509573d70892ce3ce764b00e929bdbb99507fefdc495`. The page repairs have merged locally. Once test review is complete, the tests thread merges local `main` into its branch, runs the cases again, brings them to `main`, records that commit as the freeze and launches the build.
 
-**Slice 4 insights** ([queue item 3a](task-queue.md#priority-order)) has its tests written and reviewed at the same time, on the branch `slice4-insights-tests`. Tests thread: `mcp:launch:e245be391e7274ef3dbb509573d70892ce3ce764b00e929bdbb99507fefdc495`. Its build starts only after the page repairs merge. The review thread of the page repairs tells the tests thread about the merge with `t3_thread_send`. When the review of its tests is also done, the tests thread merges `main` into its branch, runs its cases again, brings them to `main`, records that commit as the freeze and launches the build.
-
-These two items finish side by side. After them, work on one queue item at a time (owner, 23 December). Until the page repairs merge, both run Cargo, browser suites and native journeys through `flock -o /home/debrato/Projects/OpenUsage/.tools/heavy.lock timeout 900 COMMAND`, with each build and its tests in one command. The Design thread makes mockups only and is separate from this chain.
+Work on one queue item at a time (owner, 23 December). The Design thread makes mockups only and is separate from this chain.
 
 The owner explicitly approved resuming the chain on 22 December. Apply [SC-056](srs-clarifications.md#sc-056-personal-usage-weather-and-launch-usability) in the assigned slices. Users should not have to tune internal calculations. Keep sharing and activity opt-in.
 
@@ -26,7 +24,7 @@ All four items are accepted locally. See the [December 23 results](implementatio
 
 ### Green baseline
 
-Closed on 22 December at `787ae14b`, except for the page repairs. Keep the pricing and Compare failures visible until then. Three small gaps are older than the baseline and wait as [queue item 8a](task-queue.md#priority-order):
+Closed on 22 December at `787ae14b`. The remaining pricing and Compare repairs passed on 23 December. Three small gaps are older than the baseline and wait as [queue item 8a](task-queue.md#priority-order):
 
 1. **Compare layout in a restore (OU-FLEET-001, OU-BACKUP-001).** A backup contains `roster_layout`, but a restore neither writes nor clears it. On a new computer the hidden accounts, their order and the direction are lost. On the same computer the current layout stays, also after going back to a checkpoint. `copy_activity_records` and the delete phase of `restore_apply.rs` both leave the table out. The archive format does not have to change.
 2. **Export receipt.** The page accepts an unsafe numeric profile count (`desktop/src/contracts.ts:1979`). With `profileCount: Number.MAX_SAFE_INTEGER + 1` in the invalid changes of the export contract case, `bun run test:contract` reports a missing rejection. Native receipts use u32.
@@ -36,9 +34,7 @@ Keep the AT-125 performance targets in Slice 7a per SC-056.
 
 ### Page repairs
 
-Reuse the product change `8c608821` from `page-repairs` (base `d86ded0d`). Apply only that commit in a clean worktree from the new freeze. Leave the original branch intact. Its notes at `d21679b7` predate this handoff. Do not rebuild the same fixes or bring back the older queue.
-
-A fresh Astra review checks the full product diff, frozen guard and CI on the integrated candidate. Verify Slice 5b pricing across dates, missing prices and one scanner estimate per currency ([SC-053](srs-clarifications.md#sc-053-which-days-the-bundled-price-table-covers)). Check Slice 4 reset details, late readings, accessible row names, focus and scrolling across reloads, and access to all columns at 360 pixels. Inspect the status cell's grid role in the native table for accessibility and test bypasses. Verify menu access at that width. Leave visual polish to Slice 10. After acceptance and green checks, merge locally and continue with queue items 3a and 3b before the paused Slice 5d project work.
+Accepted locally on 23 December. See the [integrated results](implementation-status.md#december-23--page-repairs-accepted-locally). The original `page-repairs` branch remains intact.
 
 **Slice 5d** covers OU-PROJ-001 to OU-PROJ-004, AT-142 and AT-143. A frozen consent journey expects project names before opt-in. Check it against OU-PROJ-001 and follow SC-048. SC-056 restores only measured Tokens/min and opt-in agent activity in Slice 5c.
 
