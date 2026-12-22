@@ -8,12 +8,12 @@ publish = false
 
 # Runs the pinned ccusage binary against local logs and parses its report (SRS Section 5C).
 [dependencies]
-serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = { version = "=1.0.154", features = ["raw_value"] }
-sha2 = "=0.10.9"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = { version = "=1.0.157", features = ["raw_value"] }
+sha2 = "=0.11.1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-rustix = { version = "=1.1.5", features = ["process", "thread"] }
+rustix = { version = "=1.1.6", features = ["process", "thread"] }
 
 [dev-dependencies]
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }

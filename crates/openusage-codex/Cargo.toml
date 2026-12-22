@@ -7,18 +7,18 @@ license = "Apache-2.0"
 publish = false
 
 [dependencies]
-serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = "=1.0.154"
-sha2 = "=0.10.9"
-url = "=2.5.8"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+sha2 = "=0.11.1"
+url = "=2.5.9"
 tempfile = "=3.27.0"
-zeroize = "=1.9.1"
+zeroize = "=1.9.2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "=0.2.191"
 
 [target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "=0.61.2", features = [
+windows-sys = { version = "=0.101.0", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_System_JobObjects",
