@@ -68,8 +68,9 @@ def study(window, period, gap, halves, kinds, mode, runs=6, seed=1):
                     if j < 0 or t - period - times[j] >= gap or any(times[q + 1] - times[q] >= gap for q in range(j, i)):
                         continue
                     if halves:
-                        middle = seen[bisect.bisect_right(times, t - period // 2) - 1][1]
-                        a, b = middle - seen[j][1], used - middle
+                        q = bisect.bisect_right(times, t - period // 2) - 1
+                        # Readings rarely fall on the middle, so the halves compare as rates.
+                        a, b = (seen[q][1] - seen[j][1]) * (t - times[q]), (used - seen[q][1]) * (times[q] - times[j])
                         if (a or b) and (a <= 0 or b <= 0 or a > 2 * b or b > 2 * a):
                             continue
                     shown += 1
@@ -100,6 +101,12 @@ if __name__ == '__main__':
     table('5 hours', 300, [(p, 10, True) for p in (15, 30, 45, 60, 90)], ['steady', 'session'])
     table('24 hours', 1440, [(p, p // 3, True) for p in (30, 60, 144, 288, 480)], ['steady', 'session', 'office'])
     week = ['steady', 'office', 'evening']
+    # No supported tool has a window between one day and a week. These choose where whole days start.
+    for days in (3, 5, 6):
+        tenth = days * 144
+        table(f'{days} days', days * 1440, [(tenth, tenth // 3, True), (tenth, 2 * tenth // 3, False), (1440, 960, False)], week)
+    # One tenth of 15 days is halfway between one and two days.
+    table('15 days', 21600, [(p, 2 * p // 3, False) for p in (1440, 2880)], week)
     table('Week', 10080, [(30, 10, True)] + [(p, max(10, 2 * p // 3), False) for p in (30, 120, 360, 1008, 1440, 2880)], week)
     table('Week', 10080, [(1440, g, False) for g in (10, 480, 720, 960)], week, 'night off')
     for mode in ('always', 'laptop'):

@@ -1,8 +1,6 @@
 //! Slice 4 frozen tests. SC-056 items 2 and 3, OU-INS-005 and OU-INS-006: which limits vote.
-//! Synthetic readings through the production storage API. Nothing is sent.
-//!
-//! Contract that these tests add: `WeatherVote.provider` holds the provider of the account, so
-//! that a vote and a published share never count under another provider.
+//! Synthetic readings through the production storage API. Nothing is sent. tests/native/weather-votes.mjs
+//! covers the provider of a vote, the three-hour blocks and the requests.
 #[path = "support/insights.rs"]
 mod insights;
 
@@ -29,6 +27,8 @@ fn votes(account: &mut Account, after: i64) -> Vec<WeatherVote> {
     account.storage.weather_votes(PROFILE, &now, true).unwrap()
 }
 
+/// OU-INS-005 asks whether the badge is on. These cases have less left than usual or a usual value.
+/// Whether more left than usual is a yes is open for the owner (SC-058).
 fn answers(account: &mut Account) -> Vec<Option<bool>> {
     votes(account, 0).iter().map(|vote| vote.unusual).collect()
 }
@@ -52,8 +52,6 @@ fn ins005_fewer_than_ten_windows_is_no_vote_and_never_a_no() {
         (9, 75, None),
         (10, 40, Some(false)),
         (10, 75, Some(true)),
-        // More left than usual is not unusual drain.
-        (10, 10, Some(false)),
     ] {
         let mut account = account(ProfileProvider::Codex, "plus", past, used);
         account.set(Action::Weather { enabled: true });
@@ -77,7 +75,7 @@ fn ins005_a_reading_that_is_no_longer_current_does_not_vote() {
 }
 
 #[test]
-fn ins006_a_vote_names_the_provider_plan_and_window_of_its_account() {
+fn ins006_accounts_of_every_provider_vote_for_their_plan_and_window() {
     for (provider, plan) in [
         (ProfileProvider::Codex, "plus"),
         (ProfileProvider::Claude, "max"),
@@ -87,8 +85,8 @@ fn ins006_a_vote_names_the_provider_plan_and_window_of_its_account() {
         account.set(Action::Weather { enabled: true });
         let votes = votes(&mut account, 0);
         assert_eq!(votes.len(), 1);
-        assert_eq!(votes[0].provider, provider.as_str());
         assert_eq!(votes[0].plan, plan);
         assert_eq!(votes[0].minutes, 300);
+        assert_eq!(votes[0].unusual, Some(true));
     }
 }

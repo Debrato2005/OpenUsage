@@ -641,3 +641,11 @@ OPENUSAGE_NATIVE_BINARY=$PWD/target/debug/openusage-desktop \
 OPENUSAGE_NATIVE_INSIGHTS_FIXTURE=$PWD/target/debug/openusage-native-insights-fixture \
 timeout 420 xvfb-run -a node tests/native/limit-insights.mjs
 ```
+
+`weather-votes` (SC-056, SC-058) needs only the desktop binary and the same
+Secret Service. Codex and Claude accounts with the same plan and window read on
+the virtual clock. The Left view shows the share of each account's own group.
+With another page open, the first vote follows the tenth finished window, each
+three-hour block has one vote, a refused vote waits for the next reading, and a
+person who leaves Weather sends none. `weather-board.mjs` holds the synthetic
+Weather service of both journeys. CI runs it in the same job.

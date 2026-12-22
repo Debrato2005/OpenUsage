@@ -319,6 +319,7 @@ jobs:
           run_one tray timeout 420 xvfb-run -a node tests/native/tray-journey.mjs
           run_one leagues timeout 300 xvfb-run -a node tests/native/leagues.mjs
           run_one limit-insights timeout 420 xvfb-run -a node tests/native/limit-insights.mjs
+          run_one weather-votes timeout 300 xvfb-run -a node tests/native/weather-votes.mjs
           status=0
           for i in "${!pids[@]}"; do
             if wait "${pids[$i]}"; then

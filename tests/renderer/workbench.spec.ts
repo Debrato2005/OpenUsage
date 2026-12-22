@@ -156,6 +156,29 @@ test('Left follows the tightest window until the user pins a different one', asy
   await expect(page.locator('[data-stage="left"]')).toHaveAttribute('data-stage-squares', '400');
 });
 
+// SC-056 item 2: five windows are enough for the usual value and not for the badge.
+test('five finished windows show the usual value without a badge', async ({ page }) => {
+  await open(page, 'dark', 1366);
+  await page.evaluate(() => {
+    const core = (window as unknown as { __TAURI__: { core: { invoke: (command: string, args: unknown) => Promise<unknown> } } }).__TAURI__.core;
+    const invoke = core.invoke;
+    core.invoke = async (command, args) => {
+      const value = await invoke(command, args);
+      if (command === 'load_workbench') for (const { ghost } of (value as { windows: { ghost: { matches: unknown[]; unusual: unknown } | null }[] }).windows) {
+        if (ghost) Object.assign(ghost, { matches: [0, 2, 4, 7, 9].map(n => ghost.matches[n]), unusual: null });
+      }
+      return value;
+    };
+  });
+  await openScene(page, 'left', 'Squares');
+  const lead = page.locator('[data-leading-window]');
+  await expect(lead).toContainText('8% left');
+  await expect(lead).toContainText('59% usual');
+  await expect(lead).toContainText('51 points below usual');
+  await expect(page.locator('[data-stage-label^="ghost:"]')).toHaveCount(2);
+  await expect(page.locator('.unusual-badge')).toHaveCount(0);
+});
+
 // SC-056 item 3 and OU-INS-005. The person reads what is shared, then decides.
 test('Weather explains what it shares before it turns on, and closing the explanation sends nothing', async ({ page }) => {
   await open(page, 'dark', 1366);
@@ -179,6 +202,7 @@ test('Weather explains what it shares before it turns on, and closing the explan
   await expect(dialog).toBeVisible();
   for (const fact of [
     /yes or no/i, // One answer for each limit, not an amount.
+    /unusual/i, // What the answer says.
     /provider/i, /plan/i, /window/i, // The group of the answer.
     /(three|3)[ -]hours?/i,
     /(24 hours|one day|a day)/i, // When the service deletes the answer.

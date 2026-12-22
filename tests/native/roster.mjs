@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { journey, read, step } from './slice-fixture.mjs';
+import { journey, pageClock, read, step } from './slice-fixture.mjs';
 import { waitFor } from './webdriver.mjs';
 
 // Slice 4 frozen tests. AT-139 restart and AT-152 wiring: the one Rust pace calculation
@@ -124,8 +124,8 @@ await journey('weekly-pace', async driver => {
   const used = k => 40 + Math.floor(k / 12);
   const count = 25 * 12 + 4;
   await step(driver, 'setup', { accounts: [
-    account(4, 'Weekly', { windowMins: WEEK, resetAtMs: LEFT, usedPercent: used(0), outcomes: Array.from({ length: count }, (_, k) => ({ usedPercent: used(k) })) }),
     account(5, 'Second', { usedPercent: 20 }), // Compare needs two accounts.
+    account(4, 'Weekly', { windowMins: WEEK, resetAtMs: LEFT, usedPercent: used(0), outcomes: Array.from({ length: count }, (_, k) => ({ usedPercent: used(k) })) }),
   ] });
   let state;
   for (let hour = 0; hour < 26; hour++) {
@@ -157,6 +157,10 @@ await journey('weekly-pace', async driver => {
   const runOut = boot + observed + (100 - used(last)) * HOUR;
   assert.ok(Math.abs(left.prediction.at - runOut) <= MIN, `run-out ${left.prediction.at} near ${runOut}`);
 
+  await pageClock(driver, boot + state.nowMs);
   await openCompare(driver);
   await waitFor(async () => driver.execute('return document.querySelector(arguments[0]+" [data-pace]")?.getAttribute("data-pace")==="fast_burn";', [row(4)]), 'Fast burn on the weekly account');
+  // OU-INS-003: the prediction stays out of alerts and of the account order.
+  assert.deepEqual((await read(driver, 'load_alert_history')).events, []);
+  assert.deepEqual(await shown(driver), [id(5), id(4)]);
 });

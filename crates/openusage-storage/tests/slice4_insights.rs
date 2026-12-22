@@ -137,7 +137,7 @@ fn compare_and_left_agree_on_the_same_weekly_readings() {
 
 #[test]
 fn compare_and_left_agree_for_official_and_unofficial_accounts() {
-    // OU-INS-001 and OU-STATE-010: a reading that passed its checks is an accepted reading.
+    // OU-INS-001 names the person's accepted readings, without a limit to Official ones.
     for provider in [ProfileProvider::Claude, ProfileProvider::Glm] {
         let mut account = Account::new(FIVE_HOURS, provider, "pro");
         account.first_window();
@@ -153,7 +153,13 @@ fn a_window_without_a_confirmed_reset_has_the_same_prediction() {
     let steady = |m: i64| 10 + m * 2 / 5;
     let mut first = Account::new(FIVE_HOURS, ProfileProvider::Codex, "plus");
     first.window(every(5, 150, steady));
-    assert_agreement("first window", &mut first, PaceState::FastBurn);
+    let prediction = assert_agreement("first window", &mut first, PaceState::FastBurn);
+    // 70% used at 24 points an hour: out in 75 minutes.
+    let run_out = first.now + 75 * MINUTE;
+    assert_eq!(
+        prediction,
+        json!({ "kind": "pace", "at": run_out, "windows": 0 })
+    );
 
     let mut week = Account::new(WEEK, ProfileProvider::Codex, "plus");
     week.window(every(60, 48 * 60, |m| m / 60));
@@ -161,7 +167,8 @@ fn a_window_without_a_confirmed_reset_has_the_same_prediction() {
 
     let mut slow = Account::new(FIVE_HOURS, ProfileProvider::Codex, "plus");
     slow.window(every(5, 150, |m| m / 10));
-    assert_agreement("slow first window", &mut slow, PaceState::OnPace);
+    let prediction = assert_agreement("slow first window", &mut slow, PaceState::OnPace);
+    assert_eq!(prediction, json!({ "kind": "lasts", "windows": 0 }));
 
     let mut unconfirmed = account(FIVE_HOURS);
     unconfirmed.window(every(5, 295, |_| 5));
@@ -219,6 +226,7 @@ fn ins002_range_needs_ten_windows_and_a_lower_error_than_the_pace_line() {
     let now = nine.now;
     let prediction = assert_agreement("nine windows", &mut nine, PaceState::FastBurn);
     assert_eq!(prediction, pace(now, 9), "nine windows are not enough");
+    assert_eq!(nine.left(10 * MINUTE)["prediction"], Value::Null, "stale");
 
     let mut twelve = five_hour_history(12, faster, steady);
     let end = twelve.now + 100 * MINUTE;
@@ -229,6 +237,59 @@ fn ins002_range_needs_ten_windows_and_a_lower_error_than_the_pace_line() {
     );
 }
 
+/// Ten finished windows at 40% used after 100 minutes. The pace line says that each runs out 150
+/// minutes later. Window `n` really runs out `after[n]` minutes later, or lasts with 400. The
+/// current window is at the same point.
+fn ten_run_outs(after: [i64; 10]) -> Account {
+    let mut account = account(FIVE_HOURS);
+    for minutes in after {
+        account.window(every(5, 295, |m| {
+            if m <= 100 {
+                m * 2 / 5
+            } else {
+                40 + (m - 100) * 60 / minutes
+            }
+        }));
+    }
+    account.window(every(5, 100, |m| m * 2 / 5));
+    account
+}
+
+#[test]
+fn ins002_ten_windows_give_the_tenth_to_ninetieth_percentile() {
+    // The lowest and the highest value occur twice, so every percentile method gives them.
+    let mut band = ten_run_outs([100, 80, 120, 105, 90, 80, 110, 120, 95, 100]);
+    let now = band.now;
+    let prediction = assert_agreement("ten windows", &mut band, PaceState::FastBurn);
+    assert_eq!(
+        prediction,
+        json!({ "kind": "range", "low": now + 80 * MINUTE, "high": now + 120 * MINUTE, "windows": 10 })
+    );
+
+    // Eight windows were 5 minutes off and two were 90 minutes off. The middle of 60 to 145
+    // minutes is further from most of them than the pace line.
+    let mut outliers = ten_run_outs([145, 145, 60, 145, 145, 145, 60, 145, 145, 145]);
+    let now = outliers.now;
+    let prediction = assert_agreement("outliers", &mut outliers, PaceState::FastBurn);
+    assert_eq!(
+        prediction,
+        json!({ "kind": "pace", "at": now + 150 * MINUTE, "windows": 10 })
+    );
+}
+
+#[test]
+fn ins002_a_range_from_a_run_out_to_the_reset_has_an_open_end() {
+    // Two of the ten windows lasted, so the later end is the reset. Left shows "or at reset".
+    let mut account = ten_run_outs([190, 160, 400, 170, 180, 160, 400, 170, 190, 180]);
+    let now = account.now;
+    let prediction = assert_agreement("open end", &mut account, PaceState::FastBurn);
+    assert_eq!(
+        prediction,
+        json!({ "kind": "range", "low": now + 160 * MINUTE, "high": null, "windows": 10 })
+    );
+}
+
+// SC-058: when the whole range is on the other side of the reset, the simple line stays.
 #[test]
 fn a_range_never_reverses_the_measured_state() {
     // 90% projected. Earlier windows sped up at this point and ran out before the reset.
@@ -241,7 +302,8 @@ fn a_range_never_reverses_the_measured_state() {
         }
     };
     let mut on_pace = five_hour_history(12, sped_up, slow);
-    assert_agreement("on pace", &mut on_pace, PaceState::OnPace);
+    let prediction = assert_agreement("on pace", &mut on_pace, PaceState::OnPace);
+    assert_eq!(prediction, json!({ "kind": "lasts", "windows": 12 }));
 
     // 120% projected. Earlier windows slowed down at this point and lasted.
     let fast = |m: i64| m * 2 / 5;
@@ -253,7 +315,12 @@ fn a_range_never_reverses_the_measured_state() {
         }
     };
     let mut fast_burn = five_hour_history(12, slowed, fast);
-    assert_agreement("fast burn", &mut fast_burn, PaceState::FastBurn);
+    let now = fast_burn.now;
+    let prediction = assert_agreement("fast burn", &mut fast_burn, PaceState::FastBurn);
+    assert_eq!(
+        prediction,
+        json!({ "kind": "pace", "at": now + 150 * MINUTE, "windows": 12 })
+    );
 }
 
 #[test]
@@ -316,6 +383,9 @@ fn ins004_unusual_needs_ten_windows_and_two_readings_on_the_same_side() {
         // Both readings are outside, on different sides.
         (10, 10, 75, Value::Null),
         (10, 40, 41, Value::Null),
+        // Exactly on an end of the usual range, twice, is still inside it.
+        (10, 42, 42, Value::Null),
+        (10, 38, 38, Value::Null),
     ] {
         let ghost = ghosts(past, before, now).left(0)["ghost"].take();
         assert_ne!(ghost["usualTwice"], Value::Null);
@@ -324,6 +394,39 @@ fn ins004_unusual_needs_ten_windows_and_two_readings_on_the_same_side() {
             "{past} windows, {before}% then {now}% used"
         );
     }
+}
+
+#[test]
+fn ins004_each_reading_compares_with_the_usual_values_at_its_own_time() {
+    // Usual use is 28% to 32% after 95 minutes and 38% to 42% after 100.
+    let unusual = |before: i64, now: i64| {
+        let mut account = account(FIVE_HOURS);
+        for n in 0..10 {
+            let used = 28 + n % 5;
+            account.window([(0, 0), (95, used), (100, used + 10), (295, 80)]);
+        }
+        account.window([(0, 0), (95, before), (100, now)]);
+        account.left(0)["ghost"]["unusual"].take()
+    };
+    assert_eq!(unusual(35, 45), "below");
+    assert_eq!(unusual(32, 42), Value::Null, "on the moving end");
+    assert_eq!(unusual(28, 38), Value::Null, "on the other moving end");
+}
+
+#[test]
+fn ins004_a_window_without_a_confirmed_reset_is_not_history() {
+    let mut account = account(FIVE_HOURS);
+    for n in 0..9 {
+        let used = 38 + n % 5;
+        account.window([(0, 0), (95, used), (100, used), (295, 80)]);
+    }
+    // Use does not fall between these two, so the reset between them stays unconfirmed.
+    account.window([(0, 0), (95, 38), (100, 38), (295, 40)]);
+    account.window([(0, 40), (95, 40), (100, 40), (295, 80)]);
+    account.window([(0, 0), (95, 70), (100, 75)]);
+    let ghost = account.left(0)["ghost"].take();
+    assert_eq!(ghost["matches"].as_array().unwrap().len(), 9);
+    assert_eq!(ghost["unusual"], Value::Null);
 }
 
 #[test]
