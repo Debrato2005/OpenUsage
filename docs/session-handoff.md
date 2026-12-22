@@ -4,9 +4,9 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-**Now: green baseline · checkpoint repair.** Independent review [froze the tests at fc3415b5](acceptance-traceability.md#december-22--baseline-tests-frozen-at-fc3415b5). A fresh Opus thread fixes OU-BACKUP-008 on a clean product branch from local main. Follow the [checkpoint reproducer](#green-baseline) below. Record the branch base for independent Astra verification and the frozen guard.
+**Now: Slice 2b · refresh tests.** The [green baseline is closed](implementation-status.md#december-22--checkpoint-restore-repaired-and-baseline-closed). An Opus thread in the main checkout writes and freezes the acceptance tests listed under [Refresh repairs](#refresh-repairs), from the SRS. It changes no product code. Start with item 3 of that list. If OU-MON-013 or the approval requirements conflict with SC-055, record the conflict and ask the owner about that item only.
 
-**After repair.** Independently verify the repair before merging. Keep the page and pricing failures for the [page repairs](#page-repairs). The [direct spacing build](implementation-status.md#december-22--direct-spacing-accepted-locally) and [refresh repairs](#refresh-repairs) are merged. Continue with the refresh tests after the baseline. Follow the [task queue](task-queue.md#priority-order).
+**After the tests.** A different thread reviews them before the freeze counts. Then a fresh Opus thread builds items 3 and 4, with an independent check. [Page repairs](#page-repairs) follow. Follow the [task queue](task-queue.md#priority-order).
 
 The owner explicitly approved resuming the chain on 22 December. Apply [SC-056](srs-clarifications.md#sc-056-personal-usage-weather-and-launch-usability) in the assigned slices. Users should not have to tune internal calculations. Keep sharing and activity opt-in.
 
@@ -27,11 +27,13 @@ A fresh Opus thread builds items 3 and 4 after the freeze, with an Astra check.
 
 ### Green baseline
 
-The baseline is open until type check, contract tests, Clippy, the Rust workspace and the page suites pass, except for the page repairs. Keep the new pricing and Compare failures visible. Do not weaken a check or change the SRS.
+Closed on 22 December at `787ae14b`, except for the page repairs. Keep the pricing and Compare failures visible until then. Three small gaps are older than the baseline and wait as [queue item 3c](task-queue.md#priority-order):
 
-**Checkpoint failure (OU-BACKUP-008).** Run `cargo test --locked -p openusage-storage --test profile_removal backups_restore_deleted_and_archived_history_without_replaying_submissions`. In the synthetic two-profile workspace, the fresh destination accepts the backup. Restoring the pre-deletion checkpoint over the existing workspace returns `WriteFailed`. Compare the delete phase of `restore_apply.rs` with `backup_validation.rs::copy_activity_records`. The latter inserts adapter settings and usage observations, prices and account amounts. The former leaves those independent rows in place. Reconcile replacement across backup and checkpoint paths, including a source without the target's old rows. Preserve notification receipts, proof, mapping and rollback checks. Verify all ten profile removal cases and the restore suites.
+1. **Compare layout in a restore (OU-FLEET-001, OU-BACKUP-001).** A backup contains `roster_layout`, but a restore neither writes nor clears it. On a new computer the hidden accounts, their order and the direction are lost. On the same computer the current layout stays, also after going back to a checkpoint. `copy_activity_records` and the delete phase of `restore_apply.rs` both leave the table out. The archive format does not have to change.
+2. **Export receipt.** The page accepts an unsafe numeric profile count (`desktop/src/contracts.ts:1979`). With `profileCount: Number.MAX_SAFE_INTEGER + 1` in the invalid changes of the export contract case, `bun run test:contract` reports a missing rejection. Native receipts use u32.
+3. **Trusted runner (OU-ENG-013, AT-149).** `bash tests/acceptance.sh --freeze 523522cb --candidate 787ae14b native=restore-apply` builds the app and then fails with `git rev-parse HEAD: not a git repository`. The runner tests a copy without Git, and 36 native journey files call `rev-parse`. Until the test owner corrects it, run those journeys from a clean checkout of the candidate with the binaries in `.tools/build-target-candidate`.
 
-**Other checks.** The saved-readings receipt validator accepts an unsafe numeric profile count. With `profileCount: Number.MAX_SAFE_INTEGER + 1` in the invalid changes list of the export contract case, `bun run test:contract` reports a missing rejection. Native receipts use u32. Review the IPC boundary separately. Keep the AT-125 performance targets in Slice 7a per SC-056.
+Keep the AT-125 performance targets in Slice 7a per SC-056.
 
 ### Page repairs
 

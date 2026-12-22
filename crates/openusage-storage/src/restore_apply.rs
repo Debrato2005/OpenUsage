@@ -181,6 +181,17 @@ impl Storage {
                     .map_err(|_| RestoreError::WriteFailed)?;
                 crate::workbench::remove(&transaction, None, false)
                     .map_err(|_| RestoreError::WriteFailed)?;
+                // Several of these tables have no profile parent, so no cascade clears them.
+                for (table, _) in crate::adapters::TABLES
+                    .iter()
+                    .chain(crate::identity::TABLES)
+                    .chain(crate::usage_evidence::TABLES)
+                    .rev()
+                {
+                    transaction
+                        .execute(&format!("DELETE FROM {table}"), [])
+                        .map_err(|_| RestoreError::WriteFailed)?;
+                }
                 transaction
                     .execute_batch(crate::local_periods::DELETE_RECORDS)
                     .map_err(|_| RestoreError::WriteFailed)?;

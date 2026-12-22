@@ -2,9 +2,22 @@
 
 December 22, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
+## December 22 · Checkpoint restore repaired and baseline closed
+
+Opus 5.6 at xhigh reviewed and accepted `787ae14b`, standing in for Astra in a thread that wrote neither the code nor the tests. A checkpoint now restores over a workspace that holds adapter settings, usage observations, prices or account amounts (OU-BACKUP-008). Those four tables have no profile parent, so no cascade cleared them, and the old rows collided with the restored ones. Restore now clears every table it copies, inside the same transaction.
+
+Linux x86_64, synthetic data, private homes, pinned Rust 1.99.1:
+
+- The frozen case fails on `523522cb` with `WriteFailed` and passes on `787ae14b`. The frozen guard, formatting, workspace Clippy, type check and contract tests pass. The Rust workspace gives 732 passes, no failure and three ignored cases (two child entries and the dispatch test). Both independent backup verifier tests pass.
+- The native restore-preview, restore-checkpoint, restore-apply, backup and backup-inspection journeys pass on the built app. They ran from the Git checkout, because the trusted runner cannot run them ([open](session-handoff.md#green-baseline)).
+- A private probe filled all 60 exportable tables. After a restore from an empty or a version 1 source, only settings, notification receipts, operational alert state and the Compare layout keep rows. Restoring the checkpoint brings the other records back. The planned exceptions are the sign-in state, stopped monitoring, suppressed queued notices, paused reserves and removed recovery watches. A forced write failure during the restore left every table unchanged.
+- A source without these rows leaves them empty. That is a full replacement, like theme and time zone. Tools return to their default on or off state, monitoring stays stopped, and an empty price table falls back to the bundled prices.
+
+**Baseline closed**, except for the [page repairs](session-handoff.md#page-repairs). The page suites did not run again. Their last result stands, because no file in `desktop/src` changed since `c38e81cd`. Not run: the dispatch test, the `pi_grouped` and `pi_scale` targets, macOS and Windows.
+
 ## December 22 · Baseline tests frozen at fc3415b5
 
-**Baseline open.** The [test results and reproducers](acceptance-traceability.md#december-22--baseline-tests-frozen-at-fc3415b5) cover synthetic Linux x86_64 data on product `c38e81cd`. No product files changed outside test regions. Restoring the checkpoint over an existing workspace fails with `WriteFailed` (OU-BACKUP-008). The [next step](session-handoff.md#next-step) keeps the failure visible.
+The [test results and reproducers](acceptance-traceability.md#december-22--baseline-tests-frozen-at-fc3415b5) cover synthetic Linux x86_64 data on product `c38e81cd`. No product files changed outside test regions. Restoring the checkpoint over an existing workspace failed with `WriteFailed` at this freeze (OU-BACKUP-008, repaired above).
 
 - Doctor, type check, all 79 contract cases, native script syntax, test hygiene, Python tools, renderer build and Rust formatting passed. Workspace Clippy passed with the pinned Rust 1.99.1. System 1.100.1 separately flagged `needless_bool` in monitoring.rs and `needless_range_loop` in provider.rs.
 - Engineering verify against `c38e81cd` stopped at the storage tests. A focused storage run passed 49 library cases. Running all five default storage integration targets with pinned Rust gave 44 passes and the checkpoint failure. The remaining workspace packages on system Rust gave 475 passes and two ignored cases (dispatch and a child entry point). No full pinned workspace pass claimed.
