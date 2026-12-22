@@ -4,7 +4,41 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-**Slice 4 insights** ([queue item 3a](task-queue.md#priority-order)) continues on `slice4-insights-tests`. Tests thread: `mcp:launch:e245be391e7274ef3dbb509573d70892ce3ce764b00e929bdbb99507fefdc495`. The page repairs have merged locally. Once test review is complete, the tests thread merges local `main` into its branch, runs the cases again, brings them to `main`, records that commit as the freeze and launches the build.
+**Paused by the owner, 23 December.** Launch or continue no thread until the owner writes `next` or `continue`.
+
+**Slice 4 insights** ([queue item 3a](task-queue.md#priority-order)). The tests are frozen at `3f39a2db` on local `main`. It holds the cases that Astra accepted at `31ccfd0e`, the [red list](acceptance-traceability.md#december-23--slice-4-limit-insight-tests-frozen-at-31ccfd0e) and rule 13. No product code has changed yet. The trusted runner gives the same red list on `3f39a2db` (run `20261222T222217Z-3f39a2db8c15`).
+
+**First action after the pause: launch the build.** Read rule 14 again first. It gives product builds to Helium.
+
+- Title "Slice 4 insights · build", `antigravity`, `gemini-helium`, `thought_level: xhigh`.
+- `workspaceStrategy` worktree from local `main`, `startFromOrigin: false`, branch `slice4-insights-build`.
+- Message: the brief below.
+
+> **Goal.** Build [SC-056](srs-clarifications.md#sc-056-personal-usage-weather-and-launch-usability) items 1 to 3 with the rules of [SC-058](srs-clarifications.md#sc-058-pace-period-one-prediction-and-weather-votes): one pace whose period follows the window, one prediction for Left and Compare, Ghost Mode with more than nine windows, and Weather with an explanation before opt-in and votes for each real provider, plan and window. OU-FLEET-003, OU-INS-001 to OU-INS-006, AT-121, AT-152.
+>
+> **Read first.** AGENTS.md, the build rules in docs/session-handoff.md, SC-056, SC-058, the red list above and each SRS ID.
+>
+> **Files.** Product files only: `crates/openusage-storage/src/{pace.rs,quota.rs,workbench/}`, `desktop/src-tauri/src/{main.rs,weather.rs,workspace/workbench.rs,workspace/monitoring.rs,workspace/monitoring/virtual_time.rs}` and `desktop/src/workbench/`. Change another product file only when a red case needs it. Never change a test, fixture, clock value, evidence check, test command or CI file, including inline tests.
+>
+> **Test interface to build.** The header of `tests/native/weather-votes.mjs` defines it: in a `native-test` build, `setup` accounts keep their provider in storage, `renews` moves the reset on, a running synthetic account counts as live, and the workbench and the vote block follow the virtual clock.
+>
+> **Known in today's code.** Refresh readings saves a reading without changing `reading_revision`, so a vote sender that follows only that value misses it. Weather sends votes only when Left asks for shares, and always as Codex.
+>
+> **Commands.** One red case at a time with its own test command, under the shared lock (`flock -n -E 75 /home/debrato/Projects/OpenUsage/.tools/heavy.lock`). Then, for a commit: `bash /home/debrato/Projects/OpenUsage/tests/acceptance.sh --freeze 3f39a2db --candidate COMMIT slice4 native=weather-votes,roster`, `bun run test:contract` and `python3 scripts/engineering.py verify`. Run `limit-insights` from the build worktree ([command](../tests/native/README.md#limit-insights)), because it asks Git for the commit and the runner's copy has none.
+>
+> **Expected result.** Every red case passes, every other case still passes and `bash tests/check-frozen.sh 3f39a2db` passes. Commit each part locally with exact paths. No push.
+>
+> **Stop.** After three failed attempts at one defect, for an owner decision or for an SRS conflict. If a test looks wrong, report the SRS ID and a reproducer and go to the next case.
+
+**Then: the check.** Continue "Slice 4 insights · review" (`mcp:launch:bab5a9e909c4cabcc5782d12fae4df6b04f16d427cf3bf2e796644ee5dacd7dc`, Astra) with the build commit. It reviewed the tests. The tests thread is `mcp:launch:e245be391e7274ef3dbb509573d70892ce3ce764b00e929bdbb99507fefdc495`.
+
+**Three questions wait for the owner** in [SC-058](srs-clarifications.md#sc-058-pace-period-one-prediction-and-weather-votes). They do not block the build. The tests use the recommended answers to the first two and leave the third open.
+
+1. Should a weekly pace show when the computer was off for less than 16 hours of the last day? Recommended: yes.
+2. When past windows say that the limit can last and the pace says that it runs out, which one does Left show? Recommended: the pace.
+3. Is more left than usual a yes in Community Weather? Recommended: no.
+
+**For the test owner, outside this slice.** `tests/renderer/activity-history.spec.ts:267` (narrow activity export) failed 10 of 15 Chromium runs on today's page code and none of 15 in WebKit. It times out while it waits for the consent box of the export form. Find out whether the page closes the form or the test acts too early: `bunx playwright test tests/renderer/activity-history.spec.ts:267 --repeat-each=15`.
 
 Work on one queue item at a time (owner, 23 December). The Design thread makes mockups only and is separate from this chain.
 

@@ -63,11 +63,11 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-055 | Automatic refresh is fixed at 5 minutes | Owner decision, 22 December 2026. SRS text unchanged and in conflict. |
 | SC-056 | Personal usage, Weather and launch usability | Owner approved all nine decisions on 22 December 2026. |
 | SC-057 | Codex refreshes by itself after a sign-in and after a restart | Sign-in: owner decision, 22 December 2026. Restart: SRS reading for review. One open question about Pause. |
-| SC-058 | Pace period, one prediction and Weather votes | Test-owner reading of SC-056 items 1 to 3 for review, 23 December 2026. Three questions for the owner. |
+| SC-058 | Pace period, one prediction and Weather votes | Test-owner reading of SC-056 items 1 to 3, accepted by Astra with the tests on 23 December 2026. Three questions for the owner. |
 
 ## SC-058. Pace period, one prediction and Weather votes
 
-**Test-owner reading for review, 23 December 2026.** SC-056 asked for a period that fits the quota window, checked with traces before the freeze. The tests for Slice 4 limit insights use these rules.
+**Test-owner reading, 23 December 2026.** Astra accepted it with the tests. The questions below stay open for the owner. SC-056 asked for a period that fits the quota window, checked with traces before the freeze. The tests for Slice 4 limit insights use these rules.
 
 **Pace period (OU-FLEET-003, OU-INS-001, OU-INS-003).**
 
