@@ -1014,14 +1014,6 @@ impl Workspace {
         }
         let eligibility = completed.binding.clone();
         let storage = self.storage.as_mut().ok_or(CommandError::WorkspaceLocked)?;
-        let account = completed.account();
-        let same_account = matches!(
-            storage.profile_binding(&eligibility.profile_id),
-            Ok(Some(saved)) if saved.home_reference == eligibility.home_reference
-                && storage.profile_binding_evidence(&saved).is_ok_and(|saved| {
-                    account.email.as_ref() == Some(&saved.email) && account.plan == saved.plan
-                })
-        );
         let mut changed = false;
         let mut outcome = completed.publish(|binding, diagnostic| {
             let previous = storage
@@ -1048,12 +1040,11 @@ impl Workspace {
         if changed {
             self.restore_preview.clear();
         }
-        if !same_account {
-            // A reading of the account before this sign-in is history, not the live state.
-            for sessions in [&mut self.quota_sessions, &mut self.activity_sessions] {
-                if let Some((_, observed)) = sessions.get_mut(&eligibility.profile_id) {
-                    *observed = None;
-                }
+        // Email and plan cannot prove that this is the account of the earlier reading (OU-ID-008).
+        // That reading stays in the history, and only a new one is live.
+        for sessions in [&mut self.quota_sessions, &mut self.activity_sessions] {
+            if let Some((_, observed)) = sessions.get_mut(&eligibility.profile_id) {
+                *observed = None;
             }
         }
         if outcome.diagnostic.identity_confidence == provider::DiagnosticIdentity::Provisional {

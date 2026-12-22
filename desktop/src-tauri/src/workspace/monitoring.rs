@@ -67,7 +67,7 @@ pub(super) struct Entry {
     pub(super) issue: Option<MonitoringIssue>,
     pub(super) due: Option<Instant>,
     previous_start: Option<Instant>,
-    /// Refresh Now, a provider update or a sign-in set `due`.
+    /// Refresh Now or a provider update set `due`.
     pub(super) early: bool,
     /// A read of this profile that has not contacted its provider yet.
     dispatching: Option<Dispatching>,
@@ -79,7 +79,7 @@ pub(super) struct Entry {
     request: Option<String>,
 }
 struct Dispatching {
-    /// Refresh Now, a provider update or a sign-in asked for the read.
+    /// Refresh Now or a provider update asked for the read.
     requested: bool,
 }
 
@@ -508,41 +508,18 @@ impl Workspace {
         }
     }
 
-    /// A completed sign-in asks for one reading. It is due as soon as the limits of Refresh Now
-    /// permit, and it takes their cooldown, so a second request for it starts nothing. A reading
-    /// of the same account that was saved within that cooldown is the one, and the schedule
-    /// continues from it.
+    /// A completed sign-in gets one automatic reading at once (SC-057). Provider backoff still
+    /// applies. The manual cooldown is a limit on Refresh Now, so this read neither waits for it
+    /// nor starts it (OU-MON-005).
     pub(crate) fn request_sign_in_reading(&mut self, id: &str) {
         self.monitoring.collect_starts();
-        if self.saved_in_cooldown(id) {
-            return;
-        }
-        let at = self.monitoring.early_from(id, true);
         let now = self.monitoring.now();
+        let backoff = self.provider.scheduled_retry_after_seconds(id).unwrap_or(0);
         if let Some(entry) = self.monitoring.entries.get_mut(id)
             && entry.state == MonitoringState::Running
         {
-            entry.due = Some(at.map_or(now, |at| at.max(now)));
-            entry.early = true;
+            entry.due = Some(now + Duration::from_secs(backoff.into()));
         }
-    }
-
-    fn saved_in_cooldown(&self, id: &str) -> bool {
-        let now = self.monitoring.now();
-        self.monitoring
-            .manual_starts
-            .get(id)
-            .filter(|started| now < **started + COOLDOWN)
-            .is_some_and(|started| {
-                [&self.quota_sessions, &self.activity_sessions]
-                    .iter()
-                    .any(|saved| {
-                        saved
-                            .get(id)
-                            .and_then(|(_, observed)| *observed)
-                            .is_some_and(|observed| observed >= *started)
-                    })
-            })
     }
 
     /// Connected Codex accounts that have no permission to read in this session and lost none.
@@ -987,11 +964,11 @@ impl Workspace {
                         | CommandError::ProviderCollectionInProgress
                 );
                 let entry = self.monitoring.entries.get_mut(&id)?;
-                // An early read keeps its place while another operation holds the slot.
+                // An early or sign-in read keeps its place while another operation holds the slot.
                 entry.early &= busy;
                 let retry = now + Duration::from_secs(u64::from(wait));
                 entry.due = Some(match entry.previous_start {
-                    Some(last) if !entry.early => retry.max(last + CYCLE),
+                    Some(last) if !busy => retry.max(last + CYCLE),
                     _ => retry,
                 });
                 if !busy
