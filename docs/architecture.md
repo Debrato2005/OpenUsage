@@ -277,7 +277,7 @@ Adding a tool shall take one adapter module, its fixtures, and its declaration (
 
 ## Workbench lifecycle for review
 
-Proposed boundary for [local monitoring](workbench-requirements.md#local-monitor). One running desktop instance owns collection. The window, tray and shortcut are ways to reach that instance. No second scheduler, resident CLI loop or browser connection to a local listening port is needed.
+Proposed boundary for [local monitoring](workbench-requirements.md#local-monitor). One running desktop instance owns collection. The window, tray and shortcut are ways to reach that instance. No second scheduler, resident CLI loop or browser connection to a local listening port is needed. [SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership) later changed one part: with the window closed, a separate small process without the web view owns collection and the tray. Slice 7a builds it, before the widgets in Slice 6b.
 
 | Event | Proposed behavior |
 |---|---|

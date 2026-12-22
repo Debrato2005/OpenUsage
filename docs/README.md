@@ -105,6 +105,6 @@ These are dated records, not instructions. Do not follow them or rewrite them. I
 - [Security review](../security_best_practices_report.md), dated October 24, 2026
 - Dated documents and sections in [design](design/)
 
-Treat local checkpoints and continuation prompts in `.recovery/` as dated records. Check them against [current status](implementation-status.md#current-assignment) and Git before relying on them. Follow current owner instructions for permissions.
+Treat local checkpoints and continuation prompts in `.recovery/` as dated records. Check them against the [next step](session-handoff.md#next-step) and Git before relying on them. Follow current owner instructions for permissions.
 
 Raw evidence and `.recovery/` stay private and are not tracked.

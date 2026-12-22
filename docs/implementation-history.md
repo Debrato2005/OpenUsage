@@ -787,7 +787,7 @@ As of November 2, 2026, on Linux:
 - Not run on that build: monitoring, collection, device login, and production fixture refusal.
 - S-01 then moved Overview content, history snapshots, and heatmap values into the detail panel, renamed disclosures, removed the clock, and moved theme and display scale to Settings.
 
-S-02 resolved these on November 3, 2026. [Status](implementation-status.md#failing-or-stale-tests) holds the current list.
+S-02 resolved these on November 3, 2026. The [handoff](session-handoff.md#green-baseline) holds the current list.
 
 ## Workspace redesign and comparison: renderer acceptance passed
 

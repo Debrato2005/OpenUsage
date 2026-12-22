@@ -1,6 +1,6 @@
 # Contributing to OpenUsage
 
-Keep changes small and verify the affected workflow. Preserve existing local data, unrelated work and the normative [SRS](docs/SRS.md). Commit locally by default. Push a branch only when the owner explicitly asks; do not publish, open pull requests or change a remote without owner approval.
+Keep changes small and verify the affected workflow. Preserve existing local data, unrelated work and the normative [SRS](docs/SRS.md). Commit locally by default. [Publishing](AGENTS.md#publishing) says when `main` may be pushed. Do not push another branch, open pull requests, release or change a remote without owner approval.
 
 The [documentation map](docs/README.md) shows which doc owns each fact and what to update. Update docs in the same change as the work.
 

@@ -58,6 +58,24 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-050 | First-release deferrals and the competitor floor | Owner decision, 21 December 2026. SRS text unchanged. Slices 4, 5b, 5c (deferred), 6b, 7 and 8. |
 | SC-051 | Slice 3b provider evidence: Qwen route and Copilot client | Owner decision, 21 December 2026: Qwen quota Not available. Slices 3a and 3b. |
 | SC-052 | Which reads start the manual cooldown | SRS reading for review, 22 December 2026 |
+| SC-053 | Which days the bundled price table covers | SRS reading for review, 22 December 2026. Slice 5b. |
+| SC-054 | When agents push | Owner decision, 22 December 2026 |
+
+## SC-054. When agents push
+
+OU-ENG-012 lets agents push at milestones under a standing approval. [AGENTS.md](../AGENTS.md#publishing) asked for approval of each GitHub write.
+
+**Owner decision, 22 December 2026.** Agents push `main` when a slice is complete, without asking. A complete slice is the milestone of OU-ENG-012, so the SRS does not change. Pull requests need explicit approval, which is stricter than OU-ENG-012. Releases, deployments and other branches need it too. The first push waits for one more [owner answer](task-queue.md#open-owner-decisions).
+
+## SC-053. Which days the bundled price table covers
+
+OU-COST-001 asks for the effective price of each component. OU-LOG-026 says that saved days gain their estimated value when the bundled table gains a model, and that the detail panel shows the date of the table. AT-115 checks that past days gain their value.
+
+Slice 5b took the first rule strictly. Its bundled prices carry the commit date of the table, 2 November 2026, and apply to that day alone (`usage_evidence.rs:739`). With 30 days of three known models, 4.8 million tokens had a price and 139.2 million had none. The scanner prices all of those days from its own copy of the table, and other pages show that estimate.
+
+**Reading for independent review, 22 December.** The bundled table applies to every saved day of a model that it prices. The panel names the date of the table, so a reader can see that an older day uses a later price. A price entry with a known start date still wins from that date. An unknown model or component stays unpriced. The panel shows one scanner estimate for each currency, the exact sum of the saved rows, and not one amount for each row.
+
+The frozen cases use injected prices and one scanner amount, so this reading changes none of them. The test owner adds a case with several models and days first.
 
 ## SC-052. Which reads start the manual cooldown
 

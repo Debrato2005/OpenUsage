@@ -1,6 +1,10 @@
 # Implementation status
 
-December 20, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
+December 22, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
+
+## December 22 · Review of Slices 1 to 10
+
+The [review](reviews/2026-12-22-all-slices-review.md) has a verdict for each slice. On local `main` at `3df4fd7`, type check, contract tests, Clippy, the Rust workspace tests and the page tests fail, so CI would refuse it. Most failures are old test expectations. Eight page cases show four small product defects. Slice 2b is not complete, because direct reads ignore the two-second spacing. The Slice 5b cost panel prices one day only and lists one scanner amount for each saved row. The [task queue](task-queue.md#priority-order) has the order of repair.
 
 ## December 21 · Slice 5b accepted locally
 
@@ -18,7 +22,7 @@ Candidate `347bbd4` addresses C1 and C2. Complete and missing-input scans compar
 
 Linux x86_64 synthetic UTC run `20261221T144304Z-d0a8bea28692` passed native build, 12 cache-cost and 13 log-parity journeys. Private SQLCipher probes kept 100 after repeated scans of 40, recorded one difference, raised another day and recorded disappearing days once. Snapshots validated after each scan. The earlier build also passed mixed scan transitions, rollback and backup export. A synthetic SQLite migration preserved an existing difference. Native backup inspection passed after flattening the validation query to respect the SQL depth limit. Doctor, protected paths, whitespace, staged secret checks, hygiene and renderer build passed. Engineering verify stopped at workspace rustfmt. The remaining virtual time hunks predate the slice.
 
-OU-BACKUP-008 remains unverified. Run the unchanged native restore-preview, restore-checkpoint and restore-apply journeys in the Git checkout with the candidate binaries and a short private fixture root. All reached checkpoint verifier line 98. The expected profiles from list_profiles include provider and authMode. The verifier builds five fields without either and requires exact equality. Independent confirmation needed. The acceptance archive lacks Git metadata required by these three scripts and backup inspection.
+`2dd6011` and `f1c0f26` later corrected this verifier, and the three restore journeys passed with candidate `930aedb`. At this build OU-BACKUP-008 was unverified. Run the unchanged native restore-preview, restore-checkpoint and restore-apply journeys in the Git checkout with the candidate binaries and a short private fixture root. All reached checkpoint verifier line 98. The expected profiles from list_profiles include provider and authMode. The verifier builds five fields without either and requires exact equality. Independent confirmation needed. The acceptance archive lacks Git metadata required by these three scripts and backup inspection.
 
 ### Earlier candidate
 
@@ -145,15 +149,11 @@ On Linux x86_64 with synthetic data in UTC, `e6ef131` passed 36 Chromium and Web
 
 Claude checked the build at `5b4f5f7` and merged it into local `main` by fast-forward. `bash tests/check-frozen.sh 0b3c476` passed. One trusted run of `slice2a slice2c hook native=profiles,interval,connections` passed every group on Linux x86_64 with synthetic data (evidence `20261221T005200Z-2cd7fca257ab`). The product diff adds no inline tests. The `native-test` feature gates the fixture providers and the clock step, and release builds refuse fixture profiles. Slice 2 is done.
 
-## Current assignment
-
-The owner authorized the [coordinated build](implementation-slices.md#workbench-priorities-for-review) on December 12. Main at `732dc23` includes the Workbench, merged on December 14. Check the [WB-01–29 matrix](acceptance-traceability.md#coordinated-build-matrix) for implementation and remaining gates. [SC-039](srs-clarifications.md#sc-039-playful-workbench-and-community-scope) remains open. On December 17 the owner put the whole specification in the first launch and settled predicted usage, Ghost Mode, Leagues and Capacity Weather ([SC-041](srs-clarifications.md#sc-041-launch-scope-and-limit-insights)). No release decision.
-
 ## December 20 monitoring review
 
 Compare supports alias search and provider filtering together with account selection, saved observation times, used or remaining values, low and unavailable filters, and sign-in needs. It retains rows without saved windows. Selection and filters last for the current view. Unknown durations stay in separate account columns. See the [original links and findings](requirements/monitoring-launch.md#original-links-in-submission-order). The Linux synthetic change plan passed the two affected renderer suites, desktop build, launch and persistence. No new provider sign-in has been qualified.
 
-**Release blocked.** The installed code still caps active profiles at ten. AT-03 changed in baseline 3.4. AT-137–152 are [new acceptance obligations](requirements/monitoring-launch.md), including project opt-in, account scale and independent verification. The widget-only workflow and high-burn counts remain unqualified. Multipart sync and capacity migration remain open. No passing result is claimed for the new baseline.
+**Release blocked.** Slice 2a later removed the ten-account limit. AT-137–152 are [new acceptance obligations](requirements/monitoring-launch.md), including project opt-in, account scale and independent verification. The widget-only workflow and high-burn counts remain unqualified. Multipart sync remains open. No passing result is claimed for the new baseline.
 
 ## December 20 follow-up
 
@@ -177,7 +177,7 @@ Local changes through `718350c` restored Claude hook exit handling and settings 
 
 At `77454e3`, `bash tests/acceptance.sh cli hook catalog workers renderer` passed all 32 targeted checks on Linux with synthetic inputs (6 CLI, 3 installed wrappers, 2 catalog matrices, 7 Worker cases and 14 renderer executions).
 
-Ten synthetic cached accounts passed the idle setup check. The instrumented release soak stopped before producing its result. AT-125 remains open. See [case inventory](acceptance-traceability.md#srs-34-case-inventory) for the remaining independent checks.
+Ten synthetic cached accounts passed the idle setup check. The instrumented release soak stopped before producing its result. AT-125 remains open. See [case map](acceptance-traceability.md#srs-35-case-map) for the remaining independent checks.
 
 ## Since December 17
 
@@ -249,23 +249,7 @@ Web Rank accepts safe numeric v1 entries and keeps unpriced rows on the Board. [
 
 ## Requirement checks of December 19
 
-A code read of local `main` on December 19 found these 3.3 requirements likely to fail. Each needs its acceptance test run before it counts as fixed.
-
-| Requirement | Earlier ID | Evidence |
-|---|---|---|
-| OU-LOG-022 | IMP-DISC-03 | `desktop/src-tauri/src/workspace/local_logs.rs:50-58` withdraws every saved tool missing from the renderer's list |
-| OU-LOG-022 | IMP-DISC-04 | An existing database held tools as Withdrawn; `restore_unchosen_withdrawals` (`workspace/local_logs.rs:82`) must cover them |
-| OU-STATE-003 | IMP-NUM-05 | `desktop/src/viz.tsx:145` shows Not available for a zero total |
-| OU-LOG-010 | IMP-TIME-01 | `desktop/src-tauri/src/workspace.rs:452-455` sets the zone only when a workspace is created |
-| OU-UI-032 | IMP-TIME-02 | `desktop/src/local-usage.tsx:17` parses dates as UTC midnight |
-| OU-LOG-028 | IMP-FRESH-04 | `ScanStatus` (`desktop/src-tauri/src/local_logs.rs:361`) has one state and time for all tools |
-| OU-ACCT-022 | IMP-ACCT-01 | `desktop/src-tauri/src/workspace.rs:866-886` starts Codex sign-in for every provider |
-| OU-SRC-016 | IMP-ACCT-04 | No reader for the capture file; a JSON error breaks the chained status line (`crates/openusage-cli/src/capture.rs`) |
-| OU-ACCT-023 | IMP-ACCT-05 | `desktop/src/report/limit-charts.tsx:93` says Codex for every provider |
-| OU-ACCT-005 | IMP-ACCT-08 | No test for Codex browser sign-in or a busy port 1455 |
-| OU-SYNC-021 | IMP-CLOUD-01 | `website/private-sync/src/worker.mjs:450` reads the `alarm()` argument as a time, so cleanup never runs |
-| OU-BOARD-017 | IMP-CLOUD-03 | `website/leaderboard/src/worker.mjs:11`: 1,000 rows cannot fit the 64 KiB body limit |
-| OU-NFR-017 | IMP-RES-01 | 100 MiB resident memory in the tray, measured December 19 |
+A code read on 19 December found thirteen requirements likely to fail. The [review of 22 December](reviews/2026-12-22-all-slices-review.md#checks-on-the-earlier-defect-lists) found twelve fixed in the code. The last one, tray memory (OU-NFR-017), stays open for Slice 7. Git holds the original table at `3df4fd7`.
 
 ## Open items
 

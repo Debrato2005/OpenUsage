@@ -4,25 +4,33 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-**Now: step 2 of the 22 December sequence, "OpenUsage · all slices review · 22 Dec".** [Rule 14](engineering-practices.md#routing) holds the owner's brief, the launch keys, and the models. Step 1, the instruction review, is finished. [Its sources, findings and open points](#instruction-review-22-december) are below. Step 2 starts step 3.
+**Now: [step 3](#step-3--direct-spacing-build), "Baseline repairs · direct spacing build".** Steps 1 and 2 of the 22 December sequence are finished. The [review of Slices 1 to 10](reviews/2026-12-22-all-slices-review.md) has the evidence and the [task queue](task-queue.md#priority-order) has the order. After step 3 come the [green baseline](#green-baseline), the [page repairs](#page-repairs) and Slice 5d.
 
 **Hand-off.** At the end of a step, commit the work together with its update to this section, then start the next step in a new top-level thread with `t3_thread_launch`. The message is `next` unless rule 14 gives a brief. The title is "Slice N · step", for example "Slice 3 · review". A build uses `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Other steps use the main checkout. Stop the chain only for an owner decision, an SRS conflict, a usage limit or three failed attempts at one defect. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can write `next` or any other prompt in any thread.
 
 ### Step 3 · Direct spacing build
 
-Runs after step 2, in a fresh Opus 5.6 high thread.
+A fresh Opus 5.6 high thread. Launch key `openusage-spacing-build-20261222`.
 
-**Outcome.** Two reads of the same provider never start less than two seconds apart, whatever starts them: a schedule, Refresh Now, a provider update, activity, an adapter read or a key check (OU-MON-002, OU-MON-003, OU-MON-005, [SC-052](srs-clarifications.md#sc-052-which-reads-start-the-manual-cooldown)). Nothing sleeps while it holds the workspace lock. Cancellation, slot limits, eligibility, provider floors and an early read that waits through an interval edit keep working. Eligibility, capacity and cancellation are checked again at dispatch.
+**Outcome.** Two reads of the same provider never start less than two seconds apart, whatever starts them: a schedule, Refresh Now, a provider update, activity, an adapter read or a key check (OU-MON-002, OU-MON-003, OU-MON-005, [SC-052](srs-clarifications.md#sc-052-which-reads-start-the-manual-cooldown)). No wait and no provider network read holds the workspace lock (OU-REL-002, OU-NFR-014). Cancellation, slot limits, eligibility, provider floors and an early read that waits through an interval edit keep working. Eligibility, capacity and cancellation are checked again at dispatch.
 
-**Where.** Worktree `/home/debrato/.t3/worktrees/OpenUsage/baseline-direct-spacing-71c2180f78bf678d`, branch `baseline-direct-spacing-c800e01`, BASE_SHA `f2032a2`. The work is uncommitted in two layers. The staged layer changes 2 files (78 lines added). The unstaged layer changes 12 files (1,591 added, 168 removed). Keep both layers. Check for a native monitoring run and its evidence, read the whole diff, then continue there. Do not start again.
+**Where.** Worktree `/home/debrato/.t3/worktrees/OpenUsage/baseline-direct-spacing-71c2180f78bf678d`, branch `baseline-direct-spacing-c800e01`, BASE_SHA `f2032a2`. The work is uncommitted in two layers: staged, 2 files (78 lines added), and unstaged, 12 files (1,591 added, 168 removed). Save both layers as patches in the main checkout's `.recovery` before you replace any of it. No native monitoring run was active there at 06:00 on 22 December.
 
-**Look at first.**
+**Decide first: one gate or the present build.** The review read all paths. The present build has three start clocks (Codex, adapters and keys, the schedule) and two waiting queues, with calls that copy times between them. That is the shape in which three candidates each missed a path. Try this instead, and keep the present build only if a frozen case rules it out:
 
-- `6540588`, `aba5513` and `74b17d6` each fixed the path that the last review named, and the next review found another path. On `main` the three direct reads record their start after the read begins (`desktop/src-tauri/src/workspace.rs:1225`, `:1312` and `:1390`), `execute_adapter_read` skips that clock, and `refresh_key` has its own timer. Check whether one shared admission check at provider start can enforce the two-second spacing for all of them, and judge the 1,591 lines against that. Keep the separate cooldown and scheduling effects in SC-052. Verify the real dispatch order before you remove a safeguard.
-- Request counts alone do not prove that a worker started before a clock step. Check the dispatch order in the diff.
-- Run the frozen guard against `f2032a2` before you bring newer `main` commits into the branch. `main` has changed protected documents since then (`AGENTS.md`, `CLAUDE.md`, `engineering-practices.md`, `engineering-workflow.md`), and the guard reports them.
+- One gate for each provider owns the last start. Every path asks it: the scheduler, the direct Codex reads (`workspace.rs:1225`, `:1312`, `:1390`), `execute_adapter_read` and `refresh_key`.
+- The gate records the start and returns that same instant. `refresh_starts`, `previous_start` and the next due time all use it. Two separate readings of the clock make the frozen gaps fail by microseconds.
+- A read that must wait does so in the thread it already has: the supervisor worker for Codex (`supervisor.rs:684`, before `before_start`) and the blocking task for adapters. It waits in order, can be cancelled and holds no lock.
+- The gate uses `monitoring.now()`, and a virtual clock step wakes the waiting reads.
+- A refusal for capacity stays immediate. The start cannot wait for `complete_*`: `sign_in_starts_beside_two_active_reads`, `two_reads_start_beside_one_sign_in` and `quota_exact_cancel` call `begin` only and expect the second child to start.
+- Manual adapter reads can use the path that scheduled reads already use: prepare under the lock, fetch without it, apply under it (`PendingRead::Adapter`). That also ends the frozen window during a refresh (`main.rs:2016`).
+- Keep the cooldown and schedule effects of SC-052 separate from the gate. On `main` a scheduled start wrongly uses up the manual cooldown.
 
-**Limits.** Change Rust product code only. The [frozen boundaries](../AGENTS.md#frozen-acceptance-tests) apply.
+This is a design from reading, not a prototype. Request counts alone do not prove that a worker started before a clock step, so check the dispatch order.
+
+**Also in this branch, as a separate commit.** Clippy fails on `main` with three errors in `desktop/src-tauri/src/local_logs.rs` (`:562`, `:695`, `:1508`). `verify` runs Clippy, so fix them there. Leave the Copilot sign-in poll alone unless it shares the changed code.
+
+**Limits.** Change Rust product code only. The [frozen boundaries](../AGENTS.md#frozen-acceptance-tests) apply. Run the frozen guard against `f2032a2` before you bring newer `main` commits into the branch, because `main` has changed protected documents since then.
 
 **Checks**, on Linux with synthetic data, one Cargo command at a time:
 
@@ -32,9 +40,36 @@ Runs after step 2, in a fresh Opus 5.6 high thread.
 4. `connections.mjs`, `adapters.mjs`, `interval.mjs` and `monitoring.mjs` with `openusage-native-run`, the CLI beside the desktop binary and `OPENUSAGE_BACKUP_SCANNER` set. Plain `xvfb-run` stalled at Start once. Run monitoring from a clean checkout with its Git data and allow 1,200 s.
 5. `python3 scripts/engineering.py doctor`, `verify --base f2032a2 --run`, the affected security checks and the frozen guard.
 
-Seven adapter cases fail before this change and stay out of scope: Cline, GitHub Copilot, GLM, MiniMax, Kiro, Antigravity and the fleet case differ only in `pace.evaluatedAtMs` (OU-FLEET-003, OU-FLEET-006). They need a separate test owner and reviewer.
+Filter `WARN MEMORY sqlcipher_mlock` out of saved Rust logs. The storage tests print gigabytes of it, and it filled `/tmp` twice on 22 December.
 
-**Then.** Commit locally and start an independent Astra check of the full diff. After acceptance, merge into local `main` and resume the paused Slice 5d test thread `mcp:c85752c9-4845-4644-92b9-17ef87d5eb98` with `t3_thread_read`, then `t3_thread_send`. Do not start a second Slice 5d thread. Slice 5d covers OU-PROJ-001 to OU-PROJ-004, AT-142 and AT-143. A frozen consent journey expects project names before opt-in. Check it against OU-PROJ-001 and follow SC-048. SC-050 defers Slice 5c. The [evidence record](reviews/2026-12-22-slice-evidence.md) has every earlier run.
+The [green baseline](#green-baseline) list fails before this change and is not yours to fix. Neither are seven native adapter cases (Cline, GitHub Copilot, GLM, MiniMax, Kiro, Antigravity and the fleet case), which differ only in `pace.evaluatedAtMs`.
+
+**Then.** Commit locally and start an independent Astra check of the full diff. After acceptance, merge into local `main` and resume the paused test thread `mcp:c85752c9-4845-4644-92b9-17ef87d5eb98` with `t3_thread_read`, then `t3_thread_send`. Do not start a second Slice 5d thread. Its first task is the green baseline. The Slice 5d tests follow the page repairs. Do not push at the end of this step: `main` stays red until the page repairs, and the first push waits for an [owner answer](task-queue.md#open-owner-decisions).
+
+### Green baseline
+
+For the paused test thread, before it writes Slice 5d tests. Then a fresh Astra thread reviews the change once.
+
+**Outcome.** On `main`, type check, contract tests, Clippy, the Rust workspace tests and the page tests pass, so a new failure is visible. The eight page cases under [page repairs](#page-repairs) stay red until that build. Correct an expectation only where the SRS contradicts it. Never remove a check to get a pass.
+
+| Failing check | Why it is wrong |
+|---|---|
+| `tests/renderer/roster.spec.ts:346` | TypeScript error TS2322 |
+| `tests/contract/bootstrap.test.mjs`, 6 cases | They expect the app to refuse 11 accounts. OU-CAP-001 forbids a limit. |
+| `crates/openusage-storage`, 15 cases, and `tests/profile_removal.rs:257` | Four expect 49 tables, and there are 60. Two still expect the ten-account limit (`profiles.rs:717`, `backup_validation.rs:1278`). Ten build an "old" database by removing tables from a new one and miss the tables and columns of schemas 19 to 28, so the fixture or its upgrade fails. A plain SQLite probe upgraded each of schemas 1 to 27 without loss, so build old fixtures from the real migration files. |
+| `account-connect.spec.ts:5` (2), `local-logs.spec.ts:69` and `:240` (5), `workspace-design.spec.ts:240` | They look for "Add OpenAI account". Since Slice 2c the button is "Add account" and opens a provider form. |
+| `local-usage.spec.ts:60` | It expects "Unsupported" for Claude Code, which now has a quota connection. |
+| `catalog-consent.spec.ts:58`, table | It expects the columns from before Slice 5b and passes only when it reads the row early. |
+| Seven native adapter cases | They differ only in `pace.evaluatedAtMs`. Read OU-FLEET-003 and OU-FLEET-006 first, because this one can also be a product defect. |
+| `tests/native/idle-budget.mjs` | It still tests 300 and 80 MiB. OU-NFR-017 now sets 200 and 30 MiB PSS. Correct it with Slice 7a. |
+
+Also add a case with several models and days to the cost panel tests ([SC-053](srs-clarifications.md#sc-053-which-days-the-bundled-price-table-covers)). The page repairs below include the fix.
+
+### Page repairs
+
+One small build on its own branch, after the green baseline freezes. One Astra check. It fixes the cost panel ([SC-053](srs-clarifications.md#sc-053-which-days-the-bundled-price-table-covers)) and the four defects in the [review](reviews/2026-12-22-all-slices-review.md#usability), which gives the cause and the failing test of each: the menu at 360 pixels, Next resets, late readings in Compare and the row names in Compare. After it, the CI list is green, and Slice 5d can start.
+
+**Slice 5d** covers OU-PROJ-001 to OU-PROJ-004, AT-142 and AT-143. A frozen consent journey expects project names before opt-in. Check it against OU-PROJ-001 and follow SC-048. SC-050 defers Slice 5c.
 
 ## Instruction review, 22 December
 
@@ -80,8 +115,8 @@ Gaps: Boris Cherny's own posts on X returned no text, and we did not watch the t
 
 **Open points for the owner**
 
-- **Push permission.** `AGENTS.md` asks for approval of every GitHub write. OU-ENG-012 gives standing approval for milestone pushes. We kept the stricter text. Local `main` is more than 300 commits ahead of `origin/main` and exists only on this computer.
-- Unpushed commits and documents contain account handles and a person's name. Check them before the first push.
+- **Push permission.** Answered on 22 December: agents push `main` when a slice is complete ([SC-054](srs-clarifications.md#sc-054-when-agents-push)). Local `main` is more than 300 commits ahead of `origin/main` and exists only on this computer.
+- Four older unpushed commits contain account handles and a person's name. No current file does. The [first push](task-queue.md#open-owner-decisions) waits for the owner's answer.
 
 **Checked.** Instruction text that loads in every OpenUsage session fell from 20.3 KB to about 11 KB, and the starting context of a fresh Claude session from about 55,800 to 45,900 tokens. That session, asked from its loaded context alone, gave the right answers about pushes, a second failed fix, web tools and the live step, and named the remaining conflicts, which are now fixed. Every line of the old handoff is in this file, the record or rule 14, and links resolve.
 
@@ -115,11 +150,11 @@ Use separate threads for tests, review, build and check. [Rule 14](engineering-p
 4. If a test looks wrong, do not change it. Report the SRS ID and a reproducer, and go to the next case. Build any test interface that the frozen tests define.
 5. Rust owns secrets, provider sessions, processes, storage and exact arithmetic. Use synthetic data in private temporary homes only.
 
-After three failed attempts at one defect, stop and report. The build is done when every case of the slice passes, `bash tests/check-frozen.sh FREEZE_SHA` passes and `python3 scripts/engineering.py verify` passes. Commit each part locally with exact paths, product files only. The check thread updates docs/implementation-status.md and this file when it accepts the build. Do not push.
+After three failed attempts at one defect, stop and report. The build is done when every case of the slice passes, `bash tests/check-frozen.sh FREEZE_SHA` passes and `python3 scripts/engineering.py verify` passes. Commit each part locally with exact paths, product files only. The check thread updates docs/implementation-status.md and this file when it accepts the build. A build thread does not push.
 
 ## Context
 
-T0 is done except the items under "Left from T0". [Baseline 3.5](SRS.md) and the [slice table](task-queue.md#slices-for-srs-35) govern. [SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership) records the owner decisions. Slice 1 is done. Local `main` holds all work. No push, deployment or release without owner approval.
+T0 is done except the items under "Left from T0". [Baseline 3.5](SRS.md) and the [slice table](task-queue.md#slices-for-srs-35) govern. [SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership) records the owner decisions. Slice 1 is done. Local `main` holds all work. [Publishing](../AGENTS.md#publishing) says when to push. Deployments and releases need owner approval.
 
 ## Brief for the test sessions
 
@@ -166,7 +201,7 @@ T0 is done except the items under "Left from T0". [Baseline 3.5](SRS.md) and the
 
 **Decisions to apply (SC-049).** Antigravity refresh runs by hand only, with no gate for agy issue 1884 (3b). Approval wait time (5c). Notification snooze and test, and preview sample states (6b). Pace state, even-pace mark and projection on every surface, each with a show or hide setting (4, 6a, 6b, 8).
 
-**Known defects for the red list.** `desktop/src/profiles.tsx:361` refreshes Codex profiles only. The ten-profile cap remains in `accounts.tsx:193`, `profiles.rs:366` and the `schema.sql` triggers. The original CP-01 and native refusal remain historical at `a2a4285`. AT-02 retains ten as a benchmark. AT-03 requires eleven and AT-04 allows reactivation even with ten active. No code exists for Stop all sharing, project attribution, cache hit rate, MCP, generation speed or Overview card order. Reviews of 19 and 20 December also found: the Claude hook checks sign-in before install, a generic sign-in capacity error, Overview adds an OpenAI account by default, no Incomplete mark for archived logs, a second instance starts with long socket paths, a backup kept after a password mismatch (unconfirmed), and one WebKit date-input failure to classify in T0.
+**Known defects for the red list.** The [review of 22 December](reviews/2026-12-22-all-slices-review.md) checked the older lists. Still open: a second instance starts with a long socket path (7a), adapter reads and the Copilot sign-in poll hold the workspace lock (step 3 and 2c), the cost panel (5b), and no code for Stop all sharing (8), project attribution (5d) or MCP (6c). Not confirmed: a backup kept after a password mismatch (9) and one WebKit date input failure.
 
 ## What to keep
 

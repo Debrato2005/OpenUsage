@@ -21,7 +21,7 @@ The owner's working rules, kept here so any agent can follow them without being 
 ## Cost and size
 
 11. **Lightweight.** OpenUsage must not slow the computer. The memory, size and CPU limits are OU-NFR-017 and OU-NFR-018 (SC-048).
-12. **Token efficiency.** Short replies. Search with `rg`, or `graphify explain` and `graphify path` for a named symbol, then read line ranges. Re-run only the failing test, quietly. Run the full suite once before a milestone push.
+12. **Token efficiency.** Short replies. Search with `rg`, or `graphify explain` and `graphify path` for a named symbol, then read line ranges. Re-run only the failing test, quietly. Run the full suite once before a push.
 13. **One word for each step.** Each step starts the next step in a new named thread by itself (owner rule, 2026-12-21). The agent takes the step from "Next step" in the [handoff](session-handoff.md#next-step), and the repository holds all context, so the owner never goes back to an old thread for it. Tests get one review round and no re-review after the fixes (owner rule, 2026-12-21). When a build check finds a product defect, it reports every path to the same requirement in one list, with a reproducer, and the fix starts on the build branch. An independent check follows the fix. A long thread hands off the same step. Stop only for the conditions in the handoff.
 
 ### Routing
@@ -40,18 +40,19 @@ The owner's working rules, kept here so any agent can follow them without being 
     - A complex defect, such as a cross-module failure or a recurring bug, goes to a fresh Opus product thread with the reproducer and the frozen baseline.
     - If Helium is unavailable, Astra takes its work. If Claude cannot start, Astra leads and a separate Astra thread owns the tests.
 
-    **One-time reviews, 22 December 2026.** Claude leads both in sequence at extra high, then starts a third Claude thread at high to resume the queued work. Check the T3 launch keys and recorded results first. Use each key as `clientRequestId` for a fresh top-level `claudeAgent` / `claude-opus-5-6` thread. Never start competing writers or treat a launch as completion.
+    **One-time reviews, 22 December 2026. Both are complete.** Do not launch them again. Git holds the owner's brief at `3df4fd7`.
 
-    1. **OpenUsage · instruction overhaul** (`openusage-instructions-20261222`). Finished on 22 December. [Sources, findings and open points](session-handoff.md#instruction-review-22-december).
+    1. **OpenUsage · instruction overhaul** (`openusage-instructions-20261222`). [Sources, findings and open points](session-handoff.md#instruction-review-22-december).
+    2. **OpenUsage · all slices review · 22 Dec** (`openusage-slices-review-20261222`). [Verdicts and evidence](reviews/2026-12-22-all-slices-review.md).
 
-    2. **OpenUsage · all slices review · 22 Dec** (`openusage-slices-review-20261222`). Include the first review’s source links in the second thread’s opening brief. During the OpenUsage audit, revisit relevant guidance directly from Claude.dev, Anthropic, Addy Osmani and Boris Cherny, including https://claude.dev/blog/getting-the-most-out-of-opus-5-6/ as an example. Check which ideas fit the repository evidence and owner requirements. Reassess slices 1–10, including accepted work, against original requirements, relevant authorized conversations, SRS, decisions, competitor evidence, code and checks. Identify gaps, regressions, dependencies and unnecessary work. Evaluate architecture, performance and usability. Keep functionality and working UX through Slice 9 and design polish in Slice 10. Update the queue and handoff with evidence and priorities. Preserve scope and owner blocks. Commit locally, mark both reviews complete and resume the eligible queued step exactly once under normal routing.
+    The queued work resumes in "Baseline repairs · direct spacing build" (`openusage-spacing-build-20261222`), a Claude thread at high. Check that key before a launch, because it starts once. The [handoff](session-handoff.md#next-step) has its brief.
 
-    If Claude cannot start, report the failure, preserve the unfinished review and let Astra coordinate available work with Helium. Do not mark either review complete or skip ahead. Resolve uncertainty through investigation, Astra consultation or targeted research before escalating material owner decisions. This routing overrides earlier role assignments only. A bounded brief specifies goal, files, commands, expected output and stop point. Follow the delegation checks in [AGENTS.md](../AGENTS.md).
+    If Claude cannot start, report the failure, keep the unfinished work and let Astra coordinate available work with Helium. Resolve uncertainty through investigation, Astra consultation or targeted research before escalating material owner decisions. This routing overrides earlier role assignments only. A bounded brief specifies goal, files, commands, expected output and stop point. Follow the delegation checks in [AGENTS.md](../AGENTS.md).
 
 ## Delivery
 
-15. **Local first.** Commit on local `main` in the owner's checkout. Push at milestones only (a working product or something important). Fix red CI without asking. Never discard the owner's local changes. Stage exact paths, because other agents may edit the same tree.
-16. **GitHub writes** (pushes, PRs, releases) follow [AGENTS.md](../AGENTS.md): confirm the account is `Debrato2005`, push only the requested branch.
+15. **Local first.** Commit on local `main` in the owner's checkout. Push `main` when a slice is complete, without asking ([AGENTS.md](../AGENTS.md#publishing) defines complete). Fix red CI without asking. Never discard the owner's local changes. Stage exact paths, because other agents may edit the same tree.
+16. **GitHub writes** follow [Publishing in AGENTS.md](../AGENTS.md#publishing). Confirm the account is `Debrato2005` first. Pull requests, releases, deployments and other branches need approval each time.
 17. **Documents.** Update the owning doc in the same change. When the work and its documents are both yours, commit them together instead of one commit for each. In a frozen build the implementer commits product files only, and the thread that accepts the build updates the status and the handoff. When an owner rule is new, add it here or to an SC entry.
 
 ## Explaining
