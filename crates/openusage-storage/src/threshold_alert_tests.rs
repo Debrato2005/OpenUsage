@@ -556,36 +556,7 @@ fn schema_six_receipts_migrate_with_proof_backfill_but_orphans_keep_unknown_anch
             NotificationOutcome::Submitted,
         )
         .unwrap();
-    crate::workbench::drop_tables_for_legacy_fixture(&storage.connection, "main");
-    crate::local_periods::drop_tables_for_legacy_fixture(&storage.connection, "main");
-    storage.connection.execute_batch("DROP TABLE local_usage_hours;DROP TABLE local_usage_sessions;DROP TABLE local_usage_differences;DROP TABLE local_usage_days;DROP TABLE log_sources;DROP TABLE subscriptions;DROP TABLE operational_alert_events;DROP TABLE operational_alert_outcomes;DROP TABLE operational_alert_state;DROP TABLE operational_alert_preferences;DROP TABLE operational_alert_overrides;DROP TABLE threshold_alert_events;DROP TABLE threshold_alert_preferences;DROP TABLE threshold_alert_overrides;CREATE TEMP TABLE saved_alerts AS SELECT * FROM alert_events;CREATE TEMP TABLE saved_outbox AS SELECT * FROM reset_notification_outbox;DROP TABLE reset_notification_outbox;DROP TABLE alert_events;DROP TABLE notification_event_ids;").unwrap();
-    storage
-        .connection
-        .execute_batch(include_str!("schema_v5.sql"))
-        .unwrap();
-    let outbox_schema = include_str!("schema_v6.sql");
-    let start = outbox_schema
-        .find("CREATE TABLE reset_notification_outbox")
-        .unwrap();
-    let end = start + outbox_schema[start..].find(") STRICT;").unwrap() + ") STRICT;".len();
-    storage
-        .connection
-        .execute_batch(&outbox_schema[start..end])
-        .unwrap();
-    storage.connection.execute_batch("INSERT INTO alert_events SELECT * FROM saved_alerts;INSERT INTO reset_notification_outbox SELECT * FROM saved_outbox;DROP TABLE saved_alerts;DROP TABLE saved_outbox;ALTER TABLE reset_notification_receipts RENAME TO current_receipts;").unwrap();
-    // Use the exact old application-owned receipt definition, not a look-alike.
-    let old_schema = include_str!("schema_v6.sql");
-    let definition = old_schema
-        .split("CREATE TABLE reset_notification_receipts")
-        .nth(1)
-        .unwrap();
-    storage
-        .connection
-        .execute_batch(&format!(
-            "CREATE TABLE reset_notification_receipts{definition}"
-        ))
-        .unwrap();
-    storage.connection.execute_batch("INSERT INTO reset_notification_receipts SELECT event_key,attempt_id,state,attempted_at_utc,completed_at_utc FROM current_receipts; DROP TABLE current_receipts; DROP TABLE private_sync_state; DROP TABLE reading_evidence; DROP TABLE reading_evidence_legacy; PRAGMA user_version=6;").unwrap();
+    crate::legacy::rebuild(&storage.connection, &crate::MIGRATIONS[..6]);
     let key: String = storage
         .connection
         .query_row(

@@ -350,9 +350,12 @@ test('rejects array enums instead of treating them as native state strings', asy
 });
 
 test('rejects incomplete ready state and invalid numeric metadata', async () => {
+  const eleven = { ...ready, activeProfiles: 11 };
+  desktopResponse(eleven);
+  assert.deepEqual(await invoke('bootstrap'), eleven);
   for (const fields of [
     { schemaVersion: null }, { activeProfiles: null }, { schemaVersion: 0 },
-    { activeProfiles: -1 }, { activeProfiles: 11 }, { activeProfiles: 0.5 },
+    { activeProfiles: -1 }, { activeProfiles: Number.MAX_SAFE_INTEGER + 1 }, { activeProfiles: 0.5 },
     { activeProfiles: '0' }, { schemaVersion: Number.MAX_SAFE_INTEGER + 1 },
     { keyProtection: undefined }, { storageIssue: undefined },
   ]) {
@@ -384,13 +387,16 @@ test('saved-readings export accepts only bounded exact receipts with matching fo
     desktopResponse(valid);
     assert.deepEqual(await invoke('export_saved_readings', { ...args, format }), valid);
   }
+  const eleven = { ...receipt, profileCount: 11 };
+  desktopResponse(eleven);
+  assert.deepEqual(await invoke('export_saved_readings', args), eleven);
   for (const changes of [
     { fileName: '../openusage-readings-0123456789abcdef.csv' },
     { fileName: 'openusage-readings-short.csv' }, { fileName: 'openusage-readings-0123456789abcdef.json' },
     { fileName: 'openusage-readings-0123456789abcdef.csv\n' },
     { fileName: `openusage-readings-${'a'.repeat(65)}.csv` }, { format: 'xml' }, { format: ['csv'] },
     { directory: '' }, { directory: '/invalid\0path' }, { directory: '/invalid\npath' },
-    { profileCount: 0 }, { profileCount: 11 }, { profileCount: '2' }, { profileCount: 1.5 },
+    { profileCount: 0 }, { profileCount: -1 }, { profileCount: '2' }, { profileCount: 1.5 },
     { rowCount: -1 }, { rowCount: 50001 }, { rowCount: '0' }, { rowCount: 0.5 },
     { identifiersIncluded: 'false' }, { exportedAt: '2026-02-30T00:00:00.000Z' },
     { exportedAt: '2026-10-20' }, { exportedAt: 'not-a-time' }, { payload: 'private readings' },
@@ -536,7 +542,10 @@ test('validated content counts stay exact and cannot enable restore', async () =
   };
   desktopResponse(metadata);
   assert.deepEqual(await invoke('inspect_backup', { fileName: metadata.fileName, password: 'x' }), metadata);
-  for (const contentSummary of [null, [], { activeProfiles: 11, archivedProfiles: '1', accounts: '0' },
+  const eleven = { ...metadata, contentSummary: { activeProfiles: 11, archivedProfiles: '1', accounts: '0' } };
+  desktopResponse(eleven);
+  assert.deepEqual(await invoke('inspect_backup', { fileName: metadata.fileName, password: 'x' }), eleven);
+  for (const contentSummary of [null, [], { activeProfiles: Number.MAX_SAFE_INTEGER + 1, archivedProfiles: '1', accounts: '0' },
     { activeProfiles: 2, archivedProfiles: 1, accounts: '0' },
     { activeProfiles: 2, archivedProfiles: '01', accounts: '0' },
     { activeProfiles: 2, archivedProfiles: '1', accounts: '0', home: '/private' }]) {
@@ -559,9 +568,12 @@ test('restore previews require safe opaque IDs and exact counts before confirmat
   const args = { fileName: preview.fileName, password: 'x' };
   desktopResponse(preview);
   assert.deepEqual(await invoke('prepare_restore_preview', args), preview);
+  const eleven = { ...preview, current: { ...preview.current, activeProfiles: 11 } };
+  desktopResponse(eleven);
+  assert.deepEqual(await invoke('prepare_restore_preview', args), eleven);
   for (const changes of [
     { previewId: '../outside' }, { restoreAvailable: false }, { fileName: '/private/backup' },
-    { current: { ...preview.current, activeProfiles: 11 } },
+    { current: { ...preview.current, activeProfiles: Number.MAX_SAFE_INTEGER + 1 } },
     { incoming: { ...preview.incoming, archivedProfiles: 9007199254740992 } },
     { checkpoint: { ...preview.checkpoint, fileBytes: '0' } },
     { checkpoint: { ...preview.checkpoint, path: '/private/checkpoint' } },
@@ -582,9 +594,12 @@ test('restore receipts require exact counts, stopped monitoring, and authenticat
   const args = { previewId: '00000001-0000-4000-8000-000000000000', confirmed: true };
   desktopResponse(receipt);
   assert.deepEqual(await invoke('apply_restore', args), receipt);
+  const eleven = { ...receipt, restored: { ...receipt.restored, activeProfiles: 11 } };
+  desktopResponse(eleven);
+  assert.deepEqual(await invoke('apply_restore', args), eleven);
   for (const changes of [
     { applied: false }, { monitoring: 'running' }, { authenticationRequired: false },
-    { restored: { ...receipt.restored, activeProfiles: 11 } },
+    { restored: { ...receipt.restored, activeProfiles: Number.MAX_SAFE_INTEGER + 1 } },
     { restored: { ...receipt.restored, accounts: 9007199254740992 } },
     { checkpoint: { ...receipt.checkpoint, fileBytes: '0' } },
     { checkpoint: { ...receipt.checkpoint, path: '/private/checkpoint' } },
@@ -1052,9 +1067,12 @@ test('monitoring status is exact, bounded, unique and preserves native runtime e
       desktopResponse(snapshot); assert.deepEqual(await invoke(command, { profileId: profile.profileId, approvalId: activityRequest.approvalId }), snapshot);
     }
   }
+  const eleven = { ...value, profiles: Array.from({ length: 11 }, (_, n) => ({ ...profile, profileId: `${String(n).padStart(8, '0')}-1111-4111-8111-111111111111` })) };
+  desktopResponse(eleven);
+  assert.deepEqual(await invoke('load_monitoring'), eleven);
   for (const change of [
     { extra: true }, { state: 'active' }, { readingRevision: '0' }, { profiles: undefined }, { profiles: [profile, profile] },
-    { profiles: Array.from({ length: 11 }, (_, n) => ({ ...profile, profileId: `${String(n).padStart(8, '0')}-1111-4111-8111-111111111111` })) },
+    { profiles: [...eleven.profiles, eleven.profiles[10]] },
     ...[{ extra: true }, { state: 'active' }, { eligible: 'true' }, { readingActive: 1 }, { issue: 'credentials' }, { issue: undefined }, { nextReadInSeconds: -1 }, { nextReadInSeconds: 4321 }, { nextReadInSeconds: 0.5 }, { nextReadInSeconds: '300' }].map(fields => ({ profiles: [{ ...profile, ...fields }] })),
   ]) {
     desktopResponse({ ...value, ...change }); await assert.rejects(invoke('load_monitoring'), /desktop response is incompatible/);

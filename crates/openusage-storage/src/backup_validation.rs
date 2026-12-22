@@ -1389,7 +1389,7 @@ mod tests {
     fn altered_schema_and_broken_record_invariants_are_rejected() {
         for sql in [
             "CREATE VIEW unexpected AS SELECT load_extension('untrusted')",
-            "DROP TRIGGER active_profiles_limit; CREATE TRIGGER active_profiles_limit BEFORE INSERT ON profiles BEGIN SELECT 1; END",
+            "DROP TRIGGER reading_evidence_immutable; CREATE TRIGGER reading_evidence_immutable BEFORE UPDATE ON reading_evidence BEGIN SELECT 1; END",
             "UPDATE profiles SET account_id='00000099-0000-4000-8000-000000000000'",
             "UPDATE profiles SET approved_home_reference='../external-home'",
             "UPDATE profiles SET id='00000001-0000-4000-8000-00000000000A'",
@@ -1417,15 +1417,14 @@ mod tests {
         );
         connection.execute_batch("DELETE FROM accounts").unwrap();
         let connection = fixture();
-        connection
-            .set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER, false)
-            .unwrap();
         for number in 1..=11 {
             add_profile(&connection, number);
         }
         assert_eq!(
-            validate_backup_snapshot(&image(&connection), CURRENT_SCHEMA_VERSION),
-            Err(BackupValidationError::InvalidDatabase)
+            validate_backup_snapshot(&image(&connection), CURRENT_SCHEMA_VERSION)
+                .unwrap()
+                .active_profiles,
+            11
         );
     }
 

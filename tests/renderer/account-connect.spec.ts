@@ -29,6 +29,9 @@ for (const verified of [true, false]) test(`Add OpenAI account prepares the comp
   await page.goto('/');
   await navigate(page, 'overview');
   await page.locator('[data-overview-add-account]').click();
+  await page.locator('#profile-provider').selectOption('codex');
+  await page.locator('#profile-label').fill('Account A');
+  await page.locator('.profile-create-form').getByRole('button', { name: 'Add account', exact: true }).click();
   await expect(page.locator('[data-profile-id] .profile-label')).toHaveText('Account A');
   await expect(page.locator('#profile-label')).toBeHidden();
   await expect(page.locator('[data-workspace-nav="accounts"]')).toHaveAttribute('aria-current', 'page');

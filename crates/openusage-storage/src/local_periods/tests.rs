@@ -542,21 +542,7 @@ fn legacy(storage: &mut Storage, source: &str, zone: &str, model: &str, total: u
         .unwrap();
 }
 fn downgrade_to_twelve(storage: &mut Storage) {
-    crate::workbench::drop_tables_for_legacy_fixture(&storage.connection, "main");
-    storage
-        .connection
-        .execute_batch("DROP TABLE private_sync_state; DROP TABLE reading_evidence; DROP TABLE reading_evidence_legacy;")
-        .unwrap();
-    for (table, _) in TABLES.iter().rev() {
-        storage
-            .connection
-            .execute_batch(&format!("DROP TABLE {table}"))
-            .unwrap();
-    }
-    storage
-        .connection
-        .pragma_update(None, "user_version", 12)
-        .unwrap();
+    crate::legacy::rebuild(&storage.connection, &crate::MIGRATIONS[..12]);
 }
 #[test]
 fn additive_migration_and_old_backup_preserve_overlapping_history_and_zones() {

@@ -343,7 +343,7 @@ test('AT-139 hide, reorder and direction save locally, survive a reload and rese
   await expect(group(page, 'codex')).toHaveAttribute('data-matching', '6');
   await saved(page, () => row(page, 1).getByRole('button', { name: /^Move\b.*\bup$/i }).click());
   await expect.poll(() => shown(page, 'codex')).toEqual(of(1, 0, 4, 5, 6, 7));
-  await saved(page, () => direction(page).selectOption({ label: 'Used' }));
+  await saved(page, async () => { await direction(page).selectOption({ label: 'Used' }); });
   await page.reload();
   await expect(page.getByRole('region', { name: 'Usage overview', exact: true })).toBeVisible();
   await openScene(page, 'left', 'Compare');
@@ -377,4 +377,47 @@ test('AT-139 counts and rows work by keyboard, reflow at 360 pixels and have no 
   expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1)).toBe(true);
   const audit = await new AxeBuilder({ page }).include('[data-quota-compare]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
   expect(audit.violations).toEqual([]);
+});
+
+test('AT-139 Compare retains the focused filter and saved rows while a new revision loads', async ({ page }) => {
+  await open(page);
+  await search(page).focus();
+  await expect(row(page, 1)).toContainText('20% left');
+  await page.evaluate(() => {
+    const core = window.__TAURI__!.core, invoke = core.invoke;
+    const pending = new Promise<void>(resolve => Object.assign(window, { releaseRoster: resolve }));
+    core.invoke = async <T>(command: string, args?: Record<string, unknown>) => {
+      const value = await invoke<T>(command, args);
+      if (command === 'load_monitoring') return { ...value, readingRevision: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' };
+      if (command === 'load_profile_quota') {
+        Object.assign(window, { rosterPending: true });
+        await pending;
+      }
+      return value;
+    };
+  });
+  await expect.poll(() => page.evaluate(() => 'rosterPending' in window)).toBe(true);
+  await expect(search(page)).toBeFocused();
+  await expect(row(page, 1)).toBeVisible();
+  await expect(row(page, 1)).toContainText('20% left');
+  await page.evaluate(() => (window as unknown as { releaseRoster(): void }).releaseRoster());
+  await expect(compare(page)).toHaveAttribute('aria-busy', 'false');
+  await expect(search(page)).toBeFocused();
+  await expect(row(page, 1)).toContainText('20% left');
+});
+
+test('AT-139 keyboard users can reach the last Compare column at 360 pixels', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await open(page);
+  const region = group(page, 'codex').getByRole('region');
+  await region.focus();
+  await expect(region).toBeFocused();
+  const last = region.locator('thead th').last();
+  await expect(last).toBeVisible();
+  const steps = await region.evaluate(e => Math.ceil(e.scrollWidth / 32));
+  for (let i = 0; i < steps; i++) await page.keyboard.press('ArrowRight');
+  await expect.poll(() => last.evaluate(e => {
+    const box = e.getBoundingClientRect(), right = Math.min(innerWidth, e.closest('[role=region]')!.getBoundingClientRect().right);
+    return box.right <= right + 1 && box.left >= 0;
+  })).toBe(true);
 });

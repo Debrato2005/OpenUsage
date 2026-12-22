@@ -805,13 +805,4 @@ pub(crate) fn validate(
     check().map_err(|_| crate::BackupValidationError::InvalidDatabase)
 }
 #[cfg(test)]
-pub(crate) fn drop_tables_for_legacy_fixture(connection: &Connection, schema: &str) {
-    assert!(matches!(schema, "main" | "old_fixture"));
-    for (table, _) in TABLES.iter().rev() {
-        connection
-            .execute_batch(&format!("DROP TABLE {schema}.{table}"))
-            .unwrap();
-    }
-}
-#[cfg(test)]
 mod tests;

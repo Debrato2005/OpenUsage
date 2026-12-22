@@ -2,6 +2,15 @@
 
 December 22, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
+## December 22 · Baseline tests awaiting independent review
+
+**Baseline open.** The [test results and reproducers](acceptance-traceability.md#december-22--baseline-test-corrections-awaiting-review) cover synthetic Linux x86_64 data on product `c38e81cd`. No product files changed outside test regions. Restoring the checkpoint over an existing workspace fails with `WriteFailed` (OU-BACKUP-008). The [next step](session-handoff.md#next-step) keeps the failure visible.
+
+- Doctor, type check, all 79 contract cases, native script syntax, test hygiene, Python tools, renderer build and Rust formatting passed. Workspace Clippy passed with the pinned Rust 1.99.1. System 1.100.1 separately flagged `needless_bool` in monitoring.rs and `needless_range_loop` in provider.rs.
+- Engineering verify against `c38e81cd` stopped at the storage tests. A focused storage run passed 49 library cases. Running all five default storage integration targets with pinned Rust gave 44 passes and the checkpoint failure. The remaining workspace packages on system Rust gave 475 passes and two ignored cases (dispatch and a child entry point). No full pinned workspace pass claimed.
+- Chromium and WebKit passed 864 of 884 cases. Each browser reproduced the eight queued page failures and both added Compare regressions. Ledger line 219 and Explore line 196 passed under suite load. The earlier Chromium run also timed out on reassociation consent at activity-race line 258. It passed in the final run, so the cause remains open. WebKit required the bundled host libraries.
+- The native-test build and CLI came from Cargo JSON paths on the shared target. Private Xvfb runs with synthetic homes passed all 11 adapter and 12 existing cache and cost cases. Both added cost cases failed as recorded. No live account, other platform or hosted checks.
+
 ## December 22 · Refresh repairs accepted locally
 
 Astra accepted `7d353abb`, merged at `066c7e62`. Three older defects are fixed. Connected adapter accounts refresh by themselves again after an app restart, with one immediate read. Before, they got a schedule only at creation. While Codex is turned off, Refresh Now and Start monitoring no longer reach it and answer `provider_disabled`. The status no longer says "Monitoring paused" while only adapter accounts refresh. Settings that cannot be read count as off.

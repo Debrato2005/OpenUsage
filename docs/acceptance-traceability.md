@@ -2,6 +2,18 @@
 
 Updated December 20, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
 
+## December 22 · Baseline test corrections awaiting review
+
+On Linux x86_64 with synthetic data, the tests below ran against the product at `c38e81cd`. The two new pricing journeys and the two Compare cases are expected to fail until the page repairs. Existing checks still apply.
+
+| Requirement | Reproducer | Result |
+|---|---|---|
+| OU-CAP-001 | `bun run test:contract` and the storage concurrency and backup tests | Eleven profiles pass bootstrap, export, inspection, preview, restore and monitoring. Both concurrent creates succeed and twelve profiles survive reopening, one archived. |
+| OU-BACKUP-008 | `cargo test --locked -p openusage-storage --test profile_removal backups_restore_deleted_and_archived_history_without_replaying_submissions` | **Open.** With all 60 exportable tables populated, restoring into a new database passes. Restoring the pre-deletion checkpoint over the populated database returns WriteFailed. |
+| OU-FLEET-003, OU-FLEET-006, AT-57 | [Adapter journeys](../tests/native/adapters.mjs) | Seven failed before correction. The only differences were pace evaluation times. All eleven pass with exact virtual time and unchanged observation stamps, window values, balances and history. |
+| AT-139 | [Compare journeys](../tests/renderer/roster.spec.ts) | A pending revision removes saved rows. Keyboard scrolling does not bring the last header fully into view at 360 pixels. Both failures reproduced in Chromium and WebKit. |
+| AT-115, AT-145, SC-053 | [bundled-model-days and scanner-currencies](../tests/native/cache-cost.mjs) | The original 12 journeys pass. Two days of Codex and Sonnet give 4,000,024 unpriced tokens instead of USD 8.500300 in equivalent value. The mixed currency journey returns USD 1.25 and 2.50 separately instead of USD 3.75 alongside EUR 0.90. Both fail before the panel assertions. |
+
 ## Slice 5b cache and cost journeys
 
 December 21, 2026. Run `TZ=UTC bash tests/acceptance.sh native=cache-cost`. At freeze `d5a92e2`, Linux x86_64 synthetic UTC run `20261221T134832Z-559b7a136dd4` passed the native build. All 12 [journeys](../tests/native/cache-cost.mjs) failed before reaching their visible checks. First failures follow.

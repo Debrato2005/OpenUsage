@@ -260,7 +260,12 @@ async function check(driver, id, where, expect, before, extra = {}) {
   // under the old timestamp fails (OU-FLEET-006, AT-57).
   if (expect.history === 'unchanged') {
     assert.equal(now.stamp, before.stamp, `${where}: no new reading and no guessed value`);
-    assert.deepEqual(now.windows, before.windows, `${where}: the saved windows stay`);
+    // The observation stays fixed while Rust evaluates pace at the new virtual time.
+    const { nowMs } = await step(driver, 'settle');
+    const evaluatedAtMs = Date.parse('2026-12-19T01:00:00Z') + nowMs;
+    const expected = before.windows.map(w => w.pace
+      ? { ...w, pace: { ...w.pace, evaluatedAtMs } } : w);
+    assert.deepEqual(now.windows, expected, `${where}: the saved windows stay`);
     assert.deepEqual(now.entries, before.entries, `${where}: the saved balance stays`);
     assert.deepEqual(now.history, before.history, `${where}: the quota history stays`);
   }

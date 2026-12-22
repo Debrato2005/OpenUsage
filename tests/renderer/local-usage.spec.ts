@@ -57,12 +57,12 @@ const period = (page: Page, name: string) => page.getByRole('group', { name: 'Pe
 // One segmented control sets what a row is.
 const table = (page: Page, name: 'Sessions' | 'Hours' | 'Days' | 'Weeks' | 'Months' | 'Models' | 'Projects' | 'Tools') => device(page).getByRole('group', { name: 'Table', exact: true }).getByRole('button', { name, exact: true }).click().then(() => atRest(page));
 
-test('unsupported quota connection stays explicit in local token details', async ({ page }) => {
+test('Claude Code quota connection names Anthropic in local token details', async ({ page }) => {
   await open(page, localUsage());
   await openScene(page, 'days', 'Bars');
   await page.locator('[data-local-overview] [data-local-tool="claude"] [data-local-tool-total]').click();
   const dialog = page.getByRole('dialog', { name: 'Claude Code details', exact: true });
-  await expect(dialog.locator('dt:has-text("Quota connection") + dd')).toHaveText('Unsupported');
+  await expect(dialog.locator('dt:has-text("Quota connection") + dd')).toHaveText('Anthropic');
 });
 
 test('rank failure preserves available capacity and local value on Overview', async ({ page }) => {
@@ -355,4 +355,13 @@ test('a saved zero day has a value while an absent tool-day remains unavailable'
   const chart = page.locator('[data-local-bars]');
   await expect(chart.locator('title').filter({ hasText: /^2026-11-08:/ })).toHaveText('2026-11-08: 0 tokens');
   await expect(chart.locator('table tbody tr')).toHaveText('2026-11-080Not available');
+});
+
+test('unsupported quota connection stays explicit for local OpenCode logs', async ({ page }) => {
+  const usage = JSON.parse(JSON.stringify(localUsage(), (_, value) => value === 'claude' ? 'opencode' : value));
+  await open(page, usage);
+  await openScene(page, 'days', 'Bars');
+  await page.locator('[data-local-overview] [data-local-tool="opencode"] [data-local-tool-total]').click();
+  const dialog = page.getByRole('dialog', { name: 'OpenCode details', exact: true });
+  await expect(dialog.locator('dt:has-text("Quota connection") + dd')).toHaveText('Unsupported');
 });

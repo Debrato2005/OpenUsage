@@ -21,6 +21,8 @@ fn records(connection: &Connection) -> Vec<Vec<Vec<Value>>> {
         .map(|table| {
             let query = if *table == "profiles" {
                 "SELECT id,account_id,name,environment,approved_home_reference,connection_state,archived,created_at,updated_at FROM profiles ORDER BY 1,2,3".to_string()
+        } else if *table == "settings" {
+            "SELECT id,timezone,locale,theme,monitoring,retention_policy,created_at,updated_at FROM settings ORDER BY 1,2,3".to_string()
             } else {
                 format!("SELECT * FROM {table} ORDER BY 1,2,3")
             };
@@ -53,6 +55,8 @@ fn legacy_v2(source: &Storage, path: &Path) -> Connection {
     for table in LEGACY_TABLES {
         let query = if *table == "profiles" {
             "SELECT id,account_id,name,environment,approved_home_reference,connection_state,archived,created_at,updated_at FROM profiles".to_string()
+        } else if *table == "settings" {
+            "SELECT id,timezone,locale,theme,monitoring,retention_policy,created_at,updated_at FROM settings".to_string()
         } else {
             format!("SELECT * FROM {table}")
         };
@@ -227,25 +231,10 @@ fn quota_legacy_v2_archive_and_checkpoint_copy_keep_history_and_original_input()
     let expected = all(&live);
     let checkpoint = dir.path().join("legacy-2-checkpoint");
     live.create_encrypted_checkpoint(&checkpoint).unwrap();
-    live.connection
-        .execute(
-            "ATTACH DATABASE ?1 AS old_fixture",
-            [checkpoint.to_str().unwrap()],
-        )
-        .unwrap();
-    // No quota rows exist. Restore the exact v2 collection-run catalog from trusted SQL.
-    crate::workbench::drop_tables_for_legacy_fixture(&live.connection, "old_fixture");
-    crate::local_periods::drop_tables_for_legacy_fixture(&live.connection, "old_fixture");
-    live.connection.execute_batch("PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE; DROP TABLE old_fixture.private_sync_state; DROP TABLE old_fixture.reading_evidence; DROP TABLE old_fixture.reading_evidence_legacy; DROP TABLE old_fixture.local_usage_hours; DROP TABLE old_fixture.local_usage_sessions; DROP TABLE old_fixture.local_usage_differences; DROP TABLE old_fixture.local_usage_days; DROP TABLE old_fixture.log_sources; DROP TABLE old_fixture.subscriptions; DROP TABLE old_fixture.operational_alert_events; DROP TABLE old_fixture.operational_alert_outcomes; DROP TABLE old_fixture.operational_alert_state; DROP TABLE old_fixture.operational_alert_overrides; DROP TABLE old_fixture.operational_alert_preferences; DROP TABLE old_fixture.threshold_alert_events; DROP TABLE old_fixture.threshold_alert_preferences; DROP TABLE old_fixture.threshold_alert_overrides; DROP TABLE old_fixture.reset_notification_outbox; DROP TABLE old_fixture.reset_notification_receipts; DROP TABLE old_fixture.reset_alert_overrides; DROP TABLE old_fixture.reset_alert_preferences; DROP TABLE old_fixture.alert_events; DROP TABLE old_fixture.notification_event_ids; DROP TABLE old_fixture.quota_reset_assessments; DROP TABLE old_fixture.current_quota; DROP TABLE old_fixture.current_quota_readings; DROP TABLE old_fixture.credit_snapshots; DROP TABLE old_fixture.quota_limits; DROP TABLE old_fixture.quota_snapshots; DROP TABLE old_fixture.profile_bindings; DROP TABLE old_fixture.collection_runs;").unwrap();
-    let v2 = crate::MIGRATIONS[1];
-    let start = v2.find("CREATE TABLE collection_runs (").unwrap();
-    let end = start + v2[start..].find(") STRICT;").unwrap() + ") STRICT;".len();
-    let definition = v2[start..end].replace(
-        "CREATE TABLE collection_runs",
-        "CREATE TABLE old_fixture.collection_runs",
-    );
-    live.connection.execute_batch(&definition).unwrap();
-    live.connection.execute_batch("INSERT INTO old_fixture.collection_runs SELECT * FROM main.collection_runs; CREATE INDEX old_fixture.activity_summary_profile_time ON collection_runs(profile_id,observed_at_utc,id); PRAGMA old_fixture.user_version=2; COMMIT; DETACH DATABASE old_fixture; PRAGMA foreign_keys=ON;").unwrap();
+    let old = rusqlite::Connection::open(&checkpoint).unwrap();
+    crate::unlock(&old, &KEY).unwrap();
+    crate::legacy::rebuild(&old, &crate::MIGRATIONS[..2]);
+    drop(old);
     let encrypted_original = std::fs::read(&checkpoint).unwrap();
     assert_eq!(
         live.verify_encrypted_checkpoint(&checkpoint)

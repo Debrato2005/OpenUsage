@@ -4,7 +4,9 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-**Now: the [green baseline](#green-baseline)**, in the resumed thread "Slice 5d · tests". The [direct spacing build](implementation-status.md#december-22--direct-spacing-accepted-locally) and the [refresh repairs](#refresh-repairs) are merged. Then come the tests of the refresh repairs, the [page repairs](#page-repairs), the Slice 4 limit insights, Slice 5c and Slice 5d. The [task queue](task-queue.md#priority-order) has the order.
+**Now: green baseline · independent test review.** A fresh Astra thread reviews the test-owner changes since `c38e81cd` once, including the inline Rust test changes. See [baseline evidence](acceptance-traceability.md#december-22--baseline-test-corrections-awaiting-review). Record any material defects with a reproducer for the test owner. Otherwise record the freeze. No product edits in review.
+
+**After review.** Resolve the checkpoint failure below on a separate product branch from the freeze, then independently verify the repair. Keep the page and pricing failures for the [page repairs](#page-repairs). The [direct spacing build](implementation-status.md#december-22--direct-spacing-accepted-locally) and [refresh repairs](#refresh-repairs) are merged. Continue with the refresh tests after the baseline. Follow the [task queue](task-queue.md#priority-order).
 
 The owner explicitly approved resuming the chain on 22 December. Continue the existing test thread with the green baseline first. Apply [SC-056](srs-clarifications.md#sc-056-personal-usage-weather-and-launch-usability) in the assigned slices. Users should not have to tune internal calculations. Keep sharing and activity opt-in.
 
@@ -25,23 +27,11 @@ A fresh Opus thread builds items 3 and 4 after the freeze, with an Astra check.
 
 ### Green baseline
 
-For the paused test thread, before it writes Slice 5d tests. Then a fresh Astra thread reviews the change once.
+The baseline is open until type check, contract tests, Clippy, the Rust workspace and the page suites pass, except for the page repairs. Keep the new pricing and Compare failures visible. Do not weaken a check or change the SRS.
 
-**Outcome.** On `main`, type check, contract tests, Clippy, the Rust workspace tests and the page tests pass, so a new failure is visible. The eight page cases under [page repairs](#page-repairs) stay red until that build. Correct an expectation only where the SRS contradicts it. Never remove a check to get a pass.
+**Checkpoint failure (OU-BACKUP-008).** Run `cargo test --locked -p openusage-storage --test profile_removal backups_restore_deleted_and_archived_history_without_replaying_submissions`. In the synthetic two-profile workspace, the fresh destination accepts the backup. Restoring the pre-deletion checkpoint over the existing workspace returns `WriteFailed`. Compare the delete phase of `restore_apply.rs` with `backup_validation.rs::copy_activity_records`. The latter inserts adapter settings and usage observations, prices and account amounts. The former leaves those independent rows in place. Reconcile replacement across backup and checkpoint paths, including a source without the target's old rows. Preserve notification receipts, proof, mapping and rollback checks. Verify all ten profile removal cases and the restore suites.
 
-| Failing check | Why it is wrong |
-|---|---|
-| `tests/renderer/roster.spec.ts:346` | TypeScript error TS2322 |
-| `tests/contract/bootstrap.test.mjs`, 6 cases | They expect the app to refuse 11 accounts. OU-CAP-001 forbids a limit. |
-| `crates/openusage-storage`, 15 cases, and `tests/profile_removal.rs:257` | Four expect 49 tables, and there are 60. Two still expect the ten-account limit (`profiles.rs:717`, `backup_validation.rs:1278`). Ten build an "old" database by removing tables from a new one and miss the tables and columns of schemas 19 to 28, so the fixture or its upgrade fails. A plain SQLite probe upgraded each of schemas 1 to 27 without loss, so build old fixtures from the real migration files. |
-| `account-connect.spec.ts:5` (2), `local-logs.spec.ts:69` and `:240` (5), `workspace-design.spec.ts:240` | They look for "Add OpenAI account". Since Slice 2c the button is "Add account" and opens a provider form. |
-| `local-usage.spec.ts:60` | It expects "Unsupported" for Claude Code, which now has a quota connection. |
-| `catalog-consent.spec.ts:58`, table | It expects the columns from before Slice 5b and passes only when it reads the row early. |
-| Seven native adapter cases | They differ only in `pace.evaluatedAtMs`. Read OU-FLEET-003 and OU-FLEET-006 first, because this one can also be a product defect. |
-| `tests/tools/test_engineering.py:63`, GitHub check "Storage policy" | `check-frozen.sh` reads `tests/protected-paths` from the base commit since the T0 harness. The temporary repository of this case has no such file, so the guard exits 2. |
-| `tests/native/idle-budget.mjs` | It still tests 300 and 80 MiB. SC-056 makes 200 and 30 MiB PSS targets. The test owner reconciles AT-125 in Slice 7a with mandatory performance checks. |
-
-Also add a case with several models and days to the cost panel tests ([SC-053](srs-clarifications.md#sc-053-which-days-the-bundled-price-table-covers)). For Slice 4, cover Compare staying visible during reload and reaching the last column at 360 pixels. Reproduce the intermittent failures in `ledger.spec.ts:219` and `explore.spec.ts:196` under load before attributing them to timing. A pass in isolation does not resolve a suite failure. Keep the existing assertions and deadlines.
+**Other checks.** The saved-readings receipt validator accepts an unsafe numeric profile count. With `profileCount: Number.MAX_SAFE_INTEGER + 1` in the invalid changes list of the export contract case, `bun run test:contract` reports a missing rejection. Native receipts use u32. Review the IPC boundary separately. Keep the AT-125 performance targets in Slice 7a per SC-056.
 
 ### Page repairs
 

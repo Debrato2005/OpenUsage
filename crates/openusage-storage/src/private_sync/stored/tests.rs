@@ -31,10 +31,7 @@ fn migration_starts_off_and_reopening_preserves_the_exact_queued_packet() {
     let directory = crate::tests::private_directory();
     let path = directory.path().join("workspace.db");
     let old = Storage::create(&path, &KEY).unwrap();
-    crate::workbench::drop_tables_for_legacy_fixture(&old.connection, "main");
-    old.connection
-        .execute_batch("DROP TABLE private_sync_state; PRAGMA user_version=14;")
-        .unwrap();
+    crate::legacy::rebuild(&old.connection, &crate::MIGRATIONS[..14]);
     drop(old);
     let mut storage = Storage::open(&path, &KEY).unwrap();
     assert_eq!(
@@ -179,7 +176,7 @@ fn archive_checkpoint_and_export_exclude_private_sync_and_restore_pauses_it() {
     let summary = storage
         .write_application_export(&mut exported, CAPTURED)
         .unwrap();
-    assert_eq!(summary.table_count, 49);
+    assert_eq!(summary.table_count, 60);
     let exported = String::from_utf8(exported).unwrap();
     assert!(!exported.contains(TOKEN));
     assert!(!exported.contains(ORIGIN));

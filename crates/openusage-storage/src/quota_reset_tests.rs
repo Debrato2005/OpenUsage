@@ -347,6 +347,8 @@ fn legacy_v3(source: &Storage) -> rusqlite::Connection {
     ] {
         let columns = if table == "quota_snapshots" {
             "id,profile_id,binding_id,available_reset_credits,credit_details_state"
+        } else if table == "settings" {
+            "id,timezone,locale,theme,monitoring,retention_policy,created_at,updated_at"
         } else if table == "profiles" {
             "id,account_id,name,environment,approved_home_reference,connection_state,archived,created_at,updated_at"
         } else {

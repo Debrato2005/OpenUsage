@@ -714,26 +714,18 @@ mod tests {
             .into_iter()
             .map(|handle| handle.join().unwrap())
             .collect();
-        assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
-        assert_eq!(
-            results
-                .iter()
-                .filter(|result| **result == Err(ProfileError::CapacityReached))
-                .count(),
-            1
-        );
-        assert_eq!(storage.metadata().unwrap().profile_count, 10);
-        assert_eq!(
-            storage.create_profile(&id(12), "Eleventh profile", &id(12)),
-            Err(ProfileError::CapacityReached)
-        );
-        assert!(storage.set_profile_archived(&id(1), true).unwrap().archived);
+        assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 2);
+        assert_eq!(storage.metadata().unwrap().profile_count, 11);
         storage
-            .create_profile(&id(12), "New active profile", &id(12))
+            .create_profile(&id(12), "Twelfth profile", &id(12))
             .unwrap();
-        assert_eq!(
-            storage.set_profile_archived(&id(1), false),
-            Err(ProfileError::CapacityReached)
+        assert!(storage.set_profile_archived(&id(1), true).unwrap().archived);
+        assert_eq!(storage.metadata().unwrap().profile_count, 11);
+        assert!(
+            !storage
+                .set_profile_archived(&id(1), false)
+                .unwrap()
+                .archived
         );
         assert!(
             !storage
@@ -751,9 +743,9 @@ mod tests {
         drop(storage);
 
         let reopened = Storage::open(&path, &KEY).unwrap();
-        assert_eq!(reopened.metadata().unwrap().profile_count, 10);
+        assert_eq!(reopened.metadata().unwrap().profile_count, 11);
         let profiles = reopened.list_profiles().unwrap();
-        assert_eq!(profiles.len(), 11);
+        assert_eq!(profiles.len(), 12);
         let first = profiles.iter().find(|profile| profile.id == id(1)).unwrap();
         assert_eq!(first.connection_state, ProfileConnectionState::Offline);
         assert!(!first.archived);

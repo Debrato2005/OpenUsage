@@ -1,4 +1,6 @@
 //! Private synthetic storage fixtures. They do not establish provider or identity qualification.
+#[path = "support/legacy.rs"]
+mod legacy;
 
 use openusage_storage::{
     ActivityError, ActivityReading, ActivitySourceKind, ActivitySummaryValues,
@@ -609,7 +611,7 @@ fn complete_evidence_is_valid_in_a_backup_and_the_lossless_application_export() 
     let mut bytes = Vec::new();
     let summary = storage.write_application_export(&mut bytes, TIME).unwrap();
     assert_eq!(summary.schema_version, CURRENT_SCHEMA_VERSION);
-    assert_eq!(summary.table_count, 49);
+    assert_eq!(summary.table_count, 60);
     let document: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     let tables = document["tables"].as_array().unwrap();
     let evidence = tables
@@ -889,9 +891,26 @@ fn schema_thirteen_history_migrates_without_fabricating_response_evidence() {
         .reading;
     drop(storage);
 
-    // Remove the tables, columns, and triggers added after version 13.
     let connection = controlled_connection(&path);
-    connection.execute_batch("DROP TABLE recovery_watches; DROP TABLE reserves; DROP TABLE work_blocks; DROP TABLE workbench_events; DROP TABLE workbench_preferences; DROP TABLE private_sync_state; DROP TABLE reading_evidence; DROP TABLE reading_evidence_legacy; ALTER TABLE profiles DROP COLUMN provider; ALTER TABLE profiles DROP COLUMN auth_mode; PRAGMA user_version=13;").unwrap();
+    let migrations: Vec<_> = (1..=13)
+        .map(|version| {
+            let name = if version == 1 {
+                "schema.sql".to_owned()
+            } else {
+                format!("schema_v{version}.sql")
+            };
+            std::fs::read_to_string(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("src")
+                    .join(name),
+            )
+            .unwrap()
+        })
+        .collect();
+    legacy::rebuild(
+        &connection,
+        &migrations.iter().map(String::as_str).collect::<Vec<_>>(),
+    );
     connection.execute_batch("ATTACH DATABASE ':memory:' AS legacy_image KEY ''; SELECT sqlcipher_export('legacy_image','main'); PRAGMA legacy_image.user_version=13;").unwrap();
     let bytes = connection.serialize("legacy_image").unwrap().to_vec();
     validate_backup_snapshot(&bytes, 13).unwrap();

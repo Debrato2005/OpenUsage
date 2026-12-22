@@ -138,6 +138,11 @@ fn archive_preserves_records_and_survives_reopen() {
 }
 
 const OWNED: &[&str] = &[
+    "profile_balances",
+    "profile_balance_entries",
+    "adapter_changes",
+    "provider_account_ids",
+    "profile_identities",
     "reserves",
     "work_blocks",
     "workbench_events",
@@ -254,7 +259,7 @@ fn fixture_has_every_current_table_and_retains_zero_and_missing_values() {
     let mut fixture = populated();
     planning_history(&mut fixture.storage);
     let tables = records(&mut fixture.storage);
-    assert_eq!(tables.len(), 49);
+    assert_eq!(tables.len(), 60);
     assert_eq!(
         tables["reading_evidence"]["rows"].as_array().unwrap().len(),
         18

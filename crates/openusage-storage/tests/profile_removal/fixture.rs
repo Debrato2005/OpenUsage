@@ -149,6 +149,32 @@ pub fn populated() -> Fixture {
         .unwrap();
     drop(conn);
     local_usage(&mut fixture);
+    let conn = connection(&fixture.path());
+    for n in 1..=2 {
+        conn.execute(
+            "INSERT INTO provider_account_ids VALUES (?1,'synthetic-'||?1)",
+            [id(n)],
+        )
+        .unwrap();
+        for sql in [
+            "INSERT INTO profile_balances VALUES (?1,?2)",
+            "INSERT INTO profile_balance_entries VALUES (?1,'credit','remaining','USD','0',?2)",
+            "INSERT INTO adapter_changes(profile_id,observed_at_utc,kind,fields_json) VALUES (?1,?2,'added_field','[\"credits\"]')",
+            "INSERT INTO profile_identities VALUES (?1,'codex','Synthetic','official',NULL,'synthetic-'||?1,'0',?2)",
+        ] {
+            conn.execute(sql, params![id(n), NOW]).unwrap();
+        }
+    }
+    conn.execute_batch(r#"
+        INSERT INTO adapter_settings VALUES ('codex',1,'2026-10-18T12:00:00.000Z');
+        INSERT INTO roster_layout VALUES (1,'{"direction":"used"}','2026-10-18T12:00:00.000Z');
+        INSERT INTO local_session_accounts SELECT log_source_id,tool,session_key,'local-only','2026-10-18T12:00:00.000Z' FROM local_usage_sessions;
+        INSERT INTO usage_observations(id,source_kind,tool,model,local_date,scope,input_raw,reads_raw,writes_raw,output_raw,reasoning_raw,total_tokens,recorded_at_utc)
+            VALUES ('synthetic','evidence','claude','synthetic','2026-10-18','session','5','0','0','0','0','5','2026-10-18T12:00:00.000Z');
+        INSERT INTO usage_prices VALUES ('synthetic','2026-10-18','input','USD','1000000');
+        INSERT INTO usage_account_amounts VALUES ('metered_usage','USD','5');
+    "#).unwrap();
+    drop(conn);
     let snapshot = fixture.storage.backup_snapshot().unwrap();
     validate_backup_snapshot(&snapshot.bytes, snapshot.schema_version).unwrap();
     fixture

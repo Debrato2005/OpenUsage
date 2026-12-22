@@ -71,7 +71,11 @@ for (const scene of ['table', 'total']) {
     if (scene === 'table') {
       await openScene(page, 'table');
       await page.getByRole('group', { name: 'Table', exact: true }).getByRole('button', { name: 'Days', exact: true }).click();
-      await expect(page.locator('[data-report-table="Days"] tbody tr')).toHaveText(['Sat, Dec 19, 2026Claude Code0']);
+      const day = page.locator('[data-ledger="days"][data-facts="ready"] [data-report-table="Days"]');
+      await expect(day.locator('tbody tr')).toHaveCount(1);
+      await expect(day.locator('tbody tr > *')).toHaveText([
+        'Sat, Dec 19, 2026', 'Claude Code', '0', '0', '0', '0', '0', 'Not available', '$0.00',
+      ]);
     } else {
       const number = page.locator('[data-stage-label="number"]');
       await expect(number).toHaveAttribute('data-exact-value', '0');

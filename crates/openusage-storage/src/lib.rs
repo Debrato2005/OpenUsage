@@ -707,6 +707,10 @@ fn validate_path(path: &Path) -> Result<(), StorageError> {
 mod read_only_tests;
 
 #[cfg(test)]
+#[path = "../tests/support/legacy.rs"]
+mod legacy;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

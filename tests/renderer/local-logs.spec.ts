@@ -83,7 +83,7 @@ test('saved consent and withdrawal update the existing account control', async (
   await expect.poll(async () => (await calls(page, 'save_local_log_consent')).length).toBe(2);
   await navigate(page, 'overview');
   await expect(page.locator('[data-connection-suggestion]')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Add OpenAI account', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add account', exact: true })).toBeVisible();
 });
 
 test('first launch creates the workspace and reads every detected tool with no screen', async ({ page }) => {
@@ -243,7 +243,7 @@ test(`an older load ${settlement} cannot undo ${granted ? 'withdrawn' : 'granted
     connections: granted ? [{ tool: 'codex', connection: 'codex' }] : [],
   });
   const account = page.locator('[data-overview-add-account]');
-  await expect(account).toHaveText(granted ? 'Connect OpenAI' : 'Add OpenAI account');
+  await expect(account).toHaveText(granted ? 'Connect OpenAI' : 'Add account');
   await page.evaluate(() => {
     const fixture = window as unknown as FixtureWindow & { settleOldLoad: (settlement: 'success' | 'failure') => void; holdLoads: boolean };
     const original = window.__TAURI__!.core.invoke;
@@ -269,7 +269,7 @@ test(`an older load ${settlement} cannot undo ${granted ? 'withdrawn' : 'granted
   const save = logs.getByRole('button', { name: 'Save', exact: true });
   await save.click();
   await expect(save).toBeDisabled();
-  await expect(account).toHaveText(granted ? 'Add OpenAI account' : 'Connect OpenAI');
+  await expect(account).toHaveText(granted ? 'Add account' : 'Connect OpenAI');
   await page.evaluate(async settlement => {
     const fixture = window as unknown as { settleOldLoad: (settlement: 'success' | 'failure') => void; holdLoads: boolean };
     fixture.holdLoads = true;
@@ -277,7 +277,7 @@ test(`an older load ${settlement} cannot undo ${granted ? 'withdrawn' : 'granted
     await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   }, settlement);
   await navigate(page, 'overview');
-  await expect(account).toHaveText(granted ? 'Add OpenAI account' : 'Connect OpenAI');
+  await expect(account).toHaveText(granted ? 'Add account' : 'Connect OpenAI');
   const forbidden = /create_profile|provider_connection|login|attach_profile_home|association/;
   expect((await page.evaluate(() => (window as unknown as FixtureWindow).logFixture.calls)).filter(call => forbidden.test(call.command))).toEqual([]);
 });

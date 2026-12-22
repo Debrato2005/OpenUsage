@@ -242,7 +242,7 @@ test('an empty workspace offers one action instead of unavailable tiles', async 
   await open(page, { profiles: [], quotas: {}, localUsage: none });
   const welcome = page.locator('[data-overview-welcome]');
   await expect(welcome.getByRole('heading', { name: 'No accounts', exact: true })).toBeVisible();
-  await expect(welcome.getByRole('button', { name: 'Add OpenAI account', exact: true })).toBeVisible();
+  await expect(welcome.getByRole('button', { name: 'Add account', exact: true })).toBeVisible();
   await expect(glance(page)).toHaveCount(0);
   await expect(page.locator('.overview-panels')).toHaveCount(0);
 });

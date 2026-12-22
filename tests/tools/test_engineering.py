@@ -54,7 +54,10 @@ class EngineeringTests(unittest.TestCase):
         git = self.repository()
         source = self.root / 'lib.rs'
         source.write_text('fn value() -> u8 { 1 }\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn check() { assert_eq!(super::value(), 1); }\n}\n')
-        git('add', 'lib.rs')
+        manifest = self.root / 'tests/protected-paths'
+        manifest.parent.mkdir(exist_ok=True)
+        manifest.write_bytes((SCRIPTS.parent / 'tests/protected-paths').read_bytes())
+        git('add', 'lib.rs', 'tests/protected-paths')
         git('-c', 'core.hooksPath=', 'commit', '-m', 'Freeze')
         def guard():
             return subprocess.run(['bash', SCRIPTS.parent / 'tests/check-frozen.sh', 'HEAD'],

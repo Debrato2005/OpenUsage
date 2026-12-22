@@ -248,3 +248,54 @@ await journey('partial-price', async (d, restart) => {
   assert.match(api, amount('USD', '2'));
   if (savings !== undefined) assert.match(savings, /^\s*(?:unavailable|unknown|n\/a|—|–)(?:\s|$)/i);
 });
+
+// SC-053. Both scanners report a million input and six output tokens per day.
+// The bundled rates price Codex at 1.250060 and Sonnet at 3.000090 USD per day.
+await journey('bundled-model-days', async d => {
+  await scanned(d);
+  const view = await usage(d);
+  assert.deepEqual(view.models.map(m => [m.model, m.totalTokens]).sort(),
+    [['claude-sonnet-4-5-20250929', '2000012'], ['gpt-5-codex', '2000012']]);
+  const { channels, scannerEstimates } = view.cost;
+  assert.equal(channels.length, 1);
+  const [channel] = channels;
+  assert.equal(channel.channel, null);
+  assert.deepEqual([channel.pricedTokens, channel.unpricedTokens], ['4000024', '0']);
+  assert.deepEqual(channel.equivalentApi, [money('USD', '8500300')]);
+  assert.deepEqual(scannerEstimates, [money('USD', '8500300')]);
+  for (const date of days) {
+    const day = (await usage(d, date, date)).cost;
+    assert.deepEqual(day.channels[0].equivalentApi, [money('USD', '4250150')]);
+    assert.deepEqual(day.scannerEstimates, [money('USD', '4250150')]);
+  }
+  await overview(d);
+  await selectDates(d, ...days);
+  await costRow(d, 'unknown', amount('USD', '8.5003'));
+  const scanner = await costRow(d, 'scanner', amount('USD', '8.5003'));
+  assert.equal(scanner.match(/USD/g)?.length, 1);
+}, async f => {
+  for (const tool of ['claude', 'codex']) await prepare(tool, [[1000000, 0, 0], [1000000, 0, 0]])(f);
+});
+
+await journey('scanner-currencies', async d => {
+  await step(d, 'usageEvidence', {
+    observations: [
+      event('direct', days[0], { scannerEstimate: money('USD', '1250000') }),
+      event('direct', days[1], { scannerEstimate: money('USD', '2500000') }),
+      event('direct', days[1], { model: 'unknown-model', scannerEstimate: money('EUR', '900000') }),
+    ],
+    prices: ['input', 'read', 'output'].map(key => price(days[0], key, '1000000')),
+  });
+  const { cost } = await usage(d);
+  assert.deepEqual(cost.scannerEstimates.map(v => [v.currency, v.micros]).sort(),
+    [['EUR', '900000'], ['USD', '3750000']]);
+  const [channel] = cost.channels;
+  assert.deepEqual([channel.pricedTokens, channel.unpricedTokens], ['2200000', '1100000']);
+  assert.deepEqual(channel.equivalentApi, [money('USD', '2200000')]);
+  await overview(d);
+  await selectDates(d, ...days);
+  const scanner = await costRow(d, 'scanner', amount('EUR', '0.9'));
+  assert.match(scanner, amount('USD', '3.75'));
+  assert.equal(scanner.match(/(?:EUR|USD)\s+\d/g)?.length, 2);
+  assert.match(await costRow(d, 'direct', amount('USD', '2.2')), /partial/i);
+});
