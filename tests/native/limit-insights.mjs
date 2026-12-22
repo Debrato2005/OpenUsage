@@ -151,7 +151,7 @@ try {
   assert.equal((await call('load_workbench', { profileId: profile.id, from: now - 86400000, to: Date.now() + 1, minutes: 60 })).weather, true);
   const reads = board.requests();
   assert.ok(reads.length >= 1);
-  for (const { method, url, authorization } of reads) assert.deepEqual({ method, url, authorization }, { method: 'GET', url: '/v1/weather?provider=codex&plan=plus&minutes=300', authorization: 'none' }, 'a public share, no vote and no token');
+  for (const { method, path, query, authorization } of reads) assert.deepEqual({ method, path, query, authorization }, { method: 'GET', path: '/v1/weather', query: { provider: 'codex', plan: 'plus', minutes: '300' }, authorization: 'none' }, 'a public share, no vote and no token');
   evidence.steps.push({ weather: reads });
   await driver.screenshot(join(output, 'limit-insights-weather.png')); evidence.screenshots.push('limit-insights-weather.png');
 

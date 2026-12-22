@@ -6,17 +6,18 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { waitFor } from './webdriver.mjs';
-import { handle } from '../../website/leaderboard/src/worker.mjs';
+import { handle, weatherBlock } from '../../website/leaderboard/src/worker.mjs';
 import { d1 } from '../../website/leaderboard/test/d1.mjs';
 
 const FORWARDED = { 'cf-connecting-ip': '203.0.113.9' };
 
 // `shares`: { provider, plan, minutes, yes } for each group. 30 people answer, and `yes` of them say yes.
-export async function weatherBoard(root, shares) {
+// The service keeps one time until `at` moves it, so a block that ends during the journey cannot hide the
+// seeded answers.
+export async function weatherBoard(root, shares, start = Date.now()) {
   const env = { DB: d1(), JOIN_LIMITER: { limit: async () => ({ success: true }) } };
   const accounts = new Map(), deps = { fetchGitHubUser: async token => accounts.get(token) ?? null };
-  // One fixed time, so a block that ends during the journey cannot hide the seeded answers.
-  const now = new Date();
+  let now = new Date(start);
   const ask = (method, path, headers, body) => handle(new Request(`https://board.invalid${path}`, { method, headers, body }), env, deps, now);
   for (let i = 0; i < 30; i++) {
     const githubToken = `gho_synthetic_weather_${String(i).padStart(6, '0')}`;
@@ -40,10 +41,11 @@ export async function weatherBoard(root, shares) {
       const answer = (status, value) => { response.writeHead(status, { 'content-type': 'application/json' }); response.end(JSON.stringify(value)); };
       if (request.url === '/login/device/code') return answer(200, { device_code: 'a'.repeat(40), user_code: 'ABCD-EFGH', verification_uri: 'https://github.com/login/device', expires_in: 600, interval: 1 });
       if (request.url === '/login/oauth/access_token') return answer(200, { access_token: appToken, token_type: 'bearer', scope: '' });
-      const vote = request.method === 'POST' && request.url === '/v1/weather';
+      const { pathname: path, searchParams } = new URL(request.url, 'https://board.invalid');
+      const vote = request.method === 'POST' && path === '/v1/weather';
       // Evidence keeps the kind of authorization, never its value.
       const sent = request.headers.authorization;
-      const entry = { method: request.method, url: request.url, authorization: sent === undefined ? 'none' : /^Bearer \S+$/.test(sent) ? 'bearer' : 'other', body: vote ? JSON.parse(body) : null, status: null };
+      const entry = { method: request.method, path, query: Object.fromEntries(searchParams), block: weatherBlock(now), authorization: sent === undefined ? 'none' : /^Bearer \S+$/.test(sent) ? 'bearer' : 'other', body: vote ? JSON.parse(body) : null, status: null };
       requests.push(entry);
       if (vote && board.refuseVotes) { entry.status = 503; return answer(503, { error: 'unavailable' }); }
       const headers = Object.fromEntries(['authorization', 'content-type'].filter(name => request.headers[name]).map(name => [name, request.headers[name]]));
@@ -56,15 +58,16 @@ export async function weatherBoard(root, shares) {
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   // Copies, so that evidence shows a request as it was at that step.
   const all = () => structuredClone(requests);
-  const weather = () => all().filter(entry => entry.url.startsWith('/v1/weather'));
+  const weather = () => all().filter(entry => entry.path === '/v1/weather');
   return Object.assign(board, {
     origin: `https://127.0.0.1:${server.address().port}`,
     requests: all,
     weather,
     votes: () => weather().filter(entry => entry.method === 'POST'),
     shares: () => weather().filter(entry => entry.method === 'GET'),
-    // What the service holds for the person of the app: { group: yes }.
-    saved: () => Object.fromEntries(env.DB.raw.prepare('SELECT grp, unusual FROM weather_votes WHERE user_id = (SELECT id FROM users WHERE github_id = 9001) ORDER BY grp').all().map(row => [row.grp, Boolean(row.unusual)])),
+    at: ms => { now = new Date(ms); },
+    // What the service holds for the person of the app in this block: { group: yes }.
+    saved: () => Object.fromEntries(env.DB.raw.prepare('SELECT grp, unusual FROM weather_votes WHERE block = ? AND user_id = (SELECT id FROM users WHERE github_id = 9001) ORDER BY grp').all(weatherBlock(now)).map(row => [row.grp, Boolean(row.unusual)])),
     close: () => server.close(),
   });
 }

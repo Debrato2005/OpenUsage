@@ -237,28 +237,28 @@ fn ins002_range_needs_ten_windows_and_a_lower_error_than_the_pace_line() {
     );
 }
 
-/// Ten finished windows at 40% used after 100 minutes. The pace line says that each runs out 150
-/// minutes later. Window `n` really runs out `after[n]` minutes later, or lasts with 400. The
-/// current window is at the same point.
-fn ten_run_outs(after: [i64; 10]) -> Account {
+/// Ten finished windows with the same use after 100 minutes. At 40% the pace line says that each
+/// runs out 150 minutes later, and at 30% that it lasts. Window `n` really runs out `after[n]`
+/// minutes later, or lasts with 400. The current window is at the same point.
+fn ten_run_outs(used: i64, after: [i64; 10]) -> Account {
     let mut account = account(FIVE_HOURS);
     for minutes in after {
         account.window(every(5, 295, |m| {
             if m <= 100 {
-                m * 2 / 5
+                m * used / 100
             } else {
-                40 + (m - 100) * 60 / minutes
+                used + (m - 100) * (100 - used) / minutes
             }
         }));
     }
-    account.window(every(5, 100, |m| m * 2 / 5));
+    account.window(every(5, 100, |m| m * used / 100));
     account
 }
 
 #[test]
 fn ins002_ten_windows_give_the_tenth_to_ninetieth_percentile() {
     // The lowest and the highest value occur twice, so every percentile method gives them.
-    let mut band = ten_run_outs([100, 80, 120, 105, 90, 80, 110, 120, 95, 100]);
+    let mut band = ten_run_outs(40, [100, 80, 120, 105, 90, 80, 110, 120, 95, 100]);
     let now = band.now;
     let prediction = assert_agreement("ten windows", &mut band, PaceState::FastBurn);
     assert_eq!(
@@ -268,7 +268,7 @@ fn ins002_ten_windows_give_the_tenth_to_ninetieth_percentile() {
 
     // Eight windows were 5 minutes off and two were 90 minutes off. The middle of 60 to 145
     // minutes is further from most of them than the pace line.
-    let mut outliers = ten_run_outs([145, 145, 60, 145, 145, 145, 60, 145, 145, 145]);
+    let mut outliers = ten_run_outs(40, [145, 145, 60, 145, 145, 145, 60, 145, 145, 145]);
     let now = outliers.now;
     let prediction = assert_agreement("outliers", &mut outliers, PaceState::FastBurn);
     assert_eq!(
@@ -277,19 +277,25 @@ fn ins002_ten_windows_give_the_tenth_to_ninetieth_percentile() {
     );
 }
 
+// OU-INS-002: a range that reaches the reset says Lasts until reset. SC-058: when the pace says
+// that the limit runs out, or the reverse, the simple line stays.
 #[test]
-fn ins002_a_range_from_a_run_out_to_the_reset_has_an_open_end() {
-    // Two of the ten windows lasted, so the later end is the reset. Left shows "or at reset".
-    let mut account = ten_run_outs([190, 160, 400, 170, 180, 160, 400, 170, 190, 180]);
-    let now = account.now;
-    let prediction = assert_agreement("open end", &mut account, PaceState::FastBurn);
+fn a_range_that_reaches_the_reset_never_reverses_the_measured_state() {
+    // Two of the ten windows lasted, so the later end of the range is the reset.
+    let after = [190, 160, 400, 170, 180, 160, 400, 170, 190, 180];
+    let mut fast_burn = ten_run_outs(40, after);
+    let now = fast_burn.now;
+    let prediction = assert_agreement("fast burn", &mut fast_burn, PaceState::FastBurn);
     assert_eq!(
         prediction,
-        json!({ "kind": "range", "low": now + 160 * MINUTE, "high": null, "windows": 10 })
+        json!({ "kind": "pace", "at": now + 150 * MINUTE, "windows": 10 })
     );
+
+    let mut on_pace = ten_run_outs(30, after);
+    let prediction = assert_agreement("on pace", &mut on_pace, PaceState::OnPace);
+    assert_eq!(prediction, json!({ "kind": "lasts", "windows": 10 }));
 }
 
-// SC-058: when the whole range is on the other side of the reset, the simple line stays.
 #[test]
 fn a_range_never_reverses_the_measured_state() {
     // 90% projected. Earlier windows sped up at this point and ran out before the reset.

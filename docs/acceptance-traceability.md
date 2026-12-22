@@ -9,13 +9,13 @@ Written from the SRS and [SC-056](srs-clarifications.md#sc-056-personal-usage-we
 | Requirement | Reproducer | On today's code | Trial build |
 |---|---|---|---|
 | OU-FLEET-003, OU-INS-001, OU-INS-003, AT-152 | [Pace arithmetic](../crates/openusage-storage/tests/slice4_pace.rs), `sc056_*` | **11 fail.** Every window uses 30 minutes. Weekly, 30-day and one-day readings give Idle, Not available or a wrong rate. The 19 earlier cases pass. | Passes |
-| OU-INS-001 to OU-INS-003, AT-121 | [Insights](../crates/openusage-storage/tests/slice4_insights.rs), the agreement, range and first-window cases | **7 fail.** A range says that the limit runs out while Compare says On pace. The two views calculate different run-out times when readings are not five minutes apart. Weekly limits have no prediction. An accepted Unofficial reading has none in Left. A window without a confirmed reset, such as an account's first, has none either. | Passes |
+| OU-INS-001 to OU-INS-003, AT-121 | [Insights](../crates/openusage-storage/tests/slice4_insights.rs), the agreement, range and first-window cases | **8 fail.** A range says that the limit runs out while Compare says On pace. A range that reaches the reset shows "or at reset" in place of Lasts until reset. The two views calculate different run-out times when readings are not five minutes apart. Weekly limits have no prediction. An accepted Unofficial reading has none in Left. A window without a confirmed reset, such as an account's first, has none either. | Passes |
 | OU-INS-004 | [Insights](../crates/openusage-storage/tests/slice4_insights.rs), `ins004_*` | **3 fail.** The comparison looks at nine past windows only, in two cases. The Unusual badge shows after five. The usual value after five windows passes. | Passes |
 | OU-INS-005, OU-INS-006 | [Weather votes](../crates/openusage-storage/tests/slice4_weather.rs) | **3 of 5 fail.** Five to nine windows vote No, hiding Ghost Mode stops the vote, and a GLM account has no vote. | Passes |
 | OU-INS-004 | [Contract](../tests/contract/bootstrap.test.mjs), "workbench refuses mismatched scope" | **Fails.** The page refuses a comparison of more than nine windows. | Passes |
 | OU-INS-004, OU-INS-005 | [Workbench](../tests/renderer/workbench.spec.ts) | **6 of 12 fail in both browsers.** Three show no usual value, because the page refuses the ten windows. Three find no explanation before Weather turns on. The new case with five windows and no badge passes. | Passes |
 | OU-INS-001, OU-INS-004, OU-INS-005, AT-121 | [limit-insights](../tests/native/limit-insights.mjs) | **Fails.** Ghost Mode compares 9 of the 12 finished windows. The later steps do not run: the explanation, a Rank sign-in without a vote, and a refused vote that is sent again. | Passes |
-| OU-INS-005, OU-INS-006 | [weather-votes](../tests/native/weather-votes.mjs) | **Fails.** Weather turns on without an explanation. The later steps do not run: a share for each provider, plan and window, the first vote after the tenth window with the Left view closed, one vote in three hours, a refused vote that is sent again, and no vote after the person leaves. | Passes |
+| OU-INS-005, OU-INS-006 | [weather-votes](../tests/native/weather-votes.mjs) | **Fails.** Weather turns on without an explanation. The later steps do not run: a share for each provider, plan and window, the first votes after the tenth window with the Left view closed, the same answers again in the next three hours, a changed answer, a refused vote that is sent again, and no vote after the person leaves. | Passes with one request for all groups and with one for each group |
 | OU-FLEET-003, OU-INS-001, AT-152 | [roster](../tests/native/roster.mjs), `weekly-pace` | **Fails.** One hour of weekly readings shows Idle. `roster-pace` passes. | Passes |
 
 **Replaced cases.** SC-056 replaced these rules. No other check changed.
@@ -24,7 +24,9 @@ Written from the SRS and [SC-056](srs-clarifications.md#sc-056-personal-usage-we
 - Two cases in `slice4_pace.rs` have new names, because the 30 minutes now belong to short windows. Their assertions are unchanged.
 - The ghost sample in `workbench.spec.ts` has ten windows in place of five, with the same usual value of 59%.
 - `limit-insights` no longer presses Start monitoring after the sign-in (SC-057).
-- A whole range past the reset no longer shows Lasts until reset while Compare shows Fast burn. One case depends on this reading of SC-056 item 3, and SC-058 asks the owner to confirm it.
+- A range that reaches the reset no longer shows Lasts until reset, or "or at reset", while Compare shows Fast burn. Two cases depend on this reading of SC-056 item 3, and SC-058 asks the owner to confirm it.
+
+**Faults.** Each fault below, seeded in the vote sender of the trial build, fails `weather-votes`: an unchanged answer that is not sent in the next block, a changed answer that waits for the next block, a refused vote that is lost, and a vote after every reading.
 
 **Not covered.** Whether more left than usual is a yes in Weather, which waits for the owner (SC-058). The hosted service, live accounts, macOS and Windows. The service accepts votes for Codex, Claude and Gemini only. Slice 8 owns that list.
 
