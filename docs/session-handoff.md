@@ -4,20 +4,22 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-**Now: two assignments.** The [direct spacing build](implementation-status.md#december-22--direct-spacing-accepted-locally) is merged. The paused test thread does the [green baseline](#green-baseline). The [refresh repairs](#refresh-repairs) run on their own branch. Then come the [page repairs](#page-repairs) and Slice 5d. The [task queue](task-queue.md#priority-order) has the order.
+**Now: the [green baseline](#green-baseline)**, in the resumed thread "Slice 5d · tests". The [direct spacing build](implementation-status.md#december-22--direct-spacing-accepted-locally) and the [refresh repairs](#refresh-repairs) are merged. Then come the tests of the refresh repairs, the [page repairs](#page-repairs) and Slice 5d. The [task queue](task-queue.md#priority-order) has the order.
 
 **Hand-off.** Read [rule 14](engineering-practices.md#routing) on local main for each new assignment. Route bounded performance investigations to Helium first and pass the evidence to the independent reviewer. At the end of a step, commit the work together with its update to this section, then start the next step in a new top-level thread with `t3_thread_launch`. The message is `next` unless rule 14 gives a brief. The title is "Slice N · step", for example "Slice 3 · review". A build uses `workspaceStrategy` worktree from local `main` (`startFromOrigin: false`). Other steps use the main checkout. Stop the chain only for an owner decision, an SRS conflict, a usage limit or three failed attempts at one defect. If a thread cannot launch, end the reply with "Next: write `next` in the THREAD thread." The owner can write `next` or any other prompt in any thread.
 
 ### Refresh repairs
 
-The owner asked on 22 December to fix serious older defects as well. The product change is on branch `refresh-repairs`, worktree `/home/debrato/.t3/worktrees/OpenUsage/baseline-direct-spacing-71c2180f78bf678d`, in the thread "Baseline repairs · direct spacing build". It changes product files only and needs an independent Astra check.
+The product change is merged at `066c7e62` ([evidence](implementation-status.md#december-22--refresh-repairs-accepted-locally)). Its regressions have only private probe tests so far.
 
-**Outcome.**
+**For the test thread, after the green baseline.** Write from the SRS and freeze:
 
-1. A connected account of a tool other than Codex refreshes automatically again after the app restarts (OU-MON-001, OU-MON-013). `register_adapter_entry` runs only when an account is created, so today it shows "sign in required" and has no next read.
-2. While Codex is turned off in Settings, no new read of it starts, by Refresh Now or by Start monitoring (OU-MON-001, AT-72, AT-97).
+1. A connected account of a tool other than Codex refreshes automatically again after the app restarts, with one immediate read (OU-MON-001, OU-MON-013). An archived, signed-out or turned-off account does not.
+2. While Codex is turned off in Settings, Refresh Now and Start monitoring start no read of it (OU-FLEET-006, AT-72, AT-97).
+3. Codex after a restart. Today it needs a new sign-in and the Start monitoring button, and `tests/native/monitoring.mjs` (`:528`, `:672`) expects that. The owner expects automatic refresh every 5 minutes without that step ([SC-055](srs-clarifications.md#sc-055-automatic-refresh-is-fixed-at-5-minutes)). Read OU-MON-013 and the approval requirements first, and report a conflict instead of guessing.
+4. No interval choice in Settings, and automatic refresh every 5 minutes (SC-055).
 
-**For the test thread, after the green baseline.** Freeze a journey for each of the two outcomes. Then settle the Codex part: after a restart Codex needs a new sign-in and the Start monitoring button, and `tests/native/monitoring.mjs` (`:528`, `:672`) expects that. The owner expects automatic refresh every 5 minutes without that step ([SC-055](srs-clarifications.md#sc-055-automatic-refresh-is-fixed-at-5-minutes)). Read OU-MON-013 and the approval requirements first, and report a conflict instead of guessing. The interval setting goes in the same way: tests first, then the build.
+A fresh Opus thread builds items 3 and 4 after the freeze, with an Astra check.
 
 ### Green baseline
 

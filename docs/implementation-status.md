@@ -2,6 +2,12 @@
 
 December 22, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
+## December 22 · Refresh repairs accepted locally
+
+Astra accepted `7d353abb`, merged at `066c7e62`. Three older defects are fixed. Connected adapter accounts refresh by themselves again after an app restart, with one immediate read. Before, they got a schedule only at creation. While Codex is turned off, Refresh Now and Start monitoring no longer reach it and answer `provider_disabled`. The status no longer says "Monitoring paused" while only adapter accounts refresh. Settings that cannot be read count as off.
+
+Linux x86_64, synthetic data: the desktop tests, Clippy, the dispatch test and the native monitoring, interval, connections, persistence and smoke journeys passed. The adapters journey fails only the seven known cases, and the contract tests only the six known ones. Private probes cover the restart with a key put back by hand. A restart with the system key store, live providers, macOS and Windows are not verified. Codex still needs a sign-in and Start monitoring after each restart ([next](session-handoff.md#refresh-repairs)).
+
 ## December 22 · Direct spacing accepted locally
 
 Slice 2b. Astra accepted `aef369b4`, rebased as `621e25bf` and merged at `f358f958`. Two reads of one provider start at least 2 seconds apart, whatever starts them (OU-MON-002, OU-MON-003, OU-MON-005, SC-052). `provider/start_gate.rs` holds one gate for each provider, and the 2 seconds run from the moment the contact is certain. Waits and direct reads no longer hold the workspace lock. Turning a tool off, Pause, a revoked permission and a longer interval stop a read that has not contacted its provider. `clock.rs` gives all limits one clock that counts sleep, as most comparable open-source tools do.
@@ -10,7 +16,7 @@ Linux x86_64, synthetic data: `verify --base c800e01 --run`, the frozen guard, t
 
 Changed for the user: Refresh Now for an adapter respects the 30-second cooldown, the retry time of the provider and the adapter floor. A slow answer delays only the next read of the same provider.
 
-Open: the Copilot sign-in poll still waits for the network under the workspace lock. Codex connection checks and sign-outs are not spaced. A read that falls due during sleep can start up to 60 seconds after waking. The page contract refuses the answers `rate_limited`, `disabled` and `error` of a refresh (`desktop/src/contracts.ts:2152`). Real suspend, live providers, macOS and Windows are not verified. The [refresh repairs](session-handoff.md#refresh-repairs) cover two older defects.
+Open: the Copilot sign-in poll still waits for the network under the workspace lock. Codex connection checks and sign-outs are not spaced. A read that falls due during sleep can start up to 60 seconds after waking. The page contract refuses the answers `rate_limited`, `disabled` and `error` of a refresh (`desktop/src/contracts.ts:2152`). Real suspend, live providers, macOS and Windows are not verified.
 
 ## December 22 · Review of Slices 1 to 10
 
