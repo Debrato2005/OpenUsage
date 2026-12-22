@@ -291,13 +291,12 @@ impl Workspace {
     }
 
     pub(crate) fn adapter_enabled(&self, adapter_id: &str) -> bool {
-        let saved = self
-            .storage
-            .as_ref()
-            .and_then(|s| s.adapter_settings().ok())
-            .and_then(|map| map.get(adapter_id).copied());
-        if let Some(enabled) = saved {
-            return enabled;
+        // Settings that cannot be read do not permit a read.
+        let Some(Ok(saved)) = self.storage.as_ref().map(Storage::adapter_settings) else {
+            return false;
+        };
+        if let Some(enabled) = saved.get(adapter_id) {
+            return *enabled;
         }
         openusage_locallogs::capabilities::adapter_defaults()
             .get(adapter_id)
@@ -333,6 +332,8 @@ impl Workspace {
         let Some(manifest) = openusage_locallogs::capabilities::adapter_by_id(adapter_id) else {
             return Err(CommandError::InvalidArguments);
         };
+        // Read before the save. A failure in between would leave a tool scheduled that is off.
+        let profiles = self.list_profiles()?.profiles;
         let now_utc =
             restore::timestamp(self.wall_time()).ok_or(CommandError::StorageUnavailable)?;
         self.storage
@@ -345,7 +346,6 @@ impl Workspace {
             "gemini-cli" => "gemini",
             other => other,
         };
-        let profiles = self.list_profiles()?.profiles;
         let now = self.monitoring.now();
         for profile in profiles
             .into_iter()
@@ -416,7 +416,23 @@ impl Workspace {
         Ok(serde_json::json!({ "changes": changes }))
     }
 
-    pub(crate) fn register_adapter_entry(&mut self, id: &str, provider: P) {
+    /// Runtime schedules do not outlive the app, so the accounts that were connected get theirs again
+    /// at each launch (OU-MON-013).
+    pub(super) fn schedule_saved_adapters(&mut self) {
+        let Some(Ok(profiles)) = self.storage.as_ref().map(Storage::list_profiles) else {
+            return;
+        };
+        for profile in profiles {
+            if !profile.archived
+                && profile.connection_state == ProfileConnectionState::Connected
+                && is_live_adapter_provider(profile.provider)
+            {
+                self.register_adapter_entry(&profile.id, profile.provider, true);
+            }
+        }
+    }
+
+    pub(crate) fn register_adapter_entry(&mut self, id: &str, provider: P, authorized: bool) {
         let Some(manifest) = openusage_locallogs::capabilities::provider_adapter(provider.as_str())
         else {
             return;
@@ -433,8 +449,7 @@ impl Workspace {
                 None,
                 None,
             )
-        } else if provider == P::GithubCopilot {
-            // Wait until device flow authorizes before scheduling reads.
+        } else if !authorized {
             Entry::adapter(
                 provider.as_str().into(),
                 floor,
@@ -490,7 +505,7 @@ impl Workspace {
         self.protect_credential(&id, key)?;
         let (_, _, _, home_ref) = self.cli_profile_context(&id)?;
         self.commit_cli_connection_state(&id, &home_ref, ProfileConnectionState::Connected)?;
-        self.register_adapter_entry(&id, provider);
+        self.register_adapter_entry(&id, provider, true);
         self.list_profiles()
     }
 
@@ -1117,6 +1132,14 @@ impl Workspace {
             Ok(())
         } else {
             Err(CommandError::ProviderCollectionCancelled)
+        }
+    }
+
+    pub(super) fn require_codex_enabled(&self) -> Result<(), CommandError> {
+        if self.direct_provider_enabled(P::Codex) {
+            Ok(())
+        } else {
+            Err(CommandError::ProviderDisabled)
         }
     }
 

@@ -193,6 +193,7 @@ pub enum CommandError {
     ProviderIncompatibleQuotaScope,
     ProviderLoginPortBusy,
     MonitoringNotEligible,
+    ProviderDisabled,
 }
 
 #[derive(Debug, Eq, PartialEq, Serialize)]
@@ -411,6 +412,7 @@ impl Workspace {
                 }
                 self.monitoring.load_interval(&storage);
                 self.storage = Some(storage);
+                self.schedule_saved_adapters();
                 self.ready()
             }
             Err(StorageError::UnlockFailed) => self.recovery(StorageIssue::InvalidKey),
@@ -695,7 +697,8 @@ impl Workspace {
         }
         self.restore_preview.clear();
         if matches!(provider, P::Antigravity | P::Kiro | P::GithubCopilot) {
-            self.register_adapter_entry(&id, provider);
+            // Copilot has no permission until its device flow ends.
+            self.register_adapter_entry(&id, provider, provider != P::GithubCopilot);
         }
         self.list_profiles()
     }
@@ -1193,6 +1196,7 @@ impl Workspace {
         review: Option<activity_storage::CachedAssociationReview>,
     ) -> Result<provider::CollectionReceipt, CommandError> {
         restore::validate_preview_id(approval_id)?;
+        self.require_codex_enabled()?;
         let (home, revision, path) = self.selected_provider_home(id)?;
         let expected_binding = self
             .storage
@@ -1282,6 +1286,7 @@ impl Workspace {
         review: Option<activity_storage::CachedAssociationReview>,
     ) -> Result<provider::QuotaReceipt, CommandError> {
         restore::validate_preview_id(approval_id)?;
+        self.require_codex_enabled()?;
         let (home, revision, path) = self.selected_provider_home(id)?;
         let expected_binding = self
             .storage
@@ -1361,6 +1366,7 @@ impl Workspace {
         review: Option<activity_storage::CachedAssociationReview>,
     ) -> Result<provider::ActivityReceipt, CommandError> {
         restore::validate_preview_id(approval_id)?;
+        self.require_codex_enabled()?;
         let (home, revision, path) = self.selected_provider_home(id)?;
         let expected_binding = self
             .storage
