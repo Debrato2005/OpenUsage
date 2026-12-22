@@ -340,6 +340,7 @@ impl Workspace {
         &mut self,
         completed: provider::CompletedActivity,
     ) -> Result<provider::ActivityOutcome, CommandError> {
+        self.monitoring.collect_starts();
         let id = completed.binding.profile_id.clone();
         let request_id = completed.request_id.clone();
         if self.activity_requests.get(&id) != Some(&request_id) {

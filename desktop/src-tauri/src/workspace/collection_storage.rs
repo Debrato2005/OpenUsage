@@ -12,6 +12,7 @@ impl Workspace {
         &mut self,
         completed: provider::CompletedCollection,
     ) -> Result<provider::CollectionOutcome, CommandError> {
+        self.monitoring.collect_starts();
         let id = completed.binding.profile_id.clone();
         let request = completed.request_id.clone();
         if self.quota_requests.get(&id) != Some(&request)

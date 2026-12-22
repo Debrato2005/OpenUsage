@@ -323,10 +323,18 @@ pub(crate) mod unix {
 
     type Line = Result<Zeroizing<Vec<u8>>, SessionError>;
 
+    /// Watches the process that contacts the provider.
+    pub(crate) trait LaunchGate: Send + Sync {
+        /// False refuses the launch.
+        fn allow(&self) -> bool;
+        fn launched(&self);
+    }
+
     #[derive(Default)]
     pub(crate) struct ProcessControl {
         child: Mutex<Option<Child>>,
         cancelled: AtomicBool,
+        pub(crate) launch_gate: std::sync::OnceLock<Box<dyn LaunchGate>>,
     }
 
     impl ProcessControl {
@@ -448,17 +456,40 @@ pub(crate) mod unix {
             Self::start_controlled(&mut command, Arc::default())
         }
 
+        /// Starts the app-server. The version check before it does not contact the provider.
+        fn start_provider(
+            command: &mut Command,
+            control: Arc<ProcessControl>,
+        ) -> Result<Self, SessionError> {
+            let owner = Arc::clone(&control);
+            Self::start_gated(command, control, owner.launch_gate.get().map(Box::as_ref))
+        }
+
         fn start_controlled(
             command: &mut Command,
             control: Arc<ProcessControl>,
         ) -> Result<Self, SessionError> {
+            Self::start_gated(command, control, None)
+        }
+
+        fn start_gated(
+            command: &mut Command,
+            control: Arc<ProcessControl>,
+            gate: Option<&dyn LaunchGate>,
+        ) -> Result<Self, SessionError> {
             control.check_cancelled()?;
+            if gate.is_some_and(|gate| !gate.allow()) {
+                return Err(SessionError::Cancelled);
+            }
             let mut child = command
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .spawn()
                 .map_err(|_| SessionError::StartFailed)?;
+            if let Some(gate) = gate {
+                gate.launched();
+            }
             let input = child.stdin.take();
             let output = child.stdout.take();
             *control
@@ -1398,7 +1429,7 @@ pub(crate) mod unix {
         for setting in CONFIG_OVERRIDES {
             command.args(["-c", setting]);
         }
-        let mut process = OwnedProcess::start_controlled(&mut command, control)?;
+        let mut process = OwnedProcess::start_provider(&mut command, control)?;
         process.send(&Request::initialize(1).to_line()?)?;
         let server = parse_initialize(
             &process.response(1, timeouts.ready)?,

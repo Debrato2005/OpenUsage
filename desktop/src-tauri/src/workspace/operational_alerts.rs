@@ -8,6 +8,7 @@ impl Workspace {
         &mut self,
         failure: Box<provider::CompletedReadFailure>,
     ) -> Result<(), CommandError> {
+        self.monitoring.collect_starts();
         let binding = failure.binding().clone();
         let id = &binding.profile_id;
         let request = failure.request_id();

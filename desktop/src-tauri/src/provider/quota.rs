@@ -175,12 +175,10 @@ impl ProviderCoordinator {
         let home = super::credentials::apply(home, path, source_kind)?;
         require_refresh_ready(&mut state, profile_id)?;
         let request_id = new_id()?;
-        let started = Instant::now();
-        let handle = state
-            .supervisor
-            .start_quota_diagnostic(&executable, &home)
-            .map_err(quota_error)?;
-        state.refresh_starts.insert(profile_id.into(), started);
+        let handle = start_requested(&mut state, profile_id, |supervisor| {
+            supervisor.start_quota_diagnostic(&executable, &home)
+        })
+        .map_err(quota_error)?;
         let binding = ProfileBinding {
             profile_id: profile_id.into(),
             home_reference: home_reference.into(),
@@ -258,6 +256,7 @@ impl ProviderCoordinator {
             return Ok(Cancelled { cancelled: false });
         }
         // Keep the exact request match locked until cleanup finishes; stale tokens cannot cancel a successor.
+        state.gate.withdraw(profile_id);
         state
             .supervisor
             .cancel(&ProfileId::parse(profile_id).map_err(provider_error)?)
@@ -289,7 +288,9 @@ impl CompletingQuota {
 
     /// Preserve a typed owned failure until the native coordinator publishes or discards it.
     pub fn wait_with_failure(self) -> Result<CompletedQuota, JoinedReadError> {
-        match self.handle.wait() {
+        let result = self.handle.wait();
+        self.coordinator.collect_requested_starts();
+        match result {
             Ok(probe) => Ok(CompletedQuota {
                 coordinator: self.coordinator,
                 request_id: self.request_id,

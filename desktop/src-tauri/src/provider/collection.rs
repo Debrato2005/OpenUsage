@@ -159,16 +159,18 @@ impl ProviderCoordinator {
         if manual_refresh {
             require_refresh_ready(&mut state, profile_id)?;
         } else {
-            require_backoff_ready(&state, profile_id, Instant::now())?;
+            require_backoff_ready(&state, profile_id, state.gate.now())?;
         }
         let request_id = new_id()?;
         let activity_run_id = new_id()?;
-        let started = Instant::now();
-        let handle = state
-            .supervisor
-            .start_collection_diagnostic(&executable, &home)
-            .map_err(collection_error)?;
-        state.refresh_starts.insert(profile_id.into(), started);
+        let start =
+            |supervisor: &Supervisor| supervisor.start_collection_diagnostic(&executable, &home);
+        let handle = if manual_refresh {
+            start_requested(&mut state, profile_id, start)
+        } else {
+            start_scheduled(&mut state, profile_id, start)
+        }
+        .map_err(collection_error)?;
         let binding = ProfileBinding {
             profile_id: profile_id.into(),
             home_reference: home_reference.into(),
@@ -247,6 +249,7 @@ impl ProviderCoordinator {
         {
             return Ok(Cancelled { cancelled: false });
         }
+        state.gate.withdraw(profile_id);
         state
             .supervisor
             .cancel(&ProfileId::parse(profile_id).map_err(provider_error)?)
@@ -275,7 +278,9 @@ impl CompletingCollection {
 
     /// Preserve a typed owned failure until the native coordinator publishes or discards it.
     pub fn wait_with_failure(self) -> Result<CompletedCollection, JoinedReadError> {
-        match self.handle.wait() {
+        let result = self.handle.wait();
+        self.coordinator.collect_requested_starts();
+        match result {
             Ok(probe) => Ok(CompletedCollection {
                 coordinator: self.coordinator,
                 request_id: self.request_id,

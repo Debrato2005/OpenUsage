@@ -321,7 +321,7 @@ impl Workspace {
             storage: None,
             protection: KeyProtection::Unavailable,
             local_deletion_pending: false,
-            monitoring: monitoring::RuntimeMonitoring::new()?,
+            monitoring: monitoring::RuntimeMonitoring::new(provider.start_gate())?,
             connections: connections::Connections::default(),
             restore_preview,
             profile_removal: None,
