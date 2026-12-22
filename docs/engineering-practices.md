@@ -30,13 +30,15 @@ The owner's working rules, kept here so any agent can follow them without being 
 
     | Work | Provider instance | Model | Effort |
     |---|---|---|---|
-    | Coordination, planning, acceptance tests, complex product fixes, checks of builds without Opus code | `claudeAgent` | `claude-opus-5-6` | `effort: high` |
-    | Test review, checks of builds with Opus code, consultation, fallback | `codex` | `gpt-6.3-astra` | `reasoningEffort: medium` |
-    | Competitor scouting, product builds and bounded implementation from an exact brief | `antigravity` | `gemini-helium` | `thought_level: xhigh` |
+    | Coordination, planning, architecture, acceptance tests, complex fixes and review of Astra or Helium code | `claudeAgent` | `claude-opus-5-6` | `effort: high` |
+    | Test review, review of Opus code, requirements analysis, documentation, consultation and fallback | `codex` | `gpt-6.3-astra` | `reasoningEffort: medium` |
+    | Competitor scouting, product builds, bounded implementation, diagnostics and performance measurement | `antigravity` | `gemini-helium` | `thought_level: xhigh` |
 
     - The test owner, the implementer and the reviewer are always different threads. Nobody reviews their own work.
-    - Helium is eligible from 07:00 IST on 22 December. Until then use only Claude and Astra. Use only the `antigravity` instance until the owner restores `antigravity_2`.
-    - Helium reports sources, licenses, changes, command results and remaining failures to Astra for diagnosis. A bounded brief names the goal, files, commands, expected output and stop point, and follows the delegation limits in [AGENTS.md](../AGENTS.md#frozen-acceptance-tests).
+    - Give bounded investigations to Helium first. Use only `antigravity` until the owner restores `antigravity_2`. Include the goal, files, commands, expected result and stop point. Follow the [delegation limits](../AGENTS.md#frozen-acceptance-tests).
+    - Helium reproduces regressions, runs benchmarks and profilers, compares CPU, memory and startup time under the same workload, and identifies expensive calls. Return commands, measurements, relevant sources and licenses, changes and unresolved failures. Escalate only the unresolved question with its evidence to Astra or Opus, for example when a concurrency bottleneck has several plausible causes.
+    - Use the existing independent review for verification. For mixed builds, Opus reviews Astra’s changes and Astra reviews Opus’s changes. Assign Helium’s changes within that review. Routine measurements need no extra review round.
+    - Choose the Slice 10 product design and UX lead with the owner when that slice starts. Keep functional UX checks in earlier slices.
     - A complex defect, such as a cross-module failure or a recurring bug, goes to a fresh Opus product thread with the reproducer and the frozen baseline.
     - If Helium is unavailable, Astra takes its work. If Claude cannot start, Astra leads and a separate Astra thread owns the tests.
 
