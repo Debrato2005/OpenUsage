@@ -113,7 +113,10 @@ async function seed(profile) {
   const after = await saved(profile); assert.ok(after.quota && after.activity && after.quota.collectionRunId !== before.quota?.collectionRunId);
   return receipt;
 }
-async function start(profile) { await driver.openProfileOptions(profile.id); await waitFor(async () => driver.execute('const button=document.querySelector(arguments[0]);return Boolean(button&&!button.disabled&&button.getClientRects().length);', [startButton(profile)]), 'eligible Start monitoring'); await driver.click(startButton(profile)); await waitFor(async () => (await status(profile)).state === 'running', 'explicit monitoring start'); }
+// SC-057: a sign-in starts the schedule. Start is needed only after a pause.
+async function start(profile) { if ((await status(profile)).state === 'running') {
+  await driver.openProfileOptions(profile.id); await waitFor(async () => driver.execute('const button=document.querySelector(arguments[0]);if(button)button.focus();return Boolean(button&&document.activeElement===button);', [pauseButton(profile)]), 'focused Pause'); return;
+} await driver.openProfileOptions(profile.id); await waitFor(async () => driver.execute('const button=document.querySelector(arguments[0]);return Boolean(button&&!button.disabled&&button.getClientRects().length);', [startButton(profile)]), 'eligible Start monitoring'); await driver.click(startButton(profile)); await waitFor(async () => (await status(profile)).state === 'running', 'explicit monitoring start'); }
 // OU-MON-002 starts the five-minute interval at the preceding read, even before Start.
 // Include only the outstanding interval in addition to the original dispatch deadline.
 async function scheduledDeadline(profile, beforeRead, dispatchMs) {
@@ -617,7 +620,7 @@ try {
   await login(other);
   await waitFor(async () => { const value = await saved(other); return Boolean(value.quota && value.activity); }, 'automatic reading for second profile', 45000);
   await driver.waitForProfileRefresh(first.id); const beforeScheduled = await saved(first), beforeScheduledOracle = await oracle('seed before explicit monitoring start'), initialRevision = (await status(first)).readingRevision, offset = (await appStarts(first)).length;
-  await start(first);
+  await configure(other, 'signed_out'); await start(first);
   await waitFor(async () => { const value = await status(first); return value.readingRevision !== initialRevision && !value.readingActive; }, 'first scheduled atomic COMMIT', await scheduledDeadline(first, beforeSeed, 45000));
   const firstScheduled = await saved(first); pair(firstScheduled, first); assert.notEqual(firstScheduled.quota.collectionRunId, beforeScheduled.quota.collectionRunId);
   assert.equal((await call('bootstrap')).monitoring, 'running'); const firstStart = (await appStarts(first))[offset]; assert.ok(firstStart); await reaped(firstStart);
@@ -646,7 +649,7 @@ try {
   assert.equal((await appStarts(first)).length, startsBeforeProfileEdits);
   evidence.steps.push({ unrelatedCreateRenameArchiveAndFailedRenamePreserveRunningGrant: true, noProviderExecutionForProfileEdits: true });
   await configure(first, 'activity_hang');
-  await configure(other, 'signed_out'); await start(other);
+  if ((await status(other)).issue !== 'sign_in_required') await start(other);
   await waitFor(async () => { const value = await status(other); return value.state === 'paused' && !value.eligible && !value.readingActive; }, 'invalid authentication revokes only selected eligibility', 45000);
   assert.equal((await status(first)).state, 'running'); assert.equal((await status(other)).issue, 'sign_in_required');
   await waitFor(async () => driver.execute('const panel=document.querySelector(arguments[0]);return panel?.dataset.monitoringState==="paused"&&panel.textContent.includes("Sign in again");', [`[data-monitoring-profile="${other.id}"]`]), 'renderer displays selected-profile sign-in expiry');

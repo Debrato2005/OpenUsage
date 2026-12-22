@@ -81,15 +81,26 @@ async function newReading(driver, id, previous, label) {
   return run(driver, id);
 }
 
+// The first reading of an account that signed in without the screen. The app may read by itself.
+async function firstReading(driver, profileId, approvalId) {
+  await waitFor(async () => {
+    if (await run(driver, profileId)) return true;
+    const begun = await driver.invoke('begin_profile_collection_read', { profileId, approvalId });
+    if (begun.ok) await driver.invoke('complete_profile_collection_read', { profileId, requestId: begun.value.requestId });
+    return false;
+  }, 'the first reading', 45000);
+  return run(driver, profileId);
+}
+
 // OU-MON-001, OU-FLEET-006, AT-97. A tool that is turned off in Settings gets no read, not even
 // one that a person asks for. Its saved reading stays.
 await journey('codex-off', async (driver, _restart, f) => {
   const approvalId = await approve(driver, f.collection);
   const id = await signIn(driver, f, 'Kept', approvalId);
-  // A scheduled read does not start the manual cooldown, so the cooldown cannot cause a refusal.
   await read(driver, 'start_profile_monitoring', { profileId: id, approvalId });
-  const saved = await newReading(driver, id, null, 'a reading before Codex is off');
-  assert.equal((await read(driver, 'load_profile_refresh_status', { profileId: id })).retryAfterSeconds, 0);
+  const saved = await firstReading(driver, id, approvalId);
+  // The manual cooldown must be over, or it could cause the refusals below.
+  await driver.waitForProfileRefresh(id);
 
   await setAdapter(driver, 'Codex app-server', false);
   const before = await observed(f, id);
@@ -107,6 +118,45 @@ await journey('codex-off', async (driver, _restart, f) => {
   assert.notEqual(await run(driver, id), saved);
 }, prepare);
 
+// OU-MON-001, SC-055, SC-057. A person signs in and presses nothing else. The account gets one
+// reading at once and its 5-minute schedule. Pause still stops it.
+await journey('codex-sign-in', async (driver, _restart, f) => {
+  const present = (selector, test = 'true') => driver.execute(
+    `const node=document.querySelector(arguments[0]);return Boolean(node&&!node.disabled&&node.getClientRects().length&&(${test}));`, [selector]);
+  const id = (await read(driver, 'create_profile', { label: 'New' })).profiles[0].id;
+  const config = join(home(f, id), 'synthetic-collection-config.json');
+  await writeFile(config, JSON.stringify({ mode: 'success', requireLogin: true }), { mode: 0o600 });
+  await driver.navigate('settings', 'connection');
+  for (const part of ['settings', 'manual']) {
+    if (await driver.execute('return !document.querySelector(arguments[0]).closest("details").open;', [`[data-provider-${part}]`])) await driver.click(`[data-provider-${part}]`);
+  }
+  await driver.type('#provider-executable', f.collection);
+  await driver.click('.provider-inspection-form button[type=submit]');
+  await waitFor(() => present('#provider-executable-approved'), 'the source review');
+  await driver.click('#provider-executable-approved');
+  await waitFor(() => present('.provider-approval-form button[type=submit]'), 'the source approval');
+  await driver.click('.provider-approval-form button[type=submit]');
+  await waitFor(() => driver.execute('return Boolean(document.querySelector(".provider-approval-result"))&&!document.querySelector("#provider-executable-approved");'), 'the approved source');
+
+  await driver.openProfileOptions(id);
+  await waitFor(() => present(`[data-login-start="${id}"]`), 'Sign in');
+  await driver.click(`[data-login-start="${id}"]`);
+  const first = await newReading(driver, id, null, 'one reading after the sign-in');
+  await waitFor(async () => (await monitoring(driver, id)).state === 'running', 'automatic refresh without Start monitoring', 10000);
+  const status = await monitoring(driver, id);
+  assert.ok(status.nextReadInSeconds > 240 && status.nextReadInSeconds <= 300, `next read in ${status.nextReadInSeconds} s`);
+  await waitFor(async () => (await monitoring(driver, id)).nextReadInSeconds <= 290, 'ten seconds after the reading', 30000);
+  const seen = await observed(f, id);
+  assert.deepEqual([seen.reads, seen.signIns], [1, 1], 'one reading, not two');
+  assert.equal(await run(driver, id), first);
+
+  await driver.openProfileOptions(id);
+  await waitFor(() => present(`[data-monitoring-pause="${id}"]`), 'Pause');
+  await driver.click(`[data-monitoring-pause="${id}"]`);
+  await waitFor(async () => (await monitoring(driver, id)).state === 'paused', 'paused');
+  assert.equal((await monitoring(driver, id)).nextReadInSeconds, null);
+}, prepare);
+
 // OU-MON-001/013, OU-FLEET-006, AT-72, AT-97, SC-055, SC-057. After a restart a connected Codex
 // account gets one read and its 5-minute schedule. No person approves, signs in or presses Start.
 await journey('codex-restart', async (driver, restart, f) => {
@@ -121,7 +171,7 @@ await journey('codex-restart', async (driver, restart, f) => {
   await read(driver, 'set_profile_archived', { id: archived, archived: true });
   const kept = await signIn(driver, f, 'Kept', approvalId);
   await read(driver, 'start_profile_monitoring', { profileId: kept, approvalId });
-  const first = await newReading(driver, kept, null, 'a reading before the restart');
+  const first = await firstReading(driver, kept, approvalId);
 
   await driver.stop();
   const others = [await observed(f, out), await observed(f, archived)];

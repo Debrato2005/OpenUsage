@@ -152,7 +152,6 @@ fn monitoring_requires_committed_runtime_login_then_saves_both_and_keeps_manual_
     assert_eq!(status(&mut f.workspace, &id)["eligible"], false);
     provider::tests::elapse_refresh(&f.workspace.provider, &id);
     login(&mut f, &id, &approval);
-    assert_eq!(status(&mut f.workspace, &id)["state"], "stopped");
     assert_eq!(status(&mut f.workspace, &id)["eligible"], true);
     let previous = f.workspace.load_monitoring().unwrap().reading_revision;
     let started = f

@@ -66,7 +66,7 @@ No existing file tests a feature that baseline 3.5 retires, so T0 proposes no re
 | [tests/native/heatmap-window.mjs](../tests/native/heatmap-window.mjs) | — | 4 | Merge | into J8 |  |
 | [tests/native/idle-budget.mjs](../tests/native/idle-budget.mjs) | — | 7 | Keep | Soak outside the 2-minute suite (AT-52, AT-125) |  |
 | [tests/native/interval.mjs](../tests/native/interval.mjs) | — | 2b | Keep | J4. AT-138 scheduler on the native clock. Added in Slice 2b |  |
-| [tests/native/codex-refresh.mjs](../tests/native/codex-refresh.mjs) | — | 2b | Keep | J4. Codex turned off, and Codex after a restart (SC-057) | real time, waits for events |
+| [tests/native/codex-refresh.mjs](../tests/native/codex-refresh.mjs) | — | 2b | Keep | J4. Codex turned off, after a sign-in and after a restart (SC-057) | real time, waits for events |
 | [tests/native/leaderboard.mjs](../tests/native/leaderboard.mjs) | — | 8 | Keep | J14 | clock |
 | [tests/native/leagues.mjs](../tests/native/leagues.mjs) | — | 8 | Merge | into J14 | clock |
 | [tests/native/limit-insights.mjs](../tests/native/limit-insights.mjs) | — | 4 | Keep | J7 (AT-84, AT-121) | clock |

@@ -242,7 +242,6 @@ fn selected_login_requires_consent_and_current_source_and_publishes_only_redacte
         outcome.diagnostic.identity_confidence,
         provider::DiagnosticIdentity::Provisional
     );
-    assert_eq!(outcome.diagnostic.monitoring, "stopped");
     assert!(outcome.diagnostic.persisted);
     let profiles = fixture.workspace.list_profiles().unwrap().profiles;
     assert_eq!(
@@ -706,7 +705,6 @@ fn validated_login_connection_state_survives_reopen_and_unknown_identity_is_not_
         let (_, completed) = fixture.completed(&id, &approval);
         let outcome = fixture.workspace.finish_profile_login(completed).unwrap();
         assert!(outcome.diagnostic.persisted);
-        assert_eq!(outcome.diagnostic.monitoring, "stopped");
         let directory = fixture.workspace.directory.clone();
         drop(fixture.workspace);
         let mut workspace = Workspace::new(directory).unwrap();

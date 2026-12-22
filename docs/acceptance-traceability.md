@@ -10,6 +10,7 @@ Written from the SRS for [Refresh repairs](session-handoff.md#refresh-repairs). 
 |---|---|---|---|---|
 | 1 | OU-MON-001, OU-MON-013, OU-FLEET-006 | [adapter-restart](../tests/native/adapters.mjs) | Passes | Passes |
 | 2 | OU-FLEET-006, AT-72, AT-97 | [codex-off](../tests/native/codex-refresh.mjs) | Passes | Passes |
+| 3 | OU-MON-001, SC-057 (owner decision) | [codex-sign-in](../tests/native/codex-refresh.mjs) | **Fails.** After a sign-in on screen the first reading arrives, but the account waits for Start monitoring. | Passes |
 | 3 | OU-MON-001, OU-MON-013, SC-055, SC-057 | [codex-restart](../tests/native/codex-refresh.mjs) | **Fails.** No Codex read follows the restart within 45 seconds. | Passes |
 | 3 | Same, with a real 300-second wait | [monitoring](../tests/native/monitoring.mjs) | **Fails** at the same point after 11 minutes. All earlier steps pass. | Passes in 15 minutes |
 | 4 | OU-MON-001, SC-055 | [fixed-interval](../tests/native/interval.mjs) | **Fails.** Settings offers "Collection interval (minutes)". Past that check, the old command still changes the schedule. | Passes |
@@ -18,7 +19,9 @@ Written from the SRS for [Refresh repairs](session-handoff.md#refresh-repairs). 
 
 The other journeys in `interval`, `adapters`, `roster` and `log-parity` moved to the fixed interval and pass on both builds. All 219 desktop Rust tests pass on the trial build.
 
-**Faults.** Each fault below, seeded in the trial build, fails at least one of these tests: reads while a tool is off, reads of an archived account, reads of a signed-out account, no immediate read after a restart, and an old saved interval that still applies.
+**Faults.** Each fault below, seeded in the trial build, fails at least one of these tests: reads while a tool is off, reads of an archived account, reads of a signed-out account, no schedule after a sign-in, no immediate read after a restart, and an old saved interval that still applies.
+
+**Old rule removed.** `monitoring` presses Start only when the account is not running yet. `collection` and three Rust tests no longer expect a stopped state after a sign-in.
 
 **Not covered.** The official Codex program, live accounts, macOS and Windows. Two edited checks did not run, because their journeys already stop earlier on unchanged main: the restart checks in `first-account-read` (stops at the first Add account) and in the restore mode of `monitoring` (stops while waiting for its first pending read).
 

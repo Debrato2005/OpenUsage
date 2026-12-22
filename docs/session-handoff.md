@@ -4,7 +4,7 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-**Now: Slice 2b · refresh test review.** The tests for [Refresh repairs](#refresh-repairs) are written. A thread that did not write them reviews them once against the SRS, following step 2 of [Steps for each slice](#steps-for-each-slice). Read [SC-057](srs-clarifications.md#sc-057-codex-refreshes-by-itself-after-a-restart) and the [red list](acceptance-traceability.md#december-22--refresh-repair-tests-waiting-for-review). With no blocking finding, record the freeze commit here. With findings, record them here and return them to a test thread.
+**Now: Slice 2b · refresh test review.** The tests for [Refresh repairs](#refresh-repairs) are written. A thread that did not write them reviews them once against the SRS, following step 2 of [Steps for each slice](#steps-for-each-slice). Read [SC-057](srs-clarifications.md#sc-057-codex-refreshes-by-itself-after-a-sign-in-and-after-a-restart) and the [red list](acceptance-traceability.md#december-22--refresh-repair-tests-waiting-for-review). With no blocking finding, record the freeze commit here. With findings, record them here and return them to a test thread.
 
 **After the review.** A fresh Opus thread builds items 3 and 4 in its own worktree, with an independent check. [Page repairs](#page-repairs) follow. Follow the [task queue](task-queue.md#priority-order).
 
@@ -20,7 +20,7 @@ The product change is merged at `066c7e62` ([evidence](implementation-status.md#
 
 1. A connected account of a tool other than Codex refreshes by itself after the app restarts, with one immediate read. An archived, signed-out or turned-off account does not. Merged, and the test passes.
 2. While Codex is turned off in Settings, Refresh Now and Start monitoring start no read of it. Merged, and the test passes.
-3. Codex refreshes by itself after a restart, without approval, sign-in or Start ([SC-057](srs-clarifications.md#sc-057-codex-refreshes-by-itself-after-a-restart)). To build.
+3. Codex refreshes by itself after a sign-in, without Start monitoring, and after a restart, without approval, sign-in or Start ([SC-057](srs-clarifications.md#sc-057-codex-refreshes-by-itself-after-a-sign-in-and-after-a-restart)). To build.
 4. No interval choice in Settings, automatic refresh every 5 minutes, and Refresh Now works 30 seconds after an automatic read (SC-055, SC-057). To build.
 
 **For the build.** The app now looks for Codex at launch. Rust unit tests must not reach a real installation that way, because they do not use the private home of the native journeys. The backup verifier tests read the saved `collection_minutes` column, so keep the column.

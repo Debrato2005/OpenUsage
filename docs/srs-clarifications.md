@@ -62,11 +62,13 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-054 | When agents push | Owner decision, 22 December 2026 |
 | SC-055 | Automatic refresh is fixed at 5 minutes | Owner decision, 22 December 2026. SRS text unchanged and in conflict. |
 | SC-056 | Personal usage, Weather and launch usability | Owner approved all nine decisions on 22 December 2026. |
-| SC-057 | Codex refreshes by itself after a restart | SRS reading for review, 22 December 2026. Two scope questions for the owner. |
+| SC-057 | Codex refreshes by itself after a sign-in and after a restart | Sign-in: owner decision, 22 December 2026. Restart: SRS reading for review. One open question about Pause. |
 
-## SC-057. Codex refreshes by itself after a restart
+## SC-057. Codex refreshes by itself after a sign-in and after a restart
 
-SC-055 expects automatic refresh every 5 minutes without a new sign-in or Start monitoring. The question was whether OU-MON-013 or the approval requirements forbid that for Codex. They do not:
+**Owner decision, 22 December 2026.** After a person signs in to a Codex account, automatic refresh starts by itself, as for the other tools. The account gets one reading at once and then one every 5 minutes. Start monitoring is needed only after Pause.
+
+**After a restart.** SC-055 expects automatic refresh every 5 minutes without a new sign-in or Start monitoring. The question was whether OU-MON-013 or the approval requirements forbid that for Codex. They do not:
 
 - OU-MON-013 says that a restart triggers at most one immediate read for each eligible profile. OU-MON-001 then gives the cycle.
 - OU-ACCT-019 wants a completed sign-in and a validated account. Both happened before the restart, and every read checks the account again. OU-AUTH-010 keeps the Codex sign-in in the managed home. The sign-in that OQ-5 asks for after a restart covers only keys and sessions held in memory.
@@ -78,10 +80,7 @@ SC-055 expects automatic refresh every 5 minutes without a new sign-in or Start 
 
 **A provider floor equal to the interval.** Every adapter declares a 5-minute floor, so today Refresh Now does nothing for these accounts until the next automatic read. SC-055 says that a person who wants a reading sooner presses the button, and that 5 minutes is the interval for every provider. A floor therefore delays Refresh Now only when it is higher than 5 minutes. The 30-second cooldown and provider backoff still apply.
 
-**Questions for the owner.** The tests do not cover these:
-
-1. Should Codex also start refreshing right after the first sign-in, without Start monitoring? Recommended: yes, as for the other tools.
-2. Should Pause last through a restart (OU-MON-015)? Recommended: yes. Today the other tools resume.
+**Open question for the owner.** Should Pause last through a restart (OU-MON-015)? Recommended: yes. Today the other tools resume. The tests do not cover it.
 
 ## SC-056. Personal usage, Weather and launch usability
 
