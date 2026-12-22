@@ -4,9 +4,9 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-**Now: Repair · Codex refresh · test fixes.** The tests for [Refresh repairs](#refresh-repairs) are reviewed once and need three changes, R1 to R3 below. A test thread makes them and records the freeze commit here and in the [red list](acceptance-traceability.md#december-22--refresh-repair-tests-waiting-for-review). There is no second review ([step 3](#steps-for-each-slice)). Then launch "Repair · Codex refresh · build".
+**Now: Repair · Codex refresh · build.** The tests for [Refresh repairs](#refresh-repairs) are frozen at `1c0efc17` ([red list](acceptance-traceability.md#december-22--refresh-repair-tests-frozen-at-1c0efc17)). A fresh Opus thread builds items 3 and 4 in its own worktree under the [build rules](#steps-for-each-slice). Then "Repair · Codex refresh · check" verifies and merges it.
 
-**After the freeze.** A fresh Opus thread builds items 3 and 4 in its own worktree, with an independent check. [Page repairs](#page-repairs) follow. Follow the [task queue](task-queue.md#priority-order).
+**After the check.** [Page repairs](#page-repairs) follow. Follow the [task queue](task-queue.md#priority-order).
 
 The owner explicitly approved resuming the chain on 22 December. Apply [SC-056](srs-clarifications.md#sc-056-personal-usage-weather-and-launch-usability) in the assigned slices. Users should not have to tune internal calculations. Keep sharing and activity opt-in.
 
@@ -25,36 +25,17 @@ The product change is merged at `066c7e62` ([evidence](implementation-status.md#
 
 **For the build.** The app now looks for Codex at launch. Rust unit tests must not reach a real installation that way, because they do not use the private home of the native journeys. The backup verifier tests read the saved `collection_minutes` column, so keep the column.
 
-**Review, 22 December.** Opus 5.6 reviewed `efa98a91..bb3fdb68` in place of Astra, in a thread that did not write the tests. The other tests fit the SRS and SC-057, also the rule that the first read is due at once after a sign-in. The exact changes are in `.recovery/acceptance/20261222-refresh-review/review.patch`, which applies to `bb3fdb68` with `git apply`.
+**From the review.** Two rules that a build can easily miss:
 
-- **R1. Refresh Now through the shared path (OU-MON-002, OU-MON-005, OU-SYNC-017, SC-057).** The app checks the provider floor in two places. The account page uses one. The website, the tray and provider updates use the other. A build that corrects only the first passes every test, and the website request still does nothing until the next automatic read. In `cadence` of `tests/native/interval.mjs`, before the 10-minute floor case, add:
+- Refresh Now works 30 seconds after an automatic read on every path that can ask for a reading: the account page, the website, the tray and provider updates (OU-MON-002, OU-MON-005, OU-SYNC-017).
+- A sign-in that worked gives one reading and shows no error (OU-MON-001, SC-057).
 
-  ```js
-  // A floor equal to the interval does not delay Refresh Now (SC-057).
-  for (const kind of ['manual', 'update']) {
-    await setup(driver, [account(1, { durationMs: 1000, floorMs: 300000 })]);
-    await advance(driver, 30000);
-    check(await event(driver, kind), 0, 30000);
-  }
-  ```
+**For the check.**
 
-- **R2. No error after a sign-in that worked (OU-MON-001, SC-057).** The screen starts a reading after a sign-in, and the scheduler now does too. In a build where the scheduler starts first, the person sees "Readings are already being refreshed for this profile. Finish or cancel them first." Every test passes on it. In `codex-sign-in` of `tests/native/codex-refresh.mjs`, after `assert.equal(await run(driver, id), first);`, add:
-
-  ```js
-  assert.deepEqual(await driver.execute('return [...document.querySelectorAll("[role=alert]")].filter(node=>node.getClientRects().length).map(node=>node.textContent);'),
-    [], 'a sign-in that worked shows no error');
-  ```
-
-- **R3. Old rule left in two journeys (SC-057).** They fail on a correct build. In `tests/native/monitoring.mjs`, `loginForRemoval` and `removeWhileMonitoring` expect `stopped` and no active read after a sign-in. Keep only the `eligible` check in both. In `tests/native/limit-insights.mjs`, `start` waits for a Start button that a running account does not have. Press Start only when the state is not `running`, and keep the wait for the reading.
-
-**Checked** on Linux with synthetic data and private homes, with a throwaway build that is deleted. With R1 and R2, `interval` and `codex-refresh` pass on the correct build. The half-corrected build fails `cadence`, and the build with the error fails `codex-sign-in`. On main `cadence` now fails too, so add it to the red list. All 219 desktop Rust tests pass on the correct build. The R3 change in `limit-insights` did not run.
-
-**Notes without a block.**
-
-- The removal mode of `monitoring` stops on main and on the correct build, also after R3: it waits 45 seconds for a read that is due after 5 minutes. `limit-insights` has the same kind of wait, with 60 seconds. This is older than the repair.
+- `monitoring` in removal mode stops on main and also on a correct build: it waits 45 seconds for a read that is due after 5 minutes. `limit-insights` has the same kind of wait, with 60 seconds. Both waits are older than the repair.
 - `first-account-read` rightly expects a stopped state, because an approval by hand does not resume reads.
 - The journeys hide a `codex` on the search path, but the app also looks in fixed folders such as `/usr/bin`. On a computer with Codex there, a journey could start it, in a private home. This computer has none there.
-- `codex-restart` has one connected account, so it does not show two Codex accounts resuming together.
+- `codex-restart` has one connected account, so no test shows two Codex accounts resuming together. Read that part of the product diff.
 
 ### Green baseline
 

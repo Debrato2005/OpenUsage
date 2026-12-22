@@ -2,7 +2,9 @@
 
 Updated December 20, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
 
-## December 22 · Refresh repair tests, waiting for review
+## December 22 · Refresh repair tests frozen at 1c0efc17
+
+Frozen at `1c0efc17` under SC-048. Opus 5.6 reviewed `efa98a91..bb3fdb68` in place of Astra, in a thread that did not write the tests, and asked for three changes. The freeze contains them. There is no second review.
 
 Written from the SRS for [Refresh repairs](session-handoff.md#refresh-repairs). No product code changed. All runs used Linux x86_64, synthetic data and private homes, with the product of `787ae14b`. "Trial build" is a throwaway build of items 3 and 4 that showed that a correct build can pass. It is deleted and does not go to the implementer.
 
@@ -15,15 +17,18 @@ Written from the SRS for [Refresh repairs](session-handoff.md#refresh-repairs). 
 | 3 | Same, with a real 300-second wait | [monitoring](../tests/native/monitoring.mjs) | **Fails** at the same point after 11 minutes. All earlier steps pass. | Passes in 15 minutes |
 | 4 | OU-MON-001, SC-055 | [fixed-interval](../tests/native/interval.mjs) | **Fails.** Settings offers "Collection interval (minutes)". Past that check, the old command still changes the schedule. | Passes |
 | 4 | OU-MON-001, SC-055 | `cargo test --locked -p openusage-desktop --features native-test an_interval_saved_by_an_earlier_version` | **Fails.** A saved 60 minutes gives 3,600 seconds instead of 300. | Passes |
+| 4 | OU-MON-002, OU-MON-005, OU-SYNC-017, SC-057 | [cadence](../tests/native/interval.mjs) | **Fails.** With a provider floor of 5 minutes, Refresh Now 30 seconds after a read starts nothing. The case covers the path that the website, the tray and provider updates share. | Passes |
 | 4 | OU-MON-002, OU-MON-005, SC-055, SC-057 | [direct-adapter-spacing](../tests/native/adapters.mjs) | **Fails.** Refresh Now 30 seconds after a read returns `provider_refresh_cooldown`. | Passes |
 
 The other journeys in `interval`, `adapters`, `roster` and `log-parity` moved to the fixed interval and pass on both builds. All 219 desktop Rust tests pass on the trial build.
 
-**Faults.** Each fault below, seeded in the trial build, fails at least one of these tests: reads while a tool is off, reads of an archived account, reads of a signed-out account, no schedule after a sign-in, no immediate read after a restart, and an old saved interval that still applies.
+**Faults.** Each fault below, seeded in the trial build, fails at least one of these tests: reads while a tool is off, reads of an archived account, reads of a signed-out account, no schedule after a sign-in, no immediate read after a restart, an old saved interval that still applies, a 5-minute floor that still delays Refresh Now from the website, the tray or a provider update (`cadence`), and an error on screen after a sign-in that worked (`codex-sign-in`).
 
-**Old rule removed.** `monitoring` presses Start only when the account is not running yet. `collection` and three Rust tests no longer expect a stopped state after a sign-in.
+**Old rule removed.** `monitoring` and `limit-insights` press Start only when the account is not running yet. The removal mode of `monitoring`, `collection` and three Rust tests no longer expect a stopped state after a sign-in.
 
-**Not covered.** The official Codex program, live accounts, macOS and Windows. Two edited checks did not run, because their journeys already stop earlier on unchanged main: the restart checks in `first-account-read` (stops at the first Add account) and in the restore mode of `monitoring` (stops while waiting for its first pending read).
+**Not covered.** The official Codex program, live accounts, macOS and Windows. Two edited checks did not run, because their journeys already stop earlier on unchanged main: the restart checks in `first-account-read` (stops at the first Add account) and in the restore mode of `monitoring` (stops while waiting for its first pending read). The changed lines in the removal mode of `monitoring` and in `limit-insights` passed only a syntax check at the freeze.
+
+**Run at the freeze.** `interval` and `codex-refresh` ran at `1c0efc17` on Linux x86_64 with synthetic data and the product of `787ae14b`. `cadence`, `fixed-interval`, `codex-sign-in` and `codex-restart` fail for the reasons above. The other five cases pass.
 
 ## December 22 · Baseline tests frozen at fc3415b5
 
