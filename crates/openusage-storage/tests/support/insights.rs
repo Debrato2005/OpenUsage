@@ -1,8 +1,12 @@
 //! One synthetic account in a private database, filled through the production storage API.
-#[path = "../../../../tests/support/reading_evidence.rs"]
-mod evidence;
+mod evidence {
+    use openusage_storage as storage;
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/support/reading_evidence.rs"
+    ));
+}
 
-use openusage_storage as storage;
 use openusage_storage::{
     ActivitySourceKind, ProfileAuthMode, ProfileBinding, ProfileBindingInput,
     ProfileIdentityEvidence, ProfileProvider, QuotaLimit, QuotaReading, QuotaWindow,
