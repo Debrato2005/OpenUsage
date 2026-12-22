@@ -6,9 +6,9 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 **Repair · Page repairs** is in progress on the branch `page-repairs-build`. The guard base is `72430e02`. Build thread: `mcp:launch:7e42e3cc3614ad7bb62a63e457191dd341ff4ef3c3b3e4ff7e6cd7086075d1af`. Review thread: `mcp:launch:4bc2e8e8560bb957e586c9602effc9606f47df264a6567ccf97c79451ca94c43`. The [details](#page-repairs) are below.
 
-**Then: Slice 4 insights** ([queue item 3a](task-queue.md#priority-order)). Its tests are partly written on the branch `slice4-insights-tests` and paused. After the page repairs merge, the review thread continues the tests thread `mcp:launch:e245be391e7274ef3dbb509573d70892ce3ce764b00e929bdbb99507fefdc495` with `t3_thread_send`. That thread merges `main` into its branch, finishes the tests, has them reviewed and brings them to `main` at the freeze.
+**Slice 4 insights** ([queue item 3a](task-queue.md#priority-order)) has its tests written and reviewed at the same time, on the branch `slice4-insights-tests`. Tests thread: `mcp:launch:e245be391e7274ef3dbb509573d70892ce3ce764b00e929bdbb99507fefdc495`. Its build starts only after the page repairs merge. The review thread of the page repairs tells the tests thread about the merge with `t3_thread_send`. When the review of its tests is also done, the tests thread merges `main` into its branch, runs its cases again, brings them to `main`, records that commit as the freeze and launches the build.
 
-Work on one queue item at a time (owner, 23 December). The Design thread makes mockups only and is separate from this chain.
+These two items finish side by side. After them, work on one queue item at a time (owner, 23 December). Until the page repairs merge, both run Cargo, browser suites and native journeys through `flock -o /home/debrato/Projects/OpenUsage/.tools/heavy.lock timeout 900 COMMAND`, with each build and its tests in one command. The Design thread makes mockups only and is separate from this chain.
 
 The owner explicitly approved resuming the chain on 22 December. Apply [SC-056](srs-clarifications.md#sc-056-personal-usage-weather-and-launch-usability) in the assigned slices. Users should not have to tune internal calculations. Keep sharing and activity opt-in.
 
