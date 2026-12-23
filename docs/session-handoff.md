@@ -4,20 +4,17 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-**Repair · CI on main, step 5: review the correction and check the build** ([queue item 3a-2](task-queue.md#priority-order)). The test owner [corrected R3](acceptance-traceability.md#december-23--ci-repair-tray-correction-at-fc234e71) at `fc234e71`. "Repair · CI on main · review 2" does the rest, on Opus 5.6 at `effort: xhigh` while Astra is at its usage limit until 19:55 on 28 December:
+**Repair · CI on main, step 5: two test corrections, then the last check** ([queue item 3a-2](task-queue.md#priority-order)). The tray correction is accepted and both product fixes are on `main` in the merge `7b0a2825`. Every CI step passes locally on it except two that [R4 and R5](acceptance-traceability.md#december-23--ci-repair-check-on-the-merge-7b0a2825) explain.
 
-1. Review `fc234e71`, including the two related faults it fixes beyond R3. If it is accepted, it is the new freeze commit.
-2. Merge `repair-ci-main-build` (`19278451`) into local `main`. Its product files passed Astra's review and the guard against `90008ecc`. On the merge, run `bash tests/check-frozen.sh d2563dfb`, the commit that records the correction.
-3. Run every CI step locally on the merge, record the result and hand off to Slice 5c as described below. No new build thread.
+1. "Repair · CI on main · tests" corrects R4 and R5 on `main` in one commit, tests only. The finding gives the exact change. Check it against the SRS first, then run the Codex qualification step from `ci.yml` and the seven storage tests. Send `next` with the commit to "Repair · CI on main · review 2".
+2. "Repair · CI on main · review 2" reviews that commit and reruns the Rust workspace and Codex qualification steps. The other steps need no repeat unless the commit touches them. It then records the acceptance, settles the four CI repair threads and sends `next` to "Slice 5c · review".
+3. "Slice 5c · review" merges `slice5c-build` (`a87c5220`) into `main` and runs `native=token-rate,agent-activity` and the Codex qualification step on the merge. It records the acceptance, settles the three 5c threads and starts Slice 5d tests (queue item 4).
 
-Original product failures for the combined check:
-
-- **P1 · OU-NFR-017.** Every close to the tray leaves dead `WebKitNetworkProcess` and `bwrap` children, two more each time. `terminate_owned_webkit_children` (`desktop/src-tauri/src/tray.rs:721`) kills the helpers and `schedule_reexec_when_idle` (`:681`) replaces the process image without collecting them. The candidate collects inherited children immediately after `exec` because some exit during it. Check: `tests/native/tray-journey.mjs`.
-- **P2 · OU-BOARD-002.** "Join with GitHub" in the Rank header is enabled while the public standings load, but the button it forwards to is disabled, so the click does nothing (`desktop/src/rank/rank.tsx:120` and `:227`). Either disable it until it works or make it work. Check: `tests/renderer/leagues.spec.ts`, "Join with GitHub starts a sign-in while the public standings load".
+**Guard for the Slice 5c merge.** `bash tests/check-frozen.sh 20e8b805` cannot pass on the merge, because `main` holds accepted test changes made after that freeze. Run `bash tests/check-frozen.sh 20e8b805 a87c5220` for the build and `bash tests/check-frozen.sh MAIN_BEFORE_MERGE` on the merge. The first passes today, and a trial merge had no conflict.
 
 Two CI corrections can only be proven on GitHub after the next push: the Windows path to Git's own `bash`, and `sudo prlimit` on the Linux runner. Read both in the first run on `main`.
 
-The tray fixture binary bakes in `CARGO_MANIFEST_DIR`, so run tray from the checkout that built it. The Python helpers need the fixture root under `.recovery/tmp` of a short checkout path. When every CI step passes locally on `main`, the repair review thread sends `next` to "Slice 5c · review", or launches an Opus 5.6 `xhigh` stand-in for it while Astra is out. That thread merges `slice5c-build` (`a87c5220`) into `main`, reruns `bash tests/check-frozen.sh 20e8b805` and `native=token-rate,agent-activity` on the merge, records the acceptance, settles the three 5c threads and starts Slice 5d tests (queue item 4).
+The tray fixture binary bakes in `CARGO_MANIFEST_DIR`, so run tray from the checkout that built it. The Python helpers need the fixture root under `.recovery/tmp` of a short checkout path. On this computer, parallel `xvfb-run -a` calls can share one display, and the first journey to finish closes it for the others. Give each journey its own number with `xvfb-run -n`. Give parallel Playwright runs their own `--output` folder and port.
 
 Helium is out until about 19:30 on 27 December. Follow rule 14 for its stand-in. For heavy checks use `flock -o -n -E 75 /home/debrato/Projects/OpenUsage/.tools/heavy.lock timeout 900 COMMAND`. Keep the build and its tests under one lock. Touch tracked sources before a shared-target build so Cargo recompiles the right worktree.
 

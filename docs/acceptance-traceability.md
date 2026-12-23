@@ -2,9 +2,31 @@
 
 Updated December 20, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
 
+## December 23 · CI repair check on the merge 7b0a2825
+
+Claude Opus 5.6 at `xhigh`, standing in for Astra, reviewed `fc234e71` and **accepted it as the freeze commit**, including the restart gap and the lost reply. On an app built from `main` without P1, the corrected journey fails for the right reason: "Left: WebKitNetworkPr (Z), bwrap (Z)". It then merged `19278451` into `main` as `7b0a2825`. The guard against `d2563dfb` passes. P1 and P2 are fixed.
+
+**The repair is not accepted yet.** Two test faults remain. Both are older than this repair, and hosted CI never reached them because the Rust step before them ran into the job limit (C3). The test owner corrects both in one separate commit.
+
+- **R4 · OU-LOG-022, OU-LOG-028, CI step "Test Codex qualification build".** `codex_candidate_worker_keeps_complete_grouped_history` in `desktop/src-tauri/src/local_logs.rs:2293` does not compile (7 errors). `510e3ad9` added `failed_tools` to `Outcome` and an explicit withdrawn list to `consent`. The test is built only with `codex-native-qualification` and kept the old signatures. Exact change: the first `consent` withdraws `["claude"]` and the last one withdraws `["codex"]`, because the old call replaced the whole list. The three failed scans expect `failed_tools: vec!["codex".into()]`, the scan after the withdrawal expects `vec![]`, and the `matches!` pattern gets `failed_tools: _`. With this change mounted over the file in a private namespace, format, Clippy and all 9 `local_logs` tests of that step pass.
+- **R5 · practice 3, CI step "Test Rust workspace".** `concurrent_wal_commit_cannot_mix_labels_settings_or_records_into_pinned_export` in `crates/openusage-storage/src/application_export.rs` waits at most 10 seconds of wall clock for its partner thread. It failed on correct code in the exact CI command while other checks loaded the machine, as the Slice 5c builder also saw. It passes in both later runs. Six tests share the pattern with 5 seconds: `reading_views.rs:283`, `leaderboard/tests.rs:92`, `activity_history.rs:443` and `readings_export.rs:1128`, `:1531` and `:1887`. Exact change: use `recv()` for both halves of all seven. A partner that fails closes its channel, so the wait still ends. In the export test, also assert that the writer has sent its signal before `thread.join()`, or an export that writes nothing would hang.
+
+| Check on `7b0a2825`, Linux x86_64, synthetic data | Result |
+|---|---|
+| Launch job: `smoke`, `local-log-consent`, `tray-journey`, `leagues`, `limit-insights`, `weather-votes` in parallel | Pass |
+| `tray-journey` three more times, `idle-budget --preflight`, `persistence` | Pass |
+| Policy, whitespace, tools, Git safety, hygiene, trusted runner, type check, contracts, leaderboard, retention, storage policy, format | Pass |
+| Clippy, Pi qualification, native oracles | Pass |
+| Rust workspace | 681 pass and R5 fails in one run. Storage again in five parts with 4 threads each: 209 pass, 1 ignored. `openusage-sync` and the doc tests, which Cargo had skipped: pass |
+| Codex qualification | **Fails, R4** |
+| Renderer job in Chromium, with the web workspace on laptop and phone | Pass |
+| `leagues` in WebKit. `leaderboard`, `explore` and `workbench` in both browsers | 6 and 116 pass |
+
+A first run of the launch job, two renderer steps and the storage check failed because parallel runs shared a display, an output folder or a temporary folder. Each passed when separated. Not run: the scanner rebuild (its inputs are unchanged since hosted run 51322814985, and the staged binaries match their pins), Windows, macOS, hosted CI and the full renderer suite.
+
 ## December 23 · CI repair tray correction at fc234e71
 
-Claude Opus 5.6, the test owner, closed [R3](#december-23--ci-repair-tray-registration) and two related test faults found while proving it. **Waits for independent review (SC-048).** Only `tests/native/tray-journey.mjs` and `tests/native/tray-host.py` change.
+Claude Opus 5.6, the test owner, closed [R3](#december-23--ci-repair-tray-registration) and two related test faults found while proving it. [Accepted](#december-23--ci-repair-check-on-the-merge-7b0a2825) by the independent review. Only `tests/native/tray-journey.mjs` and `tests/native/tray-host.py` change.
 
 - **R3.** After each close, the journey waits for one live tray read with 42% and an enabled Quit entry. Both halves matter: the app sets the label before the menu, and one failed run had a live tray whose only entry was "Open panel".
 - **The restart gap.** The app replaces its process image from a background thread. For about 2 ms the live process then has state `Z`, no executable and no children, as sampled in 5 of 6 probed closes. "Still running" failed there in 1 of 16 runs, and "no helpers left" could pass there too early. `closedToTray` now checks the helpers, waits for the live tray, then checks the helpers again and the surviving PID. Both closes use it.
