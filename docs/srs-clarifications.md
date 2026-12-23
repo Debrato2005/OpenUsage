@@ -140,6 +140,7 @@ This is the record of how requirements were read. Entries keep their original da
 - The Projects table on Overview has the columns Project, Tool, Sessions, Tokens, Share, Estimated value and Change, starts with the most tokens, sorts by each heading and has the field "Search projects". The first press on Project sorts A to Z. Share is the part of the whole selected total, Unknown included.
 - The name is a button. Its dialog shows Tokens, Share, Estimated value, Change, Uncached input, Output, Cache reads and Cache writes, and the tables Tools, Models, Sessions and Days. Models starts with the most tokens. It has **Rename** (field "Project name", **Save**), "Link with ALIAS, TOOL", "Unlink ALIAS, TOOL" and **Close**. It shows no quota.
 - Change compares with the same number of local calendar days just before. The percentage is left out when the earlier count is zero or unknown.
+- Change is "Not available" when one of the two counts can be incomplete (check of the build, 24 December). That is so when a tool of the project has tokens in Unknown project in the selected or the earlier days, or when the first saved day of such a tool is later than the first earlier day. A project without tokens in fully known earlier days compares with a real zero. For the row "Unknown project" only the first saved day counts, for every tool in the view.
 - The pinned scanner reports no single requests, so a recorded request is not available.
 
 **Files (OU-PROJ-003, OU-DATA-027).**
