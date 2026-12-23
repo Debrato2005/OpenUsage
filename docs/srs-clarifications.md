@@ -63,7 +63,7 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-055 | Automatic refresh is fixed at 5 minutes | Owner decision, 22 December 2026. SRS text unchanged and in conflict. |
 | SC-056 | Personal usage, Weather and launch usability | Owner approved all nine decisions on 22 December 2026. |
 | SC-057 | Codex refreshes by itself after a sign-in and after a restart | Sign-in: owner decision, 22 December 2026. Restart: SRS reading for review. One open question about Pause. |
-| SC-058 | Pace period, one prediction and Weather votes | Test-owner reading of SC-056 items 1 to 3, accepted by Astra with the tests on 23 December 2026. Three questions answered the same day. SRS wording waits for the owner. |
+| SC-058 | Pace period, one prediction and Weather votes | Test-owner reading of SC-056 items 1 to 3, accepted by Astra with the tests on 23 December 2026. Three questions answered the same day. A warning from past windows follows the most accurate rule (owner's criterion). SRS wording waits for the owner. |
 
 ## SC-058. Pace period, one prediction and Weather votes
 
@@ -117,14 +117,16 @@ A prediction needs a current reading and a reset time that is still ahead. It do
    - A tie, or a history that has not qualified, leaves the pace in charge. Idle stays as it is.
 3. **No.** Only less left than usual is a yes. More left than usual is a no vote, and the personal Unusual badge stays on both sides.
 
-**When past windows add a warning, 23 December 2026.** The answer says "most past windows run out", which leaves one point open: does a past window count when today's use is much lower? The test review found that the [replay](reviews/2026-12-23-limit-insight-questions.md#replay-of-disagreements) and the first draft of the tests treated this differently. The owner was asked and chose the most accurate rule. That is **careful**:
+**When past windows add a warning, 23 December 2026.** The answer says "most past windows run out", which leaves one point open: does a past window count when today's use is much lower? The test review found that the [replay](reviews/2026-12-23-limit-insight-questions.md#replay-of-disagreements) and the first draft of the tests treated this differently. The owner was asked and set the criterion: use the most accurate rule. The coordination thread applied it, and in the replay that is **careful**:
 
 - A pace that lasts has spare time after the reset. A past window counts only when it ran out early enough to use up today's spare time too, so its error added to today's pace ends before the reset. A lighter week gets no warning only because earlier weeks were heavy.
 - "Most" means more than half of the past windows of a qualified history. A tie leaves the pace in charge.
 - The range starts from the reset: the reset plus the past pace errors, kept between now and the reset. These are not the raw past run-out times when a past pace was fast.
 - Past windows add no warning to a limit whose pace is Idle or Not available, because OU-INS-003 hides both forecasts there.
 
-The other rule, broad, counts every past window that ran out, whatever today's spare time is. Share of wrong forecasts among readings with a qualified history:
+**Reversible choices, not chosen by the owner:** weighing the ten synthetic cases equally, applying the careful rule on that basis, and starting the range from the reset.
+
+The other rule, broad, counts negative past pace errors without subtracting today's spare time. Share of wrong forecasts among readings with a qualified history:
 
 | Case | Pace alone | Careful | Broad |
 |---|---:|---:|---:|
@@ -138,7 +140,7 @@ The other rule, broad, counts every past window that ran out, whatever today's s
 | 5 hours, half or double the amount | 6% | 6% | 12% |
 | 5 hours, changed to steady use | 1% | 1% | 1% |
 | 5 hours, changed to another routine | 28% | 28% | 28% |
-| Plain average | 14.9% | 14.1% | 17.1% |
+| Mean of the rounded percentages | 14.9% | 14.1% | 17.1% |
 
 Two limits: all data is synthetic, and the average gives every case the same weight, which is an assumption. Broad is better in four cases and misses fewer run-outs, almost none in a usual week against 10%. Careful adds few false alarms to the pace alone: 67.3% against 67.1% in a usual week and 8.8% against 8.6% with half or double the amount, where broad gives 84.8% and 58.0%. Astra repeated the first three weekly cases and got the same rates.
 
@@ -146,7 +148,7 @@ The start of the range was compared on the same right warnings of the careful ru
 
 The scripts and output are kept outside Git in `.tools/limit-insight-replay/` (`replay.py` is careful, `as-written.py` is broad, `times.py` compares the start).
 
-Answer 2 changes one frozen expectation, the On pace half of `a_range_never_reverses_the_measured_state`. The On pace half of `a_range_that_reaches_the_reset_never_reverses_the_measured_state` stays Lasts until reset, because only two of its ten windows ran out early enough. Both cases have new names in the [follow-up tests](acceptance-traceability.md#december-23--warning-follow-up-tests-for-review).
+Answer 2 changes one frozen expectation, the On pace half of `a_range_never_reverses_the_measured_state`. The On pace half of `a_range_that_reaches_the_reset_never_reverses_the_measured_state` stays Lasts until reset, because only two of its ten windows ran out early enough. Both cases have new names in the [follow-up tests](acceptance-traceability.md#december-23--warning-follow-up-tests-frozen-at-85650fd5).
 
 **SRS wording for the owner to approve.**
 
