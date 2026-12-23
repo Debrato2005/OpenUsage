@@ -715,46 +715,71 @@ pub(crate) fn schedule_reexec_when_idle(app: &AppHandle) {
     });
 }
 
+/// Process IDs of the direct children of this process, finished or not.
+#[cfg(target_os = "linux")]
+fn direct_children() -> Vec<i32> {
+    let Ok(tasks) = std::fs::read_dir("/proc/self/task") else {
+        return Vec::new();
+    };
+    tasks
+        .flatten()
+        .filter_map(|task| std::fs::read_to_string(task.path().join("children")).ok())
+        .flat_map(|children| {
+            children
+                .split_whitespace()
+                .filter_map(|raw| raw.parse().ok())
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// Collects every child that `execve` handed over from the previous process image. Only a parent
+/// can collect a finished child and the code that watched these ended with that image, so each
+/// close to the tray would leave more dead processes until Quit (OU-NFR-017).
+/// Call this before anything else starts a child.
+#[cfg(target_os = "linux")]
+pub(crate) fn collect_inherited_children() {
+    for pid in direct_children() {
+        std::thread::spawn(move || {
+            // SAFETY: waitpid accepts a null status pointer. `pid` stays our child until collected.
+            while unsafe { libc::waitpid(pid, std::ptr::null_mut(), 0) } == -1
+                && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted
+            {
+            }
+        });
+    }
+}
+
 /// Terminates direct `WebKit*` helper children before `execve` so inherited IPC sockets without
 /// `O_CLOEXEC` do not keep `WebKitNetworkProcess` idling while closed to the tray (OU-NFR-017).
+/// The next image collects them in `collect_inherited_children`.
 #[cfg(target_os = "linux")]
 fn terminate_owned_webkit_children() {
-    let Ok(tasks) = std::fs::read_dir("/proc/self/task") else {
-        return;
-    };
     let my_pid = std::process::id();
-    for entry in tasks.flatten() {
-        let Ok(children) = std::fs::read_to_string(entry.path().join("children")) else {
+    for pid in direct_children() {
+        if pid <= 1 || pid as u32 == my_pid {
+            continue;
+        }
+        let Ok(comm) = std::fs::read_to_string(format!("/proc/{pid}/comm")) else {
             continue;
         };
-        for raw in children.split_whitespace() {
-            let Ok(pid) = raw.parse::<i32>() else {
-                continue;
-            };
-            if pid <= 1 || pid as u32 == my_pid {
-                continue;
-            }
-            let Ok(comm) = std::fs::read_to_string(format!("/proc/{pid}/comm")) else {
-                continue;
-            };
-            if !comm.trim_start().starts_with("WebKit") {
-                continue;
-            }
-            // Confirm direct parent is still this process before signaling.
-            let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
-                continue;
-            };
-            let Some(after) = stat.rfind(')') else {
-                continue;
-            };
-            let ppid = stat[after + 2..]
-                .split_whitespace()
-                .nth(1)
-                .and_then(|s| s.parse::<u32>().ok());
-            if ppid == Some(my_pid) {
-                unsafe {
-                    libc::kill(pid, libc::SIGTERM);
-                }
+        if !comm.trim_start().starts_with("WebKit") {
+            continue;
+        }
+        // Confirm direct parent is still this process before signaling.
+        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+            continue;
+        };
+        let Some(after) = stat.rfind(')') else {
+            continue;
+        };
+        let ppid = stat[after + 2..]
+            .split_whitespace()
+            .nth(1)
+            .and_then(|s| s.parse::<u32>().ok());
+        if ppid == Some(my_pid) {
+            unsafe {
+                libc::kill(pid, libc::SIGTERM);
             }
         }
     }

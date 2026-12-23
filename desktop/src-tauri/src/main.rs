@@ -3129,6 +3129,10 @@ fn main() {
     if instance::forward(request) {
         return;
     }
+    #[cfg(target_os = "linux")]
+    if request == instance::Request::TrayResume {
+        tray::collect_inherited_children();
+    }
     if request == instance::Request::Background {
         local_logs::defer_initial_scan_for_login();
     }

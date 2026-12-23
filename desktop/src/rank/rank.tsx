@@ -224,7 +224,7 @@ function Page({ busy }: { busy: boolean }) {
     <dialog className="rank-member" ref={member} aria-label="Membership" onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
       <div className="rank-member-bar"><h2>Public profile</h2><Button variant="ghost" className="rank-refresh" onClick={() => member.current?.close()}>Close</Button></div>
       <dl className="detail-rows">{([['An upload has', sent], ['It never has', kept]] as const).map(([title, items]) => <span className="detail-row-pair" key={title}><dt>{title}</dt><dd>{items.join(', ')}</dd></span>)}</dl>
-      <LeaderboardSettings busy={busy || loading} onView={setView} join={join} joinPrivate={joinPrivate} />
+      <LeaderboardSettings busy={busy} onView={setView} join={join} joinPrivate={joinPrivate} />
     </dialog>
   </section>;
 }
