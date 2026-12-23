@@ -85,6 +85,7 @@
 .ghost-swatch { display: inline-flex; align-items: center; justify-content: center; width: 11px; height: 11px; flex: none; }
 .ghost-swatch-solid { background: var(--text-strong); }
 .ghost-swatch-edge { border: 1.5px solid var(--focus); }
+.weather-consent-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }
 @container (max-width: 43rem) {
   .workbench { padding-inline: 0; }
   .workbench :is(button, select) { min-height: 2.75rem; }

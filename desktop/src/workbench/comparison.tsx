@@ -16,14 +16,14 @@ export function Evidence({ sample, quota }: { sample: Sample; quota: SavedProfil
   </dl>;
 }
 
-/** The window report for exactly this saved, fresh reading, or null. */
-function matching(report: Report | undefined, quota: SavedProfileQuota, limit: string, role: 'primary' | 'secondary', minutes: number | null) {
+/** The window report for this saved, fresh reading, or null. */
+function matching(report: Report | undefined, quota: SavedProfileQuota, limit: string, role: 'primary' | 'secondary', minutes: number | null, requireAvailable = true) {
   if (!report || report.profileId !== quota.profileId || report.bindingId !== quota.bindingId ||
     report.runId !== quota.collectionRunId || quota.freshness !== 'fresh' || quota.monitoring === 'paused') return null;
   const actual = quota.limits.find(l => l.limitId === limit)?.[role];
   if (!actual || actual.windowDurationMins !== minutes) return null;
   const item = report.windows.find(r => r.window.limitId === limit && r.window.role === role && r.window.minutes === minutes);
-  if (!item?.available || !item.current || item.current.remaining !== actual.derivedRemainingPercent) return null;
+  if (!item || (requireAvailable && !item.available) || !item.current || item.current.remaining !== actual.derivedRemainingPercent) return null;
   return { item, actual };
 }
 
@@ -34,9 +34,9 @@ export function comparisonFor(report: Report | undefined, quota: SavedProfileQuo
   return { usual: ghost.usualTwice / 2, difference: ghost.differenceTwice / 2, unusual: ghost.unusual, content: <Comparison item={found.item} quota={quota} /> };
 }
 
-/** Predicted usage for exactly this saved, fresh reading (SC-041). */
+/** Predicted usage for exactly this saved, fresh reading (SC-041, SC-056). */
 export function predictionFor(report: Report | undefined, quota: SavedProfileQuota, limit: string, role: 'primary' | 'secondary', minutes: number | null): Prediction | null {
-  const found = matching(report, quota, limit, role, minutes);
+  const found = matching(report, quota, limit, role, minutes, false);
   const p = found?.item.prediction ?? null;
   const reset = found?.actual.resetsAtUnix;
   // A run-out time is never after the reset the provider reported.

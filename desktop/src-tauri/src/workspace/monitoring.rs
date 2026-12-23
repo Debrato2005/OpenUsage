@@ -441,10 +441,11 @@ impl Workspace {
         self.monitoring.entries.get(id).is_some_and(|entry| {
             entry.state == MonitoringState::Running
                 && entry.issue.is_none()
-                && entry
+                && (entry
                     .eligibility
                     .as_ref()
                     .is_some_and(|binding| self.provider.binding_is_current(binding))
+                    || self.synthetic_account(id))
         }) && self.quota_sessions.get(id).is_some_and(|(_, instant)| {
             instant.is_some_and(|t| t.elapsed() < Duration::from_secs(600))
         })

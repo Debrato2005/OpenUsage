@@ -481,6 +481,7 @@ fn native_test_step(
     }
     let ws = guard.as_mut().ok_or(CommandError::WorkspaceLocked)?;
     let reset = input["op"] == "setup";
+    let before = ws.load_monitoring()?.reading_revision;
     let result = ws.native_step(input)?;
     let state = ws.load_monitoring()?;
     let view = ws.list_profiles()?;
@@ -493,7 +494,11 @@ fn native_test_step(
         Vec::new()
     };
     let snapshot = serde_json::json!({"monitoring":state, "view":view, "readings":readings,"routes":ws.available_routes()});
+    let changed = !reset && state.reading_revision != before;
     drop(guard);
+    if changed {
+        weather::send_if_due(&service.0);
+    }
     window
         .emit("openusage:monitoring", snapshot)
         .map_err(|_| CommandError::ProviderUnavailable)?;
@@ -2401,13 +2406,20 @@ async fn complete_profile_collection_read(
                 return Err(error);
             }
         };
-        let mut state = service
-            .lock()
-            .map_err(|_| CommandError::ProviderUnavailable)?;
-        state
-            .as_mut()
-            .ok_or(CommandError::WorkspaceLocked)?
-            .finish_profile_collection_read(completed)
+        let result = {
+            let mut state = service
+                .lock()
+                .map_err(|_| CommandError::ProviderUnavailable)?;
+            state
+                .as_mut()
+                .ok_or(CommandError::WorkspaceLocked)?
+                .finish_profile_collection_read(completed)
+        };
+        if matches!(&result, Ok(value) if value.accepted) {
+            let weather_service = Arc::clone(&service);
+            tauri::async_runtime::spawn_blocking(move || weather::send_if_due(&weather_service));
+        }
+        result
     })
     .await
     .map_err(|_| CommandError::ProviderUnavailable)?

@@ -97,6 +97,7 @@ pub struct Query {
 #[derive(Default)]
 pub(super) struct Series {
     pub samples: Vec<Sample>,
+    pub pace_eligible: Vec<bool>,
     pub reserve: Option<u8>,
     pub alerts: bool,
     pub watched: bool,
@@ -127,7 +128,7 @@ SELECT r.id,r.observed_at_utc,r.completed_at_utc,a.limit_id,a.window_role,
  a.generation_run_id,a.state,a.pending_reset_at_utc,
  coalesce(r.provider_version=latest.provider_version AND r.source_kind=latest.source_kind
  AND r.adapter_revision=current_e.adapter_revision AND r.projection_version=current_e.projection_version
- AND r.reading_status='official',0)
+ AND r.reading_status IN ('official','unofficial'),0)
  FROM recent r JOIN quota_limits l ON r.id=l.collection_run_id
  JOIN quota_reset_assessments a ON a.collection_run_id=r.id AND a.limit_id=l.limit_id
  JOIN collection_runs latest ON latest.id=?3 LEFT JOIN reading_evidence current_e ON current_e.collection_run_id=latest.id
@@ -201,13 +202,15 @@ pub(super) fn read(db: &Connection, id: &str) -> Result<Source> {
             .as_deref()
             .map(millis)
             .transpose()?;
-        let eligible = row.get::<_, bool>(11).map_err(read_error)?
+        let pace_eligible = row.get::<_, bool>(11).map_err(read_error)?
             && crate::threshold_alerts::fresh(&when, &completed, &completed)
-            && row.get::<_, String>(9).map_err(read_error)? == "confirmed"
-            && pending.is_none_or(|end| end > at)
             && reset.is_none_or(|end| end > at && end - at <= minutes.saturating_mul(MINUTE));
+        let eligible = pace_eligible
+            && row.get::<_, String>(9).map_err(read_error)? == "confirmed"
+            && pending.is_none_or(|end| end > at);
         let used: u8 = row.get(6).map_err(read_error)?;
-        source.windows.entry(key).or_default().samples.push(Sample {
+        let series = source.windows.entry(key).or_default();
+        series.samples.push(Sample {
             at,
             remaining: 100u8.checked_sub(used).ok_or(ActivityError::InvalidInput)?,
             reset,
@@ -216,9 +219,11 @@ pub(super) fn read(db: &Connection, id: &str) -> Result<Source> {
             generation,
             eligible,
         });
+        series.pace_eligible.push(pace_eligible);
     }
     for (key, series) in &mut source.windows {
         series.samples.reverse();
+        series.pace_eligible.reverse();
         let rule:Option<(u8,bool,bool)>=db.query_row(
           "SELECT v.reserve,v.alerts,EXISTS(SELECT 1 FROM recovery_watches w WHERE w.profile_id=v.profile_id AND w.limit_id=v.limit_id AND w.role=v.role)
            FROM reserves v JOIN collection_runs b ON b.id=v.baseline JOIN collection_runs r ON r.id=?6
@@ -261,6 +266,16 @@ fn bookmarks(db: &Connection, id: &str, binding: &Option<String>) -> Result<Vec<
 
 impl Storage {
     pub fn workbench(&mut self, query: &Query, now: &str, live: bool) -> Result<Report> {
+        self.workbench_inner(query, now, live, false)
+    }
+
+    fn workbench_inner(
+        &mut self,
+        query: &Query,
+        now: &str,
+        live: bool,
+        force_ghost: bool,
+    ) -> Result<Report> {
         let id = &query.profile_id;
         let now = millis(now)?;
         require(
@@ -295,6 +310,10 @@ impl Storage {
             let samples = &series.samples;
             let current = samples.last().cloned();
             let eligible = current.as_ref().filter(|s| live && s.current(now));
+            let pace_eligible = current
+                .as_ref()
+                .zip(series.pace_eligible.last().copied())
+                .filter(|(s, ok)| live && history::pace_current(s, *ok, now));
             let margin = eligible
                 .zip(series.reserve)
                 .map(|(s, r)| i16::from(s.remaining) - i16::from(r));
@@ -304,9 +323,10 @@ impl Storage {
                 ..samples.partition_point(|s| s.at < query.to)];
             truncated |= range.len() > 2048;
             let changes = range[range.len().saturating_sub(2048)..].to_vec();
-            let reference = (ghost && eligible.is_some())
+            let reference = ((ghost || force_ghost) && eligible.is_some())
                 .then(|| history::ghost(samples, now, source.known_plan));
-            let prediction = eligible.and_then(|_| history::predict(samples, now));
+            let prediction = pace_eligible
+                .and_then(|_| history::predict(samples, &series.pace_eligible, now, key.minutes));
             windows.push(WindowReport {
                 window: key,
                 available: eligible.is_some(),
@@ -349,7 +369,7 @@ impl Storage {
 
 impl Storage {
     /// Community Weather windows for one account: only with its opt-in, a known
-    /// plan and a live reading. A window with no Ghost comparison has no answer.
+    /// plan and a live reading. A window with fewer than ten matched windows has no answer.
     pub fn weather_votes(
         &mut self,
         profile_id: &str,
@@ -357,7 +377,7 @@ impl Storage {
         live: bool,
     ) -> Result<Vec<WeatherVote>> {
         let at = millis(now)?;
-        let report = self.workbench(
+        let report = self.workbench_inner(
             &Query {
                 profile_id: profile_id.into(),
                 from: at - DAY,
@@ -366,6 +386,7 @@ impl Storage {
             },
             now,
             live,
+            true,
         )?;
         if !report.weather {
             return Ok(Vec::new());
@@ -392,7 +413,7 @@ impl Storage {
                 let answer = w
                     .ghost
                     .as_ref()
-                    .filter(|g| g.usual_twice.is_some())
+                    .filter(|g| g.matches.len() >= history::RANGE_WINDOWS)
                     // Less left than usual is unusual drain. More left is not a complaint.
                     .map(|g| g.unusual == Some("below"));
                 Some(WeatherVote {

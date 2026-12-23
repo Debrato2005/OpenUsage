@@ -497,6 +497,12 @@ impl Storage {
             .and_then(|a| a.generation_run_id.as_deref());
         let expected_dur = window_duration_mins.map(|v| v as i64);
         let expected_reset = resets_at_unix.map(unix_to_utc);
+        let current_ms = utc_to_unix_ms(&current.commit.observed_at_utc)?;
+        let period_ms = window_duration_mins
+            .and_then(|m| i128::from(m).checked_mul(60_000))
+            .and_then(crate::pace::pace_period)
+            .map(|(p, _)| p);
+        let limit = if period_ms.is_some() { 24_000 } else { 128 };
         let sql = format!(
             "SELECT r.id, r.binding_id, r.provider_version, r.source_kind, r.observed_at_utc, \
                     l.{used_col}, l.{dur_col}, l.{reset_col}, a.generation_run_id \
@@ -506,7 +512,7 @@ impl Storage {
              LEFT JOIN quota_reset_assessments a ON a.collection_run_id=r.id AND a.profile_id=r.profile_id AND a.binding_id=r.binding_id AND a.limit_id=?2 AND a.window_role=?3 \
              WHERE r.profile_id=?1 AND r.source_method=?4 AND r.outcome='accepted' \
                AND (r.observed_at_utc, r.id) <= (?5, ?6) \
-             ORDER BY r.observed_at_utc DESC, r.id DESC LIMIT 128"
+             ORDER BY r.observed_at_utc DESC, r.id DESC LIMIT {limit}"
         );
         let mut stmt = self.connection.prepare(&sql).map_err(read_error)?;
         let mut rows = stmt
@@ -548,6 +554,11 @@ impl Storage {
                 used_percent,
             });
             let _ = run_id;
+            if let Some(period) = period_ms
+                && i128::from(current_ms) - i128::from(at_ms) >= period
+            {
+                break;
+            }
         }
         points.reverse();
         Ok(points)

@@ -1,21 +1,31 @@
 //! Community Capacity Weather (WB-29, SC-041). Off until the person opts in for an account.
 //! A vote is one yes or no per group and three-hour block, sent only with a Rank sign-in.
 //! Reading the published share needs no sign-in and sends no token.
-use crate::{WorkspaceService, arguments, workspace::CommandError};
+use crate::{
+    WorkspaceService, arguments,
+    workspace::{CommandError, workbench::WeatherWindow},
+};
 use openusage_board::{ClientContext, WeatherGroup, WeatherReport, WeatherVote};
 use serde::Serialize;
 use std::{
     collections::BTreeMap,
-    sync::Mutex,
-    time::{SystemTime, UNIX_EPOCH},
+    sync::{Arc, Mutex},
 };
 use tauri::State;
 
-/// Votes already sent this block. A changed answer is sent again; the service keeps the latest.
-static SENT: Mutex<Option<(u64, Vec<WeatherVote>)>> = Mutex::new(None);
-const BLOCK_SECONDS: u64 = 3 * 3600;
-/// Only Codex reports quota percentages today.
-const PROVIDER: &str = "codex";
+pub(crate) const BLOCK_SECONDS: u64 = 3 * 3600;
+
+type RunSet = Vec<(String, String)>;
+
+#[derive(Default)]
+struct VoteState {
+    /// Last answer accepted by the service for each group in its three-hour block.
+    accepted: BTreeMap<WeatherGroup, (u64, bool)>,
+    /// Last refused answer for each group with the contributing `(profile_id, run_id)` set.
+    refused: BTreeMap<WeatherGroup, (u64, bool, RunSet)>,
+}
+
+static SENT: Mutex<Option<VoteState>> = Mutex::new(None);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -31,7 +41,7 @@ pub(crate) struct GroupView {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WeatherView {
     groups: Vec<GroupView>,
-    /// Whether this exchange sent this device's answers.
+    /// Whether this exchange sent or already held all current answers for this block.
     voted: bool,
 }
 
@@ -41,10 +51,10 @@ pub(crate) async fn exchange_weather(
     service: State<'_, WorkspaceService>,
 ) -> Result<WeatherView, CommandError> {
     let _: crate::ListProfilesArgs = arguments(&request)?;
-    let workspace = std::sync::Arc::clone(&service.0);
+    let workspace = Arc::clone(&service.0);
     tauri::async_runtime::spawn_blocking(move || {
         // The workspace lock is held only to read local windows, never during HTTP.
-        let windows = {
+        let (block, windows) = {
             let mut guard = workspace
                 .lock()
                 .map_err(|_| CommandError::StorageUnavailable)?;
@@ -53,56 +63,110 @@ pub(crate) async fn exchange_weather(
                 .ok_or(CommandError::WorkspaceLocked)?
                 .weather_windows()?
         };
-        Ok(exchange(windows))
+        Ok(exchange(block, windows))
     })
     .await
     .map_err(|_| CommandError::StorageUnavailable)?
 }
 
-fn exchange(windows: Vec<(String, openusage_storage::workbench::WeatherVote)>) -> WeatherView {
+/// Sends due votes after a new reading without touching the workspace lock during HTTP.
+pub(crate) fn send_if_due(workspace: &Arc<Mutex<Option<crate::workspace::Workspace>>>) {
+    let Ok((block, windows)) = workspace.lock().map_err(|_| ()).and_then(|mut guard| {
+        guard
+            .as_mut()
+            .ok_or(())?
+            .weather_windows()
+            .map_err(|_| ())
+    }) else {
+        return;
+    };
+    if windows.is_empty() {
+        return;
+    }
+    let (_, votes) = group_windows(windows);
+    if votes.is_empty() {
+        return;
+    }
+    let Ok(context) = ClientContext::from_current_build() else {
+        return;
+    };
+    send(&context, block, &votes);
+}
+
+type GroupEntry = (Vec<String>, BTreeMap<String, String>, Option<bool>);
+
+fn group_windows(
+    windows: Vec<WeatherWindow>,
+) -> (BTreeMap<WeatherGroup, GroupEntry>, Vec<(WeatherVote, RunSet)>) {
     // One answer per group: yes if any of this person's accounts in it is unusual.
-    let mut groups: BTreeMap<WeatherGroup, (Vec<String>, Option<bool>)> = BTreeMap::new();
-    for (profile, window) in windows {
-        let Some(group) = WeatherGroup::new(PROVIDER, &window.plan, window.minutes) else {
+    let mut groups: BTreeMap<WeatherGroup, GroupEntry> = BTreeMap::new();
+    for window in windows {
+        let Some(group) =
+            WeatherGroup::new(&window.provider, &window.vote.plan, window.vote.minutes)
+        else {
             continue;
         };
         let entry = groups.entry(group).or_default();
-        entry.0.push(profile);
-        entry.1 = match (entry.1, window.unusual) {
-            (Some(a), Some(b)) => Some(a || b),
-            (a, b) => a.or(b),
-        };
+        if !entry.0.contains(&window.profile_id) {
+            entry.0.push(window.profile_id.clone());
+        }
+        if let Some(unusual) = window.vote.unusual {
+            entry.1.insert(window.profile_id, window.run_id);
+            entry.2 = Some(entry.2.unwrap_or(false) || unusual);
+        }
     }
-    let votes: Vec<WeatherVote> = groups
+    let votes = groups
         .iter()
-        .filter_map(|(group, (_, unusual))| {
-            Some(WeatherVote {
-                group: group.clone(),
-                unusual: (*unusual)?,
-            })
+        .filter_map(|(group, (_, runs, unusual))| {
+            let run_set = runs.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+            Some((
+                WeatherVote {
+                    group: group.clone(),
+                    unusual: (*unusual)?,
+                },
+                run_set,
+            ))
         })
-        .take(16)
         .collect();
+    (groups, votes)
+}
+
+fn exchange(block: u64, windows: Vec<WeatherWindow>) -> WeatherView {
+    let (groups, votes) = group_windows(windows);
     let Ok(context) = ClientContext::from_current_build() else {
         return WeatherView {
             groups: view(groups, |_| None),
             voted: false,
         };
     };
-    let voted = !votes.is_empty() && send(&context, votes);
+    let voted = !votes.is_empty() && send(&context, block, &votes);
     WeatherView {
         groups: view(groups, |group| context.client().weather(group).ok()),
         voted,
     }
 }
 
-fn send(context: &ClientContext, votes: Vec<WeatherVote>) -> bool {
-    let block = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() / BLOCK_SECONDS);
-    let mut sent = SENT.lock().unwrap_or_else(|p| p.into_inner());
-    if sent.as_ref() == Some(&(block, votes.clone())) {
-        return true;
+fn send(context: &ClientContext, block: u64, votes: &[(WeatherVote, RunSet)]) -> bool {
+    let mut slot = SENT.lock().unwrap_or_else(|p| p.into_inner());
+    let state = slot.get_or_insert_with(VoteState::default);
+    state.accepted.retain(|_, (b, _)| *b == block);
+    state.refused.retain(|_, (b, _, _)| *b == block);
+    let due: Vec<(&WeatherVote, &RunSet)> = votes
+        .iter()
+        .filter(|(vote, runs)| {
+            state.accepted.get(&vote.group) != Some(&(block, vote.unusual))
+                && state
+                    .refused
+                    .get(&vote.group)
+                    .is_none_or(|(b, ans, prev)| *b != block || *ans != vote.unusual || prev != runs)
+        })
+        .take(16)
+        .map(|(vote, runs)| (vote, runs))
+        .collect();
+    if due.is_empty() {
+        return votes
+            .iter()
+            .all(|(vote, _)| state.accepted.get(&vote.group) == Some(&(block, vote.unusual)));
     }
     // No Rank sign-in, a busy credential store or a refused request: no vote this time.
     let Ok(session) = context.open_session() else {
@@ -111,24 +175,37 @@ fn send(context: &ClientContext, votes: Vec<WeatherVote>) -> bool {
     let Ok(enrollment) = session.enrollment() else {
         return false;
     };
+    let payload: Vec<WeatherVote> = due.iter().map(|(vote, _)| (*vote).clone()).collect();
     if context
         .client()
-        .weather_vote(enrollment.token(), &votes)
+        .weather_vote(enrollment.token(), &payload)
         .is_err()
     {
+        for (vote, runs) in due {
+            state
+                .refused
+                .insert(vote.group.clone(), (block, vote.unusual, runs.clone()));
+        }
         return false;
     }
-    *sent = Some((block, votes));
-    true
+    for (vote, _) in due {
+        state
+            .accepted
+            .insert(vote.group.clone(), (block, vote.unusual));
+        state.refused.remove(&vote.group);
+    }
+    votes
+        .iter()
+        .all(|(vote, _)| state.accepted.get(&vote.group) == Some(&(block, vote.unusual)))
 }
 
 fn view(
-    groups: BTreeMap<WeatherGroup, (Vec<String>, Option<bool>)>,
+    groups: BTreeMap<WeatherGroup, GroupEntry>,
     read: impl Fn(&WeatherGroup) -> Option<WeatherReport>,
 ) -> Vec<GroupView> {
     groups
         .into_iter()
-        .map(|(group, (profile_ids, _))| GroupView {
+        .map(|(group, (profile_ids, _, _))| GroupView {
             report: read(&group),
             provider: group.provider,
             plan: group.plan,

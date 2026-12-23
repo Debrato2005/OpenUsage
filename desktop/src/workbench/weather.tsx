@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Button } from '../components/ui/button';
 import { invoke, type ProfileRecord } from '../contracts';
+import { CloseIcon } from '../icons';
 import type { Capacity } from './use-capacity';
 import type { WeatherGroupView, WeatherView } from './contract';
 
@@ -35,13 +37,60 @@ export function weatherLine(group: WeatherGroupView | null, unavailable = false)
   return { text: `Weather: ${r.sharePercent}% of ${group.plan} users see unusual drain`, unusual: r.unusual === true };
 }
 
-/** Turns community Weather on or off for every reported account. */
-export function weatherToggle(profiles: ProfileRecord[], work: Capacity) {
+function WeatherToggle({ profiles, work }: { profiles: ProfileRecord[]; work: Capacity }) {
+  const [open, setOpen] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
   const reports = profiles.map(p => work.reports[p.id]).filter((r): r is NonNullable<typeof r> => !!r);
   const on = reports.some(r => r.weather);
-  return <button type="button" className="ghost-toggle weather-toggle" disabled={!reports.length || work.pending}
-    aria-label={on ? 'Community Weather: On' : 'Community Weather: Off'} aria-pressed={on}
-    onClick={() => void work.change(reports.map(r => r.profileId), { kind: 'weather', enabled: !on })}>
-    Weather
-  </button>;
+  useEffect(() => {
+    if (open) {
+      wasOpen.current = true;
+      if (dialog.current && !dialog.current.open) dialog.current.showModal();
+    } else if (wasOpen.current) {
+      wasOpen.current = false;
+      if (trigger.current?.isConnected) trigger.current.focus({ preventScroll: true });
+    }
+  }, [open]);
+  const close = () => setOpen(false);
+  const confirm = () => {
+    setOpen(false);
+    void work.change(reports.map(r => r.profileId), { kind: 'weather', enabled: true });
+  };
+  return <>
+    <button ref={trigger} type="button" className="ghost-toggle weather-toggle" disabled={!reports.length || work.pending}
+      aria-label={on ? 'Community Weather: On' : 'Community Weather: Off'} aria-pressed={on}
+      aria-haspopup={on ? undefined : 'dialog'}
+      onClick={() => on ? void work.change(reports.map(r => r.profileId), { kind: 'weather', enabled: false }) : setOpen(true)}>
+      Weather
+    </button>
+    {open && <dialog ref={dialog} className="detail-panel" aria-label="Community Weather"
+      onCancel={event => { event.preventDefault(); close(); }}
+      onClick={event => { if (event.target === event.currentTarget) close(); }}>
+      <div className="detail-panel-heading">
+        <h2>Community Weather</h2>
+        <Button variant="ghost" className="icon-button" aria-label="Close" onClick={close}><CloseIcon /></Button>
+      </div>
+      <div className="detail-panel-body">
+        <dl className="detail-rows">
+          <dt>What is shared</dt><dd>One yes or no per account, limit and three-hour UTC block: whether the Unusual badge is on.</dd>
+          <dt>Grouped by</dt><dd>Provider, plan and window length.</dd>
+          <dt>Not shared</dt><dd>No usage amounts, reset times or account identifiers.</dd>
+          <dt>History needed</dt><dd>Ten comparable finished windows. Less history sends no vote.</dd>
+          <dt>Retention</dt><dd>Raw votes are deleted within 24 hours.</dd>
+          <dt>Sign-in</dt><dd>Needs a Rank sign-in to vote. Reading published shares sends no token.</dd>
+        </dl>
+        <div className="weather-consent-actions">
+          <Button type="button" variant="outline" onClick={close}>Cancel</Button>
+          <Button type="button" onClick={confirm}>Turn on Weather</Button>
+        </div>
+      </div>
+    </dialog>}
+  </>;
+}
+
+/** Turns community Weather on or off for every reported account. */
+export function weatherToggle(profiles: ProfileRecord[], work: Capacity) {
+  return <WeatherToggle profiles={profiles} work={work} />;
 }

@@ -26,6 +26,12 @@ impl Sample {
     }
 }
 
+pub(super) fn pace_current(sample: &Sample, pace_eligible: bool, at: i64) -> bool {
+    pace_eligible
+        && (0..FRESH).contains(&(at - sample.at))
+        && sample.reset.is_some_and(|reset| at < reset)
+}
+
 #[derive(Debug, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Comparison {
@@ -65,6 +71,9 @@ fn rank(percent: usize, n: usize) -> usize {
 
 /// The current reading against the 10th to 90th percentile of its matches.
 fn side(c: &Comparison, remaining: u8) -> Option<&'static str> {
+    if c.matches.len() < RANGE_WINDOWS {
+        return None;
+    }
     c.usual_twice?;
     let mut values: Vec<u8> = c.matches.iter().map(|s| s.remaining).collect();
     values.sort_unstable();
@@ -120,7 +129,7 @@ fn compare(samples: &[Sample], now: i64, known_plan: bool) -> Comparison {
         if Some(id) == last.generation.as_deref() || !seen.insert(id) {
             continue;
         }
-        if seen.len() > 9 {
+        if seen.len() > MOST_WINDOWS {
             break;
         }
         if !stable(samples, group) {
@@ -147,9 +156,8 @@ fn compare(samples: &[Sample], now: i64, known_plan: bool) -> Comparison {
     result
 }
 
-const PACE: i64 = 30 * MINUTE;
-/// Past windows needed before a range can replace the pace line (SC-041).
-const RANGE_WINDOWS: usize = 10;
+/// Past windows needed before a range or Unusual badge applies (SC-041, SC-056).
+pub(super) const RANGE_WINDOWS: usize = 10;
 const MOST_WINDOWS: usize = 30;
 
 /// Predicted usage (WB-19, SC-041). Derived on the device from this series
@@ -169,25 +177,39 @@ pub enum Prediction {
     Lasts { windows: usize },
 }
 
-/// Run-out instant from the last 30 minutes ending at the reading at `t`.
-/// Hidden after a gap of 10 minutes or more, at zero pace, or when the two
-/// 15-minute rates differ more than twofold.
-fn pace(samples: &[Sample], t: i64) -> Option<i64> {
-    let whole = movement(samples, t - PACE, t)?;
-    let a = movement(samples, t - PACE, t - PACE / 2)?;
-    let b = movement(samples, t - PACE / 2, t)?;
-    if whole.points == 0 || whole.end != t {
+/// Evaluates the single shared pace calculation at `samples[idx]`.
+fn pace_at(
+    samples: &[Sample],
+    pace_eligible: &[bool],
+    idx: usize,
+    minutes: i64,
+) -> Option<(crate::pace::WindowPace, Option<i64>)> {
+    let target = samples.get(idx)?;
+    let target_eligible = *pace_eligible.get(idx)?;
+    let end_ms = target.reset?;
+    let start_ms = end_ms.checked_sub(minutes.checked_mul(MINUTE)?)?;
+    if !pace_current(target, target_eligible, target.at) {
         return None;
     }
-    let (pa, da) = (i128::from(a.points), i128::from(a.end - a.start));
-    let (pb, db) = (i128::from(b.points), i128::from(b.end - b.start));
-    if pa * db > 2 * pb * da || pb * da > 2 * pa * db {
-        return None;
+    let mut points = Vec::new();
+    for (s, &ok) in samples[..=idx].iter().zip(&pace_eligible[..=idx]).rev() {
+        if s.generation != target.generation || s.reset != target.reset || !pace_current(s, ok, s.at)
+        {
+            break;
+        }
+        points.push(crate::pace::PacePoint {
+            at_ms: s.at,
+            used_percent: 100u8.checked_sub(s.remaining)?,
+        });
     }
-    let points = i128::from(whole.points);
-    let ahead =
-        (i128::from(whole.minimum) * i128::from(whole.end - whole.start) + points - 1) / points;
-    t.checked_add(i64::try_from(ahead).ok()?)
+    points.reverse();
+    let result = crate::pace::window_pace_detail(&crate::pace::PaceInput {
+        bounds: crate::pace::Bounds::Fixed { start_ms, end_ms },
+        points,
+        fresh: true,
+        complete: true,
+    });
+    Some(result)
 }
 
 /// The 10th and 90th percentile of pace errors, nearest rank.
@@ -223,16 +245,31 @@ fn range_beats_pace(errors: &[i64]) -> bool {
     median_twice_of(range) < median_twice_of(plain)
 }
 
-pub(super) fn predict(samples: &[Sample], now: i64) -> Option<Prediction> {
+pub(super) fn predict(
+    samples: &[Sample],
+    pace_eligible: &[bool],
+    now: i64,
+    minutes: i64,
+) -> Option<Prediction> {
+    let last_idx = samples.len().checked_sub(1)?;
+    let last_ok = *pace_eligible.get(last_idx)?;
     let last = samples
-        .last()
-        .filter(|s| s.current(now) && s.remaining > 0)?;
+        .get(last_idx)
+        .filter(|s| pace_current(s, last_ok, now) && s.remaining > 0)?;
     let reset = last.reset?;
-    let run_out = pace(samples, last.at)?;
+    let (current_pace, run_out) = pace_at(samples, pace_eligible, last_idx, minutes)?;
+    match current_pace.state {
+        crate::pace::PaceState::Idle | crate::pace::PaceState::NotAvailable => return None,
+        crate::pace::PaceState::FastBurn if run_out.is_none() => return None,
+        crate::pace::PaceState::OnPace | crate::pace::PaceState::FastBurn => {}
+    }
     let position = reset - last.at;
     let mut errors = Vec::new();
     let mut seen = BTreeSet::new();
+    let mut group_end = samples.len();
     for group in samples.chunk_by(|a, b| a.generation == b.generation).rev() {
+        let group_start = group_end - group.len();
+        group_end = group_start;
         let Some(id) = group[0].generation.as_deref() else {
             continue;
         };
@@ -247,15 +284,23 @@ pub(super) fn predict(samples: &[Sample], now: i64) -> Option<Prediction> {
         }
         let Some(end) = group[0].reset else { continue };
         // The reading at the same time before reset, within five minutes.
-        let Some(point) = group
+        let Some((offset, point)) = group
             .iter()
-            .filter(|s| (end - s.at).abs_diff(position) <= 5 * MINUTE as u64)
-            .min_by_key(|s| ((end - s.at).abs_diff(position), s.at))
+            .enumerate()
+            .filter(|(_, s)| (end - s.at).abs_diff(position) <= 5 * MINUTE as u64)
+            .min_by_key(|(_, s)| ((end - s.at).abs_diff(position), s.at))
         else {
             continue;
         };
-        let Some(predicted) = pace(samples, point.at) else {
+        let Some((past_pace, past_run_out)) =
+            pace_at(samples, pace_eligible, group_start + offset, minutes)
+        else {
             continue;
+        };
+        let predicted = match past_pace.state {
+            crate::pace::PaceState::FastBurn => past_run_out?,
+            crate::pace::PaceState::OnPace => end,
+            crate::pace::PaceState::Idle | crate::pace::PaceState::NotAvailable => continue,
         };
         let actual = group
             .iter()
@@ -264,19 +309,22 @@ pub(super) fn predict(samples: &[Sample], now: i64) -> Option<Prediction> {
         errors.push(actual.min(end) - predicted.min(end));
     }
     let windows = errors.len();
+    if current_pace.state == crate::pace::PaceState::OnPace {
+        return Some(Prediction::Lasts { windows });
+    }
+    let run_out = run_out?;
     if windows >= RANGE_WINDOWS && range_beats_pace(&errors) {
         let (low, high) = band(&errors);
         let low = run_out.saturating_add(low).max(last.at);
         let high = run_out.saturating_add(high).max(low);
-        return Some(if low >= reset {
-            Prediction::Lasts { windows }
-        } else {
-            Prediction::Range {
+        // SC-058: a range that reaches the reset gives way to the measured fast-burn pace.
+        if high < reset {
+            return Some(Prediction::Range {
                 low,
-                high: (high < reset).then_some(high),
+                high: Some(high),
                 windows,
-            }
-        });
+            });
+        }
     }
     Some(if run_out >= reset {
         Prediction::Lasts { windows }

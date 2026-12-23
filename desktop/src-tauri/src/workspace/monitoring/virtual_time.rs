@@ -10,6 +10,13 @@ fn default_window_mins() -> u64 {
     300
 }
 
+fn storage_provider(name: &str) -> ProfileProvider {
+    match name {
+        "claude" => ProfileProvider::Claude,
+        _ => ProfileProvider::Codex,
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Account {
@@ -23,6 +30,8 @@ struct Account {
     window_mins: u64,
     #[serde(default)]
     reset_at_ms: Option<u64>,
+    #[serde(default)]
+    renews: bool,
     #[serde(default)]
     archived: bool,
     #[serde(default)]
@@ -272,8 +281,33 @@ impl Workspace {
             .expect("guarded native clock")
     }
 
+    pub(super) fn synthetic_account(&self, id: &str) -> bool {
+        self.monitoring
+            .simulation
+            .as_ref()
+            .is_some_and(|clock| clock.adapters.contains_key(id))
+    }
+
     fn save_observation(&mut self, id: &str) -> Result<(), CommandError> {
+        let elapsed_ms = u64::try_from(self.clock().elapsed.as_millis()).unwrap_or(u64::MAX);
+        if let Some(adapter) = self.clock_mut().adapters.get_mut(id)
+            && adapter.renews
+            && let Some(reset) = adapter.reset_at_ms.as_mut()
+        {
+            let span_ms = adapter.window_mins.saturating_mul(60_000);
+            if span_ms > 0 {
+                while *reset <= elapsed_ms {
+                    *reset = reset.saturating_add(span_ms);
+                }
+            }
+        }
         let adapter = &self.clock().adapters[id];
+        let provider = storage_provider(&adapter.provider);
+        let provider_version = if provider == ProfileProvider::Claude {
+            "statusLine"
+        } else {
+            "1.0.0"
+        };
         let value = adapter.used_percent;
         let window_mins = adapter.window_mins;
         let resets_at_unix = adapter.reset_at_ms.and_then(|ms| {
@@ -297,13 +331,13 @@ impl Workspace {
                 monthly_credit_limit: None,
                 spend_control_reached: None,
             }],
-            provider_version: "1.0.0".into(),
+            provider_version: provider_version.into(),
             observed_at_utc: restore::timestamp(self.wall_time())
                 .ok_or(CommandError::InvalidArguments)?,
             redacted_payload: vec![value],
             format_tag: "usage-percent",
         };
-        self.commit_cli_quota(id, ProfileProvider::Codex, id, observation, Some(plan))?;
+        self.commit_cli_quota(id, provider, id, observation, Some(plan))?;
         self.monitoring.reading_revision = provider::new_id()?;
         Ok(())
     }
@@ -343,10 +377,17 @@ impl Workspace {
             activity_tokens,
             updated_at,
         };
+        let provider = storage_provider(&account.provider);
         self.storage
             .as_mut()
             .ok_or(CommandError::WorkspaceLocked)?
-            .create_profile(&id, &account.label, &id)
+            .create_profile_for(
+                &id,
+                &account.label,
+                &id,
+                provider,
+                openusage_storage::ProfileAuthMode::DeviceCode,
+            )
             .map_err(profile_error)?;
         self.record_profile_identity(identity, false)?;
         let archived = account.archived;
@@ -616,6 +657,7 @@ impl Workspace {
                         used_percent: 0,
                         window_mins: default_window_mins(),
                         reset_at_ms: None,
+                        renews: false,
                         blocked: false,
                         archived: false,
                         floor_ms: 0,
