@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmod, copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, readFile, readdir, rename as move, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { loginVerifierDigest, runLoginVerifier } from './login-verifier.mjs';
 import { journey, read } from './slice-fixture.mjs';
@@ -29,18 +29,32 @@ async function claude(f, project, id, ...calls) {
     message: { role: 'assistant', id: `msg_${project}_${at}`, model, usage: { input_tokens: input, output_tokens: output, cache_creation_input_tokens: writes, cache_read_input_tokens: reads } } }));
   await writeFile(join(dir, id + '.jsonl'), lines.join('\n') + '\n');
 }
-async function pi(f, project, date, input, output) {
-  const dir = join(home(f), '.pi/agent/sessions', enclosed(join(home(f), project)));
+const piFolder = (f, project) => join(home(f), '.pi/agent/sessions', project && enclosed(join(home(f), project)));
+async function piLog(dir, id, ...calls) {
   await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, date + 'T09-00-00-000Z_' + session(9) + '.jsonl'), JSON.stringify({ type: 'message', timestamp: date + 'T09:00:00.000Z',
-    message: { role: 'assistant', model: 'claude-sonnet-4-20250514', usage: { input, output, cacheRead: 0, cacheWrite: 0, totalTokens: input + output } } }) + '\n');
+  await writeFile(join(dir, calls[0][0] + 'T09-00-00-000Z_' + id + '.jsonl'), calls.map(([date, input, output = 0]) => JSON.stringify({ type: 'message', timestamp: date + 'T09:00:00.000Z',
+    message: { role: 'assistant', model: 'claude-sonnet-4-20250514', usage: { input, output, cacheRead: 0, cacheWrite: 0, totalTokens: input + output } } }) + '\n').join(''));
 }
+const pi = (f, project, date, input, output) => piLog(piFolder(f, project), session(9), [date, input, output]);
 // Qwen Code names a project, but its session dates are not accepted, so no project can have its tokens.
 async function qwen(f, project, date, input, output) {
   const dir = join(home(f), '.qwen/projects', encoded(join(home(f), project)), 'chats');
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, 'session-q.jsonl'), JSON.stringify({ type: 'assistant', sessionId: 'session-q', timestamp: date + 'T09:00:00Z', model: 'qwen3-coder',
     usageMetadata: { promptTokenCount: input, candidatesTokenCount: output, cachedContentTokenCount: 0, thoughtsTokenCount: 0, totalTokenCount: input + output } }) + '\n');
+}
+// Each session is [id, tokens, folder].
+async function zcode(f, date, sessions) {
+  const dir = join(home(f), '.zcode/cli/db');
+  await mkdir(dir, { recursive: true });
+  execFileSync('python3', ['-I', '-c', `import json, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("CREATE TABLE session(id TEXT PRIMARY KEY, directory TEXT, version TEXT)")
+db.execute("CREATE TABLE model_usage(id TEXT PRIMARY KEY, session_id TEXT, started_at INTEGER, model_id TEXT, provider_id TEXT, status TEXT, input_tokens INTEGER, output_tokens INTEGER, cache_creation_input_tokens INTEGER, cache_read_input_tokens INTEGER, computed_total_tokens INTEGER)")
+for key, tokens, folder in json.loads(sys.argv[3]):
+    db.execute("INSERT INTO session VALUES(?,?,'1')", (key, folder))
+    db.execute("INSERT INTO model_usage VALUES(?,?,?,'glm-4.6','zai','completed',?,0,0,0,?)", (key, key, int(sys.argv[2]), tokens, tokens))
+db.commit()`, join(dir, 'db.sqlite'), String(Date.parse(date + 'T09:00:00Z')), JSON.stringify(sessions)], { timeout: 30000 });
 }
 // Codex logs give no project evidence here, so these tokens stay unknown.
 async function codex(f, date, input, output) {
@@ -106,14 +120,16 @@ async function flip(d, tool) {
 }
 const switches = d => page(d, `return [...document.querySelectorAll('${KINDS}')].map(n => [label(n), on(n)]).filter(([name]) => / projects$/.test(name));`);
 const isOn = async (d, tool) => (await switches(d)).some(([name, on]) => name === tool + ' projects' && on);
-// Waits until the logs that the app read again give `count` projects.
+// Waits until the logs that the app read again give `count` projects, or any project for null.
 async function turnOn(d, tool, count, answer = 'Turn on', from = D17, to = D18) {
   await flip(d, tool);
   const text = await dialogText(d);
   await choose(d, answer);
   await closed(d);
   await waitFor(() => isOn(d, tool), tool + ' projects on', 8000);
-  await waitFor(async () => (await usage(d, from, to)).projects.length === count, `${count} projects from the logs`, 30000);
+  let names;
+  await waitFor(async () => { names = (await usage(d, from, to)).projects.map(p => p.project); return count === null ? names.length > 0 : names.length === count; }, 'projects', 30000)
+    .catch(() => assert.fail(`${count ?? 'any'} projects expected from the logs, found ${JSON.stringify(names)}`));
   return text;
 }
 async function turnOff(d, tool) {
@@ -125,6 +141,8 @@ const day = date => new Date(date + 'T00:00:00Z').toLocaleDateString('en-US', { 
 async function show(d, from, to) {
   await d.navigate('accounts');
   await d.navigate('overview');
+  // Overview draws its views again when new usage arrives.
+  await waitFor(() => d.execute('return !!document.querySelector("[data-scene=table]");'), 'the Table view', 8000);
   await d.openScene('table');
   await d.click('.deck-dates summary');
   for (const [index, value] of [from, to].entries()) {
@@ -342,6 +360,59 @@ await journey('ambiguous', async d => {
   await copyFile(join(from, session(2) + '.jsonl'), join(to, session(2) + '.jsonl'));
 }));
 
+// The same for Pi. A log outside every project folder has no project either, whatever the scanner calls it.
+await journey('unclear-folders', async d => {
+  await scanned(d);
+  await turnOn(d, 'Pi', null);
+  await lists(d, D17, D18, [['work-api', '20'], [UNKNOWN, '91']]);
+  await turnOn(d, 'ZCode', null);
+  await waitFor(async () => (await usage(d)).projects.some(p => p.tool === 'zcode'), 'the ZCode project', 30000);
+  await lists(d, D17, D18, [['work-api', '20'], ['work-zed', '11'], [UNKNOWN, '80']]);
+}, logs(async f => {
+  await pi(f, 'work/api', D18, 20, 0);
+  await piLog(piFolder(f, 'one'), session(1), [D18, 30]);
+  await piLog(piFolder(f, 'two'), session(1), [D18, 20]);
+  await zcode(f, D18, [['a', 11, join(home(f), 'work/zed')], ['b', 13, null]]);
+  await piLog(piFolder(f, ''), session(2), [D18, 17]);
+}));
+
+// Claude Code keeps the logs of a workflow helper in a folder below the session. They belong to the project of the first folder.
+await journey('workflow-helper', async d => {
+  await scanned(d);
+  await turnOn(d, 'Claude Code', null);
+  await lists(d, D17, D18, [['work-web', '35'], ['work-api', '9']]);
+  const names = (await usage(d)).sessions.map(s => s.project);
+  assert.deepEqual(names.filter(name => !['work-web', 'work-api'].includes(name)), [], 'every session has the name of its project');
+  await openProject(d, 'work-web');
+  const tokens = (await table(d, 'Sessions') ?? []).map(r => Number(r.Tokens));
+  assert.equal(tokens.reduce((sum, n) => sum + n, 0), 35, `the sessions ${tokens.join(' + ')} of the project hold its tokens`);
+}, logs(async f => {
+  await claude(f, 'work/web', session(1), { at: D17 + 'T10:00', input: 30 });
+  await claude(f, 'work/api', session(2), { at: D17 + 'T12:00', input: 9 });
+  await claude(f, 'work/web', 'agent-b1', { at: D17 + 'T11:00', input: 5 });
+  const folder = join(home(f), '.claude/projects', encoded(join(home(f), 'work/web'))), helper = join(folder, session(1), 'subagents/workflows/wf_abc123');
+  await mkdir(helper, { recursive: true });
+  await move(join(folder, 'agent-b1.jsonl'), join(helper, 'agent-b1.jsonl'));
+}));
+
+// Claude Code removes old logs. The saved total stays, and so does the project that it belongs to.
+await journey('removed-log', async (d, _, f) => {
+  const split = [['work-web', '30'], ['work-api', '20'], [UNKNOWN, '40']];
+  await scanned(d);
+  await turnOn(d, 'Claude Code', 2);
+  await lists(d, D17, D18, split);
+  await rm(join(home(f), '.claude/projects', encoded(join(home(f), 'work/web')), session(1) + '.jsonl'));
+  await scan(d);
+  await lists(d, D17, D18, split);
+}, logs(async f => {
+  await claude(f, 'work/web', session(1), { at: D17 + 'T10:00', input: 30 });
+  await claude(f, 'work/api', session(3), { at: D17 + 'T11:00', input: 20 });
+  await claude(f, 'one', session(2), { at: D17 + 'T12:00', input: 40 });
+  const from = join(home(f), '.claude/projects', encoded(join(home(f), 'one'))), to = from.replace(/one$/, 'two');
+  await mkdir(to);
+  await copyFile(join(from, session(2) + '.jsonl'), join(to, session(2) + '.jsonl'));
+}));
+
 // OU-PROJ-004. One session runs over two days, so its days must come from day counts, not from the session total.
 await journey('drill-down', async d => {
   await scanned(d);
@@ -387,6 +458,43 @@ await journey('drill-down', async d => {
     { at: D18 + 'T10:00', model: 'claude-opus-4-1-20250805', input: 1500, output: 700, writes: 100 });
   await claude(f, 'work/api', session(3), { at: D18 + 'T12:00', input: 5200 });
   await codex(f, D17, 4000, 1000);
+}));
+
+// SC-060. Change needs two complete counts. The table and the dialog say the same.
+async function noChange(d, from, to, name, why) {
+  await show(d, from, to);
+  await waitFor(async () => (await table(d, 'Projects') ?? []).some(r => r.Project === name), name, 8000);
+  assert.equal((await table(d, 'Projects')).find(r => r.Project === name).Change, 'Not available', why);
+  await openProject(d, name);
+  assert.equal((await facts(d)).Change, 'Not available', why + ', in the dialog');
+  await close(d);
+}
+await journey('change-no-earlier-days', async d => {
+  await scanned(d);
+  await turnOn(d, 'Claude Code', 1);
+  await noChange(d, D17, D18, 'work-web', 'the first saved day is later than the first earlier day');
+}, logs(f => claude(f, 'work/web', session(1), { at: D17 + 'T10:00', input: 30 })));
+
+await journey('change-unknown-earlier-tokens', async (d, _, f) => {
+  await scanned(d);
+  await rm(join(home(f), '.claude/projects', encoded(join(home(f), 'work/web')), session(1) + '.jsonl'));
+  await claude(f, 'work/web', session(2), { at: D17 + 'T10:00', input: 50 });
+  await scan(d);
+  await turnOn(d, 'Claude Code', 1);
+  await lists(d, D15, D16, [[UNKNOWN, '1,000']]);
+  await noChange(d, D17, D18, 'work-web', 'the earlier days have tokens without a project');
+}, logs(f => claude(f, 'work/web', session(1), { at: D15 + 'T10:00', input: 1000 })));
+
+await journey('change-session-past-the-range', async d => {
+  await scanned(d);
+  await turnOn(d, 'Pi', 1);
+  await lists(d, D17, D17, [['app', '20'], [UNKNOWN, '500']]);
+  await noChange(d, D17, D17, 'app', 'a session that ends later has tokens without a project');
+  assert.match((await table(d, 'Projects')).find(r => r.Project === UNKNOWN).Change, /^\+\s*500$/, 'Unknown project compares with a known zero');
+}, logs(async f => {
+  await piLog(piFolder(f, 'app'), session(5), [D16, 100]);
+  await piLog(piFolder(f, 'app'), session(6), [D17, 20]);
+  await piLog(piFolder(f, 'app'), session(7), [D17, 500], [D18, 1]);
 }));
 
 // Names leave the app only in a file that the person asked to hold them.
@@ -539,6 +647,46 @@ for (const names of [true, false]) await journey(names ? 'backup-with-names' : '
     await lists(d, D17, D18, [['work-web', '30'], [UNKNOWN, '70']]);
   }
 }, logs(three));
+
+// The project that names a group leaves it. The others stay linked, in the app and in a backup that holds names.
+const tokensOf = async d => (await listed(d)).map(([, tokens]) => tokens).sort();
+async function linkedPi(d, note) {
+  await show(d, D17, D18);
+  await waitFor(async () => (await tokensOf(d)).join() === '30,50', note, 8000).catch(async () => assert.deepEqual(await tokensOf(d), ['30', '50'], note + ': ' + JSON.stringify(await listed(d))));
+  const name = (await listed(d)).map(([alias]) => alias).find(alias => alias !== UNKNOWN);
+  assert.ok(['app', 'app-two'].includes(name), `the group has the name "${name}" of a project that is still in it`);
+  assert.equal(await total(d), 80);
+}
+await journey('linked-group-loses-its-first', async (d, _, f) => {
+  await scanned(d);
+  await turnOn(d, 'Claude Code', 1);
+  await turnOn(d, 'Pi', 3);
+  await show(d, D17, D18);
+  await openProject(d, 'work-web');
+  for (const name of ['app', 'app-two']) {
+    await choose(d, `Link with ${name}, Pi`);
+    await waitFor(() => page(d, 'return !!control(dialog(), "button", arguments[0]);', `Unlink ${name}, Pi`), 'the linked project', 8000);
+  }
+  await close(d);
+  await lists(d, D17, D18, [['work-web', '80']]);
+  await turnOff(d, 'Claude Code');
+  await linkedPi(d, 'the group while Claude Code is off');
+  const file = await backup(d, f, true);
+  await d.navigate('settings', 'tools');
+  await pressIn(d, 'document', 'Delete Claude Code project names');
+  await choose(d, 'Delete');
+  await closed(d);
+  await waitFor(() => page(d, `return !control(document, 'button', 'Delete Claude Code project names');`), 'nothing left to delete', 8000);
+  await linkedPi(d, 'the group after Delete');
+  await restore(d, file);
+  await turnOn(d, 'Pi', null, 'Keep saved names');
+  await linkedPi(d, 'the group from the backup');
+  assert.ok(!holds(await stored(d, f), 'work-web'), 'the backup held the name of a tool that was off');
+}, logs(async f => {
+  await claude(f, 'work/web', session(1), { at: D17 + 'T10:00', input: 30 });
+  await piLog(piFolder(f, 'app'), session(7), [D18, 40]);
+  await piLog(piFolder(f, 'app-two'), session(8), [D18, 10]);
+}));
 
 // A workspace from before project consent holds raw names in two tables. Its log files are gone, so only the saved names can give a project.
 const [OLD, NEW] = ['2026-11-04', '2026-11-05'];

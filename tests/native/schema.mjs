@@ -22,4 +22,6 @@ for (const file of migrations) {
   }
 }
 tables.delete('private_sync_state');
+// The named list also omits the project tables. An export without project names leaves them out, and projects.mjs reads every table.
+for (const name of tables) if (/^projects?(_|$)/.test(name)) tables.delete(name);
 export const EXPECTED_TABLE_COUNT = tables.size;

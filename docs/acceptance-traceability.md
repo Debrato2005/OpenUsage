@@ -122,6 +122,29 @@ Queue item 3a-1, written from answers 2 and 3 of [SC-058](srs-clarifications.md#
 
 **Not covered.** Live accounts, the hosted service, macOS and Windows.
 
+## December 24 · Slice 5d cases for the build findings R1 to R6
+
+Written by Claude Opus 5.6, the test owner, after the check of the build `0c3e4459` found six defects that no frozen case caught. For the one review by "Slice 5d · review", which then names the new freeze commit. Linux x86_64, synthetic data and private homes. `projects` ran twice in full on the binaries of `0c3e4459` with the same result: 11 cases pass and these 8 fail.
+
+| Finding, requirement | Case in [projects](../tests/native/projects.mjs) | What it proves | On `0c3e4459` |
+|---|---|---|---|
+| R1 and R2 · OU-PROJ-002, SC-060 | `unclear-folders` | A Pi session in two project folders, a Pi log outside every folder and a ZCode session without a folder are Unknown project. ZCode with a folder has its project. | The project `two` has 50 tokens, and a log file name is a project with 17 |
+| R3 · OU-PROJ-002, OU-PROJ-004 | `workflow-helper` | The log of a Claude Code workflow helper belongs to the project of its first folder, in the list, in the session names and in the sessions of the dialog | A session is called `work-web-…-subagents-workflows`. Behind that check, the dialog holds 30 of 35 tokens. |
+| R3 · OU-PROJ-001, OU-PROJ-002 | `upgrade-keep` | Keep turns the older raw name of a helper log into the same project. The old workspace now holds one, with unchanged numbers. | Two projects in place of one |
+| R4 · OU-PROJ-002, OU-PROJ-003, OU-DATA-027 | `linked-group-loses-its-first` | A group of three loses the project that names it. The other two stay linked while that tool is off, after Delete and from a backup, and its name is gone. | 40 and 10 in place of one group with 50. The restored backup splits it too. |
+| R5 · OU-PROJ-002, OU-LOG-011 | `removed-log` | After Claude Code removes an old log, the total and the split by project stay | `work-web` is gone and Unknown project has 70 in place of 40 |
+| R6 · OU-PROJ-004, SC-060 | `change-no-earlier-days` | No saved earlier days: Change is "Not available" in the table and in the dialog | `+30` |
+| R6 | `change-unknown-earlier-tokens` | The same with saved earlier days whose tokens have no project | `+50` |
+| R6 | `change-session-past-the-range` | The same when a session ends after the chosen days. Unknown project itself still shows +500. | A number in place of "Not available" |
+
+**A build can pass them.** On the binaries of `37ea9443`, the first repair on `slice5d-build`, 18 of the 19 cases passed in one full run. `linked-group-loses-its-first` stopped there at a wait of the test that asked for two projects from one linked Pi group. SC-060 gives one entry for each tool and project, so the wait now takes any number and the exact check of the group follows. The corrected case then passed alone on the same binaries. This is no acceptance of that build.
+
+**Table count (OU-ENG-013).** `EXPECTED_TABLE_COUNT` in [schema.mjs](../tests/native/schema.mjs) leaves out the project tables, as the named list of the verifier does. `projects` reads every table. With it, `application-export` accepts its first export with 60 tables on `0c3e4459`. It stops later at "visible profile readings", the older failure in the handoff. The other 12 journeys that use the count did not run.
+
+**Unstable step.** `consent` failed once in three runs, because the helper looked for the Table view while Overview was drawn again. The helper now waits for that button.
+
+**Not covered.** The internal reply of the build for Change, because SC-060 defines no command for it.
+
 ## December 24 · Slice 5d test review
 
 Claude Opus 5.5 reviewed `5adb5d8c..991cab49` once against OU-PROJ-001 to OU-PROJ-004, OU-DATA-027, AT-142, AT-143 and SC-060. It stood in for GPT-6.3 Astra, which had reached its usage limit, in a thread that wrote none of these tests. **Freeze blocked** on three changes.

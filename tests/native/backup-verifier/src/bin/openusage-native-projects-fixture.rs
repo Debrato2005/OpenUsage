@@ -113,6 +113,7 @@ fn main() {
         (
             5,
             "11111111-aaaa-4aaa-8aaa-111111111111",
+            "-home-dev-alpha",
             "2026-11-04T09:00:00.000Z",
             "2026-11-05T11:00:00.000Z",
             ["4500", "2000", "300", "8000", "14800"],
@@ -120,18 +121,20 @@ fn main() {
         ),
         (
             6,
-            "33333333-cccc-4ccc-8ccc-333333333333",
+            "wf_abc123",
+            // The scanner reports the log of a workflow helper with this longer name.
+            "-home-dev-alpha/11111111-aaaa-4aaa-8aaa-111111111111/subagents/workflows",
             "2026-11-05T13:00:00.000Z",
             "2026-11-05T13:00:00.000Z",
             ["100", "50", "0", "0", "150"],
             None,
         ),
     ];
-    for (id, key, start, end, counts, value) in sessions {
+    for (id, key, project, start, end, counts, value) in sessions {
         connection
             .execute(
-                "INSERT INTO local_usage_sessions(id,log_source_id,tool,session_key,project_name,start_utc,end_utc,input_tokens,output_tokens,cache_write_tokens,cache_read_tokens,total_tokens,estimated_value_usd_micros,scanner_version,created_at_utc,updated_at_utc) VALUES(?1,?2,'claude',?3,'-home-dev-alpha',?4,?5,?6,?7,?8,?9,?10,?11,'20.0.48',?12,?12)",
-                params![format!("00000000-0000-4000-8000-{id:012}"), SOURCE, key, start, end, counts[0], counts[1], counts[2], counts[3], counts[4], value, NOW],
+                "INSERT INTO local_usage_sessions(id,log_source_id,tool,session_key,project_name,start_utc,end_utc,input_tokens,output_tokens,cache_write_tokens,cache_read_tokens,total_tokens,estimated_value_usd_micros,scanner_version,created_at_utc,updated_at_utc) VALUES(?1,?2,'claude',?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,'20.0.48',?13,?13)",
+                params![format!("00000000-0000-4000-8000-{id:012}"), SOURCE, key, project, start, end, counts[0], counts[1], counts[2], counts[3], counts[4], value, NOW],
             )
             .unwrap();
     }
