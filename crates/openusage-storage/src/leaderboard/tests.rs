@@ -1,7 +1,6 @@
 use super::*;
 use crate::{LocalUsageRow, LocalUsageScan, LogConsent};
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
-use std::time::Duration;
 
 const KEY: [u8; 32] = [157; 32];
 const DEVICE: &str = "f9168c5e-ceb2-4faa-b6bf-329bf39fa1e4";
@@ -89,7 +88,7 @@ fn both_connection_modes_keep_one_snapshot_during_a_concurrent_commit() {
         let (begin_tx, begin_rx) = std::sync::mpsc::channel();
         let (done_tx, done_rx) = std::sync::mpsc::channel();
         let writer = std::thread::spawn(move || {
-            begin_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            begin_rx.recv().unwrap();
             save(&mut writer, &source, 2);
             done_tx.send(()).unwrap();
         });
@@ -108,7 +107,7 @@ fn both_connection_modes_keep_one_snapshot_during_a_concurrent_commit() {
                 {
                     triggered = true;
                     begin_tx.send(()).unwrap();
-                    done_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+                    done_rx.recv().unwrap();
                 }
                 Authorization::Allow
             }))

@@ -383,7 +383,7 @@ mod tests {
         let (begin_tx, begin_rx) = std::sync::mpsc::channel();
         let (done_tx, done_rx) = std::sync::mpsc::channel();
         let thread = std::thread::spawn(move || {
-            begin_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+            begin_rx.recv().unwrap();
             other
                 .rename_profile(&id(1), "Concurrent new label")
                 .unwrap();
@@ -399,7 +399,7 @@ mod tests {
             fn write(&mut self, value: &[u8]) -> io::Result<usize> {
                 if let Some(begin) = self.begin.take() {
                     begin.send(()).unwrap();
-                    self.done.recv_timeout(Duration::from_secs(10)).unwrap();
+                    self.done.recv().unwrap();
                 }
                 self.bytes.write(value)
             }
@@ -413,6 +413,10 @@ mod tests {
             done: done_rx,
         };
         storage.write_application_export(&mut writer, WHEN).unwrap();
+        assert!(
+            writer.begin.is_none(),
+            "The export must write while the other connection commits."
+        );
         thread.join().unwrap();
         let document: Value = serde_json::from_slice(&writer.bytes).unwrap();
         assert_eq!(

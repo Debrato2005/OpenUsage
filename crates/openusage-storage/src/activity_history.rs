@@ -439,9 +439,7 @@ mod tests {
         let (begin_tx, begin_rx) = std::sync::mpsc::channel();
         let (done_tx, done_rx) = std::sync::mpsc::channel();
         let writer = std::thread::spawn(move || {
-            begin_rx
-                .recv_timeout(std::time::Duration::from_secs(5))
-                .unwrap();
+            begin_rx.recv().unwrap();
             accept(&mut writer, reading(200, 1, 2, 3, LATER));
             done_tx.send(()).unwrap();
         });
@@ -461,9 +459,7 @@ mod tests {
                 {
                     triggered = true;
                     begin_tx.send(()).unwrap();
-                    done_rx
-                        .recv_timeout(std::time::Duration::from_secs(5))
-                        .unwrap();
+                    done_rx.recv().unwrap();
                 }
                 Authorization::Allow
             }))

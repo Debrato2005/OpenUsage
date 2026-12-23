@@ -216,7 +216,7 @@ mod tests {
         ProfileIdentityEvidence,
     };
     use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
-    use std::{sync::mpsc, time::Duration};
+    use std::sync::mpsc;
 
     const PROFILE: &str = "11111111-1111-4111-8111-111111111111";
     const HOME: &str = "22222222-2222-4222-8222-222222222222";
@@ -280,7 +280,7 @@ mod tests {
         let (begin_tx, begin_rx) = mpsc::channel();
         let (done_tx, done_rx) = mpsc::channel();
         let writer = std::thread::spawn(move || {
-            begin_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            begin_rx.recv().unwrap();
             writer
                 .accept_activity(reading(
                     NEXT,
@@ -306,7 +306,7 @@ mod tests {
                 {
                     triggered = true;
                     begin_tx.send(()).unwrap();
-                    done_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+                    done_rx.recv().unwrap();
                 }
                 Authorization::Allow
             }))

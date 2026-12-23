@@ -2300,6 +2300,7 @@ mod tests {
             shared.lock().unwrap().as_mut().unwrap(),
             detected,
             &["codex".into()],
+            &["claude".into()],
         )
         .unwrap();
         let marker = bin.join("production-fallback");
@@ -2312,6 +2313,7 @@ mod tests {
             scan_all(shared, &missing),
             Outcome::Scanned {
                 failed: true,
+                failed_tools: vec!["codex".into()],
                 at: None
             }
         );
@@ -2353,6 +2355,7 @@ mod tests {
             scan_all(shared, &qualified),
             Outcome::Scanned {
                 failed: false,
+                failed_tools: _,
                 at: Some(_)
             }
         ));
@@ -2391,6 +2394,7 @@ mod tests {
                 scan_all(shared, &broken),
                 Outcome::Scanned {
                     failed: true,
+                    failed_tools: vec!["codex".into()],
                     at: None
                 }
             );
@@ -2402,6 +2406,7 @@ mod tests {
             scan_all(shared, &qualified),
             Outcome::Scanned {
                 failed: true,
+                failed_tools: vec!["codex".into()],
                 at: None
             }
         );
@@ -2416,11 +2421,18 @@ mod tests {
             saved
         );
         let commands = std::fs::read_to_string(&calls).unwrap();
-        consent(shared.lock().unwrap().as_mut().unwrap(), detected, &[]).unwrap();
+        consent(
+            shared.lock().unwrap().as_mut().unwrap(),
+            detected,
+            &[],
+            &["codex".into()],
+        )
+        .unwrap();
         assert_eq!(
             scan_all(shared, &qualified),
             Outcome::Scanned {
                 failed: false,
+                failed_tools: vec![],
                 at: None
             }
         );
