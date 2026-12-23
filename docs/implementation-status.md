@@ -2,6 +2,27 @@
 
 December 23, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
+## December 23 · Slice 5c passes review, merge waits for CI
+
+Claude Opus 5.5 reviewed `a87c5220` against freeze `20e8b805`, standing in for Astra during its usage limit. It reviewed all 25 product files and wrote none of the tests or code. No blocking finding. The merge waits for the [CI repair](session-handoff.md#next-step).
+
+Overview shows average tokens per minute beside the cache breakdown. It shows dates, coverage as "N of M days", a breakdown by type and Not available for a missing part. Settings has a "Claude Code activity" switch, off by default, that shows every added hook before Turn on. Overview then lists sessions and subagents with state and counts. Activity lives in private files beside the database and stays out of backups, exports and sync.
+
+The checks ran on Linux x86_64 with synthetic data in private homes. The frozen guard passed. Trusted run `20261223T142809Z-a87c52204f54` passed every token-rate and agent-activity journey. In a review journey with Gemini, one of the 16 tools that one scan reads together, the average fell from 0.2 to 0.1 tokens per minute between the 12:00 and 18:00 scans. Those tools rescan on each pass, so their end time moves without an unchanged check. Weather votes, limit insights and smoke pass on the candidate. Local consent fails as on `main` (see T1). The tray journey could not run outside the checkout that built its fixture.
+
+Reversible choices accepted:
+
+- A rate above 0 and below 0.1 shows <0.1. Only tools with saved data in the range count, as in the cache breakdown.
+- An unchanged check refreshes the open page and counts only for the scan it names.
+- A permission notice leaves the session alone while a subagent awaits approval. A session seen only through its subagents shows Unknown.
+- Removing the hooks by hand turns activity off and deletes it.
+- "Delete all local data" now accepts `captured`, the activity folder and the two scanner files. Before this, the deletion refused any workspace that held the fingerprint cache or a capture.
+- Settings that cannot change after a deletion leave hooks that write nothing.
+
+For the test owner: `tests/renderer/activity-race.spec.ts:258` fails about half of 40 repeated Chromium runs under load on both `20e8b805` and the candidate (builder's evidence). One storage test missed its own 10-second deadline with 20 test threads and passes alone.
+
+Not verified: a real Claude Code process, live accounts, WebKit page tests, macOS and Windows.
+
 ## December 23 · Slice 4 warning follow-up accepted
 
 Astra accepted `49db4e95` against freeze `4a314a30` after reviewing all seven product files. [SC-058](srs-clarifications.md#answers-23-december) lets qualified past windows add a warning when more than half of their errors would exhaust the time left at today's pace. Compare keeps the measured rate, hides the conflicting projection and counts the account once. A measured Fast burn stays. History warnings require a live account, even when the result for that reading is cached.
