@@ -346,22 +346,29 @@ fn past_windows_add_a_warning_and_never_remove_one() {
 
 #[test]
 fn a_warning_needs_more_than_half_of_the_past_windows() {
-    // Twenty windows whose range beats the pace line. Two of them had a Fast burn at this point and
-    // lasted. `ran_out` counts the windows that ran out.
-    let history = |ran_out: usize| {
+    // Twenty windows whose range beats the pace line. Ten or eleven ran out after a pace that lasted.
+    // The last two had a Fast burn at this point.
+    let history = |ran_out: usize, fast: (i64, i64)| {
         let past = [(30, 100); 2]
             .into_iter()
             .chain([(30, 160)].into_iter().cycle().take(ran_out - 2))
             .chain([(30, 400)].into_iter().cycle().take(18 - ran_out))
-            .chain([(40, 400); 2]);
+            .chain([fast; 2]);
         run_outs(30, past)
     };
-    let mut tie = history(10);
+    let mut tie = history(10, (40, 400));
     assert_eq!(
         on_pace_prediction("tie", &mut tie),
         json!({ "kind": "lasts", "windows": 20 })
     );
-    let mut most = history(11);
+    // The last two now ran out too, 45 minutes later than their pace said. Today's pace reaches the
+    // reset, so the same error does not make it run out: twelve windows ran out and ten warn.
+    let mut later = history(10, (40, 195));
+    assert_eq!(
+        on_pace_prediction("later than their pace", &mut later),
+        json!({ "kind": "lasts", "windows": 20 })
+    );
+    let mut most = history(11, (40, 400));
     let now = most.now;
     assert_eq!(
         on_pace_prediction("eleven of twenty", &mut most),

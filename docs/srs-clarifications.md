@@ -122,8 +122,27 @@ Answer 2 changes the On pace half of `a_range_that_reaches_the_reset_never_rever
 **Test-owner reading for review, 23 December 2026.** The tests settle three points that the answers leave open.
 
 - "Most" means more than half of the qualified windows. A window counts as running out when its error, added to today's pace, ends before the reset.
-- A pace that lasts counts as running out at the reset, for today's window and for past ones. So the range shows when past windows really ran out from the same reading.
+- A pace that lasts counts as running out at the reset, for today's window and for past ones. So the range shows when past windows really ran out from the same reading. The open question below can change this point.
 - Past windows add no warning to a limit whose pace is Idle or Not available, because OU-INS-003 hides both forecasts there.
+
+**Open question for the owner, 23 December 2026. The tests wait for the answer.** When today's pace lasts, how early must past windows have run out before they add a warning? The answer above says "most past windows run out". The replay that the owner saw used a stricter rule. It measured today's run-out beyond the reset, so a past window counted only when it ran out early enough to use up today's spare time as well. Astra found the difference in the test review.
+
+- **Careful.** The replayed rule. A person who uses half as much as usual gets no warning only because earlier windows ran out.
+- **Broad.** The rule as written and as the tests now have it. Every past window that ran out from a lasting pace counts, whatever today's spare time is.
+
+The same synthetic replay at the same size gives, for readings with a qualified history:
+
+| Case | Added warnings that were right, careful | Added warnings that were right, broad | Missed run-outs / false alarms, pace alone | Careful | Broad |
+|---|---:|---:|---:|---:|---:|
+| Week, usual | 99% of 87 | 75% of 310 | 16% / 67% | 10% / 67% | 0% / 85% |
+| Week, amounts vary | 91% of 33 | 63% of 164 | 15% / 48% | 11% / 49% | 1% / 70% |
+| Week, half or double the amount | 50% of 4 | 2% of 507 | 3% / 9% | 2% / 9% | 1% / 58% |
+| 5 hours, usual | 94% of 35 | 88% of 112 | 5% / 61% | 4% / 61% | 1% / 63% |
+| 5 hours, half or double the amount | 17% of 6 | 5% of 151 | 1% / 9% | 1% / 9% | 0% / 18% |
+
+Recommended: careful. It keeps the promise that false alarms stay as frequent as with the pace alone. The run-out time should still come from the point where past windows really ran out: measured beyond the reset, it starts too late in 69% of the right warnings for a usual week, against 16%. The routines are invented and several cells are small. Measuring past windows beyond the reset too was worse than both. The scripts and output are kept outside Git in `.tools/limit-insight-replay/` (`as-written.py`, `times.py`).
+
+With the careful rule, `past_windows_add_a_warning_and_never_remove_one` stays as it is, and the On pace half of `a_range_that_reaches_the_reset_adds_a_warning_and_never_removes_one` goes back to Lasts until reset, because only two of its ten windows ran out early enough.
 
 **SRS wording for the owner to approve.**
 
