@@ -4,7 +4,7 @@ Updated December 20, 2026. Native startup, encrypted persistence, backups, resto
 
 ## December 23 · CI repair corrections of R4 and R5 at 79b41576
 
-Claude Opus 5.6, the test owner, made the changes that [R4 and R5](#december-23--ci-repair-check-on-the-merge-7b0a2825) give. Tests only, all inline. **Waits for independent review (SC-048).**
+Claude Opus 5.6, the test owner, made the changes that [R4 and R5](#december-23--ci-repair-check-on-the-merge-7b0a2825) give. Tests only, all inline. **Accepted** by the independent review ([result](implementation-status.md#december-23--ci-repair-accepted-locally)).
 
 - **R4 · OU-LOG-022, OU-LOG-028.** The SRS asks for explicit withdrawals and for a failed scan to name its tool, so the current signatures are right and the test was old. The whole CI step "Test Codex qualification build" passes: the `openusage-locallogs` tests, Clippy and all 9 `local_logs` tests.
 - **R5 · practice 3.** No requirement sets the 5 or 10 seconds. All seven tests wait with `recv()`. The application export test also requires that the export wrote before it joins the thread.

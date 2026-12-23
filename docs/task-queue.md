@@ -2,13 +2,12 @@
 
 Updated 23 December 2026 after the [review of Slices 1 to 10](reviews/2026-12-22-all-slices-review.md). This file holds open work only. Finished rows and their commits are in Git at `3df4fd7`. What works today is in the [implementation status](implementation-status.md).
 
-Work one item at a time, from the top. Item 1, the green baseline, [closed on 22 December](implementation-status.md#december-22--checkpoint-restore-repaired-and-baseline-closed). [Item 2 closed on 23 December](implementation-status.md#december-23--codex-refresh-accepted-locally). Each feature has frozen tests first ([practices](engineering-practices.md)). Keep routine work inside the app, and ask a person for a decision only when they need to make one.
+Work one item at a time, from the top. Item 1, the green baseline, [closed on 22 December](implementation-status.md#december-22--checkpoint-restore-repaired-and-baseline-closed). [Item 2 closed on 23 December](implementation-status.md#december-23--codex-refresh-accepted-locally). [Item 3a-2, the CI repair, closed on 23 December](implementation-status.md#december-23--ci-repair-accepted-locally). Each feature has frozen tests first ([practices](engineering-practices.md)). Keep routine work inside the app, and ask a person for a decision only when they need to make one.
 
 ## Priority order
 
 | # | Work | Who | Done when | Why here |
 |---|---|---|---|---|
-| 3a-2 | **Repair · CI on main.** Four CI steps fail on `main`, all older than Slice 5c ([handoff](session-handoff.md#next-step)). Both product fixes and the tray correction are accepted and on `main`. Two older test faults, [R4 and R5](acceptance-traceability.md#december-23--ci-repair-check-on-the-merge-7b0a2825), wait for the test owner. | Three threads by rule 14 | Every CI step passes on `main` | No slice is accepted while CI fails (line 21). Slice 5c merges right after. |
 | 3b | **Slice 5c.** Measured Tokens/min and optional activity (SC-056 items 4–5). | Normal routing | Coverage and unknown states verified, no inference from silence | Keep token rate separate from quota pace |
 | 4 | **Slice 5d, Projects.** Tests, review, build, check. | Normal routing | AT-142 and AT-143 pass | Last data slice. Slices 6c and 8 depend on it. |
 | 5 | **Slice 7a, the background process.** Split it from the web view, measure OU-NFR-017 on a named commit, and keep one instance with a long socket path. | Opus build | AT-125 and the one-process part of AT-127 pass | It replaces the process that hosts the tray and widgets, so it comes before 6b |

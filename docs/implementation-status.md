@@ -2,9 +2,27 @@
 
 December 23, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
+## December 23 · CI repair accepted locally
+
+Claude Opus 5.6 at `xhigh`, standing in for Astra, accepted the repair. It wrote none of the tests or code. The product build `19278451` is on `main` in `7b0a2825`. The test corrections are `fc234e71` (R3) and `79b41576` (R4 and R5), and `79b41576` is the freeze commit.
+
+- **Tray (OU-NFR-017).** Closing to the tray no longer leaves dead web view helpers behind. The restarted app collects the ones it inherits.
+- **Rank (OU-BOARD-002).** "Join with GitHub" works while the public standings load. The sign-in waits in the same queue as the reads, and leaving the section drops it unsent.
+
+Every CI step that can run on this computer passes, on Linux x86_64 with synthetic data. The [full table](acceptance-traceability.md#december-23--ci-repair-check-on-the-merge-7b0a2825) covers `7b0a2825`. On `79b41576`, these steps ran again:
+
+| Step | Result |
+|---|---|
+| Rust workspace | 773 tests in 44 processes: 770 pass, 0 fail, 3 ignored. Doc tests pass |
+| Format, Clippy, Pi and Codex qualification, test hygiene, whitespace | Pass |
+
+The workspace tests ran from the binaries of the CI command, but split into separate processes. In one process they took 20 minutes under load, and split they took under 4.
+
+Not verified: hosted CI, Windows, macOS, the scanner rebuild and the full renderer suite. The Git `bash` path on Windows and `sudo prlimit` on the Linux runner need the first hosted run.
+
 ## December 23 · Slice 5c passes review, merge waits for CI
 
-Claude Opus 5.5 reviewed `a87c5220` against freeze `20e8b805`, standing in for Astra during its usage limit. It reviewed all 25 product files and wrote none of the tests or code. No blocking finding. The merge waits for the [CI repair](session-handoff.md#next-step).
+Claude Opus 5.5 reviewed `a87c5220` against freeze `20e8b805`, standing in for Astra during its usage limit. It reviewed all 25 product files and wrote none of the tests or code. No blocking finding. The merge waited for the [CI repair](#december-23--ci-repair-accepted-locally) and is the [next step](session-handoff.md#next-step).
 
 Overview shows average tokens per minute beside the cache breakdown. It shows dates, coverage as "N of M days", a breakdown by type and Not available for a missing part. Settings has a "Claude Code activity" switch, off by default, that shows every added hook before Turn on. Overview then lists sessions and subagents with state and counts. Activity lives in private files beside the database and stays out of backups, exports and sync.
 

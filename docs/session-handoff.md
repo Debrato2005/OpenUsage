@@ -4,13 +4,13 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-**Repair · CI on main, step 5: review the two test corrections and finish** ([queue item 3a-2](task-queue.md#priority-order)). The tray correction is accepted and both product fixes are on `main` in the merge `7b0a2825`. Every CI step passes locally on it except two that [R4 and R5](acceptance-traceability.md#december-23--ci-repair-check-on-the-merge-7b0a2825) explain.
+**Slice 5c, step 5: merge and accept** ([queue item 3b](task-queue.md#priority-order)). The build `a87c5220` [passed review](implementation-status.md#december-23--slice-5c-passes-review-merge-waits-for-ci), and the [CI repair](implementation-status.md#december-23--ci-repair-accepted-locally) it waited for is accepted. "Slice 5c · review" does the rest:
 
-1. Done: "Repair · CI on main · tests" [corrected R4 and R5](acceptance-traceability.md#december-23--ci-repair-corrections-of-r4-and-r5-at-79b41576) at `79b41576`.
-2. "Repair · CI on main · review 2" reviews that commit and reruns the Rust workspace and Codex qualification steps. The other steps need no repeat unless the commit touches them. It then records the acceptance, settles the four CI repair threads and sends `next` to "Slice 5c · review".
-3. "Slice 5c · review" merges `slice5c-build` (`a87c5220`) into `main` and runs `native=token-rate,agent-activity` and the Codex qualification step on the merge. It records the acceptance, settles the three 5c threads and starts Slice 5d tests (queue item 4).
+1. Run `bash tests/check-frozen.sh 20e8b805 a87c5220`. Merge `slice5c-build` into local `main`. Run `bash tests/check-frozen.sh MAIN_BEFORE_MERGE` on the merge. A guard from `20e8b805` on the merge cannot pass, because `main` holds accepted test changes made after that freeze. A trial merge on 23 December had no conflict.
+2. On the merge, run `native=token-rate,agent-activity` and the CI steps that the slice touches: the Rust workspace, Clippy, both qualification builds, the six launch journeys and the renderer steps. The slice changes `local_logs.rs`, which the Codex qualification test uses.
+3. Record the acceptance, settle the three 5c threads and start Slice 5d tests (queue item 4).
 
-**Guard for the Slice 5c merge.** `bash tests/check-frozen.sh 20e8b805` cannot pass on the merge, because `main` holds accepted test changes made after that freeze. Run `bash tests/check-frozen.sh 20e8b805 a87c5220` for the build and `bash tests/check-frozen.sh MAIN_BEFORE_MERGE` on the merge. The first passes today, and a trial merge had no conflict.
+For the Rust workspace, `python3 .tools/native-tools/run-workspace-tests.py EMPTY_FOLDER` runs the same tests in separate processes and compares the count with the full list. Use the Cargo environment from the [workflow](engineering-workflow.md#commands).
 
 Two CI corrections can only be proven on GitHub after the next push: the Windows path to Git's own `bash`, and `sudo prlimit` on the Linux runner. Read both in the first run on `main`.
 
