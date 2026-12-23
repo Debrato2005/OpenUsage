@@ -84,14 +84,12 @@ impl Workspace {
     pub fn load_profile_quota(&self, id: &str) -> Result<Option<SavedProfileQuota>, CommandError> {
         validate_profile_id(id)?;
         let storage = self.storage.as_ref().ok_or(CommandError::WorkspaceLocked)?;
-        if !storage
+        let profile = storage
             .list_profiles()
             .map_err(profile_error)?
-            .iter()
-            .any(|p| p.id == id)
-        {
-            return Err(CommandError::ProfileNotFound);
-        }
+            .into_iter()
+            .find(|p| p.id == id)
+            .ok_or(CommandError::ProfileNotFound)?;
         let Some(view) = storage
             .current_quota_view(id)
             .map_err(|_| CommandError::ProviderQuotaLoadFailed)?
@@ -123,6 +121,8 @@ impl Workspace {
         );
         let fresh = freshness == ActivityFreshness::Fresh;
         let complete = view.audit.reading_status().is_some();
+        // Left has no prediction for an account that is not live, so Compare adds no warning there.
+        let live = self.live_quota_for_profile(&profile);
         let limits = saved
             .limits
             .iter()
@@ -171,7 +171,8 @@ impl Workspace {
                                     complete,
                                 },
                             );
-                            if pace.state == openusage_storage::pace::PaceState::OnPace
+                            if live
+                                && pace.state == openusage_storage::pace::PaceState::OnPace
                                 && let Some(minutes) =
                                     w.window_duration_mins.and_then(|m| i64::try_from(m).ok())
                                 && self.past_windows_warn(
