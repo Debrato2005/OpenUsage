@@ -9,7 +9,8 @@ const exact = new Intl.NumberFormat('en-US');
 const na = 'Not available';
 type Key = bigint | string | null;
 export type Column<R> = { id: string; name: string; sort: (row: R) => Key; cell: (row: R) => ReactNode; numeric?: boolean; header?: boolean };
-export type Row = { key: string; tool: LocalLogTool; mark: string; hook?: Record<string, string> };
+// A row without a mark cannot be pinned.
+export type Row = { key: string; tool: LocalLogTool | null; mark: string | null; hook?: Record<string, string> };
 
 // Missing values sort last in both directions.
 function order(a: Key, b: Key, direction: 1 | -1) {
@@ -42,7 +43,7 @@ export function SortTable<R extends Row>({ caption, rows, columns, initial }: { 
     <caption className="sr-only">{caption}</caption>
     <thead><tr>{columns.map(c => <th key={c.id} scope="col" aria-sort={c.id === by ? direction === 1 ? 'ascending' : 'descending' : undefined} data-numeric={c.numeric ? '' : undefined}>
       <button type="button" className="charts-sort" onClick={() => press(c)} data-report-sort={c.id}>{c.name}<span aria-hidden="true">{c.id === by ? direction === 1 ? '↑' : '↓' : ''}</span></button></th>)}</tr></thead>
-    <tbody>{sorted.slice(0, most).map(row => <tr key={row.key} data-pinned={pin === row.mark || undefined} {...row.hook} onClick={() => toggle(row.mark)}
+    <tbody>{sorted.slice(0, most).map(row => <tr key={row.key} data-pinned={row.mark !== null && pin === row.mark || undefined} data-static={row.mark === null || undefined} {...row.hook} onClick={() => { if (row.mark !== null) toggle(row.mark); }}
       onMouseEnter={() => setFocus(row.mark)} onMouseLeave={() => setFocus(null)}>
       {columns.map(c => c.header ? <th key={c.id} scope="row">{c.cell(row)}</th> : <td key={c.id} data-numeric={c.numeric ? '' : undefined}>{c.cell(row)}</td>)}</tr>)}{sorted.length > most && <tr><td colSpan={columns.length}><button type="button" className="charts-sort" data-report-more onClick={() => setMost(most + STEP)}>Show {Math.min(STEP, sorted.length - most)} more of {exact.format(sorted.length)}</button></td></tr>}</tbody>
   </table>;
@@ -53,7 +54,7 @@ export const largest = (values: (string | null)[]) => values.reduce((m, v) => v 
 export const sumOf = (values: (string | null)[]) => values.reduce((s, v) => s + (v === null ? 0n : BigInt(v)), 0n);
 
 export const share = (tokens: string | null, total: bigint) => tokens === null ? na : percentText(BigInt(tokens), total);
-export const toolColumn = <R extends Row>(): Column<R> => ({ id: 'tool', name: 'Tool', sort: r => localLogToolNames[r.tool], cell: r => <Tool tool={r.tool} /> });
+export const toolColumn = <R extends Row & { tool: LocalLogTool }>(): Column<R> => ({ id: 'tool', name: 'Tool', sort: r => localLogToolNames[r.tool], cell: r => <Tool tool={r.tool} /> });
 export function ModelRows({ view }: { view: LocalUsageView }) {
   const models = view.models.map(m => ({ ...m, key: `${m.tool}:${m.model}`, mark: `model:${m.tool}:${m.model}` })), max = largest(models.map(m => m.totalTokens)), sum = sumOf(models.map(m => m.totalTokens));
   return <SortTable caption="Models" rows={models} initial={['tokens', -1]} columns={[

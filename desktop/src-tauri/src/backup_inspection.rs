@@ -14,8 +14,7 @@ use crate::{
 };
 use openusage_import::{BackupError, VerifiedArchive, prepare_restore};
 use openusage_storage::{
-    BackupValidationError, CURRENT_SCHEMA_VERSION, validate_backup_snapshot,
-    validate_native_restore_snapshot,
+    CURRENT_SCHEMA_VERSION, RestoreError, validate_backup_snapshot, validate_restore_input,
 };
 use serde::Serialize;
 use std::{
@@ -168,6 +167,7 @@ pub(crate) enum ContentCheck {
 pub(crate) struct AuthenticatedBackup {
     pub archive: VerifiedArchive,
     pub inspection: BackupInspection,
+    pub project_names: bool,
 }
 
 pub(crate) fn authenticate_retained(
@@ -266,7 +266,8 @@ fn authenticate_archive(
         .len();
     let mut verified = prepare_restore(source, password, staging_directory, available)
         .map_err(inspection_error)?;
-    let (database_validation, content_summary) = inspect_database(&mut verified, content_check)?;
+    let (database_validation, content_summary, project_names) =
+        inspect_database(&mut verified, content_check)?;
     let manifest = verified.manifest();
     let total = manifest.entries.iter().try_fold(0u64, |total, entry| {
         total
@@ -303,19 +304,20 @@ fn authenticate_archive(
     Ok(AuthenticatedBackup {
         archive: verified,
         inspection: result,
+        project_names,
     })
 }
 
 fn inspect_database(
     archive: &mut VerifiedArchive,
     content_check: ContentCheck,
-) -> Result<(&'static str, Option<ContentSummary>), CommandError> {
+) -> Result<(&'static str, Option<ContentSummary>, bool), CommandError> {
     let manifest = archive.manifest();
     if !(1..=CURRENT_SCHEMA_VERSION).contains(&manifest.schema_version)
         || manifest.entries.len() != 1
         || manifest.entries[0].name != "records.sqlite"
     {
-        return Ok(("unsupported", None));
+        return Ok(("unsupported", None, false));
     }
     let schema_version = manifest.schema_version;
     let limit =
@@ -331,25 +333,27 @@ fn inspect_database(
         return Err(CommandError::InvalidBackup);
     }
     let validation = match content_check {
-        ContentCheck::Inspect => validate_backup_snapshot(&snapshot.bytes, schema_version),
-        ContentCheck::NativeRestore => {
-            validate_native_restore_snapshot(&snapshot.bytes, schema_version)
-        }
+        ContentCheck::Inspect => validate_backup_snapshot(&snapshot.bytes, schema_version)
+            .map(|summary| (summary, false))
+            .map_err(RestoreError::from),
+        ContentCheck::NativeRestore => validate_restore_input(&snapshot.bytes, schema_version)
+            .map(|input| (input.summary, input.project_names)),
     };
     match validation {
-        Ok(summary) => Ok((
+        Ok((summary, project_names)) => Ok((
             "valid",
             Some(ContentSummary {
                 active_profiles: summary.active_profiles,
                 archived_profiles: summary.archived_profiles.to_string(),
                 accounts: summary.accounts.to_string(),
             }),
+            project_names,
         )),
-        Err(
-            BackupValidationError::UnsupportedSchema | BackupValidationError::UnsupportedContent,
-        ) => Ok(("unsupported", None)),
-        Err(BackupValidationError::InvalidDatabase) => Ok(("invalid", None)),
-        Err(BackupValidationError::Unavailable) => Err(CommandError::BackupUnavailable),
+        Err(RestoreError::UnsupportedSchema | RestoreError::UnsupportedContent) => {
+            Ok(("unsupported", None, false))
+        }
+        Err(RestoreError::InvalidBackup) => Ok(("invalid", None, false)),
+        Err(_) => Err(CommandError::BackupUnavailable),
     }
 }
 

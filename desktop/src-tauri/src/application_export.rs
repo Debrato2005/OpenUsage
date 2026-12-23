@@ -22,13 +22,14 @@ pub fn create(
     directory: &Path,
     workspace: &mut Workspace,
     exported_at: String,
+    project_names: bool,
 ) -> Result<ApplicationExportReceipt, CommandError> {
     let (file, summary) = readings_export::publish(
         directory,
         "openusage-application-",
         "json",
         5 * 1024 * 1024 * 1024,
-        |writer| workspace.write_application_export(writer, &exported_at),
+        |writer| workspace.write_application_export(writer, &exported_at, project_names),
     )?;
     Ok(ApplicationExportReceipt {
         file_name: file.file_name,

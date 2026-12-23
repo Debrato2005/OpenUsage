@@ -4,8 +4,8 @@ use crate::local_logs::ScanGroup;
 use openusage_locallogs::{self as locallogs, CCUSAGE_VERSION, HourRow, SessionRow, UsageRow};
 use openusage_storage::{
     LocalHourScan, LocalSessionScan, LocalUsageDay, LocalUsageDifference, LocalUsageHour,
-    LocalUsageRow, LocalUsageScan, LocalUsageSession, LogConsent, LogSource, SavedLocalHour,
-    SavedLocalSession,
+    LocalUsageRow, LocalUsageScan, LocalUsageSession, LogConsent, LogSource, ProjectScan,
+    SavedLocalHour, SavedLocalSession,
 };
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -23,7 +23,7 @@ pub(crate) struct LocalUsageRange {
 }
 
 impl Workspace {
-    fn local_logs_storage(&mut self) -> Result<&mut Storage, CommandError> {
+    pub(crate) fn local_logs_storage(&mut self) -> Result<&mut Storage, CommandError> {
         self.storage.as_mut().ok_or(CommandError::WorkspaceLocked)
     }
 
@@ -156,19 +156,48 @@ impl Workspace {
         scanner_version: &str,
         report: &locallogs::GroupedScanResult,
     ) -> Result<(), CommandError> {
+        self.save_grouped_log_reports_with_projects(
+            group,
+            scanned_at,
+            scanner_version,
+            report,
+            None,
+        )
+    }
+
+    pub(crate) fn save_grouped_log_reports_with_projects(
+        &mut self,
+        group: &ScanGroup,
+        scanned_at: &str,
+        scanner_version: &str,
+        report: &locallogs::GroupedScanResult,
+        projects: Option<&ProjectScan>,
+    ) -> Result<(), CommandError> {
         let storage = self.local_logs_storage()?;
         validate_sources(storage, &group.sources, true)?;
+        // The reported name can be a path, so it stops here (OU-PROJ-002).
+        let sessions: Vec<_> = report
+            .sessions
+            .iter()
+            .map(|session| locallogs::AgentSession {
+                project: None,
+                ..session.clone()
+            })
+            .collect();
         let ids: Vec<_> = group.sources.iter().map(|s| s.id.clone()).collect();
         storage
-            .save_grouped_local_scan(&openusage_storage::GroupedLocalScan {
-                tool: &group.sources[0].tool,
-                source_ids: &ids,
-                time_zone: group.zone.as_deref(),
-                scanner_version,
-                observed_at_utc: scanned_at,
-                periods: &report.periods,
-                sessions: Some(&report.sessions),
-            })
+            .save_grouped_local_scan_with_projects(
+                &openusage_storage::GroupedLocalScan {
+                    tool: &group.sources[0].tool,
+                    source_ids: &ids,
+                    time_zone: group.zone.as_deref(),
+                    scanner_version,
+                    observed_at_utc: scanned_at,
+                    periods: &report.periods,
+                    sessions: Some(&sessions),
+                },
+                projects,
+            )
             .map(|_| ())
             .map_err(|_| CommandError::StorageUnavailable)
     }
@@ -233,6 +262,7 @@ impl Workspace {
             hour_rows,
             &BTreeMap::new(),
             &[],
+            None,
         )
     }
 
@@ -247,6 +277,7 @@ impl Workspace {
         hour_rows: Option<&[HourRow]>,
         session_accounts: &BTreeMap<String, String>,
         observations: &[openusage_storage::RawUsageObservation],
+        projects: Option<&ProjectScan>,
     ) -> Result<(), CommandError> {
         let rows: Vec<LocalUsageRow> = rows
             .iter()
@@ -267,7 +298,8 @@ impl Workspace {
             .map(|row| LocalUsageSession {
                 tool: row.tool.into(),
                 session_key: row.session_key.clone(),
-                project_name: row.project.clone(),
+                // The reported name can be a path, so it stops here (OU-PROJ-002).
+                project_name: None,
                 start_utc: row.start_utc.clone(),
                 end_utc: row.end_utc.clone(),
                 input_tokens: row.input_tokens,
@@ -295,7 +327,7 @@ impl Workspace {
         let storage = self.local_logs_storage()?;
         validate_sources(storage, std::slice::from_ref(source), false)?;
         storage
-            .save_complete_local_scan_with_evidence(
+            .save_complete_local_scan_with_projects(
                 &LocalUsageScan {
                     log_source_ids: std::slice::from_ref(&source.id),
                     scanner_version: CCUSAGE_VERSION,
@@ -320,6 +352,7 @@ impl Workspace {
                     .as_ref(),
                 session_accounts,
                 observations,
+                projects.map(|projects| (source.tool.as_str(), projects)),
             )
             .map_err(|_| CommandError::StorageUnavailable)
     }

@@ -293,6 +293,7 @@ export interface RestorePreview {
   incoming: RestoreSummary;
   checkpoint: { id: string; fileBytes: string };
   restoreAvailable: true;
+  projectNames?: boolean;
 }
 
 export interface RestoreReceipt {
@@ -732,7 +733,7 @@ const isUsageCostSummary = (value: unknown): value is UsageCostSummary =>
   && Array.isArray(value.scannerEstimates) && value.scannerEstimates.every(isMoneyAmount)
   && (value.priceTableDate === null || isProviderDate(value.priceTableDate))
   && Array.isArray(value.channels) && value.channels.every(isChannelCost);
-const localProject = (value: unknown): value is string => typeof value === 'string' && value.length >= 1 && value.length <= 512 && !/[\u0000-\u001f\u007f-\u009f]/.test(value);
+const localProject = (value: unknown): value is string => typeof value === 'string' && value.length >= 1 && value.length <= 600 && !/[\u0000-\u001f\u007f-\u009f]/.test(value);
 const isLocalSession = (s: unknown) => exactKeys(s, ['key', 'tool', 'project', 'startUtc', 'endUtc', 'totalTokens', 'reasoningTokens', 'estimatedValueUsdMicros'])
   && typeof s.key === 'string' && /^[A-Za-z0-9_./:-]{1,256}$/.test(s.key) && localTool(s.tool) && (s.project === null || localProject(s.project))
   && (s.endUtc === null || isUtcTimestamp(s.endUtc)) && (s.startUtc === null || (isUtcTimestamp(s.startUtc) && (s.endUtc === null || (s.startUtc as string) <= (s.endUtc as string))))
@@ -741,6 +742,35 @@ const isLocalSession = (s: unknown) => exactKeys(s, ['key', 'tool', 'project', '
 const isLocalProject = (p: unknown) => exactKeys(p, ['tool', 'project', 'sessions', 'totalTokens']) && localTool(p.tool) && localProject(p.project)
   && Number.isInteger(p.sessions) && (p.sessions as number) >= 1 && localCount(p.totalTokens);
 const nullableLocalCount = (value: unknown) => value === null || localCount(value);
+// Projects (OU-PROJ-001 to OU-PROJ-004, SC-060). Counts arrive as decimal text, and null means not known.
+export type ProjectSwitch = { tool: LocalLogTool; available: boolean; on: boolean; saved: boolean };
+export type ProjectRange = { since: string; until: string; scope?: string; tool?: LocalLogTool };
+export type ProjectRow = { id: string | null; alias: string; tools: LocalLogTool[]; sessions: number | null; tokens: string; sharePercent: string; estimatedValueUsdMicros: string | null; estimateComplete: boolean; changeTokens: string | null; changePercent: string | null };
+export type ProjectsReport = { startDate: string; endDate: string; timeZone: string; projects: ProjectRow[] };
+export type LinkedProject = { id: string; alias: string; tools: LocalLogTool[] };
+export type ProjectPart = { name: string | null; tokens: string };
+export type ProjectDetail = { row: ProjectRow; inputTokens: string | null; outputTokens: string | null; cacheWriteTokens: string | null; cacheReadTokens: string | null;
+  tools: ProjectPart[]; models: ProjectPart[]; sessions: { tool: LocalLogTool; startDate: string; endDate: string; tokens: string | null }[]; days: { startDate: string; endDate: string; tokens: string }[]; linked: LinkedProject[]; others: LinkedProject[] };
+const projectId = (value: unknown) => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+const projectTools = (value: unknown) => Array.isArray(value) && value.length <= allTools.length && value.every(localTool);
+const every = <T>(value: unknown, valid: (item: unknown) => item is T): value is T[] => Array.isArray(value) && value.every(valid);
+const isProjectSwitch = (value: unknown): value is ProjectSwitch => exactKeys(value, ['tool', 'available', 'on', 'saved']) && localTool(value.tool)
+  && typeof value.available === 'boolean' && typeof value.on === 'boolean' && typeof value.saved === 'boolean';
+const isProjectRow = (value: unknown): value is ProjectRow => exactKeys(value, ['id', 'alias', 'tools', 'sessions', 'tokens', 'sharePercent', 'estimatedValueUsdMicros', 'estimateComplete', 'changeTokens', 'changePercent'])
+  && (value.id === null || projectId(value.id)) && localProject(value.alias) && projectTools(value.tools)
+  && (value.sessions === null || Number.isInteger(value.sessions) && (value.sessions as number) >= 0) && localCount(value.tokens)
+  && typeof value.sharePercent === 'string' && /^(?:<0\.1|\d{1,3}\.\d)$/.test(value.sharePercent) && nullableLocalCount(value.estimatedValueUsdMicros) && typeof value.estimateComplete === 'boolean'
+  && (value.changeTokens === null || typeof value.changeTokens === 'string' && localCount(value.changeTokens.replace(/^-/, '')))
+  && (value.changePercent === null || typeof value.changePercent === 'string' && /^-?\d+\.\d$/.test(value.changePercent));
+const isLinkedProject = (value: unknown): value is LinkedProject => exactKeys(value, ['id', 'alias', 'tools']) && projectId(value.id) && localProject(value.alias) && projectTools(value.tools);
+const isProjectPart = (value: unknown): value is ProjectPart => exactKeys(value, ['name', 'tokens']) && (value.name === null || typeof value.name === 'string') && localCount(value.tokens);
+const isProjectsReport = (value: unknown): value is ProjectsReport => exactKeys(value, ['startDate', 'endDate', 'timeZone', 'projects'])
+  && isProviderDate(value.startDate) && isProviderDate(value.endDate) && typeof value.timeZone === 'string' && every(value.projects, isProjectRow);
+const isProjectDetail = (value: unknown): value is ProjectDetail => exactKeys(value, ['row', 'inputTokens', 'outputTokens', 'cacheWriteTokens', 'cacheReadTokens', 'tools', 'models', 'sessions', 'days', 'linked', 'others'])
+  && isProjectRow(value.row) && [value.inputTokens, value.outputTokens, value.cacheWriteTokens, value.cacheReadTokens].every(nullableLocalCount)
+  && every(value.tools, isProjectPart) && every(value.models, isProjectPart) && every(value.linked, isLinkedProject) && every(value.others, isLinkedProject)
+  && Array.isArray(value.sessions) && value.sessions.every(s => exactKeys(s, ['tool', 'startDate', 'endDate', 'tokens']) && localTool(s.tool) && isProviderDate(s.startDate) && isProviderDate(s.endDate) && nullableLocalCount(s.tokens))
+  && Array.isArray(value.days) && value.days.every(d => exactKeys(d, ['startDate', 'endDate', 'tokens']) && isProviderDate(d.startDate) && isProviderDate(d.endDate) && localCount(d.tokens));
 function isLocalSavedScope(s: unknown): s is LocalSavedScope {
   if (!exactKeys(s, ['id', 'kind', 'tool', 'timeZone', 'folder', 'totalTokens']) || typeof s.id !== 'string' || !nullableLocalCount(s.totalTokens)) return false;
   if (s.kind === 'combined') return s.id === 'combined' && s.tool === null && s.timeZone === null && s.folder === null && s.totalTokens === null;
@@ -1020,16 +1050,25 @@ interface Commands {
   load_time_zone: { args: undefined; result: { timeZone: string } };
   set_time_zone: { args: { timeZone: string }; result: { timeZone: string } };
   set_theme: { args: { theme: Theme }; result: Bootstrap };
-  create_backup: { args: { password: string }; result: BackupReceipt };
+  create_backup: { args: { password: string; includeProjectNames?: true }; result: BackupReceipt };
   export_saved_readings: { args: { profileIds: string[]; format: ReadingExportFormat; includeIdentifiers: boolean; confirmed: true }; result: ReadingExportReceipt };
   export_quota_history: { args: { profileId: string; format: ReadingExportFormat; includeIdentifiers: boolean; confirmed: true }; result: ReadingExportReceipt };
   export_activity_history: { args: { profileId: string; format: ReadingExportFormat; includeIdentifiers: boolean; confirmed: true }; result: ReadingExportReceipt };
-  export_application_data: { args: { confirmed: true }; result: ApplicationExportReceipt };
+  export_application_data: { args: { confirmed: true; includeProjectNames?: true }; result: ApplicationExportReceipt };
   scan_local_logs: { args: undefined; result: LocalLogsView };
   load_local_logs: { args: undefined; result: LocalLogsView };
   load_local_log_tool_status: { args: undefined; result: LocalLogToolStatus };
   save_local_log_consent: { args: { tools: LocalLogTool[]; withdrawn?: LocalLogTool[]; replacement?: string }; result: LocalLogsView };
   load_local_usage: { args: LocalUsageRange & { period: LocalUsagePeriod; scope?: string }; result: LocalUsageView };
+  load_project_switches: { args: undefined; result: ProjectSwitch[] };
+  save_project_switch: { args: { tool: LocalLogTool; on: boolean; saved?: 'keep' | 'delete' }; result: ProjectSwitch[] };
+  delete_project_names: { args: { tool: LocalLogTool }; result: ProjectSwitch[] };
+  load_projects: { args: ProjectRange; result: ProjectsReport };
+  load_project: { args: { id: string; range: ProjectRange }; result: ProjectDetail };
+  rename_project: { args: { id: string; alias: string }; result: null };
+  link_projects: { args: { id: string; other: string }; result: null };
+  unlink_project: { args: { id: string }; result: null };
+  export_projects: { args: { format: 'csv' | 'json'; range: ProjectRange }; result: { fileName: string; directory: string } };
   load_share_image: { args: ShareRequest; result: ShareImage };
   save_share_image: { args: ShareRequest & { previewFingerprint?: string; format: 'svg' | 'png'; png: string | null }; result: ShareReceipt };
   load_tray: { args: undefined; result: TrayState };
@@ -1094,6 +1133,11 @@ export async function invoke<K extends keyof Commands>(
     : command === 'load_local_logs' || command === 'scan_local_logs' || command === 'save_local_log_consent' ? isLocalLogsView(response)
     : command === 'load_local_log_tool_status' ? isLocalLogToolStatus(response)
     : command === 'load_local_usage' ? isLocalUsageView(response)
+    : command === 'load_project_switches' || command === 'save_project_switch' || command === 'delete_project_names' ? every(response, isProjectSwitch)
+    : command === 'load_projects' ? isProjectsReport(response)
+    : command === 'load_project' ? isProjectDetail(response)
+    : command === 'rename_project' || command === 'link_projects' || command === 'unlink_project' ? response === null
+    : command === 'export_projects' ? exactKeys(response, ['fileName', 'directory']) && typeof response.fileName === 'string' && typeof response.directory === 'string'
     : command === 'load_share_image' ? isShareImage(response, (args[0] as { kind?: ShareKind } | undefined)?.kind, (args[0] as { range?: ShareRange } | undefined)?.range, (args[0] as { layout?: ShareLayout } | undefined)?.layout)
     : command === 'save_share_image' ? isShareReceipt(response, (args[0] as { format?: string } | undefined)?.format, (args[0] as { kind?: string } | undefined)?.kind)
     : command === 'delete_all_local_data' ? isDeletionResult(response)
@@ -1955,7 +1999,7 @@ function isRestoreCheckpointList(value: unknown): value is RestoreCheckpointList
 function isCheckpointRestorePreview(value: unknown): value is CheckpointRestorePreview {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
-  if (Object.keys(v).some(key => !['checkpointId', 'previewId', 'current', 'incoming', 'checkpoint', 'restoreAvailable'].includes(key))
+  if (Object.keys(v).some(key => !['checkpointId', 'previewId', 'current', 'incoming', 'checkpoint', 'restoreAvailable', 'projectNames'].includes(key))
     || !isUuid(v.checkpointId)) return false;
   return isRestoreComparison(v);
 }
@@ -1971,12 +2015,12 @@ function isRestoreSummary(value: unknown): value is RestoreSummary {
 function isRestorePreview(value: unknown): value is RestorePreview {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
-  return !Object.keys(v).some(key => !['previewId', 'fileName', 'current', 'incoming', 'checkpoint', 'restoreAvailable'].includes(key))
+  return !Object.keys(v).some(key => !['previewId', 'fileName', 'current', 'incoming', 'checkpoint', 'restoreAvailable', 'projectNames'].includes(key))
     && isArchiveFileName(v.fileName) && isRestoreComparison(v);
 }
 
 function isRestoreComparison(v: Record<string, unknown>): boolean {
-  if (!isUuid(v.previewId) || v.restoreAvailable !== true
+  if (!isUuid(v.previewId) || v.restoreAvailable !== true || 'projectNames' in v && typeof v.projectNames !== 'boolean'
     || !isRestoreSummary(v.current) || !isRestoreSummary(v.incoming)
     || typeof v.checkpoint !== 'object' || v.checkpoint === null || Array.isArray(v.checkpoint)) return false;
   const checkpoint = v.checkpoint as Record<string, unknown>;

@@ -1,5 +1,8 @@
 //! Lossless application records, without provider homes or external files.
-use crate::{CURRENT_SCHEMA_VERSION, Storage, backup_validation};
+use crate::{
+    CURRENT_SCHEMA_VERSION, Storage, backup_validation,
+    projects::{self, CopiedNames},
+};
 use rusqlite::{Connection, TransactionBehavior, types::ValueRef};
 use std::{
     fmt,
@@ -41,10 +44,30 @@ type Result<T> = std::result::Result<T, ApplicationExportError>;
 impl Storage {
     /// Stream every managed record from one validated WAL snapshot. The caller
     /// must publish the destination only after this method and its final sync succeed.
+    /// It leaves out the project tables. A file for the person needs `write_application_export_for_file`.
     pub fn write_application_export(
         &mut self,
         writer: &mut dyn Write,
         exported_at: &str,
+    ) -> Result<ApplicationExportSummary> {
+        self.export_records(writer, exported_at, CopiedNames::AsSaved)
+    }
+
+    /// Project names stay out, or with `project_names` only those of a tool that is on (OU-PROJ-003).
+    pub fn write_application_export_for_file(
+        &mut self,
+        writer: &mut dyn Write,
+        exported_at: &str,
+        project_names: bool,
+    ) -> Result<ApplicationExportSummary> {
+        self.export_records(writer, exported_at, CopiedNames::chosen(project_names))
+    }
+
+    fn export_records(
+        &mut self,
+        writer: &mut dyn Write,
+        exported_at: &str,
+        project_names: CopiedNames,
     ) -> Result<ApplicationExportSummary> {
         if !crate::activity::activity_utc_timestamp(exported_at) {
             return Err(ApplicationExportError::InvalidData);
@@ -57,7 +80,7 @@ impl Storage {
         tx.progress_handler(10_000, Some(move || started.elapsed() >= MAX_DURATION))
             .map_err(read_error)?;
         let progress = Progress(&tx);
-        let result = export_snapshot(&tx, writer, exported_at, started);
+        let result = export_snapshot(&tx, writer, exported_at, project_names, started);
         // There is no previous handler on normal Storage connections. Restore that
         // state on failure too; a failed export must not poison later operations.
         let cleared = tx
@@ -88,6 +111,7 @@ fn export_snapshot(
     connection: &Connection,
     writer: &mut dyn Write,
     exported_at: &str,
+    project_names: CopiedNames,
     started: Instant,
 ) -> Result<ApplicationExportSummary> {
     backup_validation::validate_schema_connection(connection, CURRENT_SCHEMA_VERSION, "main")
@@ -103,6 +127,10 @@ fn export_snapshot(
     let names = tables
         .query_map([], |row| row.get::<_, String>(0))
         .map_err(read_error)?
+        .filter(|name| {
+            project_names == CopiedNames::Consented
+                || !matches!(name, Ok(name) if projects::is_project_table(name))
+        })
         .collect::<std::result::Result<Vec<_>, _>>()
         .map_err(read_error)?;
     let table_count =
@@ -166,7 +194,10 @@ fn export_snapshot(
         // All current canonical tables have rowid. Scanning it avoids a potentially
         // unbounded sort or buffering a table merely to produce stable output.
         let mut statement = connection
-            .prepare(&format!("SELECT * FROM main.\"{name}\" ORDER BY rowid"))
+            .prepare(&format!(
+                "SELECT * FROM main.\"{name}\"{} ORDER BY rowid",
+                projects::exported_rows(name)
+            ))
             .map_err(read_error)?;
         if statement.column_count() != columns.len() {
             return Err(ApplicationExportError::InvalidData);
@@ -179,11 +210,17 @@ fn export_snapshot(
             }
             first = false;
             out.raw(b"[")?;
-            for (index, (_, kind, _)) in columns.iter().enumerate() {
+            for (index, (column, kind, _)) in columns.iter().enumerate() {
                 if index > 0 {
                     out.raw(b",")?;
                 }
-                match (kind.as_str(), row.get_ref(index).map_err(read_error)?) {
+                let value =
+                    if project_names != CopiedNames::AsSaved && projects::raw_name(name, column) {
+                        ValueRef::Null
+                    } else {
+                        row.get_ref(index).map_err(read_error)?
+                    };
+                match (kind.as_str(), value) {
                     (_, ValueRef::Null) => out.raw(b"null")?,
                     ("INTEGER", ValueRef::Integer(value)) => out.json(&value.to_string())?,
                     ("TEXT", ValueRef::Text(value)) => out.json(

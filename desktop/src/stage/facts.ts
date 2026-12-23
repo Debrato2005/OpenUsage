@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { invoke, type LocalSession, type LocalToolTotals, type LocalUsageView } from '../contracts';
 import type { LocalLogTool } from '../local-tools';
+import { useProjectsRevision } from '../projects/store';
 
 // The facts: one exact Rust read for each saved day of the range, and one for each week of hours.
 // A chart filters these facts. No chart estimates a split that the logs do not give.
@@ -29,6 +30,7 @@ const dayFact = (date: string, read: LocalUsageView): DayFact => ({
 // A read stays valid while the saved total of its days is the same.
 const dayCache = new Map<string, DayFact>(), hourCache = new Map<string, HourFact[]>();
 const latest = new Map<string, DayFact>();
+window.addEventListener('openusage:names-hidden', () => { dayCache.clear(); latest.clear(); });
 /** The models of these days from reads that the stage already has. Null when a day is missing or its saved total changed. */
 export function modelsFrom(days: Map<string, bigint>, scope: string) {
   const out = new Map<string, { tool: LocalLogTool; model: string; tokens: bigint; value: bigint | null }>();
@@ -45,10 +47,12 @@ const sums = (view: LocalUsageView) => { const out = new Map<string, string>(); 
 export function useFacts(active: boolean, range: LocalUsageView | null, year: LocalUsageView | null, need: { days: boolean; hours: boolean }): Facts {
   const [version, setVersion] = useState(0);
   const [failed, setFailed] = useState(false);
+  // The names of projects can change while every count stays, so they are a part of the key.
+  const names = `${useProjectsRevision()}:${[...new Set(range?.projects.map(p => p.tool))].sort().join('+')}`;
   const plan = useMemo(() => {
     if (!range?.available || !range.dated) return { days: [], weeks: [] };
     const own = sums(range), all = year?.available ? sums(year) : own, zone = range.timeZone;
-    const days = [...own.keys()].filter(d => d >= range.startDate && d <= range.endDate).sort().reverse().map(date => ({ date, key: `${range.scope}:${date}:${zone}:${own.get(date)}` }));
+    const days = [...own.keys()].filter(d => d >= range.startDate && d <= range.endDate).sort().reverse().map(date => ({ date, key: `${range.scope}:${date}:${zone}:${names}:${own.get(date)}` }));
     // Weeks start on fixed days, so two ranges share the same reads.
     const weeks: { since: string; until: string; key: string }[] = [], last = year?.available && year.endDate > range.endDate ? year.endDate : range.endDate;
     for (let since = iso(Math.floor(at(range.startDate) / DAY / 7) * 7 * DAY); since <= range.endDate; since = addDays(since, 7)) {
@@ -56,7 +60,7 @@ export function useFacts(active: boolean, range: LocalUsageView | null, year: Lo
       if (dates.length) weeks.push({ since, until, key: `${range.scope}:${since}:${until}:${zone}:${dates.map(d => all.get(d)).join('|')}` });
     }
     return { days, weeks: weeks.reverse() };
-  }, [range, year]);
+  }, [range, year, names]);
   const signature = `${need.days ? plan.days.map(d => d.key).join() : ''}#${need.hours ? plan.weeks.map(w => w.key).join() : ''}`;
   const [attempt, setAttempt] = useState(0);
   useEffect(() => { if (!failed || !active) return; const timer = window.setTimeout(() => setAttempt(n => n + 1), 30_000); return () => window.clearTimeout(timer); }, [failed, active, attempt]);

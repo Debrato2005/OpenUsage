@@ -1,0 +1,44 @@
+[[permission]]
+identifier = "allow-load-project-switches"
+description = "Read the tools that can report projects and their switches."
+commands.allow = ["load_project_switches"]
+
+[[permission]]
+identifier = "allow-save-project-switch"
+description = "Turn the projects of one tool on or off."
+commands.allow = ["save_project_switch"]
+
+[[permission]]
+identifier = "allow-delete-project-names"
+description = "Delete the saved project names of one tool."
+commands.allow = ["delete_project_names"]
+
+[[permission]]
+identifier = "allow-load-projects"
+description = "Read the token use per project in one date range."
+commands.allow = ["load_projects"]
+
+[[permission]]
+identifier = "allow-load-project"
+description = "Read the details of one project in one date range."
+commands.allow = ["load_project"]
+
+[[permission]]
+identifier = "allow-rename-project"
+description = "Change the display name of one project."
+commands.allow = ["rename_project"]
+
+[[permission]]
+identifier = "allow-link-projects"
+description = "Show two projects as one."
+commands.allow = ["link_projects"]
+
+[[permission]]
+identifier = "allow-unlink-project"
+description = "Show a linked project on its own again."
+commands.allow = ["unlink_project"]
+
+[[permission]]
+identifier = "allow-export-projects"
+description = "Save the token use per project to a file in Downloads."
+commands.allow = ["export_projects"]

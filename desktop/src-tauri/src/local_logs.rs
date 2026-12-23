@@ -74,29 +74,33 @@ fn empty_scan_home() -> std::io::Result<tempfile::TempDir> {
     builder.tempdir()
 }
 
-fn detect_user_home() -> Vec<Detected> {
+pub(crate) fn user_home() -> Option<PathBuf> {
     // A native-test build never looks at the real home: a journey names a synthetic one.
     #[cfg(any(test, feature = "native-test"))]
     let home = std::env::var_os("OPENUSAGE_NATIVE_LOG_HOME");
     #[cfg(not(any(test, feature = "native-test")))]
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
-    let home = home.map(PathBuf::from).filter(|home| home.is_absolute());
-    home.map(|home| {
-        let detected = detect(&home);
-        #[cfg(all(feature = "pi-native-qualification", target_os = "linux"))]
-        let detected = {
-            // Pi is in production now, so the candidate adds only a folder not already found.
-            let mut detected = detected;
-            for candidate in locallogs::detect::detect_pi_candidate(&home) {
-                if !detected.contains(&candidate) {
-                    detected.push(candidate);
+    home.map(PathBuf::from).filter(|home| home.is_absolute())
+}
+
+pub(crate) fn detect_user_home() -> Vec<Detected> {
+    user_home()
+        .map(|home| {
+            let detected = detect(&home);
+            #[cfg(all(feature = "pi-native-qualification", target_os = "linux"))]
+            let detected = {
+                // Pi is in production now, so the candidate adds only a folder not already found.
+                let mut detected = detected;
+                for candidate in locallogs::detect::detect_pi_candidate(&home) {
+                    if !detected.contains(&candidate) {
+                        detected.push(candidate);
+                    }
                 }
-            }
+                detected
+            };
             detected
-        };
-        detected
-    })
-    .unwrap_or_default()
+        })
+        .unwrap_or_default()
 }
 
 /// The pinned binary and its digest. Rust checks the digest before each run (OU-LOG-005).
@@ -705,7 +709,7 @@ fn read_codex_session_accounts(
     Some(out)
 }
 
-fn group_cache_key(group: &ScanGroup, scanner: &Scanner) -> String {
+fn group_cache_key(group: &ScanGroup, scanner: &Scanner, project_grant: Option<String>) -> String {
     let tool = &group.sources[0].tool;
     let mut parts = vec![
         tool.clone(),
@@ -719,6 +723,8 @@ fn group_cache_key(group: &ScanGroup, scanner: &Scanner) -> String {
     let mut folders: Vec<String> = group.sources.iter().map(|s| s.folder.clone()).collect();
     folders.sort();
     parts.extend(folders);
+    // A read from before the choice has no projects, so it cannot stand for a read after it.
+    parts.extend(project_grant);
     parts.join("\u{0}")
 }
 
@@ -838,7 +844,8 @@ fn scan_all_controlled_with_incomplete(
                 incomplete_tools.push(tool.clone());
             }
         }
-        let key = group_cache_key(&group, scanner);
+        let project_grant = crate::projects::grant(workspace, &group.sources[0].tool);
+        let key = group_cache_key(&group, scanner, project_grant);
         let saved_at = group
             .sources
             .iter()
@@ -885,7 +892,7 @@ fn scan_all_controlled_with_incomplete(
             continue;
         }
         let result = if grouped {
-            scan_group(workspace, scanner, &group, cancellation)
+            scan_group(workspace, scanner, &group, cancellation).map(|at| (at, true))
         } else {
             scan_source(
                 workspace,
@@ -896,9 +903,12 @@ fn scan_all_controlled_with_incomplete(
             )
         };
         match result {
-            Some(scanned_at) => {
+            Some((scanned_at, complete)) => {
                 at = Some(scanned_at);
-                if let Some(current) = fp {
+                if !complete {
+                    // The next pass reads the logs again, because this one missed the project fields.
+                    changed |= cache.entries.remove(&key).is_some();
+                } else if let Some(current) = fp {
                     cache.entries.insert(key, current);
                     changed = true;
                 }
@@ -947,11 +957,13 @@ fn scan_group(
     let scanner = scanner.for_tool(&group.sources.first()?.tool)?;
     let empty_home = empty_scan_home().ok()?;
     let folders: Vec<_> = group.sources.iter().map(|s| Path::new(&s.folder)).collect();
+    let tool = &group.sources[0].tool;
+    let grant = crate::projects::grant(workspace, tool);
     let report = collect_group(
         &locallogs::GroupedScanRequest {
             binary: &scanner.binary,
             expected_sha256: &scanner.digest,
-            tool: &group.sources[0].tool,
+            tool,
             folders: &folders,
             empty_home: empty_home.path(),
             timezone: group.zone.as_deref().unwrap_or("UTC"),
@@ -962,15 +974,25 @@ fn scan_group(
         cancellation,
     )
     .ok()?;
+    let projects =
+        grant.map(|grant| crate::projects::from_sessions(grant, tool, &folders, &report.sessions));
     let mut state = workspace.lock().ok()?;
     if cancellation.is_cancelled() {
         return None;
     }
     let workspace = state.as_mut()?;
     let scanned_at = workspace.now_utc();
-    workspace
-        .save_grouped_log_reports(group, &scanned_at, &scanner.version, &report)
-        .ok()?;
+    match &projects {
+        Some(projects) => workspace.save_grouped_log_reports_with_projects(
+            group,
+            &scanned_at,
+            &scanner.version,
+            &report,
+            Some(projects),
+        ),
+        None => workspace.save_grouped_log_reports(group, &scanned_at, &scanner.version, &report),
+    }
+    .ok()?;
     Some(scanned_at)
 }
 
@@ -1015,13 +1037,14 @@ fn sources_consented(
 }
 
 /// Read all required reports before the single save. A failed report cannot publish part of a scan.
+/// Only the project fields can be missing, and the result then says false (OU-PROJ-001).
 fn scan_source(
     workspace: &Mutex<Option<Workspace>>,
     scanner: &Scanner,
     source: &LogSource,
     zone: &str,
     cancellation: &locallogs::ScanCancellation,
-) -> Option<String> {
+) -> Option<(String, bool)> {
     let scanner = scanner.for_tool(&source.tool)?;
     let empty_home = empty_scan_home().ok()?;
     let request = locallogs::ScanRequest {
@@ -1054,6 +1077,13 @@ fn scan_source(
     if !check() {
         return None;
     }
+    let grant = crate::projects::grant(workspace, &source.tool);
+    let named = grant.is_some();
+    let project_days =
+        grant.and_then(|grant| crate::projects::ProjectDays::read(grant, &request, cancellation));
+    if !check() {
+        return None;
+    }
     let rows = if let Some(ev) = evidence.as_ref().filter(|ev| !ev.gaps.is_empty()) {
         if !ev.complete {
             return None;
@@ -1073,7 +1103,7 @@ fn scan_source(
         workspace
             .mark_log_source_scanned_with_observations(source, zone, &scanned_at, &observations)
             .ok()?;
-        return Some(scanned_at);
+        return Some((scanned_at, true));
     } else {
         locallogs::scan_with_cancellation(&request, cancellation).ok()?
     };
@@ -1089,6 +1119,11 @@ fn scan_source(
     } else {
         None
     };
+    if !check() {
+        return None;
+    }
+    let projects = project_days.and_then(|days| days.finish(&request, &sessions, cancellation));
+    let complete = projects.is_some() == named;
     let (session_accounts, observations) = if source.tool == "codex" {
         let accounts = read_codex_session_accounts(Path::new(&source.folder), &mut check)?;
         let evidence = evidence.as_ref()?;
@@ -1130,7 +1165,7 @@ fn scan_source(
     }
     let workspace = state.as_mut()?;
     let scanned_at = workspace.now_utc();
-    if observations.is_empty() && session_accounts.is_empty() {
+    if observations.is_empty() && session_accounts.is_empty() && projects.is_none() {
         workspace
             .save_complete_log_reports(
                 source,
@@ -1152,10 +1187,11 @@ fn scan_source(
                 hours.as_deref(),
                 &session_accounts,
                 &observations,
+                projects.as_ref(),
             )
             .ok()?;
     }
-    Some(scanned_at)
+    Some((scanned_at, complete))
 }
 
 #[derive(Default)]
@@ -1698,7 +1734,7 @@ impl LocalLogWorker {
 
     /// Queues one more pass, even during a scan, because consent changed. The returned
     /// status is running so that the caller follows the queued pass.
-    fn queue(&self) -> ScanStatus {
+    pub(crate) fn queue(&self) -> ScanStatus {
         let mut guard = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
         guard.0 = true;
         guard.1 = true;

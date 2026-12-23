@@ -211,6 +211,7 @@ function RestoreRecordsPreview({ source, busy, setBusy, onRestored }: Omit<Props
           ['Accounts', preview.current.accounts, preview.incoming.accounts],
         ].map(([label, current, incoming]) => <tr key={label} role="row"><th scope="row" role="rowheader">{label}</th><td role="cell"><span className="comparison-label" aria-hidden="true">Current</span><span data-restore-count>{current}</span></td><td role="cell"><span className="comparison-label" aria-hidden="true">{source.kind === 'archive' ? 'Backup' : 'Saved copy'}</span><span data-restore-count>{incoming}</span></td></tr>)}
       </tbody></table>
+      {preview.projectNames && <p>This {source.kind === 'archive' ? 'backup' : 'saved copy'} holds project names. Restoring brings them back, with every project switch off.</p>}
       <p>An encrypted copy of your previous records is saved on this device with your workspace key.</p>
       <p id="restore-replacement-help" className="restore-help">Restoring replaces your current application records and saved appearance. Restoring will stop monitoring. Restored profiles will need sign-in. OpenUsage will keep existing profile homes.</p>
       <form className="restore-confirmation-form" onSubmit={event => { event.preventDefault(); void apply(); }}>

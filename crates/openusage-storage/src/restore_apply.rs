@@ -15,11 +15,14 @@ pub struct RestoreHomeMapping {
 pub struct RestoreInputMetadata {
     pub summary: BackupContentSummary,
     pub profile_ids: Vec<String>,
+    /// The backup names projects, also when only an older version saved them.
+    pub project_names: bool,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CheckpointRestoreMetadata {
     pub summary: BackupContentSummary,
     pub homes: Vec<RestoreHomeMapping>,
+    pub project_names: bool,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RestoreError {
@@ -66,6 +69,8 @@ pub fn validate_restore_input(bytes: &[u8], version: u32) -> Result<RestoreInput
                 .into_iter()
                 .map(|home| home.profile_id)
                 .collect(),
+            project_names: crate::projects::holds_names(source)
+                .map_err(|_| RestoreError::InvalidBackup)?,
         })
     })
 }
@@ -78,6 +83,8 @@ pub fn validate_checkpoint_restore_input(
         Ok(CheckpointRestoreMetadata {
             summary,
             homes: read_homes(source)?,
+            project_names: crate::projects::holds_names(source)
+                .map_err(|_| RestoreError::InvalidBackup)?,
         })
     })
 }
@@ -186,6 +193,8 @@ impl Storage {
                     .iter()
                     .chain(crate::identity::TABLES)
                     .chain(crate::usage_evidence::TABLES)
+                    .chain([&crate::projects::CONSENTS])
+                    .chain(crate::projects::TABLES)
                     .rev()
                 {
                     transaction

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { KeyProtection } from '../contracts';
 import { Button } from '../components/ui/button';
+import { useProjectSwitches } from '../projects/store';
 import { Picture, privacy } from './board';
 import './privacy.css';
 
@@ -14,6 +15,7 @@ const keyLocation: Record<KeyProtection, string> = {
 
 export function PrivacySummary({ protection, permitted, onTools }: Props) {
   const [copied, setCopied] = useState<'idle' | 'done' | 'failed'>('idle');
+  const names = useProjectSwitches(true)?.some(s => s.on || s.saved);
   const known = protection !== 'unavailable';
   const access = permitted === null ? 'Permissions unavailable'
     : permitted === 0 ? 'No tools enabled' : `${permitted} ${permitted === 1 ? 'tool' : 'tools'} enabled`;
@@ -45,7 +47,7 @@ export function PrivacySummary({ protection, permitted, onTools }: Props) {
       </div>
       <div><dt>Saved from logs</dt><dd className="privacy-records">
         <span>Token counts, dates, tools, models and estimated value</span>
-        <span>Project names and session or account IDs</span>
+        <span>{names ? 'Project names and session or account IDs' : 'Session or account IDs'}</span>
       </dd></div>
       <div><dt>Never saved from logs</dt><dd>Prompts, responses, tool output or code</dd></div>
       <div><dt>Telemetry</dt><dd>None collected</dd></div>

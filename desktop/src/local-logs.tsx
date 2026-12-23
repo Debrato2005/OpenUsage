@@ -4,6 +4,7 @@ import { Checkbox } from './components/ui/checkbox';
 import { invoke, type LocalLogTool, type LocalLogToolStatus, type LocalLogsView } from './contracts';
 import './local-logs.css';
 import { DisplayTime } from './time-display';
+import { ProjectSwitches } from './projects/switches';
 import { compactCount } from './usage-format';
 import { localLogToolNames, localLogToolTints, orderedTools } from './local-tools';
 
@@ -278,6 +279,7 @@ export function LocalLogSettings({ busy, setBusy, onSaved, scan, view, usage }: 
         </div>
         {failed && <p className="operation-error" role="alert">OpenUsage could not save this choice. Try again.</p>}
       </>}
+      <ProjectSwitches busy={busy} setBusy={setBusy} onStarted={scan.follow} />
       <div className="tool-actions tool-scan">
         <span>{view.scan.state === 'unavailable' ? 'Scanner unavailable' : view.scan.lastScanAtUtc
           ? <>Last scan<DisplayTime value={view.scan.lastScanAtUtc} /></> : 'No saved scan'}</span>

@@ -10,6 +10,8 @@ import { sessionKey } from '../report/session-field';
 import { useDateFormat } from '../time-display';
 import { Segmented, useHighlight, usePin } from '../viz';
 import { useOpenDetail } from '../detail-panel';
+import { ProjectExport, ProjectTable, useProjects } from '../projects/table';
+import { useProjectSwitches } from '../projects/store';
 import { ShareButton } from '../share';
 import { at, type Facts } from '../stage/facts';
 import type { Field } from '../stage/field';
@@ -38,6 +40,7 @@ export function Ledger({ active, mode, picture, range, view: saved, failed: brok
   const scope = saved && saved.scope !== 'combined' ? saved.scope : choiceScope;
   const [choice, setChoice] = useState<Rows>('sessions');
   const [query, setQuery] = useState('');
+  const [sought, setSought] = useState('');
   const [floor, setFloor] = useState(0);
   const [seen, setSeen] = useState<[number, number] | null>(null);
   const [moving, setMoving] = useState(false);
@@ -79,8 +82,12 @@ export function Ledger({ active, mode, picture, range, view: saved, failed: brok
   const drag = useRef<{ x: number; moved: number } | null>(null);
   const keys = (event: React.KeyboardEvent) => { if (picture !== 'timeline' || event.target !== event.currentTarget) return; const act = { '+': () => zoom(.6), '=': () => zoom(.6), '-': () => zoom(1 / .6), '0': () => setSeen(null), ...(seen && pin === null ? { Escape: () => setSeen(null) } : {}), ArrowLeft: () => pan(-plot() * .15), ArrowRight: () => pan(plot() * .15) }[event.key]; if (act) { event.preventDefault(); act(); } };
 
+  // Without a switch that is on, the table shows only what the view itself reports.
+  const named = !!useProjectSwitches(active)?.some(s => s.on) && dated;
+  const projectTool = combined ? tool : null, projectRange = named && view ? { since: view.startDate, until: view.endDate, ...(view.scope !== 'combined' && { scope: view.scope }), ...(projectTool && { tool: projectTool }) } : null;
+  const split = useProjects(active && mode === 'rows' ? projectRange : null);
   const ready = !!view?.available && (view.tools.length > 0 || view.sessions.length > 0);
-  const options = ([['sessions', 'Sessions', (view?.sessions.length ?? 0) > 0 || all.length > 0], ['hours', 'Hours', dated && hourly], ['days', 'Days', dated], ['weeks', 'Weeks', dated], ['months', 'Months', dated], ['models', 'Models', true], ['projects', 'Projects', (view?.projects.length ?? 0) > 0], ['tools', 'Tools', true]] as [Rows, string, boolean][]).filter(([, , on]) => on).map(([id, name]) => [id, name] as [Rows, string]);
+  const options = ([['sessions', 'Sessions', (view?.sessions.length ?? 0) > 0 || all.length > 0], ['hours', 'Hours', dated && hourly], ['days', 'Days', dated], ['weeks', 'Weeks', dated], ['months', 'Months', dated], ['models', 'Models', true], ['projects', 'Projects', named || (view?.projects.length ?? 0) > 0], ['tools', 'Tools', true]] as [Rows, string, boolean][]).filter(([, , on]) => on).map(([id, name]) => [id, name] as [Rows, string]);
   const rows = options.some(([id]) => id === asked) ? asked : options[0]?.[0] ?? 'models', title = options.find(([id]) => id === rows)?.[1] ?? 'Models';
   const clock = inZone(zone, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }), where = `${clock.format(from)} – ${clock.format(to)}`;
   // The stage moves with the hand. The rows follow it when there is time.
@@ -104,9 +111,9 @@ export function Ledger({ active, mode, picture, range, view: saved, failed: brok
         </Stage>
       </div> :
       <section className="ledger-rows" aria-label="Rows" data-report-tables>
-        <div className="ledger-rows-head"><Segmented label="Table" value={rows} options={options} onChange={setChoice} /><ToolKey view={view} />{choose}{!combined && view.dated && view.tools.length > 0 && <ShareButton scope={view.scope} />}{rows === 'sessions' && search}{rows === 'sessions' && (seen || floor > 0) && <button type="button" className="deck-chip" data-ledger-all onClick={() => { setSeen(null); setFloor(0); }}><span>All sessions</span></button>}{summary}</div>
+        <div className="ledger-rows-head"><Segmented label="Table" value={rows} options={options} onChange={setChoice} /><ToolKey view={view} />{choose}{!combined && view.dated && view.tools.length > 0 && <ShareButton scope={view.scope} />}{rows === 'sessions' && search}{rows === 'projects' && split.report && projectRange && <><label className="ledger-search"><SearchIcon /><span className="sr-only">Search projects</span><input type="search" placeholder="Project or tool" autoComplete="off" value={sought} onChange={event => setSought(event.target.value)} /></label><ProjectExport range={projectRange} /></>}{rows === 'sessions' && (seen || floor > 0) && <button type="button" className="deck-chip" data-ledger-all onClick={() => { setSeen(null); setFloor(0); }}><span>All sessions</span></button>}{summary}</div>
         <div role="region" aria-label={title} tabIndex={0} className="ledger-table" {...(rows === 'projects' ? { 'data-local-projects': '' } : rows === 'sessions' ? { 'data-local-sessions': '' } : {})}>
-          {rows === 'sessions' ? <SessionRows view={view} sessions={listed} /> : rows === 'models' ? <ModelRows view={view} /> : rows === 'projects' ? <ProjectRows view={view} /> : rows === 'tools' ? <ToolRows view={view} /> : !listing ? <p className="overview-dim ledger-message" role="status">{grouped.failed ? 'Not available' : 'Loading…'}</p> : rows === 'hours' ? <HourRows view={listing} /> : <PeriodRows view={listing} period={rows === 'weeks' ? 'week' : rows === 'months' ? 'month' : 'day'} facts={combined ? facts : noFacts} />}
+          {rows === 'sessions' ? <SessionRows view={view} sessions={listed} /> : rows === 'models' ? <ModelRows view={view} /> : rows === 'projects' ? split.report && projectRange ? <ProjectTable report={split.report} range={projectRange} query={sought} /> : named && !split.failed ? <p className="overview-dim ledger-message" role="status">Loading…</p> : <ProjectRows view={view} /> : rows === 'tools' ? <ToolRows view={view} /> : !listing ? <p className="overview-dim ledger-message" role="status">{grouped.failed ? 'Not available' : 'Loading…'}</p> : rows === 'hours' ? <HourRows view={listing} /> : <PeriodRows view={listing} period={rows === 'weeks' ? 'week' : rows === 'months' ? 'month' : 'day'} facts={combined ? facts : noFacts} />}
         </div>
       </section>}
   </section>;
