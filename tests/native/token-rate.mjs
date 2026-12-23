@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { journey, read } from './slice-fixture.mjs';
+import { journey, read, step } from './slice-fixture.mjs';
 import { waitFor } from './webdriver.mjs';
 
 const pin = JSON.parse(await readFile('packaging/ccusage-build.json')).executables['x86_64-unknown-linux-gnu'];
@@ -140,17 +140,20 @@ await journey('partial-day', async (d, restart, f) => {
   await scanned(d);
   await show(d, '2026-12-18', '2026-12-18');
   await average(d, '24', 1, 1); // 17,280 / 720.
-  f.clock = '2026-12-18T18:00:00Z';
+  await step(d, 'advance', { ms: 6 * 3600000 });
+  await read(d, 'scan_local_logs');
+  await waitFor(async () => (await read(d, 'load_local_logs')).scan.lastScanAtUtc?.startsWith('2026-12-18T18:'), 'a second scan at 18:00', 30000);
+  f.clock = '2026-12-18T21:00:00Z';
   f.environment.OPENUSAGE_NATIVE_CCUSAGE = join(f.root, 'no-scanner');
   d = await restart();
   await show(d, '2026-12-18', '2026-12-18');
-  await average(d, '24', 1, 1);
+  await average(d, '16', 1, 1); // 17,280 / 1,080. By the time of day it would be 13.7.
 }, logs(async f => {
   f.clock = '2026-12-18T12:00:00Z';
   await codexDay(f, '2026-12-18', CODEX);
 }));
 
-// 1 November 2026 has 25 hours in New York: 18,000 / 1,500.
+// 1 November 2026 has 25 hours in New York: 18,000 / 1,500. The later day only fills the default period of Overview.
 await journey('long-day', async d => {
   await scanned(d);
   await show(d, '2026-11-01', '2026-11-01');
@@ -158,6 +161,7 @@ await journey('long-day', async d => {
 }, logs(async f => {
   f.timeZone = 'America/New_York';
   await codexDay(f, '2026-11-01', { input: 15000, reads: 0, output: 3000 }, '17:00:00');
+  await codexDay(f, '2026-12-17', CODEX, '17:00:00');
 }));
 
 // A missing part stays missing beside a measured total. A tiny rate is not zero.
