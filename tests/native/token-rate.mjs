@@ -87,6 +87,14 @@ async function average(d, perMinute, covered, days) {
   assert.doesNotMatch(text, /%/, 'a token rate is not a share of a quota');
   return text;
 }
+// After a rate for `days` days, the new dates have no evidence: no number and no covered day.
+async function noRate(d, days) {
+  await waitFor(async () => !new RegExp(`\\d\\s+of\\s+${days}\\s+days`, 'i').test(await section(d))
+    && await d.execute('return document.querySelector("[data-overview]")?.getAttribute("aria-busy") !== "true";'), 'the new dates');
+  const text = await section(d);
+  assert.doesNotMatch(text, new RegExp('\\d' + UNIT, 'i'), 'no evidence is not a rate of zero');
+  assert.doesNotMatch(text, /[1-9]\d*\s+of\s+\d+\s+days?/i, 'a day without evidence is not covered');
+}
 function parts(text, expected) {
   for (const [name, value] of Object.entries(expected)) {
     assert.match(text, new RegExp(name + '\\s+' + (value === null ? 'Not available' : number(value)) + '(?![\\d.])', 'i'), name);
@@ -95,11 +103,11 @@ function parts(text, expected) {
 const CODEX = { input: 14400, reads: 10080, output: 2880 }; // 17,280 a day, 12 a minute.
 const CLAUDE = { input: 2880, reads: 11520, writes: 1440, output: 1440 }; // 17,280 a day, 12 a minute.
 
-// Two whole days are 2,880 minutes. A repeated message counts once, and an unused day still has minutes.
+// Two whole days are 2,880 minutes. Both tools have saved evidence for both days. A repeated message counts once.
 await journey('two-tools', async d => {
   await scanned(d);
   await show(d, '2026-12-17', '2026-12-18');
-  // (17,280 + 17,280 + 17,280) / 2,880.
+  // (17,280 + 17,280 + 12,960 + 4,320) / 2,880.
   const text = await average(d, '18', 2, 2);
   assert.match(text, /Dec 17/);
   assert.match(text, /Dec 18/);
@@ -109,11 +117,26 @@ await journey('two-tools', async d => {
   await show(d, '2026-12-17', '2026-12-18', 'Codex');
   await average(d, '12', 2, 2);
   await show(d, '2026-12-17', '2026-12-17');
-  await average(d, '24', 1, 1);
+  await average(d, '21', 1, 1); // (17,280 + 12,960) / 1,440.
 }, logs(async f => {
   await codexDay(f, '2026-12-17', CODEX);
   await codexDay(f, '2026-12-18', CODEX);
-  await claudeDay(f, '2026-12-17', CLAUDE, 3);
+  await claudeDay(f, '2026-12-17', { input: 2160, reads: 8640, writes: 1080, output: 1080 }, 3);
+  await claudeDay(f, '2026-12-18', { input: 720, reads: 2880, writes: 360, output: 360 });
+}));
+
+// A day without saved evidence between two saved days. Its minutes pass, but it is never covered or a rate of zero.
+await journey('missing-day', async d => {
+  await scanned(d);
+  await show(d, '2026-12-16', '2026-12-18');
+  await average(d, '8', 2, 3); // 34,560 / 4,320.
+  await show(d, '2026-12-16', '2026-12-18', 'Codex');
+  await average(d, '8', 2, 3);
+  await show(d, '2026-12-17', '2026-12-17', null);
+  await noRate(d, 3);
+}, logs(async f => {
+  await codexDay(f, '2026-12-16', CODEX);
+  await codexDay(f, '2026-12-18', CODEX);
 }));
 
 // A day before the first saved log is no evidence. It adds no minutes and never shows as zero.
@@ -127,8 +150,7 @@ await journey('first-evidence', async d => {
   await show(d, '2026-12-15', '2026-12-18', 'Claude Code');
   await average(d, '12', 1, 4);
   await show(d, '2026-12-14', '2026-12-15', null);
-  await waitFor(async () => !/\d\s+of\s+4\s+days/i.test(await section(d)), 'the earlier dates');
-  assert.doesNotMatch(await section(d), new RegExp('\\d' + UNIT, 'i'), 'no evidence is not a rate of zero');
+  await noRate(d, 4);
 }, logs(async f => {
   await codexDay(f, '2026-12-17', CODEX);
   await codexDay(f, '2026-12-18', CODEX);
