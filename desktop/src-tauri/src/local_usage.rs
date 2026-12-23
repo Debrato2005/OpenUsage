@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use tauri::State;
 
+pub(crate) mod projects;
 mod rate;
 mod scopes;
 use scopes::load_view;
@@ -136,7 +137,7 @@ const MAX_SESSIONS: usize = 100;
 pub(crate) struct SessionView {
     pub(crate) key: String,
     pub(crate) tool: String,
-    /// Only a reported project, without an inferred identity (SC-022).
+    /// The alias of a project whose tool has consent (OU-PROJ-001).
     pub(crate) project: Option<String>,
     /// Codex reports no start (SC-021).
     pub(crate) start_utc: Option<String>,
@@ -314,19 +315,6 @@ pub(crate) fn summarize(
     tool_rows.sort_by_key(|(tool, _)| (order(tool), tool.to_string()));
     let mut model_rows: Vec<_> = models.into_iter().collect();
     model_rows.sort_by(|a, b| b.1.0.cmp(&a.1.0).then(a.0.cmp(&b.0)));
-    let mut projects: BTreeMap<(&str, &str), (usize, u128)> = BTreeMap::new();
-    for saved in &range.sessions {
-        let session = &saved.session;
-        if let Some(project) = session.project_name.as_deref() {
-            let entry = projects
-                .entry((session.tool.as_str(), project))
-                .or_default();
-            entry.0 += 1;
-            entry.1 += u128::from(session.total_tokens);
-        }
-    }
-    let mut project_rows: Vec<_> = projects.into_iter().collect();
-    project_rows.sort_by(|a, b| b.1.1.cmp(&a.1.1).then(a.0.cmp(&b.0)));
     LocalUsageView {
         scope: "combined".into(),
         scopes: Vec::new(),
@@ -362,7 +350,7 @@ pub(crate) fn summarize(
                 SessionView {
                     key: s.session_key.clone(),
                     tool: s.tool.clone(),
-                    project: s.project_name.clone(),
+                    project: None,
                     start_utc: s.start_utc.clone(),
                     end_utc: Some(s.end_utc.clone()),
                     total_tokens: s.total_tokens.to_string(),
@@ -371,15 +359,7 @@ pub(crate) fn summarize(
                 }
             })
             .collect(),
-        projects: project_rows
-            .into_iter()
-            .map(|((tool, project), (sessions, total))| ProjectView {
-                tool: tool.into(),
-                project: project.into(),
-                sessions,
-                total_tokens: total.to_string(),
-            })
-            .collect(),
+        projects: Vec::new(),
         active_days: (!range.days.is_empty()).then_some(active_days),
         longest_streak_days: (!range.days.is_empty()).then_some(longest_streak_days),
         busiest_day,

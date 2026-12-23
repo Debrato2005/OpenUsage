@@ -147,7 +147,7 @@ pub(crate) fn valid_key(key: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"-_./:".contains(&b))
 }
 
-fn valid_project(project: &str) -> bool {
+pub(crate) fn valid_project(project: &str) -> bool {
     (1..=512).contains(&project.len()) && !project.chars().any(char::is_control)
 }
 
@@ -176,9 +176,11 @@ fn parse_claude(bytes: &[u8]) -> Result<Vec<SessionRow>, ReportError> {
     }
     let (mut rows, mut keys, mut unpriced, mut grand) =
         (Vec::new(), BTreeSet::new(), BTreeSet::new(), Sum::default());
+    let mut places = BTreeMap::<String, usize>::new();
     for session in report.sessions {
-        let key = session.session_id;
-        if !valid_key(&key) || !keys.insert(key.clone()) {
+        let key = session.session_id.clone();
+        // Different copies of one log in two project folders give one row for each folder.
+        if !valid_key(&key) || !keys.insert((key.clone(), session.project_path.clone())) {
             return Err(shape("session", &key));
         }
         if !valid_project(&session.project_path)
@@ -223,6 +225,11 @@ fn parse_claude(bytes: &[u8]) -> Result<Vec<SessionRow>, ReportError> {
             return Err(inconsistent(&key));
         }
         grand.add(sum)?;
+        if let Some(place) = places.get(&key) {
+            merge_copy(&mut rows[*place], &session, sum, priced.then_some(value))?;
+            continue;
+        }
+        places.insert(key.clone(), rows.len());
         rows.push(SessionRow {
             tool: "claude",
             session_key: key,
@@ -254,6 +261,38 @@ fn parse_claude(bytes: &[u8]) -> Result<Vec<SessionRow>, ReportError> {
         return Err(ReportError::Inconsistent("totals".into()));
     }
     Ok(rows)
+}
+
+/// The copies say nothing about which project the session belongs to (OU-PROJ-002).
+fn merge_copy(
+    row: &mut SessionRow,
+    copy: &ClaudeSession,
+    sum: Sum,
+    value: Option<u64>,
+) -> Result<(), ReportError> {
+    let mut all = counts(
+        row.input_tokens,
+        row.output_tokens,
+        row.cache_write_tokens,
+        row.cache_read_tokens,
+    )?;
+    all.add(sum)?;
+    row.project = None;
+    row.start_utc = row
+        .start_utc
+        .take()
+        .map(|start| start.min(copy.first_activity.clone()));
+    row.end_utc = row.end_utc.clone().max(copy.last_activity.clone());
+    row.input_tokens = all.input;
+    row.output_tokens = all.output;
+    row.cache_write_tokens = all.write;
+    row.cache_read_tokens = all.read;
+    row.total_tokens = all.total()?;
+    row.estimated_value_micros = row
+        .estimated_value_micros
+        .zip(value)
+        .and_then(|(a, b)| a.checked_add(b));
+    Ok(())
 }
 
 fn parse_codex(bytes: &[u8]) -> Result<Vec<SessionRow>, ReportError> {

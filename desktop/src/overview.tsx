@@ -17,6 +17,7 @@ import { Rhythm } from './report/rhythm';
 import { YearHeatmap } from './report/year-heatmap';
 import { Monthly } from './report/monthly';
 import { Ledger } from './ledger/ledger';
+import { useProjectsRevision } from './projects/store';
 import { ModelRiver } from './report/model-river';
 import { Sunburst, sessionKey } from './report/session-field';
 import { QuotaCompare } from './quota-compare';
@@ -176,6 +177,9 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onOpenAccount, 
   const tip = useTooltip();
   const dates = useDateFormat();
   const kind = pin?.split(':')[0], deep = kind === 'model' || kind === 'project';
+  // A pin holds the name of its project, so it goes when the names change.
+  const names = useProjectsRevision(), pinnedNames = useRef(names);
+  useEffect(() => { if (pinnedNames.current !== names) { pinnedNames.current = names; if (pin?.startsWith('project:')) setPin(null); } }, [names]);
   const priceDays = value && (scene === 'days' && option !== 'models' || scene === 'map' || scene === 'parts' && ['weekday', 'project', 'sunburst'].includes(option));
   const facts = useFacts(active && showReport, usedView, yearView, { days: deep || hasPicture && (scene === 'days' || scene === 'map' && option !== 'tool') || records || priceDays, hours: hasPicture && (scene === 'clock' || scene === 'week') });
   const yearFacts = useFacts(active && showReport && scene === 'year' && (deep || value), yearView, yearView, { days: true, hours: false });

@@ -30,6 +30,8 @@ pub struct RestorePreview {
     pub incoming: ContentSummary,
     pub checkpoint: Checkpoint,
     pub restore_available: bool,
+    /// The copy brings project names back.
+    pub project_names: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -205,6 +207,7 @@ pub(crate) fn prepare(
             incoming,
             checkpoint,
             restore_available: true,
+            project_names: authenticated.project_names,
         },
         source: RestoreSource::Archive(authenticated.archive),
         revision: before.revision,
@@ -236,6 +239,8 @@ pub struct CheckpointRestorePreview {
     pub incoming: ContentSummary,
     pub checkpoint: Checkpoint,
     pub restore_available: bool,
+    /// The copy brings project names back.
+    pub project_names: bool,
 }
 
 impl CheckpointRestorePreview {
@@ -247,6 +252,7 @@ impl CheckpointRestorePreview {
             incoming: preview.incoming,
             checkpoint: preview.checkpoint,
             restore_available: preview.restore_available,
+            project_names: preview.project_names,
         }
     }
 }
@@ -429,6 +435,7 @@ pub(crate) fn prepare_checkpoint(
             incoming: summary(incoming.summary),
             checkpoint,
             restore_available: true,
+            project_names: incoming.project_names,
         },
         source: RestoreSource::Checkpoint(Box::new(retained)),
         revision: before.revision,

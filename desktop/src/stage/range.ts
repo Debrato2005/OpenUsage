@@ -19,6 +19,11 @@ export function useRange(active: boolean, range: LocalUsageRange) {
   };
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => {
+    const hide = () => { dirty.current = true; setState({ view: null, key: '', failed: false }); };
+    window.addEventListener('openusage:names-hidden', hide);
+    return () => window.removeEventListener('openusage:names-hidden', hide);
+  }, []);
+  useEffect(() => {
     if (!active) return;
     read.current();
     const reload = () => read.current();

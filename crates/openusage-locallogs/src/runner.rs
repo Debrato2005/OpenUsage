@@ -4,8 +4,9 @@
 //! default folders of other tools do not exist for ccusage (OU-LOG-001).
 
 use crate::hours::{HourRow, parse_hours};
+use crate::projects::{ProjectDayRow, SessionEntry, parse_project_days, parse_session_entries};
 use crate::report::{ReportError, UsageRow, parse_daily_with_gaps};
-use crate::session::{SessionRow, parse_sessions};
+use crate::session::{SessionRow, parse_sessions, valid_key};
 use crate::tools::tool;
 use sha2::{Digest, Sha256};
 use std::io::Read;
@@ -306,6 +307,67 @@ fn scan_hours_controlled(
     let rows = parse_hours(&output).map_err(ScanError::Report)?;
     check_cancelled(cancellation)?;
     Ok(rows)
+}
+
+fn requires_project_days(request: &ScanRequest<'_>) -> Result<(), ScanError> {
+    tool(request.tool)
+        .filter(|tool| {
+            tool.enabled && tool.session_shape == Some(crate::tools::SessionShape::Claude)
+        })
+        .map(|_| ())
+        .ok_or(ScanError::InvalidRequest)
+}
+
+/// Day counts of each reported project. The caller has consent for project names (OU-PROJ-001).
+pub fn scan_project_days(
+    request: &ScanRequest<'_>,
+    cancellation: &ScanCancellation,
+) -> Result<Vec<ProjectDayRow>, ScanError> {
+    requires_project_days(request)?;
+    let output = run(
+        request,
+        &[
+            request.tool,
+            "daily",
+            "--instances",
+            "--json",
+            "--offline",
+            "--no-color",
+        ],
+        Some(cancellation),
+    )?;
+    let rows = parse_project_days(&output).map_err(ScanError::Report)?;
+    check_cancelled(Some(cancellation))?;
+    Ok(rows)
+}
+
+/// The counts of each message of one session, to take an unclear session out of the project days.
+pub fn scan_session_entries(
+    request: &ScanRequest<'_>,
+    session: &str,
+    cancellation: &ScanCancellation,
+) -> Result<Vec<SessionEntry>, ScanError> {
+    requires_project_days(request)?;
+    // A key that looks like an option must never reach the arguments.
+    if !valid_key(session) || session.starts_with('-') {
+        return Err(ScanError::InvalidRequest);
+    }
+    let output = run(
+        request,
+        &[
+            request.tool,
+            "session",
+            "--id",
+            session,
+            "--json",
+            "--offline",
+            "--no-color",
+        ],
+        Some(cancellation),
+    )?;
+    let entries = parse_session_entries(session, &output).map_err(ScanError::Report)?;
+    check_cancelled(Some(cancellation))?;
+    Ok(entries)
 }
 
 /// Runs the pinned binary once with fixed arguments and returns its output (OU-LOG-006).

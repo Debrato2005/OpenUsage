@@ -1,3 +1,4 @@
+use super::projects::{Attribution, Selected, attribute};
 use super::*;
 use openusage_storage::{
     GroupedUsageRead, LocalToolScope, LocalUsageKey, LocalUsageRead, LogSource,
@@ -147,7 +148,15 @@ pub(crate) fn load_view(
     args: &LoadArgs,
     with_sessions: bool,
 ) -> Result<LocalUsageView, CommandError> {
-    load_selected_view(workspace, args, with_sessions, None)
+    Ok(load_selected_view(workspace, args, with_sessions, None)?.0)
+}
+
+/// The same view with its tokens split by project. None when the selection has no dates.
+pub(super) fn load_projects(
+    workspace: &mut crate::workspace::Workspace,
+    args: &LoadArgs,
+) -> Result<(LocalUsageView, Option<Attribution>), CommandError> {
+    load_selected_view(workspace, args, true, None)
 }
 
 pub(crate) fn load_share_view(
@@ -155,7 +164,7 @@ pub(crate) fn load_share_view(
     args: &LoadArgs,
     range: crate::share::ShareRange,
 ) -> Result<LocalUsageView, CommandError> {
-    load_selected_view(workspace, args, false, Some(range))
+    Ok(load_selected_view(workspace, args, false, Some(range))?.0)
 }
 
 fn load_selected_view(
@@ -163,7 +172,7 @@ fn load_selected_view(
     args: &LoadArgs,
     with_sessions: bool,
     share_range: Option<crate::share::ShareRange>,
-) -> Result<LocalUsageView, CommandError> {
+) -> Result<(LocalUsageView, Option<Attribution>), CommandError> {
     let selection = args.scope.as_deref().unwrap_or("combined");
     let sources = workspace.log_sources()?;
     let groups = workspace.local_usage_scopes()?;
@@ -312,6 +321,7 @@ fn load_selected_view(
         view.cost = evidence.cost;
         view.tools.sort_by_key(|t| tool(&t.tool).map(|t| t.order));
     }
+    let mut tool_days = BTreeMap::<(String, Date), u128>::new();
     if !view.buckets.is_empty() {
         let mut by_day = BTreeMap::<Date, u128>::new();
         let mut buckets = BTreeMap::<_, u128>::new();
@@ -328,6 +338,7 @@ fn load_selected_view(
             *day = day
                 .checked_add(total)
                 .ok_or(CommandError::StorageUnavailable)?;
+            *tool_days.entry((b.tool.clone(), date)).or_default() += total;
             let bucket = buckets
                 .entry((bucket_start(date, args.period), b.tool))
                 .or_default();
@@ -376,8 +387,38 @@ fn load_selected_view(
         let coverage = coverage(workspace, &read, selection)?;
         view.token_rates = rate::token_rates(&view.tools, &coverage, start, end, &tz)
             .ok_or(CommandError::StorageUnavailable)?;
+        // A shared image never holds a project name.
+        if share_range.is_some() {
+            return Ok((view, None));
+        }
+        let (_, ids) = selected_legacy(&read, selection);
+        let saved = workspace
+            .local_logs_storage()?
+            .saved_projects((&start.to_string(), &end.to_string()), (&since, &until))
+            .map_err(|_| CommandError::StorageUnavailable)?;
+        let split = attribute(
+            saved,
+            &Selected {
+                sources: ids.into_iter().map(str::to_owned).collect(),
+                tools: read
+                    .grouped
+                    .iter()
+                    .filter(|g| {
+                        g.scope.time_zone.is_some()
+                            && (selection == "combined"
+                                || selection == format!("grouped:{}", g.scope.tool))
+                    })
+                    .map(|g| g.scope.tool.clone())
+                    .collect(),
+                days: &tool_days,
+            },
+            (start, end),
+            &tz,
+        );
+        split.describe(&mut view);
+        return Ok((view, Some(split)));
     }
-    Ok(view)
+    Ok((view, None))
 }
 
 /// What the logs of each selected tool cover, at any date.
@@ -558,12 +599,6 @@ fn grouped(
         }
     }
     let mut versions: BTreeSet<String> = view.scanner_versions.drain(..).collect();
-    let mut projects: BTreeMap<(String, String), (usize, u128)> = BTreeMap::new();
-    for project in view.projects.drain(..) {
-        let entry = projects.entry((project.tool, project.project)).or_default();
-        entry.0 += project.sessions;
-        entry.1 += project.total_tokens.parse::<u128>().unwrap_or(0);
-    }
     for group in groups {
         let tool = &group.scope.tool;
         let differences = if dated {
@@ -642,15 +677,10 @@ fn grouped(
         } {
             let s = &saved.session;
             versions.insert(saved.scan.scanner_version.clone());
-            if let Some(project) = &s.project {
-                let entry = projects.entry((tool.clone(), project.clone())).or_default();
-                entry.0 += 1;
-                entry.1 += u128::from(s.total_tokens);
-            }
             view.sessions.push(SessionView {
                 key: s.session_key.clone(),
                 tool: tool.clone(),
-                project: s.project.clone(),
+                project: None,
                 start_utc: s.first_activity_utc.clone(),
                 end_utc: s.last_activity_utc.clone(),
                 total_tokens: s.total_tokens.to_string(),
@@ -679,23 +709,6 @@ fn grouped(
             .then(a.key.cmp(&b.key))
     });
     view.sessions.truncate(MAX_SESSIONS);
-    view.projects = projects
-        .into_iter()
-        .map(|((tool, project), (sessions, total))| ProjectView {
-            tool,
-            project,
-            sessions,
-            total_tokens: total.to_string(),
-        })
-        .collect();
-    view.projects.sort_by(|a, b| {
-        b.total_tokens
-            .len()
-            .cmp(&a.total_tokens.len())
-            .then(b.total_tokens.cmp(&a.total_tokens))
-            .then(a.tool.cmp(&b.tool))
-            .then(a.project.cmp(&b.project))
-    });
     view.tools.sort_by_key(|t| tool(&t.tool).map(|t| t.order));
 }
 

@@ -411,7 +411,7 @@ fn write_record(connection: &Connection, record: &Record) -> Result<()> {
     let (kind, value) = record.key.parts();
     let values = metric_values(Some(record.total), &record.details, record.estimate)
         .map(|v| v.map(|v| v.to_string()));
-    connection.execute("INSERT INTO local_usage_records VALUES(?1,?2,?3,?4,?5,0,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15) ON CONFLICT(tool,kind,period_key) DO UPDATE SET scan_id=excluded.scan_id,retained=0,project=excluded.project,first_activity_utc=excluded.first_activity_utc,last_activity_utc=excluded.last_activity_utc,total_tokens=excluded.total_tokens,input_tokens=excluded.input_tokens,output_tokens=excluded.output_tokens,cache_write_tokens=excluded.cache_write_tokens,cache_read_tokens=excluded.cache_read_tokens,reasoning_tokens=excluded.reasoning_tokens,estimated_value_micros=excluded.estimated_value_micros", params![record.id,record.tool,kind,value,record.scan_id,record.project,record.first,record.last,values[0],values[1],values[2],values[3],values[4],values[5],values[6]]).map_err(|_| LocalLogError::WriteFailed)?;
+    connection.execute("INSERT INTO local_usage_records VALUES(?1,?2,?3,?4,?5,0,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15) ON CONFLICT(tool,kind,period_key) DO UPDATE SET scan_id=excluded.scan_id,retained=0,project=coalesce(excluded.project,project),first_activity_utc=excluded.first_activity_utc,last_activity_utc=excluded.last_activity_utc,total_tokens=excluded.total_tokens,input_tokens=excluded.input_tokens,output_tokens=excluded.output_tokens,cache_write_tokens=excluded.cache_write_tokens,cache_read_tokens=excluded.cache_read_tokens,reasoning_tokens=excluded.reasoning_tokens,estimated_value_micros=excluded.estimated_value_micros", params![record.id,record.tool,kind,value,record.scan_id,record.project,record.first,record.last,values[0],values[1],values[2],values[3],values[4],values[5],values[6]]).map_err(|_| LocalLogError::WriteFailed)?;
     connection
         .execute(
             "DELETE FROM local_usage_record_models WHERE record_id=?1",
@@ -544,6 +544,15 @@ impl Storage {
     pub fn save_grouped_local_scan(
         &mut self,
         scan: &GroupedLocalScan<'_>,
+    ) -> Result<LocalUsageScanSummary> {
+        self.save_grouped_local_scan_with_projects(scan, None)
+    }
+
+    /// Totals and project fields commit together. A changed choice drops only the project fields.
+    pub fn save_grouped_local_scan_with_projects(
+        &mut self,
+        scan: &GroupedLocalScan<'_>,
+        projects: Option<&crate::ProjectScan>,
     ) -> Result<LocalUsageScanSummary> {
         let policy = period_kind(scan.tool)?;
         if !valid_grouped_version(scan.scanner_version)
@@ -714,6 +723,9 @@ impl Storage {
             }
         }
         transaction.execute("DELETE FROM local_usage_scans WHERE latest=0 AND id NOT IN (SELECT scan_id FROM local_usage_records UNION SELECT scan_id FROM local_usage_scan_differences)", []).map_err(|_| LocalLogError::WriteFailed)?;
+        if let Some(projects) = projects {
+            crate::projects::save_scan(&transaction, scan.tool, None, &BTreeMap::new(), projects)?;
+        }
         transaction
             .commit()
             .map_err(|_| LocalLogError::WriteFailed)?;

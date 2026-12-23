@@ -549,10 +549,24 @@ impl Workspace {
     }
 
     pub fn backup_snapshot(&mut self) -> Result<openusage_storage::BackupSnapshot, CommandError> {
+        self.snapshot(false)
+    }
+
+    /// The copy also names the projects of the tools whose switch is on.
+    pub fn backup_snapshot_with_names(
+        &mut self,
+    ) -> Result<openusage_storage::BackupSnapshot, CommandError> {
+        self.snapshot(true)
+    }
+
+    fn snapshot(
+        &mut self,
+        project_names: bool,
+    ) -> Result<openusage_storage::BackupSnapshot, CommandError> {
         self.storage
             .as_mut()
             .ok_or(CommandError::WorkspaceLocked)?
-            .backup_snapshot()
+            .backup_snapshot_for_file(project_names)
             .map_err(|_| CommandError::BackupUnavailable)
     }
 
@@ -572,11 +586,12 @@ impl Workspace {
         &mut self,
         writer: &mut dyn Write,
         exported_at: &str,
+        project_names: bool,
     ) -> Result<openusage_storage::ApplicationExportSummary, CommandError> {
         self.storage
             .as_mut()
             .ok_or(CommandError::WorkspaceLocked)?
-            .write_application_export(writer, exported_at)
+            .write_application_export_for_file(writer, exported_at, project_names)
             .map_err(|error| match error {
                 openusage_storage::ApplicationExportError::TooLarge => CommandError::ExportTooLarge,
                 openusage_storage::ApplicationExportError::WriteFailed(

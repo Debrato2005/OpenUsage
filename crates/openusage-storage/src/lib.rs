@@ -105,6 +105,11 @@ mod activity;
 pub use activity::*;
 mod activity_history;
 pub use activity_history::ActivityHistoryPage;
+mod projects;
+pub use projects::{
+    ProjectDay, ProjectName, ProjectScan, SavedNames, SavedProject, SavedProjectDay,
+    SavedProjectSession, SavedProjects, valid_project_alias,
+};
 mod readings_export;
 pub use readings_export::{ExportError, ReadingsExport};
 mod application_export;
@@ -148,6 +153,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("schema_v26.sql"),
     include_str!("schema_v27.sql"),
     include_str!("schema_v28.sql"),
+    include_str!("schema_v29.sql"),
 ];
 pub const CURRENT_SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 const MAX_BACKUP_SNAPSHOT_SIZE: u64 = 5 * 1024 * 1024 * 1024;
@@ -425,7 +431,23 @@ impl Storage {
     /// Copy a consistent, WAL-aware view into an attached memory database with SQLCipher's export API.
     /// This current-schema operation holds the storage service until the memory snapshot is complete.
     /// Large-history memory use and performance require separate acceptance tests.
+    /// It holds every record as saved, so a file for the person needs `backup_snapshot_for_file`.
     pub fn backup_snapshot(&mut self) -> Result<BackupSnapshot, StorageError> {
+        self.copy_records(projects::CopiedNames::AsSaved)
+    }
+
+    /// Project names stay out, or with `project_names` only those of a tool that is on (OU-DATA-027).
+    pub fn backup_snapshot_for_file(
+        &mut self,
+        project_names: bool,
+    ) -> Result<BackupSnapshot, StorageError> {
+        self.copy_records(projects::CopiedNames::chosen(project_names))
+    }
+
+    fn copy_records(
+        &mut self,
+        names: projects::CopiedNames,
+    ) -> Result<BackupSnapshot, StorageError> {
         self.connection
             .execute_batch("ATTACH DATABASE ':memory:' AS openusage_backup KEY '';")
             .map_err(|_| StorageError::SnapshotFailed)?;
@@ -469,6 +491,7 @@ impl Storage {
                 })?;
             transaction
                 .execute_batch("PRAGMA openusage_backup.secure_delete=ON; DELETE FROM openusage_backup.private_sync_state;")
+                .and_then(|()| projects::strip_copy(&transaction, "openusage_backup", names))
                 .map_err(|_| StorageError::SnapshotFailed)?;
             // sqlcipher_export does not copy user_version, so preserve it explicitly.
             transaction

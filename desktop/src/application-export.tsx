@@ -4,6 +4,7 @@ import { Checkbox } from './components/ui/checkbox';
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from './components/ui/collapsible';
 import { Field, FieldLabel } from './components/ui/field';
 import { invoke, type ApplicationExportReceipt } from './contracts';
+import { useProjectSwitches } from './projects/store';
 
 type Props = { busy: boolean; setBusy: (busy: boolean) => void };
 
@@ -20,6 +21,7 @@ function exportFailure(error: unknown): string {
 
 export function ApplicationExport({ busy, setBusy }: Props) {
   const [confirmed, setConfirmed] = useState(false);
+  const [names, setNames] = useState(false), offered = useProjectSwitches(true) !== null;
   const [saving, setSaving] = useState(false);
   const [receipt, setReceipt] = useState<ApplicationExportReceipt | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -51,7 +53,7 @@ export function ApplicationExport({ busy, setBusy }: Props) {
     pending.current = true; ownsBusy.current = true;
     setSaving(true); setBusy(true); setReceipt(null); setError(null); setConfirmed(false);
     try {
-      const saved = await invoke('export_application_data', { confirmed: true });
+      const saved = await invoke('export_application_data', { confirmed: true, ...(offered && names && { includeProjectNames: true }) });
       if (generation.current !== epoch) return;
       setReceipt(saved); setFocus(true);
     } catch (error: unknown) {
@@ -82,6 +84,7 @@ export function ApplicationExport({ busy, setBusy }: Props) {
           <p>Save all application records as JSON, including archived accounts, names, email addresses, saved readings and history, settings, alerts and local references.</p>
           <p id="application-export-privacy">This file is not encrypted. Credentials, encryption keys and provider home files are excluded. Use an encrypted backup to recover your workspace.</p>
           <Field disabled={busy}><FieldLabel className="backup-selection"><Checkbox nativeButton render={<button type="button" />} id="application-export-consent" data-application-export-consent checked={confirmed} disabled={busy} aria-describedby="application-export-privacy" onCheckedChange={checked => setConfirmed(checked === true)} />I understand this file contains unencrypted account and activity data.</FieldLabel></Field>
+          {offered && <Field disabled={busy}><FieldLabel className="backup-selection"><Checkbox nativeButton render={<button type="button" />} id="application-export-names" checked={names} disabled={busy} onCheckedChange={checked => setNames(checked === true)} />Include project names</FieldLabel></Field>}
           <Button className="primary-button" type="submit" disabled={busy || !confirmed} data-application-export-save style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{saving ? 'Saving application data…' : 'Save application data'}</Button>
           <p>Save one JSON file in Downloads/OpenUsage.</p>
         </form>

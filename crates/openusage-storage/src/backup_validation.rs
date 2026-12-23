@@ -385,6 +385,9 @@ pub(crate) fn validate_schema_connection(
     if manifest_version >= 27 {
         crate::usage_evidence::validate(connection, schema)?;
     }
+    if manifest_version >= 29 {
+        crate::projects::validate(connection, schema)?;
+    }
     if !settings_supported || !accounts_supported {
         return Err(BackupValidationError::UnsupportedContent);
     }
@@ -738,6 +741,13 @@ pub(crate) fn copy_activity_records(
     }
     if version >= 27 {
         for (table, columns) in crate::usage_evidence::TABLES {
+            copy_fields(source, target, schema, table, columns, columns)?;
+        }
+    }
+    if version >= 29 {
+        // A restore grants no consent (OU-PROJ-001).
+        let consents = (!restore).then_some(&crate::projects::CONSENTS);
+        for (table, columns) in consents.into_iter().chain(crate::projects::TABLES) {
             copy_fields(source, target, schema, table, columns, columns)?;
         }
     }

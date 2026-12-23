@@ -21,6 +21,7 @@ import { CheckpointRecovery } from './checkpoint-recovery';
 import { AlertHistory } from './alert-history';
 import { AccountSettings } from './settings/accounts';
 import { PrivacySummary } from './settings/privacy';
+import { projectsChanged, readProjectSwitches, useProjectSwitches } from './projects/store';
 import { WebsiteSettings, websiteTile } from './settings/website';
 import { ResetNotifications } from './reset-notifications';
 import { ProviderSettings } from './provider';
@@ -71,6 +72,7 @@ function App() {
   const [operationError, setOperationError] = useState<string | null>(null);
   const [backupAction, setBackupAction] = useState<'create' | 'inspect' | 'recover' | null>(null);
   const [backupRecords, setBackupRecords] = useState(false);
+  const [backupNames, setBackupNames] = useState(false), namesOffered = useProjectSwitches(startup.kind === 'desktop' && startup.data.storage === 'ready' && view === 'settings') !== null;
   const [backupPassword, setBackupPassword] = useState('');
   const [backupConfirmation, setBackupConfirmation] = useState('');
   const [backupError, setBackupError] = useState<string | null>(null);
@@ -116,6 +118,8 @@ function App() {
     setAccountAction(null);
     setSelectedAccount(null); manualRefreshes.current.clear(); setAccountMessage(null);
     setReadingRevision(value => value + 1);
+    projectsChanged({ hide: true });
+    await readProjectSwitches();
   }, []);
 
   const applyLocalDataState = useCallback((updated: Bootstrap) => {
@@ -258,9 +262,10 @@ function App() {
     setBackupErrorField(null);
     setBackupReceipt(null);
     try {
-      setBackupReceipt(await invoke('create_backup', { password: backupPassword }));
+      setBackupReceipt(await invoke('create_backup', { password: backupPassword, ...(namesOffered && backupNames && { includeProjectNames: true }) }));
       setBackupAction(null);
       setBackupRecords(false);
+      setBackupNames(false);
     } catch (error: unknown) {
       const messages: Record<string, string> = {
         passphrase_too_short: 'Use a backup password with at least 12 characters.',
@@ -281,6 +286,7 @@ function App() {
     setBackupAction(current => current === action ? null : action);
     setBackupPassword('');
     setBackupConfirmation('');
+    setBackupNames(false);
     setBackupError(null);
   }
   const message = startup.kind === 'loading' ? 'Checking local storage…'
@@ -392,6 +398,7 @@ function App() {
                   {backupOpen && <form id="backup-form" className="unlock-form backup-form" onSubmit={event => { event.preventDefault(); void saveBackup(); }}>
                     <p id="backup-records-help">Application records can include account names, email addresses, and activity. Provider credentials and local evidence are excluded.</p>
                     <Field disabled={busy}><FieldLabel className="backup-selection"><Checkbox nativeButton render={<button type="button" />} id="backup-records" name="backup-records" required checked={backupRecords} disabled={busy} aria-describedby="backup-records-help" onCheckedChange={checked => setBackupRecords(checked === true)} />Application records</FieldLabel></Field>
+                    {namesOffered && <Field disabled={busy}><FieldLabel className="backup-selection"><Checkbox nativeButton render={<button type="button" />} id="backup-names" name="backup-names" checked={backupNames} disabled={busy} onCheckedChange={checked => setBackupNames(checked === true)} />Include project names</FieldLabel></Field>}
                     <Field><FieldLabel htmlFor="backup-password">Backup password</FieldLabel><Input nativeInput id="backup-password" name="backup-password" type="password" autoComplete="new-password" required minLength={12} maxLength={1024} disabled={busy} aria-invalid={!!backupError && backupErrorField === 'backup-password'} aria-describedby={`backup-password-help${backupError && backupErrorField === 'backup-password' ? ' backup-error' : ''}`} value={backupPassword} onChange={event => { setBackupPassword(event.target.value); setBackupError(null); }} /></Field>
                     <Field><FieldLabel htmlFor="backup-confirmation">Confirm backup password</FieldLabel><Input nativeInput id="backup-confirmation" name="backup-confirmation" type="password" autoComplete="new-password" required minLength={12} maxLength={1024} disabled={busy} aria-invalid={!!backupError && backupErrorField === 'backup-confirmation'} aria-describedby={backupError && backupErrorField === 'backup-confirmation' ? 'backup-error' : undefined} value={backupConfirmation} onChange={event => { setBackupConfirmation(event.target.value); setBackupError(null); }} /></Field>
                     <p id="backup-password-help">Use at least 12 characters. Keep this password. OpenUsage cannot recover it.</p>

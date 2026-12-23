@@ -623,6 +623,26 @@ impl Storage {
         session_accounts: &BTreeMap<String, String>,
         observations: &[crate::RawUsageObservation],
     ) -> Result<()> {
+        self.save_complete_local_scan_with_projects(
+            days,
+            sessions,
+            hours,
+            session_accounts,
+            observations,
+            None,
+        )
+    }
+
+    /// Totals and project fields commit together. A changed choice drops only the project fields.
+    pub fn save_complete_local_scan_with_projects(
+        &mut self,
+        days: &LocalUsageScan<'_>,
+        sessions: &LocalSessionScan<'_>,
+        hours: Option<&LocalHourScan<'_>>,
+        session_accounts: &BTreeMap<String, String>,
+        observations: &[crate::RawUsageObservation],
+        projects: Option<(&str, &crate::ProjectScan)>,
+    ) -> Result<()> {
         if days.log_source_ids != [sessions.log_source_id]
             || days.scanner_version != sessions.scanner_version
             || days.scanned_at_utc != sessions.scanned_at_utc
@@ -663,6 +683,14 @@ impl Storage {
         save_sessions(&tx, sessions, session_accounts)?;
         if let Some(hours) = hours {
             save_hours(&tx, hours)?;
+        }
+        if let Some((tool, projects)) = projects {
+            let totals = days
+                .rows
+                .iter()
+                .map(|r| ((r.local_date.as_str(), r.model.as_str()), r.total_tokens))
+                .collect();
+            crate::projects::save_scan(&tx, tool, Some(sessions.log_source_id), &totals, projects)?;
         }
         tx.commit().map_err(|_| LocalLogError::WriteFailed)
     }
@@ -1165,7 +1193,7 @@ fn save_sessions(
             }
             Some(saved) if session.total_tokens >= saved => {
                 tx.execute(
-                        "UPDATE local_usage_sessions SET project_name=?3,start_utc=?4,end_utc=?5,input_tokens=?6,output_tokens=?7,cache_write_tokens=?8,
+                        "UPDATE local_usage_sessions SET project_name=coalesce(?3,project_name),start_utc=?4,end_utc=?5,input_tokens=?6,output_tokens=?7,cache_write_tokens=?8,
                          cache_read_tokens=?9,reasoning_tokens=?10,total_tokens=?11,estimated_value_usd_micros=?12,scanner_version=?13,updated_at_utc=?14
                          WHERE log_source_id=?1 AND session_key=?2",
                         params![scan.log_source_id, session.session_key, session.project_name, session.start_utc, session.end_utc,

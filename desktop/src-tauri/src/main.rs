@@ -16,6 +16,7 @@ mod local_usage;
 mod monitoring;
 mod notifications;
 mod private_sync;
+mod projects;
 mod provider;
 mod provider_credentials;
 mod readings_export;
@@ -121,9 +122,11 @@ struct ProviderDisconnect {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ExportApplicationArgs {
     confirmed: bool,
+    #[serde(default)]
+    include_project_names: bool,
 }
 
 #[derive(Deserialize)]
@@ -139,9 +142,11 @@ struct NotificationPreferencesArgs {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct BackupArgs {
     password: Passphrase,
+    #[serde(default)]
+    include_project_names: bool,
 }
 
 #[derive(Deserialize)]
@@ -873,7 +878,7 @@ async fn export_application_data(
             .download_dir()
             .map_err(|_| CommandError::ExportUnavailable)?
             .join("OpenUsage");
-        application_export::create(&directory, workspace, when)
+        application_export::create(&directory, workspace, when, args.include_project_names)
     })
     .await
     .map_err(|_| CommandError::ExportUnavailable)?
@@ -928,10 +933,12 @@ async fn create_backup(
         let mut state = service
             .lock()
             .map_err(|_| CommandError::BackupUnavailable)?;
-        let snapshot = state
-            .as_mut()
-            .ok_or(CommandError::WorkspaceLocked)?
-            .backup_snapshot()?;
+        let workspace = state.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+        let snapshot = if args.include_project_names {
+            workspace.backup_snapshot_with_names()?
+        } else {
+            workspace.backup_snapshot()?
+        };
         let directory = app
             .path()
             .download_dir()
@@ -3269,6 +3276,15 @@ fn main() {
             local_logs::load_local_log_tool_status,
             local_logs::scan_local_logs,
             local_logs::save_local_log_consent,
+            projects::load_project_switches,
+            projects::save_project_switch,
+            projects::delete_project_names,
+            local_usage::projects::load_projects,
+            local_usage::projects::load_project,
+            local_usage::projects::rename_project,
+            local_usage::projects::link_projects,
+            local_usage::projects::unlink_project,
+            local_usage::projects::export_projects,
             local_usage::load_local_usage,
             share::load_share_image,
             share::save_share_image,

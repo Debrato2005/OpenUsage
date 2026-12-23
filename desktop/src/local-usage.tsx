@@ -41,6 +41,11 @@ export function useLocalUsage(active: boolean, range: LocalUsageRange | null, pe
     window.addEventListener('openusage:scanned', load);
     return () => { current = false; window.removeEventListener('openusage:scanned', load); };
   }, [active, key, period, scope]);
+  useEffect(() => {
+    const hide = () => setView(null);
+    window.addEventListener('openusage:names-hidden', hide);
+    return () => window.removeEventListener('openusage:names-hidden', hide);
+  }, []);
   return { view: view?.scope === scope ? view : null, failed };
 }
 
