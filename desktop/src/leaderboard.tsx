@@ -4,6 +4,7 @@ import { Input } from './components/ui/input';
 import { Checkbox } from './components/ui/checkbox';
 import { Field, FieldLabel } from './components/ui/field';
 import { invoke, type LeaderboardIssue, type LeaderboardKind, type LeaderboardView } from './contracts';
+import { serial } from './rank/queue';
 
 export const issues: Record<LeaderboardIssue, string> = {
   unavailable: 'Could not complete the leaderboard action.',
@@ -141,7 +142,7 @@ export function LeaderboardSettings({ busy, onView, join, joinPrivate }: { busy:
     setLoading(true);
     setError(null);
     try {
-      const result = await (refresh ? invoke('refresh_leaderboard') : invoke('load_leaderboard'));
+      const result = await (refresh ? serial(() => invoke('refresh_leaderboard')) : invoke('load_leaderboard'));
       if (alive.current && details.current?.open && generation === sequence.current) apply(result);
     } catch (cause) {
       if (alive.current && details.current?.open && generation === sequence.current) setError(failure(cause));
@@ -158,7 +159,10 @@ export function LeaderboardSettings({ busy, onView, join, joinPrivate }: { busy:
     setLoading(true);
     setError(null);
     try {
-      const result = await invoke('begin_leaderboard', { kind, ...(selectedDays === undefined ? {} : { days: selectedDays }), confirmed: true });
+      // The action waits for a standings read. Leaving this section meanwhile drops it unsent.
+      const result = await serial(async () => alive.current && generation === sequence.current
+        ? invoke('begin_leaderboard', { kind, ...(selectedDays === undefined ? {} : { days: selectedDays }), confirmed: true }) : null);
+      if (!result) return;
       if (!alive.current || !details.current?.open || generation !== sequence.current) {
         if (result.busy && result.operation) void invoke('cancel_leaderboard', { operationId: result.operation.id }).catch(() => {});
         return;
