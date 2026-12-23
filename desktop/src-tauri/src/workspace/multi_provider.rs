@@ -163,6 +163,7 @@ impl Workspace {
     /// Consume only the hook's sanitized, per-profile file. No provider process
     /// runs on this path and a duplicate capture cannot refresh its timestamp.
     pub(crate) fn consume_captures(&mut self) {
+        self.agent_activity();
         if !self.directory.join("captured").is_dir() {
             return;
         }

@@ -10,18 +10,22 @@ const MARKER: &str = ".local-deletion.v1";
 #[cfg(unix)]
 const LIMIT: u64 = 600;
 #[cfg(unix)]
-const MANAGED_DIRS: [&str; 4] = [
+const MANAGED_DIRS: [&str; 6] = [
     "profiles",
+    "captured",
+    openusage_storage::agent_activity::ACTIVITY_DIRECTORY,
     "backup-inspection",
     "restore-staging",
     "restore-checkpoints",
 ];
 #[cfg(unix)]
-const MANAGED_FILES: [&str; 4] = [
+const MANAGED_FILES: [&str; 6] = [
     DATABASE_FILE,
     "openusage.db-wal",
     "openusage.db-shm",
     KEY_FILE,
+    crate::local_logs::FINGERPRINT_FILE,
+    crate::local_logs::CHECK_FILE,
 ];
 
 pub(super) fn pending(directory: &Path) -> bool {

@@ -888,7 +888,27 @@ function isSubscriptionDeletion(value: unknown): boolean {
   return Object.keys(v).length === 3 && v.deleted === true && isUuid(v.subscriptionId) && isUuid(v.profileId);
 }
 
+export type AgentState = 'working' | 'awaiting_approval' | 'idle' | 'finished' | 'unknown';
+export type AgentSession = { id: string; state: AgentState; requests: number; toolCalls: number; failures: number; agents: { id: string; state: AgentState; toolCalls: number; failures: number }[] };
+export type AgentActivity = { enabled: boolean; sessions: AgentSession[] };
+export type AgentSettingsChange = { file: string; command: string; hooks: { event: string; matcher: string | null }[] };
+const agentStates = new Set(['working', 'awaiting_approval', 'idle', 'finished', 'unknown']);
+const wholeCount = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
+const isAgentWork = (value: Record<string, unknown>) => typeof value.id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value.id)
+  && typeof value.state === 'string' && agentStates.has(value.state) && wholeCount(value.toolCalls) && wholeCount(value.failures);
+const isAgentActivity = (value: unknown): value is AgentActivity => exactKeys(value, ['enabled', 'sessions'])
+  && typeof value.enabled === 'boolean' && Array.isArray(value.sessions) && (value.enabled || value.sessions.length === 0)
+  && value.sessions.every(s => exactKeys(s, ['id', 'state', 'requests', 'toolCalls', 'failures', 'agents']) && isAgentWork(s) && wholeCount(s.requests)
+    && Array.isArray(s.agents) && s.agents.every(a => exactKeys(a, ['id', 'state', 'toolCalls', 'failures']) && isAgentWork(a)));
+const isAgentSettingsChange = (value: unknown): value is AgentSettingsChange => exactKeys(value, ['file', 'command', 'hooks'])
+  && typeof value.file === 'string' && value.file.length > 0 && typeof value.command === 'string' && value.command.length > 0
+  && Array.isArray(value.hooks) && value.hooks.length > 0
+  && value.hooks.every(h => exactKeys(h, ['event', 'matcher']) && typeof h.event === 'string' && (h.matcher === null || typeof h.matcher === 'string'));
+
 interface Commands {
+  load_agent_activity: { args: undefined; result: AgentActivity };
+  preview_agent_activity: { args: undefined; result: AgentSettingsChange };
+  set_agent_activity: { args: { enabled: boolean; confirmed: true }; result: AgentActivity };
   load_provider_status: { args: { profileId: string }; result: ProviderCliStatus };
   start_provider_cli_login: { args: { profileId: string; mode?: 'browser' | 'no_browser'; confirmed: true }; result: ProviderCliLoginResult };
   submit_provider_cli_code: { args: { profileId: string; code: string }; result: ProviderCliCodeResult };
@@ -1054,6 +1074,8 @@ export async function invoke<K extends keyof Commands>(
     : command === 'apply_profile_removal' ? isProfileView(response) && (selected?.history === 'archive'
       ? response.profiles.some(profile => profile.id === selected.profileId && profile.archived)
       : selected?.history === 'delete' && response.profiles.every(profile => profile.id !== selected.profileId))
+    : command === 'load_agent_activity' || command === 'set_agent_activity' ? isAgentActivity(response)
+    : command === 'preview_agent_activity' ? isAgentSettingsChange(response)
     : command === 'load_provider_status' ? isProviderCliStatus(response, selected?.profileId)
     : command === 'start_provider_cli_login' ? isProviderCliLoginResult(response, selected?.profileId)
     : command === 'submit_provider_cli_code' ? isProviderCliCodeResult(response, selected?.profileId)

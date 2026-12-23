@@ -1,0 +1,14 @@
+[[permission]]
+identifier = "allow-load-agent-activity"
+description = "Read the temporary activity of coding sessions."
+commands.allow = ["load_agent_activity"]
+
+[[permission]]
+identifier = "allow-preview-agent-activity"
+description = "Show the settings change that agent activity needs."
+commands.allow = ["preview_agent_activity"]
+
+[[permission]]
+identifier = "allow-set-agent-activity"
+description = "Turn agent activity on or off after confirmation."
+commands.allow = ["set_agent_activity"]

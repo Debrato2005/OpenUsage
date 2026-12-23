@@ -1,5 +1,6 @@
 //! Removes OpenUsage desktop and CLI integrations while keeping local history (OU-DIST-012).
 use crate::{CliError, Env};
+use openusage_storage::agent_activity::{ActivityStore, needs_restore, restore_settings};
 use serde_json::{Map, Value};
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
@@ -15,7 +16,7 @@ const HELP: &str = "Remove OpenUsage integrations without deleting local usage d
 
 Usage: openusage uninstall --integrations [--json]
 
-Removes OpenUsage's launcher entry, autostart entry, and Claude Code statusLine hook
+Removes OpenUsage's launcher entry, autostart entry, and Claude Code statusLine and activity hooks
 (restoring the previous settings byte for byte where recorded and unchanged, or preserving later edits).
 ";
 
@@ -385,16 +386,30 @@ fn remove_with_dirs(
             removed.push(autostart.to_string_lossy().into_owned());
         }
     }
-    for home in claude_homes(env) {
-        match undo_claude_hook(&home) {
-            Ok(true) => removed.push(home.join("settings.json").to_string_lossy().into_owned()),
-            Ok(false) => {}
-            Err(()) => failed = true,
+    let activity = env.workspace.as_deref().map(ActivityStore::new);
+    let mut homes = claude_homes(env);
+    homes.extend(activity.as_ref().and_then(ActivityStore::tool_folder));
+    for home in homes {
+        let status_line = undo_claude_hook(&home);
+        let events = if needs_restore(&home) {
+            restore_settings(&home)
+        } else {
+            Ok(false)
+        };
+        failed |= status_line.is_err() || events.is_err();
+        if status_line == Ok(true) || events == Ok(true) {
+            let settings = home.join("settings.json").to_string_lossy().into_owned();
+            if !removed.contains(&settings) {
+                removed.push(settings);
+            }
         }
+    }
+    if !failed && let Some(activity) = activity {
+        activity.forget();
     }
     if failed {
         return Err(CliError::scan(
-            "Could not safely restore Claude statusLine settings; existing settings and backups were kept.",
+            "Could not safely restore Claude settings; existing settings and backups were kept.",
         ));
     }
     if json {

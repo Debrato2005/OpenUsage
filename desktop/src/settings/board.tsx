@@ -4,6 +4,7 @@ import { type NotificationPreferences, type ProfileRecord } from '../contracts';
 import { localLogToolNames, localLogToolTints, type LocalLogTool } from '../local-tools';
 import { pixels } from '../stage/glyphs';
 import { useZone } from '../time-display';
+import { AgentActivitySwitch } from '../agent-activity';
 import { ProviderCapabilities } from './capabilities';
 import './settings.css';
 
@@ -164,6 +165,7 @@ export function SettingsBoard({ open, onOpen, active, states, children }: { open
         <span><b>{settingsPanes[id]}</b><small>{all[id].text || (!open && id === 'data' ? 'Create or restore a backup' : '')}</small></span>
       </button>)}
     </nav>
+    {!open && <AgentActivitySwitch />}
     {!open && <ProviderCapabilities />}
     <div className="settings-pane" hidden={!open}>
       {open && <div className="settings-pane-head">
