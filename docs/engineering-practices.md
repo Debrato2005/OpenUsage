@@ -58,6 +58,8 @@ The owner's working rules, kept here so any agent can follow them without being 
 
     "Baseline repairs · direct spacing build" (`openusage-spacing-build-20261222`) finished the spacing build and does the refresh repairs. Do not launch it again. The [handoff](session-handoff.md#next-step) has the live work.
 
+    - **A question never stops the chain** (owner, 23 December: the chain must keep going). For a calculation, threshold, wording or another detail that can be changed later, take the recommended option, record it under its SC entry as reversible and not chosen by the owner, list it at the end of the reply and go on. Only these wait for the owner: something irreversible, publishing beyond the [standing push rule](../AGENTS.md#publishing), credentials or cost, an SRS edit, and removing an agreed feature. Then leave only that part open under [Open owner decisions](task-queue.md#open-owner-decisions) and start the next queue item that does not depend on it.
+
     Resolve uncertainty through investigation, consultation or targeted research before escalating material owner decisions. This routing overrides earlier role assignments only. A bounded brief specifies goal, files, commands, expected output and stop point. Follow the delegation checks in [AGENTS.md](../AGENTS.md).
 
 ## Delivery
