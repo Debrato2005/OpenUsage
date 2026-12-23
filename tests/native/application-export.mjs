@@ -150,7 +150,7 @@ try {
   await waitFor(() => driver.execute('return Boolean(document.querySelector(".provider-approval-result"));'), 'approved synthetic provider');
   for (let index = 0; index < 2; index++) {
     // Once one profile exists without a suggestion, additional accounts are added from Accounts (OU-DES-003, OU-ACCT-022).
-    const profile = await driver.addCodexAccount(`Account ${index + 1}`, { from: index ? 'accounts' : 'overview', press: activate }); profiles.push(profile);
+    const profile = await driver.addCodexAccount(`Account ${index + 1}`, { from: index ? 'accounts' : 'overview', press: activate, navigate }); profiles.push(profile);
     const home = join(dirname(fixture.database), 'profiles', profile.id); await writeFile(join(home, 'synthetic-collection-config.json'), JSON.stringify({ mode: 'startup_snapshot', requireLogin: true }) + '\n', { mode: 0o600 }); await writeFile(join(home, 'synthetic-private-credential-sentinel.txt'), secretSentinel, { mode: 0o600 });
     await navigate('accounts'); await activate(`[data-row-signin="${profile.id}"]`);
     await waitFor(async () => Boolean(await call('load_profile_activity', { profileId: profile.id })), 'automatic saved synthetic activity', 45000);

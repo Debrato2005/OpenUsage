@@ -116,26 +116,24 @@ export class NativeDriver {
     await this.navigate(previous);
   }
 
-  async openProfileCreate() {
-    await this.navigate('accounts');
-    if (!await this.execute('return document.querySelector("[data-profile-add]")?.getAttribute("aria-expanded")==="true";')) await this.click('[data-profile-add]');
+  // `press` and `navigate` replace the pointer in journeys that use the keyboard.
+  async openProfileCreate({ from = 'accounts', press = selector => this.click(selector), navigate = view => this.navigate(view) } = {}) {
+    await navigate(from);
+    if (from === 'overview') await press('[data-overview-add-account]');
+    else if (!await this.execute('return document.querySelector("[data-profile-add]")?.getAttribute("aria-expanded")==="true";')) await press('[data-profile-add]');
     await waitFor(async () => this.execute('const field=document.querySelector("#profile-label");return Boolean(field&&!field.disabled&&field.getClientRects().length);'), 'visible Add account form');
   }
 
   // Overview and Accounts open the same provider form. Nothing is added until the person submits it
-  // (OU-ACCT-021, OU-ACCT-022). `press` replaces the pointer in journeys that use the keyboard.
-  async addCodexAccount(label, { from = 'overview', press = selector => this.click(selector) } = {}) {
+  // (OU-ACCT-021, OU-ACCT-022).
+  async addCodexAccount(label, { from = 'overview', press = selector => this.click(selector), navigate } = {}) {
     const accounts = async () => {
       const response = await this.invoke('list_profiles');
       assert.equal(response.ok, true);
       return response.value.profiles;
     };
     const before = await accounts();
-    if (from === 'overview') {
-      await this.navigate('overview');
-      await press('[data-overview-add-account]');
-      await waitFor(async () => this.execute('const field=document.querySelector("#profile-label");return Boolean(field&&!field.disabled&&field.getClientRects().length);'), 'provider form opened from Overview');
-    } else await this.openProfileCreate();
+    await this.openProfileCreate({ from, press, navigate });
     assert.deepEqual(await accounts(), before, 'Opening the provider form adds no account.');
     await this.execute('const node=document.querySelector("#profile-provider");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(node,"codex");node.dispatchEvent(new Event("change",{bubbles:true}));return true;');
     await this.type('#profile-label', label);

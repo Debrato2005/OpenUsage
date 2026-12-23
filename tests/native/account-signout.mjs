@@ -54,7 +54,7 @@ async function approve(executable) {
 async function saved(profile) { return { quota: normalized(await call('load_profile_quota', { profileId: profile.id })), activity: normalized(await call('load_profile_activity', { profileId: profile.id })) }; }
 async function originalMode(profile) { await writeFile(join(home(profile), 'synthetic-collection-config.json'), JSON.stringify({ mode: 'startup_snapshot', requireLogin: true }) + '\n', { mode: 0o600 }); }
 async function addAndSignIn() {
-  const profile = await driver.addCodexAccount(`Account ${profiles.length + 1}`, { from: profiles.length ? 'accounts' : 'overview', press: activate }); profiles.push(profile);
+  const profile = await driver.addCodexAccount(`Account ${profiles.length + 1}`, { from: profiles.length ? 'accounts' : 'overview', press: activate, navigate }); profiles.push(profile);
   await originalMode(profile); await navigate('accounts'); await activate(`[data-row-signin="${profile.id}"]`);
   await waitFor(async () => Boolean((await saved(profile)).activity), 'automatic accepted readings', 45000);
   const value = await saved(profile); assert.equal(value.activity.sourceKind, 'test_fixture'); assert.equal(value.activity.summary.lifetimeTokens, '9007199254740993'); assert.ok(value.quota); return profile;

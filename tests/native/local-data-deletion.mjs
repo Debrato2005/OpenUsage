@@ -89,7 +89,7 @@ async function liveHashes() {
 }
 async function addProfile() {
   const { length } = (await call('list_profiles')).profiles;
-  const profile = await driver.addCodexAccount(`Account ${length + 1}`, { from: length ? 'accounts' : 'overview', press: nativeActivate });
+  const profile = await driver.addCodexAccount(`Account ${length + 1}`, { from: length ? 'accounts' : 'overview', press: nativeActivate, navigate });
   await navigate('overview');
   return profile;
 }

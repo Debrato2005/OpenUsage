@@ -194,9 +194,8 @@ try {
 
   // 7. Open dashboard from the tray builds the window again; Quit ends everything.
   click('Open dashboard');
-  await waitFor(() => windows(pid).ownedWindows.some(w => w.mapState === 2 && w.title.startsWith('OpenUsage')), 'dashboard reopened from the tray', 30000);
+  await waitFor(() => windows(pid).ownedWindows.some(w => w.mapState === 2 && w.title === 'OpenUsage — Test workspace'), 'dashboard reopened from the tray', 30000);
   await waitFor(async () => (await processTree(pid)).some(p => p.name === 'WebKitWebProces' && p.state !== 'Z'), 'web view of the reopened dashboard', 30000);
-  await delay(1000);
   execFileSync(python, [join(repository, 'tests/native/x11-close.py'), String(pid), 'close', 'OpenUsage — Test workspace'], { env: fixture.environment, encoding: 'utf8', timeout: 10000 });
   await waitFor(() => windows(pid).ownedWindows.every(w => w.mapState !== 2), 'second close to the tray', 30000);
   await helpersGone('a second close to the tray');
