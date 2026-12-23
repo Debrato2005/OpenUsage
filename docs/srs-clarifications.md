@@ -65,19 +65,58 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-057 | Codex refreshes by itself after a sign-in and after a restart | Sign-in: owner decision, 22 December 2026. Restart: SRS reading for review. One open question about Pause. |
 | SC-058 | Pace period, one prediction and Weather votes | Test-owner reading of SC-056 items 1 to 3, accepted by Astra with the tests on 23 December 2026. Three questions answered the same day. A warning from past windows follows the most accurate rule (owner's criterion). SRS wording waits for the owner. |
 | SC-059 | Average tokens per minute and Claude Code activity | Test-owner reading, corrected after Astra's review, 23 December 2026. Reversible. Slice 5c |
-| SC-060 | Project names, consent and links | Test-owner reading for review, 24 December 2026. Reversible. Slice 5d |
+| SC-060 | Project names, consent and links | Test-owner reading, reviewed on 24 December 2026. Reversible. Slice 5d |
+| SC-061 | Machine prototype three is the target design | Owner decision, 24 December 2026. SRS text unchanged and in conflict on Light and System (OU-UI-007). Slices 10a, 6b, 8 and 10b |
+
+## SC-061. Machine prototype three is the target design
+
+**Owner decision, 24 December 2026.** Machine prototype three becomes the look and feel of the desktop app and the website, until the owner says otherwise. It replaces the matte noir rule, the 29 November baseline, the 1 December Rank reference and the colours in the design documents. Functions, data rules, privacy and required words stay with the SRS. The owner approved the order after a consultation with Opus 5.5, which stood in for Astra.
+
+**Reference.** `.tools/machine-prototypes/machine-prototype-3.html`, SHA-256 `0896a63f2c0da380323475f592ffb73231f300776ac4e5868e0246d05df0c8c1`, with its source in `source-3`. It exists only on the owner's computer. Its 30-day totals match real usage, so never commit or upload the file, its source or a screenshot of it. A copy for comparisons uses synthetic numbers. When the owner approves a newer copy, add its hash here. Share cards change separately and do not hold up a slice.
+
+1. **Same look and feel.** Match the colours, textures, glow, dark keys, fonts, spacing, key movement, the wipe between views, the press of every button and key, and the desktop and phone layouts. A control that the prototype lacks uses its parts and feels at least as good. Accepted differences are the numbers and small differences in text between systems. Entries that Waybar, tmux, GNOME or Plasma draw can only come close.
+2. **Its features count too.** Options that only the prototype has, such as Forecast, are part of the page that shows them. They use the accepted data rules, for example one prediction (SC-056, SC-058). An account's lifetime tokens, peak day and streak appear only when its provider reports them.
+3. **One set of parts.** Desktop and website use the same components, colours and drawing code.
+4. **Fast without cuts.** Full sharpness, every key and every chart stay, also on a weak phone. Code and pages that nobody has opened yet may load later.
+5. **Dark only at launch (OU-UI-007).** Light and System come after launch. Show no Appearance choice until Light exists, and leave a saved choice untouched. Give colours, textures and shadows names, so that Light can be added without rebuilding a screen.
+6. **Accessibility stays.** Text contrast, keyboard use, visible focus, reduced motion and exact values beside the canvas follow the SRS.
+7. **Missing screens.** The owner takes the list below to the Design thread. Agents do not message that thread. Until a design is approved, the screen keeps its present layout with the new parts and is named in the reply to the owner. This never stops the chain.
+
+**Screens without a design, in the order needed.** Read from the code, so a small one can be missing.
+
+| Part | Screens |
+|---|---|
+| Shared | Starting, loading and failed start. Marks for Stale, Incomplete, Unverified and the other states. Errors that stay. First run without accounts. Recovery. |
+| Overview | Fingerprint and Records. Limit history and replay. Compare. Plans and Weekly Review. Weather vote. Agent activity. |
+| Accounts | Sign-in steps: code, waiting, done, failed. Archived accounts. Expired sign-in, offline and failed read. 10 to 100 accounts. |
+| Rank | Leagues with private groups. Head-to-head. Joining with GitHub. Public profile controls and Stop all sharing. |
+| Settings | Alert history. Restore: password, preview and undo. Codex download states. |
+| Website (Slice 8) | Linking and waiting for a desktop. Two periods. Public profile. Community Weather. Home page. |
+
+**How a part is accepted.** Give the app and the prototype the same synthetic numbers. Compare pictures and movement side by side at desktop, narrow and phone sizes. The owner approves each part. No pixel tests. Behaviour tests stay. The test owner changes only cases that assert the old look or the Light theme, such as `tests/renderer/stage.spec.ts:278` and its Light cases, and adds that every key lies inside the board, no keys overlap and the keys add up to the exact total.
+
+**Speed checks.** Compare a production build with the build of the last commit before Slice 10a, in one run on the same computer: 390 by 844 pixels at 3x, processor slowed 4 times, all ten views.
+
+- A view change has no higher 95th percentile frame time and no more frames above 34 ms than before. The target for the longest task is 50 ms.
+- The first Overview takes at most half the time it took before.
+- CI checks counts, not milliseconds: no drawing at rest or while hidden, no hidden page built before the first Overview, and no larger compressed script.
+- OU-NFR-002, 017, 018 and 021 still apply. A real weak phone and an iPhone are checked in Slice 9.
+
+**Measured on 24 December**, simulated phone at 4x with other tests running, so about 25% noise. The app changed views at 60 frames a second with at most one slow frame, and needed about 1.2 s for the first Overview. The prototype had up to eight slow frames, mostly from painting. Three quarters of the elements that the app builds at the start belong to the hidden Accounts and Settings pages (`desktop/src/main.tsx:363`).
+
+**Notes for the builder.** Keep the `Picture` format and hit testing of `desktop/src/stage/field.ts`. Take the movement, key matching, wipe and press from `board.js`. Draw keys and glow from cached images. Keep the dark keys on their own canvas and repaint it only when the view or size changes. Build Accounts and Settings after the first Overview, which needs the profile list in the shell. Split the script by page. Painting the dark keys strip by strip was tried and was slower.
 
 ## SC-060. Project names, consent and links
 
-**Test-owner reading, 24 December 2026.** Slice 5d builds OU-PROJ-001 to OU-PROJ-004. The tests use the rules below. The owner did not choose them, and each can change later.
+**Test-owner reading, 24 December 2026.** The review of the same day added details that the tests already fixed. Slice 5d builds OU-PROJ-001 to OU-PROJ-004. The tests use the rules below. The owner did not choose them, and each can change later.
 
 **Consent (OU-PROJ-001, OU-PROJ-003).**
 
-- Settings, Tools has one switch for each tool whose logs name a project: Claude Code, Pi, Qwen Code, Grok and ZCode. It is called "Claude Code projects" and so on, and starts off, also after an upgrade. Other tools have no switch. Nothing asks at the first launch (SC-032).
+- Settings, Tools has one switch for each tool whose logs name a project: Claude Code, Pi, Qwen Code, Grok and ZCode. It is called "Claude Code projects" and so on, and starts off, also after an upgrade. A switch appears only for a tool that the app found on this computer. Other tools have no switch. Nothing asks at the first launch (SC-032).
 - The switch opens a dialog that names the fields (project names and the sessions that belong to them) and says that they stay on this computer, with **Turn on** and **Cancel**. The app then reads the logs again by itself, also when they have not changed.
 - When project data from before exists (an upgrade, a restore or an earlier consent), the dialog has **Keep saved names**, **Delete saved names** and **Cancel**. The first two turn the switch on. Until then, no view, reply or export gives the saved names.
 - Turning the switch off needs no question and works at once. A scan that is already running saves its totals and no project field. While names are saved, the button "Delete Claude Code project names" opens a dialog that says earlier exports and backups keep theirs, with **Delete** and **Cancel**. Totals stay.
-- Without consent, no project field reaches the storage. A name from before consent can stay there, unseen, until the person keeps or deletes it. Keep replaces the raw name with the alias.
+- Without consent, no project field from a scan is saved. The scan adapter or the storage can drop it. A name from before consent can stay there, unseen, until the person keeps or deletes it. Keep replaces the raw name with the alias.
 
 **Names (OU-PROJ-002).**
 
@@ -89,18 +128,18 @@ This is the record of how requirements were read. Entries keep their original da
 
 **Views (OU-PROJ-004).**
 
-- The Projects table on Overview has the columns Project, Tool, Sessions, Tokens, Share, Estimated value and Change, starts with the most tokens, sorts by each heading and has the field "Search projects". Share is the part of the whole selected total, Unknown included.
-- The name is a button. Its dialog shows Tokens, Share, Estimated value, Change, Uncached input, Output, Cache reads and Cache writes, and the tables Tools, Models, Sessions and Days. It has **Rename** (field "Project name", **Save**), "Link with ALIAS, TOOL", "Unlink ALIAS, TOOL" and **Close**. It shows no quota.
+- The Projects table on Overview has the columns Project, Tool, Sessions, Tokens, Share, Estimated value and Change, starts with the most tokens, sorts by each heading and has the field "Search projects". The first press on Project sorts A to Z. Share is the part of the whole selected total, Unknown included.
+- The name is a button. Its dialog shows Tokens, Share, Estimated value, Change, Uncached input, Output, Cache reads and Cache writes, and the tables Tools, Models, Sessions and Days. Models starts with the most tokens. It has **Rename** (field "Project name", **Save**), "Link with ALIAS, TOOL", "Unlink ALIAS, TOOL" and **Close**. It shows no quota.
 - Change compares with the same number of local calendar days just before. The percentage is left out when the earlier count is zero or unknown.
 - The pinned scanner reports no single requests, so a recorded request is not available.
 
 **Files (OU-PROJ-003, OU-DATA-027).**
 
-- "Export projects" opens a dialog with the dates, the fields, the Downloads folder and the words "not encrypted", with **Save CSV**, **Save JSON** and **Cancel**. The CSV has the columns `project` and `total_tokens`. A text cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets an apostrophe in front. The JSON has `startDate`, `endDate`, `timeZone` and `projects` with `project` and `totalTokens`, and keeps the alias as it is.
-- "Export all application data" and "Create a backup" each have the box "Include project names", off by default. Names of a tool that is off are never exported.
+- "Export projects" opens a dialog with the dates, the fields, the Downloads folder and the words "not encrypted", with **Save CSV**, **Save JSON** and **Cancel**. Dates read like "Dec 17". After a save the dialog closes or offers **Close**. The CSV has the columns `project` and `total_tokens`. A text cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets an apostrophe in front. The JSON has `startDate`, `endDate`, `timeZone` and `projects` with `project` and `totalTokens`, and keeps the alias as it is. Both files have a row named "Unknown project".
+- "Export all application data" and "Create a backup" each have the box "Include project names", always shown and off by default. Names of a tool that is off are never exported, also with the box on.
 - The restore preview says when a backup holds project names. After a restore every switch is off, and turning one on offers Keep and Delete. Keep brings back aliases and links.
 
-**Test interface.** `load_local_usage` keeps its shape. `project` is the alias, and only tools that are on have one. New fields are optional, and the page accepts replies without them.
+**Test interface.** `load_local_usage` keeps its shape. `project` is the alias, and only tools that are on have one. `projects` has one entry for each tool and project, also after a link, and leaves out Unknown project. New fields are optional, and the page accepts replies without them.
 
 **For the implementer.** Settings, Privacy lists project names among the data that the app keeps. That is true only while a switch is on or names are saved.
 

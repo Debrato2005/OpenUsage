@@ -164,10 +164,13 @@ async function stored(d, f) {
   await copyFile(f.database, db);
   try { await copyFile(f.database + '-wal', db + '-wal'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   const report = JSON.parse(await runLoginVerifier(process.env.OPENUSAGE_LOGIN_VERIFIER, loginVerifierDigest(),
-    ['database', db, join(dirname(f.database), 'database-key.file.v1'), '--profile-state'], { input: '{}', env: f.environment, timeout: 30000, maxBuffer: 16 * 1024 * 1024 }));
+    ['database', db, join(dirname(f.database), 'database-key.file.v1'), '--all-tables'], { input: '{}', env: f.environment, timeout: 30000, maxBuffer: 16 * 1024 * 1024 }));
   assert.equal(report.verified, true);
-  return report.state.tables;
+  assert.ok(Object.keys(report.state.tables).includes('local_usage_sessions'));
+  return JSON.stringify(report.state.tables);
 }
+// The separate program writes bytes as hex, so a name saved as bytes counts too.
+const holds = (tables, word) => tables.includes(word) || tables.includes(Buffer.from(word).toString('hex'));
 async function carrying(directory, words, found = []) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name);
@@ -211,8 +214,8 @@ await journey('folder-access-only', async (d, _, f) => {
   await scanned(d);
   assert.equal(await total(d), 100);
   await nowhere(d, f, ['work-web', 'work-api', 'work/web']);
-  const tables = JSON.stringify(await stored(d, f));
-  for (const word of ['work-web', 'work-api', 'work/web']) assert.ok(!tables.includes(word), 'the database holds ' + word);
+  const tables = await stored(d, f);
+  for (const word of ['work-web', 'work-api', 'work/web']) assert.ok(!holds(tables, word), 'the database holds ' + word);
   await d.navigate('settings', 'tools');
   await waitFor(async () => (await switches(d)).length === 2, 'a switch for each tool that reports a project', 8000);
   assert.deepEqual((await switches(d)).sort(), [['Claude Code projects', false], ['Qwen Code projects', false]]);
@@ -232,8 +235,8 @@ await journey('consent', async (d, _, f) => {
   assert.match(text, /this (?:computer|device)/i, 'the dialog says where they stay');
   assert.deepEqual((await switches(d)).filter(([, on]) => on), [['Claude Code projects', true]], 'consent covers one tool');
   await lists(d, D17, D18, [['work-web', '30'], [UNKNOWN, '70']]);
-  let tables = JSON.stringify(await stored(d, f));
-  for (const path of [...paths(f, 'work/web', 'work/api'), 'work-api']) assert.ok(!tables.includes(path), 'the database holds ' + path);
+  let tables = await stored(d, f);
+  for (const path of [...paths(f, 'work/web', 'work/api'), 'work-api']) assert.ok(!holds(tables, path), 'the database holds ' + path);
   await rename(d, 'work-web', 'Zebra site');
   await lists(d, D17, D18, [['Zebra site', '30'], [UNKNOWN, '70']]);
 
@@ -242,7 +245,7 @@ await journey('consent', async (d, _, f) => {
   await claude(f, 'work/new', session(2), { at: D18 + 'T11:00', input: 5 });
   await scan(d);
   assert.equal(await total(d), 105, 'the totals go on');
-  assert.ok(!JSON.stringify(await stored(d, f)).includes('work-new'), 'no new names while the switch is off');
+  assert.ok(!holds(await stored(d, f), 'work-new'), 'no new names while the switch is off');
 
   await d.navigate('settings', 'tools');
   await pressIn(d, 'document', 'Delete Claude Code project names');
@@ -252,8 +255,8 @@ await journey('consent', async (d, _, f) => {
   await choose(d, 'Delete');
   await closed(d);
   await waitFor(() => page(d, `return !control(document, 'button', 'Delete Claude Code project names');`), 'nothing left to delete', 8000);
-  tables = JSON.stringify(await stored(d, f));
-  for (const word of ['Zebra', 'work-web']) assert.ok(!tables.includes(word), 'the database still holds ' + word);
+  tables = await stored(d, f);
+  for (const word of ['Zebra', 'work-web']) assert.ok(!holds(tables, word), 'the database still holds ' + word);
   assert.equal(await total(d), 105, 'deleted names leave the totals');
   await turnOn(d, 'Claude Code', 2);
   await lists(d, D17, D18, [['work-web', '30'], ['work-new', '5'], [UNKNOWN, '70']]);
@@ -271,7 +274,7 @@ await journey('revoke-mid-scan', async (d, _, f) => {
   await writeFile(join(dir, 'synthetic-scanner-release'), '');
   await waitFor(async () => (await read(d, 'load_local_logs')).scan.state !== 'running', 'the end of the scan', 30000);
   await nowhere(d, f, ['work-web']);
-  assert.ok(!JSON.stringify(await stored(d, f)).includes('work-web'), 'the late report saved a name');
+  assert.ok(!holds(await stored(d, f), 'work-web'), 'the late report saved a name');
   await writeFile(join(dir, 'synthetic-scanner-mode'), 'real');
   await scan(d);
   await nowhere(d, f, ['work-web']);
@@ -383,12 +386,13 @@ function csv(text) {
   return lines.slice(1).map(cells => Object.fromEntries(lines[0].map((name, i) => [name, cells[i]])));
 }
 const FORMULA = '=SUM(1;1) Zebra';
-async function exportAll(d, f, names) {
+async function exportAll(d, f, names, kept = false) {
   const before = await saved(f);
   await d.navigate('settings', 'data');
   if (await d.execute('return document.querySelector("[data-application-export-toggle]").getAttribute("aria-expanded") !== "true";')) await d.click('[data-application-export-toggle]');
   const box = `control(document.querySelector('[data-application-export]'), '[role=checkbox], input[type=checkbox]', 'Include project names')`;
-  if (names) assert.equal(await page(d, `const n = ${box}; if (!n || on(n)) return false; return press(n);`), true, '"Include project names" is off until chosen');
+  // The form can keep the box from the export before.
+  if (names) assert.equal(await page(d, `const n = ${box}; if (!n) return false; return on(n) ? arguments[0] : press(n);`, kept), true, '"Include project names" is off until chosen');
   await d.click('#application-export-consent');
   await waitFor(() => d.execute('return !document.querySelector("[data-application-export-save]").disabled;'), 'export consent');
   await d.click('[data-application-export-save]');
@@ -428,7 +432,7 @@ await journey('export', async (d, _, f) => {
   assert.ok(!(await exportAll(d, f, false)).includes('Zebra'), 'the full export leaves names out');
   assert.ok((await exportAll(d, f, true)).includes('Zebra'), 'the full export holds the chosen names');
   await turnOff(d, 'Claude Code');
-  assert.ok(!(await exportAll(d, f, false)).includes('Zebra'), 'hidden names stay hidden');
+  assert.ok(!(await exportAll(d, f, true, true)).includes('Zebra'), 'hidden names stay hidden, also when asked for');
 }, logs(three));
 
 // Names on, and still none on a surface that other people or programs see.
@@ -521,7 +525,7 @@ for (const names of [true, false]) await journey(names ? 'backup-with-names' : '
     await turnOn(d, 'Qwen Code', 2, 'Keep saved names');
     await lists(d, D17, D18, [['Zebra site', '80'], [UNKNOWN, '20']]);
   } else {
-    assert.ok(!JSON.stringify(await stored(d, f)).includes('Zebra'), 'a backup without names brought one back');
+    assert.ok(!holds(await stored(d, f), 'Zebra'), 'a backup without names brought one back');
     await turnOn(d, 'Claude Code', 1);
     await lists(d, D17, D18, [['work-web', '30'], [UNKNOWN, '70']]);
   }
@@ -541,7 +545,7 @@ for (const keep of [true, false]) await journey(keep ? 'upgrade-keep' : 'upgrade
   await lists(d, OLD, NEW, keep ? [['home-dev-alpha', '14,950']] : [[UNKNOWN, '14,950']]);
   // The kept sessions have no day counts, so a day inside a session cannot name its project.
   if (keep) await lists(d, NEW, NEW, [['home-dev-alpha', '150'], [UNKNOWN, '2,300']]);
-  assert.ok(!JSON.stringify(await stored(d, f)).includes(keep ? '-home-dev-alpha' : 'home-dev-alpha'), 'the database holds the raw name');
+  assert.ok(!holds(await stored(d, f), keep ? '-home-dev-alpha' : 'home-dev-alpha'), 'the database holds the raw name');
 }, logs(async f => {
   f.clock = '2026-11-06T01:00:00Z';
   await mkdir(join(home(f), '.claude/projects'), { recursive: true });

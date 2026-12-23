@@ -83,7 +83,7 @@ fn schema_version(connection: &Connection) -> u32 {
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap()
 }
-fn state(connection: &Connection, include_profile_state: bool) -> Value {
+fn state(connection: &Connection, include_profile_state: bool, all_tables: bool) -> Value {
     let mut tables = Map::new();
     let mut selected = vec![
         ("profile_identity_events", "id"),
@@ -212,10 +212,29 @@ fn state(connection: &Connection, include_profile_state: bool) -> Value {
     if include_profile_state {
         selected.extend([("profiles", "id"), ("settings", "id"), ("accounts", "id")]);
     }
-    for (table, order) in selected {
-        // Both identifiers and ordering expressions are fixed trusted test source, never request data.
+    // Both identifiers and ordering expressions are fixed trusted test source, never request data.
+    let mut queries: Vec<(String, String)> = selected
+        .into_iter()
+        .map(|(table, order)| {
+            (
+                table.into(),
+                format!("SELECT * FROM {table} ORDER BY {order}"),
+            )
+        })
+        .collect();
+    if all_tables {
+        // The names come from the schema of the build under test, so a table that it adds cannot stay out.
+        queries = connection
+            .prepare("SELECT name,printf('SELECT * FROM \"%w\"',name) FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+    }
+    for (table, sql) in queries {
         let mut statement = connection
-            .prepare(&format!("SELECT * FROM {table} ORDER BY {order}"))
+            .prepare(&sql)
             .expect("Missing persistent record table.");
         let names = statement
             .column_names()
@@ -235,13 +254,17 @@ fn state(connection: &Connection, include_profile_state: bool) -> Value {
                             .expect("Invalid activity text.")
                             .into(),
                     ),
+                    ValueRef::Real(value) if all_tables => json!(value),
+                    ValueRef::Blob(value) if all_tables => {
+                        Value::String(value.iter().map(|byte| format!("{byte:02x}")).collect())
+                    }
                     _ => panic!("Unexpected activity field encoding."),
                 };
                 record.insert(name.clone(), value);
             }
             records.push(Value::Object(record));
         }
-        tables.insert(table.into(), Value::Array(records));
+        tables.insert(table, Value::Array(records));
     }
     let profiles=connection.prepare("SELECT id,approved_home_reference,archived FROM profiles ORDER BY id").unwrap().query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"homeReference":r.get::<_,String>(1)?,"archived":r.get::<_,bool>(2)?}))).unwrap().collect::<Result<Vec<_>,_>>().unwrap();
     let monitoring: String = connection
@@ -272,9 +295,10 @@ fn main() {
     let args = env::args_os().collect::<Vec<_>>();
     assert!(
         args.len() == 4 || args.len() == 5,
-        "Supply database|checkpoint|backup, synthetic input, protected-key path, and optional --profile-state."
+        "Supply database|checkpoint|backup, synthetic input, protected-key path, and optional --profile-state or --all-tables."
     );
-    let include_profile_state = args.len() == 5;
+    let all_tables = args.get(4).is_some_and(|flag| flag == "--all-tables");
+    let include_profile_state = args.len() == 5 && !all_tables;
     if include_profile_state {
         assert_eq!(args[4], "--profile-state", "Unknown synthetic oracle flag.");
     }
@@ -384,7 +408,7 @@ fn main() {
             "Profile-state verification requires schema 4 through {CURRENT_SCHEMA_VERSION}."
         );
     }
-    let actual = state(&connection, include_profile_state);
+    let actual = state(&connection, include_profile_state, all_tables);
     if let Some(expected) = request.get("expectedTables") {
         assert_eq!(
             &actual["tables"], expected,
