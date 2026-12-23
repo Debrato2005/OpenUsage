@@ -63,6 +63,17 @@ async function helpersGone(when) {
     await waitFor(async () => { left = (await processTree(pid)).filter(p => /^(WebKit|bwrap)/.test(p.name)); return left.length === 0; }, `web view helpers gone after ${when}`, 30000);
   } catch (error) { throw new Error(`${error.message}. Left: ${left.map(p => `${p.name} (${p.state})`).join(', ')}`); }
 }
+// Closing the last window replaces the process image. For a few milliseconds the process then has no
+// executable and no children, and the tray host still holds the registration of the old image. Judge
+// the helpers and the process only once the new image answers with the chosen limit and Quit.
+async function closedToTray(when) {
+  await helpersGone(when);
+  await waitFor(() => {
+    try { const { label, menu } = tray(); return label === '42%' && menu.some(entry => entry.label === 'Quit OpenUsage' && entry.enabled); } catch { return false; }
+  }, `live tray with the chosen limit and Quit after ${when}`, 30000);
+  await helpersGone(when);
+  assert.ok(await alive(pid), `OpenUsage keeps running in the tray after ${when}.`);
+}
 async function applicationPid() {
   for (const id of await children(driver.child.pid)) if (await alive(id)) return id;
   throw new Error('The application process was not found.');
@@ -178,8 +189,7 @@ try {
     if (windows(pid).ownedWindows.some(w => w.title === title && w.mapState === 2)) execFileSync(python, [join(repository, 'tests/native/x11-close.py'), String(pid), 'close', title], { env: fixture.environment, encoding: 'utf8', timeout: 10000 });
     await delay(1000);
   }
-  await helpersGone('closing to the tray');
-  assert.ok(await alive(pid), 'Closing the window keeps OpenUsage running in the tray.');
+  await closedToTray('closing to the tray');
   assert.equal(windows(pid).ownedWindows.filter(w => w.mapState === 2).length, 0);
   step('Closing the window kept OpenUsage in the tray. Every web view helper ended and was collected.');
   await waitFor(async () => (await submissions()).some(n => n.title.includes('Subscription date')), 'renewal alert while only the tray runs', 45000);
@@ -198,8 +208,7 @@ try {
   await waitFor(async () => (await processTree(pid)).some(p => p.name === 'WebKitWebProces' && p.state !== 'Z'), 'web view of the reopened dashboard', 30000);
   execFileSync(python, [join(repository, 'tests/native/x11-close.py'), String(pid), 'close', 'OpenUsage — Test workspace'], { env: fixture.environment, encoding: 'utf8', timeout: 10000 });
   await waitFor(() => windows(pid).ownedWindows.every(w => w.mapState !== 2), 'second close to the tray', 30000);
-  await helpersGone('a second close to the tray');
-  assert.ok(await alive(pid), 'The second close keeps OpenUsage running in the tray.');
+  await closedToTray('a second close to the tray');
   step('Open dashboard in the tray menu built the window again, and closing it again left no web view helper.');
   click('Quit OpenUsage');
   await waitFor(async () => !await alive(pid), 'Quit ends the tray process', 30000);

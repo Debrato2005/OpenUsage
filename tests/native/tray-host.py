@@ -113,10 +113,16 @@ def read():
 
 def click(label):
     bus = dbus.SessionBus(private=True)
-    _, menu, entries = layout(bus, item())
+    registered = item()
+    _, menu, entries = layout(bus, registered)
     match = [e for e in entries if e['label'] == label and e['enabled']]
     assert len(match) == 1, f'No single enabled menu item {label!r}: {entries}'
-    menu.Event(dbus.Int32(match[0]['id']), 'clicked', dbus.String('', variant_level=1), dbus.UInt32(int(time.time())), dbus_interface=MENU)
+    try:
+        menu.Event(dbus.Int32(match[0]['id']), 'clicked', dbus.String('', variant_level=1), dbus.UInt32(int(time.time())), dbus_interface=MENU)
+    except dbus.DBusException as error:
+        # Quit can end the application before it answers the click. A silent application that is still on the bus is a fault.
+        if error.get_dbus_name() != 'org.freedesktop.DBus.Error.NoReply' or bus.name_has_owner(registered['service']):
+            raise
     print(json.dumps({'clicked': label}))
 
 
