@@ -50,6 +50,8 @@ struct WorkspaceService(
     Arc<local_logs::LocalLogWorker>,
     Arc<leaderboard::Worker>,
     Arc<private_sync::Worker>,
+    #[allow(dead_code)] // Held for its Drop impl to stop the background Weather sender on exit.
+    weather::Sender,
 );
 impl Default for WorkspaceService {
     fn default() -> Self {
@@ -63,6 +65,7 @@ impl Default for WorkspaceService {
             local_logs.clone(),
             worker.waker(),
         ));
+        let weather = weather::Sender::start(workspace.clone());
         Self(
             workspace,
             restore::RestoreCache::default(),
@@ -71,6 +74,7 @@ impl Default for WorkspaceService {
             local_logs,
             leaderboard,
             private_sync,
+            weather,
         )
     }
 }
@@ -482,6 +486,7 @@ fn native_test_step(
     let ws = guard.as_mut().ok_or(CommandError::WorkspaceLocked)?;
     let reset = input["op"] == "setup";
     let result = ws.native_step(input)?;
+    let dirty = ws.take_weather_dirty();
     let state = ws.load_monitoring()?;
     let view = ws.list_profiles()?;
     let readings = if reset {
@@ -494,6 +499,11 @@ fn native_test_step(
     };
     let snapshot = serde_json::json!({"monitoring":state, "view":view, "readings":readings,"routes":ws.available_routes()});
     drop(guard);
+    if reset {
+        weather::invalidate();
+    } else if dirty {
+        weather::send_now(&service.0);
+    }
     window
         .emit("openusage:monitoring", snapshot)
         .map_err(|_| CommandError::ProviderUnavailable)?;

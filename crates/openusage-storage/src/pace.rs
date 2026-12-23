@@ -1,11 +1,28 @@
 //! Pure, exact fixed-point pace calculations for quota windows (AT-152, OU-FLEET-003, OU-INS-003, SC-049).
 
 const MINUTE_MS: i64 = 60_000;
-const WINDOW_MS: i64 = 30 * MINUTE_MS;
-const HALF_WINDOW_MS: i64 = 15 * MINUTE_MS;
-const MAX_GAP_MS: i64 = 10 * MINUTE_MS;
 const HOUR_MS: i64 = 60 * MINUTE_MS;
+const DAY_MS: i64 = 24 * HOUR_MS;
+const FIVE_DAYS_MS: i128 = 5 * DAY_MS as i128;
+const MIN_PERIOD_MS: i128 = 30 * MINUTE_MS as i128;
 const FULL_BP: i128 = 10_000;
+
+/// Adapts the pace period to the window length (SC-058). Returns `(period_ms, whole_days)`.
+pub(crate) fn pace_period(span_ms: i128) -> Option<(i128, bool)> {
+    if span_ms <= 0 {
+        return None;
+    }
+    if span_ms > FIVE_DAYS_MS {
+        let day = i128::from(DAY_MS);
+        let days = span_ms
+            .checked_add(FIVE_DAYS_MS)?
+            .checked_div(day.checked_mul(10)?)?
+            .max(1);
+        Some((days.checked_mul(day)?, true))
+    } else {
+        Some(((span_ms / 10).max(MIN_PERIOD_MS), false))
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bounds {
@@ -75,15 +92,6 @@ impl Rat {
         })
     }
 
-    fn sub(self, other: Self) -> Option<Self> {
-        let num = self
-            .num
-            .checked_mul(other.den)?
-            .checked_sub(other.num.checked_mul(self.den)?)?;
-        let den = self.den.checked_mul(other.den)?;
-        Self::new(num, den)
-    }
-
     fn add(self, other: Self) -> Option<Self> {
         let num = self
             .num
@@ -127,56 +135,34 @@ fn not_available(actual_used_bp: Option<i64>, even_pace_bp: Option<i64>) -> Wind
     }
 }
 
-fn sample_bp(points: &[PacePoint], target_ms: i64) -> Option<Rat> {
-    for pair in points.windows(2) {
-        let (a, b) = (pair[0], pair[1]);
-        if a.at_ms <= target_ms && target_ms <= b.at_ms {
-            let a_bp = i128::from(a.used_percent) * 100;
-            if target_ms == a.at_ms || a.at_ms == b.at_ms {
-                return Rat::new(a_bp, 1);
-            }
-            let b_bp = i128::from(b.used_percent) * 100;
-            if target_ms == b.at_ms {
-                return Rat::new(b_bp, 1);
-            }
-            let dt = i128::from(b.at_ms).checked_sub(i128::from(a.at_ms))?;
-            let off = i128::from(target_ms).checked_sub(i128::from(a.at_ms))?;
-            let num = a_bp
-                .checked_mul(dt)?
-                .checked_add((b_bp - a_bp).checked_mul(off)?)?;
-            return Rat::new(num, dt);
-        }
-    }
-    None
-}
-
-/// Computes pace state, even-pace mark, 30-minute burn rate and uncapped reset projection.
-pub fn window_pace(input: &PaceInput) -> WindowPace {
+/// Computes pace state, even-pace mark, burn rate over the adapted period,
+/// uncapped reset projection, and optional run-out timestamp for fast burn.
+pub(crate) fn window_pace_detail(input: &PaceInput) -> (WindowPace, Option<i64>) {
     let Some(last) = input.points.last() else {
-        return not_available(None, None);
+        return (not_available(None, None), None);
     };
     if last.used_percent > 100 {
-        return not_available(None, None);
+        return (not_available(None, None), None);
     }
     let actual_used_bp = Some(i64::from(last.used_percent) * 100);
     if !input.fresh || !input.complete {
-        return not_available(actual_used_bp, None);
+        return (not_available(actual_used_bp, None), None);
     }
     let t = last.at_ms;
     let Bounds::Fixed { start_ms, end_ms } = input.bounds else {
-        return not_available(actual_used_bp, None);
+        return (not_available(actual_used_bp, None), None);
     };
     if end_ms <= start_ms || t < start_ms || t >= end_ms {
-        return not_available(actual_used_bp, None);
+        return (not_available(actual_used_bp, None), None);
     }
     let Some(span_ms) = i128::from(end_ms).checked_sub(i128::from(start_ms)) else {
-        return not_available(actual_used_bp, None);
+        return (not_available(actual_used_bp, None), None);
     };
     let Some(elapsed_ms) = i128::from(t).checked_sub(i128::from(start_ms)) else {
-        return not_available(actual_used_bp, None);
+        return (not_available(actual_used_bp, None), None);
     };
     let Some(remaining_ms) = i128::from(end_ms).checked_sub(i128::from(t)) else {
-        return not_available(actual_used_bp, None);
+        return (not_available(actual_used_bp, None), None);
     };
     let even_pace_bp =
         Rat::new(elapsed_ms.saturating_mul(FULL_BP), span_ms).and_then(Rat::round_i64);
@@ -185,117 +171,166 @@ pub fn window_pace(input: &PaceInput) -> WindowPace {
     for pair in input.points.windows(2) {
         let (a, b) = (pair[0], pair[1]);
         if a.used_percent > 100 || b.used_percent > 100 {
-            return not_available(actual_used_bp, even_pace_bp);
+            return (not_available(actual_used_bp, even_pace_bp), None);
         }
         if b.at_ms < a.at_ms {
-            return not_available(actual_used_bp, even_pace_bp);
+            return (not_available(actual_used_bp, even_pace_bp), None);
         }
         if b.at_ms == a.at_ms && b.used_percent != a.used_percent {
-            return not_available(actual_used_bp, even_pace_bp);
+            return (not_available(actual_used_bp, even_pace_bp), None);
         }
         if b.used_percent < a.used_percent {
-            return not_available(actual_used_bp, even_pace_bp);
+            return (not_available(actual_used_bp, even_pace_bp), None);
         }
     }
 
-    let Some(t_start) = t.checked_sub(WINDOW_MS) else {
-        return not_available(actual_used_bp, even_pace_bp);
+    let Some((period_ms, whole_days)) = pace_period(span_ms) else {
+        return (not_available(actual_used_bp, even_pace_bp), None);
     };
-    let Some(t_mid) = t.checked_sub(HALF_WINDOW_MS) else {
-        return not_available(actual_used_bp, even_pace_bp);
+    let Some(t_start) = i128::from(t).checked_sub(period_ms) else {
+        return (not_available(actual_used_bp, even_pace_bp), None);
     };
-    let Some(first) = input.points.first() else {
-        return not_available(actual_used_bp, even_pace_bp);
-    };
-    if first.at_ms > t_start {
-        return not_available(actual_used_bp, even_pace_bp);
-    }
-
-    // Reject any gap of 10 minutes or more overlapping the last 30 minutes.
-    for pair in input.points.windows(2) {
-        let (a, b) = (pair[0], pair[1]);
-        if b.at_ms > t_start && a.at_ms < t {
-            let Some(gap) = b.at_ms.checked_sub(a.at_ms) else {
-                return not_available(actual_used_bp, even_pace_bp);
-            };
-            if gap >= MAX_GAP_MS {
-                return not_available(actual_used_bp, even_pace_bp);
-            }
-        }
-    }
-
-    let (Some(u_start), Some(u_mid), Some(u_end)) = (
-        sample_bp(&input.points, t_start),
-        sample_bp(&input.points, t_mid),
-        Rat::new(i128::from(last.used_percent) * 100, 1),
-    ) else {
-        return not_available(actual_used_bp, even_pace_bp);
-    };
-
-    let (Some(first_half), Some(second_half), Some(total_delta)) =
-        (u_mid.sub(u_start), u_end.sub(u_mid), u_end.sub(u_start))
+    let Some(start_idx) = input
+        .points
+        .partition_point(|p| i128::from(p.at_ms) <= t_start)
+        .checked_sub(1)
     else {
-        return not_available(actual_used_bp, even_pace_bp);
+        return (not_available(actual_used_bp, even_pace_bp), None);
     };
+    let p_start = input.points[start_idx];
+    if p_start.at_ms >= t {
+        return (not_available(actual_used_bp, even_pace_bp), None);
+    }
 
-    if first_half.num == 0 && second_half.num == 0 {
-        return WindowPace {
-            state: PaceState::Idle,
-            even_pace_bp,
-            rate_bp_per_hour: Some(0),
-            projected_used_bp: None,
-            actual_used_bp,
+    // Sub-day periods reject gaps of 1/3 or more; whole-day periods reject gaps of 2/3 or more.
+    for pair in input.points[start_idx..].windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let Some(gap) = i128::from(b.at_ms).checked_sub(i128::from(a.at_ms)) else {
+            return (not_available(actual_used_bp, even_pace_bp), None);
         };
+        let Some(lhs) = gap.checked_mul(3) else {
+            return (not_available(actual_used_bp, even_pace_bp), None);
+        };
+        let Some(rhs) = (if whole_days {
+            period_ms.checked_mul(2)
+        } else {
+            Some(period_ms)
+        }) else {
+            return (not_available(actual_used_bp, even_pace_bp), None);
+        };
+        if lhs >= rhs {
+            return (not_available(actual_used_bp, even_pace_bp), None);
+        }
     }
 
-    if first_half.num <= 0 || second_half.num <= 0 || total_delta.num <= 0 {
-        return not_available(actual_used_bp, even_pace_bp);
-    }
-
-    // Reject adjacent 15-minute rates that differ by more than twofold.
-    let (Some(lhs1), Some(rhs1), Some(lhs2), Some(rhs2)) = (
-        first_half.num.checked_mul(second_half.den),
-        second_half
-            .num
-            .checked_mul(first_half.den)
-            .and_then(|v| v.checked_mul(2)),
-        second_half.num.checked_mul(first_half.den),
-        first_half
-            .num
-            .checked_mul(second_half.den)
-            .and_then(|v| v.checked_mul(2)),
-    ) else {
-        return not_available(actual_used_bp, even_pace_bp);
+    let total_delta = i128::from(last.used_percent) - i128::from(p_start.used_percent);
+    let Some(total_dt) = i128::from(t).checked_sub(i128::from(p_start.at_ms)) else {
+        return (not_available(actual_used_bp, even_pace_bp), None);
     };
-    if lhs1 > rhs1 || lhs2 > rhs2 {
-        return not_available(actual_used_bp, even_pace_bp);
+    if total_delta == 0 {
+        return (
+            WindowPace {
+                state: PaceState::Idle,
+                even_pace_bp,
+                rate_bp_per_hour: Some(0),
+                projected_used_bp: None,
+                actual_used_bp,
+            },
+            None,
+        );
     }
 
-    let Some(rate_rat) = total_delta.mul_ratio(i128::from(HOUR_MS), i128::from(WINDOW_MS)) else {
-        return not_available(actual_used_bp, even_pace_bp);
+    if !whole_days {
+        let Some(t_mid) = i128::from(t).checked_sub(period_ms / 2) else {
+            return (not_available(actual_used_bp, even_pace_bp), None);
+        };
+        let Some(mid_idx) = input
+            .points
+            .partition_point(|p| i128::from(p.at_ms) <= t_mid)
+            .checked_sub(1)
+        else {
+            return (not_available(actual_used_bp, even_pace_bp), None);
+        };
+        let p_mid = input.points[mid_idx];
+        if p_mid.at_ms <= p_start.at_ms || p_mid.at_ms >= t {
+            return (not_available(actual_used_bp, even_pace_bp), None);
+        }
+        let first_delta = i128::from(p_mid.used_percent) - i128::from(p_start.used_percent);
+        let second_delta = i128::from(last.used_percent) - i128::from(p_mid.used_percent);
+        let first_dt = i128::from(p_mid.at_ms) - i128::from(p_start.at_ms);
+        let second_dt = i128::from(t) - i128::from(p_mid.at_ms);
+        if first_delta <= 0 || second_delta <= 0 {
+            return (not_available(actual_used_bp, even_pace_bp), None);
+        }
+        // Reject halves whose rates differ by more than twofold.
+        let (Some(lhs1), Some(rhs1), Some(lhs2), Some(rhs2)) = (
+            first_delta.checked_mul(second_dt),
+            second_delta
+                .checked_mul(first_dt)
+                .and_then(|v| v.checked_mul(2)),
+            second_delta.checked_mul(first_dt),
+            first_delta
+                .checked_mul(second_dt)
+                .and_then(|v| v.checked_mul(2)),
+        ) else {
+            return (not_available(actual_used_bp, even_pace_bp), None);
+        };
+        if lhs1 > rhs1 || lhs2 > rhs2 {
+            return (not_available(actual_used_bp, even_pace_bp), None);
+        }
+    }
+
+    let Some(u_end) = Rat::new(i128::from(last.used_percent) * 100, 1) else {
+        return (not_available(actual_used_bp, even_pace_bp), None);
+    };
+    let Some(delta_bp) = Rat::new(total_delta * 100, 1) else {
+        return (not_available(actual_used_bp, even_pace_bp), None);
+    };
+    let Some(rate_rat) = delta_bp.mul_ratio(i128::from(HOUR_MS), total_dt) else {
+        return (not_available(actual_used_bp, even_pace_bp), None);
     };
     let Some(projected_rat) = rate_rat
         .mul_ratio(remaining_ms, i128::from(HOUR_MS))
         .and_then(|extra| u_end.add(extra))
     else {
-        return not_available(actual_used_bp, even_pace_bp);
+        return (not_available(actual_used_bp, even_pace_bp), None);
     };
     let (Some(rate_bp_per_hour), Some(projected_used_bp)) =
         (rate_rat.round_i64(), projected_rat.round_i64())
     else {
-        return not_available(actual_used_bp, even_pace_bp);
+        return (not_available(actual_used_bp, even_pace_bp), None);
     };
     // A projection just above 100% can round back to 10,000 basis points.
-    let state = if projected_rat.num > FULL_BP.saturating_mul(projected_rat.den) {
+    let fast = projected_rat.num > FULL_BP.saturating_mul(projected_rat.den);
+    let state = if fast {
         PaceState::FastBurn
     } else {
         PaceState::OnPace
     };
-    WindowPace {
-        state,
-        even_pace_bp,
-        rate_bp_per_hour: Some(rate_bp_per_hour),
-        projected_used_bp: Some(projected_used_bp),
-        actual_used_bp,
-    }
+    let run_out_at_ms = fast
+        .then(|| {
+            let remaining_pct = i128::from(100 - last.used_percent);
+            let ahead = remaining_pct
+                .saturating_mul(total_dt)
+                .checked_add(total_delta - 1)
+                .and_then(|n| i64::try_from(n / total_delta).ok())
+                .and_then(|d| t.checked_add(d));
+            ahead.map(|at| at.min(end_ms.saturating_sub(1)))
+        })
+        .flatten();
+    (
+        WindowPace {
+            state,
+            even_pace_bp,
+            rate_bp_per_hour: Some(rate_bp_per_hour),
+            projected_used_bp: Some(projected_used_bp),
+            actual_used_bp,
+        },
+        run_out_at_ms,
+    )
+}
+
+/// Computes pace state, even-pace mark, adapted-period burn rate and uncapped reset projection.
+pub fn window_pace(input: &PaceInput) -> WindowPace {
+    window_pace_detail(input).0
 }

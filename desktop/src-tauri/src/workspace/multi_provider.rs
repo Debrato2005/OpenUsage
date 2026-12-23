@@ -333,11 +333,13 @@ impl Workspace {
         storage
             .record_profile_connection(profile_id, home_ref, ProfileConnectionState::Connected)
             .map_err(profile_error)?;
+        let state = self.profile_monitoring_state(profile_id);
         self.monitoring
             .observations
-            .insert(profile_id.into(), (run_id.clone(), self.monitoring_state()));
+            .insert(profile_id.into(), (run_id.clone(), state));
         self.quota_sessions
             .insert(profile_id.into(), (run_id, Some(std::time::Instant::now())));
+        self.monitoring.note_accepted_quota();
         self.load_profile_quota(profile_id)
     }
 

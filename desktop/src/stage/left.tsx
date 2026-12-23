@@ -20,12 +20,14 @@ function windows(s: Scope) {
       const key = windowKey(profile, limit, window.label);
       const role = quota.limits.find(l => l.limitId === limit)?.primary === window ? 'primary' : 'secondary';
       const reset = window.resetsAtUnix;
-      const due = window.resetState === 'due' || reset !== null && reset <= s.now;
-      const status = due ? 'Reset due' : window.resetState === 'unconfirmed' ? 'Reset unconfirmed'
-        : profile.connectionState !== 'connected' ? 'Disconnected' : quota.monitoring === 'paused' ? 'Paused'
+      const passed = reset !== null && reset <= s.now;
+      const inactive = profile.connectionState !== 'connected' ? 'Disconnected' : quota.monitoring === 'paused' ? 'Paused'
         : quota.freshness === 'stale' ? 'Stale' : quota.freshness !== 'fresh' ? 'Freshness unknown' : null;
+      const status = passed || window.resetState === 'due' ? 'Reset due'
+        : window.resetState === 'unconfirmed' ? 'Reset unconfirmed' : inactive;
       const comparison = !status ? s.comparison?.(quota, limit, role, window.windowDurationMins) : null;
-      const prediction = !status ? s.prediction?.(quota, limit, role, window.windowDurationMins) ?? null : null;
+      // An earlier reset can stay unresolved while the provider already reports the next one.
+      const prediction = !passed && !inactive ? s.prediction?.(quota, limit, role, window.windowDurationMins) ?? null : null;
       const weather = s.weather?.(quota, window.windowDurationMins) ?? null;
       const value = window.derivedRemainingPercent;
       const inspect = () => s.open({ label: window.label + ' details', title: <bdi>{profile.label}</bdi>, content: <dl className="detail-rows">

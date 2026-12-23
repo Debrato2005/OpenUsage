@@ -67,7 +67,7 @@ function windowReport(w: unknown) {
     && (w.reserve === null || integer(w.reserve, 0, 99)) && (w.margin === null || integer(w.margin, -99, 100))
     && (g === null || shape(g, 'usualTwice differenceTwice matches unstable noSample unusual') && integer(g.unstable) && integer(g.noSample)
       && (g.unusual === null || g.unusual === 'below' || g.unusual === 'above') && (g.unusual === null || g.usualTwice !== null)
-      && Array.isArray(g.matches) && g.matches.length <= 9 && g.matches.every(sample)
+      && Array.isArray(g.matches) && g.matches.length <= 30 && g.matches.every(sample)
       && (g.usualTwice === null ? g.differenceTwice === null : g.matches.length >= 5 && integer(g.usualTwice, 0, 200) && integer(g.differenceTwice, -200, 200)))
     && counts(w.weekly, 'samples reached gaps crossings recoveries')
     && shape(h, 'above eligible excluded') && integer(h.eligible) && integer(h.excluded) && (h.above === null || integer(h.above, 0, h.eligible))

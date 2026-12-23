@@ -2,6 +2,14 @@
 
 December 23, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
+## December 23 · Slice 4 insights accepted locally
+
+Astra accepted product commit `6802e245` against `3f39a2db` for [SC-056 items 1–3](srs-clarifications.md#sc-056-personal-usage-weather-and-launch-usability). Left and Compare share pace samples and window-dependent periods. A pending earlier reset stays visible beside a prediction for a future deadline. Ghost Mode uses up to 30 windows. Weather checks consent and current answers after opening the credential store and sends due votes even when Left is closed.
+
+On Linux x86_64 with synthetic data and private homes, the independent frozen run `20261223T040009Z-6802e245289d` passed 30 pace, 17 insight, 5 Weather and 46 Chromium and WebKit cases plus the Weather votes, roster pace and weekly pace journeys. The separate limit insights journey and 79 contract cases passed. The frozen guard passed before integration. Astra reviewed the test owner's separate correction `61ac1d1b` under SC-048. It permits the shared reset helper to go unused in the Weather target. Integrated formatting and workspace Clippy passed on Rust 1.99.1.
+
+[Item 3a-1](task-queue.md#priority-order) remains open. The frozen behavior can still say Lasts until reset when qualified history predicts an earlier run-out. The owner changed that rule after the freeze. Live accounts, the hosted service, macOS and Windows were outside this check.
+
 ## December 23 · Page repairs accepted locally
 
 Astra accepted `89b47d88` after reviewing the product diff and the test owner's separate correction `987c3f3a`. Compare keeps status and controls inside the native row header and uses the visible alias as its accessible name. The corrected filter journey checks one header, its exact name and the visible alias. The old assertion also counted the timestamp and button text. The frozen guard passed against `72430e02` before integration and against `987c3f3a` afterwards.

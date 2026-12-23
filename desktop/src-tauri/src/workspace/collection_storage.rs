@@ -69,6 +69,9 @@ impl Workspace {
                 if value.accepted {
                     self.restore_preview.clear();
                     self.activity_reviews.remove(&id);
+                    if value.quota.is_some() {
+                        self.monitoring.note_accepted_quota();
+                    }
                 }
             }
             Err(_) => self.note_collection_failure(&id, &request),

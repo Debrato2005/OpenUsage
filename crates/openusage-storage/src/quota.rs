@@ -470,6 +470,7 @@ pub fn utc_to_unix_ms(value: &str) -> Result<i64> {
 
 impl Storage {
     /// Returns accepted points (oldest first) for one window generation ending at `current`.
+    /// Uses the same continuity, provenance, completion-freshness and period cutoff rule as Left.
     pub fn window_pace_points(
         &self,
         current: &StoredQuota,
@@ -478,80 +479,215 @@ impl Storage {
         window_duration_mins: Option<u64>,
         resets_at_unix: Option<i64>,
     ) -> Result<Vec<crate::pace::PacePoint>> {
-        let (used_col, dur_col, reset_col) = match role {
-            crate::QuotaWindowRole::Primary => (
-                "primary_used_percent",
-                "primary_duration_mins",
-                "primary_resets_at_utc",
-            ),
-            crate::QuotaWindowRole::Secondary => (
-                "secondary_used_percent",
-                "secondary_duration_mins",
-                "secondary_resets_at_utc",
-            ),
-        };
-        let expected_gen = current
-            .reset_assessments
-            .iter()
-            .find(|a| a.limit_id == limit_id && a.window_role == role)
-            .and_then(|a| a.generation_run_id.as_deref());
         let expected_dur = window_duration_mins.map(|v| v as i64);
         let expected_reset = resets_at_unix.map(unix_to_utc);
-        let sql = format!(
-            "SELECT r.id, r.binding_id, r.provider_version, r.source_kind, r.observed_at_utc, \
-                    l.{used_col}, l.{dur_col}, l.{reset_col}, a.generation_run_id \
-             FROM collection_runs r \
-             JOIN quota_snapshots q ON q.id=r.id AND q.profile_id=r.profile_id AND q.binding_id=r.binding_id \
-             LEFT JOIN quota_limits l ON l.collection_run_id=r.id AND l.profile_id=r.profile_id AND l.binding_id=r.binding_id AND l.limit_id=?2 \
-             LEFT JOIN quota_reset_assessments a ON a.collection_run_id=r.id AND a.profile_id=r.profile_id AND a.binding_id=r.binding_id AND a.limit_id=?2 AND a.window_role=?3 \
-             WHERE r.profile_id=?1 AND r.source_method=?4 AND r.outcome='accepted' \
-               AND (r.observed_at_utc, r.id) <= (?5, ?6) \
-             ORDER BY r.observed_at_utc DESC, r.id DESC LIMIT 128"
-        );
-        let mut stmt = self.connection.prepare(&sql).map_err(read_error)?;
-        let mut rows = stmt
-            .query(params![
-                current.binding.profile_id,
-                limit_id,
-                role.as_str(),
-                QUOTA_SOURCE_METHOD,
-                current.commit.observed_at_utc,
-                current.commit.collection_run_id,
-            ])
-            .map_err(read_error)?;
-        let mut points = Vec::new();
-        while let Some(row) = rows.next().map_err(read_error)? {
-            let run_id: String = row.get(0).map_err(read_error)?;
-            let binding_id: String = row.get(1).map_err(read_error)?;
-            let provider_version: String = row.get(2).map_err(read_error)?;
-            let source_kind: String = row.get(3).map_err(read_error)?;
-            let observed_at_utc: String = row.get(4).map_err(read_error)?;
-            let used: Option<u8> = row.get(5).map_err(read_error)?;
-            let dur: Option<i64> = row.get(6).map_err(read_error)?;
-            let reset_utc: Option<String> = row.get(7).map_err(read_error)?;
-            let gen_run_id: Option<String> = row.get(8).map_err(read_error)?;
-            if binding_id != current.binding.binding_id
-                || provider_version != current.provider_version
-                || source_kind != current.source_kind.as_str()
-                || dur != expected_dur
-                || reset_utc != expected_reset
-                || gen_run_id.as_deref() != expected_gen
+        let points = pace_points_for_run(
+            &self.connection,
+            &current.binding.profile_id,
+            &current.commit.collection_run_id,
+            limit_id,
+            role,
+            Some(ExpectedReading {
+                binding_id: &current.binding.binding_id,
+                provider_version: &current.provider_version,
+                source_kind: current.source_kind.as_str(),
+                duration_mins: expected_dur,
+                resets_at_utc: expected_reset.as_deref(),
+            }),
+        )?;
+        Ok(points.unwrap_or_default())
+    }
+}
+
+/// What the caller already read about the newest run. A saved row that differs gives no pace.
+pub(crate) struct ExpectedReading<'a> {
+    binding_id: &'a str,
+    provider_version: &'a str,
+    source_kind: &'a str,
+    duration_mins: Option<i64>,
+    resets_at_utc: Option<&'a str>,
+}
+
+/// The newest reading of a pace. Every older sample must match it.
+struct PaceTarget {
+    binding_id: String,
+    provider_version: String,
+    source_kind: String,
+    adapter_revision: Option<i64>,
+    projection_version: Option<i64>,
+    duration_mins: Option<i64>,
+    resets_at_utc: Option<String>,
+    generation_run_id: Option<String>,
+    at_ms: i64,
+    end_ms: i64,
+    span_ms: i128,
+    period_ms: i128,
+}
+
+/// Shared pace sample-selection rule for Compare and Left (OU-FLEET-003, OU-INS-003, SC-056).
+/// Walks backwards from `(profile_id, target_run_id)` over accepted quota runs, stopping on any
+/// missing limit, duration/reset/generation/binding/provenance change, delayed completion, or
+/// out-of-window reset, and stops after the first sample at or before `target_at - period`.
+pub(crate) fn pace_points_for_run(
+    conn: &rusqlite::Connection,
+    profile_id: &str,
+    target_run_id: &str,
+    limit_id: &str,
+    role: crate::QuotaWindowRole,
+    expected: Option<ExpectedReading<'_>>,
+) -> Result<Option<Vec<crate::pace::PacePoint>>> {
+    let (used_col, dur_col, reset_col) = match role {
+        crate::QuotaWindowRole::Primary => (
+            "primary_used_percent",
+            "primary_duration_mins",
+            "primary_resets_at_utc",
+        ),
+        crate::QuotaWindowRole::Secondary => (
+            "secondary_used_percent",
+            "secondary_duration_mins",
+            "secondary_resets_at_utc",
+        ),
+    };
+    let target_observed: Option<String> = conn
+        .query_row(
+            "SELECT observed_at_utc FROM collection_runs \
+             WHERE id=?1 AND profile_id=?2 AND source_method=?3 AND outcome='accepted'",
+            params![target_run_id, profile_id, QUOTA_SOURCE_METHOD],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(read_error)?;
+    let Some(target_observed) = target_observed else {
+        return Ok(None);
+    };
+    let sql = format!(
+        "SELECT r.id, r.binding_id, r.provider_version, r.source_kind, r.observed_at_utc, \
+                r.completed_at_utc, e.adapter_revision, e.projection_version, e.reading_status, \
+                l.{used_col}, l.{dur_col}, l.{reset_col}, a.generation_run_id \
+         FROM collection_runs r \
+         JOIN quota_snapshots q ON q.id=r.id AND q.profile_id=r.profile_id AND q.binding_id=r.binding_id \
+         LEFT JOIN reading_evidence e ON e.collection_run_id=r.id \
+         LEFT JOIN quota_limits l ON l.collection_run_id=r.id AND l.profile_id=r.profile_id AND l.binding_id=r.binding_id AND l.limit_id=?2 \
+         LEFT JOIN quota_reset_assessments a ON a.collection_run_id=r.id AND a.profile_id=r.profile_id AND a.binding_id=r.binding_id AND a.limit_id=?2 AND a.window_role=?3 \
+         WHERE r.profile_id=?1 AND r.source_method=?4 AND r.outcome='accepted' \
+           AND (r.observed_at_utc, r.id) <= (?5, ?6) \
+         ORDER BY r.observed_at_utc DESC, r.id DESC LIMIT 24000"
+    );
+    let mut stmt = conn.prepare(&sql).map_err(read_error)?;
+    let mut rows = stmt
+        .query(params![
+            profile_id,
+            limit_id,
+            role.as_str(),
+            QUOTA_SOURCE_METHOD,
+            target_observed,
+            target_run_id,
+        ])
+        .map_err(read_error)?;
+
+    let mut target: Option<PaceTarget> = None;
+    let mut points = Vec::new();
+    while let Some(row) = rows.next().map_err(read_error)? {
+        let run_id: String = row.get(0).map_err(read_error)?;
+        let binding_id: String = row.get(1).map_err(read_error)?;
+        let provider_version: String = row.get(2).map_err(read_error)?;
+        let source_kind: String = row.get(3).map_err(read_error)?;
+        let observed_at_utc: String = row.get(4).map_err(read_error)?;
+        let completed_at_utc: String = row.get(5).map_err(read_error)?;
+        let adapter_revision: Option<i64> = row.get(6).map_err(read_error)?;
+        let projection_version: Option<i64> = row.get(7).map_err(read_error)?;
+        let reading_status: Option<String> = row.get(8).map_err(read_error)?;
+        let used: Option<u8> = row.get(9).map_err(read_error)?;
+        let dur: Option<i64> = row.get(10).map_err(read_error)?;
+        let reset_utc: Option<String> = row.get(11).map_err(read_error)?;
+        let gen_run_id: Option<String> = row.get(12).map_err(read_error)?;
+
+        let provenance_ok = adapter_revision.is_some()
+            && projection_version.is_some()
+            && matches!(reading_status.as_deref(), Some("official" | "unofficial"));
+        let completion_fresh =
+            crate::threshold_alerts::fresh(&observed_at_utc, &completed_at_utc, &completed_at_utc);
+        let at_ms = utc_to_unix_ms(&observed_at_utc)?;
+
+        let Some(target) = &target else {
+            if run_id != target_run_id || !provenance_ok || !completion_fresh {
+                return Ok(None);
+            }
+            if let Some(expected) = &expected
+                && (binding_id != expected.binding_id
+                    || provider_version != expected.provider_version
+                    || source_kind != expected.source_kind
+                    || dur != expected.duration_mins
+                    || reset_utc.as_deref() != expected.resets_at_utc)
             {
-                break;
+                return Ok(None);
             }
             let Some(used_percent) = used else {
-                break;
+                return Ok(None);
             };
-            let at_ms = utc_to_unix_ms(&observed_at_utc)?;
             points.push(crate::pace::PacePoint {
                 at_ms,
                 used_percent,
             });
-            let _ = run_id;
+            let (Some(dur_mins), Some(reset_str)) = (dur.filter(|&m| m > 0), reset_utc.as_deref())
+            else {
+                return Ok(Some(points));
+            };
+            let Some(span_ms) = i128::from(dur_mins).checked_mul(60_000) else {
+                return Ok(Some(points));
+            };
+            let end_ms = utc_to_unix_ms(reset_str)?;
+            if end_ms <= at_ms || i128::from(end_ms) - i128::from(at_ms) > span_ms {
+                return Ok(None);
+            }
+            let Some((period_ms, _)) = crate::pace::pace_period(span_ms) else {
+                return Ok(Some(points));
+            };
+            target = Some(PaceTarget {
+                binding_id,
+                provider_version,
+                source_kind,
+                adapter_revision,
+                projection_version,
+                duration_mins: dur,
+                resets_at_utc: reset_utc,
+                generation_run_id: gen_run_id,
+                at_ms,
+                end_ms,
+                span_ms,
+                period_ms,
+            });
+            continue;
+        };
+
+        if !provenance_ok
+            || !completion_fresh
+            || binding_id != target.binding_id
+            || provider_version != target.provider_version
+            || source_kind != target.source_kind
+            || adapter_revision != target.adapter_revision
+            || projection_version != target.projection_version
+            || dur != target.duration_mins
+            || reset_utc != target.resets_at_utc
+            || gen_run_id != target.generation_run_id
+            || target.end_ms <= at_ms
+            || i128::from(target.end_ms) - i128::from(at_ms) > target.span_ms
+        {
+            break;
         }
-        points.reverse();
-        Ok(points)
+        let Some(used_percent) = used else {
+            break;
+        };
+        points.push(crate::pace::PacePoint {
+            at_ms,
+            used_percent,
+        });
+        if i128::from(target.at_ms) - i128::from(at_ms) >= target.period_ms {
+            break;
+        }
     }
+    points.reverse();
+    Ok(Some(points))
 }
 
 pub(crate) fn validate_reading(r: &QuotaReading) -> Result<()> {
