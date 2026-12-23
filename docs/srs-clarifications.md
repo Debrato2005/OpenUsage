@@ -140,7 +140,17 @@ The same synthetic replay at the same size gives, for readings with a qualified 
 | 5 hours, usual | 94% of 35 | 88% of 112 | 5% / 61% | 4% / 61% | 1% / 63% |
 | 5 hours, half or double the amount | 17% of 6 | 5% of 151 | 1% / 9% | 1% / 9% | 0% / 18% |
 
-Recommended: careful. It keeps the promise that false alarms stay as frequent as with the pace alone. The run-out time should still come from the point where past windows really ran out: measured beyond the reset, it starts too late in 69% of the right warnings for a usual week, against 16%. The routines are invented and several cells are small. Measuring past windows beyond the reset too was worse than both. The scripts and output are kept outside Git in `.tools/limit-insight-replay/` (`as-written.py`, `times.py`).
+Recommended: careful. In these synthetic cases its false alarms stay close to the pace alone: 67.3% against 67.1% in a usual week, 48.9% against 47.9% when amounts vary and 8.8% against 8.6% with half or double the amount. They are not equal, as the answer above expected. The replay and the first two weekly timing rows below were checked independently by Astra.
+
+The range should still start from the reset: the reset plus the past pace errors, kept between now and the reset. These are not the raw past run-out times when a past pace was fast. For the same right warnings of the careful rule:
+
+| Case | Right warnings | Starts too late, from today's pace | Starts too late, from the reset | Real run-out inside the range, from today's pace | From the reset |
+|---|---:|---:|---:|---:|---:|
+| Week, usual | 86 | 60 | 22 | 26 | 63 |
+| Week, amounts vary | 30 | 21 | 8 | 9 | 22 |
+| 5 hours, usual | 33 | 19 | 11 | 14 | 22 |
+
+With half or double the amount a week has only two right warnings, and both start too late either way. The routines are invented and several cells are small. Measuring past windows beyond the reset too was worse than both rules. The scripts and output are kept outside Git in `.tools/limit-insight-replay/` (`as-written.py`, `times.py`).
 
 With the careful rule, `past_windows_add_a_warning_and_never_remove_one` stays as it is, and the On pace half of `a_range_that_reaches_the_reset_adds_a_warning_and_never_removes_one` goes back to Lasts until reset, because only two of its ten windows ran out early enough.
 
