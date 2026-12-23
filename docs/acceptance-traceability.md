@@ -2,6 +2,23 @@
 
 Updated December 20, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
 
+## December 23 · CI repair corrections of R4 and R5 at 79b41576
+
+Claude Opus 5.6, the test owner, made the changes that [R4 and R5](#december-23--ci-repair-check-on-the-merge-7b0a2825) give. Tests only, all inline. **Waits for independent review (SC-048).**
+
+- **R4 · OU-LOG-022, OU-LOG-028.** The SRS asks for explicit withdrawals and for a failed scan to name its tool, so the current signatures are right and the test was old. The whole CI step "Test Codex qualification build" passes: the `openusage-locallogs` tests, Clippy and all 9 `local_logs` tests.
+- **R5 · practice 3.** No requirement sets the 5 or 10 seconds. All seven tests wait with `recv()`. The application export test also requires that the export wrote before it joins the thread.
+
+| Seven storage tests | Old waits | `79b41576` |
+|---|---|---|
+| Normal | Not repeated | 7 pass in 5 s |
+| 12 copies on one CPU | Not repeated | 84 of 84 pass |
+| Partner thread 11 seconds late | 7 fail with `Timeout` | 7 pass |
+| Partner thread panics | Not run | 7 fail in 9 s, no hang |
+| The concurrent commit never triggers | Not run | 7 fail in 9 s, no hang |
+
+The last three rows used temporary copies. Linux x86_64, synthetic data, a private home. Format and Clippy for the storage crate pass. The full Rust workspace was not repeated. `openusage-sync/src/tests.rs:101` and `openusage-board/src/tests.rs:611` also wait 5 seconds, but for a separate server process to start, so they keep their deadline.
+
 ## December 23 · CI repair check on the merge 7b0a2825
 
 Claude Opus 5.6 at `xhigh`, standing in for Astra, reviewed `fc234e71` and **accepted it as the freeze commit**, including the restart gap and the lost reply. On an app built from `main` without P1, the corrected journey fails for the right reason: "Left: WebKitNetworkPr (Z), bwrap (Z)". It then merged `19278451` into `main` as `7b0a2825`. The guard against `d2563dfb` passes. P1 and P2 are fixed.

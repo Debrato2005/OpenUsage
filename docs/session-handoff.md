@@ -4,9 +4,9 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-**Repair · CI on main, step 5: two test corrections, then the last check** ([queue item 3a-2](task-queue.md#priority-order)). The tray correction is accepted and both product fixes are on `main` in the merge `7b0a2825`. Every CI step passes locally on it except two that [R4 and R5](acceptance-traceability.md#december-23--ci-repair-check-on-the-merge-7b0a2825) explain.
+**Repair · CI on main, step 5: review the two test corrections and finish** ([queue item 3a-2](task-queue.md#priority-order)). The tray correction is accepted and both product fixes are on `main` in the merge `7b0a2825`. Every CI step passes locally on it except two that [R4 and R5](acceptance-traceability.md#december-23--ci-repair-check-on-the-merge-7b0a2825) explain.
 
-1. "Repair · CI on main · tests" corrects R4 and R5 on `main` in one commit, tests only. The finding gives the exact change. Check it against the SRS first, then run the Codex qualification step from `ci.yml` and the seven storage tests. Send `next` with the commit to "Repair · CI on main · review 2".
+1. Done: "Repair · CI on main · tests" [corrected R4 and R5](acceptance-traceability.md#december-23--ci-repair-corrections-of-r4-and-r5-at-79b41576) at `79b41576`.
 2. "Repair · CI on main · review 2" reviews that commit and reruns the Rust workspace and Codex qualification steps. The other steps need no repeat unless the commit touches them. It then records the acceptance, settles the four CI repair threads and sends `next` to "Slice 5c · review".
 3. "Slice 5c · review" merges `slice5c-build` (`a87c5220`) into `main` and runs `native=token-rate,agent-activity` and the Codex qualification step on the merge. It records the acceptance, settles the three 5c threads and starts Slice 5d tests (queue item 4).
 
