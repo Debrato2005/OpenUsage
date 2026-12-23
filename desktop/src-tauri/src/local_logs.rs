@@ -709,7 +709,7 @@ fn read_codex_session_accounts(
     Some(out)
 }
 
-fn group_cache_key(group: &ScanGroup, scanner: &Scanner) -> String {
+fn group_cache_key(group: &ScanGroup, scanner: &Scanner, project_grant: Option<String>) -> String {
     let tool = &group.sources[0].tool;
     let mut parts = vec![
         tool.clone(),
@@ -723,6 +723,8 @@ fn group_cache_key(group: &ScanGroup, scanner: &Scanner) -> String {
     let mut folders: Vec<String> = group.sources.iter().map(|s| s.folder.clone()).collect();
     folders.sort();
     parts.extend(folders);
+    // A read from before the choice has no projects, so it cannot stand for a read after it.
+    parts.extend(project_grant);
     parts.join("\u{0}")
 }
 
@@ -842,7 +844,8 @@ fn scan_all_controlled_with_incomplete(
                 incomplete_tools.push(tool.clone());
             }
         }
-        let key = group_cache_key(&group, scanner);
+        let project_grant = crate::projects::grant(workspace, &group.sources[0].tool);
+        let key = group_cache_key(&group, scanner, project_grant);
         let saved_at = group
             .sources
             .iter()
@@ -902,8 +905,10 @@ fn scan_all_controlled_with_incomplete(
         match result {
             Some((scanned_at, complete)) => {
                 at = Some(scanned_at);
-                // The next pass reads the logs again when it missed the project fields.
-                if let Some(current) = fp.filter(|_| complete) {
+                if !complete {
+                    // The next pass reads the logs again, because this one missed the project fields.
+                    changed |= cache.entries.remove(&key).is_some();
+                } else if let Some(current) = fp {
                     cache.entries.insert(key, current);
                     changed = true;
                 }
