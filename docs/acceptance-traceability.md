@@ -122,6 +122,23 @@ Queue item 3a-1, written from answers 2 and 3 of [SC-058](srs-clarifications.md#
 
 **Not covered.** Live accounts, the hosted service, macOS and Windows.
 
+## December 24 · Slice 5d test review
+
+Claude Opus 5.5 reviewed `5adb5d8c..991cab49` once against OU-PROJ-001 to OU-PROJ-004, OU-DATA-027, AT-142, AT-143 and SC-060. It stood in for GPT-6.3 Astra, which had reached its usage limit, in a thread that wrote none of these tests. **Freeze blocked** on three changes.
+
+- **R1 · OU-PROJ-003, SC-060 Files, AT-142.** In `tests/native/projects.mjs:431` the last full export runs with "Include project names" off, so it cannot fail. A build that exports the saved names of a tool that is off whenever the box is on passes `export`. Run that export with the box on while Claude Code projects is off, and require no `Zebra`. If the form can keep the box from the previous export, accept a box that is already on in that call. Show that a planted fault that exports hidden names fails the case.
+- **R2 · OU-PROJ-001 to OU-PROJ-003, OU-DATA-027.** `stored()` at `projects.mjs:162` reads the database through the activity verifier, which dumps a fixed list of tables known up to schema 27 (`openusage-native-activity-verifier.rs:86–215`). The aliases, renames and links of this slice will live in tables that the build adds. Every "the database holds no name" check then passes on a build that keeps a raw path, a name after Delete, a late name after revocation or a restored name in a new table. The verifier also stops at a BLOB or REAL value (line 238), so a correct build that adds such a column to a listed table fails. Make `stored()` read every table in `sqlite_schema` (type `table`, not `sqlite_%`), and write BLOB values as hex and REAL values as numbers, for example with an `--all-tables` flag that `stored()` passes. Show that a name planted in a new table fails `folder-access-only`, and that `stored()` returns on today's app.
+- **R3 · OU-PROJ-001.** `crates/openusage-storage/src/local_logs/tests.rs:595–596` now requires `save_local_sessions` to drop a project name that it was given, with no consent set up. OU-PROJ-001 discards project fields "at the ingestion boundary", so a build that drops them in the scan adapter and stores what it is given is correct and fails this check. Remove the assertion. The inline test in `desktop/src-tauri/src/local_logs.rs`, `local-log-consent` and `folder-access-only` already check the scan path and the database.
+
+The other three corrected expectations are right. `local-log-consent` and the inline scan test now expect no project after folder access alone, which OU-PROJ-001 requires. The removed Projects row in `local-usage.spec.ts` asserted the old columns without Unknown project, and `drill-down` checks the table in the built app.
+
+**Notes, not blocking.**
+
+- The tests settle details that SC-060 leaves open, and the build has to follow them. Add them to SC-060 so they sit in one place: switches appear only for detected tools (two here, not five). The `projects` reply leaves out Unknown and stays one entry per tool after a link. Both project exports hold a row named "Unknown project". The Models table of the dialog lists most tokens first. The first press on the Project heading sorts A to Z. The export dialog writes dates as "Dec 17", and it closes after a save or offers Close.
+- Not covered: "never those of a tool that is off" for backups. [stage.spec.ts:273](../tests/renderer/stage.spec.ts#L273) keeps the map label "Project not available" while the table says "Unknown project".
+
+Linux x86_64, Node 22.23.2. `node --check tests/native/projects.mjs` passed. R1 to R3 come from reading the diff, the verifier source and the SRS. Every hand count of `link`, `ambiguous`, `drill-down`, `export` and the upgrade fixture matched, for example the shares of 59.2, 20.8 and 20.0 percent, −10,200 and 81.6 percent, and $0.108525. `scan_local_logs` marks the scan as running before it returns, so `scan()` does not race. This review ran no native, Cargo or browser case.
+
 ## December 24 · Slice 5d project tests, ready for review at 991cab49
 
 Written by Claude Opus 5.6 from the SRS with the rules of [SC-060](srs-clarifications.md#sc-060-project-names-consent-and-links). Not frozen yet. No product code changed. All runs used Linux x86_64, synthetic data and private homes.

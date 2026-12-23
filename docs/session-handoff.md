@@ -4,7 +4,7 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-**Slice 5d review, step 2** ([queue item 4](task-queue.md#priority-order)). Review the tests of `5adb5d8c..991cab49` once against OU-PROJ-001 to OU-PROJ-004, OU-DATA-027, AT-142 and AT-143. Read the rules in [SC-060](srs-clarifications.md#sc-060-project-names-consent-and-links) and the [red list](acceptance-traceability.md#december-24--slice-5d-project-tests-ready-for-review-at-991cab49), which also says what never ran and why no trial build exists. Four older expectations changed because OU-PROJ-001 forbids them. Check each one. With no blocking finding, record the freeze commit and launch "Slice 5d · build". Otherwise send R1, R2 and so on to "Slice 5d · tests".
+**Slice 5d tests, step 3** ([queue item 4](task-queue.md#priority-order)). In "Slice 5d · tests", make R1 to R3 of the [review](acceptance-traceability.md#december-24--slice-5d-test-review) of `5adb5d8c..991cab49`. Show each with the planted fault or run that the finding names. Add the settled details from its notes to [SC-060](srs-clarifications.md#sc-060-project-names-consent-and-links). Then record the freeze commit and launch "Slice 5d · build". There is no second review. Opus 5.5 reviewed in place of Astra, which is out until about 19:55 on 28 December, so step 5 goes to this review thread or to an Opus 5.6 stand-in at `effort: xhigh` in a new thread that wrote none of the work.
 
 For the Rust workspace, `python3 .tools/native-tools/run-workspace-tests.py EMPTY_FOLDER` runs the same tests in separate processes and compares the count with the full list. Use the Cargo environment from the [workflow](engineering-workflow.md#commands).
 
