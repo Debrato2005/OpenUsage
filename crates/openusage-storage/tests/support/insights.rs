@@ -141,6 +141,7 @@ impl Account {
         self.window([(0, 90)]);
     }
 
+    #[allow(dead_code)]
     pub fn reset(&self) -> i64 {
         START + self.windows * self.minutes * MINUTE
     }
