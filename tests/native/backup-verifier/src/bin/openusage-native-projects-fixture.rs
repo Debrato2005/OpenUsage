@@ -11,8 +11,8 @@ fn main() {
     let args: Vec<_> = env::args_os().collect();
     assert_eq!(
         args.len(),
-        3,
-        "Supply a new private workspace directory and the log folder."
+        4,
+        "Supply a new private workspace directory, the log folder and the folder of the schema files."
     );
     let workspace = Path::new(&args[1]);
     assert!(workspace.is_absolute());
@@ -25,8 +25,7 @@ fn main() {
     let folder = args[2].to_str().unwrap();
 
     // The migrations are append-only, so the first 28 still make the old schema.
-    let storage =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../crates/openusage-storage/src");
+    let storage = Path::new(&args[3]);
     let key: Vec<u8> = (1..=32).collect();
     let mut encoded = String::from("x'");
     for byte in &key {
