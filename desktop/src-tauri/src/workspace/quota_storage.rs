@@ -60,13 +60,17 @@ impl Workspace {
             return Ok(None);
         };
         let saved = view.reading;
-        // A pause or authentication failure must not rewrite a prior observation.
+        // A pause or authentication failure must not rewrite a prior observation. A reading taken
+        // during a pause follows the account's current state, so it does not stay paused.
         let monitoring = self
             .monitoring
             .observations
             .get(id)
-            .filter(|(run, _)| run == &saved.commit.collection_run_id)
-            .map_or_else(|| self.monitoring_state(), |(_, state)| *state);
+            .filter(|(run, state)| {
+                run == &saved.commit.collection_run_id
+                    && *state != monitoring::MonitoringState::Paused
+            })
+            .map_or_else(|| self.profile_monitoring_state(id), |(_, state)| *state);
         let session = self
             .quota_sessions
             .get(id)

@@ -116,16 +116,10 @@ impl Workspace {
             .collect())
     }
 
-    /// Whether the same workspace still permits a vote from every one of these accounts.
-    pub(crate) fn weather_permits<'a>(
-        &self,
-        session: &str,
-        mut profile_ids: impl Iterator<Item = &'a str>,
-    ) -> bool {
-        self.weather_session() == session
-            && self.weather_profiles().is_ok_and(|permitted| {
-                profile_ids.all(|id| permitted.iter().any(|(live, _)| live == id))
-            })
+    /// Whether any live account opted in. Reads no history.
+    pub(crate) fn weather_wanted(&self) -> bool {
+        self.weather_profiles()
+            .is_ok_and(|profiles| !profiles.is_empty())
     }
 
     /// Opted-in live windows for Community Weather, with workspace session, block and answers.

@@ -576,24 +576,43 @@ impl Workspace {
         }
     }
 
+    fn entry_running(&self, entry: &Entry) -> bool {
+        entry.state == MonitoringState::Running
+            && (self.driven_by_clock()
+                || entry
+                    .eligibility
+                    .as_ref()
+                    .is_none_or(|b| self.provider.binding_is_current(b)))
+    }
     pub(crate) fn monitoring_state(&self) -> MonitoringState {
-        if self.monitoring.entries.values().any(|e| {
-            e.state == MonitoringState::Running
-                && (self.driven_by_clock()
-                    || e.eligibility
-                        .as_ref()
-                        .is_none_or(|b| self.provider.binding_is_current(b)))
-        }) {
+        let entries = &self.monitoring.entries;
+        if entries.values().any(|e| self.entry_running(e)) {
             MonitoringState::Running
-        } else if self
-            .monitoring
-            .entries
+        } else if entries
             .values()
             .any(|e| e.state != MonitoringState::Stopped)
         {
             MonitoringState::Paused
         } else {
             MonitoringState::Stopped
+        }
+    }
+    /// This account's own schedule, for its saved readings. Another account's pause never counts,
+    /// and an adapter that reads only on request has no schedule to pause.
+    pub(super) fn profile_monitoring_state(&self, id: &str) -> MonitoringState {
+        let Some(entry) = self.monitoring.entries.get(id) else {
+            return MonitoringState::Stopped;
+        };
+        if self.entry_running(entry) {
+            return MonitoringState::Running;
+        }
+        let on_request = entry.issue.is_none()
+            && openusage_locallogs::capabilities::provider_adapter(&entry.group)
+                .is_some_and(|manifest| manifest.schedule == "manual");
+        if entry.state == MonitoringState::Stopped || on_request {
+            MonitoringState::Stopped
+        } else {
+            MonitoringState::Paused
         }
     }
     pub(super) fn monitoring_login_committed(

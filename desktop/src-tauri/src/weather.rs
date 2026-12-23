@@ -267,29 +267,34 @@ fn send_locked(workspace: &SharedWorkspace, context: &ClientContext) -> bool {
     let mut state = SEND_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let mut failed_this_pass = BTreeSet::new();
     loop {
+        if !workspace
+            .lock()
+            .is_ok_and(|guard| guard.as_ref().is_some_and(Workspace::weather_wanted))
+        {
+            return false;
+        }
+        // The credential store can wait for the person, and answers, consent, resets and the block
+        // can change meanwhile. So it opens first, and nothing read before it is ever sent.
+        let Ok(session) = context.open_session() else {
+            return false;
+        };
         let epoch = INVALIDATE_EPOCH.load(Ordering::Acquire);
         let Ok((ws_session, block, windows)) = read_workspace(workspace) else {
             return false;
         };
         if state.epoch != epoch || state.workspace_session.as_deref() != Some(ws_session.as_str()) {
-            state.reset(epoch, Some(ws_session.clone()));
+            state.reset(epoch, Some(ws_session));
         }
-        if windows.is_empty() {
-            return false;
-        }
-        let (_, votes) = group_windows(windows);
-        if votes.is_empty() {
-            return false;
-        }
-        let Ok(session) = context.open_session() else {
-            return false;
-        };
         let Ok(enrollment) = session.enrollment() else {
             state.enrollment = None;
             state.accepted.clear();
             state.refused.clear();
             return false;
         };
+        let (_, votes) = group_windows(windows);
+        if votes.is_empty() {
+            return false;
+        }
         let key = EnrollmentKey::from(enrollment);
         if state.enrollment.as_ref() != Some(&key) {
             state.enrollment = Some(key);
@@ -314,17 +319,6 @@ fn send_locked(workspace: &SharedWorkspace, context: &ClientContext) -> bool {
             return votes
                 .iter()
                 .all(|(vote, _)| state.accepted.get(&vote.group) == Some(&(block, vote.unusual)));
-        }
-        // The credential store can wait for the person, so consent can change after the first read.
-        let permitted = INVALIDATE_EPOCH.load(Ordering::Acquire) == epoch
-            && workspace.lock().is_ok_and(|guard| {
-                guard.as_ref().is_some_and(|ws| {
-                    let profiles = batch.iter().flat_map(|(_, runs)| runs);
-                    ws.weather_permits(&ws_session, profiles.map(|(id, _)| id.as_str()))
-                })
-            });
-        if !permitted {
-            continue;
         }
         let payload: Vec<WeatherVote> = batch.iter().map(|(vote, _)| vote.clone()).collect();
         let result = context.client().weather_vote(enrollment.token(), &payload);
