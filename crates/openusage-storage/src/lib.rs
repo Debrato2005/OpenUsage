@@ -3,6 +3,7 @@ use std::{fmt, fs, path::Path, sync::Arc, time::Duration};
 use zeroize::Zeroizing;
 
 mod adapters;
+pub mod agent_activity;
 mod identity;
 pub use identity::{
     CombinedAccount, CombinedAccountsSummary, LogAllocation, ProfileIdentityInput,

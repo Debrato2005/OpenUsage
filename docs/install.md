@@ -84,7 +84,7 @@ An older version does not open a database that a newer version updated. It shows
 
 ## Uninstall
 
-Uninstalling keeps your data. To remove the desktop launcher entry, autostart entry, and owned Claude Code `statusLine` hook before uninstalling (restoring settings byte for byte when unchanged, or preserving later edits), run:
+Uninstalling keeps your data. To remove the desktop launcher entry, autostart entry, and owned Claude Code `statusLine` and activity hooks before uninstalling (restoring settings byte for byte when unchanged, or preserving later edits), run:
 
 ```sh
 openusage uninstall --integrations

@@ -1,0 +1,22 @@
+.agent-activity { display: grid; flex: none; grid-template-columns: minmax(0, 1fr); gap: .25rem; padding: .75rem 1.25rem; border-bottom: 1px solid var(--line); font-size: .8125rem; }
+.agent-activity h2 { margin: 0; color: var(--muted); font-size: .8125rem; font-weight: 500; }
+.agent-activity p { margin: 0; color: var(--text); }
+.agent-activity ul { margin: 0; padding: 0; list-style: none; }
+/* The list scrolls in its own space, so many sessions never push the usage away. */
+.agent-activity > ul { max-height: 9rem; margin-inline-end: -1rem; padding-inline-end: 1rem; overflow-y: auto; }
+.agent-activity > ul:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.agent-activity-row { display: grid; grid-template-columns: minmax(6.5rem, 10rem) 8.5rem minmax(0, 1fr); gap: .25rem 1rem; padding: .25rem 0; color: var(--text); }
+.agent-activity-row > :first-child { color: var(--text-strong); }
+/* Only the name is indented, so the states and counts stay in their columns. */
+.agent-activity ul ul .agent-activity-row > :first-child { padding-inline-start: 1.25rem; }
+.agent-activity-row strong { color: var(--muted); font-weight: 500; }
+.agent-activity-row strong:is([data-agent-state='working'], [data-agent-state='awaiting_approval']) { color: var(--text-strong); }
+.agent-activity-row strong[data-agent-state='awaiting_approval'] { font-weight: 700; }
+.agent-activity-counts { color: var(--muted); font-variant-numeric: tabular-nums; }
+.agent-activity-setting { grid-column: 1 / -1; display: grid; gap: .5rem; padding: 1rem 1.5rem; border-top: 1px solid var(--line); background: var(--bg); font-size: .8125rem; }
+.agent-activity-setting .capability-switch { display: inline-flex; align-items: center; justify-self: start; gap: .375rem; }
+.agent-activity-change { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: .75rem 1rem; margin: 1rem 0 0; font-size: .8125rem; }
+.agent-activity-change dt { color: var(--muted); }
+.agent-activity-change dd { margin: 0; color: var(--text-strong); }
+.agent-activity-change ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: .25rem 1rem; margin: 0; padding: 0; list-style: none; }
+@container (max-width: 560px) { .agent-activity-row { grid-template-columns: minmax(0, 1fr) auto; } .agent-activity-counts { grid-column: 1 / -1; } }

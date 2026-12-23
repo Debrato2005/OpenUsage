@@ -118,7 +118,8 @@ impl Workspace {
             .iter()
             .map(|s| (s.tool, s.folder.as_str()))
             .collect();
-        self.set_local_log_consent(&folders, &[], &[], &crate::local_logs::now_utc())
+        let now = self.now_utc();
+        self.set_local_log_consent(&folders, &[], &[], &now)
     }
 
     pub(crate) fn discovered_log_plan(
@@ -379,6 +380,19 @@ impl Workspace {
     ) -> Result<openusage_storage::LocalUsageRead, CommandError> {
         self.local_logs_storage()?
             .local_usage_read(since, until)
+            .map_err(|_| CommandError::StorageUnavailable)
+    }
+
+    /// The dates with a saved entry of one log source, in order (SC-059).
+    pub(crate) fn saved_log_dates(&mut self, source: &str) -> Result<Vec<String>, CommandError> {
+        self.local_logs_storage()?
+            .saved_log_dates(source)
+            .map_err(|_| CommandError::StorageUnavailable)
+    }
+
+    pub(crate) fn saved_grouped_dates(&mut self, tool: &str) -> Result<Vec<String>, CommandError> {
+        self.local_logs_storage()?
+            .saved_grouped_dates(tool)
             .map_err(|_| CommandError::StorageUnavailable)
     }
 

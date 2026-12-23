@@ -169,7 +169,10 @@ fn load_selected_view(
     let groups = workspace.local_usage_scopes()?;
     let zone = scope_zone(selection, &sources, &groups, workspace.local_usage_zone()?)?;
     let tz = TimeZone::get(&zone).map_err(|_| CommandError::StorageUnavailable)?;
-    let today = jiff::Timestamp::now().to_zoned(tz.clone()).date();
+    let today = jiff::Timestamp::try_from(workspace.wall_time())
+        .map_err(|_| CommandError::StorageUnavailable)?
+        .to_zoned(tz.clone())
+        .date();
     let (start, end) = match share_range {
         Some(range) => range.dates(today)?,
         None => requested_range(args, today).ok_or(CommandError::InvalidArguments)?,
@@ -369,7 +372,50 @@ fn load_selected_view(
         view.input_cache_hit_percent = rate;
         view.cache_hit_reason = reason.map(|r| r.message().to_owned());
     }
+    if with_sessions && view.available && view.dated {
+        let coverage = coverage(workspace, &read, selection)?;
+        view.token_rates = rate::token_rates(&view.tools, &coverage, start, end, &tz)
+            .ok_or(CommandError::StorageUnavailable)?;
+    }
     Ok(view)
+}
+
+/// What the logs of each selected tool cover, at any date.
+fn coverage(
+    workspace: &mut crate::workspace::Workspace,
+    read: &LocalUsageRead,
+    selection: &str,
+) -> Result<Vec<rate::Coverage>, CommandError> {
+    let (_, ids) = selected_legacy(read, selection);
+    let checks = crate::local_logs::unchanged_checks(&workspace.directory_path());
+    let mut coverage = Vec::new();
+    for legacy in &read.legacy {
+        let source = &legacy.source;
+        if ids.contains(source.id.as_str())
+            && let Some(at) = crate::local_logs::last_finished_scan(source, &checks)
+        {
+            let dates = workspace.saved_log_dates(&source.id)?;
+            coverage.push((&source.tool, dates, at));
+        }
+    }
+    for group in &read.grouped {
+        let scope = &group.scope;
+        if scope.time_zone.is_some()
+            && (selection == "combined" || selection == format!("grouped:{}", scope.tool))
+        {
+            let dates = workspace.saved_grouped_dates(&scope.tool)?;
+            coverage.push((
+                &scope.tool,
+                dates,
+                scope.latest_scan.observed_at_utc.clone(),
+            ));
+        }
+    }
+    coverage
+        .into_iter()
+        .map(|(tool, dates, at)| rate::Coverage::new(tool, &dates, &at))
+        .collect::<Option<_>>()
+        .ok_or(CommandError::StorageUnavailable)
 }
 
 fn selected_legacy<'a>(read: &'a LocalUsageRead, selection: &str) -> (bool, BTreeSet<&'a str>) {

@@ -43,6 +43,7 @@ import { useCapacity } from './workbench/use-capacity';
 import { Stage } from './stage/stage';
 import { YearStrip } from './stage/strip';
 import './stage/stage.css';
+import { AgentActivity } from './agent-activity';
 
 type Props = { scanButton: ReactNode; profiles: ProfileRecord[]; revision: number; onAccounts: () => void; onOpenAccount?: ((profileId: string) => void) | undefined; monitoring?: MonitoringStatus | null | undefined; onAccountAction?: (action: AccountAction) => void; connections?: LocalLogsView['connections']; busy?: boolean; active?: boolean; expectedProfiles?: number; notices?: ReactNode };
 const periods = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [365, '1 year']] as const;
@@ -329,6 +330,7 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onOpenAccount, 
     </SceneBar>
     <div className="deck-stage" tabIndex={-1} ref={setStageNode}>
       {notices}
+      <AgentActivity active={active} />
       <Stage {...(makeArt ? { make: makeArt } : {})} id={hasPicture ? scene as Exclude<View, 'table'> : null} scope={scope} hidden={!hasPicture} drag={dragging} option={option} options={capacity ? [] : options} onOption={value => scene && pick(scene, value)}>
         {returnTo && scene === 'days' && option === 'squares' && <div className="stage-tools">
           <Button variant="outline" onClick={restoreArt}>Back to {returnTo.mode === 'fingerprint' ? 'Fingerprint' : 'Records'}</Button>

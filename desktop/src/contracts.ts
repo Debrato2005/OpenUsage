@@ -693,7 +693,10 @@ export type LocalUsageView = {
   startUtc: string | null; endUtc: string | null;
   hours: { startUtc: string; tool: LocalLogTool; totalTokens: string }[];
   hourTools: LocalLogTool[];
+  tokenRates?: TokenRate[];
 };
+// Average tokens per minute with one decimal, or '<0.1'. A null tool means all tools together (SC-059).
+export type TokenRate = { tool: LocalLogTool | null; startDate: string; endDate: string; coveredDays: number; days: number; total: string; input: string | null; cacheRead: string | null; cacheWrite: string | null; output: string | null };
 // Keep only reported metadata. Missing activity times and reasoning remain null (SC-022).
 export type LocalSession = { key: string; tool: LocalLogTool; project: string | null; startUtc: string | null; endUtc: string | null; totalTokens: string; reasoningTokens: string | null; estimatedValueUsdMicros: string | null };
 export type LocalProject = { tool: LocalLogTool; project: string; sessions: number; totalTokens: string };
@@ -764,9 +767,19 @@ function validCacheRate(t: Pick<LocalToolTotals, 'inputCacheHitPercent' | 'cache
     && (!('cacheHitReason' in t) || t.cacheHitReason === null || (typeof t.cacheHitReason === 'string' && t.cacheHitReason.length > 0 && t.cacheHitReason.length <= 128));
 }
 
+const rateText = (value: unknown) => typeof value === 'string' && /^(?:<0\.1|(?:0|[1-9]\d{0,38})\.\d)$/.test(value);
+const isTokenRate = (value: unknown): value is TokenRate =>
+  exactKeys(value, ['tool', 'startDate', 'endDate', 'coveredDays', 'days', 'total', 'input', 'cacheRead', 'cacheWrite', 'output'])
+  && (value.tool === null || localTool(value.tool))
+  && isProviderDate(value.startDate) && isProviderDate(value.endDate) && value.startDate <= value.endDate
+  && Number.isInteger(value.days) && Number.isInteger(value.coveredDays) && (value.coveredDays as number) >= 0
+  && (value.coveredDays as number) <= (value.days as number) && (value.days as number) <= 366
+  && rateText(value.total) && [value.input, value.cacheRead, value.cacheWrite, value.output].every(part => part === null || rateText(part));
+
 function isLocalUsageView(value: unknown): value is LocalUsageView {
   const keys = ['scope', 'scopes', 'available', 'dated', 'startDate', 'endDate', 'timeZone', 'scannerVersions', 'tools', 'models', 'buckets', 'differences', 'activeDays', 'longestStreakDays', 'busiestDay', 'sessions', 'projects', 'startUtc', 'endUtc', 'hours', 'hourTools'];
-  if (!hasKeysWithin(value, keys, ['logAllocations', 'cost', 'inputCacheHitPercent', 'cacheHitReason'])) return false;
+  if (!hasKeysWithin(value, keys, ['logAllocations', 'cost', 'inputCacheHitPercent', 'cacheHitReason', 'tokenRates'])) return false;
+  if ('tokenRates' in value && !(Array.isArray(value.tokenRates) && value.tokenRates.length <= allTools.length + 1 && value.tokenRates.every(isTokenRate))) return false;
   if ('logAllocations' in value && !validAllocations(value.logAllocations)) return false;
   if ('cost' in value && !isUsageCostSummary(value.cost)) return false;
   const v = value as LocalUsageView;
@@ -875,7 +888,27 @@ function isSubscriptionDeletion(value: unknown): boolean {
   return Object.keys(v).length === 3 && v.deleted === true && isUuid(v.subscriptionId) && isUuid(v.profileId);
 }
 
+export type AgentState = 'working' | 'awaiting_approval' | 'idle' | 'finished' | 'unknown';
+export type AgentSession = { id: string; state: AgentState; requests: number; toolCalls: number; failures: number; agents: { id: string; state: AgentState; toolCalls: number; failures: number }[] };
+export type AgentActivity = { enabled: boolean; sessions: AgentSession[] };
+export type AgentSettingsChange = { file: string; command: string; hooks: { event: string; matcher: string | null }[] };
+const agentStates = new Set(['working', 'awaiting_approval', 'idle', 'finished', 'unknown']);
+const wholeCount = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
+const isAgentWork = (value: Record<string, unknown>) => typeof value.id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value.id)
+  && typeof value.state === 'string' && agentStates.has(value.state) && wholeCount(value.toolCalls) && wholeCount(value.failures);
+const isAgentActivity = (value: unknown): value is AgentActivity => exactKeys(value, ['enabled', 'sessions'])
+  && typeof value.enabled === 'boolean' && Array.isArray(value.sessions) && (value.enabled || value.sessions.length === 0)
+  && value.sessions.every(s => exactKeys(s, ['id', 'state', 'requests', 'toolCalls', 'failures', 'agents']) && isAgentWork(s) && wholeCount(s.requests)
+    && Array.isArray(s.agents) && s.agents.every(a => exactKeys(a, ['id', 'state', 'toolCalls', 'failures']) && isAgentWork(a)));
+const isAgentSettingsChange = (value: unknown): value is AgentSettingsChange => exactKeys(value, ['file', 'command', 'hooks'])
+  && typeof value.file === 'string' && value.file.length > 0 && typeof value.command === 'string' && value.command.length > 0
+  && Array.isArray(value.hooks) && value.hooks.length > 0
+  && value.hooks.every(h => exactKeys(h, ['event', 'matcher']) && typeof h.event === 'string' && (h.matcher === null || typeof h.matcher === 'string'));
+
 interface Commands {
+  load_agent_activity: { args: undefined; result: AgentActivity };
+  preview_agent_activity: { args: undefined; result: AgentSettingsChange };
+  set_agent_activity: { args: { enabled: boolean; confirmed: true }; result: AgentActivity };
   load_provider_status: { args: { profileId: string }; result: ProviderCliStatus };
   start_provider_cli_login: { args: { profileId: string; mode?: 'browser' | 'no_browser'; confirmed: true }; result: ProviderCliLoginResult };
   submit_provider_cli_code: { args: { profileId: string; code: string }; result: ProviderCliCodeResult };
@@ -1041,6 +1074,8 @@ export async function invoke<K extends keyof Commands>(
     : command === 'apply_profile_removal' ? isProfileView(response) && (selected?.history === 'archive'
       ? response.profiles.some(profile => profile.id === selected.profileId && profile.archived)
       : selected?.history === 'delete' && response.profiles.every(profile => profile.id !== selected.profileId))
+    : command === 'load_agent_activity' || command === 'set_agent_activity' ? isAgentActivity(response)
+    : command === 'preview_agent_activity' ? isAgentSettingsChange(response)
     : command === 'load_provider_status' ? isProviderCliStatus(response, selected?.profileId)
     : command === 'start_provider_cli_login' ? isProviderCliLoginResult(response, selected?.profileId)
     : command === 'submit_provider_cli_code' ? isProviderCliCodeResult(response, selected?.profileId)

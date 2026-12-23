@@ -761,13 +761,23 @@ async fn delete_all_local_data(
         #[cfg(all(target_os = "linux", feature = "native-test"))]
         openusage_keys::private_keyring_fixture().map_err(|_| CommandError::LocalDeletionUnsafe)?;
         let vault = OsVault::new();
-        workspace.delete_all_local_data(vault.as_ref().map_err(|error| *error), true, || {
-            let erasure = leaderboard_credentials::prepare()?;
-            // A preflight refusal leaves the cached receipt intact. Later failures may
-            // follow workspace changes, so clear the cache even during unwinding.
-            leaderboard_deletion.invalidate_cache();
-            Ok(erasure)
-        })
+        let hooks = workspace.agent_activity_folder();
+        let deleted = workspace.delete_all_local_data(
+            vault.as_ref().map_err(|error| *error),
+            true,
+            || {
+                let erasure = leaderboard_credentials::prepare()?;
+                // A preflight refusal leaves the cached receipt intact. Later failures may
+                // follow workspace changes, so clear the cache even during unwinding.
+                leaderboard_deletion.invalidate_cache();
+                Ok(erasure)
+            },
+        )?;
+        // The hooks already write nothing. Settings that cannot change now do not undo the deletion.
+        if let Some(folder) = hooks {
+            let _ = openusage_storage::agent_activity::restore_settings(&folder);
+        }
+        Ok(deleted)
     })
     .await
     .map_err(|_| CommandError::LocalDeletionFailed)?
@@ -1919,6 +1929,74 @@ struct StartCliLoginArgs {
 struct SubmitCliCodeArgs {
     profile_id: String,
     code: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SetAgentActivityArgs {
+    enabled: bool,
+    confirmed: bool,
+}
+
+/// Runs off the main thread, because the switch and the list read files.
+async fn with_agent_activity<T: Send + 'static>(
+    service: State<'_, WorkspaceService>,
+    read: impl FnOnce(&Workspace) -> Result<T, CommandError> + Send + 'static,
+) -> Result<T, CommandError> {
+    let service = Arc::clone(&service.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = service
+            .lock()
+            .map_err(|_| CommandError::StorageUnavailable)?;
+        read(state.as_ref().ok_or(CommandError::WorkspaceLocked)?)
+    })
+    .await
+    .map_err(|_| CommandError::StorageUnavailable)?
+}
+
+fn agent_activity_paths() -> Result<(std::path::PathBuf, std::path::PathBuf), CommandError> {
+    let cli = provider::multi::find_cli("openusage").ok_or(CommandError::ToolCommandMissing)?;
+    let folder =
+        provider::multi::default_claude_config_dir().ok_or(CommandError::ToolSettingsUnreadable)?;
+    Ok((folder, cli))
+}
+
+#[tauri::command]
+async fn load_agent_activity(
+    service: State<'_, WorkspaceService>,
+) -> Result<workspace::agent_activity::AgentActivityView, CommandError> {
+    with_agent_activity(service, |workspace| Ok(workspace.agent_activity())).await
+}
+
+/// The exact settings change, shown before consent (OU-SRC-012).
+#[tauri::command]
+async fn preview_agent_activity(
+    service: State<'_, WorkspaceService>,
+) -> Result<openusage_storage::agent_activity::SettingsChange, CommandError> {
+    with_agent_activity(service, |_| {
+        let (folder, cli) = agent_activity_paths()?;
+        workspace::agent_activity::preview_agent_activity(&folder, &cli)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn set_agent_activity(
+    request: tauri::ipc::Request<'_>,
+    service: State<'_, WorkspaceService>,
+) -> Result<workspace::agent_activity::AgentActivityView, CommandError> {
+    let args: SetAgentActivityArgs = arguments(&request)?;
+    if !args.confirmed {
+        return Err(CommandError::InvalidArguments);
+    }
+    with_agent_activity(service, move |workspace| {
+        if !args.enabled {
+            return workspace.turn_off_agent_activity();
+        }
+        let (folder, cli) = agent_activity_paths()?;
+        workspace.turn_on_agent_activity(&folder, &cli)
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -3240,6 +3318,9 @@ fn main() {
             refresh_provider_quota,
             install_claude_statusline_hook,
             uninstall_claude_statusline_hook,
+            load_agent_activity,
+            preview_agent_activity,
+            set_agent_activity,
             discover_provider_executables,
             load_monitoring,
             start_profile_monitoring,

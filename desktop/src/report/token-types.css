@@ -36,6 +36,7 @@
 .token-breakdown-grid div { display: flex; align-items: baseline; gap: .5rem; }
 .token-breakdown-grid dt { color: var(--muted); }
 .token-breakdown-grid dd { margin: 0; color: var(--text-strong); font-variant-numeric: tabular-nums; }
+.token-breakdown-dates { margin: 0; color: var(--muted); font-size: .8125rem; font-variant-numeric: tabular-nums; }
 .token-cost-list { display: grid; border-top: 1px solid var(--line); }
 .token-cost-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: .375rem 1rem; padding: .5rem 0; border-bottom: 1px solid var(--line); font-size: .8125rem; font-variant-numeric: tabular-nums; }
 .token-cost-name { color: var(--text-strong); font-weight: 500; min-width: 7rem; }

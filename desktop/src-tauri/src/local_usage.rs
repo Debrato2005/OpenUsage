@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use tauri::State;
 
+mod rate;
 mod scopes;
 use scopes::load_view;
 
@@ -198,6 +199,9 @@ pub(crate) struct LocalUsageView {
     /// Saved UTC hours, only for the hourly view. A tool outside `hour_tools` has no hours.
     pub(crate) hours: Vec<HourBucket>,
     pub(crate) hour_tools: Vec<String>,
+    /// Average tokens per minute, for all tools together and for each one (OU-RATE-001).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) token_rates: Vec<rate::TokenRate>,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -344,6 +348,7 @@ pub(crate) fn summarize(
             Vec::new()
         },
         hour_tools: hour_tools().map(|tool| tool.id.clone()).collect(),
+        token_rates: Vec::new(),
         log_allocations: Vec::new(),
         cost: None,
         input_cache_hit_percent: None,

@@ -442,6 +442,14 @@ impl Workspace {
         std::time::SystemTime::now()
     }
 
+    /// The app clock in the stored form.
+    pub(crate) fn now_utc(&self) -> String {
+        jiff::Timestamp::try_from(self.wall_time())
+            .unwrap_or_else(|_| jiff::Timestamp::now())
+            .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
+            .to_string()
+    }
+
     pub(super) fn record_manual_read(&mut self, id: &str, request: &str) {
         self.monitoring
             .entries

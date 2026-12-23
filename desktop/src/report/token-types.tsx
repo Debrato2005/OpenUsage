@@ -4,6 +4,7 @@ import { Mark, useOpenDetail } from '../detail-panel';
 import { localLogToolNames, localLogToolTints, type LocalLogTool } from '../local-tools';
 import { compactCount } from '../overview-charts';
 import { Segmented, TipRow, TipTitle, percentText, svgId, useHighlight, useTooltip } from '../viz';
+import { monthDay } from '../local-usage';
 import { apportion } from './groups';
 import './token-types.css';
 
@@ -78,6 +79,12 @@ const channelNames: Record<string, string> = {
   unknown: 'Unknown',
 };
 
+// Rust sends one decimal place, so only the whole part needs grouping.
+const rateText = (value: string | null) => {
+  if (value === null) return 'Not available';
+  const [whole, tenth] = value.split('.');
+  return value.startsWith('<') ? value : `${exact.format(BigInt(whole!))}.${tenth}`;
+};
 const countText = (value: bigint | null) => value === null ? 'Not available' : exact.format(value);
 
 /** The Folio waffle of token types: one square is 1% of the typed tokens. Colour is the tool, the fill is the type. */
@@ -95,6 +102,7 @@ export function TokenTypes({ view }: { view: LocalUsageView }) {
   const total = counted.reduce((sum, c) => sum + c.tokens!, 0n);
   const incomplete = cells.some(c => c.tokens === null);
   const cache = shown.length > 0 ? cacheSummary(shown, scope === 'all' ? view : shown[0]!) : null;
+  const rate = view.tokenRates?.find(r => r.tool === (shown.length === 1 ? shown[0]!.tool : null)) ?? null;
   const cost = view.cost ?? null;
   if (total === 0n && !cache && !cost) return null;
   const squares = total > 0n ? apportion(counted.map(c => c.tokens!), 100).flatMap((n, i) => Array.from({ length: n }, () => counted[i]!)) : [];
@@ -160,6 +168,19 @@ export function TokenTypes({ view }: { view: LocalUsageView }) {
         <div><dt>Output</dt><dd>{countText(cache.output)}</dd></div>
         {cache.reasoning !== null && <div><dt>Reasoning</dt><dd>{countText(cache.reasoning)}</dd></div>}
       </dl>
+    </div>}
+    {rate && <div className="token-breakdown" data-usage-breakdown="rate">
+      <div className="token-breakdown-head">
+        <span className="token-breakdown-title">Average tokens per minute</span>
+        <span className="token-breakdown-rate">{rateText(rate.total)} tokens/min</span>
+      </div>
+      <dl className="token-breakdown-grid">
+        <div><dt>Uncached input</dt><dd>{rateText(rate.input)}</dd></div>
+        <div><dt>Cache reads</dt><dd>{rateText(rate.cacheRead)}</dd></div>
+        <div><dt>Cache writes</dt><dd>{rateText(rate.cacheWrite)}</dd></div>
+        <div><dt>Output</dt><dd>{rateText(rate.output)}</dd></div>
+      </dl>
+      <p className="token-breakdown-dates">{rate.startDate === rate.endDate ? monthDay(rate.startDate) : `${monthDay(rate.startDate)} – ${monthDay(rate.endDate)}`} · {rate.coveredDays} of {rate.days} {rate.days === 1 ? 'day' : 'days'}</p>
     </div>}
     {cost && <div className="token-breakdown" data-usage-breakdown="cost">
       <div className="token-breakdown-head">

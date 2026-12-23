@@ -14,6 +14,7 @@ use std::{
 use zeroize::Zeroizing;
 
 mod activity_storage;
+pub(crate) mod agent_activity;
 mod alert_history;
 mod collection_storage;
 pub(crate) mod connections;
@@ -194,6 +195,9 @@ pub enum CommandError {
     ProviderLoginPortBusy,
     MonitoringNotEligible,
     ProviderDisabled,
+    ToolCommandMissing,
+    ToolSettingsUnreadable,
+    ToolSettingsNotSaved,
 }
 
 #[derive(Debug, Eq, PartialEq, Serialize)]

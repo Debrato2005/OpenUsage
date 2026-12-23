@@ -13,10 +13,14 @@ const MAX_STDIN_BYTES: usize = 64 * 1024;
 const HELP: &str = "Capture opt-in rate-limit snapshots from a tool's own output.
 
 Usage: openusage capture claude [--profile <id>] [--chain <executable>] [--json]
+       openusage capture claude-activity
 
 Reads Claude Code statusLine JSON from stdin and keeps only rate_limits.five_hour and
 rate_limits.seven_day (used_percentage and resets_at). Identity stays unverified.
 With --chain, forwards stdin directly to that executable (no shell) and prints its stdout.
+
+claude-activity reads one Claude Code hook event. While activity is on in the app, it keeps the
+event kind, its time and the session, subagent and call IDs. It prints nothing and exits with 0.
 ";
 
 #[derive(Serialize)]
@@ -252,6 +256,15 @@ pub fn command(args: &[String], env: &Env, input: &mut dyn BufRead) -> Result<St
     match args.first().map(String::as_str) {
         Some("--help" | "-h" | "help") => return Ok(HELP.to_string()),
         Some("claude") => {}
+        // A hook of Claude Code. Any output or failure could change its session (SC-059).
+        Some("claude-activity") => {
+            if let Some(workspace) = &env.workspace {
+                let now = env.now.unwrap_or_else(jiff::Timestamp::now);
+                openusage_storage::agent_activity::ActivityStore::new(workspace)
+                    .record(input, now.as_millisecond());
+            }
+            return Ok(String::new());
+        }
         _ => {
             return Err(CliError::usage(
                 "Usage: openusage capture claude [--profile <id>] [--chain <executable>] [--json]",
