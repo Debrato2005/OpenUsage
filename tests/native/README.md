@@ -649,3 +649,7 @@ With another page open, the first votes follow the tenth finished window, each
 three-hour block needs the same answers again, a changed or refused answer goes
 out with the next reading, and a person who leaves Weather sends none. `weather-board.mjs` holds the synthetic
 Weather service of both journeys. CI runs it in the same job.
+
+## Tokens per minute and agent activity
+
+`bash tests/acceptance.sh native=token-rate,agent-activity` runs the Slice 5c journeys (SC-059). [token-rate.mjs](token-rate.mjs) writes synthetic Codex and Claude Code logs and needs the pinned scanner. [agent-activity.mjs](agent-activity.mjs) plays the part of Claude Code: it runs the commands that the app added to a private `settings.json` and passes documented events to them. No Claude Code process or account takes part.

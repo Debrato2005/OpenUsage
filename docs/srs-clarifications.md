@@ -64,6 +64,41 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-056 | Personal usage, Weather and launch usability | Owner approved all nine decisions on 22 December 2026. |
 | SC-057 | Codex refreshes by itself after a sign-in and after a restart | Sign-in: owner decision, 22 December 2026. Restart: SRS reading for review. One open question about Pause. |
 | SC-058 | Pace period, one prediction and Weather votes | Test-owner reading of SC-056 items 1 to 3, accepted by Astra with the tests on 23 December 2026. Three questions answered the same day. A warning from past windows follows the most accurate rule (owner's criterion). SRS wording waits for the owner. |
+| SC-059 | Average tokens per minute and Claude Code activity | Test-owner reading, 23 December 2026. Reversible. Slice 5c |
+
+## SC-059. Tokens per minute and Claude Code activity
+
+**Test-owner reading, 23 December 2026.** Slice 5c builds SC-056 items 4 and 5. The tests use the rules below. The owner did not choose them, and each can change later.
+
+**Average tokens per minute (OU-RATE-001).** Most tools save only day totals, so the app can measure an average and never a live speed.
+
+- The rate is the deduplicated saved tokens of the selected dates divided by the minutes that the logs cover in those dates. All minutes count, also nights and idle time. Days are local days in the saved zone, so a day can have 23 or 25 hours.
+- A tool's covered time starts at its first saved day, at any date, and ends at its last finished scan. A day in between without usage is a measured zero. A day before the first saved log has no evidence. It adds no minutes and never shows as zero.
+- For several tools, the rate is all their tokens divided by the minutes from the first covered day of any of them to the last scan of any of them. It is not the sum of the separate averages. Coverage then counts only the days that every included tool covers.
+- The view shows the average, its dates and the coverage as "N of M days". Today counts as a day, with only the minutes up to the scan. The breakdown gives uncached input, cache reads, cache writes and output per minute. A missing part is Not available and does not hide a measured total.
+- Rates have one decimal place, half rounded up. A smaller rate above zero shows as <0.1.
+- It sits beside the cache breakdown (`data-usage-breakdown="rate"`) and follows the same tool choice.
+
+**Agent activity (OU-AGENT-001).** Claude Code is the only tool in this slice. It documents [hooks](https://code.claude.com/docs/en/hooks) for each state, and SRS §1.3 permits only the Claude hook as a change to another tool's settings. Other tools have no switch.
+
+- Settings has one switch for each tool, "Claude Code activity", off by default. A dialog shows the file and every added command first, with **Turn on** and **Cancel**. The hooks go to the normal Claude Code folder of SC-045. Undo follows OU-SRC-012, and so does `openusage uninstall --integrations`.
+- The hook always exits with 0 and prints nothing, also when OpenUsage is missing or the input is broken. Any other result can block a tool call or answer an approval.
+- It keeps the session, subagent and call IDs, the kind of event and the time. It drops names, paths, commands and messages before it writes anything.
+
+| State | Evidence |
+|---|---|
+| Working | A prompt, a tool call or its result |
+| Awaiting approval | `PermissionRequest`, or a notification about a waiting approval |
+| Idle | `Stop`, `StopFailure` or `Interrupt` |
+| Finished | `SessionEnd`, or `SubagentStop` for a subagent that the app already knows |
+| Unknown | 15 minutes without an event in any other state |
+
+- Claude Code reports no event when a person approves a call. A long approved command therefore shows Awaiting approval until it ends or turns Unknown.
+- Overview shows a list named "Agent activity" while a tool is on. Subagents sit inside their session. A row shows its state and the number of requests, tool calls and failures. A session counts each call once, including those of its subagents.
+- Activity is temporary. A session leaves the list 24 hours after its last event. Turning the switch off deletes everything at once, so there is nothing left to offer for deletion, and later events from a running session are refused. Activity never enters a backup, export, sync, alert or pace.
+- An event with a time later than the app's clock counts as received now.
+
+**Test interface.** With `OPENUSAGE_NATIVE_CLOCK`, the date and time of a log scan and "today" in local usage also follow the virtual clock. `settle` takes in waiting activity events, as it does for status-line captures.
 
 ## SC-058. Pace period, one prediction and Weather votes
 

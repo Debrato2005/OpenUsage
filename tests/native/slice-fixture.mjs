@@ -5,7 +5,7 @@ import { createFixture, stopGroup } from './private-fixture.mjs';
 import { NativeDriver, waitFor } from './webdriver.mjs';
 
 // Each journey owns a separate workspace. No provider can inherit the operator's home.
-// `fixture.home` replaces the app's home, which is the fixture root otherwise. `fixture.clock` sets the virtual start time of the next launch. null leaves the app on real time,
+// `fixture.home` replaces the app's home, which is the fixture root otherwise. `fixture.timeZone` replaces UTC. `fixture.clock` sets the virtual start time of the next launch. null leaves the app on real time,
 // which the production worker needs: the virtual clock stops it and never runs a Codex process.
 // The virtual clock moves only the Rust side. The page reads the computer's clock, so set it to the same time.
 export const pageClock = (driver, at) => driver.execute('const Real=window.RealDate??=Date,at=arguments[0];window.Date=class extends Real{constructor(...a){if(a.length)super(...a);else super(at);}static now(){return at;}};return true;', [at]);
@@ -17,7 +17,7 @@ export async function journey(name, run, prepare) {
   const start = () => within('launch', LAUNCH_MS, async () => {
     if (driver) await driver.stop();
     driver = new NativeDriver(fixture.application ?? process.env.OPENUSAGE_NATIVE_BINARY, {
-      ...fixture.environment, HOME: fixture.home ?? fixture.root, TZ: 'UTC',
+      ...fixture.environment, HOME: fixture.home ?? fixture.root, TZ: fixture.timeZone ?? 'UTC',
       ...(fixture.clock === null ? {} : {
         OPENUSAGE_NATIVE_CLOCK: fixture.clock ?? '2026-12-19T01:00:00Z', OPENUSAGE_NATIVE_SEED: '138',
       }),
