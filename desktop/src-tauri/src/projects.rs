@@ -57,11 +57,26 @@ fn first_alias(tool: &str, raw: &str, homes: &[PathBuf]) -> Option<String> {
     valid_project_alias(alias).then(|| alias.to_owned())
 }
 
+fn folder<'a>(tool: &str, raw: &'a str) -> &'a str {
+    if tool == "claude" {
+        locallogs::project_folder(raw)
+    } else {
+        raw
+    }
+}
+
 /// None for a value that names no project.
 fn name(tool: &str, raw: &str, homes: &[PathBuf]) -> Option<ProjectName> {
+    let raw = folder(tool, raw);
+    // The scanner also reports files and folders that are not projects. Only the name that the
+    // tool gives to a full path is evidence.
     let named = match tool {
-        // ccusage gives these for a log outside a project folder.
-        "claude" => raw != "Unknown Project" && !raw.ends_with(".jsonl"),
+        "claude" => {
+            let (drive, rest) = raw.split_at_checked(1).unwrap_or_default();
+            raw.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+                && (drive == "-" || rest.starts_with("--"))
+        }
+        "pi" => raw.len() > 4 && raw.starts_with("--") && raw.ends_with("--"),
         _ => true,
     };
     let alias = named.then(|| first_alias(tool, raw, homes)).flatten()?;
@@ -156,7 +171,7 @@ impl ProjectDays {
                 continue;
             };
             let folders = match &session.project {
-                Some(project) => BTreeSet::from([project.clone()]),
+                Some(project) => BTreeSet::from([folder(request.tool, project).to_owned()]),
                 None => folders.clone(),
             };
             scans += 1;

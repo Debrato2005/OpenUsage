@@ -2,6 +2,7 @@
 //! pinned version (OU-LOG-017, SC-021). The two tools give different shapes. An unknown field, a
 //! wrong type or totals that do not add up reject the whole scan.
 
+use crate::projects::project_folder;
 use crate::report::{MAX_ROWS, Model, ReportError, Sum, counts, micros, valid_date, valid_model};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -263,7 +264,7 @@ fn parse_claude(bytes: &[u8]) -> Result<Vec<SessionRow>, ReportError> {
     Ok(rows)
 }
 
-/// The copies say nothing about which project the session belongs to (OU-PROJ-002).
+/// Copies in different projects say nothing about which one the session belongs to (OU-PROJ-002).
 fn merge_copy(
     row: &mut SessionRow,
     copy: &ClaudeSession,
@@ -277,7 +278,10 @@ fn merge_copy(
         row.cache_read_tokens,
     )?;
     all.add(sum)?;
-    row.project = None;
+    row.project = row
+        .project
+        .take()
+        .filter(|project| project_folder(project) == project_folder(&copy.project_path));
     row.start_utc = row
         .start_utc
         .take()

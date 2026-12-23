@@ -889,7 +889,7 @@ fn scan_all_controlled_with_incomplete(
             continue;
         }
         let result = if grouped {
-            scan_group(workspace, scanner, &group, cancellation)
+            scan_group(workspace, scanner, &group, cancellation).map(|at| (at, true))
         } else {
             scan_source(
                 workspace,
@@ -900,9 +900,10 @@ fn scan_all_controlled_with_incomplete(
             )
         };
         match result {
-            Some(scanned_at) => {
+            Some((scanned_at, complete)) => {
                 at = Some(scanned_at);
-                if let Some(current) = fp {
+                // The next pass reads the logs again when it missed the project fields.
+                if let Some(current) = fp.filter(|_| complete) {
                     cache.entries.insert(key, current);
                     changed = true;
                 }
@@ -1031,13 +1032,14 @@ fn sources_consented(
 }
 
 /// Read all required reports before the single save. A failed report cannot publish part of a scan.
+/// Only the project fields can be missing, and the result then says false (OU-PROJ-001).
 fn scan_source(
     workspace: &Mutex<Option<Workspace>>,
     scanner: &Scanner,
     source: &LogSource,
     zone: &str,
     cancellation: &locallogs::ScanCancellation,
-) -> Option<String> {
+) -> Option<(String, bool)> {
     let scanner = scanner.for_tool(&source.tool)?;
     let empty_home = empty_scan_home().ok()?;
     let request = locallogs::ScanRequest {
@@ -1070,14 +1072,10 @@ fn scan_source(
     if !check() {
         return None;
     }
-    let project_days = match crate::projects::grant(workspace, &source.tool) {
-        Some(grant) => Some(crate::projects::ProjectDays::read(
-            grant,
-            &request,
-            cancellation,
-        )?),
-        None => None,
-    };
+    let grant = crate::projects::grant(workspace, &source.tool);
+    let named = grant.is_some();
+    let project_days =
+        grant.and_then(|grant| crate::projects::ProjectDays::read(grant, &request, cancellation));
     if !check() {
         return None;
     }
@@ -1100,7 +1098,7 @@ fn scan_source(
         workspace
             .mark_log_source_scanned_with_observations(source, zone, &scanned_at, &observations)
             .ok()?;
-        return Some(scanned_at);
+        return Some((scanned_at, true));
     } else {
         locallogs::scan_with_cancellation(&request, cancellation).ok()?
     };
@@ -1119,10 +1117,8 @@ fn scan_source(
     if !check() {
         return None;
     }
-    let projects = match project_days {
-        Some(days) => Some(days.finish(&request, &sessions, cancellation)?),
-        None => None,
-    };
+    let projects = project_days.and_then(|days| days.finish(&request, &sessions, cancellation));
+    let complete = projects.is_some() == named;
     let (session_accounts, observations) = if source.tool == "codex" {
         let accounts = read_codex_session_accounts(Path::new(&source.folder), &mut check)?;
         let evidence = evidence.as_ref()?;
@@ -1190,7 +1186,7 @@ fn scan_source(
             )
             .ok()?;
     }
-    Some(scanned_at)
+    Some((scanned_at, complete))
 }
 
 #[derive(Default)]

@@ -19,8 +19,6 @@ struct Entry {
     models: BTreeMap<Option<String>, u128>,
     days: BTreeMap<(Date, Date), u128>,
     sessions: Vec<DetailSession>,
-    /// A session touches the dates, but its tokens have no exact place in them.
-    uncounted: bool,
 }
 
 pub(super) struct Attribution {
@@ -48,7 +46,6 @@ impl Entry {
             models: BTreeMap::new(),
             days: BTreeMap::new(),
             sessions: Vec::new(),
-            uncounted: false,
         }
     }
 
@@ -187,7 +184,6 @@ pub(super) fn attribute(
                 );
             }
         }
-        entry.uncounted |= !session.by_day && !counted;
         by_session.insert(
             (session.tool.clone(), session.session_key.clone()),
             session.project_id,
@@ -228,6 +224,16 @@ fn groups(entries: &[Entry]) -> Vec<Vec<&Entry>> {
 impl Attribution {
     fn total(&self) -> u128 {
         self.total.values().sum()
+    }
+
+    /// The tokens of one tool that no project has.
+    fn unknown(&self, tool: &str) -> u128 {
+        let projects = self.entries.iter().filter(|e| e.project.tool == tool);
+        self.total
+            .get(tool)
+            .copied()
+            .unwrap_or(0)
+            .saturating_sub(projects.map(|entry| entry.tokens).sum())
     }
 
     fn keep_only(&mut self, tool: &str) {
@@ -408,6 +414,8 @@ struct Report {
     view: LocalUsageView,
     now: Attribution,
     before: Option<Attribution>,
+    /// The tools that saved nothing yet on the first of the earlier days.
+    new: BTreeSet<String>,
 }
 
 impl Report {
@@ -440,14 +448,20 @@ impl Report {
         let earlier = since
             .checked_sub(Span::new().days(1))
             .and_then(|last| Ok((last.checked_sub(Span::new().days(days))?, last)));
-        let before = match earlier {
-            Ok((first, last)) => load(first, last)?.1,
-            Err(_) => None,
+        let (before, first) = match earlier {
+            Ok((first, last)) => (load(first, last)?.1, first),
+            Err(_) => (None, since),
         };
+        let new = scopes::first_days(workspace, args.scope.as_deref())?
+            .into_iter()
+            .filter(|(_, saved)| *saved > first)
+            .map(|(tool, _)| tool)
+            .collect();
         let mut report = Self {
             view,
             now: now.ok_or(CommandError::InvalidArguments)?,
             before,
+            new,
         };
         if let Some(only) = &args.tool {
             report.now.keep_only(only);
@@ -459,18 +473,32 @@ impl Report {
         Ok(report)
     }
 
+    /// None unless both counts of the project are complete (SC-060).
     fn earlier(&self, group: &[&Entry]) -> Option<u128> {
+        let before = self.before.as_ref()?;
+        let complete = |tool: &String| {
+            !self.new.contains(tool) && self.now.unknown(tool) == 0 && before.unknown(tool) == 0
+        };
         let ids: BTreeSet<&str> = group
             .iter()
             .map(|entry| entry.project.id.as_str())
             .collect();
-        self.before
-            .as_ref()?
-            .entries
-            .iter()
-            .filter(|entry| ids.contains(entry.project.id.as_str()))
-            .map(|entry| (!entry.uncounted).then_some(entry.tokens))
-            .sum()
+        tools_of(group).iter().all(complete).then(|| {
+            before
+                .entries
+                .iter()
+                .filter(|entry| ids.contains(entry.project.id.as_str()))
+                .map(|entry| entry.tokens)
+                .sum()
+        })
+    }
+
+    fn earlier_unknown(&self) -> Option<u128> {
+        let before = self.before.as_ref()?;
+        let mut tools = self.now.total.keys().chain(before.total.keys());
+        tools
+            .all(|tool| !self.new.contains(tool))
+            .then(|| before.total.keys().map(|tool| before.unknown(tool)).sum())
     }
 
     fn row(&self, group: &[&Entry]) -> ProjectRow {
@@ -493,13 +521,16 @@ impl Report {
     }
 
     fn unknown(&self) -> Option<ProjectRow> {
-        let rest = |split: &Attribution| {
-            split
-                .total()
-                .checked_sub(split.entries.iter().map(|entry| entry.tokens).sum())
-        };
-        let tokens = rest(&self.now).filter(|tokens| *tokens > 0)?;
-        let (change_tokens, change_percent) = change(tokens, self.before.as_ref().and_then(rest));
+        let tokens = self
+            .now
+            .total
+            .keys()
+            .map(|tool| self.now.unknown(tool))
+            .sum();
+        if tokens == 0 {
+            return None;
+        }
+        let (change_tokens, change_percent) = change(tokens, self.earlier_unknown());
         let complete = self.view.tools.iter().all(|tool| tool.estimate_complete)
             && self.now.entries.iter().all(|entry| entry.value_complete);
         // A part without a price leaves the value of the rest unknown.

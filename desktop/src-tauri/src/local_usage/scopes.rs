@@ -421,6 +421,36 @@ fn load_selected_view(
     Ok((view, None))
 }
 
+/// The first date with saved usage of each selected tool.
+pub(super) fn first_days(
+    workspace: &mut crate::workspace::Workspace,
+    scope: Option<&str>,
+) -> Result<BTreeMap<String, Date>, CommandError> {
+    let selection = scope.unwrap_or("combined");
+    let sources = workspace.log_sources()?;
+    let groups = workspace.local_usage_scopes()?;
+    let combined = selection == "combined";
+    let mut dates = Vec::new();
+    for source in combined_legacy(&sources, if combined { &groups } else { &[] }) {
+        if combined || selection == format!("legacy:{}", source.id) {
+            dates.push((&source.tool, workspace.saved_log_dates(&source.id)?));
+        }
+    }
+    for group in groups.iter().filter(|group| group.time_zone.is_some()) {
+        if combined || selection == format!("grouped:{}", group.tool) {
+            dates.push((&group.tool, workspace.saved_grouped_dates(&group.tool)?));
+        }
+    }
+    let mut first = BTreeMap::new();
+    for (tool, dates) in dates {
+        let Some(date) = dates.first() else { continue };
+        let date: Date = date.parse().map_err(|_| CommandError::StorageUnavailable)?;
+        let saved = first.entry(tool.clone()).or_insert(date);
+        *saved = date.min(*saved);
+    }
+    Ok(first)
+}
+
 /// What the logs of each selected tool cover, at any date.
 fn coverage(
     workspace: &mut crate::workspace::Workspace,

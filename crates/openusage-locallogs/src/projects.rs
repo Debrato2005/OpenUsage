@@ -226,59 +226,97 @@ pub fn parse_session_entries(
 
 const MAX_FILES: usize = 200_000;
 
-/// Each session whose log lies in more than one project folder, with those folder names.
+/// The project folder in a project path of the scanner. Claude Code keeps the logs of helpers in
+/// deeper folders, and the scanner then reports all of them.
+pub fn project_folder(raw: &str) -> &str {
+    raw.split(['/', '\\']).next().unwrap_or(raw)
+}
+
+/// Each session whose logs lie in more than one project folder, with those folder names.
 /// The scanner counts such a session once and names only one of them (SC-060).
 pub fn unclear_sessions(tool: &str, folders: &[&Path]) -> BTreeMap<String, BTreeSet<String>> {
-    let marker = match tool {
-        "claude" => "projects",
-        "pi" => "sessions",
+    let place = match tool {
+        "claude" => claude_place,
+        "pi" => pi_place,
         _ => return BTreeMap::new(),
     };
     let mut found = BTreeMap::<String, BTreeSet<String>>::new();
     let mut left = MAX_FILES;
-    let mut projects = Vec::new();
     for folder in folders {
-        projects.extend(names(&folder.join(marker), &mut left));
-    }
-    for (project, path) in projects {
-        for (entry, path) in names(&path, &mut left) {
-            let key = match entry.strip_suffix(".jsonl") {
-                // Pi puts the start time before the session ID.
-                Some(stem) if tool == "pi" => stem.split_once('_').map_or(stem, |(_, id)| id),
-                Some(stem) => stem,
-                None if tool == "claude" && holds_log(&path, 3, &mut left) => entry.as_str(),
-                None => continue,
-            };
-            if valid_key(key) {
+        // A detected Pi folder already is the folder of the sessions, also with PI_AGENT_DIR.
+        let root = match tool {
+            "claude" => folder.join("projects"),
+            _ => folder.to_path_buf(),
+        };
+        let mut parts: Vec<String> = match tool {
+            "claude" => Vec::new(),
+            _ => root
+                .iter()
+                .map(|part| part.to_string_lossy().into_owned())
+                .collect(),
+        };
+        each_log(&root, &mut parts, &mut left, &mut |parts| {
+            if let Some((project, key)) = place(parts)
+                && valid_key(key)
+            {
                 found
                     .entry(key.to_owned())
                     .or_default()
-                    .insert(project.clone());
+                    .insert(project.to_owned());
             }
-        }
+        });
     }
     found.retain(|_, projects| projects.len() > 1);
     found
 }
 
-fn names(folder: &Path, left: &mut usize) -> Vec<(String, std::path::PathBuf)> {
-    let mut names = Vec::new();
-    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-        let Some(next) = left.checked_sub(1) else {
-            break;
-        };
-        *left = next;
-        if let Ok(name) = entry.file_name().into_string() {
-            names.push((name, entry.path()));
-        }
-    }
-    names
+/// The project folder and the session of a log, by its place below `projects`.
+fn claude_place(parts: &[String]) -> Option<(&str, &str)> {
+    let (file, folders) = parts.split_last()?;
+    let key = match folders {
+        [] => return None,
+        [_] => file.strip_suffix(".jsonl")?,
+        [_, .., session, last] if last == "subagents" => session,
+        [.., last] => last,
+    };
+    Some((&folders[0], key))
 }
 
-/// A session folder can hold the logs of its helpers.
-fn holds_log(folder: &Path, depth: usize, left: &mut usize) -> bool {
-    depth > 0
-        && names(folder, left)
-            .into_iter()
-            .any(|(name, path)| name.ends_with(".jsonl") || holds_log(&path, depth - 1, left))
+/// The same for Pi, by the whole path. Pi puts the start time before the session ID.
+fn pi_place(parts: &[String]) -> Option<(&str, &str)> {
+    if parts.iter().any(|part| part == "subagent-artifacts") {
+        return None;
+    }
+    let sessions = parts.iter().position(|part| part == "sessions")?;
+    let stem = parts.last()?.strip_suffix(".jsonl")?;
+    Some((
+        parts.get(sessions + 1)?,
+        stem.split_once('_').map_or(stem, |(_, id)| id),
+    ))
+}
+
+/// Every log below `folder`, as the scanner finds them: it follows no links.
+fn each_log(
+    folder: &Path,
+    parts: &mut Vec<String>,
+    left: &mut usize,
+    found: &mut dyn FnMut(&[String]),
+) {
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let Some(next) = left.checked_sub(1) else {
+            return;
+        };
+        *left = next;
+        let (Ok(kind), Ok(name)) = (entry.file_type(), entry.file_name().into_string()) else {
+            continue;
+        };
+        let log = kind.is_file() && name.ends_with(".jsonl");
+        parts.push(name);
+        if log {
+            found(parts);
+        } else if kind.is_dir() {
+            each_log(&entry.path(), parts, left, found);
+        }
+        parts.pop();
+    }
 }

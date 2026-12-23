@@ -27,7 +27,7 @@ pub use grouped::{
     scan_grouped_with_check,
 };
 pub use hours::{HourRow, parse_hours};
-pub use projects::{ProjectDayRow, SessionEntry, unclear_sessions};
+pub use projects::{ProjectDayRow, SessionEntry, project_folder, unclear_sessions};
 pub use report::{ReportError, UsageRow, parse_daily_by_agent};
 pub use runner::{
     BINARY_NAME, CCUSAGE_VERSION, DEFAULT_MAX_OUTPUT, DEFAULT_MAX_RSS_BYTES, DEFAULT_TIMEOUT,

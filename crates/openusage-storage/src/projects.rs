@@ -219,8 +219,11 @@ fn delete_names(connection: &Connection, schema: &str, remove: &str) -> rusqlite
         "DELETE FROM {schema}.project_days WHERE project_id IN (SELECT id FROM {schema}.projects WHERE {remove});
          DELETE FROM {schema}.project_sessions WHERE {remove};
          DELETE FROM {schema}.projects WHERE {remove};
-         UPDATE {schema}.projects SET group_id=(SELECT min(m.id) FROM {schema}.projects m WHERE m.group_id={schema}.projects.group_id)
-          WHERE group_id NOT IN (SELECT id FROM {schema}.projects);
+         CREATE TEMP TABLE new_leads AS SELECT group_id AS old,min(id) AS new FROM {schema}.projects
+          WHERE group_id NOT IN (SELECT id FROM {schema}.projects) GROUP BY group_id;
+         UPDATE {schema}.projects SET group_id=(SELECT new FROM temp.new_leads WHERE old=group_id)
+          WHERE group_id IN (SELECT old FROM temp.new_leads);
+         DROP TABLE temp.new_leads;
          UPDATE {schema}.local_usage_sessions SET project_name=NULL WHERE project_name IS NOT NULL AND {remove};
          UPDATE {schema}.local_usage_records SET project=NULL WHERE project IS NOT NULL AND {remove};"
     ))
@@ -297,8 +300,8 @@ pub(crate) fn holds_names(connection: &Connection) -> rusqlite::Result<bool> {
     )
 }
 
-/// Saves the project fields of one scan with its totals. `days` holds the totals that the scan read.
-/// A lower scan keeps the saved split, because the saved total stays too (OU-LOG-011).
+/// Saves the project fields of one scan after its totals. `totals` holds what the scan read.
+/// A scan below the saved total keeps the saved split, because that total stays too (OU-LOG-011).
 pub(crate) fn save_scan(
     tx: &Connection,
     tool: &str,
@@ -365,15 +368,16 @@ pub(crate) fn save_scan(
         .map_err(write)?;
     }
     let Some(source) = source else { return Ok(()) };
-    let mut saved = BTreeMap::<(String, String), u64>::new();
-    for (date, model, total) in rows(
+    // The saved total of each day and model that already has a split.
+    let saved: BTreeMap<(String, String), u64> = rows(
         tx,
-        "SELECT local_date,model,total_tokens FROM project_days WHERE log_source_id=?1",
+        "SELECT local_date,model,total_tokens FROM local_usage_days d WHERE log_source_id=?1 AND EXISTS
+          (SELECT 1 FROM project_days p WHERE p.log_source_id=d.log_source_id AND p.local_date=d.local_date AND p.model=d.model)",
         [source],
-        |r| Ok((r.get(0)?, r.get(1)?, required(r, 2)?)),
-    )? {
-        *saved.entry((date, model)).or_default() += total;
-    }
+        |r| Ok(((r.get(0)?, r.get(1)?), required(r, 2)?)),
+    )?
+    .into_iter()
+    .collect();
     for (&(date, model), &total) in totals {
         let incoming = split.remove(&(date, model)).unwrap_or_default();
         let sum: u64 = incoming.iter().map(|d| d.total_tokens).sum();
