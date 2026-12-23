@@ -63,11 +63,11 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-055 | Automatic refresh is fixed at 5 minutes | Owner decision, 22 December 2026. SRS text unchanged and in conflict. |
 | SC-056 | Personal usage, Weather and launch usability | Owner approved all nine decisions on 22 December 2026. |
 | SC-057 | Codex refreshes by itself after a sign-in and after a restart | Sign-in: owner decision, 22 December 2026. Restart: SRS reading for review. One open question about Pause. |
-| SC-058 | Pace period, one prediction and Weather votes | Test-owner reading of SC-056 items 1 to 3, accepted by Astra with the tests on 23 December 2026. Three questions for the owner. |
+| SC-058 | Pace period, one prediction and Weather votes | Test-owner reading of SC-056 items 1 to 3, accepted by Astra with the tests on 23 December 2026. Three questions answered the same day. SRS wording waits for the owner. |
 
 ## SC-058. Pace period, one prediction and Weather votes
 
-**Test-owner reading, 23 December 2026.** Astra accepted it with the tests. The questions below stay open for the owner. SC-056 asked for a period that fits the quota window, checked with traces before the freeze. The tests for Slice 4 limit insights use these rules.
+**Test-owner reading, 23 December 2026.** Astra accepted it with the tests. The [answers](#answers-23-december) came later the same day and change one rule. SC-056 asked for a period that fits the quota window, checked with traces before the freeze. The tests for Slice 4 limit insights use these rules.
 
 **Pace period (OU-FLEET-003, OU-INS-001, OU-INS-003).**
 
@@ -106,6 +106,24 @@ A prediction needs a current reading and a reset time that is still ahead. It do
 1. **Should a weekly pace show when the computer was off for less than 16 hours of the last day?** The usage meter only goes up, so a gap hides when the use happened and not how much. With the 10-minute limit of OU-INS-003, or a limit of 12 hours, a person who closes the laptop for 14 hours each night never sees a weekly pace. With 16 hours they see one for 83% of readings, and it is wrong as often as with the computer always on (15%, office hours only). Recommended: keep 16 hours. The tests use it.
 2. **When past windows say that the limit can last and the pace says that it runs out, which one does Left show?** Recommended: the pace, so that Left and Compare say the same. The other answer changes two tests, `a_range_never_reverses_the_measured_state` and `a_range_that_reaches_the_reset_never_reverses_the_measured_state`.
 3. **Is more left than usual a yes in Community Weather?** The Unusual badge shows on both sides of the usual range, and OU-INS-005 asks whether the badge is on. The published line says "see unusual drain". Recommended: no, as the app does today, because a yes for low use would make that line wrong.
+
+<a id="answers-23-december"></a>
+**Answers, 23 December 2026.** The owner asked for a check of competitors and a debate between Opus 5.6 and Astra. Both reached the same answers ([evidence](reviews/2026-12-23-limit-insight-questions.md)).
+
+1. **Yes.** A weekly pace shows, and the 16-hour limit stays. The frozen tests already say so.
+2. **Warn if either one runs out.** This replaces the recommendation above. A qualified history (OU-INS-002) can add a warning and never removes one.
+   - The pace runs out and history lasts: Left shows "At this pace" with the run-out time. Compare shows Fast burn and the projected figure. This is today's frozen answer.
+   - The pace lasts and most past windows run out: Left shows the range, or its start and "or at reset" when some of them lasted. Compare shows Fast burn, keeps the measured rate, hides the projected figure and counts the account in High burn. On pace would contradict the range, because OU-FLEET-003 defines it as a projection of at most 100%.
+   - A tie, or a history that has not qualified, leaves the pace in charge. Idle stays as it is.
+3. **No.** Only less left than usual is a yes. More left than usual is a no vote, and the personal Unusual badge stays on both sides.
+
+Answer 2 changes the On pace half of `a_range_that_reaches_the_reset_never_reverses_the_measured_state` and of `a_range_never_reverses_the_measured_state`. It is a [follow-up](task-queue.md#priority-order) after the running Slice 4 build merges, because that build follows the frozen tests.
+
+**SRS wording for the owner to approve.**
+
+- OU-FLEET-003: "When most qualified past windows say that the limit runs out before the reset, that forecast is the projection."
+- OU-INS-002: "Lasts until reset shows only when neither the pace nor most qualified past windows run out first." It replaces the last sentence.
+- OU-INS-005: "whether less is left than their usual range" replaces "whether the Unusual badge is on".
 
 **SRS text that only the owner can amend.** OU-FLEET-003 and OU-INS-001 still say the last 30 minutes. OU-INS-003 still says 10 minutes and 15-minute rates. OU-INS-002 has no exception for a range that disagrees with the pace. AT-121 follows them for short windows.
 

@@ -32,11 +32,7 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 **Then: the check.** Continue "Slice 4 insights · review" (`mcp:launch:bab5a9e909c4cabcc5782d12fae4df6b04f16d427cf3bf2e796644ee5dacd7dc`, Astra) with the build commit. It reviewed the tests. The tests thread is `mcp:launch:e245be391e7274ef3dbb509573d70892ce3ce764b00e929bdbb99507fefdc495`.
 
-**Three questions wait for the owner** in [SC-058](srs-clarifications.md#sc-058-pace-period-one-prediction-and-weather-votes). They do not block the build. The tests use the recommended answers to the first two and leave the third open.
-
-1. Should a weekly pace show when the computer was off for less than 16 hours of the last day? Recommended: yes.
-2. When past windows say that the limit can last and the pace says that it runs out, which one does Left show? Recommended: the pace.
-3. Is more left than usual a yes in Community Weather? Recommended: no.
+**Then: the follow-up**, [queue item 3a-1](task-queue.md#priority-order). The three questions of SC-058 are [answered](srs-clarifications.md#answers-23-december). The running build keeps the frozen tests at `3f39a2db`, so do not reject it for answer 2. After the merge, the review thread continues the tests thread with item 3a-1. Read the answers for the exact Left and Compare text.
 
 **For the test owner, outside this slice.** `tests/renderer/activity-history.spec.ts:267` (narrow activity export) failed 10 of 15 Chromium runs on today's page code and none of 15 in WebKit. It times out while it waits for the consent box of the export form. Find out whether the page closes the form or the test acts too early: `bunx playwright test tests/renderer/activity-history.spec.ts:267 --repeat-each=15`.
 
