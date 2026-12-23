@@ -193,7 +193,9 @@ pub(crate) fn send_now(workspace: &SharedWorkspace) {
 
 type GroupEntry = (Vec<String>, BTreeMap<String, String>, Option<bool>);
 
-fn read_workspace(workspace: &SharedWorkspace) -> Result<(String, u64, Vec<WeatherWindow>), CommandError> {
+fn read_workspace(
+    workspace: &SharedWorkspace,
+) -> Result<(String, u64, Vec<WeatherWindow>), CommandError> {
     let mut guard = workspace
         .lock()
         .map_err(|_| CommandError::StorageUnavailable)?;
@@ -205,7 +207,10 @@ fn read_workspace(workspace: &SharedWorkspace) -> Result<(String, u64, Vec<Weath
 
 fn group_windows(
     windows: Vec<WeatherWindow>,
-) -> (BTreeMap<WeatherGroup, GroupEntry>, Vec<(WeatherVote, RunSet)>) {
+) -> (
+    BTreeMap<WeatherGroup, GroupEntry>,
+    Vec<(WeatherVote, RunSet)>,
+) {
     // One answer per group: yes if any of this person's accounts in it sees unusual drain.
     let mut groups: BTreeMap<WeatherGroup, GroupEntry> = BTreeMap::new();
     for window in windows {
@@ -267,7 +272,7 @@ fn send_locked(workspace: &SharedWorkspace, context: &ClientContext) -> bool {
             return false;
         };
         if state.epoch != epoch || state.workspace_session.as_deref() != Some(ws_session.as_str()) {
-            state.reset(epoch, Some(ws_session));
+            state.reset(epoch, Some(ws_session.clone()));
         }
         if windows.is_empty() {
             return false;
@@ -298,12 +303,9 @@ fn send_locked(workspace: &SharedWorkspace, context: &ClientContext) -> bool {
             .filter(|(vote, runs)| {
                 !failed_this_pass.contains(&vote.group)
                     && state.accepted.get(&vote.group) != Some(&(block, vote.unusual))
-                    && state
-                        .refused
-                        .get(&vote.group)
-                        .is_none_or(|(b, ans, prev)| {
-                            *b != block || *ans != vote.unusual || prev != runs
-                        })
+                    && state.refused.get(&vote.group).is_none_or(|(b, ans, prev)| {
+                        *b != block || *ans != vote.unusual || prev != runs
+                    })
             })
             .take(MAX_BATCH)
             .cloned()
@@ -312,6 +314,17 @@ fn send_locked(workspace: &SharedWorkspace, context: &ClientContext) -> bool {
             return votes
                 .iter()
                 .all(|(vote, _)| state.accepted.get(&vote.group) == Some(&(block, vote.unusual)));
+        }
+        // The credential store can wait for the person, so consent can change after the first read.
+        let permitted = INVALIDATE_EPOCH.load(Ordering::Acquire) == epoch
+            && workspace.lock().is_ok_and(|guard| {
+                guard.as_ref().is_some_and(|ws| {
+                    let profiles = batch.iter().flat_map(|(_, runs)| runs);
+                    ws.weather_permits(&ws_session, profiles.map(|(id, _)| id.as_str()))
+                })
+            });
+        if !permitted {
+            continue;
         }
         let payload: Vec<WeatherVote> = batch.iter().map(|(vote, _)| vote.clone()).collect();
         let result = context.client().weather_vote(enrollment.token(), &payload);

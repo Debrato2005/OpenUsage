@@ -307,15 +307,17 @@ pub(crate) fn window_pace_detail(input: &PaceInput) -> (WindowPace, Option<i64>)
     } else {
         PaceState::OnPace
     };
-    let run_out_at_ms = fast.then(|| {
-        let remaining_pct = i128::from(100 - last.used_percent);
-        let ahead = remaining_pct
-            .saturating_mul(total_dt)
-            .checked_add(total_delta - 1)
-            .and_then(|n| i64::try_from(n / total_delta).ok())
-            .and_then(|d| t.checked_add(d));
-        ahead.map(|at| at.min(end_ms.saturating_sub(1)))
-    }).flatten();
+    let run_out_at_ms = fast
+        .then(|| {
+            let remaining_pct = i128::from(100 - last.used_percent);
+            let ahead = remaining_pct
+                .saturating_mul(total_dt)
+                .checked_add(total_delta - 1)
+                .and_then(|n| i64::try_from(n / total_delta).ok())
+                .and_then(|d| t.checked_add(d));
+            ahead.map(|at| at.min(end_ms.saturating_sub(1)))
+        })
+        .flatten();
     (
         WindowPace {
             state,

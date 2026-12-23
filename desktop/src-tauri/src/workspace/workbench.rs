@@ -95,8 +95,40 @@ pub async fn subscription_coverage(
     .await
 }
 impl Workspace {
+    /// Live accounts that opted in to Community Weather. Reads consent before anything else.
+    fn weather_profiles(&self) -> Result<Vec<(String, &'static str)>, CommandError> {
+        let storage = self.storage.as_ref().ok_or(CommandError::WorkspaceLocked)?;
+        let opted_in: std::collections::BTreeSet<String> = storage
+            .weather_opt_in_profiles()
+            .map_err(failure)?
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        if opted_in.is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(storage
+            .list_profiles()
+            .map_err(|_| CommandError::StorageUnavailable)?
+            .into_iter()
+            .filter(|p| opted_in.contains(&p.id) && self.live_quota_for_profile(p))
+            .map(|p| (p.id, p.provider.as_str()))
+            .collect())
+    }
+
+    /// Whether the same workspace still permits a vote from every one of these accounts.
+    pub(crate) fn weather_permits<'a>(
+        &self,
+        session: &str,
+        mut profile_ids: impl Iterator<Item = &'a str>,
+    ) -> bool {
+        self.weather_session() == session
+            && self.weather_profiles().is_ok_and(|permitted| {
+                profile_ids.all(|id| permitted.iter().any(|(live, _)| live == id))
+            })
+    }
+
     /// Opted-in live windows for Community Weather, with workspace session, block and answers.
-    /// Checks consent cheaply before reading profiles or workbench history.
     pub(crate) fn weather_windows(
         &mut self,
     ) -> Result<(String, u64, Vec<WeatherWindow>), CommandError> {
@@ -105,30 +137,11 @@ impl Workspace {
         let block = wall
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() / crate::weather::BLOCK_SECONDS);
-        let opted_in: std::collections::BTreeSet<String> = self
-            .storage
-            .as_ref()
-            .ok_or(CommandError::WorkspaceLocked)?
-            .weather_opt_in_profiles()
-            .map_err(failure)?
-            .into_iter()
-            .map(|(id, _)| id)
-            .collect();
-        if opted_in.is_empty() {
+        let live = self.weather_profiles()?;
+        if live.is_empty() {
             return Ok((session, block, Vec::new()));
         }
         let now = crate::restore::timestamp(wall).ok_or(CommandError::StorageUnavailable)?;
-        let profiles = self
-            .storage
-            .as_ref()
-            .ok_or(CommandError::WorkspaceLocked)?
-            .list_profiles()
-            .map_err(|_| CommandError::StorageUnavailable)?;
-        let live: Vec<(String, &'static str)> = profiles
-            .into_iter()
-            .filter(|p| opted_in.contains(&p.id) && self.live_quota_for_profile(p))
-            .map(|p| (p.id, p.provider.as_str()))
-            .collect();
         let storage = self.storage.as_mut().ok_or(CommandError::WorkspaceLocked)?;
         let mut out = Vec::new();
         for (id, provider) in live {

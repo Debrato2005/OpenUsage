@@ -510,8 +510,13 @@ impl Workspace {
         }
         let entry = self.monitoring.entries.get(id);
         if self.synthetic_account(id) {
-            return entry
-                .is_some_and(|e| e.state == MonitoringState::Running && e.issue.is_none());
+            return entry.is_some_and(|e| e.state == MonitoringState::Running && e.issue.is_none());
+        }
+        // Claude and manual adapters can have no entry to pause, so their setting is read here.
+        if !openusage_locallogs::capabilities::provider_adapter(profile.provider.as_str())
+            .is_none_or(|manifest| self.adapter_enabled(&manifest.id))
+        {
+            return false;
         }
         match profile.provider {
             openusage_storage::ProfileProvider::Codex => entry.is_some_and(|e| {
@@ -532,12 +537,7 @@ impl Workspace {
             | openusage_storage::ProfileProvider::Kimi
             | openusage_storage::ProfileProvider::MiniMax
             | openusage_storage::ProfileProvider::Cline => {
-                let enabled =
-                    openusage_locallogs::capabilities::provider_adapter(profile.provider.as_str())
-                        .is_none_or(|m| self.adapter_enabled(&m.id));
-                enabled
-                    && entry
-                        .is_some_and(|e| e.state == MonitoringState::Running && e.issue.is_none())
+                entry.is_some_and(|e| e.state == MonitoringState::Running && e.issue.is_none())
             }
             // Manual-only adapters (SC-049) stay unscheduled (Paused, issue: None); an explicit pause sets an issue.
             openusage_storage::ProfileProvider::Antigravity

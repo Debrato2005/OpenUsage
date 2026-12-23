@@ -487,16 +487,41 @@ impl Storage {
             &current.commit.collection_run_id,
             limit_id,
             role,
-            Some((
-                &current.binding.binding_id,
-                &current.provider_version,
-                current.source_kind.as_str(),
-                expected_dur,
-                expected_reset.as_deref(),
-            )),
+            Some(ExpectedReading {
+                binding_id: &current.binding.binding_id,
+                provider_version: &current.provider_version,
+                source_kind: current.source_kind.as_str(),
+                duration_mins: expected_dur,
+                resets_at_utc: expected_reset.as_deref(),
+            }),
         )?;
         Ok(points.unwrap_or_default())
     }
+}
+
+/// What the caller already read about the newest run. A saved row that differs gives no pace.
+pub(crate) struct ExpectedReading<'a> {
+    binding_id: &'a str,
+    provider_version: &'a str,
+    source_kind: &'a str,
+    duration_mins: Option<i64>,
+    resets_at_utc: Option<&'a str>,
+}
+
+/// The newest reading of a pace. Every older sample must match it.
+struct PaceTarget {
+    binding_id: String,
+    provider_version: String,
+    source_kind: String,
+    adapter_revision: Option<i64>,
+    projection_version: Option<i64>,
+    duration_mins: Option<i64>,
+    resets_at_utc: Option<String>,
+    generation_run_id: Option<String>,
+    at_ms: i64,
+    end_ms: i64,
+    span_ms: i128,
+    period_ms: i128,
 }
 
 /// Shared pace sample-selection rule for Compare and Left (OU-FLEET-003, OU-INS-003, SC-056).
@@ -509,7 +534,7 @@ pub(crate) fn pace_points_for_run(
     target_run_id: &str,
     limit_id: &str,
     role: crate::QuotaWindowRole,
-    expected: Option<(&str, &str, &str, Option<i64>, Option<&str>)>,
+    expected: Option<ExpectedReading<'_>>,
 ) -> Result<Option<Vec<crate::pace::PacePoint>>> {
     let (used_col, dur_col, reset_col) = match role {
         crate::QuotaWindowRole::Primary => (
@@ -560,19 +585,7 @@ pub(crate) fn pace_points_for_run(
         ])
         .map_err(read_error)?;
 
-    let mut target: Option<(
-        String,
-        String,
-        String,
-        i64,
-        i64,
-        Option<i64>,
-        Option<String>,
-        Option<String>,
-        i64,
-        i64,
-        i128,
-    )> = None;
+    let mut target: Option<PaceTarget> = None;
     let mut points = Vec::new();
     while let Some(row) = rows.next().map_err(read_error)? {
         let run_id: String = row.get(0).map_err(read_error)?;
@@ -591,37 +604,21 @@ pub(crate) fn pace_points_for_run(
 
         let provenance_ok = adapter_revision.is_some()
             && projection_version.is_some()
-            && matches!(
-                reading_status.as_deref(),
-                Some("official" | "unofficial")
-            );
+            && matches!(reading_status.as_deref(), Some("official" | "unofficial"));
         let completion_fresh =
             crate::threshold_alerts::fresh(&observed_at_utc, &completed_at_utc, &completed_at_utc);
         let at_ms = utc_to_unix_ms(&observed_at_utc)?;
 
-        let Some((
-            ref t_binding,
-            ref t_version,
-            ref t_source,
-            t_adapter,
-            t_projection,
-            t_dur,
-            ref t_reset,
-            ref t_gen,
-            t_at_ms,
-            t_end_ms,
-            period_ms,
-        )) = target
-        else {
+        let Some(target) = &target else {
             if run_id != target_run_id || !provenance_ok || !completion_fresh {
                 return Ok(None);
             }
-            if let Some((exp_binding, exp_version, exp_source, exp_dur, exp_reset)) = expected
-                && (binding_id != exp_binding
-                    || provider_version != exp_version
-                    || source_kind != exp_source
-                    || dur != exp_dur
-                    || reset_utc.as_deref() != exp_reset)
+            if let Some(expected) = &expected
+                && (binding_id != expected.binding_id
+                    || provider_version != expected.provider_version
+                    || source_kind != expected.source_kind
+                    || dur != expected.duration_mins
+                    || reset_utc.as_deref() != expected.resets_at_utc)
             {
                 return Ok(None);
             }
@@ -646,40 +643,35 @@ pub(crate) fn pace_points_for_run(
             let Some((period_ms, _)) = crate::pace::pace_period(span_ms) else {
                 return Ok(Some(points));
             };
-            target = Some((
+            target = Some(PaceTarget {
                 binding_id,
                 provider_version,
                 source_kind,
-                adapter_revision.unwrap_or_default(),
-                projection_version.unwrap_or_default(),
-                dur,
-                reset_utc,
-                gen_run_id,
+                adapter_revision,
+                projection_version,
+                duration_mins: dur,
+                resets_at_utc: reset_utc,
+                generation_run_id: gen_run_id,
                 at_ms,
                 end_ms,
+                span_ms,
                 period_ms,
-            ));
+            });
             continue;
         };
 
-        let Some(dur_mins) = t_dur else {
-            break;
-        };
-        let Some(span_ms) = i128::from(dur_mins).checked_mul(60_000) else {
-            break;
-        };
         if !provenance_ok
             || !completion_fresh
-            || binding_id != *t_binding
-            || provider_version != *t_version
-            || source_kind != *t_source
-            || adapter_revision != Some(t_adapter)
-            || projection_version != Some(t_projection)
-            || dur != t_dur
-            || reset_utc != *t_reset
-            || gen_run_id != *t_gen
-            || t_end_ms <= at_ms
-            || i128::from(t_end_ms) - i128::from(at_ms) > span_ms
+            || binding_id != target.binding_id
+            || provider_version != target.provider_version
+            || source_kind != target.source_kind
+            || adapter_revision != target.adapter_revision
+            || projection_version != target.projection_version
+            || dur != target.duration_mins
+            || reset_utc != target.resets_at_utc
+            || gen_run_id != target.generation_run_id
+            || target.end_ms <= at_ms
+            || i128::from(target.end_ms) - i128::from(at_ms) > target.span_ms
         {
             break;
         }
@@ -690,7 +682,7 @@ pub(crate) fn pace_points_for_run(
             at_ms,
             used_percent,
         });
-        if i128::from(t_at_ms) - i128::from(at_ms) >= period_ms {
+        if i128::from(target.at_ms) - i128::from(at_ms) >= target.period_ms {
             break;
         }
     }
