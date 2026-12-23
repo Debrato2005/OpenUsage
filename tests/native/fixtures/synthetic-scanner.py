@@ -60,7 +60,7 @@ limits = {'RAYON_NUM_THREADS': '1', 'TOKIO_WORKER_THREADS': '1'}
 assert all(os.environ.get(key) == value for key, value in limits.items())
 assert not set(os.environ) - {'HOME', 'CLAUDE_CONFIG_DIR', 'TZ', 'NO_COLOR', 'LC_CTYPE'} - limits.keys()
 mode = (folder / 'synthetic-scanner-mode').read_text(encoding='utf8').strip()
-assert mode in {'seed', 'slow', 'held-exit', 'flood'}
+assert mode in {'seed', 'slow', 'held-exit', 'flood', 'real', 'hold'}
 record(folder, 'start', mode=mode, arguments=sys.argv[1:])
 if mode in {'slow', 'held-exit'}:
     connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -78,6 +78,17 @@ elif mode == 'flood':
     while True:
         os.write(1, b'x' * 65536)
         time.sleep(0.001)
+elif mode in {'real', 'hold'}:
+    # The journey checks the digest of the pinned scanner that this path names.
+    real = (folder / 'synthetic-scanner-binary').read_text(encoding='utf8').strip()
+    if mode == 'real' or not {'session', '--instances', '-i'} & set(sys.argv):
+        os.execv(real, [real, *sys.argv[1:]])
+    # The report that names projects is complete, but the app gets it only after the journey says so.
+    report = subprocess.run([real, *sys.argv[1:]], stdout=subprocess.PIPE, check=True).stdout
+    record(folder, 'held')
+    while not (folder / 'synthetic-scanner-release').exists():
+        time.sleep(0.02)
+    os.write(1, report)
 else:
     report = 'session' if 'session' in sys.argv else 'blocks' if 'blocks' in sys.argv else 'daily'
     sys.stdout.buffer.write((folder / ('synthetic-scanner-' + report + '.json')).read_bytes())

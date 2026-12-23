@@ -161,14 +161,14 @@ try {
   await driver.screenshot(join(output, 'local-value-details.png'));
   await driver.closeDetail();
   evidence.steps.push('Adding the first signed-out provider profile preserved the 14,950 local tokens, the incomplete $0.11 API-price estimate, and exact local details. Provider capacity stayed Not available.');
-  // The same scan saved the Claude Code sessions with their project, and no reasoning count (SC-021).
+  // The same scan saved the Claude Code sessions, and no reasoning count (SC-021). Folder access gives no project (OU-PROJ-001, SC-060).
   const usage = await call('load_local_usage', { days: 30, period: 'day' });
   assert.deepEqual(usage.sessions.map(s => [s.tool, s.key, s.project, s.startUtc, s.endUtc, s.totalTokens, s.reasoningTokens]), [
-    ['claude', '33333333-cccc-4ccc-8ccc-333333333333', '-home-dev-alpha', `${newer}T13:00:00.000Z`, `${newer}T13:00:00.000Z`, '150', null],
-    ['claude', '11111111-aaaa-4aaa-8aaa-111111111111', '-home-dev-alpha', `${older}T09:00:00.000Z`, `${newer}T11:00:00.000Z`, '14800', null],
+    ['claude', '33333333-cccc-4ccc-8ccc-333333333333', null, `${newer}T13:00:00.000Z`, `${newer}T13:00:00.000Z`, '150', null],
+    ['claude', '11111111-aaaa-4aaa-8aaa-111111111111', null, `${older}T09:00:00.000Z`, `${newer}T11:00:00.000Z`, '14800', null],
   ]);
-  assert.deepEqual(usage.projects, [{ tool: 'claude', project: '-home-dev-alpha', sessions: 2, totalTokens: '14950' }]);
-  evidence.steps.push('The scan saved two Claude Code sessions in the project -home-dev-alpha, 14,950 tokens in all.');
+  assert.deepEqual(usage.projects, []);
+  evidence.steps.push('The scan saved two Claude Code sessions, 14,950 tokens in all, and no project name.');
   // The same scan saved the Claude Code hours, and Codex reports none (SC-021).
   const hourly = await call('load_local_usage', { days: 7, period: 'hour' });
   assert.deepEqual(hourly.hours.map(h => [h.startUtc, h.tool, h.totalTokens]), [

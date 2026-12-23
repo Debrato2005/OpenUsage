@@ -592,10 +592,8 @@ fn sessions_rise_never_fall_and_survive_backup_and_restore() {
             .collect::<Vec<_>>(),
         ["2026/11/05/rollout-x", "a"]
     );
-    assert_eq!(
-        day[1].session.project_name.as_deref(),
-        Some("-home-synthetic-alpha")
-    );
+    // Folder access alone saves no project name (OU-PROJ-001, SC-060).
+    assert_eq!(day[1].session.project_name, None);
     assert_eq!(day[0].session.start_utc, None, "Codex reports no start.");
     // A run of one tool cannot save rows for another, and a withdrawn source saves nothing.
     assert_eq!(

@@ -65,6 +65,46 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-057 | Codex refreshes by itself after a sign-in and after a restart | Sign-in: owner decision, 22 December 2026. Restart: SRS reading for review. One open question about Pause. |
 | SC-058 | Pace period, one prediction and Weather votes | Test-owner reading of SC-056 items 1 to 3, accepted by Astra with the tests on 23 December 2026. Three questions answered the same day. A warning from past windows follows the most accurate rule (owner's criterion). SRS wording waits for the owner. |
 | SC-059 | Average tokens per minute and Claude Code activity | Test-owner reading, corrected after Astra's review, 23 December 2026. Reversible. Slice 5c |
+| SC-060 | Project names, consent and links | Test-owner reading for review, 24 December 2026. Reversible. Slice 5d |
+
+## SC-060. Project names, consent and links
+
+**Test-owner reading, 24 December 2026.** Slice 5d builds OU-PROJ-001 to OU-PROJ-004. The tests use the rules below. The owner did not choose them, and each can change later.
+
+**Consent (OU-PROJ-001, OU-PROJ-003).**
+
+- Settings, Tools has one switch for each tool whose logs name a project: Claude Code, Pi, Qwen Code, Grok and ZCode. It is called "Claude Code projects" and so on, and starts off, also after an upgrade. Other tools have no switch. Nothing asks at the first launch (SC-032).
+- The switch opens a dialog that names the fields (project names and the sessions that belong to them) and says that they stay on this computer, with **Turn on** and **Cancel**. The app then reads the logs again by itself, also when they have not changed.
+- When project data from before exists (an upgrade, a restore or an earlier consent), the dialog has **Keep saved names**, **Delete saved names** and **Cancel**. The first two turn the switch on. Until then, no view, reply or export gives the saved names.
+- Turning the switch off needs no question and works at once. A scan that is already running saves its totals and no project field. While names are saved, the button "Delete Claude Code project names" opens a dialog that says earlier exports and backups keep theirs, with **Delete** and **Cancel**. Totals stay.
+- Without consent, no project field reaches the storage. A name from before consent can stay there, unseen, until the person keeps or deletes it. Keep replaces the raw name with the alias.
+
+**Names (OU-PROJ-002).**
+
+- A project has an opaque local ID, made from the tool and its own evidence. Two tools with the same alias give two projects.
+- The first alias is the folder name that the tool reports, without the person's home folder and the dash at the start. `<home>/work/web` becomes `work-web`, and a folder outside the home keeps its whole name, such as `home-dev-alpha`. The tools replace separators with dashes, so the app cannot tell which dash was a slash. The person can rename a project.
+- "Unknown project" holds every token without a project: tools without evidence, tools that are off and unclear records. Projects plus Unknown equal the total of the same dates and tools.
+- A session ID that appears in two project folders is unclear. So is a day inside a kept session that has no day counts: such a session counts only in a range that holds all of it.
+- Link and Unlink work at once and change no counts. A linked group takes the alias of the project that was open.
+
+**Views (OU-PROJ-004).**
+
+- The Projects table on Overview has the columns Project, Tool, Sessions, Tokens, Share, Estimated value and Change, starts with the most tokens, sorts by each heading and has the field "Search projects". Share is the part of the whole selected total, Unknown included.
+- The name is a button. Its dialog shows Tokens, Share, Estimated value, Change, Uncached input, Output, Cache reads and Cache writes, and the tables Tools, Models, Sessions and Days. It has **Rename** (field "Project name", **Save**), "Link with ALIAS, TOOL", "Unlink ALIAS, TOOL" and **Close**. It shows no quota.
+- Change compares with the same number of local calendar days just before. The percentage is left out when the earlier count is zero or unknown.
+- The pinned scanner reports no single requests, so a recorded request is not available.
+
+**Files (OU-PROJ-003, OU-DATA-027).**
+
+- "Export projects" opens a dialog with the dates, the fields, the Downloads folder and the words "not encrypted", with **Save CSV**, **Save JSON** and **Cancel**. The CSV has the columns `project` and `total_tokens`. A text cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets an apostrophe in front. The JSON has `startDate`, `endDate`, `timeZone` and `projects` with `project` and `totalTokens`, and keeps the alias as it is.
+- "Export all application data" and "Create a backup" each have the box "Include project names", off by default. Names of a tool that is off are never exported.
+- The restore preview says when a backup holds project names. After a restore every switch is off, and turning one on offers Keep and Delete. Keep brings back aliases and links.
+
+**Test interface.** `load_local_usage` keeps its shape. `project` is the alias, and only tools that are on have one. New fields are optional, and the page accepts replies without them.
+
+**For the implementer.** Settings, Privacy lists project names among the data that the app keeps. That is true only while a switch is on or names are saved.
+
+**Not decided here.** Presentation mode does not exist yet (WB-04, Slice 6b). Its tests must hide project names.
 
 ## SC-059. Tokens per minute and Claude Code activity
 

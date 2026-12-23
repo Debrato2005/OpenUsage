@@ -2259,7 +2259,7 @@ mod tests {
         let mut state = shared.lock().unwrap();
         let saved = totals(state.as_mut().unwrap());
         assert_eq!(saved.len(), 3);
-        // The same run saved the Claude Code sessions with their project (SC-021).
+        // The same run saved the Claude Code sessions (SC-021). Folder access gives no project (OU-PROJ-001, SC-060).
         let range = state
             .as_mut()
             .unwrap()
@@ -2273,7 +2273,7 @@ mod tests {
             range
                 .sessions
                 .iter()
-                .all(|s| s.session.project_name.as_deref() == Some("-home-dev-alpha"))
+                .all(|s| s.session.project_name.is_none())
         );
         // The same run saved the Claude Code hours (SC-021).
         assert_eq!(range.hours.len(), 3);

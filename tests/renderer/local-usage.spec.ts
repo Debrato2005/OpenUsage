@@ -249,14 +249,9 @@ test('the detail panel shows exact counts, the estimate as not money, and saved 
   await expect(panel).toContainText('2026-10-20, claude-sonnet-4-5-20250929: saved 5,120,000, a later scan read 0');
 });
 
-test('projects and sessions show exact counts, and a count that a tool does not report stays missing', async ({ page }) => {
+test('sessions show exact counts, and a count that a tool does not report stays missing', async ({ page }) => {
   await open(page, localUsage());
   await openScene(page, 'table');
-  await table(page, 'Projects');
-  const projects = device(page).getByRole('region', { name: 'Projects', exact: true });
-  await expect(projects.getByRole('row')).toHaveCount(3);
-  // The share column follows the exact count.
-  await expect(projects.getByRole('row', { name: /-home-dev-alpha/ })).toHaveText('-home-dev-alphaClaude Code13,400,000100.0%');
   await table(page, 'Sessions');
   const sessions = device(page).getByRole('region', { name: 'Sessions', exact: true });
   await expect(sessions.getByRole('row')).toHaveCount(4);

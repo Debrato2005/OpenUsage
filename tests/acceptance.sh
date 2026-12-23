@@ -160,7 +160,7 @@ if [[ -n $journeys ]]; then
   # The pinned scanner is an untracked build output. Journeys check its digest against packaging/ccusage-build.json.
   scanner=$trusted/desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu
   if [[ -x $scanner ]]; then export OPENUSAGE_NATIVE_CCUSAGE=$scanner; fi
-  if [[ ,$journeys, == *,connections,* || ,$journeys, == *,capabilities,* || ,$journeys, == *,adapters,* || ,$journeys, == *,agent-activity,* ]]; then check capture-build cargo build --offline --locked -p openusage-cli --bin openusage; fi
+  if [[ ,$journeys, == *,connections,* || ,$journeys, == *,capabilities,* || ,$journeys, == *,adapters,* || ,$journeys, == *,agent-activity,* || ,$journeys, == *,projects,* ]]; then check capture-build cargo build --offline --locked -p openusage-cli --bin openusage; fi
   # The verifiers come from frozen sources in this tree, so their digests are pinned here per run.
   export OPENUSAGE_NATIVE_BINARY=$bin/openusage-desktop OPENUSAGE_NATIVE_SOURCE_ROOT=$cand \
     OPENUSAGE_BACKUP_VERIFIER=$bin/openusage-native-backup-verifier OPENUSAGE_BACKUP_SCANNER=$bin/openusage-native-backup-scan \
@@ -169,6 +169,7 @@ if [[ -n $journeys ]]; then
     OPENUSAGE_CHECKPOINT_VERIFIER=$bin/openusage-native-checkpoint-verifier \
     OPENUSAGE_NATIVE_ACTIVITY_HISTORY_FIXTURE=$bin/openusage-native-activity-history-fixture \
     OPENUSAGE_NATIVE_HISTORY_FIXTURE=$bin/openusage-native-quota-history-fixture OPENUSAGE_NATIVE_ALERT_FIXTURE=$bin/openusage-native-alert-fixture \
+    OPENUSAGE_NATIVE_PROJECTS_FIXTURE=$bin/openusage-native-projects-fixture \
     OPENUSAGE_NATIVE_INSIGHTS_FIXTURE=$bin/openusage-native-insights-fixture \
     OPENUSAGE_BACKUP_FIXTURE_GENERATOR=$bin/openusage-native-backup-fixtures OPENUSAGE_NATIVE_PRIVATE_XVFB=1
   if [[ -x $bin/openusage-native-activity-verifier ]]; then

@@ -653,3 +653,7 @@ Weather service of both journeys. CI runs it in the same job.
 ## Tokens per minute and agent activity
 
 `bash tests/acceptance.sh native=token-rate,agent-activity` runs the Slice 5c journeys (SC-059). [token-rate.mjs](token-rate.mjs) writes synthetic Codex and Claude Code logs and needs the pinned scanner. [agent-activity.mjs](agent-activity.mjs) plays the part of Claude Code: it runs the commands that the app added to a private `settings.json` and passes documented events to them. No Claude Code process or account takes part.
+
+## Projects
+
+`OPENUSAGE_GROUP_TIMEOUT=900 bash tests/acceptance.sh native=projects` runs the Slice 5d journeys (AT-142, AT-143, SC-060). [projects.mjs](projects.mjs) writes synthetic Claude Code, Qwen Code and Codex logs and needs the pinned scanner. `openusage-native-projects-fixture` builds a workspace from before project consent out of the first 28 schema files.
