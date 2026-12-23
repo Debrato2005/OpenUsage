@@ -6,7 +6,7 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 **Slice 4 insights** ([queue item 3a](task-queue.md#priority-order)). The tests are frozen at `3f39a2db` on local `main`. It holds the cases that Astra accepted at `31ccfd0e`, the [red list](acceptance-traceability.md#december-23--slice-4-limit-insight-tests-frozen-at-31ccfd0e) and rule 13. No product code has changed yet. The trusted runner gives the same red list on `3f39a2db` (run `20261222T222217Z-3f39a2db8c15`).
 
-**Now: the build.** The owner resumed the chain on 23 December. Launch this thread once. Rule 14 gives product builds to Helium.
+**Now: the build.** The owner resumed the chain on 23 December. The build runs in `mcp:launch:c0ea560fc0c39208be7cb00c76c91501c164cee8f89a0ad0ea32cb6b78ee2bc0`. Do not launch it again. Rule 14 gives product builds to Helium.
 
 - Title "Slice 4 insights · build", `antigravity`, `gemini-helium`, `thought_level: xhigh`.
 - `workspaceStrategy` worktree from local `main`, `startFromOrigin: false`, branch `slice4-insights-build`.
