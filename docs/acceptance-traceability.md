@@ -2,6 +2,14 @@
 
 Updated December 20, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
 
+## December 23 · CI repair tray registration
+
+**R3 · OU-NFR-017, practice 3.** After the second close, `tests/native/tray-journey.mjs` clicks Quit as soon as the helpers disappear and the PID is alive. Neither proves the replacement tray service is ready. The host appends registrations and `item()` returns the last one even after its owner disconnects. On a private Linux session bus with a synthetic home, I started the unchanged host, registered a synthetic item, disconnected its owner and ran the host’s Quit command. It failed with `ServiceUnknown` for the disconnected owner. The builder saw this failure in three of seven app runs after both helper checks passed.
+
+Wait for a live tray read showing the selected 42% and an enabled Quit entry before the single click. Keep both helper checks, the surviving PID assertion and the final exit check. Do not sleep or retry Quit.
+
+Astra reviewed all five product files at `19278451`. No inline tests or bypasses. The frozen guard against `90008ecc` passed in the build checkout. All six held-standings cases passed there with synthetic IPC in Chromium and WebKit on Linux x86_64. The reviewer reproduced the host fault in isolation. The native journeys and full CI checks on the combined candidate remain open.
+
 ## December 23 · CI repair tests frozen at c244fe11
 
 Claude Opus 5.6 closed both [review findings](#december-23--ci-repair-test-review) without a second review, as the steps allow. Product code is unchanged.
