@@ -4,7 +4,7 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-**Slice 5d tests, step 1** ([queue item 4](task-queue.md#priority-order)). Start from local `main`. [Slice 5c is accepted](implementation-status.md#december-23--slice-5c-accepted-locally). Slice 5d covers OU-PROJ-001 to OU-PROJ-004, AT-142 and AT-143. Read each SRS ID, SC-048 and SC-056 first. A frozen consent journey expects project names before opt-in. Check it against OU-PROJ-001. Write one journey for each main user flow, run the cases, record the red list with reasons and hand it to "Slice 5d · review".
+**Slice 5d review, step 2** ([queue item 4](task-queue.md#priority-order)). Review the tests of `5adb5d8c..991cab49` once against OU-PROJ-001 to OU-PROJ-004, OU-DATA-027, AT-142 and AT-143. Read the rules in [SC-060](srs-clarifications.md#sc-060-project-names-consent-and-links) and the [red list](acceptance-traceability.md#december-24--slice-5d-project-tests-ready-for-review-at-991cab49), which also says what never ran and why no trial build exists. Four older expectations changed because OU-PROJ-001 forbids them. Check each one. With no blocking finding, record the freeze commit and launch "Slice 5d · build". Otherwise send R1, R2 and so on to "Slice 5d · tests".
 
 For the Rust workspace, `python3 .tools/native-tools/run-workspace-tests.py EMPTY_FOLDER` runs the same tests in separate processes and compares the count with the full list. Use the Cargo environment from the [workflow](engineering-workflow.md#commands).
 
@@ -31,6 +31,7 @@ All four items are accepted locally. See the [December 23 results](implementatio
 - [collection.mjs:209](../tests/native/collection.mjs#L209) compares cached readings across restart. Pace evaluation time changes between calls on both builds (OU-FLEET-003). Monitoring also changes from running to stopped without a reviewed program on the candidate (SC-057). Check persisted values and assert runtime fields separately. Later steps remain unverified.
 - [account-signout.mjs:98](../tests/native/account-signout.mjs#L98) rejects both local verifier binaries at its pinned digest before launching the app. Check the verifier provenance and pin under OU-ENG-013.
 - These journeys now get past "Add account" and stop later. None is a CI step. `activity-history` and `activity-history-export` expect monitoring `stopped` where it now runs (probably SC-057). `quota-history.mjs:185` finds one extra automatic reading (probably SC-057). `application-export` times out at the enabled "Manage profile" action, cause unknown. `provider-keyring` needs the `openusage-codex` companion beside the binary.
+- `owned-shutdown` stops at `begin_profile_collection_read` with `provider_collection_in_progress` (probably SC-057, seen on 24 December).
 - The older removal mode of `monitoring` and `limit-insights` allow 45 and 60 seconds for a five-minute read. Manual approval alone in `first-account-read` should still leave monitoring stopped.
 
 ### Green baseline
@@ -47,7 +48,7 @@ Keep the AT-125 performance targets in Slice 7a per SC-056.
 
 Accepted locally on 23 December. See the [integrated results](implementation-status.md#december-23--page-repairs-accepted-locally). The original `page-repairs` branch remains intact.
 
-**Slice 5d** covers OU-PROJ-001 to OU-PROJ-004, AT-142 and AT-143. A frozen consent journey expects project names before opt-in. Check it against OU-PROJ-001 and follow SC-048. SC-056 restores only measured Tokens/min and opt-in agent activity in Slice 5c.
+**Slice 5d** covers OU-PROJ-001 to OU-PROJ-004, AT-142 and AT-143. SC-056 restores only measured Tokens/min and opt-in agent activity in Slice 5c.
 
 ## Instruction review, 22 December
 

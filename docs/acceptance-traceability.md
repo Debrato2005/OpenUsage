@@ -122,6 +122,46 @@ Queue item 3a-1, written from answers 2 and 3 of [SC-058](srs-clarifications.md#
 
 **Not covered.** Live accounts, the hosted service, macOS and Windows.
 
+## December 24 · Slice 5d project tests, ready for review at 991cab49
+
+Written by Claude Opus 5.6 from the SRS with the rules of [SC-060](srs-clarifications.md#sc-060-project-names-consent-and-links). Not frozen yet. No product code changed. All runs used Linux x86_64, synthetic data and private homes.
+
+Run them with `OPENUSAGE_GROUP_TIMEOUT=900 bash tests/acceptance.sh native=projects`. On today's code all 12 cases fail at their first check of the new feature, so the later steps do not run there.
+
+| Requirement | Case in [projects](../tests/native/projects.mjs) | What it proves | On today's code |
+|---|---|---|---|
+| OU-PROJ-001, AT-142 | `folder-access-only` | Folder access alone gives totals and no project name in a reply, on Overview, in a plain file or in the encrypted database. Two tools with project evidence have a switch, and both are off. | The app gives the page the raw folder name |
+| OU-PROJ-001 to OU-PROJ-003, AT-142 | `consent` | The dialog names the fields. Cancel changes nothing. Consent covers one tool. No raw path is saved. Off works at once and a new scan saves no name. Delete removes the names and leaves the totals. | No switch |
+| OU-PROJ-003, AT-142 | `revoke-mid-scan` | The switch goes off while a finished report with names waits to be saved. The late report saves its totals and no name. | No switch |
+| OU-PROJ-002, AT-143 | `link` | Two projects named app stay apart (30 and 50), link to 80 with Unknown 20, and split again. A repeated message, a second scan, a restart and a date choice change nothing. No quota. | No switch |
+| OU-PROJ-002 | `ambiguous` | One session file in two project folders goes to Unknown project | No switch |
+| OU-PROJ-004 | `drill-down` | A session over two days is split by its day counts. Shares, estimate, token types, tools, models, sessions, days, search, sorting and the earlier period, with no percentage from zero. Projects plus Unknown equal the total. | No switch |
+| OU-PROJ-003, OU-PROJ-004, AT-142 | `export` | Cancel writes no file. A formula in a name is text in the CSV and unchanged in the JSON. The full export holds names only when asked, and never those of a tool that is off. | No switch |
+| OU-PROJ-003, AT-142 | `outbound` | With names on, the shared images, the copied diagnostics and `openusage status --json` hold none | No switch |
+| OU-PROJ-001, OU-DATA-027, AT-142 | `backup-with-names`, `backup-without-names` | A backup holds names only when asked, and the preview says so. A restore turns no switch on. Keep brings back the renamed and linked project. | No switch |
+| OU-PROJ-001 | `upgrade-keep`, `upgrade-delete` | Raw names from an older workspace stay hidden until the person keeps or deletes them. The totals stay. | The app gives the page the raw folder name |
+
+**Corrected expectations.** Four older checks expected a project name after folder access alone, which OU-PROJ-001 forbids.
+
+| Check | Before | Now | On today's code |
+|---|---|---|---|
+| [local-log-consent](../tests/native/local-log-consent.mjs) | Two sessions and one project with the raw folder name | No project name | **Fails** at the raw name. The later steps do not run. |
+| `local_logs/tests.rs` in `openusage-storage` | The raw name comes back from the storage | None | **Fails.** The other 7 `local_logs` tests pass. |
+| Inline test in `desktop/src-tauri/src/local_logs.rs` | The scan saves the raw name | None | **Fails.** The other 7 `local_logs` tests pass. |
+| [local-usage.spec.ts](../tests/renderer/local-usage.spec.ts) | The exact text of a Projects row without Unknown project | Removed. `drill-down` checks the table in the built app. The Sessions part stays. | All 36 pass in Chromium and WebKit |
+
+**How the later steps were checked.** No trial build exists for this slice. The interface steps of `consent`, `link`, `drill-down` and `export` pass on a small throwaway page that follows SC-060. Eight planted faults each fail the matching case: projects with the same name merge by themselves, Unlink does nothing, Unknown project is missing, shares leave out Unknown, the earlier period is one day long, a percentage from zero, names that stay after the switch goes off, and an alias that survives Delete. In that check the exported files, the full export and the database were stand-ins. The other steps ran on today's app: the token counts of each log set, backup and restore, the full export, the shared images, the diagnostics, `status --json`, the held scan and the old workspace. The database checks of the names, the Keep and Delete dialogs and the "Include project names" boxes have never run on a build that has them.
+
+**Not covered.** Presentation mode does not exist yet (Slice 6b). Private sync and notifications: no journey looks for names in what they send. Recorded requests, which the pinned scanner does not report. Pi, Grok and ZCode logs, live accounts, macOS and Windows.
+
+**Open.** `owned-shutdown` uses the changed synthetic scanner. The new app accepts its first scan, and then the journey stops at `begin_profile_collection_read` with `provider_collection_in_progress`. An automatic account read after the sign-in is the probable cause (SC-057), as in the other journeys in the handoff. No run on the code before this change confirms that. Its slow scan step did not run.
+
+**For the implementer.**
+
+- Today's full export holds raw project names without asking, and Qwen Code's project is not read from the scanner report.
+- `ccusage claude daily --instances --json` gives the exact counts for each project, day and model. The scanner counts a session file in two project folders once and names only one of them, so the app has to look at the file names to see that it is unclear.
+- `tests/check-frozen.sh` rejects a new `#[cfg(feature = "native-test")]`.
+
 ## Slice 5c review findings
 
 Astra 6.3 medium reviewed `7af99f62..02a248c6` on 23 December. Freeze blocked. SC-056 defers generation speed, latency and approval duration. The remaining AT-146 checks apply. Keep the synthetic scanner, DST, duplicate, approval, withdrawal and shared settings cases.
@@ -462,8 +502,8 @@ The 3.3 inventory mapped 129 cases and 78 queue IDs. Baseline 3.4 adds sixteen c
 | AT-139 | 4 | Open | OU-FLEET-001–003, OU-UI-005 | [Roster](../tests/renderer/roster.spec.ts) and native [roster](../tests/native/roster.mjs). Run `bash tests/acceptance.sh slice4 native=roster` | 14 accounts, duplicate aliases, counts and members, intersecting filters, separate states, unknown durations, hide, reorder, direction and restart. Compact view and page cycling are Slice 6b (SC-050 item 7). User-defined groups are deferred (SC-050 item 10) |
 | AT-140 | — | Retired | OU-FLEET-004 | Retired in baseline 3.5 (SC-048) | Observe only. No launch or default-account case. AT-118 keeps profile isolation. |
 | AT-141 | 3a, passes in 3b | Open | OU-FLEET-005–006 | [c/slice3a_capabilities](../crates/openusage-cli/tests/slice3a_capabilities.rs), [n/capabilities](../tests/native/capabilities.mjs), [c/slice3b_fixtures](../crates/openusage-cli/tests/slice3b_fixtures.rs), [n/adapters](../tests/native/adapters.mjs), [d/adapter_dispatch](../desktop/src-tauri/src/workspace/tests/adapter_dispatch.rs) | Per-capability sources, real gates, failures and disablement |
-| AT-142 | 5d | Open | OU-PROJ-001–003 | Folder access alone insufficient | Revoke mid-scan, delete, restore inactive, inspect every outbound surface |
-| AT-143 | 5d | Open | OU-PROJ-002–004 | Open | Link and unlink same-name projects without changing the total or Unknown |
+| AT-142 | 5d | Tests in review | OU-PROJ-001–003 | [Slice 5d](#december-24--slice-5d-project-tests-ready-for-review-at-991cab49) | Presentation mode (Slice 6b), private sync and notifications |
+| AT-143 | 5d | Tests in review | OU-PROJ-002–004 | [Slice 5d](#december-24--slice-5d-project-tests-ready-for-review-at-991cab49) | Build |
 | AT-144 | 5b | Open | OU-CACHE | Open | Weighted 18% fixture, subset overlap, writes, zero and absent denominators |
 | AT-145 | 5b | Open | OU-COST | Open | Separate channels, partial prices, dated conversion and reversible overrides |
 | AT-146 | 5c | Tests frozen | OU-RATE, OU-AGENT | [Slice 5c](#december-23--slice-5c-rate-and-activity-tests-frozen-at-4e7d3d77) | Outside the approved scope: first token, output rate, concurrent child deduplication and stalled approvals |
