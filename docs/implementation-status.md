@@ -8,6 +8,8 @@ Astra accepted product commit `6802e245` against `3f39a2db` for [SC-056 items 1â
 
 On Linux x86_64 with synthetic data and private homes, the independent frozen run `20261223T040009Z-6802e245289d` passed 30 pace, 17 insight, 5 Weather and 46 Chromium and WebKit cases plus the Weather votes, roster pace and weekly pace journeys. The separate limit insights journey and 79 contract cases passed. The frozen guard passed before integration. Astra reviewed the test owner's separate correction `61ac1d1b` under SC-048. It permits the shared reset helper to go unused in the Weather target. Integrated formatting and workspace Clippy passed on Rust 1.99.1.
 
+The integrated run `20261223T040640Z-0d6be3575924` checked merge `0d6be357` against corrected freeze `61ac1d1b`. The guard, 52 storage cases, 46 renderer cases and three native journeys passed again. Type checking, all 79 contract cases and the separate native limit insights journey also passed.
+
 [Item 3a-1](task-queue.md#priority-order) remains open. The frozen behavior can still say Lasts until reset when qualified history predicts an earlier run-out. The owner changed that rule after the freeze. Live accounts, the hosted service, macOS and Windows were outside this check.
 
 ## December 23 Â· Page repairs accepted locally
