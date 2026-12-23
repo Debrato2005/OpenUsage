@@ -7,8 +7,9 @@
 //! - On pace: Left says that the limit lasts until the reset.
 //! - Idle or Not available: Left gives no prediction.
 //!
-//! OU-FLEET-003 defines the state from the measured pace. So a forecast range refines the
-//! run-out time and never reverses the state. Where the two disagree, the pace line stays.
+//! SC-058, answer 2: the limit runs out if the pace or most qualified past windows say so. Past
+//! windows never take a Fast burn away. They can add a warning to an On pace limit, and Compare then
+//! shows Fast burn too. The journey `history-pace` in tests/native/roster.mjs checks that part.
 #[path = "support/insights.rs"]
 mod insights;
 
@@ -58,6 +59,12 @@ fn assert_agreement(name: &str, account: &mut Account, expected: PaceState) -> V
         }
     }
     prediction
+}
+
+/// What Left shows for a limit that lasts at its measured pace.
+fn on_pace_prediction(name: &str, account: &mut Account) -> Value {
+    assert_eq!(account.compare().state, PaceState::OnPace, "{name}: pace");
+    account.left(MINUTE)["prediction"].take()
 }
 
 #[test]
@@ -277,10 +284,8 @@ fn ins002_ten_windows_give_the_tenth_to_ninetieth_percentile() {
     );
 }
 
-// OU-INS-002: a range that reaches the reset says Lasts until reset. SC-058: when the pace says
-// that the limit runs out, or the reverse, the simple line stays.
 #[test]
-fn a_range_that_reaches_the_reset_never_reverses_the_measured_state() {
+fn a_range_that_reaches_the_reset_adds_a_warning_and_never_removes_one() {
     // Two of the ten windows lasted, so the later end of the range is the reset.
     let after = [190, 160, 400, 170, 180, 160, 400, 170, 190, 180];
     let mut fast_burn = ten_run_outs(40, after);
@@ -292,12 +297,15 @@ fn a_range_that_reaches_the_reset_never_reverses_the_measured_state() {
     );
 
     let mut on_pace = ten_run_outs(30, after);
-    let prediction = assert_agreement("on pace", &mut on_pace, PaceState::OnPace);
-    assert_eq!(prediction, json!({ "kind": "lasts", "windows": 10 }));
+    let now = on_pace.now;
+    assert_eq!(
+        on_pace_prediction("on pace", &mut on_pace),
+        json!({ "kind": "range", "low": now + 160 * MINUTE, "high": null, "windows": 10 })
+    );
 }
 
 #[test]
-fn a_range_never_reverses_the_measured_state() {
+fn past_windows_add_a_warning_and_never_remove_one() {
     // 90% projected. Earlier windows sped up at this point and ran out before the reset.
     let slow = |m: i64| m * 3 / 10;
     let sped_up = |m: i64| {
@@ -308,8 +316,11 @@ fn a_range_never_reverses_the_measured_state() {
         }
     };
     let mut on_pace = five_hour_history(12, sped_up, slow);
-    let prediction = assert_agreement("on pace", &mut on_pace, PaceState::OnPace);
-    assert_eq!(prediction, json!({ "kind": "lasts", "windows": 12 }));
+    let run_out = on_pace.now + 120 * MINUTE;
+    assert_eq!(
+        on_pace_prediction("on pace", &mut on_pace),
+        json!({ "kind": "range", "low": run_out, "high": run_out, "windows": 12 })
+    );
 
     // 120% projected. Earlier windows slowed down at this point and lasted.
     let fast = |m: i64| m * 2 / 5;
