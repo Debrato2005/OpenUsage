@@ -10,18 +10,19 @@ Work one item at a time, from the top. Item 1, the green baseline, [closed on 22
 |---|---|---|---|---|
 | 4 | **Slice 5d, Projects.** Tests reviewed. Three changes (R1 to R3) go back to the test owner before the freeze. Then build and check. | Normal routing | AT-142 and AT-143 pass | Last data slice. Slices 6c and 8 depend on it. |
 | 5 | **Slice 7a, the background process.** Split it from the web view, measure OU-NFR-017 on a named commit, and keep one instance with a long socket path. | Opus build | AT-125 and the one-process part of AT-127 pass | It replaces the process that hosts the tray and widgets, so it comes before 6b |
+| 5a | **Slice 10a, the new design ([SC-061](srs-clarifications.md#sc-061-machine-prototype-three-is-the-target-design)).** Four parts, one at a time: (1) colours, textures, buttons, dialogs, shared states and a faster start; (2) the key board, its movement and Overview; (3) Accounts and Rank; (4) Settings, sign-in and restore. | Opus build. The owner judges each part. | The side-by-side and speed checks of SC-061 pass and the owner approves | Slices 6b and 8 then build in the new look and nothing is built twice. After 7a, because 7a changes how the window opens. |
 | 6 | **Slice 6a, 6b, 6c.** Bar and terminal, then widgets and tray, then export and conditional MCP (SC-056). | Normal routing | AT-147 (bar part), AT-148 for retained scope, AT-151 | |
 | 7 | **Rest of Slice 7.** Verified Codex download, offline, expired sign-in, 10 to 100 accounts. | Normal routing | The other Slice 7 cases pass | |
 | 8 | **Slice 8.** Stop all sharing, public profile controls, multipart sync, web parity and Community Weather. | Normal routing | AT-133, AT-134, AT-138 | Hosting waits for the owner |
 | 8a | **[Small gaps from the baseline](session-handoff.md#green-baseline).** Restore the saved Compare layout from a backup (OU-FLEET-001, OU-BACKUP-001). Refuse an unsafe profile count in the export receipt. Let the trusted runner run the restore and backup journeys (OU-ENG-013). Keep Pause on through an app restart (OU-MON-015, [SC-057](srs-clarifications.md), recommended option, reversible by the owner). | Normal routing | Each gap has a frozen case that passes | Small and old. None loses usage records, so new features come first. |
 | 9 | **Slice 9.** Release qualification with the owner's real accounts. | Fresh agent and the owner | See the slice row | |
-| 10 | **Slice 10.** Design polish and launch. | The owner judges the design | AT-85 | |
+| 10 | **Slice 10b.** Final polish and launch. | The owner judges the design | AT-85 | |
 
 A slice is not accepted while a step of the CI list fails on `main`, also when the failure is older than the slice.
 
 ## Slices for SRS 3.5
 
-"Slice N" means the rows below, for example Slice 2 means 2a, 2b and 2c. Each part freezes and passes on its own. Slices 2–9 finish all function and UX. Slice 10 is design polish and launch. For each slice: Claude writes the frozen tests, Astra reviews them, the owner's implementer changes product code, and the slice is done when every listed case passes on the built app with recorded commands. The test session maps every other active AT case to exactly one slice in the [traceability matrix](acceptance-traceability.md).
+"Slice N" means the rows below, for example Slice 2 means 2a, 2b and 2c. Each part freezes and passes on its own. Slices 2–9 finish all function and UX. Slice 10a brings the new design and runs after 7a (SC-061). Slice 10b is final polish and launch. For each slice: Claude writes the frozen tests, Astra reviews them, the owner's implementer changes product code, and the slice is done when every listed case passes on the built app with recorded commands. The test session maps every other active AT case to exactly one slice in the [traceability matrix](acceptance-traceability.md).
 
 | Slice | Outcome | Requirements | Cases |
 |---|---|---|---|
@@ -42,13 +43,14 @@ A slice is not accepted while a step of the CI list fails on `main`, also when t
 | 7 | Light background and reliability | OU-NFR-017 (memory targets per SC-056), OU-NFR-018, OU-NFR-022, OU-DIST-003. **7a, before 6b:** a separate small background process and a single instance with long socket paths. **Then:** the verified Codex download, sleep and wake (suspend-aware clock on Windows and macOS too), offline, expired sign-in. First release: Windows and macOS suspend clocks wait for Stage 2 (SC-050). | AT-44, AT-52, AT-81, AT-125, AT-137 scale runs at 10, 14, 50 and 100 profiles |
 | 8 | Website, sync and sharing | Stop all sharing, public profile controls, multipart sync, web parity including pace (SC-049), Weather on the website. Match the desktop experience on phones too (SC-056). | AT-133, AT-134, AT-138 |
 | 9 | Release qualification | Install, upgrade and removal, full suites, real accounts with the owner, owner-PC log parity, backup password mismatch, display scaling 125% to 100%, Kani and mutation gates, name check for npm, AUR, crates.io and the installed `openusage` binary (SC-049), an independent review by a fresh agent that uses the app as a CodexBar user with only the SRS | AT-126, AT-147, AT-149, AT-150, AT-114 owner-PC part, OU-AUD-006 |
-| 10 | Design polish and launch | 29 November baseline, 1 December Rank reference, public profile panel, tab underline that crosses inactive tabs, Settings text, the `deck-in` keyframe change in `stage.css:31`, menu and Compare button wrapping at 360 pixels, and scanner estimate decimal precision. Deploy and release only with owner approval | AT-85 final review |
+| 10a | The new design | SC-061: machine prototype three on desktop and as shared parts for the website, dark only, at full quality and speed. Also settle here what still applies of the older notes: tab underline, Settings text, wrapping at 360 pixels and scanner estimate decimal precision | AT-85, speed checks of SC-061 |
+| 10b | Final polish and launch | Public profile panel and what the owner still wants changed. Deploy and release only with owner approval | AT-85 final review |
 
 AT-85 (Section 2.3 screen rules) applies to every slice with UI. AT-149 and AT-150 checks start in the T0 harness. A case with parts in several slices passes only when its final slice passes.
 
 ## Production gate for SRS 3.5
 
-Close the [§10B requirements](SRS.md#10b-account-and-usage-analysis-for-the-first-release) under AT-139 to AT-152 together with the open launch work below. No design pass takes priority over these functional gates. Use the [case map](acceptance-traceability.md#srs-35-case-map). No ship date overrides a mandatory gate.
+Close the [§10B requirements](SRS.md#10b-account-and-usage-analysis-for-the-first-release) under AT-139 to AT-152 together with the open launch work below. Except Slice 10a (SC-061), no design pass takes priority over these functional gates. Use the [case map](acceptance-traceability.md#srs-35-case-map). No ship date overrides a mandatory gate.
 
 AT-151 requires a complete journey without the main dashboard. AT-152 checks pace separately from low quota. OpenUsage observes only ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)).
 
@@ -139,8 +141,9 @@ New first-release requirements from the [requirements research](requirements/res
 ## Open owner decisions
 
 1. **Real accounts.** Codex browser sign-in, Claude capture, Antigravity and Copilot need one check each with your accounts (OU-AUD-006, OU-ACCT-005). They can wait for Slice 9.
-2. **Text only you can change in the SRS:** SC-032, SC-035, SC-036, SC-041, SC-055, SC-056 and the page names in OU-UI-001.
+2. **Text only you can change in the SRS:** SC-032, SC-035, SC-036, SC-041, SC-055, SC-056, SC-061 (Light and System in OU-UI-007) and the page names in OU-UI-001.
 3. **Hosting.** A paid Cloudflare plan at launch, the contact for the privacy page (R2), and branch protection for `main`.
 4. **Local disk.** `/home` has about 10 GB free. `.recovery` holds 7.7 GB and `.tools/build-target-candidate` 11 GB. [Artifact retention](artifact-retention.md) protects them until you approve a cleanup.
 5. **Activity for Codex and other tools.** SRS §1.3 allows OpenUsage to change only the Claude settings file. Codex activity needs a change there.
-6. **Later.** Website homepage and landing choice, domain, npm name and release.
+6. **Phones for testing.** One older Android phone and an iPhone, by Slice 9 (SC-061).
+7. **Later.** Website homepage and landing choice, domain, npm name and release.

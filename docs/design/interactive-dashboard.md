@@ -1,5 +1,7 @@
 # Interactive dashboard
 
+> [SC-061](../srs-clarifications.md#sc-061-machine-prototype-three-is-the-target-design) replaces the look in this file. Behaviour, terms and accessibility still apply.
+
 November 23, 2026. The owner asked for a dashboard that is easy to understand and fun to use, with interaction like the Folio template. The owner gave creative freedom inside the SRS. The owner rejected the dumbbell chart and chose the Folio waffle. This file owns the ontology, the interaction rules and the phase plan. [Desktop foundations](desktop-foundations.md) still owns the colours, fonts and the theme surfaces.
 
 ## Local usage

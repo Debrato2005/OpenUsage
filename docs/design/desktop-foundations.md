@@ -2,6 +2,8 @@
 
 # Desktop design foundations
 
+> [SC-061](../srs-clarifications.md#sc-061-machine-prototype-three-is-the-target-design) replaces the look in this file. Behaviour, terms and accessibility still apply.
+
 Updated December 13, 2026. These foundations cover the native workspace, account overview, backup controls, and provisional quota preview. The user selected coss/ui for all components. The [adoption record](coss-ui-adoption.md) controls the incremental migration. Charts and accepted history need further native qualification.
 
 ## Design rules

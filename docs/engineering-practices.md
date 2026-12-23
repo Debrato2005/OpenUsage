@@ -38,7 +38,7 @@ The owner's working rules, kept here so any agent can follow them without being 
     - Give bounded investigations to Helium first. Use only `antigravity` until the owner restores `antigravity_2`. Include the goal, files, commands, expected result and stop point. Follow the [delegation limits](../AGENTS.md#frozen-acceptance-tests).
     - Helium reproduces regressions, runs benchmarks and profilers, compares CPU, memory and startup time under the same workload, and identifies expensive calls. Return commands, measurements, relevant sources and licenses, changes and unresolved failures. Escalate only the unresolved question with its evidence to Astra or Opus, for example when a concurrency bottleneck has several plausible causes.
     - Use the existing independent review for verification. Routine measurements need no extra review round.
-    - Choose the Slice 10 product design and UX lead with the owner when that slice starts. Keep functional UX checks in earlier slices.
+    - The owner leads the design in the Design thread, and Slice 10a builds it (SC-061). Agents do not message that thread. Keep functional UX checks in every slice.
     - A complex defect, such as a cross-module failure or a recurring bug, goes to a fresh Opus product thread with the reproducer and the frozen baseline.
     - **When a model is unavailable, the work goes on with a stand-in.** This always applies: a usage limit, a failed start or a model the owner says is out. Do not wait for the model to return. Opus 5.6 is the main stand-in.
 
@@ -75,7 +75,7 @@ The owner's working rules, kept here so any agent can follow them without being 
 
 ## Design bar
 
-20. Matte noir. No gloss, glass, glow, gradients or green accent. Extend the 2026-11-29 baseline in place instead of redesigning. Motion must carry meaning. No taglines or helper text; one short context line per number (OU-DES-003, OU-DES-005).
+20. Machine prototype three is the target design, with its movement and button feel ([SC-061](srs-clarifications.md#sc-061-machine-prototype-three-is-the-target-design), owner, 24 December). Never cut sharpness, keys or charts for speed. Motion must carry meaning. No taglines or helper text; one short context line per number (OU-DES-003, OU-DES-005).
 
 ## Competitor code
 
