@@ -78,21 +78,18 @@ impl MonitoringWorker {
                     // This reads only the local outbox. Provider polling stays unchanged.
                     next_notification_check = now + check_interval;
                 }
-                let (job, next_due_wait, captured) = workspace
+                let (job, next_due_wait) = workspace
                     .lock()
                     .ok()
                     .map(|mut state| {
                         let Some(ws) = state.as_mut() else {
-                            return (None, None, false);
+                            return (None, None);
                         };
                         if ws.driven_by_clock() {
-                            return (None, None, false);
+                            return (None, None);
                         }
-                        let mut captured = false;
                         if now >= next_capture {
-                            let before = ws.load_monitoring().ok().map(|m| m.reading_revision);
                             ws.consume_captures();
-                            captured = ws.load_monitoring().ok().map(|m| m.reading_revision) != before;
                             next_capture = now + Duration::from_secs(5);
                         }
                         let job = ws.next_scheduled_collection();
@@ -100,19 +97,15 @@ impl MonitoringWorker {
                             .is_none()
                             .then(|| ws.next_scheduled_wait(clock::now()))
                             .flatten();
-                        (job, due, captured)
+                        (job, due)
                     })
-                    .unwrap_or((None, None, false));
-                if captured {
-                    crate::weather::send_if_due(&workspace);
-                }
+                    .unwrap_or((None, None));
                 if let Some(job) = job {
                     jobs.retain(|job| !job.is_finished());
                     let state = workspace.clone();
                     let completed = signal.clone();
                     jobs.push(std::thread::spawn(move || {
                         job.run(&state);
-                        crate::weather::send_if_due(&state);
                         crate::tray::changed();
                         *completed.1.lock().unwrap_or_else(|p| p.into_inner()) = true;
                         completed.2.notify_one();

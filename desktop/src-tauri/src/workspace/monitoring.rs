@@ -148,6 +148,8 @@ pub(super) struct RuntimeMonitoring {
     pub(super) gate: provider::StartGate,
     simulation: Option<virtual_time::Simulation>,
     reading_revision: String,
+    weather_session: String,
+    weather_dirty: bool,
 }
 impl RuntimeMonitoring {
     pub(super) fn new(gate: provider::StartGate) -> Result<Self, CommandError> {
@@ -167,6 +169,8 @@ impl RuntimeMonitoring {
             gate,
             simulation,
             reading_revision: provider::new_id()?,
+            weather_session: provider::new_id()?,
+            weather_dirty: false,
         })
     }
     pub(super) fn now(&self) -> Instant {
@@ -346,6 +350,13 @@ impl RuntimeMonitoring {
         }
     }
 
+    pub(super) fn note_accepted_quota(&mut self) {
+        self.weather_dirty = true;
+        if self.simulation.is_none() {
+            crate::weather::notify();
+        }
+    }
+
     /// Creates the entry if the profile has none, so a read of a profile without a schedule still
     /// leaves its limits.
     pub(super) fn set_group(&mut self, id: &str, group: &str, floor: Duration) {
@@ -376,6 +387,10 @@ impl RuntimeMonitoring {
             .collect();
         self.observations.clear();
         self.direct.clear();
+        self.weather_dirty = false;
+        if let Ok(id) = provider::new_id() {
+            self.weather_session = id;
+        }
         if self.simulation.is_some() {
             self.manual_starts.clear();
             self.gate.clear();
@@ -437,6 +452,35 @@ impl Workspace {
         self.record_monitoring_read(id, request);
     }
 
+    pub(crate) fn take_weather_dirty(&mut self) -> bool {
+        std::mem::take(&mut self.monitoring.weather_dirty)
+    }
+
+    pub(crate) fn weather_session(&self) -> &str {
+        &self.monitoring.weather_session
+    }
+
+    fn fresh_quota_session(&self, id: &str) -> bool {
+        let Some(saved) = self
+            .storage
+            .as_ref()
+            .and_then(|s| s.current_quota(id).ok())
+            .flatten()
+        else {
+            return false;
+        };
+        let session = self
+            .quota_sessions
+            .get(id)
+            .filter(|(run, _)| run == &saved.commit.collection_run_id);
+        activity_storage::freshness_for(
+            session,
+            &saved.commit.observed_at_utc,
+            self.wall_time(),
+            Duration::from_secs(600),
+        ) == activity_storage::ActivityFreshness::Fresh
+    }
+
     pub(super) fn live_quota(&self, id: &str) -> bool {
         self.monitoring.entries.get(id).is_some_and(|entry| {
             entry.state == MonitoringState::Running
@@ -449,6 +493,72 @@ impl Workspace {
         }) && self.quota_sessions.get(id).is_some_and(|(_, instant)| {
             instant.is_some_and(|t| t.elapsed() < Duration::from_secs(600))
         })
+    }
+
+    /// Provider-appropriate liveness for insights, shares and Weather votes (SC-056, OU-INS-001/005/006).
+    /// Preserves archive, disconnect, pause, issue, adapter-enabled and freshness checks.
+    pub(super) fn live_quota_for_profile(
+        &self,
+        profile: &openusage_storage::ProfileSummary,
+    ) -> bool {
+        if profile.archived || profile.connection_state != ProfileConnectionState::Connected {
+            return false;
+        }
+        let id = profile.id.as_str();
+        if !self.fresh_quota_session(id) {
+            return false;
+        }
+        let entry = self.monitoring.entries.get(id);
+        if self.synthetic_account(id) {
+            return entry
+                .is_some_and(|e| e.state == MonitoringState::Running && e.issue.is_none());
+        }
+        match profile.provider {
+            openusage_storage::ProfileProvider::Codex => entry.is_some_and(|e| {
+                e.state == MonitoringState::Running
+                    && e.issue.is_none()
+                    && e.eligibility
+                        .as_ref()
+                        .is_some_and(|binding| self.provider.binding_is_current(binding))
+            }),
+            openusage_storage::ProfileProvider::Claude => {
+                entry.is_none_or(|e| e.state == MonitoringState::Running && e.issue.is_none())
+            }
+            openusage_storage::ProfileProvider::GithubCopilot
+            | openusage_storage::ProfileProvider::Kiro
+            | openusage_storage::ProfileProvider::OpenRouter
+            | openusage_storage::ProfileProvider::Glm
+            | openusage_storage::ProfileProvider::DeepSeek
+            | openusage_storage::ProfileProvider::Kimi
+            | openusage_storage::ProfileProvider::MiniMax
+            | openusage_storage::ProfileProvider::Cline => {
+                let enabled =
+                    openusage_locallogs::capabilities::provider_adapter(profile.provider.as_str())
+                        .is_none_or(|m| self.adapter_enabled(&m.id));
+                enabled
+                    && entry
+                        .is_some_and(|e| e.state == MonitoringState::Running && e.issue.is_none())
+            }
+            // Manual-only adapters (SC-049) stay unscheduled (Paused, issue: None); an explicit pause sets an issue.
+            openusage_storage::ProfileProvider::Antigravity
+            | openusage_storage::ProfileProvider::FixtureApi
+            | openusage_storage::ProfileProvider::FixtureDevice => {
+                entry.is_none_or(|e| e.issue.is_none())
+            }
+            openusage_storage::ProfileProvider::Gemini => false,
+        }
+    }
+
+    pub(super) fn live_quota_for_insights(&self, id: &str) -> bool {
+        let Some(profile) = self
+            .storage
+            .as_ref()
+            .and_then(|s| s.list_profiles().ok())
+            .and_then(|list| list.into_iter().find(|p| p.id == id))
+        else {
+            return false;
+        };
+        self.live_quota_for_profile(&profile)
     }
 
     pub(super) fn resume_archived(&mut self, id: &str) {

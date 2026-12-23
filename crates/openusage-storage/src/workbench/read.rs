@@ -265,8 +265,31 @@ fn bookmarks(db: &Connection, id: &str, binding: &Option<String>) -> Result<Vec<
 }
 
 impl Storage {
+    /// Lists non-archived profiles that opted in to Community Weather without reading history.
+    pub fn weather_opt_in_profiles(&self) -> Result<Vec<(String, crate::ProfileProvider)>> {
+        let mut stmt = self
+            .connection
+            .prepare(
+                "SELECT w.profile_id, p.provider FROM workbench_preferences w \
+                 JOIN profiles p ON p.id = w.profile_id \
+                 WHERE w.weather = 1 AND p.archived = 0 \
+                 ORDER BY w.profile_id",
+            )
+            .map_err(read_error)?;
+        let mut rows = stmt.query([]).map_err(read_error)?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next().map_err(read_error)? {
+            let id: String = row.get(0).map_err(read_error)?;
+            let raw_provider: String = row.get(1).map_err(read_error)?;
+            if let Some(provider) = crate::ProfileProvider::parse(&raw_provider) {
+                out.push((id, provider));
+            }
+        }
+        Ok(out)
+    }
+
     pub fn workbench(&mut self, query: &Query, now: &str, live: bool) -> Result<Report> {
-        self.workbench_inner(query, now, live, false)
+        self.workbench_inner(query, now, live, false, true)
     }
 
     fn workbench_inner(
@@ -275,6 +298,7 @@ impl Storage {
         now: &str,
         live: bool,
         force_ghost: bool,
+        need_prediction: bool,
     ) -> Result<Report> {
         let id = &query.profile_id;
         let now = millis(now)?;
@@ -325,8 +349,27 @@ impl Storage {
             let changes = range[range.len().saturating_sub(2048)..].to_vec();
             let reference = ((ghost || force_ghost) && eligible.is_some())
                 .then(|| history::ghost(samples, now, source.known_plan));
-            let prediction = pace_eligible
-                .and_then(|_| history::predict(samples, &series.pace_eligible, now, key.minutes));
+            let prediction = (need_prediction && pace_eligible.is_some())
+                .then(|| {
+                    let role = match key.role.as_str() {
+                        "primary" => crate::QuotaWindowRole::Primary,
+                        "secondary" => crate::QuotaWindowRole::Secondary,
+                        _ => return None,
+                    };
+                    history::predict(samples, &series.pace_eligible, now, key.minutes, |sample| {
+                        crate::quota::pace_points_for_run(
+                            &tx,
+                            id,
+                            &sample.run,
+                            &key.limit_id,
+                            role,
+                            None,
+                        )
+                        .ok()
+                        .flatten()
+                    })
+                })
+                .flatten();
             windows.push(WindowReport {
                 window: key,
                 available: eligible.is_some(),
@@ -387,6 +430,7 @@ impl Storage {
             now,
             live,
             true,
+            false,
         )?;
         if !report.weather {
             return Ok(Vec::new());

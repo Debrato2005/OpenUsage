@@ -177,32 +177,18 @@ pub enum Prediction {
     Lasts { windows: usize },
 }
 
-/// Evaluates the single shared pace calculation at `samples[idx]`.
+/// Evaluates the single shared pace calculation using the caller's unified point selection.
 fn pace_at(
-    samples: &[Sample],
-    pace_eligible: &[bool],
-    idx: usize,
+    target: &Sample,
     minutes: i64,
+    pace_points: &impl Fn(&Sample) -> Option<Vec<crate::pace::PacePoint>>,
 ) -> Option<(crate::pace::WindowPace, Option<i64>)> {
-    let target = samples.get(idx)?;
-    let target_eligible = *pace_eligible.get(idx)?;
     let end_ms = target.reset?;
     let start_ms = end_ms.checked_sub(minutes.checked_mul(MINUTE)?)?;
-    if !pace_current(target, target_eligible, target.at) {
+    let points = pace_points(target)?;
+    if points.is_empty() {
         return None;
     }
-    let mut points = Vec::new();
-    for (s, &ok) in samples[..=idx].iter().zip(&pace_eligible[..=idx]).rev() {
-        if s.generation != target.generation || s.reset != target.reset || !pace_current(s, ok, s.at)
-        {
-            break;
-        }
-        points.push(crate::pace::PacePoint {
-            at_ms: s.at,
-            used_percent: 100u8.checked_sub(s.remaining)?,
-        });
-    }
-    points.reverse();
     let result = crate::pace::window_pace_detail(&crate::pace::PaceInput {
         bounds: crate::pace::Bounds::Fixed { start_ms, end_ms },
         points,
@@ -250,6 +236,7 @@ pub(super) fn predict(
     pace_eligible: &[bool],
     now: i64,
     minutes: i64,
+    pace_points: impl Fn(&Sample) -> Option<Vec<crate::pace::PacePoint>>,
 ) -> Option<Prediction> {
     let last_idx = samples.len().checked_sub(1)?;
     let last_ok = *pace_eligible.get(last_idx)?;
@@ -257,7 +244,7 @@ pub(super) fn predict(
         .get(last_idx)
         .filter(|s| pace_current(s, last_ok, now) && s.remaining > 0)?;
     let reset = last.reset?;
-    let (current_pace, run_out) = pace_at(samples, pace_eligible, last_idx, minutes)?;
+    let (current_pace, run_out) = pace_at(last, minutes, &pace_points)?;
     match current_pace.state {
         crate::pace::PaceState::Idle | crate::pace::PaceState::NotAvailable => return None,
         crate::pace::PaceState::FastBurn if run_out.is_none() => return None,
@@ -266,10 +253,7 @@ pub(super) fn predict(
     let position = reset - last.at;
     let mut errors = Vec::new();
     let mut seen = BTreeSet::new();
-    let mut group_end = samples.len();
     for group in samples.chunk_by(|a, b| a.generation == b.generation).rev() {
-        let group_start = group_end - group.len();
-        group_end = group_start;
         let Some(id) = group[0].generation.as_deref() else {
             continue;
         };
@@ -284,17 +268,14 @@ pub(super) fn predict(
         }
         let Some(end) = group[0].reset else { continue };
         // The reading at the same time before reset, within five minutes.
-        let Some((offset, point)) = group
+        let Some(point) = group
             .iter()
-            .enumerate()
-            .filter(|(_, s)| (end - s.at).abs_diff(position) <= 5 * MINUTE as u64)
-            .min_by_key(|(_, s)| ((end - s.at).abs_diff(position), s.at))
+            .filter(|s| (end - s.at).abs_diff(position) <= 5 * MINUTE as u64)
+            .min_by_key(|s| ((end - s.at).abs_diff(position), s.at))
         else {
             continue;
         };
-        let Some((past_pace, past_run_out)) =
-            pace_at(samples, pace_eligible, group_start + offset, minutes)
-        else {
+        let Some((past_pace, past_run_out)) = pace_at(point, minutes, &pace_points) else {
             continue;
         };
         let predicted = match past_pace.state {

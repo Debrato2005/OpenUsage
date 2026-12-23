@@ -74,7 +74,7 @@ function WeatherToggle({ profiles, work }: { profiles: ProfileRecord[]; work: Ca
       </div>
       <div className="detail-panel-body">
         <dl className="detail-rows">
-          <dt>What is shared</dt><dd>One yes or no per account, limit and three-hour UTC block: whether the Unusual badge is on.</dd>
+          <dt>What is shared</dt><dd>One yes or no per account, limit and three-hour UTC block: whether two readings in a row had less left than usual (unusual drain). More left sends no. Hiding Ghost Mode does not stop votes.</dd>
           <dt>Grouped by</dt><dd>Provider, plan and window length.</dd>
           <dt>Not shared</dt><dd>No usage amounts, reset times or account identifiers.</dd>
           <dt>History needed</dt><dd>Ten comparable finished windows. Less history sends no vote.</dd>

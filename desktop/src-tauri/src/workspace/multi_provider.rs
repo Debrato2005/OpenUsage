@@ -338,6 +338,7 @@ impl Workspace {
             .insert(profile_id.into(), (run_id.clone(), self.monitoring_state()));
         self.quota_sessions
             .insert(profile_id.into(), (run_id, Some(std::time::Instant::now())));
+        self.monitoring.note_accepted_quota();
         self.load_profile_quota(profile_id)
     }
 

@@ -1,31 +1,156 @@
-//! Community Capacity Weather (WB-29, SC-041). Off until the person opts in for an account.
+//! Community Capacity Weather (WB-29, SC-041, SC-056). Off until the person opts in for an account.
 //! A vote is one yes or no per group and three-hour block, sent only with a Rank sign-in.
 //! Reading the published share needs no sign-in and sends no token.
 use crate::{
     WorkspaceService, arguments,
-    workspace::{CommandError, workbench::WeatherWindow},
+    workspace::{CommandError, Workspace, workbench::WeatherWindow},
 };
-use openusage_board::{ClientContext, WeatherGroup, WeatherReport, WeatherVote};
+use openusage_board::{ClientContext, Enrollment, WeatherGroup, WeatherReport, WeatherVote};
 use serde::Serialize;
 use std::{
-    collections::BTreeMap,
-    sync::{Arc, Mutex},
+    collections::{BTreeMap, BTreeSet},
+    sync::{
+        Arc, Condvar, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    thread::JoinHandle,
 };
 use tauri::State;
 
 pub(crate) const BLOCK_SECONDS: u64 = 3 * 3600;
+const MAX_BATCH: usize = 16;
 
 type RunSet = Vec<(String, String)>;
+type SharedWorkspace = Arc<Mutex<Option<Workspace>>>;
+type SenderSignal = Arc<(AtomicBool, Mutex<bool>, Condvar)>;
 
-#[derive(Default)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct EnrollmentKey {
+    origin: String,
+    device_id: String,
+    login: String,
+}
+
+impl From<&Enrollment> for EnrollmentKey {
+    fn from(enrollment: &Enrollment) -> Self {
+        Self {
+            origin: enrollment.service_origin().to_owned(),
+            device_id: enrollment.device_id().as_str().to_owned(),
+            login: enrollment.login().to_owned(),
+        }
+    }
+}
+
 struct VoteState {
+    epoch: u64,
+    workspace_session: Option<String>,
+    enrollment: Option<EnrollmentKey>,
     /// Last answer accepted by the service for each group in its three-hour block.
     accepted: BTreeMap<WeatherGroup, (u64, bool)>,
     /// Last refused answer for each group with the contributing `(profile_id, run_id)` set.
     refused: BTreeMap<WeatherGroup, (u64, bool, RunSet)>,
 }
 
-static SENT: Mutex<Option<VoteState>> = Mutex::new(None);
+impl VoteState {
+    const fn new() -> Self {
+        Self {
+            epoch: 0,
+            workspace_session: None,
+            enrollment: None,
+            accepted: BTreeMap::new(),
+            refused: BTreeMap::new(),
+        }
+    }
+
+    fn reset(&mut self, epoch: u64, workspace_session: Option<String>) {
+        self.epoch = epoch;
+        self.workspace_session = workspace_session;
+        self.enrollment = None;
+        self.accepted.clear();
+        self.refused.clear();
+    }
+}
+
+/// Lock ordering: `SEND_LOCK` is always acquired before locking `workspace`, and never while
+/// holding `workspace`. HTTP runs with `SEND_LOCK` held so concurrent callers cannot queue stale
+/// snapshots, and with no `workspace` lock held.
+static SEND_LOCK: Mutex<VoteState> = Mutex::new(VoteState::new());
+static INVALIDATE_EPOCH: AtomicU64 = AtomicU64::new(0);
+static SIGNAL: Mutex<Option<SenderSignal>> = Mutex::new(None);
+
+/// Wait-free invalidation for enrollment departure or scenario reset.
+pub(crate) fn invalidate() {
+    INVALIDATE_EPOCH.fetch_add(1, Ordering::Release);
+}
+
+/// Non-blocking wakeup for the single bounded background Weather sender thread.
+pub(crate) fn notify() {
+    let signal = SIGNAL.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    if let Some(signal) = signal {
+        *signal.1.lock().unwrap_or_else(|p| p.into_inner()) = true;
+        signal.2.notify_one();
+    }
+}
+
+/// Single bounded background sender that coalesces bursts of accepted readings without stalling
+/// provider dispatch or holding the workspace mutex across HTTP.
+pub(crate) struct Sender {
+    stop: SenderSignal,
+    thread: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl Sender {
+    pub(crate) fn start(workspace: SharedWorkspace) -> Self {
+        let stop = Arc::new((AtomicBool::new(false), Mutex::new(false), Condvar::new()));
+        *SIGNAL.lock().unwrap_or_else(|p| p.into_inner()) = Some(Arc::clone(&stop));
+        let signal = Arc::clone(&stop);
+        let thread = std::thread::spawn(move || {
+            while !signal.0.load(Ordering::Acquire) {
+                let pending = {
+                    let guard = signal.1.lock().unwrap_or_else(|p| p.into_inner());
+                    let mut woken = signal
+                        .2
+                        .wait_while(guard, |woken| !*woken && !signal.0.load(Ordering::Acquire))
+                        .unwrap_or_else(|p| p.into_inner());
+                    let was = *woken;
+                    *woken = false;
+                    was
+                };
+                if signal.0.load(Ordering::Acquire) {
+                    break;
+                }
+                if pending {
+                    send_now(&workspace);
+                }
+            }
+        });
+        Self {
+            stop,
+            thread: Mutex::new(Some(thread)),
+        }
+    }
+
+    pub(crate) fn close(&self) {
+        self.stop.0.store(true, Ordering::Release);
+        *self.stop.1.lock().unwrap_or_else(|p| p.into_inner()) = true;
+        self.stop.2.notify_all();
+        {
+            let mut slot = SIGNAL.lock().unwrap_or_else(|p| p.into_inner());
+            if slot.as_ref().is_some_and(|s| Arc::ptr_eq(s, &self.stop)) {
+                *slot = None;
+            }
+        }
+        if let Some(thread) = self.thread.lock().unwrap_or_else(|p| p.into_inner()).take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Drop for Sender {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -41,7 +166,7 @@ pub(crate) struct GroupView {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WeatherView {
     groups: Vec<GroupView>,
-    /// Whether this exchange sent or already held all current answers for this block.
+    /// Whether all current answers for this block are accepted by the service.
     voted: bool,
 }
 
@@ -52,53 +177,36 @@ pub(crate) async fn exchange_weather(
 ) -> Result<WeatherView, CommandError> {
     let _: crate::ListProfilesArgs = arguments(&request)?;
     let workspace = Arc::clone(&service.0);
-    tauri::async_runtime::spawn_blocking(move || {
-        // The workspace lock is held only to read local windows, never during HTTP.
-        let (block, windows) = {
-            let mut guard = workspace
-                .lock()
-                .map_err(|_| CommandError::StorageUnavailable)?;
-            guard
-                .as_mut()
-                .ok_or(CommandError::WorkspaceLocked)?
-                .weather_windows()?
-        };
-        Ok(exchange(block, windows))
-    })
-    .await
-    .map_err(|_| CommandError::StorageUnavailable)?
+    tauri::async_runtime::spawn_blocking(move || exchange(&workspace))
+        .await
+        .map_err(|_| CommandError::StorageUnavailable)?
 }
 
-/// Sends due votes after a new reading without touching the workspace lock during HTTP.
-pub(crate) fn send_if_due(workspace: &Arc<Mutex<Option<crate::workspace::Workspace>>>) {
-    let Ok((block, windows)) = workspace.lock().map_err(|_| ()).and_then(|mut guard| {
-        guard
-            .as_mut()
-            .ok_or(())?
-            .weather_windows()
-            .map_err(|_| ())
-    }) else {
-        return;
-    };
-    if windows.is_empty() {
-        return;
-    }
-    let (_, votes) = group_windows(windows);
-    if votes.is_empty() {
-        return;
-    }
+/// Sends all due votes right now, serializing before reading workspace state and draining every
+/// batch of at most 16 groups without retrying a failed batch in the same pass.
+pub(crate) fn send_now(workspace: &SharedWorkspace) {
     let Ok(context) = ClientContext::from_current_build() else {
         return;
     };
-    send(&context, block, &votes);
+    send_locked(workspace, &context);
 }
 
 type GroupEntry = (Vec<String>, BTreeMap<String, String>, Option<bool>);
 
+fn read_workspace(workspace: &SharedWorkspace) -> Result<(String, u64, Vec<WeatherWindow>), CommandError> {
+    let mut guard = workspace
+        .lock()
+        .map_err(|_| CommandError::StorageUnavailable)?;
+    guard
+        .as_mut()
+        .ok_or(CommandError::WorkspaceLocked)?
+        .weather_windows()
+}
+
 fn group_windows(
     windows: Vec<WeatherWindow>,
 ) -> (BTreeMap<WeatherGroup, GroupEntry>, Vec<(WeatherVote, RunSet)>) {
-    // One answer per group: yes if any of this person's accounts in it is unusual.
+    // One answer per group: yes if any of this person's accounts in it sees unusual drain.
     let mut groups: BTreeMap<WeatherGroup, GroupEntry> = BTreeMap::new();
     for window in windows {
         let Some(group) =
@@ -131,72 +239,107 @@ fn group_windows(
     (groups, votes)
 }
 
-fn exchange(block: u64, windows: Vec<WeatherWindow>) -> WeatherView {
-    let (groups, votes) = group_windows(windows);
+fn exchange(workspace: &SharedWorkspace) -> Result<WeatherView, CommandError> {
     let Ok(context) = ClientContext::from_current_build() else {
-        return WeatherView {
+        let (_, _, windows) = read_workspace(workspace)?;
+        let (groups, _) = group_windows(windows);
+        return Ok(WeatherView {
             groups: view(groups, |_| None),
             voted: false,
-        };
+        });
     };
-    let voted = !votes.is_empty() && send(&context, block, &votes);
-    WeatherView {
+    let voted = send_locked(workspace, &context);
+    // Re-read current consent after voting so shares are never fetched for revoked accounts.
+    let (_, _, windows) = read_workspace(workspace)?;
+    let (groups, _) = group_windows(windows);
+    Ok(WeatherView {
         groups: view(groups, |group| context.client().weather(group).ok()),
         voted,
-    }
+    })
 }
 
-fn send(context: &ClientContext, block: u64, votes: &[(WeatherVote, RunSet)]) -> bool {
-    let mut slot = SENT.lock().unwrap_or_else(|p| p.into_inner());
-    let state = slot.get_or_insert_with(VoteState::default);
-    state.accepted.retain(|_, (b, _)| *b == block);
-    state.refused.retain(|_, (b, _, _)| *b == block);
-    let due: Vec<(&WeatherVote, &RunSet)> = votes
-        .iter()
-        .filter(|(vote, runs)| {
-            state.accepted.get(&vote.group) != Some(&(block, vote.unusual))
-                && state
-                    .refused
-                    .get(&vote.group)
-                    .is_none_or(|(b, ans, prev)| *b != block || *ans != vote.unusual || prev != runs)
-        })
-        .take(16)
-        .map(|(vote, runs)| (vote, runs))
-        .collect();
-    if due.is_empty() {
-        return votes
-            .iter()
-            .all(|(vote, _)| state.accepted.get(&vote.group) == Some(&(block, vote.unusual)));
-    }
-    // No Rank sign-in, a busy credential store or a refused request: no vote this time.
-    let Ok(session) = context.open_session() else {
-        return false;
-    };
-    let Ok(enrollment) = session.enrollment() else {
-        return false;
-    };
-    let payload: Vec<WeatherVote> = due.iter().map(|(vote, _)| (*vote).clone()).collect();
-    if context
-        .client()
-        .weather_vote(enrollment.token(), &payload)
-        .is_err()
-    {
-        for (vote, runs) in due {
-            state
-                .refused
-                .insert(vote.group.clone(), (block, vote.unusual, runs.clone()));
+fn send_locked(workspace: &SharedWorkspace, context: &ClientContext) -> bool {
+    let mut state = SEND_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let mut failed_this_pass = BTreeSet::new();
+    loop {
+        let epoch = INVALIDATE_EPOCH.load(Ordering::Acquire);
+        let Ok((ws_session, block, windows)) = read_workspace(workspace) else {
+            return false;
+        };
+        if state.epoch != epoch || state.workspace_session.as_deref() != Some(ws_session.as_str()) {
+            state.reset(epoch, Some(ws_session));
         }
-        return false;
+        if windows.is_empty() {
+            return false;
+        }
+        let (_, votes) = group_windows(windows);
+        if votes.is_empty() {
+            return false;
+        }
+        let Ok(session) = context.open_session() else {
+            return false;
+        };
+        let Ok(enrollment) = session.enrollment() else {
+            state.enrollment = None;
+            state.accepted.clear();
+            state.refused.clear();
+            return false;
+        };
+        let key = EnrollmentKey::from(enrollment);
+        if state.enrollment.as_ref() != Some(&key) {
+            state.enrollment = Some(key);
+            state.accepted.clear();
+            state.refused.clear();
+        }
+        state.accepted.retain(|_, (b, _)| *b == block);
+        state.refused.retain(|_, (b, _, _)| *b == block);
+        let batch: Vec<(WeatherVote, RunSet)> = votes
+            .iter()
+            .filter(|(vote, runs)| {
+                !failed_this_pass.contains(&vote.group)
+                    && state.accepted.get(&vote.group) != Some(&(block, vote.unusual))
+                    && state
+                        .refused
+                        .get(&vote.group)
+                        .is_none_or(|(b, ans, prev)| {
+                            *b != block || *ans != vote.unusual || prev != runs
+                        })
+            })
+            .take(MAX_BATCH)
+            .cloned()
+            .collect();
+        if batch.is_empty() {
+            return votes
+                .iter()
+                .all(|(vote, _)| state.accepted.get(&vote.group) == Some(&(block, vote.unusual)));
+        }
+        let payload: Vec<WeatherVote> = batch.iter().map(|(vote, _)| vote.clone()).collect();
+        let result = context.client().weather_vote(enrollment.token(), &payload);
+        drop(session);
+        let after_epoch = INVALIDATE_EPOCH.load(Ordering::Acquire);
+        if after_epoch != epoch {
+            state.reset(after_epoch, None);
+            return false;
+        }
+        match result {
+            Ok(()) => {
+                for (vote, _) in batch {
+                    state
+                        .accepted
+                        .insert(vote.group.clone(), (block, vote.unusual));
+                    state.refused.remove(&vote.group);
+                }
+            }
+            Err(_) => {
+                for (vote, runs) in batch {
+                    failed_this_pass.insert(vote.group.clone());
+                    state
+                        .refused
+                        .insert(vote.group.clone(), (block, vote.unusual, runs));
+                }
+            }
+        }
     }
-    for (vote, _) in due {
-        state
-            .accepted
-            .insert(vote.group.clone(), (block, vote.unusual));
-        state.refused.remove(&vote.group);
-    }
-    votes
-        .iter()
-        .all(|(vote, _)| state.accepted.get(&vote.group) == Some(&(block, vote.unusual)))
 }
 
 fn view(

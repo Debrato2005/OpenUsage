@@ -241,6 +241,9 @@ impl Workspace {
                 }
                 self.activity_reviews.remove(&id);
                 self.restore_preview.clear();
+                if value.accepted {
+                    self.monitoring.note_accepted_quota();
+                }
             }
             Err(_) => self.note_quota_failure(&id, &request),
         }

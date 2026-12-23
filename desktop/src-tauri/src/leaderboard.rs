@@ -1090,9 +1090,13 @@ fn run_action(
             }
         };
         match receipt.credential_state {
-            LocalCredentialState::Removed | LocalCredentialState::NotPresent => set_absent(shared),
+            LocalCredentialState::Removed | LocalCredentialState::NotPresent => {
+                crate::weather::invalidate();
+                set_absent(shared);
+            }
             LocalCredentialState::Unavailable | LocalCredentialState::Retained => {
-                set_credential_unknown(shared)
+                crate::weather::invalidate();
+                set_credential_unknown(shared);
             }
         }
         return Ok(Outcome::Left {
@@ -1176,12 +1180,14 @@ fn run_action(
                 .leave(enrollment.token())
                 .map_err(|e| Failure::Issue(remote_issue(e), RemoteEffect::Unknown))?;
             if session.clear_after_leave().is_err() {
+                crate::weather::invalidate();
                 set_credential_unknown(shared);
                 return Err(Failure::Issue(
                     Issue::LocalCleanupFailed,
                     RemoteEffect::Confirmed,
                 ));
             }
+            crate::weather::invalidate();
             update_status(shared, &session);
             Ok(Outcome::Left {
                 login: Some(login),
