@@ -64,11 +64,11 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-056 | Personal usage, Weather and launch usability | Owner approved all nine decisions on 22 December 2026. |
 | SC-057 | Codex refreshes by itself after a sign-in and after a restart | Sign-in: owner decision, 22 December 2026. Restart: SRS reading for review. One open question about Pause. |
 | SC-058 | Pace period, one prediction and Weather votes | Test-owner reading of SC-056 items 1 to 3, accepted by Astra with the tests on 23 December 2026. Three questions answered the same day. A warning from past windows follows the most accurate rule (owner's criterion). SRS wording waits for the owner. |
-| SC-059 | Average tokens per minute and Claude Code activity | Test-owner reading, 23 December 2026. Reversible. Slice 5c |
+| SC-059 | Average tokens per minute and Claude Code activity | Test-owner reading, corrected after Astra's review, 23 December 2026. Reversible. Slice 5c |
 
 ## SC-059. Tokens per minute and Claude Code activity
 
-**Test-owner reading, 23 December 2026.** Slice 5c builds SC-056 items 4 and 5. The tests use the rules below. The owner did not choose them, and each can change later.
+**Test-owner reading, 23 December 2026.** Astra's review corrected the coverage and hook rules the same day. Slice 5c builds SC-056 items 4 and 5. The tests use the rules below. The owner did not choose them, and each can change later.
 
 **Average tokens per minute (OU-RATE-001).** Most tools save only day totals, so the app can measure an average and never a live speed.
 
