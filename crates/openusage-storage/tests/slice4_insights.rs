@@ -10,6 +10,9 @@
 //! SC-058, answer 2: the limit runs out if the pace or most qualified past windows say so. Past
 //! windows never take a Fast burn away. They can add a warning to an On pace limit, and Compare then
 //! shows Fast burn too. The journey `history-pace` in tests/native/roster.mjs checks that part.
+//!
+//! A pace that lasts has spare time after the reset. A past window counts for a warning only when it
+//! ran out early enough to use up today's spare time. The range itself starts from the reset.
 #[path = "support/insights.rs"]
 mod insights;
 
@@ -289,7 +292,7 @@ fn ins002_ten_windows_give_the_tenth_to_ninetieth_percentile() {
 }
 
 #[test]
-fn a_range_that_reaches_the_reset_adds_a_warning_and_never_removes_one() {
+fn late_run_outs_leave_the_pace_in_charge() {
     // Two of the ten windows lasted, so the later end of the range is the reset.
     let after = [190, 160, 400, 170, 180, 160, 400, 170, 190, 180];
     let mut fast_burn = ten_run_outs(40, after);
@@ -300,11 +303,12 @@ fn a_range_that_reaches_the_reset_adds_a_warning_and_never_removes_one() {
         json!({ "kind": "pace", "at": now + 150 * MINUTE, "windows": 10 })
     );
 
+    // At 30% the pace has 33 minutes to spare. Eight windows ran out before the reset, but only two
+    // of them by more than that.
     let mut on_pace = ten_run_outs(30, after);
-    let now = on_pace.now;
     assert_eq!(
         on_pace_prediction("on pace", &mut on_pace),
-        json!({ "kind": "range", "low": now + 160 * MINUTE, "high": null, "windows": 10 })
+        json!({ "kind": "lasts", "windows": 10 })
     );
 }
 
@@ -384,11 +388,29 @@ fn a_history_that_has_not_qualified_adds_no_warning() {
         on_pace_prediction("nine windows", &mut nine),
         json!({ "kind": "lasts", "windows": 9 })
     );
-    // Eight windows ran out five minutes before the reset and two much earlier. The middle of the
-    // range is further from most of them than the pace line.
-    let mut outliers = ten_run_outs(30, [195, 195, 100, 195, 195, 195, 100, 195, 195, 195]);
+    // Eight windows ran out 40 minutes before the reset and two 150 minutes before it. The middle of
+    // the range is further from most of them than the pace line.
+    let mut outliers = ten_run_outs(30, [160, 160, 50, 160, 160, 160, 50, 160, 160, 160]);
     assert_eq!(
         on_pace_prediction("outliers", &mut outliers),
+        json!({ "kind": "lasts", "windows": 10 })
+    );
+}
+
+#[test]
+fn heavier_past_windows_add_no_warning_to_a_light_one() {
+    // Every past window was at 30% here and ran out 100 minutes later. With the same use today that
+    // is a warning. With half of it, the pace has hours to spare.
+    let past = [(30, 100); 10];
+    let mut usual = run_outs(30, past);
+    let run_out = usual.now + 100 * MINUTE;
+    assert_eq!(
+        on_pace_prediction("usual", &mut usual),
+        json!({ "kind": "range", "low": run_out, "high": run_out, "windows": 10 })
+    );
+    let mut light = run_outs(15, past);
+    assert_eq!(
+        on_pace_prediction("light", &mut light),
         json!({ "kind": "lasts", "windows": 10 })
     );
 }

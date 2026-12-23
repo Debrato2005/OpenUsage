@@ -182,20 +182,23 @@ await journey('history-pace', async driver => {
   };
   const hourly = (n, label, used) => account(n, label, { windowMins: 60, resetAtMs: HOUR, renews: true, usedPercent: used(0), outcomes: Array.from({ length: LAST + 1 }, (_, k) => ({ usedPercent: used(k) })) });
   await step(driver, 'setup', { accounts: [
-    // Four ran out after 45 minutes, three after 50, and three lasted.
-    hourly(6, 'Late', uses(steady, w => [out(9), out(10), steady, out(9), out(9), out(10), steady, out(9), out(10), steady][w % 10])),
+    // Today's pace has 11 minutes to spare after the reset. Three ran out after 40 minutes, four after
+    // 45, and three lasted.
+    hourly(6, 'Late', uses(steady, w => [out(9), out(8), steady, out(9), out(9), out(8), steady, out(9), out(8), steady][w % 10])),
     // Five ran out after 45 minutes and five lasted.
     hourly(7, 'Tie', uses(steady, w => w % 2 ? out(9) : steady)),
     hourly(8, 'Slowed', uses(fastNow, () => slowed)),
     hourly(9, 'Resting', uses(() => 10, () => out(9))),
-    // All ran out, five after 45 minutes and five after 50.
-    hourly(10, 'Early', uses(steady, w => out(w % 2 ? 9 : 10))),
+    // All ran out, five after 40 minutes and five after 45.
+    hourly(10, 'Early', uses(steady, w => out(w % 2 ? 8 : 9))),
+    // The same earlier windows with half of the use today.
+    hourly(11, 'Light', uses(climb(0, 21, 0, 6), w => out(w % 2 ? 8 : 9))),
   ] });
   let state;
   for (let hour = 0; hour < PAST; hour++) state = await step(driver, 'advance', { ms: HOUR });
   // One provider reads its accounts one after another, so the last reading needs a few seconds more.
   state = await step(driver, 'advance', { ms: 30 * MIN + 30_000 });
-  for (const n of [6, 7, 8, 9, 10]) assert.equal(finishes(state, n).length, LAST + 1, 'one read every five minutes');
+  for (const n of [6, 7, 8, 9, 10, 11]) assert.equal(finishes(state, n).length, LAST + 1, 'one read every five minutes');
 
   const boot = Date.parse('2026-12-19T01:00:00Z'), reset = boot + (PAST + 1) * HOUR;
   const near = (actual, expected, by, why) => assert.ok(Math.abs(actual - expected) <= by, `${why}: ${actual} near ${expected}`);
@@ -204,10 +207,10 @@ await journey('history-pace', async driver => {
     const report = await read(driver, 'load_workbench', { profileId: id(n), from: boot, to: boot + state.nowMs, minutes: 60 });
     return { pace, left: report.windows[0].prediction };
   };
-  const late = await views(6), tie = await views(7), slowedNow = await views(8), resting = await views(9), early = await views(10);
+  const late = await views(6), tie = await views(7), slowedNow = await views(8), resting = await views(9), early = await views(10), light = await views(11);
   assert.equal(late.left.kind, 'range', 'past windows warn on Left');
   assert.equal(late.left.windows, 10);
-  near(late.left.low, reset - 15 * MIN, MIN, 'start of the range');
+  near(late.left.low, reset - 20 * MIN, MIN, 'start of the range');
   assert.equal(late.left.high, null, 'some of them lasted');
   assert.equal(late.pace.state, 'fast_burn', 'Compare warns too');
   near(late.pace.rateBpPerHour, 8400, 30, 'the measured rate stays');
@@ -215,11 +218,15 @@ await journey('history-pace', async driver => {
 
   assert.equal(early.left.kind, 'range');
   assert.equal(early.left.windows, 10);
-  near(early.left.low, reset - 15 * MIN, MIN, 'start of the closed range');
-  near(early.left.high, reset - 10 * MIN, MIN, 'end of the closed range');
+  near(early.left.low, reset - 20 * MIN, MIN, 'start of the closed range');
+  near(early.left.high, reset - 15 * MIN, MIN, 'end of the closed range');
   assert.equal(early.pace.state, 'fast_burn', 'Compare warns for a closed range too');
   near(early.pace.rateBpPerHour, 8400, 30, 'the measured rate stays');
   assert.equal(early.pace.projectedUsedBp, null);
+
+  assert.deepEqual(light.left, { kind: 'lasts', windows: 10 }, 'heavier earlier windows add no warning to a light one');
+  assert.equal(light.pace.state, 'on_pace');
+  near(light.pace.projectedUsedBp, 4200, 100, 'projection of a light window');
 
   assert.deepEqual(tie.left, { kind: 'lasts', windows: 10 });
   assert.equal(tie.pace.state, 'on_pace');
@@ -237,14 +244,14 @@ await journey('history-pace', async driver => {
   await driver.navigate('overview');
   await driver.openScene('left', 'Squares');
   await driver.click(`[data-stage-label^="n:window:"][data-stage-label*="${id(6)}"]`);
-  await waitFor(async () => /^Runs out 12:4[56]\sPM or at reset$/.test(await driver.execute('return document.querySelector(arguments[0])?.textContent??"";', [`[data-leading-window*="${id(6)}"] [data-prediction=range]`])), 'the warning on Left');
+  await waitFor(async () => /^Runs out 12:4[01]\sPM or at reset$/.test(await driver.execute('return document.querySelector(arguments[0])?.textContent??"";', [`[data-leading-window*="${id(6)}"] [data-prediction=range]`])), 'the warning on Left');
 
   await openCompare(driver);
   const compared = n => driver.execute(`
     const row = document.querySelector(arguments[0]);
     return row && { word: row.querySelector('[data-pace]')?.textContent, rate: row.querySelector('[data-pace-rate]') !== null, projection: row.querySelector('[data-projection]') !== null };`, [row(n)]);
   await waitFor(async () => /Fast burn/.test((await compared(6))?.word), 'Fast burn on Late');
-  for (const [n, word, projection] of [[6, 'Fast burn', false], [7, 'On pace', true], [8, 'Fast burn', true], [10, 'Fast burn', false]]) {
+  for (const [n, word, projection] of [[6, 'Fast burn', false], [7, 'On pace', true], [8, 'Fast burn', true], [10, 'Fast burn', false], [11, 'On pace', true]]) {
     const cell = await compared(n);
     assert.ok(cell.word.includes(word), `account ${n}: ${cell.word}`);
     assert.equal(cell.rate, true, `account ${n}: rate`);
@@ -256,5 +263,5 @@ await journey('history-pace', async driver => {
   // zero and reset, so only the time after the last reset counts.
   const { events } = await read(driver, 'load_alert_history');
   assert.deepEqual(events.filter(event => Date.parse(event.evidenceAtUtc) > reset - HOUR + MIN), []);
-  assert.deepEqual(await shown(driver), [6, 7, 8, 9, 10].map(id));
+  assert.deepEqual(await shown(driver), [6, 7, 8, 9, 10, 11].map(id));
 });
