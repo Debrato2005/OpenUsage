@@ -30,7 +30,8 @@ pub struct RestorePreview {
     pub incoming: ContentSummary,
     pub checkpoint: Checkpoint,
     pub restore_available: bool,
-    /// The copy brings project names back.
+    /// The copy brings project names back. Absent when it holds none.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub project_names: bool,
 }
 
@@ -239,7 +240,8 @@ pub struct CheckpointRestorePreview {
     pub incoming: ContentSummary,
     pub checkpoint: Checkpoint,
     pub restore_available: bool,
-    /// The copy brings project names back.
+    /// The copy brings project names back. Absent when it holds none.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub project_names: bool,
 }
 
