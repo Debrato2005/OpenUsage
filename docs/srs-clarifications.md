@@ -511,7 +511,7 @@ December 18, 2026. The owner asked for sign-in that works like t3code: add sever
 
 - Codex: the existing app-server device sign-in in a new empty `CODEX_HOME`. Browser sign-in needs a fixed callback port (SC-005), so it waits for the OU-ACCT-005 waiver.
 - Claude Code: one profile is one Claude config folder. A consented `statusLine` hook (`openusage capture claude`) chains the old command, keeps only `rate_limits` and sends them to the app over a local socket. Identity stays unverified. OpenUsage never holds Claude.ai tokens, because Anthropic's terms forbid it.
-- Antigravity: `agy usage --json` (agy 1.5.22 or later), one ambient account at launch.
+- Antigravity: `agy usage --json` (agy 1.5.22 or later), one ambient account at launch. Replaced: several accounts, each in its own home (OU-ACCT-022), and a person starts each refresh ([SC-049](#sc-049-competitive-analysis-and-the-antigravity-rule)).
 - Gemini CLI: no documented quota interface, so it stays local-log only.
 - Sign-in has its own process slot, apart from the two collection slots (OU-PROC-002).
 

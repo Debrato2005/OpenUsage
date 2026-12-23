@@ -8,6 +8,8 @@ Work one item at a time, from the top. Item 1, the green baseline, [closed on 22
 
 **Launch target: Sunday 27 December, 22:00 IST** (owner, 24 December: launch by the weekend). "Due" is when a part is accepted and merged. The times allow about 7 hours for a normal part, as Slice 5c took, 12 for Slice 8 and 11 for Slice 9. They run day and night and hold no reserve.
 
+**The owner is the first user, and nothing is published before their yes** (owner, 24 December). The finished app is ready on Sunday 27 December at 19:00. The owner then uses it for an hour on their own computer and connects three Codex, two Claude Code and two Antigravity accounts. Each account shows its own limits. A failure blocks the launch. An earlier try with the same seven accounts follows Slice 5d, because sign-in is already built and one evening is too short to repair it.
+
 - A due time never shortens a test, a review or a feature. When a part is late, finish it, move the later times in this table and name the delay first in the reply.
 - In Slice 10a the next part starts while the owner looks at the last one. Changes go into the next part or Slice 10b.
 - **Check on Friday 25 December, 18:00.** If Slice 10a is not merged by then, Sunday is out of reach with everything in it. Tell the owner, who then chooses the date or the content. No agent drops a feature.
@@ -15,14 +17,14 @@ Work one item at a time, from the top. Item 1, the green baseline, [closed on 22
 | # | Work | Due | Who | Done when | Why here |
 |---|---|---|---|---|---|
 | 4 | **Slice 5d, Projects.** Tests frozen. Then build and check. | Thu 24, 08:00 | Normal routing | AT-142 and AT-143 pass | Last data slice. Slices 6c and 8 depend on it. |
-| 5 | **Slice 7a, the background process.** Split it from the web view, measure OU-NFR-017 on a named commit, and keep one instance with a long socket path. | Thu 24, 15:00 | Opus build | AT-125 and the one-process part of AT-127 pass | It replaces the process that hosts the tray and widgets, so it comes before 6b |
+| 5 | **Slice 7a, the background process.** Split it from the web view, measure OU-NFR-017 on a named commit, and keep one instance with a long socket path. Also check that the app with a long history does not print the SQLCipher `mlock` warning again and again, as `slice4_insights` does (up to 900 MB for one log). | Thu 24, 15:00 | Opus build | AT-125 and the one-process part of AT-127 pass | It replaces the process that hosts the tray and widgets, so it comes before 6b |
 | 5a | **Slice 10a, the new design ([SC-061](srs-clarifications.md#sc-061-machine-prototype-three-is-the-target-design)).** Four parts, one at a time: (1) colours, textures, buttons, dialogs, shared states and a faster start; (2) the key board, its movement and Overview; (3) Accounts and Rank; (4) Settings, sign-in and restore. | (1) Thu 24, 22:00<br>(2) Fri 25, 06:00<br>(3) Fri 25, 12:00<br>(4) Fri 25, 18:00 | Opus build. The owner judges each part. | The side-by-side and speed checks of SC-061 pass and the owner approves | Slices 6b and 8 then build in the new look and nothing is built twice. After 7a, because 7a changes how the window opens. |
 | 6 | **Slice 6a, 6b, 6c.** Bar and terminal, then widgets and tray, then export and conditional MCP (SC-056). | 6a Fri 25, 23:00<br>6b Sat 26, 06:00<br>6c Sat 26, 10:00 | Normal routing | AT-147 (bar part), AT-148 for retained scope, AT-151 | |
 | 7 | **Rest of Slice 7.** Verified Codex download, offline, expired sign-in, 10 to 100 accounts. | Sat 26, 15:00 | Normal routing | The other Slice 7 cases pass | |
 | 8 | **Slice 8.** Stop all sharing, public profile controls, multipart sync, web parity and Community Weather. | Sun 27, 03:00 | Normal routing | AT-133, AT-134, AT-138 | Hosting waits for the owner |
 | 8a | **[Small gaps from the baseline](session-handoff.md#green-baseline).** Restore the saved Compare layout from a backup (OU-FLEET-001, OU-BACKUP-001). Refuse an unsafe profile count in the export receipt. Let the trusted runner run the restore and backup journeys (OU-ENG-013). Keep Pause on through an app restart (OU-MON-015, [SC-057](srs-clarifications.md), recommended option, reversible by the owner). | Sun 27, 06:00 | Normal routing | Each gap has a frozen case that passes | Small and old. None loses usage records, so new features come first. |
 | 9 | **Slice 9.** Release qualification with the owner's real accounts. | Sun 27, 17:00 | Fresh agent and the owner | See the slice row | |
-| 10 | **Slice 10b.** Final polish and launch. | Sun 27, 22:00 | The owner judges the design | AT-85 | |
+| 10 | **Slice 10b.** Final polish and launch. | Sun 27, 19:00. Launch by 22:00 | The owner judges the design | AT-85 | |
 
 A slice is not accepted while a step of the CI list fails on `main`, also when the failure is older than the slice.
 
@@ -151,14 +153,15 @@ For the launch target, the owner's part is due before the work that needs it:
 | By | From the owner |
 |---|---|
 | Thu 24 December, 15:00 | Designs for the shared screens. Then Overview by 22:00, Accounts and Rank by Fri 06:00, Settings by Fri 12:00. A screen without a design keeps its present layout (SC-061). |
+| Thu 24 December, after Slice 5d | First try with the seven accounts (item 1) |
 | Sat 26 December, 15:00 | Item 3 below, and the domain and npm name of item 7 |
-| Sun 27 December, 06:00 | Items 1 and 6: real accounts and the two phones |
-| Sun 27 December, 17:00 | Final look and the approval to publish |
+| Sun 27 December, 06:00 | Item 6: the two phones |
+| Sun 27 December, 19:00 | One hour with the finished app and all seven accounts, then the approval to publish |
 
-1. **Real accounts.** Codex browser sign-in, Claude capture, Antigravity and Copilot need one check each with your accounts (OU-AUD-006, OU-ACCT-005). They can wait for Slice 9.
+1. **Real accounts.** Three Codex, two Claude Code and two Antigravity accounts, first after Slice 5d and again before the launch (OU-AUD-006, OU-ACCT-005). Copilot needs one check too and can wait for Slice 9.
 2. **Text only you can change in the SRS:** SC-032, SC-035, SC-036, SC-041, SC-055, SC-056, SC-061 (Light and System in OU-UI-007) and the page names in OU-UI-001.
 3. **Hosting.** A paid Cloudflare plan at launch, the contact for the privacy page (R2), and branch protection for `main`.
-4. **Local disk.** `/home` has about 10 GB free. `.recovery` holds 7.7 GB and `.tools/build-target-candidate` 11 GB. [Artifact retention](artifact-retention.md) protects them until you approve a cleanup.
+4. **Local disk.** Settled on 24 December: agents may delete output that a build can make again. `.recovery` stays, because it holds test evidence.
 5. **Activity for Codex and other tools.** SRS §1.3 allows OpenUsage to change only the Claude settings file. Codex activity needs a change there.
 6. **Phones for testing.** One older Android phone and an iPhone, by Slice 9 (SC-061).
 7. **Later.** Website homepage and landing choice, domain, npm name and release.
