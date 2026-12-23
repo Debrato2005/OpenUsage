@@ -4,11 +4,9 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-**Paused by the owner, 23 December.** Launch or continue no thread until the owner writes `next` or `continue`.
-
 **Slice 4 insights** ([queue item 3a](task-queue.md#priority-order)). The tests are frozen at `3f39a2db` on local `main`. It holds the cases that Astra accepted at `31ccfd0e`, the [red list](acceptance-traceability.md#december-23--slice-4-limit-insight-tests-frozen-at-31ccfd0e) and rule 13. No product code has changed yet. The trusted runner gives the same red list on `3f39a2db` (run `20261222T222217Z-3f39a2db8c15`).
 
-**First action after the pause: launch the build.** Read rule 14 again first. It gives product builds to Helium.
+**Now: the build.** The owner resumed the chain on 23 December. Launch this thread once. Rule 14 gives product builds to Helium.
 
 - Title "Slice 4 insights · build", `antigravity`, `gemini-helium`, `thought_level: xhigh`.
 - `workspaceStrategy` worktree from local `main`, `startFromOrigin: false`, branch `slice4-insights-build`.
@@ -29,6 +27,8 @@ This file holds the live step and the standing steps for each slice. Replace a f
 > **Expected result.** Every red case passes, every other case still passes and `bash tests/check-frozen.sh 3f39a2db` passes. Commit each part locally with exact paths. No push.
 >
 > **Stop.** After three failed attempts at one defect, for an owner decision or for an SRS conflict. If a test looks wrong, report the SRS ID and a reproducer and go to the next case.
+>
+> **Hand over.** When the build is done, continue the review thread `mcp:launch:bab5a9e909c4cabcc5782d12fae4df6b04f16d427cf3bf2e796644ee5dacd7dc` once with `t3_thread_send`. Give it the branch, the last commit, the commands with their results and any test you think is wrong. Start no other thread.
 
 **Then: the check.** Continue "Slice 4 insights · review" (`mcp:launch:bab5a9e909c4cabcc5782d12fae4df6b04f16d427cf3bf2e796644ee5dacd7dc`, Astra) with the build commit. It reviewed the tests. The tests thread is `mcp:launch:e245be391e7274ef3dbb509573d70892ce3ce764b00e929bdbb99507fefdc495`.
 
