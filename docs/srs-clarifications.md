@@ -143,7 +143,7 @@ Answer 2 changes the On pace half of `a_range_that_reaches_the_reset_never_rever
 
 **A provider floor equal to the interval.** Every adapter declares a 5-minute floor, so today Refresh Now does nothing for these accounts until the next automatic read. SC-055 says that a person who wants a reading sooner presses the button, and that 5 minutes is the interval for every provider. A floor therefore delays Refresh Now only when it is higher than 5 minutes. The 30-second cooldown and provider backoff still apply.
 
-**Open question for the owner.** Should Pause last through a restart (OU-MON-015)? Recommended: yes. Today the other tools resume. The tests do not cover it.
+**Open question for the owner.** Should Pause last through a restart (OU-MON-015)? Recommended: yes. Today the other tools resume. The tests do not cover it. The owner has not answered. Queue item 8a takes the recommended option, and the owner can reverse it (coordination thread, 23 December).
 
 ## SC-056. Personal usage, Weather and launch usability
 
