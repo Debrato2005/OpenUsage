@@ -23,6 +23,17 @@ Queue item 3a-1, written from answers 2 and 3 of [SC-058](srs-clarifications.md#
 
 **Not covered.** Live accounts, the hosted service, macOS and Windows.
 
+## Slice 5c review findings
+
+Astra 6.3 medium reviewed `7af99f62..02a248c6` on 23 December. Freeze blocked. SC-056 defers generation speed, latency and approval duration. The remaining AT-146 checks apply. Keep the synthetic scanner, DST, duplicate, approval, withdrawal and shared settings cases.
+
+- **R1 · OU-RATE-001, OU-ACT-017, SC-056 item 4.** SC-059 equates every absent day after the first row with measured zero. In `two-tools` Claude has only Dec 17, yet Dec 18 must count as covered. A successful scan alone cannot distinguish a lost day from inactivity. Give the full-coverage case positive evidence for both days (split Claude's total across them and adjust the one-day expectation). Add a missing interior day between two measured days and a selection of just that gap. Reject full coverage and a numeric zero for the gap. Keep elapsed minutes for a labeled partial interval. Distinguish verified zero from missing in SC-059.
+- **R2 · OU-SRC-012.** In `states` the preview comes from Cancel, and `handlers` filters by one sample input. A Notification group matching permission_prompt yields zero commands for the preview and one for a matching event. Compare the actual confirming dialog with every installed addition by diffing against the original groups independent of matcher execution. Include event, matcher and command with argument boundaries intact. Reject a hidden filtered command or an incomplete second preview.
+- **R3 · OU-AGENT-001, AT-146.** In `silence`, null and empty rows pass both restart assertions and expiry. A build that discards every row on restart passes. Require four Unknown and one Finished after restart under SC-059. Observe retained rows just before the first expiry, then an existing empty region after the last expiry. Check both sides of 15 minutes for a working session without refreshing its event time.
+- **R4 · OU-AGENT-001, SC-059.** A build ignoring all Notification events passes. Exercise the documented approval notification alone from Working, require Awaiting approval, then end the wait with reliable evidence. Include that handler in the silent failure and privacy checks. In `subagents`, wait for the two families and expected counts in the same snapshot before asserting them. The current wait succeeds as soon as both children are Working, even with more calls still arriving.
+
+Linux x86_64, Node 22.23.2. Syntax checks passed for both journeys and the shell runner. Synthetic probes of the matcher and empty-array predicate reproduced R2 and R3. R1 and R4 follow from fixture and event inspection. No native rerun in this review. The red and trial runs below belong to the test owner.
+
 ## December 23 · Slice 5c rate and activity tests, waiting for review
 
 Commit `02a248c6` on `main`, not frozen yet. Written from [SC-056](srs-clarifications.md#sc-056-personal-usage-weather-and-launch-usability) items 4 and 5 with the rules of [SC-059](srs-clarifications.md#sc-059-tokens-per-minute-and-claude-code-activity). No product code changed. All runs used Linux x86_64, synthetic data and private homes. "Trial build" is a throwaway build of these rules that shows that a correct build can pass. It is deleted and does not go to the implementer.
