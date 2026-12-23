@@ -131,6 +131,7 @@ This is the record of how requirements were read. Entries keep their original da
 
 - A project has an opaque local ID, made from the tool and its own evidence. Two tools with the same alias give two projects.
 - The first alias is the folder name that the tool reports, without the person's home folder and the dashes at the start and the end. `<home>/work/web` becomes `work-web`, and a folder outside the home keeps its whole name, such as `home-dev-alpha`. The tools replace separators with dashes, so the app cannot tell which dash was a slash. The person can rename a project.
+- Only the folder name that a tool makes from a full path is evidence. For Pi it is between two dashes on each side. For Claude Code it starts with a dash or a drive letter and holds only letters, digits and dashes. A folder that someone named by hand is Unknown. Helper logs in deeper folders belong to the project of the first folder (build check, 24 December).
 - "Unknown project" holds every token without a project: tools without evidence, tools that are off and unclear records. Projects plus Unknown equal the total of the same dates and tools.
 - A session ID that appears in two project folders is unclear. A session with a start and an end but no day counts (Pi, ZCode, or a kept one) counts only in a range that holds all of it. Otherwise its tokens are Unknown.
 - Link and Unlink work at once and change no counts. A linked group takes the alias of the project that was open.

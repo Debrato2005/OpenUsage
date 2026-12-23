@@ -1,8 +1,8 @@
 # Task queue
 
-Updated 23 December 2026 after the [review of Slices 1 to 10](reviews/2026-12-22-all-slices-review.md). This file holds open work only. Finished rows and their commits are in Git at `3df4fd7`. What works today is in the [implementation status](implementation-status.md).
+Updated 24 December 2026 after the [review of Slices 1 to 10](reviews/2026-12-22-all-slices-review.md). This file holds open work only. Finished rows and their commits are in Git at `3df4fd7`. What works today is in the [implementation status](implementation-status.md).
 
-Work one item at a time, from the top. Item 1, the green baseline, [closed on 22 December](implementation-status.md#december-22--checkpoint-restore-repaired-and-baseline-closed). [Item 2 closed on 23 December](implementation-status.md#december-23--codex-refresh-accepted-locally). [Item 3a-2, the CI repair, closed on 23 December](implementation-status.md#december-23--ci-repair-accepted-locally). Each feature has frozen tests first ([practices](engineering-practices.md)). Keep routine work inside the app, and ask a person for a decision only when they need to make one.
+Work one item at a time, from the top. Item 1, the green baseline, [closed on 22 December](implementation-status.md#december-22--checkpoint-restore-repaired-and-baseline-closed). [Item 2 closed on 23 December](implementation-status.md#december-23--codex-refresh-accepted-locally). [Item 3a-2, the CI repair, closed on 23 December](implementation-status.md#december-23--ci-repair-accepted-locally). [Item 4, Slice 5d, closed on 24 December](implementation-status.md#december-24--slice-5d-accepted-locally). Each feature has frozen tests first ([practices](engineering-practices.md)). Keep routine work inside the app, and ask a person for a decision only when they need to make one.
 
 ## Priority order
 
@@ -16,7 +16,6 @@ Work one item at a time, from the top. Item 1, the green baseline, [closed on 22
 
 | # | Work | Due | Who | Done when | Why here |
 |---|---|---|---|---|---|
-| 4 | **Slice 5d, Projects.** Tests frozen. Then build and check. | Thu 24, 08:00 | Normal routing | AT-142 and AT-143 pass | Last data slice. Slices 6c and 8 depend on it. |
 | 5 | **Slice 7a, the background process.** Split it from the web view, measure OU-NFR-017 on a named commit, and keep one instance with a long socket path. Also check that the app with a long history does not print the SQLCipher `mlock` warning again and again, as `slice4_insights` does (up to 900 MB for one log). | Thu 24, 15:00 | Opus build | AT-125 and the one-process part of AT-127 pass | It replaces the process that hosts the tray and widgets, so it comes before 6b |
 | 5a | **Slice 10a, the new design ([SC-061](srs-clarifications.md#sc-061-machine-prototype-three-is-the-target-design)).** Four parts, one at a time: (1) colours, textures, buttons, dialogs, shared states and a faster start; (2) the key board, its movement and Overview; (3) Accounts and Rank; (4) Settings, sign-in and restore. | (1) Thu 24, 22:00<br>(2) Fri 25, 06:00<br>(3) Fri 25, 12:00<br>(4) Fri 25, 18:00 | Opus build. The owner judges each part. | The side-by-side and speed checks of SC-061 pass and the owner approves | Slices 6b and 8 then build in the new look and nothing is built twice. After 7a, because 7a changes how the window opens. |
 | 6 | **Slice 6a, 6b, 6c.** Bar and terminal, then widgets and tray, then export and conditional MCP (SC-056). | 6a Fri 25, 23:00<br>6b Sat 26, 06:00<br>6c Sat 26, 10:00 | Normal routing | AT-147 (bar part), AT-148 for retained scope, AT-151 | |
@@ -44,7 +43,7 @@ A slice is not accepted while a step of the CI list fails on `main`, also when t
 | 5a | Log parity and duplicates | Local log parity on fixtures, OQ-1 attribution, Incomplete mark for unreadable or archived logs (OU-LOG-027), no old-folder total beside Folder changed | AT-07, AT-63–65, AT-114 fixture part |
 | 5b | Cache and cost | OU-CACHE-001–002, OU-COST-001. First release: no local price overrides or exchange rates (SC-050). | AT-144, AT-145 |
 | 5c | Tokens/min and optional agent activity | SC-056 items 4–5 narrow OU-RATE-001 and OU-AGENT-001. | AT-146 for approved scope |
-| 5d | Projects | OU-PROJ-001–004 | AT-142, AT-143 |
+| 5d | Projects | OU-PROJ-001–004. Accepted. Presentation mode is checked in 6b. | AT-142, AT-143 |
 | 6a | Bar and terminal surfaces | Waybar, tmux, GNOME entry, Plasma panel text, OU-UI-029, pace on each surface (SC-049) | Bar cases of AT-151, AT-147 bar part |
 | 6b | Widgets, tray and icon | Floating widget, Plasma 6 widget, tray panel, icon-only, OU-PORT-003–006, OU-UI-026. Notification snooze and test, preview sample states, pace on each surface and its settings (SC-049). First release: compact surfaces have no account controls or refresh button, and the tray keeps Open dashboard and Quit (SC-050). | AT-151 |
 | 6c | Export and conditional MCP | SC-056 item 7, OU-PORT-002, local CSV and JSON export | AT-148 for retained scope, AT-31 |

@@ -1,6 +1,31 @@
 # Implementation status
 
-December 23, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
+December 24, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
+
+## December 24 · Slice 5d accepted locally
+
+Claude Opus 5.6 at `xhigh`, standing in for Astra, reviewed all product files of the build `99002da0` and accepted them. It wrote none of the tests or code. The merge on `main` is `ff1da798`, and the freeze commit is `bec32f55`. The first check rejected `0c3e4459` with six defects (R1 to R6). The review of the repair found a seventh (R7). All seven were fixed at the first attempt, and R1 to R6 have a [frozen case](acceptance-traceability.md#december-24--slice-5d-cases-for-the-build-findings-r1-to-r6).
+
+Settings, Tools has a project switch for Claude Code, Pi and ZCode, off by default. With it on, Overview shows tokens, share, estimated value and Change for each project. Tokens that the logs cannot place go to Unknown project. People can rename, link and unlink projects without changing a count. Names enter a backup or export only when the person ticks "Include project names". A restore turns no switch on.
+
+| Check on the merge `ff1da798`, Linux x86_64, synthetic data | Result |
+|---|---|
+| Trusted run `20261223T230240Z-ff1da79844ad` against `bec32f55`: `cli`, `catalog`, `workers`, `renderer` and all 19 `projects` cases | Pass |
+| Launch job: `smoke`, `local-log-consent`, `tray-journey`, `leagues`, `limit-insights`, `weather-votes` in parallel | Pass |
+| `backup`, `restore-apply`, `restore-preview`, `restore-checkpoint`, `local-data-deletion`, `token-rate`, `agent-activity`, `alert-history`, `reset-notifications` | Pass |
+| Rust workspace in 44 processes | 773 tests: 770 pass, 0 fail, 3 ignored. Doc tests pass |
+| Format, Clippy, Pi and Codex qualification, native oracles | Pass |
+| Type check, build, contracts, tool tests, Git safety, dependency policy, Rank and private sync services | Pass |
+| Page tests in Chromium and WebKit | 897 of 898 pass |
+| Web workspace on laptop and phone in Chromium and WebKit | 60 of 60 pass |
+
+R7 has no frozen case. When a project report failed once after the switch went on, the app did not read unchanged logs again. The builder forced that failure in a temporary build: the project stayed missing on `37ea9443` and appeared after the next pass on `99002da0`.
+
+The failing page test is `activity-race.spec.ts:258`. It fails 5 of 10 Chromium runs on an idle computer and is not a CI step. The [Slice 5c record](#december-23--slice-5c-accepted-locally) has the same rate on older builds. `token-rate` (`partial-day`) failed once while 13 journeys ran together, and passed with less load. `subscriptions`, `quota-read`, `operational-alerts`, `application-export`, `share-images` and `daily-chart` stop at steps older than this slice. The [test owner notes](session-handoff.md#refresh-repairs) list them.
+
+Reversible choices, recorded in [SC-060](srs-clarifications.md#sc-060-project-names-consent-and-links): when Change is "Not available", and which folder names count as evidence of a project.
+
+Not verified: real logs, a custom `PI_AGENT_DIR` through the app, Windows and macOS. Presentation mode arrives with Slice 6b.
 
 ## December 23 · CI repair accepted locally
 
