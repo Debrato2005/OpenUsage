@@ -1,5 +1,5 @@
-//! Writes the workspace of a build before project consent (schema 28, OU-PROJ-001): two Claude Code sessions with a raw
-//! project name, exactly as that build saved them from the synthetic logs. The log files themselves are gone.
+//! Writes the workspace of a build before project consent (schema 28, OU-PROJ-001): two Claude Code sessions, a Pi session
+//! and a Qwen Code session with raw project names, as that build saved them from synthetic logs. The log files are gone.
 use rusqlite::{Connection, params};
 use std::{env, fmt::Write as _, fs, io::Write as _, os::unix::fs::OpenOptionsExt, path::Path};
 
@@ -12,7 +12,7 @@ fn main() {
     assert_eq!(
         args.len(),
         4,
-        "Supply a new private workspace directory, the log folder and the folder of the schema files."
+        "Supply a new private workspace directory, the home folder of the logs and the folder of the schema files."
     );
     let workspace = Path::new(&args[1]);
     assert!(workspace.is_absolute());
@@ -22,7 +22,9 @@ fn main() {
             .count(),
         0
     );
-    let folder = args[2].to_str().unwrap();
+    let home = Path::new(&args[2]);
+    let folder = home.join(".claude");
+    let folder = folder.to_str().unwrap();
 
     // The migrations are append-only, so the first 28 still make the old schema.
     let storage = Path::new(&args[3]);
@@ -132,6 +134,56 @@ fn main() {
                 params![format!("00000000-0000-4000-8000-{id:012}"), SOURCE, key, start, end, counts[0], counts[1], counts[2], counts[3], counts[4], value, NOW],
             )
             .unwrap();
+    }
+    // Pi and Qwen Code are saved in another set of tables. Qwen Code sessions have no dates there.
+    let grouped = [
+        (
+            1,
+            "pi",
+            ".pi/agent/sessions",
+            "--home-dev-beta--",
+            Some("2026-11-05T09:00:00.000Z"),
+            "50",
+        ),
+        (2, "qwen", ".qwen", "-home-dev-gamma", None, "7"),
+    ];
+    for (group, tool, folder, project, activity, total) in grouped {
+        let id = |row: u32| format!("00000000-0000-4000-8000-{:012}", group * 100 + row);
+        connection
+            .execute(
+                "INSERT INTO log_sources(id,tool,folder,consent,created_at_utc,updated_at_utc) VALUES(?1,?2,?3,'granted',?4,?4)",
+                params![id(0), tool, home.join(folder).to_str().unwrap(), NOW],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO local_usage_scopes(tool,period_kind,time_zone) VALUES(?1,'day','UTC')",
+                [tool],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO local_usage_scans(id,tool,latest,normalization_version,observed_at_utc,scanner_version) VALUES(?1,?2,1,1,?3,'20.0.48')",
+                params![id(1), tool, NOW],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO local_usage_scan_roots(scan_id,tool,log_source_id) VALUES(?1,?2,?3)",
+                params![id(1), tool, id(0)],
+            )
+            .unwrap();
+        for (row, kind, key, project, activity) in [
+            (2, "day", "2026-11-05", None, None),
+            (3, "session", "old-session", Some(project), activity),
+        ] {
+            connection
+                .execute(
+                    "INSERT INTO local_usage_records(id,tool,kind,period_key,scan_id,retained,project,first_activity_utc,last_activity_utc,total_tokens) VALUES(?1,?2,?3,?4,?5,0,?6,?7,?7,?8)",
+                    params![id(row), tool, kind, key, id(1), project, activity, total],
+                )
+                .unwrap();
+        }
     }
     let broken: i64 = connection
         .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {

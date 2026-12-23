@@ -16,9 +16,10 @@ const UNKNOWN = 'Unknown project';
 const PASSWORD = 'OpenUsage synthetic project backup 2026';
 const [D15, D16, D17, D18] = ['2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18'];
 
-// Claude Code and Qwen Code name a project folder after the full path, with a dash for each other character.
+// Claude Code and Qwen Code name a project folder after the full path, with a dash for each other character. Pi puts two dashes on each side.
 const home = f => f.environment.OPENUSAGE_NATIVE_LOG_HOME;
 const encoded = path => path.replace(/[^A-Za-z0-9]/g, '-');
+const enclosed = path => '--' + path.slice(1).replace(/[\\/:]/g, '-') + '--';
 const session = n => `4444444${n}-dddd-4ddd-8ddd-444444444444`;
 async function claude(f, project, id, ...calls) {
   const cwd = join(home(f), project), dir = join(home(f), '.claude/projects', encoded(cwd));
@@ -28,6 +29,13 @@ async function claude(f, project, id, ...calls) {
     message: { role: 'assistant', id: `msg_${project}_${at}`, model, usage: { input_tokens: input, output_tokens: output, cache_creation_input_tokens: writes, cache_read_input_tokens: reads } } }));
   await writeFile(join(dir, id + '.jsonl'), lines.join('\n') + '\n');
 }
+async function pi(f, project, date, input, output) {
+  const dir = join(home(f), '.pi/agent/sessions', enclosed(join(home(f), project)));
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, date + 'T09-00-00-000Z_' + session(9) + '.jsonl'), JSON.stringify({ type: 'message', timestamp: date + 'T09:00:00.000Z',
+    message: { role: 'assistant', model: 'claude-sonnet-4-20250514', usage: { input, output, cacheRead: 0, cacheWrite: 0, totalTokens: input + output } } }) + '\n');
+}
+// Qwen Code names a project, but its session dates are not accepted, so no project can have its tokens.
 async function qwen(f, project, date, input, output) {
   const dir = join(home(f), '.qwen/projects', encoded(join(home(f), project)), 'chats');
   await mkdir(dir, { recursive: true });
@@ -193,7 +201,7 @@ async function nowhere(d, f, words, from = D17, to = D18) {
   }
   for (const directory of [f.dirs.data, f.dirs.config, f.dirs.cache, f.dirs.state]) assert.deepEqual(await carrying(directory, words), []);
 }
-const paths = (f, ...projects) => projects.flatMap(p => [encoded(join(home(f), p)), join(home(f), p)]);
+const paths = (f, ...projects) => projects.flatMap(p => [encoded(join(home(f), p)), enclosed(join(home(f), p)), join(home(f), p)]);
 const exportsOf = f => join(f.dirs.downloads, 'OpenUsage');
 const saved = async f => { try { return (await readdir(exportsOf(f))).sort(); } catch (error) { if (error.code === 'ENOENT') return []; throw error; } };
 async function newFile(f, before, note) {
@@ -202,24 +210,25 @@ async function newFile(f, before, note) {
   return name;
 }
 
-// Three tools: 100 tokens on two days. Claude Code and Qwen Code each report a project.
+// Three tools: 100 tokens on two days. Claude Code and Pi each report a project.
 const three = async f => {
   await claude(f, 'work/web', session(1), { at: D17 + 'T10:00', input: 30 });
-  await qwen(f, 'work/api', D18, 40, 10);
+  await pi(f, 'work/api', D18, 40, 10);
   await codex(f, D18, 14, 6);
 };
 
 // Folder access alone gives totals and nothing else.
+const WORDS = ['work-web', 'work-api', 'work-cli', 'work/web'];
 await journey('folder-access-only', async (d, _, f) => {
   await scanned(d);
-  assert.equal(await total(d), 100);
-  await nowhere(d, f, ['work-web', 'work-api', 'work/web']);
+  assert.equal(await total(d), 125);
+  await nowhere(d, f, WORDS);
   const tables = await stored(d, f);
-  for (const word of ['work-web', 'work-api', 'work/web']) assert.ok(!holds(tables, word), 'the database holds ' + word);
+  for (const word of WORDS) assert.ok(!holds(tables, word), 'the database holds ' + word);
   await d.navigate('settings', 'tools');
-  await waitFor(async () => (await switches(d)).length === 2, 'a switch for each tool that reports a project', 8000);
-  assert.deepEqual((await switches(d)).sort(), [['Claude Code projects', false], ['Qwen Code projects', false]]);
-}, logs(three));
+  await waitFor(async () => (await switches(d)).length === 2, 'a switch for each tool that reports a project and its dates', 8000);
+  assert.deepEqual((await switches(d)).sort(), [['Claude Code projects', false], ['Pi projects', false]]);
+}, logs(async f => { await three(f); await qwen(f, 'work/cli', D18, 20, 5); }));
 
 // One source. Its names appear, leave at once with the switch, and go for good with Delete.
 await journey('consent', async (d, _, f) => {
@@ -293,13 +302,13 @@ await journey('link', async (d, restart, f) => {
   const split = [['app', '30'], ['app', '50'], [UNKNOWN, '20']], linked = [['app', '80'], [UNKNOWN, '20']];
   await scanned(d);
   await turnOn(d, 'Claude Code', 1);
-  await turnOn(d, 'Qwen Code', 2);
+  await turnOn(d, 'Pi', 2);
   await lists(d, D17, D18, split);
   await scan(d);
   await lists(d, D17, D18, split);
   await openProject(d, 'app', 'Claude Code');
-  await choose(d, 'Link with app, Qwen Code');
-  await waitFor(() => page(d, `return !!control(dialog(), 'button', 'Unlink app, Qwen Code');`), 'the linked project', 8000);
+  await choose(d, 'Link with app, Pi');
+  await waitFor(() => page(d, `return !!control(dialog(), 'button', 'Unlink app, Pi');`), 'the linked project', 8000);
   assert.doesNotMatch(await dialogText(d), /quota|remaining|\bleft\b|\blimit/i, 'no quota for a project');
   await close(d);
   await lists(d, D17, D18, linked);
@@ -309,14 +318,14 @@ await journey('link', async (d, restart, f) => {
   await scan(d);
   await lists(d, D17, D18, linked);
   await openProject(d, 'app');
-  await choose(d, 'Unlink app, Qwen Code');
-  await waitFor(() => page(d, `return !control(dialog(), 'button', 'Unlink app, Qwen Code');`), 'the unlinked project', 8000);
+  await choose(d, 'Unlink app, Pi');
+  await waitFor(() => page(d, `return !control(dialog(), 'button', 'Unlink app, Pi');`), 'the unlinked project', 8000);
   await close(d);
   await lists(d, D17, D18, split);
 }, logs(async f => {
   await claude(f, 'app', session(1), { at: D17 + 'T10:00', input: 30 });
   await claude(f, 'app', session(2), { at: D17 + 'T10:00', input: 30 }); // The same message again.
-  await qwen(f, 'app', D18, 40, 10);
+  await pi(f, 'app', D18, 40, 10);
   await codex(f, D18, 14, 6);
 }));
 
@@ -494,16 +503,16 @@ async function restore(d, fileName) {
 for (const names of [true, false]) await journey(names ? 'backup-with-names' : 'backup-without-names', async (d, restart, f) => {
   await scanned(d);
   await turnOn(d, 'Claude Code', 1);
-  await turnOn(d, 'Qwen Code', 2);
+  await turnOn(d, 'Pi', 2);
   await show(d, D17, D18);
   await rename(d, 'work-web', 'Zebra site');
   await show(d, D17, D18);
   await openProject(d, 'Zebra site');
-  await choose(d, 'Link with work-api, Qwen Code');
-  await waitFor(() => page(d, `return !!control(dialog(), 'button', 'Unlink work-api, Qwen Code');`), 'the linked project', 8000);
+  await choose(d, 'Link with work-api, Pi');
+  await waitFor(() => page(d, `return !!control(dialog(), 'button', 'Unlink work-api, Pi');`), 'the linked project', 8000);
   await close(d);
   const file = await backup(d, f, names);
-  for (const tool of ['Claude Code', 'Qwen Code']) {
+  for (const tool of ['Claude Code', 'Pi']) {
     await turnOff(d, tool);
     await pressIn(d, 'document', `Delete ${tool} project names`);
     await choose(d, 'Delete');
@@ -522,7 +531,7 @@ for (const names of [true, false]) await journey(names ? 'backup-with-names' : '
   if (names) {
     await turnOn(d, 'Claude Code', 1, 'Keep saved names');
     await lists(d, D17, D18, [['Zebra site', '30'], [UNKNOWN, '70']]);
-    await turnOn(d, 'Qwen Code', 2, 'Keep saved names');
+    await turnOn(d, 'Pi', 2, 'Keep saved names');
     await lists(d, D17, D18, [['Zebra site', '80'], [UNKNOWN, '20']]);
   } else {
     assert.ok(!holds(await stored(d, f), 'Zebra'), 'a backup without names brought one back');
@@ -531,26 +540,36 @@ for (const names of [true, false]) await journey(names ? 'backup-with-names' : '
   }
 }, logs(three));
 
-// A workspace from before project consent holds raw names. Its log files are gone, so only the saved names can give a project.
+// A workspace from before project consent holds raw names in two tables. Its log files are gone, so only the saved names can give a project.
 const [OLD, NEW] = ['2026-11-04', '2026-11-05'];
 for (const keep of [true, false]) await journey(keep ? 'upgrade-keep' : 'upgrade-delete', async (d, _, f) => {
-  assert.equal(await total(d, OLD, NEW), 14950, 'the old totals stay');
-  await nowhere(d, f, ['home-dev-alpha'], OLD, NEW);
+  assert.equal(await total(d, OLD, NEW), 15007, 'the old totals stay');
+  await nowhere(d, f, ['home-dev'], OLD, NEW);
   await flip(d, 'Claude Code');
   await dialogText(d);
   await choose(d, 'Cancel');
   await closed(d);
-  await nowhere(d, f, ['home-dev-alpha'], OLD, NEW);
-  await turnOn(d, 'Claude Code', keep ? 1 : 0, keep ? 'Keep saved names' : 'Delete saved names', OLD, NEW);
-  await lists(d, OLD, NEW, keep ? [['home-dev-alpha', '14,950']] : [[UNKNOWN, '14,950']]);
+  await nowhere(d, f, ['home-dev'], OLD, NEW);
+  const answer = keep ? 'Keep saved names' : 'Delete saved names';
+  await turnOn(d, 'Claude Code', keep ? 1 : 0, answer, OLD, NEW);
+  await lists(d, OLD, NEW, keep ? [['home-dev-alpha', '14,950'], [UNKNOWN, '57']] : [[UNKNOWN, '15,007']]);
+  await turnOn(d, 'Pi', keep ? 2 : 0, answer, OLD, NEW);
+  await lists(d, OLD, NEW, keep ? [['home-dev-alpha', '14,950'], ['home-dev-beta', '50'], [UNKNOWN, '7']] : [[UNKNOWN, '15,007']]);
   // The kept sessions have no day counts, so a day inside a session cannot name its project.
-  if (keep) await lists(d, NEW, NEW, [['home-dev-alpha', '150'], [UNKNOWN, '2,300']]);
-  assert.ok(!holds(await stored(d, f), keep ? '-home-dev-alpha' : 'home-dev-alpha'), 'the database holds the raw name');
+  if (keep) await lists(d, NEW, NEW, [['home-dev-alpha', '150'], ['home-dev-beta', '50'], [UNKNOWN, '2,307']]);
+  // Qwen Code has no switch, so its old name can only go.
+  await d.navigate('settings', 'tools');
+  await pressIn(d, 'document', 'Delete Qwen Code project names');
+  await choose(d, 'Delete');
+  await closed(d);
+  await waitFor(() => page(d, `return !control(document, 'button', 'Delete Qwen Code project names');`), 'nothing left to delete', 8000);
+  assert.equal(await total(d, OLD, NEW), 15007);
+  assert.ok(!holds(await stored(d, f), keep ? '-home-dev' : 'home-dev'), 'the database holds a raw name');
 }, logs(async f => {
   f.clock = '2026-11-06T01:00:00Z';
-  await mkdir(join(home(f), '.claude/projects'), { recursive: true });
+  for (const folder of ['.claude/projects', '.pi/agent/sessions', '.qwen/projects']) await mkdir(join(home(f), folder), { recursive: true });
   const workspace = dirname(f.database);
   await mkdir(workspace, { recursive: true, mode: 0o700 });
   await chmod(dirname(workspace), 0o755);
-  execFileSync(process.env.OPENUSAGE_NATIVE_PROJECTS_FIXTURE, [workspace, join(home(f), '.claude'), resolve('crates/openusage-storage/src')], { timeout: 30000 });
+  execFileSync(process.env.OPENUSAGE_NATIVE_PROJECTS_FIXTURE, [workspace, home(f), resolve('crates/openusage-storage/src')], { timeout: 30000 });
 }));

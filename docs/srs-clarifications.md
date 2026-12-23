@@ -112,18 +112,18 @@ This is the record of how requirements were read. Entries keep their original da
 
 **Consent (OU-PROJ-001, OU-PROJ-003).**
 
-- Settings, Tools has one switch for each tool whose logs name a project: Claude Code, Pi, Qwen Code, Grok and ZCode. It is called "Claude Code projects" and so on, and starts off, also after an upgrade. A switch appears only for a tool that the app found on this computer. Other tools have no switch. Nothing asks at the first launch (SC-032).
+- Settings, Tools has one switch for each tool whose logs give both a project and accepted dates: Claude Code, Pi and ZCode. The logs of Qwen Code and Grok name a project too, but no session dates are accepted for them yet, so no range can place its tokens. They have no switch, and their names are never saved. The switch is called "Claude Code projects" and so on, and starts off, also after an upgrade. A switch appears only for a tool that the app found on this computer. Other tools have no switch. Nothing asks at the first launch (SC-032).
 - The switch opens a dialog that names the fields (project names and the sessions that belong to them) and says that they stay on this computer, with **Turn on** and **Cancel**. The app then reads the logs again by itself, also when they have not changed.
 - When project data from before exists (an upgrade, a restore or an earlier consent), the dialog has **Keep saved names**, **Delete saved names** and **Cancel**. The first two turn the switch on. Until then, no view, reply or export gives the saved names.
-- Turning the switch off needs no question and works at once. A scan that is already running saves its totals and no project field. While names are saved, the button "Delete Claude Code project names" opens a dialog that says earlier exports and backups keep theirs, with **Delete** and **Cancel**. Totals stay.
+- Turning the switch off needs no question and works at once. A scan that is already running saves its totals and no project field. While names of a tool that is off or has no switch are saved, the button "Delete Claude Code project names" opens a dialog that says earlier exports and backups keep theirs, with **Delete** and **Cancel**. Totals stay.
 - Without consent, no project field from a scan is saved. The scan adapter or the storage can drop it. A name from before consent can stay there, unseen, until the person keeps or deletes it. Keep replaces the raw name with the alias.
 
 **Names (OU-PROJ-002).**
 
 - A project has an opaque local ID, made from the tool and its own evidence. Two tools with the same alias give two projects.
-- The first alias is the folder name that the tool reports, without the person's home folder and the dash at the start. `<home>/work/web` becomes `work-web`, and a folder outside the home keeps its whole name, such as `home-dev-alpha`. The tools replace separators with dashes, so the app cannot tell which dash was a slash. The person can rename a project.
+- The first alias is the folder name that the tool reports, without the person's home folder and the dashes at the start and the end. `<home>/work/web` becomes `work-web`, and a folder outside the home keeps its whole name, such as `home-dev-alpha`. The tools replace separators with dashes, so the app cannot tell which dash was a slash. The person can rename a project.
 - "Unknown project" holds every token without a project: tools without evidence, tools that are off and unclear records. Projects plus Unknown equal the total of the same dates and tools.
-- A session ID that appears in two project folders is unclear. So is a day inside a kept session that has no day counts: such a session counts only in a range that holds all of it.
+- A session ID that appears in two project folders is unclear. A session with a start and an end but no day counts (Pi, ZCode, or a kept one) counts only in a range that holds all of it. Otherwise its tokens are Unknown.
 - Link and Unlink work at once and change no counts. A linked group takes the alias of the project that was open.
 
 **Views (OU-PROJ-004).**
