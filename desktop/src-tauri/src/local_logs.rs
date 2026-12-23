@@ -99,12 +99,6 @@ fn detect_user_home() -> Vec<Detected> {
     .unwrap_or_default()
 }
 
-pub(crate) fn now_utc() -> String {
-    jiff::Timestamp::now()
-        .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
-        .to_string()
-}
-
 /// The pinned binary and its digest. Rust checks the digest before each run (OU-LOG-005).
 #[derive(Clone)]
 struct PinnedScanner {
@@ -253,30 +247,65 @@ impl FingerprintCache {
     }
 
     fn save(&self) {
-        let Some(path) = &self.loaded_from else {
-            return;
-        };
-        let Some(parent) = path.parent() else {
-            return;
-        };
-        let Ok(bytes) = serde_json::to_vec(&self.entries) else {
-            return;
-        };
-        let Ok(mut temp) = tempfile::NamedTempFile::new_in(parent) else {
-            return;
-        };
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = temp
-                .as_file()
-                .set_permissions(std::fs::Permissions::from_mode(0o600));
-        }
-        use std::io::Write;
-        if temp.write_all(&bytes).is_ok() {
-            let _ = temp.persist(path);
+        if let Some(path) = &self.loaded_from {
+            save_private(path, &self.entries);
         }
     }
+}
+
+/// Atomic, and dropped on failure: the next scan can always do without these files.
+fn save_private(path: &Path, value: &impl Serialize) {
+    let Some(parent) = path.parent() else {
+        return;
+    };
+    let Ok(bytes) = serde_json::to_vec(value) else {
+        return;
+    };
+    let Ok(mut temp) = tempfile::NamedTempFile::new_in(parent) else {
+        return;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = temp
+            .as_file()
+            .set_permissions(std::fs::Permissions::from_mode(0o600));
+    }
+    use std::io::Write;
+    if temp.write_all(&bytes).is_ok() {
+        let _ = temp.persist(path);
+    }
+}
+
+const CHECK_FILE: &str = "log-checks.v1.json";
+
+/// A check that found the logs of a source unchanged. It confirms only the scan it names, so a
+/// newer scan or a restored database makes it void.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UnchangedCheck {
+    scan_at_utc: String,
+    checked_at_utc: String,
+}
+
+type UnchangedChecks = std::collections::BTreeMap<String, UnchangedCheck>;
+
+pub(crate) fn unchanged_checks(workspace_dir: &Path) -> UnchangedChecks {
+    std::fs::read(workspace_dir.join(CHECK_FILE))
+        .ok()
+        .filter(|bytes| bytes.len() <= 256 * 1024)
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// When the last scan of this source finished, counting a check that found nothing new (SC-059).
+pub(crate) fn last_finished_scan(source: &LogSource, checks: &UnchangedChecks) -> Option<String> {
+    let scan = source.last_scan_at_utc.as_ref()?;
+    let checked = checks
+        .get(&source.id)
+        .filter(|check| check.scan_at_utc == *scan)
+        .map(|check| &check.checked_at_utc);
+    Some(checked.map_or(scan, |at| at.max(scan)).clone())
 }
 
 fn fnv_hash(bytes: &[u8]) -> u64 {
@@ -709,7 +738,7 @@ fn scan_all_controlled_with_incomplete(
     cancellation: &locallogs::ScanCancellation,
     force: bool,
     cache: &mut FingerprintCache,
-) -> (Outcome, Vec<String>) {
+) -> (Outcome, Vec<String>, bool) {
     let detected = detect_user_home();
     let plan = workspace.lock().ok().and_then(|mut state| {
         state
@@ -717,9 +746,10 @@ fn scan_all_controlled_with_incomplete(
             .map(|w| (w.directory_path(), w.discovered_log_plan(&detected)))
     });
     let Some((ws_dir, Ok(groups))) = plan else {
-        return (Outcome::Locked, Vec::new());
+        return (Outcome::Locked, Vec::new(), false);
     };
     cache.load_if_needed(&ws_dir);
+    let mut checks = UnchangedChecks::new();
     let (mut failed, mut failed_tools, mut incomplete_tools, mut at, mut skipped_at, mut changed) = (
         false,
         Vec::<String>::new(),
@@ -824,6 +854,25 @@ fn scan_all_controlled_with_incomplete(
             {
                 skipped_at = Some(saved);
             }
+            // Without a scanner nothing was scanned, even when the files look the same.
+            if scanner
+                .for_tool(&group.sources[0].tool)
+                .is_some_and(|pinned| pinned.binary.is_file())
+                && let Ok(state) = workspace.lock()
+                && let Some(checked_at_utc) = state.as_ref().map(Workspace::now_utc)
+            {
+                for source in &group.sources {
+                    if let Some(scan_at_utc) = source.last_scan_at_utc.clone() {
+                        checks.insert(
+                            source.id.clone(),
+                            UnchangedCheck {
+                                scan_at_utc,
+                                checked_at_utc: checked_at_utc.clone(),
+                            },
+                        );
+                    }
+                }
+            }
             continue;
         }
         if !check() {
@@ -868,6 +917,12 @@ fn scan_all_controlled_with_incomplete(
     if changed {
         cache.save();
     }
+    let unchanged = !checks.is_empty();
+    if unchanged {
+        let mut saved = unchanged_checks(&ws_dir);
+        saved.append(&mut checks);
+        save_private(&ws_dir.join(CHECK_FILE), &saved);
+    }
     // A cache hit reuses the source observation, including its original timestamp.
     let at = if failed { at } else { at.or(skipped_at) };
     (
@@ -877,6 +932,7 @@ fn scan_all_controlled_with_incomplete(
             at,
         },
         incomplete_tools,
+        unchanged,
     )
 }
 
@@ -904,13 +960,13 @@ fn scan_group(
         cancellation,
     )
     .ok()?;
-    let scanned_at = now_utc();
     let mut state = workspace.lock().ok()?;
     if cancellation.is_cancelled() {
         return None;
     }
-    state
-        .as_mut()?
+    let workspace = state.as_mut()?;
+    let scanned_at = workspace.now_utc();
+    workspace
         .save_grouped_log_reports(group, &scanned_at, &scanner.version, &report)
         .ok()?;
     Some(scanned_at)
@@ -1003,7 +1059,6 @@ fn scan_source(
         let rows =
             locallogs::scan_codex_with_missing_input(&request, cancellation, &ev.gaps).ok()?;
         let observations = build_codex_observations(&rows, &[], zone, ev);
-        let scanned_at = now_utc();
         if !check() {
             return None;
         }
@@ -1011,8 +1066,9 @@ fn scan_source(
         if cancellation.is_cancelled() {
             return None;
         }
-        state
-            .as_mut()?
+        let workspace = state.as_mut()?;
+        let scanned_at = workspace.now_utc();
+        workspace
             .mark_log_source_scanned_with_observations(source, zone, &scanned_at, &observations)
             .ok()?;
         return Some(scanned_at);
@@ -1066,12 +1122,12 @@ fn scan_source(
             .collect();
         (std::collections::BTreeMap::new(), obs)
     };
-    let scanned_at = now_utc();
     let mut state = workspace.lock().ok()?;
     if cancellation.is_cancelled() {
         return None;
     }
     let workspace = state.as_mut()?;
+    let scanned_at = workspace.now_utc();
     if observations.is_empty() && session_accounts.is_empty() {
         workspace
             .save_complete_log_reports(
@@ -1571,10 +1627,10 @@ impl LocalLogWorker {
                     }
                     force
                 };
-                let (outcome, incomplete_tools) =
+                let (outcome, incomplete_tools, unchanged) =
                     scanner
                         .as_ref()
-                        .map_or((Outcome::Unavailable, Vec::new()), |scanner| {
+                        .map_or((Outcome::Unavailable, Vec::new(), false), |scanner| {
                             scan_all_controlled_with_incomplete(
                                 &workspace,
                                 scanner,
@@ -1600,9 +1656,10 @@ impl LocalLogWorker {
                         failed_tools,
                         at,
                     } => {
-                        // A cache-only pass still completes the status poll, but has no new totals.
-                        refresh_usage =
-                            Some(force || at.is_some() && at != guard.2.last_scan_at_utc);
+                        // A cache-only pass has no new totals, but it moves the end of the averages.
+                        refresh_usage = Some(
+                            force || unchanged || at.is_some() && at != guard.2.last_scan_at_utc,
+                        );
                         guard.2.state = if failed { "failed" } else { "idle" };
                         guard.3 = failed_tools;
                         guard.4 = incomplete_tools;
@@ -1828,7 +1885,8 @@ fn consent(
         .iter()
         .map(|d| (d.tool, d.folder.as_str()))
         .collect();
-    workspace.set_local_log_consent(&detected, tools, withdrawn, &now_utc())
+    let now = workspace.now_utc();
+    workspace.set_local_log_consent(&detected, tools, withdrawn, &now)
 }
 
 #[derive(Deserialize)]
@@ -1942,7 +2000,8 @@ pub async fn save_local_log_consent(
             {
                 return Err(CommandError::InvalidArguments);
             }
-            w.replace_log_folders(tool, &detected, &now_utc())?;
+            let now = w.now_utc();
+            w.replace_log_folders(tool, &detected, &now)?;
         } else {
             consent(w, &detected, &args.tools, &args.withdrawn)?;
         }

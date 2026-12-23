@@ -177,6 +177,32 @@ fn window(from: Date, to: Date, zone: &str) -> Result<LocalUsageWindow> {
 }
 
 impl Storage {
+    /// Every date with a saved entry of one log source, at any time and in order. A saved zero counts.
+    pub fn saved_log_dates(&self, log_source_id: &str) -> Result<Vec<String>> {
+        // A day whose input the log omits exists only as scan evidence.
+        self.dates(
+            "SELECT local_date FROM local_usage_days WHERE log_source_id=?1
+             UNION SELECT local_date FROM usage_observations
+             WHERE source_kind='scan' AND id>='scan:'||?1||':' AND id<'scan:'||?1||';' ORDER BY 1",
+            log_source_id,
+        )
+    }
+
+    /// The same for a tool whose folders one scan reads together.
+    pub fn saved_grouped_dates(&self, tool: &str) -> Result<Vec<String>> {
+        self.dates(
+            "SELECT period_key FROM local_usage_records WHERE tool=?1 AND kind='day' ORDER BY 1",
+            tool,
+        )
+    }
+
+    fn dates(&self, sql: &str, key: &str) -> Result<Vec<String>> {
+        let read = |_| LocalLogError::ReadFailed;
+        let mut statement = self.connection.prepare(sql).map_err(read)?;
+        let rows = statement.query_map([key], |row| row.get(0)).map_err(read)?;
+        rows.collect::<rusqlite::Result<_>>().map_err(read)
+    }
+
     /// One read transaction for at most 366 dated days, plus explicitly separate unplaced history.
     /// This API does not run a scanner or mutate the database, including on read-only connections.
     pub fn local_usage_read(&self, from: &str, to: &str) -> Result<LocalUsageRead> {

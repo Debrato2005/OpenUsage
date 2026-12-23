@@ -693,7 +693,10 @@ export type LocalUsageView = {
   startUtc: string | null; endUtc: string | null;
   hours: { startUtc: string; tool: LocalLogTool; totalTokens: string }[];
   hourTools: LocalLogTool[];
+  tokenRates?: TokenRate[];
 };
+// Average tokens per minute with one decimal, or '<0.1'. A null tool means all tools together (SC-059).
+export type TokenRate = { tool: LocalLogTool | null; startDate: string; endDate: string; coveredDays: number; days: number; total: string; input: string | null; cacheRead: string | null; cacheWrite: string | null; output: string | null };
 // Keep only reported metadata. Missing activity times and reasoning remain null (SC-022).
 export type LocalSession = { key: string; tool: LocalLogTool; project: string | null; startUtc: string | null; endUtc: string | null; totalTokens: string; reasoningTokens: string | null; estimatedValueUsdMicros: string | null };
 export type LocalProject = { tool: LocalLogTool; project: string; sessions: number; totalTokens: string };
@@ -764,9 +767,19 @@ function validCacheRate(t: Pick<LocalToolTotals, 'inputCacheHitPercent' | 'cache
     && (!('cacheHitReason' in t) || t.cacheHitReason === null || (typeof t.cacheHitReason === 'string' && t.cacheHitReason.length > 0 && t.cacheHitReason.length <= 128));
 }
 
+const rateText = (value: unknown) => typeof value === 'string' && /^(?:<0\.1|(?:0|[1-9]\d{0,38})\.\d)$/.test(value);
+const isTokenRate = (value: unknown): value is TokenRate =>
+  exactKeys(value, ['tool', 'startDate', 'endDate', 'coveredDays', 'days', 'total', 'input', 'cacheRead', 'cacheWrite', 'output'])
+  && (value.tool === null || localTool(value.tool))
+  && isProviderDate(value.startDate) && isProviderDate(value.endDate) && value.startDate <= value.endDate
+  && Number.isInteger(value.days) && Number.isInteger(value.coveredDays) && (value.coveredDays as number) >= 0
+  && (value.coveredDays as number) <= (value.days as number) && (value.days as number) <= 366
+  && rateText(value.total) && [value.input, value.cacheRead, value.cacheWrite, value.output].every(part => part === null || rateText(part));
+
 function isLocalUsageView(value: unknown): value is LocalUsageView {
   const keys = ['scope', 'scopes', 'available', 'dated', 'startDate', 'endDate', 'timeZone', 'scannerVersions', 'tools', 'models', 'buckets', 'differences', 'activeDays', 'longestStreakDays', 'busiestDay', 'sessions', 'projects', 'startUtc', 'endUtc', 'hours', 'hourTools'];
-  if (!hasKeysWithin(value, keys, ['logAllocations', 'cost', 'inputCacheHitPercent', 'cacheHitReason'])) return false;
+  if (!hasKeysWithin(value, keys, ['logAllocations', 'cost', 'inputCacheHitPercent', 'cacheHitReason', 'tokenRates'])) return false;
+  if ('tokenRates' in value && !(Array.isArray(value.tokenRates) && value.tokenRates.length <= allTools.length + 1 && value.tokenRates.every(isTokenRate))) return false;
   if ('logAllocations' in value && !validAllocations(value.logAllocations)) return false;
   if ('cost' in value && !isUsageCostSummary(value.cost)) return false;
   const v = value as LocalUsageView;
