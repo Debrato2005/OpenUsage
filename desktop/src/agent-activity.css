@@ -3,7 +3,7 @@
 .agent-activity p { margin: 0; color: var(--text); }
 .agent-activity ul { margin: 0; padding: 0; list-style: none; }
 /* The list scrolls in its own space, so many sessions never push the usage away. */
-.agent-activity > ul { max-height: 9rem; overflow-y: auto; }
+.agent-activity > ul { max-height: 9rem; margin-inline-end: -1rem; padding-inline-end: 1rem; overflow-y: auto; }
 .agent-activity > ul:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .agent-activity-row { display: grid; grid-template-columns: minmax(6.5rem, 10rem) 8.5rem minmax(0, 1fr); gap: .25rem 1rem; padding: .25rem 0; color: var(--text); }
 .agent-activity-row > :first-child { color: var(--text-strong); }
