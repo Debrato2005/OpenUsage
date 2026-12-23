@@ -139,43 +139,51 @@ The other three corrected expectations are right. `local-log-consent` and the in
 
 Linux x86_64, Node 22.23.2. `node --check tests/native/projects.mjs` passed. R1 to R3 come from reading the diff, the verifier source and the SRS. Every hand count of `link`, `ambiguous`, `drill-down`, `export` and the upgrade fixture matched, for example the shares of 59.2, 20.8 and 20.0 percent, −10,200 and 81.6 percent, and $0.108525. `scan_local_logs` marks the scan as running before it returns, so `scan()` does not race. This review ran no native, Cargo or browser case.
 
-## December 24 · Slice 5d project tests, ready for review at 991cab49
+**Closed at `89442d4a`** by the test owner. All three findings were correct. The settled details are in SC-060. There is no second review.
 
-Written by Claude Opus 5.6 from the SRS with the rules of [SC-060](srs-clarifications.md#sc-060-project-names-consent-and-links). Not frozen yet. No product code changed. All runs used Linux x86_64, synthetic data and private homes.
+**Correction at `0fe9113e`,** found by the control run of R2 before the freeze. The old database check could not see either problem.
+
+- Today's app saves the raw name of a Qwen Code project in `local_usage_records`, a second table that the tests did not name. The upgrade cases now hold old names in both tables.
+- `link` and the backup cases used Qwen Code as the second tool. No correct build could pass them: a frozen parser test in `crates/openusage-locallogs/src/agent_report.rs` refuses session dates for Qwen Code, so its project has no place in a date range. Pi has accepted dates and replaces it. Today's app already places Pi's 50 tokens on 18 December.
+
+## December 24 · Slice 5d project tests frozen at 0fe9113e
+
+Written by Claude Opus 5.6 from the SRS with the rules of [SC-060](srs-clarifications.md#sc-060-project-names-consent-and-links). Frozen at `0fe9113e` on `main` under SC-048. Claude Opus 5.5 reviewed `991cab49` in place of Astra and asked for [three changes](#december-24--slice-5d-test-review), which `89442d4a` makes. `0fe9113e` adds a [correction](#december-24--slice-5d-test-review) that the control run of R2 led to. The checker of the build reads that commit first, because nobody has reviewed it. No product code changed. All runs used Linux x86_64, synthetic data and private homes.
 
 Run them with `OPENUSAGE_GROUP_TIMEOUT=900 bash tests/acceptance.sh native=projects`. On today's code all 12 cases fail at their first check of the new feature, so the later steps do not run there.
 
 | Requirement | Case in [projects](../tests/native/projects.mjs) | What it proves | On today's code |
 |---|---|---|---|
-| OU-PROJ-001, AT-142 | `folder-access-only` | Folder access alone gives totals and no project name in a reply, on Overview, in a plain file or in the encrypted database. Two tools with project evidence have a switch, and both are off. | The app gives the page the raw folder name |
+| OU-PROJ-001, AT-142 | `folder-access-only` | Folder access alone gives totals and no project name in a reply, on Overview, in a plain file or in the encrypted database. Claude Code and Pi have a switch, and both are off. Qwen Code has none, and its name is not saved either. | The app gives the page the raw folder name |
 | OU-PROJ-001 to OU-PROJ-003, AT-142 | `consent` | The dialog names the fields. Cancel changes nothing. Consent covers one tool. No raw path is saved. Off works at once and a new scan saves no name. Delete removes the names and leaves the totals. | No switch |
 | OU-PROJ-003, AT-142 | `revoke-mid-scan` | The switch goes off while a finished report with names waits to be saved. The late report saves its totals and no name. | No switch |
 | OU-PROJ-002, AT-143 | `link` | Two projects named app stay apart (30 and 50), link to 80 with Unknown 20, and split again. A repeated message, a second scan, a restart and a date choice change nothing. No quota. | No switch |
 | OU-PROJ-002 | `ambiguous` | One session file in two project folders goes to Unknown project | No switch |
 | OU-PROJ-004 | `drill-down` | A session over two days is split by its day counts. Shares, estimate, token types, tools, models, sessions, days, search, sorting and the earlier period, with no percentage from zero. Projects plus Unknown equal the total. | No switch |
-| OU-PROJ-003, OU-PROJ-004, AT-142 | `export` | Cancel writes no file. A formula in a name is text in the CSV and unchanged in the JSON. The full export holds names only when asked, and never those of a tool that is off. | No switch |
+| OU-PROJ-003, OU-PROJ-004, AT-142 | `export` | Cancel writes no file. A formula in a name is text in the CSV and unchanged in the JSON. The full export holds names only when asked, and never those of a tool that is off, also when asked. | No switch |
 | OU-PROJ-003, AT-142 | `outbound` | With names on, the shared images, the copied diagnostics and `openusage status --json` hold none | No switch |
 | OU-PROJ-001, OU-DATA-027, AT-142 | `backup-with-names`, `backup-without-names` | A backup holds names only when asked, and the preview says so. A restore turns no switch on. Keep brings back the renamed and linked project. | No switch |
-| OU-PROJ-001 | `upgrade-keep`, `upgrade-delete` | Raw names from an older workspace stay hidden until the person keeps or deletes them. The totals stay. | The app gives the page the raw folder name |
+| OU-PROJ-001 | `upgrade-keep`, `upgrade-delete` | Raw names in both old tables stay hidden until the person keeps or deletes them. The old Qwen Code name can only be deleted. The totals stay. | The app gives the page the raw folder name |
 
 **Corrected expectations.** Four older checks expected a project name after folder access alone, which OU-PROJ-001 forbids.
 
 | Check | Before | Now | On today's code |
 |---|---|---|---|
 | [local-log-consent](../tests/native/local-log-consent.mjs) | Two sessions and one project with the raw folder name | No project name | **Fails** at the raw name. The later steps do not run. |
-| `local_logs/tests.rs` in `openusage-storage` | The raw name comes back from the storage | None | **Fails.** The other 7 `local_logs` tests pass. |
+| `local_logs/tests.rs` in `openusage-storage` | The raw name comes back from the storage | Removed. The build may drop the name in the scan adapter or in the storage. The scan and database checks cover both. | All 8 pass |
 | Inline test in `desktop/src-tauri/src/local_logs.rs` | The scan saves the raw name | None | **Fails.** The other 7 `local_logs` tests pass. |
 | [local-usage.spec.ts](../tests/renderer/local-usage.spec.ts) | The exact text of a Projects row without Unknown project | Removed. `drill-down` checks the table in the built app. The Sessions part stays. | All 36 pass in Chromium and WebKit |
 
-**How the later steps were checked.** No trial build exists for this slice. The interface steps of `consent`, `link`, `drill-down` and `export` pass on a small throwaway page that follows SC-060. Eight planted faults each fail the matching case: projects with the same name merge by themselves, Unlink does nothing, Unknown project is missing, shares leave out Unknown, the earlier period is one day long, a percentage from zero, names that stay after the switch goes off, and an alias that survives Delete. In that check the exported files, the full export and the database were stand-ins. The other steps ran on today's app: the token counts of each log set, backup and restore, the full export, the shared images, the diagnostics, `status --json`, the held scan and the old workspace. The database checks of the names, the Keep and Delete dialogs and the "Include project names" boxes have never run on a build that has them.
+**How the later steps were checked.** No trial build exists for this slice. The interface steps of `consent`, `link`, `drill-down` and `export` pass on a small throwaway page that follows SC-060. Nine planted faults each fail the matching case: projects with the same name merge by themselves, Unlink does nothing, Unknown project is missing, shares leave out Unknown, the earlier period is one day long, a percentage from zero, names that stay after the switch goes off, an alias that survives Delete, and a full export that holds the names of a tool that is off. In that check the exported files and the database were stand-ins. The other steps ran on today's app: the token counts of each log set, backup and restore, the full export, the shared images, the diagnostics, `status --json`, the held scan and the old workspace. The database check reads every table of the build. A throwaway build that hides names from the page and saves one as bytes in a new table fails `folder-access-only` at "the database holds work-web". The same build with an empty extra table and no saved names passes that check and stops at the missing switch. The Keep and Delete dialogs and the "Include project names" boxes have never run on a build that has them.
 
-**Not covered.** Presentation mode does not exist yet (Slice 6b). Private sync and notifications: no journey looks for names in what they send. Recorded requests, which the pinned scanner does not report. Pi, Grok and ZCode logs, live accounts, macOS and Windows.
+**Not covered.** Presentation mode does not exist yet (Slice 6b). Private sync and notifications: no journey looks for names in what they send. Recorded requests, which the pinned scanner does not report. Grok and ZCode logs, a Pi session over several days, live accounts, macOS and Windows.
 
 **Open.** `owned-shutdown` uses the changed synthetic scanner. The new app accepts its first scan, and then the journey stops at `begin_profile_collection_read` with `provider_collection_in_progress`. An automatic account read after the sign-in is the probable cause (SC-057), as in the other journeys in the handoff. No run on the code before this change confirms that. Its slow scan step did not run.
 
 **For the implementer.**
 
-- Today's full export holds raw project names without asking, and Qwen Code's project is not read from the scanner report.
+- Today's full export holds raw project names without asking. Names are saved in two tables: `local_usage_sessions` for Claude Code and `local_usage_records` for Pi, Qwen Code, Grok and ZCode. Consent, Off, Delete, Keep, backup and export have to cover both.
+- A frozen parser test gives session dates only to Pi and ZCode. Qwen Code and Grok therefore have no switch (SC-060).
 - `ccusage claude daily --instances --json` gives the exact counts for each project, day and model. The scanner counts a session file in two project folders once and names only one of them, so the app has to look at the file names to see that it is unclear.
 - `tests/check-frozen.sh` rejects a new `#[cfg(feature = "native-test")]`.
 
@@ -519,8 +527,8 @@ The 3.3 inventory mapped 129 cases and 78 queue IDs. Baseline 3.4 adds sixteen c
 | AT-139 | 4 | Open | OU-FLEET-001–003, OU-UI-005 | [Roster](../tests/renderer/roster.spec.ts) and native [roster](../tests/native/roster.mjs). Run `bash tests/acceptance.sh slice4 native=roster` | 14 accounts, duplicate aliases, counts and members, intersecting filters, separate states, unknown durations, hide, reorder, direction and restart. Compact view and page cycling are Slice 6b (SC-050 item 7). User-defined groups are deferred (SC-050 item 10) |
 | AT-140 | — | Retired | OU-FLEET-004 | Retired in baseline 3.5 (SC-048) | Observe only. No launch or default-account case. AT-118 keeps profile isolation. |
 | AT-141 | 3a, passes in 3b | Open | OU-FLEET-005–006 | [c/slice3a_capabilities](../crates/openusage-cli/tests/slice3a_capabilities.rs), [n/capabilities](../tests/native/capabilities.mjs), [c/slice3b_fixtures](../crates/openusage-cli/tests/slice3b_fixtures.rs), [n/adapters](../tests/native/adapters.mjs), [d/adapter_dispatch](../desktop/src-tauri/src/workspace/tests/adapter_dispatch.rs) | Per-capability sources, real gates, failures and disablement |
-| AT-142 | 5d | Tests in review | OU-PROJ-001–003 | [Slice 5d](#december-24--slice-5d-project-tests-ready-for-review-at-991cab49) | Presentation mode (Slice 6b), private sync and notifications |
-| AT-143 | 5d | Tests in review | OU-PROJ-002–004 | [Slice 5d](#december-24--slice-5d-project-tests-ready-for-review-at-991cab49) | Build |
+| AT-142 | 5d | Tests frozen | OU-PROJ-001–003 | [Slice 5d](#december-24--slice-5d-project-tests-frozen-at-0fe9113e) | Presentation mode (Slice 6b), private sync and notifications |
+| AT-143 | 5d | Tests frozen | OU-PROJ-002–004 | [Slice 5d](#december-24--slice-5d-project-tests-frozen-at-0fe9113e) | Build |
 | AT-144 | 5b | Open | OU-CACHE | Open | Weighted 18% fixture, subset overlap, writes, zero and absent denominators |
 | AT-145 | 5b | Open | OU-COST | Open | Separate channels, partial prices, dated conversion and reversible overrides |
 | AT-146 | 5c | Tests frozen | OU-RATE, OU-AGENT | [Slice 5c](#december-23--slice-5c-rate-and-activity-tests-frozen-at-4e7d3d77) | Outside the approved scope: first token, output rate, concurrent child deduplication and stalled approvals |

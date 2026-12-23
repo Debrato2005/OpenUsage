@@ -8,7 +8,7 @@ Work one item at a time, from the top. Item 1, the green baseline, [closed on 22
 
 | # | Work | Who | Done when | Why here |
 |---|---|---|---|---|
-| 4 | **Slice 5d, Projects.** Tests reviewed. Three changes (R1 to R3) go back to the test owner before the freeze. Then build and check. | Normal routing | AT-142 and AT-143 pass | Last data slice. Slices 6c and 8 depend on it. |
+| 4 | **Slice 5d, Projects.** Tests frozen. Then build and check. | Normal routing | AT-142 and AT-143 pass | Last data slice. Slices 6c and 8 depend on it. |
 | 5 | **Slice 7a, the background process.** Split it from the web view, measure OU-NFR-017 on a named commit, and keep one instance with a long socket path. | Opus build | AT-125 and the one-process part of AT-127 pass | It replaces the process that hosts the tray and widgets, so it comes before 6b |
 | 5a | **Slice 10a, the new design ([SC-061](srs-clarifications.md#sc-061-machine-prototype-three-is-the-target-design)).** Four parts, one at a time: (1) colours, textures, buttons, dialogs, shared states and a faster start; (2) the key board, its movement and Overview; (3) Accounts and Rank; (4) Settings, sign-in and restore. | Opus build. The owner judges each part. | The side-by-side and speed checks of SC-061 pass and the owner approves | Slices 6b and 8 then build in the new look and nothing is built twice. After 7a, because 7a changes how the window opens. |
 | 6 | **Slice 6a, 6b, 6c.** Bar and terminal, then widgets and tray, then export and conditional MCP (SC-056). | Normal routing | AT-147 (bar part), AT-148 for retained scope, AT-151 | |
