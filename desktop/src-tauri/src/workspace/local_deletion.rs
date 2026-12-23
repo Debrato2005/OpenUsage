@@ -180,6 +180,7 @@ impl Workspace {
             self.profile_removal = None;
             self.activity_sessions.clear();
             self.quota_sessions.clear();
+            self.past_warnings.get_mut().clear();
             self.quota_requests.clear();
             self.activity_requests.clear();
             self.activity_reviews.clear();

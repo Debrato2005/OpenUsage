@@ -41,7 +41,46 @@ struct SavedCreditDetail {
     expires_at_unix: Option<i64>,
 }
 
+/// For each profile, a run and the limits that past windows warn about.
+pub(super) type PastWarnings = std::cell::RefCell<
+    std::collections::BTreeMap<
+        String,
+        (
+            String,
+            std::collections::BTreeSet<openusage_storage::workbench::Window>,
+        ),
+    >,
+>;
+
 impl Workspace {
+    /// Compare gives the same warning as Left (SC-058). Every account loads again after each new
+    /// reading, so the history is read once for a run.
+    fn past_windows_warn(
+        &self,
+        storage: &openusage_storage::Storage,
+        saved: &openusage_storage::StoredQuota,
+        window: openusage_storage::workbench::Window,
+    ) -> Result<bool, CommandError> {
+        let id = &saved.binding.profile_id;
+        let run = &saved.commit.collection_run_id;
+        if let Some((known, warnings)) = self.past_warnings.borrow().get(id)
+            && known == run
+        {
+            return Ok(warnings.contains(&window));
+        }
+        let Some(warnings) = storage
+            .past_window_warnings(saved)
+            .map_err(|_| CommandError::ProviderQuotaLoadFailed)?
+        else {
+            return Ok(false);
+        };
+        let warn = warnings.contains(&window);
+        self.past_warnings
+            .borrow_mut()
+            .insert(id.clone(), (run.clone(), warnings));
+        Ok(warn)
+    }
+
     pub fn load_profile_quota(&self, id: &str) -> Result<Option<SavedProfileQuota>, CommandError> {
         validate_profile_id(id)?;
         let storage = self.storage.as_ref().ok_or(CommandError::WorkspaceLocked)?;
@@ -124,7 +163,7 @@ impl Workspace {
                                     w.resets_at_unix,
                                 )
                                 .map_err(|_| CommandError::ProviderQuotaLoadFailed)?;
-                            let pace = openusage_storage::pace::window_pace(
+                            let mut pace = openusage_storage::pace::window_pace(
                                 &openusage_storage::pace::PaceInput {
                                     bounds,
                                     points,
@@ -132,6 +171,21 @@ impl Workspace {
                                     complete,
                                 },
                             );
+                            if pace.state == openusage_storage::pace::PaceState::OnPace
+                                && let Some(minutes) =
+                                    w.window_duration_mins.and_then(|m| i64::try_from(m).ok())
+                                && self.past_windows_warn(
+                                    storage,
+                                    &saved,
+                                    openusage_storage::workbench::Window {
+                                        limit_id: limit.limit_id.clone(),
+                                        role: role.as_str().into(),
+                                        minutes,
+                                    },
+                                )?
+                            {
+                                pace = pace.warned_by_history();
+                            }
                             Ok::<_, CommandError>(window_view(
                                 w.clone(),
                                 fallback,

@@ -123,6 +123,7 @@ impl Workspace {
         self.activity_requests.remove(profile_id);
         self.activity_sessions.remove(profile_id);
         self.quota_sessions.remove(profile_id);
+        self.past_warnings.get_mut().remove(profile_id);
         self.restore_preview.clear();
         cancellation?;
         let home_path = self

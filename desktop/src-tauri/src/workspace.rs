@@ -273,6 +273,7 @@ pub struct Workspace {
     provider: ProviderCoordinator,
     activity_sessions: std::collections::BTreeMap<String, (String, Option<std::time::Instant>)>,
     quota_sessions: std::collections::BTreeMap<String, (String, Option<std::time::Instant>)>,
+    past_warnings: quota_storage::PastWarnings,
     quota_requests: std::collections::BTreeMap<String, String>,
     activity_requests: std::collections::BTreeMap<String, String>,
     activity_reviews: std::collections::BTreeMap<String, activity_storage::CachedAssociationReview>,
@@ -330,6 +331,7 @@ impl Workspace {
             activity_sessions: Default::default(),
             activity_requests: Default::default(),
             quota_sessions: Default::default(),
+            past_warnings: Default::default(),
             quota_requests: Default::default(),
             activity_reviews: Default::default(),
             system_zone: jiff::tz::TimeZone::system().iana_name().map(str::to_owned),
@@ -814,6 +816,7 @@ impl Workspace {
         self.monitoring.reset_after_restore();
         self.activity_sessions.clear();
         self.quota_sessions.clear();
+        self.past_warnings.get_mut().clear();
         self.quota_requests.clear();
         self.activity_requests.clear();
         self.activity_reviews.clear();

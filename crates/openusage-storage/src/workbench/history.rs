@@ -167,7 +167,8 @@ const MOST_WINDOWS: usize = 30;
 pub enum Prediction {
     /// "At this pace": one run-out time from the last 30 minutes.
     Pace { at: i64, windows: usize },
-    /// 10th to 90th percentile of past pace errors. `high` is null when it reaches the reset.
+    /// 10th to 90th percentile of past pace errors. `high` is null when it reaches the reset,
+    /// which only a warning beside an On pace limit can have.
     Range {
         low: i64,
         high: Option<i64>,
@@ -290,11 +291,27 @@ pub(super) fn predict(
         errors.push(actual.min(end) - predicted.min(end));
     }
     let windows = errors.len();
+    let qualified = windows >= RANGE_WINDOWS && range_beats_pace(&errors);
     if current_pace.state == crate::pace::PaceState::OnPace {
-        return Some(Prediction::Lasts { windows });
+        // SC-058: a past window counts only when its error also uses up today's spare time.
+        let early = errors
+            .iter()
+            .filter(|&&e| run_out.is_some_and(|at| at.saturating_add(e) < reset))
+            .count();
+        if !qualified || 2 * early <= windows {
+            return Some(Prediction::Lasts { windows });
+        }
+        let (low, high) = band(&errors);
+        let low = reset.saturating_add(low).clamp(now, reset);
+        let high = reset.saturating_add(high).max(low);
+        return Some(Prediction::Range {
+            low,
+            high: (high < reset).then_some(high),
+            windows,
+        });
     }
     let run_out = run_out?;
-    if windows >= RANGE_WINDOWS && range_beats_pace(&errors) {
+    if qualified {
         let (low, high) = band(&errors);
         let low = run_out.saturating_add(low).max(last.at);
         let high = run_out.saturating_add(high).max(low);
