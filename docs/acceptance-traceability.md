@@ -23,6 +23,34 @@ Queue item 3a-1, written from answers 2 and 3 of [SC-058](srs-clarifications.md#
 
 **Not covered.** Live accounts, the hosted service, macOS and Windows.
 
+## December 23 · Slice 5c rate and activity tests, waiting for review
+
+Commit `02a248c6` on `main`, not frozen yet. Written from [SC-056](srs-clarifications.md#sc-056-personal-usage-weather-and-launch-usability) items 4 and 5 with the rules of [SC-059](srs-clarifications.md#sc-059-tokens-per-minute-and-claude-code-activity). No product code changed. All runs used Linux x86_64, synthetic data and private homes. "Trial build" is a throwaway build of these rules that shows that a correct build can pass. It is deleted and does not go to the implementer.
+
+Run them with `bash tests/acceptance.sh native=token-rate,agent-activity`. On today's code every case fails at its first check of the new feature, so the later steps do not run there. The rate cases find no rate beside the cache breakdown. The activity cases find no "Claude Code activity" switch in Settings. The trial build passes all 14.
+
+| Requirement | Case | What it proves | Planted fault that fails it |
+|---|---|---|---|
+| OU-RATE-001 | [token-rate](../tests/native/token-rate.mjs) `two-tools` | Interval, coverage, breakdown and tool choice. A message in three log files counts once. | Every tool choice shows the combined rate |
+| OU-RATE-001 | `first-evidence` | Days before the first log add no minutes. The combined rate is not the sum of the separate averages. | Minutes start at the later tool |
+| OU-RATE-001 | `partial-day` | Today ends at the last finished scan, before and after a second scan and a restart | Minutes run to the current time |
+| OU-RATE-001 | `long-day` | A 25-hour day has 1,500 minutes | Every day has 1,440 minutes |
+| OU-RATE-001 | `missing-cache` | A missing part stays Not available. A tiny rate is not zero. | A missing part shows 0.0 |
+| OU-AGENT-001, OU-SRC-012 | [agent-activity](../tests/native/agent-activity.mjs) `states` | Off by default, exact change shown first, Cancel changes nothing, evidence for each state, counts, unchanged quota | An API error finishes the session. A lost interrupt. |
+| OU-AGENT-001, AT-146 | `silence` | Time alone gives Unknown. A restart claims no live state. Sessions leave after a day. | Silence as Finished. Unknown after five minutes. |
+| OU-AGENT-001, AT-146 | `subagents` | Nested subagents. Each call counts once. A helper that never started is ignored. | The helper appears as a subagent. The session leaves out subagent calls. |
+| OU-AGENT-001, OU-SRC-016 | `hook-safety` | The hook exits with 0 and prints nothing with broken input or without OpenUsage. No private text is stored. | The tool name is stored. The hook fails when OpenUsage is missing. |
+| OU-AGENT-001, OU-SRC-012 | `withdraw` | The file returns byte for byte, all events go, late events are refused, later edits by the person survive | Late events are kept. Undo overwrites later edits. |
+| OU-SRC-012 | `no-settings-file` | No file before means no file after. An unreadable file stays as it is, with an error on screen. | Undo leaves an empty file |
+| OU-SRC-012 | `with-status-line-status-line`, `with-status-line-activity` | Removing the status line or the activity hooks leaves the other | Undo restores the whole old file |
+| OU-DIST-012 | `uninstall` | `openusage uninstall --integrations` removes the hooks | The command skips them |
+
+The trial build also passes the `cli`, `catalog` and `renderer` groups (three page specs) and the `cache-cost`, `log-parity` and `connections` journeys. The desktop Rust tests and the other native journeys did not run on it.
+
+**Not covered.** A real Claude Code process, live accounts, macOS and Windows. A background check that finds the logs unchanged must also move the end of the covered time (SC-059), but no journey can start that check at a known moment. The build has to show it in its own evidence.
+
+**For the implementer.** `tests/check-frozen.sh` rejects a new `#[cfg(feature = "native-test")]`. Set the clock for local logs from the existing `virtual_time.rs`.
+
 ## December 23 · Slice 4 limit insight tests frozen at 31ccfd0e
 
 Frozen at `31ccfd0e` under SC-048. GPT-6.3 Astra reviewed `0d687b02` and each set of changes after it, and accepted `31ccfd0e` without a remaining blocker. Its reviews were static. The runs below come from the test owner.
@@ -325,7 +353,7 @@ The 3.3 inventory mapped 129 cases and 78 queue IDs. Baseline 3.4 adds sixteen c
 | AT-143 | 5d | Open | OU-PROJ-002–004 | Open | Link and unlink same-name projects without changing the total or Unknown |
 | AT-144 | 5b | Open | OU-CACHE | Open | Weighted 18% fixture, subset overlap, writes, zero and absent denominators |
 | AT-145 | 5b | Open | OU-COST | Open | Separate channels, partial prices, dated conversion and reversible overrides |
-| AT-146 | 5c | Open | OU-RATE, OU-AGENT | Open | First token, output rate, concurrent child deduplication and stalled approvals |
+| AT-146 | 5c | Tests written, not frozen | OU-RATE, OU-AGENT | [Slice 5c](#december-23--slice-5c-rate-and-activity-tests-waiting-for-review) | Outside the approved scope: first token, output rate, concurrent child deduplication and stalled approvals |
 | AT-147 | 6a, passes in 9 | Open | OU-PORT-001, 003 | Open | CachyOS install through removal, shared readings and preference reset |
 | AT-148 | 6c | Open | OU-PORT-002 | Open | Default denial, restricted stdio, lock and immediate revocation |
 | AT-149 | 9 | Open | OU-ENG-013–014 | Existing guard is partial | Independent baseline, unauthorized mutations, five product faults and control |

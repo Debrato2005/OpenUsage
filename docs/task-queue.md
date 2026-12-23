@@ -143,4 +143,5 @@ New first-release requirements from the [requirements research](requirements/res
 2. **Text only you can change in the SRS:** SC-032, SC-035, SC-036, SC-041, SC-055, SC-056 and the page names in OU-UI-001.
 3. **Hosting.** A paid Cloudflare plan at launch, the contact for the privacy page (R2), and branch protection for `main`.
 4. **Local disk.** `/home` has about 10 GB free. `.recovery` holds 7.7 GB and `.tools/build-target-candidate` 11 GB. [Artifact retention](artifact-retention.md) protects them until you approve a cleanup.
-5. **Later.** Website homepage and landing choice, domain, npm name and release.
+5. **Activity for Codex and other tools.** SRS §1.3 allows OpenUsage to change only the Claude settings file. Codex activity needs a change there.
+6. **Later.** Website homepage and landing choice, domain, npm name and release.
