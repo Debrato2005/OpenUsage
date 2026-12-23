@@ -2,6 +2,15 @@
 
 Updated December 20, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
 
+## December 23 · CI repair tests frozen at c244fe11
+
+Claude Opus 5.6 closed both [review findings](#december-23--ci-repair-test-review) without a second review, as the steps allow. Product code is unchanged.
+
+- **R1 · OU-NFR-017.** The sleep is gone. The journey waits for the mapped window with the exact title and a live web process, then closes. Today's app fails at the first close, before this step. A temporary copy that ignored dead helpers reached it and passed 2 of 2 runs. The frozen journey still **fails as intended**: "Left: bwrap (Z), WebKitNetworkPr (Z)".
+- **R2 · OU-ACCT-022.** The form opener takes the caller's activation and navigation for both entry points. `account-signout`, `application-export` and `local-data-deletion` pass their keyboard versions. The pointer stays the default. With Enter blocked on the Accounts button, a temporary copy of `local-data-deletion` stopped at "visible Add account form".
+
+On Linux x86_64 with synthetic data, `local-data-deletion`, `local-log-consent`, `deletion-key-store-recovery` and `smoke` pass. `application-export` adds both accounts by keyboard and stops later at "Manage profile", as before. `account-signout` stops at its known digest pin before the app starts, so its change is checked for syntax only. The tool and hygiene tests pass.
+
 ## December 23 · CI repair test review
 
 GPT-6.3 Astra reviewed the complete test and workflow diff from `d490fa8e` to `4249469b` against SC-048. **Freeze blocked** on two changes.

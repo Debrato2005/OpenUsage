@@ -4,7 +4,7 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-**Repair · CI on main, step 3: correct R1 and R2** ([queue item 3a-2](task-queue.md#priority-order)). The test owner should apply the [review findings](acceptance-traceability.md#december-23--ci-repair-test-review), run the affected checks, record the freeze commit and start "Repair · CI on main · build" from that commit. No second test review. Slice 5c [passed review](implementation-status.md#december-23--slice-5c-passes-review-merge-waits-for-ci) and waits for CI on main.
+**Repair · CI on main, step 4: build** ([queue item 3a-2](task-queue.md#priority-order)). The tests are [frozen at `c244fe11`](acceptance-traceability.md#december-23--ci-repair-tests-frozen-at-c244fe11). "Repair · CI on main · build" fixes P1 and P2 in product files only, in a worktree from local `main`, and commits on its branch. Before it hands over, `bash tests/check-frozen.sh c244fe11` must pass, and so must both red checks below, `smoke`, `leagues`, `weather-votes`, `limit-insights` and `local-log-consent`. It then sends `next` with the branch and commit to the existing thread "Repair · CI on main · review" for step 5. Slice 5c [passed review](implementation-status.md#december-23--slice-5c-passes-review-merge-waits-for-ci) and waits for CI on main.
 
 Two product faults for the build thread. Each has a red check that must pass without a test change:
 
