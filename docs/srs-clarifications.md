@@ -73,7 +73,7 @@ This is the record of how requirements were read. Entries keep their original da
 **Average tokens per minute (OU-RATE-001).** Most tools save only day totals, so the app can measure an average and never a live speed.
 
 - The rate is the deduplicated saved tokens of the selected dates divided by the minutes that the logs cover in those dates. All minutes count, also nights and idle time. Days are local days in the saved zone, so a day can have 23 or 25 hours.
-- A tool's covered time starts at its first saved day, at any date, and ends at its last finished scan. A day in between without usage is a measured zero. A day before the first saved log has no evidence. It adds no minutes and never shows as zero.
+- A tool's covered time starts at its first saved day, at any date, and ends at its last finished scan. A check that finds the logs unchanged is also a finished scan. A day in between without usage is a measured zero. A day before the first saved log has no evidence. It adds no minutes and never shows as zero.
 - For several tools, the rate is all their tokens divided by the minutes from the first covered day of any of them to the last scan of any of them. It is not the sum of the separate averages. Coverage then counts only the days that every included tool covers.
 - The view shows the average, its dates and the coverage as "N of M days". Today counts as a day, with only the minutes up to the scan. The breakdown gives uncached input, cache reads, cache writes and output per minute. A missing part is Not available and does not hide a measured total.
 - Rates have one decimal place, half rounded up. A smaller rate above zero shows as <0.1.
@@ -94,7 +94,7 @@ This is the record of how requirements were read. Entries keep their original da
 | Unknown | 15 minutes without an event in any other state |
 
 - Claude Code reports no event when a person approves a call. A long approved command therefore shows Awaiting approval until it ends or turns Unknown.
-- Overview shows a list named "Agent activity" while a tool is on. Subagents sit inside their session. A row shows its state and the number of requests, tool calls and failures. A session counts each call once, including those of its subagents.
+- Overview shows a list named "Agent activity" while a tool is on. Subagents sit inside their session. A row shows its state and the number of requests, tool calls and failures. A session counts each call once, including those of its subagents. A failure is a failed tool call or a turn that an API error ended.
 - Activity is temporary. A session leaves the list 24 hours after its last event. Turning the switch off deletes everything at once, so there is nothing left to offer for deletion, and later events from a running session are refused. Activity never enters a backup, export, sync, alert or pace.
 - An event with a time later than the app's clock counts as received now.
 

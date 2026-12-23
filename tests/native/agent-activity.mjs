@@ -129,6 +129,14 @@ async function until(d, expected, note) {
     .catch(error => { throw new Error(`${error.message}: expected ${expected.join(', ')}; the page shows ${JSON.stringify(seen)}`); });
   return seen;
 }
+// One session with its state and [requests, tool calls, failures]. The counts prove that the page took in the last events.
+async function settled(d, state, counts, note) {
+  let seen;
+  await waitFor(async () => { seen = await rows(d); return seen?.length === 1 && stateOf(seen[0]) === state &&
+    isDeepStrictEqual([count(seen[0], 'request'), count(seen[0], 'tool call'), count(seen[0], 'failure')], counts); }, note, 8000)
+    .catch(error => { throw new Error(`${error.message}: expected ${state} with ${counts}; the page shows ${JSON.stringify(seen)}`); });
+  return seen[0];
+}
 async function files(directory, found = []) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name);
@@ -183,15 +191,14 @@ await journey('states', async (d, _, f) => {
   await send(d, f, event(s, 'PostToolUse', { tool_use_id: ask.tool_use_id }));
   await until(d, ['Working'], 'the approved tool ran');
   await send(d, f, ...call(s, {}, 'PostToolUseFailure'));
-  const [working] = await until(d, ['Working'], 'a failed tool does not end the turn');
-  assert.deepEqual([count(working, 'request'), count(working, 'tool call'), count(working, 'failure')], [1, 3, 1]);
+  const working = await settled(d, 'Working', [1, 3, 1], 'a failed tool does not end the turn');
   assert.match(working.text, /Claude Code/);
   await send(d, f, event(s, 'Stop'));
   await until(d, ['Idle'], 'the turn ended, the session did not');
   await send(d, f, event(s, 'UserPromptSubmit'), event(s, 'PreToolUse'), event(s, 'PermissionRequest'), event(s, 'Interrupt'));
-  await until(d, ['Idle'], 'an interrupt ends the wait for approval');
+  await settled(d, 'Idle', [2, 4, 1], 'an interrupt ends the wait for approval');
   await send(d, f, event(s, 'UserPromptSubmit'), event(s, 'StopFailure'));
-  await until(d, ['Idle'], 'an API error ends the turn and does not finish the session');
+  await settled(d, 'Idle', [3, 4, 2], 'an API error ends the turn and does not finish the session');
   await send(d, f, event(s, 'SessionEnd'));
   await until(d, ['Finished'], 'only the end of the session finishes it');
   assert.deepEqual(await read(d, 'load_profile_quota', { profileId: account.id }), quota, 'activity never changes quota or pace');
@@ -205,11 +212,13 @@ await journey('silence', async (d, restart, f) => {
     event(id(3), 'UserPromptSubmit'), event(id(3), 'Stop'), event(id(4), 'UserPromptSubmit'), event(id(4), 'SessionEnd'));
   await until(d, ['Working', 'Awaiting approval', 'Idle', 'Finished'], 'four sessions');
   await step(d, 'advance', { ms: 5 * MIN });
-  await until(d, ['Working', 'Awaiting approval', 'Idle', 'Finished'], 'five quiet minutes keep the last state');
+  // The fifth session proves that the page read the states again after the five minutes.
+  await send(d, f, event(id(5), 'UserPromptSubmit'));
+  await until(d, ['Working', 'Awaiting approval', 'Idle', 'Finished', 'Working'], 'five quiet minutes keep the last state');
   await step(d, 'advance', { ms: 25 * MIN });
-  await until(d, ['Unknown', 'Unknown', 'Unknown', 'Finished'], 'thirty quiet minutes');
+  await until(d, ['Unknown', 'Unknown', 'Unknown', 'Unknown', 'Finished'], 'thirty quiet minutes');
   await send(d, f, ...call(id(1)));
-  await until(d, ['Working', 'Unknown', 'Unknown', 'Finished'], 'a new event ends the silence');
+  await until(d, ['Working', 'Unknown', 'Unknown', 'Unknown', 'Finished'], 'a new event ends the silence');
   // The app was closed for two hours. It saw nothing, so it claims nothing.
   f.clock = '2026-12-19T03:30:00Z';
   d = await restart();
