@@ -82,15 +82,15 @@ This is the record of how requirements were read. Entries keep their original da
 6. **Accessibility stays.** Text contrast, keyboard use, visible focus, reduced motion and exact values beside the canvas follow the SRS.
 7. **Missing screens.** The owner takes the list below to the Design thread. Agents do not message that thread. Until a design is approved, the screen keeps its present layout with the new parts and is named in the reply to the owner. This never stops the chain.
 
-**Screens without a design, in the order needed.** Read from the code, so a small one can be missing.
+**Screens without a design, in the order needed.** Compared with the prototype source on 24 December. Where the prototype only shows a short message, the step counts as missing.
 
 | Part | Screens |
 |---|---|
-| Shared | Starting, loading and failed start. Marks for Stale, Incomplete, Unverified and the other states. Errors that stay. First run without accounts. Recovery. |
-| Overview | Fingerprint and Records. Limit history and replay. Compare. Plans and Weekly Review. Weather vote. Agent activity. |
-| Accounts | Sign-in steps: code, waiting, done, failed. Archived accounts. Expired sign-in, offline and failed read. 10 to 100 accounts. |
-| Rank | Leagues with private groups. Head-to-head. Joining with GitHub. Public profile controls and Stop all sharing. |
-| Settings | Alert history. Restore: password, preview and undo. Codex download states. |
+| Shared | Starting, loading and failed start. Marks for Stale, Incomplete, Unverified and the other states. Errors that stay. First run without accounts. Recovery. Questions before remove, sign out, unlink, leave and delete. |
+| Overview | Fingerprint and Records. Limit history and replay. Compare. Plans and Weekly Review. Weather vote. Agent activity. Work blocks. Project page with rename, link and search (SC-060). |
+| Accounts | Sign-in steps: code, waiting, done, failed. Archived accounts. Expired sign-in, offline and failed read. Earned reset credits. Details of a reading. 10 to 100 accounts. |
+| Rank | Leagues with private groups. Head-to-head. Joining with GitHub and the upload preview. Public profile controls and Stop all sharing. |
+| Settings | Alert history. Backup and restore: password, preview and undo. Codex download states. Project name switches (SC-060). Export choices. QR code for linking. Presentation mode (WB-04, Slice 6b). |
 | Website (Slice 8) | Linking and waiting for a desktop. Two periods. Public profile. Community Weather. Home page. |
 
 **How a part is accepted.** Give the app and the prototype the same synthetic numbers. Compare pictures and movement side by side at desktop, narrow and phone sizes. The owner approves each part. No pixel tests. Behaviour tests stay. The test owner changes only cases that assert the old look or the Light theme, such as `tests/renderer/stage.spec.ts:278` and its Light cases, and adds that every key lies inside the board, no keys overlap and the keys add up to the exact total.
