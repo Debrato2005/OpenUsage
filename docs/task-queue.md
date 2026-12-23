@@ -8,7 +8,6 @@ Work one item at a time, from the top. Item 1, the green baseline, [closed on 22
 
 | # | Work | Who | Done when | Why here |
 |---|---|---|---|---|
-| 3b | **Slice 5c.** Measured Tokens/min and optional activity (SC-056 items 4–5). | Normal routing | Coverage and unknown states verified, no inference from silence | Keep token rate separate from quota pace |
 | 4 | **Slice 5d, Projects.** Tests, review, build, check. | Normal routing | AT-142 and AT-143 pass | Last data slice. Slices 6c and 8 depend on it. |
 | 5 | **Slice 7a, the background process.** Split it from the web view, measure OU-NFR-017 on a named commit, and keep one instance with a long socket path. | Opus build | AT-125 and the one-process part of AT-127 pass | It replaces the process that hosts the tray and widgets, so it comes before 6b |
 | 6 | **Slice 6a, 6b, 6c.** Bar and terminal, then widgets and tray, then export and conditional MCP (SC-056). | Normal routing | AT-147 (bar part), AT-148 for retained scope, AT-151 | |

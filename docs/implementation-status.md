@@ -20,9 +20,17 @@ The workspace tests ran from the binaries of the CI command, but split into sepa
 
 Not verified: hosted CI, Windows, macOS, the scanner rebuild and the full renderer suite. The Git `bash` path on Windows and `sudo prlimit` on the Linux runner need the first hosted run.
 
-## December 23 · Slice 5c passes review, merge waits for CI
+## December 23 · Slice 5c accepted locally
 
-Claude Opus 5.5 reviewed `a87c5220` against freeze `20e8b805`, standing in for Astra during its usage limit. It reviewed all 25 product files and wrote none of the tests or code. No blocking finding. The merge waited for the [CI repair](#december-23--ci-repair-accepted-locally) and is the [next step](session-handoff.md#next-step).
+Claude Opus 5.5 reviewed `a87c5220` against freeze `20e8b805`, standing in for Astra during its usage limit. It reviewed all 25 product files and wrote none of the tests or code. No blocking finding. After the [CI repair](#december-23--ci-repair-accepted-locally), it merged the build into `main` as `669e8a21`. The guard passes on the build against `20e8b805`, and on the merge against `06a9243b`.
+
+| Check on the merge `669e8a21`, Linux x86_64, synthetic data | Result |
+|---|---|
+| `token-rate` and `agent-activity` (trusted run `20261223T180457Z-669e8a215d02`) | Pass |
+| Launch job: `smoke`, `local-log-consent`, `tray-journey`, `leagues`, `limit-insights`, `weather-votes` in parallel | Pass |
+| Type check, build, contracts, renderer startup, leagues and consent steps, web workspace on laptop and phone | Pass |
+| Format, Clippy, Pi and Codex qualification | Pass |
+| Rust workspace in 44 processes | 773 tests: 770 pass, 3 ignored. Doc tests pass |
 
 Overview shows average tokens per minute beside the cache breakdown. It shows dates, coverage as "N of M days", a breakdown by type and Not available for a missing part. Settings has a "Claude Code activity" switch, off by default, that shows every added hook before Turn on. Overview then lists sessions and subagents with state and counts. Activity lives in private files beside the database and stays out of backups, exports and sync.
 

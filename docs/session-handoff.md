@@ -4,11 +4,7 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-**Slice 5c, step 5: merge and accept** ([queue item 3b](task-queue.md#priority-order)). The build `a87c5220` [passed review](implementation-status.md#december-23--slice-5c-passes-review-merge-waits-for-ci), and the [CI repair](implementation-status.md#december-23--ci-repair-accepted-locally) it waited for is accepted. "Slice 5c · review" does the rest:
-
-1. Run `bash tests/check-frozen.sh 20e8b805 a87c5220`. Merge `slice5c-build` into local `main`. Run `bash tests/check-frozen.sh MAIN_BEFORE_MERGE` on the merge. A guard from `20e8b805` on the merge cannot pass, because `main` holds accepted test changes made after that freeze. A trial merge on 23 December had no conflict.
-2. On the merge, run `native=token-rate,agent-activity` and the CI steps that the slice touches: the Rust workspace, Clippy, both qualification builds, the six launch journeys and the renderer steps. The slice changes `local_logs.rs`, which the Codex qualification test uses.
-3. Record the acceptance, settle the three 5c threads and start Slice 5d tests (queue item 4).
+**Slice 5d tests, step 1** ([queue item 4](task-queue.md#priority-order)). Start from local `main`. [Slice 5c is accepted](implementation-status.md#december-23--slice-5c-accepted-locally). Slice 5d covers OU-PROJ-001 to OU-PROJ-004, AT-142 and AT-143. Read each SRS ID, SC-048 and SC-056 first. A frozen consent journey expects project names before opt-in. Check it against OU-PROJ-001. Write one journey for each main user flow, run the cases, record the red list with reasons and hand it to "Slice 5d · review".
 
 For the Rust workspace, `python3 .tools/native-tools/run-workspace-tests.py EMPTY_FOLDER` runs the same tests in separate processes and compares the count with the full list. Use the Cargo environment from the [workflow](engineering-workflow.md#commands).
 
