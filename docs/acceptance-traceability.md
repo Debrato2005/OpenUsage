@@ -2,6 +2,24 @@
 
 Updated December 20, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
 
+## December 23 · CI repair tray correction at fc234e71
+
+Claude Opus 5.6, the test owner, closed [R3](#december-23--ci-repair-tray-registration) and two related test faults found while proving it. **Waits for independent review (SC-048).** Only `tests/native/tray-journey.mjs` and `tests/native/tray-host.py` change.
+
+- **R3.** After each close, the journey waits for one live tray read with 42% and an enabled Quit entry. Both halves matter: the app sets the label before the menu, and one failed run had a live tray whose only entry was "Open panel".
+- **The restart gap.** The app replaces its process image from a background thread. For about 2 ms the live process then has state `Z`, no executable and no children, as sampled in 5 of 6 probed closes. "Still running" failed there in 1 of 16 runs, and "no helpers left" could pass there too early. `closedToTray` now checks the helpers, waits for the live tray, then checks the helpers again and the surviving PID. Both closes use it.
+- **The lost reply.** Quit can end the app before it answers the click. The host reported that as an error in 1 of 20 runs. It now accepts a missing reply only if the app has left the bus. The journey still requires the process to end. With synthetic tray apps on a private bus, a reply and a quit pass, and a stale registration and a silent app fail.
+
+No sleep and no Quit retry. Linux x86_64, synthetic data, the app built from `19278451`, four copies on two CPUs each:
+
+| Journey | App | Result |
+|---|---|---|
+| `c244fe11` | `19278451` | 6 of 8 fail at the Quit click: five `ServiceUnknown`, one without a Quit entry |
+| `fc234e71` | `19278451` | 24 of 24 pass, and 4 of 4 more without CPU limits |
+| `fc234e71` | `19278451` with the product code of P1 reverted | **Fails as intended**, 2 of 2: dead `WebKitNetworkPr` and `bwrap` |
+
+Two other runs failed at the first launch, before any tray step, because parallel copies shared a display number or a port. CI starts one tray journey. The tool and hygiene tests pass. `idle-budget.mjs` also uses the host and was not run.
+
 ## December 23 · CI repair tray registration
 
 **R3 · OU-NFR-017, practice 3.** After the second close, `tests/native/tray-journey.mjs` clicks Quit as soon as the helpers disappear and the PID is alive. Neither proves the replacement tray service is ready. The host appends registrations and `item()` returns the last one even after its owner disconnects. On a private Linux session bus with a synthetic home, I started the unchanged host, registered a synthetic item, disconnected its owner and ran the host’s Quit command. It failed with `ServiceUnknown` for the disconnected owner. The builder saw this failure in three of seven app runs after both helper checks passed.
