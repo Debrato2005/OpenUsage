@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { access, copyFile, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { journey, read, step } from './slice-fixture.mjs';
 import { waitFor } from './webdriver.mjs';
 
@@ -162,7 +163,7 @@ await journey('states', async (d, _, f) => {
   const settings = JSON.parse(await text(settingsOf(f)));
   const before = JSON.parse(original);
   assert.deepEqual([settings.theme, settings.permissions], [before.theme, before.permissions]);
-  assert.ok(settings.hooks.PreToolUse.some(g => JSON.stringify(g) === JSON.stringify(before.hooks.PreToolUse[0])), 'the existing hook stays');
+  assert.ok(settings.hooks.PreToolUse.some(g => isDeepStrictEqual(g, before.hooks.PreToolUse[0])), 'the existing hook stays');
   assert.ok(shown.includes(settingsOf(f)), 'the dialog names the file');
   for (const name of Object.keys(settings.hooks)) {
     const added = handlers(settings, name, event(id(1), name));
