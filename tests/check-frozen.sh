@@ -6,7 +6,9 @@ cd "$(git rev-parse --show-toplevel)"
 base=$(git rev-parse --verify --end-of-options "${1:?Supply the pre-delegation commit}^{commit}")
 # The list comes from the base commit, so a candidate cannot shorten it.
 list=$(git show "$base:tests/protected-paths") || { echo 'The base commit has no tests/protected-paths.' >&2; exit 2; }
-mapfile -t protected < <(grep -v '^#' <<<"$list")
+# macOS ships bash 3.2, which has no mapfile.
+protected=()
+while IFS= read -r path; do protected+=("$path"); done < <(grep -v '^#' <<<"$list")
 if (( $# > 1 )); then
   targets=("$(git rev-parse --verify --end-of-options "$2^{commit}")")
 else

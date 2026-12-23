@@ -140,9 +140,8 @@ try {
   await waitFor(() => driver.execute('return Boolean(document.querySelector(".provider-approval-result"));'), 'synthetic provider approval');
   await driver.navigate('overview'); await driver.openScene('days', 'Bars');
   await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-local-overview] [data-local-tool-total]"));'), 'saved local value before account creation');
-  await driver.click('[data-overview-add-account]');
-  await waitFor(async () => (await call('list_profiles')).activeProfiles === 1, 'first provider profile');
-  const profile = (await call('list_profiles')).profiles[0];
+  const profile = await driver.addCodexAccount('Account A');
+  assert.equal((await call('list_profiles')).activeProfiles, 1);
   assert.equal(profile.connectionState, 'authentication_required');
   await driver.navigate('accounts');
   await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-account-row]"));'), 'the signed-out account');
@@ -232,21 +231,23 @@ try {
   const both = [{ tool: 'claude', detected: true, granted: true }, { tool: 'codex', detected: true, granted: true }];
   await open();
   const withCodex = await scanned('', both);
-  assert.equal(withCodex.connections?.[0]?.connection, 'codex');
+  // Each detected tool with a supported connection is suggested (OU-ACCT-021, OU-ACCT-022).
+  assert.deepEqual(withCodex.connections?.map(hint => hint.connection), ['claude', 'codex']);
   await driver.openScene('days', 'Bars');
   await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-local-overview] [data-local-tool-total]"));'), 'retained local usage');
   await driver.click('[data-local-overview] [data-local-tool-total]');
-  await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-detail-panel][open]"));'), 'unsupported connection details');
-  assert.match(await driver.execute('return document.querySelector("[data-detail-panel][open]").textContent;'), /Quota connectionUnsupported/);
+  await waitFor(() => driver.execute('return Boolean(document.querySelector("[data-detail-panel][open]"));'), 'connection details');
+  assert.match(await driver.execute('return document.querySelector("[data-detail-panel][open]").textContent;'), /Quota connectionAnthropic/);
   await driver.closeDetail();
   await driver.navigate('settings', 'tools');
   await waitFor(() => driver.execute('return document.querySelector(".local-log-settings #local-log-codex")?.getAttribute("aria-checked")==="true";'), 'Codex on by default in Settings');
   await driver.navigate('overview');
-  await waitFor(() => driver.execute('return document.querySelector("[data-connection-suggestion=codex]")?.textContent.trim()==="Connect OpenAI";'), 'one explicit connection action');
+  await waitFor(() => driver.execute('return document.querySelector("[data-connection-suggestion=claude]")?.textContent.trim()==="Connect Anthropic";'), 'one explicit connection action');
   assert.equal(await driver.execute('return document.querySelectorAll("[data-overview-add-account]").length;'), 1);
   const profilesBeforeSuggestion = await call('list_profiles');
-  await driver.click('[data-connection-suggestion=codex]');
+  await driver.click('[data-connection-suggestion=claude]');
   await waitFor(() => driver.execute('return document.querySelector("nav[aria-label=Main] [data-workspace-nav=accounts]")?.getAttribute("aria-current")==="page" && Boolean(document.querySelector("[data-workspace-view=accounts]:not([hidden]) .accounts-section"));'), 'accounts view opened from suggestion');
+  await waitFor(() => driver.execute('const n=document.querySelector("#profile-provider");return Boolean(n?.getClientRects().length)&&n.value==="claude";'), 'provider form with the suggested tool');
   assert.deepEqual(await call('list_profiles'), profilesBeforeSuggestion, 'A suggestion does not create, sign in, or associate a profile.');
   assert.equal((await call('list_profiles')).profiles[0].connectionState, 'authentication_required');
   await driver.screenshot(join(output, 'connection-suggestion.png'));
@@ -254,7 +255,7 @@ try {
   await activate('.local-log-settings #local-log-codex', '\ue00d');
   await driver.click('.local-log-settings button:not([role=checkbox])');
   try {
-    await waitFor(async () => (await call('load_local_logs')).connections === undefined, 'withdrawn connection suggestion');
+    await waitFor(async () => (await call('load_local_logs')).connections?.map(hint => hint.connection).join() === 'claude', 'withdrawn Codex suggestion');
   } catch (error) {
     // Say what the app holds when the saved choice never shows, so a CI failure explains itself.
     const view = await call('load_local_logs');
@@ -262,16 +263,16 @@ try {
     throw new Error(`${error.message}. tools=${JSON.stringify(view.tools)} scan=${JSON.stringify(view.scan)} page=${JSON.stringify(page)}`);
   }
   await driver.navigate('overview');
-  await waitFor(() => driver.execute('return document.querySelectorAll("[data-connection-suggestion]").length===0;'), 'withdrawn Overview suggestion');
+  assert.deepEqual(await driver.execute('return [...document.querySelectorAll("[data-connection-suggestion]")].map(n=>n.dataset.connectionSuggestion);'), ['claude']);
   assert.deepEqual(await call('list_profiles'), profilesBeforeSuggestion);
   await close();
   // Detection alone does not change a saved choice, so a restart and a new scan keep Codex off.
   await open();
   const off = await scanned('', [{ tool: 'claude', detected: true, granted: true }, { tool: 'codex', detected: true, granted: false }]);
-  assert.equal(off.connections, undefined);
+  assert.deepEqual(off.connections?.map(hint => hint.connection), ['claude']);
   await close();
   assert.deepEqual(await treeHashes(logs), logsWithCodex);
-  evidence.steps.push('Claude Code quota connection stayed Unsupported. The launch scan read Codex logs that appeared after the first launch, and Settings showed Codex on. Overview offered one Connect OpenAI action. It opened the unselected account manager without changing profiles or signing in. Turning Codex off in Settings removed the action, and a restart and a new scan kept Codex off. Synthetic logs stayed unchanged.');
+  evidence.steps.push('The launch scan read Codex logs that appeared after the first launch, and Settings showed Codex on. Both tools were suggested. Overview offered one Connect Anthropic action, which opened the provider form without changing profiles or signing in. Turning Codex off in Settings withdrew its suggestion, and a restart and a new scan kept Codex off. Synthetic logs stayed unchanged.');
   assert.equal(await hash(application), evidence.applicationSha256);
   evidence.result = 'passed';
 } catch (error) { evidence.error = error.stack ?? String(error); process.exitCode = 1; }

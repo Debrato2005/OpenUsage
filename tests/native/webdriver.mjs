@@ -122,6 +122,30 @@ export class NativeDriver {
     await waitFor(async () => this.execute('const field=document.querySelector("#profile-label");return Boolean(field&&!field.disabled&&field.getClientRects().length);'), 'visible Add account form');
   }
 
+  // Overview and Accounts open the same provider form. Nothing is added until the person submits it
+  // (OU-ACCT-021, OU-ACCT-022). `press` replaces the pointer in journeys that use the keyboard.
+  async addCodexAccount(label, { from = 'overview', press = selector => this.click(selector) } = {}) {
+    const accounts = async () => {
+      const response = await this.invoke('list_profiles');
+      assert.equal(response.ok, true);
+      return response.value.profiles;
+    };
+    const before = await accounts();
+    if (from === 'overview') {
+      await this.navigate('overview');
+      await press('[data-overview-add-account]');
+      await waitFor(async () => this.execute('const field=document.querySelector("#profile-label");return Boolean(field&&!field.disabled&&field.getClientRects().length);'), 'provider form opened from Overview');
+    } else await this.openProfileCreate();
+    assert.deepEqual(await accounts(), before, 'Opening the provider form adds no account.');
+    await this.execute('const node=document.querySelector("#profile-provider");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(node,"codex");node.dispatchEvent(new Event("change",{bubbles:true}));return true;');
+    await this.type('#profile-label', label);
+    await press('.profile-create-form button[type=submit]');
+    let added;
+    await waitFor(async () => { added = (await accounts()).filter(profile => !before.some(previous => previous.id === profile.id)); return added.length > 0; }, `new account ${label}`);
+    assert.deepEqual(added.map(profile => profile.label), [label]);
+    return added[0];
+  }
+
   async openProfileReadings(profileId) {
     assert.match(profileId, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i);
     await this.navigate('accounts');

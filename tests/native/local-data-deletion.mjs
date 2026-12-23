@@ -88,10 +88,8 @@ async function liveHashes() {
   return result;
 }
 async function addProfile() {
-  const previous = (await call('list_profiles')).profiles.map(profile => profile.id);
-  await navigate('overview'); await nativeActivate('[data-overview-add-account]');
-  let profile;
-  await waitFor(async () => { profile = (await call('list_profiles')).profiles.find(profile => !previous.includes(profile.id)); return Boolean(profile); }, 'new isolated account');
+  const { length } = (await call('list_profiles')).profiles;
+  const profile = await driver.addCodexAccount(`Account ${length + 1}`, { from: length ? 'accounts' : 'overview', press: nativeActivate });
   await navigate('overview');
   return profile;
 }
@@ -109,6 +107,7 @@ async function savedSyntheticReading() {
   await waitFor(() => driver.execute('return Boolean(document.querySelector(".provider-approval-result"));'), 'approved synthetic provider');
   const profile = await addProfile();
   await writeFile(join(workspace(), 'profiles', profile.id, 'synthetic-collection-config.json'), JSON.stringify({ mode: 'startup_snapshot', requireLogin: true }) + '\n', { mode: 0o600 });
+  await navigate('accounts');
   await nativeActivate(`[data-row-signin="${profile.id}"]`);
   await waitFor(async () => Boolean(await call('load_profile_activity', { profileId: profile.id })), 'automatic accepted synthetic collection', 45000);
   const activity = await call('load_profile_activity', { profileId: profile.id });

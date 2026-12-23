@@ -18,7 +18,7 @@ const seeder = resolve(process.env.OPENUSAGE_NATIVE_TRAY_FIXTURE), cli = resolve
 const python = process.env.OPENUSAGE_NATIVE_PYTHON ?? '/usr/bin/python3';
 const label = 'Synthetic tray account';
 const evidence = { requirement: 'NATIVE-TRAY-001', scope: 'Linux Tauri binary under Xvfb, private D-Bus with a synthetic tray host and notification service, synthetic quota reading and subscription. No provider account, network or real notifications.', result: 'failed', steps: [], screenshots: [] };
-let fixture, driver, host, notifications, background;
+let fixture, driver, host, notifications, background, pid;
 const services = [];
 const step = text => { evidence.steps.push(text); console.log(`ok - ${text}`); };
 const call = async (command, args) => { const response = await driver.invoke(command, args); assert.equal(response.ok, true, `${command}: ${JSON.stringify(response)}`); return response.value; };
@@ -50,10 +50,18 @@ async function processTree(pid) {
   for (const id of await children(pid)) {
     try {
       const status = await readFile(`/proc/${id}/status`, 'utf8');
-      rows.push({ pid: id, name: /^Name:\s+(.*)$/m.exec(status)[1], rssKiB: Number(/^VmRSS:\s+(\d+)/m.exec(status)?.[1] ?? 0) });
+      rows.push({ pid: id, name: /^Name:\s+(.*)$/m.exec(status)[1], state: /^State:\s+(\S)/m.exec(status)[1], rssKiB: Number(/^VmRSS:\s+(\d+)/m.exec(status)?.[1] ?? 0) });
     } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
   return rows;
+}
+// A finished helper that the app never collects stays in the process table as a zombie until Quit,
+// so each close to the tray would add more (OU-NFR-017).
+async function helpersGone(when) {
+  let left = [];
+  try {
+    await waitFor(async () => { left = (await processTree(pid)).filter(p => /^(WebKit|bwrap)/.test(p.name)); return left.length === 0; }, `web view helpers gone after ${when}`, 30000);
+  } catch (error) { throw new Error(`${error.message}. Left: ${left.map(p => `${p.name} (${p.state})`).join(', ')}`); }
 }
 async function applicationPid() {
   for (const id of await children(driver.child.pid)) if (await alive(id)) return id;
@@ -92,7 +100,7 @@ try {
   await waitFor(() => menuLabels(tray()).includes(`${label} · Not available`), 'tray shows the account without a reading');
   assert.equal(menuLabels(tray())[0], 'Open panel');
   step('The tray registered with the host. Its first menu item opens the panel, and an account without a reading shows Not available.');
-  let pid = await applicationPid();
+  pid = await applicationPid();
   click('Quit OpenUsage');
   await waitFor(async () => !await alive(pid), 'Quit from the tray menu ends the process', 30000);
   driver.session = undefined; await driver.stop(); driver = undefined;
@@ -113,10 +121,10 @@ try {
   await open(2);
   pid = await applicationPid();
   let state;
-  await waitFor(() => { state = tray(); return state.label === '19%'; }, 'tray label shows the lowest remaining limit', 30000);
+  // The host reads the label and the menu in separate messages, so wait until both show the reading.
+  let lines;
+  await waitFor(() => { state = tray(); lines = menuLabels(state).filter(text => text?.startsWith(label)); return state.label === '19%' && lines.length === 2; }, 'tray label and menu show the saved limits', 30000);
   assert.ok(state.icon, 'The tray icon is a file the host can read.');
-  const lines = menuLabels(state).filter(text => text?.startsWith(label));
-  assert.equal(lines.length, 2);
   assert.match(lines[0], /^Synthetic tray account · 5h 42% left · resets in 2h \d+m$/);
   assert.match(lines[1], /^Synthetic tray account · 7d 19% left · resets in 3d 0h$/);
   assert.ok(menuLabels(state).includes('Open dashboard') && menuLabels(state).includes('Refresh now') && menuLabels(state).includes('Monitoring stopped'));
@@ -170,10 +178,10 @@ try {
     if (windows(pid).ownedWindows.some(w => w.title === title && w.mapState === 2)) execFileSync(python, [join(repository, 'tests/native/x11-close.py'), String(pid), 'close', title], { env: fixture.environment, encoding: 'utf8', timeout: 10000 });
     await delay(1000);
   }
-  await waitFor(async () => (await processTree(pid)).every(p => p.name !== 'WebKitWebProces'), 'web views destroyed after closing to the tray', 30000);
+  await helpersGone('closing to the tray');
   assert.ok(await alive(pid), 'Closing the window keeps OpenUsage running in the tray.');
   assert.equal(windows(pid).ownedWindows.filter(w => w.mapState === 2).length, 0);
-  step('Closing the window kept OpenUsage in the tray and destroyed every web view process.');
+  step('Closing the window kept OpenUsage in the tray. Every web view helper ended and was collected.');
   await waitFor(async () => (await submissions()).some(n => n.title.includes('Subscription date')), 'renewal alert while only the tray runs', 45000);
   const renewal = (await submissions()).find(n => n.title.includes('Subscription date'));
   assert.equal(renewal.title, `${label} · Subscription date ${seeded.renewalDate}`);
@@ -187,7 +195,13 @@ try {
   // 7. Open dashboard from the tray builds the window again; Quit ends everything.
   click('Open dashboard');
   await waitFor(() => windows(pid).ownedWindows.some(w => w.mapState === 2 && w.title.startsWith('OpenUsage')), 'dashboard reopened from the tray', 30000);
-  step('Open dashboard in the tray menu built the window again.');
+  await waitFor(async () => (await processTree(pid)).some(p => p.name === 'WebKitWebProces' && p.state !== 'Z'), 'web view of the reopened dashboard', 30000);
+  await delay(1000);
+  execFileSync(python, [join(repository, 'tests/native/x11-close.py'), String(pid), 'close', 'OpenUsage — Test workspace'], { env: fixture.environment, encoding: 'utf8', timeout: 10000 });
+  await waitFor(() => windows(pid).ownedWindows.every(w => w.mapState !== 2), 'second close to the tray', 30000);
+  await helpersGone('a second close to the tray');
+  assert.ok(await alive(pid), 'The second close keeps OpenUsage running in the tray.');
+  step('Open dashboard in the tray menu built the window again, and closing it again left no web view helper.');
   click('Quit OpenUsage');
   await waitFor(async () => !await alive(pid), 'Quit ends the tray process', 30000);
   driver.session = undefined; await driver.stop(); driver = undefined;

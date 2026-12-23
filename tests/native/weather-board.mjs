@@ -104,11 +104,17 @@ export async function leaveWeather(driver) {
   await press(driver, TOGGLE(true));
   await waitFor(() => shown(driver, TOGGLE(false)), 'Weather off');
 }
+// Waits on the page, as a person does. A status read of the journey can reach the service just before
+// the sign-in starts, and the service then refuses the sign-in as busy.
+export async function joinedRank(driver) {
+  await waitFor(() => driver.execute('return document.querySelector("dialog.rank-member [data-leaderboard]")?.textContent.includes("Joined as @")===true;'), 'joined Rank', 30000);
+  assert.equal((await driver.invoke('load_leaderboard')).value?.enrollment, 'joined');
+}
 // A Rank sign-in without a public profile.
 export async function signInToRank(driver) {
   await driver.navigate('rank'); await driver.click('[data-rank] [data-scene="leagues"]');
   await waitFor(() => shown(driver, '[data-leagues=signed-out] [data-league-signin]'), 'Rank sign-in');
   await driver.click('[data-league-signin]');
-  await waitFor(async () => (await driver.invoke('load_leaderboard')).value?.enrollment === 'joined', 'joined Rank', 30000);
+  await joinedRank(driver);
   await driver.execute('document.querySelector("dialog.rank-member")?.close();return true;');
 }

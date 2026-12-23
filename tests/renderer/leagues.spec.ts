@@ -88,6 +88,39 @@ test('a signed-out person can start a league-only sign-in from Leagues', async (
   await expect(page.getByRole('button', { name: 'Sign in for Leagues only' })).toBeEnabled();
 });
 
+// OU-BOARD-002, OU-LEAGUE-002. Slow public standings must not swallow a sign-in. A build may keep the
+// button disabled until it can act, but an enabled button always starts exactly one sign-in.
+for (const [name, kind, leagues] of [['Sign in for Leagues only', 'join_private', true], ['Join public Rank too', 'join', true], ['Join with GitHub', 'join', false]] as const) {
+  test(`${name} starts a sign-in while the public standings load`, async ({ page }) => {
+    await page.addInitScript(() => {
+      const held: (() => void)[] = [], begun: unknown[] = [];
+      Object.assign(window, { begun, releaseStandings: () => { for (const go of held.splice(0)) go(); } });
+      let inner: NonNullable<typeof window.__TAURI__>;
+      Object.defineProperty(window, '__TAURI__', { get: () => inner, set: value => {
+        const invoke = value.core.invoke;
+        let holding = true;
+        Object.assign(window, { stopHolding: () => { holding = false; } });
+        value.core.invoke = async (command: string, args: Record<string, unknown>) => {
+          if (command === 'load_leaderboard_rank' && holding) await new Promise<void>(go => held.push(go));
+          if (command === 'begin_leaderboard') { begun.push(args); throw 'unavailable'; }
+          return invoke(command, args);
+        };
+        inner = value;
+      } });
+    });
+    const release = () => page.evaluate(() => { const w = window as unknown as { stopHolding: () => void; releaseStandings: () => void }; w.stopHolding(); w.releaseStandings(); });
+    const env: Service = { DB: d1(), JOIN_LIMITER: { limit: async () => ({ success: true }) } };
+    await open(page, env, null);
+    if (!leagues) await page.locator('[data-rank]').getByRole('group', { name: 'Views', exact: true }).getByRole('button', { name: 'Board', exact: true }).click();
+    const signIn = leagues ? page.locator('[data-leagues="signed-out"]').getByRole('button', { name, exact: true }) : page.locator('[data-rank-join]');
+    await expect(signIn).toBeVisible();
+    if (await signIn.isDisabled()) await release();
+    await signIn.click();
+    await release();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { begun: unknown[] }).begun)).toEqual([{ kind, confirmed: true }]);
+  });
+}
+
 test('create, invite, a friend joins, compare one week, then remove and leave', async ({ page }, info) => {
   const env: Service = { DB: d1(), JOIN_LIMITER: { limit: async () => ({ success: true }) } };
   const alpha = await join(env, 'alpha', 1, false);

@@ -45,10 +45,8 @@ async function activate(selector, key = '\uE007') {
   await driver.request('POST', `/session/${driver.session}/actions`, { actions: [{ type: 'key', id: 'keyring-keyboard', actions: [{ type: 'keyDown', value: key }, { type: 'keyUp', value: key }] }] });
 }
 async function add() {
-  const before = new Set((await call('list_profiles')).profiles.map(profile => profile.id));
-  await driver.navigate('overview'); await activate('[data-overview-add-account]'); let profile;
-  await waitFor(async () => { profile = (await call('list_profiles')).profiles.find(profile => !before.has(profile.id)); return Boolean(profile); }, 'new isolated account');
-  return profile;
+  const count = (await call('list_profiles')).profiles.length;
+  return driver.addCodexAccount(`Account ${count + 1}`, { from: count ? 'accounts' : 'overview', press: activate });
 }
 function syntheticCredential() { return JSON.stringify({ auth_mode: 'apikey', OPENAI_API_KEY: `ou-nonfunctional-keyring-${randomUUID()}`, tokens: null, last_refresh: null }); }
 

@@ -47,8 +47,7 @@ try {
   assert.equal((await call('bootstrap')).keyProtection, 'key_file');
   await waitFor(async () => (await call('bootstrap')).storage === 'ready', 'key file workspace ready without input');
   assert.equal((await call('bootstrap')).keyProtection, 'key_file');
-  await driver.navigate('overview'); await driver.click('[data-overview-add-account]');
-  await waitFor(async () => (await call('list_profiles')).profiles.length === 1, 'synthetic account record');
+  await driver.addCodexAccount('Account A');
   await driver.navigate('settings', 'privacy');
   await startSecretService(fixture); unrelated('store');
   assert.equal(unrelated('lookup').trim(), 'Synthetic unrelated key');

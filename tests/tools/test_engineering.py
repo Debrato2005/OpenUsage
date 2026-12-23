@@ -59,11 +59,18 @@ class EngineeringTests(unittest.TestCase):
         manifest.write_bytes((SCRIPTS.parent / 'tests/protected-paths').read_bytes())
         git('add', 'lib.rs', 'tests/protected-paths')
         git('-c', 'core.hooksPath=', 'commit', '-m', 'Freeze')
+        bash = 'bash'
+        if os.name == 'nt':
+            # Windows finds the WSL launcher in System32 before the bash of Git.
+            bash = Path(git('--exec-path')).parents[2] / 'bin/bash.exe'
+            os.environ['MSYS_NO_PATHCONV'] = '1'
         def guard():
-            return subprocess.run(['bash', SCRIPTS.parent / 'tests/check-frozen.sh', 'HEAD'],
-                                  cwd=self.root, capture_output=True, timeout=10).returncode
+            result = subprocess.run([bash, (SCRIPTS.parent / 'tests/check-frozen.sh').as_posix(), 'HEAD'],
+                                    cwd=self.root, capture_output=True, timeout=30)
+            self.guard_output = (result.stdout + result.stderr).decode(errors='replace')
+            return result.returncode
         source.write_text(source.read_text().replace('{ 1 }', '{ 2 }'))
-        self.assertEqual(guard(), 0)
+        self.assertEqual(guard(), 0, self.guard_output)
         source.write_text(source.read_text().replace('(), 1', '(), 2'))
         self.assertNotEqual(guard(), 0)
         git('add', 'lib.rs')

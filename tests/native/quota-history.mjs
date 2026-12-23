@@ -130,8 +130,7 @@ try {
   await waitFor(() => driver.execute('return Boolean(document.querySelector("#provider-executable-approved")&&!document.querySelector("#provider-executable-approved").disabled);'), 'explicit fixture source review');
   await driver.click('#provider-executable-approved'); await driver.click('.provider-approval-form button[type=submit]'); await waitFor(() => driver.execute('return Boolean(document.querySelector(".provider-approval-result"));'), 'fixture approval');
   for (let index = 0; index < 2; index++) {
-    await driver.navigate('overview'); await driver.click('[data-overview-add-account]');
-    let profile; await waitFor(async () => { profile = (await call('list_profiles')).profiles.find(item => !profiles.some(previous => previous.id === item.id)); return Boolean(profile); }, 'new isolated profile'); profiles.push(profile);
+    const profile = await driver.addCodexAccount(`Account ${index ? 'B' : 'A'}`, { from: index ? 'accounts' : 'overview' }); profiles.push(profile);
     await writeFile(join(dirname(fixture.database), 'profiles', profile.id, 'synthetic-collection-config.json'), JSON.stringify({ mode: 'startup_snapshot', requireLogin: true }) + '\n', { mode: 0o600 });
     await driver.navigate('accounts'); await driver.click(`[data-row-signin="${profile.id}"]`);
     await waitFor(async () => Boolean(await call('load_profile_quota', { profileId: profile.id })), 'automatic first quota COMMIT', 45000);

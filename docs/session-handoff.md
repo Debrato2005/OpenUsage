@@ -4,13 +4,14 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-**Repair · CI on main, step 1** ([queue item 3a-2](task-queue.md#priority-order)), then the Slice 5c merge. Slice 5c [passed review](implementation-status.md#december-23--slice-5c-passes-review-merge-waits-for-ci), but task-queue line 21 blocks acceptance while CI fails on `main`. GitHub run 51322814985 on `7af99f62` failed four steps, all older than Slice 5c. Classify each with a reproducer, fix the test faults in the tests thread (Astra reviews), and hand product faults to "Repair · CI on main · build". Never weaken a test.
+**Repair · CI on main, step 2: review the test changes** ([queue item 3a-2](task-queue.md#priority-order)), then the build, then the Slice 5c merge. Slice 5c [passed review](implementation-status.md#december-23--slice-5c-passes-review-merge-waits-for-ci), but task-queue line 21 blocks acceptance while CI fails on `main`. Step 1 classified all five failures of CI run 51322814985 and storage policy run 51322814955 and corrected the test and CI faults. The [record](acceptance-traceability.md#december-23--ci-repair-tests-ready-for-review) has the evidence, the reproducers and what stays unverified. Review the commit that adds this line against `d490fa8e`. Check that no correction asserts less than before, then record the freeze commit and start "Repair · CI on main · build".
 
-- **T1, test fault.** `tests/native/local-log-consent.mjs:144` (CI) and `tests/native/local-data-deletion.mjs:94` expect "Add account" to create a profile at once. Since `a9960eb3` (Slice 2c, 21 December) it opens the provider form, so both time out at "first provider profile". Check the form against the SRS before you update the journeys. Failing in CI since `1f5603f1`.
-- **T2, test fault.** Storage policy run 51322814955: `tests/tools/test_engineering.py:66` `test_frozen_guard_rejects_inline_mutation_and_command_change` returns 127 on macOS and 1 on Windows.
-- **C1, not yet classified.** Launch `tray-journey.mjs`: "web views destroyed after closing to the tray". It passed on `1f5603f1` and fails on `7af99f62`.
-- **C2, not yet classified.** Launch `limit-insights.mjs` times out at "joined Rank" (on `1f5603f1`: "first scheduled reading"). It passes alone under `tests/acceptance.sh`. CI runs six journeys in parallel.
-- **C3, not yet classified.** Linux "Test Rust workspace": `restore::tests::checkpoint_recovery_restores_original_homes_and_saves_a_reversible_current_checkpoint` runs for more than 35 minutes until the step fails. It passes locally.
+Two product faults for the build thread. Each has a red check that must pass without a test change:
+
+- **P1 · OU-NFR-017.** Every close to the tray leaves dead `WebKitNetworkProcess` and `bwrap` children, two more each time. `terminate_owned_webkit_children` (`desktop/src-tauri/src/tray.rs:721`) kills the helpers and `schedule_reexec_when_idle` (`:681`) replaces the process image without collecting them. Collect the killed children before the `exec`. Check: `tests/native/tray-journey.mjs`.
+- **P2 · OU-BOARD-002.** "Join with GitHub" in the Rank header is enabled while the public standings load, but the button it forwards to is disabled, so the click does nothing (`desktop/src/rank/rank.tsx:120` and `:227`). Either disable it until it works or make it work. Check: `tests/renderer/leagues.spec.ts`, "Join with GitHub starts a sign-in while the public standings load".
+
+Two CI corrections can only be proven on GitHub after the next push: the Windows path to Git's own `bash`, and `sudo prlimit` on the Linux runner. Read both in the first run on `main`.
 
 The tray fixture binary bakes in `CARGO_MANIFEST_DIR`, so run tray from the checkout that built it. The Python helpers need the fixture root under `.recovery/tmp` of a short checkout path. When every CI step passes locally on `main`, the repair review thread sends `next` to "Slice 5c · review". That thread merges `slice5c-build` (`a87c5220`) into `main`, reruns `bash tests/check-frozen.sh 20e8b805` and `native=token-rate,agent-activity` on the merge, records the acceptance, settles the three 5c threads and starts Slice 5d tests (queue item 4).
 
@@ -32,6 +33,7 @@ All four items are accepted locally. See the [December 23 results](implementatio
 
 - [collection.mjs:209](../tests/native/collection.mjs#L209) compares cached readings across restart. Pace evaluation time changes between calls on both builds (OU-FLEET-003). Monitoring also changes from running to stopped without a reviewed program on the candidate (SC-057). Check persisted values and assert runtime fields separately. Later steps remain unverified.
 - [account-signout.mjs:98](../tests/native/account-signout.mjs#L98) rejects both local verifier binaries at its pinned digest before launching the app. Check the verifier provenance and pin under OU-ENG-013.
+- These journeys now get past "Add account" and stop later. None is a CI step. `activity-history` and `activity-history-export` expect monitoring `stopped` where it now runs (probably SC-057). `quota-history.mjs:185` finds one extra automatic reading (probably SC-057). `application-export` times out at the enabled "Manage profile" action, cause unknown. `provider-keyring` needs the `openusage-codex` companion beside the binary.
 - The older removal mode of `monitoring` and `limit-insights` allow 45 and 60 seconds for a five-minute read. Manual approval alone in `first-account-read` should still leave monitoring stopped.
 
 ### Green baseline

@@ -14,6 +14,7 @@ import { d1 } from '../../website/leaderboard/test/d1.mjs';
 import { createFixture, stopGroup } from './private-fixture.mjs';
 import { startSecretService, stopSecretService } from './secret-service.mjs';
 import { NativeDriver, waitFor } from './webdriver.mjs';
+import { joinedRank } from './weather-board.mjs';
 
 assert.ok(process.env.OPENUSAGE_NATIVE_BINARY, 'OPENUSAGE_NATIVE_BINARY');
 const run = promisify(execFile);
@@ -85,7 +86,7 @@ try {
 
   // League-only sign-in through the real device flow. A new account stays off public Rank.
   await driver.click('[data-league-signin]');
-  await waitFor(async () => (await driver.invoke('load_leaderboard')).value?.enrollment === 'joined', 'league-only join', 30000);
+  await joinedRank(driver);
   const user = env.DB.raw.prepare('SELECT id, listed FROM users WHERE github_id = 101').get();
   assert.equal(user.listed, 0);
   await driver.execute('document.querySelector("dialog.rank-member")?.close();return true;');

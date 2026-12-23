@@ -2,6 +2,22 @@
 
 Updated December 20, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
 
+## December 23 · CI repair tests ready for review
+
+Queue item 3a-2, on `main` from `d490fa8e`. Claude Opus 5.6 wrote the corrections. **Not frozen:** they wait for independent review (SC-048). CI run 51322814985 and storage policy run 51322814955 on `7af99f62` gave the failures.
+
+| Failure | Cause | Reproducer | Correction | Result |
+|---|---|---|---|---|
+| T1, "first provider profile" | **Test.** OU-ACCT-021 and OU-ACCT-022 let a person choose the provider before an account exists. Nine journeys expected one click to create it. `local-log-consent` also expected only the Codex suggestion, and `local-data-deletion` looked for the row sign-in on Overview. | Each journey on the current app | One shared step, `addCodexAccount`, opens the form, checks that opening adds nothing, chooses Codex and submits | `local-log-consent`, `local-data-deletion` and `deletion-key-store-recovery` pass |
+| T2, frozen guard returns 127 and 1 | **Test tool.** macOS has bash 3.2, which lacks `mapfile`. On Windows, `bash` finds the WSL launcher. | Guard under bash 3.2.57: the old script returns 127 for all three cases | A read loop replaces `mapfile`. The Windows test uses Git's own `bash` | Bash 3.2.57: product edit 0, inline test edit 1, command file edit 1. Windows not run |
+| C1, web views after closing to the tray | **Product, P1.** Killed helpers are never collected. | `tray-journey`, 5 of 5 runs. Dead helpers grow by two per close: 2, 4, 6 | The journey requires that no helper is left in any state, names what is left, and closes a second time. It waits for the label and both menu lines together, which removes a separate race | **Fails as intended**: "Left: WebKitNetworkPr (Z), bwrap (Z)" |
+| C2, "joined Rank" | **Test, and product P2.** The journey polled `load_leaderboard` while the sign-in used it, so the app answered "Another leaderboard operation is active." | 2 of 5 runs with polling, 0 of 10 without | `joinedRank` waits for the page, then reads once. Three new page cases start a sign-in while the standings load | `leagues`, `weather-votes` and `limit-insights` pass twice each, in parallel on 3 CPUs. **"Join with GitHub" fails as intended** in Chromium and WebKit. The other five cases pass |
+| C3, Rust tests run until the job limit | **CI environment.** The runner allows 8 MiB of locked memory. SQLCipher prints a warning for each refused lock: 4.8 million lines, 398 MB. The runner stopped reading the log and the tests blocked on the full pipe. | The desktop test binary with a reader that stops at 56 MB: one thread waits in `pipe_write`, the others wait for it | CI raises the locked memory limit for this step only | With locks granted: 218 pass, 1 ignored, no warnings, 147 s instead of 207 s. `sudo prlimit` on the runner not run |
+
+That the web view CI saw in C1 was a dead one is an inference: the old journey did not record process state. The "first scheduled reading" variant of C2 on `1f5603f1` came from a journey step that has since changed.
+
+Linux x86_64, synthetic data, private homes, on the unchanged product code. `smoke` and `persistence` pass, as do type checking, dependency policy, whitespace, the tool tests (118 run, 48 skipped), test hygiene, the trusted runner tests and Git safety. The full renderer suite and the web suite were not run.
+
 ## December 23 · Warning follow-up tests frozen at 85650fd5
 
 Queue item 3a-1, written from answers 2 and 3 of [SC-058](srs-clarifications.md#answers-23-december) and its careful rule, on the branch `slice4-insights-tests`, on the integrated code of `0d6be357`. Frozen under SC-048. GPT-6.3 Astra reviewed `3a9982e2`, asked for two more cases and accepted `85650fd5` without a remaining blocker. Its reviews were static, with its own arithmetic and its own replay of three weekly cases. The runs below come from the test owner. No product code changed. All runs used Linux x86_64, synthetic data and private homes. "Trial build" is a throwaway build of the rule that shows that a correct build can pass. It is deleted and does not go to the implementer.
