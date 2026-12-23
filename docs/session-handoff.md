@@ -4,7 +4,7 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-**Repair · CI on main, step 2: review the test changes** ([queue item 3a-2](task-queue.md#priority-order)), then the build, then the Slice 5c merge. Slice 5c [passed review](implementation-status.md#december-23--slice-5c-passes-review-merge-waits-for-ci), but task-queue line 21 blocks acceptance while CI fails on `main`. Step 1 classified all five failures of CI run 51322814985 and storage policy run 51322814955 and corrected the test and CI faults. The [record](acceptance-traceability.md#december-23--ci-repair-tests-ready-for-review) has the evidence, the reproducers and what stays unverified. Review the commit that adds this line against `d490fa8e`. Check that no correction asserts less than before, then record the freeze commit and start "Repair · CI on main · build".
+**Repair · CI on main, step 3: correct R1 and R2** ([queue item 3a-2](task-queue.md#priority-order)). The test owner should apply the [review findings](acceptance-traceability.md#december-23--ci-repair-test-review), run the affected checks, record the freeze commit and start "Repair · CI on main · build" from that commit. No second test review. Slice 5c [passed review](implementation-status.md#december-23--slice-5c-passes-review-merge-waits-for-ci) and waits for CI on main.
 
 Two product faults for the build thread. Each has a red check that must pass without a test change:
 

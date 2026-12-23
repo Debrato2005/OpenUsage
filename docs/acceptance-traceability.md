@@ -2,6 +2,15 @@
 
 Updated December 20, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
 
+## December 23 · CI repair test review
+
+GPT-6.3 Astra reviewed the complete test and workflow diff from `d490fa8e` to `4249469b` against SC-048. **Freeze blocked** on two changes.
+
+- **R1 · OU-NFR-017, practice 3.** In `tests/native/tray-journey.mjs:197–200`, the new one-second sleep guesses when the dashboard has its final title. The current prefix check admits a window that the exact-title close cannot target. Wait for the mapped owned window titled "OpenUsage — Test workspace" and the live web process, then close without a sleep. Keep both checks for zero helpers and a surviving app.
+- **R2 · OU-ACCT-022, keyboard coverage.** In `tests/native/webdriver.mjs:135–139`, the Accounts branch calls `openProfileCreate`, which uses a pointer even when the caller supplied keyboard activation. Previously `application-export.mjs` opened the second account form with Enter. A button that ignores Enter but accepts clicks now passes that step. Pass the supplied activation through to the form opener and preserve the keyboard journeys’ navigation callbacks for both entry points. Keep pointer defaults and the new before/after profile assertions.
+
+The Rank journey retains the enrollment check after observing the page. The three renderer cases check the sign-in arguments. The dual-provider expectations match OU-ACCT-021 and OU-ACCT-022. The Rust command and protected path list are unchanged. On Linux x86_64 the synthetic frozen-guard unittest passed all three decisions and the diff passed whitespace checks. Other runtime evidence below is the test owner’s. This review did not run the native or browser suites, Windows or hosted CI.
+
 ## December 23 · CI repair tests ready for review
 
 Queue item 3a-2, on `main` from `d490fa8e`. Claude Opus 5.6 wrote the corrections. **Not frozen:** they wait for independent review (SC-048). CI run 51322814985 and storage policy run 51322814955 on `7af99f62` gave the failures.
