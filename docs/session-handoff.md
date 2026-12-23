@@ -4,7 +4,11 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-**Repair · CI on main, step 5: test owner correction** ([queue item 3a-2](task-queue.md#priority-order)). The reviewer confirmed [R3, stale tray registration](acceptance-traceability.md#december-23--ci-repair-tray-registration). Correct only the test in a separate change on main under SC-048 and record the new freeze commit. Astra is at its usage limit until 19:55 on 28 December, so under [rule 14](engineering-practices.md#routing) the test owner then launches "Repair · CI on main · review 2" on Opus 5.6 at `effort: xhigh`, a stand-in that wrote none of the tests or the build. It reviews the correction, checks the combined candidate with `repair-ci-main-build` at `19278451` (original guard base `90008ecc`), and finishes step 5 before handing off to Slice 5c. No new build thread.
+**Repair · CI on main, step 5: review the correction and check the build** ([queue item 3a-2](task-queue.md#priority-order)). The test owner [corrected R3](acceptance-traceability.md#december-23--ci-repair-tray-correction-at-fc234e71) at `fc234e71`. "Repair · CI on main · review 2" does the rest, on Opus 5.6 at `effort: xhigh` while Astra is at its usage limit until 19:55 on 28 December:
+
+1. Review `fc234e71`, including the two related faults it fixes beyond R3. If it is accepted, it is the new freeze commit.
+2. Merge `repair-ci-main-build` (`19278451`) into local `main`. Its product files passed Astra's review and the guard against `90008ecc`. On the merge, run `bash tests/check-frozen.sh d2563dfb`, the commit that records the correction.
+3. Run every CI step locally on the merge, record the result and hand off to Slice 5c as described below. No new build thread.
 
 Original product failures for the combined check:
 
