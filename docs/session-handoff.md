@@ -4,7 +4,7 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-**Repair · CI on main, step 5: test owner correction** ([queue item 3a-2](task-queue.md#priority-order)). The reviewer confirmed [R3, stale tray registration](acceptance-traceability.md#december-23--ci-repair-tray-registration). Correct only the test in a separate change on main under SC-048 and return the commit to the existing review thread. It reviews the correction, checks the combined candidate with `repair-ci-main-build` at `19278451` (original guard base `90008ecc`), and finishes step 5 before handing off to Slice 5c. No new build thread.
+**Repair · CI on main, step 5: test owner correction** ([queue item 3a-2](task-queue.md#priority-order)). The reviewer confirmed [R3, stale tray registration](acceptance-traceability.md#december-23--ci-repair-tray-registration). Correct only the test in a separate change on main under SC-048 and record the new freeze commit. Astra is at its usage limit until 19:55 on 28 December, so under [rule 14](engineering-practices.md#routing) the test owner then launches "Repair · CI on main · review 2" on Opus 5.6 at `effort: xhigh`, a stand-in that wrote none of the tests or the build. It reviews the correction, checks the combined candidate with `repair-ci-main-build` at `19278451` (original guard base `90008ecc`), and finishes step 5 before handing off to Slice 5c. No new build thread.
 
 Original product failures for the combined check:
 
@@ -13,7 +13,7 @@ Original product failures for the combined check:
 
 Two CI corrections can only be proven on GitHub after the next push: the Windows path to Git's own `bash`, and `sudo prlimit` on the Linux runner. Read both in the first run on `main`.
 
-The tray fixture binary bakes in `CARGO_MANIFEST_DIR`, so run tray from the checkout that built it. The Python helpers need the fixture root under `.recovery/tmp` of a short checkout path. When every CI step passes locally on `main`, the repair review thread sends `next` to "Slice 5c · review". That thread merges `slice5c-build` (`a87c5220`) into `main`, reruns `bash tests/check-frozen.sh 20e8b805` and `native=token-rate,agent-activity` on the merge, records the acceptance, settles the three 5c threads and starts Slice 5d tests (queue item 4).
+The tray fixture binary bakes in `CARGO_MANIFEST_DIR`, so run tray from the checkout that built it. The Python helpers need the fixture root under `.recovery/tmp` of a short checkout path. When every CI step passes locally on `main`, the repair review thread sends `next` to "Slice 5c · review", or launches an Opus 5.6 `xhigh` stand-in for it while Astra is out. That thread merges `slice5c-build` (`a87c5220`) into `main`, reruns `bash tests/check-frozen.sh 20e8b805` and `native=token-rate,agent-activity` on the merge, records the acceptance, settles the three 5c threads and starts Slice 5d tests (queue item 4).
 
 Helium is out until about 19:30 on 27 December. Follow rule 14 for its stand-in. For heavy checks use `flock -o -n -E 75 /home/debrato/Projects/OpenUsage/.tools/heavy.lock timeout 900 COMMAND`. Keep the build and its tests under one lock. Touch tracked sources before a shared-target build so Cargo recompiles the right worktree.
 
