@@ -210,7 +210,7 @@ fn scan_all(workspace: &Mutex<Option<Workspace>>, scanner: &Scanner) -> Outcome 
     )
 }
 
-pub(crate) const FINGERPRINT_FILE: &str = "scanner-fingerprints.v1.json";
+const FINGERPRINT_FILE: &str = "scanner-fingerprints.v1.json";
 const MAX_FINGERPRINT_DEPTH: usize = 8;
 const MAX_FINGERPRINT_ENTRIES: usize = 50_000;
 
@@ -277,7 +277,9 @@ fn save_private(path: &Path, value: &impl Serialize) {
     }
 }
 
-pub(crate) const CHECK_FILE: &str = "log-checks.v1.json";
+const CHECK_FILE: &str = "log-checks.v1.json";
+/// What the scanner writes beside the database.
+pub(crate) const SCANNER_FILES: [&str; 2] = [FINGERPRINT_FILE, CHECK_FILE];
 
 /// A check that found the logs of a source unchanged. It confirms only the scan it names, so a
 /// newer scan or a restored database makes it void.

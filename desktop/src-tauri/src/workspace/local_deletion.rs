@@ -24,8 +24,8 @@ const MANAGED_FILES: [&str; 6] = [
     "openusage.db-wal",
     "openusage.db-shm",
     KEY_FILE,
-    crate::local_logs::FINGERPRINT_FILE,
-    crate::local_logs::CHECK_FILE,
+    crate::local_logs::SCANNER_FILES[0],
+    crate::local_logs::SCANNER_FILES[1],
 ];
 
 pub(super) fn pending(directory: &Path) -> bool {
