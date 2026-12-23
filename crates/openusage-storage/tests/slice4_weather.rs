@@ -27,8 +27,6 @@ fn votes(account: &mut Account, after: i64) -> Vec<WeatherVote> {
     account.storage.weather_votes(PROFILE, &now, true).unwrap()
 }
 
-/// OU-INS-005 asks whether the badge is on. These cases have less left than usual or a usual value.
-/// Whether more left than usual is a yes is open for the owner (SC-058).
 fn answers(account: &mut Account) -> Vec<Option<bool>> {
     votes(account, 0).iter().map(|vote| vote.unusual).collect()
 }
@@ -57,6 +55,15 @@ fn ins005_fewer_than_ten_windows_is_no_vote_and_never_a_no() {
         account.set(Action::Weather { enabled: true });
         assert_eq!(answers(&mut account), [expected], "{past} windows, {used}%");
     }
+}
+
+// SC-058, answer 3: the published line says "unusual drain". The personal badge stays on both sides.
+#[test]
+fn ins005_more_left_than_usual_shows_the_badge_and_votes_no() {
+    let mut account = account(ProfileProvider::Codex, "plus", 10, 20);
+    account.set(Action::Weather { enabled: true });
+    assert_eq!(account.left(0)["ghost"]["unusual"], "above");
+    assert_eq!(answers(&mut account), [Some(false)]);
 }
 
 #[test]

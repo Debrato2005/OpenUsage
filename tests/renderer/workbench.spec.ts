@@ -233,7 +233,7 @@ type InsightsOptions = {
   weeklyResetState?: 'expected' | 'due' | 'unconfirmed' | 'confirmed';
   weeklyAvailable?: boolean;
   weatherMode?: 'empty' | 'reject';
-  predictionOffsetsMs?: [number, number];
+  predictionOffsetsMs?: [number, number | null];
   multiScope?: boolean;
 };
 
@@ -302,7 +302,7 @@ async function openFixed(page: Page, options: InsightsOptions) {
               current: sample(observedMs, 48, primaryResetSec * 1000), available: true, reserve: 20, margin: 28, alerts: false, watched: false,
               ghost: null, weekly: { samples: 1, reached: 0, gaps: 0, crossings: 0, recoveries: 0 }, history: { above: null, eligible: 0, excluded: 0 },
               changes: [sample(observedMs, 48, primaryResetSec * 1000)], movement: null,
-              prediction: { kind: 'range', low: nowMs + lowOffset, high: nowMs + highOffset, windows: 12 },
+              prediction: { kind: 'range', low: nowMs + lowOffset, high: highOffset === null ? null : nowMs + highOffset, windows: 12 },
             },
             {
               window: { limitId: 'codex', role: 'secondary', minutes: 10080 },
@@ -413,5 +413,12 @@ test.describe('midnight range in UTC', () => {
     await openFixed(page, { nowIso: '2026-12-18T23:26:00.000Z', zone: 'UTC' });
     await openScene(page, 'left', 'Squares');
     await expect(page.locator('[data-leading-window] [data-prediction=range]')).toHaveText(/Runs out Dec 19, 12:12\sAM–Dec 19, 12:25\sAM/);
+  });
+
+  // SC-058, answer 2: most past windows ran out and some lasted.
+  test('a range that reaches the reset shows its start and "or at reset"', async ({ page }) => {
+    await openFixed(page, { nowIso: '2026-12-18T10:00:00.000Z', zone: 'UTC', predictionOffsetsMs: [46 * 60_000, null] });
+    await openScene(page, 'left', 'Squares');
+    await expect(page.locator('[data-leading-window] [data-prediction=range]')).toHaveText(/^Runs out 10:46\sAM or at reset$/);
   });
 });

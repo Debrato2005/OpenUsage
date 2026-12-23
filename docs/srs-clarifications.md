@@ -117,7 +117,13 @@ A prediction needs a current reading and a reset time that is still ahead. It do
    - A tie, or a history that has not qualified, leaves the pace in charge. Idle stays as it is.
 3. **No.** Only less left than usual is a yes. More left than usual is a no vote, and the personal Unusual badge stays on both sides.
 
-Answer 2 changes the On pace half of `a_range_that_reaches_the_reset_never_reverses_the_measured_state` and of `a_range_never_reverses_the_measured_state`. It is a [follow-up](task-queue.md#priority-order) after the running Slice 4 build merges, because that build follows the frozen tests.
+Answer 2 changes the On pace half of `a_range_that_reaches_the_reset_never_reverses_the_measured_state` and of `a_range_never_reverses_the_measured_state`. It is a [follow-up](task-queue.md#priority-order) after the Slice 4 build, because that build followed the frozen tests. The [follow-up tests](acceptance-traceability.md#december-23--warning-follow-up-tests-for-review) rename both cases.
+
+**Test-owner reading for review, 23 December 2026.** The tests settle three points that the answers leave open.
+
+- "Most" means more than half of the qualified windows. A window counts as running out when its error, added to today's pace, ends before the reset.
+- A pace that lasts counts as running out at the reset, for today's window and for past ones. So the range shows when past windows really ran out from the same reading.
+- Past windows add no warning to a limit whose pace is Idle or Not available, because OU-INS-003 hides both forecasts there.
 
 **SRS wording for the owner to approve.**
 

@@ -244,12 +244,12 @@ fn ins002_range_needs_ten_windows_and_a_lower_error_than_the_pace_line() {
     );
 }
 
-/// Ten finished windows with the same use after 100 minutes. At 40% the pace line says that each
-/// runs out 150 minutes later, and at 30% that it lasts. Window `n` really runs out `after[n]`
-/// minutes later, or lasts with 400. The current window is at the same point.
-fn ten_run_outs(used: i64, after: [i64; 10]) -> Account {
+/// Finished windows given as the use after 100 minutes and the minutes from there to the real
+/// run-out, where 400 means that the window lasted. At 40% the pace line says that a window runs
+/// out 150 minutes later, and at 30% that it lasts. The current window is at the same point.
+fn run_outs(now: i64, past: impl IntoIterator<Item = (i64, i64)>) -> Account {
     let mut account = account(FIVE_HOURS);
-    for minutes in after {
+    for (used, minutes) in past {
         account.window(every(5, 295, |m| {
             if m <= 100 {
                 m * used / 100
@@ -258,8 +258,12 @@ fn ten_run_outs(used: i64, after: [i64; 10]) -> Account {
             }
         }));
     }
-    account.window(every(5, 100, |m| m * used / 100));
+    account.window(every(5, 100, |m| m * now / 100));
     account
+}
+
+fn ten_run_outs(used: i64, after: [i64; 10]) -> Account {
+    run_outs(used, after.map(|minutes| (used, minutes)))
 }
 
 #[test]
@@ -337,6 +341,87 @@ fn past_windows_add_a_warning_and_never_remove_one() {
     assert_eq!(
         prediction,
         json!({ "kind": "pace", "at": now + 150 * MINUTE, "windows": 12 })
+    );
+}
+
+#[test]
+fn a_warning_needs_more_than_half_of_the_past_windows() {
+    // Twenty windows whose range beats the pace line. Two of them had a Fast burn at this point and
+    // lasted. `ran_out` counts the windows that ran out.
+    let history = |ran_out: usize| {
+        let past = [(30, 100); 2]
+            .into_iter()
+            .chain([(30, 160)].into_iter().cycle().take(ran_out - 2))
+            .chain([(30, 400)].into_iter().cycle().take(18 - ran_out))
+            .chain([(40, 400); 2]);
+        run_outs(30, past)
+    };
+    let mut tie = history(10);
+    assert_eq!(
+        on_pace_prediction("tie", &mut tie),
+        json!({ "kind": "lasts", "windows": 20 })
+    );
+    let mut most = history(11);
+    let now = most.now;
+    assert_eq!(
+        on_pace_prediction("eleven of twenty", &mut most),
+        json!({ "kind": "range", "low": now + 100 * MINUTE, "high": null, "windows": 20 })
+    );
+}
+
+#[test]
+fn a_history_that_has_not_qualified_adds_no_warning() {
+    // Every window ran out after 100 minutes, but nine are not enough.
+    let mut nine = run_outs(30, [(30, 100); 9]);
+    assert_eq!(
+        on_pace_prediction("nine windows", &mut nine),
+        json!({ "kind": "lasts", "windows": 9 })
+    );
+    // Eight windows ran out five minutes before the reset and two much earlier. The middle of the
+    // range is further from most of them than the pace line.
+    let mut outliers = ten_run_outs(30, [195, 195, 100, 195, 195, 195, 100, 195, 195, 195]);
+    assert_eq!(
+        on_pace_prediction("outliers", &mut outliers),
+        json!({ "kind": "lasts", "windows": 10 })
+    );
+}
+
+#[test]
+fn past_windows_add_no_warning_without_a_measured_use() {
+    let steady: fn(i64) -> i64 = |m| m * 3 / 10;
+    let flat: fn(i64) -> i64 = |m| (m * 3 / 10).min(20);
+    let burst: fn(i64) -> i64 = |m| 15 + (m - 85).max(0);
+    for (name, used, state, kind) in [
+        ("steady", steady, PaceState::OnPace, json!("range")),
+        ("flat", flat, PaceState::Idle, Value::Null),
+        ("burst", burst, PaceState::NotAvailable, Value::Null),
+    ] {
+        let mut account = five_hour_history(10, |m| m * 3 / 10 + (m - 100).max(0) * 2 / 5, used);
+        assert_eq!(account.compare().state, state, "{name}: pace");
+        assert_eq!(account.left(MINUTE)["prediction"]["kind"], kind, "{name}");
+    }
+}
+
+#[test]
+fn a_late_speed_up_in_earlier_windows_warns_while_the_pace_still_lasts() {
+    // 45% used halfway at 18 points an hour: 90% at the reset. Every earlier window was the same
+    // until 60% after 200 minutes, then sped up and ran out 240 to 270 minutes after its start.
+    let steady = |m: i64| m * 3 / 10;
+    let mut account = account(FIVE_HOURS);
+    for run_out in [250, 240, 270, 260, 245, 240, 265, 270, 255, 250] {
+        account.window(every(5, 295, |m| {
+            if m <= 200 {
+                steady(m)
+            } else {
+                60 + (m - 200) * 40 / (run_out - 200)
+            }
+        }));
+    }
+    account.window(every(5, 150, steady));
+    let now = account.now;
+    assert_eq!(
+        on_pace_prediction("halfway", &mut account),
+        json!({ "kind": "range", "low": now + 90 * MINUTE, "high": now + 120 * MINUTE, "windows": 10 })
     );
 }
 

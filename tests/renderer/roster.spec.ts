@@ -301,6 +301,20 @@ test('AT-152 pace never reorders accounts or providers', async ({ page }) => {
   await expect.poll(() => shown(page)).toEqual(of(11, 12));
 });
 
+// SC-058, answer 2: past windows warn while the measured pace lasts. 60% + 15 × 2 h is 90%, which
+// would contradict Fast burn, so Compare gets no projection.
+test('a warning from past windows shows Fast burn and the measured rate without a projection', async ({ page }) => {
+  await open(page, { [ids[3]!]: quota(ids[3]!, codex(four(60, pace('fast_burn', 5000, 1500, null)))) });
+  const warned = row(page, 3);
+  await expect(warned.locator('[data-pace]')).toHaveAttribute('data-pace', 'fast_burn');
+  await expect(warned.locator('[data-pace]')).toContainText('Fast burn');
+  await expect(warned.locator('[data-pace-rate]')).toContainText('15');
+  await expect(warned.locator('[data-projection]')).toHaveCount(0);
+  await expect(count(page, 'high_burn')).toHaveAttribute('data-count', '2');
+  await count(page, 'high_burn').click();
+  await expect.poll(() => shown(page)).toEqual(of(0, 3));
+});
+
 test('AT-139 shared pools, independent limits and unknown durations stay in separate columns and are never summed', async ({ page }) => {
   await open(page);
   const heads = group(page, 'claude').getByRole('columnheader');

@@ -164,3 +164,87 @@ await journey('weekly-pace', async driver => {
   assert.deepEqual((await read(driver, 'load_alert_history')).events, []);
   assert.deepEqual(await shown(driver), [id(5), id(4)]);
 });
+
+// SC-058, answer 2. The limit runs out if the pace or most qualified past windows say so, and
+// Compare (load_profile_quota) gives the same result as Left (load_workbench).
+await journey('history-pace', async driver => {
+  // Hourly windows with a reading every five minutes, so a window has twelve. Eleven finish. The first
+  // has no reset before it, so ten count. The last reading comes 30 minutes into the twelfth.
+  const PAST = 11, LAST = PAST * 12 + 6;
+  const climb = (from, to, start, end) => k => Math.min(100, Math.round(from + (to - from) * (k - start) / (end - start)));
+  // Use at reading `k` of a window: 42% halfway, 84 points an hour, 84% at the reset.
+  const steady = climb(0, 42, 0, 6), out = at => k => k <= 6 ? steady(k) : climb(42, 100, 6, at)(k);
+  // 60% halfway at 120 points an hour, 120% at the reset. Earlier windows slowed down and lasted.
+  const fastNow = climb(0, 60, 0, 6), slowed = k => k <= 6 ? fastNow(k) : 60 + 2 * (k - 6);
+  const uses = (current, past) => k => {
+    const window = Math.floor(k / 12);
+    return (window < PAST ? past(window) : current)(k % 12);
+  };
+  const hourly = (n, label, used) => account(n, label, { windowMins: 60, resetAtMs: HOUR, renews: true, usedPercent: used(0), outcomes: Array.from({ length: LAST + 1 }, (_, k) => ({ usedPercent: used(k) })) });
+  await step(driver, 'setup', { accounts: [
+    // Four ran out after 45 minutes, three after 50, and three lasted.
+    hourly(6, 'Late', uses(steady, w => [out(9), out(10), steady, out(9), out(9), out(10), steady, out(9), out(10), steady][w % 10])),
+    // Five ran out after 45 minutes and five lasted.
+    hourly(7, 'Tie', uses(steady, w => w % 2 ? out(9) : steady)),
+    hourly(8, 'Slowed', uses(fastNow, () => slowed)),
+    hourly(9, 'Resting', uses(() => 10, () => out(9))),
+  ] });
+  let state;
+  for (let hour = 0; hour < PAST; hour++) state = await step(driver, 'advance', { ms: HOUR });
+  // One provider reads its accounts one after another, so the last reading needs a few seconds more.
+  state = await step(driver, 'advance', { ms: 30 * MIN + 30_000 });
+  for (const n of [6, 7, 8, 9]) assert.equal(finishes(state, n).length, LAST + 1, 'one read every five minutes');
+
+  const boot = Date.parse('2026-12-19T01:00:00Z'), reset = boot + (PAST + 1) * HOUR;
+  const near = (actual, expected, by, why) => assert.ok(Math.abs(actual - expected) <= by, `${why}: ${actual} near ${expected}`);
+  const views = async n => {
+    const { pace } = (await read(driver, 'load_profile_quota', { profileId: id(n) })).limits[0].primary;
+    const report = await read(driver, 'load_workbench', { profileId: id(n), from: boot, to: boot + state.nowMs, minutes: 60 });
+    return { pace, left: report.windows[0].prediction };
+  };
+  const late = await views(6), tie = await views(7), slowedNow = await views(8), resting = await views(9);
+  assert.equal(late.left.kind, 'range', 'past windows warn on Left');
+  assert.equal(late.left.windows, 10);
+  near(late.left.low, reset - 15 * MIN, MIN, 'start of the range');
+  assert.equal(late.left.high, null, 'some of them lasted');
+  assert.equal(late.pace.state, 'fast_burn', 'Compare warns too');
+  near(late.pace.rateBpPerHour, 8400, 30, 'the measured rate stays');
+  assert.equal(late.pace.projectedUsedBp, null, '84% would contradict Fast burn');
+
+  assert.deepEqual(tie.left, { kind: 'lasts', windows: 10 });
+  assert.equal(tie.pace.state, 'on_pace');
+  near(tie.pace.projectedUsedBp, 8400, 100, 'projection of a tie');
+
+  assert.equal(slowedNow.left.kind, 'pace', 'past windows never remove a warning');
+  assert.equal(slowedNow.pace.state, 'fast_burn');
+  near(slowedNow.pace.projectedUsedBp, 12000, 100, 'projection of a measured Fast burn');
+
+  assert.equal(resting.left, null);
+  assert.equal(resting.pace.state, 'idle');
+
+  await pageClock(driver, boot + state.nowMs);
+  await driver.navigate('accounts'); // Overview takes the time when it opens.
+  await driver.navigate('overview');
+  await driver.openScene('left', 'Squares');
+  await driver.click(`[data-stage-label^="n:window:"][data-stage-label*="${id(6)}"]`);
+  await waitFor(async () => /^Runs out 12:4[56]\sPM or at reset$/.test(await driver.execute('return document.querySelector(arguments[0])?.textContent??"";', [`[data-leading-window*="${id(6)}"] [data-prediction=range]`])), 'the warning on Left');
+
+  await openCompare(driver);
+  const compared = n => driver.execute(`
+    const row = document.querySelector(arguments[0]);
+    return row && { word: row.querySelector('[data-pace]')?.textContent, rate: row.querySelector('[data-pace-rate]') !== null, projection: row.querySelector('[data-projection]') !== null };`, [row(n)]);
+  await waitFor(async () => /Fast burn/.test((await compared(6))?.word), 'Fast burn on Late');
+  for (const [n, word, projection] of [[6, 'Fast burn', false], [7, 'On pace', true], [8, 'Fast burn', true]]) {
+    const cell = await compared(n);
+    assert.ok(cell.word.includes(word), `account ${n}: ${cell.word}`);
+    assert.equal(cell.rate, true, `account ${n}: rate`);
+    assert.equal(cell.projection, projection, `account ${n}: projection`);
+  }
+  assert.match((await compared(9)).word, /Idle/);
+  assert.equal(await driver.execute('return document.querySelector("[data-roster-count=high_burn]")?.getAttribute("data-count");'), '2');
+  // OU-INS-003: the warning stays out of alerts and of the account order. Earlier windows reached
+  // zero and reset, so only the time after the last reset counts.
+  const { events } = await read(driver, 'load_alert_history');
+  assert.deepEqual(events.filter(event => Date.parse(event.evidenceAtUtc) > reset - HOUR + MIN), []);
+  assert.deepEqual(await shown(driver), [6, 7, 8, 9].map(id));
+});
