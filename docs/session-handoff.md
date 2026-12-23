@@ -6,7 +6,11 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 **Slice 4 insights** ([queue item 3a](task-queue.md#priority-order)). The tests are frozen at `3f39a2db` on local `main`. It holds the cases that Astra accepted at `31ccfd0e`, the [red list](acceptance-traceability.md#december-23--slice-4-limit-insight-tests-frozen-at-31ccfd0e) and rule 13. No product code has changed yet. The trusted runner gives the same red list on `3f39a2db` (run `20261222T222217Z-3f39a2db8c15`).
 
-**Now: the build.** The owner resumed the chain on 23 December. The build runs in `mcp:launch:c0ea560fc0c39208be7cb00c76c91501c164cee8f89a0ad0ea32cb6b78ee2bc0`. Do not launch it again. Rule 14 gives product builds to Helium.
+**Now: the build.** Astra rejected `e5852956` with five findings, R1 to R5. Helium committed fixes at `371d6896` on `slice4-insights-build` and then ran out of quota. The Opus stand-in "Slice 4 insights · build (Opus)" (`mcp:launch:5b64684df171b7ecea7332e109a191aeaee2c91ade37be00f367580b5f016468`) finishes this step in the same worktree. Do not launch it again. Send new findings to that thread, not to the Helium thread (`mcp:launch:c0ea560fc0c39208be7cb00c76c91501c164cee8f89a0ad0ea32cb6b78ee2bc0`).
+
+**Helium is out until about 19:30 on 27 December.** Until then its work goes to the stand-in in [rule 14](engineering-practices.md#routing), including the build of item 3a-1.
+
+The first launch used these settings and this brief:
 
 - Title "Slice 4 insights · build", `antigravity`, `gemini-helium`, `thought_level: xhigh`.
 - `workspaceStrategy` worktree from local `main`, `startFromOrigin: false`, branch `slice4-insights-build`.
@@ -22,7 +26,7 @@ This file holds the live step and the standing steps for each slice. Replace a f
 >
 > **Known in today's code.** Refresh readings saves a reading without changing `reading_revision`, so a vote sender that follows only that value misses it. Weather sends votes only when Left asks for shares, and always as Codex.
 >
-> **Commands.** One red case at a time with its own test command, under the shared lock (`flock -n -E 75 /home/debrato/Projects/OpenUsage/.tools/heavy.lock`). Then, for a commit: `bash /home/debrato/Projects/OpenUsage/tests/acceptance.sh --freeze 3f39a2db --candidate COMMIT slice4 native=weather-votes,roster`, `bun run test:contract` and `python3 scripts/engineering.py verify`. Run `limit-insights` from the build worktree ([command](../tests/native/README.md#limit-insights)), because it asks Git for the commit and the runner's copy has none.
+> **Commands.** One red case at a time with its own test command, under the shared lock (`flock -o -n -E 75 /home/debrato/Projects/OpenUsage/.tools/heavy.lock`; without `-o`, a program left over after a timeout keeps the lock). Then, for a commit: `bash /home/debrato/Projects/OpenUsage/tests/acceptance.sh --freeze 3f39a2db --candidate COMMIT slice4 native=weather-votes,roster`, `bun run test:contract` and `python3 scripts/engineering.py verify`. Run `limit-insights` from the build worktree ([command](../tests/native/README.md#limit-insights)), because it asks Git for the commit and the runner's copy has none.
 >
 > **Expected result.** Every red case passes, every other case still passes and `bash tests/check-frozen.sh 3f39a2db` passes. Commit each part locally with exact paths. No push.
 >
