@@ -67,6 +67,15 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-059 | Average tokens per minute and Claude Code activity | Test-owner reading, corrected after Astra's review, 23 December 2026. Reversible. Slice 5c |
 | SC-060 | Project names, consent and links | Test-owner reading, reviewed on 24 December 2026. Reversible. Slice 5d |
 | SC-061 | Machine prototype three is the target design | Owner decision, 24 December 2026. SRS text unchanged and in conflict on Light and System (OU-UI-007). Slices 10a, 6b, 8 and 10b |
+| SC-062 | Launch is tested with 10 accounts | Owner decision, 24 December 2026. SRS text unchanged and in conflict on the runs at 14, 50 and 100 (AT-137, AT-138, §15). Slice 7 |
+
+## SC-062. Launch is tested with 10 accounts
+
+**Owner decision, 24 December 2026.** Before launch, account capacity and speed are tested with 10 accounts. The runs with 14, 50 and 100 accounts in AT-137, AT-138 and §15 move to a later update, because they take long.
+
+- The app still has no account limit (OU-CAP-001 to OU-CAP-006). Adding the eleventh account works, and nothing in the app or its texts names a maximum.
+- Existing tests stay as they are, also the ones that already use more accounts. Write no new ones above 11 accounts.
+- Until the later runs pass, do not claim a tested number above 10 in the app, the website or the release notes.
 
 ## SC-061. Machine prototype three is the target design
 
@@ -88,7 +97,7 @@ This is the record of how requirements were read. Entries keep their original da
 |---|---|
 | Shared | Starting, loading and failed start. Marks for Stale, Incomplete, Unverified and the other states. Errors that stay. First run without accounts. Recovery. Questions before remove, sign out, unlink, leave and delete. |
 | Overview | Fingerprint and Records. Limit history and replay. Compare. Plans and Weekly Review. Weather vote. Agent activity. Work blocks. Project page with rename, link and search (SC-060). |
-| Accounts | Sign-in steps: code, waiting, done, failed. Archived accounts. Expired sign-in, offline and failed read. Earned reset credits. Details of a reading. 10 to 100 accounts. |
+| Accounts | Sign-in steps: code, waiting, done, failed. Archived accounts. Expired sign-in, offline and failed read. Earned reset credits. Details of a reading. 10 or more accounts. |
 | Rank | Leagues with private groups. Head-to-head. Joining with GitHub and the upload preview. Public profile controls and Stop all sharing. |
 | Settings | Alert history. Backup and restore: password, preview and undo. Codex download states. Project name switches (SC-060). Export choices. QR code for linking. Presentation mode (WB-04, Slice 6b). |
 | Website (Slice 8) | Linking and waiting for a desktop. Two periods. Public profile. Community Weather. Home page. |
