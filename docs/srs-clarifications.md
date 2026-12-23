@@ -124,7 +124,7 @@ A prediction needs a current reading and a reset time that is still ahead. It do
 - The range starts from the reset: the reset plus the past pace errors, kept between now and the reset. These are not the raw past run-out times when a past pace was fast.
 - Past windows add no warning to a limit whose pace is Idle or Not available, because OU-INS-003 hides both forecasts there.
 
-**Reversible choices, not chosen by the owner:** weighing the ten synthetic cases equally, applying the careful rule on that basis, and starting the range from the reset.
+**Reversible choices, not chosen by the owner:** weighing the ten synthetic cases equally, applying the careful rule on that basis, and starting the range from the reset. For a warning added by history, the displayed range cannot begin before the current time. This lower bound is also reversible.
 
 The other rule, broad, counts negative past pace errors without subtracting today's spare time. Share of wrong forecasts among readings with a qualified history:
 

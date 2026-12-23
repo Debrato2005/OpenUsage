@@ -2,6 +2,14 @@
 
 December 23, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
+## December 23 · Slice 4 warning follow-up accepted
+
+Astra accepted `49db4e95` against freeze `4a314a30` after reviewing all seven product files. [SC-058](srs-clarifications.md#answers-23-december) lets qualified past windows add a warning when more than half of their errors would exhaust the time left at today's pace. Compare keeps the measured rate, hides the conflicting projection and counts the account once. A measured Fast burn stays. History warnings require a live account, even when the result for that reading is cached.
+
+Independent Linux x86_64 checks used synthetic data in private homes. The frozen guard and whitespace checks passed. Trusted run `20261223T113122Z-49db4e95c8b7` passed 58 storage cases, 50 Chromium and WebKit cases and four native journeys covering roster, weekly and historical pace and Weather votes. All 79 contracts and the separate native limit insights journey passed.
+
+On `a6347a7a`, pausing one of two accounts left both in High burn. The same native check on `49db4e95` counted one. The paused reading had 42% used with 1,799 seconds left at 84 points per hour, giving 83.98% projected. Reconnecting through the synthetic adapter restored the range and Fast burn on the same reading. This check did not exercise a real provider login, hosted service, macOS or Windows.
+
 ## December 23 · Slice 4 insights accepted locally
 
 Astra accepted product commit `6802e245` against `3f39a2db` for [SC-056 items 1–3](srs-clarifications.md#sc-056-personal-usage-weather-and-launch-usability). Left and Compare share pace samples and window-dependent periods. A pending earlier reset stays visible beside a prediction for a future deadline. Ghost Mode uses up to 30 windows. Weather checks consent and current answers after opening the credential store and sends due votes even when Left is closed.
@@ -10,7 +18,7 @@ On Linux x86_64 with synthetic data and private homes, the independent frozen ru
 
 The integrated run `20261223T040640Z-0d6be3575924` checked merge `0d6be357` against corrected freeze `61ac1d1b`. The guard, 52 storage cases, 46 renderer cases and three native journeys passed again. Type checking, all 79 contract cases and the separate native limit insights journey also passed.
 
-[Item 3a-1](task-queue.md#priority-order) remains open. The frozen behavior can still say Lasts until reset when qualified history predicts an earlier run-out. The owner changed that rule after the freeze. Live accounts, the hosted service, macOS and Windows were outside this check.
+[Item 3a-1](#december-23--slice-4-warning-follow-up-accepted) later corrected Lasts until reset when qualified history predicts an earlier run-out. The owner changed that rule after the freeze. Live accounts, the hosted service, macOS and Windows were outside this check.
 
 ## December 23 · Page repairs accepted locally
 

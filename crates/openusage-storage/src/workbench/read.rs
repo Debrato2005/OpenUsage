@@ -5,7 +5,7 @@ use crate::{
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) type Result<T> = std::result::Result<T, ActivityError>;
 pub(super) fn millis(value: &str) -> Result<i64> {
@@ -239,6 +239,32 @@ pub(super) fn read(db: &Connection, id: &str) -> Result<Source> {
     Ok(source)
 }
 
+/// The one prediction of a window. Left shows it and Compare takes its warning from it.
+fn prediction(
+    db: &Connection,
+    id: &str,
+    key: &Window,
+    series: &Series,
+    now: i64,
+) -> Option<history::Prediction> {
+    let role = match key.role.as_str() {
+        "primary" => crate::QuotaWindowRole::Primary,
+        "secondary" => crate::QuotaWindowRole::Secondary,
+        _ => return None,
+    };
+    history::predict(
+        &series.samples,
+        &series.pace_eligible,
+        now,
+        key.minutes,
+        |sample| {
+            crate::quota::pace_points_for_run(db, id, &sample.run, &key.limit_id, role, None)
+                .ok()
+                .flatten()
+        },
+    )
+}
+
 fn events(db: &Connection, id: &str) -> Result<Vec<Event>> {
     db.prepare("SELECT id,kind,observed_at,state,limit_id,role,reserve,deadline FROM workbench_events WHERE profile_id=?1 ORDER BY observed_at DESC,id DESC LIMIT 100")
         .map_err(read_error)?.query_map([id],|r|Ok(Event{id:r.get(0)?,kind:r.get(1)?,observed_at:r.get(2)?,state:r.get(3)?,limit_id:r.get(4)?,role:r.get(5)?,reserve:r.get(6)?,deadline:r.get(7)?}))
@@ -265,6 +291,38 @@ fn bookmarks(db: &Connection, id: &str, binding: &Option<String>) -> Result<Vec<
 }
 
 impl Storage {
+    /// The limits of `current` that past windows warn about, for a measured pace that lasts
+    /// (SC-058). None for an archived account or when a newer reading exists. It reads the whole
+    /// history, but the runs before `current` never change, so the answer can be kept with its run.
+    pub fn past_window_warnings(
+        &self,
+        current: &crate::StoredQuota,
+    ) -> Result<Option<BTreeSet<Window>>> {
+        let id = &current.binding.profile_id;
+        let source = match read(&self.connection, id) {
+            Err(ActivityError::ProfileUnavailable) => return Ok(None),
+            source => source?,
+        };
+        if source.run.as_ref() != Some(&current.commit.collection_run_id) {
+            return Ok(None);
+        }
+        Ok(Some(
+            source
+                .windows
+                .into_iter()
+                .filter(|(key, series)| {
+                    series.samples.last().is_some_and(|last| {
+                        matches!(
+                            prediction(&self.connection, id, key, series, last.at),
+                            Some(history::Prediction::Range { .. })
+                        )
+                    })
+                })
+                .map(|(key, _)| key)
+                .collect(),
+        ))
+    }
+
     /// Lists non-archived profiles that opted in to Community Weather without reading history.
     pub fn weather_opt_in_profiles(&self) -> Result<Vec<(String, crate::ProfileProvider)>> {
         let mut stmt = self
@@ -350,25 +408,7 @@ impl Storage {
             let reference = ((ghost || force_ghost) && eligible.is_some())
                 .then(|| history::ghost(samples, now, source.known_plan));
             let prediction = (need_prediction && pace_eligible.is_some())
-                .then(|| {
-                    let role = match key.role.as_str() {
-                        "primary" => crate::QuotaWindowRole::Primary,
-                        "secondary" => crate::QuotaWindowRole::Secondary,
-                        _ => return None,
-                    };
-                    history::predict(samples, &series.pace_eligible, now, key.minutes, |sample| {
-                        crate::quota::pace_points_for_run(
-                            &tx,
-                            id,
-                            &sample.run,
-                            &key.limit_id,
-                            role,
-                            None,
-                        )
-                        .ok()
-                        .flatten()
-                    })
-                })
+                .then(|| prediction(&tx, id, &key, &series, now))
                 .flatten();
             windows.push(WindowReport {
                 window: key,

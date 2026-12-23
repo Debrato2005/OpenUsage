@@ -73,6 +73,18 @@ pub struct WindowPace {
     pub actual_used_bp: Option<i64>,
 }
 
+impl WindowPace {
+    /// Past windows run out although the measured pace lasts (SC-058). The rate stays. A projection
+    /// of at most 100% would contradict the warning.
+    pub fn warned_by_history(self) -> Self {
+        Self {
+            state: PaceState::FastBurn,
+            projected_used_bp: None,
+            ..self
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Rat {
     num: i128,
@@ -136,7 +148,8 @@ fn not_available(actual_used_bp: Option<i64>, even_pace_bp: Option<i64>) -> Wind
 }
 
 /// Computes pace state, even-pace mark, burn rate over the adapted period,
-/// uncapped reset projection, and optional run-out timestamp for fast burn.
+/// uncapped reset projection, and the run-out timestamp at the measured rate. Fast burn runs out
+/// before the reset, On pace at or after it.
 pub(crate) fn window_pace_detail(input: &PaceInput) -> (WindowPace, Option<i64>) {
     let Some(last) = input.points.last() else {
         return (not_available(None, None), None);
@@ -307,17 +320,18 @@ pub(crate) fn window_pace_detail(input: &PaceInput) -> (WindowPace, Option<i64>)
     } else {
         PaceState::OnPace
     };
-    let run_out_at_ms = fast
-        .then(|| {
-            let remaining_pct = i128::from(100 - last.used_percent);
-            let ahead = remaining_pct
-                .saturating_mul(total_dt)
-                .checked_add(total_delta - 1)
-                .and_then(|n| i64::try_from(n / total_delta).ok())
-                .and_then(|d| t.checked_add(d));
-            ahead.map(|at| at.min(end_ms.saturating_sub(1)))
-        })
-        .flatten();
+    let run_out_at_ms = i128::from(100 - last.used_percent)
+        .saturating_mul(total_dt)
+        .checked_add(total_delta - 1)
+        .and_then(|n| i64::try_from(n / total_delta).ok())
+        .and_then(|ahead| t.checked_add(ahead))
+        .map(|at| {
+            if fast {
+                at.min(end_ms.saturating_sub(1))
+            } else {
+                at
+            }
+        });
     (
         WindowPace {
             state,
