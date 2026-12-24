@@ -605,6 +605,9 @@ impl Workspace {
                 if input["kind"] == "restart" {
                     let storage = self.storage.as_ref().ok_or(CommandError::WorkspaceLocked)?;
                     let profiles = storage.list_profiles().map_err(profile_error)?;
+                    let paused = storage
+                        .paused_profiles()
+                        .map_err(|_| CommandError::StorageUnavailable)?;
                     self.monitoring.reset_after_restore();
                     let now = self.clock().now();
                     for profile in profiles.into_iter().filter(|p| !p.archived) {
@@ -613,17 +616,18 @@ impl Workspace {
                         };
                         a.finish = None;
                         a.slot = None;
+                        let is_paused = a.blocked
+                            || paused.contains(&profile.id)
+                            || profile.connection_state != ProfileConnectionState::Connected;
                         let entry = Entry {
                             group: a.provider.clone(),
                             floor: Duration::from_millis(a.floor_ms),
-                            state: if a.blocked
-                                || profile.connection_state != ProfileConnectionState::Connected
-                            {
+                            state: if is_paused {
                                 MonitoringState::Paused
                             } else {
                                 MonitoringState::Running
                             },
-                            due: Some(now),
+                            due: (!is_paused).then_some(now),
                             ..Entry::default()
                         };
                         self.monitoring.entries.insert(profile.id, entry);

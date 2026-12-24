@@ -501,11 +501,10 @@ async fn start_profile_monitoring(
             .lock()
             .map_err(|_| CommandError::ProviderUnavailable)?;
         let workspace = state.as_mut().ok_or(CommandError::WorkspaceLocked)?;
-        let approval = match args.approval_id {
-            Some(approval) => approval,
-            None => workspace.monitoring_approval(&args.profile_id)?,
-        };
-        workspace.start_profile_monitoring(&args.profile_id, &approval)
+        match args.approval_id {
+            Some(approval) => workspace.start_profile_monitoring(&args.profile_id, &approval),
+            None => workspace.resume_profile_monitoring(&args.profile_id),
+        }
     })
     .await
     .map_err(|_| CommandError::ProviderUnavailable)?;

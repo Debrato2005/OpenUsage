@@ -346,6 +346,15 @@ impl Workspace {
             "gemini-cli" => "gemini",
             other => other,
         };
+        let paused = if enabled {
+            self.storage
+                .as_ref()
+                .ok_or(CommandError::WorkspaceLocked)?
+                .paused_profiles()
+                .map_err(|_| CommandError::StorageUnavailable)?
+        } else {
+            std::collections::BTreeSet::new()
+        };
         let now = self.monitoring.now();
         for profile in profiles
             .into_iter()
@@ -363,6 +372,7 @@ impl Workspace {
                     && manifest.schedule != "passive"
                     && entry.state == MonitoringState::Paused
                     && entry.issue.is_none()
+                    && !paused.contains(&profile.id)
                     && profile.connection_state == "connected"
                     && (target_provider != P::Codex.as_str() || entry.has_grant())
                 {
@@ -413,22 +423,53 @@ impl Workspace {
     }
 
     /// Runtime schedules do not outlive the app, so the accounts that were connected get theirs again
-    /// at each launch (OU-MON-013).
+    /// at each launch (OU-MON-013), except accounts with a persisted Pause (OU-MON-015, SC-065).
     pub(super) fn schedule_saved_adapters(&mut self) {
-        let Some(Ok(profiles)) = self.storage.as_ref().map(Storage::list_profiles) else {
+        let Some((Ok(profiles), Ok(paused))) = self
+            .storage
+            .as_ref()
+            .map(|s| (s.list_profiles(), s.paused_profiles()))
+        else {
             return;
         };
         for profile in profiles {
-            if !profile.archived
-                && profile.connection_state == ProfileConnectionState::Connected
-                && is_live_adapter_provider(profile.provider)
-            {
-                self.register_adapter_entry(&profile.id, profile.provider, true);
+            if profile.archived || profile.connection_state != ProfileConnectionState::Connected {
+                continue;
+            }
+            let is_paused = paused.contains(&profile.id);
+            if is_live_adapter_provider(profile.provider) {
+                self.register_adapter_entry_with_pause(
+                    &profile.id,
+                    profile.provider,
+                    true,
+                    is_paused,
+                );
+            } else if profile.provider == P::Codex && is_paused {
+                self.monitoring.entries.insert(
+                    profile.id,
+                    Entry::adapter(
+                        profile.provider.as_str().into(),
+                        super::monitoring::CYCLE,
+                        MonitoringState::Paused,
+                        None,
+                        None,
+                    ),
+                );
             }
         }
     }
 
     pub(crate) fn register_adapter_entry(&mut self, id: &str, provider: P, authorized: bool) {
+        self.register_adapter_entry_with_pause(id, provider, authorized, false);
+    }
+
+    fn register_adapter_entry_with_pause(
+        &mut self,
+        id: &str,
+        provider: P,
+        authorized: bool,
+        paused: bool,
+    ) {
         let Some(manifest) = openusage_locallogs::capabilities::provider_adapter(provider.as_str())
         else {
             return;
@@ -451,6 +492,14 @@ impl Workspace {
                 floor,
                 MonitoringState::Paused,
                 Some(MonitoringIssue::SignInRequired),
+                None,
+            )
+        } else if paused {
+            Entry::adapter(
+                provider.as_str().into(),
+                floor,
+                MonitoringState::Paused,
+                None,
                 None,
             )
         } else {
@@ -570,6 +619,7 @@ impl Workspace {
                         &home_ref,
                         ProfileConnectionState::Connected,
                     )?;
+                    self.set_profile_paused_persisted(&id, false)?;
                     let manifest =
                         openusage_locallogs::capabilities::provider_adapter(provider.as_str());
                     let enabled = manifest
@@ -1246,7 +1296,8 @@ impl Workspace {
         }
         self.connections.device = None;
         self.protect_credential(id, token)?;
-        self.commit_cli_connection_state(id, &home, ProfileConnectionState::Connected)
+        self.commit_cli_connection_state(id, &home, ProfileConnectionState::Connected)?;
+        self.set_profile_paused_persisted(id, false)
     }
 
     pub(crate) fn note_sync_packet(&mut self, bytes: &[u8]) {

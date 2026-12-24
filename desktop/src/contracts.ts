@@ -2055,7 +2055,7 @@ function isReadingExportReceipt(value: unknown): value is ReadingExportReceipt {
     && typeof v.fileName === 'string' && !/[\u0000-\u001f\u007f]/.test(v.fileName)
     && new RegExp(`^openusage-readings-[A-Za-z0-9_-]{16,64}\\.${v.format}$`).test(v.fileName)
     && typeof v.directory === 'string' && v.directory.length > 0 && v.directory.length <= 32768 && !/[\u0000-\u001f\u007f]/.test(v.directory)
-    && Number.isInteger(v.profileCount) && Number(v.profileCount) >= 1
+    && Number.isSafeInteger(v.profileCount) && Number(v.profileCount) >= 1 && Number(v.profileCount) <= 4294967295
     && Number.isInteger(v.rowCount) && Number(v.rowCount) >= 0 && Number(v.rowCount) <= 50000
     && typeof v.identifiersIncluded === 'boolean' && isUtcTimestamp(v.exportedAt);
 }
