@@ -57,11 +57,23 @@ The tray needs no extra package. KDE Plasma, Xfce, Cinnamon and Waybar's tray sh
 
 To open the panel with a key, bind `openusage-desktop --panel` in your desktop's keyboard settings. It works on X11 and Wayland.
 
-For a status bar, `openusage widget` prints the tray's limit as one line:
+For bars and terminals, every surface reads saved data only through a read-only database connection. None of these commands prompt, make network calls, spawn provider or scanner processes, or alter the database or its WAL. They work while OpenUsage runs and after it closes:
 
-- **Waybar**: add `"custom/openusage": { "exec": "openusage widget --waybar", "return-type": "json", "interval": 60 }` and style the classes `plenty`, `low`, `critical`, `marked` and `unavailable`.
+- **Waybar**: add `"custom/openusage": { "exec": "openusage widget --waybar", "return-type": "json", "interval": 60 }` and style the classes `plenty`, `low`, `critical`, `marked`, `unavailable`, and `empty`.
 - **KDE Plasma**: add the Command Output widget with the command `openusage widget`.
 - **GNOME**: with the Executor extension, run `openusage widget` every 60 seconds.
+- **tmux**: add `#(openusage statusline)` to `status-right` for a one-line status segment.
+- **Custom bar widgets**: read `openusage status --json` (`schemaVersion: 2`) for provider provenance, `resetState`, exact basis-point `pace`, and local log scopes.
+
+Without scope flags, `openusage widget` follows `tray.v1.json` (`order`, `hidden`, `icon`). Pass scope and display flags to run independent bar or terminal instances without editing `tray.v1.json` (`status`, `statusline`, `widget`, and bare `openusage`):
+
+- `--profile <UUID>` (repeatable): restrict to active profile(s); clears local scopes so device logs are never attributed to an account.
+- `--provider <PROVIDER>` (repeatable): restrict to matching provider(s) and local tool(s), including `claude-code`, `gemini-cli`, and `copilot` aliases (`github-copilot` maps to the `copilot` local tool).
+- `--limit <KEY>` (repeatable): restrict to `<profileId>/<limitId>/<primary|secondary>`, overriding tray hidden/icon settings on `widget` and clearing local scopes.
+- `--direction <remaining|used>`: switch displayed percentages and even-pace marks (default `remaining`). Low thresholds (`plenty`, `low`, `critical`) always evaluate remaining quota.
+- `--pace-state <show|hide>`, `--pace-mark <show|hide>`, `--pace-projection <show|hide>`: show (default) or hide pace state (`Fast burn`, `On pace`, `Idle`), `even <N>%`, and `<N>% projected` independently.
+
+Invalid options exit with code `2` (`usage`). Missing quotas stay `Not available` (`—`, `class: "unavailable"`, no `percentage`). Passed reset deadlines show `Reset time passed` (`resetState: "due"`), stale readings show `Stale`, future observations show `Freshness unknown`, and missing reading evidence shows `No reading record` (each `class: "marked"`). Locked or missing workspaces exit `7` or `8` with `OpenUsage locked` / `OpenUsage no data` on `statusline` and `widget`, while `openusage widget --waybar` exits `0` with `class: "unavailable"`.
 
 **Start at login** in the same settings starts OpenUsage in the tray when you sign in. It is off by default.
 
