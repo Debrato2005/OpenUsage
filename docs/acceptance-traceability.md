@@ -4,7 +4,14 @@ Updated December 20, 2026. Native startup, encrypted persistence, backups, resto
 
 ## December 24 · Slice 8a baseline-gap tests and gitless trusted runner repair
 
-Written by Gemini Neon (`high`, `antigravity_3` per Rule 14) from the SRS with the test-owner rules of [SC-065](srs-clarifications.md#sc-065-baseline-gaps-compare-layout-restore-export-receipt-count-gitless-runner-and-persistent-pause) and [SC-057](srs-clarifications.md#sc-057-codex-refreshes-by-itself-after-a-sign-in-and-after-a-restart). Pending one independent review in `Slice 8a · review` (`claude-opus-5-6` `medium`, `claudeAgent`) before freeze. Linux x86_64, synthetic data, private temporary homes, no network.
+Written by Gemini Neon (`high`, `antigravity_3` per Rule 14) from the SRS with the test-owner rules of [SC-065](srs-clarifications.md#sc-065-baseline-gaps-compare-layout-restore-export-receipt-count-gitless-runner-and-persistent-pause) and [SC-057](srs-clarifications.md#sc-057-codex-refreshes-by-itself-after-a-sign-in-and-after-a-restart). Claude Opus 5.6 (`medium`, `claudeAgent`, `Slice 8a · review`) reviewed `2f8cba90` and recorded four blocking findings (`R1`–`R4`) at `7ee17779`; all four were verified against the code and closed in Step 3:
+
+- **R1 closed ([acceptance.sh](../tests/acceptance.sh)):** `slice8a-harness` now runs only `tests/tools/test-hygiene.test.mjs` inside the gitless candidate copy (`trusted-runner.test.mjs` calls `git rev-parse --show-toplevel` at import and already runs in CI from the Git checkout). Verified `test-hygiene.test.mjs` passes 4/4 inside a gitless clean copy (`! -e .git`).
+- **R2 closed ([slice8a.mjs](../tests/native/slice8a.mjs)):** `pause-persists-adapter` now passes `startSecretService` from `./secret-service.mjs` as the third argument to `journey`, matching `adapter-restart` in `adapters.mjs`, so API keys survive the restart.
+- **R3 closed ([slice8a.mjs](../tests/native/slice8a.mjs)):** At the end of `pause-persists-codex`, while `running` is still paused, the journey inspects and approves `f.collection`, completes a fresh sign-in (`begin_profile_login`, `await_profile_login_prompt`, `complete_profile_login`), asserts a new reading and `state === 'running'`, restarts, and asserts the automatic restart reading and `state === 'running'` (`SC-065` point 4).
+- **R4 closed ([.github/workflows/ci.yml](../.github/workflows/ci.yml)):** Moved `background-thirty-days` (`timeout 2100`, `xvfb-run -n 109`, no timeout raised) out of the parallel `Launch journey` step into its own `Background thirty days` (`background-thirty-days`) CI job with the same pinned toolchain and `Swatinem/rust-cache` (`key: launch-journey`). Verified valid YAML and job list (`linux`, `renderer`, `launch`, `background-thirty-days`, `cli-preview`, `scanner-build`).
+
+Pending `Slice 8a · review` confirmation of R1–R4 and freeze commit recording. Linux x86_64, synthetic data, private temporary homes, no network.
 
 Run them with `bash tests/acceptance.sh slice8a native=slice8a,backup,restore-preview,restore-apply,restore-checkpoint`.
 

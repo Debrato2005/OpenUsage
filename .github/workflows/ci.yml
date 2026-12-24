@@ -327,7 +327,6 @@ jobs:
           run_one weather-votes timeout 300 xvfb-run -n 106 node tests/native/weather-votes.mjs
           run_one single-instance timeout 600 xvfb-run -n 107 node tests/native/single-instance.mjs
           run_one background-core timeout 1500 xvfb-run -n 108 node tests/native/background.mjs no-web-view-while-closed reads-while-closed captures-while-closed no-repeated-memory-warning undo-after-previews
-          run_one background-thirty-days timeout 2100 xvfb-run -n 109 node tests/native/background.mjs thirty-days
           status=0
           for i in "${!pids[@]}"; do
             if wait "${pids[$i]}"; then
@@ -345,6 +344,93 @@ jobs:
         with:
           name: launch-journey-screenshots
           path: target/launch-evidence/**/*.png
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Print journey evidence
+        if: failure()
+        run: find "$OPENUSAGE_NATIVE_EVIDENCE_ROOT" -name '*.json' -size -64k -exec sh -c 'echo "== $1"; cat "$1"' _ {} \; || true
+
+  background-thirty-days:
+    name: Background thirty days
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      NODE_VERSION: 22.23.2
+      NODE_BINARY_SHA256: 3517c2df0b2f8cd7f422b4b8450ef81c6889f08eb03e281d6de9079b15e6a327
+      BUN_VERSION: 1.3.14
+      BUN_SHA256: 951ee2aee855f08595aeec6225226a298d3fea83a3dcd6465c09cbccdf7e848f
+      BUN_BINARY_SHA256: 9fd36f87e4b90b07632b987a2e4ec81ca15a62c81bf983190cea6d715be2ad74
+      TAURI_DRIVER_VERSION: 2.2.0
+      CARGO_TERM_COLOR: never
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      OPENUSAGE_NATIVE_EVIDENCE_ROOT: ${{ github.workspace }}/target/background-thirty-days-evidence
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6; official ref verified
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal
+          echo "RUSTUP_TOOLCHAIN=1.99.1" >> "$GITHUB_ENV"
+      - name: Install pinned Node
+        run: |
+          set -euo pipefail
+          name="node-v$NODE_VERSION-linux-x64"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/$name.tar.xz" "https://nodejs.org/dist/v$NODE_VERSION/$name.tar.xz"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/SHASUMS256.txt" "https://nodejs.org/dist/v$NODE_VERSION/SHASUMS256.txt"
+          (cd "$RUNNER_TEMP" && grep " $name.tar.xz\$" SHASUMS256.txt | sha256sum -c -)
+          tar -xJf "$RUNNER_TEMP/$name.tar.xz" -C "$RUNNER_TEMP"
+          echo "$NODE_BINARY_SHA256  $RUNNER_TEMP/$name/bin/node" | sha256sum -c -
+          echo "$RUNNER_TEMP/$name/bin" >> "$GITHUB_PATH"
+      - name: Install pinned Bun
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/bun-linux-x64.zip" "https://github.com/oven-sh/bun/releases/download/bun-v$BUN_VERSION/bun-linux-x64.zip"
+          echo "$BUN_SHA256  $RUNNER_TEMP/bun-linux-x64.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/bun-linux-x64.zip" -d "$RUNNER_TEMP"
+          echo "$BUN_BINARY_SHA256  $RUNNER_TEMP/bun-linux-x64/bun" | sha256sum -c -
+          ln -s bun "$RUNNER_TEMP/bun-linux-x64/bunx"
+          echo "$RUNNER_TEMP/bun-linux-x64" >> "$GITHUB_PATH"
+      - name: Install Linux libraries, display and WebKit driver
+        run: |
+          echo 'Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/80-retries
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libdbus-1-dev build-essential pkg-config perl \
+            xvfb xauth dbus webkit2gtk-driver libayatana-appindicator3-1 python3-dbus python3-gi gnome-keyring
+      - name: Install tauri-driver
+        run: |
+          cargo install --locked --root "$RUNNER_TEMP/native-tools" tauri-driver --version "$TAURI_DRIVER_VERSION"
+          echo "$RUNNER_TEMP/native-tools/bin" >> "$GITHUB_PATH"
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+      - name: Cache Rust dependencies and artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2; official ref verified
+        with:
+          key: launch-journey
+      - name: Stage pinned sidecars
+        run: python3 scripts/provision-ccusage.py && python3 scripts/provision-companion.py
+      - name: Build the test application
+        run: |
+          bun run build
+          cargo build --locked -p openusage-desktop --features native-test
+          cargo build --locked -p openusage-cli
+      - name: Run background thirty-days journey
+        env:
+          OPENUSAGE_NATIVE_BINARY: ${{ github.workspace }}/target/debug/openusage-desktop
+          OPENUSAGE_CLI_BINARY: ${{ github.workspace }}/target/debug/openusage
+          OPENUSAGE_NATIVE_CCUSAGE: ${{ github.workspace }}/desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu
+        run: |
+          set -euo pipefail
+          mkdir -p "$OPENUSAGE_NATIVE_EVIDENCE_ROOT/background-thirty-days"
+          OPENUSAGE_NATIVE_EVIDENCE="$OPENUSAGE_NATIVE_EVIDENCE_ROOT/background-thirty-days" \
+            timeout 2100 xvfb-run -n 109 node tests/native/background.mjs thirty-days
+      - name: Keep the journey screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7; official ref verified
+        with:
+          name: background-thirty-days-screenshots
+          path: target/background-thirty-days-evidence/**/*.png
           if-no-files-found: ignore
           retention-days: 14
       - name: Print journey evidence

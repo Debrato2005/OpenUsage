@@ -14,6 +14,7 @@ import { chmod, copyFile, mkdir, readdir, readFile, rename, writeFile } from 'no
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadFixtures, startFakeProviders } from '../contract/adapters/fake-server.mjs';
+import { startSecretService } from './secret-service.mjs';
 import { journey, read, setAdapter, step } from './slice-fixture.mjs';
 import { waitFor } from './webdriver.mjs';
 
@@ -397,6 +398,44 @@ await journey('pause-persists-codex', async (driver, restart, f) => {
   await waitForReading(driver, paused, pausedRestart2, 'reading after resuming from all-paused restart');
   assert.equal(await runId(driver, running), runningBeforeAllPaused, 'second paused account stays untouched');
   assert.deepEqual(await observedCodex(f, running), beforeAllPaused[1]);
+
+  // SC-065 point 4 (R3): a fresh sign-in clears any prior pause for that profile, also after the next restart.
+  const freshCandidate = await read(driver, 'inspect_provider_executable', { path: f.collection });
+  assert.equal(freshCandidate.sourceKind, 'test_fixture');
+  const { approvalId: freshApproval } = await read(driver, 'approve_provider_executable', {
+    candidateId: freshCandidate.candidateId,
+    confirmed: true,
+  });
+  const { attemptId } = await read(driver, 'begin_profile_login', {
+    profileId: running,
+    approvalId: freshApproval,
+    flow: 'device_code',
+    confirmed: true,
+  });
+  await read(driver, 'await_profile_login_prompt', { profileId: running, attemptId });
+  await read(driver, 'complete_profile_login', { profileId: running, attemptId });
+  const runningAfterSignIn = await waitForReading(
+    driver,
+    running,
+    runningBeforeAllPaused,
+    'reading after fresh sign-in on paused account',
+  );
+  assert.equal((await monitoring(driver, running)).state, 'running', 'fresh sign-in resumes paused account');
+
+  await driver.stop();
+  const beforeSignInRestart = await observedCodex(f, running);
+  driver = await restart();
+  await waitForReading(
+    driver,
+    running,
+    runningAfterSignIn,
+    'automatic read after restart following fresh sign-in',
+  );
+  assert.equal((await monitoring(driver, running)).state, 'running', 'fresh sign-in cleared persisted pause');
+  assert.deepEqual(
+    await observedCodex(f, running),
+    { starts: beforeSignInRestart.starts + 1, reads: beforeSignInRestart.reads + 1 },
+  );
 }, prepareCodex);
 
 // 3. OU-MON-015, SC-057 ("Today the other tools resume"): non-Codex scheduled adapter Pause
@@ -497,4 +536,4 @@ await journey('pause-persists-adapter', async (driver, restart, f) => {
   } finally {
     await server.close();
   }
-});
+}, startSecretService);

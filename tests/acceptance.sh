@@ -129,7 +129,7 @@ fi
 if has slice8a; then
   check slice8a-storage cargo test --offline --locked -p openusage-storage --test slice8a_restore_layout
   check slice8a-contract bun run test:contract
-  check slice8a-harness node --test tests/harness/trusted-runner.test.mjs tests/tools/test-hygiene.test.mjs
+  check slice8a-harness node --test tests/tools/test-hygiene.test.mjs
 fi
 # R1: the production worker with injected time. A missing private bus keeps keys off every keyring.
 # The group fails unless exactly the one R1 test runs and passes.
