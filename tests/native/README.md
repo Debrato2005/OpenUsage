@@ -661,3 +661,7 @@ Weather service of both journeys. CI runs it in the same job.
 ## Projects
 
 `OPENUSAGE_GROUP_TIMEOUT=900 bash tests/acceptance.sh native=projects` runs the Slice 5d journeys (AT-142, AT-143, SC-060). [projects.mjs](projects.mjs) writes synthetic Claude Code, Qwen Code and Codex logs and needs the pinned scanner. `openusage-native-projects-fixture` builds a workspace from before project consent out of the first 28 schema files.
+
+## Bar and terminal surfaces
+
+`bash tests/acceptance.sh slice6a native=bars` runs the Slice 6a CLI and native bar/terminal checks (AT-147 bar part, AT-151 bar part, OU-PORT-001, OU-PORT-004, OU-PORT-006, OU-UI-029, SC-049, SC-064). [bars.mjs](bars.mjs) drives the real `native-test` desktop and `native-test` CLI together on virtual time with synthetic accounts and synthetic Claude Code logs, checking exact value, timestamp and pace agreement, tray preference propagation, independent scoped instances, privacy, zero extra provider reads, and read-only operation after the app closes.

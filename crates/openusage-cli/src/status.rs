@@ -615,12 +615,16 @@ mod tests {
                     {
                         "limitId": "codex", "limitName": "Synthetic limit", "role": "primary",
                         "durationMins": 300, "usedPercent": 37, "remainingPercent": 63,
-                        "resetsAtUtc": "1970-01-01T00:00:00Z"
+                        "resetsAtUtc": "1970-01-01T00:00:00Z",
+                        "resetState": "due",
+                        "pace": {"state": "not_available", "evenPaceBp": null, "rateBpPerHour": null, "projectedUsedBp": null}
                     },
                     {
                         "limitId": "codex", "limitName": "Synthetic limit", "role": "secondary",
                         "durationMins": 10080, "usedPercent": 100, "remainingPercent": 0,
-                        "resetsAtUtc": null
+                        "resetsAtUtc": null,
+                        "resetState": "expected",
+                        "pace": {"state": "not_available", "evenPaceBp": null, "rateBpPerHour": null, "projectedUsedBp": null}
                     }
                 ]
             })

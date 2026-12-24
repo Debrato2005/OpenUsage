@@ -69,6 +69,58 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-061 | Machine prototype three is the target design | Owner decision, 24 December 2026. SRS text unchanged and in conflict on Light and System (OU-UI-007). Slices 10a, 6b, 8 and 10b |
 | SC-062 | Launch is tested with 10 accounts | Owner decision, 24 December 2026. SRS text unchanged and in conflict on the runs at 14, 50 and 100 (AT-137, AT-138, §15). Slice 7 |
 | SC-063 | The background process, one instance and the storage cap | Test-owner reading, 24 December 2026. Reversible. Slice 7a |
+| SC-064 | Bar and terminal surfaces, pace and scoped instances | Test-owner reading, 24 December 2026. Reversible. Slice 6a |
+
+## SC-064. Bar and terminal surfaces, pace and scoped instances
+
+**Test-owner reading, 24 December 2026.** Slice 6a builds the bar and terminal parts of OU-PORT-001, OU-PORT-004, OU-PORT-006, OU-UI-029, AT-147, AT-151 and SC-049 without adding desktop UI. Interactive widgets, the tray panel and desktop surface settings wait for Slice 6b (after Slice 10a). The owner did not choose these CLI details, and each can change later.
+
+**Surfaces covered in Slice 6a.**
+
+- **Terminal dashboard and versioned JSON:** `openusage` / `openusage status` and `openusage status --json` (OU-PORT-001, OU-UI-029).
+- **tmux status segment:** `openusage statusline` (one line, OU-PORT-004, OU-CLI-006).
+- **KDE Plasma panel text and GNOME panel entry:** `openusage widget` (one line for KDE Command Output and GNOME Executor, OU-PORT-001, OU-PORT-004).
+- **Waybar custom module:** `openusage widget --waybar` (Waybar JSON: `text`, `tooltip`, `class` and optional `percentage`, OU-PORT-001, OU-PORT-004).
+- **Documentation (OU-PORT-001, OU-UI-029):** `docs/install.md` and `crates/openusage-cli/README.md` document Waybar (`openusage widget --waybar`), KDE Plasma panel text (`openusage widget`), GNOME panel entry (`openusage widget`), tmux (`openusage statusline`), `openusage status --json` as the versioned feed for custom bar widgets, scoped instances, pace display options, and the read-only / no-collection rule.
+
+**Read-only and no second collector (OU-PORT-001, OU-PORT-004, OU-UI-029, OU-CLI-001, OU-CLI-002).** Every bar and terminal command reads saved data only through a read-only database connection, links no web view or GTK library, prompts for nothing, spawns no provider or scanner process, makes no network call and leaves the database, its WAL and the workspace file set unchanged (SC-020). Bar and terminal redraws work both while OpenUsage runs and after it closes.
+
+**Versioned JSON (`openusage status --json`, `schemaVersion: 2`).**
+
+- Each active (non-archived) profile carries `provider` (`ProfileProvider::as_str()`, e.g. `"codex"`, `"claude"`, `"antigravity"`, `"openrouter"`). Archived profiles stay out.
+- `quota.source` names the saved provider and version: `"codex app-server <version>"` for Codex, and `<provider> <version>` (never `"codex app-server"`) for non-Codex providers; `null` when there is no saved reading.
+- Each saved window in `quota.windows[]` adds:
+  - `resetState`: `"expected" | "due" | "unconfirmed" | "confirmed"`, computed by the same rule as desktop `load_profile_quota` (`pending_reset_at_unix <= now` gives `"due"`).
+  - `pace`: `{ "state": "fast_burn" | "on_pace" | "idle" | "not_available", "evenPaceBp": <int | null>, "rateBpPerHour": <int | null>, "projectedUsedBp": <int | null> }`, computed from the one shared Rust calculation (`openusage_storage::pace::window_pace` over `Storage::window_pace_points` with `fresh = (quota.state == "current" && !reset_due(resets_at_unix, now))` and `complete = view.audit.reading_status().is_some()`, plus `Storage::past_window_warnings` applied when `!profile.archived && profile.connection_state == Connected && quota.state == "current" && !reset_due && pace.state == PaceState::OnPace` per SC-058). Values use exact integers in basis points, never floating point.
+
+**Pace on bar and terminal text (SC-049, OU-FLEET-003).**
+
+- Pace state uses the SRS words in sentence case: `Fast burn`, `On pace`, `Idle`. When pace is `not_available` (stale, unknown freshness, reset time passed, missing evidence, unknown bounds or insufficient history), compact text and bar outputs show no pace state, even-pace mark or projection; `status --json` reports `"state": "not_available"` with `null` for unknown fields.
+- When pace is measured (`Fast burn`, `On pace`, `Idle`), text surfaces (`status`, `statusline`, `widget`, and Waybar `tooltip`) show:
+  - pace state (`Fast burn`, `On pace` or `Idle`) unless `--pace-state hide`;
+  - even-pace mark as `even <N>%` (remaining direction: `(10000 - evenPaceBp) / 100`, used direction: `evenPaceBp / 100`, exact decimal without trailing zeroes) when `evenPaceBp` is present, unless `--pace-mark hide`;
+  - uncapped reset projection as `<N>% projected` when `projectedUsedBp` is present (and omitted when `null`, including `Idle` and history-warned `Fast burn` under SC-058), unless `--pace-projection hide`.
+- In `openusage widget --waybar`, `text` shows `<N>%` followed by the pace state when pace is measured and `--pace-state show` (and `<N>%` alone when pace is `not_available` or `--pace-state hide`, or `"—"` when unavailable). `tooltip` carries each visible limit with its mark or countdown and the enabled pace details (`--pace-state`, `--pace-mark`, `--pace-projection`).
+
+**Scoped instances and display controls (OU-PORT-001, OU-PORT-004, OU-PORT-006, SC-049).** `status`, `statusline` and `widget` (and bare `openusage`) accept:
+
+- `--profile <UUID>` (repeatable): restrict to matching active profile(s). When set, `local.scopes` is empty so profile-scoped views never attribute device logs to an account (OU-LOG-015).
+- `--provider <PROVIDER>` (repeatable): restrict profiles to matching provider(s) (`codex`, `claude`, `antigravity`, `gemini`, `github-copilot`, `kiro`, `openrouter`, `glm`, `deepseek`, `kimi`, `minimax`, `cline`, accepting `claude-code`, `gemini-cli` and `copilot` as aliases) and `local.scopes` to matching tool(s).
+- `--limit <KEY>` (repeatable): restrict to matching limit key(s) `<profileId>/<limitId>/<role>` (canonical profile UUID, valid limit ID, and `primary` or `secondary`, matching `tray.v1.json`), with empty `local.scopes`.
+- `--direction <remaining|used>` (default `remaining`): changes displayed quota percentage and even-pace mark direction only. Low thresholds (`plenty` >= 50%, `low` 20–49%, `critical` < 20% in Waybar `class`) always evaluate remaining quota (OU-FLEET-003).
+- `--pace-state <show|hide>`, `--pace-mark <show|hide>`, `--pace-projection <show|hide>` (each defaults to `show`).
+- Invalid options or values exit with code 2 (`usage`, OU-CLI-005). An unknown valid profile UUID produces an empty scope without leaking other profiles.
+- Without overriding scope flags, `openusage widget` follows `tray.v1.json` (`order`, `hidden`, `icon`) saved by the desktop app. Explicit `--profile`, `--provider` or `--limit` flags scope an independent instance without editing `tray.v1.json` (and `--limit` shows the requested limit even if hidden in `tray.v1.json`).
+
+**Missing values, marks, privacy and locked states (OU-DATA-024, OU-QUOTA-015, OU-PORT-006, OU-CLI-006).**
+
+- A missing quota stays `Not available` (`null` / `windows: []` in JSON, `"—"` with no `percentage` in Waybar) and never becomes `0%` or wins `tightest`. Measured `0%` left (100% used) stays `0%` with Waybar `percentage: 0` and `class: "critical"`.
+- A passed reset time never confirms a reset: saved percentages stay unchanged, `resetState` is `"due"`, `pace.state` is `"not_available"`, `status` prints `the expected reset time passed`, and `widget` / `widget --waybar` print `Reset time passed` with Waybar `class: "marked"`.
+- Freshness and evidence marks keep their exact meanings in `widget` and `widget --waybar`: `Reset time passed` (takes precedence over freshness and evidence marks whenever the reset deadline passed, matching `tray_summary.rs`), `Stale`, `Freshness unknown` (never `Stale`), and `No reading record` (`legacy_gap`), each giving Waybar `class: "marked"`. Non-connected profiles keep their connection label (`Authentication required`, `Unauthorized`, `Offline`, `Unsupported`, `Error`).
+- When locked or with no workspace, `openusage widget` prints `OpenUsage locked` (exit 7) or `OpenUsage no data` (exit 8) to standard output like `statusline`; `openusage widget --waybar` exits 0 with `{"text":"—","tooltip":"OpenUsage locked"|"OpenUsage no data","class":"unavailable"}` and no `percentage`.
+- Private identifiers — returned emails, local home or source paths, credentials and saved project names — never appear in `status`, `status --json`, `statusline`, `widget` or `widget --waybar`.
+
+**Test interface.** Under `--features native-test` only, `openusage` honors `OPENUSAGE_NATIVE_CLOCK` (an RFC 3339 UTC timestamp) as its evaluation time `now` (matching `openusage-desktop`'s virtual clock in `docs/engineering-workflow.md`). Production builds without `native-test` ignore `OPENUSAGE_NATIVE_CLOCK`.
 
 ## SC-063. The background process, one instance and the storage cap
 
