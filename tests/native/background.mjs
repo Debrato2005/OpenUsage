@@ -238,9 +238,30 @@ async function files(folder) {
   }
   return found;
 }
+// Everything that OpenUsage keeps beside the live records and the person's own backup files.
+async function kept(f, fileName) {
+  const mine = path => ![logHome(f), f.dirs.control, f.dirs.codex, f.dirs.downloads].some(folder => path.startsWith(folder + '/'))
+    && !path.startsWith(f.database) && !path.includes('/' + fileName);
+  const rows = (await files(f.root)).filter(([path]) => mine(path)).sort((a, b) => b[1] - a[1]);
+  const total = rows.reduce((sum, [, size]) => sum + size, 0);
+  const points = rows.filter(([path]) => path.startsWith(join(dirname(f.database), 'restore-checkpoints') + '/'));
+  console.log('kept', (total / MiB).toFixed(1), 'MiB, restore points', points.length, 'largest', JSON.stringify(rows.slice(0, 3).map(([path, size]) => [relative(f.root, path), size])));
+  assert.ok(total <= CAP, `logs, caches and restore points use ${(total / MiB).toFixed(1)} MiB of ${CAP / MiB} MiB`);
+}
+const labels = async driver => (await read(driver, 'list_profiles')).profiles.map(profile => profile.label);
+const points = async driver => (await read(driver, 'list_restore_checkpoints')).checkpoints.map(point => point.id);
+async function undo(driver, checkpointId, account, when) {
+  const { previewId } = await read(driver, 'prepare_checkpoint_restore_preview', { checkpointId });
+  await read(driver, 'apply_restore', { previewId, confirmed: true });
+  assert.deepEqual(await labels(driver), [account], `${when} brings back its account`);
+}
+async function scan(driver, when) {
+  await read(driver, 'scan_local_logs');
+  await waitFor(async () => { const { scan } = await read(driver, 'load_local_logs'); return scan.state === 'idle' && !!scan.lastScanAtUtc; }, when, 30000);
+}
+
 await journey('thirty-days', async (driver, restart, f) => {
   const password = 'OpenUsage synthetic thirty days 2026', accounts = new Map();
-  const labels = async () => (await read(driver, 'list_profiles')).profiles.map(profile => profile.label);
   let fileName;
   for (let day = 0; day < 30; day++) {
     if (day > 0) {
@@ -248,8 +269,7 @@ await journey('thirty-days', async (driver, restart, f) => {
       f.clock = new Date(FIRST + day * DAY).toISOString();
       driver = await restart();
     }
-    await read(driver, 'scan_local_logs');
-    await waitFor(async () => { const { scan } = await read(driver, 'load_local_logs'); return scan.state === 'idle' && !!scan.lastScanAtUtc; }, `the scan of day ${day + 1}`, 30000);
+    await scan(driver, `the scan of day ${day + 1}`);
     for (const view of ['accounts', 'rank', 'settings', 'overview']) await driver.navigate(view);
     fileName ??= (await read(driver, 'create_backup', { password })).fileName;
     for (let restore = 0; restore < 4; restore++) {
@@ -257,30 +277,53 @@ await journey('thirty-days', async (driver, restart, f) => {
       await read(driver, 'create_profile', { label });
       const { previewId } = await read(driver, 'prepare_restore_preview', { fileName, password });
       accounts.set((await read(driver, 'apply_restore', { previewId, confirmed: true })).checkpoint.id, label);
-      assert.deepEqual(await labels(), [], 'the backup holds no account');
+      assert.deepEqual(await labels(driver), [], 'the backup holds no account');
     }
   }
-  const points = async () => (await read(driver, 'list_restore_checkpoints')).checkpoints.map(point => point.id);
-  const undo = async (checkpointId, when) => {
-    const { previewId } = await read(driver, 'prepare_checkpoint_restore_preview', { checkpointId });
-    await read(driver, 'apply_restore', { previewId, confirmed: true });
-    assert.deepEqual(await labels(), [accounts.get(checkpointId)], `${when} brings back its account`);
-  };
   const newest = [...accounts.keys()].at(-1);
-  assert.ok((await points()).includes(newest), 'the last restore can be undone');
-  await undo(newest, 'the newest restore point');
-  await undo((await points()).at(-1), 'the oldest listed restore point');
+  assert.ok((await points(driver)).includes(newest), 'the last restore can be undone');
+  await undo(driver, newest, accounts.get(newest), 'the newest restore point');
+  const oldest = (await points(driver)).at(-1);
+  await undo(driver, oldest, accounts.get(oldest), 'the oldest listed restore point');
   await driver.stop();
-  const kept = join(dirname(f.database), 'restore-checkpoints');
-  const mine = path => ![logHome(f), f.dirs.control, f.dirs.codex, f.dirs.downloads].some(folder => path.startsWith(folder + '/'))
-    && !path.startsWith(f.database) && !path.includes('/' + fileName);
-  const rows = (await files(f.root)).filter(([path]) => mine(path)).sort((a, b) => b[1] - a[1]);
-  const total = rows.reduce((sum, [, size]) => sum + size, 0);
-  const saved = rows.filter(([path]) => path.startsWith(kept + '/'));
-  console.log('kept', (total / MiB).toFixed(1), 'MiB, restore points', saved.length, 'largest', JSON.stringify(rows.slice(0, 3).map(([path, size]) => [relative(f.root, path), size])));
-  assert.ok(total <= CAP, `logs, caches and restore points use ${(total / MiB).toFixed(1)} MiB of ${CAP / MiB} MiB`);
+  await kept(f, fileName);
 }, async f => {
   f.clock = new Date(FIRST).toISOString();
   f.environment.OPENUSAGE_NATIVE_LOG_HOME = join(f.root, 'logs');
   await dayOfLogs(f, 0);
+});
+
+// The person looks at saved copies after a restore and closes each preview. Each look saves one more
+// point. The point that undoes the last restore stays, also after a restart (OU-BACKUP-008). It is not
+// the newest one any more. Many sessions make each point larger, so fewer looks fill the space.
+await journey('undo-after-previews', async (driver, restart, f) => {
+  const password = 'OpenUsage synthetic previews 2026';
+  await scan(driver, 'the scan');
+  const { fileName } = await read(driver, 'create_backup', { password });
+  let last;
+  for (const label of ['Before the first restore', 'Before the last restore']) {
+    await read(driver, 'create_profile', { label });
+    const { previewId } = await read(driver, 'prepare_restore_preview', { fileName, password });
+    last = (await read(driver, 'apply_restore', { previewId, confirmed: true })).checkpoint.id;
+    assert.deepEqual(await labels(driver), [], 'the backup holds no account');
+  }
+  await scan(driver, 'the scan after the restore');
+  let source = last, bytes = 0, looks = 0;
+  const look = async () => {
+    const { previewId, checkpoint } = await read(driver, 'prepare_checkpoint_restore_preview', { checkpointId: source });
+    await read(driver, 'cancel_restore_preview', { previewId });
+    [source, bytes, looks] = [checkpoint.id, bytes + Number(checkpoint.fileBytes), looks + 1];
+    assert.ok((await points(driver)).includes(last), `the last restore cannot be undone after ${looks} closed previews (${(bytes / MiB).toFixed(1)} MiB)`);
+  };
+  while (bytes <= CAP) await look();
+  driver = await restart();
+  for (let n = 0; n < 2; n++) await look();
+  console.log('closed previews', looks);
+  await kept(f, fileName);
+  await undo(driver, last, 'Before the last restore', 'the point of the last restore');
+  await driver.stop();
+  await kept(f, fileName);
+}, async f => {
+  f.environment.OPENUSAGE_NATIVE_LOG_HOME = join(f.root, 'logs');
+  for (let session = 0; session < 8000; session++) await writeLog(f, `look-${session}`, '2026-12-19T00:30:00Z', 1);
 });

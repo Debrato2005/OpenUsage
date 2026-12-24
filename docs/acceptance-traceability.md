@@ -2,6 +2,39 @@
 
 Updated December 20, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
 
+## December 24 · Slice 7a test changes after the build check
+
+Claude Opus 5.6, the test owner, drafted T1 to T4 of the [build check](#december-24--slice-7a-build-check-at-e6b08d0d); Gemini Neon (`antigravity_3`, under the temporary routing override) finished the T1/T2 cleanup, re-verification and T3/T4 records after native Claude reached its weekly limit. Linux x86_64, synthetic data, private homes.
+
+| Point | Case | On `e6b08d0d` | On a throwaway copy with B1 and B2 fixed |
+|---|---|---|---|
+| T1 · OU-UI-022, OU-UI-034, SC-063 | [single-instance](../tests/native/single-instance.mjs) `quit-while-closing`: Quit at each millisecond from 20 before to 4 after the change, then reopen | **Fails** 3 of 3. 9, 11 and 14 of 25 Quits are lost | Passes 6 of 6 (0, 0, 1 unanswered and 0 of 25 lost in the last four) |
+| T1, the way back | `quit-while-opening`: Quit 0 to 75 ms after "Open dashboard", 16 times, then reopen | **Fails** 4 of 4. 5 or 6 of 16 Quits are lost, including every 0 ms click | Passes 4 of 4 in its final form. 0 of 16 lost |
+| T2 · OU-BACKUP-008, OU-NFR-022, SC-063 | [background](../tests/native/background.mjs) `undo-after-previews`: closed previews of saved copies until they made 64 MiB, a restart and two more. The last restore can still be undone, and the total stays under the cap before and after undo | **Fails** 3 of 3 (on `e6b08d0d` restore code). The point is gone after 15 previews, 54.1 MiB | Passes 3 of 3 with 20 previews and 54.2 MiB kept |
+| T2 shared helper check | `thirty-days` | Not repeated | Passes with 55.6 MiB kept and 75 restore points (6m 48s) |
+
+- **What a lost Quit is.** `tray-host.py aim` clicks at a chosen millisecond and tells three answers apart. After "answered" the app must end with exit code 0, each time. "Refused" (`ServiceUnknown`, `NameHasNoOwner` or `UnknownObject`) means that the app had left the bus or unregistered its menu, so the test clicks again. "Unanswered" (`NoReply`) means that the app still held its connection and never replied. The bus can bring one click in the very moment that a program leaves, so one of these may pass in each case. Each case checks that at least one click arrived before the change (`quit-while-closing`), ends `aim` stdin after reading so helpers do not pile up, and opens the dashboard window again after the final Quit.
+- **For B1: most lost Quits come after the point that the build check names.** They have no answer. The connection of the tray stays open while the new program loads, for 10 to 18 ms, and no thread reads it any more. A lock around `leaving` alone does not close that gap. The copy that passes closes the connection of the tray first, then looks once more for a Quit, and only then changes the program.
+- **For B2.** SC-063 now says which point stays. The copy that passes writes the ID of the last applied restore's point to a file beside the points.
+- One of 14 finished runs of `undo-after-previews` on that copy stopped at the first restore preview, because the app was gone. There was no core file and no output, and 13 later runs passed. The cause is not known.
+
+**T3 · Installed size and soak (OU-NFR-017, OU-NFR-018, AT-125).** Root `Cargo.toml` switches `[profile.release]` to `opt-level = "z"` and `lto = "fat"`, keeping unwinding for `catch_unwind` and keeping the 48 MiB limit. Built from `e6b08d0d` in 2m 52s (cold release build). Reports are kept under separate names in `.recovery/slice-7a/` with distinct SHA-256 digests.
+
+| Layout (`z` + `fat`, `e6b08d0d`) | Installed size (of 48 MiB) | Headroom | Open PSS / CPU | Tray PSS / CPU | Tray return | Report (SHA-256) |
+|---|---|---|---|---|---|---|
+| **Chosen now:** separate `openusage-background` + `openusage` CLI (full soak, 10 min each state) | **47.38 MiB** (`49,679,576` B: desktop 22,468,048 + background 13,112,240 + CLI 9,048,688 + ccusage 5,050,600) | **0.62 MiB** (`652,072` B) | 457.97 MiB / **0.44%** | **11.08 MiB** / **0.005%** (no web view, no timer < 60 s) | **274 ms** p95 (30 opens: 239–316 ms), Quit exit 0 | `.recovery/slice-7a/two-programs-z-fat/idle-budget.json` (`a355375b…9c37`, app `40ab85dc…2829`) — **passed** |
+| Same layout, preflight | 47.38 MiB | 0.62 MiB | 250.33 MiB / 2.79% (preflight, 2 s settle) | 10.65 MiB / 0% | 245, 258 ms (2 opens) | `.recovery/slice-7a/preflight-z-fat/idle-preflight.json` (`7c4d3fbc…fecf`, app `40ab85dc…2829`) |
+| **Prototype:** one `openusage` program for CLI + `--handover=` background (preflight only) | **39.03 MiB** (`40,928,392` B: desktop 22,468,048 + combined CLI 13,409,744 + ccusage 5,050,600) | **8.97 MiB** (`9,403,256` B) | 250.80 MiB / 2.99% (preflight, 2 s settle) | 10.96 MiB / 0% | 242, 267 ms (2 opens) | `.recovery/slice-7a/preflight-one-program-z-fat/idle-preflight.json` (`e842ceb4…a1d2`, app `ca5564bc…5a9`) |
+
+- **What one program for background + CLI saves and costs.** Combining them into `openusage` saves **8.35 MiB** (`8,751,184` B), raises headroom from 0.62 to 8.97 MiB for Slices 10a, 6b and 8, and avoids adding `openusage-background` to `scripts/package-npm.py` and `scripts/sbom.py`. It costs +4.16 MiB on the `openusage` CLI binary (8.63 → 12.79 MiB, still without WebKitGTK), +0.31 MiB tray PSS in preflight (10.96 vs 10.65 MiB, still well under the 30 MiB target), essentially zero return-time change (242–267 vs 245–258 ms), and a small product refactor (15 files, +33 −27 lines in the throwaway prototype). Because `z` + `fat` gets Slice 7a under 48 MiB immediately and the frozen tests (`app-processes.mjs`, `idle-budget.mjs`) already accept either layout, Slice 7a can ship with `z` + `fat` now and fold `openusage-background` into `openusage` as soon as later slices need more than 0.62 MiB. Full soak was not run on the one-program prototype.
+
+**T4 · Small items.**
+- `.tools/native-tools/run-workspace-tests.py` (untracked local tool) adds `('openusage_desktop', 'lib')` beside `('openusage-desktop', 'bin')` (`py_compile` passes).
+- **`test_executable` in `desktop/src-tauri/src/lib.rs`:** replace `#[allow(dead_code)]` + `#[cfg(unix)]` with `#[cfg(all(test, unix))]` (matching `main.rs`; all `crate::test_executable::` references are inside test modules). Verified on a copy of `e6b08d0d` that both `cargo check --offline --locked -p openusage-desktop` and `cargo check --offline --locked --tests -p openusage-desktop --features native-test` pass with exit 0. Because `check-frozen.sh` blocks a builder from adding `#[cfg(test)]`, the test owner will apply this 3-line cleanup on `main` right after Slice 7a merges.
+- `scripts/package-npm.py` and `scripts/sbom.py` are recorded in [task-queue.md](task-queue.md) under Slice 9.
+
+**Local checks on `main`:** `git diff --check`, `scripts/dependency-policy.py`, `tests/tools/test-hygiene.test.mjs`, `tests/tools/native-driver-stop.test.mjs`, `tests/harness/trusted-runner.test.mjs`, `tests/tools` unittest (118 run, 48 skipped), `node --check` and `py_compile` on all changed test files all pass. Not verified: Windows, macOS, full soak on the one-program prototype, and the merged build branch.
+
 ## December 24 · Slice 7a build check at e6b08d0d
 
 Claude Opus 5.6 checked the build once against the frozen tests, in the thread of the test review. It wrote none of the product code. **Rejected** on two defects that lose something for a person, B1 and B2, and on the installed size, which needs a protected file. Linux x86_64, synthetic data, private homes.

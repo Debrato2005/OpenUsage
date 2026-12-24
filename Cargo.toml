@@ -34,9 +34,10 @@ opt-level = 3
 [profile.test.package.glib]
 opt-level = 2
 
-# Minimize binary text size and cold page-fault RSS while preserving unwind for catch_unwind.
+# The installed programs must stay under 48 MiB (OU-NFR-017). "s" with thin LTO gives 52.91 MiB.
+# Keep unwinding, because catch_unwind needs it.
 [profile.release]
-opt-level = "s"
-lto = "thin"
+opt-level = "z"
+lto = "fat"
 codegen-units = 1
 strip = "symbols"

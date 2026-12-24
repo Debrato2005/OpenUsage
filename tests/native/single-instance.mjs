@@ -142,6 +142,83 @@ await scenario('while-closing', async ({ app, launch, opened, ended }) => {
   await ended('Quit');
 });
 
+// Quit beside a hand-over between the window and the background (OU-UI-022, SC-063). A Quit that the
+// tray took always ends the app, and the next launch opens the window. Commit e6b08d0d lost only the
+// clicks of the last 15 ms before the change, so these clicks come at each millisecond around it.
+// The bus can bring a click in the very moment that a program leaves it. Nobody can answer that one,
+// so one click without an answer may pass. The person clicks again, as after a refused click.
+async function quitBeside(app, when, answer, lost) {
+  if (answer !== 'refused') {
+    const stays = await waitFor(async () => (await app.own()).length === 0, 'the end', 5000).then(() => false, () => true);
+    if (stays) lost.push(`${when}, ${answer}`);
+    else return;
+  }
+  await app.click('Quit OpenUsage');
+}
+function noLostQuit(lost, tries) {
+  const unanswered = lost.filter(click => click.endsWith('unanswered')).length;
+  console.log(lost.length, 'of', tries, 'Quits lost');
+  assert.ok(lost.length === unanswered && unanswered <= 1, `${lost.length} of ${tries} Quits were lost: ${lost.join('; ')}`);
+}
+
+await scenario('quit-while-closing', async ({ app, launch, opened, ended }) => {
+  await app.trayHost();
+  const closed = async () => {
+    launch();
+    await opened();
+    await app.trayReady();
+    const tray = await app.aim();
+    app.close(app.dashboards()[0].title);
+    return tray;
+  };
+  let change = Infinity;
+  for (let round = 0; round < 3; round++) {
+    const tray = await closed();
+    tray.tell('gone');
+    change = Math.min(change, Number((await tray.heard(1))[0]));
+    await app.click('Quit OpenUsage');
+    await ended('Quit after the change');
+  }
+  const lost = [];
+  let tries = 0, before = 0;
+  for (let offset = -20; offset <= 4; offset++, tries++) {
+    const tray = await closed();
+    tray.tell(`${Math.max(0, change + offset)} Quit OpenUsage`);
+    const [answer] = await tray.heard(1);
+    if (answer !== 'refused') before++;
+    await quitBeside(app, `${offset} ms from the change`, answer, lost);
+    await ended(`Quit ${offset} ms from the change`);
+  }
+  console.log('the change comes', change, 'ms after the close; clicks before it:', before, 'of', tries);
+  assert.ok(before > 0, 'at least one click reached the tray before the change');
+  noLostQuit(lost, tries);
+  launch();
+  await opened();
+  await app.click('Quit OpenUsage');
+  await ended('Quit after reopening');
+});
+
+await scenario('quit-while-opening', async ({ app, launch, opened, ended }) => {
+  await app.trayHost();
+  const lost = [], waits = [0, 0, 0, 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 50, 75];
+  for (const wait of waits) {
+    launch('--background');
+    await app.trayReady();
+    const tray = await app.aim();
+    tray.tell('0 Open dashboard');
+    tray.tell(`${wait} Quit OpenUsage`);
+    const [open, answer] = await tray.heard(2);
+    assert.notEqual(open, 'refused', 'the tray takes "Open dashboard"');
+    await quitBeside(app, `${wait} ms after "Open dashboard"`, answer, lost);
+    await ended(`Quit ${wait} ms after "Open dashboard"`);
+  }
+  noLostQuit(lost, waits.length);
+  launch();
+  await opened();
+  await app.click('Quit OpenUsage');
+  await ended('Quit after reopening');
+});
+
 // A crash leaves files behind. They must not keep the next launch out.
 await scenario('after-a-crash', async ({ app, launch, opened, again }) => {
   launch();
