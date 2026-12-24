@@ -1,19 +1,30 @@
 //! `openusage widget` feeds bar widgets (Waybar, KDE Command Output, GNOME Executor or Argos).
 //! It shows the same limit as the tray icon and follows the tray's chosen order, hidden limits
 //! and icon. It reads saved data only, like `status`.
-use crate::status::{Status, Window, open, snapshot};
-use crate::{CliError, Env, known_options};
+use crate::status::{
+    Status, SurfaceOptions, Window, display_percent, open, pace_details, pace_state_label,
+    parse_surface_options, snapshot,
+};
+use crate::{CliError, Env};
 use serde::{Deserialize, Serialize};
 
-pub const HELP: &str = "Usage: openusage widget [--waybar]
+pub const HELP: &str = "Usage: openusage widget [--waybar] [options]
 
-Prints the limit the tray icon shows, for a bar widget. It follows the tray
-choices made in the desktop app: order, hidden limits and the icon's limit.
-It reads saved data only and never uses the network.
+Prints the limit the tray icon shows, for a bar widget. Without scope flags, it
+follows the tray choices made in the desktop app: order, hidden limits and the
+icon's limit. Explicit scope flags create an independent instance without
+editing tray.v1.json. It reads saved data only and never uses the network.
 
 Options:
-  --waybar  Print Waybar JSON: text, tooltip, class and percentage.
-  --help    Show this help.
+  --waybar                       Print Waybar JSON: text, tooltip, class and percentage.
+  --profile <UUID>               Limit to matching active profile(s).
+  --provider <PROVIDER>          Limit to matching provider(s).
+  --limit <KEY>                  Limit to <profileId>/<limitId>/<primary|secondary>.
+  --direction <remaining|used>   Show remaining (default) or used percentages.
+  --pace-state <show|hide>       Show (default) or hide pace state text.
+  --pace-mark <show|hide>        Show (default) or hide the even-pace mark.
+  --pace-projection <show|hide>  Show (default) or hide the reset projection.
+  --help                         Show this help.
 
 Waybar (~/.config/waybar/config):
   \"custom/openusage\": { \"exec\": \"openusage widget --waybar\",
@@ -42,8 +53,9 @@ struct Waybar {
 struct Limit<'a> {
     key: String,
     label: &'a str,
+    connection: Option<&'static str>,
     window: Option<&'a Window>,
-    marked: bool,
+    mark: Option<&'static str>,
 }
 
 fn choices(env: &Env) -> TrayChoices {
@@ -66,26 +78,60 @@ fn short(duration: Option<u64>) -> String {
     }
 }
 
-fn limits<'a>(status: &'a Status, choices: &TrayChoices) -> Vec<Limit<'a>> {
+fn connection_label(state: &str) -> Option<&'static str> {
+    match state {
+        "authentication_required" => Some("Authentication required"),
+        "unauthorized" => Some("Unauthorized"),
+        "offline" => Some("Offline"),
+        "unsupported" => Some("Unsupported"),
+        "error" => Some("Error"),
+        _ => None,
+    }
+}
+
+fn limits<'a>(status: &'a Status, choices: &TrayChoices, scoped: bool) -> Vec<Limit<'a>> {
     let mut all = Vec::new();
     for profile in &status.profiles {
+        let connection = connection_label(profile.connection_state);
         if profile.quota.windows.is_empty() {
             all.push(Limit {
                 key: format!("{}//", profile.id),
                 label: &profile.label,
+                connection,
                 window: None,
-                marked: true,
+                mark: Some("Not available"),
             });
+            continue;
         }
-        let marked = profile.quota.state != "current";
+        let freshness = match profile.quota.state {
+            "stale" => Some("Stale"),
+            "unknown" => Some("Freshness unknown"),
+            _ => None,
+        };
+        let legacy_gap = profile
+            .quota
+            .audit
+            .as_ref()
+            .is_some_and(|audit| audit.reading_status().is_none());
+        let evidence = legacy_gap.then_some("No reading record");
         for window in &profile.quota.windows {
+            // A passed reset deadline takes precedence over freshness and evidence marks.
+            let mark = if window.reset_state == "due" {
+                Some("Reset time passed")
+            } else {
+                freshness.or(evidence)
+            };
             all.push(Limit {
                 key: format!("{}/{}/{}", profile.id, window.limit_id, window.role),
                 label: &profile.label,
+                connection,
                 window: Some(window),
-                marked,
+                mark,
             });
         }
+    }
+    if scoped {
+        return all;
     }
     let position = |key: &str| {
         choices
@@ -103,16 +149,32 @@ fn limits<'a>(status: &'a Status, choices: &TrayChoices) -> Vec<Limit<'a>> {
     visible.into_iter().map(|(_, limit)| limit).collect()
 }
 
-fn line(limit: &Limit) -> String {
+fn line(limit: &Limit, options: &SurfaceOptions) -> String {
     match limit.window {
-        Some(w) => format!(
-            "{} {} {}%{}",
-            limit.label,
-            short(w.duration_mins),
-            w.remaining_percent,
-            if limit.marked { " Stale" } else { "" }
-        ),
-        None => format!("{} Not available", limit.label),
+        Some(w) => {
+            let mut parts = vec![format!(
+                "{} {} {}%",
+                limit.label,
+                short(w.duration_mins),
+                display_percent(w, options.direction)
+            )];
+            if let Some(mark) = limit.mark {
+                parts.push(mark.into());
+            } else if let Some(details) = pace_details(&w.pace, options) {
+                parts.push(details);
+            }
+            if let Some(connection) = limit.connection {
+                parts.push(connection.into());
+            }
+            parts.join(" ")
+        }
+        None => {
+            let mut parts = vec![limit.label.to_string(), "Not available".into()];
+            if let Some(connection) = limit.connection {
+                parts.push(connection.into());
+            }
+            parts.join(" ")
+        }
     }
 }
 
@@ -120,13 +182,12 @@ pub fn command(args: &[String], env: &Env) -> Result<String, CliError> {
     if args.iter().any(|a| a == "--help" || a == "-h") {
         return Ok(HELP.to_string());
     }
-    known_options(args, &["--waybar"])?;
-    let waybar = args.iter().any(|a| a == "--waybar");
+    let options = parse_surface_options(args, false, true)?;
     let now = env.now.unwrap_or_else(jiff::Timestamp::now);
-    let status = match open(env).and_then(|storage| snapshot(&storage, now)) {
+    let status = match open(env).and_then(|storage| snapshot(&storage, now, &options)) {
         Ok(status) => status,
         // A bar keeps one short state and stays visible.
-        Err(error) if waybar => {
+        Err(error) if options.waybar => {
             let text = if error.code == "no_workspace" {
                 "OpenUsage no data"
             } else {
@@ -143,45 +204,83 @@ pub fn command(args: &[String], env: &Env) -> Result<String, CliError> {
                 .unwrap_or_default()
             ));
         }
+        Err(error) if error.code == "locked" => {
+            return Err(CliError {
+                message: "OpenUsage locked".into(),
+                ..error
+            });
+        }
+        Err(error) if error.code == "no_workspace" => {
+            return Err(CliError {
+                message: "OpenUsage no data".into(),
+                ..error
+            });
+        }
         Err(error) => return Err(error),
     };
-    let choices = choices(env);
-    let visible = limits(&status, &choices);
+    let scoped = options.has_scope();
+    let choices = if scoped {
+        TrayChoices::default()
+    } else {
+        choices(env)
+    };
+    let visible = limits(&status, &choices, scoped);
     let shown = match choices.icon.as_deref() {
-        Some(key) if key != "tightest" => visible.iter().find(|l| l.key == key),
+        Some(key) if !scoped && key != "tightest" => visible.iter().find(|l| l.key == key),
         _ => visible
             .iter()
             .filter(|l| l.window.is_some())
-            .min_by_key(|l| l.window.map(|w| w.remaining_percent)),
+            .min_by_key(|l| l.window.map(|w| w.remaining_percent))
+            .or_else(|| visible.first()),
     };
-    if !waybar {
+    if !options.waybar {
         return Ok(format!(
             "{}\n",
             shown
-                .map(line)
+                .map(|l| line(l, &options))
                 .unwrap_or_else(|| "OpenUsage no data".into())
         ));
     }
-    let remaining = shown.and_then(|l| l.window.map(|w| w.remaining_percent));
-    let class = match (shown, remaining) {
-        (Some(l), Some(_)) if l.marked => "marked",
-        (_, Some(r)) if r >= 50 => "plenty",
-        (_, Some(r)) if r >= 20 => "low",
-        (_, Some(_)) => "critical",
-        _ => "empty",
+    let percentage = shown.and_then(|l| l.window.map(|w| display_percent(w, options.direction)));
+    // Low thresholds always evaluate remaining quota (OU-FLEET-003).
+    let class = match shown {
+        Some(l) if l.window.is_some() && l.mark.is_some() => "marked",
+        Some(l) => match l.window.map(|w| w.remaining_percent) {
+            Some(r) if r >= 50 => "plenty",
+            Some(r) if r >= 20 => "low",
+            Some(_) => "critical",
+            None => "unavailable",
+        },
+        None => "empty",
+    };
+    let text = match (shown, percentage) {
+        (Some(l), Some(pct)) => {
+            let state = (l.mark.is_none() && options.show_pace_state)
+                .then(|| l.window.and_then(|w| pace_state_label(w.pace.state)))
+                .flatten();
+            match state {
+                Some(label) => format!("{pct}% {label}"),
+                None => format!("{pct}%"),
+            }
+        }
+        _ => "—".into(),
     };
     let tooltip = if visible.is_empty() {
         "No limits to show".to_string()
     } else {
-        visible.iter().map(line).collect::<Vec<_>>().join("\n")
+        visible
+            .iter()
+            .map(|l| line(l, &options))
+            .collect::<Vec<_>>()
+            .join("\n")
     };
     Ok(format!(
         "{}\n",
         serde_json::to_string(&Waybar {
-            text: remaining.map_or_else(|| "—".into(), |r| format!("{r}%")),
+            text,
             tooltip,
             class,
-            percentage: remaining,
+            percentage,
         })
         .unwrap_or_default()
     ))

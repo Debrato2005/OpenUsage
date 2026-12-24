@@ -140,11 +140,18 @@ impl Env {
                 .filter(|path| path.is_absolute())
                 .or_else(|| home.as_ref().map(|home| home.join(".config")))
         };
+        let now = if cfg!(feature = "native-test") {
+            std::env::var("OPENUSAGE_NATIVE_CLOCK")
+                .ok()
+                .and_then(|value| value.parse::<jiff::Timestamp>().ok())
+        } else {
+            None
+        };
         Self {
             tray: config.map(|config| config.join("app.openusage.desktop").join("tray.v1.json")),
             workspace: data.map(|data| data.join("app.openusage.desktop").join("workspace")),
             key: Box::new(|| openusage_keys::OsVault::new()?.load()),
-            now: None,
+            now,
             board_guard: Box::new(board::acquire_guard),
             home,
             ccusage,
@@ -224,7 +231,12 @@ pub fn run(
     let result = match args.first().map(String::as_str) {
         Some("--help" | "-h" | "help") => Ok(HELP.to_string()),
         Some("--version" | "-V") => version(&args[1..]),
-        None | Some("--json") => status::status(args, env),
+        None => status::status(args, env),
+        Some(first)
+            if first.starts_with('-') && !matches!(first, "--help" | "-h" | "--version" | "-V") =>
+        {
+            status::status(args, env)
+        }
         Some("status") => status::status(&args[1..], env),
         Some("statusline") => status::statusline(&args[1..], env),
         Some("widget") => widget::command(&args[1..], env),
@@ -247,8 +259,11 @@ fn main() -> ExitCode {
     let env = Env::from_system();
     let stdin = std::io::stdin();
     let (result, json) = run(&args, &env, &mut stdin.lock(), &mut std::io::stderr());
-    // A prompt reads standard output, so statusline prints its one short state line there.
-    let line = args.first().map(String::as_str) == Some("statusline");
+    // Prompts and panel bars read standard output, so state lines stay there.
+    let line = matches!(
+        args.first().map(String::as_str),
+        Some("statusline" | "widget")
+    );
     match result {
         Ok(output) => {
             print!("{output}");

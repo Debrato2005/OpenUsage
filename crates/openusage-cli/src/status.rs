@@ -2,12 +2,16 @@
 //! They open the database read-only, never prompt, and never use the network (OU-CLI-002, OU-CLI-006).
 
 use crate::local_status;
-use crate::{CliError, Env, SCHEMA_VERSION, grouped, known_options};
+use crate::{CliError, Env, SCHEMA_VERSION, grouped};
 use openusage_keys::{VaultError, load_file_key};
-use openusage_storage::{ProfileConnectionState, QuotaWindow, ReadingAudit, Storage, StorageError};
+use openusage_storage::{
+    ProfileConnectionState, ProfileProvider, QuotaResetState, QuotaWindow, QuotaWindowRole,
+    ReadingAudit, Storage, StorageError, pace, workbench::Window as WorkbenchWindow,
+};
 use serde::Serialize;
+use std::collections::BTreeSet;
 
-pub const STATUS_HELP: &str = "Usage: openusage status [--json]
+pub const STATUS_HELP: &str = "Usage: openusage status [--json] [options]
 
 Runs when openusage has no command. Shows saved quotas and local usage by saved
 scope. Each dated scope uses today in its saved time zone. Undated usage and
@@ -16,21 +20,254 @@ saved data only: it never writes the database, starts a reading, or uses the
 network. A missing value shows Not available, and in JSON it is null.
 
 Options:
-  --json    Print versioned JSON.
-  --help    Show this help.
+  --json                         Print versioned JSON (schemaVersion 2).
+  --profile <UUID>               Limit to matching active profile(s); clears local scopes.
+  --provider <PROVIDER>          Limit to matching provider(s) and local tool(s).
+  --limit <KEY>                  Limit to <profileId>/<limitId>/<primary|secondary>.
+  --direction <remaining|used>   Show remaining (default) or used percentages.
+  --pace-state <show|hide>       Show (default) or hide pace state text.
+  --pace-mark <show|hide>        Show (default) or hide the even-pace mark.
+  --pace-projection <show|hide>  Show (default) or hide the reset projection.
+  --help                         Show this help.
 ";
 
-pub const STATUSLINE_HELP: &str = "Usage: openusage statusline
+pub const STATUSLINE_HELP: &str = "Usage: openusage statusline [options]
 
 Prints one line for tmux and shell prompts. It never prompts. When the
 workspace is locked, it prints 'OpenUsage locked' and exits with code 7.
 
 Options:
-  --help    Show this help.
+  --profile <UUID>               Limit to matching active profile(s); clears local scopes.
+  --provider <PROVIDER>          Limit to matching provider(s) and local tool(s).
+  --limit <KEY>                  Limit to <profileId>/<limitId>/<primary|secondary>.
+  --direction <remaining|used>   Show remaining (default) or used percentages.
+  --pace-state <show|hide>       Show (default) or hide pace state text.
+  --pace-mark <show|hide>        Show (default) or hide the even-pace mark.
+  --pace-projection <show|hide>  Show (default) or hide the reset projection.
+  --help                         Show this help.
 ";
 
 /// Quota readings stay Current for 10 minutes after observation (OU-STATE-005, OU-STATE-007).
 const QUOTA_FRESH_SECONDS: i64 = 600;
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum Direction {
+    #[default]
+    Remaining,
+    Used,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct SurfaceOptions {
+    pub(crate) profiles: BTreeSet<String>,
+    pub(crate) providers: BTreeSet<&'static str>,
+    pub(crate) local_tools: BTreeSet<&'static str>,
+    pub(crate) limits: BTreeSet<String>,
+    pub(crate) direction: Direction,
+    pub(crate) show_pace_state: bool,
+    pub(crate) show_pace_mark: bool,
+    pub(crate) show_pace_projection: bool,
+    pub(crate) json: bool,
+    pub(crate) waybar: bool,
+}
+
+impl Default for SurfaceOptions {
+    fn default() -> Self {
+        Self {
+            profiles: BTreeSet::new(),
+            providers: BTreeSet::new(),
+            local_tools: BTreeSet::new(),
+            limits: BTreeSet::new(),
+            direction: Direction::Remaining,
+            show_pace_state: true,
+            show_pace_mark: true,
+            show_pace_projection: true,
+            json: false,
+            waybar: false,
+        }
+    }
+}
+
+impl SurfaceOptions {
+    pub(crate) fn has_scope(&self) -> bool {
+        !self.profiles.is_empty() || !self.providers.is_empty() || !self.limits.is_empty()
+    }
+}
+
+fn valid_uuid(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() == 36
+        && bytes.iter().enumerate().all(|(index, &b)| {
+            if matches!(index, 8 | 13 | 18 | 23) {
+                b == b'-'
+            } else {
+                b.is_ascii_digit() || matches!(b, b'a'..=b'f')
+            }
+        })
+}
+
+fn valid_limit_key(value: &str) -> bool {
+    let mut parts = value.split('/');
+    let (Some(profile), Some(limit), Some(role), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    valid_uuid(profile)
+        && !limit.is_empty()
+        && limit.len() <= 128
+        && limit
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':'))
+        && matches!(role, "primary" | "secondary")
+}
+
+fn parse_provider(value: &str) -> Option<(&'static str, &'static str)> {
+    match value {
+        "codex" => Some(("codex", "codex")),
+        "claude" | "claude-code" => Some(("claude", "claude")),
+        "antigravity" => Some(("antigravity", "antigravity")),
+        "gemini" | "gemini-cli" => Some(("gemini", "gemini")),
+        "github-copilot" | "copilot" => Some(("github-copilot", "copilot")),
+        "kiro" => Some(("kiro", "kiro")),
+        "openrouter" => Some(("openrouter", "openrouter")),
+        "glm" => Some(("glm", "glm")),
+        "deepseek" => Some(("deepseek", "deepseek")),
+        "kimi" => Some(("kimi", "kimi")),
+        "minimax" => Some(("minimax", "minimax")),
+        "cline" => Some(("cline", "cline")),
+        _ => None,
+    }
+}
+
+fn parse_visibility(flag: &str, value: Option<&String>) -> Result<bool, CliError> {
+    match value.map(String::as_str) {
+        Some("show") => Ok(true),
+        Some("hide") => Ok(false),
+        _ => Err(CliError::usage(format!("{flag} expects 'show' or 'hide'."))),
+    }
+}
+
+pub(crate) fn parse_surface_options(
+    args: &[String],
+    allow_json: bool,
+    allow_waybar: bool,
+) -> Result<SurfaceOptions, CliError> {
+    let mut opts = SurfaceOptions::default();
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "--json" if allow_json => opts.json = true,
+            "--waybar" if allow_waybar => opts.waybar = true,
+            "--profile" => {
+                let value = iter
+                    .next()
+                    .filter(|v| valid_uuid(v))
+                    .ok_or_else(|| CliError::usage("--profile expects a canonical UUID."))?;
+                opts.profiles.insert(value.clone());
+            }
+            "--provider" => {
+                let (provider, tool) =
+                    iter.next().and_then(|v| parse_provider(v)).ok_or_else(|| {
+                        CliError::usage("--provider expects a supported provider id.")
+                    })?;
+                opts.providers.insert(provider);
+                opts.local_tools.insert(tool);
+            }
+            "--limit" => {
+                let value = iter.next().filter(|v| valid_limit_key(v)).ok_or_else(|| {
+                    CliError::usage("--limit expects <profileId>/<limitId>/<primary|secondary>.")
+                })?;
+                opts.limits.insert(value.clone());
+            }
+            "--direction" => {
+                opts.direction = match iter.next().map(String::as_str) {
+                    Some("remaining") => Direction::Remaining,
+                    Some("used") => Direction::Used,
+                    _ => {
+                        return Err(CliError::usage(
+                            "--direction expects 'remaining' or 'used'.",
+                        ));
+                    }
+                };
+            }
+            "--pace-state" => opts.show_pace_state = parse_visibility("--pace-state", iter.next())?,
+            "--pace-mark" => opts.show_pace_mark = parse_visibility("--pace-mark", iter.next())?,
+            "--pace-projection" => {
+                opts.show_pace_projection = parse_visibility("--pace-projection", iter.next())?;
+            }
+            other => return Err(CliError::usage(format!("Unknown option '{other}'."))),
+        }
+    }
+    Ok(opts)
+}
+
+pub(crate) fn display_percent(window: &Window, direction: Direction) -> u8 {
+    match direction {
+        Direction::Remaining => window.remaining_percent,
+        Direction::Used => window.used_percent,
+    }
+}
+
+/// Formats integer basis points as an exact decimal percentage without trailing zeroes.
+pub(crate) fn format_bp(bp: i64) -> String {
+    let abs = bp.unsigned_abs();
+    let whole = abs / 100;
+    let frac = abs % 100;
+    let sign = if bp < 0 && abs > 0 { "-" } else { "" };
+    if frac == 0 {
+        format!("{sign}{whole}")
+    } else if frac.is_multiple_of(10) {
+        format!("{sign}{whole}.{}", frac / 10)
+    } else {
+        format!("{sign}{whole}.{frac:02}")
+    }
+}
+
+pub(crate) fn pace_state_label(state: &str) -> Option<&'static str> {
+    match state {
+        "fast_burn" => Some("Fast burn"),
+        "on_pace" => Some("On pace"),
+        "idle" => Some("Idle"),
+        _ => None,
+    }
+}
+
+pub(crate) fn pace_details(pace: &Pace, options: &SurfaceOptions) -> Option<String> {
+    if pace.state == "not_available" {
+        return None;
+    }
+    let mut parts = Vec::new();
+    if options.show_pace_state
+        && let Some(label) = pace_state_label(pace.state)
+    {
+        parts.push(label.to_string());
+    }
+    if options.show_pace_mark
+        && let Some(even_bp) = pace.even_pace_bp
+    {
+        let shown_bp = match options.direction {
+            Direction::Used => even_bp,
+            Direction::Remaining => 10_000 - even_bp,
+        };
+        parts.push(format!("even {}%", format_bp(shown_bp)));
+    }
+    if options.show_pace_projection
+        && let Some(projected_bp) = pace.projected_used_bp
+    {
+        parts.push(format!("{}% projected", format_bp(projected_bp)));
+    }
+    (!parts.is_empty()).then(|| parts.join(", "))
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Pace {
+    pub(crate) state: &'static str,
+    pub(crate) even_pace_bp: Option<i64>,
+    pub(crate) rate_bp_per_hour: Option<i64>,
+    pub(crate) projected_used_bp: Option<i64>,
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -43,6 +280,8 @@ pub(crate) struct Window {
     /// Derived: 100 minus the used percentage (OU-NUM-002).
     pub(crate) remaining_percent: u8,
     pub(crate) resets_at_utc: Option<String>,
+    pub(crate) reset_state: &'static str,
+    pub(crate) pace: Pace,
 }
 
 #[derive(Debug, Serialize)]
@@ -62,6 +301,7 @@ pub(crate) struct Quota {
 pub(crate) struct Profile {
     pub(crate) id: String,
     pub(crate) label: String,
+    pub(crate) provider: &'static str,
     pub(crate) connection_state: &'static str,
     pub(crate) quota: Quota,
 }
@@ -150,7 +390,32 @@ fn utc(unix: i64) -> Option<String> {
         .map(|t| t.strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
 }
 
-pub(crate) fn snapshot(storage: &Storage, now: jiff::Timestamp) -> Result<Status, CliError> {
+fn reset_due(reset: Option<i64>, now: jiff::Timestamp) -> bool {
+    let Some(reset @ -62_135_596_800..=253_402_300_799) = reset else {
+        return false;
+    };
+    let now_sys: std::time::SystemTime = now.into();
+    let time = |seconds: i64| {
+        let duration = std::time::Duration::from_secs(seconds.unsigned_abs());
+        if seconds >= 0 {
+            std::time::UNIX_EPOCH.checked_add(duration)
+        } else {
+            std::time::UNIX_EPOCH.checked_sub(duration)
+        }
+    };
+    match (time(-62_135_596_800), time(253_402_300_800), time(reset)) {
+        (Some(first), Some(end), Some(deadline)) => {
+            now_sys >= first && now_sys < end && now_sys >= deadline
+        }
+        _ => false,
+    }
+}
+
+pub(crate) fn snapshot(
+    storage: &Storage,
+    now: jiff::Timestamp,
+    options: &SurfaceOptions,
+) -> Result<Status, CliError> {
     let unreadable = |_| CliError {
         code: "read_failed",
         exit: 10,
@@ -163,6 +428,12 @@ pub(crate) fn snapshot(storage: &Storage, now: jiff::Timestamp) -> Result<Status
         .into_iter()
         .filter(|p| !p.archived)
     {
+        if !options.profiles.is_empty() && !options.profiles.contains(&profile.id) {
+            continue;
+        }
+        if !options.providers.is_empty() && !options.providers.contains(profile.provider.as_str()) {
+            continue;
+        }
         let saved = storage
             .current_quota_view(&profile.id)
             .map_err(|_| unreadable(()))?;
@@ -188,11 +459,16 @@ pub(crate) fn snapshot(storage: &Storage, now: jiff::Timestamp) -> Result<Status
                     Ok(_) => "stale",
                     Err(_) => "unknown",
                 };
+                let fresh = state == "current";
+                let complete = view.audit.reading_status().is_some();
+                let live = profile.connection_state == ProfileConnectionState::Connected;
+                let mut past_warnings: Option<Option<BTreeSet<WorkbenchWindow>>> = None;
                 let mut windows = Vec::new();
                 for limit in &saved.limits {
-                    for (role, window) in
-                        [("primary", &limit.primary), ("secondary", &limit.secondary)]
-                    {
+                    for (role_enum, window) in [
+                        (QuotaWindowRole::Primary, &limit.primary),
+                        (QuotaWindowRole::Secondary, &limit.secondary),
+                    ] {
                         let Some(&QuotaWindow {
                             used_percent,
                             window_duration_mins,
@@ -201,6 +477,83 @@ pub(crate) fn snapshot(storage: &Storage, now: jiff::Timestamp) -> Result<Status
                         else {
                             continue;
                         };
+                        let role = role_enum.as_str();
+                        if !options.limits.is_empty()
+                            && !options
+                                .limits
+                                .contains(&format!("{}/{}/{role}", profile.id, limit.limit_id))
+                        {
+                            continue;
+                        }
+                        let assessment = saved
+                            .reset_assessments
+                            .iter()
+                            .find(|a| a.limit_id == limit.limit_id && a.window_role == role_enum)
+                            .ok_or_else(|| unreadable(()))?;
+                        let reset_state = if reset_due(assessment.pending_reset_at_unix, now) {
+                            "due"
+                        } else if assessment.state == QuotaResetState::Confirmed {
+                            "confirmed"
+                        } else if assessment.pending_reset_at_unix == resets_at_unix {
+                            "expected"
+                        } else {
+                            "unconfirmed"
+                        };
+                        let bounds = match (resets_at_unix, window_duration_mins) {
+                            (Some(reset_sec), Some(mins)) if mins > 0 => {
+                                let end_ms = reset_sec.checked_mul(1_000);
+                                let span_ms =
+                                    i64::try_from(mins).ok().and_then(|m| m.checked_mul(60_000));
+                                match (end_ms, span_ms.and_then(|s| end_ms?.checked_sub(s))) {
+                                    (Some(end_ms), Some(start_ms)) if end_ms > start_ms => {
+                                        pace::Bounds::Fixed { start_ms, end_ms }
+                                    }
+                                    _ => pace::Bounds::Unknown,
+                                }
+                            }
+                            _ => pace::Bounds::Unknown,
+                        };
+                        let points = storage
+                            .window_pace_points(
+                                &saved,
+                                &limit.limit_id,
+                                role_enum,
+                                window_duration_mins,
+                                resets_at_unix,
+                            )
+                            .map_err(|_| unreadable(()))?;
+                        let window_fresh = fresh && !reset_due(resets_at_unix, now);
+                        let mut window_pace = pace::window_pace(&pace::PaceInput {
+                            bounds,
+                            points,
+                            fresh: window_fresh,
+                            complete,
+                        });
+                        if live
+                            && window_fresh
+                            && window_pace.state == pace::PaceState::OnPace
+                            && let Some(minutes) =
+                                window_duration_mins.and_then(|m| i64::try_from(m).ok())
+                        {
+                            let warnings = match &past_warnings {
+                                Some(cached) => cached,
+                                None => {
+                                    let loaded = storage
+                                        .past_window_warnings(&saved)
+                                        .map_err(|_| unreadable(()))?;
+                                    past_warnings.insert(loaded)
+                                }
+                            };
+                            if warnings.as_ref().is_some_and(|set| {
+                                set.contains(&WorkbenchWindow {
+                                    limit_id: limit.limit_id.clone(),
+                                    role: role.into(),
+                                    minutes,
+                                })
+                            }) {
+                                window_pace = window_pace.warned_by_history();
+                            }
+                        }
                         windows.push(Window {
                             limit_id: limit.limit_id.clone(),
                             limit_name: limit.limit_name.clone(),
@@ -209,32 +562,59 @@ pub(crate) fn snapshot(storage: &Storage, now: jiff::Timestamp) -> Result<Status
                             used_percent,
                             remaining_percent: 100 - used_percent.min(100),
                             resets_at_utc: resets_at_unix.and_then(utc),
+                            reset_state,
+                            pace: Pace {
+                                state: window_pace.state.as_str(),
+                                even_pace_bp: window_pace.even_pace_bp,
+                                rate_bp_per_hour: window_pace.rate_bp_per_hour,
+                                projected_used_bp: window_pace.projected_used_bp,
+                            },
                         });
                     }
                 }
+                let source = if profile.provider == ProfileProvider::Codex {
+                    format!("codex app-server {}", saved.provider_version)
+                } else {
+                    format!("{} {}", profile.provider.as_str(), saved.provider_version)
+                };
                 Quota {
                     state,
                     status: view.audit.reading_status(),
-                    source: Some(format!("codex app-server {}", saved.provider_version)),
+                    source: Some(source),
                     observed_at_utc: Some(saved.commit.observed_at_utc.clone()),
                     audit: Some(view.audit),
                     windows,
                 }
             }
         };
+        if !options.limits.is_empty() && quota.windows.is_empty() {
+            continue;
+        }
         profiles.push(Profile {
             id: profile.id,
             label: profile.label,
+            provider: profile.provider.as_str(),
             connection_state: connection(profile.connection_state),
             quota,
         });
     }
+    let local = if !options.profiles.is_empty() || !options.limits.is_empty() {
+        local_status::Local { scopes: Vec::new() }
+    } else {
+        let mut local = local_status::read(storage, now)?;
+        if !options.local_tools.is_empty() {
+            local
+                .scopes
+                .retain(|scope| options.local_tools.contains(scope.tool.as_str()));
+        }
+        local
+    };
     Ok(Status {
         schema_version: SCHEMA_VERSION,
         command: "status",
         observed_at_utc: now.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string(),
         profiles,
-        local: local_status::read(storage, now)?,
+        local,
     })
 }
 
@@ -309,11 +689,15 @@ fn connection_detail(profile: &Profile) -> String {
     }
 }
 
-fn text(status: &Status, now: jiff::Timestamp) -> String {
+fn text(status: &Status, now: jiff::Timestamp, options: &SurfaceOptions) -> String {
     let mut out = String::new();
     if status.profiles.is_empty() {
         out.push_str("No accounts\n");
     }
+    let direction_word = match options.direction {
+        Direction::Remaining => "left",
+        Direction::Used => "used",
+    };
     for profile in &status.profiles {
         out.push_str(&format!(
             "{}{}\n",
@@ -329,12 +713,16 @@ fn text(status: &Status, now: jiff::Timestamp) -> String {
             _ => "",
         };
         for window in &profile.quota.windows {
+            let pace = (window.reset_state != "due")
+                .then(|| pace_details(&window.pace, options))
+                .flatten()
+                .map(|details| format!(", {details}"))
+                .unwrap_or_default();
             out.push_str(&format!(
-                "  {:<10} {}% left, {}{}\n",
+                "  {:<10} {}% {direction_word}, {}{pace}{freshness}\n",
                 window_name(window.duration_mins),
-                window.remaining_percent,
+                display_percent(window, options.direction),
                 reset_text(window.resets_at_utc.as_deref(), now),
-                freshness
             ));
         }
     }
@@ -371,7 +759,7 @@ fn scope_label(scope: &local_status::LocalScope, index: usize) -> String {
     }
 }
 
-fn line(status: &Status) -> String {
+fn line(status: &Status, options: &SurfaceOptions) -> String {
     let mut parts: Vec<String> = status
         .profiles
         .iter()
@@ -387,7 +775,20 @@ fn line(status: &Status) -> String {
                 .quota
                 .windows
                 .iter()
-                .map(|w| format!("{} {}%", short_name(w.duration_mins), w.remaining_percent))
+                .map(|w| {
+                    let base = format!(
+                        "{} {}%",
+                        short_name(w.duration_mins),
+                        display_percent(w, options.direction)
+                    );
+                    match (w.reset_state != "due")
+                        .then(|| pace_details(&w.pace, options))
+                        .flatten()
+                    {
+                        Some(details) => format!("{base} ({details})"),
+                        None => base,
+                    }
+                })
                 .collect();
             let freshness = match profile.quota.state {
                 "stale" => " Stale",
@@ -436,16 +837,16 @@ pub fn status(args: &[String], env: &Env) -> Result<String, CliError> {
     if args.iter().any(|a| a == "--help" || a == "-h") {
         return Ok(STATUS_HELP.to_string());
     }
-    known_options(args, &["--json"])?;
+    let options = parse_surface_options(args, true, false)?;
     let now = env.now.unwrap_or_else(jiff::Timestamp::now);
-    let status = snapshot(&open(env)?, now)?;
-    Ok(if args.iter().any(|a| a == "--json") {
+    let status = snapshot(&open(env)?, now, &options)?;
+    Ok(if options.json {
         format!(
             "{}\n",
             serde_json::to_string_pretty(&status).unwrap_or_default()
         )
     } else {
-        text(&status, now)
+        text(&status, now, &options)
     })
 }
 
@@ -453,10 +854,10 @@ pub fn statusline(args: &[String], env: &Env) -> Result<String, CliError> {
     if args.iter().any(|a| a == "--help" || a == "-h") {
         return Ok(STATUSLINE_HELP.to_string());
     }
-    known_options(args, &[])?;
+    let options = parse_surface_options(args, false, false)?;
     let now = env.now.unwrap_or_else(jiff::Timestamp::now);
     match open(env) {
-        Ok(storage) => Ok(line(&snapshot(&storage, now)?)),
+        Ok(storage) => Ok(line(&snapshot(&storage, now, &options)?, &options)),
         // A prompt line stays one short line for each state.
         Err(error) if error.code == "locked" => Err(CliError {
             message: "OpenUsage locked".into(),

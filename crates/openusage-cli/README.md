@@ -6,9 +6,9 @@ The `openusage` command (SRS Section 11A). It has no webview dependency (OU-CLI-
 
 | Command | Result |
 |---|---|
-| `openusage` or `openusage status [--json]` | The saved quotas of each account and today's local log usage |
-| `openusage statusline` | One line for tmux and shell prompts |
-| `openusage widget [--waybar]` | The tray's limit for Waybar, KDE and GNOME bars. Follows the tray choices saved by the desktop |
+| `openusage` or `openusage status [--json] [options]` | The saved quotas of each account (with provider provenance, `resetState`, and exact basis-point `pace`) and today's local log usage |
+| `openusage statusline [options]` | One line for tmux and shell prompts |
+| `openusage widget [--waybar] [options]` | The tray's limit for Waybar, KDE Plasma, and GNOME bars. Follows `tray.v1.json` unless scoped |
 | `openusage report [--days N] [--yes] [--json]` | Local log totals for the last N days, 30 by default. It needs no database and saves nothing |
 | `openusage capture claude [--profile ID] [--chain CMD] [--json]` | Opt-in Claude Code `statusLine` capture of `rate_limits.{five_hour,seven_day}` only. Streams `--chain` stdin intact once (capture capped at 64 KiB) and preserves its output and exit status |
 | `openusage uninstall --integrations [--json]` | Removes OpenUsage's launcher entry, autostart entry, and owned Claude Code `statusLine` hooks while keeping saved data. Restores settings byte for byte if unchanged outside the hook, or preserves later unrelated edits |
@@ -22,7 +22,21 @@ The `openusage` command (SRS Section 11A). It has no webview dependency (OU-CLI-
 | `openusage app` | Opens the desktop app, or prints the fix when it cannot start |
 | `openusage --version` or `openusage -V` | The package version from build metadata, with no setup |
 
-`status` and `statusline` read saved data only. They open the database read-only, never prompt, never start a reading and never use the network (OU-CLI-002, OU-CLI-006). A workspace with a local key file opens without contacting the OS credential store. Other current workspaces use the OS store. An unreadable key file or an old development workspace with an app password returns `locked`. [Key handling](../openusage-keys/README.md) A reset time that passed says so, and never claims a reset. With the app closed and no WAL, the read opens the file as immutable and creates no file. With a WAL, SQLite can update its shared index in `-shm`, and the database and its WAL stay unchanged ([SC-020](../../docs/srs-clarifications.md#sc-020-a-read-only-cli-and-the-wal-index)).
+`status`, `statusline`, and `widget` (including `widget --waybar` and bare `openusage`) read saved data only. They open the database read-only, link no webview or GTK library, never prompt, never start a reading or scanner, and never use the network (OU-CLI-001, OU-CLI-002, OU-CLI-006). They work both while OpenUsage runs and after it closes. A workspace with a local key file opens without contacting the OS credential store. Other current workspaces use the OS store. An unreadable key file or an old development workspace with an app password returns `locked`. [Key handling](../openusage-keys/README.md) A reset time that passed says so, and never claims a reset. With the app closed and no WAL, the read opens the file as immutable and creates no file. With a WAL, SQLite can update its shared index in `-shm`, and the database and its WAL stay unchanged ([SC-020](../../docs/srs-clarifications.md#sc-020-a-read-only-cli-and-the-wal-index)).
+
+### Bar, terminal, and scoped instance options
+
+Use `openusage widget --waybar` for Waybar (`plenty`, `low`, `critical`, `marked`, `unavailable`, `empty`), `openusage widget` for KDE Plasma Command Output and GNOME Executor, `openusage statusline` for tmux, and `openusage status --json` (`schemaVersion: 2`) as the versioned feed for custom bar widgets.
+
+Each surface accepts repeatable scope flags and display flags without editing `tray.v1.json`:
+
+- `--profile <UUID>`: restrict to active profile(s); clears `local.scopes` so device logs are never attributed to an account.
+- `--provider <PROVIDER>`: restrict to matching provider(s) and local tool(s) (`claude-code`, `gemini-cli`, and `copilot` aliases supported; `github-copilot` maps to the `copilot` local tool).
+- `--limit <KEY>`: restrict to `<profileId>/<limitId>/<primary|secondary>`, showing the requested limit even if hidden in `tray.v1.json` and clearing `local.scopes`.
+- `--direction <remaining|used>`: switch displayed percentages and even-pace marks (default `remaining`; `status` text prints `<N>% used` in used mode). Low thresholds always evaluate remaining quota.
+- `--pace-state <show|hide>`, `--pace-mark <show|hide>`, `--pace-projection <show|hide>`: show (default) or hide pace state (`Fast burn`, `On pace`, `Idle`), `even <N>%`, and `<N>% projected` independently.
+
+In `status --json`, each active profile includes `provider`, `quota.source` (`"codex app-server <version>"` for Codex, `"<provider> <version>"` for other providers), and each window includes `resetState` (`expected`, `due`, `unconfirmed`, `confirmed`) and `pace` (`state`, `evenPaceBp`, `rateBpPerHour`, `projectedUsedBp` in exact basis points). When pace is `not_available`, or a reading is stale, future-dated (`Freshness unknown`), missing reading evidence (`No reading record`), or past its reset deadline (`Reset time passed`), compact outputs suppress pace details and Waybar uses `class: "marked"`. Missing quotas stay `Not available` (`—`, `class: "unavailable"`, no `percentage`), empty scopes give Waybar `class: "empty"`, and locked or missing workspaces print `OpenUsage locked` (exit 7) or `OpenUsage no data` (exit 8) on `statusline` and `widget` (while `widget --waybar` exits 0 with `class: "unavailable"`).
 
 Quota freshness uses the saved observation time (OU-STATE-005, OU-STATE-007).
 An age from zero to less than 10 minutes is `current`. At 10 minutes or more,
