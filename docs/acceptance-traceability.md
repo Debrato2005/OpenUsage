@@ -2,6 +2,54 @@
 
 Updated December 20, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
 
+## December 24 · Slice 10a-1 tests, Prototype 4 foundation (Part 1)
+
+Written by Claude Opus 5.6 from [SC-061](srs-clarifications.md#sc-061-machine-prototype-three-is-the-target-design) and the SRS. `Slice 10a-1 · review` has not checked them yet. Linux x86_64, synthetic data, private temporary homes, no network. Product code: `8f3aa3de`.
+
+Run them with `bash tests/acceptance.sh slice10a1 native=theme-select`. Outside the runner, `OPENUSAGE_RENDERER_PORT` gives a second worktree its own port.
+
+[machine-foundation.spec.ts](../tests/renderer/machine-foundation.spec.ts) has 46 cases, run in Chromium and WebKit. 25 fail in both browsers and 21 pass. The passing cases guard what must not break.
+
+| Requirement | Cases | Why they fail on `8f3aa3de` |
+|---|---|---|
+| OU-UI-007, SC-061 point 5: Dark only | 4 of 4 | A saved Light shows a light page. Settings has the Appearance control. The page metadata is `light dark`. The tray panel follows a light system |
+| SC-061 points 1, 3, 5: named colours, textures, shadows | 4 of 5 | Form controls, tiles, questions and the start screen hold paint that no root name controls. The approved text, page and focus colours and a texture are not in use. The shell passes |
+| SC-061 point 1: press feel | 2 of 4 | A pressed page key looks the same, with and without reduced motion |
+| Questions before remove, sign out, unlink, leave, delete | 7 of 11 | No question has two labelled lists (what goes, what stays). Unlink opens no question. The five do not share one part |
+| Shared states | 4 of 8 | Loading usage shows "Not available" and announces nothing. Left does not say "No accounts". A first run has no heading or next step. Stale has no mark beside Left |
+| Errors that stay | 3 of 3 | No error bar follows the person from page to page |
+| SC-061 point 4: first Overview first | 1 of 4 | Accounts (503 elements) and Settings (860) are built before the first Overview |
+
+**Guards that pass today:** fonts and licences, disabled buttons, reduced motion, four questions at 360 pixels and 200% text, app loading, three failed-start screens, focus on every Tab stop, one short line per number, four widths, and three cases for pages opened early.
+
+**Native, `theme-select` rewritten:** no Appearance control, a dark window for every saved value, and the saved value unchanged across restarts. It fails today at `Settings must not show an Appearance control until Light exists.`
+
+**Speed check, [first-open.mjs](../tests/tools/first-open.mjs).** It builds both commits, replays recorded replies and lets the builds take turns, at 390 by 844 pixels, 3x, processor slowed 4 times. Unchanged code measures 672 ms against 673 ms for `8f3aa3de`, so noise between the builds is small. It fails today because the limit is half.
+
+**The 50% limit is not proven reachable.** Loading the hidden pages later is not enough. Throwaway builds, now unused and not for the builder, measured:
+
+| Throwaway build | First Overview against `8f3aa3de` | Script, gzip |
+|---|---|---|
+| Accounts and Settings built later | 74% | 436 KB |
+| Also without the code of Accounts, Rank and Settings | 70% | 335 KB |
+| Also without the Ledger, workbench, account donut and agent activity code | 64% | 238 KB |
+
+The first two rows used an earlier timer that also counted the check's own setup, which makes the share look larger. In the last build most of the remaining time was script parsing, page layout, React rendering, and placing and drawing the labels of the first picture. The brief for this step asks for 50% in Part 1. SC-061 sets it for Slice 10a and names no part. Part 2 replaces the picture. The review decides whether Part 1 must meet it, or only the counts (no hidden page, no larger script) with 50% due when 10a ends.
+
+**Old cases changed.** 21 renderer specs no longer loop over Light and Dark or use the Appearance control, and nothing else in them changed except that `overview` and `stage` no longer require a pure black page. `stage` still requires a separate colour for each tool. On `8f3aa3de` 223 pass and one fails: the narrow activity export case that the handoff already lists as unstable. In the native journeys `setAppearance` saves the value through IPC. `navigation`, `persistence`, `profiles`, `backup`, `backup-inspection`, `restore-apply`, `restore-checkpoint` and `restore-preview` pass. `overview-workspace` and `quota-read` fail at the same assertion as before the change. `visual` needs a font path and did not run. Native screenshots with `light` in the name now show the dark page.
+
+**Not verified:** no build has passed the red cases, so checks after the first failure in a case are untested. The other changed native journeys only had a syntax check: `activity-persistence`, `device-login`, `first-account-read`, `official-provider`, `profile-options`, `provider-backoff`, `provider-discovery`, `provider-lifecycle`, `refresh-cooldown`. WebKitGTK timing, Windows, macOS and a real phone are also open.
+
+**For the implementer.**
+
+- Put whole colours, textures and shadows in custom properties on `:root`. A colour written into a rule fails.
+- Each question has two labelled lists, what goes and what stays. The last button confirms. Focus starts on Cancel. Keep the present button names, including "Confirm unlink", and the `data-` hooks.
+- One error bar shows one error, and "N more" opens the list. Each error keeps its own action and has no dismiss button.
+- Build Accounts and Settings after the first Overview, not only when opened: several journeys read them without opening them. Keep the four `data-workspace-view` containers from the start and read the profile list in the shell.
+- Split the script by page and load later charts later.
+- `desktop/src-tauri/src/main.rs` also sets the window theme from the saved value. It must be dark for every value.
+- A bundled mono font needs its OFL file in `desktop/public`.
+
 ## December 24 · Slice 8a test correction T1 (`tests/native/monitoring.mjs`)
 
 Corrected by the test owner (Gemini Neon, `high`, `antigravity_3`) after `Slice 8a · review` (Claude Opus 5.6, `medium`, `claudeAgent`) verified the build `587a2a87` and recorded T1 at `e06d8946` (OU-ENG-014, OU-MON-015, [SC-065](srs-clarifications.md#sc-065-baseline-gaps-compare-layout-restore-export-receipt-count-gitless-runner-and-persistent-pause)).
