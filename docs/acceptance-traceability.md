@@ -2,6 +2,13 @@
 
 Updated December 20, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
 
+## December 24 · Slice 7a review of the test changes at 4527a76f
+
+Claude Opus 5.5 reviewed T1 to T4 against the SRS and the build check. It wrote none of these tests. **Not frozen yet: one small change, V1.** Read only; nothing was run again beyond `node --check` and `py_compile`.
+
+- **T2, T3 and T4 are accepted.** `undo-after-previews` follows the new SC-063 text and fails on the old restore code. `thirty-days` keeps checking that the oldest point goes first. The release profile `z` with fat LTO is accepted at 47.38 MiB, with 0.62 MiB of room. Combining the background and the CLI waits until a later slice needs the room. `run-workspace-tests.py` is an ignored local tool, so only this computer has the change.
+- **T1 is accepted except for one gap. V1 · OU-UI-034, SC-063.** `noLostQuit` lets one unanswered click stay without effect, because the bus can deliver it while the program leaves. That is fair only if the app is still whole afterwards. Half of B1 was exactly that: the click was lost and `refuse()` had removed the socket, so the next launch failed with exit code 1. Today the case quits again at once and reopens only from a fresh start, so a build with that half of B1 left passes. In `quitBeside`, when the app stays after a click, launch it and require the window (`opened`) before the second Quit, in both cases.
+
 ## December 24 · Slice 7a test changes after the build check
 
 Claude Opus 5.6, the test owner, drafted T1 to T4 of the [build check](#december-24--slice-7a-build-check-at-e6b08d0d); Gemini Neon (`antigravity_3`, under the temporary routing override) finished the T1/T2 cleanup, re-verification and T3/T4 records after native Claude reached its weekly limit. Linux x86_64, synthetic data, private homes.
