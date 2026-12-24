@@ -539,6 +539,10 @@ fn unlock(connection: &Connection, key: &[u8; 32]) -> Result<u32, StorageError> 
         write!(&mut *encoded, "{byte:02x}").map_err(|_| StorageError::UnlockFailed)?;
     }
     encoded.push('\'');
+    // Without a lock on memory, SQLCipher writes the same warning for each allocation.
+    connection
+        .pragma_update(None, "cipher_log_level", "ERROR")
+        .map_err(|_| StorageError::ConfigurationFailed)?;
     connection
         .pragma_update(None, "key", encoded.as_str())
         .map_err(|_| StorageError::UnlockFailed)?;
