@@ -8,19 +8,43 @@ import { chmod, copyFile, mkdir, readdir, readFile, rename, stat, writeFile } fr
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { desktop, install } from './app-processes.mjs';
-import { journey, read } from './slice-fixture.mjs';
+import { stopGroup } from './private-fixture.mjs';
+import { journey as slice, read } from './slice-fixture.mjs';
 import { waitFor } from './webdriver.mjs';
 
 const provider = join(dirname(fileURLToPath(import.meta.url)), '../../crates/openusage-codex/tests/fixtures/synthetic-insights-provider.py');
-const MiB = 1024 * 1024;
+const MiB = 1024 * 1024, DAY = 86_400_000;
+const logHome = f => f.environment.OPENUSAGE_NATIVE_LOG_HOME;
+
+// One Claude Code session with 11 tokens in each message.
+async function writeLog(f, session, at, messages) {
+  const folder = join(logHome(f), '.claude/projects/-synthetic');
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, session + '.jsonl'), Array.from({ length: messages }, (_, n) => JSON.stringify({ type: 'assistant', timestamp: at, sessionId: session, requestId: `req_${session}_${n}`, version: '2.0.0',
+    message: { role: 'assistant', id: `msg_${session}_${n}`, model: 'claude-sonnet-4-5-20250929', usage: { input_tokens: 10, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } })).join('\n') + '\n');
+}
+
+// A driver ends before a login start and the tray host do, so a failed case ends them here.
+const journey = (name, run, prepare) => slice(name, async (driver, restart, f) => {
+  try { await run(driver, restart, f); } finally {
+    for (const pid of await f.app?.own() ?? []) { try { process.kill(pid, 'SIGKILL'); } catch {} }
+    for (const child of f.app?.services ?? []) stopGroup(child);
+  }
+}, prepare);
 
 async function prepare(f) {
   f.clock = null;
-  f.application = await install(process.env.OPENUSAGE_NATIVE_BINARY, join(f.root, 'desktop'));
+  f.environment.OPENUSAGE_NATIVE_LOG_HOME = join(f.root, 'logs');
+  f.program = await install(process.env.OPENUSAGE_NATIVE_BINARY, join(f.root, 'desktop'));
+  // Everything here starts the app through this script, because a driver hides how the app ended.
+  f.exits = join(f.root, 'exits');
+  f.application = join(f.root, 'start');
+  await writeFile(f.exits, '');
+  await writeFile(f.application, `#!/bin/sh\necho start >> '${f.exits}'\n'${f.program}' "$@"\ncode=$?\necho $code >> '${f.exits}'\nexit $code\n`, { mode: 0o700 });
   // The app looks for its reviewed Codex program beside itself (SC-057).
   await copyFile(provider, join(f.root, 'desktop/openusage-codex'));
   await chmod(join(f.root, 'desktop/openusage-codex'), 0o700);
-  f.app = desktop(f, f.application);
+  f.app = desktop(f, f.program);
   await f.app.trayHost();
 }
 const environment = f => ({ ...f.environment, HOME: f.root, TZ: 'UTC' });
@@ -71,7 +95,16 @@ async function openFromTray(f) {
   await f.app.click('Open dashboard');
   await waitFor(() => f.app.dashboards().length === 1, 'the dashboard from the tray', 30000);
 }
-const quit = async (f, when) => { await f.app.click('Quit OpenUsage'); await f.app.ended(when); };
+// How each start so far ended. 139 is a segmentation fault (OU-UI-022).
+async function exits(f, when) {
+  let lines;
+  const codes = () => lines.filter(line => line !== 'start');
+  await waitFor(async () => { lines = (await readFile(f.exits, 'utf8')).split('\n').filter(Boolean); return codes().length * 2 === lines.length; }, `${when}: exit codes`, 10000);
+  assert.deepEqual(codes(), codes().map(() => '0'), `${when}: exit codes`);
+}
+const quit = async (f, when) => { await f.app.click('Quit OpenUsage'); await f.app.ended(when); await exits(f, when); };
+// What the command line reads from the saved records, without the app.
+const status = f => JSON.parse(execFileSync(join(f.root, 'desktop/openusage'), ['status', '--json'], { env: environment(f), encoding: 'utf8', timeout: 30000 }));
 const login = f => spawn(f.application, ['--background'], { env: environment(f), detached: true, stdio: 'ignore' });
 
 // Each way into the state with no window: the first close, a second close, a closed panel and a
@@ -95,8 +128,9 @@ await journey('no-web-view-while-closed', async (driver, _, f) => {
   await quit(f, 'Quit with no window');
 }, prepare);
 
-// A login start reads a connected account without a window, and the five-minute schedule goes on
-// after the window opens and closes. Opening and closing asks the provider for nothing extra.
+// A login start reads a connected account without a window, scans the local logs after 60 seconds
+// (OU-LOG-028, OU-MON-017), and the five-minute schedule goes on after the window opens and closes.
+// Opening and closing asks the provider for nothing extra.
 await journey('reads-while-closed', async (driver, _, f) => {
   const id = await signIn(driver, f, 64);
   await shows(f, 64, 'with the window open');
@@ -106,9 +140,17 @@ await journey('reads-while-closed', async (driver, _, f) => {
   const before = (await reads(f, id)).length;
 
   await left(f, id, 53);
+  // Today and tomorrow, so the total is the same on both sides of midnight.
+  for (const day of [0, 1]) await writeLog(f, `login-${day}`, new Date(Date.now() + day * DAY).toISOString(), 7);
+  const scanned = () => status(f).local?.scopes.find(scope => scope.tool === 'claude')?.metrics.totalTokens.value;
+  assert.equal(scanned(), undefined, 'no tokens before the login start');
+  const started = performance.now();
   login(f);
   await background(f, 53, 'after a read by a login start');
   assert.equal((await reads(f, id)).length, before + 1, 'one read by the login start');
+  await waitFor(() => scanned() === '77', 'the scan of the local logs with no window', 90000);
+  assert.ok(performance.now() - started >= 60000, 'a login start waits 60 seconds before its first scan');
+  assert.equal(f.app.windows().length, 0, 'no window during the scan');
   await openFromTray(f);
   await closeAll(f);
   await background(f, 53, 'after opening and closing');
@@ -121,6 +163,37 @@ await journey('reads-while-closed', async (driver, _, f) => {
   assert.equal((await reads(f, id)).length, before + 2, 'opening and closing the window started no read');
   await quit(f, 'Quit after the scheduled read');
 }, prepare);
+
+// Claude Code reports its limits to the command line. With no window the app still takes them in.
+await journey('captures-while-closed', async (driver, _, f) => {
+  const { id } = (await read(driver, 'create_profile', { provider: 'claude', label: 'Captured' })).profiles[0];
+  await writeFile(join(home(f, id), 'signed'), 'claude', { mode: 0o600 });
+  await read(driver, 'install_claude_statusline_hook', { profileId: id, scope: 'isolated', confirmed: true });
+  const resets_at = Math.floor(Date.now() / 1000) + 4 * 3600;
+  const capture = used => execFileSync(join(f.root, 'desktop/openusage'), ['capture', 'claude', '--profile', id],
+    { env: environment(f), input: JSON.stringify({ rate_limits: { five_hour: { used_percentage: used, resets_at } } }), timeout: 30000 });
+  const saved = used => waitFor(() => status(f).profiles.find(profile => profile.id === id)?.quota.windows[0]?.usedPercent === used, `the saved capture of ${used}%`, 90000);
+  capture(36);
+  await saved(36);
+  await closeAll(f);
+  await background(f, 64, 'after closing the window');
+  capture(47);
+  await saved(47);
+  assert.equal(f.app.windows().length, 0, 'no window during the capture');
+  await quit(f, 'Quit after the capture');
+}, async f => {
+  await prepare(f);
+  await mkdir(join(f.root, 'bin'), { mode: 0o700 });
+  await writeFile(join(f.root, 'bin/claude'), `#!/bin/sh
+case "$*" in
+  --version) echo 1.0.0 ;;
+  'auth status') if test -f "$CLAUDE_CONFIG_DIR/signed"; then echo '{"loggedIn":true}'; else echo '{"loggedIn":false}'; fi ;;
+  *) exit 2 ;;
+esac
+`, { mode: 0o700 });
+  f.environment.PATH = join(f.root, 'bin') + ':/usr/bin:/bin';
+  f.environment.CLAUDE_CONFIG_DIR = join(f.root, '.claude');
+});
 
 // SQLCipher can lock its memory and prints a line each time the computer refuses. With 64 KiB
 // allowed and 13 saved limit windows, commit a5a2cc19 printed 8,413 lines.
@@ -151,16 +224,11 @@ await journey('no-repeated-memory-warning', async (driver, _, f) => {
 
 // Thirty days on the app's own clock: a start, new logs, every page and four restores each day. Its
 // logs, caches and restore points together stay under one cap (OU-NFR-022). The live records and the
-// person's own backup files do not count. The last restore can still be undone.
+// person's own backup files do not count. The newest and the oldest point that the app lists still
+// bring back the account that existed only before that restore (OU-BACKUP-008).
 const CAP = 64 * MiB;
-const DAY = 86_400_000, FIRST = Date.parse('2026-11-20T09:00:00Z');
-const logHome = f => f.environment.OPENUSAGE_NATIVE_LOG_HOME;
-async function dayOfLogs(f, day) {
-  const at = new Date(FIRST + day * DAY - 3_600_000).toISOString(), folder = join(logHome(f), '.claude/projects/-synthetic');
-  await mkdir(folder, { recursive: true });
-  await writeFile(join(folder, `55555555-dddd-4ddd-8ddd-${String(day).padStart(12, '0')}.jsonl`), Array.from({ length: 200 }, (_, n) => JSON.stringify({ type: 'assistant', timestamp: at, sessionId: `day-${day}`, requestId: `req_${day}_${n}`, version: '2.0.0',
-    message: { role: 'assistant', id: `msg_${day}_${n}`, model: 'claude-sonnet-4-5-20250929', usage: { input_tokens: 10, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } })).join('\n') + '\n');
-}
+const FIRST = Date.parse('2026-11-20T09:00:00Z');
+const dayOfLogs = (f, day) => writeLog(f, `day-${day}`, new Date(FIRST + day * DAY - 3_600_000).toISOString(), 200);
 async function files(folder) {
   const found = [];
   for (const entry of await readdir(folder, { withFileTypes: true, recursive: true })) {
@@ -171,7 +239,8 @@ async function files(folder) {
   return found;
 }
 await journey('thirty-days', async (driver, restart, f) => {
-  const password = 'OpenUsage synthetic thirty days 2026';
+  const password = 'OpenUsage synthetic thirty days 2026', accounts = new Map();
+  const labels = async () => (await read(driver, 'list_profiles')).profiles.map(profile => profile.label);
   let fileName;
   for (let day = 0; day < 30; day++) {
     if (day > 0) {
@@ -184,11 +253,23 @@ await journey('thirty-days', async (driver, restart, f) => {
     for (const view of ['accounts', 'rank', 'settings', 'overview']) await driver.navigate(view);
     fileName ??= (await read(driver, 'create_backup', { password })).fileName;
     for (let restore = 0; restore < 4; restore++) {
+      const label = `Day ${day + 1}, restore ${restore + 1}`;
+      await read(driver, 'create_profile', { label });
       const { previewId } = await read(driver, 'prepare_restore_preview', { fileName, password });
-      await read(driver, 'apply_restore', { previewId, confirmed: true });
+      accounts.set((await read(driver, 'apply_restore', { previewId, confirmed: true })).checkpoint.id, label);
+      assert.deepEqual(await labels(), [], 'the backup holds no account');
     }
   }
-  const points = (await read(driver, 'list_restore_checkpoints')).checkpoints;
+  const points = async () => (await read(driver, 'list_restore_checkpoints')).checkpoints.map(point => point.id);
+  const undo = async (checkpointId, when) => {
+    const { previewId } = await read(driver, 'prepare_checkpoint_restore_preview', { checkpointId });
+    await read(driver, 'apply_restore', { previewId, confirmed: true });
+    assert.deepEqual(await labels(), [accounts.get(checkpointId)], `${when} brings back its account`);
+  };
+  const newest = [...accounts.keys()].at(-1);
+  assert.ok((await points()).includes(newest), 'the last restore can be undone');
+  await undo(newest, 'the newest restore point');
+  await undo((await points()).at(-1), 'the oldest listed restore point');
   await driver.stop();
   const kept = join(dirname(f.database), 'restore-checkpoints');
   const mine = path => ![logHome(f), f.dirs.control, f.dirs.codex, f.dirs.downloads].some(folder => path.startsWith(folder + '/'))
@@ -196,8 +277,7 @@ await journey('thirty-days', async (driver, restart, f) => {
   const rows = (await files(f.root)).filter(([path]) => mine(path)).sort((a, b) => b[1] - a[1]);
   const total = rows.reduce((sum, [, size]) => sum + size, 0);
   const saved = rows.filter(([path]) => path.startsWith(kept + '/'));
-  console.log('kept', (total / MiB).toFixed(1), 'MiB, restore points', saved.length, 'listed', points.length, 'largest', JSON.stringify(rows.slice(0, 3).map(([path, size]) => [relative(f.root, path), size])));
-  assert.ok(points.length >= 1 && saved.length >= 1, 'the last restore can be undone');
+  console.log('kept', (total / MiB).toFixed(1), 'MiB, restore points', saved.length, 'largest', JSON.stringify(rows.slice(0, 3).map(([path, size]) => [relative(f.root, path), size])));
   assert.ok(total <= CAP, `logs, caches and restore points use ${(total / MiB).toFixed(1)} MiB of ${CAP / MiB} MiB`);
 }, async f => {
   f.clock = new Date(FIRST).toISOString();

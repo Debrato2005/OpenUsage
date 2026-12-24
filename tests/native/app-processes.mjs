@@ -35,7 +35,7 @@ export function desktop(fixture, application) {
   const folder = dirname(resolve(application));
   const helper = (script, ...args) => execFileSync(python, [join(harness, script), ...args], { env: fixture.environment, encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'] });
 
-  // Every process of this fixture as { pid, name, state, own, helper, webView }. A finished helper that nobody
+  // Every process of this fixture as { pid, name, program, state, own, helper, webView }. A finished helper that nobody
   // collected has no environment, so the children of a known process count too.
   async function processes() {
     const all = new Map();
@@ -47,7 +47,7 @@ export function desktop(fixture, application) {
         const name = stat.slice(stat.indexOf('(') + 1, stat.lastIndexOf(')'));
         const inside = (await readFile(`/proc/${pid}/environ`, 'utf8').catch(missing) ?? '').includes(fixture.root);
         const program = await readlink(`/proc/${pid}/exe`).catch(missing) ?? '';
-        all.set(pid, { pid, parent: Number(parent), state, name, inside, own: inside && dirname(program) === folder && PROGRAMS.includes(basename(program)) });
+        all.set(pid, { pid, parent: Number(parent), state, name, inside, program: basename(program), own: inside && dirname(program) === folder && PROGRAMS.includes(basename(program)) });
       } catch (error) { missing(error); }
     }
     const belongs = row => row.inside || (all.has(row.parent) && belongs(all.get(row.parent)));
@@ -60,10 +60,16 @@ export function desktop(fixture, application) {
     }
     return rows;
   }
+  // During a hand-over a program can run twice for a moment, or have no tray icon or two.
+  const settled = async icons => {
+    const programs = (await processes()).filter(row => row.own).map(row => row.program);
+    return programs.length > 0 && new Set(programs).size === programs.length && (icons === undefined || trayIcons() === icons);
+  };
   const own = async () => (await processes()).filter(row => row.own).map(row => row.pid).sort((a, b) => a - b);
 
   const windows = () => JSON.parse(helper('x11-close.py', 'any', 'list')).ownedWindows.filter(w => w.mapState === 2 && w.title.startsWith('OpenUsage'));
   const dashboards = () => windows().filter(w => DASHBOARD.test(w.title));
+  const trayIcons = () => Number(helper('tray-host.py', 'count', fixture.root));
   const tray = () => JSON.parse(helper('tray-host.py', 'read', fixture.root));
 
   async function service(script, ready, ...args) {
@@ -76,9 +82,8 @@ export function desktop(fixture, application) {
   }
 
   return {
-    services, processes, own, windows, dashboards, tray,
+    services, processes, own, settled, windows, dashboards, tray, trayIcons,
     trayHost: () => service('tray-host.py', 'private-tray-host-ready', 'serve'),
-    trayIcons: () => Number(helper('tray-host.py', 'count', fixture.root)),
     // During a hand-over the registered item can belong to a program that just ended. That click reaches nobody.
     async click(item) {
       let failure;

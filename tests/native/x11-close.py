@@ -51,6 +51,23 @@ class ClientMessage(c.Structure):
 class Event(c.Union):
     _fields_ = [('xclient', ClientMessage), ('padding', c.c_long * 24)]
 
+class ErrorEvent(c.Structure):
+    _fields_ = [('type', c.c_int), ('display', Display), ('resource', c.c_ulong), ('serial', c.c_ulong), ('error_code', c.c_ubyte), ('request_code', c.c_ubyte), ('minor_code', c.c_ubyte)]
+
+ErrorHandler = c.CFUNCTYPE(c.c_int, Display, c.POINTER(ErrorEvent))
+BAD_WINDOW = 3
+
+@ErrorHandler
+def on_error(_, event):
+    # A window can close while the tree is read. Its calls then fail and it is skipped.
+    if event.contents.error_code != BAD_WINDOW:
+        print(f'X error {event.contents.error_code} for request {event.contents.request_code}', file=sys.stderr, flush=True)
+        os._exit(1)
+    return 0
+
+x.XSetErrorHandler.argtypes = [ErrorHandler]
+x.XSetErrorHandler.restype = c.c_void_p
+x.XSetErrorHandler(on_error)
 x.XSendEvent.argtypes = [Display, Window, c.c_int, c.c_long, c.POINTER(Event)]
 display = x.XOpenDisplay(None)
 assert display, 'No isolated X11 display.'
@@ -83,7 +100,8 @@ try:
         if not owned:
             continue
         attributes, name_pointer = Attributes(), c.c_void_p()
-        assert x.XGetWindowAttributes(display, window, c.byref(attributes))
+        if not x.XGetWindowAttributes(display, window, c.byref(attributes)):
+            continue
         title = ''
         if x.XFetchName(display, window, c.byref(name_pointer)) and name_pointer:
             title = c.string_at(name_pointer).decode('utf8', errors='replace')

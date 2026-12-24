@@ -188,6 +188,8 @@ try {
   step('A second launch with --panel opened the panel in the running process and exited.');
   click('Quit OpenUsage');
   await app.ended('Quit after a login start');
+  await waitFor(() => background.exitCode !== null || background.signalCode, 'exit code after Quit', 10000);
+  assert.equal(background.signalCode ?? background.exitCode, 0, 'Quit ends without a crash');
   background = undefined;
   evidence.result = 'passed';
 } catch (error) {

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { desktop, install } from './app-processes.mjs';
 import { createFixture, stopGroup } from './private-fixture.mjs';
 import { waitFor } from './webdriver.mjs';
@@ -23,18 +24,26 @@ async function scenario(name, run) {
     return child;
   };
   const opened = () => waitFor(() => app.dashboards().length === 1, DASHBOARD, 30000);
-  // A later launch hands over and ends. The processes, the window and the tray icon stay as they were.
+  // Every program that this test started ended by itself, without a crash (OU-UI-022).
+  const ended = async when => {
+    await app.ended(when);
+    await waitFor(() => launched.every(child => child.exitCode !== null || child.signalCode), `${when}: exit codes`, 10000);
+    assert.deepEqual(launched.map(child => child.signalCode ?? child.exitCode), launched.map(() => 0), `${when}: how the launches ended`);
+  };
+  // A later launch hands over and ends. The same window stays, and no program and no tray icon is there twice.
   const again = async (when, windows = 1, ...args) => {
-    const before = await app.own();
+    const shown = () => app.dashboards().map(window => window.windowId);
+    const before = shown(), icons = app.services.length ? 1 : undefined;
+    assert.equal(before.length, windows, `${when}: windows before`);
     const child = launch(...args);
     await waitFor(() => child.exitCode !== null, `${when}: the second launch ends`, 20000)
-      .catch(async () => assert.fail(`${when}: the second launch keeps running. Windows: ${app.dashboards().length}. Processes: ${(await app.own()).length}, before ${before.length}`));
+      .catch(async () => assert.fail(`${when}: the second launch keeps running. Windows: ${app.dashboards().length}. Processes: ${(await app.own()).length}`));
     assert.equal(child.exitCode, 0, `${when}: exit code of the second launch`);
-    assert.equal(app.dashboards().length, windows, `${when}: windows`);
-    assert.deepEqual(await app.own(), before, `${when}: the running processes stay the same`);
+    await waitFor(() => app.settled(icons), `${when}: each program once${icons ? ' and one tray icon' : ''}`, 10000);
+    assert.deepEqual(shown(), before, `${when}: the same window stays`);
   };
   try {
-    await run({ fixture, app, launch, opened, again });
+    await run({ fixture, app, launch, opened, again, ended });
     console.log('PASS', name);
   } catch (error) {
     failed++;
@@ -61,7 +70,7 @@ const RUNTIME_FOLDERS = {
 };
 
 for (const [name, prepare] of Object.entries(RUNTIME_FOLDERS)) {
-  await scenario(`no-tray, ${name}`, async ({ fixture, app, launch, opened, again }) => {
+  await scenario(`no-tray, ${name}`, async ({ fixture, app, launch, opened, again, ended }) => {
     await prepare(fixture);
     launch();
     await opened();
@@ -69,13 +78,13 @@ for (const [name, prepare] of Object.entries(RUNTIME_FOLDERS)) {
     await again('a login start while the window is open', 1, '--background');
     // The window goes, and with no tray the app ends. A new launch opens it again.
     app.close(app.dashboards()[0].title);
-    await app.ended('closed with no tray');
+    await ended('closed with no tray');
     launch();
     await opened();
     await again('after a new start');
   });
 
-  await scenario(`tray, ${name}`, async ({ fixture, app, launch, opened, again }) => {
+  await scenario(`tray, ${name}`, async ({ fixture, app, launch, opened, again, ended }) => {
     await prepare(fixture);
     await app.trayHost();
     launch('--background');
@@ -87,15 +96,14 @@ for (const [name, prepare] of Object.entries(RUNTIME_FOLDERS)) {
       await opened().catch(() => assert.fail(`${round} launch from the tray opens the window`));
       await app.trayReady();
       await again(`window open, ${round} time`);
-      assert.equal(app.trayIcons(), 1, `one tray icon with the window open, ${round} time`);
       app.close(app.dashboards()[0].title);
       await waitFor(() => app.windows().length === 0, 'closed window', 30000);
       await app.trayReady();
-      await waitFor(() => app.trayIcons() === 1, 'one tray icon after closing', 10000);
+      await waitFor(() => app.settled(1), 'one program and one tray icon after closing', 10000);
       await waitFor(() => child.exitCode !== null, 'the launch from the tray ends', 20000);
     }
     await app.click('Quit OpenUsage');
-    await app.ended('Quit');
+    await ended('Quit');
   });
 }
 
@@ -109,8 +117,30 @@ for (const [name, prepare] of [['short-path', RUNTIME_FOLDERS['short-path']], ['
       .catch(() => assert.fail(`both launches keep running, with ${app.dashboards().length} windows`));
     await waitFor(() => app.dashboards().length === 1, DASHBOARD, 30000);
     assert.deepEqual(both.filter(child => child.exitCode !== null).map(child => child.exitCode), [0]);
+    await waitFor(() => app.settled(), 'each program once', 10000);
+    assert.equal(app.dashboards().length, 1);
   });
 }
+
+// The person opens the app again while the window that just closed hands over to the background.
+await scenario('while-closing', async ({ app, launch, opened, ended }) => {
+  await app.trayHost();
+  launch();
+  await opened();
+  await app.trayReady();
+  for (let wait = 0; wait <= 1000; wait += 100) {
+    app.close(app.dashboards()[0].title);
+    await waitFor(() => app.windows().length === 0, 'closed window', 30000);
+    await delay(wait);
+    launch();
+    await opened().catch(() => assert.fail(`a launch ${wait} ms after the close: ${app.dashboards().length} windows`));
+    await waitFor(() => app.settled(1), 'settled', 10000)
+      .catch(async () => assert.fail(`a launch ${wait} ms after the close: ${(await app.own()).length} processes and ${app.trayIcons()} tray icons`));
+    assert.equal(app.dashboards().length, 1, `a launch ${wait} ms after the close: windows`);
+  }
+  await app.click('Quit OpenUsage');
+  await ended('Quit');
+});
 
 // A crash leaves files behind. They must not keep the next launch out.
 await scenario('after-a-crash', async ({ app, launch, opened, again }) => {

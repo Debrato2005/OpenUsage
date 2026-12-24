@@ -150,7 +150,7 @@ try {
 
   // The scope belongs to the person's own service manager. The app inside sees only the fixture.
   const inside = Object.entries(fixture.environment).map(([name, value]) => `${name}=${value}`);
-  spawn('systemd-run', ['--user', '--scope', '--quiet', `--unit=${unit}`, '--property=MemorySwapMax=0', '--', 'env', '-i', ...inside, application], { stdio: 'ignore' });
+  const measured = spawn('systemd-run', ['--user', '--scope', '--quiet', `--unit=${unit}`, '--property=MemorySwapMax=0', '--', 'env', '-i', ...inside, application], { stdio: 'ignore' });
   await waitFor(() => app.dashboards().length === 1, 'the dashboard', 30000);
   const limits = state => state.menu.filter(entry => entry.label?.startsWith('Synthetic idle ')).length;
   await app.trayReady(state => limits(state) >= 1, 'the saved limits in the tray');
@@ -161,27 +161,33 @@ try {
   app.close(app.dashboards()[0].title);
   await waitFor(() => app.windows().length === 0, 'closed window', 30000);
   await app.trayReady(state => limits(state) >= 1, 'the saved limits in the tray after closing');
-  try { await app.noWebView('closed to the tray'); check(true, 'no process has the web view while closed'); } catch (error) { check(false, error.message); }
+  let webViewGone = false;
+  try { await app.noWebView('closed to the tray'); webViewGone = true; check(true, 'no process has the web view while closed'); } catch (error) { check(false, error.message); }
   await measure(group, 'tray');
   const fast = report.tray.wakes.filter(thread => thread.period !== null);
   check(fast.length === 0, `no timer faster than ${REDRAW_S} s while closed${fast.map(t => `; ${t.name} wakes every ${t.period} s`).join('')}`);
 
   // OU-NFR-001 for the dashboard that comes back from the tray.
+  // The old program could still open the window until the background has taken over, so each round waits for that.
   const opens = [];
-  for (let i = 0; i < OPENS; i++) {
+  const closed = async () => { await app.noWebView('closed to the tray'); await app.trayReady(); };
+  for (let i = 0; i < OPENS && webViewGone; i++) {
+    await closed();
     const asked = performance.now();
     await app.click('Open dashboard');
     while (app.dashboards().length === 0) assert.ok(performance.now() - asked < 30000, 'Open dashboard shows the window');
     opens.push(Math.round(performance.now() - asked));
     app.close(app.dashboards()[0].title);
     await waitFor(() => app.windows().length === 0, 'closed window', 30000);
-    await app.trayReady();
   }
+  if (webViewGone) await closed();
   report.openMs = opens;
   const slow = opens.toSorted((a, b) => a - b)[Math.ceil(opens.length * 0.95) - 1];
-  check(slow <= 1500, `the dashboard is back within 1.5 s: 95th percentile ${slow} ms`);
+  check(slow <= 1500, webViewGone ? `the dashboard is back within 1.5 s: 95th percentile ${slow} ms` : 'the return of the dashboard is not measured while a closed app keeps the web view');
   await app.click('Quit OpenUsage');
   await app.ended('Quit');
+  await waitFor(() => measured.exitCode !== null || measured.signalCode, 'exit code after Quit', 10000);
+  check((measured.signalCode ?? measured.exitCode) === 0, 'Quit ends without a crash');
 
   // Installed files (OU-NFR-017): the programs of the package without the downloaded Codex companion.
   report.installed = {};
