@@ -181,10 +181,15 @@ export class NativeDriver {
     return element['element-6066-11e4-a52e-4f735466cecf'];
   }
 
+  // A dialog can open one frame after the press that asks for it. Its controls have no size until then.
+  shown(selector) {
+    return waitFor(() => this.execute('const node=document.querySelector(arguments[0]);if(!node)return false;node.scrollIntoView({block:"center"});const {width,height}=node.getBoundingClientRect();return width>0&&height>0;', [selector]), `${selector} on screen`, 10000);
+  }
+
   async click(selector) {
     const element = await this.element(selector);
     // The driver skips scrolling for a partly visible target, which can leave it under the sticky header.
-    await this.execute('document.querySelector(arguments[0]).scrollIntoView({block:"center"});return true;', [selector]);
+    await this.shown(selector);
     try { await this.request('POST', `/session/${this.session}/element/${element}/click`, {}); }
     catch (error) {
       // Name the target and whatever covers it, so a failure points at the screen, not a node id.
@@ -265,7 +270,7 @@ export class NativeDriver {
   async type(selector, text) {
     const element = await this.element(selector);
     // WebKit's clear command does not scroll, unlike click.
-    await this.execute('document.querySelector(arguments[0]).scrollIntoView({block:"center"});return true;', [selector]);
+    await this.shown(selector);
     await this.request('POST', `/session/${this.session}/element/${element}/clear`, {});
     await this.request('POST', `/session/${this.session}/element/${element}/value`, { text });
   }

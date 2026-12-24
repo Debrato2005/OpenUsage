@@ -23,6 +23,13 @@ opt-level = 3
 [profile.test.package.sha2]
 opt-level = 3
 
+# The storage tests spend most of their own time in SQLite.
+[profile.dev.package.libsqlite3-sys]
+opt-level = 3
+
+[profile.test.package.libsqlite3-sys]
+opt-level = 3
+
 # RUSTSEC-2024-0429 manifests when the iterator is optimized.
 [profile.test.package.glib]
 opt-level = 2
