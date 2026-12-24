@@ -210,6 +210,7 @@ fn validate_size(size: u64) -> Result<()> {
 }
 
 fn memory_connection() -> Result<Connection> {
+    crate::start_sqlcipher();
     let connection =
         Connection::open_in_memory().map_err(|_| BackupValidationError::Unavailable)?;
     for (option, enabled) in [

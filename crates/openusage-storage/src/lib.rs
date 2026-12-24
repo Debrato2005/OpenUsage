@@ -305,6 +305,7 @@ impl Storage {
             | OpenFlags::SQLITE_OPEN_NO_MUTEX
             | OpenFlags::SQLITE_OPEN_NOFOLLOW
             | OpenFlags::SQLITE_OPEN_URI;
+        start_sqlcipher();
         let connection =
             Connection::open_with_flags(&uri, flags).map_err(|_| StorageError::OpenFailed)?;
         if unlock(&connection, key)? as usize != MIGRATIONS.len() {
@@ -345,6 +346,7 @@ impl Storage {
             | OpenFlags::SQLITE_OPEN_NO_MUTEX
             | OpenFlags::SQLITE_OPEN_NOFOLLOW
             | OpenFlags::SQLITE_OPEN_URI;
+        start_sqlcipher();
         let mut connection =
             Connection::open_with_flags(path, flags).map_err(|_| StorageError::OpenFailed)?;
         if unlock(&connection, key)? as usize > MIGRATIONS.len() {
@@ -527,6 +529,17 @@ impl Storage {
     }
 }
 
+/// Starts SQLCipher once, before the first database of the process opens. SQLite lets a second thread
+/// open a database while SQLCipher still starts, and that database then refuses its key.
+/// The log level stops one warning for each allocation when the system refuses to lock memory.
+fn start_sqlcipher() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        let _ = Connection::open_in_memory()
+            .and_then(|connection| connection.pragma_update(None, "cipher_log_level", "ERROR"));
+    });
+}
+
 // Only constructor-owned live connections or private validated RAM copies call this function.
 // No failed migration connection may be published to application operations.
 /// Applies the raw key, checks SQLCipher 4, authenticates the file and returns its schema version.
@@ -539,10 +552,6 @@ fn unlock(connection: &Connection, key: &[u8; 32]) -> Result<u32, StorageError> 
         write!(&mut *encoded, "{byte:02x}").map_err(|_| StorageError::UnlockFailed)?;
     }
     encoded.push('\'');
-    // Without a lock on memory, SQLCipher writes the same warning for each allocation.
-    connection
-        .pragma_update(None, "cipher_log_level", "ERROR")
-        .map_err(|_| StorageError::ConfigurationFailed)?;
     connection
         .pragma_update(None, "key", encoded.as_str())
         .map_err(|_| StorageError::UnlockFailed)?;
