@@ -3080,10 +3080,8 @@ fn main() {
     #[cfg(not(target_os = "linux"))]
     let (request, continued, memory, last_tray) = {
         let request = Request::from_args(std::env::args().skip(1));
-        let memory = Memory {
-            scans: (request == Request::Background).then(Schedule::after_login),
-            ..Memory::default()
-        };
+        let mut memory = Memory::default();
+        memory.scans = (request == Request::Background).then(Schedule::after_login);
         (request, false, memory, None)
     };
     #[cfg(target_os = "linux")]
