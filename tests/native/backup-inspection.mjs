@@ -131,41 +131,7 @@ async function focusOwnedWindow() {
   assert.fail('The owned native application was not found.');
 }
 
-async function setTheme(theme, mode = 'pointer') {
-  await driver.navigate('settings');
-  if ((await driver.execute('return document.querySelector("#theme").textContent.trim();')) === { system: 'System', light: 'Light', dark: 'Dark' }[theme]) return;
-  const pane = await driver.openedPane(); await driver.openPane('general');
-  await focusOwnedWindow();
-  const currentLabel = await driver.execute('return document.querySelector("#theme").textContent.trim();');
-  const optionFocused = label => driver.execute('const trigger=document.querySelector("#theme"),list=document.getElementById(trigger.getAttribute("aria-controls")),option=document.activeElement;return trigger.getAttribute("aria-expanded")==="true"&&Boolean(list?.contains(option))&&option?.getAttribute("role")==="option"&&option.textContent.trim()===arguments[0];', [label]);
-  const keys = async values => {
-    assert.equal(await driver.execute('return document.hasFocus();'), true);
-    return driver.request('POST', `/session/${driver.session}/actions`, {
-      actions: [{ type: 'key', id: 'inspection-keyboard', actions: values.flatMap(value => [{ type: 'keyDown', value }, { type: 'keyUp', value }]) }],
-    });
-  };
-  await driver.click('#theme');
-  await waitFor(async () => optionFocused(currentLabel), 'focused current appearance option before Escape');
-  await keys(['\uE00C']);
-  await waitFor(async () => await driver.execute('return document.querySelector("#theme").getAttribute("aria-expanded")==="false"&&document.activeElement?.id==="theme";'), 'appearance focus after Escape');
-  assert.equal(await driver.execute('return document.activeElement?.id;'), 'theme');
-  if (mode === 'keyboard') {
-    assert.equal(theme, 'light');
-    assert.equal(await driver.execute('return document.querySelector("#theme").textContent.trim();'), 'Dark');
-    await driver.click('#theme');
-    await waitFor(async () => await driver.execute('return document.querySelector("#theme").getAttribute("aria-expanded")==="true";'), 'appearance options open');
-    await waitFor(async () => optionFocused('Dark'), 'focused current Dark appearance option');
-    await keys(['\uE013']);
-    await waitFor(async () => optionFocused('Light'), 'ArrowUp focuses the Light appearance option');
-    await keys(['\uE007']);
-  } else await driver.selectVisibleOption('#theme', { system: 'System', light: 'Light', dark: 'Dark' }[theme]);
-  await waitFor(async () => (await driver.execute('return !document.querySelector("#theme").disabled&&document.documentElement.dataset.theme===arguments[0];', [theme])) === true, `${mode} appearance save`);
-  await driver.request('POST', `/session/${driver.session}/execute/async`, { script: 'const done=arguments[arguments.length-1];requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)));', args: [] });
-  assert.equal(await driver.execute('return document.activeElement?.id;'), 'theme', 'Appearance must retain focus after its native save.');
-  assert.equal((await driver.invoke('bootstrap')).value?.theme, theme);
-  (evidence.themeFocus ??= []).push({ mode, theme, focusAfterSave: 'theme', nativeSaved: true });
-  if (pane) await driver.openPane(pane);
-}
+async function setTheme(theme) { await driver.setAppearance(theme); }
 
 async function resizeViewport(width, height) {
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -201,7 +167,7 @@ async function verifyDetailsKeyboardClearance() {
 }
 
 async function captureReceipt(name, theme, width, height) {
-  await setTheme(theme, theme === 'light' ? 'keyboard' : 'pointer');
+  await setTheme(theme);
   await resizeViewport(width, height);
   await driver.execute('document.querySelector(".backup-inspection-receipt").scrollIntoView({block:"center"});return true;');
   const view = await driver.execute('return {width:innerWidth,height:innerHeight,scrollWidth:document.scrollingElement.scrollWidth,overflows:[...document.querySelectorAll(".backup-inspection-form *, .backup-inspection-receipt *")].filter(node=>{const rect=node.getBoundingClientRect();return rect.width>1&&rect.height>1&&(rect.left < -1||rect.right>innerWidth+1);}).map(node=>({tag:node.tagName,className:node.className}))};');
@@ -256,7 +222,6 @@ try {
   await driver.openProfileOptions(archived.id);
   await driver.archiveProfile(archived.id);
   await waitFor(async () => (await driver.invoke('list_profiles')).value?.activeProfiles === 2, 'GUI-archived backup fixture profile');
-  await waitFor(async () => (await driver.execute('return !document.querySelector("#theme").disabled;')) === true, 'archive save completed');
   evidence.expectedContentSummary = { activeProfiles: 2, archivedProfiles: '1', accounts: '0' };
   evidence.steps.push({ contentFixtureProfilesCreatedThroughGui: 3, archivedThroughGui: 1, noProviderLogin: true });
 
@@ -460,7 +425,7 @@ try {
 } catch (error) {
   evidence.error = error.stack ?? error.message;
   process.exitCode = 1;
-  if (driver?.session) try { evidence.failureAppearance = await driver.execute('const trigger=document.querySelector("#theme"),active=document.activeElement;return {theme:document.documentElement.dataset.theme,trigger:trigger?.textContent.trim(),expanded:trigger?.getAttribute("aria-expanded"),disabled:trigger?.disabled,documentFocused:document.hasFocus(),activeTag:active?.tagName,activeRole:active?.getAttribute("role"),activeId:active?.id,activeText:active?.textContent.slice(0,160)};'); } catch { /* Preserve the first failure. */ }
+  if (driver?.session) try { evidence.failureFocus = await driver.execute('const active=document.activeElement;return {documentFocused:document.hasFocus(),activeTag:active?.tagName,activeRole:active?.getAttribute("role"),activeId:active?.id,activeText:active?.textContent.slice(0,160)};'); } catch { /* Preserve the first failure. */ }
   if (driver?.session) { try { await driver.screenshot(join(output, 'failure.png')); evidence.screenshots.push('failure.png'); } catch { /* Preserve the first failure. */ } }
 } finally {
   try { await driver?.stop(); } catch (error) { evidence.cleanupError = error.message; evidence.result = 'failed'; process.exitCode = 1; }

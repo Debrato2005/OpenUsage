@@ -127,12 +127,12 @@ test('sorting the Models table by tokens reverses on a second click and sets ari
   await expect(models.getByRole('columnheader', { name: 'Model' })).toHaveAttribute('aria-sort', 'ascending');
 });
 
-for (const theme of ['light', 'dark'] as const) test(`the report charts have no accessibility violations, ${theme}`, async ({ page }) => {
+test('the report charts have no accessibility violations', async ({ page }) => {
   const usage = localUsage(7);
   usage.startUtc = '2026-11-01T18:30:00.000Z'; usage.endUtc = '2026-11-08T18:30:00.000Z';
   usage.hours = [{ startUtc: '2026-11-07T04:00:00.000Z', tool: 'claude', totalTokens: '125000' }];
   Object.assign(usage, { activeDays: 6, longestStreakDays: 6, busiestDay: { date: '2026-11-07', totalTokens: '6912345' } });
-  await open(page, usage, theme);
+  await open(page, usage, 'dark');
   await page.getByRole('group', { name: 'Period', exact: true }).getByRole('button', { name: '7 days', exact: true }).click();
   await openScene(page, 'week', 'Average');
   const hours = page.locator('[data-report-hours]');

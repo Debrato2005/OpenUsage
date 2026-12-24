@@ -56,7 +56,7 @@ async function approveGui() { await driver.navigate('settings', 'connection');
   assert.match(await driver.execute('return document.querySelector(".provider-approval-result h3").textContent;'), /^Ready to sign in$/);
   const check = await driver.invoke('check_profile_connection', { profileId: first.id }); assert.equal(check.ok, true); assert.equal(check.value.sourceKind, 'test_fixture'); approvalId = check.value.approvalId; await driver.openProfileReadings(first.id);
 }
-async function theme(value) { await driver.setAppearance(value); await waitFor(async () => await driver.execute('return document.documentElement.dataset.theme===arguments[0]&&!document.querySelector("#theme").disabled;', [value]), 'saved appearance'); }
+async function theme(value) { await driver.setAppearance(value); }
 async function desktopPid() {
   const queue = [driver.child.pid]; for (let count = 0; queue.length && count < 64; count++) { const pid = queue.shift(); try { if (await readlink(`/proc/${pid}/exe`) === application) return pid; queue.push(...(await readFile(`/proc/${pid}/task/${pid}/children`, 'utf8')).trim().split(/\s+/).filter(Boolean).map(Number)); } catch (error) { if (error.code !== 'ENOENT') throw error; } } assert.fail('Owned native application not found.');
 }

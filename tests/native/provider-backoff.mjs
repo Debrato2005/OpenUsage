@@ -168,7 +168,6 @@ try {
   await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'private encrypted workspace');
   const first = await create('Provider backoff fixture'), other = await create('Independent backoff fixture');
   await approve(first); await driver.setAppearance('light');
-  await waitFor(async () => driver.execute('return document.documentElement.dataset.theme==="light"&&!document.querySelector("#theme").disabled;'), 'light appearance');
   const protectedKey = await hash(join(workspace, 'database-key.file.v1')), initial = await guiRead(first), initialView = await quotaView(first);
   assert.deepEqual(initialView.meters.slice(0, 2), [{ value: '75', label: 'Five-hour: 75% remaining (derived)' }, { value: '0', label: 'Seven-day: 0% remaining (derived)' }]);
   assert.ok(await status(first, 'successful seed manual cooldown') <= 30);

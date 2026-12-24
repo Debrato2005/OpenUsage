@@ -162,7 +162,6 @@ async function unlock() {
 
 async function screenshot(name, narrow = false, theme = 'dark', keepAppearance = false, widthOverride) {
   if (!keepAppearance) await driver.setAppearance(theme);
-  await waitFor(async () => (await driver.execute('return document.documentElement.dataset.theme;')) === theme, `${theme} appearance`);
   const target = narrow ? { width: widthOverride ?? 360, height: 800 } : { width: widthOverride ?? 1280, height: 850 };
   for (let attempt = 0; attempt < 3; attempt++) {
     const viewport = await driver.execute('return {width:innerWidth,height:innerHeight};');

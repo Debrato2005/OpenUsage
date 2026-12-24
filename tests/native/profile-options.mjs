@@ -189,7 +189,6 @@ try {
   profile = await create('Selected synthetic management profile'); other = await create('Other synthetic management profile');
   await focusWindow();
   await driver.setAppearance('light');
-  await waitFor(async () => driver.execute('return document.documentElement.dataset.theme==="light"&&!document.querySelector("#theme").disabled;'), 'saved light appearance');
   await ordinaryButton();
   for (const provider of providers) {
     await driver.waitForProfileRefresh(profile.id);

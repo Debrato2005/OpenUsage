@@ -95,13 +95,9 @@ test('skip navigation works with a keyboard', async ({ page }) => {
   await expect(page.getByRole('main')).toBeFocused();
 });
 
-test('light and dark startup views have no automated accessibility violations', async ({ page }) => {
+test('the startup view has no automated accessibility violations', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('status')).toHaveText('OpenUsage needs its desktop application');
-  for (const theme of ['light', 'dark']) {
-    await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
-    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-    const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
-    expect(result.violations).toEqual([]);
-  }
+  const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+  expect(result.violations).toEqual([]);
 });

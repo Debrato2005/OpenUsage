@@ -122,15 +122,11 @@ export class NativeDriver {
 
   async setAppearance(theme) {
     assert.ok(['system', 'light', 'dark'].includes(theme));
-    // Appearance lives in Settings, which exists only in an open workspace.
-    const previous = await this.execute('return document.querySelector("[data-workspace-view=settings] #theme") ? document.querySelector("nav[aria-label=Main] [aria-current=page]")?.getAttribute("data-workspace-nav") ?? null : null;');
-    assert.ok(previous, 'Appearance can be changed only in an open workspace.');
-    await this.navigate('settings');
-    const pane = await this.openedPane();
-    await this.selectVisibleOption('#theme', { system: 'System', light: 'Light', dark: 'Dark' }[theme]);
-    await waitFor(async () => this.execute('return document.documentElement.dataset.theme===arguments[0]&&!document.querySelector("#theme").disabled;', [theme]), 'saved appearance');
-    if (pane) await this.openPane(pane);
-    await this.navigate(previous);
+    // The app has no Appearance control until Light exists (SC-061), but the saved value stays part of the records.
+    if ((await this.invoke('bootstrap')).value?.theme === theme) return;
+    const saved = await this.invoke('set_theme', { theme });
+    assert.equal(saved.ok, true, 'The appearance value must be saved.');
+    assert.equal((await this.invoke('bootstrap')).value?.theme, theme);
   }
 
   // `press` and `navigate` replace the pointer in journeys that use the keyboard.

@@ -96,7 +96,7 @@ try {
   await waitFor(async () => (await call('get_display_scale')).percent === 125, 'saved native scale');
   await close(); await open();
   assert.deepEqual(await call('list_profiles'), profiles); assert.equal((await call('get_display_scale')).percent, 125);
-  assert.equal(await driver.execute('return document.documentElement.dataset.theme;'), 'dark');
+  assert.equal((await call('bootstrap')).theme, 'dark');
   await layout();
   // 'usage' nav item was consolidated into 'overview'/'accounts' under OU-UI-001.
   for (const view of ['settings', 'rank', 'accounts', 'overview']) {

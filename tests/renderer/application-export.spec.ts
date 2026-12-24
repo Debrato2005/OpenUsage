@@ -123,21 +123,18 @@ test('an unmounted request cannot release a new export owner or render its stale
   await expect(result(page)).toContainText('222 records'); await expect(result(page)).not.toContainText('111 records');
 });
 
-test('application export remains readable and keyboard accessible in narrow light and dark views', async ({ page }) => {
+test('application export remains readable and keyboard accessible in narrow views', async ({ page }) => {
   await open(page); await page.setViewportSize({ width: 360, height: 800 });
-  for (const theme of ['light', 'dark']) {
-    await openPane(page, 'general');
-    await page.getByRole('combobox', { name: 'Appearance', exact: true }).click(); await page.getByRole('option', { name: theme === 'light' ? 'Light' : 'Dark', exact: true }).click();
+  await openPane(page, 'general');
     await openPane(page, 'data');
-    for (const scale of [1, 2]) {
-      await page.evaluate(scale => { for (const node of document.querySelectorAll<HTMLElement>('body *')) { const base = node.dataset.applicationExportTestSize ?? getComputedStyle(node).fontSize; node.dataset.applicationExportTestSize = base; node.style.fontSize = `${parseFloat(base) * scale}px`; } }, scale);
-      await consent(page).focus(); await page.keyboard.press('Space'); await expect(consent(page)).toBeChecked();
-      const geometry = await section(page).evaluate(node => ({ width: node.clientWidth, scrollWidth: node.scrollWidth, overflow: [...node.querySelectorAll<HTMLElement>('*')].filter(child => child.scrollWidth > child.clientWidth + 1).map(child => ({ tag: child.tagName, text: child.textContent?.slice(0, 90), width: child.clientWidth, scrollWidth: child.scrollWidth })) }));
-      expect(geometry.scrollWidth, JSON.stringify({ theme, scale, ...geometry })).toBeLessThanOrEqual(geometry.width + 1);
-      expect(await page.evaluate(() => document.scrollingElement!.scrollWidth)).toBeLessThanOrEqual(361);
-      expect((await new AxeBuilder({ page }).include('[data-application-export]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
-      await page.keyboard.press('Space'); await expect(consent(page)).not.toBeChecked();
-    }
+  for (const scale of [1, 2]) {
+    await page.evaluate(scale => { for (const node of document.querySelectorAll<HTMLElement>('body *')) { const base = node.dataset.applicationExportTestSize ?? getComputedStyle(node).fontSize; node.dataset.applicationExportTestSize = base; node.style.fontSize = `${parseFloat(base) * scale}px`; } }, scale);
+    await consent(page).focus(); await page.keyboard.press('Space'); await expect(consent(page)).toBeChecked();
+    const geometry = await section(page).evaluate(node => ({ width: node.clientWidth, scrollWidth: node.scrollWidth, overflow: [...node.querySelectorAll<HTMLElement>('*')].filter(child => child.scrollWidth > child.clientWidth + 1).map(child => ({ tag: child.tagName, text: child.textContent?.slice(0, 90), width: child.clientWidth, scrollWidth: child.scrollWidth })) }));
+    expect(geometry.scrollWidth, JSON.stringify({ scale, ...geometry })).toBeLessThanOrEqual(geometry.width + 1);
+    expect(await page.evaluate(() => document.scrollingElement!.scrollWidth)).toBeLessThanOrEqual(361);
+    expect((await new AxeBuilder({ page }).include('[data-application-export]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
+    await page.keyboard.press('Space'); await expect(consent(page)).not.toBeChecked();
   }
   expect(await calls(page)).toEqual([]);
 });

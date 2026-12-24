@@ -71,7 +71,7 @@ async function chooseDiscovered(path) {
   await driver.request('POST', `/session/${driver.session}/element/${matches[0]['element-6066-11e4-a52e-4f735466cecf']}/click`, {});
   await waitFor(async () => await driver.execute('const checked=[...document.querySelectorAll("[role=radiogroup] button[role=radio][aria-checked=true]")];return checked.length===1&&checked[0].closest(".provider-discovery-choice").querySelector("bdi").textContent===arguments[0];', [path]), 'chosen discovered executable');
 }
-async function theme(value) { await driver.setAppearance(value); await waitFor(async () => await driver.execute('return document.documentElement.dataset.theme===arguments[0]&&!document.querySelector("#theme").disabled;', [value]), `${value} appearance`); }
+async function theme(value) { await driver.setAppearance(value); }
 
 await mkdir(output, { recursive: true, mode: 0o700 });
 process.once('exit', () => { driver?.kill('SIGKILL'); stopGroup(fixture?.bus, 'SIGKILL'); });

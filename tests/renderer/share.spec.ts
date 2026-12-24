@@ -189,9 +189,8 @@ test('period receipt controls and details fit a narrow window', async ({ page })
   expect((await new AxeBuilder({ page }).include('[data-share-dialog]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
 });
 
-for (const theme of ['light', 'dark'] as const) test(`Share keeps accessible contrast in ${theme}`, async ({ page }) => {
+test('Share keeps accessible contrast', async ({ page }) => {
   await open(page);
-  await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
   await openReceipt(page);
   await expect(dialog(page).getByRole('img', { name: 'Synthetic wrapped image', exact: true })).toBeVisible();
   expect((await new AxeBuilder({ page }).include('[data-share-dialog]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);

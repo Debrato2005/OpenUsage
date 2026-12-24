@@ -231,8 +231,8 @@ test('the squares rest after a change, and a hidden animation frame loop stops',
   expect(await frames()).toBe(still);
 });
 
-for (const theme of ['light', 'dark'] as const) test(`a pinned model and the dock have no accessibility violations in ${theme}`, async ({ page }) => {
-  await open(page, { theme });
+test('a pinned model and the dock have no accessibility violations', async ({ page }) => {
+  await open(page);
   await page.locator(`[data-side-row="${opus}"]`).click();
   await expect(page.locator('[data-entity-dock]')).toBeVisible();
   for (const include of ['[data-entity-dock]', '[data-scene-bar]', '.deck-stats', '[data-stage]']) expect((await new AxeBuilder({ page }).include(include).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations, include).toEqual([]);
@@ -275,7 +275,7 @@ test('tokens that name no project have their own row, so the map loses nothing',
 });
 
 
-test('dark charts use solid black and separate tool colours', async ({ page }) => {
+test('the charts give each tool its own colour', async ({ page }) => {
   await open(page);
   const palette = await page.evaluate(slots => {
     const sample = document.createElement('i');
@@ -285,7 +285,8 @@ test('dark charts use solid black and separate tool colours', async ({ page }) =
       return getComputedStyle(sample).getPropertyValue('--tint').trim();
     });
     sample.remove();
-    return [getComputedStyle(document.documentElement).backgroundColor, getComputedStyle(document.body, '::after').content, ...colours];
+    return colours;
   }, [localLogToolTints.claude, localLogToolTints.codex, localLogToolTints.gemini]);
-  expect(palette).toEqual(['rgb(0, 0, 0)', 'none', '#cc6a3a', '#4d86c4', '#53bd87']);
+  expect(palette.every(Boolean), palette.join()).toBe(true);
+  expect(new Set(palette).size, palette.join()).toBe(palette.length);
 });

@@ -88,7 +88,6 @@ async function ready(theme, protection) {
 
 async function darkTheme() {
   await driver.setAppearance('dark');
-  await waitFor(async () => (await driver.execute('return document.documentElement.dataset.theme;')) === 'dark', 'persisted dark appearance');
 }
 
 async function screenshot(name) {

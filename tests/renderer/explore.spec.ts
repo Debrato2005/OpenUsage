@@ -192,9 +192,9 @@ test('Find reaches an entity and a view with the keyboard alone', async ({ page 
   await expect(page.locator('[data-scene="week"]')).toHaveAttribute('aria-pressed', 'true');
 });
 
-for (const theme of ['light', 'dark'] as const) for (const width of [1280, 360]) {
-  test(`the explore charts have no accessibility violations or page scroll in ${theme} at ${width}`, async ({ page }) => {
-    await open(page, { theme, width });
+for (const width of [1280, 360]) {
+  test(`the explore charts have no accessibility violations or page scroll at ${width}`, async ({ page }) => {
+    await open(page, { width });
     const audit = async (name: string) => {
       await page.mouse.move(1, 1);
       expect((await new AxeBuilder({ page }).include('[data-overview]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations, name).toEqual([]);

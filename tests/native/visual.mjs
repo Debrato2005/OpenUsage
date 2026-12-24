@@ -116,8 +116,6 @@ async function textScale(enabled, multiplier = 1.5) {
 
 async function theme(value) {
   await driver.setAppearance(value);
-  await waitFor(async () => (await driver.execute('return document.documentElement.dataset.theme;')) === value, `native ${value} appearance`);
-  await waitFor(async () => (await driver.execute('return document.querySelector("#theme").disabled;')) === false, 'appearance save');
 }
 
 async function measure(state, themeName, variant, target) {
@@ -163,10 +161,8 @@ async function measure(state, themeName, variant, target) {
 }
 
 async function captureState(state, target, narrow = false) {
-  // Appearance is a workspace setting. Before a workspace opens, the window follows the system appearance.
-  const open = await driver.execute('return Boolean(document.querySelector("[data-workspace-view=settings] #theme"));');
-  for (const value of open ? ['light', 'dark'] : ['system']) {
-    if (open) await theme(value);
+  // Dark is the only look at launch (SC-061).
+  for (const value of ['dark']) {
     await resize(1280, 850);
     await driver.execute('window.scrollTo(0,0); if(arguments[0])document.querySelector(arguments[0]).scrollIntoView({block:"center"}); return true;', [target]);
     await measure(state, value, 'desktop', target);
@@ -197,8 +193,7 @@ async function captureState(state, target, narrow = false) {
 async function keyboardFocus() {
   // Overview is the first link after the brand.
   await driver.navigate('overview');
-  for (const value of ['light', 'dark']) {
-    await theme(value);
+  for (const value of ['dark']) {
     await driver.execute('window.scrollTo(0,0); document.querySelector(".brand").focus(); return true;');
     await driver.request('POST', `/session/${driver.session}/actions`, { actions: [{ type: 'key', id: 'native-visual-keyboard', actions: [{ type: 'keyDown', value: '\uE004' }, { type: 'keyUp', value: '\uE004' }] }] });
     const focus = await driver.execute('const node=document.activeElement,style=getComputedStyle(node),rect=node.getBoundingClientRect();return {tag:node.tagName,id:node.id,label:node.textContent.trim().slice(0,80),currentNavigation:node.matches("nav a[aria-current=page]"),insideViewport:rect.left>=0&&rect.top>=0&&rect.right<=innerWidth&&rect.bottom<=innerHeight,focusVisible:node.matches(":focus-visible"),outlineStyle:style.outlineStyle,outlineWidth:parseFloat(style.outlineWidth),outlineColor:style.outlineColor};');

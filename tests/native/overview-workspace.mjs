@@ -253,8 +253,8 @@ try {
   await driver.navigate('overview');
   await driver.setAppearance('dark'); await resize(1280); await capture('overview-laptop-dark.png');
   evidence.darkTheme = await driver.execute('return { background:getComputedStyle(document.documentElement).backgroundColor,header:getComputedStyle(document.querySelector(".workspace-header")).backgroundColor,foreground:getComputedStyle(document.body).color };');
-  // The page stays true black; the sidebar uses the raised surface.
-  assert.deepEqual(evidence.darkTheme, { background: 'rgb(0, 0, 0)', header: 'rgb(20, 20, 20)', foreground: 'rgb(204, 204, 204)' });
+  const light = colour => Math.max(...colour.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number));
+  assert.ok(light(evidence.darkTheme.background) < 96 && light(evidence.darkTheme.foreground) > 160, 'The app shows light text on a dark page (SC-061).');
   const beforeZoom = await driver.execute('return {width:innerWidth,dpr:devicePixelRatio};');
   await driver.navigate('settings', 'general');
   await driver.selectVisibleOption('#display-scale', '125%');

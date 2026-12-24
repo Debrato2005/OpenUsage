@@ -94,13 +94,11 @@ test('the dot-matrix number names the exact total', async ({ page }) => {
   await expect(page.locator('[data-detail-panel][open]')).toContainText(`Exact value${exact.format(total)}`);
 });
 
-for (const theme of ['light', 'dark'] as const) {
-  test(`the report summary has no accessibility violations in ${theme} theme`, async ({ page }) => {
-    await open(page, theme);
-    await openScene(page, 'parts', 'Waffle');
-    await expect(page.locator('[data-token-square]')).toHaveCount(100);
-    // Fades end before the contrast check, so it reads the final colours.
-    await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
-    expect((await new AxeBuilder({ page }).include('[data-overview]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
-  });
-}
+test('the report summary has no accessibility violations', async ({ page }) => {
+  await open(page, 'dark');
+  await openScene(page, 'parts', 'Waffle');
+  await expect(page.locator('[data-token-square]')).toHaveCount(100);
+  // Fades end before the contrast check, so it reads the final colours.
+  await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+  expect((await new AxeBuilder({ page }).include('[data-overview]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
+});

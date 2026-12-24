@@ -211,30 +211,26 @@ test('Inspector keeps the plan, longest task, reading details and View usage, an
   await expect(page.locator(`[data-profile-id="${ids[1]}"]`)).toBeVisible();
 });
 
-for (const theme of ['light', 'dark'] as const) {
-  test(`Accounts stays accessible without horizontal overflow in ${theme} theme at wide and narrow viewports`, async ({ page }) => {
-    await openAccounts(page);
-    await navigate(page, 'settings', 'general');
-    await page.getByRole('combobox', { name: 'Appearance', exact: true }).click();
-    await page.getByRole('option', { name: theme === 'light' ? 'Light' : 'Dark', exact: true }).click();
+test('Accounts stays accessible without horizontal overflow at wide and narrow viewports', async ({ page }) => {
+  await openAccounts(page);
+  await navigate(page, 'settings', 'general');
     await navigate(page, 'accounts');
-    await atRest(page);
-    await page.setViewportSize({ width: 1280, height: 720 });
-    expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1)).toBe(true);
-    expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations, `${theme} 1280`).toEqual([]);
+  await atRest(page);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1)).toBe(true);
+  expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations, '1280').toEqual([]);
 
-    await page.setViewportSize({ width: 360, height: 800 });
-    await page.locator(`[data-account-row="${ids[1]}"]`).click();
-    await expect(page.locator('[data-account-inspector].open')).toBeVisible();
-    await atRest(page);
-    expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1)).toBe(true);
-    expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations, `${theme} 360 inspector`).toEqual([]);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.locator(`[data-account-row="${ids[1]}"]`).click();
+  await expect(page.locator('[data-account-inspector].open')).toBeVisible();
+  await atRest(page);
+  expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1)).toBe(true);
+  expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations, '360 inspector').toEqual([]);
 
-    await page.locator(`[data-profile-id="${ids[1]}"] [data-inspector-close]`).click();
-    await expect(page.locator('[data-account-inspector].open')).toHaveCount(0);
-    await expect(page.locator(`[data-account-row="${ids[1]}"]`)).toBeFocused();
-    await atRest(page);
-    expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1)).toBe(true);
-    expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations, `${theme} 360 list`).toEqual([]);
-  });
-}
+  await page.locator(`[data-profile-id="${ids[1]}"] [data-inspector-close]`).click();
+  await expect(page.locator('[data-account-inspector].open')).toHaveCount(0);
+  await expect(page.locator(`[data-account-row="${ids[1]}"]`)).toBeFocused();
+  await atRest(page);
+  expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1)).toBe(true);
+  expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations, '360 list').toEqual([]);
+});
