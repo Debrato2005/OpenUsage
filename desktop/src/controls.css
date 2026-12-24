@@ -1,0 +1,82 @@
+/* The case, the keys, the displays and the switches that every page shares. */
+body { position: relative; isolation: isolate; }
+body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--grain) 0 0 / 80px, var(--case); background-blend-mode: soft-light, normal, normal; }
+
+/* Keys */
+.coss-button, .primary-button, .secondary-button, .text-button, .workspace-nav a, .repository-star,
+.duel button, .workbench button, .ghost-detail button, .quota-compare-controls button, .quota-compare-row-actions button, .deck-dates > summary, .deck-chip, .rank-cta-btn {
+  --fill: var(--key); --ink-key: var(--key-ink); --lift: var(--key-shadow); --press: var(--key-down-shadow); --glow: 1.14;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+  color: var(--ink-key);
+  font-weight: 500;
+  box-shadow: var(--lift);
+}
+.coss-button.key-go, .primary-button, .coss-button.primary-button, .rank-cta-btn { --fill: var(--go); --ink-key: var(--go-ink); --lift: var(--go-shadow); font-weight: 650; }
+.coss-button:is(.key-bad, .key-warn) { --ink-key: var(--bad-ink); }
+.coss-button.secondary-button { --fill: var(--key); --ink-key: var(--key-ink); --lift: var(--key-shadow); font-weight: 500; }
+.coss-button:is(.key-plain, .key-link, .text-button, .row-disclosure), .text-button { --fill: none; --ink-key: var(--text); --lift: none; }
+.coss-button.key-link { --press: none; }
+.workspace-nav a, .repository-star, .workspace-tools > .coss-button, .workspace-tools > .leaderboard-actions > .coss-button { --fill: var(--cap); --ink-key: var(--cap-ink); --lift: var(--cap-shadow); --press: var(--cap-down-shadow); --glow: 1.12; }
+:is(.coss-button, .duel button, .workbench button, .ghost-detail button):is([aria-pressed='true'], [data-pressed]), .workspace-nav a[aria-current='page'], .deck-dates[open] > summary { --fill: var(--key-set); --ink-key: var(--key-set-ink); --lift: var(--key-set-shadow); }
+.workbench button.rule-name, .workbench .work-list button { --fill: none; --lift: none; }
+
+:is(.coss-button, .primary-button, .secondary-button, .text-button, .workspace-nav a, .repository-star, .duel button, .workbench button, .ghost-detail button, .quota-compare-controls button, .quota-compare-row-actions button, .deck-dates > summary, .deck-chip, .rank-cta-btn):hover:not(:disabled, [aria-disabled='true']) { filter: brightness(var(--glow)); }
+.coss-button:is(.key-plain, .text-button, .row-disclosure):hover:not(:disabled, [aria-disabled='true'], [aria-pressed]), .text-button:hover:not(:disabled) { background: var(--hover); filter: none; }
+:is(.coss-button, .primary-button, .secondary-button, .text-button, .workspace-nav a, .repository-star, .duel button, .workbench button, .ghost-detail button, .quota-compare-controls button, .quota-compare-row-actions button, .deck-dates > summary, .deck-chip, .rank-cta-btn):active:not(:disabled, [aria-disabled='true']) { box-shadow: var(--press); transform: translateY(1px); }
+/* A cell of a list or a grid presses in its place, so its neighbours do not move. */
+.settings-tiles button:active { background: var(--key-set); box-shadow: var(--key-down-shadow); }
+:is(.settings-tiles button, .detail-link, .side-row, .side-gauge, .overview-strip-cell > button):active:not(:disabled) > * { transform: translateY(1px); }
+.coss-button:disabled { opacity: .45; }
+
+/* Joined switches. Each has a light, and the light of the chosen one is on. */
+.viz-segmented, .deck-scenes { position: relative; border-radius: var(--radius-control); background: var(--switch); box-shadow: var(--switch-shadow); }
+:is(.viz-segmented .coss-button, .deck-scenes button) { --press: var(--switch-set-shadow); position: relative; flex: none; height: 1.75rem; min-height: 1.75rem; padding: 0 .5625rem 3px; border: 0; border-radius: 0; background: none; color: var(--switch-ink); box-shadow: var(--switch-part); font: 500 .78125rem/1.25 var(--font-ui); white-space: nowrap; cursor: pointer; }
+:is(.viz-segmented .coss-button, .deck-scenes button):first-of-type { border-start-start-radius: var(--radius-control); border-end-start-radius: var(--radius-control); }
+:is(.viz-segmented .coss-button, .deck-scenes button):last-of-type { border-start-end-radius: var(--radius-control); border-end-end-radius: var(--radius-control); box-shadow: none; }
+:is(.viz-segmented .coss-button, .deck-scenes button):hover:not(:disabled) { background: none; color: var(--switch-hover-ink); filter: none; }
+:is(.viz-segmented .coss-button, .deck-scenes button):is([aria-pressed='true'], :active):not(:disabled) { background: var(--switch-set); color: var(--switch-set-ink); box-shadow: var(--switch-set-shadow); transform: none; }
+:is(.viz-segmented .coss-button, .deck-scenes button):focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; z-index: 2; }
+:is(.viz-segmented .coss-button[aria-pressed], .deck-scenes button)::before, .deck-scenes > i::before { content: ''; position: absolute; bottom: max(2.5px, 11%); left: 50%; width: min(16px, 56%); height: 2.5px; border-radius: 2px; background: var(--light-off); box-shadow: var(--light-off-shadow); transform: translateX(-50%); pointer-events: none; }
+.viz-segmented .coss-button[aria-pressed='true']::before, .deck-scenes > i::before { background: var(--light); box-shadow: var(--light-shadow); }
+.deck-scenes > i::before { bottom: 3px; }
+.viz-segmented .coss-button i { flex: none; width: .5rem; height: .5rem; border-radius: 50%; background: var(--lamp-shine), var(--tint); box-shadow: 0 0 3px color-mix(in srgb, var(--tint) 55%, transparent), var(--lamp-ring); }
+
+/* A display shows one number. */
+.deck-stats .overview-strip-value { border-radius: .25rem; background: var(--field); color: var(--field-ink); box-shadow: var(--field-shadow); }
+
+/* Fields and pickers */
+[data-slot='input-control'], .settings-find input, .ledger-search, .local-date-range input, .activity-date-range input, .quota-compare-controls input, .workbench input:not([type='range'], [type='checkbox']) {
+  border: 0;
+  border-radius: .25rem;
+  background: var(--field);
+  color: var(--field-ink);
+  box-shadow: var(--field-shadow);
+}
+[data-slot='input'] { color: inherit; }
+:is([data-slot='input'], .settings-find input)::placeholder { color: var(--field-hint); opacity: 1; }
+[data-slot='input-control']:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+[data-slot='input-control']:has([aria-invalid='true']) { border: 1px solid var(--error); }
+[data-slot='input'][aria-invalid='true'] { margin: -1px; }
+select, [data-slot='select-trigger'] {
+  border: 0;
+  border-radius: .25rem;
+  background: var(--field);
+  color: var(--field-ink);
+  box-shadow: var(--field-shadow);
+}
+select { padding: var(--space-2); }
+:is(.workbench, .art-dock) select {
+  background-image: linear-gradient(45deg, transparent 50%, var(--field-hint) 50%), linear-gradient(135deg, var(--field-hint) 50%, transparent 50%), var(--field);
+  background-position: calc(100% - 14px) 52%, calc(100% - 9px) 52%, 0 0;
+  background-size: 5px 5px, 5px 5px, auto;
+  background-repeat: no-repeat;
+}
+[data-slot='select-trigger']:is(:hover, [aria-expanded='true']):not(:disabled) { filter: brightness(1.14); }
+
+@media (forced-colors: active) {
+  body::before { display: none; }
+  .coss-button, .primary-button, .secondary-button, .text-button, .workspace-nav a, .repository-star, .duel button, .workbench button, .ghost-detail button, .quota-compare-controls button, .quota-compare-row-actions button, .deck-dates > summary, .deck-chip, .rank-cta-btn, [data-slot='input-control'], select, [data-slot='select-trigger'], .viz-segmented, .deck-scenes { border: 1px solid ButtonText; }
+  .viz-segmented .coss-button[aria-pressed='true']::before, .deck-scenes > i::before { background: Highlight; }
+}

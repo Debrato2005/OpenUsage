@@ -1,13 +1,12 @@
 /* Accounts: sortable list of accounts and their windows on the left, selected account inspector on the right.
-   Matte Noir tokens only so Light and Dark themes preserve exact contrast without glass or gradients. */
-.deck.accounts { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; height: 100%; container-type: inline-size; background: var(--bg); }
+*/
+.deck.accounts { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; height: 100%; container-type: inline-size; }
 .deck.accounts > .accounts-bar { grid-area: auto; flex-wrap: wrap; min-height: 3.375rem; padding: .5rem 1.25rem; gap: .625rem 1.25rem; }
 .accounts-bar-grow { flex: 1 1 auto; }
 .accounts-bar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.accounts-bar .coss-button { height: 2rem; min-height: 2rem; border-radius: 0; font-size: .8125rem; }
-.accounts-bar .primary-button { border: 1px solid var(--button); background: var(--button); color: var(--on-button); padding-inline: .75rem; font-weight: 600; }
-.accounts-bar .primary-button:hover:not(:disabled) { background: var(--button-hover); border-color: var(--button-hover); }
-.accounts-bar .secondary-button, .accounts-bar .text-button { border: 1px solid var(--control-border); padding-inline: .75rem; }
+.accounts-bar .coss-button { height: 2rem; min-height: 2rem; font-size: .8125rem; }
+.accounts-bar .primary-button { padding-inline: .75rem; }
+.accounts-bar .secondary-button, .accounts-bar .text-button { padding-inline: .75rem; }
 
 .accounts-workspace[hidden] { display: none; }
 .accounts-workspace { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 25.25rem; min-width: 0; min-height: 0; overflow: auto; }
@@ -20,7 +19,7 @@
 .accounts-banners .profile-status { font-size: .8125rem; color: var(--muted); }
 .accounts-banners .profile-create-form { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: flex-start; gap: .625rem .75rem; margin: .5rem 0; padding: .875rem 1rem; border: 1px solid var(--line); background: var(--surface); }
 .accounts-banners .profile-create-field { display: flex; flex-direction: column; align-items: flex-start; gap: .375rem; min-width: 0; }
-.accounts-banners .profile-create-field select { height: 2.25rem; min-width: 9.5rem; padding: 0 .625rem; border: 1px solid var(--line); border-radius: var(--radius-control, 4px); background: var(--bg); color: var(--text-strong); font-size: .875rem; }
+.accounts-banners .profile-create-field select { height: 2.25rem; min-width: 9.5rem; padding: 0 .625rem; font-size: .875rem; }
 .accounts-banners .profile-create-field select:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .accounts-banners .profile-create-alias { flex: 1 1 14rem; }
 .accounts-banners .profile-create-alias [data-slot='input'], .accounts-banners .profile-create-alias input { width: 100%; }
@@ -76,13 +75,11 @@
 .accounts-reset-pin b { color: var(--text-strong); font-weight: 600; }
 
 .account-row-quick { grid-column: 4; grid-row: 1; justify-self: end; align-self: center; z-index: 2; }
-.account-row-quick .coss-button { height: 1.875rem; min-height: 1.875rem; padding-inline: .75rem; border: 1px solid var(--button); border-radius: 0; background: var(--button); color: var(--on-button); font-size: .8125rem; font-weight: 600; }
-.account-row-quick .coss-button:hover:not(:disabled) { background: var(--button-hover); border-color: var(--button-hover); }
+.account-row-quick .coss-button { height: 1.875rem; min-height: 1.875rem; padding-inline: .75rem; font-size: .8125rem; }
 
 .accounts-empty { padding: 2rem 1.25rem; display: grid; justify-items: start; gap: .75rem; }
 .accounts-empty h2 { margin: 0; font-family: var(--font-display); font-size: 1.25rem; font-weight: 600; }
-.accounts-empty .coss-button { height: 2.125rem; min-height: 2.125rem; padding-inline: .875rem; border-radius: 0; border: 1px solid var(--button); background: var(--button); color: var(--on-button); font-weight: 600; }
-.accounts-empty .coss-button:hover:not(:disabled) { background: var(--button-hover); border-color: var(--button-hover); }
+.accounts-empty .coss-button { height: 2.125rem; min-height: 2.125rem; padding-inline: .875rem; }
 .accounts-archived { padding: .75rem 1.25rem; border-top: 1px solid var(--line); }
 .accounts-archived summary { cursor: pointer; font-size: .875rem; font-weight: 600; color: var(--text-strong); }
 .accounts-archived > p { margin: .25rem 0 .75rem; color: var(--muted); font-size: .8125rem; }
@@ -105,7 +102,7 @@
 .inspector-head-top { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; min-width: 0; }
 .inspector-head-title { display: flex; align-items: center; gap: .5rem; min-width: 0; flex: 1; }
 .inspector-head-title h2 { margin: 0; font-family: var(--font-display); font-size: 1.5rem; font-weight: 600; letter-spacing: -.035em; line-height: 1.15; color: var(--text-strong); overflow-wrap: anywhere; }
-.inspector-back.coss-button { display: none; width: 1.875rem; min-width: 1.875rem; height: 1.875rem; min-height: 1.875rem; padding: 0; border: 1px solid var(--control-border); border-radius: 0; }
+.inspector-back.coss-button { display: none; width: 1.875rem; min-width: 1.875rem; height: 1.875rem; min-height: 1.875rem; padding: 0; }
 .inspector-head-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; color: var(--muted); font-size: .8125rem; }
 .inspector-head .profile-rename-form { margin-top: .25rem; }
 
@@ -148,9 +145,7 @@
 .inspector-controls .profile-monitoring { display: grid; gap: .375rem; min-width: 0; }
 .profile-monitoring-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .375rem .75rem; width: 100%; }
 .inspector-controls .profile-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; }
-.inspector-controls .coss-button { height: 2rem; min-height: 2rem; border: 1px solid var(--control-border); border-radius: 3px; font-size: .8125rem; padding-inline: .625rem; }
-.inspector-controls .primary-button { border: 1px solid var(--button); background: var(--button); color: var(--on-button); font-weight: 600; }
-.inspector-controls .primary-button:hover:not(:disabled) { background: var(--button-hover); border-color: var(--button-hover); }
+.inspector-controls .coss-button { height: 2rem; min-height: 2rem; font-size: .8125rem; padding-inline: .625rem; }
 .inspector-controls .profile-management { padding-top: .5rem; border-top: 1px solid var(--line); display: grid; gap: .5rem; }
 .inspector-links { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; font-size: .75rem; color: var(--muted); }
 .inspector-links .coss-button { height: auto; min-height: 1.5rem; padding: 0; color: var(--muted); font-size: .75rem; border: 0; text-decoration: underline; text-underline-offset: 2px; background: none; }
@@ -177,7 +172,12 @@
   .accounts-foot-item { padding: .5rem 1rem; }
 }
 @media (max-width: 560px) {
-  .accounts-head, .account-row { grid-template-columns: minmax(0, 1fr) 4.75rem 8.125rem; gap: 0 .625rem; }
+  .account-row { grid-template-columns: minmax(0, 1fr); gap: 0; padding-block: .5rem; }
+  /* Wrapping, because browsers don't re-evaluate rem container queries when only the text size changes. */
+  .accounts-head, .account-row-button { display: flex; flex-wrap: wrap; gap: .5rem .625rem; }
+  :is(.accounts-head, .account-row-button) > :nth-child(1) { flex: 1 1 6rem; }
+  :is(.accounts-head, .account-row-button) > :nth-child(2) { flex: 0 1 4.75rem; }
+  :is(.accounts-head, .account-row-button) > :nth-child(3) { flex: 0 1 8.125rem; }
   .account-row-sub, .account-row-status > :last-child, .account-row-win > span:first-child { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
   .account-row-usable { font-size: 2.125rem; }
   .accounts-axis, .account-row-right { display: none; }

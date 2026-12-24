@@ -204,8 +204,8 @@ test('pagination sends its opaque cursor with the account and preserves exact ca
   expect((await calls(page, 'list_subscriptions')).filter(call => call.args.afterId !== null).map(call => call.args)).toEqual([{ profileId: ids[0], afterId: cursor }]);
 });
 
-for (const theme of ['light', 'dark'] as const) test(`form labels and keyboard focus survive ${theme} theme and 200% text`, async ({ page }) => {
-  await setup(page, [initial], theme); await expand(page);
+test('form labels and keyboard focus survive 200% text', async ({ page }) => {
+  await setup(page, [initial], 'dark'); await expand(page);
   await page.setViewportSize({ width: 430, height: 900 });
   await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
   await row(page).locator('[data-subscription-edit]').click();

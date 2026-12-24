@@ -189,10 +189,9 @@ test('next expected reset exposes its account and never confirms a reset on elap
   await expect(selectedCard(page)).not.toContainText('Reset confirmed');
 });
 
-for (const theme of ['light', 'dark'] as const) test(`summary detail reflows and stays accessible at 360 pixels in ${theme}`, async ({ page }) => {
+test('summary detail reflows and stays accessible at 360 pixels', async ({ page }) => {
   await open(page);
   await openActivity(page);
-  await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
   await page.setViewportSize({ width: 360, height: 800 });
   await glance(page).locator('[data-overview-summary="quota"]').getByRole('button').click();
   await page.evaluate(() => {
@@ -241,7 +240,7 @@ test('an empty workspace offers one action instead of unavailable tiles', async 
   const none = { ...localUsage(), tools: [], models: [], buckets: [], differences: [], sessions: [], projects: [], activeDays: 0, longestStreakDays: 0, busiestDay: null };
   await open(page, { profiles: [], quotas: {}, localUsage: none });
   const welcome = page.locator('[data-overview-welcome]');
-  await expect(welcome.getByRole('heading', { name: 'No accounts', exact: true })).toBeVisible();
+  await expect(welcome.getByRole('heading', { name: 'No usage found yet', exact: true })).toBeVisible();
   await expect(welcome.getByRole('button', { name: 'Add account', exact: true })).toBeVisible();
   await expect(glance(page)).toHaveCount(0);
   await expect(page.locator('.overview-panels')).toHaveCount(0);
@@ -331,13 +330,11 @@ test('a control brought into view stays clear of the sticky sidebar', async ({ p
   expect(covered.hit).toBe('Manage accounts');
 });
 
-for (const theme of ['light', 'dark'] as const) test(`Settings reflows at 360 pixels with no accessibility violations in ${theme} theme`, async ({ page }) => {
+test('Settings reflows at 360 pixels with no accessibility violations', async ({ page }) => {
   await open(page);
   await page.locator('[data-workspace-nav="settings"]').click();
   await openPane(page, 'general');
-  await page.getByRole('combobox', { name: 'Appearance', exact: true }).click();
-  await page.getByRole('option', { name: theme === 'light' ? 'Light' : 'Dark', exact: true }).click();
-  await page.setViewportSize({ width: 360, height: 800 });
+    await page.setViewportSize({ width: 360, height: 800 });
   expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1)).toBe(true);
   const audit = async () => { await atRest(page); expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]); };
   await audit();

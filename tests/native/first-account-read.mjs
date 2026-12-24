@@ -231,7 +231,7 @@ try {
   const monitoring = await call('load_monitoring');
   assert.ok(monitoring.profiles.every(profile => !profile.readingActive));
   assert.deepEqual(await liveHashes(), restartedHashes, 'Saved-cache navigation after restart preserves encrypted database/WAL/key bytes.');
-  await driver.navigate('settings', 'general'); await driver.selectVisibleOption('#theme', 'Dark');
+  await driver.setAppearance('dark'); await driver.navigate('settings', 'general');
   const themedHashes = await liveHashes();
   await overviewRows('Freshness unknown');
   await capture('two-account-saved-after-restart.png', '.accounts-main');

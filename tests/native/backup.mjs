@@ -91,7 +91,6 @@ try {
   await storageState('ready');
   assert.equal((await driver.invoke('bootstrap')).value.schemaVersion, expectedSchemaVersion);
   await driver.setAppearance('dark');
-  await waitFor(async () => driver.execute('return document.documentElement.dataset.theme==="dark"&&!document.querySelector("#theme").disabled;'), 'saved dark appearance and enabled controls');
   await invokeError('create_backup', { password: 'short' }, 'passphrase_too_short');
   await invokeError('create_backup', { password: 'é'.repeat(600) }, 'passphrase_too_long');
   assert.deepEqual(await readdir(fixture.dirs.downloads), []);

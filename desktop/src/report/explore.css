@@ -1,16 +1,8 @@
-/* Explore charts: the map, models over time, sessions, the sunburst, the clock and the limit charts. Matte: solid fills and hairlines. */
+/* Explore charts: the map, models over time, sessions, the sunburst, the clock and the limit charts. */
 /* A tool has three colour steps for its models. Every pair inside a tool, and every pair of Claude Code and Codex, passes the
-   dataviz checks for colour vision and normal vision. The light and dark steps fail its lightness band and chroma floor, and one
+   dataviz checks for colour vision and normal vision. The steps fail its lightness band and chroma floor, and one
    step of most sets is under 3:1, so the ranked legend and the table always name each model. */
 [data-step='1'] { --tint: var(--tint-1) !important; } [data-step='2'] { --tint: var(--tint-2) !important; }
-[data-tint='0'] { --tint-1: #54390c; --tint-2: #cda260; } [data-tint='1'] { --tint-1: #0d2c52; --tint-2: #78a8dc; } [data-tint='2'] { --tint-1: #642608; --tint-2: #dc9a6e; } [data-tint='3'] { --tint-1: #2f2570; --tint-2: #a398e2; } [data-tint='4'] { --tint-1: #3d3d08; --tint-2: #b0b055; } [data-tint='5'] { --tint-1: #4f1c38; --tint-2: #cf8db0; }
-:root[data-theme='dark'] [data-tint='0'] { --tint-1: #e6c88f; --tint-2: #73521d; } :root[data-theme='dark'] [data-tint='1'] { --tint-1: #9fcaf8; --tint-2: #285389; } :root[data-theme='dark'] [data-tint='2'] { --tint-1: #f5b68a; --tint-2: #8a3c18; }
-:root[data-theme='dark'] [data-tint='3'] { --tint-1: #c5bdf0; --tint-2: #54489e; } :root[data-theme='dark'] [data-tint='4'] { --tint-1: #d2d28c; --tint-2: #5f5f18; } :root[data-theme='dark'] [data-tint='5'] { --tint-1: #e6b6cf; --tint-2: #763a58; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='0'] { --tint-1: #e6c88f; --tint-2: #73521d; } :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='1'] { --tint-1: #9fcaf8; --tint-2: #285389; }
-  :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='2'] { --tint-1: #f5b68a; --tint-2: #8a3c18; } :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='3'] { --tint-1: #c5bdf0; --tint-2: #54489e; }
-  :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='4'] { --tint-1: #d2d28c; --tint-2: #5f5f18; } :root:not([data-theme='light']):not([data-theme='dark']) [data-tint='5'] { --tint-1: #e6b6cf; --tint-2: #763a58; }
-}
 .explore-card { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 1rem; min-width: 0; padding: 1.25rem 1.375rem; border: 1px solid var(--line); border-radius: 1.25rem; background: var(--surface); container-type: inline-size; }
 .explore-card svg { display: block; overflow: visible; }
 .explore-card .viz-plot svg { width: 100%; height: auto; }

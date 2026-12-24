@@ -29,7 +29,7 @@ async function create(label){ await driver.openProfileCreate();await driver.type
 async function click(text){const node=await driver.execute('return [...document.querySelectorAll("button")].find(node=>node.textContent.trim()===arguments[0]);',[text]);assert.ok(node,`Missing native button ${text}`);await driver.request('POST',`/session/${driver.session}/element/${node['element-6066-11e4-a52e-4f735466cecf']}/click`,{});}
 async function open(){driver=new NativeDriver(application,fixture.environment,join(output,`driver-${++sequence}.log`));await driver.start();}
 async function unlock(){await waitFor(async()=>(await driver.invoke('bootstrap')).value?.storage==='ready','workspace unlock');}
-async function theme(value){await driver.setAppearance(value);await waitFor(async()=>await driver.execute('return !document.querySelector("#theme").disabled&&document.documentElement.dataset.theme===arguments[0];',[value]),'appearance saved');}
+async function theme(value) { await driver.setAppearance(value); }
 async function mode(home,value){const path=join(fixture.root,'synthetic-provider-config.json');let config={modesByHome:{}};try{config=JSON.parse(await readFile(path,'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}config.modesByHome[home]=value;await writeFile(path,JSON.stringify(config)+'\n',{mode:0o600});}
 const starts=new Map();
 function observedHome(pid){return starts.get(pid)?.environment.CODEX_HOME;}

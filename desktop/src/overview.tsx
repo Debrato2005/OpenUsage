@@ -1,5 +1,5 @@
 import type { AccountAction } from './account-actions';
-import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from './components/ui/button';
 import type { LocalLogsView, MonitoringStatus, ProfileRecord } from './contracts';
@@ -12,22 +12,12 @@ import { allTools, localLogToolNames, localLogToolTints, providerConnectionNames
 import type { LocalUsageDays, LocalUsageRange, LocalUsageView } from './contracts';
 import { ShareButton } from './share';
 import { StatStrip } from './overview-strip';
-import { TokenTypes } from './report/token-types';
-import { Rhythm } from './report/rhythm';
-import { YearHeatmap } from './report/year-heatmap';
-import { Monthly } from './report/monthly';
-import { Ledger } from './ledger/ledger';
 import { useProjectsRevision } from './projects/store';
-import { ModelRiver } from './report/model-river';
-import { Sunburst, sessionKey } from './report/session-field';
-import { QuotaCompare } from './quota-compare';
-import { AccountDonut } from './account-donut';
-import { DayClock } from './report/day-clock';
-import { QuotaLines, ResetTrack } from './report/limit-charts';
+import { sessionKey } from './report/session-field';
 import { EntityDock, Find, type World } from './entity';
 import { useAccountSlot } from './account-slots';
 import { useAccountReadings } from './accounts/readings';
-import { HighlightProvider, Segmented, Tall, TooltipProvider, useHighlight, usePin, useTooltip } from './viz';
+import { HighlightProvider, Segmented, TooltipProvider, useHighlight, usePin, useTooltip } from './viz';
 import { SceneBar, useWheel } from './stage/bar';
 import { UnitContext, pricedSessions, tokenUnit, valued, valueUnit } from './stage/measure';
 import { narrow, span, useFacts } from './stage/facts';
@@ -39,19 +29,21 @@ import { radial, recordName, recordPicture } from './stage/art';
 import { comparisonFor, predictionFor } from './workbench/comparison';
 import { ghostControls } from './workbench/ghost-bar';
 import { useWeather, weatherFor, weatherLine, weatherToggle } from './workbench/weather';
-import { Workbench } from './workbench/panel';
 import { useCapacity } from './workbench/use-capacity';
 import { Stage } from './stage/stage';
 import { YearStrip } from './stage/strip';
 import './stage/stage.css';
 import { AgentActivity } from './agent-activity';
 
-type Props = { scanButton: ReactNode; profiles: ProfileRecord[]; revision: number; onAccounts: () => void; onOpenAccount?: ((profileId: string) => void) | undefined; monitoring?: MonitoringStatus | null | undefined; onAccountAction?: (action: AccountAction) => void; connections?: LocalLogsView['connections']; busy?: boolean; active?: boolean; expectedProfiles?: number; notices?: ReactNode };
+const loadPanels = () => import('./overview-panels');
+type Panels = Awaited<ReturnType<typeof loadPanels>>;
+const later = <Name extends keyof Panels>(name: Name) => lazy<Panels[Name]>(() => loadPanels().then(panels => ({ default: panels[name] })));
+const AccountDonut = later('AccountDonut'), DayClock = later('DayClock'), Ledger = later('Ledger'), ModelRiver = later('ModelRiver'), QuotaCompare = later('QuotaCompare'), QuotaLines = later('QuotaLines');
+const ResetTrack = later('ResetTrack'), Rhythm = later('Rhythm'), Sunburst = later('Sunburst'), TokenTypes = later('TokenTypes'), Workbench = later('Workbench'), YearAndMonths = later('YearAndMonths');
+const loadingPanel = <p className="page-loading" role="status">Loading…</p>;
+
+type Props = { scanButton: ReactNode; profiles: ProfileRecord[]; revision: number; onAccounts: () => void; onOpenAccount?: ((profileId: string) => void) | undefined; monitoring?: MonitoringStatus | null | undefined; onAccountAction?: (action: AccountAction) => void; connections?: LocalLogsView['connections']; busy?: boolean; active?: boolean; expectedProfiles?: number; accountsFailed?: boolean; onFirstPicture?: () => void; notices?: ReactNode };
 const periods = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [365, '1 year']] as const;
-function YearAndMonths({ active, tool, priced }: { active: boolean; tool: LocalLogTool | null; priced?: LocalUsageView | null | undefined }) {
-  const tall = useContext(Tall);
-  return <div className="stage-stack"><YearHeatmap active={active} tool={tool} priced={priced} /><Tall.Provider value={tall === null ? null : tall - 300}><Monthly active={active} tool={tool} priced={priced} /></Tall.Provider></div>;
-}
 // Each view is one picture of the squares. Its other pictures are the charts that show the same data in full.
 type View = Exclude<SceneId, 'timeline' | 'accounts'>;
 const sceneNames: Record<View, string> = { total: 'Total', parts: 'Parts', days: 'Days', sessions: 'Sessions', map: 'Map', clock: 'Clock', week: 'Week', year: 'Year', table: 'Table', left: 'Left' };
@@ -95,7 +87,7 @@ export function Overview(props: Props) {
   return <TooltipProvider><HighlightProvider><Dashboard {...props} /></HighlightProvider></TooltipProvider>;
 }
 
-function Dashboard({ scanButton, profiles, revision, onAccounts, onOpenAccount, monitoring, onAccountAction, connections = [], busy = false, active = true, expectedProfiles = 0, notices }: Props) {
+function Dashboard({ scanButton, profiles, revision, onAccounts, onOpenAccount, monitoring, onAccountAction, connections = [], busy = false, active = true, expectedProfiles = 0, accountsFailed = false, onFirstPicture, notices }: Props) {
   const activeProfiles = profiles.filter(profile => !profile.archived);
   const ids = activeProfiles.map(profile => profile.id).join(',');
   const profileKey = activeProfiles.map(profile => `${profile.id}:${profile.connectionState}:${profile.label}`).join('|');
@@ -167,7 +159,12 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onOpenAccount, 
   const options = listed.map(([id, name]) => id === 'tokens' && scene === 'sessions' && value ? [id, 'Value'] as const : [id, name] as const);
   const pick = (id: View, value: string) => { tip.hide(); setFocus(null); setPicked(now => ({ ...now, [id]: value })); };
   const goTo = (id: View, value?: string) => { tip.hide(); setFocus(null); setChoice(id); if (id === 'left') reread(); if (value) pick(id, value); };
+  const accountsWaiting = expectedProfiles > 0 && profiles.length === 0 && !accountsFailed;
+  // The first picture is on the screen, or there is none to wait for. The rest of the app loads after it.
+  const told = useRef(false);
+  const tell = () => { if (told.current) return; told.current = true; void loadPanels(); onFirstPicture?.(); };
   const hasPicture = scene !== null && drawn.includes(option), records = scene === 'sessions' || scene === 'table';
+  useEffect(() => { if (!waiting && !hasPicture) tell(); }, [waiting, hasPicture]);
   // A column of the Map must have room, so a long range has no weeks and one month has no months.
   const columns = ([['weekday', 'Weekday'], ['week', 'Week'], ['month', 'Month']] as [MapColumn, string][]).filter(([id]) => id === 'weekday' || (id === 'week' ? length > 7 && length <= 98 : !!localView?.dated && localView.startDate.slice(0, 7) !== localView.endDate.slice(0, 7))), column = columns.some(([id]) => id === wish) ? wish : 'weekday';
 
@@ -269,10 +266,10 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onOpenAccount, 
   </Button>;
 
   // A first run has no logs and no accounts: one calm state with the one action.
-  const welcome = expectedProfiles > 0 ? <p className="overview-meta" role="status">Loading accounts…</p> : <section className="overview-welcome" aria-labelledby="overview-welcome-heading" data-overview-welcome>
-    <h2 id="overview-welcome-heading">No accounts</h2>
+  const welcome = accountsWaiting ? loadingPanel : <section className="overview-welcome" aria-labelledby="overview-welcome-heading" data-overview-welcome>
+    <h2 id="overview-welcome-heading">{localFailed ? 'Saved usage could not be read' : expectedProfiles > 0 ? 'Accounts could not be loaded' : 'No usage found yet'}</h2>
     {localFailed && <p className="overview-meta" role="alert">OpenUsage could not read saved local usage. Try again.</p>}
-    {connect}
+    {expectedProfiles > 0 ? <Button onClick={onAccounts}>Open Accounts</Button> : connect}
   </section>;
   const panel = (): ReactNode => {
     if (scene === 'left' && option === 'plan') {
@@ -296,7 +293,7 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onOpenAccount, 
     }
     return null;
   };
-  const showStats = activeProfiles.length > 0 || showReport;
+  const showStats = activeProfiles.length > 0 || showReport || waiting;
   // A view change leaves these parts as they are, so only the stage renders again.
   const side = useMemo(() => showReport && usedView && <Side view={usedView} profiles={activeProfiles} quotas={loadedQuotas} ink={ink} onScene={(id, by) => {
     goTo(id, id === 'left' ? 'squares' : by);
@@ -309,8 +306,8 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onOpenAccount, 
   }} />, [showReport, usedView, profileKey, loadedQuotas, ink, stageNode]);
   const capacity = scene === 'left';
   const strip = !capacity && showReport && yearView?.dated && localView?.dated && <YearStrip year={yearView} tool={tool} from={custom?.since ?? localView.startDate} to={custom?.until ?? localView.endDate} onRange={select} onDrag={setDragging} onReset={() => setCustom(null)} />;
-  const stats = useMemo(() => showStats && <div className="deck-stats"><StatStrip view={shownView} previous={deep ? null : previousView && scopeView(previousView, tool)} periodName={custom ? `${length} ${length === 1 ? 'day' : 'days'}` : periodName} profiles={activeProfiles} quotas={loadedQuotas} /></div>, [showStats, shownView, deep, previousView, tool, custom, length, periodName, profileKey, loadedQuotas]);
-  return <HistoryScope.Provider value={history}><section className="overview-dashboard deck" aria-label="Usage overview" data-overview data-overview-scene={scene ?? undefined} data-facts={facts.daysReady ? 'ready' : undefined} data-has-side={!capacity && showReport || undefined} data-has-strip={!!strip || undefined} aria-busy={pending}>
+  const stats = useMemo(() => showStats && <div className="deck-stats"><StatStrip view={shownView} previous={deep ? null : previousView && scopeView(previousView, tool)} periodName={custom ? `${length} ${length === 1 ? 'day' : 'days'}` : periodName} profiles={activeProfiles} quotas={loadedQuotas} loading={waiting} accounts={accountsFailed ? 'failed' : accountsWaiting || pending ? 'loading' : 'ready'} /></div>, [showStats, waiting, accountsFailed, accountsWaiting, pending, shownView, deep, previousView, tool, custom, length, periodName, profileKey, loadedQuotas]);
+  return <HistoryScope.Provider value={history}><section className="overview-dashboard deck" aria-label="Usage overview" data-overview data-overview-scene={scene ?? undefined} data-facts={facts.daysReady ? 'ready' : undefined} data-has-side={!capacity && showReport || undefined} data-has-strip={!!strip || undefined} aria-busy={pending || waiting}>
     {slot && active && createPortal(<>
       <Find world={world} sections={tabs} active={active} onSection={id => goTo(id as View)} onEntity={kind => kind === 'Account' ? onAccounts() : goTo(kind === 'Window' ? 'left' : kind === 'Session' ? 'sessions' : kind === 'Weekday' || kind === 'Token type' ? 'parts' : 'map', kind === 'Weekday' ? 'weekday' : kind === 'Token type' ? 'type' : kind === 'Project' ? 'project' : kind === 'Model' ? 'model' : undefined)} />
       {localView?.available && localView.tools.length > 0 && <ShareButton label="Share Story" scope={history} {...(art && option === 'fingerprint' && !tool && !deep && !custom
@@ -335,7 +332,8 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onOpenAccount, 
     <div className="deck-stage" tabIndex={-1} ref={setStageNode}>
       {notices}
       <AgentActivity active={active} />
-      <Stage {...(makeArt ? { make: makeArt } : {})} id={hasPicture ? scene as Exclude<View, 'table'> : null} scope={scope} hidden={!hasPicture} drag={dragging} option={option} options={capacity ? [] : options} onOption={value => scene && pick(scene, value)}>
+      <Stage {...(makeArt ? { make: makeArt } : {})} id={hasPicture ? scene as Exclude<View, 'table'> : null} scope={scope} hidden={!hasPicture} drag={dragging} option={option} options={capacity ? [] : options} onOption={value => scene && pick(scene, value)} onDrawn={tell}>
+        {waiting && loadingPanel}
         {returnTo && scene === 'days' && option === 'squares' && <div className="stage-tools">
           <Button variant="outline" onClick={restoreArt}>Back to {returnTo.mode === 'fingerprint' ? 'Fingerprint' : 'Records'}</Button>
         </div>}
@@ -357,9 +355,9 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onOpenAccount, 
           </>}
         </div>}
         {scene === 'map' && hasPicture && columns.length > 1 && <div className="stage-tools"><Segmented label="Columns" value={column} options={columns} onChange={setColumn} /></div>}
-        {records && <div className="stage-panel records" key="records" data-stage-panel={`${scene}:${option}`} data-options={!capacity && options.length > 1 || undefined}><Ledger active={active} mode={scene === 'table' ? 'rows' : 'picture'} picture={option} range={range} view={localView} failed={localFailed} facts={facts} tool={tool} value={value} /></div>}
+        {records && <div className="stage-panel records" key="records" data-stage-panel={`${scene}:${option}`} data-options={!capacity && options.length > 1 || undefined}><Suspense fallback={loadingPanel}><Ledger active={active} mode={scene === 'table' ? 'rows' : 'picture'} picture={option} range={range} view={localView} failed={localFailed} facts={facts} tool={tool} value={value} /></Suspense></div>}
         {scene === null && !waiting && <div className="stage-panel" key="welcome" data-stage-panel="welcome">{welcome}</div>}
-        {scene !== null && !hasPicture && !records && <div className="stage-panel" key={`${scene}:${option}`} data-stage-panel={`${scene}:${option}`} data-options={!capacity && options.length > 1 || undefined}><UnitContext.Provider value={unit}>{panel()}</UnitContext.Provider></div>}
+        {scene !== null && !hasPicture && !records && <div className="stage-panel" key={`${scene}:${option}`} data-stage-panel={`${scene}:${option}`} data-options={!capacity && options.length > 1 || undefined}><UnitContext.Provider value={unit}><Suspense fallback={loadingPanel}>{panel()}</Suspense></UnitContext.Provider></div>}
       </Stage>
       {ghost?.legend}
     </div>

@@ -137,18 +137,15 @@ test('a late old-account reply cannot alter a new pending account or release its
   await publish(page, 1, ids[1]); await expect(row(page, ids[1]).getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
 });
 
-test('confirmation is keyboard accessible and readable at narrow sizes in both themes', async ({ page }) => {
+test('confirmation is keyboard accessible and readable at narrow sizes', async ({ page }) => {
   await open(page); await page.setViewportSize({ width: 360, height: 800 });
-  for (const theme of ['light', 'dark']) {
-    await navigate(page, 'settings', 'general'); await page.getByRole('combobox', { name: 'Appearance', exact: true }).click(); await page.getByRole('option', { name: theme === 'light' ? 'Light' : 'Dark', exact: true }).click();
-    await navigate(page, 'accounts'); await openOptions(page, ids[0]!);
-    for (const scale of [1, 2]) {
-      await page.evaluate(scale => { for (const node of document.querySelectorAll<HTMLElement>('body *')) { const base = node.dataset.signoutTestSize ?? getComputedStyle(node).fontSize; node.dataset.signoutTestSize = base; node.style.fontSize = `${parseFloat(base) * scale}px`; } }, scale);
-      await trigger(page).click(); await expect(dialog(page).locator('[data-account-signout-cancel]')).toBeFocused();
-      expect(await dialog(page).evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
-      expect((await new AxeBuilder({ page }).include('[data-account-signout-dialog]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
-      await page.keyboard.press('Escape'); await expect(trigger(page)).toBeFocused();
-    }
+  await navigate(page, 'accounts'); await openOptions(page, ids[0]!);
+  for (const scale of [1, 2]) {
+    await page.evaluate(scale => { for (const node of document.querySelectorAll<HTMLElement>('body *')) { const base = node.dataset.signoutTestSize ?? getComputedStyle(node).fontSize; node.dataset.signoutTestSize = base; node.style.fontSize = `${parseFloat(base) * scale}px`; } }, scale);
+    await trigger(page).click(); await expect(dialog(page).locator('[data-account-signout-cancel]')).toBeFocused();
+    expect(await dialog(page).evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    expect((await new AxeBuilder({ page }).include('[data-account-signout-dialog]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
+    await page.keyboard.press('Escape'); await expect(trigger(page)).toBeFocused();
   }
   expect(await signoutCalls(page)).toEqual([]);
 });

@@ -129,20 +129,17 @@ test('a reply from a replaced Settings component cannot change the new view or r
   await publish(page, 1); await expect(page.getByRole('status')).toHaveText('Welcome to OpenUsage');
 });
 
-test('the confirmation dialog stays readable and keyboard accessible in narrow light and dark views', async ({ page }) => {
+test('the confirmation dialog stays readable and keyboard accessible in narrow views', async ({ page }) => {
   await open(page); await page.setViewportSize({ width: 360, height: 800 });
-  for (const theme of ['light', 'dark']) {
-    await openPane(page, 'general');
-    await page.getByRole('combobox', { name: 'Appearance', exact: true }).click(); await page.getByRole('option', { name: theme === 'light' ? 'Light' : 'Dark', exact: true }).click();
+  await openPane(page, 'general');
     await openPane(page, 'privacy');
-    for (const scale of [1, 2]) {
-      await page.evaluate(scale => { for (const node of document.querySelectorAll<HTMLElement>('body *')) { const base = node.dataset.deletionTestSize ?? getComputedStyle(node).fontSize; node.dataset.deletionTestSize = base; node.style.fontSize = `${parseFloat(base) * scale}px`; } }, scale);
-      await trigger(page).click(); await expect(dialog(page).getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
-      await consent(page).focus(); await page.keyboard.press('Space'); await expect(consent(page)).toBeChecked();
-      expect(await dialog(page).evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
-      expect((await new AxeBuilder({ page }).include('[data-local-data-deletion-dialog]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
-      await page.keyboard.press('Escape'); await expect(dialog(page)).toHaveCount(0); await expect(trigger(page)).toBeFocused();
-    }
+  for (const scale of [1, 2]) {
+    await page.evaluate(scale => { for (const node of document.querySelectorAll<HTMLElement>('body *')) { const base = node.dataset.deletionTestSize ?? getComputedStyle(node).fontSize; node.dataset.deletionTestSize = base; node.style.fontSize = `${parseFloat(base) * scale}px`; } }, scale);
+    await trigger(page).click(); await expect(dialog(page).getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+    await consent(page).focus(); await page.keyboard.press('Space'); await expect(consent(page)).toBeChecked();
+    expect(await dialog(page).evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    expect((await new AxeBuilder({ page }).include('[data-local-data-deletion-dialog]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
+    await page.keyboard.press('Escape'); await expect(dialog(page)).toHaveCount(0); await expect(trigger(page)).toBeFocused();
   }
   expect(await deletionCalls(page)).toEqual([]);
 });

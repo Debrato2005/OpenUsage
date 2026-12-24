@@ -197,12 +197,8 @@ test('renderer requires displayed quota account review and fresh consent for quo
   await expect(consent).toBeFocused(); await expect(consent).not.toBeChecked();
   await expect(page.getByRole('button', { name: 'Confirm and read', exact: true })).toBeDisabled();
   await consent.check();
-  for (const theme of ['light', 'dark']) {
-    await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
-    const audit = await new AxeBuilder({ page }).include('.quota-result button[type="submit"]').withRules(['color-contrast']).analyze();
-    expect(audit.violations, `Enabled confirmation label contrast in ${theme} theme`).toEqual([]);
-  }
-  await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  const audit = await new AxeBuilder({ page }).include('.quota-result button[type="submit"]').withRules(['color-contrast']).analyze();
+  expect(audit.violations, 'Enabled confirmation label contrast').toEqual([]);
   await page.getByRole('button', { name: 'Keep saved readings', exact: true }).click();
   await expect(trigger).toBeFocused(); await trigger.click(); await expect(consent).not.toBeChecked();
   await consent.check(); await page.getByRole('button', { name: 'Confirm and read', exact: true }).click();

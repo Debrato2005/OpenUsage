@@ -1,5 +1,4 @@
 .workbench[data-workbench=plan] { container-type: inline-size; max-width: 74rem; }
-.workbench[data-workbench=plan] :is(select, button, input) { border-radius: 0; }
 .workbench[data-workbench=plan] .work-account { margin-bottom: .6rem; }
 .workbench[data-workbench=plan] .capacity-planner { gap: .8rem; }
 .block-plan { display: grid; grid-template-columns: minmax(0,1fr); gap: .8rem; }
@@ -43,7 +42,6 @@
 .block-controls label, .block-controls input { flex: 1; min-width: 0; }
 .block-controls label { padding-left: .4rem; }
 .block-presets button + button { margin-left: -1px; }
-.workbench .block-presets button[aria-pressed=true] { background: var(--text-strong); color: var(--bg); }
 .capacity-planner .quota-rule { padding-block: .8rem; row-gap: .65rem; }
 .capacity-planner .quota-rule[data-reset-inside] { border-top-color: var(--focus); }
 .capacity-planner .quota-rule[data-reset-inside] .rule-reset span { color: var(--text-strong); }

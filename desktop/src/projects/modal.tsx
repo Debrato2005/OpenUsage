@@ -14,10 +14,10 @@ export function Modal({ title, size = 'narrow', busy = false, close = false, foo
     node?.showModal();
     return () => { node?.close(); if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true }); };
   }, []);
-  return <dialog ref={dialog} className="noir-dialog" data-dialog-size={size} aria-modal="true" aria-labelledby={id} aria-busy={busy}
+  return <dialog ref={dialog} className="app-dialog" data-dialog-size={size} aria-modal="true" aria-labelledby={id} aria-busy={busy}
     onCancel={event => { event.preventDefault(); event.stopPropagation(); if (!busy) onClose(); }}>
-    <div className="noir-dialog-head"><h2 id={id}><bdi>{title}</bdi></h2>{close && <Button variant="ghost" aria-label="Close" onClick={onClose}><CloseIcon /></Button>}</div>
-    <div className="noir-dialog-section">{children}</div>
-    {foot && <div className="noir-dialog-foot"><div className="profile-actions">{foot}</div></div>}
+    <div className="app-dialog-head"><h2 id={id}><bdi>{title}</bdi></h2>{close && <Button variant="ghost" aria-label="Close" onClick={onClose}><CloseIcon /></Button>}</div>
+    <div className="app-dialog-section">{children}</div>
+    {foot && <div className="app-dialog-foot"><div className="profile-actions">{foot}</div></div>}
   </dialog>;
 }

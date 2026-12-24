@@ -45,7 +45,7 @@ async function liveHashes() { const result = {}; for (const path of [fixture.dat
     }
 } return result; }
 async function rejected(command, args, error) { assert.deepEqual(await driver.invoke(command, args), { ok: false, error }); }
-async function theme(value) { await driver.setAppearance(value); await waitFor(async () => await driver.execute('return !document.querySelector("#theme").disabled&&document.documentElement.dataset.theme===arguments[0];', [value]), 'appearance saved'); }
+async function theme(value) { await driver.setAppearance(value); }
 async function create(label) { await driver.openProfileCreate(); await driver.type('#profile-label', label); await driver.click('.profile-create-form button[type=submit]'); await waitFor(async () => await driver.execute('const input=document.querySelector("#profile-label");return !input.disabled&&input.value==="";'), 'profile form ready'); return (await state()).profiles.find(profile => profile.label === label); }
 async function open() { driver = new NativeDriver(application, fixture.environment, join(output, `driver-${++sequence}.log`)); await driver.start(); }
 async function unlock() { await waitFor(async () => (await driver.invoke('bootstrap')).value?.storage === 'ready', 'workspace unlocked'); assert.equal((await driver.invoke('bootstrap')).value.schemaVersion, expectedSchemaVersion); }
@@ -157,7 +157,7 @@ try {
  const changed=Buffer.from(originalArchive);changed[changed.length-1]^=1;await writeFile(archive,changed);const changedHash=await hash(archive);
  await confirmRestoreGui();assert.equal(await driver.execute('return document.querySelector(".restore-confirmation-form button[type=submit]").disabled'),false);
  const applyStarted=performance.now();await driver.click('.restore-confirmation-form button[type=submit]');await waitFor(async()=>Boolean(await driver.execute('return document.querySelector(".restore-result")')),'restore result',30000);await waitFor(async()=>Boolean(await driver.execute('return document.activeElement?.matches(".restore-result")')),'restore result focus');evidence.restoreToFocusMilliseconds=performance.now()-applyStarted;
- await waitFor(async()=>(await driver.invoke('bootstrap')).value?.theme==='light'&&await driver.execute('return document.documentElement.dataset.theme==="light"'),'restored theme refresh');await unchanged(expectedA);
+ await waitFor(async()=>(await driver.invoke('bootstrap')).value?.theme==='light','restored theme refresh');await unchanged(expectedA);
  assert.equal(await hash(archive),changedHash);assert.equal(await hash(join(workspace,'database-key.file.v1')),keyHash);
  const rendered=await driver.execute('return{labels:[...document.querySelectorAll("[data-profile-id]")].map(node=>node.textContent),result:document.querySelector(".restore-result").textContent,navigation:performance.getEntriesByType("navigation")[0]?.toJSON()??null,paint:performance.getEntriesByType("paint").map(entry=>entry.toJSON())};');assert.ok(rendered.labels.some(text=>text.includes('Restore original first')));assert.equal(rendered.labels.some(text=>text.includes('Restore third live only')),false);evidence.rendered=rendered;
  await capture('restore-result-light-desktop.png','.restore-result');await capture('restore-result-light-360.png','.restore-result',360,800);

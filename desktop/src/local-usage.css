@@ -3,13 +3,13 @@
 .local-overview-range { color: var(--muted); font-size: .875rem; }
 .local-tool-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: .875rem; }
 .local-overview .local-tool-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
-.local-tool-card { display: grid; align-content: start; gap: .375rem; min-width: 0; padding: 1.125rem 1.25rem 1rem; border-radius: 1.5rem; background: var(--pastel, var(--surface-2)); color: var(--ink, #141414); }
+.local-tool-card { display: grid; align-content: start; gap: .375rem; min-width: 0; padding: 1.125rem 1.25rem 1rem; border-radius: 1.5rem; background: var(--pastel, var(--surface-2)); color: var(--ink); }
 .local-tool-card h3 { display: flex; align-items: center; gap: .5rem; margin: 0; color: inherit; font-size: .9375rem; font-weight: 600; }
 .local-tool-card h3 i { width: .625rem; height: .625rem; border-radius: 50%; background: var(--tint); }
 .local-tool-total { display: flex; align-items: baseline; gap: .375rem; justify-self: start; padding: 0; border: 0; border-radius: .5rem; background: none; color: inherit; font-family: var(--font-display); font-size: 2.5rem; font-weight: 600; letter-spacing: -.03em; line-height: 1.1; cursor: pointer; }
 .local-tool-total:focus-visible { outline: 2px solid var(--focus, currentColor); outline-offset: 3px; }
-.local-tool-unit { color: var(--ink-2, rgb(20 20 20 / .64)); font-family: var(--font-ui); font-size: .875rem; font-weight: 500; letter-spacing: 0; }
-.local-tool-context { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; margin: 0; color: var(--ink-2, rgb(20 20 20 / .64)); font-size: .875rem; }
+.local-tool-unit { color: var(--ink-2); font-family: var(--font-ui); font-size: .875rem; font-weight: 500; letter-spacing: 0; }
+.local-tool-context { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; margin: 0; color: var(--ink-2); font-size: .875rem; }
 .local-models { min-width: 0; padding: 1.25rem 1.375rem; border: 1px solid var(--line); border-radius: 1.25rem; background: var(--surface); overflow-x: auto; }
 .local-models h3 { margin: 0 0 .75rem; font-family: var(--font-display); font-size: 1.125rem; font-weight: 600; letter-spacing: -.02em; }
 .local-models table { width: 100%; border-collapse: collapse; font-size: .875rem; }
@@ -18,7 +18,6 @@
 .local-models tbody th { font-weight: 500; overflow-wrap: anywhere; }
 .local-differences { margin: 0; padding-left: 1rem; }
 .usage-source { margin-bottom: 1rem; }
-.local-tool-card .mark { color: var(--warn-ink, #7a4500); font-weight: 600; }
 .local-records { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap: .75rem; }
 .local-record { display: grid; align-content: start; justify-items: start; gap: .25rem; min-width: 0; padding: .875rem 1rem; border: 1px solid var(--line); border-radius: 1rem; background: var(--surface); color: var(--text-strong); text-align: left; cursor: pointer; }
 .local-record span { color: var(--muted); font-size: .8125rem; }
@@ -26,7 +25,7 @@
 .local-record small { color: var(--muted); font-size: .8125rem; }
 .local-date-range { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; color: var(--muted); font-size: .8125rem; }
 .local-date-range label { display: grid; gap: .25rem; }
-.local-date-range input { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: .5rem; padding: .4rem .5rem; min-width: 0; }
+.local-date-range input { font: inherit; padding: .4rem .5rem; min-width: 0; }
 .local-date-range .operation-error { flex-basis: 100%; margin: 0; }
 
 .detail-row-pair { display: contents; }
@@ -88,12 +87,6 @@
 .local-rank-value:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .local-report { display: grid; gap: 1rem; min-width: 0; }
 
-/* Card ink on Usage follows the theme like the Overview cards. These are the noir.css values. */
-.local-usage { --ink: #141414; --ink-2: rgb(20 20 20 / .64); --warn-ink: #7a4500; }
-:root[data-theme='dark'] .local-usage { --ink: #ece6da; --ink-2: rgb(236 230 218 / .74); --warn-ink: #e8b45a; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']):not([data-theme='dark']) .local-usage { --ink: #ece6da; --ink-2: rgb(236 230 218 / .74); --warn-ink: #e8b45a; }
-}
 
 .local-tool-card { position: relative; }
 .local-tool-pin { position: absolute; top: .875rem; right: 1rem; min-height: 1.75rem; padding: 0 .625rem; border: 1px solid transparent; border-radius: .25rem; background: none; color: inherit; font: inherit; font-size: .75rem; cursor: pointer; }

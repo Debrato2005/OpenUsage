@@ -1,132 +1,75 @@
-/* Matte Noir dialogs: square frames, hairline sections, and consistent button/checkbox geometry. */
-.noir-dialog {
+/* One frame for every dialog: a head, sections with grooves between them, and the actions. */
+.app-dialog {
   position: fixed;
   inset: 0;
   width: min(32rem, calc(100vw - 2rem));
   max-height: calc(100dvh - 2rem);
   margin: auto;
   padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 0;
-  background: var(--surface);
+  border: 0;
+  border-radius: .75rem;
+  background: var(--dialog);
   color: var(--text);
   font: inherit;
-  box-shadow: var(--elevation-panel);
+  box-shadow: var(--dialog-shadow);
   overflow: auto;
   overflow-wrap: anywhere;
 }
-.noir-dialog[data-dialog-size='compact'] { width: min(30rem, calc(100vw - 2rem)); }
-.noir-dialog[data-dialog-size='narrow'] { width: min(28rem, calc(100vw - 2rem)); }
-.noir-dialog[data-dialog-size='medium'] { width: min(44rem, calc(100vw - 2rem)); }
-.noir-dialog[data-dialog-size='wide'] { width: min(52rem, calc(100vw - 2rem)); }
-.noir-dialog::backdrop { background: rgb(0 0 0 / .48); }
+.app-dialog[data-dialog-size='compact'] { width: min(30rem, calc(100vw - 2rem)); }
+.app-dialog[data-dialog-size='narrow'] { width: min(28rem, calc(100vw - 2rem)); }
+.app-dialog[data-dialog-size='medium'] { width: min(44rem, calc(100vw - 2rem)); }
+.app-dialog[data-dialog-size='wide'] { width: min(52rem, calc(100vw - 2rem)); }
+.app-dialog::backdrop { background: var(--backdrop); }
 
-.noir-dialog-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  margin: 0;
-  padding: .875rem 1.25rem;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
-}
-.noir-dialog-head :is(h1, h2, h3) {
+.app-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0; padding: 1rem 1rem .75rem; }
+.app-dialog-head :is(h1, h2, h3) {
   min-width: 0;
   margin: 0;
-  color: var(--text-strong);
-  font-family: var(--font-display);
-  font-size: 1.1875rem;
-  font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: -.025em;
+  color: var(--text);
+  font: 600 1rem/1.25 var(--font-ui);
+  letter-spacing: normal;
 }
-.noir-dialog-head .coss-button {
-  width: 2.25rem;
-  min-width: 2.25rem;
-  height: 2.25rem;
-  min-height: 2.25rem;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: 0;
-  color: var(--muted);
-}
-.noir-dialog-head .coss-button:hover:not(:disabled) {
-  border-color: var(--control-border);
-  background: var(--hover);
-  color: var(--text-strong);
-}
+.app-dialog-head .coss-button { width: 2.25rem; min-width: 2.25rem; height: 2.25rem; min-height: 2.25rem; padding: 0; }
 
-.noir-dialog-form {
-  display: grid;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  max-width: none;
-  gap: 0;
-}
-.noir-dialog-form p { margin: 0; color: var(--muted); }
-.noir-dialog-form label { margin: 0; }
-.noir-dialog-section {
-  display: grid;
-  gap: .75rem;
-  min-width: 0;
-  padding: 1rem 1.25rem;
-}
-.noir-dialog-section + .noir-dialog-section { border-top: 1px solid var(--line); }
-.noir-dialog-section > p { margin: 0; color: var(--muted); font-size: var(--text-sm); line-height: 1.5; }
-.noir-dialog-section > p + p { margin-top: 0; }
+.app-dialog-form { display: grid; min-width: 0; margin: 0; padding: 0; max-width: none; gap: 0; }
+.app-dialog-form p { margin: 0; color: var(--muted); }
+.app-dialog-form label { margin: 0; }
+.app-dialog-section { display: grid; gap: .75rem; min-width: 0; padding: .875rem 1rem; border-top: 1px solid var(--row-line); box-shadow: inset var(--groove); }
+.app-dialog-head + .app-dialog-section { padding-top: 0; border-top: 0; box-shadow: none; }
+.app-dialog-section > p { margin: 0; color: var(--dialog-text); font-size: var(--text-sm); line-height: 1.45; }
 
-.noir-dialog-foot {
-  display: grid;
-  gap: .75rem;
-  min-width: 0;
-  padding: .875rem 1.25rem 1.125rem;
-  border-top: 1px solid var(--line);
-  background: var(--surface);
-}
-.noir-dialog-foot > .profile-actions,
-.noir-dialog-foot > .share-actions { margin: 0; }
-.noir-dialog-foot > .operation-error { margin: 0; }
-.noir-dialog .operation-error { margin: 0; font-size: var(--text-sm); }
+.app-dialog-foot { display: grid; gap: .75rem; min-width: 0; padding: 0 1rem 1rem; }
+.app-dialog-foot > :is(.profile-actions, .share-actions) { margin: 0; }
+.app-dialog-foot > .profile-actions { justify-content: flex-end; }
+.app-dialog .operation-error { margin: 0; font-size: var(--text-sm); }
 
-/* Square controls inside all Matte Noir dialogs and the detail panel. */
-:is(.noir-dialog, .detail-panel) :is(.coss-button, .primary-button, .secondary-button, .text-button) {
-  border-radius: 0;
-  box-shadow: none;
-}
-:is(.noir-dialog, .detail-panel) .coss-button::before { border-radius: 0; }
-:is(.noir-dialog, .detail-panel) :is([data-slot='input-control'], [data-slot='checkbox'], [data-slot='checkbox-indicator'], .coss-checkbox, .coss-checkbox-indicator) { border-radius: 0; }
-:is(.noir-dialog, .detail-panel) .primary-button {
-  border: 1px solid var(--button);
-  background: var(--button);
-  color: var(--on-button);
-  font-weight: 600;
-}
-:is(.noir-dialog, .detail-panel) .primary-button:hover:not(:disabled) {
-  border-color: var(--button-hover);
-  background: var(--button-hover);
-}
-:is(.noir-dialog, .detail-panel) .secondary-button,
-:is(.noir-dialog, .detail-panel) [data-slot='button'].border-input {
-  border-color: var(--control-border);
-}
-:is(.noir-dialog, .detail-panel) .viz-segmented .coss-button[aria-pressed='true'] {
-  border-color: var(--text-strong);
-  background: var(--text-strong);
-  color: var(--bg);
-}
 @media (pointer: coarse) {
-  .noir-dialog-head .coss-button,
-  .detail-panel-heading .icon-button {
-    width: 2.75rem;
-    min-width: 2.75rem;
-    height: 2.75rem;
-    min-height: 2.75rem;
-  }
+  .app-dialog-head .coss-button, .detail-panel-heading .icon-button { width: 2.75rem; min-width: 2.75rem; height: 2.75rem; min-height: 2.75rem; }
 }
-@media (max-width: 480px) {
-  .noir-dialog-head,
-  .noir-dialog-section,
-  .noir-dialog-foot { padding-inline: 1rem; }
+
+/* A question that ends something names what goes, then what stays. */
+.question { width: min(27.5rem, calc(100vw - 1.75rem)); scroll-padding-block: 1rem; }
+.question-fates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem 1.25rem; }
+.question-fates h3 { margin: 0 0 .1875rem; color: var(--muted); font: 600 .75rem/1.25 var(--font-ui); letter-spacing: normal; }
+.question-fates ul { margin: 0; padding: 0; list-style: none; }
+.question-fates li { position: relative; margin: 0; padding: .3125rem 0 .3125rem 1.1875rem; color: var(--text); font-size: .78125rem; line-height: 1.35; }
+.question-fates li::before { content: ''; position: absolute; top: .53125rem; left: 0; width: .625rem; height: .625rem; border-radius: 2px; background: var(--stays); box-shadow: var(--bullet-edge); }
+.question-fates [data-fate='goes'] li::before { background: var(--goes); }
+/* The consent is a toggle at the end of its line. */
+.question-consent { display: flex; width: 100%; flex-direction: row-reverse; align-items: center; justify-content: space-between; gap: 1rem; min-height: 2.5rem; padding: .5rem 0; border-top: 1px solid var(--row-line); box-shadow: inset var(--groove); color: var(--text); font-size: .78125rem; line-height: 1.35; }
+.question-consent [data-slot='checkbox'] { width: 46px; height: 24px; margin: 0; border: 0; border-radius: 13px; background: var(--toggle); box-shadow: var(--toggle-shadow); }
+.question-consent [data-slot='checkbox']::before { content: ''; position: absolute; top: 8px; left: 7px; width: 14px; height: 8px; border-radius: 4px; background: var(--toggle-lamp); opacity: 0; transition: opacity .15s; }
+.question-consent [data-slot='checkbox']::after { content: ''; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; min-width: 0; min-height: 0; border-radius: 50%; background: var(--knob); box-shadow: var(--knob-shadow); transition: transform .16s cubic-bezier(.3, .9, .3, 1); }
+.question-consent [data-slot='checkbox'][data-checked]::before { opacity: 1; }
+.question-consent [data-slot='checkbox'][data-checked]::after { transform: translateX(22px); }
+.question-consent [data-slot='checkbox-indicator'] { display: none; }
+/* A question opens inside its page. The repeated class keeps the text sizes of that page out. */
+.question.question.question.question .app-dialog-head h2 { margin: 0; color: var(--text); font: 600 1rem/1.25 var(--font-ui); letter-spacing: normal; }
+.question.question.question.question .app-dialog-foot .coss-button { height: auto; min-height: 2rem; max-width: 100%; margin: 0; padding: .375rem .8125rem; font-size: .78125rem; white-space: normal; overflow-wrap: anywhere; }
+@media (pointer: coarse) { .question.question.question.question .app-dialog-foot .coss-button { min-height: 2.75rem; } }
+@media (max-width: 26.25rem) { .question-fates { grid-template-columns: minmax(0, 1fr); } }
+@media (forced-colors: active) {
+  .question-consent [data-slot='checkbox'] { border: 1px solid ButtonText; }
+  .question-consent [data-slot='checkbox']::after { background: ButtonText; }
+  .question-consent [data-slot='checkbox'][data-checked]::before { background: Highlight; }
 }

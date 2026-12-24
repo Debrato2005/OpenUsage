@@ -67,6 +67,109 @@ The offline, wake, expired sign-in, XDG, renderer, runner and `test_executable` 
 - **Linux sleep/wake & expired sign-in (`connections.rs`, `reset_notifications.rs`, `subscriptions.rs`, `monitoring/virtual_time.rs`):** Use `self.wall_time()` in `dispatch_next_reset_notification` and `create_subscription`, drain notification dispatch on `wake`/`settle` (and on `O::AuthRequired`), record `OperationalFailureKind::AuthenticationRequired` in `O::AuthRequired` using the same `ActivitySourceKind` (`TestFixture` on virtual clock for non-Claude/Gemini adapters, `OfficialArtifact` otherwise) as `commit_cli_quota`, and replace an existing Secret Service item in `protect_credential` when `ProfileVault::save` returns `VaultError::InvalidKey` on reconnect.
 - **Wayland renderer choice (`desktop/src-tauri/src/main.rs`):** On Linux when `WAYLAND_DISPLAY` is set and `WEBKIT_DISABLE_DMABUF_RENDERER` is unset, probe under `OPENUSAGE_NATIVE_GPU_ROOT` (under `#[cfg(feature = "native-test")]` only, else `/`) for NVIDIA (`dev/nvidia0`, `sys/module/nvidia`, `sys/class/drm/*/device/vendor == 0x10de`) or absence of any readable `dev/dri/renderD*` node, setting `WEBKIT_DISABLE_DMABUF_RENDERER=1` when either holds.
 
+## December 25 · Slice 10a-1 build accepted
+
+Claude Opus 5.5 (`medium`, rule 14 stand-in for `gemini-4-neon`) reviewed build `3df96f0b` against freeze `8896ed20`. The frozen check passed and the product diff holds no inline test or bypass. The trusted run `20261224T234638Z-3df96f0bf8ca` passed `slice10a1` 94 of 94 in both browsers, and `first-open` (ratio 0.64, script 341,936 against 436,372 bytes gzip). Details are in [implementation status](implementation-status.md#december-25--slice-10a-1-accepted-locally).
+
+Three older renderer cases are test defects, for the test owner in a separate reviewed change: `workbench.spec.ts:373` (square corners at lines 382, 394 and 405, against SC-061 point 1), `activity-history.spec.ts:264` (unstable in Chromium before this build) and `ledger.spec.ts:219` (reads the count before the year loads).
+
+## December 25 · Slice 10a-1 test fixes, R1 to R5 closed
+
+Claude Opus 5.6 checked each finding of the [review](#december-24--slice-10a-1-test-review) against the code. All five hold and are closed. The freeze commit is in the [handoff](session-handoff.md#next-step). There is no second review (rule 13).
+
+- **R1:** The first-run fixture now returns what Rust returns, an available view without tools. All four tests ask for the heading "No usage found yet", which Prototype 4 shows for this state. With only that heading changed in a throwaway copy, both `first run` and the two older renderer cases pass in both browsers.
+- **R2:** The case arms every question first, and Remove uses its Delete form. In a throwaway copy without the missing Unlink question it now fails only on a real difference: Leave has corners of 3 pixels and the others have none.
+- **R3:** `first-open.mjs` always reports the time. It fails on a larger script and on a call without a recorded reply. The time fails only with `--max-ratio`. **When Slice 10a ends, the test owner adds `--max-ratio 0.5` to the acceptance group.**
+- **R4:** The question case checks the consent box and Cancel separately.
+- **R5:** The tray panel must be dark and declare it. A light-only panel now fails.
+- **Also added:** an error that stays takes its paint from names. **Also fixed:** width checks measured a page before its layout had settled, so "sign out fits a phone" failed about one Chromium run in eight. They now wait for the settled layout, and a lasting overflow still fails. It passed 72 of 72 runs after the fix.
+
+**Result on `main` at `95446f29`** (Linux x86_64, synthetic data): 26 of 47 cases fail in both browsers and 21 pass. One older case each in `workspace-design`, `local-usage` and the native `persistence` also fails until the first-run heading changes. The speed check fails there because the script is 4 bytes larger than `8f3aa3de`, from Slice 8a. Splitting the script by page removes far more than that. First Overview: 683 ms against 674 ms.
+
+## December 24 · Slice 10a-1 test review
+
+Gemini Neon (`high`, `antigravity_3`, read-only review per Rule 14; wrote none of the tests or code) reviewed `95446f29..fe503f86` (`b1dc6fb0` + `fe503f86`) against [SC-061](srs-clarifications.md#sc-061-machine-prototype-three-is-the-target-design), OU-UI-007, OU-UI-012, OU-UI-013, OU-DES-003, OU-DES-005, OU-DES-006, OU-DES-008, OU-UI-033, and AT-85. **Freeze blocked** on five findings (`R1`–`R5`): three fail on a correct Part 1 build (including the open 50% start-time decision) and two pass on likely wrong builds. Verified read-only via diff/code review against `desktop/src/*`, `desktop/src-tauri/src/*`, `tests/protected-paths`, and existing frozen renderer/native specs, plus `git diff --check 95446f29..fe503f86`, `node --check` on `tests/tools/first-open.mjs` and all `tests/native/*.mjs`, and `node --test tests/tools/test-hygiene.test.mjs tests/tools/native-driver-stop.test.mjs tests/harness/trusted-runner.test.mjs` (15/15 pass); did not re-run Playwright or native builds.
+
+**Decision on the open 50% start-time question (reversible test-level schedule, SC-061).** The 50% first-Overview millisecond limit does **not** block Part 1; it is due when Slice 10a ends (enforced from Part 2 onward, after Part 2 replaces the Overview picture and label layout). Part 1 enforces the SC-061 counts (`accounts = 0, rank = 0, settings = 0` at first Overview paint; `startScriptGzipBytes <= base.startScriptGzipBytes`) while still measuring and reporting `medianMs` and `ratio`.
+
+- **R1 · OU-UI-033, SC-061 ([machine-fixture.ts:52](../tests/renderer/machine-fixture.ts#L52), [machine-foundation.spec.ts:447](../tests/renderer/machine-foundation.spec.ts#L447) — first-run fixture mismatches Rust and heading contradicts three existing frozen tests).**
+  - On a real first run with no saved logs, Rust's `load_local_usage` returns `available: true` with `tools: []` (`desktop/src-tauri/src/local_usage.rs:320`), which enters `desktop/src/overview.tsx:139`'s empty-workspace welcome branch (`scene = null`, `[data-overview-welcome]`). `machine-fixture.ts:52` returns `available: false, dated: false`, forcing the unavailable/uncombinable-scopes branch (`showUsed = true`, `scene = 'days'`) instead.
+  - `machine-foundation.spec.ts:447` asserts `overview.getByRole('heading', { name: 'No usage found yet', exact: true })`, whereas three existing frozen tests assert the exact heading `'No accounts'` on the same empty-workspace state: `tests/renderer/workspace-design.spec.ts:243`, `tests/renderer/local-usage.spec.ts:275`, and `tests/native/persistence.mjs:85`.
+  - **Reproducer:** Changing `[data-overview-welcome] h2` to `'No usage found yet'` breaks `workspace-design.spec.ts:243`, `local-usage.spec.ts:275`, and `tests/native/persistence.mjs:85`; keeping `'No accounts'` breaks `machine-foundation.spec.ts:447`.
+  - **Exact change:** In `tests/renderer/machine-fixture.ts:52`, return `available: true, dated: true` with empty `tools`/`models`/`buckets`/`sessions`/`projects`/`hours` for `logs === 'none'`. Then align the heading across all four tests: either update `workspace-design.spec.ts:243`, `local-usage.spec.ts:275`, and `tests/native/persistence.mjs:85` to `'No usage found yet'` (if Part 1 changes the welcome heading), or update `machine-foundation.spec.ts:447` to `'No accounts'`.
+- **R2 · SC-061 ([machine-foundation.spec.ts:357-374](../tests/renderer/machine-foundation.spec.ts#L357-L374) — `all five questions are one part` compares disabled confirm buttons against enabled ones, and Archive against Delete).**
+  - Lines 311 and 328–329 require `remove`, `leave`, and `delete` (`armed`) to open with their confirm button **disabled**, while `signOut` and `unlink` open with their confirm button **enabled**. Lines 357–374 open each dialog without arming consent and compare `confirm: paint(buttons.at(-1)!)` (`[color, backgroundColor, backgroundImage, boxShadow, borderRadius, fontSize, fontWeight]`) of enabled `signOut`/`unlink` directly against disabled `looks.remove.confirm` (which also defaults to non-destructive `Archive History` in `desktop/src/profile-removal.tsx:160`).
+  - **Reproducer:** Any correct shared `<QuestionDialog>` whose `:disabled` buttons drop keycap `box-shadow` (as `desktop/src/components/ui/button.tsx:33-35` already does via `[:disabled,...]:shadow-none`) or dim text/fill, or whose `Archive History` keeps a non-destructive variant, fails `expect(look, id).toEqual(looks.remove)` on `signOut` and `unlink`.
+  - **Exact change:** In `tests/renderer/machine-foundation.spec.ts:357-374`, before evaluating `looks[id]`, put all five confirm buttons into the same enabled destructive state without submitting: for `id === 'remove'`, select `dialog.getByRole('radio', { name: 'Delete History', exact: true }).check()` and check its enabled consent control; for `id === 'leave' || id === 'delete'`, check `dialog.getByRole('checkbox').or(dialog.getByRole('switch')).first()`. Wait for `expect(dialog.getByRole('button').last()).toBeEnabled()` and `atRest(page)` before reading `looks[id]`.
+- **R3 · SC-061 ([first-open.mjs:112](../tests/tools/first-open.mjs#L112) & [:63-70](../tests/tools/first-open.mjs#L63-L70) — 50% millisecond failure blocks a correct Part 1 build, and unrecorded replay IPC calls are unchecked).**
+  - Per the review decision above, failing Part 1 on `ratio > .5` blocks a correct Part 1 build (throwaway builds with aggressive splitting reached 74%, 70%, and 64%, with the remaining time in the Stage picture Part 2 replaces).
+  - Additionally, `replay()` (`first-open.mjs:63-66`) appends unrecorded IPC commands to `window.missing` and throws `'unavailable'`, but `open()` never reads or asserts `missing.length === 0`. A broken candidate invoking an unrecorded command can skip work and finish faster while passing.
+  - **Exact change:** In `tests/tools/first-open.mjs`, gate the `ratio` failure behind an optional CLI flag (for example `--max-ratio <N>`, omitted by `slice10a1` in `tests/acceptance.sh` for Part 1 and set to `0.5` in Part 2 / end of Slice 10a) while always printing `medianMs`/`ratio` and always failing when `report.candidate.startScriptGzipBytes > report.base.startScriptGzipBytes`. In `open()`, read `window.missing` on replay runs and fail whenever `missing.length > 0`.
+- **R4 · SC-061 ([machine-foundation.spec.ts:155](../tests/renderer/machine-foundation.spec.ts#L155) — dialog paint check inspects the consent checkbox instead of the Cancel button).**
+  - `desktop/src/local-data-deletion.tsx:96-99` renders `<Checkbox nativeButton render={<button type="button" />} />` inside `dialog[open] form` before the `Cancel` button. `unnamed()` (`machine-foundation.spec.ts:95`) checks only the first visible match per selector, so `'dialog[open] form button:not([type=submit])'` inspects the checkbox and skips `Cancel`.
+  - **Reproducer:** Leave a hardcoded hex/rgb colour or shadow on the dialog's `Cancel` button while tokenizing the checkbox and submit button; `a question and its buttons take all their paint from names` still passes.
+  - **Exact change:** In `tests/renderer/machine-foundation.spec.ts:155`, change `'dialog[open] form button:not([type=submit])'` to `'dialog[open] form button:not([type=submit]):not([role=checkbox]):not([role=switch])'` (and optionally include `'dialog[open] [role=checkbox], dialog[open] [role=switch]'` alongside it).
+- **R5 · OU-UI-007, SC-061 point 5 ([machine-foundation.spec.ts:79-87](../tests/renderer/machine-foundation.spec.ts#L79-L87) — tray panel check passes on a light-only panel).**
+  - `desktop/src/panel/panel.css:2-11` defines light colours on `:root` (`color-scheme: light`) and dark only inside `@media (prefers-color-scheme: dark)`. Lines 79–87 only assert `expect(await look()).toEqual(dark)` after switching `colorScheme` to `'light'`, without checking that `dark` is actually dark or that `desktop/panel.html` has `<meta name="color-scheme" content="dark">`.
+  - **Reproducer:** Delete `@media (prefers-color-scheme: dark)` from `desktop/src/panel/panel.css` leaving `:root` light and `desktop/panel.html:6` as `content="light dark"`; the test passes on a light tray panel.
+  - **Exact change:** In `tests/renderer/machine-foundation.spec.ts:79-87`, assert `expect(dark[2]).toBe('dark')`, assert light ink (`> 150`) on a dark page (`< 80`) as in lines 45–50, and assert `await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute('content', 'dark')`.
+
+**Verified clean.**
+- **Old cases moved to Dark only:** Checked all 21 modified renderer specs and all 20 modified native journeys (`95446f29..fe503f86`). Every old case lost only its Light theme loop / Appearance control interactions (plus the old pure-black `rgb(0, 0, 0)` checks in `overview.spec.ts`, `stage.spec.ts`, and `overview-workspace.mjs`, as SC-061 permits). `tests/native/theme-select.mjs`, `tests/native/webdriver.mjs`, `playwright.config.ts`, and the `slice10a1` group in `tests/acceptance.sh` fit SC-061, OU-UI-007, and AT-149 (all protected paths covered by `tests/protected-paths`).
+- **Test rules and IPC:** Synthetic data only, zero real accounts/secrets/sleeps/wall-clock assertions/retries (`test-hygiene`, `native-driver-stop`, and `trusted-runner` pass 15/15). All mock replies in `machine-fixture.ts` (other than R1's `available: false`) match `desktop/src/contracts.ts`. The three approved Prototype 4 colours in `machine-foundation.spec.ts:165-171` (`rgb(236, 234, 229)`, `rgb(38, 38, 37)`, `rgb(255, 189, 126)`) match `source-4/style.css`.
+
+**Notes, not blocking.**
+- `machine-foundation.spec.ts:134-136` passes `{ issues: ['sign_in_required'] }` to `openMachine` without including `'[role=alert]'` in the `unnamed()` selector list; adding it in Step 3 would also verify tokenized paint on the persistent error bar.
+- Six old renderer specs (`accounts`, `alert-history`, `application-export`, `local-data-deletion`, `overview`, `reset-notifications`) retain a harmless `navigate('settings', 'general')` / `openPane('general')` round-trip left over from where the Appearance select sat.
+
+## December 24 · Slice 10a-1 tests, Prototype 4 foundation (Part 1)
+
+Written by Claude Opus 5.6 from [SC-061](srs-clarifications.md#sc-061-machine-prototype-three-is-the-target-design) and the SRS. `Slice 10a-1 · review` found R1 to R5, now closed. Linux x86_64, synthetic data, private temporary homes, no network. Product code: `8f3aa3de`.
+
+Run them with `bash tests/acceptance.sh slice10a1 native=theme-select`. Outside the runner, `OPENUSAGE_RENDERER_PORT` gives a second worktree its own port.
+
+[machine-foundation.spec.ts](../tests/renderer/machine-foundation.spec.ts) has 47 cases, run in Chromium and WebKit. 26 fail in both browsers and 21 pass. The passing cases guard what must not break.
+
+| Requirement | Cases | Why they fail on `8f3aa3de` |
+|---|---|---|
+| OU-UI-007, SC-061 point 5: Dark only | 4 of 4 | A saved Light shows a light page. Settings has the Appearance control. The page metadata is `light dark`. The tray panel follows a light system |
+| SC-061 points 1, 3, 5: named colours, textures, shadows | 5 of 6 | No error bar exists. Form controls, tiles, questions and the start screen hold paint that no root name controls. The approved text, page and focus colours and a texture are not in use. The shell passes |
+| SC-061 point 1: press feel | 2 of 4 | A pressed page key looks the same, with and without reduced motion |
+| Questions before remove, sign out, unlink, leave, delete | 7 of 11 | No question has two labelled lists (what goes, what stays). Unlink opens no question. The five do not share one part |
+| Shared states | 4 of 8 | Loading usage shows "Not available" and announces nothing. Left does not say "No accounts". A first run has no heading or next step. Stale has no mark beside Left |
+| Errors that stay | 3 of 3 | No error bar follows the person from page to page |
+| SC-061 point 4: first Overview first | 1 of 4 | Accounts (503 elements) and Settings (860) are built before the first Overview |
+
+**Guards that pass today:** fonts and licences, disabled buttons, reduced motion, four questions at 360 pixels and 200% text, app loading, three failed-start screens, focus on every Tab stop, one short line per number, four widths, and three cases for pages opened early.
+
+**Native, `theme-select` rewritten:** no Appearance control, a dark window for every saved value, and the saved value unchanged across restarts. It fails today at `Settings must not show an Appearance control until Light exists.`
+
+**Speed check, [first-open.mjs](../tests/tools/first-open.mjs).** It builds both commits, replays recorded replies and lets the builds take turns, at 390 by 844 pixels, 3x, processor slowed 4 times. Unchanged code measures 672 ms against 673 ms for `8f3aa3de`, so noise between the builds is small.
+
+**The 50% limit is not proven reachable.** Loading the hidden pages later is not enough. Throwaway builds, now unused and not for the builder, measured:
+
+| Throwaway build | First Overview against `8f3aa3de` | Script, gzip |
+|---|---|---|
+| Accounts and Settings built later | 74% | 436 KB |
+| Also without the code of Accounts, Rank and Settings | 70% | 335 KB |
+| Also without the Ledger, workbench, account donut and agent activity code | 64% | 238 KB |
+
+The first two rows used an earlier timer that also counted the check's own setup, which makes the share look larger. In the last build most of the remaining time was script parsing, page layout, React rendering, and placing and drawing the labels of the first picture. The brief for this step asks for 50% in Part 1. SC-061 sets it for Slice 10a and names no part. Part 2 replaces the picture. The review decided: Part 1 must meet the counts (no hidden page, no larger script), and 50% is due when 10a ends.
+
+**Old cases changed.** 21 renderer specs no longer loop over Light and Dark or use the Appearance control, and nothing else in them changed except that `overview` and `stage` no longer require a pure black page. `stage` still requires a separate colour for each tool. On `8f3aa3de` 223 pass and one fails: the narrow activity export case that the handoff already lists as unstable. In the native journeys `setAppearance` saves the value through IPC. `navigation`, `persistence` (before the new first-run heading), `profiles`, `backup`, `backup-inspection`, `restore-apply`, `restore-checkpoint` and `restore-preview` pass. `overview-workspace` and `quota-read` fail at the same assertion as before the change. `visual` needs a font path and did not run. Native screenshots with `light` in the name now show the dark page.
+
+**Not verified:** no build has passed the red cases, so checks after the first failure in a case are untested. The other changed native journeys only had a syntax check: `activity-persistence`, `device-login`, `first-account-read`, `official-provider`, `profile-options`, `provider-backoff`, `provider-discovery`, `provider-lifecycle`, `refresh-cooldown`. WebKitGTK timing, Windows, macOS and a real phone are also open.
+
+**For the implementer.**
+
+- Put whole colours, textures and shadows in custom properties on `:root`. A colour written into a rule fails.
+- Each question has two labelled lists, what goes and what stays. The last button confirms. Focus starts on Cancel. Keep the present button names, including "Confirm unlink", and the `data-` hooks.
+- One error bar shows one error, and "N more" opens the list. Each error keeps its own action and has no dismiss button.
+- Build Accounts and Settings after the first Overview, not only when opened: several journeys read them without opening them. Keep the four `data-workspace-view` containers from the start and read the profile list in the shell.
+- Split the script by page and load later charts later.
+- `desktop/src-tauri/src/main.rs` also sets the window theme from the saved value. It must be dark for every value.
+- A bundled mono font needs its OFL file in `desktop/public`.
+
 ## December 24 · Slice 8a test correction T1 (`tests/native/monitoring.mjs`)
 
 Corrected by the test owner (Gemini Neon, `high`, `antigravity_3`) after `Slice 8a · review` (Claude Opus 5.6, `medium`, `claudeAgent`) verified the build `587a2a87` and recorded T1 at `e06d8946` (OU-ENG-014, OU-MON-015, [SC-065](srs-clarifications.md#sc-065-baseline-gaps-compare-layout-restore-export-receipt-count-gitless-runner-and-persistent-pause)).

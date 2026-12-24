@@ -109,15 +109,13 @@ test('the report has no horizontal page scroll at 360 pixels', async ({ page }) 
   expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1), JSON.stringify(overflow)).toBe(true);
 });
 
-for (const theme of ['light', 'dark'] as const) {
-  test(`the report has no accessibility violations in ${theme} theme`, async ({ page }) => {
-    await open(page, theme);
-    for (const name of scenes) {
-      await openScene(page, name.toLowerCase());
-      expect((await new AxeBuilder({ page }).include('[data-overview]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations, name).toEqual([]);
-    }
-  });
-}
+test('the report has no accessibility violations', async ({ page }) => {
+  await open(page, 'dark');
+  for (const name of scenes) {
+    await openScene(page, name.toLowerCase());
+    expect((await new AxeBuilder({ page }).include('[data-overview]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations, name).toEqual([]);
+  }
+});
 
 test('Overview has one Share Story action and restores focus when a preview fails', async ({ page }) => {
   await open(page, 'dark');

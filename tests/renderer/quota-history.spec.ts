@@ -116,21 +116,17 @@ test('history ignores a late previous-profile reply and recovers through the sel
   await expect(history(page)).toHaveAttribute('data-quota-history', second);
 });
 
-test('history details stay accessible in both themes at a narrow viewport with enlarged text', async ({ page }) => {
+test('history details stay accessible at a narrow viewport with enlarged text', async ({ page }) => {
   await open(page); await history(page).getByRole('button', { name: 'Quota history', exact: true }).click();
   await history(page).locator('[data-quota-history-run]').first().getByRole('button').first().click();
   await page.setViewportSize({ width: 360, height: 800 });
-  for (const theme of ['light', 'dark']) {
-    await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
-    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-    for (const scale of [1, 2]) {
-      await page.evaluate(scale => { for (const node of document.querySelectorAll<HTMLElement>('body *')) { const baseline = node.dataset.historyTestSize ?? getComputedStyle(node).fontSize; node.dataset.historyTestSize = baseline; node.style.fontSize = `${parseFloat(baseline) * scale}px`; } }, scale);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
-      const table = detail(page).getByRole('region', { name: 'Quota snapshot 2026-10-21T00:00:00.000Z', exact: true });
-      await table.focus(); await page.keyboard.press('ArrowRight');
-      await expect.poll(() => table.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
-      expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
-    }
+  for (const scale of [1, 2]) {
+    await page.evaluate(scale => { for (const node of document.querySelectorAll<HTMLElement>('body *')) { const baseline = node.dataset.historyTestSize ?? getComputedStyle(node).fontSize; node.dataset.historyTestSize = baseline; node.style.fontSize = `${parseFloat(baseline) * scale}px`; } }, scale);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    const table = detail(page).getByRole('region', { name: 'Quota snapshot 2026-10-21T00:00:00.000Z', exact: true });
+    await table.focus(); await page.keyboard.press('ArrowRight');
+    await expect.poll(() => table.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
+    expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
   }
 });
 

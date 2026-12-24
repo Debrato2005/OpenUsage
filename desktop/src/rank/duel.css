@@ -1,6 +1,5 @@
 .duel { margin-block: 1rem 1.5rem; color: var(--text-strong); font-size: .875rem; }
-.duel button { border: 1px solid var(--control-border, var(--line)); padding: .45rem .75rem; font: inherit; background: none; color: inherit; cursor: pointer; }
-.duel button[aria-pressed=true] { background: var(--text-strong); color: var(--bg); }
+.duel button { padding: .45rem .75rem; font: inherit; cursor: pointer; }
 .duel button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .duel-scores { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin-top: 1.25rem; }
 .duel-scores > :last-child { text-align: end; }

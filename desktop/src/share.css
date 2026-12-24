@@ -12,20 +12,6 @@
    segment per setting separates choices from the independent checkboxes. */
 dialog.share-dialog {
   --font-display: 'Inter', var(--font-ui);
-  --bg: light-dark(#f5f5f5, #0c0c0c);
-  --surface: light-dark(#fff, #141414);
-  --text: light-dark(#272727, #e2e2e2);
-  --text-strong: light-dark(#161616, #fafafa);
-  --line: light-dark(#e5e5e5, #303030);
-  --muted: light-dark(#545454, #bcbcbc);
-  --control-border: light-dark(#808080, #777);
-  --focus: light-dark(#000, #fff);
-  --hover: light-dark(#e2e2e2, #313131);
-  --track: light-dark(#f0f0f0, #202020);
-  --selected: light-dark(#fff, #505050);
-  --button: light-dark(#121212, #fafafa);
-  --on-button: light-dark(#fff, #101010);
-  --button-hover: light-dark(#333, #e3e3e3);
   --share-gutter: 24px;
   --share-choice: 38px;
   border-radius: 16px;
@@ -36,7 +22,6 @@ dialog.share-dialog {
 /* Keep the workspace's hover transition off the opener and Share controls. */
 .coss-button[data-share-open]:hover:not(:disabled),
 .share-dialog .coss-button:hover:not(:disabled) { transition: none; }
-.coss-button[data-share-open]:hover:not(:disabled) { --hover: light-dark(#eee, #222); --text-strong: light-dark(#161616, #fafafa); }
 .share-dialog .share-head { padding-inline: var(--share-gutter) 18px; }
 .share-dialog .share-head h2 { font-size: 1.3125rem; letter-spacing: -.035em; }
 .share-dialog .share-head .coss-button { border-radius: 50%; }
@@ -86,7 +71,7 @@ dialog.share-dialog {
 .share-dialog .share-controls .viz-segmented .coss-button[aria-pressed='true'] {
   color: var(--text-strong);
   background: var(--selected);
-  box-shadow: 0 1px 3px rgb(0 0 0 / .14);
+  box-shadow: var(--key-shadow);
   font-weight: 650;
 }
 .share-dialog .share-controls [data-share-image] {

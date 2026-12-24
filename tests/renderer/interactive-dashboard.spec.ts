@@ -102,16 +102,14 @@ test('with reduced motion the stat strip shows the final value at once', async (
   expect(await value.textContent()).toBe(compact.format(week));
 });
 
-for (const theme of ['light', 'dark'] as const) {
-  test(`the new Overview has no accessibility violations in ${theme} theme`, async ({ page }) => {
-    await open(page, theme);
-    await expect(page.locator('[data-stage="total"]')).toBeVisible();
-    await expect(strip(page, 'left')).toContainText('75%');
-    // Axe checks the settled colours, so the stage labels finish their fade first.
-    await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => null))));
-    expect((await new AxeBuilder({ page }).include('[data-overview]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
-  });
-}
+test('the new Overview has no accessibility violations', async ({ page }) => {
+  await open(page, 'dark');
+  await expect(page.locator('[data-stage="total"]')).toBeVisible();
+  await expect(strip(page, 'left')).toContainText('75%');
+  // Axe checks the settled colours, so the stage labels finish their fade first.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => null))));
+  expect((await new AxeBuilder({ page }).include('[data-overview]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
+});
 
 test('the new Overview has no horizontal page scroll at 360 pixels', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });

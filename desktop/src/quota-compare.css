@@ -18,7 +18,7 @@
 .quota-compare tbody th small { display: block; color: var(--muted); font-size: .75rem; font-weight: 400; }
 .quota-compare-account-name { display: block; }
 .quota-compare-row-actions { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .25rem; }
-.quota-compare-row-actions button { padding: .125rem .4rem; border: 1px solid var(--line); border-radius: var(--radius-inset); background: var(--surface-2); color: var(--text-strong); font-size: .75rem; cursor: pointer; }
+.quota-compare-row-actions button { padding: .125rem .4rem; font-size: .75rem; cursor: pointer; }
 .quota-compare-row-actions button:disabled { opacity: .5; cursor: default; }
 .quota-compare-row-actions button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .quota-compare-error { color: var(--error) !important; }
@@ -39,7 +39,7 @@
 .quota-compare-reading[data-attention='warn'] [data-slot='meter-indicator'] { background: var(--warning-chart); }
 .quota-compare-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem 1rem; font-size: .875rem; }
 .quota-compare-controls input { width: 10rem; max-width: 100%; }
-.quota-compare-controls :is(select, input, button) { color: var(--text-strong); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-inset); padding: .375rem; }
+.quota-compare-controls :is(select, input, button) { padding: .375rem; }
 .quota-compare-controls button { cursor: pointer; }
 .quota-compare-controls :is(select, input, button):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .quota-compare-picker { font-size: .875rem; }

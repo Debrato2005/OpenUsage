@@ -1,17 +1,17 @@
 /* A number stays in place while its detail opens beside it. */
-.detail-panel { position: fixed; inset: 0 0 0 auto; width: min(26.25rem, 100vw); height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: var(--surface); color: var(--text); overflow-y: auto; overscroll-behavior: contain; }
-.detail-panel::backdrop { background: rgb(0 0 0 / .42); }
-.detail-panel-heading { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .875rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--surface); }
-.detail-panel-heading h2 { display: flex; align-items: center; gap: .625rem; min-width: 0; margin: 0; font-family: var(--font-display); font-size: 1.0625rem; line-height: 1.3; font-weight: 600; letter-spacing: -.02em; overflow-wrap: anywhere; color: var(--text-strong); }
-.detail-panel-heading .icon-button { width: 2.25rem; min-width: 2.25rem; height: 2.25rem; min-height: 2.25rem; padding: 0; border: 1px solid transparent; border-radius: 0; color: var(--muted); }
-.detail-panel-heading .icon-button:hover:not(:disabled) { border-color: var(--control-border); background: var(--hover); color: var(--text-strong); }
-.detail-panel-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; padding: 1.25rem; }
-.detail-panel-value { margin: 0; color: var(--text-strong); font-family: var(--font-display); font-size: 2rem; font-weight: 600; line-height: 1.05; letter-spacing: -.03em; }
-.detail-rows { display: grid; grid-template-columns: minmax(min-content, 2fr) minmax(0, 3fr); gap: 0; margin: 0; border-top: 1px solid var(--line); font-size: .8125rem; line-height: 1.45; }
+.detail-panel { position: fixed; inset: 0 0 0 auto; width: min(clamp(17.25rem, 22.5vw, 22rem), 100vw); height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: var(--grain) 0 0 / 80px, var(--drawer); background-blend-mode: soft-light, normal; box-shadow: var(--drawer-shadow); color: var(--text); overflow-y: auto; overscroll-behavior: contain; }
+.detail-panel::backdrop { background: var(--backdrop); }
+.detail-panel-heading { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .875rem 1rem .75rem; background: var(--drawer); }
+.detail-panel-heading h2 { display: flex; align-items: center; gap: .625rem; min-width: 0; margin: 0; font: 600 .875rem/1.25 var(--font-ui); letter-spacing: normal; overflow-wrap: anywhere; color: var(--text); }
+.detail-panel-heading .icon-button { width: 2.25rem; min-width: 2.25rem; height: 2.25rem; min-height: 2.25rem; padding: 0; }
+.detail-panel-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; padding: 0 1rem 1rem; }
+.detail-panel-value { margin: 0; padding: 0 .75rem; overflow: hidden; border-radius: .25rem; background: var(--field); color: var(--field-ink); box-shadow: var(--field-shadow); font: 600 1.6875rem/2.875rem var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
+.detail-rows { display: grid; grid-template-columns: minmax(min-content, auto) minmax(0, 1fr); gap: 0; margin: 0; font-size: .78125rem; line-height: 1.35; }
 .detail-row-pair { display: contents; }
-.detail-rows dt { padding: .5625rem 1rem .5625rem 0; border-bottom: 1px solid var(--line); color: var(--muted); overflow-wrap: break-word; }
-.detail-rows dd { margin: 0; padding: .5625rem 0; border-bottom: 1px solid var(--line); color: var(--text-strong); overflow-wrap: anywhere; }
+.detail-rows dt { padding: .5rem 1rem .5rem 0; border-top: 1px solid var(--row-line); box-shadow: inset var(--groove); color: var(--muted); overflow-wrap: break-word; }
+.detail-rows dd { margin: 0; padding: .5rem 0; border-top: 1px solid var(--row-line); box-shadow: inset var(--groove); color: var(--text); text-align: end; overflow-wrap: anywhere; }
 .detail-link { padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .detail-link:hover { text-decoration: underline; }
 .detail-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.mark { display: inline-block; color: var(--warning); font-size: .75rem; font-weight: 500; line-height: 1.4; }
+.mark { display: inline-block; flex: none; padding: 0 .3125rem; border-radius: 3px; background: var(--mark); color: var(--mark-ink); font-family: var(--font-ui); font-size: .6875rem; font-weight: 650; line-height: 1.0625rem; letter-spacing: 0; white-space: nowrap; }
+.detail-panel-value .roll { --row-height: 2.875rem; }

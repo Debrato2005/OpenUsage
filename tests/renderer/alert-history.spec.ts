@@ -186,7 +186,7 @@ test('closing alert history ignores a late reply before a new load', async ({ pa
   expect((await calls(page)).filter(command => command === 'load_alert_history')).toHaveLength(2);
 });
 
-test('alert history remains readable and keyboard operable in both themes at 200% text', async ({ page }) => {
+test('alert history remains readable and keyboard operable at 200% text', async ({ page }) => {
   await open(page);
   await page.evaluate(value => { (window as unknown as FixtureWindow).alertFixture.value = value; }, { events: [...saved.events, ...operational.events], truncated: false });
   await history(page).getByRole('button', { name: 'Alert history', exact: true }).click();
@@ -194,18 +194,13 @@ test('alert history remains readable and keyboard operable in both themes at 200
   const details = events(page).first().getByRole('button', { name: 'Source details', exact: true });
   await details.focus(); await page.keyboard.press('Enter');
   await page.setViewportSize({ width: 360, height: 800 });
-  for (const theme of ['light', 'dark']) {
-    await openPane(page, 'general');
-    await page.getByRole('combobox', { name: 'Appearance', exact: true }).click();
-    await page.getByRole('option', { name: theme === 'light' ? 'Light' : 'Dark', exact: true }).click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+  await openPane(page, 'general');
     await openPane(page, 'notifications');
-    for (const scale of [1, 2]) {
-      await page.evaluate(scale => { for (const node of document.querySelectorAll<HTMLElement>('body *')) { const baseline = node.dataset.alertTestSize ?? getComputedStyle(node).fontSize; node.dataset.alertTestSize = baseline; node.style.fontSize = `${parseFloat(baseline) * scale}px`; } }, scale);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
-      const buttons = await history(page).getByRole('button').all();
-      for (const button of buttons) if (await button.isVisible()) expect(await button.evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(361);
-      expect((await new AxeBuilder({ page }).include('[data-alert-history]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
-    }
+  for (const scale of [1, 2]) {
+    await page.evaluate(scale => { for (const node of document.querySelectorAll<HTMLElement>('body *')) { const baseline = node.dataset.alertTestSize ?? getComputedStyle(node).fontSize; node.dataset.alertTestSize = baseline; node.style.fontSize = `${parseFloat(baseline) * scale}px`; } }, scale);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    const buttons = await history(page).getByRole('button').all();
+    for (const button of buttons) if (await button.isVisible()) expect(await button.evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(361);
+    expect((await new AxeBuilder({ page }).include('[data-alert-history]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
   }
 });

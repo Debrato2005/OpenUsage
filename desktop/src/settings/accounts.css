@@ -23,28 +23,9 @@
 .settings-account-list :is(li, [data-subscription-record]) strong { color: var(--text-strong); font-size: .9375rem; font-weight: 600; }
 .settings-account-list li[data-related] { background: var(--hover); box-shadow: -.5rem 0 var(--hover); }
 .settings-account-list li button { min-width: 7.5rem; }
-#settings-accounts :is(li .coss-button, [data-subscription-add], [data-subscription-cancel], .subscription-visibility) {
-  border: 1px solid currentColor;
-  border-radius: 0;
-  box-shadow: inset 0 0 0 1px currentColor, 3px 3px 0 #787878;
-  color: var(--text-strong);
-  background: var(--surface);
-  transition: none;
-}
-#settings-accounts :is([data-account-manager-open], [data-subscription-save]) {
-  background: light-dark(#171717, #fff);
-  color: var(--bg);
-  border: 1px solid transparent;
-  border-radius: 0;
-  box-shadow: 3px 3px 0 #787878;
-}
-#settings-accounts :is(li .coss-button, [data-subscription-add], [data-subscription-cancel]):enabled:hover,
-#settings-accounts [data-subscriptions-toggle]:hover .subscription-visibility { background: var(--hover); }
-#settings-accounts :is([data-account-manager-open], [data-subscription-save]):enabled:hover { background: var(--text); }
-#settings-accounts button:focus-visible { outline: 2px solid var(--text-strong); outline-offset: 4px; }
 #settings-accounts .profile-actions button:focus-visible { outline-offset: -2px; }
 #settings-accounts [data-subscriptions-toggle]:focus-visible { outline: none; }
-#settings-accounts [data-subscriptions-toggle]:focus-visible .subscription-visibility { outline: 2px solid var(--text-strong); outline-offset: 4px; }
+#settings-accounts [data-subscriptions-toggle]:focus-visible .subscription-visibility { outline: 2px solid var(--focus); outline-offset: 4px; }
 
 .settings-quotas {
   display: grid;
@@ -63,10 +44,10 @@
 .settings-quota-meter { display: grid; grid-template-rows: auto 1fr auto; text-align: center; font-variant-numeric: tabular-nums; font-size: .8125rem; }
 .settings-quota-meter > span { align-content: center; }
 .settings-quota-meter svg { display: block; width: 100%; margin-bottom: .625rem; }
-.settings-quota-meter rect { fill: none; stroke: light-dark(#938f87, #474749); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.settings-quota-meter rect { fill: none; stroke: var(--control-border); stroke-width: 1px; vector-effect: non-scaling-stroke; }
 .settings-quota-meter rect[data-filled] { stroke: none; fill: var(--text-strong); }
 .settings-quota-meter strong { font-size: .9375rem; font-weight: 600; color: var(--text-strong); }
-.settings-quota-meter[data-level='low'] :is(strong, rect[data-filled]) { color: light-dark(#ab321f, #ef7a68); fill: currentColor; }
+.settings-quota-meter[data-level='low'] :is(strong, rect[data-filled]) { color: var(--error); fill: currentColor; }
 .settings-quotas:has([data-related]) > div:not([data-related]) svg { opacity: .35; }
 
 #settings-accounts .subscriptions-panel { margin-top: 0; padding: 0; }
@@ -90,7 +71,7 @@
 #settings-accounts [data-subscription-record] p { min-width: 0; }
 #settings-accounts .subscription-form { margin-top: 1rem; scroll-margin-block: 1rem; }
 #settings-accounts .subscription-form details { padding-block: .25rem; }
-#settings-accounts .subscription-form :is(input, summary):focus-visible { outline: 2px solid var(--text-strong); outline-offset: 2px; }
+#settings-accounts .subscription-form :is(input, summary):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 #settings-accounts .subscription-form summary {
   display: flex;
   align-items: center;

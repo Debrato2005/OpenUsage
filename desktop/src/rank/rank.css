@@ -1,8 +1,8 @@
 /* Rank: Board-first standings beside unified standing summary & mini distribution histogram. */
-.deck.rank { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: 'bar' 'stage' 'side'; grid-template-rows: auto 28rem auto; min-width: 0; container-type: inline-size; background: var(--bg); }
+.deck.rank { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: 'bar' 'stage' 'side'; grid-template-rows: auto 28rem auto; min-width: 0; container-type: inline-size; }
 .rank-bar h2 { margin: 0; font-family: var(--font-display); font-size: 1.0625rem; font-weight: 600; letter-spacing: -.02em; }
 .rank-bar > h2 { margin-inline-end: .5rem; }
-.rank-refresh.coss-button { height: 2rem; min-height: 2rem; border: 1px solid var(--control-border); border-radius: 3px; font-size: .8125rem; }
+.rank-refresh.coss-button { height: 2rem; min-height: 2rem; font-size: .8125rem; }
 .rank-stage { grid-area: stage; position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; container-type: inline-size; }
 .rank-stage[data-loading] .rank-scroll { opacity: .6; }
 .rank-head, .rank-stage li > button { display: grid; grid-template-columns: 2.75rem minmax(8.5rem, 11rem) minmax(0, 1fr) 4.75rem 4.75rem 4.5rem 6.25rem; gap: 0 .75rem; align-items: center; padding: 0 1.125rem; }
@@ -36,7 +36,7 @@ li[data-top] .rank-place { color: var(--text-strong); }
   .rank-head > :nth-child(n + 6), .rank-stage li > button > :nth-child(n + 6) { display: none; }
 }
 @container (max-width: 620px) {
-  .rank-head, .rank-stage li > button { grid-template-columns: 2.25rem minmax(0, 1fr) 4.25rem 4.25rem; gap: 0 .625rem; padding: 0 .875rem; }
+  .rank-head, .rank-stage li > button { grid-template-columns: 2.25rem minmax(0, 1fr) minmax(0, 4.25rem) minmax(0, 4.25rem); gap: 0 .625rem; padding: 0 .875rem; } .rank-head > *, .rank-stage li > button > * { min-width: 0; overflow-wrap: anywhere; } .rank-stage .rank-metric-col bdi { white-space: normal; }
   .rank-head > :nth-child(3), .rank-stage li > button > :nth-child(3) { display: none; }
 }
 /* Full Field mode */
@@ -138,10 +138,9 @@ li[data-top] .rank-place { color: var(--text-strong); }
 .rank-side-field .rank-youtag { bottom: calc(var(--n) * 7px + 4px); }
 .rank-side-cta { display: grid; gap: .375rem; padding: .875rem 1rem; }
 .rank-side-cta p { margin: 0; color: var(--muted); font-size: .75rem; }
-.rank-cta-btn { border: 1px solid var(--button); border-radius: 4px; padding: .5rem .875rem; background: var(--button); color: var(--on-button); font: inherit; font-size: .8125rem; font-weight: 600; cursor: pointer; }
-.rank-cta-btn:hover:not(:disabled) { background: var(--button-hover); }
+.rank-cta-btn { padding: .5rem .875rem; font: inherit; font-size: .8125rem; font-weight: 650; cursor: pointer; }
 .rank-member { width: min(40rem, 100vw - 2rem); max-height: calc(100dvh - 2rem); padding: 0; border: 1px solid var(--control-border); border-radius: 6px; background: var(--bg); color: var(--text); }
-.rank-member::backdrop { background: rgb(0 0 0 / .6); }
+.rank-member::backdrop { background: var(--backdrop); }
 .rank-member-bar { display: flex; align-items: center; justify-content: space-between; padding: .75rem 1.25rem; border-bottom: 1px solid var(--line); }
 .rank-member-bar h2 { margin: 0; font-size: .9375rem; }
 .rank-member > .detail-rows { padding: .75rem 1.25rem; }
@@ -152,7 +151,7 @@ li[data-top] .rank-place { color: var(--text-strong); }
 .rank-member .section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .625rem; }
 .rank-member .leaderboard-actions { gap: .5rem; margin-block: .5rem; }
 .rank-member details { padding-bottom: .5rem; }
-.rank-member .provider-panel :is(.coss-button, input) { border-radius: 3px; font-size: .8125rem; }
+.rank-member .provider-panel :is(.coss-button, input) { font-size: .8125rem; }
 .rank-member .provider-panel .coss-button { height: 2rem; min-height: 2rem; }
 .rank-member .leaderboard-actions input[type='number'] { width: 4.5rem; }
 @media (max-width: 760px) {

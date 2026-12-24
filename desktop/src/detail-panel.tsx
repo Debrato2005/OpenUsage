@@ -45,7 +45,7 @@ export function DetailPanel({ open, title, label, onClose, children }: Props) {
     }
   }, [open]);
   return <dialog ref={panel} className="detail-panel" aria-label={label} data-detail-panel onCancel={event => { event.preventDefault(); onClose(); }} onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
-    <div className="detail-panel-heading"><h2>{title}</h2><Button variant="ghost" className="icon-button" aria-label="Close" data-detail-panel-close onClick={onClose}><CloseIcon /></Button></div>
+    <div className="detail-panel-heading"><h2>{title}</h2><Button variant="outline" className="icon-button" aria-label="Close" data-detail-panel-close onClick={onClose}><CloseIcon /></Button></div>
     {open && <InsideDetail.Provider value={true}><div className="detail-panel-body">{children}</div></InsideDetail.Provider>}
   </dialog>;
 }

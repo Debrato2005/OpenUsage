@@ -554,13 +554,9 @@ async fn run_workspace(app: AppHandle, operation: Operation) -> Result<Bootstrap
             .app_local_data_dir()
             .map_err(|_| CommandError::StorageUnavailable)?;
         app.state::<WorkspaceService>()
-            .run(&directory, operation, |bootstrap| {
-                // Queue native appearance in commit order. Unsupported decoration styling is cosmetic.
-                app.set_theme(match bootstrap.theme {
-                    "light" => Some(tauri::Theme::Light),
-                    "dark" => Some(tauri::Theme::Dark),
-                    _ => None,
-                });
+            .run(&directory, operation, |_| {
+                // OpenUsage has one dark look (SC-061). The saved appearance stays as it is.
+                app.set_theme(Some(tauri::Theme::Dark));
             })
     })
     .await

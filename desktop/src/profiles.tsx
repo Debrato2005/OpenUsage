@@ -45,6 +45,7 @@ type Props = {
   providerApproval: ProviderExecutableApproval | null;
   onProfilesChange?: (profiles: ProfileRecord[]) => void;
   onReadingsChanged?: () => void;
+  onSignedOut?: (profileId: string) => void;
   monitoring: MonitoringStatus | null;
   monitoringUnavailable: boolean;
   onMonitoringAction: MonitoringAction;
@@ -100,6 +101,7 @@ export function ProfileManager({
   providerApproval,
   onProfilesChange,
   onReadingsChanged,
+  onSignedOut,
   monitoring,
   monitoringUnavailable,
   onMonitoringAction,
@@ -538,6 +540,7 @@ export function ProfileManager({
   function signedOut(profileId: string, next: ProfileView) {
     if (!mounted.current) return;
     viewRequest.current += 1;
+    onSignedOut?.(profileId);
     setView(next); reportCount.current(next.activeProfiles); reportProfiles.current?.(next.profiles);
     reportReading.current?.(); reportRefresh.current?.(profileId, false, 0);
     setProviderRevision(value => ({ ...value, [profileId]: (value[profileId] ?? 0) + 1 }));

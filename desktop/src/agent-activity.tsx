@@ -94,11 +94,11 @@ export function AgentActivitySwitch() {
       <span>Claude Code activity</span>
     </label>
     {error && <p className="operation-error" role="alert">{error}</p>}
-    <dialog ref={dialog} className="noir-dialog" data-dialog-size="medium" aria-modal="true" aria-labelledby="agent-activity-title"
+    <dialog ref={dialog} className="app-dialog" data-dialog-size="medium" aria-modal="true" aria-labelledby="agent-activity-title"
       onCancel={event => { event.preventDefault(); event.stopPropagation(); dismiss(); }} onClose={event => { event.stopPropagation(); dismiss(); }}>
       {change && <>
-        <div className="noir-dialog-head"><h2 id="agent-activity-title">Turn on Claude Code activity?</h2></div>
-        <div className="noir-dialog-section">
+        <div className="app-dialog-head"><h2 id="agent-activity-title">Turn on Claude Code activity?</h2></div>
+        <div className="app-dialog-section">
           <p>OpenUsage adds these hooks to your settings. They keep session and call IDs, the kind of event and its time.</p>
           <dl className="agent-activity-change">
             <dt>File</dt><dd><code>{change.file}</code></dd>
@@ -106,7 +106,7 @@ export function AgentActivitySwitch() {
             <dt>Events</dt><dd><ul>{change.hooks.map(hook => <li key={hook.event}><code>{hook.event}</code>{hook.matcher && <> matching <code>{hook.matcher}</code></>}</li>)}</ul></dd>
           </dl>
         </div>
-        <div className="noir-dialog-foot"><div className="profile-actions" aria-busy={saving}>
+        <div className="app-dialog-foot"><div className="profile-actions" aria-busy={saving}>
           <Button ref={cancel} variant="outline" disabled={saving} onClick={dismiss}>Cancel</Button>
           <Button disabled={saving} onClick={() => { void save(true); }}>Turn on</Button>
         </div></div>

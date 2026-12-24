@@ -156,20 +156,17 @@ test('history rejects malformed and cross-profile responses and renders a real e
   await history(page).getByRole('button', { name: 'Retry activity history', exact: true }).click(); await expect(history(page)).toContainText('No accepted activity summaries are saved for this account.'); await expect(history(page).getByRole('alert')).toHaveCount(0);
 });
 
-test('saved summaries remain readable and keyboard accessible in both themes at 360 pixels and 200% text', async ({ page }) => {
+test('saved summaries remain readable and keyboard accessible at 360 pixels and 200% text', async ({ page }) => {
   await open(page); await trigger(page).focus(); await page.keyboard.press('Enter'); await expect(rows(page)).toHaveCount(20);
   await rows(page).first().getByRole('button').first().focus(); await page.keyboard.press('Enter');
   await expect(page.locator('[data-detail-panel][open]')).toHaveAttribute('aria-label', 'Activity snapshot');
   await expect(page.locator('[data-detail-panel][open] [data-activity-history-metric="peakDailyTokens"]')).toHaveText('9223372036854775807');
   await page.setViewportSize({ width: 360, height: 800 });
-  for (const theme of ['light', 'dark']) {
-    await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
-    for (const scale of [1, 2]) {
-      await page.evaluate(scale => { for (const node of document.querySelectorAll<HTMLElement>('body *')) { const base = node.dataset.activityHistoryTestSize ?? getComputedStyle(node).fontSize; node.dataset.activityHistoryTestSize = base; node.style.fontSize = `${parseFloat(base) * scale}px`; } }, scale);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
-      await expect(page.locator('[data-detail-panel][open] [data-activity-history-metric="peakDailyTokens"]')).toHaveText('9223372036854775807');
-      expect((await new AxeBuilder({ page }).include('[data-detail-panel][open]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
-    }
+  for (const scale of [1, 2]) {
+    await page.evaluate(scale => { for (const node of document.querySelectorAll<HTMLElement>('body *')) { const base = node.dataset.activityHistoryTestSize ?? getComputedStyle(node).fontSize; node.dataset.activityHistoryTestSize = base; node.style.fontSize = `${parseFloat(base) * scale}px`; } }, scale);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await expect(page.locator('[data-detail-panel][open] [data-activity-history-metric="peakDailyTokens"]')).toHaveText('9223372036854775807');
+    expect((await new AxeBuilder({ page }).include('[data-detail-panel][open]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
   }
 });
 
@@ -264,15 +261,12 @@ test('closing pending activity history releases only its export busy flag and fe
   await publishExport(page, 1); await expect(exporter(page).locator('[data-export-result]')).toBeFocused(); await expect(exportForm(page)).toHaveAttribute('aria-busy', 'false');
 });
 
-test('activity history export remains readable and keyboard accessible in narrow light and dark views', async ({ page }) => {
+test('activity history export remains readable and keyboard accessible in narrow views', async ({ page }) => {
   await open(page); await openExport(page); await page.setViewportSize({ width: 360, height: 800 });
-  for (const theme of ['light', 'dark']) {
-    await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
-    for (const scale of [1, 2]) {
-      await page.evaluate(scale => { for (const node of document.querySelectorAll<HTMLElement>('body *')) { const base = node.dataset.activityExportTestSize ?? getComputedStyle(node).fontSize; node.dataset.activityExportTestSize = base; node.style.fontSize = `${parseFloat(base) * scale}px`; } }, scale);
-      await exportConsent(page).focus(); await expect(exportConsent(page)).toBeFocused(); await page.keyboard.press('Space');
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
-      expect((await new AxeBuilder({ page }).include('[data-activity-history] [data-reading-export]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
-    }
+  for (const scale of [1, 2]) {
+    await page.evaluate(scale => { for (const node of document.querySelectorAll<HTMLElement>('body *')) { const base = node.dataset.activityExportTestSize ?? getComputedStyle(node).fontSize; node.dataset.activityExportTestSize = base; node.style.fontSize = `${parseFloat(base) * scale}px`; } }, scale);
+    await exportConsent(page).focus(); await expect(exportConsent(page)).toBeFocused(); await page.keyboard.press('Space');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    expect((await new AxeBuilder({ page }).include('[data-activity-history] [data-reading-export]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
   }
 });

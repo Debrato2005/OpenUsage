@@ -240,8 +240,8 @@ for (const [width, height] of [[1538, 938], [1100, 720], [620, 900]] as const) t
   }
 });
 
-for (const theme of ['light', 'dark'] as const) for (const width of [1280, 360]) test(`the records have no accessibility violations or side scroll in ${theme} at ${width}`, async ({ page }) => {
-  await open(page, { theme, width, height: 850 });
+for (const width of [1280, 360]) test(`the records have no accessibility violations or side scroll at ${width}`, async ({ page }) => {
+  await open(page, { width, height: 850 });
   const audit = async (name: string) => {
     await page.mouse.move(1, 1); await atRest(page);
     expect((await new AxeBuilder({ page }).include('[data-workspace-view="overview"]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations, name).toEqual([]);

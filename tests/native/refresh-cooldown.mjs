@@ -137,7 +137,6 @@ try {
   const first = await create('Refresh cooldown fixture'), other = await create('Independent refresh fixture');
   await approve(first);
   await driver.setAppearance('light');
-  await waitFor(async () => driver.execute('return document.documentElement.dataset.theme==="light"&&!document.querySelector("#theme").disabled;'), 'light appearance');
   assert.equal(await status(first, 'before first refresh'), 0); assert.equal(await status(other, 'unused profile'), 0);
   const protectedKey = await hash(join(workspace, 'database-key.file.v1'));
   const firstStart = process.hrtime.bigint(), initial = await guiRead(first), initialView = await quotaView(first);

@@ -18,7 +18,7 @@ function resolver(probe: HTMLElement) {
 }
 
 /** Nine pictures of one pool of squares. The picture changes, and the squares fly. */
-export function Stage({ id, scope, hidden, drag, option, options, onOption, children, pool, handle, make }: { id: Exclude<SceneId, 'accounts' | 'table'> | null; scope: Omit<Scope, 'w' | 'h'> | null; hidden: boolean; drag: boolean; option: string; options: readonly (readonly [string, ReactNode])[]; onOption: (value: string) => void; children?: ReactNode; pool?: number; handle?: MutableRefObject<Field | null>; make?: (w: number, h: number) => Layout }) {
+export function Stage({ id, scope, hidden, drag, option, options, onOption, children, pool, handle, make, onDrawn }: { id: Exclude<SceneId, 'accounts' | 'table'> | null; scope: Omit<Scope, 'w' | 'h'> | null; hidden: boolean; drag: boolean; option: string; options: readonly (readonly [string, ReactNode])[]; onOption: (value: string) => void; children?: ReactNode; pool?: number; handle?: MutableRefObject<Field | null>; make?: (w: number, h: number) => Layout; onDrawn?: () => void }) {
   const host = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), probe = useRef<HTMLSpanElement>(null), field = useRef<Field | null>(null);
   const [box, setBox] = useState<[number, number]>([0, 0]);
   const { focus, pin, setFocus } = useHighlight();
@@ -41,9 +41,7 @@ export function Stage({ id, scope, hidden, drag, option, options, onOption, chil
     const measure = () => { const w = node.clientWidth, h = node.clientHeight; if (w > 0 && h > 0) { engine.size(w, h); setBox(now => now[0] === w && now[1] === h ? now : [w, h]); } };
     measure();
     const observer = new ResizeObserver(measure); observer.observe(node);
-    const recolour = () => engine.recolour(), theme = new MutationObserver(recolour), scheme = matchMedia('(prefers-color-scheme: dark)');
-    theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }); scheme.addEventListener('change', recolour);
-    return () => { observer.disconnect(); theme.disconnect(); scheme.removeEventListener('change', recolour); engine.destroy(); field.current = null; if (handle) handle.current = null; };
+    return () => { observer.disconnect(); engine.destroy(); field.current = null; if (handle) handle.current = null; };
   }, []);
   const shown = useRef('');
   useLayoutEffect(() => {
@@ -52,6 +50,8 @@ export function Stage({ id, scope, hidden, drag, option, options, onOption, chil
     if (layout) shown.current = key;
     if (changed) tip.hide();
   }, [layout, hidden]);
+  const drawn = !!layout && !hidden;
+  useEffect(() => { if (drawn) onDrawn?.(); }, [drawn]);
   useEffect(() => { field.current?.light(id === 'left' ? null : lit(focus)); }, [id, focus]);
   const point = (event: { clientX: number; clientY: number; target: EventTarget | null }) => { const rect = canvas.current!.getBoundingClientRect(); field.current?.pointer(hidden || event.target instanceof Element && event.target.closest('button:not([data-look="cover"])') ? null : [event.clientX - rect.left, event.clientY - rect.top]); };
   const press = (event: React.MouseEvent) => {

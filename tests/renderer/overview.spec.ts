@@ -461,49 +461,43 @@ for (const scale of [1, 2]) test(`Overview account detail shows exact values by 
   await expect(tile).toBeFocused();
 });
 
-test('renderer Overview remains accessible in both themes at 360 pixels and enlarged text', async ({ page }) => {
+test('renderer Overview remains accessible at 360 pixels and enlarged text', async ({ page }) => {
   await open(page);
   await choose(page, 'Large fixture');
   await page.setViewportSize({ width: 360, height: 800 });
-  for (const theme of ['light', 'dark']) {
-    await navigate(page, 'settings', 'general');
-    await page.getByRole('combobox', { name: 'Appearance', exact: true }).click();
-    await page.getByRole('option', { name: theme === 'light' ? 'Light' : 'Dark', exact: true }).click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-    if (theme === 'dark') expect(await page.evaluate(() => ({ background: getComputedStyle(document.documentElement).backgroundColor, header: getComputedStyle(document.querySelector('.workspace-header')!).backgroundColor }))).toEqual({ background: 'rgb(0, 0, 0)', header: 'rgb(0, 0, 0)' });
-    await navigate(page, 'overview');
-    await choose(page, 'Large fixture');
-    for (const scale of [1, 2]) {
-      await page.evaluate(scale => { for (const node of document.querySelectorAll<HTMLElement>('body *')) { const baseline = node.dataset.testFontSize ?? getComputedStyle(node).fontSize; node.dataset.testFontSize = baseline; node.style.fontSize = `${parseFloat(baseline) * scale}px`; } }, scale);
-      expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1), JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('.token-heatmap, .token-heatmap > *, .activity-scope-controls, .activity-scope-controls > *, .activity-scope-controls button, .overview-panel')].map(node => ({ tag: node.className, width: node.getBoundingClientRect().width, right: node.getBoundingClientRect().right, minWidth: getComputedStyle(node).minWidth }))))).toBe(true);
-      await expect(selectedCard(page).locator('[data-account-fact="lifetime"]')).toHaveAttribute('data-exact-value', '9223372036854775807');
-      const audit = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
-      expect(audit.violations, `${theme}, ${scale * 100}% test text`).toEqual([]);
-      if (scale === 2) {
-        await navigate(page, 'accounts');
-        const visibleInspector = page.locator('[data-workspace-view="accounts"] [data-profile-id]:not([hidden])');
-        if (!await visibleInspector.locator('.profile-connection-state').isVisible()) {
-          await page.locator('[data-workspace-view="accounts"] [data-account-row]').first().click();
-        }
-        const status = page.locator('[data-workspace-view="accounts"] [data-profile-id]:not([hidden]) .profile-connection-state').first();
-        await expect(status).toBeVisible();
-        await status.scrollIntoViewIfNeeded();
-        const word = await status.evaluate(node => {
-          const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
-          while (walker.nextNode()) {
-            const text = walker.currentNode, index = text.textContent?.indexOf('connected') ?? -1;
-            if (index < 0) continue;
-            const range = document.createRange();
-            range.setStart(text, index); range.setEnd(text, index + 'connected'.length);
-            const rectangles = [...range.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0);
-            return { text: range.toString(), rectangles: rectangles.length, lines: new Set(rectangles.map(rect => Math.round(rect.top))).size };
-          }
-          return null;
-        });
-        expect(word?.text).toBe('connected');
-        expect(word?.rectangles).toBeGreaterThan(0);
-        expect(word?.lines, `${theme}: Connection status must remain one rendered word at 360px and 200% text`).toBe(1);
+  await navigate(page, 'settings', 'general');
+  await navigate(page, 'overview');
+  await choose(page, 'Large fixture');
+  for (const scale of [1, 2]) {
+    await page.evaluate(scale => { for (const node of document.querySelectorAll<HTMLElement>('body *')) { const baseline = node.dataset.testFontSize ?? getComputedStyle(node).fontSize; node.dataset.testFontSize = baseline; node.style.fontSize = `${parseFloat(baseline) * scale}px`; } }, scale);
+    expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1), JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('.token-heatmap, .token-heatmap > *, .activity-scope-controls, .activity-scope-controls > *, .activity-scope-controls button, .overview-panel')].map(node => ({ tag: node.className, width: node.getBoundingClientRect().width, right: node.getBoundingClientRect().right, minWidth: getComputedStyle(node).minWidth }))))).toBe(true);
+    await expect(selectedCard(page).locator('[data-account-fact="lifetime"]')).toHaveAttribute('data-exact-value', '9223372036854775807');
+    const audit = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+    expect(audit.violations, `${scale * 100}% test text`).toEqual([]);
+    if (scale === 2) {
+      await navigate(page, 'accounts');
+      const visibleInspector = page.locator('[data-workspace-view="accounts"] [data-profile-id]:not([hidden])');
+      if (!await visibleInspector.locator('.profile-connection-state').isVisible()) {
+        await page.locator('[data-workspace-view="accounts"] [data-account-row]').first().click();
       }
+      const status = page.locator('[data-workspace-view="accounts"] [data-profile-id]:not([hidden]) .profile-connection-state').first();
+      await expect(status).toBeVisible();
+      await status.scrollIntoViewIfNeeded();
+      const word = await status.evaluate(node => {
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const text = walker.currentNode, index = text.textContent?.indexOf('connected') ?? -1;
+          if (index < 0) continue;
+          const range = document.createRange();
+          range.setStart(text, index); range.setEnd(text, index + 'connected'.length);
+          const rectangles = [...range.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0);
+          return { text: range.toString(), rectangles: rectangles.length, lines: new Set(rectangles.map(rect => Math.round(rect.top))).size };
+        }
+        return null;
+      });
+      expect(word?.text).toBe('connected');
+      expect(word?.rectangles).toBeGreaterThan(0);
+      expect(word?.lines, 'Connection status must remain one rendered word at 360px and 200% text').toBe(1);
     }
   }
 });

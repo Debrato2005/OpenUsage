@@ -186,15 +186,10 @@ test('notification settings remain readable and keyboard accessible at 360 pixel
   await usageEnabled(page).focus(); await page.keyboard.press('Space'); await expect(usageEnabled(page)).toBeChecked();
   await authenticationEnabled(page).focus(); await page.keyboard.press('Space'); await expect(authenticationEnabled(page)).toBeChecked();
   await collectionFailureEnabled(page).focus(); await page.keyboard.press('Space'); await expect(collectionFailureEnabled(page)).toBeChecked();
-  for (const theme of ['light', 'dark']) {
-    await openPane(page, 'general');
-    await page.getByRole('combobox', { name: 'Appearance', exact: true }).click();
-    await page.getByRole('option', { name: theme === 'light' ? 'Light' : 'Dark', exact: true }).click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+  await openPane(page, 'general');
     await openPane(page, 'notifications');
-    await enabled(page).focus(); await expect(enabled(page)).toBeFocused();
-    expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1)).toBe(true);
-    const audit = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
-    expect(audit.violations, `${theme}, 360px and200% text`).toEqual([]);
-  }
+  await enabled(page).focus(); await expect(enabled(page)).toBeFocused();
+  expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= innerWidth + 1)).toBe(true);
+  const audit = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+  expect(audit.violations, '360px and 200% text').toEqual([]);
 });

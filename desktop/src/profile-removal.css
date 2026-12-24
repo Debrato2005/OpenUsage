@@ -1,61 +1,40 @@
-/* Profile removal dialog: segmented history choice and hairline sections. */
-.profile-removal-dialog [data-slot="radio-group"] {
+/* The history choice is a pair of joined keys. */
+.profile-removal-choice {
   display: inline-flex;
   flex-direction: row;
   flex-wrap: wrap;
   gap: 0;
   max-width: 100%;
   margin: 0;
+  border-radius: var(--radius-control);
+  background: var(--switch);
+  box-shadow: var(--switch-shadow);
 }
-.profile-removal-dialog [data-slot="radio-group"] > label {
+.profile-removal-choice > label {
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: .5rem;
   min-height: 2.25rem;
-  margin: 0 0 0 -1px;
+  margin: 0;
   padding: .375rem .75rem;
-  border: 1px solid var(--control-border);
-  border-radius: 0;
-  background: transparent;
-  color: var(--muted);
+  color: var(--switch-ink);
+  box-shadow: var(--switch-part);
   font-size: var(--text-sm);
   font-weight: 500;
   cursor: pointer;
 }
-.profile-removal-dialog [data-slot="radio-group"] > label:first-child { margin-left: 0; }
-.profile-removal-dialog [data-slot="radio-group"] > label:hover:not(:has([data-disabled])) {
-  background: var(--hover);
-  color: var(--text-strong);
+.profile-removal-choice > label:first-child { border-start-start-radius: var(--radius-control); border-end-start-radius: var(--radius-control); }
+.profile-removal-choice > label:last-child { border-start-end-radius: var(--radius-control); border-end-end-radius: var(--radius-control); box-shadow: none; }
+.profile-removal-choice > label:hover:not(:has([data-disabled])) {
+  color: var(--switch-hover-ink);
 }
-.profile-removal-dialog [data-slot="radio-group"] > label:has([aria-checked="true"]) {
-  z-index: 1;
-  border-color: var(--text-strong);
-  background: var(--text-strong);
-  color: var(--bg);
+.profile-removal-choice > label:has([aria-checked="true"]) {
+  background: var(--switch-set);
+  color: var(--switch-set-ink);
+  box-shadow: var(--switch-set-shadow);
 }
-.profile-removal-dialog [data-slot="radio-group"] > label:has([data-disabled]) {
+.profile-removal-choice > label:has([data-disabled]) {
   opacity: .56;
   cursor: not-allowed;
 }
-.profile-removal-dialog [data-slot="radio-group"] > label:has([aria-checked="true"]) .coss-radio[data-checked] {
-  border-color: var(--bg);
-  background: var(--text-strong);
-}
-.profile-removal-dialog [data-slot="radio-group"] > label:has([aria-checked="true"]) .coss-radio-indicator[data-checked] {
-  background: var(--bg);
-}
-.profile-removal-dialog [data-slot="radio-group"] > label:has([aria-checked="true"]) .coss-radio-indicator[data-checked]::before {
-  background: var(--text-strong);
-}
-.profile-removal-dialog [data-slot="radio"],
-.profile-removal-dialog [data-slot="checkbox"] { margin: 0; }
-.profile-removal-consent {
-  display: flex;
-  align-items: flex-start;
-  gap: .625rem;
-  min-height: 0;
-  font-size: var(--text-sm);
-}
-.profile-removal-consent [data-slot="checkbox"] { margin-top: .15em; }
-.profile-removal-dialog .coss-button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; height: auto; }

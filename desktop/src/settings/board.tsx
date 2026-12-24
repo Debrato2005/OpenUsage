@@ -21,7 +21,7 @@ const arrow = ['....##....', '....##....', '....##....', '....##....', '.##.##.#
 const lock = ['...####...', '..#....#..', '..#....#..', '..#....#..', '.########.', '.###..###.', '.###..###.', '.####.###.', '.########.', '..........'];
 
 // Each picture is the state of its pane. A hollow square is off or absent.
-export const general = (theme: string, scale: number): TileState => ({ text: `${{ system: 'System', light: 'Light', dark: 'Dark' }[theme] ?? theme}, ${scale}%`, cells: grid((x, y) => theme === 'light' || theme === 'system' && x + y < 10 ? 'on' : 'off') });
+export const general = (scale: number): TileState => ({ text: `Display scale ${scale}%`, cells: grid((x, y) => 9 - y < Math.round(x * scale / 200) + 1 ? 'on' : 'off') });
 function time(zone: string | null, now: number, includeClock: boolean): TileState {
   if (zone === null) return { text: 'Not available', cells: grid(() => 'off') };
   const clock = new Date(now).toLocaleTimeString('en-US', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -78,7 +78,7 @@ export function Picture({ cells }: { cells: Cell[] }) {
 }
 // Search setting names, not account details or the values of private form fields.
 const keywords: Record<SettingsPaneId, string> = {
-  general: 'appearance theme dark light system display scale zoom',
+  general: 'display scale zoom size',
   time: 'time zone timezone clock system',
   accounts: 'manage subscriptions billing',
   tools: 'local logs scan',
