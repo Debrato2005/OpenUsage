@@ -2,6 +2,30 @@
 
 Updated December 20, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
 
+## December 24 · Slice 7a build check at e6b08d0d
+
+Claude Opus 5.6 checked the build once against the frozen tests, in the thread of the test review. It wrote none of the product code. **Rejected** on two defects that lose something for a person, B1 and B2, and on the installed size, which needs a protected file. Linux x86_64, synthetic data, private homes.
+
+| Check | Result |
+|---|---|
+| `check-frozen.sh 46e422cb` and the whole product diff, 70 files | Pass. No protected file changed and no bypass found. The text and number of the inline tests are the same after the move to the library |
+| Trusted run `20261224T071044Z-e6b08d0d8bfb`: `cli`, `catalog`, `workers`, `renderer`, `dispatch`, `hook`, `background`, `limit-insights`, `interval`, `connections`, `codex-refresh`, `projects` | Pass |
+| `single-instance` in the same run | **Fails** at `tray, long-path`: "Quit: 1 OpenUsage processes stay". This is B1 |
+| `smoke`, `tray-journey`, `local-log-consent`, `leagues`, `weather-votes`, `backup`, the three restore journeys, `agent-activity`, `alert-history`, `reset-notifications`, `token-rate` | Pass |
+| Rust workspace in 45 processes, the first complete run since `17b980c4` | 774 tests: 771 pass, 0 fail, 3 ignored |
+| Format, and Clippy for the workspace with the pinned Rust 1.99.1 | Pass |
+| Quit while the page loads, 250 times | Exit code 0 each time. The crash of the test review did not come back |
+| A launch at the moment of the hand-over, 110 times | The window opens each time |
+| Soak | Not repeated. The builder's stock report gives 0.45% processor use, 11.6 MiB in the tray, 264 ms to come back, and **52.91 of 48 MiB installed** |
+
+- **B1 · OU-UI-022, OU-UI-034, SC-063. Quit in the tray can be lost while the closed window hands over.** `window_program.rs` passes Quit to the event loop and does not record it under the lock `leaving`. The hand-over goes on beside it. Of the Quits clicked around the moment of the change, 3 of 160 were lost, and 12 of 155 in a denser search. The background then keeps running. In 6 of those 12, `refuse()` had already removed the socket, so opening OpenUsage again shows nothing, and that launch gives up after 30 seconds with exit code 1. The hand-over and Quit have to exclude each other: whichever comes first is recorded under one lock, and an accepted Quit always ends the app. The same holds for the way back: one Quit of 56 that came within 75 ms after "Open dashboard" was accepted and lost in `openusage-background.rs`.
+- **B2 · OU-BACKUP-008, OU-NFR-022, SC-063. Looking at a restore can delete the way back from the last one.** `save_checkpoint` runs for the preview, and `remove_oldest_checkpoints` runs with it. A preview that the person closes leaves a copy of the present records, and that copy counts as the newest. After one restore and 75 closed previews, the only point that could undo the restore was gone (`checkpoint_not_found`), and 75 copies of the restored records stayed. That is with the smallest database, 0.75 MiB. By the code, one closed preview is enough from about 28 MiB. The point that undoes the last applied restore must stay until another restore is applied, and the total still has to stay under the cap. `restore-preview.mjs` expects the point of a closed preview to stay, so do not simply delete it on Cancel.
+- **B3 · Evidence.** `stock.json` and `fat-lto-opt-z.json` in the soak folder are the same file (SHA-256 `f3245cd1…`). So nothing proves the reported 47.38 MiB, 0.45% and 278 ms of the smaller build.
+
+**For the test owner.** (T1) A case for B1, in both directions, that also opens the app again. The frozen case found it by chance: it passed in the builder's run and failed in this one. (T2) A case for B2, and in SC-063 "the newest" becomes the point that undoes the last restore. (T3) Get the installed programs under 48 MiB with some room, because Slices 10a, 6b and 8 add code. Measure `lto = "fat"` with `opt-level = "z"` in the root `Cargo.toml` first. If the room is too small, one program for the background and the CLI could save up to 9 MiB (estimate). Run the soak on the choice and keep each report under its own name.
+
+**Not blocking.** A read that an opened window cuts off starts once more at once. That fits OU-MON-013. Each change of the program asks the system's key store for the database key again, so a key store that asks before each access would ask each time. That is not tested. The packages do not contain `openusage-background` yet (`package-npm.py`, `sbom.py`), and then the app keeps the web view program in the tray. This must change before Slice 9. The declaration of `test_executable` in `lib.rs` needs `cfg(test)`, which only the test owner can add. Not checked: Windows, macOS, a real desktop tray, real accounts, AppImage and `.deb`.
+
 ## December 24 · Slice 7a test review
 
 Claude Opus 5.6 reviewed `01563b75` and `819e47f0` once against OU-NFR-001, OU-NFR-003, OU-NFR-017, OU-NFR-018, OU-NFR-022, OU-UI-034, AT-125, AT-127, SC-056 item 8 and SC-063. It stood in for GPT-6.3 Astra, which has reached its usage limit, in a thread that wrote none of these tests. **Freeze blocked** on six changes. The CI corrections in `819e47f0` are accepted.
