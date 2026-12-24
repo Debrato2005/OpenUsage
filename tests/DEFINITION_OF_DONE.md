@@ -22,10 +22,9 @@ The frozen paths are `tests/tools/test-hygiene.test.mjs`, `tests/tools/native-dr
 These findings are real but lower in flake or speed impact. They are not fixed in this change.
 
 1. `tests/native/reset-notifications.mjs` (three places) and `tests/native/operational-alerts.mjs` wait 11 s of wall-clock time to prove that no alert reaches the system in quiet hours. A fix needs an observable dispatcher pass in native-test builds, from the 10 s timer in `desktop/src-tauri/src/monitoring.rs`. Cost: 44 s for each run.
-2. `tests/native/tray-journey.mjs` waits 1 s after each window close and 5 s before it measures memory. On WebKitGTK 2.54.4 two web processes stay after both windows close, so the journey fails locally at "web views destroyed". CI passes on its older WebKitGTK. Find out if the web process cache or the WebDriver session keeps them.
-3. The CI Launch job runs five native journeys one after the other. Each journey has a private home and display, so they can run in parallel.
-4. `tests/native/monitoring.mjs` waits 1 s for diagnostic IPC results after a failure. This affects evidence only.
-5. 62 native journeys repeat the same fixture removal. A shared helper in `tests/native/private-fixture.mjs` would remove duplicate setup.
-6. The private D-Bus socket path grows with the checkout path. A long worktree path fails with "Socket name too long".
-7. The Overview and Settings show a newly scanned tool only after navigation. `useLocalLogs` does not reload after a background scan.
-8. Journeys build dates from the real clock, for example `new Date()` in `local-log-consent.mjs` and `today` in `leagues.mjs`. The product has no injected clock. The risk is low because every date is relative.
+2. The CI Launch job runs five native journeys one after the other. Each journey has a private home and display, so they can run in parallel.
+3. `tests/native/monitoring.mjs` waits 1 s for diagnostic IPC results after a failure. This affects evidence only.
+4. 62 native journeys repeat the same fixture removal. A shared helper in `tests/native/private-fixture.mjs` would remove duplicate setup.
+5. The private D-Bus socket path grows with the checkout path. A long worktree path fails with "Socket name too long".
+6. The Overview and Settings show a newly scanned tool only after navigation. `useLocalLogs` does not reload after a background scan.
+7. Journeys build dates from the real clock, for example `new Date()` in `local-log-consent.mjs` and `today` in `leagues.mjs`. The product has no injected clock. The risk is low because every date is relative.

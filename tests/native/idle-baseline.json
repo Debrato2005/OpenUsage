@@ -1,0 +1,7 @@
+{
+  "commit": "f264b6d0",
+  "sha256": "78ff842defaed920f6c02398e1365b2dee43d08e61a5a62ab649d816196d16e8",
+  "platform": "linux-x64",
+  "open": { "peakMiB": 452.1 },
+  "tray": { "peakMiB": 78.53 }
+}

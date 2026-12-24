@@ -1,11 +1,15 @@
-"""Focus or close one owned application X11 window, without process signals."""
+"""Focus or close one owned application X11 window, without process signals.
+
+The first argument is the process that owns the window. `any` takes a window of each process on the
+private display, because the window and the background can be different processes (SC-056).
+"""
 import ctypes as c
 import json
 import os
 import sys
 
-pid = int(sys.argv[1])
-assert pid > 1
+pid = None if sys.argv[1] == 'any' else int(sys.argv[1])
+assert pid is None or pid > 1
 operation = sys.argv[2] if len(sys.argv) >= 3 else 'close'
 only = sys.argv[3] if len(sys.argv) == 4 else None
 assert operation in {'close', 'focus', 'list'}
@@ -54,6 +58,10 @@ try:
     pid_atom = x.XInternAtom(display, b'_NET_WM_PID', 1)
     protocols = x.XInternAtom(display, b'WM_PROTOCOLS', 1)
     delete = x.XInternAtom(display, b'WM_DELETE_WINDOW', 1)
+    if operation == 'list' and not (pid_atom and protocols and delete):
+        # No window with a process ID has been on this display yet.
+        print(json.dumps({'applicationPid': pid, 'ownedWindows': [], 'closable': 0}))
+        raise SystemExit(0)
     assert pid_atom and protocols and delete
     pending = [x.XDefaultRootWindow(display)]
     matches = []
@@ -67,7 +75,9 @@ try:
                 x.XFree(children)
         actual, fmt, items, remaining, data = Atom(), c.c_int(), c.c_ulong(), c.c_ulong(), c.POINTER(c.c_ubyte)()
         status = x.XGetWindowProperty(display, window, pid_atom, 0, 1, 0, 0, c.byref(actual), c.byref(fmt), c.byref(items), c.byref(remaining), c.byref(data))
-        owned = status == 0 and fmt.value == 32 and items.value == 1 and c.cast(data, c.POINTER(c.c_ulong))[0] == pid
+        owned = status == 0 and fmt.value == 32 and items.value == 1
+        owner = c.cast(data, c.POINTER(c.c_ulong))[0] if owned else None
+        owned = owned and pid in (None, owner)
         if data:
             x.XFree(data)
         if not owned:
@@ -86,7 +96,7 @@ try:
                 title = c.string_at(name_data, items.value).decode('utf8', errors='replace')
             if name_data:
                 x.XFree(name_data)
-        owned_windows.append({'windowId': window, 'title': title, 'mapState': attributes.map_state})
+        owned_windows.append({'windowId': window, 'pid': owner, 'title': title, 'mapState': attributes.map_state})
         if attributes.map_state != 2 or title not in {'OpenUsage', 'OpenUsage — Test workspace', 'OpenUsage panel'} or (only is not None and title != only):
             continue
         values, length = c.POINTER(Atom)(), c.c_int()

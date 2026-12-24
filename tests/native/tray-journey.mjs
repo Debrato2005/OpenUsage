@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, readFile, readlink, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { desktop } from './app-processes.mjs';
 import { createFixture, stopGroup } from './private-fixture.mjs';
 import { NativeDriver, waitFor } from './webdriver.mjs';
 
@@ -18,65 +19,33 @@ const seeder = resolve(process.env.OPENUSAGE_NATIVE_TRAY_FIXTURE), cli = resolve
 const python = process.env.OPENUSAGE_NATIVE_PYTHON ?? '/usr/bin/python3';
 const label = 'Synthetic tray account';
 const evidence = { requirement: 'NATIVE-TRAY-001', scope: 'Linux Tauri binary under Xvfb, private D-Bus with a synthetic tray host and notification service, synthetic quota reading and subscription. No provider account, network or real notifications.', result: 'failed', steps: [], screenshots: [] };
-let fixture, driver, host, notifications, background, pid;
+let fixture, driver, background, app;
 const services = [];
 const step = text => { evidence.steps.push(text); console.log(`ok - ${text}`); };
 const call = async (command, args) => { const response = await driver.invoke(command, args); assert.equal(response.ok, true, `${command}: ${JSON.stringify(response)}`); return response.value; };
 const tray = () => JSON.parse(execFileSync(python, [join(repository, 'tests/native/tray-host.py'), 'read', fixture.root], { env: fixture.environment, encoding: 'utf8', timeout: 30000 }));
 const click = item => execFileSync(python, [join(repository, 'tests/native/tray-host.py'), 'click', fixture.root, item], { env: fixture.environment, encoding: 'utf8', timeout: 30000 });
-const windows = pid => JSON.parse(execFileSync(python, [join(repository, 'tests/native/x11-close.py'), String(pid), 'list'], { env: fixture.environment, encoding: 'utf8', timeout: 10000 }));
 const submissions = async () => { try { return (await readFile(join(fixture.dirs.control, 'notification-submissions.jsonl'), 'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse); } catch (error) { if (error.code === 'ENOENT') return []; throw error; } };
-// WebKit helpers can outlive the app by a moment and still write their shader cache into the fixture.
-async function fixtureProcesses(root) {
-  const found = [];
-  for (const pid of (await readdir('/proc')).filter(name => /^\d+$/.test(name))) {
-    try { if ((await readFile(`/proc/${pid}/environ`, 'utf8')).includes(root)) found.push(Number(pid)); } catch {}
-  }
-  return found.filter(pid => pid !== process.pid);
-}
-const alive = async pid => { try { return await readlink(`/proc/${pid}/exe`) === application; } catch (error) { if (error.code === 'ENOENT') return false; throw error; } };
 const menuLabels = state => state.menu.map(item => item.label);
 
-async function children(pid) {
-  const all = [pid];
-  for (let i = 0; i < all.length && i < 64; i++) {
-    try { all.push(...(await readFile(`/proc/${all[i]}/task/${all[i]}/children`, 'utf8')).trim().split(/\s+/).filter(Boolean).map(Number)); }
-    catch (error) { if (error.code !== 'ENOENT') throw error; }
-  }
-  return all;
-}
-async function processTree(pid) {
-  const rows = [];
-  for (const id of await children(pid)) {
-    try {
-      const status = await readFile(`/proc/${id}/status`, 'utf8');
-      rows.push({ pid: id, name: /^Name:\s+(.*)$/m.exec(status)[1], state: /^State:\s+(\S)/m.exec(status)[1], rssKiB: Number(/^VmRSS:\s+(\d+)/m.exec(status)?.[1] ?? 0) });
-    } catch (error) { if (error.code !== 'ENOENT') throw error; }
-  }
-  return rows;
-}
 // A finished helper that the app never collects stays in the process table as a zombie until Quit,
 // so each close to the tray would add more (OU-NFR-017).
 async function helpersGone(when) {
   let left = [];
   try {
-    await waitFor(async () => { left = (await processTree(pid)).filter(p => /^(WebKit|bwrap)/.test(p.name)); return left.length === 0; }, `web view helpers gone after ${when}`, 30000);
+    await waitFor(async () => { left = (await app.processes()).filter(p => p.helper); return left.length === 0; }, `web view helpers gone after ${when}`, 30000);
   } catch (error) { throw new Error(`${error.message}. Left: ${left.map(p => `${p.name} (${p.state})`).join(', ')}`); }
 }
-// Closing the last window replaces the process image. For a few milliseconds the process then has no
-// executable and no children, and the tray host still holds the registration of the old image. Judge
-// the helpers and the process only once the new image answers with the chosen limit and Quit.
+// The window hands over to the tray, and for a moment neither side may answer: the tray host still
+// holds the registration of the old side. Judge the helpers only once the tray answers with the
+// chosen limit and Quit. Which process keeps running is free (SC-048, SC-056).
 async function closedToTray(when) {
   await helpersGone(when);
   await waitFor(() => {
     try { const { label, menu } = tray(); return label === '42%' && menu.some(entry => entry.label === 'Quit OpenUsage' && entry.enabled); } catch { return false; }
   }, `live tray with the chosen limit and Quit after ${when}`, 30000);
   await helpersGone(when);
-  assert.ok(await alive(pid), `OpenUsage keeps running in the tray after ${when}.`);
-}
-async function applicationPid() {
-  for (const id of await children(driver.child.pid)) if (await alive(id)) return id;
-  throw new Error('The application process was not found.');
+  assert.ok((await app.own()).length > 0, `OpenUsage keeps running in the tray after ${when}.`);
 }
 function service(script, ready) {
   const child = spawn(python, [join(repository, script), ...(script.endsWith('tray-host.py') ? ['serve'] : []), fixture.root], { env: fixture.environment, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -100,6 +69,7 @@ try {
   evidence.application = { path: application, sha256: createHash('sha256').update(await readFile(application)).digest('hex') };
   fixture = await createFixture('tray');
   fixture.environment.HOME = join(fixture.root, 'home'); await mkdir(fixture.environment.HOME, { mode: 0o700 });
+  app = desktop(fixture, application);
   await service('tests/native/notification-service.py', 'private-notifications-ready');
   await service('tests/native/tray-host.py', 'private-tray-host-ready');
 
@@ -111,9 +81,8 @@ try {
   await waitFor(() => menuLabels(tray()).includes(`${label} · Not available`), 'tray shows the account without a reading');
   assert.equal(menuLabels(tray())[0], 'Open panel');
   step('The tray registered with the host. Its first menu item opens the panel, and an account without a reading shows Not available.');
-  pid = await applicationPid();
   click('Quit OpenUsage');
-  await waitFor(async () => !await alive(pid), 'Quit from the tray menu ends the process', 30000);
+  await app.ended('Quit from the tray menu');
   driver.session = undefined; await driver.stop(); driver = undefined;
   step('Quit OpenUsage in the tray menu ended the process.');
 
@@ -130,7 +99,6 @@ try {
 
   // 3. The icon follows the lowest remaining limit. Menu lines show each limit and its reset.
   await open(2);
-  pid = await applicationPid();
   let state;
   // The host reads the label and the menu in separate messages, so wait until both show the reading.
   let lines;
@@ -165,7 +133,7 @@ try {
 
   // 5. The compact panel opens in its own small window with the chosen limits in order.
   await driver.click('[data-open-panel]');
-  await waitFor(() => windows(pid).ownedWindows.some(w => w.title === 'OpenUsage panel' && w.mapState === 2), 'panel window');
+  await waitFor(() => app.windows().some(w => w.title === 'OpenUsage panel'), 'panel window');
   const main = await driver.request('GET', `/session/${driver.session}/window`);
   const handles = await driver.request('GET', `/session/${driver.session}/window/handles`);
   const panelHandle = handles.find(h => h !== main);
@@ -183,50 +151,43 @@ try {
   }
 
   // 6. Close the window: the process stays in the tray, web views are gone, alerts still arrive.
-  const open_ = await processTree(pid);
-  evidence.windowOpen = open_;
   for (const title of ['OpenUsage panel', 'OpenUsage — Test workspace']) {
-    if (windows(pid).ownedWindows.some(w => w.title === title && w.mapState === 2)) execFileSync(python, [join(repository, 'tests/native/x11-close.py'), String(pid), 'close', title], { env: fixture.environment, encoding: 'utf8', timeout: 10000 });
-    await delay(1000);
+    if (app.windows().some(w => w.title === title)) app.close(title);
+    await waitFor(() => !app.windows().some(w => w.title === title), `${title} closed`);
   }
   await closedToTray('closing to the tray');
-  assert.equal(windows(pid).ownedWindows.filter(w => w.mapState === 2).length, 0);
+  assert.equal(app.windows().length, 0);
   step('Closing the window kept OpenUsage in the tray. Every web view helper ended and was collected.');
   await waitFor(async () => (await submissions()).some(n => n.title.includes('Subscription date')), 'renewal alert while only the tray runs', 45000);
   const renewal = (await submissions()).find(n => n.title.includes('Subscription date'));
   assert.equal(renewal.title, `${label} · Subscription date ${seeded.renewalDate}`);
   step(`A renewal alert arrived while only the tray ran: "${renewal.title}".`);
-  await delay(5000);
-  const trayOnly = await processTree(pid);
-  evidence.trayOnly = trayOnly;
-  evidence.trayOnlyRssMiB = Math.round(trayOnly.reduce((sum, p) => sum + p.rssKiB, 0) / 1024);
-  step(`Tray-only resident memory of the process tree: ${evidence.trayOnlyRssMiB} MiB (${trayOnly.map(p => `${p.name} ${Math.round(p.rssKiB / 1024)}`).join(', ')}).`);
 
   // 7. Open dashboard from the tray builds the window again; Quit ends everything.
   click('Open dashboard');
-  await waitFor(() => windows(pid).ownedWindows.some(w => w.mapState === 2 && w.title === 'OpenUsage — Test workspace'), 'dashboard reopened from the tray', 30000);
-  await waitFor(async () => (await processTree(pid)).some(p => p.name === 'WebKitWebProces' && p.state !== 'Z'), 'web view of the reopened dashboard', 30000);
-  execFileSync(python, [join(repository, 'tests/native/x11-close.py'), String(pid), 'close', 'OpenUsage — Test workspace'], { env: fixture.environment, encoding: 'utf8', timeout: 10000 });
-  await waitFor(() => windows(pid).ownedWindows.every(w => w.mapState !== 2), 'second close to the tray', 30000);
+  await waitFor(() => app.dashboards().length === 1, 'dashboard reopened from the tray', 30000);
+  await waitFor(async () => (await app.processes()).some(p => p.name === 'WebKitWebProces' && p.state !== 'Z'), 'web view of the reopened dashboard', 30000);
+  app.close('OpenUsage — Test workspace');
+  await waitFor(() => app.windows().length === 0, 'second close to the tray', 30000);
   await closedToTray('a second close to the tray');
   step('Open dashboard in the tray menu built the window again, and closing it again left no web view helper.');
   click('Quit OpenUsage');
-  await waitFor(async () => !await alive(pid), 'Quit ends the tray process', 30000);
+  await app.ended('Quit with no window');
   driver.session = undefined; await driver.stop(); driver = undefined;
   step('Quit OpenUsage ended the process.');
 
   // 8. Start at login: the background start opens no window but fills the tray from saved data.
   background = spawn(application, ['--background'], { env: fixture.environment, detached: true, stdio: 'ignore' });
   await waitFor(() => { try { return tray().label === '42%'; } catch { return false; } }, 'background start fills the tray', 45000);
-  assert.equal(windows(background.pid).ownedWindows.filter(w => w.mapState === 2).length, 0);
+  assert.equal(app.windows().length, 0);
   step('A login start showed the tray with saved readings and opened no window.');
   const panelLaunch = spawn(application, ['--panel'], { env: fixture.environment, stdio: 'ignore' });
   const panelExit = await new Promise(done => panelLaunch.once('exit', done));
   assert.equal(panelExit, 0);
-  await waitFor(() => windows(background.pid).ownedWindows.some(w => w.title === 'OpenUsage panel' && w.mapState === 2), 'second launch opens the panel in the running process');
+  await waitFor(() => app.windows().some(w => w.title === 'OpenUsage panel'), 'second launch opens the panel in the running process');
   step('A second launch with --panel opened the panel in the running process and exited.');
   click('Quit OpenUsage');
-  await waitFor(async () => background.exitCode !== null || !await alive(background.pid), 'background Quit', 30000);
+  await app.ended('Quit after a login start');
   background = undefined;
   evidence.result = 'passed';
 } catch (error) {
@@ -239,8 +200,9 @@ try {
   stopGroup(fixture?.bus);
   await writeFile(join(output, 'tray-journey.json'), JSON.stringify(evidence, null, 2), { mode: 0o600 });
   if (fixture) {
-    try { await waitFor(async () => (await fixtureProcesses(fixture.root)).length === 0, 'fixture processes to exit', 10000); }
-    catch { for (const pid of await fixtureProcesses(fixture.root)) { try { process.kill(pid, 'SIGKILL'); } catch {} } }
+    // WebKit helpers can outlive the app by a moment and still write their shader cache into the fixture.
+    try { await waitFor(async () => (await app.processes()).length === 0, 'fixture processes to exit', 10000); }
+    catch { for (const { pid } of await app.processes()) { try { process.kill(pid, 'SIGKILL'); } catch {} } }
     await rm(fixture.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
   console.log(evidence.result === 'passed' ? 'Tray journey passed.' : `Tray journey failed: ${evidence.error}`);

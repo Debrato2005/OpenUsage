@@ -304,6 +304,7 @@ jobs:
           OPENUSAGE_NATIVE_TRAY_FIXTURE: ${{ github.workspace }}/target/debug/openusage-native-tray-fixture
           OPENUSAGE_NATIVE_INSIGHTS_FIXTURE: ${{ github.workspace }}/target/debug/openusage-native-insights-fixture
           OPENUSAGE_CLI_BINARY: ${{ github.workspace }}/target/debug/openusage
+          OPENUSAGE_NATIVE_CCUSAGE: ${{ github.workspace }}/desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu
         run: |
           set -euo pipefail
           export OPENUSAGE_LOGIN_VERIFIER_SHA256="$(sha256sum "$OPENUSAGE_LOGIN_VERIFIER" | cut -d' ' -f1)"
@@ -324,6 +325,8 @@ jobs:
           run_one leagues timeout 300 xvfb-run -a node tests/native/leagues.mjs
           run_one limit-insights timeout 420 xvfb-run -a node tests/native/limit-insights.mjs
           run_one weather-votes timeout 300 xvfb-run -a node tests/native/weather-votes.mjs
+          run_one single-instance timeout 600 xvfb-run -a node tests/native/single-instance.mjs
+          run_one background timeout 1500 xvfb-run -a node tests/native/background.mjs
           status=0
           for i in "${!pids[@]}"; do
             if wait "${pids[$i]}"; then

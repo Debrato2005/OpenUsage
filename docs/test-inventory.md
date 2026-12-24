@@ -28,10 +28,10 @@ No existing file tests a feature that baseline 3.5 retires, so T0 proposes no re
 | J9 Local logs and consent | 5a | local-log-consent |
 | J10 Backup and restore | 7 | backup-inspection, restore-apply |
 | J11 Export and deletion | 6c | application-export, local-data-deletion |
-| J12 Tray and background | 6b | tray-journey |
+| J12 Tray and background | 6b, 7a | tray-journey, background |
 | J13 CLI and bar surfaces | 6a | cli-status |
 | J14 Rank and sharing | 8 | leaderboard, share-images |
-| J15 Shutdown and single instance | 7 | owned-shutdown |
+| J15 Shutdown and single instance | 7 | owned-shutdown, single-instance |
 | J16 Screens, themes and scale | 10 | visual |
 
 ## Native journeys
@@ -57,6 +57,7 @@ No existing file tests a feature that baseline 3.5 retires, so T0 proposes no re
 | [tests/native/codex-qualification.mjs](../tests/native/codex-qualification.mjs) | — | 5a | Keep | Scanner qualification, outside the core suite | clock |
 | [tests/native/collection.mjs](../tests/native/collection.mjs) | — | 2b | Merge | into J4 | clock |
 | [tests/native/companion-onboarding.mjs](../tests/native/companion-onboarding.mjs) | — | 7 | Keep | Verified Codex download (OU-DIST-003) | clock |
+| [tests/native/background.mjs](../tests/native/background.mjs) | — | 7a | Keep | J12. No web view while closed, reads while closed, repeated memory warning and 30 days (AT-125). Added in Slice 7a | one five-minute read in real time |
 | [tests/native/connections.mjs](../tests/native/connections.mjs) | — | 2c | Keep | J3. AT-118 and AT-119. Added in Slice 2c. The test observes files, export, decrypted backup entries, Secret Service, app output and a local server |  |
 | [tests/native/daily-chart.mjs](../tests/native/daily-chart.mjs) | — | 4 | Merge | into J8 | clock |
 | [tests/native/deletion-key-store-recovery.mjs](../tests/native/deletion-key-store-recovery.mjs) | — | 7 | Merge | into J1 (AT-33) |  |
@@ -64,7 +65,7 @@ No existing file tests a feature that baseline 3.5 retires, so T0 proposes no re
 | [tests/native/device-login.mjs](../tests/native/device-login.mjs) | — | 2c | Keep | J3 | clock |
 | [tests/native/first-account-read.mjs](../tests/native/first-account-read.mjs) | — | 2b | Merge | into J4 | clock |
 | [tests/native/heatmap-window.mjs](../tests/native/heatmap-window.mjs) | — | 4 | Merge | into J8 |  |
-| [tests/native/idle-budget.mjs](../tests/native/idle-budget.mjs) | — | 7 | Keep | Soak outside the 2-minute suite (AT-52, AT-125) |  |
+| [tests/native/idle-budget.mjs](../tests/native/idle-budget.mjs) | — | 7 | Keep | Soak of the stock release build, outside the 2-minute suite (AT-52, AT-125). [Baseline](../tests/native/idle-baseline.json) |  |
 | [tests/native/interval.mjs](../tests/native/interval.mjs) | — | 2b | Keep | J4. AT-138 scheduler on the native clock. Added in Slice 2b |  |
 | [tests/native/codex-refresh.mjs](../tests/native/codex-refresh.mjs) | — | 2b | Keep | J4. Codex turned off, after a sign-in and after a restart (SC-057) | real time, waits for events |
 | [tests/native/leaderboard.mjs](../tests/native/leaderboard.mjs) | — | 8 | Keep | J14 | clock |
@@ -107,6 +108,7 @@ No existing file tests a feature that baseline 3.5 retires, so T0 proposes no re
 | [tests/native/secret-service.mjs](../tests/native/secret-service.mjs) | — | — | Helper |  | sleep |
 | [tests/native/share-images.mjs](../tests/native/share-images.mjs) | — | 8 | Keep | J14 (AT-82) | clock |
 | [tests/native/slice-fixture.mjs](../tests/native/slice-fixture.mjs) | — | — | Helper | Slice 2 journeys, native clock steps and named deadlines |  |
+| [tests/native/single-instance.mjs](../tests/native/single-instance.mjs) | — | 7a | Keep | J15. One process with and without a tray, with a long socket path, with no runtime folder, at the same time and after a crash (AT-127). Added in Slice 7a |  |
 | [tests/native/smoke.mjs](../tests/native/smoke.mjs) | — | 7 | Merge | into J1 | clock |
 | [tests/native/subscriptions.mjs](../tests/native/subscriptions.mjs) | — | 4 | Keep | Subscriptions through restart |  |
 | [tests/native/summary-details.mjs](../tests/native/summary-details.mjs) | — | 4 | Merge | into J7 |  |

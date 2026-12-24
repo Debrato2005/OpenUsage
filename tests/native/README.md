@@ -618,7 +618,11 @@ No existing user keyring, provider credential home, or live account is read.
 
 `tests/native/tray-journey.mjs` (`NATIVE-TRAY-001`) runs in the Launch journey CI job. It starts `tests/native/tray-host.py`, a private StatusNotifierWatcher, and the private notification service on the fixture bus. It reads the tray's label, icon file and menu over D-Bus and clicks menu items there. It checks the meter and menu lines, `openusage widget --waybar`, Tray settings, the panel, closing to the tray with every web view process gone, a renewal alert while only the tray runs, Open dashboard, Quit, a `--background` login start and a second `--panel` launch.
 
-Set `OPENUSAGE_NATIVE_BINARY`, `OPENUSAGE_NATIVE_EVIDENCE`, `OPENUSAGE_NATIVE_TRAY_FIXTURE` (`openusage-native-tray-fixture` from the backup verifier crate) and `OPENUSAGE_CLI_BINARY`. Set `OPENUSAGE_NATIVE_PYTHON` when the system Python with `python3-dbus` and `python3-gi` is not `/usr/bin/python3`. The host needs `libayatana-appindicator3-1`. The record lists tray-only memory for the process tree; a debug build does not test the release target.
+Set `OPENUSAGE_NATIVE_BINARY`, `OPENUSAGE_NATIVE_EVIDENCE`, `OPENUSAGE_NATIVE_TRAY_FIXTURE` (`openusage-native-tray-fixture` from the backup verifier crate) and `OPENUSAGE_CLI_BINARY`. Set `OPENUSAGE_NATIVE_PYTHON` when the system Python with `python3-dbus` and `python3-gi` is not `/usr/bin/python3`. The host needs `libayatana-appindicator3-1`.
+
+## Background process and single instance
+
+`background.mjs` (AT-125) and `single-instance.mjs` (AT-127) use `app-processes.mjs`, which finds processes, windows and tray icons by the private folder of the test. So the window and the background can be one program or two. They copy the app with `openusage-background` and `openusage` when these are beside it, and expect the background in a program without the web view libraries. `background.mjs` also needs `OPENUSAGE_NATIVE_INSIGHTS_FIXTURE` and `OPENUSAGE_NATIVE_CCUSAGE`, and up to 900 seconds. `idle-budget.mjs` is the soak of the release build ([commands](../../docs/engineering-workflow.md#commands)).
 
 ## Limit insights
 

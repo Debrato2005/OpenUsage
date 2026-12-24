@@ -5,6 +5,7 @@ description = "OpenUsage native desktop application"
 edition = "2024"
 rust-version = "1.90"
 license = "Apache-2.0"
+default-run = "openusage-desktop"
 
 [build-dependencies]
 tauri-build = { version = "=2.7.3", features = [] }

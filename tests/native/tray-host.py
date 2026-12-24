@@ -3,6 +3,7 @@
 
 serve ROOT          Own org.kde.StatusNotifierWatcher and record registered items.
 read ROOT           Print the registered item's label, icon file and menu labels as JSON.
+count ROOT          Print how many registered items still have a live owner on the bus.
 click ROOT LABEL    Send a dbusmenu click to the enabled menu item with that label.
 """
 import json
@@ -20,7 +21,9 @@ from gi.repository import GLib
 os.umask(0o077)
 mode, root = sys.argv[1], Path(sys.argv[2])
 repository = Path(__file__).resolve().parents[2]
-assert root.resolve() == root and root.parent == repository / '.recovery/tmp'
+# The trusted runner gives a short folder of its own (private-fixture.mjs).
+temporary = Path(os.environ.get('OPENUSAGE_NATIVE_FIXTURE_ROOT') or repository / '.recovery/tmp').resolve()
+assert root.resolve() == root and root.parent == temporary
 assert root.name.startswith('n-') and not root.is_symlink()
 assert root.stat().st_uid == os.getuid() and root.stat().st_mode & 0o777 == 0o700
 assert os.environ['DBUS_SESSION_BUS_ADDRESS'].startswith(f'unix:path={root}/runtime/')
@@ -111,6 +114,12 @@ def read():
                       'icon': str(icon) if icon.is_file() else None, 'menu': [e for e in entries if not e['separator']]}))
 
 
+def count():
+    bus = dbus.SessionBus(private=True)
+    items = json.loads(record.read_text()) if record.exists() else []
+    print(len({(i['service'], i['path']) for i in items if bus.name_has_owner(i['service'])}))
+
+
 def click(label):
     bus = dbus.SessionBus(private=True)
     registered = item()
@@ -130,6 +139,8 @@ if mode == 'serve':
     serve()
 elif mode == 'read':
     read()
+elif mode == 'count':
+    count()
 elif mode == 'click':
     click(sys.argv[3])
 else:

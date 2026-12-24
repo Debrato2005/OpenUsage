@@ -68,6 +68,25 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-060 | Project names, consent and links | Test-owner reading, reviewed on 24 December 2026. Reversible. Slice 5d |
 | SC-061 | Machine prototype three is the target design | Owner decision, 24 December 2026. SRS text unchanged and in conflict on Light and System (OU-UI-007). Slices 10a, 6b, 8 and 10b |
 | SC-062 | Launch is tested with 10 accounts | Owner decision, 24 December 2026. SRS text unchanged and in conflict on the runs at 14, 50 and 100 (AT-137, AT-138, §15). Slice 7 |
+| SC-063 | The background process, one instance and the storage cap | Test-owner reading, 24 December 2026. Reversible. Slice 7a |
+
+## SC-063. The background process, one instance and the storage cap
+
+**Test-owner reading, 24 December 2026.** Slice 7a builds the parts of OU-NFR-017, OU-NFR-018, OU-NFR-022 and OU-UI-034 below. The owner did not choose these rules, and each can change later.
+
+**The background (OU-NFR-017, AT-125).** With no window open, no process of the app uses the web view or has its libraries loaded. Starting the same program again does not do that, because the program itself is linked to them. So the background is a second program beside the app: a new `openusage-background`, or the `openusage` CLI. It keeps the tray, the alerts and the automatic reads. A login start goes there directly. Quit in the tray ends everything. The app and the background can be one process that changes its program or two processes.
+
+**Timers (OU-NFR-018).** The tray redraws its countdown every 60 seconds unless the person changes that (OU-UI-029). No timer runs faster than that while the window is closed. The SRS says "the refresh interval" without naming which one.
+
+**Coming back (OU-NFR-001, SC-056 item 8).** The SRS has no time for a window that opens from the tray. The tests use the 1.5 seconds of a cold start, for 30 openings. They see when the window appears, not when its content is drawn.
+
+**Memory baseline (OU-NFR-017).** The first accepted release sets it. Until then the baseline is the release build of `f264b6d0`, and more than 10% above it fails. It cannot become worse while the targets of 30 and 200 MiB do not block.
+
+**One instance (OU-UI-034, AT-127).** The rule also holds when the path of the runtime folder is too long for a socket, when there is no runtime folder, when two launches start at the same time and after a crash. The later launch shows the running window and ends with exit code 0. A second `--background` start opens no window.
+
+**Storage cap (OU-NFR-022).** Logs, caches and the restore points that the app makes by itself stay under 64 MiB together. The app removes the oldest restore points first and always keeps the newest, also when that one alone is larger. Backup files that the person made, the live database and accepted history do not count and are never removed.
+
+**Memory locks.** SQLCipher locks its memory so that the system does not write it to the swap file. Each lock that the system refuses prints a line, which can fill a log. The app keeps the locks and does not repeat that line. Only the Linux checks in CI build SQLCipher without them, to save time. Section 12.2 makes no promise about the swap file, so the app could drop the locks too and become faster. That is the owner's choice, and nothing waits for it.
 
 ## SC-062. Launch is tested with 10 accounts
 
