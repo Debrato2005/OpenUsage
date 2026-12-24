@@ -19,15 +19,17 @@ mod linux {
     use openusage_desktop::{
         WorkspaceService,
         handover::{
-            self, BACKGROUND_PROGRAM, State, WINDOW_PROGRAM, collect_inherited_children,
+            self, BACKGROUND_PROGRAM, State, Turn, WINDOW_PROGRAM, collect_inherited_children,
             config_folder, data_folder,
         },
-        instance::{Instance, Request},
         service::Operation,
         status_icon::{self, StatusIcon},
         tray::{Action, TrayService},
     };
-    use std::{sync::mpsc, time::Duration};
+    use std::{
+        sync::mpsc::{Receiver, channel},
+        time::Duration,
+    };
 
     /// A start at login with no tray host would leave nothing to see or quit.
     const HOST_WAIT: Duration = Duration::from_secs(20);
@@ -38,21 +40,24 @@ mod linux {
         };
         collect_inherited_children();
         let State {
-            open,
+            actions,
             login,
             memory,
             tray,
         } = start.state;
-        let instance = start.instance;
+        let turn = Turn::new(start.instance);
         let service = WorkspaceService::start(memory, true);
-        let (send, actions) = mpsc::channel();
-        if let Some(action) = open {
+        let (send, accepted) = channel();
+        let run = move |action| {
             let _ = send.send(action);
+        };
+        for action in actions {
+            turn.accept(action, &run);
         }
         let icon = {
-            let send = send.clone();
+            let (turn, run) = (turn.clone(), run.clone());
             StatusIcon::start(status_icon::folder(), move |action| {
-                let _ = send.send(action);
+                turn.accept(action, &run);
             })
         };
         let tray = TrayService::start(
@@ -62,16 +67,7 @@ mod linux {
             tray,
             true,
         );
-        {
-            let send = send.clone();
-            instance.serve(move |request| {
-                let _ = match request {
-                    Request::Dashboard => send.send(Action::Dashboard),
-                    Request::Panel => send.send(Action::Panel),
-                    Request::Background => Ok(()),
-                };
-            });
-        }
+        turn.serve(run.clone());
         {
             let service = service.clone();
             std::thread::spawn(move || {
@@ -79,19 +75,18 @@ mod linux {
             });
         }
         if login || !start.continued {
-            let tray = tray.clone();
+            let (tray, turn) = (tray.clone(), turn.clone());
             std::thread::spawn(move || {
                 std::thread::sleep(HOST_WAIT);
                 if !tray.hosted() {
-                    let _ = send.send(Action::Dashboard);
+                    turn.accept(Action::Dashboard, run);
                 }
             });
         }
-        for action in actions {
+        while let Ok(action) = accepted.recv() {
             match action {
                 Action::Refresh => service.refresh_now(),
                 Action::Quit => {
-                    instance.refuse();
                     tray.request_stop();
                     let clean = service.quit();
                     if !clean {
@@ -101,7 +96,7 @@ mod linux {
                     handover::end(i32::from(!clean));
                 }
                 Action::Dashboard | Action::Panel => {
-                    open_window(action, &instance, &service, &tray)
+                    open_window(action, &accepted, &turn, &service, &tray)
                 }
             }
         }
@@ -109,7 +104,8 @@ mod linux {
 
     fn open_window(
         action: Action,
-        instance: &Instance,
+        accepted: &Receiver<Action>,
+        turn: &Turn,
         service: &WorkspaceService,
         tray: &TrayService,
     ) {
@@ -117,20 +113,16 @@ mod linux {
             eprintln!("OpenUsage could not find {WINDOW_PROGRAM}.");
             return;
         };
+        if !turn.leave(|| Some(std::iter::once(action).chain(accepted.try_iter()).collect())) {
+            return;
+        }
         tray.request_stop();
-        let mut state = State {
-            open: Some(action),
-            login: false,
+        let state = State {
             memory: service.hand_over(),
             tray: tray.shown(),
+            ..State::default()
         };
-        let error = handover::replace(&window, instance, &state);
-        eprintln!("OpenUsage could not start {WINDOW_PROGRAM}: {error}");
-        // The workers have ended, so only a new start of this program can go on.
-        state.open = None;
-        if let Some(own) = handover::program(BACKGROUND_PROGRAM) {
-            handover::replace(&own, instance, &state);
-        }
-        handover::end(1);
+        tray.close();
+        turn.replace(&window, BACKGROUND_PROGRAM, state);
     }
 }

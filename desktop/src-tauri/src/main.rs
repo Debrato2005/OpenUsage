@@ -3076,7 +3076,7 @@ fn main() {
     #[cfg(target_os = "linux")]
     let (request, continued) = (start.request, start.continued);
     #[cfg(target_os = "linux")]
-    let (memory, last_tray) = (start.state.memory, start.state.tray);
+    let (memory, last_tray, actions) = (start.state.memory, start.state.tray, start.state.actions);
     #[cfg(not(target_os = "linux"))]
     let (request, continued, memory, last_tray) = {
         let request = Request::from_args(std::env::args().skip(1));
@@ -3239,6 +3239,9 @@ fn main() {
                 let _ = scanned.emit("openusage:scanned", usage_changed);
             });
             autostart::ensure_launcher_entry(&handle);
+            // Before the tray, because a click needs it.
+            #[cfg(target_os = "linux")]
+            window_program::serve(&handle, start.instance, actions);
             app.manage(tray::TrayService::start(
                 app.state::<WorkspaceService>().inner().clone(),
                 app.path().app_config_dir()?,
@@ -3246,8 +3249,6 @@ fn main() {
                 last_tray,
                 false,
             ));
-            #[cfg(target_os = "linux")]
-            window_program::serve(&handle, start.instance);
             match request {
                 Request::Dashboard => windows::open_dashboard(&handle),
                 Request::Panel => windows::open_panel(&handle),

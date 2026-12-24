@@ -14,16 +14,17 @@ use std::{
     pin::Pin,
     sync::{
         Arc, Mutex, MutexGuard,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::Duration,
 };
 use tokio::sync::Notify;
 use zbus::{
-    Connection, connection,
+    Connection, MessageStream, connection,
     export::futures_core::Stream,
     fdo::DBusProxy,
     interface,
+    message::Type,
     object_server::{InterfaceRef, SignalEmitter},
     zvariant::{ObjectPath, OwnedValue, Value},
 };
@@ -32,6 +33,8 @@ const WATCHER: &str = "org.kde.StatusNotifierWatcher";
 const ITEM_PATH: &str = "/org/ayatana/NotificationItem/openusage";
 const MENU_PATH: &str = "/org/ayatana/NotificationItem/openusage/Menu";
 const RECONNECT: Duration = Duration::from_secs(60);
+/// How long the last clicks may take before the program changes.
+const LAST_CLICKS: Duration = Duration::from_secs(1);
 const LABEL_GUIDE: &str = "100%?";
 /// Menu IDs. An action keeps its ID when the number of lines changes under an open menu.
 const ACTIONS: [(i32, Action); 4] = [
@@ -40,6 +43,8 @@ const ACTIONS: [(i32, Action); 4] = [
     (3, Action::Refresh),
     (4, Action::Quit),
 ];
+/// The calls of a host that can ask for an action.
+const CLICKS: [&str; 3] = ["Activate", "Event", "EventGroup"];
 const FIRST_LINE: i32 = 100;
 
 type Pixmap = (i32, i32, Vec<u8>);
@@ -58,6 +63,11 @@ struct Shared {
     content: Mutex<Content>,
     changed: Notify,
     hosted: AtomicBool,
+    /// The calls of `CLICKS` that this connection has finished.
+    handled: AtomicUsize,
+    closing: AtomicBool,
+    close: Notify,
+    closed: Notify,
     act: Box<dyn Fn(Action) + Send + Sync>,
 }
 
@@ -92,6 +102,10 @@ impl StatusIcon {
             content: Mutex::default(),
             changed: Notify::new(),
             hosted: AtomicBool::new(false),
+            handled: AtomicUsize::new(0),
+            closing: AtomicBool::new(false),
+            close: Notify::new(),
+            closed: Notify::new(),
             act: Box::new(act),
         });
         let owned = shared.clone();
@@ -99,7 +113,13 @@ impl StatusIcon {
             loop {
                 let _ = serve(&owned).await;
                 owned.hosted.store(false, Ordering::Release);
-                tokio::time::sleep(RECONNECT).await;
+                if !owned.closing.load(Ordering::Acquire) {
+                    let _ = tokio::time::timeout(RECONNECT, owned.close.notified()).await;
+                }
+                if owned.closing.load(Ordering::Acquire) {
+                    owned.closed.notify_one();
+                    return;
+                }
             }
         });
         Self(shared)
@@ -132,14 +152,39 @@ impl Icon for StatusIcon {
     fn hosted(&self) -> bool {
         self.0.hosted.load(Ordering::Acquire)
     }
+
+    fn close(&self) {
+        self.0.closing.store(true, Ordering::Release);
+        self.0.close.notify_one();
+        let closed =
+            async { tokio::time::timeout(LAST_CLICKS * 2, self.0.closed.notified()).await };
+        let _ = runtime::block_on(closed);
+    }
 }
 
 async fn next<S: Stream + Unpin>(stream: &mut S) -> Option<S::Item> {
     std::future::poll_fn(|context| Pin::new(&mut *stream).poll_next(context)).await
 }
 
-/// Shows the icon until the session bus goes away.
+/// How many clicks the bus gave to this program until the connection ended.
+async fn count_clicks(mut calls: MessageStream) -> usize {
+    let mut clicks = 0;
+    while let Some(Ok(message)) = next(&mut calls).await {
+        let member = message.header().member().map(|member| member.to_string());
+        if message.message_type() == Type::MethodCall
+            && member.is_some_and(|member| CLICKS.contains(&member.as_str()))
+        {
+            clicks += 1;
+        }
+    }
+    clicks
+}
+
+/// Shows the icon until the session bus goes away or `close` is called. The bus can hold clicks
+/// for this program that it has not read. So `close` ends only the sending side, and the bus then
+/// ends the other one after the last click (OU-UI-022).
 async fn serve(shared: &Arc<Shared>) -> zbus::Result<()> {
+    shared.handled.store(0, Ordering::Release);
     let connection = connection::Builder::session()?
         .serve_at(ITEM_PATH, Item(shared.clone()))?
         .serve_at(MENU_PATH, Menu(shared.clone()))?
@@ -149,6 +194,15 @@ async fn serve(shared: &Arc<Shared>) -> zbus::Result<()> {
     let mut owners = bus
         .receive_name_owner_changed_with_args(&[(0, WATCHER)])
         .await?;
+    // Nobody knows the name of this connection before `register`, so no click came yet.
+    let clicks = runtime::handle().spawn(count_clicks(MessageStream::from(&connection)));
+    let closer = {
+        let (connection, shared) = (connection.clone(), shared.clone());
+        runtime::handle().spawn(async move {
+            shared.close.notified().await;
+            let _ = connection.close().await;
+        })
+    };
     let announcer = runtime::handle().spawn(announce(connection.clone(), shared.clone()));
     register(&connection, shared).await;
     while let Some(change) = next(&mut owners).await {
@@ -160,6 +214,14 @@ async fn serve(shared: &Arc<Shared>) -> zbus::Result<()> {
         }
     }
     announcer.abort();
+    closer.abort();
+    let arrived = clicks.await.unwrap_or(0);
+    let last = async {
+        while shared.handled.load(Ordering::Acquire) < arrived {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    };
+    let _ = tokio::time::timeout(LAST_CLICKS, last).await;
     Ok(())
 }
 
@@ -273,6 +335,7 @@ impl Item {
     /// For the hosts that do not open the menu on a click.
     fn activate(&self, _x: i32, _y: i32) {
         (self.0.act)(Action::Panel);
+        self.0.handled.fetch_add(1, Ordering::AcqRel);
     }
     fn secondary_activate(&self, _x: i32, _y: i32) {}
     fn context_menu(&self, _x: i32, _y: i32) {}
@@ -388,12 +451,14 @@ impl Menu {
 
     fn event(&self, id: i32, event: &str, _data: Value<'_>, _time: u32) {
         self.click(id, event);
+        self.0.handled.fetch_add(1, Ordering::AcqRel);
     }
 
     fn event_group(&self, events: Vec<(i32, String, OwnedValue, u32)>) -> Vec<i32> {
         for (id, event, _, _) in events {
             self.click(id, &event);
         }
+        self.0.handled.fetch_add(1, Ordering::AcqRel);
         Vec::new()
     }
 

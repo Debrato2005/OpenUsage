@@ -16,6 +16,7 @@ use openusage_storage::{
 use serde::Serialize;
 use std::{
     fs::{self, File, OpenOptions},
+    io::Write,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
@@ -468,10 +469,46 @@ impl CheckpointSource {
 /// Restore points may use this much. The rest of the 64 MiB is for logs and caches (OU-NFR-022).
 const CHECKPOINTS_CAP: u64 = 56 * 1024 * 1024;
 
-/// Keeps the newest restore point and the one that the person goes back to, whatever their size.
-/// A file that cannot be removed does not stop the restore.
+/// Names the restore point that undoes the last applied restore. A preview also makes a restore
+/// point, so the newest one is not always the way back (OU-BACKUP-008).
+const UNDO_FILE: &str = ".undo";
+
+fn undo_points(directory: &Path) -> std::io::Result<Vec<String>> {
+    match fs::read_to_string(directory.join(UNDO_FILE)) {
+        Ok(text) => Ok(text.lines().map(Into::into).collect()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(error),
+    }
+}
+
+fn keep_undo_points(directory: &Path, ids: &[String]) -> Result<(), CommandError> {
+    if ids.is_empty() {
+        if let Err(error) = fs::remove_file(directory.join(UNDO_FILE))
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(CommandError::RestoreCheckpointFailed);
+        }
+    } else {
+        let mut pending = tempfile::Builder::new()
+            .prefix(UNDO_FILE)
+            .tempfile_in(directory)
+            .map_err(|_| CommandError::RestoreCheckpointFailed)?;
+        pending
+            .write_all(ids.join("\n").as_bytes())
+            .and_then(|()| pending.as_file().sync_all())
+            .map_err(|_| CommandError::RestoreCheckpointFailed)?;
+        pending
+            .persist(directory.join(UNDO_FILE))
+            .map_err(|_| CommandError::RestoreCheckpointFailed)?;
+    }
+    sync_directory(directory).map_err(|_| CommandError::RestoreCheckpointFailed)
+}
+
+/// Keeps the newest restore point, the one that the person goes back to and the one that undoes
+/// the last applied restore, whatever their size. A file that cannot be removed does not stop the
+/// restore.
 fn remove_oldest_checkpoints(directory: &Path, newest: &str, source: Option<&str>) {
-    let Ok(entries) = fs::read_dir(directory) else {
+    let (Ok(entries), Ok(undo)) = (fs::read_dir(directory), undo_points(directory)) else {
         return;
     };
     let mut total = 0;
@@ -488,7 +525,7 @@ fn remove_oldest_checkpoints(directory: &Path, newest: &str, source: Option<&str
             continue;
         }
         total += metadata.len();
-        if id != newest && Some(id) != source {
+        if id != newest && Some(id) != source && !undo.iter().any(|kept| kept == id) {
             older.push((metadata.modified().ok(), entry.path(), metadata.len()));
         }
     }
@@ -598,6 +635,11 @@ pub(crate) fn apply(
     {
         return Err(CommandError::RestoreCheckpointFailed);
     }
+    // Both ways back stay until the outcome is certain, also after a crash.
+    let points = workspace.join("restore-checkpoints");
+    let last = undo_points(&points).unwrap_or_default();
+    let undo = [prepared.preview.checkpoint.id.clone()];
+    keep_undo_points(&points, &[&last[..], &undo].concat())?;
     let restored = match &mut prepared.source {
         RestoreSource::Archive(archive) => apply_archive(
             storage,
@@ -607,7 +649,7 @@ pub(crate) fn apply(
             &prepared.preview,
             &prepared.revision,
             &prepared.checkpoint,
-        )?,
+        ),
         RestoreSource::Checkpoint(source) => apply_checkpoint(
             storage,
             workspace,
@@ -616,11 +658,16 @@ pub(crate) fn apply(
             &prepared.preview,
             &prepared.revision,
             &prepared.checkpoint,
-        )?,
+        ),
     };
+    if restored.is_ok() {
+        let _ = keep_undo_points(&points, &undo);
+    } else if require_unchanged(&current, storage).is_ok() {
+        let _ = keep_undo_points(&points, &last);
+    }
     Ok(Applied {
         applied: true,
-        restored: summary(restored),
+        restored: summary(restored?),
         checkpoint: prepared.preview.checkpoint,
         monitoring: "stopped",
         authentication_required: true,

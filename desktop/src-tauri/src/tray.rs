@@ -225,6 +225,8 @@ pub trait Icon: Send + Sync {
     fn show(&self, content: &Rendered) -> bool;
     /// A tray host shows status icons now.
     fn hosted(&self) -> bool;
+    /// Takes the clicks that already arrived, then removes the icon.
+    fn close(&self) {}
 }
 
 fn render(summary: Option<&TraySummary>, preferences: &TrayPreferences) -> Rendered {
@@ -497,6 +499,14 @@ impl TrayService {
     pub fn request_stop(&self) {
         self.0.stop.store(true, Ordering::Release);
         self.wake();
+    }
+
+    /// Ends the icon. Each click that the desktop delivered has reached this program then.
+    pub fn close(&self) {
+        self.request_stop();
+        if let Some(icon) = &self.0.icon {
+            icon.close();
+        }
     }
 
     /// True when closing the last window should leave OpenUsage running in the tray.

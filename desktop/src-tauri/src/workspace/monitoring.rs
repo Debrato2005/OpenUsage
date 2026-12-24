@@ -378,8 +378,16 @@ impl RuntimeMonitoring {
         if entry.state != MonitoringState::Running || entry.request.is_some() {
             return false;
         }
-        entry.due = Some(entry.due.map_or(now, |due| due.min(now)));
-        entry.early = true;
+        match &mut entry.kept {
+            Some(kept) => {
+                kept.due = Some(Moment::save(now, now));
+                kept.early = true;
+            }
+            None => {
+                entry.due = Some(entry.due.map_or(now, |due| due.min(now)));
+                entry.early = true;
+            }
+        }
         true
     }
 

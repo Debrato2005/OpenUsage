@@ -154,8 +154,9 @@ mod linux {
             }
         }
 
-        /// Gives each request of a later launch to `take` for the life of this program.
-        pub fn serve(&self, take: impl Fn(Request) + Send + 'static) {
+        /// Gives each request of a later launch to `take` for the life of this program. A launch
+        /// whose request `take` does not accept tries again.
+        pub fn serve(&self, take: impl Fn(Request) -> bool + Send + 'static) {
             let Some(listener) = self
                 .listener
                 .as_ref()
@@ -173,12 +174,13 @@ mod linux {
                     {
                         continue;
                     }
-                    take(match request[0] {
+                    if take(match request[0] {
                         b'p' => Request::Panel,
                         b'd' => Request::Dashboard,
                         _ => Request::Background,
-                    });
-                    let _ = stream.write_all(TAKEN);
+                    }) {
+                        let _ = stream.write_all(TAKEN);
+                    }
                 }
             });
         }

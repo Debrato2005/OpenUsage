@@ -146,7 +146,7 @@ not enter storage.
 monitoring before it joins workers outside the GUI thread and workspace lock.
 Final exit follows cleanup. A cleanup failure gives a generic diagnostic and
 nonzero exit code. The [native record](reviews/2026-11-13-owned-scanner-shutdown.md)
-covers Linux only. Tray, autostart, and wake handling remain open.
+covers Linux only.
 
 ## Two programs, one process
 
@@ -154,7 +154,9 @@ On Linux, OpenUsage is one process that changes its program. `openusage-desktop`
 
 [instance.rs](../desktop/src-tauri/src/instance.rs) keeps one process per person with a file lock and a socket in the data folder. A later launch passes its request to that process and ends.
 
-Each restore first saves a restore point. [restore.rs](../desktop/src-tauri/src/restore.rs) then removes the oldest ones until they use at most 56 MiB, which leaves 8 MiB of the storage cap for logs and caches. It always keeps the newest and the one being restored.
+`Turn` in handover.rs decides under one lock what comes first: the change of the program or Quit. The program that runs, or the next one, does every click and launch that OpenUsage accepted. After Quit it accepts nothing more, so a later launch waits for the end and starts its own process. Before the change, [status_icon.rs](../desktop/src-tauri/src/status_icon.rs) closes only the sending side of its D-Bus connection and takes the clicks that the bus already delivered.
+
+Each restore first saves a restore point. [restore.rs](../desktop/src-tauri/src/restore.rs) then removes the oldest ones until they use at most 56 MiB, which leaves 8 MiB of the storage cap for logs and caches. It always keeps the newest, the one being restored and the one that undoes the last applied restore. The file `.undo` in the same folder names that last one, because a preview that the person closes also leaves a restore point. It names both ways back while a restore runs, so a crash loses neither.
 
 ## Profile removal
 

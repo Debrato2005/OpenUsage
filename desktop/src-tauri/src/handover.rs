@@ -17,6 +17,7 @@ use std::{
         unix::process::CommandExt,
     },
     path::{Path, PathBuf},
+    sync::{Arc, Mutex, MutexGuard},
 };
 
 pub const WINDOW_PROGRAM: &str = "openusage-desktop";
@@ -28,8 +29,8 @@ const ARGUMENT: &str = "--handover=";
 /// What the next program needs to go on where this one ends.
 #[derive(Default, Deserialize, Serialize)]
 pub struct State {
-    /// The window that the person asked for.
-    pub open: Option<Action>,
+    /// What the last program accepted and did not do, in this order.
+    pub actions: Vec<Action>,
     pub login: bool,
     pub memory: Memory,
     pub tray: Option<Rendered>,
@@ -72,11 +73,7 @@ pub fn start() -> Option<Start> {
         let state = state.and_then(read).unwrap_or_default();
         return Some(Start {
             instance: Instance::inherited(&data_folder(), [lock, socket]),
-            request: match state.open {
-                Some(Action::Panel) => Request::Panel,
-                Some(Action::Dashboard) => Request::Dashboard,
-                _ => Request::Background,
-            },
+            request: Request::Background,
             state,
             continued: true,
         });
@@ -133,8 +130,103 @@ pub fn program(name: &str) -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
-/// Replaces the program of this process. It returns only when that fails. The caller has ended
-/// the workers and closed the storage.
+#[derive(Default)]
+struct Phase {
+    quits: bool,
+    /// What the next program has to do, since the change of the program began.
+    next: Option<Vec<Action>>,
+}
+
+/// Decides under one lock whether this program goes on, gives the process to the other program or
+/// ends the process. This program or the next one does each action that it accepts. After Quit it
+/// accepts nothing, so a later launch waits for the end and starts its own process (OU-UI-022).
+pub struct Turn {
+    instance: Instance,
+    phase: Mutex<Phase>,
+}
+
+impl Turn {
+    pub fn new(instance: Instance) -> Arc<Self> {
+        Arc::new(Self {
+            instance,
+            phase: Mutex::default(),
+        })
+    }
+
+    fn phase(&self) -> MutexGuard<'_, Phase> {
+        self.phase.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// False when Quit came first. `run` starts the action in this program.
+    pub fn accept(&self, action: Action, run: impl FnOnce(Action)) -> bool {
+        let mut phase = self.phase();
+        if phase.quits {
+            return false;
+        }
+        if action == Action::Quit {
+            phase.quits = true;
+            self.instance.refuse();
+        }
+        match &mut phase.next {
+            Some(next) => next.push(action),
+            None => run(action),
+        }
+        true
+    }
+
+    /// Accepts the requests of later launches.
+    pub fn serve(self: &Arc<Self>, run: impl Fn(Action) + Send + 'static) {
+        let turn = self.clone();
+        self.instance.serve(move |request| match request {
+            Request::Dashboard => turn.accept(Action::Dashboard, &run),
+            Request::Panel => turn.accept(Action::Panel, &run),
+            Request::Background => !turn.phase().quits,
+        });
+    }
+
+    /// Ends the process for another reason than an accepted Quit. False when the change of the
+    /// program came first. That change then ends the process.
+    pub fn quit(&self) -> bool {
+        let mut phase = self.phase();
+        if !phase.quits {
+            phase.quits = true;
+            self.instance.refuse();
+        }
+        phase.next.is_none()
+    }
+
+    /// Begins the change of the program with the actions that `ready` gives. False when Quit came
+    /// first or when `ready` gives None.
+    pub fn leave(&self, ready: impl FnOnce() -> Option<Vec<Action>>) -> bool {
+        let mut phase = self.phase();
+        if !phase.quits {
+            phase.next = ready();
+        }
+        phase.next.is_some()
+    }
+
+    /// Ends the change that `leave` began. The caller has ended the workers and closed the storage.
+    pub fn replace(&self, next: &Path, own: &str, mut state: State) -> ! {
+        // The lock stays taken, so nobody gets an answer to an action that would now be lost.
+        let mut phase = self.phase();
+        if phase.quits {
+            end(0);
+        }
+        state.actions = phase.next.take().unwrap_or_default();
+        let error = replace(next, &self.instance, &state);
+        eprintln!("OpenUsage could not start {}: {error}", next.display());
+        if own == BACKGROUND_PROGRAM {
+            state.actions.retain(|action| *action == Action::Refresh);
+        }
+        // The workers have ended, so only a new start of this program can keep the tray.
+        if let Some(own) = program(own) {
+            replace(&own, &self.instance, &state);
+        }
+        end(1)
+    }
+}
+
+/// Replaces the program of this process. It returns only when that fails.
 pub fn replace(program: &Path, instance: &Instance, state: &State) -> io::Error {
     let file = match write(state) {
         Ok(file) => file,

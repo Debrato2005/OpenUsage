@@ -37,9 +37,15 @@ pub struct WorkspaceService(
     pub Arc<leaderboard::Worker>,
     pub Arc<private_sync::Worker>,
     pub Arc<weather::Sender>,
-    /// The session of the last program of this process, until the workspace opens.
-    Arc<Mutex<Option<workspace::Session>>>,
+    Arc<Mutex<Waiting>>,
 );
+
+/// What the workspace gets when it opens.
+struct Waiting {
+    /// From the last program of this process.
+    session: Option<workspace::Session>,
+    refresh: bool,
+}
 
 /// What the workers know only in memory. It goes to the next program of this process.
 #[derive(Default, Deserialize, Serialize)]
@@ -83,7 +89,10 @@ impl WorkspaceService {
             leaderboard,
             private_sync,
             Arc::new(weather),
-            Arc::new(Mutex::new(memory.workspace)),
+            Arc::new(Mutex::new(Waiting {
+                session: memory.workspace,
+                refresh: false,
+            })),
         )
     }
 
@@ -116,7 +125,10 @@ impl WorkspaceService {
             let mut state = self.0.lock().unwrap_or_else(|p| p.into_inner());
             state.as_mut().and_then(Workspace::session)
         };
-        let waiting = || self.8.lock().unwrap_or_else(|p| p.into_inner()).take();
+        let waiting = || {
+            let mut waiting = self.8.lock().unwrap_or_else(|p| p.into_inner());
+            waiting.session.take()
+        };
         let mut memory = Memory {
             limits: self.2.limits(),
             sync: Some(self.6.session()),
@@ -206,8 +218,13 @@ impl WorkspaceService {
         {
             if !was_open {
                 let mut waiting = self.8.lock().unwrap_or_else(|p| p.into_inner());
-                if let Some(session) = waiting.take() {
+                if let Some(session) = waiting.session.take() {
                     workspace.keep_session(session);
+                }
+                if std::mem::take(&mut waiting.refresh) {
+                    workspace.request_refresh_now();
+                    self.3.wake();
+                    self.4.wake();
                 }
                 self.resume_codex();
             }
@@ -246,10 +263,16 @@ impl WorkspaceService {
     }
 
     pub fn refresh_now(&self) {
-        if let Ok(mut state) = self.0.lock()
-            && let Some(workspace) = state.as_mut()
-        {
-            workspace.request_refresh_now();
+        if let Ok(mut state) = self.0.lock() {
+            match state.as_mut().filter(|workspace| workspace.is_open()) {
+                Some(workspace) => {
+                    workspace.request_refresh_now();
+                }
+                None => {
+                    let mut waiting = self.8.lock().unwrap_or_else(|p| p.into_inner());
+                    waiting.refresh = true;
+                }
+            }
         }
         self.3.wake();
         self.4.wake();

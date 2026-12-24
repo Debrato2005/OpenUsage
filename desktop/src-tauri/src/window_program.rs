@@ -2,12 +2,15 @@
 use crate::{WorkspaceService, windows};
 use openusage_desktop::{
     handover::{
-        self, BACKGROUND_PROGRAM, Start, State, WINDOW_PROGRAM, collect_inherited_children,
+        self, BACKGROUND_PROGRAM, Start, State, Turn, WINDOW_PROGRAM, collect_inherited_children,
     },
     instance::{Instance, Request},
     tray::{Action, TrayService},
 };
-use std::{sync::Mutex, time::Duration};
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use tauri::{AppHandle, Manager};
 
 /// How long to wait before each look at what still runs.
@@ -15,9 +18,17 @@ const BUSY_WAIT: Duration = Duration::from_millis(250);
 
 /// None when another process has the request or when no window is wanted.
 pub(crate) fn start() -> Option<Start> {
-    let start = handover::start()?;
+    let mut start = handover::start()?;
     if start.continued {
         collect_inherited_children();
+        let actions = &mut start.state.actions;
+        let window = |action: &Action| matches!(action, Action::Dashboard | Action::Panel);
+        if let Some(first) = actions.iter().position(window) {
+            start.request = match actions.remove(first) {
+                Action::Panel => Request::Panel,
+                _ => Request::Dashboard,
+            };
+        }
     } else if start.request == Request::Background
         && let Some(background) = handover::program(BACKGROUND_PROGRAM)
     {
@@ -27,46 +38,29 @@ pub(crate) fn start() -> Option<Start> {
     Some(start)
 }
 
-#[derive(Default)]
-struct Leaving {
-    /// The hand-over began, so this program opens no window any more.
-    begun: bool,
-    /// What the person asked for since then. The next program does it.
-    wanted: Option<Action>,
-}
-
-struct Program {
-    instance: Instance,
-    leaving: Mutex<Leaving>,
-}
-
-pub(crate) fn serve(app: &AppHandle, instance: Instance) {
-    app.manage(Program {
-        instance,
-        leaving: Mutex::default(),
-    });
+/// `actions` came with the process from the last program.
+pub(crate) fn serve(app: &AppHandle, instance: Instance, actions: Vec<Action>) {
+    let turn = Turn::new(instance);
+    app.manage(turn.clone());
     let taker = app.clone();
-    app.state::<Program>()
-        .instance
-        .serve(move |request| match request {
-            Request::Dashboard => act(&taker, Action::Dashboard),
-            Request::Panel => act(&taker, Action::Panel),
-            Request::Background => {}
-        });
+    turn.serve(move |action| crate::act(&taker, action));
+    let app = app.clone();
+    std::thread::spawn(move || {
+        for action in actions {
+            act(&app, action);
+        }
+    });
 }
 
+/// Never call this on the main thread. It can hold the lock while it waits for that thread.
 pub(crate) fn act(app: &AppHandle, action: Action) {
-    let program = app.state::<Program>();
-    let mut leaving = program.leaving.lock().unwrap_or_else(|p| p.into_inner());
-    if leaving.begun {
-        leaving.wanted = Some(action);
-    } else {
-        crate::act(app, action);
-    }
+    app.state::<Arc<Turn>>()
+        .accept(action, |action| crate::act(app, action));
 }
 
-pub(crate) fn refuse_launches(app: &AppHandle) {
-    app.state::<Program>().instance.refuse();
+/// False when the change of the program began first. That change then ends the process.
+pub(crate) fn quit(app: &AppHandle) -> bool {
+    app.state::<Arc<Turn>>().quit()
 }
 
 /// Changes the program as soon as nothing runs that the change would interrupt.
@@ -80,36 +74,27 @@ pub(crate) fn leave_when_idle(app: &AppHandle) {
         let _one = WAITING.lock().unwrap_or_else(|p| p.into_inner());
         let service = app.state::<WorkspaceService>();
         let tray = app.state::<TrayService>();
-        let program = app.state::<Program>();
+        let turn = app.state::<Arc<Turn>>();
         loop {
             std::thread::sleep(BUSY_WAIT);
             if service.idle() {
-                let mut leaving = program.leaving.lock().unwrap_or_else(|p| p.into_inner());
-                if !windows::none(&app) || !tray.keeps_running() {
-                    return;
-                }
-                leaving.begun = true;
                 break;
             }
             if !windows::none(&app) {
                 return;
             }
         }
+        if !turn.leave(|| (windows::none(&app) && tray.keeps_running()).then(Vec::new)) {
+            return;
+        }
         tray.request_stop();
-        let mut state = State {
+        let state = State {
             memory: service.hand_over(),
             tray: tray.shown(),
             ..State::default()
         };
         handover::terminate_owned_webkit_children();
-        let wanted = program.leaving.lock().unwrap_or_else(|p| p.into_inner());
-        state.open = wanted.wanted;
-        let error = handover::replace(&background, &program.instance, &state);
-        eprintln!("OpenUsage could not start {BACKGROUND_PROGRAM}: {error}");
-        // The workers have ended, so only a new start of this program can keep the tray.
-        if let Some(own) = handover::program(WINDOW_PROGRAM) {
-            handover::replace(&own, &program.instance, &state);
-        }
-        handover::end(1);
+        tray.close();
+        turn.replace(&background, WINDOW_PROGRAM, state);
     });
 }

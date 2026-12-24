@@ -24,11 +24,13 @@ impl Shutdown {
         {
             return;
         }
-        #[cfg(target_os = "linux")]
-        crate::window_program::refuse_launches(app);
-        app.state::<TrayService>().request_stop();
         let app = app.clone();
         std::thread::spawn(move || {
+            #[cfg(target_os = "linux")]
+            if !crate::window_program::quit(&app) {
+                return;
+            }
+            app.state::<TrayService>().request_stop();
             let clean = app.state::<WorkspaceService>().quit();
             if !clean {
                 // No provider frames, credentials, process arguments, or paths in diagnostics.
