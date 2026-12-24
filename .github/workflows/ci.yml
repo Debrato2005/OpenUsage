@@ -319,14 +319,15 @@ jobs:
               > "$OPENUSAGE_NATIVE_EVIDENCE_ROOT/$name/stdout.log" 2>&1) &
             pids+=("$!")
           }
-          run_one smoke timeout 300 xvfb-run -a node tests/native/smoke.mjs
-          run_one local-logs timeout 420 xvfb-run -a node tests/native/local-log-consent.mjs
-          run_one tray timeout 420 xvfb-run -a node tests/native/tray-journey.mjs
-          run_one leagues timeout 300 xvfb-run -a node tests/native/leagues.mjs
-          run_one limit-insights timeout 420 xvfb-run -a node tests/native/limit-insights.mjs
-          run_one weather-votes timeout 300 xvfb-run -a node tests/native/weather-votes.mjs
-          run_one single-instance timeout 600 xvfb-run -a node tests/native/single-instance.mjs
-          run_one background timeout 1500 xvfb-run -a node tests/native/background.mjs
+          run_one smoke timeout 300 xvfb-run -n 101 node tests/native/smoke.mjs
+          run_one local-logs timeout 420 xvfb-run -n 102 node tests/native/local-log-consent.mjs
+          run_one tray timeout 420 xvfb-run -n 103 node tests/native/tray-journey.mjs
+          run_one leagues timeout 300 xvfb-run -n 104 node tests/native/leagues.mjs
+          run_one limit-insights timeout 420 xvfb-run -n 105 node tests/native/limit-insights.mjs
+          run_one weather-votes timeout 300 xvfb-run -n 106 node tests/native/weather-votes.mjs
+          run_one single-instance timeout 600 xvfb-run -n 107 node tests/native/single-instance.mjs
+          run_one background-core timeout 1500 xvfb-run -n 108 node tests/native/background.mjs no-web-view-while-closed reads-while-closed captures-while-closed no-repeated-memory-warning undo-after-previews
+          run_one background-thirty-days timeout 2100 xvfb-run -n 109 node tests/native/background.mjs thirty-days
           status=0
           for i in "${!pids[@]}"; do
             if wait "${pids[$i]}"; then

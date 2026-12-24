@@ -24,13 +24,29 @@ async function writeLog(f, session, at, messages) {
     message: { role: 'assistant', id: `msg_${session}_${n}`, model: 'claude-sonnet-4-5-20250929', usage: { input_tokens: 10, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } })).join('\n') + '\n');
 }
 
+const CASES = new Set([
+  'no-web-view-while-closed',
+  'reads-while-closed',
+  'captures-while-closed',
+  'no-repeated-memory-warning',
+  'thirty-days',
+  'undo-after-previews',
+]);
+const requested = process.argv.slice(2);
+for (const name of requested) assert.ok(CASES.has(name), `Unknown background journey case: ${name}`);
+const selected = requested.length ? new Set(requested) : CASES;
+
 // A driver ends before a login start and the tray host do, so a failed case ends them here.
-const journey = (name, run, prepare) => slice(name, async (driver, restart, f) => {
-  try { await run(driver, restart, f); } finally {
-    for (const pid of await f.app?.own() ?? []) { try { process.kill(pid, 'SIGKILL'); } catch {} }
-    for (const child of f.app?.services ?? []) stopGroup(child);
-  }
-}, prepare);
+const journey = (name, run, prepare) => {
+  assert.ok(CASES.has(name), `Unregistered background journey case: ${name}`);
+  if (!selected.has(name)) return Promise.resolve();
+  return slice(name, async (driver, restart, f) => {
+    try { await run(driver, restart, f); } finally {
+      for (const pid of await f.app?.own() ?? []) { try { process.kill(pid, 'SIGKILL'); } catch {} }
+      for (const child of f.app?.services ?? []) stopGroup(child);
+    }
+  }, prepare);
+};
 
 async function prepare(f) {
   f.clock = null;

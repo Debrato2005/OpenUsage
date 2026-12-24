@@ -1,9 +1,26 @@
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { accessSync, constants, statSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
+
+// Resolve a bare driver binary name from the runner's PATH, not the fixture's restricted PATH.
+function resolveDriver(command) {
+  if (command.includes('/') || command.includes('\\')) return command;
+  for (const directory of (process.env.PATH ?? '').split(delimiter)) {
+    if (!directory) continue;
+    const candidate = join(directory, command);
+    try {
+      if (statSync(candidate).isFile()) {
+        accessSync(candidate, constants.X_OK);
+        return candidate;
+      }
+    } catch {}
+  }
+  return command;
+}
 
 export async function waitFor(check, label, timeout = 15000) {
   const deadline = Date.now() + timeout;
@@ -49,7 +66,7 @@ export class NativeDriver {
     this.endpoint = `http://127.0.0.1:${port}`;
     const args = ['--port', String(port), '--native-port', String(nativePort), '--native-host', '127.0.0.1'];
     if (process.env.WEBKIT_WEBDRIVER) args.push('--native-driver', resolve(process.env.WEBKIT_WEBDRIVER));
-    this.child = spawn(process.env.TAURI_DRIVER ?? 'tauri-driver', args, {
+    this.child = spawn(resolveDriver(process.env.TAURI_DRIVER ?? 'tauri-driver'), args, {
       detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: this.environment,
       cwd: this.environment.XDG_RUNTIME_DIR,
     });
