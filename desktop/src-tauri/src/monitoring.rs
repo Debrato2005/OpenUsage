@@ -15,6 +15,16 @@ use std::time::{Duration, Instant};
 
 const WAKE_JUMP_THRESHOLD: Duration = Duration::from_secs(60);
 const MAX_NOTIFICATIONS_PER_WAKE: usize = 20;
+const CAPTURE_CHECK: Duration = Duration::from_secs(5);
+/// The same while no window is open (SC-063).
+const CLOSED_CAPTURE_CHECK: Duration = Duration::from_secs(60);
+
+/// Finished checks of the saved alerts.
+static ALERT_CHECKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn alert_checks() -> u64 {
+    ALERT_CHECKS.load(Ordering::Acquire)
+}
 
 #[cfg(feature = "native-test")]
 static DISPATCH_PASSES: AtomicU64 = AtomicU64::new(0);
@@ -24,7 +34,7 @@ pub(crate) fn dispatch_passes() -> u64 {
     DISPATCH_PASSES.load(Ordering::Acquire)
 }
 
-pub(crate) struct MonitoringWorker {
+pub struct MonitoringWorker {
     stop: Arc<(AtomicBool, Mutex<bool>, Condvar)>,
     thread: Mutex<Option<JoinHandle<()>>>,
     provider: ProviderCoordinator,
@@ -33,6 +43,22 @@ impl MonitoringWorker {
     pub(crate) fn start(
         workspace: Arc<Mutex<Option<Workspace>>>,
         provider: ProviderCoordinator,
+    ) -> Self {
+        Self::start_checking(workspace, provider, CAPTURE_CHECK)
+    }
+
+    /// For the program that runs while no window is open.
+    pub(crate) fn start_closed(
+        workspace: Arc<Mutex<Option<Workspace>>>,
+        provider: ProviderCoordinator,
+    ) -> Self {
+        Self::start_checking(workspace, provider, CLOSED_CAPTURE_CHECK)
+    }
+
+    fn start_checking(
+        workspace: Arc<Mutex<Option<Workspace>>>,
+        provider: ProviderCoordinator,
+        capture_interval: Duration,
     ) -> Self {
         let stop = Arc::new((AtomicBool::new(false), Mutex::new(false), Condvar::new()));
         let signal = stop.clone();
@@ -77,6 +103,7 @@ impl MonitoringWorker {
                     DISPATCH_PASSES.fetch_add(1, Ordering::Release);
                     // This reads only the local outbox. Provider polling stays unchanged.
                     next_notification_check = now + check_interval;
+                    ALERT_CHECKS.fetch_add(1, Ordering::Release);
                 }
                 let (job, next_due_wait) = workspace
                     .lock()
@@ -90,7 +117,7 @@ impl MonitoringWorker {
                         }
                         if now >= next_capture {
                             ws.consume_captures();
-                            next_capture = now + Duration::from_secs(5);
+                            next_capture = now + capture_interval;
                         }
                         let job = ws.next_scheduled_collection();
                         let due = job
@@ -143,14 +170,14 @@ impl MonitoringWorker {
             provider,
         }
     }
-    pub(crate) fn waker(&self) -> Arc<dyn Fn() + Send + Sync> {
+    pub fn waker(&self) -> Arc<dyn Fn() + Send + Sync> {
         let stop = self.stop.clone();
         Arc::new(move || {
             *stop.1.lock().unwrap_or_else(|p| p.into_inner()) = true;
             stop.2.notify_all();
         })
     }
-    pub(crate) fn wake(&self) {
+    pub fn wake(&self) {
         *self.stop.1.lock().unwrap_or_else(|p| p.into_inner()) = true;
         self.stop.2.notify_all();
     }

@@ -635,7 +635,7 @@ impl Workspace {
         Ok(())
     }
 
-    pub(crate) fn native_step(&mut self, mut input: Value) -> Result<Value, CommandError> {
+    pub fn native_step(&mut self, mut input: Value) -> Result<Value, CommandError> {
         if !self.driven_by_clock() {
             return Err(CommandError::InvalidArguments);
         }

@@ -176,7 +176,7 @@ async fn connect(
 fn bounded<T>(
     future: impl std::future::Future<Output = Result<T, CredentialError>>,
 ) -> Result<T, CredentialError> {
-    tauri::async_runtime::block_on(async {
+    crate::runtime::block_on(async {
         tokio::time::timeout(std::time::Duration::from_secs(5), future)
             .await
             .map_err(|_| CredentialError::Unavailable)?

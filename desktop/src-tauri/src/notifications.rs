@@ -243,7 +243,7 @@ impl NotificationSink {
         };
         let mut request_started = false;
         let mut transport_failed = false;
-        let outcome = tauri::async_runtime::block_on(async {
+        let outcome = crate::runtime::block_on(async {
             let operation = async {
                 if connection.is_none() {
                     connection = Some(

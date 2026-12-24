@@ -4,7 +4,7 @@ use openusage_storage::{AuditedHistoryEntry, ReadingAudit};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ProfileQuotaHistory {
+pub struct ProfileQuotaHistory {
     profile_id: String,
     entries: Vec<QuotaHistoryEntry>,
     next_before_run_id: Option<String>,

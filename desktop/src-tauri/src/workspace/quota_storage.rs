@@ -12,7 +12,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct SavedProfileQuota {
+pub struct SavedProfileQuota {
     profile_id: String,
     binding_id: String,
     collection_run_id: String,

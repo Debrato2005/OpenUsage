@@ -2,7 +2,10 @@
 //! Lock order is Workspace -> Provider -> Supervisor. Owned workers never take the Workspace lock.
 //! Executions use checked paths, not atomic fexecve. This does not isolate hostile same-UID path changes.
 
-use crate::workspace::{CommandError, require_local_filesystem};
+use crate::{
+    clock::{self, Moment},
+    workspace::{CommandError, require_local_filesystem},
+};
 use openusage_codex::{
     AccountAuth, IdentityConfidence,
     session::{ProviderProbe, SessionError, TESTED_PROVIDER_VERSION},
@@ -24,18 +27,18 @@ pub(crate) mod adapters;
 mod collection;
 mod companion;
 pub(crate) mod credentials;
-pub(crate) use collection::*;
+pub use collection::*;
 mod activity;
-pub(crate) use activity::*;
+pub use activity::*;
 mod quota;
-pub(crate) use quota::*;
+pub use quota::*;
 mod start_gate;
 pub(crate) use start_gate::*;
 mod login;
-pub(crate) use login::*;
+pub use login::*;
 mod discovery;
-pub(crate) mod multi;
-pub(crate) use discovery::{ExecutableDiscovery, discover};
+pub mod multi;
+pub use discovery::{ExecutableDiscovery, discover};
 mod failure;
 pub(crate) use failure::*;
 
@@ -201,7 +204,7 @@ struct Approved {
 }
 /// Storage and source identity retained across an owned provider operation.
 #[derive(Clone)]
-pub(crate) struct ProfileBinding {
+pub struct ProfileBinding {
     pub profile_id: String,
     pub home_reference: String,
     pub revision: openusage_storage::StorageRevision,
@@ -278,7 +281,7 @@ impl Default for ProviderState {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct ProviderCoordinator(Arc<Mutex<ProviderState>>);
+pub struct ProviderCoordinator(Arc<Mutex<ProviderState>>);
 const MANUAL_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
 
 fn gated_supervisor(gate: &StartGate) -> Arc<Supervisor> {
@@ -357,9 +360,17 @@ struct RetryState {
     not_before: Instant,
 }
 
+/// The limits on reads that the next program of this process keeps (OU-MON-002, OU-MON-008).
+#[derive(Default, Deserialize, Serialize)]
+pub struct Limits {
+    starts: Vec<(String, Moment)>,
+    backoff: Vec<(String, u8, Moment)>,
+    groups: Vec<(String, Moment)>,
+}
+
 #[derive(Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ProfileRefreshStatus {
+pub struct ProfileRefreshStatus {
     pub profile_id: String,
     pub retry_after_seconds: u16,
 }
@@ -814,6 +825,60 @@ impl ProviderCoordinator {
         cli_result
     }
 
+    /// No sign-in, check or read runs.
+    pub fn idle(&self) -> bool {
+        let state = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        !state.has_active_login() && state.read_count() == 0 && state.checks.is_empty()
+    }
+
+    pub fn limits(&self) -> Limits {
+        let mut state = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        collect_requested_starts(&mut state);
+        let now = clock::now();
+        Limits {
+            starts: state
+                .refresh_starts
+                .iter()
+                .map(|(id, at)| (id.clone(), Moment::save(*at, now)))
+                .collect(),
+            backoff: state
+                .refresh_backoff
+                .iter()
+                .map(|(id, retry)| {
+                    let until = Moment::save(retry.not_before, now);
+                    (id.clone(), retry.failures, until)
+                })
+                .collect(),
+            groups: state
+                .gate
+                .starts()
+                .into_iter()
+                .map(|(group, at)| (group, Moment::save(at, now)))
+                .collect(),
+        }
+    }
+
+    pub fn keep_limits(&self, limits: Limits) {
+        let mut state = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        let now = clock::now();
+        for (id, at) in limits.starts {
+            state.refresh_starts.insert(id, at.restore(now));
+        }
+        for (id, failures, until) in limits.backoff {
+            let not_before = until.restore(now);
+            state.refresh_backoff.insert(
+                id,
+                RetryState {
+                    failures,
+                    not_before,
+                },
+            );
+        }
+        for (group, at) in limits.groups {
+            state.gate.record(&group, at.restore(now));
+        }
+    }
+
     pub fn close(&self) -> Result<(), CommandError> {
         let coordinator = Arc::downgrade(&self.0);
         let (codex_result, cli_stop) = {
@@ -884,7 +949,7 @@ fn approve_candidate(
 }
 
 /// Do not let a profile-only check or another operation consume a preview's token.
-pub(crate) struct AdapterSlot(ProviderCoordinator, String);
+pub struct AdapterSlot(ProviderCoordinator, String);
 
 impl Drop for AdapterSlot {
     fn drop(&mut self) {
@@ -988,7 +1053,7 @@ impl Drop for CheckOwnership {
     }
 }
 
-pub(crate) struct PendingCheck {
+pub struct PendingCheck {
     ownership: CheckOwnership,
     coordinator: ProviderCoordinator,
     profile_id: String,
@@ -1001,7 +1066,7 @@ pub(crate) struct PendingCheck {
     handle: CheckHandle,
 }
 
-pub(crate) struct JoinedCheck {
+pub struct JoinedCheck {
     ownership: CheckOwnership,
     coordinator: ProviderCoordinator,
     pub profile_id: String,

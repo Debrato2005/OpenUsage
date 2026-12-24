@@ -1,124 +1,220 @@
-//! One OpenUsage process per user session. A second launch passes its request to the running
-//! process and exits: `--panel` opens the compact panel, anything else opens the dashboard.
-//! Desktop shortcuts can run `openusage-desktop --panel` (WB-02) on X11 and Wayland alike.
-//! The socket lives in the private XDG runtime directory, so only this user can reach it.
-#[cfg(unix)]
-use std::{
-    io::{Read, Write},
-    os::unix::net::{UnixListener, UnixStream},
-    path::PathBuf,
-    time::Duration,
-};
+//! One OpenUsage process per user. A second launch passes its request to the running process and
+//! exits: `--panel` opens the compact panel, `--background` opens nothing and anything else opens
+//! the dashboard. Desktop shortcuts can run `openusage-desktop --panel` (WB-02) on X11 and Wayland
+//! alike.
+//!
+//! The lock and the socket live in the data folder that both programs use, so a launch finds the
+//! running process without a runtime folder. The kernel frees the lock when its process ends, also
+//! after a crash. The process keeps both while it changes its program, and a launch at that moment
+//! waits in the socket (OU-UI-034).
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Request {
+pub enum Request {
     Dashboard,
     Panel,
     Background,
-    TrayResume,
 }
 
+/// A start at login. It opens no window.
+pub const BACKGROUND: &str = "--background";
+
 impl Request {
-    pub(crate) fn from_args(args: impl Iterator<Item = String>) -> Self {
+    pub fn from_args(args: impl Iterator<Item = String>) -> Self {
         let mut request = Self::Dashboard;
         for arg in args {
             match arg.as_str() {
                 "--panel" => request = Self::Panel,
-                "--tray-resume" if request == Self::Dashboard => request = Self::TrayResume,
-                crate::autostart::BACKGROUND if request == Self::Dashboard => {
-                    request = Self::Background
-                }
+                BACKGROUND if request == Self::Dashboard => request = Self::Background,
                 _ => {}
             }
         }
         request
     }
-    #[cfg(unix)]
-    fn byte(self) -> u8 {
-        match self {
-            Self::Dashboard => b'd',
-            Self::Panel => b'p',
-            Self::Background | Self::TrayResume => b'b',
+}
+
+#[cfg(target_os = "linux")]
+pub use linux::{Instance, claim};
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use super::Request;
+    use std::{
+        fs::{DirBuilder, File, OpenOptions},
+        io::{self, Read, Write},
+        os::{
+            fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
+            unix::{
+                fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+                net::{UnixListener, UnixStream},
+            },
+        },
+        path::{Path, PathBuf},
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+        time::{Duration, Instant},
+    };
+
+    const LOCK: &str = "instance.lock";
+    const SOCKET: &str = "control.sock";
+    /// Longer than a change of the program and than a slow end after Quit.
+    const PATIENCE: Duration = Duration::from_secs(30);
+    const RETRY: Duration = Duration::from_millis(50);
+    const TAKEN: &[u8] = b"k";
+
+    /// Proof that this process is the only OpenUsage of this user.
+    pub struct Instance {
+        lock: Option<File>,
+        listener: Option<UnixListener>,
+        socket: PathBuf,
+        refusing: Arc<AtomicBool>,
+    }
+
+    /// The socket through an open folder, because a socket address holds only 108 bytes.
+    fn address(directory: &File) -> PathBuf {
+        PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd())).join(SOCKET)
+    }
+
+    fn private_folder(path: &Path) -> io::Result<File> {
+        DirBuilder::new().recursive(true).mode(0o700).create(path)?;
+        let folder = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .open(path)?;
+        // geteuid reads the current process identity without pointer arguments.
+        if folder.metadata()?.uid() != unsafe { libc::geteuid() } {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(folder)
+    }
+
+    fn lock(path: &Path) -> io::Result<Option<File>> {
+        let file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(path)?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(file)),
+            Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+            Err(std::fs::TryLockError::Error(error)) => Err(error),
         }
     }
-}
 
-#[cfg(unix)]
-fn socket() -> Option<PathBuf> {
-    let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
-    if !runtime.is_absolute() {
-        return None;
+    fn forward(folder: &File, request: Request, wait: Duration) -> io::Result<()> {
+        let mut stream = UnixStream::connect(address(folder))?;
+        stream.set_write_timeout(Some(wait))?;
+        stream.set_read_timeout(Some(wait))?;
+        stream.write_all(match request {
+            Request::Dashboard => b"d",
+            Request::Panel => b"p",
+            Request::Background => b"b",
+        })?;
+        stream.read_exact(&mut [0])
     }
-    Some(runtime.join("app.openusage.desktop").join("control.sock"))
-}
 
-/// Hands the request to a running OpenUsage. True means this process should exit now.
-#[cfg(unix)]
-pub(crate) fn forward(request: Request) -> bool {
-    let Some(path) = socket() else { return false };
-    let Ok(mut stream) = UnixStream::connect(&path) else {
-        return false;
-    };
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-    let mut reply = [0u8; 1];
-    stream.write_all(&[request.byte()]).is_ok() && stream.read_exact(&mut reply).is_ok()
-}
-
-#[cfg(not(unix))]
-pub(crate) fn forward(_: Request) -> bool {
-    false
-}
-
-/// Accepts requests from later launches for the life of this process.
-#[cfg(unix)]
-pub(crate) fn listen(app: tauri::AppHandle) {
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
-    let Some(path) = socket() else { return };
-    let Some(parent) = path.parent() else { return };
-    if std::fs::create_dir_all(parent).is_err()
-        || std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700)).is_err()
-    {
-        return;
-    }
-    // geteuid reads the current process identity without pointer arguments.
-    let owner = unsafe { libc::geteuid() };
-    if std::fs::symlink_metadata(parent).map_or(true, |m| {
-        !m.is_dir() || m.uid() != owner || m.mode() & 0o077 != 0
-    }) {
-        return;
-    }
-    // forward() already failed, so a socket left here belongs to a process that ended.
-    let _ = std::fs::remove_file(&path);
-    let Ok(listener) = UnixListener::bind(&path) else {
-        return;
-    };
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-            let mut request = [0u8; 1];
-            if stream.read_exact(&mut request).is_err() {
-                continue;
+    /// Takes the place of the one process, or passes the request to it. None means that it took
+    /// the request, so this process has nothing more to do.
+    pub fn claim(directory: &Path, request: Request) -> io::Result<Option<Instance>> {
+        let deadline = Instant::now() + PATIENCE;
+        let folder = private_folder(directory)?;
+        loop {
+            if let Some(lock) = lock(&directory.join(LOCK))? {
+                // The lock is ours, so a socket left here belongs to a process that ended.
+                let _ = std::fs::remove_file(address(&folder));
+                return Ok(Some(Instance {
+                    lock: Some(lock),
+                    listener: UnixListener::bind(address(&folder)).ok(),
+                    socket: directory.join(SOCKET),
+                    refusing: Arc::default(),
+                }));
             }
-            match request[0] {
-                b'p' => crate::tray::open_panel(&app),
-                b'd' => crate::open_dashboard(&app),
-                _ => {}
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(io::ErrorKind::TimedOut.into());
             }
-            let _ = stream.write_all(b"k");
+            if forward(&folder, request, left).is_ok() {
+                return Ok(None);
+            }
+            std::thread::sleep(RETRY.min(left));
         }
-    });
-}
+    }
 
-#[cfg(not(unix))]
-pub(crate) fn listen(_: tauri::AppHandle) {}
+    impl Instance {
+        /// For a folder that cannot hold the lock. The storage reports that problem to the person.
+        pub fn unlocked() -> Self {
+            Self {
+                lock: None,
+                listener: None,
+                socket: PathBuf::new(),
+                refusing: Arc::default(),
+            }
+        }
 
-/// Removes the socket at shutdown. The listener thread ends with the process.
-pub(crate) fn close() {
-    #[cfg(unix)]
-    if let Some(path) = socket() {
-        let _ = std::fs::remove_file(path);
+        /// Gives each request of a later launch to `take` for the life of this program.
+        pub fn serve(&self, take: impl Fn(Request) + Send + 'static) {
+            let Some(listener) = self
+                .listener
+                .as_ref()
+                .and_then(|listener| listener.try_clone().ok())
+            else {
+                return;
+            };
+            let refusing = self.refusing.clone();
+            std::thread::spawn(move || {
+                for stream in listener.incoming() {
+                    let Ok(mut stream) = stream else { continue };
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                    let mut request = [0u8; 1];
+                    if stream.read_exact(&mut request).is_err() || refusing.load(Ordering::Acquire)
+                    {
+                        continue;
+                    }
+                    take(match request[0] {
+                        b'p' => Request::Panel,
+                        b'd' => Request::Dashboard,
+                        _ => Request::Background,
+                    });
+                    let _ = stream.write_all(TAKEN);
+                }
+            });
+        }
+
+        /// A launch from now on waits for the end of this process and then starts its own.
+        pub fn refuse(&self) {
+            self.refusing.store(true, Ordering::Release);
+            if self.listener.is_some() {
+                let _ = std::fs::remove_file(&self.socket);
+            }
+        }
+
+        /// The descriptors of the lock and the socket. They stay open in the next program.
+        pub(crate) fn descriptors(&self) -> [Option<RawFd>; 2] {
+            [
+                self.lock.as_ref().map(AsRawFd::as_raw_fd),
+                self.listener.as_ref().map(AsRawFd::as_raw_fd),
+            ]
+        }
+
+        /// Takes over the descriptors that the last program of this process left open.
+        pub(crate) fn inherited(directory: &Path, descriptors: [Option<RawFd>; 2]) -> Self {
+            // SAFETY: the last program left these descriptors open for this one, and nothing else
+            // in this new program knows them. A child of this program must not keep them.
+            let own = |fd: RawFd| unsafe {
+                libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+                OwnedFd::from_raw_fd(fd)
+            };
+            let [lock, listener] = descriptors;
+            Self {
+                lock: lock.map(|fd| own(fd).into()),
+                listener: listener.map(|fd| own(fd).into()),
+                socket: directory.join(SOCKET),
+                refusing: Arc::default(),
+            }
+        }
     }
 }
 

@@ -10,14 +10,14 @@ use std::time::{Duration, Instant, SystemTime};
 
 mod heatmap;
 mod history;
-pub(crate) use heatmap::{ActivityDashboard, CombinedHeatmapEligibility, ProfileHeatmap};
-pub(crate) use history::ProfileActivityHistory;
+pub use heatmap::{ActivityDashboard, CombinedHeatmapEligibility, ProfileHeatmap};
+pub use history::ProfileActivityHistory;
 
 const FRESH_FOR: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ReadAssociationReview {
+pub struct ReadAssociationReview {
     pub review_id: String,
     profile_id: String,
     approval_id: String,
@@ -68,7 +68,7 @@ pub(super) struct CachedAssociationReview {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct SavedProfileActivity {
+pub struct SavedProfileActivity {
     #[serde(flatten)]
     source: ProfileActivitySource,
     monitoring: &'static str,

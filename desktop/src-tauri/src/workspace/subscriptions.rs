@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct SubscriptionInput {
+pub struct SubscriptionInput {
     plan: String,
     tier: Option<String>,
     currency: String,
@@ -49,7 +49,7 @@ impl SubscriptionInput {
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct SavedSubscription {
+pub struct SavedSubscription {
     #[serde(flatten)]
     input: SubscriptionInput,
     id: String,
@@ -96,7 +96,7 @@ impl From<SubscriptionRecord> for SavedSubscription {
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct SubscriptionsView {
+pub struct SubscriptionsView {
     profile_id: String,
     records: Vec<SavedSubscription>,
     next_cursor: Option<String>,
@@ -109,7 +109,7 @@ struct Currency {
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct SubscriptionDeletion {
+pub struct SubscriptionDeletion {
     deleted: bool,
     subscription_id: String,
     profile_id: String,

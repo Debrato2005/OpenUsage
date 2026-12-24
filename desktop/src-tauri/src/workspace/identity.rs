@@ -69,7 +69,7 @@ impl Workspace {
 
     /// Reads combined verified accounts and saved local-log allocations without
     /// exposing emails, prompts, or local paths.
-    pub(crate) fn load_account_identities(&self) -> Result<AccountIdentitiesView, CommandError> {
+    pub fn load_account_identities(&self) -> Result<AccountIdentitiesView, CommandError> {
         let storage = self.storage.as_ref().ok_or(CommandError::WorkspaceLocked)?;
         let combined = storage
             .combined_accounts()

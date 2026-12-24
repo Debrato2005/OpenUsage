@@ -10,7 +10,7 @@ use serde::Serialize;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ProfileReadingEvidence {
+pub struct ProfileReadingEvidence {
     profile_id: String,
     #[serde(flatten)]
     evidence: ReadingEvidenceState,

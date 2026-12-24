@@ -3,8 +3,7 @@
 use super::*;
 use crate::workspace::Workspace;
 use openusage_storage::{SavedProject, SavedProjectSession, SavedProjects};
-use std::io::Write;
-use tauri::{AppHandle, Manager};
+use std::{io::Write, path::Path};
 
 const UNKNOWN: &str = "Unknown project";
 
@@ -308,7 +307,7 @@ pub(crate) struct ProjectRow {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ProjectsReport {
+pub struct ProjectsReport {
     start_date: String,
     end_date: String,
     time_zone: String,
@@ -350,7 +349,7 @@ struct DetailDay {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ProjectDetail {
+pub struct ProjectDetail {
     row: ProjectRow,
     input_tokens: Option<String>,
     output_tokens: Option<String>,
@@ -726,13 +725,12 @@ fn consented(workspace: &mut Workspace) -> Result<bool, CommandError> {
         .map_err(|_| CommandError::StorageUnavailable)
 }
 
-#[tauri::command]
-pub async fn load_projects(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn load_projects(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<ProjectsReport, CommandError> {
     let args: ReportArgs = arguments(&request)?;
-    crate::subscriptions::access(service, move |workspace| {
+    service.access(move |workspace| {
         let report = Report::load(workspace, &args)?;
         Ok(ProjectsReport {
             start_date: report.view.start_date.clone(),
@@ -741,21 +739,18 @@ pub async fn load_projects(
             projects: report.rows(),
         })
     })
-    .await
 }
 
-#[tauri::command]
-pub async fn load_project(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn load_project(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<ProjectDetail, CommandError> {
     let args: DetailArgs = arguments(&request)?;
-    crate::subscriptions::access(service, move |workspace| {
+    service.access(move |workspace| {
         Report::load(workspace, &args.range)?
             .detail(&args.id)
             .ok_or(CommandError::InvalidArguments)
     })
-    .await
 }
 
 fn changed(result: Result<(), openusage_storage::LocalLogError>) -> Result<(), CommandError> {
@@ -765,48 +760,38 @@ fn changed(result: Result<(), openusage_storage::LocalLogError>) -> Result<(), C
     })
 }
 
-#[tauri::command]
-pub async fn rename_project(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn rename_project(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<(), CommandError> {
     let args: RenameArgs = arguments(&request)?;
-    crate::subscriptions::access(service, move |workspace| {
+    service.access(move |workspace| {
         changed(
             workspace
                 .local_logs_storage()?
                 .rename_project(&args.id, args.alias.trim()),
         )
     })
-    .await
 }
 
-#[tauri::command]
-pub async fn link_projects(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
-) -> Result<(), CommandError> {
+pub fn link_projects(request: Request<'_>, service: &WorkspaceService) -> Result<(), CommandError> {
     let args: LinkArgs = arguments(&request)?;
-    crate::subscriptions::access(service, move |workspace| {
+    service.access(move |workspace| {
         changed(
             workspace
                 .local_logs_storage()?
                 .link_projects(&args.id, &args.other),
         )
     })
-    .await
 }
 
-#[tauri::command]
-pub async fn unlink_project(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn unlink_project(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<(), CommandError> {
     let args: UnlinkArgs = arguments(&request)?;
-    crate::subscriptions::access(service, move |workspace| {
-        changed(workspace.local_logs_storage()?.unlink_project(&args.id))
-    })
-    .await
+    service
+        .access(move |workspace| changed(workspace.local_logs_storage()?.unlink_project(&args.id)))
 }
 
 #[derive(Serialize)]
@@ -838,25 +823,19 @@ fn cell(text: &str) -> String {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ProjectsExportReceipt {
+pub struct ProjectsExportReceipt {
     file_name: String,
     directory: String,
 }
 
 /// The names leave the app only in this file and the two others that the person asks for.
-#[tauri::command]
-pub async fn export_projects(
-    request: tauri::ipc::Request<'_>,
-    app: AppHandle,
-    service: State<'_, WorkspaceService>,
+pub fn export_projects(
+    request: Request<'_>,
+    service: &WorkspaceService,
+    directory: &Path,
 ) -> Result<ProjectsExportReceipt, CommandError> {
     let args: ExportArgs = arguments(&request)?;
-    let directory = app
-        .path()
-        .download_dir()
-        .map_err(|_| CommandError::ExportUnavailable)?
-        .join("OpenUsage");
-    crate::subscriptions::access(service, move |workspace| {
+    service.access(move |workspace| {
         if !consented(workspace)? {
             return Err(CommandError::InvalidExportSelection);
         }
@@ -881,7 +860,7 @@ pub async fn export_projects(
             Format::Json => "json",
         };
         let (published, ()) = crate::readings_export::publish(
-            &directory,
+            directory,
             "openusage-projects-",
             extension,
             16 * 1024 * 1024,
@@ -897,7 +876,6 @@ pub async fn export_projects(
             directory: published.directory,
         })
     })
-    .await
 }
 
 fn write_projects(

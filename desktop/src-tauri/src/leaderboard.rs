@@ -1,5 +1,5 @@
 //! One owned worker keeps credentials and HTTP outside workspace and GUI locks.
-use crate::{WorkspaceService, arguments, workspace::Workspace};
+use crate::{NoArgs, Request, WorkspaceService, arguments, workspace::Workspace};
 use openusage_board::{
     ApprovedSyncBody, BoardClient, ClientContext, DepartureError, DepartureSession, DeviceFlow,
     EnrollmentSession, EnrollmentStatus, LocalCredentialState, Metric, Period, PollOutcome,
@@ -11,11 +11,10 @@ use std::{
     thread::JoinHandle,
     time::{Duration, Instant},
 };
-use tauri::State;
 
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum Issue {
+pub enum Issue {
     Unavailable,
     InvalidArguments,
     WorkspaceLocked,
@@ -134,7 +133,7 @@ struct Operation {
     progress: Progress,
 }
 #[derive(Clone, Serialize)]
-pub(crate) struct View {
+pub struct View {
     configured: bool,
     enrollment: EnrollmentState,
     login: Option<String>,
@@ -198,7 +197,7 @@ fn field_view(field: Option<Vec<openusage_board::FieldBin>>) -> Option<Vec<Field
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct RankView {
+pub struct RankView {
     title: String,
     period: Period,
     metric: Metric,
@@ -241,16 +240,16 @@ pub(crate) struct Shared {
     control: Mutex<Control>,
     signal: Condvar,
 }
-pub(crate) struct Worker {
+pub struct Worker {
     shared: Arc<Shared>,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
-pub(crate) struct LocalDeletionLease {
+pub struct LocalDeletionLease {
     shared: Arc<Shared>,
     invalidate_cache: bool,
 }
 impl LocalDeletionLease {
-    pub(crate) fn invalidate_cache(&mut self) {
+    pub fn invalidate_cache(&mut self) {
         self.invalidate_cache = true;
     }
 }
@@ -419,7 +418,17 @@ impl Worker {
             thread: Mutex::new(Some(thread)),
         }
     }
-    pub(crate) fn local_deletion(&self) -> Result<LocalDeletionLease, Issue> {
+    /// No action runs or waits for the person.
+    pub(crate) fn idle(&self) -> bool {
+        let control = self
+            .shared
+            .control
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        !control.working && control.queued.is_none() && !control.deleting_local_data
+    }
+
+    pub fn local_deletion(&self) -> Result<LocalDeletionLease, Issue> {
         let mut control = self.shared.control.lock().map_err(|_| Issue::Unavailable)?;
         if control.stopping || control.closed {
             return Err(Issue::Stopped);
@@ -1256,65 +1265,42 @@ struct OperationArgs {
     operation_id: String,
 }
 
-#[tauri::command]
-pub(crate) async fn load_leaderboard(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
-) -> Result<View, Issue> {
-    let _: crate::ListProfilesArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
+pub fn load_leaderboard(request: Request<'_>, service: &WorkspaceService) -> Result<View, Issue> {
+    let _: NoArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
     let worker = service.5.clone();
-    tauri::async_runtime::spawn_blocking(move || worker.load())
-        .await
-        .map_err(|_| Issue::Unavailable)?
+    worker.load()
 }
-#[tauri::command]
-pub(crate) async fn load_leaderboard_rank(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn load_leaderboard_rank(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<RankView, Issue> {
     let args: RankArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
     let worker = service.5.clone();
-    tauri::async_runtime::spawn_blocking(move || worker.rank(args))
-        .await
-        .map_err(|_| Issue::Unavailable)?
+    worker.rank(args)
 }
-#[tauri::command]
-pub(crate) async fn refresh_leaderboard(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn refresh_leaderboard(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<View, Issue> {
-    let _: crate::ListProfilesArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
+    let _: NoArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
     let worker = service.5.clone();
-    tauri::async_runtime::spawn_blocking(move || worker.refresh())
-        .await
-        .map_err(|_| Issue::Unavailable)?
+    worker.refresh()
 }
-#[tauri::command]
-pub(crate) fn begin_leaderboard(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
-) -> Result<View, Issue> {
+pub fn begin_leaderboard(request: Request<'_>, service: &WorkspaceService) -> Result<View, Issue> {
     let args: BeginArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
     service.5.begin(args.kind, args.days, args.confirmed)
 }
-#[tauri::command]
-pub(crate) fn cancel_leaderboard(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
-) -> Result<View, Issue> {
+pub fn cancel_leaderboard(request: Request<'_>, service: &WorkspaceService) -> Result<View, Issue> {
     let args: OperationArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
     service.5.cancel(&args.operation_id)
 }
-#[tauri::command]
-pub(crate) async fn open_leaderboard_login_page(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn open_leaderboard_login_page(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<(), Issue> {
     let args: OperationArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
     let worker = service.5.clone();
-    tauri::async_runtime::spawn_blocking(move || worker.open_login_page(&args.operation_id))
-        .await
-        .map_err(|_| Issue::Unavailable)?
+    worker.open_login_page(&args.operation_id)
 }
 
 #[derive(Deserialize)]
@@ -1323,10 +1309,9 @@ struct ConfirmArgs {
     operation_id: String,
     confirmed: bool,
 }
-#[tauri::command]
-pub(crate) fn confirm_leaderboard_sync(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn confirm_leaderboard_sync(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<View, Issue> {
     let args: ConfirmArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
     service.5.confirm_sync(&args.operation_id, args.confirmed)

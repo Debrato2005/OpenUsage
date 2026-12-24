@@ -1,84 +1,37 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod application_export;
 mod autostart;
-mod backup;
-mod backup_inspection;
-mod clock;
+mod commands;
 mod display_scale;
-mod instance;
-mod keyvault;
-mod leaderboard;
-mod leaderboard_credentials;
-mod leagues;
-mod local_logs;
-mod local_usage;
-mod monitoring;
-mod notifications;
-mod private_sync;
-mod projects;
-mod provider;
-mod provider_credentials;
-mod readings_export;
-mod restore;
-mod share;
+#[cfg(not(target_os = "linux"))]
+mod native_tray;
 mod shutdown;
-mod subscriptions;
+mod window_chrome;
+#[cfg(target_os = "linux")]
+mod window_program;
+mod windows;
+// The library compiles its own copy for the unit tests of its modules.
+#[allow(dead_code)]
 #[cfg(all(test, unix))]
 #[path = "../../../crates/openusage-codex/src/test_executable.rs"]
 mod test_executable;
-mod time_zone;
-mod tray;
-mod weather;
-mod window_chrome;
-mod workspace;
 
-use keyvault::{KeyVault, OsVault};
+use openusage_desktop::{
+    WorkspaceService, application_export, backup, backup_inspection,
+    instance::Request,
+    keyvault::OsVault,
+    leaderboard, leaderboard_credentials, local_logs, provider, readings_export, restore,
+    service::{Operation, codex_companion},
+    tray, weather,
+    workspace::{self, Bootstrap, CommandError, ProfileView, Workspace},
+};
+#[cfg(not(target_os = "linux"))]
+use openusage_desktop::{local_logs::Schedule, service::Memory};
 use openusage_storage::Theme;
 use serde::{Deserialize, Deserializer};
 use std::sync::{Arc, Mutex};
-use tauri::{
-    AppHandle, Manager, State, WebviewWindowBuilder, ipc::InvokeBody, webview::NewWindowResponse,
-};
-use workspace::{Bootstrap, CommandError, ProfileView, Workspace};
+use tauri::{AppHandle, Emitter, Manager, State, ipc::InvokeBody};
 use zeroize::Zeroizing;
-
-struct WorkspaceService(
-    Arc<Mutex<Option<Workspace>>>,
-    restore::RestoreCache,
-    provider::ProviderCoordinator,
-    monitoring::MonitoringWorker,
-    Arc<local_logs::LocalLogWorker>,
-    Arc<leaderboard::Worker>,
-    Arc<private_sync::Worker>,
-    #[allow(dead_code)] // Held for its Drop impl to stop the background Weather sender on exit.
-    weather::Sender,
-);
-impl Default for WorkspaceService {
-    fn default() -> Self {
-        let workspace = Arc::new(Mutex::new(None));
-        let provider = provider::ProviderCoordinator::default();
-        let worker = monitoring::MonitoringWorker::start(workspace.clone(), provider.clone());
-        let local_logs = Arc::new(local_logs::LocalLogWorker::start(workspace.clone()));
-        let leaderboard = Arc::new(leaderboard::Worker::start(workspace.clone()));
-        let private_sync = Arc::new(private_sync::Worker::start_with_wake(
-            workspace.clone(),
-            local_logs.clone(),
-            worker.waker(),
-        ));
-        let weather = weather::Sender::start(workspace.clone());
-        Self(
-            workspace,
-            restore::RestoreCache::default(),
-            provider,
-            worker,
-            local_logs,
-            leaderboard,
-            private_sync,
-            weather,
-        )
-    }
-}
 
 struct Passphrase(Zeroizing<String>);
 
@@ -382,12 +335,6 @@ enum ThemeChoice {
     Dark,
 }
 
-enum Operation {
-    Bootstrap,
-    Setup,
-    SetTheme(Theme),
-}
-
 enum ProfileOperation {
     List,
     Create(
@@ -601,59 +548,21 @@ async fn pause_profile_monitoring(
     .map_err(|_| CommandError::ProviderUnavailable)?
 }
 
-async fn run_workspace(
-    app: AppHandle,
-    service: Arc<Mutex<Option<Workspace>>>,
-    operation: Operation,
-) -> Result<Bootstrap, CommandError> {
-    let native_app = app.clone();
+async fn run_workspace(app: AppHandle, operation: Operation) -> Result<Bootstrap, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut state = service
-            .lock()
+        let directory = app
+            .path()
+            .app_local_data_dir()
             .map_err(|_| CommandError::StorageUnavailable)?;
-        if state.is_none() {
-            let directory = app
-                .path()
-                .app_local_data_dir()
-                .map_err(|_| CommandError::StorageUnavailable)?
-                .join("workspace");
-            match Workspace::with_services(
-                directory,
-                app.state::<WorkspaceService>().1.clone(),
-                app.state::<WorkspaceService>().2.clone(),
-            ) {
-                Ok(workspace) => *state = Some(workspace),
-                Err(error) if matches!(operation, Operation::Bootstrap) => {
-                    return Ok(Bootstrap::blocked(error));
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        let workspace = state.as_mut().ok_or(CommandError::StorageUnavailable)?;
-        let was_open = workspace.is_open();
-        let result = match operation {
-            Operation::Bootstrap => Ok(workspace.bootstrap_with_key(|| OsVault::new()?.load())),
-            Operation::Setup => {
-                let vault = OsVault::new();
-                workspace.setup(vault.as_ref().map_err(|error| *error))
-            }
-            Operation::SetTheme(theme) => workspace.set_theme(theme),
-        };
-        if let Ok(bootstrap) = &result
-            && bootstrap.storage == workspace::StorageState::Ready
-        {
-            native_app.state::<tray::TrayService>().wake();
-            if !was_open {
-                resume_codex(app.clone());
-            }
-            // Queue native appearance in commit order. Unsupported decoration styling is cosmetic.
-            native_app.set_theme(match bootstrap.theme {
-                "light" => Some(tauri::Theme::Light),
-                "dark" => Some(tauri::Theme::Dark),
-                _ => None,
-            });
-        }
-        result
+        app.state::<WorkspaceService>()
+            .run(&directory, operation, |bootstrap| {
+                // Queue native appearance in commit order. Unsupported decoration styling is cosmetic.
+                app.set_theme(match bootstrap.theme {
+                    "light" => Some(tauri::Theme::Light),
+                    "dark" => Some(tauri::Theme::Dark),
+                    _ => None,
+                });
+            })
     })
     .await
     .map_err(|_| CommandError::StorageUnavailable)?
@@ -663,13 +572,12 @@ async fn run_workspace(
 async fn bootstrap(
     request: tauri::ipc::Request<'_>,
     app: AppHandle,
-    service: State<'_, WorkspaceService>,
 ) -> Result<Bootstrap, CommandError> {
     match request.body() {
         InvokeBody::Json(body) if body.as_object().is_some_and(|args| args.is_empty()) => {}
         _ => return Err(CommandError::InvalidArguments),
     }
-    run_workspace(app, Arc::clone(&service.0), Operation::Bootstrap).await
+    run_workspace(app, Operation::Bootstrap).await
 }
 
 #[tauri::command]
@@ -718,17 +626,15 @@ async fn load_profile_plan(
 async fn setup_workspace(
     request: tauri::ipc::Request<'_>,
     app: AppHandle,
-    service: State<'_, WorkspaceService>,
 ) -> Result<Bootstrap, CommandError> {
     let _: SetupArgs = arguments(&request)?;
-    run_workspace(app, Arc::clone(&service.0), Operation::Setup).await
+    run_workspace(app, Operation::Setup).await
 }
 
 #[tauri::command]
 async fn set_theme(
     request: tauri::ipc::Request<'_>,
     app: AppHandle,
-    service: State<'_, WorkspaceService>,
 ) -> Result<Bootstrap, CommandError> {
     let args: ThemeArgs = arguments(&request)?;
     let theme = match args.theme {
@@ -736,7 +642,7 @@ async fn set_theme(
         ThemeChoice::Light => Theme::Light,
         ThemeChoice::Dark => Theme::Dark,
     };
-    run_workspace(app, Arc::clone(&service.0), Operation::SetTheme(theme)).await
+    run_workspace(app, Operation::SetTheme(theme)).await
 }
 
 #[tauri::command]
@@ -1036,7 +942,7 @@ async fn set_adapter_enabled(
                 openusage_storage::ProfileProvider::Codex.as_str(),
             );
             if codex.is_some_and(|codex| codex.id == args.adapter_id) {
-                resume_codex(app.clone());
+                service.resume_codex();
             }
         }
         result
@@ -1526,45 +1432,6 @@ async fn prepare_checkpoint_restore_preview(
     })
     .await
     .map_err(|_| CommandError::RestoreCheckpointFailed)?
-}
-
-fn codex_companion() -> Result<std::path::PathBuf, CommandError> {
-    let executable = std::env::current_exe().map_err(|_| CommandError::ProviderSetupUnavailable)?;
-    Ok(executable
-        .parent()
-        .ok_or(CommandError::ProviderSetupUnavailable)?
-        .join(if cfg!(windows) {
-            "openusage-codex.exe"
-        } else {
-            "openusage-codex"
-        }))
-}
-
-/// Prepares the reviewed Codex program for the connected accounts and starts their reads (SC-057).
-/// The program is read without the workspace lock. Without one, the saved readings stay.
-fn resume_codex(app: AppHandle) {
-    tauri::async_runtime::spawn_blocking(move || {
-        let service = app.state::<WorkspaceService>();
-        let profiles = service.0.lock().ok().and_then(|state| {
-            let workspace = state.as_ref()?;
-            workspace
-                .has_codex_to_resume()
-                .then(|| workspace.provider_discovery_profiles().ok())?
-        });
-        let (Some(profiles), Ok(companion)) = (profiles, codex_companion()) else {
-            return;
-        };
-        let Ok(approval) = service.2.prepare_saved_connections(&companion, &profiles) else {
-            return;
-        };
-        if let Ok(mut state) = service.0.lock()
-            && let Some(workspace) = state.as_mut()
-        {
-            workspace.resume_codex(&approval.approval_id);
-        }
-        service.3.wake();
-        tray::changed();
-    });
 }
 
 #[tauri::command]
@@ -3079,64 +2946,18 @@ fn is_bundled_url(url: &tauri::Url) -> bool {
             || (url.scheme() == "http" && url.host_str() == Some("tauri.localhost")))
 }
 
-async fn tokio_sleep(duration: std::time::Duration) {
-    #[cfg(target_os = "linux")]
-    tokio::time::sleep(duration).await;
-    #[cfg(not(target_os = "linux"))]
-    std::thread::sleep(duration);
-}
-
-fn build_main(app: &AppHandle) -> Result<tauri::WebviewWindow, Box<dyn std::error::Error>> {
-    let window = app
-        .config()
-        .app
-        .windows
-        .first()
-        .cloned()
-        .ok_or("missing main window configuration")?;
-    let native = WebviewWindowBuilder::from_config(app, &window)?
-        .visible(false)
-        .title(if cfg!(feature = "native-test") {
-            "OpenUsage — Test workspace"
-        } else {
-            "OpenUsage"
-        })
-        .on_navigation(is_bundled_url)
-        .on_new_window(|_, _| NewWindowResponse::Deny)
-        .build()?;
-    #[cfg(target_os = "linux")]
-    {
-        window_chrome::install(&native)?;
-        tray::terminate_webview_on_destroy(&native);
-    }
-    native.show()?;
-    Ok(native)
-}
-
-/// Shows the dashboard, building its web view again if the window was closed to the tray.
-pub(crate) fn open_dashboard(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-        return;
-    }
-    let app = app.clone();
-    let main = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        if build_main(&main).is_err() {
-            eprintln!("OpenUsage could not open the dashboard.");
-        }
-    });
-}
-
-#[tauri::command]
+#[tauri::command(async)]
 fn load_tray(
     request: tauri::ipc::Request<'_>,
     app: AppHandle,
 ) -> Result<tray::TrayState, CommandError> {
     let _: ListProfilesArgs = arguments(&request)?;
-    Ok(app.state::<tray::TrayService>().state(&app))
+    Ok(tray_state(&app))
+}
+
+fn tray_state(app: &AppHandle) -> tray::TrayState {
+    app.state::<tray::TrayService>()
+        .state(autostart::enabled(app))
 }
 
 #[derive(Deserialize)]
@@ -3145,14 +2966,14 @@ struct TrayPreferencesArgs {
     preferences: tray::TrayPreferences,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn save_tray_preferences(
     request: tauri::ipc::Request<'_>,
     app: AppHandle,
 ) -> Result<tray::TrayState, CommandError> {
     let args: TrayPreferencesArgs = arguments(&request)?;
-    app.state::<tray::TrayService>()
-        .save(&app, args.preferences)
+    app.state::<tray::TrayService>().save(args.preferences)?;
+    Ok(tray_state(&app))
 }
 
 #[derive(Deserialize)]
@@ -3161,14 +2982,20 @@ struct StartAtLoginArgs {
     enabled: bool,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_start_at_login(
     request: tauri::ipc::Request<'_>,
     app: AppHandle,
 ) -> Result<tray::TrayState, CommandError> {
     let args: StartAtLoginArgs = arguments(&request)?;
     autostart::set(&app, args.enabled)?;
-    Ok(app.state::<tray::TrayService>().state(&app))
+    Ok(tray_state(&app))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TrayActionArgs {
+    action: TrayActionKind,
 }
 
 #[derive(Deserialize)]
@@ -3179,21 +3006,53 @@ enum TrayActionKind {
     Refresh,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct TrayActionArgs {
-    action: TrayActionKind,
-}
-
-#[tauri::command]
+#[tauri::command(async)]
 fn tray_action(request: tauri::ipc::Request<'_>, app: AppHandle) -> Result<(), CommandError> {
     let args: TrayActionArgs = arguments(&request)?;
-    match args.action {
-        TrayActionKind::Dashboard => open_dashboard(&app),
-        TrayActionKind::Panel => tray::open_panel(&app),
-        TrayActionKind::Refresh => tray::refresh_now(&app),
-    }
+    act(
+        &app,
+        match args.action {
+            TrayActionKind::Dashboard => tray::Action::Dashboard,
+            TrayActionKind::Panel => tray::Action::Panel,
+            TrayActionKind::Refresh => tray::Action::Refresh,
+        },
+    );
     Ok(())
+}
+
+/// What a click in the tray, a command of the page or a later launch asks for.
+fn act(app: &AppHandle, action: tray::Action) {
+    match action {
+        tray::Action::Panel => windows::open_panel(app),
+        tray::Action::Dashboard => windows::open_dashboard(app),
+        tray::Action::Refresh => app.state::<WorkspaceService>().refresh_now(),
+        tray::Action::Quit => app.exit(0),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn tray_icon(app: &AppHandle) -> Option<Box<dyn tray::Icon>> {
+    use openusage_desktop::status_icon::{StatusIcon, folder};
+    let app = app.clone();
+    let icon = StatusIcon::start(folder(), move |action| window_program::act(&app, action));
+    Some(Box::new(icon))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn tray_icon(app: &AppHandle) -> Option<Box<dyn tray::Icon>> {
+    match native_tray::NativeTray::new(app, act) {
+        Ok(icon) => Some(Box::new(icon)),
+        Err(_) => {
+            eprintln!("OpenUsage tray unavailable.");
+            None
+        }
+    }
+}
+
+/// The count of finished alert checks, for the native tests.
+#[allow(unused_imports)]
+mod monitoring {
+    pub(crate) use openusage_desktop::monitoring::alert_checks as dispatch_passes;
 }
 
 fn main() {
@@ -3210,29 +3069,27 @@ fn main() {
             std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
         }
     }
-    let request = instance::Request::from_args(std::env::args().skip(1));
-    if instance::forward(request) {
+    #[cfg(target_os = "linux")]
+    let Some(start) = window_program::start() else {
         return;
-    }
+    };
     #[cfg(target_os = "linux")]
-    if request == instance::Request::TrayResume {
-        tray::collect_inherited_children();
-    }
-    if request == instance::Request::Background {
-        local_logs::defer_initial_scan_for_login();
-    }
-    // Keep the async pool compact for an idle tray app instead of spawning one thread per CPU core.
+    let (request, continued) = (start.request, start.continued);
     #[cfg(target_os = "linux")]
-    let _runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .max_blocking_threads(16)
-        .enable_all()
-        .build()
-        .ok()
-        .inspect(|rt| tauri::async_runtime::set(rt.handle().clone()));
+    let (memory, last_tray) = (start.state.memory, start.state.tray);
+    #[cfg(not(target_os = "linux"))]
+    let (request, continued, memory, last_tray) = {
+        let request = Request::from_args(std::env::args().skip(1));
+        let memory = Memory {
+            scans: (request == Request::Background).then(Schedule::after_login),
+            ..Memory::default()
+        };
+        (request, false, memory, None)
+    };
+    #[cfg(target_os = "linux")]
+    tauri::async_runtime::set(openusage_desktop::runtime::handle().clone());
     tauri::Builder::default()
-        .manage(tray::TrayService::default())
-        .manage(WorkspaceService::default())
+        .manage(WorkspaceService::start(memory, false))
         .manage(shutdown::Shutdown::default())
         .manage(display_scale::DisplayScaleService::default())
         .invoke_handler(dashboard_handler(tauri::generate_handler![
@@ -3246,56 +3103,56 @@ fn main() {
             tray_action,
             open_repository_page,
             notification_dispatch_passes,
-            leaderboard::load_leaderboard,
-            private_sync::load_private_sync,
-            private_sync::begin_private_sync_link,
-            private_sync::cancel_private_sync_link,
-            private_sync::open_private_sync_login_page,
-            private_sync::sync_private_now,
-            private_sync::set_private_sync_paused,
-            private_sync::set_private_sync_sharing,
-            private_sync::load_private_sync_browsers,
-            private_sync::revoke_private_sync_browser,
-            private_sync::unlink_private_sync,
-            private_sync::show_private_sync_qr,
-            private_sync::copy_private_sync_link,
-            leaderboard::load_leaderboard_rank,
-            weather::exchange_weather,
-            leaderboard::refresh_leaderboard,
-            leaderboard::confirm_leaderboard_sync,
-            leaderboard::begin_leaderboard,
-            leaderboard::cancel_leaderboard,
-            leaderboard::open_leaderboard_login_page,
-            leagues::league_request,
-            subscriptions::list_subscriptions,
-            subscriptions::create_subscription,
-            subscriptions::update_subscription,
-            subscriptions::set_subscription_archived,
-            subscriptions::delete_subscription,
-            local_logs::load_local_logs,
-            local_logs::load_local_log_tool_status,
-            local_logs::scan_local_logs,
-            local_logs::save_local_log_consent,
-            projects::load_project_switches,
-            projects::save_project_switch,
-            projects::delete_project_names,
-            local_usage::projects::load_projects,
-            local_usage::projects::load_project,
-            local_usage::projects::rename_project,
-            local_usage::projects::link_projects,
-            local_usage::projects::unlink_project,
-            local_usage::projects::export_projects,
-            local_usage::load_local_usage,
-            share::load_share_image,
-            share::save_share_image,
+            commands::load_leaderboard,
+            commands::load_private_sync,
+            commands::begin_private_sync_link,
+            commands::cancel_private_sync_link,
+            commands::open_private_sync_login_page,
+            commands::sync_private_now,
+            commands::set_private_sync_paused,
+            commands::set_private_sync_sharing,
+            commands::load_private_sync_browsers,
+            commands::revoke_private_sync_browser,
+            commands::unlink_private_sync,
+            commands::show_private_sync_qr,
+            commands::copy_private_sync_link,
+            commands::load_leaderboard_rank,
+            commands::exchange_weather,
+            commands::refresh_leaderboard,
+            commands::confirm_leaderboard_sync,
+            commands::begin_leaderboard,
+            commands::cancel_leaderboard,
+            commands::open_leaderboard_login_page,
+            commands::league_request,
+            commands::list_subscriptions,
+            commands::create_subscription,
+            commands::update_subscription,
+            commands::set_subscription_archived,
+            commands::delete_subscription,
+            commands::load_local_logs,
+            commands::load_local_log_tool_status,
+            commands::scan_local_logs,
+            commands::save_local_log_consent,
+            commands::load_project_switches,
+            commands::save_project_switch,
+            commands::delete_project_names,
+            commands::load_projects,
+            commands::load_project,
+            commands::rename_project,
+            commands::link_projects,
+            commands::unlink_project,
+            commands::export_projects,
+            commands::load_local_usage,
+            commands::load_share_image,
+            commands::save_share_image,
             bootstrap,
             get_display_scale,
             set_display_scale,
             load_profile_plan,
             setup_workspace,
             set_theme,
-            time_zone::load_time_zone,
-            time_zone::set_time_zone,
+            commands::load_time_zone,
+            commands::set_time_zone,
             create_backup,
             export_saved_readings,
             export_quota_history,
@@ -3350,9 +3207,9 @@ fn main() {
             begin_profile_quota_read,
             complete_profile_quota_read,
             cancel_profile_quota_read,
-            workspace::workbench::load_workbench,
-            workspace::workbench::change_workbench,
-            workspace::workbench::subscription_coverage,
+            commands::load_workbench,
+            commands::change_workbench,
+            commands::subscription_coverage,
             load_profile_quota,
             load_account_identities,
             load_roster_layout,
@@ -3379,40 +3236,40 @@ fn main() {
         ]))
         .setup(move |app| {
             let handle = app.handle().clone();
-            local_logs::set_app_handle(handle.clone());
+            let scanned = handle.clone();
+            local_logs::on_scanned(move |usage_changed| {
+                let _ = scanned.emit("openusage:scanned", usage_changed);
+            });
             autostart::ensure_launcher_entry(&handle);
-            app.state::<tray::TrayService>().start(&handle);
-            instance::listen(handle.clone());
+            app.manage(tray::TrayService::start(
+                app.state::<WorkspaceService>().inner().clone(),
+                app.path().app_config_dir()?,
+                tray_icon(&handle),
+                last_tray,
+                false,
+            ));
+            #[cfg(target_os = "linux")]
+            window_program::serve(&handle, start.instance);
             match request {
-                instance::Request::Dashboard => {
-                    build_main(&handle)?;
-                }
-                instance::Request::Panel
-                | instance::Request::Background
-                | instance::Request::TrayResume => {
-                    // No window yet: open the workspace here so the tray and alerts work.
-                    let service = Arc::clone(&app.state::<WorkspaceService>().0);
-                    let background = handle.clone();
-                    tauri::async_runtime::spawn(async move {
-                        let _ =
-                            run_workspace(background.clone(), service, Operation::Bootstrap).await;
-                        background.state::<tray::TrayService>().wake();
-                        if request == instance::Request::Panel {
-                            tray::open_panel(&background);
-                            return;
-                        }
-                        if request == instance::Request::TrayResume {
-                            return;
-                        }
-                        // A login start with no tray host would leave nothing to see or quit.
-                        tokio_sleep(std::time::Duration::from_secs(20)).await;
-                        if !background.state::<tray::TrayService>().hosted()
-                            && background.webview_windows().is_empty()
-                        {
-                            open_dashboard(&background);
-                        }
-                    });
-                }
+                Request::Dashboard => windows::open_dashboard(&handle),
+                Request::Panel => windows::open_panel(&handle),
+                Request::Background => {}
+            }
+            // The page of the dashboard opens the workspace. The tray and the alerts need it
+            // without a page, and after a change of the program it opens at once.
+            if request != Request::Dashboard || continued {
+                tauri::async_runtime::spawn(run_workspace(handle.clone(), Operation::Bootstrap));
+            }
+            if request == Request::Background && !continued {
+                std::thread::spawn(move || {
+                    // A login start with no tray host would leave nothing to see or quit.
+                    std::thread::sleep(std::time::Duration::from_secs(20));
+                    if !handle.state::<tray::TrayService>().hosted()
+                        && handle.webview_windows().is_empty()
+                    {
+                        windows::open_dashboard(&handle);
+                    }
+                });
             }
             Ok(())
         })
@@ -3424,9 +3281,7 @@ fn main() {
                 if code.is_none() && app.state::<tray::TrayService>().keeps_running() {
                     api.prevent_exit();
                     #[cfg(target_os = "linux")]
-                    if std::env::var_os("OPENUSAGE_DISABLE_TRAY_REEXEC").is_none() {
-                        tray::schedule_reexec_when_idle(app);
-                    }
+                    window_program::leave_when_idle(app);
                     return;
                 }
                 shutdown::Shutdown::request(app, &api, code);

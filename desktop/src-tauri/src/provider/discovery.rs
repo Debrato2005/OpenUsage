@@ -31,7 +31,7 @@ pub(crate) struct DiscoveredExecutable {
 }
 
 #[derive(Debug, Eq, PartialEq, Serialize)]
-pub(crate) struct ExecutableDiscovery {
+pub struct ExecutableDiscovery {
     pub(super) candidates: Vec<DiscoveredExecutable>,
     truncated: bool,
 }
@@ -292,7 +292,7 @@ fn clean_absolute(path: &Path) -> bool {
             .any(|part| matches!(part, Component::ParentDir | Component::CurDir))
 }
 
-pub(crate) fn discover(managed_profiles: &Path) -> Result<ExecutableDiscovery, CommandError> {
+pub fn discover(managed_profiles: &Path) -> Result<ExecutableDiscovery, CommandError> {
     if !cfg!(unix) {
         return Err(CommandError::ProviderUnsupported);
     }

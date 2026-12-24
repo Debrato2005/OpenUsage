@@ -8,7 +8,7 @@ const LOGIN_BROWSER_URL: &str = "https://auth.openai.com/codex/device";
 
 #[derive(Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct LoginReceipt {
+pub struct LoginReceipt {
     pub profile_id: String,
     pub attempt_id: String,
     pub approval_id: String,
@@ -19,7 +19,7 @@ pub(crate) struct LoginReceipt {
 
 #[derive(Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct LoginPromptReceipt {
+pub struct LoginPromptReceipt {
     pub profile_id: String,
     pub attempt_id: String,
     pub verification_url: String,
@@ -30,7 +30,7 @@ pub(crate) struct LoginPromptReceipt {
 
 #[derive(Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct LoginOutcome {
+pub struct LoginOutcome {
     pub attempt_id: String,
     pub diagnostic: ConnectionDiagnostic,
 }
@@ -52,14 +52,14 @@ pub(super) struct Entry {
     open_url: Option<String>,
 }
 
-pub(crate) struct AwaitingLoginPrompt {
+pub struct AwaitingLoginPrompt {
     coordinator: ProviderCoordinator,
     attempt_id: String,
     binding: LoginBinding,
     handle: DeviceLoginHandle,
 }
 
-pub(crate) struct ReadyLoginPrompt {
+pub struct ReadyLoginPrompt {
     coordinator: ProviderCoordinator,
     attempt_id: String,
     pub binding: LoginBinding,
@@ -67,14 +67,14 @@ pub(crate) struct ReadyLoginPrompt {
     prompt: DeviceLoginPrompt,
 }
 
-pub(crate) struct CompletingLogin {
+pub struct CompletingLogin {
     coordinator: ProviderCoordinator,
     attempt_id: String,
     binding: LoginBinding,
     handle: DeviceLoginHandle,
 }
 
-pub(crate) struct CompletedLogin {
+pub struct CompletedLogin {
     coordinator: ProviderCoordinator,
     attempt_id: String,
     pub binding: LoginBinding,

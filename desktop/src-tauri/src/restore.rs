@@ -47,7 +47,7 @@ pub struct Cancelled {
     pub cancelled: bool,
 }
 
-pub(crate) struct PreparedRestore {
+pub struct PreparedRestore {
     pub preview: RestorePreview,
     source: RestoreSource,
     revision: StorageRevision,
@@ -70,7 +70,7 @@ struct CheckpointSource {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct RestoreCache(Arc<Mutex<CacheState>>);
+pub struct RestoreCache(Arc<Mutex<CacheState>>);
 
 #[derive(Default)]
 struct CacheState {
@@ -194,7 +194,7 @@ pub(crate) fn prepare(
         .iter()
         .try_fold(0u64, |total, entry| total.checked_add(entry.size))
         .ok_or(CommandError::InvalidBackup)?;
-    let (checkpoint, held) = save_checkpoint(storage, workspace, &before, incoming_bytes)?;
+    let (checkpoint, held) = save_checkpoint(storage, workspace, &before, incoming_bytes, None)?;
     let preview_id = new_id()?;
     Ok(PreparedRestore {
         preview: RestorePreview {
@@ -317,7 +317,7 @@ pub(crate) fn list_checkpoints(workspace: &Path) -> Result<CheckpointList, Comma
     Ok(result)
 }
 
-pub(crate) fn timestamp(time: std::time::SystemTime) -> Option<String> {
+pub fn timestamp(time: std::time::SystemTime) -> Option<String> {
     #[cfg(unix)]
     {
         let duration = time.duration_since(std::time::UNIX_EPOCH).ok()?;
@@ -427,7 +427,13 @@ pub(crate) fn prepare_checkpoint(
     };
     retained.require_identity()?;
     require_unchanged(&before, storage)?;
-    let (checkpoint, held) = save_checkpoint(storage, workspace, &before, retained.snapshot_bytes)?;
+    let (checkpoint, held) = save_checkpoint(
+        storage,
+        workspace,
+        &before,
+        retained.snapshot_bytes,
+        Some(id),
+    )?;
     retained.require_identity()?;
     Ok(PreparedRestore {
         preview: RestorePreview {
@@ -459,11 +465,50 @@ impl CheckpointSource {
     }
 }
 
+/// Restore points may use this much. The rest of the 64 MiB is for logs and caches (OU-NFR-022).
+const CHECKPOINTS_CAP: u64 = 56 * 1024 * 1024;
+
+/// Keeps the newest restore point and the one that the person goes back to, whatever their size.
+/// A file that cannot be removed does not stop the restore.
+fn remove_oldest_checkpoints(directory: &Path, newest: &str, source: Option<&str>) {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return;
+    };
+    let mut total = 0;
+    let mut older = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(id) = name.to_str().and_then(|name| name.strip_suffix(".sqlite")) else {
+            continue;
+        };
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        if validate_preview_id(id).is_err() || !metadata.is_file() {
+            continue;
+        }
+        total += metadata.len();
+        if id != newest && Some(id) != source {
+            older.push((metadata.modified().ok(), entry.path(), metadata.len()));
+        }
+    }
+    older.sort();
+    for (_, path, bytes) in older {
+        if total <= CHECKPOINTS_CAP {
+            return;
+        }
+        if fs::remove_file(path).is_ok() {
+            total -= bytes;
+        }
+    }
+}
+
 fn save_checkpoint(
     storage: &mut Storage,
     workspace: &Path,
     before: &RestoreState,
     incoming_bytes: u64,
+    source: Option<&str>,
 ) -> Result<(Checkpoint, HeldPath), CommandError> {
     let checkpoint_budget = checkpoint_budget(before.logical_bytes)?;
     let directory = workspace.join("restore-checkpoints");
@@ -493,6 +538,7 @@ fn save_checkpoint(
     require_space(available_space(workspace)?, 0, incoming_bytes)?;
     created.publish(&destination, &directory)?;
     let held = HeldPath::open(&destination, false)?;
+    remove_oldest_checkpoints(&directory, &id, source);
     Ok((
         Checkpoint {
             id,

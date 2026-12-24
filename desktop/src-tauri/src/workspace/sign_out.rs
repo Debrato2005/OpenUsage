@@ -1,7 +1,7 @@
 use super::*;
 
 impl Workspace {
-    pub(crate) fn disconnect_provider(&mut self, id: &str) -> Result<ProfileView, CommandError> {
+    pub fn disconnect_provider(&mut self, id: &str) -> Result<ProfileView, CommandError> {
         let (provider, _, _, home) = self.cli_profile_context(id)?;
         if provider == openusage_storage::ProfileProvider::Codex {
             return Err(CommandError::InvalidArguments);
@@ -18,7 +18,7 @@ impl Workspace {
         self.list_profiles()
     }
 
-    pub(crate) fn begin_profile_sign_out(
+    pub fn begin_profile_sign_out(
         &mut self,
         id: &str,
         approval_id: &str,
@@ -39,7 +39,7 @@ impl Workspace {
         Ok(pending)
     }
 
-    pub(crate) fn finish_profile_sign_out(
+    pub fn finish_profile_sign_out(
         &mut self,
         joined: provider::JoinedCheck,
     ) -> Result<ProfileView, CommandError> {

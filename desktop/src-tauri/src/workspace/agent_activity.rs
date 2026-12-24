@@ -6,7 +6,7 @@ use openusage_storage::agent_activity::{
 use std::path::Path;
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
-pub(crate) struct AgentActivityView {
+pub struct AgentActivityView {
     enabled: bool,
     sessions: Vec<SessionActivity>,
 }
@@ -24,7 +24,7 @@ impl Workspace {
     }
 
     /// Takes in the waiting events and shows the state of each session at the app clock.
-    pub(crate) fn agent_activity(&self) -> AgentActivityView {
+    pub fn agent_activity(&self) -> AgentActivityView {
         let now = self
             .wall_time()
             .duration_since(std::time::UNIX_EPOCH)
@@ -38,7 +38,7 @@ impl Workspace {
         }
     }
 
-    pub(crate) fn turn_on_agent_activity(
+    pub fn turn_on_agent_activity(
         &self,
         tool_folder: &Path,
         cli: &Path,
@@ -50,18 +50,18 @@ impl Workspace {
         Ok(self.agent_activity())
     }
 
-    pub(crate) fn turn_off_agent_activity(&self) -> Result<AgentActivityView, CommandError> {
+    pub fn turn_off_agent_activity(&self) -> Result<AgentActivityView, CommandError> {
         self.activity_store().turn_off().map_err(settings_error)?;
         Ok(self.agent_activity())
     }
 
     /// The tool folder that still holds the hooks, for a cleanup after this workspace is gone.
-    pub(crate) fn agent_activity_folder(&self) -> Option<PathBuf> {
+    pub fn agent_activity_folder(&self) -> Option<PathBuf> {
         self.activity_store().tool_folder()
     }
 }
 
-pub(crate) fn preview_agent_activity(
+pub fn preview_agent_activity(
     tool_folder: &Path,
     cli: &Path,
 ) -> Result<SettingsChange, CommandError> {

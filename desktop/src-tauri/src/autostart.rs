@@ -1,9 +1,10 @@
 //! Start at login (OU-MON-017). Off by default. Linux uses an XDG autostart entry that starts
 //! OpenUsage in the tray. The entry is written and removed only by this module.
-use crate::workspace::CommandError;
+#[cfg(target_os = "linux")]
+use openusage_desktop::instance::BACKGROUND;
+use openusage_desktop::workspace::CommandError;
 use tauri::AppHandle;
 
-pub(crate) const BACKGROUND: &str = "--background";
 #[cfg(target_os = "linux")]
 const ENTRY: &str = "app.openusage.desktop.desktop";
 #[cfg(target_os = "linux")]

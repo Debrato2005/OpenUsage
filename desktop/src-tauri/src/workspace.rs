@@ -14,12 +14,12 @@ use std::{
 use zeroize::Zeroizing;
 
 mod activity_storage;
-pub(crate) mod agent_activity;
+pub mod agent_activity;
 mod alert_history;
 mod collection_storage;
-pub(crate) mod connections;
+pub mod connections;
 mod identity;
-pub(crate) use identity::AccountIdentitiesView;
+pub use identity::AccountIdentitiesView;
 mod local_deletion;
 pub(crate) use local_deletion::LocalCredentialErasure;
 #[cfg(all(test, unix))]
@@ -27,7 +27,7 @@ pub(crate) use local_deletion::LocalCredentialErasure;
 mod consent_restart;
 pub(crate) mod local_logs;
 mod monitoring;
-pub(crate) mod multi_provider;
+pub mod multi_provider;
 mod operational_alerts;
 mod profile_plan;
 mod profile_removal;
@@ -39,22 +39,22 @@ mod roster;
 mod sign_out;
 pub(crate) mod subscriptions;
 mod tray_summary;
-pub(crate) mod workbench;
-pub(crate) use activity_storage::{
+pub mod workbench;
+pub use activity_storage::{
     ActivityDashboard, CombinedHeatmapEligibility, ProfileActivityHistory, ProfileHeatmap,
     ReadAssociationReview, SavedProfileActivity,
 };
-pub(crate) use alert_history::SavedAlertHistory;
+pub use alert_history::SavedAlertHistory;
 #[cfg(test)]
 use monitoring::MonitoringState;
-pub(crate) use monitoring::{MonitoringIssue, MonitoringStatus};
-pub(crate) use profile_plan::SavedProfilePlan;
-pub(crate) use profile_removal::{ProfileHistoryChoice, ProfileRemovalPreview};
-pub(crate) use quota_history::ProfileQuotaHistory;
-pub(crate) use quota_storage::SavedProfileQuota;
-pub(crate) use reading_evidence::ProfileReadingEvidence;
-pub(crate) use reset_notifications::{NotificationPreferences, ResetNotificationPreferences};
-pub(crate) use roster::RosterLayout;
+pub use monitoring::{MonitoringIssue, MonitoringStatus, Session};
+pub use profile_plan::SavedProfilePlan;
+pub use profile_removal::{ProfileHistoryChoice, ProfileRemovalPreview};
+pub use quota_history::ProfileQuotaHistory;
+pub use quota_storage::SavedProfileQuota;
+pub use reading_evidence::ProfileReadingEvidence;
+pub use reset_notifications::{NotificationPreferences, ResetNotificationPreferences};
+pub use roster::RosterLayout;
 pub(crate) use tray_summary::{TrayLimit, TraySummary};
 
 const DATABASE_FILE: &str = "openusage.db";
@@ -1558,7 +1558,7 @@ fn secure_open(path: &Path, create: bool, exclusive: bool) -> Result<File, Comma
         .map_err(|_| CommandError::StorageUnavailable)
 }
 
-pub(crate) fn prepare_directory(path: &Path) -> Result<(), CommandError> {
+pub fn prepare_directory(path: &Path) -> Result<(), CommandError> {
     check_directory(path, true).map(|_| ())
 }
 

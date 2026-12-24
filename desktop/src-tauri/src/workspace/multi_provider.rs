@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ProviderRefreshResult {
+pub struct ProviderRefreshResult {
     pub profile_id: String,
     pub provider: &'static str,
     pub status: &'static str,
@@ -198,14 +198,14 @@ impl Workspace {
         }
     }
 
-    pub(crate) fn cli_profile_context(
+    pub fn cli_profile_context(
         &mut self,
         profile_id: &str,
     ) -> Result<(ProfileProvider, PathBuf, PathBuf, String), CommandError> {
         resolve_cli_profile(self, profile_id)
     }
 
-    pub(crate) fn commit_cli_connection_state(
+    pub fn commit_cli_connection_state(
         &mut self,
         profile_id: &str,
         home_ref: &str,
@@ -218,7 +218,7 @@ impl Workspace {
         Ok(())
     }
 
-    pub(crate) fn commit_cli_quota(
+    pub fn commit_cli_quota(
         &mut self,
         profile_id: &str,
         provider: ProfileProvider,
@@ -344,7 +344,7 @@ impl Workspace {
         self.load_profile_quota(profile_id)
     }
 
-    pub(crate) fn load_cli_provider_status(
+    pub fn load_cli_provider_status(
         &mut self,
         profile_id: &str,
     ) -> Result<multi::ProviderCliStatus, CommandError> {

@@ -3,7 +3,7 @@ use super::*;
 use std::{fmt, time::SystemTime};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum ReadOperation {
+pub enum ReadOperation {
     Quota,
     Activity,
     Collection,
@@ -19,7 +19,7 @@ impl ReadOperation {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum ReadFailureKind {
+pub enum ReadFailureKind {
     AuthenticationRequired,
     TransientFailure,
 }
@@ -39,7 +39,7 @@ impl ReadFailureKind {
     }
 }
 
-pub(crate) struct ReadFailureEvidence {
+pub struct ReadFailureEvidence {
     pub kind: ReadFailureKind,
     pub request_id: String,
     pub expected_binding_id: Option<String>,
@@ -51,12 +51,12 @@ pub(crate) struct ReadFailureEvidence {
 }
 
 #[derive(Debug)]
-pub(crate) struct JoinedReadError {
+pub struct JoinedReadError {
     pub error: CommandError,
     pub failure: Option<Box<CompletedReadFailure>>,
 }
 
-pub(crate) struct CompletedReadFailure {
+pub struct CompletedReadFailure {
     coordinator: ProviderCoordinator,
     binding: ProfileBinding,
     operation: ReadOperation,

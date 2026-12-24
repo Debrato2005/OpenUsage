@@ -4,7 +4,7 @@ use openusage_codex::{session::CollectionProbe, supervisor::CollectionHandle};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct CollectionReceipt {
+pub struct CollectionReceipt {
     pub profile_id: String,
     pub request_id: String,
     pub approval_id: String,
@@ -15,7 +15,7 @@ pub(crate) struct CollectionReceipt {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct CollectionReading {
+pub struct CollectionReading {
     pub binding_id: String,
     pub collection_run_id: String,
     pub observed_at_utc: String,
@@ -23,7 +23,7 @@ pub(crate) struct CollectionReading {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct CollectionOutcome {
+pub struct CollectionOutcome {
     request_id: String,
     profile_id: String,
     approval_id: String,
@@ -46,7 +46,7 @@ pub(super) struct Entry {
     activity_run_id: String,
 }
 
-pub(crate) struct CompletingCollection {
+pub struct CompletingCollection {
     coordinator: ProviderCoordinator,
     request_id: String,
     activity_run_id: String,
@@ -55,7 +55,7 @@ pub(crate) struct CompletingCollection {
     handle: CollectionHandle,
 }
 
-pub(crate) struct CompletedCollection {
+pub struct CompletedCollection {
     coordinator: ProviderCoordinator,
     pub request_id: String,
     pub binding: ProfileBinding,
