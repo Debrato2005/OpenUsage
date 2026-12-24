@@ -57,7 +57,8 @@ body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-even
 [data-slot='input'] { color: inherit; }
 :is([data-slot='input'], .settings-find input)::placeholder { color: var(--field-hint); opacity: 1; }
 [data-slot='input-control']:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
-[data-slot='input-control']:has([aria-invalid='true']) { box-shadow: var(--field-shadow), 0 0 0 1px var(--error); }
+[data-slot='input-control']:has([aria-invalid='true']) { border: 1px solid var(--error); }
+[data-slot='input'][aria-invalid='true'] { margin: -1px; }
 select, [data-slot='select-trigger'] {
   border: 0;
   border-radius: .25rem;
