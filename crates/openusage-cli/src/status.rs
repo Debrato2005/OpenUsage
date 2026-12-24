@@ -1106,16 +1106,16 @@ mod tests {
         let after: serde_json::Value =
             serde_json::from_str(&command(&workspace, now, &["status", "--json"])).unwrap();
         assert_eq!(after["profiles"][0]["connectionState"], "offline");
-        assert_eq!(
-            after["profiles"][0]["quota"],
-            before["profiles"][0]["quota"]
-        );
-        let text = "Synthetic quota Offline (observed 2026-11-08T10:00:00.500Z)\n  Five-hour  63% left, the expected reset time passed\n  Seven-day  0% left, reset time Not available\nThis device\n  No saved local usage today\n";
+        // OU-DATA-024, OU-STATE-009: offline overrides Current -> Stale regardless of age.
+        let mut expected_quota = before["profiles"][0]["quota"].clone();
+        expected_quota["state"] = serde_json::json!("stale");
+        assert_eq!(after["profiles"][0]["quota"], expected_quota);
+        let text = "Synthetic quota Offline (observed 2026-11-08T10:00:00.500Z)\n  Five-hour  63% left, the expected reset time passed  Stale\n  Seven-day  0% left, reset time Not available  Stale\nThis device\n  No saved local usage today\n";
         assert_eq!(command(&workspace, now, &["status"]), text);
         assert_eq!(command(&workspace, now, &[]), text);
         assert_eq!(
             command(&workspace, now, &["statusline"]),
-            "Synthetic quota 5h 63% 7d 0% Offline (observed 2026-11-08T10:00:00.500Z)\n"
+            "Synthetic quota 5h 63% 7d 0% Stale Offline (observed 2026-11-08T10:00:00.500Z)\n"
         );
         assert_eq!(std::fs::read(&database).unwrap(), saved);
         assert_eq!(std::fs::read_dir(&workspace).unwrap().count(), 1);

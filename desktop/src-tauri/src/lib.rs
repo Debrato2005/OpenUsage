@@ -31,8 +31,7 @@ pub mod share;
 pub mod status_icon;
 pub mod subscriptions;
 // The unit tests of these modules write their synthetic programs with it.
-#[allow(dead_code)]
-#[cfg(unix)]
+#[cfg(all(test, unix))]
 #[path = "../../../crates/openusage-codex/src/test_executable.rs"]
 mod test_executable;
 pub mod time_zone;
