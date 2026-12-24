@@ -2,6 +2,30 @@
 
 December 24, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
+## December 24 · Slice 7a accepted locally
+
+Claude Opus 5.6 reviewed the first build `e6b08d0d` and rejected it on B1 (lost Quit at hand-over), B2 (closed restore previews pruning the undo point) and B3 (installed size and duplicate soak report). Claude Opus 5.5 reviewed the new cases T1 to T4 and froze `98e0ef6a` (`cfcebc84`). Gemini Neon at `xhigh`, continuing this review thread under the temporary `antigravity_3` routing override, reviewed the full product difference `e6b08d0d..434ce69a` (11 Rust files and `docs/architecture.md`) and merged `51b915fb` into local `main` as `2761487e`. None of these reviewers wrote the tests or product code.
+
+On Linux, OpenUsage now runs as one process that changes its program with `execve`: `openusage-desktop` while a window is open and `openusage-background` without a web view while closed to the tray. Both programs use the StatusNotifierItem tray icon (`status_icon.rs`). `Turn` (`handover.rs`) coordinates Quit, later launches, tray clicks and program changes under one lock, and `StatusIcon::close` half-closes D-Bus to drain already-delivered clicks before `execve`. One instance is enforced via a lock and socket in the data folder, also with long runtime paths or no runtime folder. Automatic restore points stay under 56 MiB (leaving 8 MiB of the 64 MiB cap for logs and caches) while `.undo` preserves the checkpoint that undoes the last applied restore across restarts and cancelled previews. SQLCipher no longer repeats `mlock` warnings and serializes concurrent initialization. The release profile uses `opt-level = "z"` and `lto = "fat"` while keeping unwinding.
+
+| Check on `51b915fb` and the merge `2761487e`, Linux x86_64, synthetic data | Result |
+|---|---|
+| `bash tests/check-frozen.sh 797fa496` on `2761487e` and `check-frozen.sh cfcebc84` on `51b915fb` | Pass. Protected paths and inline tests unchanged |
+| Independent trusted run `20261224T114828Z-51b915fb4d2e` against `cfcebc84`: `native-single-instance` and `native-background` | Pass. `quit-while-closing` 0/25 lost, `quit-while-opening` 0/16 lost, `thirty-days` 55.6 MiB / 75 points, `undo-after-previews` 20 previews / 54.2 MiB kept |
+| Builder trusted run `20261224T105056Z-51b915fb4d2e` against `cfcebc84`: `cli`, `catalog`, `workers`, `renderer`, `dispatch`, `hook`, `single-instance`, `background`, `limit-insights`, `interval`, `connections`, `codex-refresh`, `projects` | Pass (the 3 restore journeys fail only on gitless `/tmp/ou-cand`, queued in 8a) |
+| Independent `restore-preview`, `restore-apply`, `restore-checkpoint`, `points` (75 previews), `after` (0/25 stays) and `reverse` probes on `51b915fb` | Pass |
+| Launch journeys in parallel on `2761487e`: `smoke`, `local-log-consent`, `tray-journey`, `leagues`, `limit-insights`, `weather-votes` | Pass (all 6) |
+| Rust workspace in 50 processes on `2761487e` | 774 tests: 771 pass, 0 fail, 3 ignored. Doc tests and native oracles pass |
+| Format, Clippy (`--workspace`, `native-test`, `pi-native-qualification`, `codex-native-qualification,pi-native-qualification` on Rust 1.99.1) | Pass |
+| Dependency policy, whitespace, tool tests (16/16), type check, build, IPC contracts, leaderboard (79/79), Rank retention and private sync (29/29) | Pass |
+| Standalone 25-minute release soak (`.recovery/slice-7a/soak-51b915fb/idle-budget.json`, SHA-256 `79b757f6…14`, app `81e49b01…f6` verified against `.tools/build-target/release/openusage-desktop`) | Pass (`failures: []`). Installed **47.43 / 48 MiB** (0.57 MiB room), tray **11.61 MiB** (<= 30 MiB target) / **0.003% CPU** / no web view / no timer < 60 s, open **454.18 MiB** / **0.483% CPU**, return **266 ms p95** (max 308 ms), Quit exit 0 |
+
+Reversible choices, recorded in [SC-063](srs-clarifications.md#sc-063-the-background-process-one-instance-and-the-storage-cap): one process changing programs via `execve`, 56 MiB for restore points and 8 MiB for logs and caches (removed points cannot be recovered, while the undo point of the last applied restore always stays), hand-over waiting until reads, scans and sign-ins are idle, and 60-second checks for captures and website refreshes while closed.
+
+Follow-ups recorded outside this slice: ship `openusage-background` in `scripts/package-npm.py` and `scripts/sbom.py` before Slice 9 (or combine background + CLI into `openusage`, which prototyped at 39.03 MiB, if later slices exceed the 0.57 MiB headroom); replace `#[allow(dead_code)] #[cfg(unix)]` with `#[cfg(all(test, unix))]` on `test_executable` in `desktop/src-tauri/src/lib.rs` (test owner cleanup). Open-window memory (454.18 MiB) still misses the non-blocking 200 MiB target.
+
+Not verified: Windows, macOS, a real desktop tray, real accounts, AppImage and `.deb`, and hosted GitHub CI (pending the push of `main`, which also proves the `819e47f0` CI fixes on GitHub).
+
 ## December 24 · Slice 5d accepted locally
 
 Claude Opus 5.6 at `xhigh`, standing in for Astra, reviewed all product files of the build `99002da0` and accepted them. It wrote none of the tests or code. The merge on `main` is `ff1da798`, and the freeze commit is `bec32f55`. The first check rejected `0c3e4459` with six defects (R1 to R6). The review of the repair found a seventh (R7). All seven were fixed at the first attempt, and R1 to R6 have a [frozen case](acceptance-traceability.md#december-24--slice-5d-cases-for-the-build-findings-r1-to-r6).
