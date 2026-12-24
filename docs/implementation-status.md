@@ -2,6 +2,24 @@
 
 December 24, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
+## December 24 · Slice 6a accepted locally
+
+Gemini Neon (`xhigh`, `antigravity_3`, continuing "Slice 6a · review" under the temporary rule 14 fallback; wrote none of the tests or code) reviewed the Slice 6a tests (`57d18800`), blocked freeze on `R1`–`R3`, verified the test owner's CI `Launch journey` harness repair (`01550b7f`), reviewed the full product difference `3f94c16a..48498fc3` (5 files: `crates/openusage-cli/src/{main,status,widget}.rs`, `docs/install.md`, `crates/openusage-cli/README.md`) against freeze `06cd57f2` (`3f94c16a`), and merged `48498fc3` into local `main` as `7a149453`.
+
+`openusage` (`status`, `status --json`, `statusline`, `widget`, `widget --waybar`, and bare `openusage`) now feeds Waybar, tmux, KDE Plasma Command Output, GNOME Executor and custom `status --json` bars strictly read-only with no webview/GTK dependency, while OpenUsage runs and after it closes. `status --json` (`schemaVersion: 2`) adds `provider`, provider-specific `quota.source`, `resetState` (`expected`, `due`, `unconfirmed`, `confirmed` from `reset_assessments`) and exact basis-point `pace` from the shared Rust calculation (`openusage_storage::pace::window_pace` + `Storage::past_window_warnings` per SC-058). Every surface supports repeatable `--profile`, `--provider` (with `claude-code`, `gemini-cli`, `copilot` aliases and `github-copilot`→`copilot` local tool mapping), `--limit`, `--direction remaining|used` (with low thresholds staying on remaining quota), and independent `--pace-state`/`--pace-mark`/`--pace-projection` controls without editing `tray.v1.json`. Unscoped `openusage widget` continues to follow desktop `tray.v1.json`, missing quotas stay `Not available` (`class: "unavailable"`, no `percentage`), empty scopes give `class: "empty"`, marks keep exact precedence (`Reset time passed` > `Stale` / `Freshness unknown` > `No reading record` for `legacy_gap`, each `class: "marked"`), connection labels stay visible with or without saved quota, and locked/no-workspace states exit `7`/`8` on `statusline`/`widget` (`0` with `class: "unavailable"` on `widget --waybar`).
+
+| Check on `48498fc3` and the merge `7a149453`, Linux x86_64, synthetic data | Result |
+|---|---|
+| `bash tests/check-frozen.sh 3f94c16a` on `48498fc3` and `7a149453`, plus full diff review (5 product files) | Pass. Protected paths and inline tests unchanged; verified `legacy_gap` sets `complete: false` in `status.rs` and `No reading record` + `class: "marked"` in `widget.rs` |
+| Independent trusted run `20261224T130750Z-48498fc3dc40` against `3f94c16a`: `cli` (6/6), `slice3a` (6/6), `slice3b` (6/6), `slice6a-unit` (26/26), `slice6a-prod` (2/2), `slice6a` (7/7), `native-bars` (`bars-and-terminal`) | Pass (all 7 groups) |
+| Post-merge regression journeys on `7a149453`: `tray-journey.mjs` (`NATIVE-TRAY-001`) and `cli-status.mjs` (`NATIVE-CLI-STATUS-001`) | Pass |
+| Format, workspace Clippy (`--workspace --all-targets -- -D warnings`), `openusage-cli` `--features native-test` Clippy, full `openusage-cli` tests (`default` + `native-test` `slice6a_bars`) | Pass |
+| Whitespace (`git diff --check 552da142 HEAD`), dependency policy (`problems: []`), Python tool tests (118 run, 48 skipped, 0 fail), `test-hygiene` / `native-driver-stop` / `trusted-runner` / `git-safety` (17/17) | Pass |
+
+Reversible choices, recorded in [SC-064](srs-clarifications.md#sc-064-bar-and-terminal-surfaces-pace-and-scoped-instances): CLI flag spellings (`--profile`, `--provider`, `--limit`, `--direction`, `--pace-state`, `--pace-mark`, `--pace-projection`), compact pace text layout, Waybar `class` split between `"empty"` and `"unavailable"`, and suppressing pace text when `pace.state == not_available`.
+
+Not verified: Windows, macOS, real Waybar/Plasma/GNOME/tmux hosts, real provider accounts, and hosted GitHub CI (pending the push of `main`, which also re-runs `Launch journey` with the accepted `01550b7f` harness repair).
+
 ## December 24 · Slice 7a accepted locally
 
 Claude Opus 5.6 reviewed the first build `e6b08d0d` and rejected it on B1 (lost Quit at hand-over), B2 (closed restore previews pruning the undo point) and B3 (installed size and duplicate soak report). Claude Opus 5.5 reviewed the new cases T1 to T4 and froze `98e0ef6a` (`cfcebc84`). Gemini Neon at `xhigh`, continuing this review thread under the temporary `antigravity_3` routing override, reviewed the full product difference `e6b08d0d..434ce69a` (11 Rust files and `docs/architecture.md`) and merged `51b915fb` into local `main` as `2761487e`. None of these reviewers wrote the tests or product code.
