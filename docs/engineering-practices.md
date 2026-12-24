@@ -28,7 +28,7 @@ The owner's working rules, kept here so any agent can follow them without being 
 
 14. **Which model does what** (updated 24 December 2026). Read this rule on local `main` before every launch or continuation, including from worktrees. Keep an active step on its model unless that model hits a limit or fails.
 
-    **Temporary override — `antigravity_3` only (owner, 24 December 2026; active until the owner approves switching back after `claudeAgent` and `codex` renew).** Do not launch or continue threads on `claudeAgent` or `codex` while this override is active. This also overrides older `Who` labels (such as `Opus build`) in [task-queue.md](task-queue.md). `antigravity_3` has two separate quota buckets: a **Gemini bucket** (`gemini-4-neon`, `gemini-helium`, `gemini-4-hydrogen`) for high-turn work, and a smaller **Claude 5.5 bucket** (`claude-opus-5-5`, `claude-sonnet-5-5`) reserved for short, quiet, high-leverage turns. Once `antigravity` or `antigravity_2` resets (26–27 Dec), send low-cost Helium tasks there first to protect `antigravity_3`'s Gemini bucket for Neon.
+    **Temporary override — `antigravity_3` only (owner, 24 December 2026; active until the owner approves switching back after `claudeAgent` and `codex` renew).** Do not launch or continue threads on `claudeAgent` or `codex` while this override is active — **except Slice 10a (UI/UX prototype conversion), which is reserved strictly for `claude-opus-5-6` (`claudeAgent`) once the owner confirms `claudeAgent` is reset/renewed.** For all non-UI slices, this override supersedes older `Who` labels in [task-queue.md](task-queue.md). `antigravity_3` has two separate quota buckets: a **Gemini bucket** (`gemini-4-neon`, `gemini-helium`, `gemini-4-hydrogen`) for high-turn work, and a smaller **Claude 5.5 bucket** (`claude-opus-5-5`, `claude-sonnet-5-5`) reserved for short, quiet, high-leverage turns. Once `antigravity` or `antigravity_2` resets (26–27 Dec), send low-cost Helium tasks there first to protect `antigravity_3`'s Gemini bucket for Neon.
 
     | Work / Slice Step | Primary (`antigravity_3`) | Escalation (after fail / high complexity) | Fallback (if bucket hits limit) |
     |---|---|---|---|
@@ -39,14 +39,15 @@ The owner's working rules, kept here so any agent can follow them without being 
     | Step 3: Applying exact review fixes (`R1..Rn`) | `gemini-helium` (`thought_level: high`) or `gemini-4-hydrogen` (`thought_level: high`) | `gemini-4-neon` (`thought_level: high`) | `claude-sonnet-5-5` (`thought_level: low`) |
     | Step 4a: Scoped builds, review-list repairs, CLI/bar/export (6a–6c, 8a) | `gemini-helium` (`thought_level: high` → `xhigh`) or `gemini-4-hydrogen` (`thought_level: high` → `xhigh`) | `gemini-4-neon` (`thought_level: high`) | `claude-sonnet-5-5` (`thought_level: medium`, tightly scoped) |
     | Step 4b: Core Rust/IPC/daemon builds (7a, 7, 8 backend) | `gemini-4-neon` (`thought_level: high`) | `gemini-4-neon` (`thought_level: xhigh`) → `claude-opus-5-5` (`thought_level: high`) on Rule 8 (2nd failed fix) | `gemini-helium` / `gemini-4-hydrogen` (`thought_level: xhigh`) |
-    | Step 4c: Slice 10a UI / CSS / Prototype 3 motion & feel | `claude-sonnet-5-5` (`thought_level: medium`, scoped per sub-part) + `claude-opus-5-5` (`thought_level: medium`, layout/motion blueprint); run heavy test loops on Helium/Hydrogen | `claude-opus-5-5` (`thought_level: high`) | `gemini-4-neon` (`thought_level: high` → `xhigh`) with side-by-side Prototype 3 verification |
+    | Step 4c: Slice 10a UI / UX & Prototype 3 conversion | **Hold for `claude-opus-5-6` (`claudeAgent`, `effort: high`)** — owner hard rule (24 Dec): **Neon must never work on UI/UX** | `claude-opus-5-6` (`effort: xhigh`) | **No Gemini fallback.** While `claudeAgent` is out, leave Slice 10a waiting and run non-UI queue items next: **6a → 8a → Rest of 7** (keep 6b & 8 after 10a) |
 
-    Temporary efficiency guardrails on `antigravity_3`:
+    Temporary efficiency & UI guardrails:
+    - **Hard UI/UX rule (owner, 24 December 2026):** `gemini-4-neon` must **never** build UI/UX or convert the design prototype into the real app. Slice 10a builds are strictly `claude-opus-5-6` (`claudeAgent`).
     - Never run `claude-sonnet-5-5` at `high` (escalate `medium` → `claude-opus-5-5` `medium`).
     - Keep `claude-opus-5-5` / `claude-sonnet-5-5` threads short and quiet: inspect diffs and tail summaries only; run noisy test loops on `gemini-helium` / `gemini-4-hydrogen` / `gemini-4-neon`.
     - Reserve `gemini-helium` `xhigh` for multi-file scoped builds (Step 4a) and hard perf hunts — use `high` for routine low-cost tasks and hourly checks so it does not drain the shared Gemini bucket.
     - Do not switch models mid-thread unless recovering from a rate limit or failure (switching breaks prompt caching).
-    - Keep reviews independent across vendors wherever quota allows: Gemini builds/tests ↔ Claude 5.5 reviews, and Slice 10a Claude 5.5 UI builds ↔ fresh `gemini-4-neon` (`xhigh`) reviews.
+    - Keep reviews independent across vendors wherever quota allows: Gemini builds/tests ↔ `claude-opus-5-5` reviews; Slice 10a `claude-opus-5-6` UI builds ↔ `gpt-6.3-astra` `medium` (when back) or a fresh review thread (never Neon editing UI).
 
     **Permanent routing (resume only after the owner approves switching back once `claudeAgent` and `codex` renew).**
 
