@@ -1,12 +1,16 @@
-// Slice 7b · AT-81, OU-DIST-003, OU-PROTO-004, OU-PROTO-005, OU-PLAT-008, SC-066.
+// Slice 7b · AT-81, OU-DIST-003, OU-PROTO-004, OU-PROTO-005, OU-PLAT-008, OU-NFR-002, SC-066.
 // Verified Codex companion download against a local synthetic release server:
 // 1. A qualified installed `codex` on PATH is used without downloading or altering it.
-// 2. Without a bundled or qualified installed Codex (even with an unverified decoy on PATH),
-//    OpenUsage downloads the pinned .tar.gz from its release URL, checks archive and executable
-//    SHA-256 digests, rejects corrupt, interrupted, unsupported/unsafe and no-network failures
-//    without leaving partial files or running unverified bytes, offers Retry in the UI, installs
-//    atomically inside XDG_DATA_HOME on retry, signs in and reads quota, and reuses the installed
-//    binary across restart with zero second download.
+// 2. A native-test build without OPENUSAGE_NATIVE_CODEX_RELEASE_URL fails immediately with zero
+//    network requests and zero proxy CONNECT attempts (R3).
+// 3. Without a bundled or qualified installed Codex (even with an unverified decoy on PATH),
+//    OpenUsage follows the release URL's 302 redirect to a >= 8 MiB incompressible .tar.gz (R1),
+//    checks archive and executable SHA-256 digests, rejects no-network, 404, interrupted, corrupt,
+//    mismatched-executable and symlink-member failures without leaving partial files or running
+//    unverified bytes, keeps list_profiles and load_tray responsive while a download is paused
+//    mid-stream (R2), offers Retry in the UI, installs atomically inside XDG_DATA_HOME on retry,
+//    signs in and reads quota, reuses the installed binary across restart with zero second
+//    download, and detects and replaces a tampered installed companion without running it (R4).
 //
 // Synthetic data in private temporary homes only. No network, no sleeps, no real credentials.
 import assert from 'node:assert/strict';
@@ -24,8 +28,33 @@ const harness = dirname(fileURLToPath(import.meta.url));
 const providers = resolve(harness, '../../crates/openusage-codex/tests/fixtures');
 const providerSource = join(providers, 'synthetic-collection-provider.py');
 const MEMBER = 'codex-x86_64-unknown-linux-musl';
+const MIN_ARCHIVE_BYTES = 8 * 1024 * 1024;
+const RELEASE_PATH = '/releases/download/rust-v0.163.0/codex-x86_64-unknown-linux-musl.tar.gz';
+const ASSET_PATH = '/assets/codex-x86_64-unknown-linux-musl.tar.gz';
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+
+// Deterministic incompressible Python comment padding (~11.5 MiB raw -> >= 8 MiB gzipped, R1).
+function buildPaddedProvider(baseBytes) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const lines = 128000; // 128,000 * 92 bytes ~= 11.78 MiB raw -> ~8.9 MiB gzipped
+  const lineLen = 92; // "# " + 89 base64 chars + "\n"
+  const pad = Buffer.allocUnsafe(lines * lineLen);
+  let state = 0x9e3779b9;
+  let off = 0;
+  for (let i = 0; i < lines; i++) {
+    pad[off++] = 0x23; // '#'
+    pad[off++] = 0x20; // ' '
+    for (let j = 0; j < 89; j++) {
+      state ^= (state << 13) >>> 0;
+      state ^= state >>> 17;
+      state ^= (state << 5) >>> 0;
+      pad[off++] = alphabet.charCodeAt(state & 63);
+    }
+    pad[off++] = 0x0a; // '\n'
+  }
+  return Buffer.concat([baseBytes, Buffer.from('\n'), pad]);
+}
 
 // Minimal POSIX USTAR tar.gz builder with zero external dependencies.
 function tarEntry(name, content, { typeflag = '0', mode = 0o755, linkname = '' } = {}) {
@@ -51,7 +80,7 @@ function tarEntry(name, content, { typeflag = '0', mode = 0o755, linkname = '' }
 }
 
 function makeTarGz(entries) {
-  return gzipSync(Buffer.concat([...entries, Buffer.alloc(1024, 0)]));
+  return gzipSync(Buffer.concat([...entries, Buffer.alloc(1024, 0)]), { level: 1 });
 }
 
 async function closedPort() {
@@ -86,26 +115,72 @@ async function copyAppWithoutCompanion(f) {
   f.clock = null;
 }
 
+// Release server mirrors GitHub's 302 redirect flow: RELEASE_PATH -> 302 Location: ASSET_PATH (R1).
+// Tracks archive deliveries separately from redirect requests.
 async function startReleaseServer() {
   let handler = (_req, res) => { res.writeHead(404); res.end('missing'); };
-  const requests = [];
+  let port = 0;
+  const state = {
+    redirects: 0,
+    deliveries: 0,
+    requests: [],
+  };
   const server = createServer((req, res) => {
-    requests.push({ method: req.method, url: req.url, headers: { ...req.headers } });
-    handler(req, res);
+    state.requests.push({ method: req.method, url: req.url });
+    if (req.url === RELEASE_PATH) {
+      state.redirects += 1;
+      res.writeHead(302, { location: `http://127.0.0.1:${port}${ASSET_PATH}` });
+      res.end();
+      return;
+    }
+    if (req.url === ASSET_PATH) {
+      state.deliveries += 1;
+      handler(req, res);
+      return;
+    }
+    res.writeHead(404);
+    res.end('not found');
   });
   await new Promise((ok, fail) => server.once('error', fail).listen(0, '127.0.0.1', ok));
+  port = server.address().port;
   return {
-    port: server.address().port,
-    url: `http://127.0.0.1:${server.address().port}/codex-x86_64-unknown-linux-musl.tar.gz`,
-    requests,
+    port,
+    url: `http://127.0.0.1:${port}${RELEASE_PATH}`,
+    get redirects() { return state.redirects; },
+    get deliveries() { return state.deliveries; },
+    get requests() { return state.requests; },
     setHandler(fn) { handler = fn; },
-    close: () => new Promise(ok => server.close(ok)),
+    close: () => new Promise(ok => { server.closeAllConnections?.(); server.close(ok); }),
   };
 }
 
-const providerBytes = await readFile(providerSource);
+async function startProxyTrap() {
+  const hits = [];
+  const server = createServer((req, res) => {
+    hits.push({ event: 'request', method: req.method, url: req.url });
+    res.writeHead(502);
+    res.end('blocked');
+  });
+  server.on('connect', (req, socket) => {
+    hits.push({ event: 'connect', url: req.url });
+    socket.destroy();
+  });
+  await new Promise((ok, fail) => server.once('error', fail).listen(0, '127.0.0.1', ok));
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    hits,
+    close: () => new Promise(ok => { server.closeAllConnections?.(); server.close(ok); }),
+  };
+}
+
+const baseProviderBytes = await readFile(providerSource);
+const providerBytes = buildPaddedProvider(baseProviderBytes);
 const providerDigest = sha256(providerBytes);
 const validArchive = makeTarGz([tarEntry(MEMBER, providerBytes)]);
+assert.ok(
+  validArchive.length >= MIN_ARCHIVE_BYTES,
+  `R1: valid archive must be >= 8 MiB incompressible (got ${validArchive.length} bytes)`,
+);
 const validArchiveDigest = sha256(validArchive);
 
 // 1. Qualified installed Codex on PATH is used directly: zero download requests, binary untouched.
@@ -118,6 +193,7 @@ await journey('codex-installed-qualified', async (driver, _restart, f) => {
     assert.equal(approval.sha256, providerDigest);
     assert.equal(approval.path, f.installedCodex, 'must use qualified installed Codex on PATH');
     assert.equal(f.server.requests.length, 0, 'qualified installed Codex must make zero download requests');
+    assert.equal(f.server.deliveries, 0, 'qualified installed Codex must receive zero archive deliveries');
     assert.equal(sha256(await readFile(f.installedCodex)), providerDigest, 'OU-PLAT-008: installed binary untouched');
     const filesAfter = await listTree(f.dirs.data);
     assert.deepEqual(
@@ -134,8 +210,7 @@ await journey('codex-installed-qualified', async (driver, _restart, f) => {
   const pathBin = join(f.root, 'path-bin');
   await mkdir(pathBin, { mode: 0o700 });
   f.installedCodex = join(pathBin, 'codex');
-  await copyFile(providerSource, f.installedCodex);
-  await chmod(f.installedCodex, 0o700);
+  await writeFile(f.installedCodex, providerBytes, { mode: 0o700 });
   await writeFile(join(pathBin, 'xdg-open'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
   f.environment.PATH = `${pathBin}:/usr/bin:/bin`;
   f.environment.OPENUSAGE_NATIVE_CODEX_RELEASE_URL = f.server.url;
@@ -143,12 +218,40 @@ await journey('codex-installed-qualified', async (driver, _restart, f) => {
   f.environment.OPENUSAGE_NATIVE_CODEX_EXECUTABLE_SHA256 = providerDigest;
 });
 
-// 2. No bundled or qualified installed Codex (plus an unverified decoy on PATH):
-//    replay no-network, unsupported 404, interrupted stream, corrupt archive, unsafe symlink
-//    member, and valid archive with wrong executable digest. Each failure leaves zero partial
-//    files, never executes unverified bytes, and offers Retry in the UI. Retry with the valid
-//    pinned release installs atomically in XDG_DATA_HOME, signs in, reads quota, and survives
-//    restart with zero second download.
+// 2. R3 (OU-DIST-003, no network in CI): a native-test build without OPENUSAGE_NATIVE_CODEX_RELEASE_URL
+//    fails prepare_provider_connection immediately and sends zero HTTP or proxy CONNECT requests.
+await journey('codex-native-test-no-url-no-network', async (driver, _restart, f) => {
+  try {
+    const res = await driver.invoke('prepare_provider_connection');
+    assert.equal(res.ok, false, 'prepare_provider_connection without release URL must fail in native-test');
+    assert.deepEqual(f.proxy.hits, [], `R3: native-test without release URL must make zero requests/CONNECT: ${JSON.stringify(f.proxy.hits)}`);
+  } finally {
+    await f.proxy.close();
+  }
+}, async f => {
+  await copyAppWithoutCompanion(f);
+  f.proxy = await startProxyTrap();
+  const pathBin = join(f.root, 'path-bin');
+  await mkdir(pathBin, { mode: 0o700 });
+  await writeFile(join(pathBin, 'xdg-open'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+  f.environment.PATH = `${pathBin}:/usr/bin:/bin`;
+  delete f.environment.OPENUSAGE_NATIVE_CODEX_RELEASE_URL;
+  delete f.environment.OPENUSAGE_NATIVE_CODEX_ARCHIVE_SHA256;
+  delete f.environment.OPENUSAGE_NATIVE_CODEX_EXECUTABLE_SHA256;
+  f.environment.HTTPS_PROXY = f.proxy.url;
+  f.environment.https_proxy = f.proxy.url;
+  f.environment.ALL_PROXY = f.proxy.url;
+  // Keep local WebDriver traffic (127.0.0.1) off the proxy while catching any external HTTPS/CONNECT attempt.
+  f.environment.NO_PROXY = '127.0.0.1,localhost';
+  f.environment.no_proxy = '127.0.0.1,localhost';
+});
+
+// 3. No bundled or qualified installed Codex (plus an unverified decoy on PATH):
+//    replay no-network, 302->404, 302->interrupted, 302->corrupt archive, 302->mismatched exe,
+//    302->symlink member, and UI 302->503 -> Retry with paused >=8 MiB stream (checking that
+//    list_profiles and load_tray stay responsive while held, R2) -> atomic install in XDG_DATA_HOME,
+//    sign-in, quota read, restart reusing installed companion with 0 second delivery, and R4
+//    tampering detection/replacement without executing tampered bytes.
 await journey('codex-download-failures-and-retry', async (driver, restart, f) => {
   const assertNoPartialFiles = async label => {
     const files = await listTree(f.dirs.data);
@@ -181,19 +284,19 @@ await journey('codex-download-failures-and-retry', async (driver, restart, f) =>
     await assertNoPartialFiles('no-network');
     await assertDecoyUntouched('no-network');
 
-    // Restart pointing at the live local synthetic release server to test server-side failure modes.
+    // Restart pointing at the live local synthetic release server (302 -> ASSET_PATH).
     f.environment.OPENUSAGE_NATIVE_CODEX_RELEASE_URL = f.server.url;
     driver = await restart();
     await driver.navigate('accounts');
 
-    // (b) Unsupported / 404 release.
+    // (b) 302 -> Unsupported / 404 asset.
     f.server.setHandler((_req, res) => { res.writeHead(404); res.end('not found'); });
     const unsupported = await driver.invoke('prepare_provider_connection');
     assert.equal(unsupported.ok, false, '404 release must fail');
     await assertNoPartialFiles('http-404');
     await assertDecoyUntouched('http-404');
 
-    // (c) Interrupted / truncated download mid-stream.
+    // (c) 302 -> Interrupted / truncated download mid-stream.
     f.server.setHandler((_req, res) => {
       res.writeHead(200, { 'content-length': String(validArchive.length), 'content-type': 'application/gzip' });
       res.write(validArchive.subarray(0, Math.floor(validArchive.length / 2)));
@@ -204,7 +307,7 @@ await journey('codex-download-failures-and-retry', async (driver, restart, f) =>
     await assertNoPartialFiles('interrupted');
     await assertDecoyUntouched('interrupted');
 
-    // (d) Corrupt archive (wrong archive SHA-256).
+    // (d) 302 -> Corrupt archive (wrong archive SHA-256).
     const corruptBytes = Buffer.from(validArchive);
     corruptBytes[corruptBytes.length - 1] ^= 0xff;
     f.server.setHandler((_req, res) => {
@@ -216,8 +319,7 @@ await journey('codex-download-failures-and-retry', async (driver, restart, f) =>
     await assertNoPartialFiles('corrupt-archive');
     await assertDecoyUntouched('corrupt-archive');
 
-    // (e) Valid archive digest matching a tar.gz whose executable member has a mismatched executable SHA-256
-    //     (proving BOTH archive digest AND executable digest are verified independently!).
+    // (e) 302 -> Valid archive digest matching a tar.gz whose executable member has a mismatched SHA-256.
     const wrongExe = Buffer.from('#!/bin/sh\necho tampered > "' + f.decoySentinel + '"\nexit 0\n');
     const wrongExeArchive = makeTarGz([tarEntry(MEMBER, wrongExe)]);
     f.environment.OPENUSAGE_NATIVE_CODEX_ARCHIVE_SHA256 = sha256(wrongExeArchive);
@@ -232,7 +334,7 @@ await journey('codex-download-failures-and-retry', async (driver, restart, f) =>
     await assertNoPartialFiles('mismatched-exe');
     await assertDecoyUntouched('mismatched-exe');
 
-    // (f) Archive containing a symlink member at the expected member name must be refused.
+    // (f) 302 -> Archive containing a symlink member at the expected member name must be refused.
     const symlinkArchive = makeTarGz([tarEntry(MEMBER, Buffer.alloc(0), { typeflag: '2', linkname: '/bin/sh' })]);
     f.environment.OPENUSAGE_NATIVE_CODEX_ARCHIVE_SHA256 = sha256(symlinkArchive);
     f.server.setHandler((_req, res) => {
@@ -244,7 +346,8 @@ await journey('codex-download-failures-and-retry', async (driver, restart, f) =>
     assert.equal(symlinkRes.ok, false, 'symlink member inside release archive must be refused');
     await assertNoPartialFiles('symlink-member');
 
-    // (g) UI failure -> Retry succeeds when server switches to the valid pinned release!
+    // (g) UI 302 -> 503 failure -> Retry with >= 8 MiB valid archive held mid-stream to prove
+    //     prepare_provider_connection does not hold the workspace lock during download (R2).
     f.environment.OPENUSAGE_NATIVE_CODEX_ARCHIVE_SHA256 = validArchiveDigest;
     f.environment.OPENUSAGE_NATIVE_CODEX_EXECUTABLE_SHA256 = providerDigest;
     driver = await restart();
@@ -265,37 +368,69 @@ await journey('codex-download-failures-and-retry', async (driver, restart, f) =>
     await writeFile(configPath + '.next', JSON.stringify({ mode: 'success', requireLogin: true }), { mode: 0o600 });
     await rename(configPath + '.next', configPath);
 
-    // Now serve the valid pinned archive and click Retry connection in the UI.
+    // Hold the second half of the >= 8 MiB archive until list_profiles and load_tray both answer (R2).
+    let markHalfDelivered;
+    const halfDelivered = new Promise(resolve => { markHalfDelivered = resolve; });
+    let releaseSecondHalf;
+    const secondHalfGate = new Promise(resolve => { releaseSecondHalf = resolve; });
+    const midpoint = Math.floor(validArchive.length / 2);
     f.server.setHandler((_req, res) => {
       res.writeHead(200, { 'content-length': String(validArchive.length), 'content-type': 'application/gzip' });
-      res.end(validArchive);
+      res.write(validArchive.subarray(0, midpoint), () => {
+        markHalfDelivered();
+        secondHalfGate.then(() => {
+          res.end(validArchive.subarray(midpoint));
+        });
+      });
     });
-    const reqsBeforeRetry = f.server.requests.length;
+
+    const deliveriesBeforeRetry = f.server.deliveries;
+    const redirectsBeforeRetry = f.server.redirects;
     await driver.execute(`
       const btn = [...document.querySelectorAll('button')].find(b => b.getClientRects().length && /Retry connection/i.test(b.textContent));
       btn.click();
     `);
+    try {
+      await Promise.race([
+        halfDelivered,
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Timed out waiting for half-delivered archive (R2)')), 30000)),
+      ]);
+      const midProfiles = await read(driver, 'list_profiles');
+      assert.ok(midProfiles.profiles.some(p => p.id === profileId), 'R2: list_profiles must answer while download is in progress');
+      const midTray = await read(driver, 'load_tray');
+      assert.ok(midTray && midTray.summary, 'R2: load_tray must answer while download is in progress');
+    } finally {
+      releaseSecondHalf();
+    }
+
     await waitFor(
       async () => Boolean((await read(driver, 'load_profile_quota', { profileId }))?.collectionRunId),
       'Retry connection downloads verified Codex, signs in, and saves first quota reading',
-      45000,
+      60000,
     );
-    assert.equal(f.server.requests.length, reqsBeforeRetry + 1, 'Retry downloads the pinned archive once');
+    assert.equal(f.server.redirects, redirectsBeforeRetry + 1, 'R1: Retry followed the 302 redirect once');
+    assert.equal(f.server.deliveries, deliveriesBeforeRetry + 1, 'R1: Retry received exactly one archive delivery');
 
     const approval = await read(driver, 'prepare_provider_connection');
     assert.equal(approval.sourceKind, 'official_artifact');
     assert.equal(approval.sourceVerified, true);
     assert.equal(approval.sha256, providerDigest);
     assert.ok(approval.path.startsWith(f.dirs.data + '/'), `downloaded Codex must live in XDG_DATA_HOME: ${approval.path}`);
-    assert.equal(f.server.requests.length, reqsBeforeRetry + 1, 're-preparing reuses installed companion with zero extra download');
+    assert.equal(f.server.deliveries, deliveriesBeforeRetry + 1, 're-preparing reuses installed companion with zero extra delivery');
     const dataFiles = await listTree(f.dirs.data);
     assert.deepEqual(dataFiles.filter(p => /\.tmp|\.part/i.test(p)), [], 'atomic install leaves no temp files');
     await assertDecoyUntouched('after-valid-download');
 
     const firstRunId = (await read(driver, 'load_profile_quota', { profileId })).collectionRunId;
 
-    // Restart: automatic restart read (SC-057) reuses the installed companion with ZERO second download.
-    const reqsBeforeRestart = f.server.requests.length;
+    // Serve full valid archive without hold for any later check.
+    f.server.setHandler((_req, res) => {
+      res.writeHead(200, { 'content-length': String(validArchive.length), 'content-type': 'application/gzip' });
+      res.end(validArchive);
+    });
+
+    // Restart: automatic restart read (SC-057) reuses the installed companion with ZERO second delivery.
+    const deliveriesBeforeRestart = f.server.deliveries;
     driver = await restart();
     await waitFor(
       async () => {
@@ -305,7 +440,23 @@ await journey('codex-download-failures-and-retry', async (driver, restart, f) =>
       'automatic restart read using downloaded Codex',
       45000,
     );
-    assert.equal(f.server.requests.length, reqsBeforeRestart, 'restart reuses verified installed Codex without re-downloading');
+    assert.equal(f.server.deliveries, deliveriesBeforeRestart, 'restart reuses verified installed Codex without re-downloading');
+
+    // (h) R4 (AT-81, OU-PROTO-005): stop app, tamper with installed companion, start again.
+    //     Tampered bytes must never execute; prepare_provider_connection must download once and replace it.
+    const tamperSentinel = join(f.root, 'tampered-companion-executed');
+    const deliveriesBeforeTamper = f.server.deliveries;
+    await driver.stop();
+    await writeFile(approval.path, `#!/bin/sh\necho tampered > "${tamperSentinel}"\nexit 88\n`, { mode: 0o700 });
+    driver = await restart();
+    await assert.rejects(lstat(tamperSentinel), { code: 'ENOENT' }, 'R4: tampered companion must never execute on restart');
+    const repaired = await read(driver, 'prepare_provider_connection');
+    assert.equal(repaired.sourceKind, 'official_artifact');
+    assert.equal(repaired.sourceVerified, true);
+    assert.equal(repaired.sha256, providerDigest, 'R4: prepare_provider_connection must restore pinned digest');
+    assert.equal(f.server.deliveries, deliveriesBeforeTamper + 1, 'R4: one fresh archive delivery replaces tampered companion');
+    assert.equal(sha256(await readFile(repaired.path)), providerDigest, 'R4: installed file on disk matches pinned digest');
+    await assert.rejects(lstat(tamperSentinel), { code: 'ENOENT' }, 'R4: tampered companion never ran');
   } finally {
     await f.server.close();
   }
@@ -322,7 +473,7 @@ await journey('codex-download-failures-and-retry', async (driver, restart, f) =>
   f.decoyDigest = sha256(await readFile(f.decoyCodex));
   await writeFile(join(pathBin, 'xdg-open'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
   f.environment.PATH = `${pathBin}:/usr/bin:/bin`;
-  f.environment.OPENUSAGE_NATIVE_CODEX_RELEASE_URL = `http://127.0.0.1:${deadPort}/codex-x86_64-unknown-linux-musl.tar.gz`;
+  f.environment.OPENUSAGE_NATIVE_CODEX_RELEASE_URL = `http://127.0.0.1:${deadPort}${RELEASE_PATH}`;
   f.environment.OPENUSAGE_NATIVE_CODEX_ARCHIVE_SHA256 = validArchiveDigest;
   f.environment.OPENUSAGE_NATIVE_CODEX_EXECUTABLE_SHA256 = providerDigest;
 });

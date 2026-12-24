@@ -58,17 +58,24 @@ async function startDbusProbe(f) {
 }
 
 function systemdInhibitorsFor(pids) {
+  let out;
   try {
-    const out = execFileSync('systemd-inhibit', ['--list', '--no-pager', '--no-legend'], {
+    out = execFileSync('systemd-inhibit', ['--list', '--no-pager', '--no-legend'], {
       encoding: 'utf8',
       timeout: 5000,
-      stdio: ['ignore', 'pipe', 'ignore'],
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
-    const set = new Set(pids.map(String));
-    return out.split('\n').filter(line => line.trim().split(/\s+/).some(tok => set.has(tok)));
-  } catch {
-    return [];
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return { checked: false, matches: [] };
+    }
+    throw new Error(`systemd-inhibit --list failed: ${error.stderr || error.message}`);
   }
+  const set = new Set(pids.map(String));
+  return {
+    checked: true,
+    matches: out.split('\n').filter(line => line.trim().split(/\s+/).some(tok => set.has(tok))),
+  };
 }
 
 async function listTree(dir, base = dir) {
@@ -86,7 +93,6 @@ async function listTree(dir, base = dir) {
 
 // 1. AT-127: OU-PLAT-012 (XDG base directories only) + OU-REL-010 (zero sleep inhibitors during scan).
 await journey('xdg-base-dirs-and-no-inhibitor', async (driver, _restart, f) => {
-  const probe = await startDbusProbe(f);
   const app = desktop(f, f.application);
   try {
     // Wait for local log scan to run and complete (exercising openusage-ccusage child too).
@@ -97,11 +103,13 @@ await journey('xdg-base-dirs-and-no-inhibitor', async (driver, _restart, f) => {
     }, 'local log scan finishes', 90000);
     assert.ok(logs.tools.some(t => t.tool === 'claude' && t.detected && t.granted));
 
-    // Check sleep inhibitors against both D-Bus probe and systemd-inhibit for every OpenUsage/child PID.
+    // Check sleep inhibitors against both D-Bus probe (started before launch) and systemd-inhibit.
     const ownPids = (await app.processes()).map(p => p.pid);
     assert.ok(ownPids.length > 0, 'OpenUsage process tree detected');
-    assert.deepEqual(systemdInhibitorsFor(ownPids), [], 'OU-REL-010: no systemd sleep inhibitor held');
-    assert.deepEqual(await probe.inhibitors(), [], 'OU-REL-010: no D-Bus sleep inhibitor called');
+    const systemdCheck = systemdInhibitorsFor(ownPids);
+    if (!systemdCheck.checked) console.log('NOTE systemd-inhibit: not checked (binary absent)');
+    assert.deepEqual(systemdCheck.matches, [], 'OU-REL-010: no systemd sleep inhibitor held');
+    assert.deepEqual(await f.probe.inhibitors(), [], 'OU-REL-010: no D-Bus sleep inhibitor called');
 
     // Exercise profile creation, theme save, and tray preferences save.
     await read(driver, 'create_profile', { label: 'XDG Synthetic' });
@@ -137,9 +145,9 @@ await journey('xdg-base-dirs-and-no-inhibitor', async (driver, _restart, f) => {
     assert.ok(configFiles.some(p => p.includes('tray')), `tray preferences in XDG_CONFIG_HOME: ${configFiles}`);
     const openusageInHome = homeFiles.filter(p => /openusage|\.local\/share\/app\.openusage|\.config\/app\.openusage/i.test(p));
     assert.deepEqual(openusageInHome, [], `OU-PLAT-012: OpenUsage must not write into HOME: ${homeFiles.join(', ')}`);
-    assert.deepEqual(await probe.inhibitors(), [], 'OU-REL-010: still zero D-Bus inhibitors at end');
+    assert.deepEqual(await f.probe.inhibitors(), [], 'OU-REL-010: still zero D-Bus inhibitors at end');
   } finally {
-    probe.stop();
+    f.probe?.stop();
   }
 }, async f => {
   // Place HOME completely separate from all XDG_* directories.
@@ -153,6 +161,8 @@ await journey('xdg-base-dirs-and-no-inhibitor', async (driver, _restart, f) => {
   f.environment.OPENUSAGE_NATIVE_LOG_HOME = logHome;
   f.environment.OPENUSAGE_NATIVE_CCUSAGE = ccusageBin;
   f.application = await install(process.env.OPENUSAGE_NATIVE_BINARY, join(f.root, 'desktop'));
+  // Start the D-Bus inhibitor probe BEFORE the app launches so the first scan is covered.
+  f.probe = await startDbusProbe(f);
 });
 
 // 2. AT-127: OU-PLAT-011 — Linux WebKitGTK renderer choice on Wayland with NVIDIA or broken DMA-BUF.
@@ -295,28 +305,55 @@ await journey('ten-accounts-capacity-and-speed', async (driver, restart, f) => {
   const accountsText = await driver.execute('return document.body.innerText;');
   assert.ok(accountsText.includes('Roster 11 Final'), 'Accounts reaches 11th account');
 
-  // OU-NFR-002: 100 displayed profile switches on Accounts in <= 200 ms at the 95th percentile
-  // (measured inside the browser from click to next animation frame, excluding provider network time).
-  const switchIds = afterRestore.profiles.slice(0, 10).map(p => p.id);
+  // R5 (OU-NFR-002): 100 real displayed profile switches on Accounts in <= 200 ms at p95.
+  // Clicks [data-account-row="ID"] (always a different account from the visible inspector) and
+  // times frame-by-frame until that account's inspector is the only visible one showing its own
+  // saved remaining percentage.
+  const switchTargets = accounts.map(acc => ({
+    id: acc.id,
+    pct: `${100 - acc.usedPercent}%`,
+  }));
   const latencies = await driver.request('POST', `/session/${driver.session}/execute/async`, {
     script: `
-      const ids = arguments[0];
+      const targets = arguments[0];
       const done = arguments[arguments.length - 1];
+      const visibleInspectors = () => [...document.querySelectorAll('.inspector-profile')]
+        .filter(el => !el.hidden && el.getClientRects().length > 0);
+      const waitFrame = () => new Promise(r => requestAnimationFrame(r));
       (async () => {
         const times = [];
         for (let i = 0; i < 100; i++) {
-          const targetId = ids[i % ids.length];
-          const btn = document.querySelector('[data-profile-id="' + targetId + '"] [data-profile-action="readings"], [data-profile-id="' + targetId + '"] button');
-          if (!btn) { done({ error: 'missing button for ' + targetId }); return; }
+          const { id, pct } = targets[i % targets.length];
+          const before = visibleInspectors();
+          if (before.length === 1 && before[0].getAttribute('data-profile-id') === id) {
+            done({ error: 'switch ' + i + ' targeted already-visible account ' + id });
+            return;
+          }
+          const row = document.querySelector('[data-account-row="' + id + '"]');
+          if (!row) { done({ error: 'missing [data-account-row] for ' + id }); return; }
           const t0 = performance.now();
-          btn.click();
-          await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          row.click();
+          let matched = false;
+          while (performance.now() - t0 < 5000) {
+            await waitFrame();
+            const vis = visibleInspectors();
+            if (vis.length === 1
+                && vis[0].getAttribute('data-profile-id') === id
+                && vis[0].innerText.includes(pct)) {
+              matched = true;
+              break;
+            }
+          }
+          if (!matched) {
+            done({ error: 'switch ' + i + ' to ' + id + ' never showed ' + pct });
+            return;
+          }
           times.push(performance.now() - t0);
         }
         done({ times });
       })();
     `,
-    args: [switchIds],
+    args: [switchTargets],
   });
   assert.ok(!latencies.error, latencies.error);
   assert.equal(latencies.times.length, 100);
@@ -325,21 +362,27 @@ await journey('ten-accounts-capacity-and-speed', async (driver, restart, f) => {
   console.log(`OU-NFR-002 100 profile switches p95=${p95.toFixed(2)}ms max=${sorted.at(-1).toFixed(2)}ms`);
   assert.ok(p95 <= 200, `OU-NFR-002: profile switch p95 ${p95.toFixed(2)} ms exceeded 200 ms`);
 
-  // CLI statusline at 10+ accounts succeeds cleanly without error (OU-NFR-019 functional check).
-  const sl = execFileSync(cliBin, ['statusline'], {
-    env: {
-      HOME: f.root,
-      XDG_DATA_HOME: f.dirs.data,
-      XDG_CONFIG_HOME: f.dirs.config,
-      XDG_CACHE_HOME: f.dirs.cache,
-      XDG_RUNTIME_DIR: f.dirs.runtime,
-      DBUS_SESSION_BUS_ADDRESS: f.environment.DBUS_SESSION_BUS_ADDRESS,
-      PATH: '/nonexistent',
-      TZ: 'UTC',
-      OPENUSAGE_NATIVE_CLOCK: '2026-12-19T01:05:00Z',
-    },
-    encoding: 'utf8',
-    timeout: 15000,
-  });
-  assert.equal(sl.trim().split('\n').length, 1, 'statusline prints one line at 11 accounts');
+  // R6 (OU-NFR-019, SC-062): measure CLI statusline 100 times at 11 accounts; p95 <= 200 ms.
+  const cliEnv = {
+    HOME: f.root,
+    XDG_DATA_HOME: f.dirs.data,
+    XDG_CONFIG_HOME: f.dirs.config,
+    XDG_CACHE_HOME: f.dirs.cache,
+    XDG_RUNTIME_DIR: f.dirs.runtime,
+    DBUS_SESSION_BUS_ADDRESS: f.environment.DBUS_SESSION_BUS_ADDRESS,
+    PATH: '/nonexistent',
+    TZ: 'UTC',
+    OPENUSAGE_NATIVE_CLOCK: '2026-12-19T01:05:00Z',
+  };
+  const cliTimes = [];
+  for (let i = 0; i < 100; i++) {
+    const t0 = performance.now();
+    const sl = execFileSync(cliBin, ['statusline'], { env: cliEnv, encoding: 'utf8', timeout: 15000 });
+    cliTimes.push(performance.now() - t0);
+    assert.equal(sl.trim().split('\n').length, 1, 'statusline prints one line at 11 accounts');
+  }
+  const cliSorted = cliTimes.toSorted((a, b) => a - b);
+  const cliP95 = cliSorted[Math.ceil(cliSorted.length * 0.95) - 1];
+  console.log(`OU-NFR-019 100 statusline runs p95=${cliP95.toFixed(2)}ms max=${cliSorted.at(-1).toFixed(2)}ms`);
+  assert.ok(cliP95 <= 200, `OU-NFR-019: statusline p95 ${cliP95.toFixed(2)} ms exceeded 200 ms`);
 });

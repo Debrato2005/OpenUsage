@@ -164,7 +164,9 @@ await journey('offline-freshness-and-recovery', async (driver, restart, f) => {
     assert.equal(offlineQuota.freshness, 'stale', 'OU-DATA-024: offline desktop quota must be Stale even at 5 min old');
     assert.equal(offlineQuota.limits[0].primary.pace.state, 'not_available', 'stale offline quota must suppress live pace');
     assert.equal(offlineQuota.limits[0].primary.pace.projectedUsedBp, null);
-    assert.deepEqual(await read(driver, 'load_profile_balance', { profileId: deepseekId }), onlineBalance);
+    const offlineBalance = await read(driver, 'load_profile_balance', { profileId: deepseekId });
+    assert.equal(offlineBalance.observedAtUtc, onlineBalance.observedAtUtc, 'R7: prior balance observation time stays intact');
+    assert.deepEqual(offlineBalance.entries, onlineBalance.entries, 'R7: prior balance entries stay intact');
 
     // Desktop UI shows Offline and Stale, never Current, for the offline account.
     await driver.navigate('accounts');

@@ -87,17 +87,14 @@ fn make_private_dir(path: &Path) {
 
 /// OU-DIST-003, OU-PROTO-005: a production build without `native-test` must never honor
 /// `OPENUSAGE_NATIVE_CODEX_RELEASE_*` environment variables when verifying Codex executables.
+/// Runs the check in a child process so no env var is mutated in the multithreaded test runner.
 #[cfg(not(feature = "native-test"))]
 #[test]
 fn production_ignores_codex_download_test_overrides() {
     use openusage_desktop::provider::ExecutableSourceKind;
     use sha2::{Digest, Sha256};
 
-    let dir = tempfile::tempdir().unwrap();
-    let bin = dir.path().join("openusage-codex");
     let script = b"#!/bin/sh\necho synthetic-codex\nexit 0\n";
-    fs::write(&bin, script).unwrap();
-    fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
     let digest = {
         let hash = Sha256::digest(script);
         let mut out = String::with_capacity(64);
@@ -107,30 +104,46 @@ fn production_ignores_codex_download_test_overrides() {
         out
     };
 
+    if std::env::var_os("OPENUSAGE_SLICE7B_CHILD").is_none() {
+        let exe = std::env::current_exe().expect("current test binary path");
+        let output = std::process::Command::new(exe)
+            .args([
+                "--exact",
+                "production_ignores_codex_download_test_overrides",
+                "--nocapture",
+            ])
+            .env("OPENUSAGE_SLICE7B_CHILD", "1")
+            .env(
+                "OPENUSAGE_NATIVE_CODEX_RELEASE_URL",
+                "http://127.0.0.1:9/codex.tar.gz",
+            )
+            .env("OPENUSAGE_NATIVE_CODEX_ARCHIVE_SHA256", &digest)
+            .env("OPENUSAGE_NATIVE_CODEX_EXECUTABLE_SHA256", &digest)
+            .output()
+            .expect("spawn child test process");
+        assert!(
+            output.status.success(),
+            "child check failed ({:?}):\nstdout: {}\nstderr: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("openusage-codex");
+    fs::write(&bin, script).unwrap();
+    fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
+
     let ws_dir = dir.path().join("workspace");
     let vault = MemoryVault::new();
     let mut ws = open_workspace(ws_dir);
     ws.setup(Ok(&vault)).unwrap();
 
-    // SAFETY: single-test process check; restored before returning.
-    unsafe {
-        std::env::set_var(
-            "OPENUSAGE_NATIVE_CODEX_RELEASE_URL",
-            "http://127.0.0.1:9/codex.tar.gz",
-        );
-        std::env::set_var("OPENUSAGE_NATIVE_CODEX_ARCHIVE_SHA256", &digest);
-        std::env::set_var("OPENUSAGE_NATIVE_CODEX_EXECUTABLE_SHA256", &digest);
-    }
-
     let inspected = ws.inspect_provider_executable(bin.to_str().unwrap());
     let prepared =
         ProviderCoordinator::default().prepare_connection(&bin, &dir.path().join("profiles"));
-
-    unsafe {
-        std::env::remove_var("OPENUSAGE_NATIVE_CODEX_RELEASE_URL");
-        std::env::remove_var("OPENUSAGE_NATIVE_CODEX_ARCHIVE_SHA256");
-        std::env::remove_var("OPENUSAGE_NATIVE_CODEX_EXECUTABLE_SHA256");
-    }
 
     let candidate = inspected.expect("inspect should describe unverified executable");
     assert_eq!(candidate.source_kind, ExecutableSourceKind::Unverified);
