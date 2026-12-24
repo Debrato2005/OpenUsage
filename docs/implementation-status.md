@@ -2,6 +2,24 @@
 
 December 24, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
 
+## December 24 · Slice 8a accepted locally
+
+Claude Opus 5.6 (`medium`) reviewed the frozen tests, then the whole product difference `2b930c82..587a2a87` (9 files), and merged `587a2a87` into local `main` as `18982666`. It wrote none of the tests or product code. Gemini Neon wrote the tests (freeze `70171364`, correction T1 `9d8e7e91`) and Gemini Helium wrote the build.
+
+A backup or checkpoint restore now brings back the saved Compare layout, and clears an old one when the copy has none. The readings export receipt accepts only account counts from 1 to 4294967295. The trusted runner runs the native journeys without Git. A paused account stays paused after a restart, for Codex and for the scheduled tools, until the person starts monitoring or signs in again. The pause is a `paused:PROFILE_ID` row in `adapter_settings`, so the schema version does not change. A restore clears every saved pause, because each restored account signs in again.
+
+| Check, Linux x86_64, synthetic data | Result |
+|---|---|
+| `check-frozen.sh 70171364 587a2a87`, and `check-frozen.sh 9d8e7e91` on the merge, with a read of the full product diff for inline tests | Pass |
+| Reviewer's trusted run `20261224T163932Z-587a2a87885e`: `slice8a` group and `native=slice8a` (3 journeys) | Pass |
+| `monitoring` in the same run | Failed only on the old line 677, which expected Pause to save nothing. With the T1 assertion the whole journey passed on a scratch copy. It was not repeated at `9d8e7e91` |
+| Restore with a paused account in the backup and in the workspace, and the checkpoint undo (temporary storage test) | Pass |
+| Builder's trusted run `20261224T155928Z-587a2a87885e`: `backup`, `restore-preview`, `restore-apply`, `restore-checkpoint`, `codex-refresh`, `adapters` | Pass |
+| Rust workspace in 52 processes, on a scratch merge with the same product tree | 778 tests: 775 pass, 0 fail, 3 ignored. Four passed only in a second run: three needed a shorter `TMPDIR`, and `cancellation` timed out once and then passed 3 of 3 (cause not confirmed) |
+| Format, Clippy (workspace and `native-test`), type check, IPC contracts (79/79), dependency policy | Pass |
+
+Not verified: Windows, macOS and real provider accounts. GitHub CI was red on `8bf1eb8e`. The push of this merge tests the separate `Background thirty days` job.
+
 ## December 24 · Slice 6a accepted locally
 
 Gemini Neon (`xhigh`, `antigravity_3`, continuing "Slice 6a · review" under the temporary rule 14 fallback; wrote none of the tests or code) reviewed the Slice 6a tests (`57d18800`), blocked freeze on `R1`–`R3`, verified the test owner's CI `Launch journey` harness repair (`01550b7f`), reviewed the full product difference `3f94c16a..48498fc3` (5 files: `crates/openusage-cli/src/{main,status,widget}.rs`, `docs/install.md`, `crates/openusage-cli/README.md`) against freeze `06cd57f2` (`3f94c16a`), and merged `48498fc3` into local `main` as `7a149453`.
