@@ -4,16 +4,12 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 ## Next step
 
-**Slice 8a review, step 3 re-check & freeze** ([queue item 8a](task-queue.md#priority-order), small gaps from the baseline). `Slice 8a · tests` verified and closed all four blocking review findings (`R1`–`R4`) from `7ee17779` in one commit on local `main` ([traceability](acceptance-traceability.md#december-24--slice-8a-baseline-gap-tests-and-gitless-trusted-runner-repair)):
+**Slice 8a build, step 4** ([queue item 8a](task-queue.md#priority-order), small gaps from the baseline). **Freeze commit: `70171364`.** Claude Opus 5.6 (`medium`) reviewed the tests and confirmed R1 to R4 closed on 24 December. `Slice 8a · build` (`antigravity_3`, `gemini-helium` `high`, [rule 14](engineering-practices.md#routing)) follows the [build rules](#steps-for-each-slice). Due Fri 25, 07:00.
 
-- **R1 closed (`tests/acceptance.sh`):** `slice8a-harness` runs only `tests/tools/test-hygiene.test.mjs` in the gitless copy (4/4 pass in a genuine gitless copy).
-- **R2 closed (`tests/native/slice8a.mjs`):** `pause-persists-adapter` passes `startSecretService` so provider keys survive restart.
-- **R3 closed (`tests/native/slice8a.mjs`):** `pause-persists-codex` signs in freshly to the still-paused `running` account, verifies a new reading and `state === 'running'`, restarts, and verifies the automatic restart reading and `state === 'running'`.
-- **R4 closed (`.github/workflows/ci.yml`):** `background-thirty-days` runs in its own `Background thirty days` CI job with `timeout 2100` unchanged (no timeout raised).
-
-`Slice 8a · review` (`claudeAgent`, `claude-opus-5-6` `medium`) checks only R1–R4 on the new commit, records the freeze commit, and starts `Slice 8a · build` (`antigravity_3`, `gemini-helium` `high`, worktree from local `main`, `startFromOrigin: false` per [rule 14](engineering-practices.md#routing)). Due Fri 25, 07:00.
-
-A throwaway product change during the review of `2f8cba90`, now removed and not for the builder, showed that the rest can pass: both storage cases, all 79 contract cases, `restore-roster-layout`, `pause-persists-codex` (including R3), and `pause-persists-adapter` (with R2). **For step 5:** also restore a backup over a workspace that has a paused account. A saved pause that refers to a profile could block the delete phase of the restore.
+- **Red list, reasons and implementer notes:** [traceability](acceptance-traceability.md#december-24--slice-8a-baseline-gap-tests-and-gitless-trusted-runner-repair) and [SC-065](srs-clarifications.md#sc-065-baseline-gaps-compare-layout-restore-export-receipt-count-gitless-runner-and-persistent-pause). Gaps 1, 2 and 4 need product code. Gap 3 is already closed in the test files.
+- **Run:** `bash tests/acceptance.sh --freeze 70171364 --candidate HEAD slice8a native=slice8a,backup,restore-preview,restore-apply,restore-checkpoint,codex-refresh,adapters,monitoring`. Compare `monitoring`, `codex-refresh` and `adapters` with the freeze commit, because some older journeys already fail there ([list](#refresh-repairs)).
+- **The frozen cases can pass.** A throwaway product change, now removed and not for the builder, passed the whole `slice8a` group and `native=slice8a` at `70171364` (Linux x86_64, synthetic data).
+- **Step 5, `Slice 8a · review`:** also restore a backup over a workspace that has a paused account. A saved pause that refers to a profile could block the delete phase of the restore.
 
 **CI on `main`:** Run `51592198393` on `8bf1eb8e` is red. In the rerun `weather-votes` passed, so its first failure (`Timed out: Weather off`) did not repeat. `background-thirty-days` failed: `create_backup` passed the 15-second WebDriver script limit while nine journeys started together. Contention is the likely cause and is not proven. R4 moves `background-thirty-days` into its own CI job without raising a timeout; verify it goes green on the next push of `main` (and if it still fails in its own job, investigate `create_backup` as a product defect). Fix red CI before accepting Slice 8a per rule 15.
 
