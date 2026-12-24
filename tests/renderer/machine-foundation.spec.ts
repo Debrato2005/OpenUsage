@@ -28,6 +28,12 @@ const outside = (page: Page, root = 'body') => page.evaluate(root => {
   return wrong;
 }, root);
 
+/** Lightness from 0 to 255 of the text and of the page behind it. */
+const inkAndPage = (page: Page) => page.evaluate(() => {
+  const context = document.createElement('canvas').getContext('2d')!;
+  return [getComputedStyle(document.body).color, getComputedStyle(document.documentElement).backgroundColor].map(colour => { context.fillStyle = '#000'; context.fillStyle = colour; context.fillRect(0, 0, 1, 1); const [r, g, b] = context.getImageData(0, 0, 1, 1).data; return r! * .2126 + g! * .7152 + b! * .0722; });
+});
+
 test.describe('Dark only at launch (OU-UI-007, SC-061 point 5)', () => {
   const surface = (page: Page) => page.evaluate(() => {
     const paint = (selector: string) => { const s = getComputedStyle(document.querySelector(selector)!); return [s.color, s.backgroundColor, s.backgroundImage, s.boxShadow, s.colorScheme]; };
@@ -42,10 +48,7 @@ test.describe('Dark only at launch (OU-UI-007, SC-061 point 5)', () => {
       await atRest(page);
       seen.push({ from: `${theme} saved, ${colorScheme} system`, look: await surface(page) });
       // Text is light on a dark page.
-      const [ink, base] = await page.evaluate(() => {
-        const context = document.createElement('canvas').getContext('2d')!;
-        return [getComputedStyle(document.body).color, getComputedStyle(document.documentElement).backgroundColor].map(colour => { context.fillStyle = '#000'; context.fillStyle = colour; context.fillRect(0, 0, 1, 1); const [r, g, b] = context.getImageData(0, 0, 1, 1).data; return r! * .2126 + g! * .7152 + b! * .0722; });
-      });
+      const [ink, base] = await inkAndPage(page);
       expect(ink!, seen.at(-1)!.from).toBeGreaterThan(150);
       expect(base!, seen.at(-1)!.from).toBeLessThan(80);
       await page.close();
@@ -83,6 +86,11 @@ test.describe('Dark only at launch (OU-UI-007, SC-061 point 5)', () => {
     await expect(page.locator('.panel-empty')).toBeVisible();
     const look = () => page.evaluate(() => { const s = getComputedStyle(document.documentElement); return [s.color, s.backgroundColor, s.colorScheme]; });
     const dark = await look();
+    expect(dark[2]).toBe('dark');
+    const [ink, base] = await inkAndPage(page);
+    expect(ink!).toBeGreaterThan(150);
+    expect(base!).toBeLessThan(80);
+    await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute('content', 'dark');
     await page.emulateMedia({ colorScheme: 'light' });
     expect(await look()).toEqual(dark);
   });
@@ -136,6 +144,13 @@ test.describe('Named colours, textures and shadows (SC-061 points 1, 3 and 5)', 
     expect(await unnamed(page, [':root', 'body', '.workspace-header', '.workspace-nav a[aria-current=page]', '.workspace-nav a:not([aria-current])', '.repository-star', '[data-overview] [data-scan-logs]', '[data-overview-strip="tokens"]', '[data-overview-strip="value"] [data-mark]'])).toEqual([]);
   });
 
+  test('an error that stays takes all its paint from names', async ({ page }) => {
+    await openMachine(page, { issues: ['sign_in_required'] });
+    await overviewReady(page);
+    await expect(page.getByRole('alert').visible()).toHaveCount(1);
+    expect(await unnamed(page, ['[role=alert]', '[role=alert] button'])).toEqual([]);
+  });
+
   test('form controls, tiles and every kind of button take all their paint from names', async ({ page }) => {
     await openMachine(page);
     await navigate(page, 'settings');
@@ -153,7 +168,7 @@ test.describe('Named colours, textures and shadows (SC-061 points 1, 3 and 5)', 
     await openMachine(page);
     await questions.delete.ask(page);
     await page.getByRole('alertdialog').getByRole('checkbox').or(page.getByRole('alertdialog').getByRole('switch')).first().click();
-    expect(await unnamed(page, ['dialog[open]', 'dialog[open] h2', 'dialog[open] form button:not([type=submit])', 'dialog[open] button[type=submit]'])).toEqual([]);
+    expect(await unnamed(page, ['dialog[open]', 'dialog[open] h2', 'dialog[open] :is([role=checkbox], [role=switch])', 'dialog[open] form button:not([type=submit]):not([role=checkbox]):not([role=switch])', 'dialog[open] button[type=submit]'])).toEqual([]);
   });
 
   test('the start screen takes all its paint from names', async ({ page }) => {
@@ -361,7 +376,7 @@ test.describe('Questions before remove, sign out, unlink, leave and delete', () 
       await atRest(page);
       for (const size of ['100%', '200%']) {
         await page.evaluate(size => { document.documentElement.style.fontSize = size; }, size);
-        expect(await outside(page, '[role=alertdialog]'), size).toEqual([]);
+        await expect.poll(() => outside(page, '[role=alertdialog]'), size).toEqual([]);
         expect(await dialog.evaluate(node => { const box = node.getBoundingClientRect(); return node.scrollWidth <= node.clientWidth + 1 && box.top >= 0 && box.bottom <= innerHeight; }), size).toBe(true);
         await dialog.getByRole('button').last().scrollIntoViewIfNeeded();
         await expect(dialog.getByRole('button').last()).toBeInViewport({ ratio: .9 });
@@ -379,6 +394,12 @@ test.describe('Questions before remove, sign out, unlink, leave and delete', () 
       await ask(page);
       const dialog = page.getByRole('alertdialog');
       await expect(dialog).toBeVisible();
+      // Every confirm button is compared ready to press, and Remove in its Delete form.
+      if (id === 'remove') await dialog.getByRole('radio', { name: 'Delete History', exact: true }).check();
+      if (armed.includes(id)) await dialog.getByRole('checkbox').or(dialog.getByRole('switch')).first().check();
+      await expect(dialog.getByRole('button').last()).toBeEnabled();
+      await page.mouse.move(1, 1);
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).focus();
       await atRest(page);
       looks[id] = await dialog.evaluate(node => {
         const paint = (n: Element) => { const s = getComputedStyle(n); return [s.color, s.backgroundColor, s.backgroundImage, s.boxShadow, s.borderRadius, s.fontSize, s.fontWeight]; };
@@ -418,7 +439,7 @@ test.describe('Shared states', () => {
       const act = page.getByRole('button', { name: action, exact: true });
       for (const width of [1280, 768, 390, 360]) {
         await page.setViewportSize({ width, height: 800 });
-        expect(await outside(page), String(width)).toEqual([]);
+        await expect.poll(() => outside(page), String(width)).toEqual([]);
         await expect(act).toBeInViewport({ ratio: 1 });
       }
       await audit(page, startup);
@@ -455,7 +476,7 @@ test.describe('Shared states', () => {
         const shown = page.locator(`[data-workspace-view="${view}"]`);
         await expect(shown).toContainText(/\S/);
         await expect(shown.getByRole('button').first()).toBeVisible();
-        expect(await outside(page), `${view} at ${width}`).toEqual([]);
+        await expect.poll(() => outside(page), `${view} at ${width}`).toEqual([]);
       }
     }
     await navigate(page, 'overview');
@@ -532,7 +553,7 @@ test.describe('Errors that stay', () => {
     await expect(bar.getByRole('button', { name: '2 more', exact: true })).toBeFocused();
     for (const width of [768, 390, 360]) {
       await page.setViewportSize({ width, height: 800 });
-      expect(await outside(page), String(width)).toEqual([]);
+      await expect.poll(() => outside(page), String(width)).toEqual([]);
       await expect(bar).toBeInViewport({ ratio: 1 });
     }
     await audit(page, 'errors');
@@ -579,9 +600,9 @@ test.describe('Screen rules for the new parts (AT-85, OU-UI-012, OU-UI-013)', ()
   for (const width of [360, 390, 768, 1280]) test(`the shell and General fit ${width} pixels`, async ({ page }) => {
     await openMachine(page, { width, height: 800, issues: ['sign_in_required'] });
     await overviewReady(page);
-    for (const view of views) { await navigate(page, view); await atRest(page); expect(await outside(page), view).toEqual([]); }
+    for (const view of views) { await navigate(page, view); await atRest(page); await expect.poll(() => outside(page), view).toEqual([]); }
     await openPane(page, 'general');
-    expect(await outside(page), 'general').toEqual([]);
+    await expect.poll(() => outside(page), 'general').toEqual([]);
     await audit(page, `general at ${width}`);
   });
 });

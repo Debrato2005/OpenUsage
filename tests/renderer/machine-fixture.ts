@@ -50,7 +50,7 @@ function machineIpc({ ids, scenario }: { ids: readonly string[]; scenario: Scena
         scan: state.scanFailed ? { state: 'failed', lastScanAtUtc: '2026-12-20T06:00:00.000Z', failedTools: ['codex'] } : { state: 'idle', lastScanAtUtc: '2026-12-20T06:00:00.000Z' } };
       case 'load_local_usage': {
         const view = await original(command, args) as Record<string, unknown>;
-        return logs === 'year' ? view : { ...view, available: false, dated: false, tools: [], models: [], buckets: [], sessions: [], projects: [], hours: [], activeDays: 0, longestStreakDays: 0, busiestDay: null };
+        return logs === 'year' ? view : { ...view, available: true, dated: true, tools: [], models: [], buckets: [], differences: [], sessions: [], projects: [], hours: [], activeDays: 0, longestStreakDays: 0, busiestDay: null };
       }
       case 'inspect_provider_executable': return { ...metadata, candidateId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' };
       case 'approve_provider_executable': case 'prepare_provider_connection': return { ...metadata, approvalId };

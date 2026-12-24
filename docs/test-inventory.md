@@ -147,7 +147,7 @@ No existing file tests a feature that baseline 3.5 retires, so T0 proposes no re
 | [tests/renderer/local-logs.spec.ts](../tests/renderer/local-logs.spec.ts) | 15 | 5a | Keep |  | css |
 | [tests/renderer/local-usage.spec.ts](../tests/renderer/local-usage.spec.ts) | 17 | 5a | Keep |  | css |
 | [tests/renderer/login-race.spec.ts](../tests/renderer/login-race.spec.ts) | 15 | 2c | Merge | into a bounded check of stale-reply fencing | css |
-| [tests/renderer/machine-foundation.spec.ts](../tests/renderer/machine-foundation.spec.ts) | 46 | 10 | Keep | Slice 10a-1, SC-061, AT-85 | css |
+| [tests/renderer/machine-foundation.spec.ts](../tests/renderer/machine-foundation.spec.ts) | 47 | 10 | Keep | Slice 10a-1, SC-061, AT-85 | css |
 | [tests/renderer/multi-provider-accounts.spec.ts](../tests/renderer/multi-provider-accounts.spec.ts) | 7 | 2a | Keep | CP-01 now requires eleven. Historical refusal at a2a4285. AT-118 cases for 2c | css |
 | [tests/renderer/overview-value.spec.ts](../tests/renderer/overview-value.spec.ts) | 5 | 5b | Keep |  | css |
 | [tests/renderer/overview.spec.ts](../tests/renderer/overview.spec.ts) | 26 | 4 | Keep |  | css |

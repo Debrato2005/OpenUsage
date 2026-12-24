@@ -1,6 +1,7 @@
-// Speed check of SC-061: the first Overview takes at most half the time it took before Slice 10a.
+// Speed check of SC-061 for the first Overview. A larger script always fails. The time is always reported,
+// and it fails only with --max-ratio, which is 0.5 when Slice 10a ends.
 // It compares two production builds in one run on one computer, at 390 by 844 pixels, 3x, with the processor slowed 4 times.
-//   node tests/tools/first-open.mjs [--candidate DIST] [--base DIST|REV] [--runs N]
+//   node tests/tools/first-open.mjs [--candidate DIST] [--base DIST|REV] [--runs N] [--max-ratio N]
 // Without --candidate it builds this checkout. The base is the last commit before Slice 10a.
 // All data is synthetic. Every reply is recorded first, so the time holds the page's work and not the fixture's.
 import { execFileSync } from 'node:child_process';
@@ -14,7 +15,8 @@ import { mockIpc } from '../renderer/explore-fixture.ts';
 
 const BASE = '8f3aa3de67bbf570260e05b6c938beaa2f760032';
 const option = (name, fallback) => { const at = process.argv.indexOf(`--${name}`); return at < 0 ? fallback : process.argv[at + 1]; };
-const runs = Number(option('runs', '9'));
+const runs = Number(option('runs', '9')), maxRatio = Number(option('max-ratio', 'Infinity'));
+if (!(runs > 0) || !(maxRatio > 0)) throw new Error('--runs and --max-ratio need a number above zero.');
 const repository = resolve(import.meta.dirname, '../..');
 const temporary = [];
 const scratch = () => { const path = mkdtempSync(join(tmpdir(), 'openusage-first-open-')); temporary.push(path); return path; };
@@ -85,7 +87,7 @@ async function open(build, replies) {
     await page.goto(build.url);
     await page.waitForFunction(() => window.firstOverview, undefined, { timeout: 60_000 });
     const first = await page.evaluate(() => window.firstOverview), early = [...new Set(requests)];
-    if (replies) return { ...first, early };
+    if (replies) return { ...first, early, missing: await page.evaluate(() => window.missing) };
     // Later parts may ask for more. Wait until the page is quiet, so that the record is complete.
     await page.waitForFunction(() => { const n = Object.keys(window.recorded).length, quiet = window.lastCount === n ? (window.quiet ?? 0) + 1 : 0; window.lastCount = n; window.quiet = quiet; return quiet > 10; }, undefined, { polling: 100, timeout: 60_000 });
     return await page.evaluate(() => window.recorded);
@@ -97,13 +99,14 @@ try {
   const builds = {};
   for (const [name, root] of [['base', dist(option('base', BASE))], ['candidate', option('candidate') ? dist(option('candidate')) : bundle(repository, scratch())]]) {
     const { server, url } = await serve(root); servers.push(server);
-    const build = { root, url, times: [] };
+    const build = { root, url, times: [], missing: new Set() };
     build.replies = await open(build); builds[name] = build;
   }
   // The builds take turns, so load from outside meets both. The first pair warms the browser up and does not count.
   for (let i = -1; i < runs; i++) for (const build of i % 2 ? Object.values(builds).reverse() : Object.values(builds)) {
     const run = await open(build, build.replies);
     if (i >= 0) { build.times.push(run.ms); build.elements = run.elements; build.early = run.early; }
+    for (const call of run.missing) build.missing.add(call);
   }
   const report = Object.fromEntries(Object.entries(builds).map(([name, build]) => [name, {
     medianMs: Math.round(middle(build.times)), runsMs: build.times.map(Math.round), elements: build.elements,
@@ -111,7 +114,8 @@ try {
   }]));
   const ratio = report.candidate.medianMs / report.base.medianMs;
   const failures = [
-    ratio > .5 && `The first Overview takes ${(ratio * 100).toFixed(0)}% of the time it took before. The limit is 50%.`,
+    ratio > maxRatio && `The first Overview takes ${(ratio * 100).toFixed(0)}% of the time it took before. The limit is ${maxRatio * 100}%.`,
+    ...Object.entries(builds).map(([name, build]) => build.missing.size > 0 && `The ${name} build asked for data that has no recorded reply: ${[...build.missing].join(', ')}`),
     report.candidate.startScriptGzipBytes > report.base.startScriptGzipBytes && 'The compressed script for the first Overview is larger than before.',
   ].filter(Boolean);
   console.log(JSON.stringify({ requirement: 'SC-061 speed checks', data: 'synthetic', platform: `${process.platform} ${process.arch}`, ratio: Number(ratio.toFixed(3)), ...report, result: failures.length ? 'failed' : 'passed', failures }, null, 1));

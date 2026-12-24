@@ -272,7 +272,7 @@ test('a session whose reasoning exceeds its total is refused', async ({ page }) 
 
 test('no saved local usage and no account show one calm state with one action', async ({ page }) => {
   await open(page, { ...localUsage(), tools: [], models: [], buckets: [], differences: [], sessions: [], projects: [], activeDays: 0, longestStreakDays: 0, busiestDay: null });
-  await expect(page.getByRole('heading', { name: 'No accounts', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No usage found yet', exact: true })).toBeVisible();
   await expect(page.locator('[data-overview-add-account]')).toBeVisible();
   await expect(page.locator('[data-local-overview]')).toHaveCount(0);
   await expect(page.locator('[data-scene="table"]')).toHaveCount(0);

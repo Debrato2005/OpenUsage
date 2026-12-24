@@ -82,7 +82,7 @@ async function ready(theme, protection) {
   await waitFor(async () => driver.execute('const count=document.querySelector(".accounts-section [data-accounts-capacity]");return Boolean(count&&count.textContent.trim()==="0 active"&&count.getClientRects().length);'), 'visible Accounts active count');
   await driver.navigate('overview');
   const summary = await driver.execute('const root=document.querySelector("[data-overview]");return {quotaHeading:root.querySelector("[data-overview-welcome] h2").textContent.trim(),meterCount:root.querySelectorAll("[role=meter]").length,profileCount:root.querySelectorAll("[data-overview-account]").length};');
-  assert.deepEqual(summary, { quotaHeading: 'No accounts', meterCount: 0, profileCount: 0 });
+  assert.deepEqual(summary, { quotaHeading: 'No usage found yet', meterCount: 0, profileCount: 0 });
   evidence.steps.push({ readyWorkspaceSummary: summary });
 }
 

@@ -2,6 +2,19 @@
 
 Updated December 20, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
 
+## December 25 · Slice 10a-1 test fixes, R1 to R5 closed
+
+Claude Opus 5.6 checked each finding of the [review](#december-24--slice-10a-1-test-review) against the code. All five hold and are closed. The freeze commit is in the [handoff](session-handoff.md#next-step). There is no second review (rule 13).
+
+- **R1:** The first-run fixture now returns what Rust returns, an available view without tools. All four tests ask for the heading "No usage found yet", which Prototype 4 shows for this state. With only that heading changed in a throwaway copy, both `first run` and the two older renderer cases pass in both browsers.
+- **R2:** The case arms every question first, and Remove uses its Delete form. In a throwaway copy without the missing Unlink question it now fails only on a real difference: Leave has corners of 3 pixels and the others have none.
+- **R3:** `first-open.mjs` always reports the time. It fails on a larger script and on a call without a recorded reply. The time fails only with `--max-ratio`. **When Slice 10a ends, the test owner adds `--max-ratio 0.5` to the acceptance group.**
+- **R4:** The question case checks the consent box and Cancel separately.
+- **R5:** The tray panel must be dark and declare it. A light-only panel now fails.
+- **Also added:** an error that stays takes its paint from names. **Also fixed:** width checks measured a page before its layout had settled, so "sign out fits a phone" failed about one Chromium run in eight. They now wait for the settled layout, and a lasting overflow still fails. It passed 72 of 72 runs after the fix.
+
+**Result on `main` at `95446f29`** (Linux x86_64, synthetic data): 26 of 47 cases fail in both browsers and 21 pass. One older case each in `workspace-design`, `local-usage` and the native `persistence` also fails until the first-run heading changes. The speed check fails there because the script is 4 bytes larger than `8f3aa3de`, from Slice 8a. Splitting the script by page removes far more than that. First Overview: 683 ms against 674 ms.
+
 ## December 24 · Slice 10a-1 test review
 
 Gemini Neon (`high`, `antigravity_3`, read-only review per Rule 14; wrote none of the tests or code) reviewed `95446f29..fe503f86` (`b1dc6fb0` + `fe503f86`) against [SC-061](srs-clarifications.md#sc-061-machine-prototype-three-is-the-target-design), OU-UI-007, OU-UI-012, OU-UI-013, OU-DES-003, OU-DES-005, OU-DES-006, OU-DES-008, OU-UI-033, and AT-85. **Freeze blocked** on five findings (`R1`–`R5`): three fail on a correct Part 1 build (including the open 50% start-time decision) and two pass on likely wrong builds. Verified read-only via diff/code review against `desktop/src/*`, `desktop/src-tauri/src/*`, `tests/protected-paths`, and existing frozen renderer/native specs, plus `git diff --check 95446f29..fe503f86`, `node --check` on `tests/tools/first-open.mjs` and all `tests/native/*.mjs`, and `node --test tests/tools/test-hygiene.test.mjs tests/tools/native-driver-stop.test.mjs tests/harness/trusted-runner.test.mjs` (15/15 pass); did not re-run Playwright or native builds.
@@ -40,16 +53,16 @@ Gemini Neon (`high`, `antigravity_3`, read-only review per Rule 14; wrote none o
 
 ## December 24 · Slice 10a-1 tests, Prototype 4 foundation (Part 1)
 
-Written by Claude Opus 5.6 from [SC-061](srs-clarifications.md#sc-061-machine-prototype-three-is-the-target-design) and the SRS. `Slice 10a-1 · review` has not checked them yet. Linux x86_64, synthetic data, private temporary homes, no network. Product code: `8f3aa3de`.
+Written by Claude Opus 5.6 from [SC-061](srs-clarifications.md#sc-061-machine-prototype-three-is-the-target-design) and the SRS. `Slice 10a-1 · review` found R1 to R5, now closed. Linux x86_64, synthetic data, private temporary homes, no network. Product code: `8f3aa3de`.
 
 Run them with `bash tests/acceptance.sh slice10a1 native=theme-select`. Outside the runner, `OPENUSAGE_RENDERER_PORT` gives a second worktree its own port.
 
-[machine-foundation.spec.ts](../tests/renderer/machine-foundation.spec.ts) has 46 cases, run in Chromium and WebKit. 25 fail in both browsers and 21 pass. The passing cases guard what must not break.
+[machine-foundation.spec.ts](../tests/renderer/machine-foundation.spec.ts) has 47 cases, run in Chromium and WebKit. 26 fail in both browsers and 21 pass. The passing cases guard what must not break.
 
 | Requirement | Cases | Why they fail on `8f3aa3de` |
 |---|---|---|
 | OU-UI-007, SC-061 point 5: Dark only | 4 of 4 | A saved Light shows a light page. Settings has the Appearance control. The page metadata is `light dark`. The tray panel follows a light system |
-| SC-061 points 1, 3, 5: named colours, textures, shadows | 4 of 5 | Form controls, tiles, questions and the start screen hold paint that no root name controls. The approved text, page and focus colours and a texture are not in use. The shell passes |
+| SC-061 points 1, 3, 5: named colours, textures, shadows | 5 of 6 | No error bar exists. Form controls, tiles, questions and the start screen hold paint that no root name controls. The approved text, page and focus colours and a texture are not in use. The shell passes |
 | SC-061 point 1: press feel | 2 of 4 | A pressed page key looks the same, with and without reduced motion |
 | Questions before remove, sign out, unlink, leave, delete | 7 of 11 | No question has two labelled lists (what goes, what stays). Unlink opens no question. The five do not share one part |
 | Shared states | 4 of 8 | Loading usage shows "Not available" and announces nothing. Left does not say "No accounts". A first run has no heading or next step. Stale has no mark beside Left |
@@ -60,7 +73,7 @@ Run them with `bash tests/acceptance.sh slice10a1 native=theme-select`. Outside 
 
 **Native, `theme-select` rewritten:** no Appearance control, a dark window for every saved value, and the saved value unchanged across restarts. It fails today at `Settings must not show an Appearance control until Light exists.`
 
-**Speed check, [first-open.mjs](../tests/tools/first-open.mjs).** It builds both commits, replays recorded replies and lets the builds take turns, at 390 by 844 pixels, 3x, processor slowed 4 times. Unchanged code measures 672 ms against 673 ms for `8f3aa3de`, so noise between the builds is small. It fails today because the limit is half.
+**Speed check, [first-open.mjs](../tests/tools/first-open.mjs).** It builds both commits, replays recorded replies and lets the builds take turns, at 390 by 844 pixels, 3x, processor slowed 4 times. Unchanged code measures 672 ms against 673 ms for `8f3aa3de`, so noise between the builds is small.
 
 **The 50% limit is not proven reachable.** Loading the hidden pages later is not enough. Throwaway builds, now unused and not for the builder, measured:
 
@@ -70,9 +83,9 @@ Run them with `bash tests/acceptance.sh slice10a1 native=theme-select`. Outside 
 | Also without the code of Accounts, Rank and Settings | 70% | 335 KB |
 | Also without the Ledger, workbench, account donut and agent activity code | 64% | 238 KB |
 
-The first two rows used an earlier timer that also counted the check's own setup, which makes the share look larger. In the last build most of the remaining time was script parsing, page layout, React rendering, and placing and drawing the labels of the first picture. The brief for this step asks for 50% in Part 1. SC-061 sets it for Slice 10a and names no part. Part 2 replaces the picture. The review decides whether Part 1 must meet it, or only the counts (no hidden page, no larger script) with 50% due when 10a ends.
+The first two rows used an earlier timer that also counted the check's own setup, which makes the share look larger. In the last build most of the remaining time was script parsing, page layout, React rendering, and placing and drawing the labels of the first picture. The brief for this step asks for 50% in Part 1. SC-061 sets it for Slice 10a and names no part. Part 2 replaces the picture. The review decided: Part 1 must meet the counts (no hidden page, no larger script), and 50% is due when 10a ends.
 
-**Old cases changed.** 21 renderer specs no longer loop over Light and Dark or use the Appearance control, and nothing else in them changed except that `overview` and `stage` no longer require a pure black page. `stage` still requires a separate colour for each tool. On `8f3aa3de` 223 pass and one fails: the narrow activity export case that the handoff already lists as unstable. In the native journeys `setAppearance` saves the value through IPC. `navigation`, `persistence`, `profiles`, `backup`, `backup-inspection`, `restore-apply`, `restore-checkpoint` and `restore-preview` pass. `overview-workspace` and `quota-read` fail at the same assertion as before the change. `visual` needs a font path and did not run. Native screenshots with `light` in the name now show the dark page.
+**Old cases changed.** 21 renderer specs no longer loop over Light and Dark or use the Appearance control, and nothing else in them changed except that `overview` and `stage` no longer require a pure black page. `stage` still requires a separate colour for each tool. On `8f3aa3de` 223 pass and one fails: the narrow activity export case that the handoff already lists as unstable. In the native journeys `setAppearance` saves the value through IPC. `navigation`, `persistence` (before the new first-run heading), `profiles`, `backup`, `backup-inspection`, `restore-apply`, `restore-checkpoint` and `restore-preview` pass. `overview-workspace` and `quota-read` fail at the same assertion as before the change. `visual` needs a font path and did not run. Native screenshots with `light` in the name now show the dark page.
 
 **Not verified:** no build has passed the red cases, so checks after the first failure in a case are untested. The other changed native journeys only had a syntax check: `activity-persistence`, `device-login`, `first-account-read`, `official-provider`, `profile-options`, `provider-backoff`, `provider-discovery`, `provider-lifecycle`, `refresh-cooldown`. WebKitGTK timing, Windows, macOS and a real phone are also open.
 
