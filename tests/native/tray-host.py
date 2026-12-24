@@ -5,6 +5,10 @@ serve ROOT          Own org.kde.StatusNotifierWatcher and record registered item
 read ROOT           Print the registered item's label, icon file and menu labels as JSON.
 count ROOT          Print how many registered items still have a live owner on the bus.
 click ROOT LABEL    Send a dbusmenu click to the enabled menu item with that label.
+aim ROOT            Hold the current item, then obey the lines on stdin. "MS LABEL" clicks after that many
+                    milliseconds and prints "answered", "unanswered" (the app took the click and left the
+                    bus) or "refused" (the app was gone). "gone" prints after how many milliseconds the
+                    item left the bus.
 """
 import json
 import os
@@ -120,19 +124,46 @@ def count():
     print(len({(i['service'], i['path']) for i in items if bus.name_has_owner(i['service'])}))
 
 
+def send(menu, entries, label):
+    match = [e for e in entries if e['label'] == label and e['enabled']]
+    assert len(match) == 1, f'No single enabled menu item {label!r}: {entries}'
+    menu.Event(dbus.Int32(match[0]['id']), 'clicked', dbus.String('', variant_level=1), dbus.UInt32(int(time.time())), dbus_interface=MENU)
+
+
 def click(label):
     bus = dbus.SessionBus(private=True)
     registered = item()
     _, menu, entries = layout(bus, registered)
-    match = [e for e in entries if e['label'] == label and e['enabled']]
-    assert len(match) == 1, f'No single enabled menu item {label!r}: {entries}'
     try:
-        menu.Event(dbus.Int32(match[0]['id']), 'clicked', dbus.String('', variant_level=1), dbus.UInt32(int(time.time())), dbus_interface=MENU)
+        send(menu, entries, label)
     except dbus.DBusException as error:
         # Quit can end the application before it answers the click. A silent application that is still on the bus is a fault.
         if error.get_dbus_name() != 'org.freedesktop.DBus.Error.NoReply' or bus.name_has_owner(registered['service']):
             raise
     print(json.dumps({'clicked': label}))
+
+
+# A new helper takes 100 ms to start and to read the menu. The moment under test lasts 10 ms.
+def aim():
+    bus = dbus.SessionBus(private=True)
+    registered = item()
+    _, menu, entries = layout(bus, registered)
+    print('ready', flush=True)
+    for line in sys.stdin:
+        began = time.monotonic()
+        wait, _, label = line.strip().partition(' ')
+        if wait == 'gone':
+            while bus.name_has_owner(registered['service']):
+                time.sleep(0.001)
+            print(round((time.monotonic() - began) * 1000), flush=True)
+            continue
+        time.sleep(float(wait) / 1000)
+        try:
+            send(menu, entries, label)
+            print('answered', flush=True)
+        except dbus.DBusException as error:
+            names = {'NoReply': 'unanswered', 'ServiceUnknown': 'refused', 'NameHasNoOwner': 'refused', 'UnknownObject': 'refused'}
+            print(names[error.get_dbus_name().rsplit('.', 1)[1]], flush=True)
 
 
 if mode == 'serve':
@@ -143,5 +174,7 @@ elif mode == 'count':
     count()
 elif mode == 'click':
     click(sys.argv[3])
+elif mode == 'aim':
+    aim()
 else:
     raise SystemExit(f'Unknown mode {mode}')

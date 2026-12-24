@@ -90,6 +90,21 @@ export function desktop(fixture, application) {
       await waitFor(() => { try { helper('tray-host.py', 'click', fixture.root, item); return true; } catch (error) { failure = error; return false; } }, item, 10000)
         .catch(() => assert.fail(`The tray takes no click on "${item}": ${failure?.stderr?.trim().split('\n').at(-1)}`));
     },
+    // Clicks at a chosen millisecond. `tell` takes lines for `tray-host.py aim`, and `heard` gives the answers.
+    async aim() {
+      const child = spawn(python, ['-u', join(harness, 'tray-host.py'), 'aim', fixture.root], { env: fixture.environment, detached: true, stdio: ['pipe', 'pipe', 'inherit'] });
+      services.push(child);
+      child.once('exit', () => { const i = services.indexOf(child); if (i >= 0) services.splice(i, 1); });
+      let out = '';
+      child.stdout.on('data', chunk => { out += chunk; });
+      const read = async count => {
+        const lines = () => out.split('\n').slice(1, -1);
+        await waitFor(() => { if (child.exitCode !== null && lines().length < count) throw new Error('The aimed click failed'); return out.startsWith('ready\n') && lines().length >= count; }, 'the aimed click', 10000);
+        return lines();
+      };
+      await read(0);
+      return { heard: async count => { try { return await read(count); } finally { child.stdin.end(); } }, tell: line => child.stdin.write(line + '\n') };
+    },
     close: title => helper('x11-close.py', 'any', 'close', title),
     // A live tray with an enabled Quit entry. During a hand-over the last registered item can be gone.
     trayReady: (check = () => true, label = 'a live tray') => waitFor(() => {

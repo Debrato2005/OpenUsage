@@ -26,30 +26,47 @@ The owner's working rules, kept here so any agent can follow them without being 
 
 ### Routing
 
-14. **Which model does what** (from 22 December 2026). Read this rule on local `main` before every launch or continuation, including from worktrees. Keep an active step on its model.
+14. **Which model does what** (updated 24 December 2026). Read this rule on local `main` before every launch or continuation, including from worktrees. Keep an active step on its model unless that model hits a limit or fails.
+
+    **Temporary override — `antigravity_3` only (owner, 24 December 2026; active until the owner approves switching back after `claudeAgent` and `codex` renew).** Do not launch or continue threads on `claudeAgent` or `codex` while this override is active. This also overrides older `Who` labels (such as `Opus build`) in [task-queue.md](task-queue.md). `antigravity_3` has two separate quota buckets: a **Gemini bucket** (`gemini-4-neon`, `gemini-helium`, `gemini-4-hydrogen`) for high-turn work, and a smaller **Claude 5.5 bucket** (`claude-opus-5-5`, `claude-sonnet-5-5`) reserved for short, quiet, high-leverage turns. Once `antigravity` or `antigravity_2` resets (26–27 Dec), send low-cost Helium tasks there first to protect `antigravity_3`'s Gemini bucket for Neon.
+
+    | Work / Slice Step | Primary (`antigravity_3`) | Escalation (after fail / high complexity) | Fallback (if bucket hits limit) |
+    |---|---|---|---|
+    | Coordination, orchestration, triage, planning, SRS/doc checks | `gemini-4-neon` (`thought_level: high`) | `gemini-4-neon` (`thought_level: xhigh`) | `gemini-helium` (`thought_level: high`) or `gemini-4-hydrogen` (`thought_level: high`) |
+    | Hourly chain check & low-complexity, highly constrained tasks with clear instructions (scouts, benchmarks, profiling, diagnostics, routine doc/handoff edits) | `gemini-helium` (`thought_level: high`) or `gemini-4-hydrogen` (`thought_level: medium`–`high`) | `gemini-helium` (`thought_level: xhigh`, only for multi-file perf hunts) | `gemini-4-neon` (`thought_level: medium`) |
+    | Step 1: Writing frozen acceptance tests | `gemini-4-neon` (`thought_level: xhigh`) | `claude-opus-5-5` (`thought_level: medium`, short spec check only) | `gemini-helium` / `gemini-4-hydrogen` (`thought_level: xhigh`) |
+    | Step 2 & Step 5: Independent test review & build check | `claude-opus-5-5` (`thought_level: medium`, cross-vendor check; diff & quiet summaries only) | `claude-opus-5-5` (`thought_level: high`, high-risk Rust/IPC/security diff) | Fresh `gemini-4-neon` (`thought_level: xhigh`) thread that wrote neither tests nor build |
+    | Step 5 small delta re-check (after rejected build) | `claude-sonnet-5-5` (`thought_level: medium`) | `claude-opus-5-5` (`thought_level: medium`) | Fresh `gemini-4-neon` (`thought_level: high`) |
+    | Step 3: Applying exact review fixes (`R1..Rn`) | `gemini-helium` (`thought_level: high`) or `gemini-4-hydrogen` (`thought_level: high`) | `gemini-4-neon` (`thought_level: high`) | `claude-sonnet-5-5` (`thought_level: low`) |
+    | Step 4a: Scoped builds, review-list repairs, CLI/bar/export (6a–6c, 8a) | `gemini-helium` (`thought_level: high` → `xhigh`) or `gemini-4-hydrogen` (`thought_level: high` → `xhigh`) | `gemini-4-neon` (`thought_level: high`) | `claude-sonnet-5-5` (`thought_level: medium`, tightly scoped) |
+    | Step 4b: Core Rust/IPC/daemon builds (7a, 7, 8 backend) | `gemini-4-neon` (`thought_level: high`) | `gemini-4-neon` (`thought_level: xhigh`) → `claude-opus-5-5` (`thought_level: high`) on Rule 8 (2nd failed fix) | `gemini-helium` / `gemini-4-hydrogen` (`thought_level: xhigh`) |
+    | Step 4c: Slice 10a UI / CSS / Prototype 3 motion & feel | `claude-sonnet-5-5` (`thought_level: medium`, scoped per sub-part) + `claude-opus-5-5` (`thought_level: medium`, layout/motion blueprint); run heavy test loops on Helium/Hydrogen | `claude-opus-5-5` (`thought_level: high`) | `gemini-4-neon` (`thought_level: high` → `xhigh`) with side-by-side Prototype 3 verification |
+
+    Temporary efficiency guardrails on `antigravity_3`:
+    - Never run `claude-sonnet-5-5` at `high` (escalate `medium` → `claude-opus-5-5` `medium`).
+    - Keep `claude-opus-5-5` / `claude-sonnet-5-5` threads short and quiet: inspect diffs and tail summaries only; run noisy test loops on `gemini-helium` / `gemini-4-hydrogen` / `gemini-4-neon`.
+    - Reserve `gemini-helium` `xhigh` for multi-file scoped builds (Step 4a) and hard perf hunts — use `high` for routine low-cost tasks and hourly checks so it does not drain the shared Gemini bucket.
+    - Do not switch models mid-thread unless recovering from a rate limit or failure (switching breaks prompt caching).
+    - Keep reviews independent across vendors wherever quota allows: Gemini builds/tests ↔ Claude 5.5 reviews, and Slice 10a Claude 5.5 UI builds ↔ fresh `gemini-4-neon` (`xhigh`) reviews.
+
+    **Permanent routing (resume only after the owner approves switching back once `claudeAgent` and `codex` renew).**
 
     | Work | Provider instance | Model | Effort |
     |---|---|---|---|
-    | Coordination, planning, architecture, acceptance tests, complex fixes and review of Astra's work | `claudeAgent` | `claude-opus-5-6` | `effort: high` |
-    | Review of tests and builds, requirements analysis, documentation, consultation and fallback | `codex` | `gpt-6.3-astra` | `reasoningEffort: medium` |
-    | Competitor scouting, product builds, bounded implementation, diagnostics and performance measurement | `antigravity` | `gemini-helium` | `thought_level: xhigh` |
+    | Coordination, orchestration, hourly chain check, triage, bounded research | `antigravity_3` | `gemini-4-neon` | `thought_level: high` (escalate to `xhigh` for cross-slice architecture) |
+    | Step 2 & Step 5: Primary independent review of tests and builds, SRS analysis, consultation | `codex` (or `codex_2`) | `gpt-6.3-astra` | `reasoningEffort: medium` |
+    | Secondary cross-vendor review (while Astra is out or wrote code) | `antigravity_3` | `gemini-4-neon` | `thought_level: xhigh` |
+    | Step 1: Frozen acceptance tests; Step 4b: Core Rust/IPC/daemon & Slice 10a UI/motion builds | `claudeAgent` | `claude-opus-5-6` | `effort: high` (`medium` for standard multi-file builds; `xhigh` only for Rule 8 2nd failures or tertiary review) |
+    | Step 3: Applying exact `R1..Rn` test fixes; Step 4a: Scoped builds & review-list repairs | `claudeAgent` | `claude-sonnet-5-6` | `effort: high` (`medium` for docs/handoff; never `xhigh` — escalate to Opus 5.6 `medium`) |
+    | Competitor scouting, benchmarks, profiling, diagnostics, bounded builds | `antigravity` or `antigravity_2` | `gemini-helium` | `thought_level: high` (`xhigh` only for multi-file bounded builds) |
 
-    - **Each slice and each repair uses three threads: tests, review and build** (owner, 23 December). The review thread reviews the tests and later checks the build, so one model does both. That is Astra, or Opus 5.6 at `effort: xhigh` when Astra wrote the tests or any part of the build. The [steps](session-handoff.md#steps-for-each-slice) say which thread does what. Nobody reviews their own work.
-    - Give bounded investigations to Helium first. Use only `antigravity` until the owner restores `antigravity_2`. Include the goal, files, commands, expected result and stop point. Follow the [delegation limits](../AGENTS.md#frozen-acceptance-tests).
-    - Helium reproduces regressions, runs benchmarks and profilers, compares CPU, memory and startup time under the same workload, and identifies expensive calls. Return commands, measurements, relevant sources and licenses, changes and unresolved failures. Escalate only the unresolved question with its evidence to Astra or Opus, for example when a concurrency bottleneck has several plausible causes.
+    - **Each slice and each repair uses three threads: tests, review and build** (owner, 23 December). The review thread reviews the tests and later checks the build, so one model does both. Nobody reviews their own work.
+    - Both `antigravity` and `antigravity_2` are approved for Helium (owner, 24 December). Keep routine Helium work off `antigravity_3` while `antigravity` or `antigravity_2` has quota so `antigravity_3` stays free for Neon.
+    - Give bounded investigations, regression reproductions, benchmarks, profilers, competitor scouts and other low-complexity, tightly constrained tasks with clear instructions to the low-cost worker first (`gemini-helium` `high` / `gemini-4-hydrogen` under the temporary override, `gemini-helium` `high` in permanent routing). Include the goal, files, commands, expected result and stop point. Follow the [delegation limits](../AGENTS.md#frozen-acceptance-tests). Escalate only the unresolved question with its evidence.
     - Use the existing independent review for verification. Routine measurements need no extra review round.
     - The owner leads the design in the Design thread, and Slice 10a builds it (SC-061). Agents do not message that thread. Keep functional UX checks in every slice.
-    - A complex defect, such as a cross-module failure or a recurring bug, goes to a fresh Opus product thread with the reproducer and the frozen baseline.
-    - **When a model is unavailable, the work goes on with a stand-in.** This always applies: a usage limit, a failed start or a model the owner says is out. Do not wait for the model to return. Opus 5.6 is the main stand-in.
-
-      | Stand-in work | Model and effort |
-      |---|---|
-      | Reviews, architecture, complex or recurring defects | Opus 5.6 at `effort: xhigh` |
-      | Other tests, builds and fixes | Opus 5.6 at `effort: high` |
-      | Very basic work, such as a small text edit or running a listed command | Helium at `thought_level: xhigh`, or Opus 5.6 at `effort: medium` |
-      | Any of these while Opus is out | Astra at medium, with Helium for bounded work |
-
-      The stand-in always works in a new thread that did not write the tests or code it reviews. With that separation, its review counts wherever AGENTS.md, an SC entry or the handoff names the missing model, even when both threads run the same model. Record which model reviewed. After each launch, check once that the thread started. If a model stops partway, the stand-in continues from its committed and uncommitted work. Once the model works again, use the main table at the top of this rule for the next assignment.
+    - A complex defect, such as a cross-module failure or a recurring bug (Rule 8), goes to a fresh high-reasoning product thread with the reproducer and the frozen baseline.
+    - **When a model is unavailable, the work goes on with its stand-in.** This always applies: a usage limit, a failed start or a model the owner says is out. Do not wait for the model to return. The stand-in always works in a thread that did not write the tests or code it reviews (or continues an interrupted non-review thread from its committed and uncommitted work after switching models). With that separation, its review counts wherever AGENTS.md, an SC entry or the handoff names the missing model. Record which model reviewed. After each launch or resume, check once that the thread started.
 
     **One-time reviews, 22 December 2026. Both are complete.** Do not launch them again. Git holds the owner's brief at `3df4fd7`.
 

@@ -57,7 +57,7 @@ No existing file tests a feature that baseline 3.5 retires, so T0 proposes no re
 | [tests/native/codex-qualification.mjs](../tests/native/codex-qualification.mjs) | — | 5a | Keep | Scanner qualification, outside the core suite | clock |
 | [tests/native/collection.mjs](../tests/native/collection.mjs) | — | 2b | Merge | into J4 | clock |
 | [tests/native/companion-onboarding.mjs](../tests/native/companion-onboarding.mjs) | — | 7 | Keep | Verified Codex download (OU-DIST-003) | clock |
-| [tests/native/background.mjs](../tests/native/background.mjs) | — | 7a | Keep | J12. No web view while closed, reads, log scans and captures while closed, repeated memory warning, 30 days with restore points, and how each start ended (AT-125, AT-117). Added in Slice 7a | one five-minute read in real time |
+| [tests/native/background.mjs](../tests/native/background.mjs) | — | 7a | Keep | J12. No web view while closed, reads, log scans and captures while closed, repeated memory warning, 30 days with restore points, the undo after closed previews, and how each start ended (AT-125, AT-117). Added in Slice 7a | one five-minute read in real time |
 | [tests/native/connections.mjs](../tests/native/connections.mjs) | — | 2c | Keep | J3. AT-118 and AT-119. Added in Slice 2c. The test observes files, export, decrypted backup entries, Secret Service, app output and a local server |  |
 | [tests/native/daily-chart.mjs](../tests/native/daily-chart.mjs) | — | 4 | Merge | into J8 | clock |
 | [tests/native/deletion-key-store-recovery.mjs](../tests/native/deletion-key-store-recovery.mjs) | — | 7 | Merge | into J1 (AT-33) |  |
@@ -108,7 +108,7 @@ No existing file tests a feature that baseline 3.5 retires, so T0 proposes no re
 | [tests/native/secret-service.mjs](../tests/native/secret-service.mjs) | — | — | Helper |  | sleep |
 | [tests/native/share-images.mjs](../tests/native/share-images.mjs) | — | 8 | Keep | J14 (AT-82) | clock |
 | [tests/native/slice-fixture.mjs](../tests/native/slice-fixture.mjs) | — | — | Helper | Slice 2 journeys, native clock steps and named deadlines |  |
-| [tests/native/single-instance.mjs](../tests/native/single-instance.mjs) | — | 7a | Keep | J15. One process with and without a tray, with a long socket path, with no runtime folder, at the same time, while the window closes and after a crash (AT-127). Added in Slice 7a |  |
+| [tests/native/single-instance.mjs](../tests/native/single-instance.mjs) | — | 7a | Keep | J15. One process with and without a tray, with a long socket path, with no runtime folder, at the same time, while the window closes, with a Quit at the moment of each hand-over, and after a crash (AT-127). Added in Slice 7a |  |
 | [tests/native/smoke.mjs](../tests/native/smoke.mjs) | — | 7 | Merge | into J1 | clock |
 | [tests/native/subscriptions.mjs](../tests/native/subscriptions.mjs) | — | 4 | Keep | Subscriptions through restart |  |
 | [tests/native/summary-details.mjs](../tests/native/summary-details.mjs) | — | 4 | Merge | into J7 |  |
