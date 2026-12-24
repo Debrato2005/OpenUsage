@@ -1,9 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from './components/ui/button';
 import { invoke, isMonitoringStatus, type MonitoringStatus, type ProfileMonitoringStatus, type ProviderExecutableApproval } from './contracts';
 import { providerFailure } from './provider-errors';
 
 export type MonitoringAction = (profileId: string, action: 'start' | 'pause', approvalId?: string) => Promise<void>;
+
+// The seconds until the next read change with each poll. They stay out of the status, because a new status
+// renders the whole workspace again, which used 2% of a processor in an idle window (OU-NFR-018).
+const nextReads = new Map<string, number | null>();
+const nextReadListeners = new Set<() => void>();
+const onNextReads = (listener: () => void) => { nextReadListeners.add(listener); return () => { nextReadListeners.delete(listener); }; };
+const withoutNextReads = (status: MonitoringStatus | null) => JSON.stringify(status, (key, value: unknown) => key === 'nextReadInSeconds' ? undefined : value);
 
 // One read-only poll for the unlocked workspace. Provider work remains in Rust.
 export function useMonitoring(ready: boolean, workspaceRevision: number, onReadingsChanged: () => void) {
@@ -18,7 +25,10 @@ export function useMonitoring(ready: boolean, workspaceRevision: number, onReadi
   const accept = useCallback((value: MonitoringStatus) => {
     const previous = readingRevision.current;
     readingRevision.current = value.readingRevision;
-    setStatus(value); setUnavailable(false);
+    nextReads.clear();
+    for (const profile of value.profiles) nextReads.set(profile.profileId, profile.nextReadInSeconds);
+    for (const listener of nextReadListeners) listener();
+    setStatus(current => withoutNextReads(current) === withoutNextReads(value) ? current : value); setUnavailable(false);
     if (previous && previous !== value.readingRevision) changed.current();
   }, []);
   useEffect(() => {
@@ -67,6 +77,7 @@ export function ProfileMonitoringControls({ profileId, status, unavailable, appr
   profileId: string; status: ProfileMonitoringStatus | null; unavailable: boolean;
   approval: ProviderExecutableApproval | null; busy: boolean; onAction: MonitoringAction;
 }) {
+  const nextRead = useSyncExternalStore(onNextReads, () => nextReads.get(profileId) ?? null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const alive = useRef(true);
@@ -90,7 +101,7 @@ export function ProfileMonitoringControls({ profileId, status, unavailable, appr
     : !status.eligible ? 'Sign in again to enable monitoring for this session.' : null;
   return <div className="profile-monitoring" data-monitoring-profile={profileId} data-monitoring-state={unavailable ? undefined : status?.state}>
     <div className="profile-monitoring-row">
-      <p className="provider-help">{unavailable ? 'Monitoring status unavailable' : !status ? 'Loading monitoring status…' : `Monitoring ${status.state}`}{!unavailable && status?.state === 'running' && status.nextReadInSeconds !== null ? ` · Next read in ${status.nextReadInSeconds}s` : ''}{!unavailable && status?.readingActive ? ' · Reading in progress' : ''}</p>
+      <p className="provider-help">{unavailable ? 'Monitoring status unavailable' : !status ? 'Loading monitoring status…' : `Monitoring ${status.state}`}{!unavailable && status?.state === 'running' && nextRead !== null ? ` · Next read in ${nextRead}s` : ''}{!unavailable && status?.readingActive ? ' · Reading in progress' : ''}</p>
       {status?.state === 'running' ? <Button type="button" variant="ghost" data-monitoring-pause={profileId} aria-disabled={pending} onClick={() => { void change('pause'); }}>{pending ? 'Pausing…' : 'Pause'}</Button>
         : <Button type="button" variant="ghost" data-monitoring-start={profileId} aria-disabled={pending} disabled={busy || unavailable || !status?.eligible || status.readingActive} onClick={() => { void change('start'); }}>{pending ? 'Starting…' : 'Start monitoring'}</Button>}
     </div>
