@@ -53,7 +53,9 @@ The [open historical conflict](srs-clarifications.md#sc-031-evidence-for-histori
 | Path | Owns |
 |---|---|
 | `desktop/src/` | React UI with four pages: Overview, Accounts, Rank, Settings |
-| `desktop/src-tauri/src/` | Typed commands, monitoring, local log consent and scans, share images, notifications, key handling, provider control, export, backup, restore |
+| `desktop/src-tauri/src/lib.rs` | The library of both programs: monitoring, local log consent and scans, share images, notifications, key handling, provider control, export, backup, restore, the tray. It has no web view |
+| `desktop/src-tauri/src/main.rs` | `openusage-desktop`: the windows and the typed commands of the page |
+| `desktop/src-tauri/src/bin/openusage-background.rs` | `openusage-background`: the same work while no window is open |
 | `crates/openusage-codex/` | Codex protocol, response parsing and evidence projections, approved executable checks, owned child processes |
 | `crates/openusage-storage/` | SQLCipher 4 with WAL, migrations, a read-only open for the CLI, quota, activity, alerts, subscriptions, local log totals, sessions and hours, exports |
 | `crates/openusage-import/` | Encrypted backup archive format |
@@ -145,6 +147,14 @@ monitoring before it joins workers outside the GUI thread and workspace lock.
 Final exit follows cleanup. A cleanup failure gives a generic diagnostic and
 nonzero exit code. The [native record](reviews/2026-11-13-owned-scanner-shutdown.md)
 covers Linux only. Tray, autostart, and wake handling remain open.
+
+## Two programs, one process
+
+On Linux, OpenUsage is one process that changes its program. `openusage-desktop` runs while a window is open. When the last window closes and no read, scan or sign-in still runs, the process replaces itself with `openusage-background`, which has no web view libraries. Opening a window changes it back. [handover.rs](../desktop/src-tauri/src/handover.rs) passes on the lock, the socket and what the workers know only in memory: when the next reads and scans are due, the limits of each provider and what the tray shows. That state never goes to the disk. On Windows and macOS, `openusage-desktop` stays in the tray itself.
+
+[instance.rs](../desktop/src-tauri/src/instance.rs) keeps one process per person with a file lock and a socket in the data folder. A later launch passes its request to that process and ends.
+
+Each restore first saves a restore point. [restore.rs](../desktop/src-tauri/src/restore.rs) then removes the oldest ones until they use at most 56 MiB, which leaves 8 MiB of the storage cap for logs and caches. It always keeps the newest and the one being restored.
 
 ## Profile removal
 
