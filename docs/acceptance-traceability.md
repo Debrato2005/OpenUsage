@@ -6,6 +6,21 @@ Updated December 20, 2026. Native startup, encrypted persistence, backups, resto
 
 Claude Opus 5.6 reviewed `01563b75` and `819e47f0` once against OU-NFR-001, OU-NFR-003, OU-NFR-017, OU-NFR-018, OU-NFR-022, OU-UI-034, AT-125, AT-127, SC-056 item 8 and SC-063. It stood in for GPT-6.3 Astra, which has reached its usage limit, in a thread that wrote none of these tests. **Freeze blocked** on six changes. The CI corrections in `819e47f0` are accepted.
 
+**Closed at `3cb15dfc`** by the test owner. All six findings were correct. There is no second review.
+
+| Finding | What changed | Proof |
+|---|---|---|
+| R1 | SC-063 lists all work that goes on. `reads-while-closed` needs a log scan 60 to 90 seconds after a login start, and the new `captures-while-closed` needs a Claude reading within 90 seconds, both with no window. | A copy of the app without scans in the tray, one that scans at once and one without captures fail. The unchanged app passes both parts. |
+| R2 | The soak waits until the background has taken over before each opening. While a closed app keeps the web view, it does not measure the return and fails on that. | With a check for web view helpers only, the loop runs on the release build: 143 and 146 ms |
+| R3 | Each restore removes its own account. The newest and the oldest listed point must bring back theirs. | Copies that remove the newest point, or the oldest while it is being restored, fail. One that does it right passes the whole case with 46.6 MiB. |
+| R4 | `x11-close.py` skips a window that closes while it reads the list | 0 of 900 listings fail while windows open and close all the time. The old file failed 57 of 900. |
+| R5 | After a second launch, each program runs once, one tray icon is left and the same window stays, within 10 seconds | Found a defect that the old check missed: the row `while-closing` below |
+| R6 | Every Quit that a test can see must end with exit code 0, also in the soak and in `tray-journey` | See the known defect below. No case of its own. |
+
+A failed `background` case now also ends its login start and its tray host.
+
+**Known defect without a case (OU-UI-022).** The app can crash with a segmentation fault on Quit. It came back once in 160 starts that quit while or just after the page loaded, and never in 84 tries through a driver, also not with up to 600 requests waiting. In that crash a request of the page, `load_local_usage`, was still reading the database (`log_sources`, then `sqlite3Codec`) while the process ended. `desktop/src-tauri/src/shutdown.rs` waits for the workers of the app and not for these requests. The build should close that gap at the cause. If it stays, any case with a Quit can fail with code 139 or `SIGSEGV`, and that is this defect and not an unstable test.
+
 - **R1 · OU-LOG-028, OU-MON-017, AT-117, SC-063.** Nothing checks the rest of the work that goes on with no window. SC-063 names only the tray, the alerts and the automatic reads, so a new background program that never scans local logs passes every case and breaks "every 10 minutes while the app runs". The soak also makes the build remove the 5-second timer (`desktop/src-tauri/src/monitoring.rs:93`), which is the one that takes in Claude Code status line captures. If it is only removed, Claude limits stop updating while the window is closed, and no case fails.
   - In SC-063, say that everything that runs today with no window goes on: log scans, captures, Rank uploads, private sync with the website's refresh, and Weather votes.
   - In `reads-while-closed`, write a log file before `login(f)`. Before the window opens, require its tokens in `openusage status --json`, within 90 seconds and not before 60. This works on today's app: they appeared after 60.1 s with no window. It adds no time, because the case waits five minutes anyway.
@@ -31,19 +46,21 @@ Linux x86_64, synthetic data, private homes. The probes for R1, R2 and R4 ran on
 
 ## December 24 · Slice 7a background tests at 01563b75
 
-Written by Claude Opus 5.6, the test owner, from the SRS with the rules of [SC-063](srs-clarifications.md#sc-063-the-background-process-one-instance-and-the-storage-cap). Not frozen yet: "Slice 7a · review" reviews them once, together with the CI corrections in `819e47f0`. Linux x86_64, synthetic data, private homes.
+Written by Claude Opus 5.6, the test owner, from the SRS with the rules of [SC-063](srs-clarifications.md#sc-063-the-background-process-one-instance-and-the-storage-cap). Frozen at `3cb15dfc` after [one review](#december-24--slice-7a-test-review). The table shows the frozen cases. Linux x86_64, synthetic data, private homes.
 
-Run them with `OPENUSAGE_GROUP_TIMEOUT=1200 bash tests/acceptance.sh native=single-instance,background`. The runner gives the results below, with its evidence in `.recovery/acceptance/20261224T030235Z-01563b75857e`. The soak is separate ([commands](engineering-workflow.md#commands)).
+Run them with `OPENUSAGE_GROUP_TIMEOUT=1200 bash tests/acceptance.sh native=single-instance,background`. The runner gives the results below, with its evidence in `.recovery/acceptance/20261224T035339Z-3cb15dfcc023`. The soak is separate ([commands](engineering-workflow.md#commands)).
 
 | Requirement | Case | What it proves | On today's code |
 |---|---|---|---|
 | OU-NFR-017, AT-125 | [background](../tests/native/background.mjs) `no-web-view-while-closed` | After the first close, a second close, a closed panel and a login start, no process has the web view, one tray icon stays and it shows the limit. Quit ends everything, with and without a window. | **Fails.** The tray process keeps the web view libraries |
-| OU-NFR-003, OU-MON-001, OU-MON-013 | `reads-while-closed` | A login start reads once without a window. Opening and closing the window starts no read. The next read comes after five minutes with no window. | **Fails** at the web view. Behind that check, opening and closing starts a second read 2 s after the first, because each close starts the program again |
+| OU-NFR-003, OU-MON-001, OU-MON-013, OU-LOG-028, OU-MON-017, AT-117 | `reads-while-closed` | A login start reads once without a window and scans the local logs after 60 seconds. Opening and closing the window starts no read. The next read comes after five minutes with no window. | **Fails** at the web view. Behind that check, opening and closing starts a second read 2 s after the first, because each close starts the program again |
+| OU-MON-001, SC-063 | `captures-while-closed` | A Claude Code capture that arrives with no window becomes the saved reading within 90 seconds | **Fails** at the web view. The capture part passes |
 | OU-NFR-022, queue item 5 | `no-repeated-memory-warning` | With 64 KiB of memory that can be locked and 13 saved limit windows, the warning appears at most once | **Fails.** 8,227 to 8,413 lines |
-| OU-NFR-022, AT-125 | `thirty-days` | 30 days with logs, every page and four restores a day. Logs, caches and restore points stay under 64 MiB, and the last restore can be undone. | **Fails.** 89.9 MiB, all of it in 120 restore points. Logs and caches use 0.01 MiB |
-| OU-UI-034, AT-127 | [single-instance](../tests/native/single-instance.mjs) `short-path`, with and without a tray | A second launch shows the running window and ends. A second login start opens nothing. | Pass |
+| OU-NFR-022, OU-BACKUP-008, AT-125 | `thirty-days` | 30 days with logs, every page and four restores a day. Logs, caches and restore points stay under 64 MiB. The newest and the oldest listed point bring back their account. | **Fails.** 91.4 MiB, all of it in 122 restore points. Logs and caches use 0.01 MiB |
+| OU-UI-034, AT-127 | [single-instance](../tests/native/single-instance.mjs) `short-path`, with and without a tray | A second launch shows the running window and ends. A second login start opens nothing. | Without a tray it passes. **With a tray it fails in some runs** (4 of 9), for the reason of `while-closing` |
 | OU-UI-034, AT-127 | `long-path`, `no-folder`, with and without a tray | The same when the runtime path is too long for a socket, and with no runtime folder | **All four fail.** Two copies run |
 | OU-UI-034 | `at-the-same-time`, short and long path | Two launches at once leave one app with one window | **Both fail.** Two copies run, with two windows |
+| OU-UI-034 | `while-closing` | A launch 0 to 1,000 ms after the window closed gives one app, one tray icon and one window | **Fails** (5 of 5). At 200 ms no window opens. At 300 ms two copies run |
 | OU-UI-034 | `after-a-crash` | What a killed app leaves behind does not stop the next start | Pass |
 | AT-52, AT-125, OU-NFR-001, OU-NFR-017, OU-NFR-018 | [idle-budget](../tests/native/idle-budget.mjs) | The soak below | **Fails** on three points |
 
@@ -56,11 +73,11 @@ Run them with `OPENUSAGE_GROUP_TIMEOUT=1200 bash tests/acceptance.sh native=sing
 | Web view | — | **Libraries loaded in the tray process**, no helper process | None |
 | Fastest timer | Not limited | **5 seconds**, two threads | 60 seconds |
 
-The dashboard window is back from the tray within 153 ms (95th percentile of 30). The three installed programs use 38.3 of 48 MiB.
+The dashboard window is back from the tray in 130 to 160 ms (measured by the review, R2). The three installed programs use 38.3 of 48 MiB.
 
 **Changed expectations.** `idle-budget` blocked on 300 and 80 MiB and used an instrumented build with one process. `tray-journey` expected the same process after a close. OU-NFR-017 allows a second program, so it now looks for any OpenUsage process of the test. It still passes on today's code. It lost its memory record and its fixed waits.
 
-**A build can pass them.** No trial build exists. In throwaway copies without the web view check, all steps of `no-web-view-while-closed` pass on today's code, and so does `reads-while-closed` when the window stays closed. `thirty-days` passes with three days. The case for the memory warning passes when 8 MiB can be locked.
+**A build can pass them.** No trial build exists. In throwaway copies without the web view check, all steps of `no-web-view-while-closed` and `captures-while-closed` pass on today's code, and so does `reads-while-closed` when the window stays closed. `thirty-days` passes on a copy of the app that removes old restore points. The case for the memory warning passes when 8 MiB can be locked.
 
 **CI corrections in `819e47f0`.**
 
@@ -78,6 +95,9 @@ The job limit stays at 60 minutes and the job is not split. `sudo prlimit` is go
 
 - Another program in the same package needs no change to a protected file: `desktop/src-tauri/src/bin/openusage-background.rs` is found by itself, and `default-run` keeps the app the default.
 - The 5-second timer is the capture check in `desktop/src-tauri/src/monitoring.rs:93`. With the window open, `desktop/src/monitoring.tsx:46` and `desktop/src/agent-activity.tsx:8` ask the app every 2 seconds, also when nothing changed. They are the first suspects for the 2%. That is not measured.
+- `tray.rs` closes the socket before it starts the program again, so a launch at that moment finds no running app. The same gap exists in `shutdown.rs`, where it is wanted.
+- The 5-second capture check may go, but the captures have to arrive (SC-063). Two timers of 60 seconds in one thread, half a minute apart, count as one of 30 seconds in the soak.
+- Turning off `cipher_memory_security` also stops the warning and is not a solution: it stops the wiping of memory too. No case sees that, so the build check reads the diff for it, and for the Rank, sync and Weather work.
 - SQLCipher prints the warning at its own log level, so the app can stop it and keep the locks.
 - `scripts/package-npm.py` packs a fixed list of programs. If the build adds one, the test owner adds it there and to its test before Slice 9.
 
@@ -604,7 +624,7 @@ The 3.3 inventory mapped 129 cases and 78 queue IDs. Baseline 3.4 adds sixteen c
 | AT-114 | 5a, passes in 9 | Open | V5, V6, V9 | [l/agent_periods](../crates/openusage-locallogs/tests/agent_periods.rs) | All-tool differential and authorized owner-machine parity |
 | AT-115 | 5b | Open | V7, P3 | [r/local-usage](../tests/renderer/local-usage.spec.ts) | Repricing, attribution, table date and unknown codes |
 | AT-116 | 5a | Open | F6, V16, V27, P6, R11 | [n/local-log-performance](../tests/native/local-log-performance.mjs), [r/consent-refresh](../tests/renderer/consent-refresh.spec.ts) | Unreadable tool isolation, live progress, archived gap and 2 GB input |
-| AT-117 | 2b | Open | P7, R6 | [n/tray-journey](../tests/native/tray-journey.mjs), [n/monitoring](../tests/native/monitoring.mjs) | Fixed-clock hidden cadence and 60-second first scan |
+| AT-117 | 2b | Open | P7, R6 | [n/background](../tests/native/background.mjs), [n/tray-journey](../tests/native/tray-journey.mjs), [n/monitoring](../tests/native/monitoring.mjs) | Fixed-clock hidden cadence and 60-second first scan |
 | AT-118 | 2c | Open | F7, F9, F10, V13, V20, V21, P8 | [r/AT-118](../tests/renderer/multi-provider-accounts.spec.ts), [n/connections](../tests/native/connections.mjs), [backend refusal](../desktop/src-tauri/src/workspace.rs#L2152), [r/multi-provider-accounts](../tests/renderer/multi-provider-accounts.spec.ts), [x/profile_removal](../crates/openusage-storage/tests/profile_removal.rs) | Backend official sign-in isolation and busy port. Disconnect cases cite OU-ACCT-012, OU-ACCT-014 and OU-SEC-010 and accept Sign out or Disconnect. Key cases observe the fixture root, a real export, the decrypted backup entries, the fixture Secret Service, the app output and test-owned local ports |
 | AT-119 | 2c | Open | F8 | [n/connections](../tests/native/connections.mjs), [hook](../tests/acceptance.sh), [k/acceptance_33](../crates/openusage-cli/tests/acceptance_33.rs), [shell](../desktop/src-tauri/src/provider/tests/status_line.rs) | Installed shell fallback, capture ingestion and Undo |
 | AT-120 | 7 | Open | R1, R8 | [n/tray-journey](../tests/native/tray-journey.mjs), [n/alert-history](../tests/native/alert-history.mjs) | Headless 80 percent crossing and no notification daemon |
