@@ -8,7 +8,12 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 For the Rust workspace, `python3 .tools/native-tools/run-workspace-tests.py EMPTY_FOLDER` runs the same tests in separate processes and compares the count with the full list. Use the Cargo environment from the [workflow](engineering-workflow.md#commands).
 
-Two CI corrections can only be proven on GitHub after the next push: the Windows path to Git's own `bash`, and `sudo prlimit` on the Linux runner. Read both in the first run on `main`.
+**CI is red on `main`, and the Slice 7a tests thread corrects it** ([run 51464586718](https://github.com/Debrato2005/OpenUsage/actions/runs/51464586718) on `f264b6d0`). Slice 7a cannot be accepted before both corrections pass on GitHub. Both causes are in files of the test owner, so there is no build. Put them in their own commit. The Slice 7a review thread reviews it.
+
+1. **`leagues` clicks too early.** `leagues.mjs` opens the member and clicks `[data-league-remove]` at once. The page mounts the button first and opens its dialog one frame later (`desktop/src/rank/leagues.tsx:107`), so the button still has size 0x0. The failure picture shows the open dialog with the button. `click` in `webdriver.mjs` should wait until its target is shown, because every journey uses it.
+2. **Linux checks reach their 60 minutes.** The workspace tests pass but take 54 minutes, 30 of them in the storage library. Those tests use only processor time, and SQLite is built without optimization in test builds. `Cargo.toml` already optimizes `sha2` for tests. Try the same for `libsqlite3-sys` and measure before and after. Change the limit or split the job only if that is not enough. A cancelled job also saves no Rust cache, so the next run starts cold.
+
+The two earlier corrections, Git's own `bash` on Windows and `sudo prlimit` on Linux, work on GitHub.
 
 The tray fixture binary bakes in `CARGO_MANIFEST_DIR`, so run tray from the checkout that built it. The Python helpers need the fixture root under `.recovery/tmp` of a short checkout path. On this computer, parallel `xvfb-run -a` calls can share one display, and the first journey to finish closes it for the others. Give each journey its own number with `xvfb-run -n`. Give parallel Playwright runs their own `--output` folder and port.
 
