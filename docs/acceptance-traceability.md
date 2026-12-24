@@ -2,6 +2,58 @@
 
 Updated December 20, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
 
+## December 24 · Slice 7a background tests at 01563b75
+
+Written by Claude Opus 5.6, the test owner, from the SRS with the rules of [SC-063](srs-clarifications.md#sc-063-the-background-process-one-instance-and-the-storage-cap). Not frozen yet: "Slice 7a · review" reviews them once, together with the CI corrections in `819e47f0`. Linux x86_64, synthetic data, private homes.
+
+Run them with `OPENUSAGE_GROUP_TIMEOUT=1200 bash tests/acceptance.sh native=single-instance,background`. The runner gives the results below, with its evidence in `.recovery/acceptance/20261224T030235Z-01563b75857e`. The soak is separate ([commands](engineering-workflow.md#commands)).
+
+| Requirement | Case | What it proves | On today's code |
+|---|---|---|---|
+| OU-NFR-017, AT-125 | [background](../tests/native/background.mjs) `no-web-view-while-closed` | After the first close, a second close, a closed panel and a login start, no process has the web view, one tray icon stays and it shows the limit. Quit ends everything, with and without a window. | **Fails.** The tray process keeps the web view libraries |
+| OU-NFR-003, OU-MON-001, OU-MON-013 | `reads-while-closed` | A login start reads once without a window. Opening and closing the window starts no read. The next read comes after five minutes with no window. | **Fails** at the web view. Behind that check, opening and closing starts a second read 2 s after the first, because each close starts the program again |
+| OU-NFR-022, queue item 5 | `no-repeated-memory-warning` | With 64 KiB of memory that can be locked and 13 saved limit windows, the warning appears at most once | **Fails.** 8,227 to 8,413 lines |
+| OU-NFR-022, AT-125 | `thirty-days` | 30 days with logs, every page and four restores a day. Logs, caches and restore points stay under 64 MiB, and the last restore can be undone. | **Fails.** 89.9 MiB, all of it in 120 restore points. Logs and caches use 0.01 MiB |
+| OU-UI-034, AT-127 | [single-instance](../tests/native/single-instance.mjs) `short-path`, with and without a tray | A second launch shows the running window and ends. A second login start opens nothing. | Pass |
+| OU-UI-034, AT-127 | `long-path`, `no-folder`, with and without a tray | The same when the runtime path is too long for a socket, and with no runtime folder | **All four fail.** Two copies run |
+| OU-UI-034 | `at-the-same-time`, short and long path | Two launches at once leave one app with one window | **Both fail.** Two copies run, with two windows |
+| OU-UI-034 | `after-a-crash` | What a killed app leaves behind does not stop the next start | Pass |
+| AT-52, AT-125, OU-NFR-001, OU-NFR-017, OU-NFR-018 | [idle-budget](../tests/native/idle-budget.mjs) | The soak below | **Fails** on three points |
+
+**Release build of `f264b6d0`.** Stock build, ten cached accounts, no swap, 60 seconds of settling and ten minutes for each state, alone on the computer. SHA-256 of the app `78ff842d…16e8`. One run, so the spread between runs is not known.
+
+| | Window open | Closed to the tray | Limit |
+|---|---|---|---|
+| Peak memory (PSS) | 452.1 MiB: app 160, web page 256, network 36 | 78.5 MiB | 200 and 30 MiB are targets. More than 10% above these numbers fails |
+| Mean processor use | **2.01%** | 0.008% | Below 1% |
+| Web view | — | **Libraries loaded in the tray process**, no helper process | None |
+| Fastest timer | Not limited | **5 seconds**, two threads | 60 seconds |
+
+The dashboard window is back from the tray within 153 ms (95th percentile of 30). The three installed programs use 38.3 of 48 MiB.
+
+**Changed expectations.** `idle-budget` blocked on 300 and 80 MiB and used an instrumented build with one process. `tray-journey` expected the same process after a close. OU-NFR-017 allows a second program, so it now looks for any OpenUsage process of the test. It still passes on today's code. It lost its memory record and its fixed waits.
+
+**A build can pass them.** No trial build exists. In throwaway copies without the web view check, all steps of `no-web-view-while-closed` pass on today's code, and so does `reads-while-closed` when the window stays closed. `thirty-days` passes with three days. The case for the memory warning passes when 8 MiB can be locked.
+
+**CI corrections in `819e47f0`.**
+
+| Correction | Before | After |
+|---|---|---|
+| `click` and `type` wait up to 10 seconds until the target is on screen | A button in a dialog that opens 0.7 s later: "0x0", as on GitHub | It is pressed once. A button that never appears fails after 10 seconds. `leagues` passes three of three |
+| SQLite is optimized in test builds | Storage library: 405 s, 4 threads | 338 s |
+| The Linux checks also build SQLCipher without memory locks | | 124 s. 209 pass, 1 ignored, in each run |
+
+The job limit stays at 60 minutes and the job is not split. `sudo prlimit` is gone, because nothing is locked. The proof on GitHub comes with the next push. The Launch journey now also runs `single-instance` and `background`, so it stays red until the build is merged.
+
+**Not covered.** Windows and macOS. The renderer choice for NVIDIA, sleep inhibitors and XDG folders of AT-127 (rest of Slice 7). The soak sees when the window appears, not its content. Older hardware and use during scans (SC-056 item 8) wait for Slice 9.
+
+**For the implementer.**
+
+- Another program in the same package needs no change to a protected file: `desktop/src-tauri/src/bin/openusage-background.rs` is found by itself, and `default-run` keeps the app the default.
+- The 5-second timer is the capture check in `desktop/src-tauri/src/monitoring.rs:93`. With the window open, `desktop/src/monitoring.tsx:46` and `desktop/src/agent-activity.tsx:8` ask the app every 2 seconds, also when nothing changed. They are the first suspects for the 2%. That is not measured.
+- SQLCipher prints the warning at its own log level, so the app can stop it and keep the locks.
+- `scripts/package-npm.py` packs a fixed list of programs. If the build adds one, the test owner adds it there and to its test before Slice 9.
+
 ## December 23 · CI repair corrections of R4 and R5 at 79b41576
 
 Claude Opus 5.6, the test owner, made the changes that [R4 and R5](#december-23--ci-repair-check-on-the-merge-7b0a2825) give. Tests only, all inline. **Accepted** by the independent review ([result](implementation-status.md#december-23--ci-repair-accepted-locally)).
@@ -533,9 +585,9 @@ The 3.3 inventory mapped 129 cases and 78 queue IDs. Baseline 3.4 adds sixteen c
 | AT-122 | 8 | Open | — | [b/weather](../website/leaderboard/test/weather.test.mjs) | Verify scheduled purge in hosting |
 | AT-123 | 8 | Open | — | [b/account-lifecycle](../website/leaderboard/test/account-lifecycle.test.mjs), [b/leagues](../website/leaderboard/test/leagues.test.mjs), [r/leagues](../tests/renderer/leagues.spec.ts) | Hosted membership deletion and standings |
 | AT-124 | 8 | Open | F11, F12, V23, V24, V25 | [b/account-lifecycle](../website/leaderboard/test/account-lifecycle.test.mjs), [b/retention](../website/leaderboard/test/retention.test.mjs), [p/retention](../website/private-sync/test/retention.test.mjs), [k/acceptance_33](../crates/openusage-cli/tests/acceptance_33.rs) | Seven unchanged days and hosted scheduling |
-| AT-125 | 7 | Open | F13, V26, V28, V29 | [n/tray-journey](../tests/native/tray-journey.mjs), [idle](../tests/native/idle-budget.mjs) | Sustained CPU, RSS and 30-day data growth |
+| AT-125 | 7 | Open | F13, V26, V28, V29 | [n/background](../tests/native/background.mjs), [n/tray-journey](../tests/native/tray-journey.mjs), [idle](../tests/native/idle-budget.mjs) | Sustained CPU, RSS and 30-day data growth |
 | AT-126 | 9 | Open | R4, R5 | [npm launcher](../tests/tools/test_package_npm.py), [k/acceptance_33](../crates/openusage-cli/tests/acceptance_33.rs), [n/owned-shutdown](../tests/native/owned-shutdown.mjs) | Clean npm, Node version, newer schema, interrupted update |
-| AT-127 | 7 | Open | V34, R7 | [n/tray-journey](../tests/native/tray-journey.mjs), [n/owned-shutdown](../tests/native/owned-shutdown.mjs) | No tray host, XDG audit, inhibitors and NVIDIA |
+| AT-127 | 7 | Open | V34, R7 | [n/single-instance](../tests/native/single-instance.mjs), [n/tray-journey](../tests/native/tray-journey.mjs), [n/owned-shutdown](../tests/native/owned-shutdown.mjs) | No tray host, XDG audit, inhibitors and NVIDIA |
 | AT-128 | 2c | Open | R10 | [n/secret-service](../tests/native/secret-service.mjs) | Locked store and refusal prompt count |
 | AT-129 | 9 | Open | V30, R9 | [r/startup](../tests/renderer/startup.spec.ts), [r/stage](../tests/renderer/stage.spec.ts) | Physical monitor scales and tray contrast |
 | AT-130 | 8 | Open | R2, R3, R16 | [w/disclosures](../apps/web/test/disclosures.spec.mjs), [w/workspace](../apps/web/test/workspace.spec.mjs) | Firefox, branded Chrome, real Safari QR, public preview and policy review |

@@ -622,7 +622,7 @@ Set `OPENUSAGE_NATIVE_BINARY`, `OPENUSAGE_NATIVE_EVIDENCE`, `OPENUSAGE_NATIVE_TR
 
 ## Background process and single instance
 
-`background.mjs` (AT-125) and `single-instance.mjs` (AT-127) use `app-processes.mjs`, which finds processes, windows and tray icons by the private folder of the test. So the window and the background can be one program or two. They copy the app with `openusage-background` and `openusage` when these are beside it, and expect the background in a program without the web view libraries. `background.mjs` also needs `OPENUSAGE_NATIVE_INSIGHTS_FIXTURE` and `OPENUSAGE_NATIVE_CCUSAGE`, and up to 900 seconds. `idle-budget.mjs` is the soak of the release build ([commands](../../docs/engineering-workflow.md#commands)).
+`background.mjs` (AT-125) and `single-instance.mjs` (AT-127) use `app-processes.mjs`, which finds processes, windows and tray icons by the private folder of the test. So the window and the background can be one program or two. They copy the app with `openusage-background` and `openusage` when these are beside it, and expect the background in a program without the web view libraries. `background.mjs` also needs `OPENUSAGE_NATIVE_INSIGHTS_FIXTURE` and `OPENUSAGE_NATIVE_CCUSAGE`, and up to 1,200 seconds. `idle-budget.mjs` is the soak of the release build ([commands](../../docs/engineering-workflow.md#commands)).
 
 ## Limit insights
 
