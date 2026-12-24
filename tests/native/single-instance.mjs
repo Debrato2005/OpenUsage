@@ -146,13 +146,18 @@ await scenario('while-closing', async ({ app, launch, opened, ended }) => {
 // tray took always ends the app, and the next launch opens the window. Commit e6b08d0d lost only the
 // clicks of the last 15 ms before the change, so these clicks come at each millisecond around it.
 // The bus can bring a click in the very moment that a program leaves it. Nobody can answer that one,
-// so one click without an answer may pass. The person clicks again, as after a refused click.
-async function quitBeside(app, when, answer, lost) {
+// so one click without an answer may pass, provided the app still accepts a launch and opens its
+// window afterwards before the person clicks Quit again.
+async function quitBeside(app, launch, opened, when, answer, lost) {
   if (answer !== 'refused') {
     const stays = await waitFor(async () => (await app.own()).length === 0, 'the end', 5000).then(() => false, () => true);
     if (stays) lost.push(`${when}, ${answer}`);
     else return;
   }
+  const reopen = launch();
+  await waitFor(() => reopen.exitCode !== null, `${when}: launch after stayed Quit ends`, 35000);
+  assert.equal(reopen.exitCode, 0, `${when}: launch after stayed Quit`);
+  await opened();
   await app.click('Quit OpenUsage');
 }
 function noLostQuit(lost, tries) {
@@ -186,7 +191,7 @@ await scenario('quit-while-closing', async ({ app, launch, opened, ended }) => {
     tray.tell(`${Math.max(0, change + offset)} Quit OpenUsage`);
     const [answer] = await tray.heard(1);
     if (answer !== 'refused') before++;
-    await quitBeside(app, `${offset} ms from the change`, answer, lost);
+    await quitBeside(app, launch, opened, `${offset} ms from the change`, answer, lost);
     await ended(`Quit ${offset} ms from the change`);
   }
   console.log('the change comes', change, 'ms after the close; clicks before it:', before, 'of', tries);
@@ -209,7 +214,7 @@ await scenario('quit-while-opening', async ({ app, launch, opened, ended }) => {
     tray.tell(`${wait} Quit OpenUsage`);
     const [open, answer] = await tray.heard(2);
     assert.notEqual(open, 'refused', 'the tray takes "Open dashboard"');
-    await quitBeside(app, `${wait} ms after "Open dashboard"`, answer, lost);
+    await quitBeside(app, launch, opened, `${wait} ms after "Open dashboard"`, answer, lost);
     await ended(`Quit ${wait} ms after "Open dashboard"`);
   }
   noLostQuit(lost, waits.length);

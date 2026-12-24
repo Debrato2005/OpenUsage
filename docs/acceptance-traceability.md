@@ -4,10 +4,17 @@ Updated December 20, 2026. Native startup, encrypted persistence, backups, resto
 
 ## December 24 · Slice 7a review of the test changes at 4527a76f
 
-Claude Opus 5.5 reviewed T1 to T4 against the SRS and the build check. It wrote none of these tests. **Not frozen yet: one small change, V1.** Read only; nothing was run again beyond `node --check` and `py_compile`.
+Claude Opus 5.5 reviewed T1 to T4 against the SRS and the build check. It wrote none of these tests. **Frozen at `98e0ef6a`**, after V1 below was closed there: a launch after a tolerated lost Quit must end with exit code 0 and show the window, in both cases. The test owner showed that this check catches `refuse()` removing the socket. Read only; nothing was run again beyond `node --check` and `py_compile`.
 
 - **T2, T3 and T4 are accepted.** `undo-after-previews` follows the new SC-063 text and fails on the old restore code. `thirty-days` keeps checking that the oldest point goes first. The release profile `z` with fat LTO is accepted at 47.38 MiB, with 0.62 MiB of room. Combining the background and the CLI waits until a later slice needs the room. `run-workspace-tests.py` is an ignored local tool, so only this computer has the change.
 - **T1 is accepted except for one gap. V1 · OU-UI-034, SC-063.** `noLostQuit` lets one unanswered click stay without effect, because the bus can deliver it while the program leaves. That is fair only if the app is still whole afterwards. Half of B1 was exactly that: the click was lost and `refuse()` had removed the socket, so the next launch failed with exit code 1. Today the case quits again at once and reopens only from a fresh start, so a build with that half of B1 left passes. In `quitBeside`, when the app stays after a click, launch it and require the window (`opened`) before the second Quit, in both cases.
+
+**V1 closed** by Gemini Neon (`antigravity_3`, under the temporary routing override) in [single-instance.mjs](../tests/native/single-instance.mjs). When the app stays after a click in `quitBeside` (both `quit-while-closing` and `quit-while-opening`), it now launches OpenUsage, waits for that launch to exit 0 (within 35 s), requires `opened()`, and only then sends the second Quit and checks `ended`. Linux x86_64, synthetic data, private homes:
+
+- **Throwaway B1-fixed copy of `e6b08d0d`:** `quit-while-closing` passes 2 of 2 (0 of 25 Quits lost, 18 and 19 clicks before the 251 ms change); `quit-while-opening` passes 2 of 2 (1 of 16 unanswered tolerated in each, launched again with exit 0 and `opened()`, then ended 0).
+- **Unpatched `e6b08d0d`:** `quit-while-closing` fails (11 of 25 Quits lost, 21 clicks before the 260 ms change); `quit-while-opening` fails (5 of 16 Quits lost).
+- **Fault check (B1-fixed copy with `program.instance.refuse()` removing the socket on handover):** `quit-while-closing` fails at the first stayed click (`1 ms from the change: launch after stayed Quit`, `1 !== 0`).
+- **Checks on `main`:** `git diff --check`, `node --check tests/native/single-instance.mjs`, `tests/tools/test-hygiene.test.mjs`, and `tests/harness/trusted-runner.test.mjs` pass. Not verified: Windows, macOS, and the merged build branch.
 
 ## December 24 · Slice 7a test changes after the build check
 
