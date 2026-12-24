@@ -3,14 +3,14 @@ use crate::workspace::{CommandError, LocalCredentialErasure};
 #[cfg(target_os = "linux")]
 use openusage_keys::{BoardGuard, BoardGuardError, BoardVault};
 
-pub(crate) struct Prepared {
+pub struct Prepared {
     #[cfg(target_os = "linux")]
     vault: BoardVault,
     #[cfg(target_os = "linux")]
     guard: BoardGuard,
 }
 
-pub(crate) fn prepare() -> Result<Prepared, CommandError> {
+pub fn prepare() -> Result<Prepared, CommandError> {
     #[cfg(target_os = "linux")]
     {
         #[cfg(feature = "native-test")]

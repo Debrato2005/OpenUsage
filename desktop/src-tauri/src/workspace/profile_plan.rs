@@ -3,7 +3,7 @@ use super::*;
 
 #[derive(Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct SavedProfilePlan {
+pub struct SavedProfilePlan {
     pub profile_id: String,
     pub binding_id: String,
     pub plan: Option<String>,

@@ -5,7 +5,7 @@ use openusage_codex::{session::ActivityProbe, supervisor::ActivityHandle};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ActivityReceipt {
+pub struct ActivityReceipt {
     pub profile_id: String,
     pub request_id: String,
     pub approval_id: String,
@@ -16,7 +16,7 @@ pub(crate) struct ActivityReceipt {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ActivityOutcome {
+pub struct ActivityOutcome {
     pub request_id: String,
     pub profile_id: String,
     pub approval_id: String,
@@ -36,14 +36,14 @@ pub(crate) struct ActivityOutcome {
 
 /// Rust-only authorization and compare-and-swap state captured before the provider worker starts.
 #[derive(Clone)]
-pub(crate) struct ReadAssociation {
+pub struct ReadAssociation {
     pub expected_binding: Option<String>,
     pub review: Option<ReadReviewFence>,
 }
 
 /// Retained only in Rust memory; it authorizes exactly the account description the user reviewed.
 #[derive(Clone)]
-pub(crate) struct ReadReviewFence {
+pub struct ReadReviewFence {
     pub binding: ProfileBinding,
     pub current: openusage_storage::ProfileIdentityEvidence,
     pub created: std::time::Instant,
@@ -79,7 +79,7 @@ pub(super) struct Entry {
     association: ReadAssociation,
 }
 
-pub(crate) struct CompletingActivity {
+pub struct CompletingActivity {
     coordinator: ProviderCoordinator,
     request_id: String,
     binding: ProfileBinding,
@@ -87,7 +87,7 @@ pub(crate) struct CompletingActivity {
     association: ReadAssociation,
 }
 
-pub(crate) struct CompletedActivity {
+pub struct CompletedActivity {
     coordinator: ProviderCoordinator,
     pub request_id: String,
     pub binding: ProfileBinding,

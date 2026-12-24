@@ -5,7 +5,7 @@ use openusage_codex::{session::QuotaProbe, supervisor::QuotaHandle};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct QuotaReceipt {
+pub struct QuotaReceipt {
     pub profile_id: String,
     pub request_id: String,
     pub approval_id: String,
@@ -16,7 +16,7 @@ pub(crate) struct QuotaReceipt {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct QuotaOutcome {
+pub struct QuotaOutcome {
     pub request_id: String,
     pub profile_id: String,
     pub approval_id: String,
@@ -36,7 +36,7 @@ pub(crate) struct QuotaOutcome {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct QuotaLimitView {
+pub struct QuotaLimitView {
     pub limit_id: String,
     pub limit_name: Option<String>,
     pub primary: Option<QuotaWindowView>,
@@ -48,7 +48,7 @@ pub(crate) struct QuotaLimitView {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct QuotaWindowPaceView {
+pub struct QuotaWindowPaceView {
     pub evaluated_at_ms: i64,
     pub state: &'static str,
     pub even_pace_bp: Option<i64>,
@@ -70,7 +70,7 @@ impl QuotaWindowPaceView {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct QuotaWindowView {
+pub struct QuotaWindowView {
     pub used_percent: u8,
     pub derived_remaining_percent: u8,
     pub window_duration_mins: Option<u64>,
@@ -109,7 +109,7 @@ pub(super) struct Entry {
     association: ReadAssociation,
 }
 
-pub(crate) struct CompletingQuota {
+pub struct CompletingQuota {
     coordinator: ProviderCoordinator,
     request_id: String,
     binding: ProfileBinding,
@@ -117,7 +117,7 @@ pub(crate) struct CompletingQuota {
     association: ReadAssociation,
 }
 
-pub(crate) struct CompletedQuota {
+pub struct CompletedQuota {
     coordinator: ProviderCoordinator,
     pub request_id: String,
     pub binding: ProfileBinding,

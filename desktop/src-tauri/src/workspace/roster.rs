@@ -6,14 +6,14 @@ const MAX_ROSTER_IDS: usize = 2_048;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum RosterDirection {
+pub enum RosterDirection {
     Left,
     Used,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct RosterLayout {
+pub struct RosterLayout {
     pub hidden: Vec<String>,
     pub order: Vec<String>,
     pub direction: RosterDirection,
@@ -30,7 +30,7 @@ fn validate_layout(layout: &RosterLayout) -> Result<(), CommandError> {
 }
 
 impl Workspace {
-    pub(crate) fn load_roster_layout(&self) -> Result<Option<RosterLayout>, CommandError> {
+    pub fn load_roster_layout(&self) -> Result<Option<RosterLayout>, CommandError> {
         let storage = self.storage.as_ref().ok_or(CommandError::WorkspaceLocked)?;
         let Some(raw) = storage
             .load_roster_layout()
@@ -44,7 +44,7 @@ impl Workspace {
         Ok(Some(layout))
     }
 
-    pub(crate) fn save_roster_layout(
+    pub fn save_roster_layout(
         &mut self,
         layout: Option<RosterLayout>,
     ) -> Result<Option<RosterLayout>, CommandError> {

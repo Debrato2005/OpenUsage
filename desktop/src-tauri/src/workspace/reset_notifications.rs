@@ -8,7 +8,7 @@ use serde::Deserialize;
 
 #[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct NotificationPreferences {
+pub struct NotificationPreferences {
     reset: ResetNotificationPreferences,
     usage: ThresholdNotificationPreferences,
     authentication: ThresholdNotificationPreferences,
@@ -24,7 +24,7 @@ struct ThresholdNotificationPreferences {
 
 #[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct ResetNotificationPreferences {
+pub struct ResetNotificationPreferences {
     enabled: bool,
     time_zone: String,
     quiet_enabled: bool,
@@ -147,9 +147,7 @@ impl TryFrom<ThresholdNotificationPreferences> for OperationalAlertPreferences {
     }
 }
 impl Workspace {
-    pub(crate) fn load_notification_preferences(
-        &self,
-    ) -> Result<NotificationPreferences, CommandError> {
+    pub fn load_notification_preferences(&self) -> Result<NotificationPreferences, CommandError> {
         let storage = self.storage.as_ref().ok_or(CommandError::WorkspaceLocked)?;
         let usage = storage
             .load_threshold_alert_preferences()
@@ -171,7 +169,7 @@ impl Workspace {
                 .into(),
         })
     }
-    pub(crate) fn save_notification_preferences(
+    pub fn save_notification_preferences(
         &mut self,
         preferences: NotificationPreferences,
     ) -> Result<NotificationPreferences, CommandError> {
@@ -194,7 +192,7 @@ impl Workspace {
         self.load_notification_preferences()
     }
 
-    pub(crate) fn load_reset_notification_preferences(
+    pub fn load_reset_notification_preferences(
         &self,
     ) -> Result<ResetNotificationPreferences, CommandError> {
         self.storage
@@ -204,7 +202,7 @@ impl Workspace {
             .map(Into::into)
             .map_err(|_| CommandError::StorageUnavailable)
     }
-    pub(crate) fn save_reset_notification_preferences(
+    pub fn save_reset_notification_preferences(
         &mut self,
         preferences: ResetNotificationPreferences,
     ) -> Result<ResetNotificationPreferences, CommandError> {

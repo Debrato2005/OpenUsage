@@ -2,7 +2,7 @@
 //! Rust builds each image as SVG from saved local totals. The renderer draws that SVG as PNG,
 //! and Rust checks the PNG before it saves it. Saving is always an explicit action.
 use crate::workspace::CommandError;
-use crate::{WorkspaceService, arguments, readings_export};
+use crate::{Request, WorkspaceService, arguments, readings_export};
 use base64::Engine;
 use jiff::{Span, civil::Date};
 use portrait::{Artwork, Customization, Palette};
@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fmt::Write;
-use tauri::{AppHandle, Manager, State};
+use std::path::Path;
 
 mod portrait;
 
@@ -227,7 +227,7 @@ struct SaveArgs {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ShareImage {
+pub struct ShareImage {
     svg: String,
     width: u32,
     height: u32,
@@ -260,7 +260,7 @@ struct ShareDetails {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ShareReceipt {
+pub struct ShareReceipt {
     file_name: String,
     directory: String,
     format: &'static str,
@@ -1097,10 +1097,9 @@ fn check_share_preview(
     Ok(())
 }
 
-#[tauri::command]
-pub async fn load_share_image(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn load_share_image(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<ShareImage, CommandError> {
     let args: LoadArgs = arguments(&request)?;
     let portrait = portrait_options(
@@ -1111,7 +1110,7 @@ pub async fn load_share_image(
         args.show_tokens,
         args.show_streak,
     )?;
-    crate::subscriptions::access(service, move |workspace| {
+    service.access(move |workspace| {
         let (stats, svg, details) = image(
             workspace,
             args.kind,
@@ -1161,15 +1160,13 @@ pub async fn load_share_image(
             preview_fingerprint,
         })
     })
-    .await
 }
 
 /// Saves the image in Downloads/OpenUsage. The renderer never chooses the path or the name.
-#[tauri::command]
-pub async fn save_share_image(
-    request: tauri::ipc::Request<'_>,
-    app: AppHandle,
-    service: State<'_, WorkspaceService>,
+pub fn save_share_image(
+    request: Request<'_>,
+    service: &WorkspaceService,
+    directory: &Path,
 ) -> Result<ShareReceipt, CommandError> {
     let args: SaveArgs = arguments(&request)?;
     let portrait = portrait_options(
@@ -1188,14 +1185,9 @@ pub async fn save_share_image(
         (Format::Svg, None) => None,
         _ => return Err(CommandError::InvalidArguments),
     };
-    let directory = app
-        .path()
-        .download_dir()
-        .map_err(|_| CommandError::ExportUnavailable)?
-        .join("OpenUsage");
     let kind = args.kind;
     let format = args.format;
-    let bytes = crate::subscriptions::access(service, move |workspace| {
+    let bytes = service.access(move |workspace| {
         let (stats, svg, details) = image(
             workspace,
             kind,
@@ -1225,25 +1217,20 @@ pub async fn save_share_image(
             Some(bytes) => bytes,
             None => svg.into_bytes(),
         })
-    })
-    .await?;
+    })?;
     // Release the workspace lock before writing to Downloads/OpenUsage.
     let extension = if format == Format::Png { "png" } else { "svg" };
-    tauri::async_runtime::spawn_blocking(move || {
-        let (file, ()) = readings_export::publish(
-            &directory,
-            kind.prefix(),
-            extension,
-            MAX_PNG_BYTES as u64,
-            |writer| writer.write_all(&bytes).map_err(readings_export::io_error),
-        )?;
-        Ok(ShareReceipt {
-            file_name: file.file_name,
-            directory: file.directory,
-            format: extension,
-            byte_count: file.byte_count.to_string(),
-        })
+    let (file, ()) = readings_export::publish(
+        directory,
+        kind.prefix(),
+        extension,
+        MAX_PNG_BYTES as u64,
+        |writer| writer.write_all(&bytes).map_err(readings_export::io_error),
+    )?;
+    Ok(ShareReceipt {
+        file_name: file.file_name,
+        directory: file.directory,
+        format: extension,
+        byte_count: file.byte_count.to_string(),
     })
-    .await
-    .map_err(|_| CommandError::ExportUnavailable)?
 }

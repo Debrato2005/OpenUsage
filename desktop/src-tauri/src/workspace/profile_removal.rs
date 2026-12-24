@@ -3,14 +3,14 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum ProfileHistoryChoice {
+pub enum ProfileHistoryChoice {
     Archive,
     Delete,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ProfileRemovalPreview {
+pub struct ProfileRemovalPreview {
     pub approval_id: String,
     pub profile_id: String,
     pub label: String,
@@ -25,7 +25,7 @@ pub(super) struct PreparedRemoval {
 }
 
 impl Workspace {
-    pub(crate) fn prepare_profile_removal(
+    pub fn prepare_profile_removal(
         &mut self,
         profile_id: &str,
         history: ProfileHistoryChoice,
@@ -73,7 +73,7 @@ impl Workspace {
         Ok(preview)
     }
 
-    pub(crate) fn apply_profile_removal(
+    pub fn apply_profile_removal(
         &mut self,
         approval_id: &str,
         profile_id: &str,
@@ -188,10 +188,7 @@ impl Workspace {
         Ok(next)
     }
 
-    pub(crate) fn cancel_profile_removal(
-        &mut self,
-        approval_id: &str,
-    ) -> Result<Cancelled, CommandError> {
+    pub fn cancel_profile_removal(&mut self, approval_id: &str) -> Result<Cancelled, CommandError> {
         restore::validate_preview_id(approval_id)?;
         self.storage.as_ref().ok_or(CommandError::WorkspaceLocked)?;
         let cancelled = self

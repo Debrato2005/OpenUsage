@@ -1,6 +1,6 @@
-//! Tray meter, tray menu and the compact panel (SC-041). Rust renders the tray from saved
-//! readings only. Closing every window keeps this process in the tray only while a tray host
-//! shows the icon, so OpenUsage never runs where nobody can see or quit it (OU-MON-016).
+//! Tray meter and tray menu (SC-041). Rust renders the tray from saved readings only. Closing
+//! every window keeps OpenUsage in the tray only while a tray host shows the icon, so it never
+//! runs where nobody can see or quit it (OU-MON-016).
 use crate::WorkspaceService;
 use crate::workspace::{CommandError, TraySummary, prepare_directory};
 use serde::{Deserialize, Serialize};
@@ -14,24 +14,17 @@ use std::{
     },
     time::Duration,
 };
-use tauri::{
-    AppHandle, Manager, WebviewUrl, WebviewWindowBuilder,
-    image::Image,
-    menu::{Menu, MenuItem, PredefinedMenuItem},
-    tray::{TrayIcon, TrayIconBuilder},
-    webview::NewWindowResponse,
-};
-
 pub(crate) const FILE_NAME: &str = "tray.v1.json";
-pub(crate) const PANEL: &str = "panel";
 const REFRESH_SECONDS: &[u32] = &[30, 60, 300, 900];
+/// The fastest refresh while no window is open (SC-063).
+const CLOSED_REFRESH_SECONDS: u32 = 60;
 const MAX_KEYS: usize = 64;
 const MAX_MENU_LINES: usize = 8;
-const ICON_SIZE: u32 = 32;
+pub const ICON_SIZE: u32 = 32;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct TrayPreferences {
+pub struct TrayPreferences {
     /// Keep running in the tray after the last window closes.
     pub enabled: bool,
     /// Limit keys in the chosen order. Limits not listed follow in saved order.
@@ -186,12 +179,54 @@ pub(crate) fn line(limit: &crate::workspace::TrayLimit, now: jiff::Timestamp) ->
     )
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct Rendered {
-    meter: Option<(u8, bool)>,
-    title: Option<String>,
-    lines: Vec<String>,
-    monitoring: String,
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Rendered {
+    pub meter: Option<(u8, bool)>,
+    pub title: Option<String>,
+    pub lines: Vec<String>,
+    pub monitoring: String,
+}
+
+pub struct MenuEntry<'a> {
+    pub label: &'a str,
+    /// None for a line that only informs.
+    pub action: Option<Action>,
+}
+
+impl Rendered {
+    /// The menu from top to bottom. None is a separator.
+    pub fn menu(&self) -> Vec<Option<MenuEntry<'_>>> {
+        let entry = |label, action| Some(MenuEntry { label, action });
+        let mut menu = vec![entry("Open panel", Some(Action::Panel)), None];
+        menu.extend(self.lines.iter().map(|line| entry(line, None)));
+        menu.extend([
+            None,
+            entry("Open dashboard", Some(Action::Dashboard)),
+            entry("Refresh now", Some(Action::Refresh)),
+            entry(&self.monitoring, None),
+            None,
+            entry("Quit OpenUsage", Some(Action::Quit)),
+        ]);
+        menu
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum Action {
+    Panel,
+    Dashboard,
+    Refresh,
+    Quit,
+}
+
+/// The icon in the status area of the desktop.
+pub trait Icon: Send + Sync {
+    /// Shows the new content. False when the desktop refused it.
+    fn show(&self, content: &Rendered) -> bool;
+    /// A tray host shows status icons now.
+    fn hosted(&self) -> bool;
+    /// Takes the clicks that already arrived, then removes the icon.
+    fn close(&self) {}
 }
 
 fn render(summary: Option<&TraySummary>, preferences: &TrayPreferences) -> Rendered {
@@ -236,7 +271,7 @@ fn render(summary: Option<&TraySummary>, preferences: &TrayPreferences) -> Rende
 /// - `20..50%`: notched arc (small tick at 6 o'clock)
 /// - `< 20%`: filled arc plus solid centre dot
 /// - marked/stale: dashed arc
-pub(crate) fn meter_icon(meter: Option<(u8, bool)>) -> Vec<u8> {
+pub fn meter_icon(meter: Option<(u8, bool)>) -> Vec<u8> {
     let size = ICON_SIZE as usize;
     let mut rgba = vec![0u8; size * size * 4];
     let (outer, inner) = (14.5_f32, 9.0_f32);
@@ -289,31 +324,33 @@ pub(crate) fn meter_icon(meter: Option<(u8, bool)>) -> Vec<u8> {
     rgba
 }
 
-#[derive(Default)]
 struct Inner {
+    service: WorkspaceService,
+    /// Device configuration, beside the display size. `openusage widget` reads it too.
+    directory: PathBuf,
+    icon: Option<Box<dyn Icon>>,
     preferences: Mutex<TrayPreferences>,
-    icon: Mutex<Option<TrayIcon>>,
-    rendered: Mutex<Option<Rendered>>,
-    /// A tray host currently shows status icons.
-    hosted: AtomicBool,
+    shown: Mutex<Option<Rendered>>,
+    /// No window is open in this program.
+    closed: bool,
     stop: AtomicBool,
     wake: (Mutex<bool>, Condvar),
 }
 
-#[derive(Clone, Default)]
-pub(crate) struct TrayService(Arc<Inner>);
+#[derive(Clone)]
+pub struct TrayService(Arc<Inner>);
 
 static RUNNING: std::sync::OnceLock<TrayService> = std::sync::OnceLock::new();
 
 /// Redraws the tray soon after saved data changes. Does nothing before the tray starts.
-pub(crate) fn changed() {
+pub fn changed() {
     if let Some(service) = RUNNING.get() {
         service.wake();
     }
 }
 
 /// Held by a command that changes saved data; the tray redraws when the command finishes.
-pub(crate) struct Changed;
+pub struct Changed;
 impl Drop for Changed {
     fn drop(&mut self) {
         changed();
@@ -322,21 +359,14 @@ impl Drop for Changed {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct TrayState {
+pub struct TrayState {
     /// A tray host shows the icon now, so closing the window keeps OpenUsage running.
     available: bool,
     preferences: TrayPreferences,
     /// None where this build cannot register a login item.
-    start_at_login: Option<bool>,
+    pub start_at_login: Option<bool>,
     /// None while the workspace is locked.
     summary: Option<TraySummary>,
-}
-
-fn directory(app: &AppHandle) -> Result<PathBuf, CommandError> {
-    // Device configuration, beside the display size. `openusage widget` reads it too.
-    app.path()
-        .app_config_dir()
-        .map_err(|_| CommandError::StorageUnavailable)
 }
 
 fn read_preferences(directory: &Path) -> TrayPreferences {
@@ -397,114 +427,49 @@ fn write_preferences(directory: &Path, value: &TrayPreferences) -> Result<(), Co
     fs::rename(&temporary, directory.join(FILE_NAME)).map_err(failed)
 }
 
-/// libappindicator aborts the process when its library is missing, so look first.
-#[cfg(target_os = "linux")]
-fn indicator_library() -> bool {
-    ["libayatana-appindicator3.so.1", "libappindicator3.so.1"]
-        .iter()
-        .any(|name| {
-            let name = std::ffi::CString::new(*name).unwrap_or_default();
-            // dlopen with a constant name; the handle is released right away.
-            let handle = unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_LAZY | libc::RTLD_LOCAL) };
-            if handle.is_null() {
-                false
-            } else {
-                unsafe { libc::dlclose(handle) };
-                true
-            }
-        })
-}
-
-/// A StatusNotifierWatcher means a panel will show the icon. Without one the icon is invisible.
-#[cfg(target_os = "linux")]
-fn tray_host() -> bool {
-    tauri::async_runtime::block_on(async {
-        tokio::time::timeout(Duration::from_secs(2), async {
-            let connection = zbus::Connection::session().await.ok()?;
-            let reply = connection
-                .call_method(
-                    Some("org.freedesktop.DBus"),
-                    "/org/freedesktop/DBus",
-                    Some("org.freedesktop.DBus"),
-                    "NameHasOwner",
-                    &("org.kde.StatusNotifierWatcher",),
-                )
-                .await
-                .ok()?;
-            reply.body().deserialize::<bool>().ok()
-        })
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or(false)
-    })
-}
-
-#[cfg(not(target_os = "linux"))]
-fn tray_host() -> bool {
-    true
-}
-
 impl TrayService {
-    /// Builds the icon and starts the one refresh thread. Failure leaves the window-only app.
-    pub(crate) fn start(&self, app: &AppHandle) {
-        if let Ok(directory) = directory(app) {
-            *self.0.preferences.lock().unwrap_or_else(|p| p.into_inner()) =
-                read_preferences(&directory);
+    /// Starts the one refresh thread. Without an icon the app runs only while a window is open.
+    /// `last` is what the last program of this process showed. It stays until the workspace opens.
+    pub fn start(
+        service: WorkspaceService,
+        directory: PathBuf,
+        icon: Option<Box<dyn Icon>>,
+        last: Option<Rendered>,
+        closed: bool,
+    ) -> Self {
+        let tray = Self(Arc::new(Inner {
+            preferences: Mutex::new(read_preferences(&directory)),
+            service,
+            directory,
+            icon,
+            shown: Mutex::new(last),
+            closed,
+            stop: AtomicBool::new(false),
+            wake: (Mutex::new(false), Condvar::new()),
+        }));
+        if tray.0.icon.is_some() {
+            let _ = RUNNING.set(tray.clone());
+            let running = tray.clone();
+            std::thread::spawn(move || running.run());
         }
-        #[cfg(target_os = "linux")]
-        if !indicator_library() {
-            eprintln!("OpenUsage tray unavailable: install libayatana-appindicator3.");
-            return;
-        }
-        let built = (|| {
-            let menu = Menu::with_items(
-                app,
-                &[&MenuItem::with_id(
-                    app,
-                    "panel",
-                    "Open panel",
-                    true,
-                    None::<&str>,
-                )?],
-            )?;
-            TrayIconBuilder::with_id("openusage")
-                .icon(Image::new_owned(meter_icon(None), ICON_SIZE, ICON_SIZE))
-                .tooltip("OpenUsage")
-                .menu(&menu)
-                .show_menu_on_left_click(true)
-                .on_menu_event(|app, event| match event.id().as_ref() {
-                    "panel" => open_panel(app),
-                    "dashboard" => crate::open_dashboard(app),
-                    "refresh" => refresh_now(app),
-                    "quit" => app.exit(0),
-                    _ => {}
-                })
-                .build(app)
-        })();
-        match built {
-            Ok(icon) => *self.0.icon.lock().unwrap_or_else(|p| p.into_inner()) = Some(icon),
-            Err(_) => {
-                eprintln!("OpenUsage tray unavailable.");
-                return;
-            }
-        }
-        let _ = RUNNING.set(self.clone());
-        let service = self.clone();
-        let app = app.clone();
-        std::thread::spawn(move || service.run(&app));
+        tray
     }
 
-    fn run(&self, app: &AppHandle) {
+    fn run(&self) {
+        let show = |content: &Rendered| self.0.icon.as_ref().is_some_and(|icon| icon.show(content));
+        let last = self.shown();
+        let mut kept = last.as_ref().is_some_and(show);
         while !self.0.stop.load(Ordering::Acquire) {
-            self.0.hosted.store(tray_host(), Ordering::Release);
-            self.update(app);
-            let seconds = self
-                .0
-                .preferences
-                .lock()
-                .map(|p| p.refresh_seconds)
-                .unwrap_or(60);
+            if !std::mem::take(&mut kept) {
+                let next = render(self.summary().as_ref(), &self.preferences());
+                if self.shown().as_ref() != Some(&next) && show(&next) {
+                    *self.0.shown.lock().unwrap_or_else(|p| p.into_inner()) = Some(next);
+                }
+            }
+            let mut seconds = self.preferences().refresh_seconds;
+            if self.0.closed {
+                seconds = seconds.max(CLOSED_REFRESH_SECONDS);
+            }
             let (lock, signal) = &self.0.wake;
             let guard = lock.lock().unwrap_or_else(|p| p.into_inner());
             let (mut woken, _) = signal
@@ -516,316 +481,72 @@ impl TrayService {
         }
     }
 
-    pub(crate) fn wake(&self) {
+    /// What the icon shows now.
+    pub fn shown(&self) -> Option<Rendered> {
+        self.0
+            .shown
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+    }
+
+    pub fn wake(&self) {
         let (lock, signal) = &self.0.wake;
         *lock.lock().unwrap_or_else(|p| p.into_inner()) = true;
         signal.notify_all();
     }
 
-    pub(crate) fn request_stop(&self) {
+    pub fn request_stop(&self) {
         self.0.stop.store(true, Ordering::Release);
         self.wake();
     }
 
+    /// Ends the icon. Each click that the desktop delivered has reached this program then.
+    pub fn close(&self) {
+        self.request_stop();
+        if let Some(icon) = &self.0.icon {
+            icon.close();
+        }
+    }
+
     /// True when closing the last window should leave OpenUsage running in the tray.
-    pub(crate) fn keeps_running(&self) -> bool {
-        self.0.hosted.load(Ordering::Acquire)
-            && self.0.icon.lock().is_ok_and(|icon| icon.is_some())
-            && self.0.preferences.lock().is_ok_and(|p| p.enabled)
+    pub fn keeps_running(&self) -> bool {
+        self.hosted() && self.preferences().enabled
     }
 
-    pub(crate) fn hosted(&self) -> bool {
-        self.0.hosted.load(Ordering::Acquire)
+    pub fn hosted(&self) -> bool {
+        self.0.icon.as_ref().is_some_and(|icon| icon.hosted())
     }
 
-    fn summary(app: &AppHandle) -> Option<TraySummary> {
-        let workspace = Arc::clone(&app.state::<WorkspaceService>().0);
-        let state = workspace.lock().ok()?;
+    fn preferences(&self) -> TrayPreferences {
+        self.0
+            .preferences
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+    }
+
+    fn summary(&self) -> Option<TraySummary> {
+        let state = self.0.service.0.lock().ok()?;
         state.as_ref()?.tray_summary(jiff::Timestamp::now()).ok()
     }
 
-    fn update(&self, app: &AppHandle) {
-        let preferences = self
-            .0
-            .preferences
-            .lock()
-            .map(|p| p.clone())
-            .unwrap_or_default();
-        let next = render(Self::summary(app).as_ref(), &preferences);
-        let mut last = self.0.rendered.lock().unwrap_or_else(|p| p.into_inner());
-        if last.as_ref() == Some(&next) {
-            return;
-        }
-        let Some(icon) = self.0.icon.lock().ok().and_then(|i| i.clone()) else {
-            return;
-        };
-        let result = (|| {
-            if last.as_ref().is_none_or(|l| l.meter != next.meter) {
-                icon.set_icon(Some(Image::new_owned(
-                    meter_icon(next.meter),
-                    ICON_SIZE,
-                    ICON_SIZE,
-                )))?;
-            }
-            icon.set_title(next.title.as_deref())?;
-            icon.set_tooltip(next.lines.first().map(String::as_str))?;
-            let menu = Menu::new(app)?;
-            menu.append(&MenuItem::with_id(
-                app,
-                "panel",
-                "Open panel",
-                true,
-                None::<&str>,
-            )?)?;
-            menu.append(&PredefinedMenuItem::separator(app)?)?;
-            for (index, text) in next.lines.iter().enumerate() {
-                menu.append(&MenuItem::with_id(
-                    app,
-                    format!("limit-{index}"),
-                    text,
-                    false,
-                    None::<&str>,
-                )?)?;
-            }
-            menu.append(&PredefinedMenuItem::separator(app)?)?;
-            menu.append(&MenuItem::with_id(
-                app,
-                "dashboard",
-                "Open dashboard",
-                true,
-                None::<&str>,
-            )?)?;
-            menu.append(&MenuItem::with_id(
-                app,
-                "refresh",
-                "Refresh now",
-                true,
-                None::<&str>,
-            )?)?;
-            menu.append(&MenuItem::with_id(
-                app,
-                "monitoring",
-                &next.monitoring,
-                false,
-                None::<&str>,
-            )?)?;
-            menu.append(&PredefinedMenuItem::separator(app)?)?;
-            menu.append(&MenuItem::with_id(
-                app,
-                "quit",
-                "Quit OpenUsage",
-                true,
-                None::<&str>,
-            )?)?;
-            icon.set_menu(Some(menu))
-        })();
-        if result.is_ok() {
-            *last = Some(next);
-        }
-    }
-
-    pub(crate) fn state(&self, app: &AppHandle) -> TrayState {
+    pub fn state(&self, start_at_login: Option<bool>) -> TrayState {
         TrayState {
-            available: self.keeps_running_possible(),
-            preferences: self
-                .0
-                .preferences
-                .lock()
-                .map(|p| p.clone())
-                .unwrap_or_default(),
-            start_at_login: crate::autostart::enabled(app),
-            summary: Self::summary(app),
+            available: self.hosted(),
+            preferences: self.preferences(),
+            start_at_login,
+            summary: self.summary(),
         }
     }
 
-    fn keeps_running_possible(&self) -> bool {
-        self.hosted() && self.0.icon.lock().is_ok_and(|icon| icon.is_some())
-    }
-
-    pub(crate) fn save(
-        &self,
-        app: &AppHandle,
-        preferences: TrayPreferences,
-    ) -> Result<TrayState, CommandError> {
+    pub fn save(&self, preferences: TrayPreferences) -> Result<(), CommandError> {
         preferences.validate()?;
-        write_preferences(&directory(app)?, &preferences)?;
+        write_preferences(&self.0.directory, &preferences)?;
         *self.0.preferences.lock().unwrap_or_else(|p| p.into_inner()) = preferences;
         self.wake();
-        Ok(self.state(app))
+        Ok(())
     }
-}
-
-/// Terminates the backing WebKitWebProcess and trims glibc arenas when a WebKitGTK web view
-/// is destroyed so closing windows to the tray does not leave ~200 MiB idling.
-#[cfg(target_os = "linux")]
-pub(crate) fn terminate_webview_on_destroy(window: &tauri::WebviewWindow) {
-    let _ = window.with_webview(|webview| {
-        use gtk::prelude::{ObjectType, WidgetExt};
-        webview.inner().connect_destroy(|view| {
-            unsafe extern "C" {
-                fn webkit_web_view_terminate_web_process(web_view: *mut std::ffi::c_void);
-            }
-            // SAFETY: `view` is a live WebKitWebView on the GTK main thread during `destroy`.
-            unsafe {
-                webkit_web_view_terminate_web_process(view.as_ptr().cast());
-                libc::malloc_trim(0);
-            }
-        });
-    });
-}
-
-/// Replaces this process image with a clean `--tray-resume` instance after the last window closes
-/// so GTK/WebKitGTK mapped libraries and allocator arenas return completely to the OS (<= 80 MiB RSS,
-/// OU-NFR-017). Preserves the exact PID so single-instance monitors continue tracking it.
-#[cfg(target_os = "linux")]
-pub(crate) fn schedule_reexec_when_idle(app: &AppHandle) {
-    use std::os::unix::process::CommandExt;
-    static PENDING: AtomicBool = AtomicBool::new(false);
-    if PENDING.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    let handle = app.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(250));
-        if !handle.webview_windows().is_empty() || !handle.state::<TrayService>().keeps_running() {
-            PENDING.store(false, Ordering::Release);
-            return;
-        }
-        let Ok(exe) = std::env::current_exe() else {
-            PENDING.store(false, Ordering::Release);
-            return;
-        };
-        crate::instance::close();
-        handle.state::<TrayService>().request_stop();
-        let service = handle.state::<WorkspaceService>();
-        service.4.request_stop();
-        service.3.request_stop();
-        service.5.request_stop();
-        service.6.request_stop();
-        service.1.close();
-        let _ = service.2.close();
-        let _ = service.4.close();
-        let _ = service.3.close();
-        let _ = service.5.close();
-        let _ = service.6.close();
-        terminate_owned_webkit_children();
-        let err = std::process::Command::new(exe).arg("--tray-resume").exec();
-        eprintln!("OpenUsage tray re-exec failed: {err}");
-        PENDING.store(false, Ordering::Release);
-    });
-}
-
-/// Process IDs of the direct children of this process, finished or not.
-#[cfg(target_os = "linux")]
-fn direct_children() -> Vec<i32> {
-    let Ok(tasks) = std::fs::read_dir("/proc/self/task") else {
-        return Vec::new();
-    };
-    tasks
-        .flatten()
-        .filter_map(|task| std::fs::read_to_string(task.path().join("children")).ok())
-        .flat_map(|children| {
-            children
-                .split_whitespace()
-                .filter_map(|raw| raw.parse().ok())
-                .collect::<Vec<_>>()
-        })
-        .collect()
-}
-
-/// Collects every child that `execve` handed over from the previous process image. Only a parent
-/// can collect a finished child and the code that watched these ended with that image, so each
-/// close to the tray would leave more dead processes until Quit (OU-NFR-017).
-/// Call this before anything else starts a child.
-#[cfg(target_os = "linux")]
-pub(crate) fn collect_inherited_children() {
-    for pid in direct_children() {
-        std::thread::spawn(move || {
-            // SAFETY: waitpid accepts a null status pointer. `pid` stays our child until collected.
-            while unsafe { libc::waitpid(pid, std::ptr::null_mut(), 0) } == -1
-                && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted
-            {
-            }
-        });
-    }
-}
-
-/// Terminates direct `WebKit*` helper children before `execve` so inherited IPC sockets without
-/// `O_CLOEXEC` do not keep `WebKitNetworkProcess` idling while closed to the tray (OU-NFR-017).
-/// The next image collects them in `collect_inherited_children`.
-#[cfg(target_os = "linux")]
-fn terminate_owned_webkit_children() {
-    let my_pid = std::process::id();
-    for pid in direct_children() {
-        if pid <= 1 || pid as u32 == my_pid {
-            continue;
-        }
-        let Ok(comm) = std::fs::read_to_string(format!("/proc/{pid}/comm")) else {
-            continue;
-        };
-        if !comm.trim_start().starts_with("WebKit") {
-            continue;
-        }
-        // Confirm direct parent is still this process before signaling.
-        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
-            continue;
-        };
-        let Some(after) = stat.rfind(')') else {
-            continue;
-        };
-        let ppid = stat[after + 2..]
-            .split_whitespace()
-            .nth(1)
-            .and_then(|s| s.parse::<u32>().ok());
-        if ppid == Some(my_pid) {
-            unsafe {
-                libc::kill(pid, libc::SIGTERM);
-            }
-        }
-    }
-}
-
-/// The compact panel. Built on demand and destroyed on close, so no web view idles in the tray.
-pub(crate) fn open_panel(app: &AppHandle) {
-    if let Some(panel) = app.get_webview_window(PANEL) {
-        let _ = panel.show();
-        let _ = panel.set_focus();
-        return;
-    }
-    let built = WebviewWindowBuilder::new(app, PANEL, WebviewUrl::App("panel.html".into()))
-        .title("OpenUsage panel")
-        .inner_size(380.0, 520.0)
-        // A fixed size makes tiling compositors such as Hyprland and Sway float the panel
-        // as a small popup instead of tiling it across the screen.
-        .resizable(false)
-        .maximizable(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .focused(true)
-        .on_navigation(crate::is_bundled_url)
-        .on_new_window(|_, _| NewWindowResponse::Deny)
-        .build();
-    match built {
-        // Hyprland ignores the size requested at creation for a floating window, so set it again.
-        Ok(panel) => {
-            #[cfg(target_os = "linux")]
-            terminate_webview_on_destroy(&panel);
-            let _ = panel.set_size(tauri::LogicalSize::new(380.0, 520.0));
-        }
-        Err(_) => eprintln!("OpenUsage could not open the panel."),
-    }
-}
-
-pub(crate) fn refresh_now(app: &AppHandle) {
-    let service = app.state::<WorkspaceService>();
-    if let Ok(mut state) = service.0.lock()
-        && let Some(workspace) = state.as_mut()
-    {
-        workspace.request_refresh_now();
-    }
-    service.3.wake();
-    service.4.wake();
-    app.state::<TrayService>().wake();
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@
 //! Without consent no field leaves this module, and no raw name or path ever does.
 use crate::local_logs::{detect_user_home, tool_allowed, user_home};
 use crate::workspace::{CommandError, Workspace};
-use crate::{WorkspaceService, arguments};
+use crate::{Request, WorkspaceService, arguments};
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use openusage_locallogs::{
     self as locallogs, AgentSession, ProjectDayRow, ScanCancellation, ScanRequest, SessionRow,
@@ -12,7 +12,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use tauri::State;
 
 /// The tools whose logs give both a project and accepted dates (SC-060).
 const TOOLS: [&str; 3] = ["claude", "pi", "zcode"];
@@ -309,7 +308,7 @@ impl ProjectDays {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ProjectSwitch {
+pub struct ProjectSwitch {
     tool: String,
     /// False for a tool that can only lose its old names.
     available: bool,
@@ -363,27 +362,25 @@ struct ToolArgs {
     tool: String,
 }
 
-#[tauri::command]
-pub async fn load_project_switches(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn load_project_switches(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<Vec<ProjectSwitch>, CommandError> {
     let _: NoArgs = arguments(&request)?;
-    crate::subscriptions::access(service, switches).await
+    service.access(switches)
 }
 
 /// Turning a switch on reads the logs again, also when they have not changed (SC-060).
-#[tauri::command]
-pub async fn save_project_switch(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn save_project_switch(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<Vec<ProjectSwitch>, CommandError> {
     let args: SwitchArgs = arguments(&request)?;
     if !TOOLS.contains(&args.tool.as_str()) || (!args.on && args.saved.is_some()) {
         return Err(CommandError::InvalidArguments);
     }
     let worker = Arc::clone(&service.4);
-    crate::subscriptions::access(service, move |workspace| {
+    service.access(move |workspace| {
         let now = workspace.now_utc();
         let storage = workspace.local_logs_storage()?;
         if args.on {
@@ -412,21 +409,18 @@ pub async fn save_project_switch(
         }
         switches(workspace)
     })
-    .await
 }
 
-#[tauri::command]
-pub async fn delete_project_names(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn delete_project_names(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<Vec<ProjectSwitch>, CommandError> {
     let args: ToolArgs = arguments(&request)?;
-    crate::subscriptions::access(service, move |workspace| {
+    service.access(move |workspace| {
         workspace
             .local_logs_storage()?
             .delete_project_names(&args.tool)
             .map_err(|_| CommandError::StorageUnavailable)?;
         switches(workspace)
     })
-    .await
 }

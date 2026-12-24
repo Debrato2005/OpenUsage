@@ -44,7 +44,7 @@ const WAIT_FOR_REAP_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ProviderCliStatus {
+pub struct ProviderCliStatus {
     pub profile_id: String,
     pub provider: &'static str,
     pub installed: bool,
@@ -61,7 +61,7 @@ pub(crate) struct ProviderCliStatus {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ProviderCliLoginResult {
+pub struct ProviderCliLoginResult {
     pub profile_id: String,
     pub provider: &'static str,
     pub started: bool,
@@ -72,7 +72,7 @@ pub(crate) struct ProviderCliLoginResult {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ProviderCliCodeResult {
+pub struct ProviderCliCodeResult {
     pub profile_id: String,
     pub accepted: bool,
     pub message: String,
@@ -80,7 +80,7 @@ pub(crate) struct ProviderCliCodeResult {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ClaudeHookResult {
+pub struct ClaudeHookResult {
     pub profile_id: String,
     pub hook_installed: bool,
     pub hook_chained: bool,
@@ -88,7 +88,7 @@ pub(crate) struct ClaudeHookResult {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct ParsedQuota {
+pub struct ParsedQuota {
     pub limits: Vec<QuotaLimit>,
     pub provider_version: String,
     pub observed_at_utc: String,
@@ -226,7 +226,7 @@ impl Drop for CliLoginStop {
     }
 }
 
-pub(crate) struct CliLoginLease {
+pub struct CliLoginLease {
     coordinator: Weak<Mutex<ProviderState>>,
     attempt_id: String,
     control: Arc<CliLoginControl>,
@@ -373,7 +373,7 @@ impl Drop for CliLoginLease {
     }
 }
 
-pub(crate) enum CliLoginPlan {
+pub enum CliLoginPlan {
     Claude {
         executable: PathBuf,
     },
@@ -682,10 +682,7 @@ fn cancel_cli_login_attempt_weak(
 }
 
 impl ProviderCoordinator {
-    pub(crate) fn reserve_cli_login(
-        &self,
-        profile_id: &str,
-    ) -> Result<CliLoginLease, CommandError> {
+    pub fn reserve_cli_login(&self, profile_id: &str) -> Result<CliLoginLease, CommandError> {
         crate::workspace::validate_profile_id(profile_id)?;
         let mut state = self
             .0
@@ -712,7 +709,7 @@ impl ProviderCoordinator {
         })
     }
 
-    pub(crate) fn cancel_cli_login(&self, profile_id: &str) -> Result<bool, CommandError> {
+    pub fn cancel_cli_login(&self, profile_id: &str) -> Result<bool, CommandError> {
         crate::workspace::validate_profile_id(profile_id)?;
         let coordinator = Arc::downgrade(&self.0);
         let stop = {
@@ -729,11 +726,7 @@ impl ProviderCoordinator {
         }
     }
 
-    pub(crate) fn submit_cli_code(
-        &self,
-        profile_id: &str,
-        code: &str,
-    ) -> Result<bool, CommandError> {
+    pub fn submit_cli_code(&self, profile_id: &str, code: &str) -> Result<bool, CommandError> {
         crate::workspace::validate_profile_id(profile_id)?;
         let trimmed = code.trim();
         if trimmed.is_empty()
@@ -946,7 +939,7 @@ fn is_executable_file(path: &Path) -> bool {
     }
 }
 
-pub(crate) fn find_cli(name: &str) -> Option<PathBuf> {
+pub fn find_cli(name: &str) -> Option<PathBuf> {
     if !matches!(name, "claude" | "agy" | "gemini" | "kiro-cli" | "openusage") {
         return None;
     }
@@ -1193,7 +1186,7 @@ fn extract_chained_command(command: &str) -> Option<String> {
 
 /// The normal Claude Code config directory (`$CLAUDE_CONFIG_DIR` or `~/.claude`).
 /// Under `native-test`, only honors explicit `OPENUSAGE_NATIVE_CLAUDE_DIR` so tests never touch real homes.
-pub(crate) fn default_claude_config_dir() -> Option<PathBuf> {
+pub fn default_claude_config_dir() -> Option<PathBuf> {
     #[cfg(any(test, feature = "native-test"))]
     {
         std::env::var_os("OPENUSAGE_NATIVE_CLAUDE_DIR")
@@ -1349,10 +1342,7 @@ fn plan_hook_restore(
         .map_err(|_| CommandError::ProviderUnavailable)
 }
 
-pub(crate) fn claude_hook_status_for(
-    home: &Path,
-    profile_id: &str,
-) -> (bool, bool, Option<String>) {
+pub fn claude_hook_status_for(home: &Path, profile_id: &str) -> (bool, bool, Option<String>) {
     claude_hook_status_inner(home, Some(profile_id))
 }
 
@@ -1408,7 +1398,7 @@ fn claude_hook_status_inner(home: &Path, profile_id: Option<&str>) -> (bool, boo
     (false, false, None)
 }
 
-pub(crate) fn install_claude_hook(
+pub fn install_claude_hook(
     home: &Path,
     profile_id: &str,
     openusage_cli: &Path,
@@ -1541,7 +1531,7 @@ pub(crate) fn install_claude_hook(
     })
 }
 
-pub(crate) fn uninstall_claude_hook(
+pub fn uninstall_claude_hook(
     home: &Path,
     workspace_dir: &Path,
     profile_id: &str,
@@ -1666,7 +1656,7 @@ pub(crate) fn load_status(
 
 /// Checks Claude Code auth status strictly for `loggedIn` and optional `planTier`.
 /// Email, orgId, orgName, and tokens are explicitly discarded (AGENTS.md).
-pub(crate) fn check_claude_logged_in(home: &Path) -> Option<(bool, Option<String>)> {
+pub fn check_claude_logged_in(home: &Path) -> Option<(bool, Option<String>)> {
     let exe = find_cli("claude")?;
     let mut cmd = Command::new(exe);
     cmd.arg("auth").arg("status").env("CLAUDE_CONFIG_DIR", home);
@@ -1687,7 +1677,7 @@ pub(crate) fn check_claude_logged_in(home: &Path) -> Option<(bool, Option<String
     Some((logged_in, plan))
 }
 
-pub(crate) fn resolve_cli_login_plan(
+pub fn resolve_cli_login_plan(
     provider: ProfileProvider,
     no_browser: bool,
 ) -> Result<Option<CliLoginPlan>, CommandError> {
@@ -1723,7 +1713,7 @@ pub(crate) fn resolve_cli_login_plan(
     }
 }
 
-pub(crate) fn run_cli_login(
+pub fn run_cli_login(
     lease: CliLoginLease,
     plan: CliLoginPlan,
     profile_id: &str,
@@ -1902,7 +1892,7 @@ pub(crate) fn start_cli_login(
     run_cli_login(lease, plan, profile_id, provider, home)
 }
 
-pub(crate) fn read_claude_capture(
+pub fn read_claude_capture(
     workspace_dir: &Path,
     profile_id: &str,
 ) -> Result<Option<ParsedQuota>, CommandError> {
@@ -1983,10 +1973,7 @@ pub(crate) fn parse_claude_capture_json(bytes: &[u8]) -> Result<ParsedQuota, Com
 
 /// Runs `agy -p /usage --output-format json` manually on explicit user action only.
 /// Never polls in the background and never calls private Google endpoints.
-pub(crate) fn fetch_antigravity_usage(
-    home: &Path,
-    now_utc: String,
-) -> Result<ParsedQuota, CommandError> {
+pub fn fetch_antigravity_usage(home: &Path, now_utc: String) -> Result<ParsedQuota, CommandError> {
     let exe = find_cli("agy").ok_or(CommandError::ProviderUnavailable)?;
     let mut cmd = Command::new(exe);
     cmd.args(["-p", "/usage", "--output-format", "json"])

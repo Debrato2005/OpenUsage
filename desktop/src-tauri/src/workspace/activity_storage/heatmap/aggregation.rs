@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ActivityDashboard {
+pub struct ActivityDashboard {
     view: String,
     status: &'static str,
     mode: String,

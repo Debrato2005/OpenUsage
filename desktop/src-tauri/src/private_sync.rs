@@ -1,6 +1,10 @@
 //! Private website sync. One owned worker runs GitHub sign-in, uploads and website refresh
 //! requests. HTTP never runs under the workspace lock, and no credential crosses IPC.
-use crate::{WorkspaceService, arguments, workspace::Workspace};
+use crate::{
+    Request, WorkspaceService, arguments,
+    clock::{self, Moment},
+    workspace::Workspace,
+};
 use openusage_board::{BoardClient, ClientContext, PollOutcome};
 use openusage_storage::{
     LogConsent, Storage,
@@ -17,7 +21,6 @@ use std::{
     thread::JoinHandle,
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, State};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -25,15 +28,17 @@ use zeroize::Zeroizing;
 const UPLOAD_INTERVAL: Duration = Duration::from_secs(300);
 /// How often a linked desktop asks the service for website refresh requests.
 const REFRESH_POLL: Duration = Duration::from_secs(30);
+/// The same while no window is open (SC-063).
+const CLOSED_REFRESH_POLL: Duration = Duration::from_secs(60);
 /// How often a linked desktop with zero open browser sockets re-checks live presence
 /// so reopening a tab or reloading is detected before the 90 s UI warning window.
 const IDLE_STATE_POLL: Duration = Duration::from_secs(60);
 const FIRST_BACKOFF_MS: u64 = 30_000;
 const MAX_BACKOFF_MS: u64 = 3_600_000;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum Issue {
+pub enum Issue {
     Unavailable,
     InvalidArguments,
     WorkspaceLocked,
@@ -73,14 +78,14 @@ struct Challenge {
     expires_in_seconds: u32,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum RefreshResult {
     Ran,
     Deferred,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RefreshNote {
     result: RefreshResult,
@@ -89,7 +94,7 @@ struct RefreshNote {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct View {
+pub struct View {
     configured: bool,
     state: LinkState,
     authorizing: Option<Challenge>,
@@ -198,15 +203,30 @@ impl Control {
     }
 }
 
+/// What this worker knows about the service, for the next program of this process.
+#[derive(Deserialize, Serialize)]
+pub struct Session {
+    next_upload: Moment,
+    backoff_ms: u64,
+    last_content_digest: Option<[u8; 32]>,
+    last_uploaded_at_ms: Option<u64>,
+    link_expires_at_ms: Option<u64>,
+    browsers: Option<Vec<String>>,
+    open_browsers: Option<u32>,
+    last_refresh: Option<RefreshNote>,
+    issue: Option<Issue>,
+}
+
 struct Shared {
     control: Mutex<Control>,
     signal: Condvar,
     /// Serializes requests that change remote or local sync state.
     network: Mutex<()>,
     client: Option<PrivateSyncClient>,
+    next_upload: Mutex<Instant>,
 }
 
-pub(crate) struct Worker {
+pub struct Worker {
     shared: Arc<Shared>,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
@@ -329,23 +349,62 @@ impl Worker {
         Self::start_with_wake(workspace, scanner, Arc::new(|| {}))
     }
 
+    #[allow(dead_code)]
     pub(crate) fn start_with_wake(
         workspace: SharedWorkspace,
         scanner: Arc<crate::local_logs::LocalLogWorker>,
         wake_monitoring: Arc<dyn Fn() + Send + Sync>,
     ) -> Self {
+        Self::resume(workspace, scanner, wake_monitoring, None, false)
+    }
+
+    /// `closed` is true for the program that runs while no window is open.
+    pub(crate) fn resume(
+        workspace: SharedWorkspace,
+        scanner: Arc<crate::local_logs::LocalLogWorker>,
+        wake_monitoring: Arc<dyn Fn() + Send + Sync>,
+        session: Option<Session>,
+        closed: bool,
+    ) -> Self {
         let client = PrivateSyncClient::from_build_config().ok().flatten();
+        let refresh_poll = if closed {
+            CLOSED_REFRESH_POLL
+        } else {
+            REFRESH_POLL
+        };
+        let mut first_upload = Instant::now();
+        let mut control = Control::default();
+        if let Some(session) = session {
+            let now = clock::now();
+            first_upload += session
+                .next_upload
+                .restore(now)
+                .saturating_duration_since(now);
+            control = Control {
+                backoff_ms: session.backoff_ms,
+                last_content_digest: session.last_content_digest,
+                last_uploaded_at_ms: session.last_uploaded_at_ms,
+                link_expires_at_ms: session.link_expires_at_ms,
+                browsers: session.browsers,
+                last_refresh: session.last_refresh,
+                issue: session.issue,
+                ..Control::default()
+            };
+            control.update_presence(session.open_browsers);
+        }
         let shared = Arc::new(Shared {
-            control: Mutex::new(Control::default()),
+            control: Mutex::new(control),
             signal: Condvar::new(),
             network: Mutex::new(()),
             client,
+            next_upload: Mutex::new(first_upload),
         });
         let owned = shared.clone();
         let thread = std::thread::spawn(move || {
-            let mut next_upload = Instant::now();
+            let mut next_upload = first_upload;
             let mut next_refresh_poll = Instant::now();
             loop {
+                *lock(&owned.next_upload) = next_upload;
                 let (link, forced) = {
                     let control = lock(&owned.control);
                     let due = next_upload.min(next_refresh_poll);
@@ -386,7 +445,7 @@ impl Worker {
                 }
                 let now = Instant::now();
                 if now >= next_refresh_poll {
-                    next_refresh_poll = now + REFRESH_POLL;
+                    next_refresh_poll = now + refresh_poll;
                     let refresh = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         poll_refresh(&owned, &workspace, &scanner, wake_monitoring.as_ref())
                     }))
@@ -411,6 +470,32 @@ impl Worker {
         Self {
             shared,
             thread: Mutex::new(Some(thread)),
+        }
+    }
+
+    /// No sign-in, upload or other request runs or waits.
+    pub(crate) fn idle(&self) -> bool {
+        let control = lock(&self.shared.control);
+        !control.linking
+            && !control.link_requested
+            && !control.sync_requested
+            && self.shared.network.try_lock().is_ok()
+    }
+
+    pub(crate) fn session(&self) -> Session {
+        let ahead = lock(&self.shared.next_upload).saturating_duration_since(Instant::now());
+        let now = clock::now();
+        let control = lock(&self.shared.control);
+        Session {
+            next_upload: Moment::save(now + ahead, now),
+            backoff_ms: control.backoff_ms,
+            last_content_digest: control.last_content_digest,
+            last_uploaded_at_ms: control.last_uploaded_at_ms,
+            link_expires_at_ms: control.link_expires_at_ms,
+            browsers: control.browsers.clone(),
+            open_browsers: control.open_browsers,
+            last_refresh: control.last_refresh.clone(),
+            issue: control.issue,
         }
     }
 
@@ -916,244 +1001,193 @@ struct UnlinkArgs {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct BrowserLinkView {
+pub struct BrowserLinkView {
     expires_at_ms: u64,
     /// An SVG QR code of the link. Only present for the QR action.
     qr_svg: Option<String>,
 }
 
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, Issue> + Send + 'static,
-) -> Result<T, Issue> {
-    tauri::async_runtime::spawn_blocking(work)
-        .await
-        .map_err(|_| Issue::Unavailable)?
-}
-
-fn parts(service: &State<'_, WorkspaceService>) -> (Arc<Worker>, SharedWorkspace) {
+fn parts(service: &WorkspaceService) -> (Arc<Worker>, SharedWorkspace) {
     (Arc::clone(&service.6), Arc::clone(&service.0))
 }
 
-#[tauri::command]
-pub(crate) async fn load_private_sync(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
-) -> Result<View, Issue> {
+pub fn load_private_sync(request: Request<'_>, service: &WorkspaceService) -> Result<View, Issue> {
     let _: NoArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
-    let (worker, workspace) = parts(&service);
-    blocking(move || worker.view(&workspace)).await
+    let (worker, workspace) = parts(service);
+    worker.view(&workspace)
 }
 
-#[tauri::command]
-pub(crate) async fn begin_private_sync_link(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn begin_private_sync_link(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<View, Issue> {
     let _: NoArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
-    let (worker, workspace) = parts(&service);
-    blocking(move || {
-        match credential(&workspace) {
-            Err(Issue::NotLinked) => {}
-            Ok(_) => return Err(Issue::AlreadyLinked),
-            Err(issue) => return Err(issue),
-        }
-        worker.begin_link()?;
-        worker.view(&workspace)
-    })
-    .await
+    let (worker, workspace) = parts(service);
+    match credential(&workspace) {
+        Err(Issue::NotLinked) => {}
+        Ok(_) => return Err(Issue::AlreadyLinked),
+        Err(issue) => return Err(issue),
+    }
+    worker.begin_link()?;
+    worker.view(&workspace)
 }
 
-#[tauri::command]
-pub(crate) async fn cancel_private_sync_link(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn cancel_private_sync_link(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<View, Issue> {
     let _: NoArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
-    let (worker, workspace) = parts(&service);
-    blocking(move || {
-        worker.cancel_link();
-        worker.view(&workspace)
-    })
-    .await
+    let (worker, workspace) = parts(service);
+    worker.cancel_link();
+    worker.view(&workspace)
 }
 
-#[tauri::command]
-pub(crate) async fn open_private_sync_login_page(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn open_private_sync_login_page(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<(), Issue> {
     let _: NoArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
-    let (worker, _) = parts(&service);
-    blocking(move || {
-        let uri = lock(&worker.shared.control)
-            .challenge
-            .as_ref()
-            .map(|challenge| challenge.verification_uri)
-            .ok_or(Issue::Stopped)?;
-        open::that(uri).map_err(|_| Issue::Unavailable)
-    })
-    .await
+    let (worker, _) = parts(service);
+    let uri = lock(&worker.shared.control)
+        .challenge
+        .as_ref()
+        .map(|challenge| challenge.verification_uri)
+        .ok_or(Issue::Stopped)?;
+    open::that(uri).map_err(|_| Issue::Unavailable)
 }
 
-#[tauri::command]
-pub(crate) async fn sync_private_now(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
-) -> Result<View, Issue> {
+pub fn sync_private_now(request: Request<'_>, service: &WorkspaceService) -> Result<View, Issue> {
     let _: NoArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
-    let (worker, workspace) = parts(&service);
-    blocking(move || {
-        credential(&workspace)?;
-        worker.request_sync();
-        worker.view(&workspace)
-    })
-    .await
+    let (worker, workspace) = parts(service);
+    credential(&workspace)?;
+    worker.request_sync();
+    worker.view(&workspace)
 }
 
-#[tauri::command]
-pub(crate) async fn set_private_sync_paused(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn set_private_sync_paused(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<View, Issue> {
     let args: PauseArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
-    let (worker, workspace) = parts(&service);
-    blocking(move || {
-        let _network = lock(&worker.shared.network);
-        let (credential, _, _) = credential(&workspace)?;
-        with_storage(&workspace, |storage| {
-            storage
-                .set_private_sync_enabled(credential.device_id(), !args.paused)
-                .map_err(local_issue)
-        })?;
-        drop(_network);
-        {
-            let mut control = lock(&worker.shared.control);
-            control.last_content_digest = None;
-            control.last_uploaded_at_ms = None;
-        }
-        if !args.paused {
-            worker.request_sync();
-        }
-        worker.view(&workspace)
-    })
-    .await
+    let (worker, workspace) = parts(service);
+    let _network = lock(&worker.shared.network);
+    let (credential, _, _) = credential(&workspace)?;
+    with_storage(&workspace, |storage| {
+        storage
+            .set_private_sync_enabled(credential.device_id(), !args.paused)
+            .map_err(local_issue)
+    })?;
+    drop(_network);
+    {
+        let mut control = lock(&worker.shared.control);
+        control.last_content_digest = None;
+        control.last_uploaded_at_ms = None;
+    }
+    if !args.paused {
+        worker.request_sync();
+    }
+    worker.view(&workspace)
 }
 
 /// Saves what the website gets and starts sharing. Unchecked sources never leave this desktop.
-#[tauri::command]
-pub(crate) async fn set_private_sync_sharing(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn set_private_sync_sharing(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<View, Issue> {
     let args: SharingArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
     let excluded = args.excluded()?;
-    let (worker, workspace) = parts(&service);
-    blocking(move || {
-        let _network = lock(&worker.shared.network);
-        let (credential, _, enabled) = credential(&workspace)?;
-        with_storage(&workspace, |storage| {
-            storage
-                .set_private_sync_sharing(credential.device_id(), &excluded)
-                .map_err(local_issue)
-        })?;
-        drop(_network);
-        {
-            let mut control = lock(&worker.shared.control);
-            control.last_content_digest = None;
-            control.last_uploaded_at_ms = None;
-        }
-        if enabled {
-            worker.request_sync();
-        }
-        worker.view(&workspace)
-    })
-    .await
+    let (worker, workspace) = parts(service);
+    let _network = lock(&worker.shared.network);
+    let (credential, _, enabled) = credential(&workspace)?;
+    with_storage(&workspace, |storage| {
+        storage
+            .set_private_sync_sharing(credential.device_id(), &excluded)
+            .map_err(local_issue)
+    })?;
+    drop(_network);
+    {
+        let mut control = lock(&worker.shared.control);
+        control.last_content_digest = None;
+        control.last_uploaded_at_ms = None;
+    }
+    if enabled {
+        worker.request_sync();
+    }
+    worker.view(&workspace)
 }
 
-#[tauri::command]
-pub(crate) async fn load_private_sync_browsers(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn load_private_sync_browsers(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<View, Issue> {
     let _: NoArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
-    let (worker, workspace) = parts(&service);
-    blocking(move || {
-        let _network = lock(&worker.shared.network);
-        let (credential, epoch, _) = credential(&workspace)?;
-        follow_epoch(&worker.shared, &workspace, &credential, epoch)
-            .map_err(|issue| network_issue_after(&worker.shared, issue))?;
-        drop(_network);
-        worker.view(&workspace)
-    })
-    .await
+    let (worker, workspace) = parts(service);
+    let _network = lock(&worker.shared.network);
+    let (credential, epoch, _) = credential(&workspace)?;
+    follow_epoch(&worker.shared, &workspace, &credential, epoch)
+        .map_err(|issue| network_issue_after(&worker.shared, issue))?;
+    drop(_network);
+    worker.view(&workspace)
 }
 
-#[tauri::command]
-pub(crate) async fn revoke_private_sync_browser(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn revoke_private_sync_browser(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<View, Issue> {
     let args: BrowserArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
     let browser = Uuid::parse_str(&args.browser_id)
         .ok()
         .filter(|id| id.to_string() == args.browser_id)
         .ok_or(Issue::InvalidArguments)?;
-    let (worker, workspace) = parts(&service);
-    blocking(move || {
-        let client = worker.shared.client.as_ref().ok_or(Issue::Unconfigured)?;
-        let _network = lock(&worker.shared.network);
-        let (credential, epoch, _) = credential(&workspace)?;
-        client
-            .revoke_browser(&credential, browser)
-            .map_err(|error| network_issue_after(&worker.shared, remote_issue(error)))?;
-        // The service advanced the key epoch. Rotate now so no later packet reaches that browser.
-        follow_epoch(&worker.shared, &workspace, &credential, epoch)
-            .map_err(|issue| network_issue_after(&worker.shared, issue))?;
-        drop(_network);
-        worker.request_sync();
-        worker.view(&workspace)
-    })
-    .await
+    let (worker, workspace) = parts(service);
+    let client = worker.shared.client.as_ref().ok_or(Issue::Unconfigured)?;
+    let _network = lock(&worker.shared.network);
+    let (credential, epoch, _) = credential(&workspace)?;
+    client
+        .revoke_browser(&credential, browser)
+        .map_err(|error| network_issue_after(&worker.shared, remote_issue(error)))?;
+    // The service advanced the key epoch. Rotate now so no later packet reaches that browser.
+    follow_epoch(&worker.shared, &workspace, &credential, epoch)
+        .map_err(|issue| network_issue_after(&worker.shared, issue))?;
+    drop(_network);
+    worker.request_sync();
+    worker.view(&workspace)
 }
 
-#[tauri::command]
-pub(crate) async fn unlink_private_sync(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn unlink_private_sync(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<View, Issue> {
     let args: UnlinkArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
     if !args.confirmed {
         return Err(Issue::InvalidArguments);
     }
-    let (worker, workspace) = parts(&service);
-    blocking(move || {
-        let client = worker.shared.client.as_ref().ok_or(Issue::Unconfigured)?;
-        let _network = lock(&worker.shared.network);
-        let (credential, _, _) = credential(&workspace)?;
-        match client.revoke_desktop(&credential, credential.device_id()) {
-            // A refused credential is already gone from the service.
-            Ok(()) | Err(SyncError::NotAuthorized) => {}
-            Err(error) => return Err(network_issue_after(&worker.shared, remote_issue(error))),
-        }
-        with_storage(&workspace, |storage| {
-            storage
-                .forget_private_sync(credential.device_id())
-                .map_err(local_issue)
-        })?;
-        drop(_network);
-        let mut control = lock(&worker.shared.control);
-        control.browsers = None;
-        control.open_browsers = None;
-        control.issue = None;
-        control.last_refresh = None;
-        control.last_content_digest = None;
-        control.last_uploaded_at_ms = None;
-        control.link_expires_at_ms = None;
-        control.next_browsers_check = None;
-        drop(control);
-        worker.view(&workspace)
-    })
-    .await
+    let (worker, workspace) = parts(service);
+    let client = worker.shared.client.as_ref().ok_or(Issue::Unconfigured)?;
+    let _network = lock(&worker.shared.network);
+    let (credential, _, _) = credential(&workspace)?;
+    match client.revoke_desktop(&credential, credential.device_id()) {
+        // A refused credential is already gone from the service.
+        Ok(()) | Err(SyncError::NotAuthorized) => {}
+        Err(error) => return Err(network_issue_after(&worker.shared, remote_issue(error))),
+    }
+    with_storage(&workspace, |storage| {
+        storage
+            .forget_private_sync(credential.device_id())
+            .map_err(local_issue)
+    })?;
+    drop(_network);
+    let mut control = lock(&worker.shared.control);
+    control.browsers = None;
+    control.open_browsers = None;
+    control.issue = None;
+    control.last_refresh = None;
+    control.last_content_digest = None;
+    control.last_uploaded_at_ms = None;
+    control.link_expires_at_ms = None;
+    control.next_browsers_check = None;
+    drop(control);
+    worker.view(&workspace)
 }
 
 fn issue_link(
@@ -1202,74 +1236,44 @@ fn issue_link(
     }
 }
 
-#[tauri::command]
-pub(crate) async fn show_private_sync_qr(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn show_private_sync_qr(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<BrowserLinkView, Issue> {
     let _: NoArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
-    let (worker, workspace) = parts(&service);
-    blocking(move || {
-        let link = issue_link(&worker, &workspace)?;
-        let code = qrcode::QrCode::with_error_correction_level(
-            link.url_for_qr_or_clipboard().as_bytes(),
-            qrcode::EcLevel::M,
-        )
-        .map_err(|_| Issue::TooLarge)?;
-        let svg = code
-            .render::<qrcode::render::svg::Color<'_>>()
-            .quiet_zone(true)
-            .min_dimensions(240, 240)
-            .dark_color(qrcode::render::svg::Color("#000000"))
-            .light_color(qrcode::render::svg::Color("#ffffff"))
-            .build();
-        Ok(BrowserLinkView {
-            expires_at_ms: link.expires_at_ms,
-            qr_svg: Some(svg),
-        })
+    let (worker, workspace) = parts(service);
+    let link = issue_link(&worker, &workspace)?;
+    let code = qrcode::QrCode::with_error_correction_level(
+        link.url_for_qr_or_clipboard().as_bytes(),
+        qrcode::EcLevel::M,
+    )
+    .map_err(|_| Issue::TooLarge)?;
+    let svg = code
+        .render::<qrcode::render::svg::Color<'_>>()
+        .quiet_zone(true)
+        .min_dimensions(240, 240)
+        .dark_color(qrcode::render::svg::Color("#000000"))
+        .light_color(qrcode::render::svg::Color("#ffffff"))
+        .build();
+    Ok(BrowserLinkView {
+        expires_at_ms: link.expires_at_ms,
+        qr_svg: Some(svg),
     })
-    .await
 }
 
-#[tauri::command]
-pub(crate) async fn copy_private_sync_link(
-    request: tauri::ipc::Request<'_>,
-    app: AppHandle,
-    service: State<'_, WorkspaceService>,
+pub fn copy_private_sync_link(
+    request: Request<'_>,
+    service: &WorkspaceService,
+    copy: impl FnOnce(Zeroizing<String>) -> Result<(), Issue>,
 ) -> Result<BrowserLinkView, Issue> {
     let _: NoArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
-    let (worker, workspace) = parts(&service);
-    blocking(move || {
-        let link = issue_link(&worker, &workspace)?;
-        copy_to_clipboard(
-            &app,
-            Zeroizing::new(link.url_for_qr_or_clipboard().to_owned()),
-        )?;
-        Ok(BrowserLinkView {
-            expires_at_ms: link.expires_at_ms,
-            qr_svg: None,
-        })
+    let (worker, workspace) = parts(service);
+    let link = issue_link(&worker, &workspace)?;
+    copy(Zeroizing::new(link.url_for_qr_or_clipboard().to_owned()))?;
+    Ok(BrowserLinkView {
+        expires_at_ms: link.expires_at_ms,
+        qr_svg: None,
     })
-    .await
-}
-
-#[cfg(target_os = "linux")]
-fn copy_to_clipboard(app: &AppHandle, text: Zeroizing<String>) -> Result<(), Issue> {
-    let (send, receive) = std::sync::mpsc::sync_channel(1);
-    app.run_on_main_thread(move || {
-        let clipboard = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
-        clipboard.set_text(&text);
-        let _ = send.send(());
-    })
-    .map_err(|_| Issue::Unavailable)?;
-    receive
-        .recv_timeout(Duration::from_secs(5))
-        .map_err(|_| Issue::Unavailable)
-}
-
-#[cfg(not(target_os = "linux"))]
-fn copy_to_clipboard(_: &AppHandle, _: Zeroizing<String>) -> Result<(), Issue> {
-    Err(Issue::Unsupported)
 }
 
 #[cfg(test)]

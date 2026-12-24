@@ -124,7 +124,7 @@ fn with_workspace<T>(
 }
 
 /// Refresh Now for an adapter or a key. Call it without the workspace lock.
-pub(crate) fn refresh_direct(
+pub fn refresh_direct(
     service: &Arc<Mutex<Option<Workspace>>>,
     id: &str,
     provider: P,
@@ -133,7 +133,7 @@ pub(crate) fn refresh_direct(
 }
 
 /// Creates the account and reserves its first read together.
-pub(crate) fn add_key_account(
+pub fn add_key_account(
     service: &Mutex<Option<Workspace>>,
     label: &str,
     key: Zeroizing<Vec<u8>>,
@@ -193,14 +193,14 @@ pub(super) struct Connections {
     pub(super) sent: Vec<String>,
 }
 
-pub(crate) fn is_user_key_provider(provider: P) -> bool {
+pub fn is_user_key_provider(provider: P) -> bool {
     matches!(
         provider,
         P::OpenRouter | P::Glm | P::DeepSeek | P::Kimi | P::MiniMax | P::Cline
     )
 }
 
-pub(crate) fn is_live_adapter_provider(provider: P) -> bool {
+pub fn is_live_adapter_provider(provider: P) -> bool {
     matches!(
         provider,
         P::GithubCopilot
@@ -273,11 +273,11 @@ fn read_percent(endpoint: SocketAddrV4, key: &[u8]) -> Result<u8, CommandError> 
 }
 
 impl Workspace {
-    pub(crate) fn reserve_adapter(&self, id: &str) -> Result<provider::AdapterSlot, CommandError> {
+    pub fn reserve_adapter(&self, id: &str) -> Result<provider::AdapterSlot, CommandError> {
         self.provider.reserve_adapter(id)
     }
 
-    pub(crate) fn available_routes(&self) -> bool {
+    pub fn available_routes(&self) -> bool {
         self.driven_by_clock() && self.connections.endpoint.is_some()
     }
 
@@ -304,7 +304,7 @@ impl Workspace {
             .unwrap_or(true)
     }
 
-    pub(crate) fn load_capabilities_state(&self) -> Result<serde_json::Value, CommandError> {
+    pub fn load_capabilities_state(&self) -> Result<serde_json::Value, CommandError> {
         let record = openusage_locallogs::capabilities::capability_record();
         let saved = self
             .storage
@@ -324,7 +324,7 @@ impl Workspace {
         }))
     }
 
-    pub(crate) fn set_adapter_enabled(
+    pub fn set_adapter_enabled(
         &mut self,
         adapter_id: &str,
         enabled: bool,
@@ -373,7 +373,7 @@ impl Workspace {
         self.load_capabilities_state()
     }
 
-    pub(crate) fn load_profile_balance(
+    pub fn load_profile_balance(
         &self,
         profile_id: &str,
     ) -> Result<Option<ProfileBalanceRecord>, CommandError> {
@@ -392,7 +392,7 @@ impl Workspace {
             .map_err(|_| CommandError::StorageUnavailable)
     }
 
-    pub(crate) fn load_adapter_changes(
+    pub fn load_adapter_changes(
         &self,
         profile_id: &str,
     ) -> Result<serde_json::Value, CommandError> {
@@ -480,7 +480,7 @@ impl Workspace {
             .then_some(profile.provider)
     }
 
-    pub(crate) fn add_adapter_key_profile(
+    pub fn add_adapter_key_profile(
         &mut self,
         provider: P,
         label: &str,
@@ -505,7 +505,7 @@ impl Workspace {
         self.list_profiles()
     }
 
-    pub(crate) fn start_adapter_device_flow(
+    pub fn start_adapter_device_flow(
         &mut self,
         id: &str,
     ) -> Result<provider::multi::ProviderCliLoginResult, CommandError> {
@@ -1110,7 +1110,7 @@ impl Workspace {
     }
 
     /// A read that still waits at the gate does not count.
-    pub(crate) fn direct_read_running(&self) -> bool {
+    pub fn direct_read_running(&self) -> bool {
         self.monitoring.direct_with_turn() > 0
     }
 
@@ -1208,7 +1208,7 @@ impl Workspace {
         }
     }
 
-    pub(crate) fn start_device(
+    pub fn start_device(
         &mut self,
         id: &str,
     ) -> Result<provider::multi::ProviderCliLoginResult, CommandError> {

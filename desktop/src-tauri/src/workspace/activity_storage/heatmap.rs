@@ -4,11 +4,11 @@ use super::*;
 use std::collections::BTreeMap;
 
 mod aggregation;
-pub(crate) use aggregation::ActivityDashboard;
+pub use aggregation::ActivityDashboard;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct CombinedHeatmapEligibility {
+pub struct CombinedHeatmapEligibility {
     status: &'static str,
     included_profile_ids: Vec<String>,
     exclusions: Vec<HeatmapExclusion>,
@@ -23,7 +23,7 @@ struct HeatmapExclusion {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ProfileHeatmap {
+pub struct ProfileHeatmap {
     profile_id: String,
     binding_id: String,
     collection_run_id: String,

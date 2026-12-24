@@ -80,7 +80,7 @@ fn fingerprint(key: &[u8; 32]) -> String {
     format!("{:x}", Sha256::digest(key))
 }
 
-pub(crate) trait LocalCredentialErasure {
+pub trait LocalCredentialErasure {
     fn erase(&self) -> Result<(), CommandError>;
 }
 

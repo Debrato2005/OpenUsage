@@ -1,15 +1,14 @@
 //! Saved local log totals for the This device scope (OU-LOG-016, OU-LOG-017).
 //! Rust sums exact integers and sends decimal text. A missing estimate stays missing (OU-LOG-013).
 use crate::workspace::{CommandError, local_logs::LocalUsageRange};
-use crate::{WorkspaceService, arguments};
+use crate::{Request, WorkspaceService, arguments};
 use jiff::{Span, civil::Date, tz::TimeZone};
 use openusage_locallogs::{hour_tools, tool};
 use openusage_storage::LocalUsageCoverage;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use tauri::State;
 
-pub(crate) mod projects;
+pub mod projects;
 mod rate;
 mod scopes;
 use scopes::load_view;
@@ -167,7 +166,7 @@ pub(crate) struct ProjectView {
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct LocalUsageView {
+pub struct LocalUsageView {
     pub(crate) scope: String,
     pub(crate) scopes: Vec<scopes::ScopeInfo>,
     pub(crate) available: bool,
@@ -453,11 +452,10 @@ pub(crate) fn share_view(
 }
 
 /// Saved local totals for the last `days` days in the zone of the saved days (OU-LOG-010).
-#[tauri::command]
-pub async fn load_local_usage(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn load_local_usage(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<LocalUsageView, CommandError> {
     let args: LoadArgs = arguments(&request)?;
-    crate::subscriptions::access(service, move |workspace| load_view(workspace, &args, true)).await
+    service.access(move |workspace| load_view(workspace, &args, true))
 }

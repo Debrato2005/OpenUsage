@@ -4,7 +4,7 @@ use openusage_storage::{ActivitySourceKind, OperationalFailure, OperationalFailu
 use std::time::{Duration, SystemTime};
 
 impl Workspace {
-    pub(crate) fn record_profile_read_failure(
+    pub fn record_profile_read_failure(
         &mut self,
         failure: Box<provider::CompletedReadFailure>,
     ) -> Result<(), CommandError> {

@@ -1,5 +1,7 @@
 //! Runtime monitoring permission comes only from a committed, validated login.
 use super::*;
+use crate::clock::Moment;
+use serde::Deserialize;
 use std::{
     collections::BTreeMap,
     sync::Weak,
@@ -11,9 +13,9 @@ pub(super) const CYCLE: Duration = Duration::from_secs(300);
 const COOLDOWN: Duration = Duration::from_secs(30);
 mod virtual_time;
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum MonitoringState {
+pub enum MonitoringState {
     #[default]
     Stopped,
     Running,
@@ -28,9 +30,9 @@ impl MonitoringState {
         }
     }
 }
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum MonitoringIssue {
+pub enum MonitoringIssue {
     SignInRequired,
     AccountChanged,
     SourceChanged,
@@ -41,14 +43,14 @@ pub(crate) enum MonitoringIssue {
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct MonitoringStatus {
+pub struct MonitoringStatus {
     pub state: MonitoringState,
     pub reading_revision: String,
     pub profiles: Vec<MonitoringProfileStatus>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct MonitoringProfileStatus {
+pub struct MonitoringProfileStatus {
     profile_id: String,
     state: MonitoringState,
     eligible: bool,
@@ -77,6 +79,36 @@ pub(super) struct Entry {
     pub(super) floor: Duration,
     pub(super) retry: Option<Instant>,
     request: Option<String>,
+    /// The schedule of a Codex account from the last program of this process. It waits here until
+    /// the account has its permission again.
+    kept: Option<KeptSchedule>,
+}
+#[derive(Clone, Deserialize, Serialize)]
+struct KeptSchedule {
+    state: MonitoringState,
+    issue: Option<MonitoringIssue>,
+    due: Option<Moment>,
+    early: bool,
+}
+#[derive(Deserialize, Serialize)]
+struct KeptEntry {
+    id: String,
+    codex: bool,
+    schedule: KeptSchedule,
+    previous_start: Option<Moment>,
+    failures: u8,
+    group: String,
+    floor_seconds: u64,
+    retry: Option<Moment>,
+}
+/// What an open workspace knows only in memory, for the next program of this process. A change of
+/// the program starts no read and keeps every reading as fresh as it was (SC-063).
+#[derive(Deserialize, Serialize)]
+pub struct Session {
+    entries: Vec<KeptEntry>,
+    manual_starts: Vec<(String, Moment)>,
+    quotas: Vec<(String, String, Option<Moment>)>,
+    activities: Vec<(String, String, Option<Moment>)>,
 }
 struct Dispatching {
     /// Refresh Now or a provider update asked for the read.
@@ -124,6 +156,13 @@ impl Entry {
         self.issue = None;
         self.due = Some(self.next_start().map_or(now, |at| at.max(now)));
         self.early = false;
+    }
+
+    fn follow(&mut self, kept: &KeptSchedule, now: Instant) {
+        self.state = kept.state;
+        self.issue = kept.issue;
+        self.due = kept.due.map(|at| at.restore(now));
+        self.early = kept.early;
     }
 
     /// Codex reads only with a permission from a sign-in or from the launch.
@@ -339,8 +378,16 @@ impl RuntimeMonitoring {
         if entry.state != MonitoringState::Running || entry.request.is_some() {
             return false;
         }
-        entry.due = Some(entry.due.map_or(now, |due| due.min(now)));
-        entry.early = true;
+        match &mut entry.kept {
+            Some(kept) => {
+                kept.due = Some(Moment::save(now, now));
+                kept.early = true;
+            }
+            None => {
+                entry.due = Some(entry.due.map_or(now, |due| due.min(now)));
+                entry.early = true;
+            }
+        }
         true
     }
 
@@ -460,7 +507,7 @@ impl Workspace {
         self.record_monitoring_read(id, request);
     }
 
-    pub(crate) fn take_weather_dirty(&mut self) -> bool {
+    pub fn take_weather_dirty(&mut self) -> bool {
         std::mem::take(&mut self.monitoring.weather_dirty)
     }
 
@@ -649,7 +696,7 @@ impl Workspace {
     /// A completed sign-in gets one automatic reading at once (SC-057). Provider backoff still
     /// applies. The manual cooldown is a limit on Refresh Now, so this read neither waits for it
     /// nor starts it (OU-MON-005).
-    pub(crate) fn request_sign_in_reading(&mut self, id: &str) {
+    pub fn request_sign_in_reading(&mut self, id: &str) {
         self.monitoring.collect_starts();
         let now = self.monitoring.now();
         let backoff = self.provider.scheduled_retry_after_seconds(id).unwrap_or(0);
@@ -679,7 +726,10 @@ impl Workspace {
                         .monitoring
                         .entries
                         .get(&profile.id)
-                        .is_none_or(|entry| entry.eligibility.is_none() && entry.issue.is_none())
+                        .is_none_or(|entry| {
+                            entry.eligibility.is_none()
+                                && (entry.issue.is_none() || entry.kept.is_some())
+                        })
             })
             .map(|profile| profile.id)
             .collect()
@@ -706,15 +756,123 @@ impl Workspace {
             let entry = self.monitoring.entries.entry(id).or_default();
             entry.eligibility = Some(binding);
             entry.grant_id = Some(grant);
-            entry.run_from(now);
+            match entry.kept.take() {
+                Some(kept) => entry.follow(&kept, now),
+                None => entry.run_from(now),
+            }
         }
     }
-    pub(crate) fn revoke_monitoring_profile(&mut self, id: &str, issue: MonitoringIssue) {
+
+    /// Nothing reads or signs in for this workspace.
+    pub(crate) fn idle(&self) -> bool {
+        self.connections.device_flows.is_empty()
+            && self
+                .monitoring
+                .entries
+                .values()
+                .all(|e| e.request.is_none())
+            && !self
+                .monitoring
+                .direct
+                .keys()
+                .any(|id| self.monitoring.direct_active(id))
+    }
+
+    /// None when a virtual clock drives the workspace, because its times end with this program.
+    pub(crate) fn session(&mut self) -> Option<Session> {
+        if self.driven_by_clock() || !self.is_open() {
+            return None;
+        }
+        self.monitoring.collect_starts();
+        let now = self.monitoring.now();
+        let save = |at: Instant| Moment::save(at, now);
+        let entries = self
+            .monitoring
+            .entries
+            .iter()
+            .map(|(id, entry)| {
+                let codex = entry.eligibility.is_some() || entry.kept.is_some();
+                // A read that does not finish in this program starts again in the next one.
+                let stopped = entry.request.is_some() || self.monitoring.direct_active(id);
+                let schedule = entry.kept.clone().unwrap_or(KeptSchedule {
+                    state: entry.state,
+                    issue: entry.issue,
+                    due: entry.due.map(|due| save(if stopped { now } else { due })),
+                    early: entry.early,
+                });
+                KeptEntry {
+                    id: id.clone(),
+                    codex,
+                    schedule,
+                    previous_start: entry.previous_start.map(save),
+                    failures: entry.failures,
+                    group: entry.group.clone(),
+                    floor_seconds: entry.floor.as_secs(),
+                    retry: entry.retry.map(save),
+                }
+            })
+            .collect();
+        let awake = Instant::now();
+        let readings = |sessions: &BTreeMap<String, (String, Option<Instant>)>| {
+            sessions
+                .iter()
+                .map(|(id, (run, at))| {
+                    let at = at.map(|at| Moment::save(at, awake));
+                    (id.clone(), run.clone(), at)
+                })
+                .collect()
+        };
+        Some(Session {
+            entries,
+            manual_starts: self
+                .monitoring
+                .manual_starts
+                .iter()
+                .map(|(id, at)| (id.clone(), save(*at)))
+                .collect(),
+            quotas: readings(&self.quota_sessions),
+            activities: readings(&self.activity_sessions),
+        })
+    }
+
+    pub(crate) fn keep_session(&mut self, session: Session) {
+        let now = self.monitoring.now();
+        for kept in session.entries {
+            let mut entry = Entry {
+                previous_start: kept.previous_start.map(|at| at.restore(now)),
+                failures: kept.failures,
+                group: kept.group,
+                floor: Duration::from_secs(kept.floor_seconds),
+                retry: kept.retry.map(|at| at.restore(now)),
+                ..Entry::default()
+            };
+            entry.follow(&kept.schedule, now);
+            if kept.codex {
+                entry.due = None;
+                entry.kept = Some(kept.schedule);
+            }
+            self.monitoring.entries.insert(kept.id, entry);
+        }
+        for (id, at) in session.manual_starts {
+            self.monitoring.manual_starts.insert(id, at.restore(now));
+        }
+        let awake = Instant::now();
+        for (sessions, kept) in [
+            (&mut self.quota_sessions, session.quotas),
+            (&mut self.activity_sessions, session.activities),
+        ] {
+            for (id, run, at) in kept {
+                sessions.insert(id, (run, at.map(|at| at.restore(awake))));
+            }
+        }
+    }
+    pub fn revoke_monitoring_profile(&mut self, id: &str, issue: MonitoringIssue) {
         self.monitoring.direct.remove(id);
         self.monitoring.withdraw_scheduled(id);
         if let Some(entry) = self.monitoring.entries.get_mut(id) {
             entry.early = false;
             entry.eligibility = None;
+            entry.kept = None;
             entry.grant_id = None;
             entry.read_grant = None;
             entry.state = MonitoringState::Paused;
@@ -722,7 +880,7 @@ impl Workspace {
             entry.due = None;
         }
     }
-    pub(crate) fn revoke_all_monitoring(&mut self, issue: MonitoringIssue) {
+    pub fn revoke_all_monitoring(&mut self, issue: MonitoringIssue) {
         self.monitoring.direct.clear();
         for id in self.monitoring.entries.keys() {
             self.monitoring.withdraw_scheduled(id);
@@ -730,6 +888,7 @@ impl Workspace {
         for entry in self.monitoring.entries.values_mut() {
             entry.early = false;
             entry.eligibility = None;
+            entry.kept = None;
             entry.grant_id = None;
             entry.read_grant = None;
             entry.state = MonitoringState::Paused;
@@ -742,12 +901,7 @@ impl Workspace {
             entry.read_grant = entry.grant_id.clone().map(|grant| (request.into(), grant));
         }
     }
-    pub(crate) fn note_monitoring_read_error(
-        &mut self,
-        id: &str,
-        request: &str,
-        error: CommandError,
-    ) {
+    pub fn note_monitoring_read_error(&mut self, id: &str, request: &str, error: CommandError) {
         if matches!(
             error,
             CommandError::ProviderCollectionCancelled
@@ -811,7 +965,7 @@ impl Workspace {
             None
         }
     }
-    pub(crate) fn load_monitoring(&mut self) -> Result<MonitoringStatus, CommandError> {
+    pub fn load_monitoring(&mut self) -> Result<MonitoringStatus, CommandError> {
         self.monitoring.collect_starts();
         let profiles = self.list_profiles()?.profiles;
         let unavailable = self
@@ -880,7 +1034,7 @@ impl Workspace {
     }
     /// The reviewed program of the permission that this profile already has. After a restart the
     /// dashboard has no approval of its own (SC-057).
-    pub(crate) fn monitoring_approval(&self, id: &str) -> Result<String, CommandError> {
+    pub fn monitoring_approval(&self, id: &str) -> Result<String, CommandError> {
         self.monitoring
             .entries
             .get(id)
@@ -889,7 +1043,7 @@ impl Workspace {
             .map(|binding| binding.approval_id.clone())
             .ok_or(CommandError::MonitoringNotEligible)
     }
-    pub(crate) fn start_profile_monitoring(
+    pub fn start_profile_monitoring(
         &mut self,
         id: &str,
         approval: &str,
@@ -914,10 +1068,7 @@ impl Workspace {
         self.load_monitoring()
     }
     /// Mark Pause before cancellation; the exact request remains active until its worker has joined.
-    pub(crate) fn pause_profile_monitoring(
-        &mut self,
-        id: &str,
-    ) -> Result<Option<String>, CommandError> {
+    pub fn pause_profile_monitoring(&mut self, id: &str) -> Result<Option<String>, CommandError> {
         validate_profile_id(id)?;
         if !self
             .list_profiles()?
@@ -931,14 +1082,17 @@ impl Workspace {
         entry.state = MonitoringState::Paused;
         entry.due = None;
         entry.early = false;
-        if entry.eligibility.is_none() && entry.issue.is_none() {
+        if let Some(kept) = &mut entry.kept {
+            kept.state = MonitoringState::Paused;
+            kept.due = None;
+        } else if entry.eligibility.is_none() && entry.issue.is_none() {
             entry.issue = Some(MonitoringIssue::SignInRequired);
         }
         let request = entry.request.clone();
         self.monitoring.withdraw_scheduled(id);
         Ok(request)
     }
-    pub(crate) fn cancelled_scheduled_read(&mut self, id: &str, request: &str) {
+    pub fn cancelled_scheduled_read(&mut self, id: &str, request: &str) {
         if let Some(entry) = self.monitoring.entries.get_mut(id)
             && entry.request.as_deref() == Some(request)
         {
@@ -953,7 +1107,7 @@ impl Workspace {
             entry.request = None;
         }
     }
-    pub(crate) fn scheduled_cancellations(&self) -> Vec<(String, String)> {
+    pub fn scheduled_cancellations(&self) -> Vec<(String, String)> {
         self.monitoring
             .entries
             .iter()

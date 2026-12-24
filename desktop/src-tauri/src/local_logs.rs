@@ -1,40 +1,58 @@
 //! Local log consent and scans (SRS Section 5C and Section 18.3).
 //! Detection checks only whether known folders exist. A worker scans each granted folder outside
 //! the workspace lock, one run at a time, and a failure stays inside local logs (OU-LOG-008).
-use crate::{WorkspaceService, arguments, workspace::CommandError, workspace::Workspace};
+use crate::{
+    Request, WorkspaceService, arguments,
+    clock::{self, Moment},
+    workspace::CommandError,
+    workspace::Workspace,
+};
 use openusage_locallogs::{self as locallogs, Detected, detect};
 use openusage_storage::{LogConsent, LogSource};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
-use std::time::Duration;
-use tauri::State;
+use std::time::{Duration, Instant};
 
 const SCAN_INTERVAL: Duration = Duration::from_secs(600);
 const LOCKED_RETRY: Duration = Duration::from_secs(2);
 const LOGIN_SCAN_DELAY: Duration = Duration::from_secs(60);
 
-static APP_HANDLE: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
-static INITIAL_DELAY_SECS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+type ScanListener = Box<dyn Fn(bool) + Send + Sync>;
+static SCANNED: std::sync::OnceLock<ScanListener> = std::sync::OnceLock::new();
 
-pub(crate) fn set_app_handle(handle: tauri::AppHandle) {
-    let _ = APP_HANDLE.set(handle);
+/// Tells the open window about each finished scan and whether it changed the saved totals.
+pub fn on_scanned(listener: impl Fn(bool) + Send + Sync + 'static) {
+    let _ = SCANNED.set(Box::new(listener));
 }
 
-/// Start-at-login launches wait 60 seconds before the first background scan (OU-MON-017).
-pub(crate) fn defer_initial_scan_for_login() {
-    INITIAL_DELAY_SECS.store(
-        LOGIN_SCAN_DELAY.as_secs(),
-        std::sync::atomic::Ordering::Release,
-    );
+/// The place in the scan schedule that the next program of this process keeps.
+#[derive(Deserialize, Serialize)]
+pub struct Schedule {
+    next: Moment,
+    last_scan_at_utc: Option<String>,
+    failed_tools: Vec<String>,
+    incomplete_tools: Vec<String>,
+}
+
+impl Schedule {
+    /// A start at login waits 60 seconds before the first scan (OU-MON-017).
+    pub fn after_login() -> Self {
+        let now = clock::now();
+        Self {
+            next: Moment::save(now + LOGIN_SCAN_DELAY, now),
+            last_scan_at_utc: None,
+            failed_tools: Vec::new(),
+            incomplete_tools: Vec::new(),
+        }
+    }
 }
 
 fn emit_scanned(usage_changed: bool) {
-    use tauri::Emitter;
-    if let Some(app) = APP_HANDLE.get() {
-        let _ = app.emit("openusage:scanned", usage_changed);
+    if let Some(listener) = SCANNED.get() {
+        listener(usage_changed);
     }
 }
 
@@ -1593,7 +1611,7 @@ pub(crate) struct ToolScanEntry {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct LocalLogToolStatus {
+pub struct LocalLogToolStatus {
     failed_tools: Vec<String>,
     tools: Vec<ToolScanEntry>,
 }
@@ -1603,19 +1621,57 @@ type WorkerState = (bool, bool, ScanStatus, Vec<String>, Vec<String>);
 struct Shared {
     stop: locallogs::ScanCancellation,
     state: Mutex<WorkerState>,
+    /// The start of the next scan, or of the scan that runs.
+    next: Mutex<Instant>,
     signal: Condvar,
 }
 
 /// One owned thread. It scans after start, after consent, and every ten minutes (skipping unchanged folders).
-pub(crate) struct LocalLogWorker {
+pub struct LocalLogWorker {
     shared: Arc<Shared>,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
 impl LocalLogWorker {
     pub(crate) fn start(workspace: Arc<Mutex<Option<Workspace>>>) -> Self {
-        let delay =
-            Duration::from_secs(INITIAL_DELAY_SECS.swap(0, std::sync::atomic::Ordering::AcqRel));
-        Self::start_with_delay(workspace, Scanner::bundled(), delay)
+        Self::start_with_delay(workspace, Scanner::bundled(), Duration::ZERO)
+    }
+
+    pub(crate) fn resume(workspace: Arc<Mutex<Option<Workspace>>>, schedule: Schedule) -> Self {
+        let now = clock::now();
+        let delay = schedule.next.restore(now).saturating_duration_since(now);
+        let worker = Self::start_with_delay(workspace, Scanner::bundled(), delay);
+        let mut state = worker.state();
+        if state.2.last_scan_at_utc.is_none() {
+            state.2.last_scan_at_utc = schedule.last_scan_at_utc;
+            if !schedule.failed_tools.is_empty() && state.2.state == "idle" {
+                state.2.state = "failed";
+            }
+            state.3 = schedule.failed_tools;
+            state.4 = schedule.incomplete_tools;
+        }
+        drop(state);
+        worker
+    }
+
+    fn state(&self) -> MutexGuard<'_, WorkerState> {
+        self.shared.state.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    pub(crate) fn idle(&self) -> bool {
+        let state = self.state();
+        !state.0 && state.2.state != "running"
+    }
+
+    /// A scan that has not finished starts again in the next program.
+    pub(crate) fn schedule(&self) -> Schedule {
+        let next = *self.shared.next.lock().unwrap_or_else(|p| p.into_inner());
+        let state = self.state();
+        Schedule {
+            next: Moment::save(next, clock::now()),
+            last_scan_at_utc: state.2.last_scan_at_utc.clone(),
+            failed_tools: state.3.clone(),
+            incomplete_tools: state.4.clone(),
+        }
     }
 
     #[cfg(test)]
@@ -1639,6 +1695,7 @@ impl LocalLogWorker {
         let shared = Arc::new(Shared {
             stop: locallogs::ScanCancellation::default(),
             state: Mutex::new((initial_delay.is_zero(), false, idle, Vec::new(), Vec::new())),
+            next: Mutex::new(clock::now() + initial_delay),
             signal: Condvar::new(),
         });
         let owned = shared.clone();
@@ -1707,6 +1764,9 @@ impl LocalLogWorker {
                         SCAN_INTERVAL
                     }
                 };
+                if !owned.stop.is_cancelled() {
+                    *owned.next.lock().unwrap_or_else(|p| p.into_inner()) = clock::now() + wait;
+                }
                 // A pass queued during this one runs next, so pollers keep waiting for it.
                 if guard.0 && available {
                     guard.2.state = "running";
@@ -1844,7 +1904,7 @@ fn replacement_token(tool: &str, detected: &[Detected], sources: &[LogSource]) -
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct LocalLogsView {
+pub struct LocalLogsView {
     /// True on first launch: tools exist and no choice is saved (OU-LOG-001).
     consent_required: bool,
     tools: Vec<ToolView>,
@@ -1940,14 +2000,13 @@ struct ConsentArgs {
     replacement: Option<String>,
 }
 
-#[tauri::command]
-pub async fn load_local_logs(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn load_local_logs(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<LocalLogsView, CommandError> {
     let _: LoadArgs = arguments(&request)?;
     let scan = service.4.status();
-    crate::subscriptions::access(service, move |w| load(w, &detect_user_home(), scan)).await
+    service.access(move |w| load(w, &detect_user_home(), scan))
 }
 
 /// A newly detected tool is on by default (OU-LOG-001). Saving it before the view keeps Settings
@@ -1964,29 +2023,27 @@ fn load(
     view(workspace, detected, scan)
 }
 
-#[tauri::command]
-pub async fn scan_local_logs(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn scan_local_logs(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<LocalLogsView, CommandError> {
     let _: LoadArgs = arguments(&request)?;
     let worker = Arc::clone(&service.4);
-    crate::subscriptions::access(service, move |w| {
+    service.access(move |w| {
         let detected = detect_user_home();
         w.register_new_log_tools(&detected)?;
         view(w, &detected, worker.scan_now())
     })
-    .await
 }
 
 /// Saves the chosen tools, then starts a scan (OU-LOG-001, OU-LOG-002).
-#[tauri::command]
-pub async fn load_local_log_tool_status(
-    service: State<'_, WorkspaceService>,
+pub fn load_local_log_tool_status(
+    _: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<LocalLogToolStatus, CommandError> {
     let failed_tools = service.4.failed_tools();
     let incomplete_tools = service.4.incomplete_tools();
-    crate::subscriptions::access(service, move |w| {
+    service.access(move |w| {
         let sources = match w.log_sources() {
             Err(CommandError::WorkspaceLocked) => Vec::new(),
             sources => sources?,
@@ -2016,17 +2073,15 @@ pub async fn load_local_log_tool_status(
             tools,
         })
     })
-    .await
 }
 
-#[tauri::command]
-pub async fn save_local_log_consent(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn save_local_log_consent(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<LocalLogsView, CommandError> {
     let args: ConsentArgs = arguments(&request)?;
     let worker = Arc::clone(&service.4);
-    crate::subscriptions::access(service, move |w| {
+    service.access(move |w| {
         let detected = detect_user_home();
         if let Some(token) = args.replacement {
             let [tool] = args.tools.as_slice() else {
@@ -2045,7 +2100,6 @@ pub async fn save_local_log_consent(
         }
         view(w, &detected, worker.queue())
     })
-    .await
 }
 
 #[cfg(all(test, unix))]

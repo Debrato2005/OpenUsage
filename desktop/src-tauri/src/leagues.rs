@@ -1,7 +1,7 @@
 //! Friends and Leagues (WB-28). The board worker runs each request with the Rank credential.
 //! Counts reach the renderer as decimal text. Members appear only by their group alias.
 use crate::{
-    WorkspaceService, arguments,
+    Request, WorkspaceService, arguments,
     leaderboard::{
         Failure, Issue, Shared, check_cancel, ready, remote_issue, session_issue, update_status,
     },
@@ -13,7 +13,6 @@ use openusage_board::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
-use tauri::State;
 
 #[derive(Deserialize)]
 #[serde(
@@ -240,17 +239,11 @@ pub(crate) fn run(
     Ok(reply)
 }
 
-#[tauri::command]
-pub(crate) async fn league_request(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
-) -> Result<Value, Issue> {
+pub fn league_request(request: Request<'_>, service: &WorkspaceService) -> Result<Value, Issue> {
     let args: LeagueArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
     validate(&args)?;
     let worker = service.5.clone();
-    tauri::async_runtime::spawn_blocking(move || worker.league(args))
-        .await
-        .map_err(|_| Issue::Unavailable)?
+    worker.league(args)
 }
 
 #[cfg(test)]

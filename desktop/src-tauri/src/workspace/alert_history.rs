@@ -3,7 +3,7 @@ use super::*;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct SavedAlertHistory {
+pub struct SavedAlertHistory {
     events: Vec<SavedAlertEvent>,
     truncated: bool,
 }

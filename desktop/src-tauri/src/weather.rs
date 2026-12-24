@@ -2,7 +2,7 @@
 //! A vote is one yes or no per group and three-hour block, sent only with a Rank sign-in.
 //! Reading the published share needs no sign-in and sends no token.
 use crate::{
-    WorkspaceService, arguments,
+    NoArgs, Request, WorkspaceService, arguments,
     workspace::{CommandError, Workspace, workbench::WeatherWindow},
 };
 use openusage_board::{ClientContext, Enrollment, WeatherGroup, WeatherReport, WeatherVote};
@@ -15,7 +15,6 @@ use std::{
     },
     thread::JoinHandle,
 };
-use tauri::State;
 
 pub(crate) const BLOCK_SECONDS: u64 = 3 * 3600;
 const MAX_BATCH: usize = 16;
@@ -79,7 +78,7 @@ static INVALIDATE_EPOCH: AtomicU64 = AtomicU64::new(0);
 static SIGNAL: Mutex<Option<SenderSignal>> = Mutex::new(None);
 
 /// Wait-free invalidation for enrollment departure or scenario reset.
-pub(crate) fn invalidate() {
+pub fn invalidate() {
     INVALIDATE_EPOCH.fetch_add(1, Ordering::Release);
 }
 
@@ -94,7 +93,7 @@ pub(crate) fn notify() {
 
 /// Single bounded background sender that coalesces bursts of accepted readings without stalling
 /// provider dispatch or holding the workspace mutex across HTTP.
-pub(crate) struct Sender {
+pub struct Sender {
     stop: SenderSignal,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
@@ -164,27 +163,23 @@ pub(crate) struct GroupView {
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct WeatherView {
+pub struct WeatherView {
     groups: Vec<GroupView>,
     /// Whether all current answers for this block are accepted by the service.
     voted: bool,
 }
 
-#[tauri::command]
-pub(crate) async fn exchange_weather(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn exchange_weather(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<WeatherView, CommandError> {
-    let _: crate::ListProfilesArgs = arguments(&request)?;
-    let workspace = Arc::clone(&service.0);
-    tauri::async_runtime::spawn_blocking(move || exchange(&workspace))
-        .await
-        .map_err(|_| CommandError::StorageUnavailable)?
+    let _: NoArgs = arguments(&request)?;
+    exchange(&service.0)
 }
 
 /// Sends all due votes right now, serializing before reading workspace state and draining every
 /// batch of at most 16 groups without retrying a failed batch in the same pass.
-pub(crate) fn send_now(workspace: &SharedWorkspace) {
+pub fn send_now(workspace: &SharedWorkspace) {
     let Ok(context) = ClientContext::from_current_build() else {
         return;
     };

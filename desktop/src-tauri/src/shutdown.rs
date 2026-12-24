@@ -1,5 +1,5 @@
 //! One shutdown path signals all owned workers before waiting outside the GUI thread.
-use crate::WorkspaceService;
+use openusage_desktop::{WorkspaceService, tray::TrayService};
 use std::sync::atomic::{AtomicU8, Ordering};
 use tauri::{AppHandle, ExitRequestApi, Manager};
 
@@ -24,35 +24,29 @@ impl Shutdown {
         {
             return;
         }
-        // A new launch from now on starts its own process instead of reaching this one.
-        crate::instance::close();
-        app.state::<crate::tray::TrayService>().request_stop();
         let app = app.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            let service = app.state::<WorkspaceService>();
-            // Signal both loops before the coordinator signals and joins its owned children.
-            // No workspace or GUI lock is held while any worker is joined.
-            service.4.request_stop();
-            service.3.request_stop();
-            service.5.request_stop();
-            service.6.request_stop();
-            service.1.close();
-            let provider = service.2.close();
-            let scanner = service.4.close();
-            let monitoring = service.3.close();
-            let leaderboard = service.5.close();
-            let private_sync = service.6.close();
-            let failed = provider.is_err()
-                || scanner.is_err()
-                || monitoring.is_err()
-                || leaderboard.is_err()
-                || private_sync.is_err();
-            if failed {
+        std::thread::spawn(move || {
+            #[cfg(target_os = "linux")]
+            if !crate::window_program::quit(&app) {
+                return;
+            }
+            app.state::<TrayService>().request_stop();
+            let clean = app.state::<WorkspaceService>().quit();
+            if !clean {
                 // No provider frames, credentials, process arguments, or paths in diagnostics.
                 eprintln!("OpenUsage could not complete owned worker cleanup.");
             }
-            app.state::<Self>().0.store(READY, Ordering::Release);
-            app.exit(if failed { 1 } else { code.unwrap_or(0) });
+            let code = if clean { code.unwrap_or(0) } else { 1 };
+            #[cfg(target_os = "linux")]
+            {
+                openusage_desktop::handover::terminate_owned_webkit_children();
+                openusage_desktop::handover::end(code);
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                app.state::<Self>().0.store(READY, Ordering::Release);
+                app.exit(code);
+            }
         });
     }
 }

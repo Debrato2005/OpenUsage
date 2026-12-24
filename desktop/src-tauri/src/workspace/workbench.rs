@@ -1,16 +1,14 @@
 //! Read-only history and explicit, local planning commands. No provider starts.
 use super::{CommandError, Workspace};
 use crate::{
-    WorkspaceService, arguments,
+    Request, WorkspaceService, arguments,
     notifications::{DeliveryOutcome, NotificationSink, ResetNotification},
-    subscriptions::access,
 };
 use openusage_storage::{
     ActivityError,
     workbench::{Action, Coverage, Query, Report},
 };
 use serde::Deserialize;
-use tauri::State;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -44,13 +42,12 @@ fn failure(e: ActivityError) -> CommandError {
         _ => CommandError::StorageUnavailable,
     }
 }
-#[tauri::command]
-pub async fn load_workbench(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn load_workbench(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<Report, CommandError> {
     let query: Query = arguments(&request)?;
-    access(service, move |w| {
+    service.access(move |w| {
         let live = w.live_quota_for_insights(&query.profile_id);
         let at = now(w)?;
         w.storage
@@ -59,15 +56,13 @@ pub async fn load_workbench(
             .workbench(&query, &at, live)
             .map_err(failure)
     })
-    .await
 }
-#[tauri::command]
-pub async fn change_workbench(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn change_workbench(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<(), CommandError> {
     let edit: Edit = arguments(&request)?;
-    access(service, move |w| {
+    service.access(move |w| {
         let live = w.live_quota(&edit.profile_id);
         let at = now(w)?;
         w.storage
@@ -76,15 +71,13 @@ pub async fn change_workbench(
             .change_workbench(&edit.profile_id, edit.action, &at, live)
             .map_err(failure)
     })
-    .await
 }
-#[tauri::command]
-pub async fn subscription_coverage(
-    request: tauri::ipc::Request<'_>,
-    service: State<'_, WorkspaceService>,
+pub fn subscription_coverage(
+    request: Request<'_>,
+    service: &WorkspaceService,
 ) -> Result<Coverage, CommandError> {
     let c: Comparison = arguments(&request)?;
-    access(service, move |w| {
+    service.access(move |w| {
         let at = now(w)?;
         w.storage
             .as_mut()
@@ -92,7 +85,6 @@ pub async fn subscription_coverage(
             .subscription_coverage(&c.first, &c.second, c.from, c.to, &at)
             .map_err(failure)
     })
-    .await
 }
 impl Workspace {
     /// Live accounts that opted in to Community Weather. Reads consent before anything else.

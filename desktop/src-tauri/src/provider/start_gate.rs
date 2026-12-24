@@ -131,7 +131,7 @@ impl Starts {
 
 /// A profile has one ticket until the read that owns it ends, so its ID identifies the ticket.
 #[derive(Clone, Default)]
-pub(crate) struct StartGate(Arc<(Mutex<Starts>, Condvar)>);
+pub struct StartGate(Arc<(Mutex<Starts>, Condvar)>);
 
 impl StartGate {
     fn lock(&self) -> MutexGuard<'_, Starts> {
@@ -288,6 +288,15 @@ impl StartGate {
     /// Records a start that has no ticket.
     pub(crate) fn record(&self, group: &str, at: Instant) {
         self.lock().groups.entry(group.into()).or_default().last = Some(at);
+    }
+
+    /// The last start of each group.
+    pub(crate) fn starts(&self) -> Vec<(String, Instant)> {
+        self.lock()
+            .groups
+            .iter()
+            .filter_map(|(name, group)| Some((name.clone(), group.last?)))
+            .collect()
     }
 
     /// Moves the turn of a scheduled read to the later instant that the scheduler used.
