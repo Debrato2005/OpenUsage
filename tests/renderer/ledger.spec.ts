@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { mockIpc } from './explore-fixture';
-import { atRest, openScene } from './navigation';
+import { atRest, openDates, openScene } from './navigation';
 import { fixClock } from './fixed-inputs';
 
 // Synthetic renderer IPC only. The fixture answers every range from one set of daily model rows.
@@ -170,11 +170,10 @@ test('the tool control and the dates of the strip scope the records', async ({ p
   expect(await column(page, 'Tokens')).toBe(BigInt(usage.tools.find(t => t.tool === 'codex')!.totalTokens));
   await page.getByRole('group', { name: 'Tool', exact: true }).getByRole('button', { name: /All/ }).click();
   const days = [...new Set(usage.buckets.map(b => b.startDate))].sort(), since = days[0]!, until = days[2]!;
-  await page.locator('.deck-dates summary').click();
-  const dates = page.getByRole('form', { name: 'Dates', exact: true });
-  await dates.getByLabel('To', { exact: true }).fill(until);
-  await dates.getByLabel('From', { exact: true }).fill(since);
-  await dates.getByRole('button', { name: 'Apply', exact: true }).click();
+  const dates = await openDates(page);
+  await dates.to.fill(until);
+  await dates.from.fill(since);
+  await dates.apply.click();
   await expect(page.locator('[data-year-strip]')).toHaveAttribute('data-year-strip', `${since}:${until}`);
   const all = total(await read(page, { since, until, period: 'day' }));
   await expect.poll(() => column(page, 'Tokens')).toBe(all);
