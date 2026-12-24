@@ -52,6 +52,7 @@ The owner's working rules, kept here so any agent can follow them without being 
     - **Scout threshold (Rule 22 + bounded search):** launch a Helium scout only when **all four** hold: (1) raw material > ~40,000 tokens (a fresh thread loads ~18,000 tokens of docs alone), (2) the needed answer fits in ~1,500 tokens of `file:line` facts, (3) the receiver won't need to reopen most of that material, and (4) the target files aren't already known. Most valuable when feeding **Opus** (moves reads off the Claude pool); skip for 8a (known files), reviews, and 10a.
     - **Pacing:** do not start a new step on a pool above 80% of its 5-hour window. Keep `antigravity_3`'s small `claude-opus-5-5` fallback bucket strictly to short diff/summary reviews.
 
+    - **Two parallel lanes approved (owner, 24 December 2026; nothing postponed):** a **Claude UI lane** (`Slice 10a → 6b → 8 web → 10b`) and a **Gemini non-UI lane** (`8a → Rest of 7 → 6c → 8 backend`) may run at the same time. Keep concurrent edits in separate worktrees (only one lane merges to `main` at a time), serialize heavy builds/tests under `.tools/heavy.lock`, and give parallel Playwright/Xvfb runs separate ports, `--output` directories and `xvfb-run -n` display numbers. Full scope stays in — no feature or Slice 8 part is postponed.
     - **Each slice and each repair uses three threads: tests, review and build** (owner, 23 December). The review thread reviews the tests and later checks the build, so one model does both. Nobody reviews their own work.
     - Both `antigravity` and `antigravity_2` are approved for Helium (owner, 24 December). Move Helium there first once they reset on 26–27 Dec so `antigravity_3` stays free for Neon.
     - Use the existing independent review for verification. Routine measurements need no extra review round.
@@ -83,7 +84,7 @@ The owner's working rules, kept here so any agent can follow them without being 
 
 ## Design bar
 
-20. Machine prototype three is the target design, with its movement and button feel ([SC-061](srs-clarifications.md#sc-061-machine-prototype-three-is-the-target-design), owner, 24 December). Never cut sharpness, keys or charts for speed. Motion must carry meaning. No taglines or helper text; one short context line per number (OU-DES-003, OU-DES-005).
+20. Machine prototype four (superseding three) is the target design, with its movement and button feel ([SC-061](srs-clarifications.md#sc-061-machine-prototype-three-is-the-target-design), owner, 24 December). Never cut sharpness, keys or charts for speed. Motion must carry meaning. No taglines or helper text; one short context line per number (OU-DES-003, OU-DES-005).
 
 ## Competitor code
 
