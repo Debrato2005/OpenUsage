@@ -2,6 +2,14 @@
 
 Updated December 20, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
 
+## December 24 · Slice 8a test correction T1 (`tests/native/monitoring.mjs`)
+
+Corrected by the test owner (Gemini Neon, `high`, `antigravity_3`) after `Slice 8a · review` (Claude Opus 5.6, `medium`, `claudeAgent`) verified the build `587a2a87` and recorded T1 at `e06d8946` (OU-ENG-014, OU-MON-015, [SC-065](srs-clarifications.md#sc-065-baseline-gaps-compare-layout-restore-export-receipt-count-gitless-runner-and-persistent-pause)).
+
+- **Earlier result:** In `.recovery/acceptance/20261224T163932Z-587a2a87885e/native-monitoring.log`, `tests/native/monitoring.mjs:677` failed on `587a2a87` only because `afterPause.tables.adapter_settings` contained one new row (`{ adapter_id: "paused:<first.id>", enabled: 0, updated_at: ... }`) while every other table and column matched `beforePending`.
+- **Reason (superseding requirement SC-065):** `monitoring.mjs:677` predated SC-065 point 4 and assumed Pause writes no table row. Under OU-MON-015 / SC-065, Pause persists across restarts, so the single `paused:<first.id>` row in `adapter_settings` is required behavior.
+- **Change:** Replaced only the assertion at [monitoring.mjs:677](../tests/native/monitoring.mjs#L677) to require exactly one `paused:${first.id}` row in `afterPause.tables.adapter_settings`, remove only that row, and assert `assert.deepEqual(afterPause, beforePending)` for all remaining tables and columns. Run this journey with `OPENUSAGE_GROUP_TIMEOUT=1200` (it waits for real five-minute intervals and exceeds the default 300-second group timeout). Verified with `node --check tests/native/monitoring.mjs`, `node --test tests/tools/test-hygiene.test.mjs` (4/4 pass), and `git diff --check`; full 11-minute journey already passed on a scratch copy during `Slice 8a · review` (`e06d8946`).
+
 ## December 24 · Slice 8a baseline-gap tests and gitless trusted runner repair
 
 Written by Gemini Neon (`high`, `antigravity_3` per Rule 14) from the SRS with the test-owner rules of [SC-065](srs-clarifications.md#sc-065-baseline-gaps-compare-layout-restore-export-receipt-count-gitless-runner-and-persistent-pause) and [SC-057](srs-clarifications.md#sc-057-codex-refreshes-by-itself-after-a-sign-in-and-after-a-restart). Claude Opus 5.6 (`medium`, `claudeAgent`, `Slice 8a · review`) reviewed `2f8cba90` and recorded four blocking findings (`R1`–`R4`) at `7ee17779`; all four were verified against the code and closed in Step 3:

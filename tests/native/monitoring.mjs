@@ -674,7 +674,13 @@ try {
   checkScheduledStart(pending, beforeManual, 'manual request to second scheduled process');
   const delta = BigInt(pending.monotonicNs) - BigInt(firstStart.monotonicNs); assert.ok(delta >= 300_000_000_000n, `Actual app-server interval below 300 seconds: ${delta}`);
   assert.deepEqual(await oracle('pending second scheduled quota cannot publish half a pair'), beforePending); assert.equal((await status(first)).readingActive, true);
-  await keyboardPause(first); await reaped(pending); assert.deepEqual(await oracle('explicit pause preserves every accepted table column'), beforePending);
+  await keyboardPause(first); await reaped(pending);
+  const afterPause = await oracle('explicit pause preserves every accepted table column');
+  // OU-MON-015, SC-065: the saved pause of this account is the only row that Pause adds.
+  const pauseRow = row => row.adapter_id === `paused:${first.id}`;
+  assert.equal(afterPause.tables.adapter_settings.filter(pauseRow).length, 1, 'Pause is saved for the restart');
+  afterPause.tables.adapter_settings = afterPause.tables.adapter_settings.filter(row => !pauseRow(row));
+  assert.deepEqual(afterPause, beforePending);
   evidence.steps.push({ actualScheduledAppServerIntervalNanoseconds: delta.toString(), realWaitNoClockInjection: true, firstScheduledCommitted: true, secondScheduledCancelledBeforeCommit: true });
   await capture('monitoring-paused-retained-light-360.png', `[data-profile-id="${first.id}"]`, 360); await capture('monitoring-paused-retained-text200-360.png', startButton(first), 360, 2); await driver.execute('document.documentElement.style.fontSize="";return true;');
   // OU-MON-013, SC-055, SC-057. After a restart the connected account gets one read at once and then
