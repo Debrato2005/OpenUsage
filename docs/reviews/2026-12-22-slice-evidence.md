@@ -449,3 +449,13 @@ On Linux with synthetic data, both Rust workspaces passed formatting. All-target
 The full renderer run passed 823 of 826. All three failures passed in a 48-case follow-up. Rust checks passed in stages after correcting the scanner fixture. Native startup, persistence, local log consent including cached restart and manual scan, and reset notifications passed. Physical suspend and a failed delivery during wake were not exercised. This is not full release acceptance. Live providers, hosted deployment and other operating systems remain unverified here.
 
 **OU-LOG-022 / AT-112.** The owner confirmed there is no old workspace to recover during development. Verify that unrelated saves preserve tool choices, new tools default on and explicit opt-outs survive restart. Do not infer consent from timestamps. See [consent and evidence compatibility](../srs-clarifications.md#december-20-2026--consent-and-evidence-compatibility).
+
+## Green baseline
+
+Closed on 22 December at `787ae14b`. The remaining pricing and Compare repairs passed on 23 December. Three small gaps were older than the baseline. [Slice 8a](../implementation-status.md#december-24--slice-8a-accepted-locally) closed them on 24 December:
+
+1. **Compare layout in a restore (OU-FLEET-001, OU-BACKUP-001).** A backup contains `roster_layout`, but a restore neither writes nor clears it. On a new computer the hidden accounts, their order and the direction are lost. On the same computer the current layout stays, also after going back to a checkpoint. `copy_activity_records` and the delete phase of `restore_apply.rs` both leave the table out. The archive format does not have to change.
+2. **Export receipt.** The page accepts an unsafe numeric profile count (`desktop/src/contracts.ts:1979`). With `profileCount: Number.MAX_SAFE_INTEGER + 1` in the invalid changes of the export contract case, `bun run test:contract` reports a missing rejection. Native receipts use u32.
+3. **Trusted runner (OU-ENG-013, AT-149).** `bash tests/acceptance.sh --freeze 523522cb --candidate 787ae14b native=restore-apply` builds the app and then fails with `git rev-parse HEAD: not a git repository`. The runner tests a copy without Git, and 36 native journey files call `rev-parse`. Until the test owner corrects it, run those journeys from a clean checkout of the candidate with the binaries in `.tools/build-target-candidate`.
+
+Keep the AT-125 performance targets in Slice 7a per SC-056.

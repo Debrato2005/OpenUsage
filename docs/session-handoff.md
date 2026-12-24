@@ -7,7 +7,7 @@ This file holds the live step and the standing steps for each slice. Replace a f
 **Two lanes active (owner approved 24 December, 21:47 IST; Prototype 4 target; nothing postponed).** Keep concurrent edits in separate worktrees, serialize heavy builds/tests under `.tools/heavy.lock`, and use distinct Playwright ports/`--output` dirs and `xvfb-run -n` display numbers.
 
 ### Lane 1 — Gemini non-UI lane
-**Rest of Slice 7 build, step 4b** ([queue item 7](task-queue.md#priority-order)). `Slice 7b · tests` closed review findings [R1 to R7](acceptance-traceability.md#december-25--slice-7b-reliability-codex-download-offline-freshness-and-linux-environment-tests) plus the three small items and **froze the Slice 7b acceptance tests** (test files at `30e235f5`, traceability record at **`7ef82cea`**, which is `FREEZE_SHA` because `docs/acceptance-traceability.md` is a protected path; no second review per Rule 13). `Slice 7b · build` (`antigravity_3`, `gemini-4-neon`, `thought_level: high` per [rule 14, step 4b](engineering-practices.md#routing), in a worktree from local `main` with `startFromOrigin: false`) builds product files only until `bash tests/check-frozen.sh 7ef82cea`, `bash tests/acceptance.sh --freeze 7ef82cea --candidate HEAD slice7b native=codex-download,reliability,linux-env` and `python3 scripts/engineering.py verify` pass, commits locally on the build branch, and sends the result to `Slice 7b · review` (`mcp:launch:9042193ff83185647fdd94449aac3137582baebf72ea0a1f8cd732b06b5aa788`) for Step 5. Due Fri 25, 14:00 for the merged slice. Next in Lane 1: **Slice 6c** → **Slice 8 backend**.
+**Rest of Slice 7 build, step 4b** ([queue item 7](task-queue.md#priority-order)). `Slice 7b · tests` closed review findings [R1 to R7](acceptance-traceability.md#december-25--slice-7b-reliability-codex-download-offline-freshness-and-linux-environment-tests) plus the three small items and **froze the Slice 7b acceptance tests** (test files at `30e235f5`, traceability record at **`7ef82cea`**, which is `FREEZE_SHA` because `docs/acceptance-traceability.md` is a protected path; no second review per Rule 13). `Slice 7b · build` (`antigravity_3`, `gemini-4-neon`, `thought_level: high` per [rule 14, step 4b](engineering-practices.md#routing), in a worktree from local `main` with `startFromOrigin: false`) builds product files only until `bash tests/check-frozen.sh 7ef82cea`, `bash tests/acceptance.sh --freeze 7ef82cea --candidate HEAD slice7b native=codex-download,reliability,linux-env` and the [planned checks](#heavy-checks) pass, commits locally on the build branch, and sends the result to `Slice 7b · review` (`mcp:launch:9042193ff83185647fdd94449aac3137582baebf72ea0a1f8cd732b06b5aa788`) for Step 5. Due Fri 25, 14:00 for the merged slice. Next in Lane 1: **Slice 6c** → **Slice 8 backend**.
 - No UI or styling work in this lane.
 
 ### Lane 2 — Claude UI lane
@@ -21,7 +21,7 @@ This file holds the live step and the standing steps for each slice. Replace a f
 
 The tray fixture binary bakes in `CARGO_MANIFEST_DIR`, so run tray from the checkout that built it. The Python helpers need the fixture root under `.recovery/tmp` of a short checkout path. On this computer, parallel `xvfb-run -a` calls can share one display, and the first journey to finish closes it for the others. Give each journey its own number with `xvfb-run -n`. Give parallel Playwright runs their own `--output` folder and port.
 
-**Live routing (`claudeAgent` + `antigravity_3`, updated 25 December, 03:55 IST).** Native Claude (`claudeAgent`) and `antigravity_3` are active. Astra on `codex` is out until ~19:55 on 28 December. Helium on `antigravity` is out until ~19:30 on 27 December, and on `antigravity_2` until ~06:00 on 26 December (move Helium there first once back). Follow [rule 14](engineering-practices.md#routing) for dual-pool cross-vendor routing (`claudeAgent` for UI lane + reviews of Gemini work; `antigravity_3` for non-UI lane + orchestration + read-only reviews of Opus work). `Chain check (hourly)` runs on `claudeAgent` (`claude-opus-5-6` `medium`) and also runs zero-rebuild disk hygiene every hour (clean merged worktrees, stale `/tmp` & `.recovery/tmp`, `storage.py clean --apply`; never deletes active `.tools/build-target*` caches). For heavy checks use `flock -o -n -E 75 /home/debrato/Projects/OpenUsage/.tools/heavy.lock timeout 900 COMMAND`. Keep the build and its tests under one lock. Touch tracked sources before a shared-target build so Cargo recompiles the right worktree.
+**Live routing (`claudeAgent` + `antigravity_3`, updated 25 December, 03:55 IST).** Native Claude (`claudeAgent`) and `antigravity_3` are active. Astra on `codex` is out until ~19:55 on 28 December. Helium on `antigravity` is out until ~19:30 on 27 December, and on `antigravity_2` until ~06:00 on 26 December (move Helium there first once back). Follow [rule 14](engineering-practices.md#routing) for dual-pool cross-vendor routing (`claudeAgent` for UI lane + reviews of Gemini work; `antigravity_3` for non-UI lane + orchestration + read-only reviews of Opus work). `Chain check (hourly)` runs on `claudeAgent` (`claude-opus-5-6` `medium`) and also runs zero-rebuild disk hygiene every hour (clean merged worktrees, stale `/tmp` & `.recovery/tmp`, `storage.py clean --apply`; never deletes active `.tools/build-target*` caches). Run heavy checks as [described below](#heavy-checks).
 
 **For the test owner, outside this slice.** (1) `tests/renderer/activity-history.spec.ts:267` (narrow activity export) failed 10 of 15 Chromium runs on today's page code and none of 15 in WebKit. It times out while it waits for the consent box of the export form. Find out whether the page closes the form or the test acts too early: `bunx playwright test tests/renderer/activity-history.spec.ts:267 --repeat-each=15`. `tests/renderer/activity-race.spec.ts:258` fails 5 of 10 Chromium runs on an idle computer (24 December). It times out while it ticks a consent box too, so look for one cause. (2) **Opus 5.6 completed-slices audit follow-ups (bundle into one quick Lane 1 repair right after Slice 7b merges, before launch):** **H2** (`crates/openusage-cli/src/status.rs:725,778` — print unconfirmed-reset mark ahead of `Stale` when `reset_state == "due"` in `status` & `statusline`, plus `slice6a_bars.rs` assertions & SC-064 line); **H3** (`.github/workflows/ci.yml` — run `cargo test --locked -p openusage-cli --features native-test --test slice6a_bars` and add missing journeys `bars`, `slice8a`, `5a–5d` without overloading one job); **M1** (`docs/install.md:62` — add `"escape": true` to Waybar example config); **M3** (`tests/tools/test-hygiene.test.mjs:64` — fix regex to `/\brev-parse\b|--porcelain\b/`).
 
@@ -44,72 +44,13 @@ All four items are accepted locally. See the [December 23 results](implementatio
 - `owned-shutdown` stops at `begin_profile_collection_read` with `provider_collection_in_progress` (probably SC-057, seen on 24 December).
 - The older removal mode of `monitoring` and `limit-insights` allow 45 and 60 seconds for a five-minute read. Manual approval alone in `first-account-read` should still leave monitoring stopped.
 
-### Green baseline
-
-Closed on 22 December at `787ae14b`. The remaining pricing and Compare repairs passed on 23 December. Three small gaps were older than the baseline. [Slice 8a](implementation-status.md#december-24--slice-8a-accepted-locally) closed them on 24 December:
-
-1. **Compare layout in a restore (OU-FLEET-001, OU-BACKUP-001).** A backup contains `roster_layout`, but a restore neither writes nor clears it. On a new computer the hidden accounts, their order and the direction are lost. On the same computer the current layout stays, also after going back to a checkpoint. `copy_activity_records` and the delete phase of `restore_apply.rs` both leave the table out. The archive format does not have to change.
-2. **Export receipt.** The page accepts an unsafe numeric profile count (`desktop/src/contracts.ts:1979`). With `profileCount: Number.MAX_SAFE_INTEGER + 1` in the invalid changes of the export contract case, `bun run test:contract` reports a missing rejection. Native receipts use u32.
-3. **Trusted runner (OU-ENG-013, AT-149).** `bash tests/acceptance.sh --freeze 523522cb --candidate 787ae14b native=restore-apply` builds the app and then fails with `git rev-parse HEAD: not a git repository`. The runner tests a copy without Git, and 36 native journey files call `rev-parse`. Until the test owner corrects it, run those journeys from a clean checkout of the candidate with the binaries in `.tools/build-target-candidate`.
-
-Keep the AT-125 performance targets in Slice 7a per SC-056.
-
 ### Page repairs
 
 Accepted locally on 23 December. See the [integrated results](implementation-status.md#december-23--page-repairs-accepted-locally). The original `page-repairs` branch remains intact.
 
 ## Instruction review, 22 December
 
-Finished on 22 December 2026 in the thread "OpenUsage · instruction overhaul". The owner widened it during the run: the global instructions come first, they must not act as crutches, and Claude stops using ASD-STE100.
-
-**What the sources say.** Measured results come first, opinion after.
-
-| Source | Kind | What we used |
-|---|---|---|
-| [Getting the most out of Opus 5.6](https://claude.dev/blog/getting-the-most-out-of-opus-5-6/) (Addy Osmani) | Vendor tests and advice | Give the goal, the check and the limits, and leave the steps open. Run the tests for what changed once and the full suite once at the end. Check other agents' claims. Remove old terse-writing rules. |
-| [Prompting Opus 5.6](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6), [Claude Code best practices](https://code.claude.com/docs/en/best-practices), [memory](https://code.claude.com/docs/en/memory) (passages) | Vendor guide | Write only what the model cannot find. Conflicting rules get picked arbitrarily. Put hard rules in hooks and CI. |
-| [Unhobbling agent harnesses](https://claude.dev/blog/unhobbling-agent-harnesses/) | Measured, small benchmark | A verification ritual cost 23% more, a reviewer on every step 89% more and forced delegation 55% more, with no gain in accuracy. |
-| [New rules of context engineering](https://claude.dev/blog/the-new-rules-of-context-engineering-for-claude-5-generation-models/) | Measured by the vendor | Over 80% of the Claude Code system prompt went with no measured loss. |
-| [Four CLAUDE.md setups, 90 runs](https://ayautomate.com/blog/delete-claude-md-benchmark) | Measured by an agency on Opus 5.5, small Python tasks | Every setup that ran had the same quality. A three-line file cost $2.77, no file $3.05 and an old rules file with four skills $6.28. |
-| [Do context files help?](https://arxiv.org/abs/2607.27250) (abstract only) | Measured | Context files did not measurably change correctness in 288 runs. |
-| [Verification](https://claude.dev/blog/how-the-claude-code-team-thinks-about-verification/), [code review](https://claude.dev/blog/solving-code-review-at-anthropic/), [rethinking best practices](https://claude.dev/blog/rethinking-claude-code-best-practices/) | Team practice | Keep the checks out of the author's reach. Reviews must converge: name the class of defect, re-review the difference only and stop after three rounds. |
-| [Audit your agent files](https://addyosmani.com/blog/audit-your-agent-files/), [agentic code review](https://addyosmani.com/blog/agentic-code-review/), [brownfield engineering](https://addyosmani.com/blog/brownfield-agentic-engineering/), [code quality](https://addyosmani.com/blog/agentic-code-quality/), [long-running agents](https://addyosmani.com/blog/long-running-agents/), [loop engineering](https://addyosmani.com/blog/practical-loop-engineering/) (Addy Osmani) | Opinion with some data | Write down what the code cannot say and nothing else. Review depth follows the damage a mistake can do. State the completion condition first and keep the author and the checker apart. |
-| [Boris Cherny's tips](https://howborisusesclaudecode.com/) (third-party collection) and [notes on his July talk](https://zero0ne.dev/en/blog/2026-12-07-talk-cherny) | Opinion from the Claude Code lead | Give Claude a way to check its own work. Give the task, the limits and the criteria for done, not numbered steps. Delete old instructions, then add back only what a repeated failure needs. |
-| [The ablation I haven't run](https://andrewchemis.dev/blog/the-ablation-i-havent-run.html), [79 rules sorted](https://reddit.com/r/ClaudeCode/comments/1vd9qfm/i_sorted_all_79_rules_in_my_claudemd_against) | Counterpoint | Facts, preferences and limits stay useful with a better model. Only corrections of old model behavior expire. Without a before-and-after test, a deletion is a guess. |
-
-Gaps: Boris Cherny's own posts on X returned no text, and we did not watch the talk. No source measures a repository of this size.
-
-**What we found here**
-
-- Of 205 commits since 20 December, 108 changed only documents, and 97 touched this file. It had grown to 105 KB, with finished evidence inside "Next step". An agent had to read past it to find the live step.
-- The provider spacing defect came back three times. Each fix covered only the path the last review had named, and four test freezes followed. No product change reached `main` between 21:02 on 21 December and 05:46 on 22 December.
-- Five blocked build checks on Slice 5b each found a real defect, so the reviews earn their place. A new thread and a documents commit for each round are the waste.
-- The model routing was written in three places, and four lines contradicted it or the hand-off rule. Two of our documents disagreed about when the full renderer suite runs.
-- `graphify query` with free text returned about 2,000 tokens and none of the wanted symbols. `graphify explain <symbol>` returned the callers with line numbers.
-
-**What changed**
-
-| Where | Change |
-|---|---|
-| Global file for Claude, Codex and Antigravity | Rewritten around the outcome, root cause, no unrequested work, few comments, closed-loop checks and evidence for done. The owner's limits stay. |
-| Claude Code setup | ASD-STE100 and its hooks removed for Claude. The superpowers plugin is off, because it forced a skill call before every reply. A fresh session still loaded it, which showed a second copy synced from the claude.ai account. That copy is off too. |
-| Workspace file | Names one default for web pages (TinyFish, the owner's later choice) and one for papers (`local-research`). The two notes disagreed before. |
-| Claude's project memory | 24 notes became 22, and stale model roles, page names and design history went. |
-| `AGENTS.md`, `CLAUDE.md` | Only facts, limits and pointers. Every frozen-test, privacy, cleanup and publication rule stays. |
-| [Engineering practices](engineering-practices.md) | Rule 14 is the one home of the routing. Rule 7 asks for every path to the same requirement. Rule 8 questions the design after a second failed fix and counts attempts across threads. Rule 13 asks a build check for all paths in one list. Rule 17 joins the work and its documents in one commit, except in frozen builds. |
-| [Engineering workflow](engineering-workflow.md) | Affected renderer specs run while fixing, and the full suite runs at the milestone, as rule 4 says. |
-| This file | Holds the live step and standing steps. Finished evidence moved to the [record](reviews/2026-12-22-slice-evidence.md). |
-
-**Open points for the owner**
-
-- **Push permission.** Answered on 22 December: agents push `main` when a slice is complete ([SC-054](srs-clarifications.md#sc-054-when-agents-push)).
-- **History cleanup, 22 December.** Names, account handles, real usage data and two real screenshots were removed from the unpushed commits, so those commits have new IDs. The old history stays on this computer as `refs/archive/before-name-removal`, and `.recovery/first-push/commit-map.tsv` maps the IDs.
-
-**Checked.** Instruction text that loads in every OpenUsage session fell from 20.3 KB to about 11 KB, and the starting context of a fresh Claude session from about 55,800 to 45,900 tokens. That session, asked from its loaded context alone, gave the right answers about pushes, a second failed fix, web tools and the live step, and named the remaining conflicts, which are now fixed. Every line of the old handoff is in this file, the record or rule 14, and links resolve.
-
-**Independent check.** Astra 6.3 medium read the difference once and raised six points. We took five: the stop rule counts attempts per defect, frozen builds commit product files only, the shared admission check for spacing is a question to test and not a finding, two GitHub identity details came back, and `AGENTS.md` no longer repeats the evidence rule. We kept TinyFish as the web default, because the owner chose it on 17 December, after the older guide. It agreed with the renderer wording and with rule 14.
-
-**Risks.** No before-and-after test measured the effect on real work. If an agent repeats a mistake that a removed line prevented, add that one line back. The originals are in Git and in the owner's local backup.
+Finished. See the [record](reviews/2026-12-22-instruction-review.md).
 
 ## Steps for each slice
 
@@ -128,8 +69,25 @@ Slices and repairs both use three threads: tests, review and build. [Rule 14](en
 - If the build reports a test defect, step 5 confirms it. The test writer fixes it in a separate commit, and the reviewer checks that commit in its thread.
 - The build thread works in a worktree. The tests and review threads work in the main checkout. Before the check, the review thread finds the branch that holds the freeze commit and has newer commits.
 - After a merge, settle the item's three threads with `t3_thread_organize`, so the owner's list shows only live work.
-- `/tmp` is a RAM disk. Leave the repeated `sqlcipher_mlock` warnings out of saved logs, which reach over 1 GB with them. Delete your own temporary files at the end of a step.
+- `/tmp` is a RAM disk. Delete your own temporary files at the end of a step.
 - If a thread gets long, update "Next step" and launch a new thread with the same name and `next` to finish the step.
+
+### Heavy checks
+
+```sh
+R=/home/debrato/Projects/OpenUsage
+flock -o -w 3600 -E 75 $R/.tools/heavy.lock env CARGO_BUILD_JOBS=4 timeout SECONDS COMMAND > LOG 2>&1; echo "exit $?"; tail -n 40 LOG
+```
+
+- Run it in the background. It waits up to an hour for the other lane. Exit 75 means the lock stayed busy and nothing ran. `timeout` counts only your command. Keep a build and its tests under one lock.
+- Always send build and test output to a file and print the tail. Commits before `be3c95d4` (24 December) repeat one `sqlcipher_mlock` warning for gigabytes, so pipe those through `grep -av sqlcipher_mlock`.
+- Add `OPENUSAGE_GROUP_TIMEOUT=1200` when `acceptance.sh` runs `monitoring` (over 611 seconds) or `background` (about 765). The default of 300 stops them, which is not a product failure.
+- Two worktrees share `.tools/build-target`, and Cargo compares file times only. Before a build there, run these under the same lock:
+  - `git ls-files -z ':!vendor' | xargs -0 touch -c`, so Cargo rebuilds your sources and not the other worktree's.
+  - `git diff --quiet main -- vendor && git ls-files -z vendor | xargs -0 touch -c -d 2026-01-01`. A new worktree gives `vendor/` new times, and that alone rebuilds GTK and Tauri. Never backdate a changed `vendor/`, because Cargo would keep the old build.
+- **Planned checks.** `python3 scripts/engineering.py verify --base FREEZE_SHA` only prints the plan. Without `--base` it sees no committed change, and it exits 0 both times.
+  - In a worktree, run each printed command with `PATH=$R/.tools/rust/install/bin:$PATH CARGO_HOME=$R/.tools/cargo-home CARGO_TARGET_DIR=$R/.tools/build-target CARGO_INCREMENTAL=0`. Do not add `--run` there. A worktree has no `.tools/rust`, so it would use the system compiler and start a cold build.
+  - In the main checkout, after the local merge and before the push, run `python3 scripts/engineering.py verify --base FREEZE_SHA --run --timeout 2400` with `SECONDS` at 2700. Accept only `"status": "checks_passed"`.
 
 **Build rules (step 4).** Take the slice and the freeze commit from "Next step".
 
@@ -139,7 +97,7 @@ Slices and repairs both use three threads: tests, review and build. [Rule 14](en
 4. If a test looks wrong, do not change it. Report the SRS ID and a reproducer, and go to the next case. Build any test interface that the frozen tests define.
 5. Rust owns secrets, provider sessions, processes, storage and exact arithmetic. Use synthetic data in private temporary homes only.
 
-After three failed attempts at one defect, stop and report. The build is done when every case of the slice passes, `bash tests/check-frozen.sh FREEZE_SHA` passes and `python3 scripts/engineering.py verify` passes. Commit each part locally with exact paths, product files only. The review thread updates docs/implementation-status.md and this file when it accepts the build. A build thread does not push.
+After three failed attempts at one defect, stop and report. The build is done when every case of the slice passes, `bash tests/check-frozen.sh FREEZE_SHA` passes and the [planned checks](#heavy-checks) pass. Commit each part locally with exact paths, product files only. The review thread updates docs/implementation-status.md and this file when it accepts the build. A build thread does not push.
 
 ## Context
 

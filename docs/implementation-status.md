@@ -183,7 +183,7 @@ Opus 5.6 at xhigh reviewed and accepted `787ae14b`, standing in for Astra in a t
 Linux x86_64, synthetic data, private homes, pinned Rust 1.99.1:
 
 - The frozen case fails on `523522cb` with `WriteFailed` and passes on `787ae14b`. The frozen guard, formatting, workspace Clippy, type check and contract tests pass. The Rust workspace gives 732 passes, no failure and three ignored cases (two child entries and the dispatch test). Both independent backup verifier tests pass.
-- The native restore-preview, restore-checkpoint, restore-apply, backup and backup-inspection journeys pass on the built app. They ran from the Git checkout, because the trusted runner cannot run them ([open](session-handoff.md#green-baseline)).
+- The native restore-preview, restore-checkpoint, restore-apply, backup and backup-inspection journeys pass on the built app. They ran from the Git checkout, because the trusted runner cannot run them ([open](reviews/2026-12-22-slice-evidence.md#green-baseline)).
 - A private probe filled all 60 exportable tables. After a restore from an empty or a version 1 source, only settings, notification receipts, operational alert state and the Compare layout keep rows. Restoring the checkpoint brings the other records back. The planned exceptions are the sign-in state, stopped monitoring, suppressed queued notices, paused reserves and removed recovery watches. A forced write failure during the restore left every table unchanged.
 - A source without these rows leaves them empty. That is a full replacement, like theme and time zone. Tools return to their default on or off state, monitoring stays stopped, and an empty price table falls back to the bundled prices.
 
