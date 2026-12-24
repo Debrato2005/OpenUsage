@@ -105,6 +105,9 @@ fn reviewed_source(digest: &[u8; 32]) -> SourceProof {
             url: None,
         };
     }
+    if let Some(proof) = companion::native_test_reviewed_source(&digest) {
+        return proof;
+    }
     SourceProof {
         kind: ExecutableSourceKind::Unverified,
         url: None,

@@ -149,7 +149,7 @@ impl Workspace {
         }
         Ok((session, block, out))
     }
-    pub(super) fn dispatch_workbench(&mut self, now: &str, sink: &NotificationSink) {
+    pub(super) fn dispatch_workbench(&mut self, now: &str, sink: &NotificationSink) -> bool {
         let live: Vec<_> = self
             .quota_sessions
             .keys()
@@ -157,10 +157,10 @@ impl Workspace {
             .cloned()
             .collect();
         let Some(storage) = self.storage.as_mut() else {
-            return;
+            return false;
         };
         let Ok(Some(event)) = storage.claim_workbench(now, &live) else {
-            return;
+            return false;
         };
         let outcome = ResetNotification::workbench(&event)
             .map_or(DeliveryOutcome::Rejected, |notification| {
@@ -173,5 +173,6 @@ impl Workspace {
                     .finish_workbench(&event.id, matches!(outcome, DeliveryOutcome::Accepted));
             }
         }
+        true
     }
 }

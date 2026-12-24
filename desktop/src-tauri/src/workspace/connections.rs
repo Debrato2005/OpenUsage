@@ -373,7 +373,7 @@ impl Workspace {
                     && entry.state == MonitoringState::Paused
                     && entry.issue.is_none()
                     && !paused.contains(&profile.id)
-                    && profile.connection_state == "connected"
+                    && matches!(profile.connection_state, "connected" | "offline")
                     && (target_provider != P::Codex.as_str() || entry.has_grant())
                 {
                     entry.run_from(now);
@@ -433,7 +433,12 @@ impl Workspace {
             return;
         };
         for profile in profiles {
-            if profile.archived || profile.connection_state != ProfileConnectionState::Connected {
+            if profile.archived
+                || !matches!(
+                    profile.connection_state,
+                    ProfileConnectionState::Connected | ProfileConnectionState::Offline
+                )
+            {
                 continue;
             }
             let is_paused = paused.contains(&profile.id);
@@ -746,14 +751,14 @@ impl Workspace {
             return;
         };
         entry.failures = match outcome {
-            O::Transient => entry.failures.saturating_add(1).min(8),
+            O::Transient | O::Offline => entry.failures.saturating_add(1).min(8),
             _ => 0,
         };
         let wait = match outcome {
             O::RateLimited {
                 retry_after_seconds,
             } => Duration::from_secs(*retry_after_seconds),
-            O::Transient => provider::transient_delay(entry.failures),
+            O::Transient | O::Offline => provider::transient_delay(entry.failures),
             _ => return,
         };
         entry.retry = entry.retry.max(Some(now + wait));
@@ -806,13 +811,13 @@ impl Workspace {
                         .ok_or(CommandError::WorkspaceLocked)?
                         .save_profile_balance(id, observed_at_utc, &bal.entries, bal.replace)
                         .map_err(|_| CommandError::StorageUnavailable)?;
+                }
+                if saved_quota.is_some() || balance_saved {
                     self.commit_cli_connection_state(
                         id,
                         home_ref,
                         ProfileConnectionState::Connected,
                     )?;
-                }
-                if saved_quota.is_some() || balance_saved {
                     // OU-ID-013: unofficial adapter account IDs never become verified identity keys.
                     let (provider_group, source_label, source_level) =
                         super::identity::provider_adapter_identity(provider);
@@ -847,8 +852,43 @@ impl Workspace {
                 })
             }
             O::AuthRequired { changes } => {
+                let source_kind =
+                    if self.driven_by_clock() && !matches!(provider, P::Claude | P::Gemini) {
+                        openusage_storage::ActivitySourceKind::TestFixture
+                    } else {
+                        openusage_storage::ActivitySourceKind::OfficialArtifact
+                    };
+                let now_utc = restore::timestamp(self.wall_time());
                 if let Some(storage) = self.storage.as_mut() {
                     record_changes(storage, &changes);
+                    if let (Ok(request_id), Some(now_utc)) =
+                        (provider::new_id(), now_utc.as_deref())
+                    {
+                        let expected_binding_id = storage
+                            .profile_binding(id)
+                            .ok()
+                            .flatten()
+                            .map(|b| b.binding_id);
+                        let provider_version = storage
+                            .current_quota(id)
+                            .ok()
+                            .flatten()
+                            .map(|q| q.provider_version)
+                            .unwrap_or_else(|| provider.as_str().into());
+                        let _ = storage.record_operational_failure(
+                            &openusage_storage::OperationalFailure {
+                                request_id,
+                                profile_id: id.into(),
+                                expected_home_reference: home_ref.into(),
+                                expected_binding_id,
+                                provider_version,
+                                source_kind,
+                                observed_at_utc: observed_at_utc.into(),
+                                kind: openusage_storage::OperationalFailureKind::AuthenticationRequired,
+                            },
+                            now_utc,
+                        );
+                    }
                 }
                 let _ = self.commit_cli_connection_state(
                     id,
@@ -861,6 +901,9 @@ impl Workspace {
                 entry.due = None;
                 entry.retry = None;
                 entry.issue = Some(MonitoringIssue::SignInRequired);
+                if self.driven_by_clock() {
+                    self.drain_notifications();
+                }
                 Ok(multi_provider::ProviderRefreshResult {
                     profile_id: id.into(),
                     provider: provider.as_str(),
@@ -941,6 +984,19 @@ impl Workspace {
                     quota: None,
                 })
             }
+            O::Offline => {
+                let _ =
+                    self.commit_cli_connection_state(id, home_ref, ProfileConnectionState::Offline);
+                self.monitoring.entries.entry(id.into()).or_default().group =
+                    provider.as_str().into();
+                Ok(multi_provider::ProviderRefreshResult {
+                    profile_id: id.into(),
+                    provider: provider.as_str(),
+                    status: "error",
+                    message: "Provider could not be reached.".into(),
+                    quota: None,
+                })
+            }
             O::Transient => {
                 self.monitoring.entries.entry(id.into()).or_default().group =
                     provider.as_str().into();
@@ -1006,8 +1062,17 @@ impl Workspace {
         if value.is_empty() || value.len() > 8192 || !value.iter().all(u8::is_ascii_graphic) {
             return Err(CommandError::InvalidArguments);
         }
-        match ProfileVault::open(id).and_then(|v| v.save(&value)) {
-            Ok(()) => (),
+        let saved = ProfileVault::open(id).and_then(|v| match v.save(&value) {
+            Err(VaultError::InvalidKey) => {
+                v.remove()?;
+                v.save(&value)
+            }
+            other => other,
+        });
+        match saved {
+            Ok(()) => {
+                self.connections.memory.remove(id);
+            }
             Err(VaultError::Unavailable) => {
                 self.connections.memory.insert(id.into(), value);
             }
