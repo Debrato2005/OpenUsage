@@ -9,7 +9,7 @@
 .website-facts { display: grid; gap: .25rem; margin: 0; }
 .website-facts div { display: flex; gap: 1rem; } .website-facts dt { min-width: 8rem; color: var(--muted); } .website-facts dd { margin: 0; }
 .website-qr { margin: 0; display: grid; justify-items: start; gap: .5rem; }
-.website-qr img { background: #fff; padding: .5rem; }
+.website-qr img { background: var(--paper); padding: .5rem; }
 .website-browsers { margin: 0; padding: 0; list-style: none; display: grid; gap: .25rem; }
 .website-browsers li { display: flex; align-items: center; justify-content: space-between; max-width: 24rem; }
 .website-sharing-groups { display: grid; gap: .75rem; }

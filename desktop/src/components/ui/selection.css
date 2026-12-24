@@ -11,28 +11,24 @@
   min-height: 18px;
   padding: 0;
   border: 1px solid var(--control-border);
-  background: var(--surface);
+  background: var(--field);
   color: var(--text);
   vertical-align: middle;
-  box-shadow: none;
-  transition: none;
+  box-shadow: var(--field-shadow);
 }
 .coss-checkbox { border-radius: 4px; }
 .coss-radio { border-radius: 50%; }
-.coss-checkbox::before, .coss-radio::before { box-shadow: none; }
 .coss-checkbox:focus-visible, .coss-radio:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 3px;
-  box-shadow: none;
 }
 .coss-checkbox[data-disabled], .coss-radio[data-disabled] { cursor: default; opacity: .64; }
-.coss-checkbox[data-checked], .coss-radio[data-checked] { border-color: var(--button); }
+.coss-checkbox[data-checked], .coss-radio[data-checked] { border-color: var(--key-edge); }
 .coss-checkbox[aria-invalid='true'], .coss-radio[aria-invalid='true'] { border-color: var(--error); }
 .coss-checkbox-indicator, .coss-radio-indicator { border-radius: inherit; color: var(--on-button); }
-.coss-checkbox-indicator[data-checked], .coss-radio-indicator[data-checked] { background: var(--button); }
-.coss-checkbox-indicator[data-indeterminate] { background: var(--surface); color: var(--text); }
+.coss-checkbox-indicator[data-checked], .coss-radio-indicator[data-checked] { background: var(--go); }
+.coss-checkbox-indicator[data-indeterminate] { background: none; color: var(--field-ink); }
 .coss-checkbox-indicator svg { width: 14px; height: 14px; }
-.coss-radio-indicator { width: 18px; height: 18px; }
 .coss-radio-indicator::before { width: 8px; height: 8px; background: var(--on-button); }
 .coss-radio-group { min-width: 0; }
 .coss-field { min-width: 0; }

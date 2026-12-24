@@ -3,3 +3,4 @@
 .overview-strip[data-cells='8'] .overview-strip-cell:nth-child(4n + 1) > button { padding-left: 0; }
 .overview-strip[data-cells='8'] .overview-strip-cell:nth-child(n + 5) { border-top: 1px solid var(--line); }
 .overview-strip-text { display: block; max-width: 100%; font-size: 1.375rem; line-height: 1.15; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.overview-strip-wait { display: inline-block; width: 4.5rem; max-width: 100%; height: .75em; border-radius: 3px; background: var(--track); box-shadow: var(--groove); }

@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from './components/ui/button';
+import { Question } from './components/question';
 import { invoke, type ProfileRecord, type ProfileView, type ProviderExecutableApproval } from './contracts';
 import { providerFailure } from './provider-errors';
 
@@ -14,15 +15,11 @@ function failureMessage(error: unknown) {
 }
 
 export function AccountSignout({ profile, approval, busy, setBusy, onStarted, onSignedOut, onRechecked }: Props) {
-  const id = useId();
   const action = approval ? 'Sign out' : 'Disconnect';
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
-  const cancel = useRef<HTMLButtonElement>(null);
-  const failure = useRef<HTMLParagraphElement>(null);
   const generation = useRef(0);
   const pending = useRef(false);
   const ownsBusy = useRef(false);
@@ -31,13 +28,6 @@ export function AccountSignout({ profile, approval, busy, setBusy, onStarted, on
     generation.current += 1;
     return () => { generation.current += 1; if (ownsBusy.current) { ownsBusy.current = false; setBusy(false); } };
   }, [profile.id, approval?.approvalId, setBusy]);
-  useEffect(() => {
-    const node = dialog.current;
-    if (!node) return;
-    if (open && !node.open) { node.showModal(); cancel.current?.focus(); }
-    else if (!open && node.open) { node.close(); trigger.current?.focus({ preventScroll: true }); }
-  }, [open]);
-  useEffect(() => { if (error && !saving) failure.current?.focus(); }, [error, saving]);
 
   function dismiss() {
     if (pending.current) return;
@@ -76,18 +66,11 @@ export function AccountSignout({ profile, approval, busy, setBusy, onStarted, on
 
   return <>
     <Button ref={trigger} variant="ghost" className="text-button" disabled={busy} data-account-signout-open={profile.id} onClick={() => { setError(null); setOpen(true); }}>{action}</Button>
-    <dialog ref={dialog} className="noir-dialog" data-dialog-size="compact" role="alertdialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-scope`} data-account-signout-dialog={profile.id} onCancel={event => { event.preventDefault(); event.stopPropagation(); dismiss(); }} onClose={event => { event.stopPropagation(); dismiss(); }}>
-      <div className="noir-dialog-head"><h2 id={`${id}-title`}>{approval ? 'Sign out of' : action} {profile.label}?</h2></div>
-      <div className="noir-dialog-section">
-        <p id={`${id}-scope`}>{approval ? 'OpenAI may revoke this app session.' : 'OpenUsage will stop reading this account. Its CLI session stays with the provider.'} Saved readings and history will remain on this device.</p>
-      </div>
-      <div className="noir-dialog-foot">
-        <div className="profile-actions" aria-busy={saving}>
-          <Button ref={cancel} variant="outline" disabled={saving} data-account-signout-cancel onClick={dismiss}>Cancel</Button>
-          <Button variant="destructive" disabled={busy} data-account-signout-submit onClick={() => { void signOut(); }}>{saving ? 'Disconnecting…' : action}</Button>
-        </div>
-        {error && <p ref={failure} className="operation-error" role="alert" tabIndex={-1} data-account-signout-error>{error}</p>}
-      </div>
-    </dialog>
+    <Question open={open} title={`${approval ? 'Sign out of' : action} ${profile.label}?`} returnTo={() => trigger.current} onCancel={dismiss} onConfirm={() => { void signOut(); }}
+      lead={approval && 'OpenAI may revoke this app session. Saved readings and history will remain on this device.'}
+      goes={{ name: 'Stops', items: ['Monitoring and new readings', 'Alerts for this account'] }}
+      stays={{ name: 'Kept', items: ['Saved readings and history', approval ? 'Other Codex sign-ins on this computer' : 'The CLI session with the provider'] }}
+      confirm={saving ? 'Disconnecting…' : action} busy={saving} blocked={busy} error={error}
+      hooks={{ dialog: { 'data-account-signout-dialog': profile.id }, cancel: { 'data-account-signout-cancel': '' }, confirm: { 'data-account-signout-submit': '' }, error: { 'data-account-signout-error': '' } }} />
   </>;
 }

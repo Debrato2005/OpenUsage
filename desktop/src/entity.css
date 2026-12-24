@@ -1,4 +1,4 @@
-/* The entity dock and Find. Flat and matte, as the rest of the page. */
+/* The entity dock and Find. */
 .entity-dock { position: sticky; bottom: .75rem; z-index: 30; display: grid; grid-template-columns: minmax(16rem, 1.1fr) minmax(7rem, auto) auto minmax(0, 1fr) auto; grid-template-areas: 'who value facts spark actions' 'related related related related related'; align-items: center; gap: .625rem 1.5rem; min-width: 0; padding: .875rem 1rem .75rem 1.25rem; border: 1px solid var(--control-border); border-left: 4px solid var(--tint, var(--text-strong)); border-radius: .75rem; background: var(--surface); box-shadow: var(--elevation-popover); animation: entity-in 220ms cubic-bezier(.2, .8, .2, 1); }
 @keyframes entity-in { from { transform: translateY(1.5rem); opacity: 0; } }
 .entity-dock-who { grid-area: who; min-width: 0; overflow: hidden; }
@@ -33,7 +33,7 @@
 
 .find { width: min(40rem, calc(100vw - 2rem)); max-height: min(34rem, 80vh); padding: 0; margin: 12vh auto auto; overflow: hidden; border: 1px solid var(--control-border); border-radius: .75rem; background: var(--surface); color: var(--text); box-shadow: var(--elevation-popover); }
 .find[open] { display: flex; flex-direction: column; animation: entity-in 160ms ease-out; }
-.find::backdrop { background: rgb(0 0 0 / .5); }
+.find::backdrop { background: var(--backdrop); }
 .find-input { display: flex; align-items: center; gap: .75rem; padding: 0 1.125rem; border-bottom: 1px solid var(--line); color: var(--muted); }
 .find-input input { flex: 1; min-width: 0; height: 3.5rem; padding: 0; border: 0; background: none; color: var(--text-strong); font-size: 1.0625rem; outline: none; box-shadow: none; }
 .find-input input:focus-visible { outline: none; } .find-input:focus-within { border-bottom-color: var(--text-strong); color: var(--text-strong); }

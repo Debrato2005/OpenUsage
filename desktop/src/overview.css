@@ -1,23 +1,16 @@
 /* Overview: the stage of squares and its first-run state. The shared chart styles below also serve the activity view of Accounts.
    Each number keeps one short context line and opens the detail panel. */
-.overview-dashboard { position: relative; display: grid; gap: 1.5rem; min-width: 0; container-type: inline-size; margin-block: 0;
-  --ink: #141414; --ink-2: rgb(20 20 20 / .64); --ink-3: rgb(20 20 20 / .12); --low-ink: #b01c28; --warn-ink: #7a4500; }
+.overview-dashboard { position: relative; display: grid; gap: 1.5rem; min-width: 0; container-type: inline-size; margin-block: 0; }
 .overview-loading { margin: 0; }
 .overview-fixture-label { margin: 0; color: var(--muted); font-size: .75rem; text-align: end; }
 .overview-meta { margin: 0; color: var(--muted); font-size: .8125rem; line-height: 1.5; overflow-wrap: anywhere; }
 .overview-error { margin: 0; color: var(--error); font-size: .8125rem; }
 .overview-dim { color: var(--muted); }
 
-/* Account colours live in noir.css so every chart shares one source of truth. */
-.overview-dashboard [data-tint], .detail-panel [data-tint] { --on-tint: #ffffff; }
-
 /* Welcome */
-.overview-welcome { display: grid; justify-items: center; text-align: center; align-content: center; gap: 1rem; min-height: 60%; padding: clamp(2rem, 9vh, 5rem) clamp(1rem, 4cqi, 2.5rem); border: 1px solid var(--line); background: var(--surface); }
+.overview-welcome { display: grid; justify-items: center; text-align: center; align-content: center; gap: 1rem; min-height: 60%; padding: clamp(2rem, 9vh, 5rem) clamp(1rem, 4cqi, 2.5rem); }
 .overview-welcome h2 { margin: 0; color: var(--text-strong); font-family: var(--font-display); font-size: 1.5rem; font-weight: 600; letter-spacing: -.03em; }
-.overview-welcome .coss-button { height: 2.125rem; min-height: 2.125rem; padding-inline: .875rem; border: 1px solid var(--button); border-radius: 0; background: var(--button); color: var(--on-button); font-weight: 600; }
-.overview-welcome .coss-button:hover:not(:disabled) { border-color: var(--button-hover); background: var(--button-hover); }
-
-/* Hero: the one large number. */
+.overview-welcome .coss-button { height: 2.125rem; min-height: 2.125rem; padding-inline: .875rem; }
 
 /* Header: the scope for the full page. */
 .overview-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem; min-width: 0; }
@@ -40,12 +33,12 @@
 .overview-strip-cell > button:hover { background: var(--hover); }
 .overview-strip-cell > button:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
 .overview-strip-name { display: flex; flex-wrap: wrap; align-items: center; gap: .125rem .5rem; color: var(--muted); font-size: .8125rem; font-weight: 500; }
-.overview-strip-name .mark { white-space: nowrap; }
+.overview-strip-context :is(.mark, .overview-strip-low) { margin-right: .4375rem; font-size: .65625rem; line-height: .875rem; }
 .overview-strip-value { max-width: 100%; font-family: var(--font-display); font-size: 2.75rem; font-weight: 600; line-height: 1; letter-spacing: -.03em; }
 .overview-strip-value > bdi:only-child:not([title]) { color: var(--muted); font-family: var(--font-ui); font-size: 1rem; font-weight: 500; letter-spacing: 0; }
 .overview-strip-context { color: var(--muted); font-size: .8125rem; }
 .overview-strip-context .quota-reset-countdown { display: inline; }
-.overview-strip-low { padding: 0 .375rem; border: 1px solid var(--error); border-radius: 2px; color: var(--error); font-size: .6875rem; font-weight: 700; line-height: 1.125rem; }
+.overview-strip-low { display: inline-block; padding: 0 .3125rem; border-radius: 3px; background: var(--lamp-bad); color: var(--mark-ink); font-weight: 650; }
 .overview-strip-cell[data-attention='low'] .overview-strip-value { color: var(--error); }
 .overview-strip-cell[data-attention='warn'] .overview-strip-value { color: var(--warning); }
 .overview-days .overview-section-heading h3 { margin: 0 auto 0 0; font-family: var(--font-display); font-size: 1.125rem; font-weight: 600; letter-spacing: -.02em; }
@@ -68,10 +61,6 @@
 /* Sections */
 .overview-section-heading { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-bottom: .875rem; }
 .overview-section-heading h2 { margin: 0 auto 0 0; font-family: var(--font-display); font-size: 1.375rem; font-weight: 600; letter-spacing: -.025em; }
-
-/* Pastel account cards. Ink is fixed so the cards read the same in both themes. */
-
-/* Quota windows: the bar is what is left; the tick is where an even pace would be at the reading. */
 
 /* Charts */
 .overview-activity-panel { min-width: 0; }

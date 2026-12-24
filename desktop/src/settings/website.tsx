@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../components/ui/button';
+import { Question } from '../components/question';
 import { invoke, privateSyncIssues, type PrivateSyncIssue, type PrivateSyncSharing, type PrivateSyncView } from '../contracts';
 import type { TileState } from './board';
 import './website.css';
@@ -97,6 +98,7 @@ export function WebsiteSettings({ active, onView }: { active: boolean; onView: (
   const [qr, setQr] = useState<{ url: string; expiresAtMs: number } | null>(null);
   const [copied, setCopied] = useState<number | null>(null);
   const [confirmUnlink, setConfirmUnlink] = useState(false);
+  const unlink = useRef<HTMLButtonElement>(null);
   const alive = useRef(true);
 
   function clearLink() {
@@ -213,15 +215,13 @@ export function WebsiteSettings({ active, onView }: { active: boolean; onView: (
 
       <div className="archive-row">
         <div><h3>Unlink this desktop</h3><p>Removes this desktop and its snapshot from the website. Local data stays.</p></div>
-        {confirmUnlink
-          ? <div className="website-actions">
-            <Button variant="outline" className="secondary-button" disabled={working} onClick={() => run(() => invoke('unlink_private_sync', { confirmed: true }))}>Confirm unlink</Button>
-            <Button variant="ghost" onClick={() => setConfirmUnlink(false)}>Cancel</Button>
-          </div>
-          : <Button variant="outline" className="secondary-button" disabled={working} onClick={() => setConfirmUnlink(true)}>Unlink</Button>}
+        <Button ref={unlink} variant="outline" className="secondary-button" disabled={working} onClick={() => { setError(null); setConfirmUnlink(true); }}>Unlink</Button>
+        <Question open={confirmUnlink} title="Unlink this desktop?" returnTo={() => unlink.current} onCancel={() => { setConfirmUnlink(false); setError(null); }}
+          goes={{ name: 'Deleted from the website', items: ['This desktop', 'Its snapshot'] }} stays={{ name: 'Kept', items: ['Everything on this computer'] }}
+          confirm="Confirm unlink" busy={working} error={error} onConfirm={() => void run(() => invoke('unlink_private_sync', { confirmed: true }))} />
       </div>
     </>}
 
-    {(error || view.issue) && <p className="operation-error" role="alert">{error ?? messages[view.issue!]}</p>}
+    {!confirmUnlink && (error || view.issue) && <p className="operation-error" role="alert">{error ?? messages[view.issue!]}</p>}
   </section>;
 }

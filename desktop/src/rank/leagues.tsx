@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
+import { Question } from '../components/question';
 import { invoke, type LeagueArgs, type LeagueInvitation, type LeagueMember, type LeaguePreview, type LeagueReason, type LeagueStandings, type LeagueSummary, type LeaderboardView } from '../contracts';
 import { failure } from '../leaderboard';
 import { brief, displayScore, whole } from './field';
@@ -45,7 +46,8 @@ export function Leagues({ view, onJoin }: { view: LeaderboardView | null; onJoin
   const [invitation, setInvitation] = useState<LeagueInvitation | null>(null);
   const [member, setMember] = useState<LeagueMember | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const memberDialog = useRef<HTMLDialogElement>(null), leaveDialog = useRef<HTMLDialogElement>(null);
+  const memberDialog = useRef<HTMLDialogElement>(null), leaveButton = useRef<HTMLButtonElement>(null);
+  const [leaving, setLeaving] = useState(false);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
@@ -121,7 +123,7 @@ export function Leagues({ view, onJoin }: { view: LeaderboardView | null; onJoin
     </nav>
 
     <div className="league-main">
-      {error && <p className="operation-error ledger-message" role="alert">{error}</p>}
+      {error && !leaving && <p className="operation-error ledger-message" role="alert">{error}</p>}
 
       {mode === 'create' && <form className="league-form" data-league-create onSubmit={event => { event.preventDefault(); void run<{ league: { id: string } }>('create', { action: 'create', name: name.trim(), alias: alias.trim() }, value => { reset(); setChosen(value.league.id); refresh(); }); }}>
         <h3>New league</h3>
@@ -163,7 +165,7 @@ export function Leagues({ view, onJoin }: { view: LeaderboardView | null; onJoin
           <div className="league-actions">
             {organizer && <Button variant="outline" className="rank-refresh" disabled={busy !== null} onClick={() => void run<LeagueInvitation>('invite', { action: 'invite', league: current.id }, setInvitation)} data-league-invite>Invite</Button>}
             <Button variant="ghost" className="rank-refresh" disabled={busy !== null} onClick={refresh} data-league-refresh>Refresh</Button>
-            <Button variant="ghost" className="rank-refresh" disabled={busy !== null} onClick={() => leaveDialog.current?.showModal()}>Leave</Button>
+            <Button variant="ghost" className="rank-refresh" disabled={busy !== null} ref={leaveButton} onClick={() => { setError(null); setLeaving(true); }}>Leave</Button>
           </div>
         </header>
         {invitation && <div className="league-invite" data-league-invitation>
@@ -189,10 +191,10 @@ export function Leagues({ view, onJoin }: { view: LeaderboardView | null; onJoin
       </>}
     </div>
 
-    <dialog className="leaderboard-dialog noir-dialog" ref={memberDialog} aria-label="Member" onClick={event => { if (event.target === event.currentTarget) close(event.currentTarget); }}>
+    <dialog className="leaderboard-dialog app-dialog" ref={memberDialog} aria-label="Member" onClick={event => { if (event.target === event.currentTarget) close(event.currentTarget); }}>
       {member && current && <>
-        <div className="noir-dialog-head"><h3><bdi>{member.alias}</bdi></h3></div>
-        <div className="noir-dialog-section">
+        <div className="app-dialog-head"><h3><bdi>{member.alias}</bdi></h3></div>
+        <div className="app-dialog-section">
           <dl className="detail-rows">
             <dt>Rank</dt><dd>{member.rank ?? 'No uploads this week'}</dd>
             <dt>Tokens</dt><dd>{member.totalTokens === null ? 'Not available' : whole(member.totalTokens)}</dd>
@@ -201,7 +203,7 @@ export function Leagues({ view, onJoin }: { view: LeaderboardView | null; onJoin
           </dl>
           {note && <p role="status">{note}</p>}
         </div>
-        <div className="noir-dialog-foot"><div className="profile-actions league-member-actions">
+        <div className="app-dialog-foot"><div className="profile-actions league-member-actions">
           {!member.you && <>
             {reasons.map(([reason, label]) => <Button key={reason} variant="ghost" disabled={busy !== null} onClick={() => void run('report', { action: 'report', league: current.id, alias: member.alias, reason }, () => setNote('Report sent. Maintainers review reports.'))}>Report: {label}</Button>)}
             <Button variant="outline" disabled={busy !== null} onClick={() => void run('block', { action: 'block', league: current.id, alias: member.alias }, () => { close(memberDialog.current); refresh(); })}>Block</Button>
@@ -211,13 +213,9 @@ export function Leagues({ view, onJoin }: { view: LeaderboardView | null; onJoin
         </div></div>
       </>}
     </dialog>
-    <dialog className="leaderboard-dialog noir-dialog" ref={leaveDialog} role="alertdialog" aria-label="Leave league">
-      <div className="noir-dialog-head"><h3>Leave {current?.name}</h3></div>
-      <div className="noir-dialog-section"><p>Members stop seeing your numbers at once. Your public Rank choice stays as it is.</p></div>
-      <div className="noir-dialog-foot"><div className="profile-actions">
-        <Button variant="outline" onClick={() => close(leaveDialog.current)}>Cancel</Button>
-        <Button variant="destructive" disabled={busy !== null || !current} onClick={() => current && void run('leave', { action: 'leave', league: current.id }, () => { close(leaveDialog.current); setChosen(null); refresh(); })} data-league-leave>Leave</Button>
-      </div></div>
-    </dialog>
+    <Question open={leaving && !!current} title={`Leave ${current?.name ?? 'league'}?`} returnTo={() => leaveButton.current} onCancel={() => setLeaving(false)}
+      goes={{ name: 'Stops', items: ['Members seeing your numbers'] }} stays={{ name: 'Kept', items: ['Your public Rank choice', 'Your other leagues'] }}
+      confirm="Leave league" busy={busy !== null} error={leaving ? error : null} hooks={{ confirm: { 'data-league-leave': '' } }}
+      onConfirm={() => { if (current) void run('leave', { action: 'leave', league: current.id }, () => { setLeaving(false); setChosen(null); refresh(); }); }} />
   </div>;
 }

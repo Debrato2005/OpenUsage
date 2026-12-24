@@ -5,11 +5,9 @@
 .workbench h2 { font: 640 clamp(1.4rem, 3.5cqi, 2rem)/1.2 var(--font-display); letter-spacing: -.04em; }
 .workbench h3 { font-size: 1rem; margin-right: auto; }
 .workbench h4 { font-weight: 550; }
-.workbench :is(button, select, input:not([type=range],[type=checkbox])), .ghost-detail button { border: 1px solid var(--control-border); min-height: 2.2rem; padding: .32rem .64rem; background: var(--surface); border-radius: 4px; font-family: inherit; min-width: 0; max-width: 100%; }
+.workbench :is(button, select, input:not([type=range],[type=checkbox])), .ghost-detail button { min-height: 2.2rem; padding: .32rem .64rem; font-family: inherit; min-width: 0; max-width: 100%; }
 .workbench select { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 14px) 52%, calc(100% - 9px) 52%; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; padding-inline-end: 1.875rem; }
 .workbench :is(button, select), .workbench input:is([type=range],[type=checkbox]), .ghost-detail button { cursor: pointer; }
-.workbench button:enabled:hover, .workbench select:hover, .ghost-detail button:is(:hover, [aria-pressed=true]) { background: var(--hover); }
-.workbench button[aria-pressed=true] { background: var(--selected); border-color: var(--text-strong); color: var(--text-strong); }
 .workbench :disabled { opacity: .6; cursor: default; }
 .workbench :is(input,select,button,summary):focus-visible, .ghost-detail button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .workbench :is(.work-row,label), .capacity-pair, .ghost-detail button { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
@@ -61,8 +59,8 @@
 .coverage-ribbon { display: grid; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); gap: 2px; }
 .coverage-ribbon i { height: 8px; border-radius: 1px; background: var(--control-border); }
 .coverage-ribbon [data-check=both] { background: var(--text-strong); }
-.coverage-ribbon [data-check=a] { background: #cc6a3a; }
-.coverage-ribbon [data-check=b] { background: #4d86c4; }
+.coverage-ribbon [data-check=a] { background: var(--series-2); }
+.coverage-ribbon [data-check=b] { background: var(--series-1); }
 .coverage-ribbon [data-check=unknown] { background: var(--stage-empty); }
 .coverage-ribbon[data-hidden=a] :not([data-check=a]), .coverage-ribbon[data-hidden=b] :not([data-check=b]) { opacity: .23; }
 .stage-label .ghost-caption { color: var(--text); border-bottom: 1px dotted currentColor; font-size: .75rem; }

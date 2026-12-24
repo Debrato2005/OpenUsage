@@ -13,15 +13,16 @@ import './overview-strip.css';
 
 const exact = new Intl.NumberFormat('en-US');
 type Entry = { profile: ProfileRecord; quota: SavedProfileQuota; window: SavedQuotaWindow; limitId: string };
-type Props = { view: LocalUsageView | null; previous: LocalUsageView | null; periodName: string; profiles: ProfileRecord[]; quotas: Record<string, SavedProfileQuota | null | undefined> };
+type Props = { view: LocalUsageView | null; previous: LocalUsageView | null; periodName: string; profiles: ProfileRecord[]; quotas: Record<string, SavedProfileQuota | null | undefined>; loading?: boolean; accounts?: 'loading' | 'failed' | 'ready' };
 
 const sum = (values: (string | null)[]) => values.reduce<bigint>((total, value) => total + (value === null ? 0n : BigInt(value)), 0n);
 const dayBefore = (date: string) => new Date(Date.parse(`${date}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 const daysIn = (start: string, end: string) => Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000) + 1;
+const wait = <span className="overview-strip-wait"><span className="sr-only">Loading</span></span>;
 const roll = (text: string | null) => text === null ? <bdi>Not available</bdi> : <Roll text={text} />;
 
 /** Eight answers in one hairline grid. Used cells follow the tool control. Each cell opens its detail panel (OU-DES-007). */
-export function StatStrip({ view, previous, periodName, profiles, quotas }: Props) {
+export function StatStrip({ view, previous, periodName, profiles, quotas, loading = false, accounts = 'ready' }: Props) {
   const open = useOpenDetail();
   const dates = useDateFormat();
   const used = view && view.available && view.tools.length > 0 ? view : null;
@@ -34,21 +35,22 @@ export function StatStrip({ view, previous, periodName, profiles, quotas }: Prop
   const incomplete = !!used && used.tools.some(t => t.estimatedValueUsdMicros === null || !t.estimateComplete);
   const source = used && <><dt>Dates</dt><dd>{used.startDate} to {used.endDate}, days in {used.timeZone}</dd><dt>Tools</dt><dd>{used.tools.map(t => localLogToolNames[t.tool]).join(', ')}</dd>
     <dt>Source</dt><dd>Local logs on this device, read by ccusage {used.scannerVersions.join(', ') || 'Not available'}</dd></>;
-  const missing = <><dt>Reason</dt><dd>No saved local usage for these dates</dd></>;
+  const missing = <><dt>Reason</dt><dd>{loading ? 'Saved usage is loading' : 'No saved local usage for these dates'}</dd></>;
 
   // The lowest window across connected accounts. A signed-out account keeps a saved reading that must not lead.
   const entries: Entry[] = profiles.filter(p => p.connectionState === 'connected').flatMap(profile => quotas[profile.id] ? [{ profile, quota: quotas[profile.id]! }] : [])
     .flatMap(({ profile, quota }) => quota.limits.flatMap(limit => [limit.primary, limit.secondary].flatMap(window => window ? [{ profile, quota, window, limitId: limit.limitId }] : [])));
   const lowest = entries.reduce<Entry | null>((best, entry) => !best || entry.window.derivedRemainingPercent < best.window.derivedRemainingPercent ? entry : best, null);
+  const reading = !lowest && accounts === 'loading', stale = lowest?.quota.freshness === 'stale';
   const low = !!lowest && lowest.window.derivedRemainingPercent <= 10;
   const reset = lowest?.window.resetsAtUnix ?? null;
 
   const cell = (id: string, name: string, shown: ReactNode, context: ReactNode, details: ReactNode, extra: { mark?: ReactNode; exactValue?: string | undefined; attention?: string | undefined } = {}) =>
     <div className="overview-strip-cell" data-overview-strip={id} data-attention={extra.attention}>
-      <button type="button" aria-haspopup="dialog" onClick={() => open({ label: `${name} details`, title: name, content: <dl className="detail-rows">{details}</dl> })}>
-        <span className="overview-strip-name"><span className="overview-strip-title">{name}</span>{extra.mark}</span>
-        <span className="overview-strip-value" data-exact-value={extra.exactValue}>{shown}</span>
-        {context && <span className="overview-strip-context">{context}</span>}
+      <button type="button" aria-haspopup="dialog" onClick={() => open({ label: `${name} details`, title: name, content: <>{shown && <p className="detail-panel-value">{shown}</p>}<dl className="detail-rows">{details}</dl></> })}>
+        <span className="overview-strip-name"><span className="overview-strip-title">{name}</span></span>
+        <span className="overview-strip-value" data-exact-value={extra.exactValue}>{(id === 'left' ? reading : loading) ? wait : shown}</span>
+        {(extra.mark || context) && <span className="overview-strip-context">{extra.mark}{context}</span>}
       </button>
     </div>;
 
@@ -91,12 +93,12 @@ export function StatStrip({ view, previous, periodName, profiles, quotas }: Prop
         {used.tools.map(t => <span className="detail-row-pair" key={t.tool}><dt>{localLogToolNames[t.tool]}</dt><dd>{t.cacheReadTokens === null ? 'Not available, not reported by this tool' : exact.format(BigInt(t.cacheReadTokens))}</dd></span>)}{source}</> : missing,
       { mark: reads !== null && readsMissing && <Mark>Incomplete</Mark>, exactValue: reads === null ? undefined : String(reads) })}
     {cell('left', 'Least left now', roll(lowest ? `${lowest.window.derivedRemainingPercent}%` : null),
-      lowest && <><bdi>{lowest.profile.label}</bdi>, {lowest.window.label.toLowerCase()}</>,
+      lowest ? <><bdi>{lowest.profile.label}</bdi>, {lowest.window.label.toLowerCase()}</> : accounts === 'ready' && profiles.length === 0 && 'No accounts',
       lowest ? <><dt>Account</dt><dd><bdi>{lowest.profile.label}</bdi></dd><dt>Limit</dt><dd><bdi>{lowest.limitId}</bdi></dd><dt>Window</dt><dd>{lowest.window.label}</dd>
         <dt>Calculation</dt><dd>100% − {lowest.window.usedPercent}% used</dd>
         <dt>Reset</dt><dd>{lowest.window.resetState === 'expected' ? reset === null ? 'Not available' : <ResetCountdown phrase resetsAtUnix={reset} /> : { due: 'Reset due; awaiting confirmation', unconfirmed: 'Reset status not confirmed', confirmed: 'Reset confirmed' }[lowest.window.resetState]}</dd>
         <dt>Expected reset</dt><dd>{reset === null ? 'Not available' : <time dateTime={new Date(reset * 1000).toISOString()}>{dates.format(new Date(reset * 1000))}</time>}</dd>
-        <ReadingDetails quota={lowest.quota} provider={lowest.profile.provider} /></> : <><dt>Reason</dt><dd>{profiles.length > 0 ? 'No saved quota windows for connected accounts' : 'No connected accounts'}</dd></>,
-      { mark: low && <span className="overview-strip-low">Low</span>, attention: lowest ? lowest.window.derivedRemainingPercent <= 10 ? 'low' : lowest.window.derivedRemainingPercent <= 25 ? 'warn' : undefined : undefined })}
+        <ReadingDetails quota={lowest.quota} provider={lowest.profile.provider} /></> : <><dt>Reason</dt><dd>{reading ? 'Accounts are loading' : accounts === 'failed' ? 'Accounts could not be loaded' : profiles.length > 0 ? 'No saved quota windows for connected accounts' : 'No connected accounts'}</dd></>,
+      { mark: stale ? <Mark>Stale</Mark> : low && <span className="overview-strip-low">Low</span>, attention: lowest ? lowest.window.derivedRemainingPercent <= 10 ? 'low' : lowest.window.derivedRemainingPercent <= 25 ? 'warn' : undefined : undefined })}
   </div>;
 }

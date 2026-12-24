@@ -1,0 +1,108 @@
+/* Every colour, texture and shadow of the app has its name here. A rule elsewhere uses the name.
+   --muted is lighter than the prototype's #aeaba5, which has less than 4.5:1 contrast on the light top of the case. */
+:root {
+  color-scheme: dark;
+
+  /* Page and panels */
+  --bg: #262625; --surface: #2e2e2d; --surface-2: #1d1d1c;
+  --text: #eceae5; --text-strong: #f8f6f1; --muted: #bfbcb6;
+  --line: #161615; --control-border: #85827c; --hover: #383837; --selected: #211d1a;
+  --track: #181817; --stage-empty: #3b3b3a;
+  --backdrop: rgb(8 8 8 / .6);
+
+  /* Meaning */
+  --accent: #ffbd7e; --chart: #ef9f58;
+  --warning: #ffb53d; --warning-chart: #e0972b;
+  --error: #ff8a78; --error-soft: #2a1d1a;
+  --good: #7fc08a; --focus: #ffbd7e;
+  --button: #e59a5c; --button-hover: #f3ae72; --on-button: #22130a;
+
+  /* Materials */
+  --grain: url('/textures/grain.png'); --brushed: url('/textures/brushed.png');
+  --case: linear-gradient(100deg, transparent 30%, rgb(0 0 0 / .3) 78%), linear-gradient(180deg, #4f4f4e, #484847 14%, #393938 42%, #2d2d2c 68%, #282827);
+  --plate: linear-gradient(180deg, rgb(255 255 255 / .028), rgb(0 0 0 / .05));
+  --plate-shadow: 0 0 0 1px #131312, 0 0 0 2px rgb(255 255 255 / .05), 0 5px 10px rgb(0 0 0 / .35), inset 0 1px 0 rgb(255 255 255 / .14);
+  --rail-shadow: inset -1px 0 0 #161615, 1px 0 0 rgb(255 255 255 / .08);
+  --head: linear-gradient(180deg, #4b4b4a, #353534);
+  --head-shadow: inset 0 1px 0 rgb(255 255 255 / .2), 0 1px 0 #0f0f0e, 0 2px 0 rgb(255 255 255 / .07), 0 6px 12px rgb(0 0 0 / .4);
+  --bar-shadow: inset 0 -1px 0 #1b1b1a, 0 1px 0 rgb(255 255 255 / .07);
+  --groove: 0 1px 0 rgb(255 255 255 / .05);
+  --elevation-panel: none;
+  --elevation-popover: 0 0 0 1px #0e0e0d, 0 16px 40px -8px rgb(0 0 0 / .8), inset 0 1px 0 rgb(255 255 255 / .12);
+
+  /* Keys */
+  --key-edge: #131312; --key-ink: #e6e3dd; --key: linear-gradient(180deg, #454544, #393938);
+  --key-shadow: 0 0 0 1.2px #131312, 1px 1.5px 0 1.2px rgb(10 10 10 / .6), inset 0 1px 0 rgb(255 255 255 / .16), inset 1px 0 0 rgb(255 255 255 / .06);
+  --key-down-shadow: 0 0 0 1px #111111, inset 0 2px 5px rgb(0 0 0 / .7);
+  --go: linear-gradient(180deg, #f7bd88, #e0905172), linear-gradient(180deg, #f3ae72, #d88449); --go-ink: #22130a;
+  --go-shadow: 0 0 0 1.2px #131312, 1px 1.5px 0 1.2px rgb(10 10 10 / .6), inset 0 1px 0 rgb(255 255 255 / .45);
+  --bad-ink: #ff9384;
+
+  /* The mark */
+  --logo: #f1ece2; --logo-hover: #ffc58f; --logo-shade: rgb(0 0 0 / .6);
+
+  /* The page keys of the side bar */
+  --cap: linear-gradient(180deg, rgb(255 255 255 / .055), rgb(255 255 255 / .02)); --cap-ink: #d9d6d0;
+  --cap-shadow: 0 0 0 1.2px #131312, 1px 1.5px 0 1.2px rgb(10 10 10 / .75), inset 0 1px 0 rgb(255 255 255 / .17), inset 1px 0 0 rgb(255 255 255 / .07);
+  --cap-down-shadow: 0 0 0 1.2px #111111, inset 0 2px 4px rgb(0 0 0 / .6);
+  --key-set: linear-gradient(180deg, #1e1b19, #28221e); --key-set-ink: #f6c08c;
+  --key-set-shadow: 0 0 0 1.2px #0e0e0d, 0 1px 0 1.5px rgb(255 255 255 / .07), inset 0 2px 4px rgb(0 0 0 / .7);
+
+  /* Joined switches and their lights */
+  --switch: linear-gradient(180deg, #474746, #3b3b3a); --switch-ink: #dedbd5; --switch-hover-ink: #ffffff;
+  --switch-shadow: 0 0 0 1.5px #121211, 0 0 0 2.5px rgb(255 255 255 / .1), inset 0 1px 0 rgb(255 255 255 / .14);
+  --switch-part: inset -1px 0 0 #1b1b1a, 1px 0 0 rgb(255 255 255 / .05);
+  --switch-set: linear-gradient(180deg, #2b2b2a, #343433); --switch-set-ink: #fff3e4;
+  --switch-set-shadow: inset 0 2px 4px rgb(0 0 0 / .55), inset -1px 0 0 #1b1b1a;
+  --light-off: #1c1c1b; --light-off-shadow: 0 1px 0 rgb(255 255 255 / .1);
+  --light: linear-gradient(180deg, #ffc691, #ee9650); --light-shadow: 0 0 4px rgb(240 150 80 / .45);
+
+  /* A toggle: its well, its lamp and its metal knob */
+  --toggle: #121211; --toggle-shadow: 0 0 0 1px #080807, 0 1px 0 2px rgb(255 255 255 / .12), inset 0 2px 5px #000000; --toggle-lamp: #f2ad74;
+  --knob: radial-gradient(circle, rgb(0 0 0 / .05) 50%, rgb(0 0 0 / .35)), conic-gradient(from 20deg, #777777, #d4d3cf 9%, #7c7c7b 20%, #acacaa 31%, #666666 45%, #c9c8c5 58%, #777776 70%, #a8a8a6 82%, #777777);
+  --knob-shadow: 0 0 0 1px #0b0b0a, 0 2px 4px #000000, inset 0 1px 0 rgb(255 255 255 / .6);
+
+  /* Displays, fields and marks */
+  --field: linear-gradient(180deg, #15110e, #1d1713); --field-ink: #f8c08a; --field-hint: #978f84; --field-none: #b3a591;
+  --field-shadow: 0 0 0 1px #0d0d0c, 0 1px 0 1.5px rgb(255 255 255 / .08), inset 0 1px 3px rgb(0 0 0 / .8);
+  --mark: #ffb53d; --mark-ink: #1c1408;
+  --lamp-shine: radial-gradient(circle at 42% 38%, rgb(255 255 255 / .6), transparent 48%); --lamp-bad: #ff6f5c;
+  --lamp-ring: 0 0 0 1px rgb(0 0 0 / .55); --lamp-shadow: 0 0 3px rgb(255 111 92 / .55), 0 0 0 1px rgb(0 0 0 / .55);
+  --goes: radial-gradient(circle, #ffb2a0, #ff7a63); --stays: radial-gradient(circle, #fff3dc, #e2d8c4 70%); --bullet-edge: 0 0 0 1px #0e0e0d;
+
+  /* Dialogs and the error bar */
+  --dialog: linear-gradient(180deg, #3e3e3d, #2b2b2a); --dialog-text: #cfccc6;
+  --dialog-shadow: 0 0 0 1px #0e0e0d, 0 24px 60px rgb(0 0 0 / .7), inset 0 1px 0 rgb(255 255 255 / .18);
+  --drawer: linear-gradient(180deg, #353534, #282827);
+  --drawer-shadow: -12px 0 28px rgb(0 0 0 / .55), inset 1px 0 0 rgb(255 255 255 / .16), inset 0 1px 0 rgb(255 255 255 / .12);
+  --row-line: #1b1b1a;
+  --fault: #2a1d1a; --fault-ink: #cfc4bf; --fault-more: #ffb0a2; --fault-shadow: inset 0 -1px 0 #131211, inset 0 1px 0 rgb(255 122 99 / .22);
+
+  /* Account and tool colours, in a checked categorical order. */
+  --series-0: #b8893f; --series-1: #4d86c4; --series-2: #cc6a3a; --series-3: #8478d0; --series-4: #9a9a3a;
+  --series-5: #b0688a; --series-6: #53bd87; --series-7: #38b2c4; --series-8: #d4a644; --series-9: #6d9cf5;
+  --card-0: #3a2f20; --card-1: #1f2935; --card-2: #3d1d1e; --card-3: #2a2740; --card-4: #2d2e22;
+  --card-5: #382130; --card-6: #122c20; --card-7: #122d33; --card-8: #332914; --card-9: #1a2740;
+  --series-0-high: #e6c88f; --series-0-low: #73521d; --series-1-high: #9fcaf8; --series-1-low: #285389;
+  --series-2-high: #f5b68a; --series-2-low: #8a3c18; --series-3-high: #c5bdf0; --series-3-low: #54489e;
+  --series-4-high: #d2d28c; --series-4-low: #5f5f18; --series-5-high: #e6b6cf; --series-5-low: #763a58;
+  --on-series: #ffffff;
+  --card-ink: #ece6da; --card-ink-2: rgb(236 230 218 / .74); --card-ink-3: rgb(236 230 218 / .12);
+  --card-low: #ff8f7d; --card-warn: #e8b45a;
+
+  /* One sequential ramp for activity: empty, unknown, then low to high. */
+  --ramp-zero: #1c1c1b; --ramp-missing: #55514a; --ramp-1: #4a3626; --ramp-2: #845a38; --ramp-3: #b87845; --ramp-4: #dc9a63; --ramp-5: #ffc994;
+  --paper: #ffffff;
+}
+
+[data-tint='0'] { --tint: var(--series-0); --pastel: var(--card-0); --tint-1: var(--series-0-high); --tint-2: var(--series-0-low); }
+[data-tint='1'] { --tint: var(--series-1); --pastel: var(--card-1); --tint-1: var(--series-1-high); --tint-2: var(--series-1-low); }
+[data-tint='2'] { --tint: var(--series-2); --pastel: var(--card-2); --tint-1: var(--series-2-high); --tint-2: var(--series-2-low); }
+[data-tint='3'] { --tint: var(--series-3); --pastel: var(--card-3); --tint-1: var(--series-3-high); --tint-2: var(--series-3-low); }
+[data-tint='4'] { --tint: var(--series-4); --pastel: var(--card-4); --tint-1: var(--series-4-high); --tint-2: var(--series-4-low); }
+[data-tint='5'] { --tint: var(--series-5); --pastel: var(--card-5); --tint-1: var(--series-5-high); --tint-2: var(--series-5-low); }
+[data-tint='6'] { --tint: var(--series-6); --pastel: var(--card-6); }
+[data-tint='7'] { --tint: var(--series-7); --pastel: var(--card-7); }
+[data-tint='8'] { --tint: var(--series-8); --pastel: var(--card-8); }
+[data-tint='9'] { --tint: var(--series-9); --pastel: var(--card-9); }
+.overview-dashboard, .detail-panel, .local-usage { --ink: var(--card-ink); --ink-2: var(--card-ink-2); --ink-3: var(--card-ink-3); --low-ink: var(--card-low); --warn-ink: var(--card-warn); --on-tint: var(--on-series); }

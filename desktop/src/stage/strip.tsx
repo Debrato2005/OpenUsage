@@ -17,8 +17,6 @@ export function YearStrip({ year, tool, from, to, onRange, onDrag, onReset }: { 
   const n = Math.min(400, Math.max(1, span(year.startDate, year.endDate))), x = (i: number) => i / n * w, clamp = (i: number) => Math.max(0, Math.min(n - 1, i)), a = clamp(span(year.startDate, from) - 1), b = clamp(span(year.startDate, to) - 1);
   const totals = useMemo(() => { const out = new Map<string, bigint>(); for (const row of year.buckets) if (!tool || row.tool === tool) out.set(row.startDate, (out.get(row.startDate) ?? 0n) + BigInt(row.totalTokens)); return out; }, [year, tool]);
   const months = useMemo(() => Array.from({ length: n }, (_, i) => [i, addDays(year.startDate, i)] as const).filter(([i, d]) => d.endsWith('-01') && i < n - 12).map(([i, d]) => [i, text(d, { month: 'short' })] as const), [year.startDate, n]);
-  const [theme, setTheme] = useState(0);
-  useEffect(() => { const again = () => setTheme(t => t + 1), o = new MutationObserver(again), scheme = matchMedia('(prefers-color-scheme: dark)'); o.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }); scheme.addEventListener('change', again); return () => { o.disconnect(); scheme.removeEventListener('change', again); }; }, []);
   useEffect(() => {
     const node = canvas.current;
     if (!node || !w || !h) return;
@@ -26,7 +24,7 @@ export function YearStrip({ year, tool, from, to, onRange, onDrag, onReset }: { 
     node.width = Math.round(w * ratio); node.height = Math.round(h * ratio); g.setTransform(ratio, 0, 0, ratio, 0, 0); g.clearRect(0, 0, w, h);
     const max = [...totals.values()].reduce((m, v) => v > m ? v : m, 1n), width = Math.max(1, w / n - (w / n > 3 ? 1 : .25));
     for (const [date, tokens] of totals) { const i = span(year.startDate, date) - 1; if (i < 0 || i >= n || tokens === 0n) continue; const height = Math.max(1, Math.sqrt(Number(tokens * 10_000n / max) / 10_000) * (plot - 3)), inside = i >= a && i <= b; g.globalAlpha = inside ? .92 : .5; g.fillStyle = inside ? on : off; g.fillRect(x(i), plot - height, width, height); }
-  }, [totals, a, b, w, h, n, theme]);
+  }, [totals, a, b, w, h, n]);
   const range = (i: number, j: number) => onRange(addDays(year.startDate, clamp(Math.min(i, j))), addDays(year.startDate, clamp(Math.max(i, j))));
   const latest = useRef(range); latest.current = range;
   // Pointer moves join to one change for each frame.

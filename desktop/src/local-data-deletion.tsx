@@ -1,7 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from './components/ui/button';
-import { Checkbox } from './components/ui/checkbox';
-import { Field, FieldLabel } from './components/ui/field';
+import { Question } from './components/question';
 import { invoke, type Bootstrap } from './contracts';
 
 type Props = { busy: boolean; setBusy: (busy: boolean) => void; onChanged: (result: Bootstrap) => void; pending?: boolean };
@@ -18,15 +17,11 @@ function failureMessage(error: unknown) {
 }
 
 export function LocalDataDeletion({ busy, setBusy, onChanged, pending = false }: Props) {
-  const id = useId();
   const [open, setOpen] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const cancel = useRef<HTMLButtonElement>(null);
-  const failure = useRef<HTMLParagraphElement>(null);
   const generation = useRef(0);
   const submitting = useRef(false);
   const ownsBusy = useRef(false);
@@ -40,13 +35,6 @@ export function LocalDataDeletion({ busy, setBusy, onChanged, pending = false }:
     };
   }, [setBusy]);
   useEffect(() => { setConfirmed(false); }, [pending]);
-  useEffect(() => {
-    const node = dialog.current;
-    if (!node) return;
-    if (open && !node.open) { node.showModal(); cancel.current?.focus(); }
-    else if (!open && node.open) { node.close(); trigger.current?.focus({ preventScroll: true }); }
-  }, [open]);
-  useEffect(() => { if (error && !saving) failure.current?.focus(); }, [error, saving]);
 
   function dismiss() {
     if (submitting.current) return;
@@ -88,22 +76,12 @@ export function LocalDataDeletion({ busy, setBusy, onChanged, pending = false }:
       <p>Removing this workspace and its account sessions cannot be undone. Exported files and external backups remain.</p>
     </div>}
     <Button ref={trigger} variant="destructive-outline" disabled={busy} data-local-data-deletion-open onClick={() => { setConfirmed(false); setError(null); setOpen(true); }}>{title}</Button>
-    <dialog ref={dialog} className="noir-dialog" role="alertdialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-scope ${id}-retained`} data-local-data-deletion-dialog onCancel={event => { event.preventDefault(); dismiss(); }} onClose={dismiss}>
-      <div className="noir-dialog-head"><h2 id={`${id}-title`}>{title}</h2></div>
-      <form className="unlock-form noir-dialog-form" aria-label="Delete local data confirmation" aria-busy={saving} onSubmit={event => { event.preventDefault(); void remove(); }}>
-        <div className="noir-dialog-section">
-          {pending && <p>Some local data may remain from the previous deletion. Confirm again to finish removing it.</p>}
-          <p id={`${id}-scope`}>{!pending && <strong>This cannot be undone</strong>}This removes OpenUsage account sessions, leaderboard credentials, saved readings, alerts, account settings and managed recovery data from this device.</p>
-          <p id={`${id}-retained`}>{!pending && <strong>What stays</strong>}Display size, exported files and external backups remain. This does not delete your OpenAI records or data in other Codex installations. Public leaderboard data remains.{!pending && ' Other tools keep their own logs.'}</p>
-        </div>
-        <div className="noir-dialog-section">
-          <Field disabled={busy}><FieldLabel className="backup-selection"><Checkbox nativeButton render={<button type="button" />} checked={confirmed} disabled={busy} data-local-data-deletion-confirm onCheckedChange={checked => setConfirmed(checked === true)} />Delete my local OpenUsage data and account sessions.</FieldLabel></Field>
-        </div>
-        <div className="noir-dialog-foot">
-          <div className="profile-actions"><Button ref={cancel} variant="outline" type="button" disabled={saving} onClick={dismiss}>Cancel</Button><Button variant="destructive" type="submit" disabled={busy || !confirmed} data-local-data-deletion-submit>{saving ? 'Deleting local data…' : title}</Button></div>
-          {error && <p ref={failure} className="operation-error" role="alert" tabIndex={-1} data-local-data-deletion-error>{error}</p>}
-        </div>
-      </form>
-    </dialog>
+    <Question open={open} title={title} returnTo={() => trigger.current} onCancel={dismiss} onConfirm={() => { void remove(); }}
+      lead={pending ? 'Some local data may remain from the previous deletion. Confirm again to finish removing it.' : 'This cannot be undone.'}
+      goes={{ name: 'Deleted', items: ['OpenUsage account sessions, leaderboard credentials, saved readings, alerts, account settings and managed recovery data'] }}
+      stays={{ name: 'Kept', items: ['Display size, exported files and external backups remain.', 'This does not delete your OpenAI records or data in other Codex installations.', 'Public leaderboard data remains.', ...(pending ? [] : ['Other tools keep their own logs.'])] }}
+      consent={{ label: 'Delete my local OpenUsage data and account sessions.', checked: confirmed, disabled: busy, onChange: setConfirmed }}
+      confirm={saving ? 'Deleting local data…' : title} busy={saving} blocked={busy} error={error}
+      hooks={{ dialog: { 'data-local-data-deletion-dialog': '' }, confirm: { 'data-local-data-deletion-submit': '' }, consent: { 'data-local-data-deletion-confirm': '' }, error: { 'data-local-data-deletion-error': '' } }} />
   </section>;
 }

@@ -105,15 +105,6 @@
   padding-block: 1.25rem;
 }
 #settings-notifications .reset-notifications-actions p { flex: 1 1 12rem; margin: 0; }
-#settings-notifications .reset-notifications-actions button {
-  color: var(--bg);
-  background: light-dark(#171717, #fff);
-  border: 1px solid transparent;
-  border-radius: 0;
-  box-shadow: 3px 3px 0 #787878;
-}
-#settings-notifications .reset-notifications-actions button:enabled:hover { background: var(--text); }
-#settings-notifications :is(button, input):focus-visible { outline: 2px solid var(--text-strong); outline-offset: 3px; }
 #settings-notifications .row-disclosure:focus-visible { outline-offset: -2px; }
 #settings-notifications .quiet-preview {
   display: grid;
@@ -135,17 +126,11 @@
 .quiet-preview circle { fill: none; stroke-width: 12; }
 .quiet-preview .quiet-track { stroke: var(--control-border); }
 .quiet-preview .quiet-arc { stroke: var(--text-strong); }
-.quiet-preview rect { fill: light-dark(var(--bg), #0b0b0c); }
+.quiet-preview rect { fill: var(--bg); }
 .quiet-preview text { text-anchor: middle; font-size: 13px; font-weight: 500; fill: var(--muted); }
 .quiet-preview .quiet-range { font-size: 20px; font-weight: 600; fill: var(--text-strong); }
 .quiet-preview:hover .quiet-range { text-decoration: underline; text-underline-offset: .2em; }
 #settings-notifications .alert-history { font-size: .875rem; }
-#settings-notifications .alert-history-event button, #settings-notifications .alert-history-heading button {
-  color: var(--text-strong);
-  border: 1px solid currentColor;
-  border-radius: 0;
-  box-shadow: inset 0 0 0 1px currentColor, 3px 3px 0 #787878;
-}
 #settings-notifications .alert-history-event small { display: block; font-size: .875rem; color: var(--text); }
 @container alerts (min-width: 48rem) {
   #settings-notifications .reset-notifications-account-options { grid-template-columns: repeat(4, minmax(0, 1fr)); }

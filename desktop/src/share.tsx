@@ -166,9 +166,9 @@ function ShareDialog({ onClose, scope = 'combined', fingerprint }: {
       } else setError(format === 'png' ? 'OpenUsage could not save the PNG. Try the SVG.' : 'OpenUsage could not save the image. Try again.');
     } finally { setBusy(false); }
   }
-  return <dialog ref={dialog} className="share-dialog noir-dialog" data-dialog-size="medium" data-portrait-mode={portrait || undefined} aria-labelledby="share-heading" onClose={onClose} data-share-dialog>
-    <div className="noir-dialog-head share-head"><h2 id="share-heading">Share</h2><Button variant="ghost" size="icon" aria-label="Close" onClick={() => dialog.current?.close()}><CloseIcon /></Button></div>
-    <div className="noir-dialog-section share-controls">
+  return <dialog ref={dialog} className="share-dialog app-dialog" data-dialog-size="medium" data-portrait-mode={portrait || undefined} aria-labelledby="share-heading" onClose={onClose} data-share-dialog>
+    <div className="app-dialog-head share-head"><h2 id="share-heading">Share</h2><Button variant="ghost" size="icon" aria-label="Close" onClick={() => dialog.current?.close()}><CloseIcon /></Button></div>
+    <div className="app-dialog-section share-controls">
       <Segmented label="Image" value={kind} disabled={busy} data-share-image="" options={[['wrapped', 'Wrapped'], ['heatmap', 'Heatmap'], ['fingerprint', 'Fingerprint'], ['badge', 'Badge']]} onChange={setKind} />
       {kind === 'wrapped' && <div className="share-control-row">
         <span className="share-control-label" aria-hidden="true">Layout</span>
@@ -199,7 +199,7 @@ function ShareDialog({ onClose, scope = 'combined', fingerprint }: {
         </div>
       </>}
     </div>
-    <figure className="noir-dialog-section share-preview" data-share-preview={kind} data-share-portrait={portrait || undefined} data-share-large={portrait && large || undefined} data-badge={kind === 'badge' || undefined}>
+    <figure className="app-dialog-section share-preview" data-share-preview={kind} data-share-portrait={portrait || undefined} data-share-large={portrait && large || undefined} data-badge={kind === 'badge' || undefined}>
       {url && image ? <img src={url} alt={portrait && image.details ? portraitAlt(style, image.details, image.summary, showTokens, showStreak) : image.summary} aria-describedby={portrait && image.details ? 'share-dates' : undefined} width={image.width} height={image.height} /> : !error && <p className="overview-dim" role="status">Loading…</p>}
       {portrait && <figcaption className="share-preview-tools">
         <span className="share-card-scope">{image?.details && <span id="share-dates">
@@ -209,7 +209,7 @@ function ShareDialog({ onClose, scope = 'combined', fingerprint }: {
       </figcaption>}
     </figure>
     {!portrait && image?.details && <ReceiptDetails details={image.details} />}
-    <div className="noir-dialog-foot share-foot">
+    <div className="app-dialog-foot share-foot">
       <label className="share-branding"><Checkbox nativeButton render={<button type="button" />} id="share-branding" checked={branding} disabled={busy} onCheckedChange={checked => setBranding(checked === true)} />Show the OpenUsage name and address</label>
       <div className="share-actions">
         {kind !== 'badge' && <Button className="primary-button" disabled={busy || !image || stale} onClick={event => { void save('png', event.currentTarget); }}>Save PNG</Button>}

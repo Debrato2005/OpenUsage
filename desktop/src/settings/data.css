@@ -58,26 +58,11 @@
   max-width: 100%;
   min-height: 2.625rem;
   padding: .6rem .9375rem;
-  border: 1px solid currentColor;
-  border-radius: 0;
-  color: var(--text-strong);
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px currentColor, 3px 3px 0 #787878;
   font-size: .875rem;
   font-weight: 500;
   white-space: normal;
 }
 #settings-data .archive-row .secondary-button { min-width: min(100%, 12rem); }
-#settings-data :is(.secondary-button, .primary-button):enabled:hover { background: var(--hover); }
-#settings-data :is(.primary-button, [aria-controls='backup-form'][aria-expanded='false']) {
-  color: var(--bg);
-  background: light-dark(#171717, #fff);
-  border-color: transparent;
-  box-shadow: 3px 3px 0 #787878;
-}
-#settings-data :is(.primary-button, [aria-controls='backup-form'][aria-expanded='false']):enabled:hover { background: var(--text); }
-#settings-data .archive-row [aria-expanded='true'] { box-shadow: inset 0 0 0 1px currentColor; }
-#settings-data :is(button, input):focus-visible { outline: 2px solid var(--text-strong); outline-offset: 3px; }
 #settings-data .row-disclosure:focus-visible { outline-offset: -2px; }
 #settings-data .backup-panel :is(.unlock-form, .backup-inspection, .backup-receipt) {
   width: 100%;
@@ -93,13 +78,11 @@
 #settings-data .backup-panel > :is(.unlock-form, .backup-inspection, .backup-receipt) + .archive-row { border-top: 1px solid var(--line); }
 #settings-data .checkpoint-catalog { max-width: 100%; margin-top: .875rem; }
 #settings-data .backup-inspection-status:empty { margin: 0; }
-#settings-data .backup-receipt:focus { outline: 2px solid var(--text-strong); outline-offset: -2px; }
+#settings-data .backup-receipt:focus { outline: 2px solid var(--focus); outline-offset: -2px; }
 #settings-data :is(.backup-receipt, [data-slot='collapsible']) { scroll-margin-block: 1rem; }
 #settings-data .backup-panel > [data-slot='collapsible'] > [data-slot='collapsible-panel'] { border-bottom: 1px solid var(--line); }
 #settings-data .unlock-form p:not(.operation-error) { margin: 0; color: var(--text); }
-#settings-data .unlock-form :is(input[type='password'], fieldset) { border-radius: 0; }
 #settings-data .backup-selection { min-height: 2.5rem; gap: .875rem; }
-#settings-data [data-slot='checkbox'] { border-radius: 0; }
 #settings-data [data-slot='select-value'] { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 #settings-data [data-slot='select-icon'] { flex-shrink: 0; }
 #settings-data [data-slot='select-trigger'] { text-align: start; }

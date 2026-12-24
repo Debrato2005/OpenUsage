@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from './components/ui/button';
-import { Checkbox } from './components/ui/checkbox';
-import { Field, FieldLabel } from './components/ui/field';
+import { Question } from './components/question';
 import { Radio, RadioGroup } from './components/ui/radio-group';
 import { invoke, type ProfileHistoryChoice, type ProfileRecord, type ProfileRemovalPreview, type ProfileView } from './contracts';
 import './profile-removal.css';
@@ -36,9 +35,6 @@ export function ProfileRemoval({ profile, busy, setBusy, onStarted, onRemoved, o
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
-  const cancel = useRef<HTMLButtonElement>(null);
-  const error = useRef<HTMLParagraphElement>(null);
   const approval = useRef<ProfileRemovalPreview | null>(null);
   const generation = useRef(0);
   const pending = useRef(false);
@@ -53,13 +49,6 @@ export function ProfileRemoval({ profile, busy, setBusy, onStarted, onRemoved, o
       if (ownsBusy.current) { ownsBusy.current = false; setBusy(false); }
     };
   }, [profile.id, setBusy]);
-  useEffect(() => {
-    const node = dialog.current;
-    if (!node) return;
-    if (open && !node.open) { node.showModal(); cancel.current?.focus(); }
-    else if (!open && node.open) { node.close(); trigger.current?.focus({ preventScroll: true }); }
-  }, [open]);
-  useEffect(() => { if (failure && !saving && !preparing) error.current?.focus(); }, [failure, saving, preparing]);
 
   async function prepare(choice: ProfileHistoryChoice) {
     const epoch = ++generation.current;
@@ -136,35 +125,22 @@ export function ProfileRemoval({ profile, busy, setBusy, onStarted, onRemoved, o
       const choice = profile.archived ? 'delete' : 'archive';
       setHistory(choice); setOpen(true); void prepare(choice);
     }}>{profile.archived ? 'Delete history' : 'Remove'}</Button>
-    <dialog ref={dialog} className="profile-removal-dialog noir-dialog" role="alertdialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-scope`} data-profile-removal-dialog={profile.id} onCancel={event => { event.preventDefault(); event.stopPropagation(); dismiss(); }} onClose={event => { event.stopPropagation(); dismiss(); }}>
-      <div className="noir-dialog-head"><h2 id={`${id}-title`}>Remove <bdi>{preview?.label ?? profile.label}</bdi>?</h2></div>
-      <div className="noir-dialog-section profile-removal-choice">
-        <RadioGroup aria-label="History choice" name={`${id}-history`} value={history} disabled={saving || preparing} onValueChange={value => {
-          if (value !== 'archive' && value !== 'delete' || value === history) return;
-          setHistory(value); void prepare(value);
-        }}>
-          <label><Radio value="archive" disabled={profile.archived} /><span>Archive History</span></label>
-          <label><Radio value="delete" /><span>Delete History</span></label>
-        </RadioGroup>
-        <p id={`${id}-scope`}>{history === 'archive'
-          ? 'Keeps saved history and tool sign-in. Stops monitoring and frees an active slot.'
-          : "Deletes this profile's readings, alerts, preferences, local subscription records, isolated tool home, capture file, and OS keyring entry. Other profiles, earlier backups, and provider subscriptions stay unchanged. Saved account identity and repeat-alert records remain in exports and backups. Earlier backups can restore deleted history."}</p>
-      </div>
-      <div className="noir-dialog-section">
-        <Field disabled={saving || preparing || !preview}>
-          <FieldLabel className="profile-removal-consent"><Checkbox nativeButton render={<button type="button" />} checked={confirmed} disabled={saving || preparing || !preview} data-profile-removal-consent onCheckedChange={checked => setConfirmed(checked === true)} />{history === 'archive' ? 'I approve archiving this profile.' : "I approve deleting this profile's saved history."}</FieldLabel>
-        </Field>
-      </div>
-      <div className="noir-dialog-foot">
-        <div className="profile-actions" aria-busy={saving || preparing}>
-          <Button ref={cancel} variant="outline" type="button" disabled={saving} data-profile-removal-cancel onClick={dismiss}>Cancel</Button>
-          <Button variant={history === 'delete' ? 'destructive' : 'default'} type="button" disabled={busy || preparing || !preview || !confirmed || !!failure} data-profile-removal-submit onClick={() => { void apply(); }}>{saving ? 'Removing…' : preparing ? 'Preparing…' : history === 'archive' ? 'Archive History' : 'Delete History'}</Button>
-        </div>
-        {failure && <>
-          <p ref={error} className="operation-error" role="alert" tabIndex={-1} data-profile-removal-error>{failure}</p>
-          <div className="profile-actions"><Button variant="outline" type="button" disabled={busy || preparing} onClick={() => { void prepare(history); }}>Review again</Button><Button variant="outline" type="button" disabled={busy || preparing} onClick={() => { void reload(); }}>Reload profiles</Button></div>
-        </>}
-      </div>
-    </dialog>
+    <Question open={open} title={<>Remove <bdi>{preview?.label ?? profile.label}</bdi>?</>} returnTo={() => trigger.current} onCancel={dismiss} onConfirm={() => { void apply(); }}
+      choice={<RadioGroup aria-label="History choice" className="profile-removal-choice" name={`${id}-history`} value={history} disabled={saving || preparing} onValueChange={value => {
+        if (value !== 'archive' && value !== 'delete' || value === history) return;
+        setHistory(value); void prepare(value);
+      }}>
+        <label><Radio value="archive" disabled={profile.archived} /><span>Archive History</span></label>
+        <label><Radio value="delete" /><span>Delete History</span></label>
+      </RadioGroup>}
+      goes={history === 'archive' ? { name: 'Stops', items: ['Monitoring', 'Its place among active accounts'] }
+        : { name: 'Deleted', items: ['Readings, alerts and preferences', 'Local subscription records', 'Isolated tool home, capture file and keyring entry'] }}
+      stays={{ name: 'Kept', items: history === 'archive' ? ['Saved readings and history', 'Tool sign-in']
+        : ['Other profiles, earlier backups and provider subscriptions stay unchanged', 'Earlier backups can restore deleted history', 'Exports and backups keep the account identity and repeat-alert records'] }}
+      consent={{ label: history === 'archive' ? 'I approve archiving this profile.' : "I approve deleting this profile's saved history.", checked: confirmed, disabled: saving || preparing || !preview, onChange: setConfirmed }}
+      confirm={saving ? 'Removing…' : preparing ? 'Preparing…' : history === 'archive' ? 'Archive History' : 'Delete History'}
+      busy={saving} blocked={busy || preparing || !preview || !!failure} error={preparing ? null : failure}
+      recovery={<><Button variant="outline" disabled={busy || preparing} onClick={() => { void prepare(history); }}>Review again</Button><Button variant="outline" disabled={busy || preparing} onClick={() => { void reload(); }}>Reload profiles</Button></>}
+      hooks={{ dialog: { 'data-profile-removal-dialog': profile.id }, cancel: { 'data-profile-removal-cancel': '' }, confirm: { 'data-profile-removal-submit': '' }, consent: { 'data-profile-removal-consent': '' }, error: { 'data-profile-removal-error': '' } }} />
   </>;
 }

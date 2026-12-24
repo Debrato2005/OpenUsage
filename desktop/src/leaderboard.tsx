@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Button } from './components/ui/button';
 import { Input } from './components/ui/input';
-import { Checkbox } from './components/ui/checkbox';
+import { Question } from './components/question';
 import { Field, FieldLabel } from './components/ui/field';
 import { invoke, type LeaderboardIssue, type LeaderboardKind, type LeaderboardView } from './contracts';
 import { serial } from './rank/queue';
+
+const publicData = 'All its public data';
+const endings = {
+  leave: { title: 'Leave the leaderboard', goes: { name: 'Deleted from Rank', items: ['This account and all its devices', publicData] }, stays: { name: 'Kept', items: ['Everything on this computer'] }, approve: 'Remove this account, all its devices, and all its public data.', confirm: 'Leave' },
+  recover_leave: { title: 'Leave with GitHub', goes: { name: 'Deleted from Rank', items: ['The GitHub account you choose and all its devices', publicData] }, stays: { name: 'Kept', items: ['Everything on this computer'] }, approve: 'Remove the GitHub account I choose, all its devices, and all its public data.', confirm: 'Continue with GitHub' },
+  forget: { title: 'Clear local enrollment', goes: { name: 'Deleted', items: ["This device's saved enrollment"] }, stays: { name: 'Kept', items: ['Public leaderboard data remains.'] }, approve: "Clear this device's saved leaderboard enrollment.", confirm: 'Clear enrollment' },
+};
 
 export const issues: Record<LeaderboardIssue, string> = {
   unavailable: 'Could not complete the leaderboard action.',
@@ -68,9 +75,7 @@ export function LeaderboardSettings({ busy, onView, join, joinPrivate }: { busy:
   const uploadButton = useRef<HTMLButtonElement>(null);
   const code = useRef<HTMLInputElement>(null);
   const previewDialog = useRef<HTMLDialogElement>(null);
-  const consentDialog = useRef<HTMLDialogElement>(null);
   const previewCancel = useRef<HTMLButtonElement>(null);
-  const consentCancel = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const operation = view?.operation;
   useEffect(() => {
@@ -121,11 +126,7 @@ export function LeaderboardSettings({ busy, onView, join, joinPrivate }: { busy:
       previewDialog.current.showModal();
       previewCancel.current?.focus();
     }
-    if (confirmation && consentDialog.current && !consentDialog.current.open) {
-      consentDialog.current.showModal();
-      consentCancel.current?.focus();
-    }
-  }, [operation?.id, operation?.phase, confirmation, expanded]);
+  }, [operation?.id, operation?.phase, expanded]);
 
   useEffect(() => {
     if (!alive.current || !expanded || !details.current?.open || loading || busy || view?.busy || !returnFocus.current) return;
@@ -228,7 +229,6 @@ export function LeaderboardSettings({ busy, onView, join, joinPrivate }: { busy:
     setConfirmation(null);
     setConsent(false);
     setError(null);
-    requestAnimationFrame(() => { if (alive.current && details.current?.open) trigger.current?.focus(); });
   }
   function submitDestructive() {
     if (!confirmation || !consent || pending.current !== null || busy || view?.busy) return;
@@ -300,27 +300,17 @@ export function LeaderboardSettings({ busy, onView, join, joinPrivate }: { busy:
         {outcome?.state === 'left' && <p role="status">{outcome.credentials === 'retained' ? 'Public departure confirmed. Saved local enrollment remains.' : outcome.credentials === 'unavailable' ? 'Public departure confirmed. Local credential status is unavailable.' : 'Public departure confirmed.'}</p>}
         {outcome?.state === 'failed' && <div className="operation-error" role="alert"><p>{issues[outcome.issue]}</p>{outcome.remoteEffect === 'unknown' && <p>The public result is unknown. OpenUsage kept local enrollment.</p>}</div>}
         {view.statusIssue && <div className="operation-error" role="alert"><p>{issues[view.statusIssue]}</p><Button variant="outline" onClick={() => void load(true)}>Refresh status</Button></div>}
-        {operation?.phase === 'preview' && <dialog className="leaderboard-dialog leaderboard-upload-dialog noir-dialog" data-dialog-size="wide" ref={previewDialog} aria-labelledby="leaderboard-upload-heading" onCancel={event => { event.preventDefault(); if (!confirming) void cancel(); }}>
-          <div className="noir-dialog-head"><h3 id="leaderboard-upload-heading">Upload local usage</h3></div>
-          <div className="noir-dialog-section"><pre className="leaderboard-preview" data-leaderboard-preview>{operation.body}</pre></div>
-          <div className="noir-dialog-foot">
+        {operation?.phase === 'preview' && <dialog className="leaderboard-dialog leaderboard-upload-dialog app-dialog" data-dialog-size="wide" ref={previewDialog} aria-labelledby="leaderboard-upload-heading" onCancel={event => { event.preventDefault(); if (!confirming) void cancel(); }}>
+          <div className="app-dialog-head"><h3 id="leaderboard-upload-heading">Upload local usage</h3></div>
+          <div className="app-dialog-section"><pre className="leaderboard-preview" data-leaderboard-preview>{operation.body}</pre></div>
+          <div className="app-dialog-foot">
             <div className="profile-actions"><Button ref={previewCancel} variant="outline" disabled={confirming} onClick={() => void cancel()}>Cancel</Button><Button className="primary-button" disabled={confirming} onClick={() => void confirmUpload()}>Upload</Button></div>
             {error && <p className="operation-error" role="alert">{error}</p>}
           </div>
         </dialog>}
       </>}
-      {confirmation && <dialog className="leaderboard-dialog noir-dialog" ref={consentDialog} role="alertdialog" aria-modal="true" aria-labelledby="leaderboard-consent-heading" onCancel={event => { event.preventDefault(); dismiss(); }}>
-        <div className="noir-dialog-head"><h3 id="leaderboard-consent-heading">{confirmation === 'forget' ? 'Clear local enrollment' : confirmation === 'recover_leave' ? 'Leave with GitHub' : 'Leave the leaderboard'}</h3></div>
-        <form className="unlock-form noir-dialog-form" onSubmit={event => { event.preventDefault(); submitDestructive(); }}>
-          <div className="noir-dialog-section">
-            {confirmation === 'forget' && <p>Public leaderboard data remains.</p>}
-            <Field><FieldLabel className="backup-selection"><Checkbox nativeButton render={<button type="button" />} checked={consent} onCheckedChange={checked => setConsent(checked === true)} />{confirmation === 'forget' ? "Clear this device's saved leaderboard enrollment." : confirmation === 'recover_leave' ? 'Remove the GitHub account I choose, all its devices, and all its public data.' : 'Remove this account, all its devices, and all its public data.'}</FieldLabel></Field>
-          </div>
-          <div className="noir-dialog-foot">
-            <div className="profile-actions"><Button ref={consentCancel} variant="outline" type="button" onClick={dismiss}>Cancel</Button><Button variant="destructive" type="submit" disabled={!consent || busy}>{confirmation === 'forget' ? 'Clear enrollment' : confirmation === 'recover_leave' ? 'Continue with GitHub' : 'Leave'}</Button></div>
-          </div>
-        </form>
-      </dialog>}
+      <Question open={confirmation !== null} {...endings[confirmation ?? 'leave']} returnTo={() => details.current?.open ? trigger.current : null} onCancel={dismiss} onConfirm={submitDestructive}
+        consent={{ label: endings[confirmation ?? 'leave'].approve, checked: consent, onChange: setConsent }} blocked={busy} />
       {error && operation?.phase !== 'preview' && <div className="operation-error" role="alert"><p>{error}</p><Button variant="outline" onClick={() => void load(true)} disabled={loading}>Refresh status</Button></div>}
     </details>
   </section>;

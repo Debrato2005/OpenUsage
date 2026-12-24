@@ -616,7 +616,7 @@ function isLocalLogToolStatus(value: unknown): value is LocalLogToolStatus {
 export type LocalLogsView = {
   consentRequired: boolean;
   tools: { tool: LocalLogTool; detected: boolean; granted: boolean; replacement?: string }[];
-  scan: { state: 'idle' | 'running' | 'failed' | 'unavailable'; lastScanAtUtc: string | null };
+  scan: { state: 'idle' | 'running' | 'failed' | 'unavailable'; lastScanAtUtc: string | null; failedTools?: LocalLogTool[] };
   connections?: { tool: LocalLogTool; connection: ProviderConnection }[];
 };
 function isLocalLogsView(value: unknown): value is LocalLogsView {
