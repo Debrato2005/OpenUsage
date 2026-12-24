@@ -80,6 +80,7 @@ fn documented_bar_and_terminal_integrations_and_usage_errors() {
             "openusage status --json",
             "--profile",
             "--provider",
+            "--limit",
             "--direction",
             "--pace-state",
             "--pace-mark",
@@ -808,6 +809,10 @@ mod fixed_clock {
             .find(|p| p["id"] == offline.profile_id)
             .unwrap();
 
+        // R2: window 11 follows confirmed resets, so resetState must come from reset_assessments.
+        assert_eq!(p_conn["quota"]["windows"][0]["resetState"], "confirmed");
+        assert_eq!(p_off["quota"]["windows"][0]["resetState"], "confirmed");
+
         // SC-058: connected account warns as fast_burn with measured rate and null projection.
         assert_eq!(p_conn["quota"]["windows"][0]["pace"]["state"], "fast_burn");
         assert_eq!(p_conn["quota"]["windows"][0]["pace"]["evenPaceBp"], 5000);
@@ -850,6 +855,34 @@ mod fixed_clock {
             "{tip}"
         );
         assert!(!tip.contains("projected"), "{tip}");
+
+        // R3: connection label stays visible on widget and Waybar when a saved quota exists.
+        let offline_widget = assert_ok_text(
+            home.path(),
+            &clock,
+            &["widget", "--profile", &offline.profile_id],
+        );
+        assert_eq!(offline_widget.lines().count(), 1, "{offline_widget}");
+        assert!(
+            offline_widget.contains("55%")
+                && offline_widget.contains("On pace")
+                && offline_widget.contains("90% projected")
+                && offline_widget.contains("Offline"),
+            "{offline_widget}"
+        );
+        let offline_waybar = assert_ok_json(
+            home.path(),
+            &clock,
+            &["widget", "--waybar", "--profile", &offline.profile_id],
+        );
+        assert_eq!(offline_waybar["percentage"], 55);
+        let off_tip = offline_waybar["tooltip"].as_str().unwrap();
+        assert!(
+            off_tip.contains("Offline")
+                && off_tip.contains("On pace")
+                && off_tip.contains("90% projected"),
+            "{off_tip}"
+        );
 
         assert_eq!(workspace_snapshot(&workspace), before);
     }
@@ -894,6 +927,9 @@ mod fixed_clock {
         for base_cmd in [&["status"][..], &["statusline"][..], &["widget"][..]] {
             let rem = assert_ok_text(home.path(), &clock, base_cmd);
             assert!(rem.contains("15%"), "{base_cmd:?} remaining: {rem}");
+            if base_cmd == ["status"] {
+                assert!(rem.contains("15% left"), "status remaining: {rem}");
+            }
             assert!(rem.contains("Fast burn"), "{base_cmd:?} remaining: {rem}");
             assert!(rem.contains("even 25%"), "{base_cmd:?} remaining: {rem}");
             assert!(
@@ -908,6 +944,12 @@ mod fixed_clock {
                 used.contains("85%") && !used.contains("15%"),
                 "{base_cmd:?} used: {used}"
             );
+            if base_cmd == ["status"] {
+                assert!(
+                    used.contains("85% used") && !used.contains("left"),
+                    "status --direction used must say used, not left: {used}"
+                );
+            }
             assert!(used.contains("even 75%"), "{base_cmd:?} used: {used}");
             assert!(used.contains("109% projected"), "{base_cmd:?} used: {used}");
 
@@ -1033,6 +1075,13 @@ mod fixed_clock {
             ProfileProvider::Claude,
             ProfileConnectionState::Connected,
         );
+        let copilot_d = add_profile(
+            &mut storage,
+            33,
+            "Copilot D",
+            ProfileProvider::GithubCopilot,
+            ProfileConnectionState::Connected,
+        );
         push_reading(
             &mut storage,
             &work_a,
@@ -1079,13 +1128,31 @@ mod fixed_clock {
             single_limit("claude", 15, Some(300), Some(reset)),
             true,
         );
+        push_reading(
+            &mut storage,
+            &copilot_d,
+            604,
+            "d@example.invalid",
+            "copilot-api",
+            now,
+            single_limit("github-copilot", 25, Some(300), Some(reset)),
+            true,
+        );
 
-        // Add local usage for both Claude and Codex today.
+        // Add local usage for Claude, Codex and Copilot today.
         let src_claude = storage
             .set_log_source("claude", "/srv/synth/.claude", LogConsent::Granted, &clock)
             .unwrap();
         let src_codex = storage
             .set_log_source("codex", "/srv/synth/.codex", LogConsent::Granted, &clock)
+            .unwrap();
+        let src_copilot = storage
+            .set_log_source(
+                "copilot",
+                "/srv/synth/.copilot",
+                LogConsent::Granted,
+                &clock,
+            )
             .unwrap();
         storage
             .save_local_usage_scan(&LocalUsageScan {
@@ -1125,6 +1192,23 @@ mod fixed_clock {
                     total_tokens: 2_500,
                     estimated_value_usd_micros: Some(42_000),
                 }],
+            })
+            .unwrap();
+        storage
+            .save_grouped_local_scan(&GroupedLocalScan {
+                tool: "copilot",
+                source_ids: &[src_copilot.id],
+                time_zone: Some("UTC"),
+                scanner_version: "20.0.48",
+                observed_at_utc: &clock,
+                periods: &[AgentPeriod {
+                    period: UsagePeriod::Day("2026-12-19".into()),
+                    total_tokens: 900,
+                    details: TokenDetails::default(),
+                    estimated_value_micros: None,
+                    models: vec![],
+                }],
+                sessions: Some(&[]),
             })
             .unwrap();
         drop(storage);
@@ -1180,7 +1264,32 @@ mod fixed_clock {
         assert_eq!(wb_c["class"], "plenty");
         assert!(!wb_c["tooltip"].as_str().unwrap().contains("Work A"));
 
-        // Scoped instance 2: --limit overrides tray hidden/icon for a separate bar instance.
+        // R3: bare `openusage` accepts Slice 6a flags directly (aliasing `status`).
+        let bare_json = assert_ok_json(
+            home.path(),
+            &clock,
+            &["--profile", &claude_c.profile_id, "--json"],
+        );
+        assert_eq!(bare_json["profiles"].as_array().unwrap().len(), 1);
+        assert_eq!(bare_json["profiles"][0]["id"], claude_c.profile_id);
+        assert_eq!(bare_json["local"]["scopes"], serde_json::json!([]));
+
+        let bare_used = assert_ok_text(
+            home.path(),
+            &clock,
+            &["--profile", &work_a.profile_id, "--direction", "used"],
+        );
+        assert!(
+            bare_used.contains("Work A")
+                && bare_used.contains("30% used")
+                && bare_used.contains("80% used")
+                && !bare_used.contains("left")
+                && !bare_used.contains("Work B")
+                && !bare_used.contains("Claude C"),
+            "bare openusage --profile --direction used: {bare_used}"
+        );
+
+        // Scoped instance 2: --limit overrides tray hidden/icon on widget, status --json and statusline.
         let wb_a_sec = assert_ok_json(
             home.path(),
             &clock,
@@ -1191,7 +1300,33 @@ mod fixed_clock {
         assert!(wb_a_sec["tooltip"].as_str().unwrap().contains("Work A"));
         assert!(!wb_a_sec["tooltip"].as_str().unwrap().contains("Work B"));
 
-        // Scoped instance 3: --provider claude filters profiles AND local scopes to Claude only.
+        let json_limit = assert_ok_json(
+            home.path(),
+            &clock,
+            &["status", "--json", "--limit", &key_a_sec],
+        );
+        assert_eq!(json_limit["profiles"].as_array().unwrap().len(), 1);
+        assert_eq!(json_limit["profiles"][0]["id"], work_a.profile_id);
+        let limit_windows = json_limit["profiles"][0]["quota"]["windows"]
+            .as_array()
+            .unwrap();
+        assert_eq!(limit_windows.len(), 1);
+        assert_eq!(limit_windows[0]["role"], "secondary");
+        assert_eq!(limit_windows[0]["remainingPercent"], 20);
+        assert_eq!(json_limit["local"]["scopes"], serde_json::json!([]));
+
+        let tmux_limit =
+            assert_ok_text(home.path(), &clock, &["statusline", "--limit", &key_a_sec]);
+        assert_eq!(tmux_limit.lines().count(), 1, "{tmux_limit}");
+        assert!(
+            tmux_limit.contains("Work A") && tmux_limit.contains("7d 20%"),
+            "{tmux_limit}"
+        );
+        for excluded in ["5h", "Work B", "Claude C", "1.5K", "2.5K"] {
+            assert!(!tmux_limit.contains(excluded), "{tmux_limit}");
+        }
+
+        // Scoped instance 3: --provider canonical ids, aliases, repeatable values and tool mapping.
         let json_provider = assert_ok_json(
             home.path(),
             &clock,
@@ -1209,6 +1344,92 @@ mod fixed_clock {
             json_provider["local"]["scopes"][0]["metrics"]["estimatedValueUsdMicros"]["value"],
             Value::Null
         );
+
+        let json_claude_alias = assert_ok_json(
+            home.path(),
+            &clock,
+            &["status", "--json", "--provider", "claude-code"],
+        );
+        assert_eq!(json_claude_alias["profiles"].as_array().unwrap().len(), 1);
+        assert_eq!(json_claude_alias["profiles"][0]["id"], claude_c.profile_id);
+        assert_eq!(
+            json_claude_alias["local"]["scopes"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(json_claude_alias["local"]["scopes"][0]["tool"], "claude");
+
+        for copilot_flag in ["github-copilot", "copilot"] {
+            let json_copilot = assert_ok_json(
+                home.path(),
+                &clock,
+                &["status", "--json", "--provider", copilot_flag],
+            );
+            assert_eq!(
+                json_copilot["profiles"].as_array().unwrap().len(),
+                1,
+                "--provider {copilot_flag}"
+            );
+            assert_eq!(
+                json_copilot["profiles"][0]["id"], copilot_d.profile_id,
+                "--provider {copilot_flag}"
+            );
+            assert_eq!(
+                json_copilot["profiles"][0]["provider"], "github-copilot",
+                "--provider {copilot_flag}"
+            );
+            assert_eq!(
+                json_copilot["local"]["scopes"].as_array().unwrap().len(),
+                1,
+                "--provider {copilot_flag} must map github-copilot <-> copilot local scope"
+            );
+            assert_eq!(json_copilot["local"]["scopes"][0]["tool"], "copilot");
+            assert_eq!(
+                json_copilot["local"]["scopes"][0]["metrics"]["totalTokens"]["value"],
+                "900"
+            );
+        }
+
+        let json_multi_provider = assert_ok_json(
+            home.path(),
+            &clock,
+            &[
+                "status",
+                "--json",
+                "--provider",
+                "claude",
+                "--provider",
+                "copilot",
+            ],
+        );
+        let multi_ids: Vec<&str> = json_multi_provider["profiles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(multi_ids.len(), 2);
+        assert!(multi_ids.contains(&claude_c.profile_id.as_str()));
+        assert!(multi_ids.contains(&copilot_d.profile_id.as_str()));
+        let multi_tools: Vec<&str> = json_multi_provider["local"]["scopes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["tool"].as_str().unwrap())
+            .collect();
+        assert_eq!(multi_tools.len(), 2);
+        assert!(multi_tools.contains(&"claude") && multi_tools.contains(&"copilot"));
+        assert!(!multi_tools.contains(&"codex"));
+
+        let json_gemini_alias = assert_ok_json(
+            home.path(),
+            &clock,
+            &["status", "--json", "--provider", "gemini-cli"],
+        );
+        assert_eq!(json_gemini_alias["profiles"], serde_json::json!([]));
+        assert_eq!(json_gemini_alias["local"]["scopes"], serde_json::json!([]));
 
         let tmux_provider =
             assert_ok_text(home.path(), &clock, &["statusline", "--provider", "claude"]);
@@ -1292,6 +1513,13 @@ mod fixed_clock {
             ProfileProvider::Codex,
             ProfileConnectionState::Connected,
         );
+        let moved_reset = add_profile(
+            &mut storage,
+            46,
+            "Moved Reset",
+            ProfileProvider::Codex,
+            ProfileConnectionState::Connected,
+        );
 
         // Measured zero: 100% used = 0% left, fresh, future reset.
         push_reading(
@@ -1359,6 +1587,29 @@ mod fixed_clock {
             now,
             single_limit("codex", 35, Some(240), None),
             true,
+        );
+
+        // R2: Provider moves reset forward without usage dropping; prior deadline stays unresolved
+        // (`unconfirmed` before prior deadline, `due` once prior deadline passes while new reset is ahead).
+        push_reading(
+            &mut storage,
+            &moved_reset,
+            750,
+            "moved@example.invalid",
+            "0.163.0",
+            now - 5 * MINUTE,
+            single_limit("codex", 70, Some(240), Some((now + MINUTE) / 1_000)),
+            true,
+        );
+        push_reading(
+            &mut storage,
+            &moved_reset,
+            751,
+            "moved@example.invalid",
+            "0.163.0",
+            now,
+            single_limit("codex", 70, Some(240), Some((now + 90 * MINUTE) / 1_000)),
+            false,
         );
         drop(storage);
         let before = workspace_snapshot(&workspace);
@@ -1601,6 +1852,29 @@ mod fixed_clock {
         assert_eq!(nw["pace"]["state"], "not_available");
         assert_eq!(nw["pace"]["evenPaceBp"], Value::Null);
         assert_eq!(nw["pace"]["projectedUsedBp"], Value::Null);
+
+        // 6b. R2: Moved deadline without usage drop stays `unconfirmed` before prior deadline,
+        //     then becomes `due` once the unresolved prior deadline passes while the new deadline is ahead.
+        let moved_now_json = assert_ok_json(
+            home.path(),
+            &clock,
+            &["status", "--json", "--profile", &moved_reset.profile_id],
+        );
+        assert_eq!(
+            moved_now_json["profiles"][0]["quota"]["windows"][0]["resetState"],
+            "unconfirmed"
+        );
+        let moved_later = utc(now + 2 * MINUTE);
+        let moved_due_json = assert_ok_json(
+            home.path(),
+            &moved_later,
+            &["status", "--json", "--profile", &moved_reset.profile_id],
+        );
+        assert_eq!(moved_due_json["profiles"][0]["quota"]["state"], "current");
+        assert_eq!(
+            moved_due_json["profiles"][0]["quota"]["windows"][0]["resetState"],
+            "due"
+        );
 
         assert_eq!(workspace_snapshot(&workspace), before);
 
