@@ -1,3 +1,4 @@
+import { sourceCommit, sourceDirtyPaths } from './source-revision.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -249,9 +250,9 @@ process.once('exit', () => { driver?.kill('SIGKILL'); fixture?.daemon?.kill('SIG
 try {
   assert.equal(platform(), 'linux');
   assert.ok(expectedFont, 'Set OPENUSAGE_VISUAL_FONT to the required local font family.');
-  evidence.application = { path: application, sha256: await hash(application), commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim() };
+  evidence.application = { path: application, sha256: await hash(application), commit: sourceCommit(repository) };
   evidence.expectedFont = expectedFont;
-  evidence.sourceDirtyPaths = execFileSync('git', ['status', '--porcelain'], { cwd: repository, encoding: 'utf8' }).trim().split('\n').filter(Boolean);
+  evidence.sourceDirtyPaths = sourceDirtyPaths(repository);
   evidence.sourceHashes = {};
   for (const path of ['Cargo.lock', 'desktop/src-tauri/tauri.conf.json', 'desktop/src-tauri/src/main.rs', 'desktop/src-tauri/src/workspace.rs', 'desktop/src/main.tsx', 'desktop/src/styles.css', 'desktop/src/contracts.ts', 'desktop/public/fonts/DMSans-Variable.ttf', 'desktop/public/fonts/DM-Sans-OFL.txt']) evidence.sourceHashes[path] = await hash(join(repository, path));
 

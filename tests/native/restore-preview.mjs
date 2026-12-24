@@ -1,3 +1,4 @@
+import { sourceCommit } from './source-revision.mjs';
 import { EXPECTED_SCHEMA_VERSION } from './schema.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -119,7 +120,7 @@ try {
     evidence.application = { path: application, sha256: await hash(application) };
     evidence.verifier = { path: verifier, sha256: await hash(verifier) };
     evidence.generator = { path: generator, sha256: await hash(generator) };
-    evidence.sourceCommit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim();
+    evidence.sourceCommit = sourceCommit(repository);
     evidence.sourceHashes = {};
     const sources = execFileSync('rg', ['--files', 'desktop/src', 'desktop/src-tauri/src', 'crates/openusage-storage/src', 'crates/openusage-import/src'], { cwd: repository, encoding: 'utf8' }).trim().split('\n');
     for (const path of [...sources, 'Cargo.toml', 'Cargo.lock', 'crates/openusage-storage/Cargo.toml', 'crates/openusage-import/Cargo.toml', 'desktop/src-tauri/Cargo.toml', 'desktop/src-tauri/tauri.conf.json', 'desktop/src-tauri/build.rs', 'desktop/src-tauri/capabilities/main-window.json'])

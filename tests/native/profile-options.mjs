@@ -1,3 +1,4 @@
+import { sourceCommit } from './source-revision.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -176,7 +177,7 @@ await mkdir(output, { recursive: true, mode: 0o700 });
 process.once('exit', () => { driver?.kill('SIGKILL'); stopGroup(fixture?.bus, 'SIGKILL'); });
 try {
   evidence.application = { path: application, sha256: await hash(application) };
-  evidence.sourceCommit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim();
+  evidence.sourceCommit = sourceCommit(repository);
   evidence.sourceHashes = {};
   const sources = execFileSync('rg', ['--files', 'desktop/src', 'desktop/src-tauri/src', 'desktop/src-tauri/permissions', 'desktop/public/fonts', 'crates/openusage-codex/src', 'crates/openusage-storage/src'], { cwd: repository, encoding: 'utf8' }).trim().split('\n');
   for (const path of [...sources, 'Cargo.toml', 'Cargo.lock', 'package.json', 'bun.lock', 'desktop/index.html', 'desktop/src-tauri/Cargo.toml', 'desktop/src-tauri/build.rs', 'desktop/src-tauri/tauri.conf.json', 'desktop/src-tauri/capabilities/main-window.json']) evidence.sourceHashes[path] = await hash(join(repository, path));

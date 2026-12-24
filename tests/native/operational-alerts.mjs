@@ -1,3 +1,4 @@
+import { sourceCommit } from './source-revision.mjs';
 import { EXPECTED_SCHEMA_VERSION, EXPECTED_TABLE_COUNT } from './schema.mjs';
 import { loginVerifierDigest } from './login-verifier.mjs';
 import assert from 'node:assert/strict';
@@ -146,7 +147,7 @@ try {
   evidence.application = { path: application, sha256: await hash(application) }; assert.equal(await hash(providerSource), providerDigest);
   evidence.providerFixture = { sha256: providerDigest, source: 'crates/openusage-codex/tests/fixtures/synthetic-collection-provider.py', unchanged: true };
   evidence.harnessSha256 = await hash(fileURLToPath(import.meta.url));
-  evidence.sourceCommit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8', timeout: 10000 }).trim();
+  evidence.sourceCommit = sourceCommit(repository);
   fixture = await createFixture('operational-alerts'); workspace = dirname(fixture.database);
   fixture.environment.HOME = join(fixture.root, 'synthetic-home'); await mkdir(fixture.environment.HOME, { mode: 0o700 });
   executable = join(fixture.root, 'synthetic-collection-provider.py'); await copyFile(providerSource, executable); await chmod(executable, 0o700); assert.equal(await hash(executable), providerDigest);

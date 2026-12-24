@@ -1,3 +1,4 @@
+import { sourceCommit } from './source-revision.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -45,7 +46,7 @@ async function closeNormally(){const queue=[driver.child.pid];let pid;for(let co
 await mkdir(output,{recursive:true,mode:0o700});
 process.once('exit',()=>{driver?.kill('SIGKILL');stopGroup(fixture?.bus,'SIGKILL');});
 try{
- assert.equal(platform(),'linux');evidence.application={path:application,sha256:await hash(application)};evidence.sourceCommit=execFileSync('git',['rev-parse','HEAD'],{cwd:repository,encoding:'utf8'}).trim();
+ assert.equal(platform(),'linux');evidence.application={path:application,sha256:await hash(application)};evidence.sourceCommit=sourceCommit(repository);
  evidence.sourceHashes={};const sources=execFileSync('rg',['--files','desktop/src','desktop/src-tauri/src','crates/openusage-codex/src','crates/openusage-storage/src','crates/openusage-import/src'],{cwd:repository,encoding:'utf8'}).trim().split('\n');for(const path of[...sources,'Cargo.toml','Cargo.lock','crates/openusage-codex/Cargo.toml','crates/openusage-storage/Cargo.toml','crates/openusage-import/Cargo.toml','desktop/src-tauri/Cargo.toml','desktop/src-tauri/tauri.conf.json','desktop/src-tauri/build.rs','desktop/src-tauri/capabilities/main-window.json'])evidence.sourceHashes[path]=await hash(join(repository,path));
  evidence.harnessHashes={};for(const path of['provider-lifecycle.mjs','fixtures/synthetic-provider.py','private-fixture.mjs','webdriver.mjs','x11-close.py'])evidence.harnessHashes[path]=await hash(join(harness,path));
  fixture=await createFixture('provider-lifecycle');workspace=dirname(fixture.database);executable=join(fixture.root,'synthetic-provider');executionLog=join(fixture.root,'synthetic-execution-observations.jsonl');await copyFile(join(harness,'fixtures/synthetic-provider.py'),executable);await chmod(executable,0o700);const executableBytes=await readFile(executable);evidence.syntheticExecutableSha256=await hash(executable);

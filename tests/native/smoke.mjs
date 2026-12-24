@@ -1,3 +1,4 @@
+import { sourceCommit, sourceDirtyPaths } from './source-revision.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -45,8 +46,8 @@ try {
   await access(application, constants.X_OK);
   evidence.application = { path: application, sha256: createHash('sha256').update(await readFile(application)).digest('hex') };
   evidence.sourceVersion = JSON.parse(await readFile(join(sourceRepository, 'package.json'), 'utf8')).version;
-  evidence.commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: sourceRepository, encoding: 'utf8' }).trim();
-  evidence.dirtyPaths = execFileSync('git', ['status', '--porcelain'], { cwd: sourceRepository, encoding: 'utf8' }).trim().split('\n').filter(Boolean);
+  evidence.commit = sourceCommit(sourceRepository);
+  evidence.dirtyPaths = sourceDirtyPaths(sourceRepository);
   fixture = await createFixture('smoke');
   const isolated = fixture.dirs;
   evidence.isolation = { driverEnvironment: 'Synthetic CODEX_HOME, Downloads, and XDG directories. HOME is the private fixture.', osCredentialStore: 'Startup can query only a private session bus without activation directories. No Secret Service runs in this smoke fixture.' };

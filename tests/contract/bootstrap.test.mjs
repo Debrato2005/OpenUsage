@@ -390,6 +390,9 @@ test('saved-readings export accepts only bounded exact receipts with matching fo
   const eleven = { ...receipt, profileCount: 11 };
   desktopResponse(eleven);
   assert.deepEqual(await invoke('export_saved_readings', args), eleven);
+  const maxU32 = { ...receipt, profileCount: 4294967295 };
+  desktopResponse(maxU32);
+  assert.deepEqual(await invoke('export_saved_readings', args), maxU32);
   for (const changes of [
     { fileName: '../openusage-readings-0123456789abcdef.csv' },
     { fileName: 'openusage-readings-short.csv' }, { fileName: 'openusage-readings-0123456789abcdef.json' },
@@ -397,6 +400,8 @@ test('saved-readings export accepts only bounded exact receipts with matching fo
     { fileName: `openusage-readings-${'a'.repeat(65)}.csv` }, { format: 'xml' }, { format: ['csv'] },
     { directory: '' }, { directory: '/invalid\0path' }, { directory: '/invalid\npath' },
     { profileCount: 0 }, { profileCount: -1 }, { profileCount: '2' }, { profileCount: 1.5 },
+    { profileCount: 4294967296 }, { profileCount: Number.MAX_SAFE_INTEGER + 1 },
+    { profileCount: Number.POSITIVE_INFINITY }, { profileCount: Number.NaN },
     { rowCount: -1 }, { rowCount: 50001 }, { rowCount: '0' }, { rowCount: 0.5 },
     { identifiersIncluded: 'false' }, { exportedAt: '2026-02-30T00:00:00.000Z' },
     { exportedAt: '2026-10-20' }, { exportedAt: 'not-a-time' }, { payload: 'private readings' },
@@ -415,7 +420,7 @@ for (const command of ['export_quota_history', 'export_activity_history']) test(
   const valid = { fileName: 'openusage-readings-0123456789abcdef.json', directory: '/synthetic/Downloads/OpenUsage', format: 'json', profileCount: 1, rowCount: 50000, identifiersIncluded: false, exportedAt: '2026-10-21T00:00:00.000Z' };
   desktopResponse(valid);
   assert.deepEqual(await invoke(command, args), valid);
-  for (const change of [{ profileCount: 2 }, { rowCount: 50001 }, { records: [] }, { directory: '' }, { fileName: '../records.json' }]) {
+  for (const change of [{ profileCount: 2 }, { profileCount: Number.MAX_SAFE_INTEGER + 1 }, { rowCount: 50001 }, { records: [] }, { directory: '' }, { fileName: '../records.json' }]) {
     desktopResponse({ ...valid, ...change });
     await assert.rejects(invoke(command, args), /desktop response is incompatible/);
   }

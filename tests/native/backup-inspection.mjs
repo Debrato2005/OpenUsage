@@ -1,3 +1,4 @@
+import { sourceCommit, sourceDirtyPaths } from './source-revision.mjs';
 import { EXPECTED_SCHEMA_VERSION } from './schema.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -216,9 +217,9 @@ await mkdir(output, { recursive: true, mode: 0o700 });
 process.once('exit', () => { driver?.kill('SIGKILL'); stopGroup(fixture?.bus, 'SIGKILL'); });
 try {
   assert.equal(platform(), 'linux');
-  evidence.application = { path: application, sha256: await hash(application), commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim() };
+  evidence.application = { path: application, sha256: await hash(application), commit: sourceCommit(repository) };
   evidence.fixtureGenerator = { path: generator, sha256: await hash(generator) };
-  evidence.sourceDirtyPaths = execFileSync('git', ['status', '--porcelain'], { cwd: repository, encoding: 'utf8' }).trim().split('\n').filter(Boolean);
+  evidence.sourceDirtyPaths = sourceDirtyPaths(repository);
   evidence.sourceHashes = {};
   const sources = execFileSync('rg', ['--files', 'desktop/src', 'desktop/src-tauri/src', 'crates/openusage-storage/src', 'crates/openusage-import/src'], { cwd: repository, encoding: 'utf8' }).trim().split('\n');
   for (const path of [...sources, 'Cargo.toml', 'Cargo.lock', 'crates/openusage-storage/Cargo.toml', 'crates/openusage-import/Cargo.toml', 'desktop/src-tauri/Cargo.toml', 'desktop/src-tauri/tauri.conf.json', 'desktop/src-tauri/build.rs', 'desktop/src-tauri/capabilities/main-window.json']) evidence.sourceHashes[path] = await hash(join(repository, path));

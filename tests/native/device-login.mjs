@@ -1,3 +1,4 @@
+import { sourceCommit } from './source-revision.mjs';
 import { EXPECTED_SCHEMA_VERSION, EXPECTED_TABLE_COUNT } from './schema.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -171,7 +172,7 @@ async function closeNormally(){const pid=await ownedDesktopPid();
 await mkdir(output, { recursive: true, mode: 0o700 });
 process.once('exit', () => { driver?.kill('SIGKILL'); stopGroup(fixture?.bus, 'SIGKILL'); });
 try {
-  assert.equal(platform(), 'linux'); assert.ok(verifier, 'Missing OPENUSAGE_LOGIN_VERIFIER.'); evidence.verifier = { path: verifier, sha256: await hash(verifier) }; evidence.application = { path: application, sha256: await hash(application) }; evidence.sourceCommit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim();
+  assert.equal(platform(), 'linux'); assert.ok(verifier, 'Missing OPENUSAGE_LOGIN_VERIFIER.'); evidence.verifier = { path: verifier, sha256: await hash(verifier) }; evidence.application = { path: application, sha256: await hash(application) }; evidence.sourceCommit = sourceCommit(repository);
   evidence.sourceHashes = {}; const sources = execFileSync('rg', ['--files', 'desktop/src', 'desktop/src-tauri/src', 'desktop/src-tauri/permissions', 'crates/openusage-codex/src', 'crates/openusage-storage/src', 'crates/openusage-import/src'], { cwd: repository, encoding: 'utf8' }).trim().split('\n');
   for (const path of [...sources, 'crates/openusage-codex/provider-sources/codex-0.163.0-linux-x86_64.json', 'Cargo.toml', 'Cargo.lock', 'crates/openusage-codex/Cargo.toml', 'desktop/src-tauri/Cargo.toml', 'desktop/src-tauri/build.rs', 'desktop/src-tauri/tauri.conf.json', 'desktop/src-tauri/capabilities/main-window.json']) evidence.sourceHashes[path] = await hash(join(repository, path));
   evidence.harnessHashes = {}; for (const path of ['device-login.mjs', 'fixtures/synthetic-login-provider.py', 'private-fixture.mjs', 'webdriver.mjs', 'x11-close.py', 'backup-verifier/src/bin/openusage-native-activity-verifier.rs']) evidence.harnessHashes[path] = await hash(join(harness, path));

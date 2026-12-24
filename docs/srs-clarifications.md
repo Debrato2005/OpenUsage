@@ -70,6 +70,16 @@ This is the record of how requirements were read. Entries keep their original da
 | SC-062 | Launch is tested with 10 accounts | Owner decision, 24 December 2026. SRS text unchanged and in conflict on the runs at 14, 50 and 100 (AT-137, AT-138, §15). Slice 7 |
 | SC-063 | The background process, one instance and the storage cap | Test-owner reading, 24 December 2026. Reversible. Slice 7a |
 | SC-064 | Bar and terminal surfaces, pace and scoped instances | Test-owner reading, 24 December 2026. Reversible. Slice 6a |
+| SC-065 | Baseline gaps: Compare layout restore, export receipt count, gitless runner and persistent Pause | Test-owner reading, 24 December 2026. Reversible. Slice 8a |
+
+## SC-065. Baseline gaps: Compare layout restore, export receipt count, gitless runner and persistent Pause
+
+**Test-owner reading, 24 December 2026.** Slice 8a closes the four baseline gaps without UI edits. The owner did not choose these test-level details, and each can change later (in particular, persistent Pause takes the recommended option recorded under [SC-057](#sc-057-codex-refreshes-by-itself-after-a-sign-in-and-after-a-restart) and stays reversible by the owner).
+
+1. **Compare layout in backup and checkpoint restore (OU-FLEET-001, OU-BACKUP-001, OU-BACKUP-008).** Restoring an encrypted backup or a pre-restore checkpoint replaces `roster_layout` atomically with the source snapshot's row (hidden accounts, order, direction), including across legacy migration from schema v25. When the backup or checkpoint has no `roster_layout` row (default layout or pre-v25 schema), restore clears any stale `roster_layout` row so `load_roster_layout` returns `null` and Compare returns to its default layout. The encrypted archive format does not change.
+2. **Export receipt `profileCount` bounds (desktop IPC contract).** `isReadingExportReceipt` in `desktop/src/contracts.ts` accepts only safe `u32` integers `1..=4294967295` (`Number.isSafeInteger(v.profileCount) && v.profileCount >= 1 && v.profileCount <= 4294967295`), matching Rust's `u32` receipt field and rejecting `4294967296`, `Number.MAX_SAFE_INTEGER + 1`, `Infinity`, and `NaN`.
+3. **Gitless trusted acceptance runner (OU-ENG-013, AT-149).** Under `tests/acceptance.sh`, native journeys execute from a gitless clean archive of the candidate with `OPENUSAGE_ACCEPTANCE_COMMIT` set. Native journeys read commit and dirty-tree evidence through `tests/native/source-revision.mjs` (honoring `OPENUSAGE_ACCEPTANCE_COMMIT` without spawning `git`), enforced by `tests/tools/test-hygiene.test.mjs` and verified in a gitless directory by `tests/harness/trusted-runner.test.mjs`.
+4. **Pause persists through app restart (OU-MON-015, SC-057).** Calling `pause_profile_monitoring` persists per-profile pause for both Codex and non-Codex scheduled adapters without setting `issue: "sign_in_required"` on connected profiles. Across an app restart, paused accounts remain `state: "paused"` (`nextReadInSeconds: null`, `issue: null`), perform zero scheduled reads, retain local viewing of saved readings/balances, stay paused across Settings adapter off/on toggles, and report `eligible: true` (for Codex when the reviewed companion is present — even when all connected Codex accounts are paused — and for connected enabled non-manual adapters) so `start_profile_monitoring` (with no `approvalId` needed for non-Codex or already-prepared Codex) clears the persisted pause, triggers a reading, and restores automatic restart scheduling on subsequent restarts. Unpaused connected accounts continue to resume automatically on restart (SC-057). A fresh sign-in clears any prior pause for that profile.
 
 ## SC-064. Bar and terminal surfaces, pace and scoped instances
 
@@ -371,7 +381,7 @@ Answer 2 changes one frozen expectation, the On pace half of `a_range_never_reve
 
 **A provider floor equal to the interval.** Every adapter declares a 5-minute floor, so today Refresh Now does nothing for these accounts until the next automatic read. SC-055 says that a person who wants a reading sooner presses the button, and that 5 minutes is the interval for every provider. A floor therefore delays Refresh Now only when it is higher than 5 minutes. The 30-second cooldown and provider backoff still apply.
 
-**Open question for the owner.** Should Pause last through a restart (OU-MON-015)? Recommended: yes. Today the other tools resume. The tests do not cover it. The owner has not answered. Queue item 8a takes the recommended option, and the owner can reverse it (coordination thread, 23 December).
+**Open question for the owner.** Should Pause last through a restart (OU-MON-015)? Recommended: yes. Today the other tools resume. The tests do not cover it. The owner has not answered. Queue item 8a takes the recommended option ([SC-065](#sc-065-baseline-gaps-compare-layout-restore-export-receipt-count-gitless-runner-and-persistent-pause)), and the owner can reverse it (coordination thread, 23 December).
 
 ## SC-056. Personal usage, Weather and launch usability
 

@@ -1,3 +1,4 @@
+import { sourceCommit } from './source-revision.mjs';
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
 import { execFileSync } from 'node:child_process';
@@ -19,7 +20,7 @@ let fixture,driver;
 await mkdir(output,{recursive:true,mode:0o700});
 process.once('exit',()=>{driver?.kill('SIGKILL');stopGroup(fixture?.bus,'SIGKILL');});
 try{
- evidence.application={path:application,sha256:await hash(application)};evidence.sourceCommit=execFileSync('git',['rev-parse','HEAD'],{cwd:repository,encoding:'utf8'}).trim();evidence.sourceHashes={};
+ evidence.application={path:application,sha256:await hash(application)};evidence.sourceCommit=sourceCommit(repository);evidence.sourceHashes={};
  const sourceFiles=execFileSync('rg',['--files','desktop/src','desktop/src-tauri/src','crates/openusage-codex/src','crates/openusage-storage/src'],{cwd:repository,encoding:'utf8'}).trim().split('\n');for(const path of[...sourceFiles,'crates/openusage-codex/provider-sources/codex-0.163.0-linux-x86_64.json','Cargo.lock','desktop/src-tauri/Cargo.toml','desktop/src-tauri/capabilities/main-window.json','crates/openusage-codex/tests/fixtures/synthetic-collection-provider.py','crates/openusage-codex/tests/fixtures/synthetic-logout-provider.py'])evidence.sourceHashes[path]=await hash(join(repository,path));
  evidence.harnessHashes={};for(const path of['provider-source-gate.mjs','fixtures/synthetic-provider.py','fixtures/synthetic-login-provider.py','fixtures/synthetic-quota-provider.py','fixtures/synthetic-activity-provider.py','private-fixture.mjs','webdriver.mjs'])evidence.harnessHashes[path]=await hash(join(harness,path));
  fixture=await createFixture('production-source-gate');evidence.reviewedFixtures=[];

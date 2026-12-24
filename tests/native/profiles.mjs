@@ -1,3 +1,4 @@
+import { sourceCommit, sourceDirtyPaths } from './source-revision.mjs';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -188,8 +189,8 @@ await mkdir(output, { recursive: true, mode: 0o700 });
 process.once('exit', () => { driver?.kill('SIGKILL'); stopGroup(fixture?.bus, 'SIGKILL'); });
 try {
   assert.equal(platform(), 'linux');
-  evidence.application = { path: application, sha256: await hash(application), commit: process.env.OPENUSAGE_ACCEPTANCE_COMMIT ?? execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim() };
-  evidence.sourceDirtyPaths = process.env.OPENUSAGE_ACCEPTANCE_COMMIT ? [] : execFileSync('git', ['status', '--porcelain'], { cwd: repository, encoding: 'utf8' }).trim().split('\n').filter(Boolean);
+  evidence.application = { path: application, sha256: await hash(application), commit: sourceCommit(repository) };
+  evidence.sourceDirtyPaths = sourceDirtyPaths(repository);
   evidence.harnessHashes = {};
   for (const path of ['profiles.mjs', 'clipboard.mjs', 'private-fixture.mjs', 'webdriver.mjs', 'x11-close.py']) evidence.harnessHashes[path] = await hash(join(harness, path));
   evidence.sourceHashes = {};

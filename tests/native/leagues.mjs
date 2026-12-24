@@ -1,3 +1,4 @@
+import { sourceCommit } from './source-revision.mjs';
 // WB-28 on the real built app: a league-only GitHub sign-in, then create, invite, a friend joins,
 // compare one UTC week, refuse a cross-group read and an expired invitation, remove a member and leave.
 // The service is the real Rank Worker on in-memory SQLite behind local HTTPS. GitHub is synthetic.
@@ -47,7 +48,7 @@ const rows = () => driver.execute('return [...document.querySelectorAll("[data-l
 
 try {
   await mkdir(output, { recursive: true, mode: 0o700 });
-  evidence.sourceCommit = (await run('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout.trim();
+  evidence.sourceCommit = sourceCommit(root);
   evidence.applicationSha256 = createHash('sha256').update(await readFile(application)).digest('hex');
   fixture = await createFixture('leagues');
   const home = join(fixture.root, 'home'); await mkdir(home, { mode: 0o700 });

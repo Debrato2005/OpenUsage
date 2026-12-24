@@ -1,3 +1,4 @@
+import { sourceCommit } from './source-revision.mjs';
 import { EXPECTED_SCHEMA_VERSION, EXPECTED_TABLE_COUNT } from './schema.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -66,7 +67,7 @@ try {
     evidence.oracleSha256 = await hash(process.env.OPENUSAGE_LOGIN_VERIFIER);
     assert.equal(evidence.oracleSha256, loginVerifierDigest());
   }
-  evidence.sourceCommit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim();
+  evidence.sourceCommit = sourceCommit(repository);
   evidence.sourceHashes = {};
   for (const path of ['crates/openusage-locallogs/src/runner.rs', 'crates/openusage-locallogs/src/grouped.rs', 'crates/openusage-locallogs/src/lib.rs', 'desktop/src-tauri/src/local_logs.rs', 'desktop/src-tauri/src/monitoring.rs', 'desktop/src-tauri/src/shutdown.rs', 'desktop/src-tauri/src/main.rs', 'tests/native/owned-shutdown.mjs', 'tests/native/fixtures/synthetic-scanner.py', 'Cargo.lock']) evidence.sourceHashes[path] = await hash(join(repository, path));
   fixture = await createFixture('owned-shutdown'); workspace = dirname(fixture.database);

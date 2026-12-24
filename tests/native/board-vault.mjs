@@ -1,3 +1,4 @@
+import { sourceCommit, sourceDirtyPaths } from './source-revision.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -29,8 +30,8 @@ let fixture;
 process.once('exit', () => { fixture?.daemon?.kill('SIGKILL'); stopGroup(fixture?.bus, 'SIGKILL'); });
 try {
   await mkdir(output, { recursive: true, mode: 0o700 });
-  evidence.sourceCommit = (await run('git', ['rev-parse', 'HEAD'], { cwd: repository, timeout: 10000 })).stdout.trim();
-  evidence.dirtySource = (await run('git', ['status', '--porcelain'], { cwd: repository, timeout: 10000 })).stdout.length > 0;
+  evidence.sourceCommit = sourceCommit(repository);
+  evidence.dirtySource = sourceDirtyPaths(repository).length > 0;
   evidence.executableSha256 = createHash('sha256').update(await readFile(executable)).digest('hex');
   fixture = await createFixture('board-vault');
   const home = join(fixture.root, 'home'); await mkdir(home, { mode: 0o700 });

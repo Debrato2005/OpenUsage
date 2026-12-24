@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Trusted acceptance runner (OU-ENG-013, OU-ENG-014, AT-149). Run it from the test owner's checkout.
 #   bash tests/acceptance.sh [--freeze REV] [--candidate REV] [--check-only] [GROUP...]
-# Groups: slice2a slice2c slice3a slice3b slice4 slice6a dispatch cli catalog hook workers renderer web native=JOURNEY[,JOURNEY...]
+# Groups: slice2a slice2c slice3a slice3b slice4 slice6a slice8a dispatch cli catalog hook workers renderer web native=JOURNEY[,JOURNEY...]
 # Default groups: cli catalog workers renderer. Default revisions: HEAD for both.
 # The runner takes the tests, fixtures and runner scripts from the freeze commit. It never runs the
 # candidate's own copies. It refuses a candidate that changes a protected path. It builds a clean copy
@@ -62,9 +62,9 @@ if (( ${#groups[@]} == 0 )); then groups=(cli catalog workers renderer); fi
 journeys=""
 for group in "${groups[@]}"; do
   case "$group" in
-    cli|catalog|workers|renderer|web|hook|slice2a|slice2c|slice3a|slice3b|slice4|slice6a|dispatch) ;;
+    cli|catalog|workers|renderer|web|hook|slice2a|slice2c|slice3a|slice3b|slice4|slice6a|slice8a|dispatch) ;;
     native=*) journeys=${group#native=} ;;
-    *) die 'choose groups from slice2a slice2c slice3a slice3b slice4 slice6a dispatch cli catalog hook workers renderer web native=JOURNEY,...' ;;
+    *) die 'choose groups from slice2a slice2c slice3a slice3b slice4 slice6a slice8a dispatch cli catalog hook workers renderer web native=JOURNEY,...' ;;
   esac
 done
 
@@ -125,6 +125,11 @@ if has slice6a; then
   check slice6a-unit cargo test --offline --locked -p openusage-cli --bin openusage
   check slice6a-prod cargo test --offline --locked -p openusage-cli --test slice6a_bars
   check slice6a cargo test --offline --locked -p openusage-cli --features native-test --test slice6a_bars
+fi
+if has slice8a; then
+  check slice8a-storage cargo test --offline --locked -p openusage-storage --test slice8a_restore_layout
+  check slice8a-contract bun run test:contract
+  check slice8a-harness node --test tests/harness/trusted-runner.test.mjs tests/tools/test-hygiene.test.mjs
 fi
 # R1: the production worker with injected time. A missing private bus keeps keys off every keyring.
 # The group fails unless exactly the one R1 test runs and passes.

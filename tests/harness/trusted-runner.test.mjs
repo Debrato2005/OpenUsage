@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { sourceCommit, sourceDirtyPaths } from '../native/source-revision.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const trusted = execFileSync('git', ['-C', here, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
@@ -127,4 +128,21 @@ test('a new inline Rust test attribute is refused', () => {
   const { code, output } = run(rev);
   assert.equal(code, 3, output);
   assert.match(output, /New Rust test attribute/);
+});
+
+test('source-revision helper works in a gitless clean copy with OPENUSAGE_ACCEPTANCE_COMMIT', () => {
+  const gitless = mkdtempSync(join(tmpdir(), 'ou-gitless-'));
+  const previous = process.env.OPENUSAGE_ACCEPTANCE_COMMIT;
+  try {
+    process.env.OPENUSAGE_ACCEPTANCE_COMMIT = freeze;
+    assert.equal(sourceCommit(gitless), freeze);
+    assert.deepEqual(sourceDirtyPaths(gitless), []);
+    delete process.env.OPENUSAGE_ACCEPTANCE_COMMIT;
+    assert.equal(sourceCommit(repo), git('rev-parse', 'HEAD'));
+    assert.deepEqual(sourceDirtyPaths(repo), []);
+  } finally {
+    if (previous === undefined) delete process.env.OPENUSAGE_ACCEPTANCE_COMMIT;
+    else process.env.OPENUSAGE_ACCEPTANCE_COMMIT = previous;
+    rmSync(gitless, { recursive: true, force: true });
+  }
 });

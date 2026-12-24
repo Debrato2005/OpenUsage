@@ -1,3 +1,4 @@
+import { sourceCommit } from './source-revision.mjs';
 // NATIVE-LIMIT-INSIGHTS-001 (SC-041, SC-056): the real app shows predicted usage as a
 // range and Ghost Mode's Unusual badge for a live five-hour Codex limit. Compare and Left agree.
 // It then turns on community Weather after its explanation and reads a published share from the
@@ -84,7 +85,7 @@ await mkdir(output, { recursive: true, mode: 0o700 });
 process.once('exit', () => { driver?.kill('SIGKILL'); stopGroup(fixture?.bus, 'SIGKILL'); });
 try {
   evidence.application = { path: application, sha256: await hash(application) }; evidence.seeder = { path: seeder, sha256: await hash(seeder) };
-  evidence.sourceCommit = process.env.OPENUSAGE_ACCEPTANCE_COMMIT ?? execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim();
+  evidence.sourceCommit = sourceCommit(repository);
   fixture = await createFixture('limit-insights'); workspace = dirname(fixture.database); executable = join(fixture.root, 'synthetic-insights-provider');
   // The board stand-in's certificate is trusted only inside a private fixture whose home is inside it.
   const fixtureHome = join(fixture.root, 'home'); await mkdir(fixtureHome, { mode: 0o700 });

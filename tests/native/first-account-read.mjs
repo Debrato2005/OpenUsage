@@ -1,3 +1,4 @@
+import { sourceCommit } from './source-revision.mjs';
 import { EXPECTED_SCHEMA_VERSION } from './schema.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -174,7 +175,7 @@ process.once('exit', () => { driver?.kill('SIGKILL'); stopGroup(fixture?.bus, 'S
 try {
   evidence.application = { path: application, sha256: await hash(application) };
   assert.equal(await hash(join(repository, providerPath)), providerSha);
-  evidence.sourceCommit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim();
+  evidence.sourceCommit = sourceCommit(repository);
   evidence.harnessHashes = {};
   for (const path of ['first-account-read.mjs', 'webdriver.mjs', 'private-fixture.mjs', 'x11-close.py']) evidence.harnessHashes[path] = await hash(join(harness, path));
   fixture = await createFixture('first-account-read');

@@ -1,3 +1,4 @@
+import { sourceCommit, sourceDirtyPaths } from './source-revision.mjs';
 import { EXPECTED_SCHEMA_VERSION } from './schema.mjs';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
@@ -72,9 +73,9 @@ try {
   assert.ok(verifier, 'Set OPENUSAGE_BACKUP_VERIFIER to the test-side Rust verifier.');
   await access(verifier, constants.X_OK);
   evidence.application = { path: application, sha256: await hash(application) };
-  evidence.sourceCommitAtRun = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim();
+  evidence.sourceCommitAtRun = sourceCommit(repository);
   evidence.verifier = { path: verifier, sha256: await hash(verifier) };
-  evidence.sourceDirtyPaths = execFileSync('git', ['status', '--porcelain'], { cwd: repository, encoding: 'utf8' }).trim().split('\n').filter(Boolean);
+  evidence.sourceDirtyPaths = sourceDirtyPaths(repository);
   evidence.sourceHashes = {};
   for (const path of ['Cargo.lock', 'desktop/src-tauri/src/main.rs', 'desktop/src-tauri/src/workspace.rs', 'desktop/src-tauri/src/keyvault.rs', 'desktop/src-tauri/src/backup.rs', 'desktop/src/main.tsx', 'desktop/src/contracts.ts', 'crates/openusage-storage/src/lib.rs', 'crates/openusage-import/src/lib.rs']) evidence.sourceHashes[path] = await hash(join(repository, path));
   evidence.harnessHashes = {};

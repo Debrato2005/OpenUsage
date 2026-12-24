@@ -1,3 +1,4 @@
+import { sourceCommit } from './source-revision.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -75,7 +76,7 @@ async function theme(value) { await driver.setAppearance(value); await waitFor(a
 await mkdir(output, { recursive: true, mode: 0o700 });
 process.once('exit', () => { driver?.kill('SIGKILL'); stopGroup(fixture?.bus, 'SIGKILL'); });
 try {
-  evidence.application = { path: application, sha256: await digest(application) }; evidence.sourceCommit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim();
+  evidence.application = { path: application, sha256: await digest(application) }; evidence.sourceCommit = sourceCommit(repository);
   evidence.sourceHashes = {}; const sources = execFileSync('rg', ['--files', 'desktop/src', 'desktop/src-tauri/src', 'desktop/src-tauri/permissions', 'crates/openusage-codex/src', 'crates/openusage-storage/src'], { cwd: repository, encoding: 'utf8' }).trim().split('\n');
   for (const path of [...sources, 'Cargo.toml', 'Cargo.lock', 'crates/openusage-codex/provider-sources/codex-0.163.0-linux-x86_64.json', 'desktop/src-tauri/Cargo.toml', 'desktop/src-tauri/tauri.conf.json', 'desktop/src-tauri/build.rs', 'desktop/src-tauri/capabilities/main-window.json']) evidence.sourceHashes[path] = await digest(join(repository, path));
   evidence.harnessHashes = {}; for (const path of ['provider-discovery.mjs', 'private-fixture.mjs', 'webdriver.mjs', 'x11-close.py', 'fixtures/synthetic-provider.py']) evidence.harnessHashes[path] = await digest(join(harness, path));

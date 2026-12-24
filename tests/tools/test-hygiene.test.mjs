@@ -57,3 +57,13 @@ test('native journeys read pinned digests from their manifest', () => {
       .filter(digest => pinned.has(digest)).map(digest => `${path}:${index + 1} ${digest.slice(0, 12)}`)));
   assert.deepEqual(copies, []);
 });
+
+// Slice 8a (OU-ENG-013, AT-149): tests/acceptance.sh runs native journeys from a gitless clean copy
+// with OPENUSAGE_ACCEPTANCE_COMMIT set. Direct git rev-parse/status calls fail there.
+test('native journeys read source revision through source-revision.mjs, never raw git commands', () => {
+  const rawGit = /\b(?:rev-parse|--porcelain)\b/;
+  const offenders = files('tests/native', /\.mjs$/)
+    .filter(path => path !== 'tests/native/source-revision.mjs')
+    .flatMap(path => lines(path, rawGit).map(({ at }) => at));
+  assert.deepEqual(offenders, []);
+});

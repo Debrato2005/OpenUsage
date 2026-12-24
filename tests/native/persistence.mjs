@@ -1,3 +1,4 @@
+import { sourceCommit, sourceDirtyPaths } from './source-revision.mjs';
 import { EXPECTED_SCHEMA_VERSION } from './schema.mjs';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
@@ -130,8 +131,8 @@ process.once('SIGTERM', () => { driver?.kill('SIGTERM'); fixture?.daemon?.kill()
 process.once('exit', () => { driver?.kill('SIGKILL'); fixture?.daemon?.kill('SIGKILL'); stopGroup(fixture?.bus, 'SIGKILL'); });
 try {
   assert.equal(platform(), 'linux');
-  evidence.application = { path: application, sha256: await hash(application), commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim() };
-  evidence.sourceDirtyPaths = execFileSync('git', ['status', '--porcelain'], { cwd: repository, encoding: 'utf8' }).trim().split('\n').filter(Boolean);
+  evidence.application = { path: application, sha256: await hash(application), commit: sourceCommit(repository) };
+  evidence.sourceDirtyPaths = sourceDirtyPaths(repository);
   evidence.sourceHashes = {};
   for (const path of ['Cargo.toml', 'Cargo.lock', 'desktop/src-tauri/Cargo.toml', 'desktop/src-tauri/tauri.conf.json', 'desktop/src-tauri/build.rs', 'desktop/src-tauri/src/main.rs', 'desktop/src-tauri/src/workspace.rs', 'desktop/src-tauri/src/keyvault.rs', 'desktop/src/contracts.ts', 'desktop/src/main.tsx', 'crates/openusage-storage/src/lib.rs', 'crates/openusage-storage/src/keywrap.rs', 'crates/openusage-storage/src/schema.sql']) {
     try { evidence.sourceHashes[path] = await hash(join(repository, path)); } catch (error) { if (error.code !== 'ENOENT') throw error; }

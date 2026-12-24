@@ -1,3 +1,4 @@
+import { sourceCommit, sourceDirtyPaths } from './source-revision.mjs';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -137,8 +138,8 @@ async function confirmDestructive(kind) {
 }
 try {
   await mkdir(output, { recursive: true, mode: 0o700 });
-  evidence.sourceCommit = (await run('git', ['rev-parse', 'HEAD'], { cwd: root, timeout: 10000 })).stdout.trim();
-  evidence.dirtySource = (await run('git', ['status', '--porcelain'], { cwd: root, timeout: 10000 })).stdout.length > 0;
+  evidence.sourceCommit = sourceCommit(root);
+  evidence.dirtySource = sourceDirtyPaths(root).length > 0;
   evidence.applicationSha256 = digest(await readFile(application));
   evidence.seedSha256 = digest(await readFile(seed));
   fixture = await createFixture('settings-leaderboard');

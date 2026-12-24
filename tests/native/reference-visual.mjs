@@ -1,3 +1,4 @@
+import { sourceCommit } from './source-revision.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -186,7 +187,7 @@ await mkdir(output, { recursive: true, mode: 0o700 });
 process.once('exit', () => { driver?.kill('SIGKILL'); stopGroup(fixture?.bus, 'SIGKILL'); });
 try {
   assert.equal(platform(), 'linux');
-  evidence.application = { path: application, sha256: await hash(application), commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim() };
+  evidence.application = { path: application, sha256: await hash(application), commit: sourceCommit(repository) };
   evidence.script = { path: fileURLToPath(import.meta.url), sha256: await hash(fileURLToPath(import.meta.url)) };
   evidence.harnessHashes = {}; for (const name of ['webdriver.mjs', 'private-fixture.mjs', ...Object.values(fixtures).map(value => `fixtures/${value.file}`)]) evidence.harnessHashes[name] = await hash(join(harness, name));
   fixture = await createFixture('reference-ui'); fixture.environment.HOME = join(fixture.root, 'synthetic-home'); await mkdir(fixture.environment.HOME, { mode: 0o700 }); workspace = dirname(fixture.database);

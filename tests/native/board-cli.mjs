@@ -1,3 +1,4 @@
+import { sourceCommit, sourceDirtyPaths } from './source-revision.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -49,8 +50,8 @@ async function stableFiles() {
 }
 try {
   await mkdir(output, { recursive: true, mode: 0o700 });
-  evidence.sourceCommit = (await run('git', ['rev-parse', 'HEAD'], { cwd: repository, timeout: 10000 })).stdout.trim();
-  evidence.dirtySource = (await run('git', ['status', '--porcelain'], { cwd: repository, timeout: 10000 })).stdout.length > 0;
+  evidence.sourceCommit = sourceCommit(repository);
+  evidence.dirtySource = sourceDirtyPaths(repository).length > 0;
   evidence.executableSha256 = hash(await readFile(executable));
   evidence.seedSha256 = hash(await readFile(seed));
   fixture = await createFixture('board-cli');
