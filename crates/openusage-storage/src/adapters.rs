@@ -4,7 +4,7 @@
 use crate::{Storage, StorageError};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BalanceEntryInput {
@@ -38,6 +38,8 @@ pub struct AdapterChangeRecord {
     pub kind: String,
     pub fields: Vec<String>,
 }
+
+pub(crate) const PAUSED_PROFILE_PREFIX: &str = "paused:";
 
 pub(crate) const TABLES: &[(&str, &str)] = &[
     ("adapter_settings", "adapter_id,enabled,updated_at"),
@@ -90,9 +92,57 @@ impl Storage {
         let mut out = BTreeMap::new();
         for row in rows {
             let (id, enabled) = row.map_err(|_| StorageError::ReadFailed)?;
-            out.insert(id, enabled);
+            if !id.starts_with(PAUSED_PROFILE_PREFIX) {
+                out.insert(id, enabled);
+            }
         }
         Ok(out)
+    }
+
+    pub fn paused_profiles(&self) -> Result<BTreeSet<String>, StorageError> {
+        let mut stmt = self
+            .connection
+            .prepare("SELECT adapter_id FROM adapter_settings WHERE adapter_id LIKE ?1")
+            .map_err(|_| StorageError::ReadFailed)?;
+        let rows = stmt
+            .query_map([format!("{PAUSED_PROFILE_PREFIX}%")], |row| {
+                row.get::<_, String>(0)
+            })
+            .map_err(|_| StorageError::ReadFailed)?;
+        let mut out = BTreeSet::new();
+        for row in rows {
+            let id = row.map_err(|_| StorageError::ReadFailed)?;
+            if let Some(profile_id) = id.strip_prefix(PAUSED_PROFILE_PREFIX) {
+                out.insert(profile_id.to_owned());
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn set_profile_paused(
+        &mut self,
+        profile_id: &str,
+        paused: bool,
+        updated_at: &str,
+    ) -> Result<(), StorageError> {
+        if !crate::backup_validation::canonical_uuid(profile_id) {
+            return Err(StorageError::WriteFailed);
+        }
+        let key = format!("{PAUSED_PROFILE_PREFIX}{profile_id}");
+        if paused {
+            self.connection
+                .execute(
+                    "INSERT INTO adapter_settings(adapter_id, enabled, updated_at) VALUES(?1, 0, ?2) \
+                     ON CONFLICT(adapter_id) DO UPDATE SET enabled=0, updated_at=excluded.updated_at",
+                    params![key, updated_at],
+                )
+                .map_err(|_| StorageError::WriteFailed)?;
+        } else {
+            self.connection
+                .execute("DELETE FROM adapter_settings WHERE adapter_id=?1", [key])
+                .map_err(|_| StorageError::WriteFailed)?;
+        }
+        Ok(())
     }
 
     pub fn set_adapter_enabled(

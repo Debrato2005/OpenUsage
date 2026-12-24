@@ -177,6 +177,13 @@ fn delete_records(connection: &Connection, profile_id: &str) -> rusqlite::Result
     ] {
         delete_owned(connection, table, profile_id)?;
     }
+    connection.execute(
+        "DELETE FROM adapter_settings WHERE adapter_id=?1",
+        [format!(
+            "{}{profile_id}",
+            crate::adapters::PAUSED_PROFILE_PREFIX
+        )],
+    )?;
     connection.execute("DELETE FROM profiles WHERE id=?1", [profile_id])?;
     connection.execute_batch("DROP TABLE temp.profile_removal_event_ids")?;
     Ok(())

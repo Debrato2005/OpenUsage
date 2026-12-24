@@ -735,6 +735,16 @@ pub(crate) fn copy_activity_records(
             copy_fields(source, target, schema, table, columns, columns)?;
         }
     }
+    if version >= 25 {
+        copy_fields(
+            source,
+            target,
+            schema,
+            "roster_layout",
+            "id,layout_json,updated_at",
+            "id,layout_json,updated_at",
+        )?;
+    }
     if version >= 26 {
         for (table, columns) in crate::identity::TABLES {
             copy_fields(source, target, schema, table, columns, columns)?;

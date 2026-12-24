@@ -670,11 +670,48 @@ impl Workspace {
             MonitoringState::Paused
         }
     }
+    pub(super) fn set_profile_paused_persisted(
+        &mut self,
+        id: &str,
+        paused: bool,
+    ) -> Result<(), CommandError> {
+        let now_utc =
+            restore::timestamp(self.wall_time()).ok_or(CommandError::StorageUnavailable)?;
+        self.storage
+            .as_mut()
+            .ok_or(CommandError::WorkspaceLocked)?
+            .set_profile_paused(id, paused, &now_utc)
+            .map_err(|_| CommandError::StorageUnavailable)
+    }
+
+    fn is_connected_scheduled_adapter(
+        &self,
+        provider: &str,
+        connection_state: &str,
+        archived: bool,
+        require_enabled: bool,
+    ) -> bool {
+        if archived
+            || connection_state != "connected"
+            || provider == openusage_storage::ProfileProvider::Codex.as_str()
+        {
+            return false;
+        }
+        let Some(manifest) = openusage_locallogs::capabilities::provider_adapter(provider) else {
+            return false;
+        };
+        manifest.schedule != "manual"
+            && manifest.schedule != "passive"
+            && manifest.schedule != "local_scan"
+            && (!require_enabled || self.adapter_enabled(&manifest.id))
+    }
+
     pub(super) fn monitoring_login_committed(
         &mut self,
         binding: provider::ProfileBinding,
         grant_id: String,
     ) {
+        let _ = self.set_profile_paused_persisted(&binding.profile_id, false);
         let enabled = self.require_codex_enabled().is_ok();
         let now = self.monitoring.now();
         let entry = self
@@ -739,8 +776,17 @@ impl Workspace {
         !self.codex_to_resume().is_empty()
     }
 
-    /// Gives these accounts one read and their schedule again (OU-MON-013, SC-057).
+    /// Gives these accounts one read and their schedule again (OU-MON-013, SC-057), while
+    /// keeping accounts with a persisted Pause paused and eligible (OU-MON-015, SC-065).
     pub(crate) fn resume_codex(&mut self, approval_id: &str) {
+        let Ok(paused) = self
+            .storage
+            .as_ref()
+            .ok_or(())
+            .and_then(|s| s.paused_profiles().map_err(|_| ()))
+        else {
+            return;
+        };
         let now = self.monitoring.now();
         for id in self.codex_to_resume() {
             let Ok((home, revision, path)) = self.selected_provider_home(&id) else {
@@ -753,12 +799,19 @@ impl Workspace {
             ) else {
                 continue;
             };
+            let is_paused = paused.contains(&id);
             let entry = self.monitoring.entries.entry(id).or_default();
             entry.eligibility = Some(binding);
             entry.grant_id = Some(grant);
-            match entry.kept.take() {
-                Some(kept) => entry.follow(&kept, now),
-                None => entry.run_from(now),
+            if let Some(kept) = entry.kept.take() {
+                entry.follow(&kept, now);
+            } else if is_paused {
+                entry.state = MonitoringState::Paused;
+                entry.issue = None;
+                entry.due = None;
+                entry.early = false;
+            } else {
+                entry.run_from(now);
             }
         }
     }
@@ -1015,11 +1068,23 @@ impl Workspace {
                 });
             let reading_active = entry.is_some_and(|e| e.request.is_some())
                 || self.monitoring.direct_active(&profile.id);
+            let state = entry.map_or(MonitoringState::Stopped, |e| e.state);
+            let issue = entry.map_or(Some(MonitoringIssue::SignInRequired), |e| e.issue);
+            let codex_eligible = entry.is_some_and(|e| e.eligibility.is_some());
+            let no_issue = entry.is_none_or(|e| e.issue.is_none());
+            let eligible = codex_eligible
+                || (no_issue
+                    && self.is_connected_scheduled_adapter(
+                        profile.provider,
+                        profile.connection_state,
+                        profile.archived,
+                        true,
+                    ));
             statuses.push(MonitoringProfileStatus {
                 profile_id: profile.id,
-                state: entry.map_or(MonitoringState::Stopped, |e| e.state),
-                eligible: entry.is_some_and(|e| e.eligibility.is_some()),
-                issue: entry.map_or(Some(MonitoringIssue::SignInRequired), |e| e.issue),
+                state,
+                eligible,
+                issue,
                 next_read_in_seconds: wait,
                 queue,
                 interval_seconds: interval.as_secs(),
@@ -1052,32 +1117,91 @@ impl Workspace {
         restore::validate_preview_id(approval)?;
         self.require_codex_enabled()?;
         self.load_monitoring()?;
+        if !self.monitoring.entries.get(id).is_some_and(|e| {
+            e.eligibility
+                .as_ref()
+                .is_some_and(|b| b.approval_id == approval)
+        }) {
+            return Err(CommandError::MonitoringNotEligible);
+        }
+        self.set_profile_paused_persisted(id, false)?;
         let entry = self
             .monitoring
             .entries
             .get_mut(id)
-            .filter(|e| {
-                e.eligibility
-                    .as_ref()
-                    .is_some_and(|b| b.approval_id == approval)
-            })
             .ok_or(CommandError::MonitoringNotEligible)?;
         if entry.state != MonitoringState::Running {
             entry.run_from(self.monitoring.gate.now());
         }
         self.load_monitoring()
     }
+    /// Starts or resumes monitoring without a fresh Codex approval: reuses an already-prepared
+    /// Codex binding or resumes a connected, enabled non-Codex scheduled adapter (OU-MON-015, SC-065).
+    pub fn resume_profile_monitoring(
+        &mut self,
+        id: &str,
+    ) -> Result<MonitoringStatus, CommandError> {
+        validate_profile_id(id)?;
+        if let Ok(approval) = self.monitoring_approval(id) {
+            return self.start_profile_monitoring(id, &approval);
+        }
+        let Some(profile) = self
+            .list_profiles()?
+            .profiles
+            .into_iter()
+            .find(|p| p.id == id && !p.archived)
+        else {
+            return Err(CommandError::MonitoringNotEligible);
+        };
+        if !self.is_connected_scheduled_adapter(
+            profile.provider,
+            profile.connection_state,
+            profile.archived,
+            true,
+        ) {
+            return Err(CommandError::MonitoringNotEligible);
+        }
+        self.load_monitoring()?;
+        if !self
+            .monitoring
+            .entries
+            .get(id)
+            .is_none_or(|e| e.issue.is_none())
+        {
+            return Err(CommandError::MonitoringNotEligible);
+        }
+        let manifest = openusage_locallogs::capabilities::provider_adapter(profile.provider)
+            .ok_or(CommandError::MonitoringNotEligible)?;
+        let floor =
+            Duration::from_secs(u64::from(manifest.interval_floor_minutes.unwrap_or(5)) * 60);
+        self.set_profile_paused_persisted(id, false)?;
+        let now = self.monitoring.now();
+        let entry = self.monitoring.entries.entry(id.into()).or_default();
+        entry.group = profile.provider.into();
+        entry.floor = floor;
+        if entry.state != MonitoringState::Running {
+            entry.run_from(now);
+        }
+        self.load_monitoring()
+    }
     /// Mark Pause before cancellation; the exact request remains active until its worker has joined.
     pub fn pause_profile_monitoring(&mut self, id: &str) -> Result<Option<String>, CommandError> {
         validate_profile_id(id)?;
-        if !self
+        let Some(profile) = self
             .list_profiles()?
             .profiles
-            .iter()
-            .any(|p| p.id == id && !p.archived)
-        {
+            .into_iter()
+            .find(|p| p.id == id && !p.archived)
+        else {
             return Err(CommandError::ProfileNotFound);
-        }
+        };
+        self.set_profile_paused_persisted(id, true)?;
+        let scheduled_adapter = self.is_connected_scheduled_adapter(
+            profile.provider,
+            profile.connection_state,
+            profile.archived,
+            false,
+        );
         let entry = self.monitoring.entries.entry(id.into()).or_default();
         entry.state = MonitoringState::Paused;
         entry.due = None;
@@ -1085,7 +1209,7 @@ impl Workspace {
         if let Some(kept) = &mut entry.kept {
             kept.state = MonitoringState::Paused;
             kept.due = None;
-        } else if entry.eligibility.is_none() && entry.issue.is_none() {
+        } else if entry.eligibility.is_none() && entry.issue.is_none() && !scheduled_adapter {
             entry.issue = Some(MonitoringIssue::SignInRequired);
         }
         let request = entry.request.clone();

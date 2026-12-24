@@ -214,6 +214,7 @@ impl Storage {
                          DELETE FROM collection_runs;
                          UPDATE profile_identity_events SET previous_binding_id=NULL;
                          DELETE FROM profile_identity_events;
+                         DELETE FROM roster_layout;
                          DELETE FROM profiles; DELETE FROM accounts; DELETE FROM settings;",
                     )
                     .map_err(|_| RestoreError::WriteFailed)?;
@@ -248,6 +249,12 @@ impl Storage {
                     .map_err(|_| RestoreError::WriteFailed)?;
                 // Historical bindings keep their original homes; only live profiles use new mappings.
                 crate::backup_validation::copy_activity_records(source, &transaction, "main", true)
+                    .map_err(|_| RestoreError::WriteFailed)?;
+                transaction
+                    .execute(
+                        "DELETE FROM adapter_settings WHERE adapter_id LIKE ?1",
+                        [format!("{}%", crate::adapters::PAUSED_PROFILE_PREFIX)],
+                    )
                     .map_err(|_| RestoreError::WriteFailed)?;
                 if validate_connection(&transaction, CURRENT_SCHEMA_VERSION)
                     .map_err(|_| RestoreError::WriteFailed)?
