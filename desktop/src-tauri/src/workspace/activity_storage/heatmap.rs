@@ -99,7 +99,7 @@ impl Workspace {
                 if profile.archived {
                     return Err(CommandError::ProfileUnavailable);
                 }
-                let reason = if profile.connection_state != ProfileConnectionState::Connected {
+                let reason = if !profile.connection_state.is_signed_in() {
                     "not_connected"
                 } else if storage.current_activity(id).map_err(load_error)?.is_none() {
                     "activity_unavailable"

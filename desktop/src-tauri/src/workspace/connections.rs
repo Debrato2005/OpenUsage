@@ -200,6 +200,45 @@ pub fn is_user_key_provider(provider: P) -> bool {
     )
 }
 
+pub(super) fn keeps_own_secret(provider: P) -> bool {
+    is_user_key_provider(provider)
+        || matches!(
+            provider,
+            P::FixtureApi | P::FixtureDevice | P::GithubCopilot
+        )
+}
+
+/// A file in the managed home that proves the OS key store holds no key for the account. Without
+/// it a key may exist, so an account keeps its place until the store confirms the removal.
+const NO_SAVED_KEY: &str = ".openusage-no-saved-key-v1";
+
+pub(super) fn note_no_saved_key(home: &Path) {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
+    let _ = options.open(home.join(NO_SAVED_KEY));
+}
+
+fn has_no_saved_key(home: &Path) -> bool {
+    existing_private_directory(home).unwrap_or(false)
+        && fs::symlink_metadata(home.join(NO_SAVED_KEY)).is_ok_and(|metadata| metadata.is_file())
+}
+
+/// The removal reaches the disk before the key reaches the store.
+fn expect_saved_key(home: &Path) -> std::io::Result<()> {
+    match fs::remove_file(home.join(NO_SAVED_KEY)) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        other => other?,
+    }
+    #[cfg(unix)]
+    File::open(home)?.sync_all()?;
+    Ok(())
+}
+
 pub fn is_live_adapter_provider(provider: P) -> bool {
     matches!(
         provider,
@@ -433,12 +472,7 @@ impl Workspace {
             return;
         };
         for profile in profiles {
-            if profile.archived
-                || !matches!(
-                    profile.connection_state,
-                    ProfileConnectionState::Connected | ProfileConnectionState::Offline
-                )
-            {
+            if profile.archived || !profile.connection_state.is_signed_in() {
                 continue;
             }
             let is_paused = paused.contains(&profile.id);
@@ -1062,12 +1096,19 @@ impl Workspace {
         if value.is_empty() || value.len() > 8192 || !value.iter().all(u8::is_ascii_graphic) {
             return Err(CommandError::InvalidArguments);
         }
-        let saved = ProfileVault::open(id).and_then(|v| match v.save(&value) {
-            Err(VaultError::InvalidKey) => {
-                v.remove()?;
-                v.save(&value)
+        let home = self.managed_home(id)?;
+        let saved = ProfileVault::open(id).and_then(|v| {
+            if matches!(v.load(), Err(VaultError::Unavailable)) {
+                return Err(VaultError::Unavailable);
             }
-            other => other,
+            expect_saved_key(&home).map_err(|_| VaultError::Unavailable)?;
+            match v.save(&value) {
+                Err(VaultError::InvalidKey) => {
+                    v.remove()?;
+                    v.save(&value)
+                }
+                other => other,
+            }
         });
         match saved {
             Ok(()) => {
@@ -1081,21 +1122,37 @@ impl Workspace {
         Ok(())
     }
 
+    fn managed_home(&mut self, id: &str) -> Result<PathBuf, CommandError> {
+        let storage = self.storage.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+        let revision = storage
+            .restore_state()
+            .map_err(|_| CommandError::ProfileUnavailable)?
+            .revision;
+        let reference = storage
+            .restore_home_mappings(&revision)
+            .map_err(|_| CommandError::ProfileUnavailable)?
+            .into_iter()
+            .find(|home| home.profile_id == id)
+            .ok_or(CommandError::ProfileUnavailable)?
+            .managed_home_reference;
+        validate_profile_id(&reference)?;
+        Ok(self.directory.join("profiles").join(reference))
+    }
+
+    /// Removes the saved key whatever the connection state is (OU-SRC-007). An error means that a
+    /// key may still be in the store.
     pub(super) fn forget_credential(&mut self, id: &str, provider: P) -> Result<(), CommandError> {
-        if !matches!(
-            provider,
-            P::FixtureApi
-                | P::FixtureDevice
-                | P::GithubCopilot
-                | P::OpenRouter
-                | P::Glm
-                | P::DeepSeek
-                | P::Kimi
-                | P::MiniMax
-                | P::Cline
-        ) {
+        if !keeps_own_secret(provider) {
             return Ok(());
         }
+        let home = self.managed_home(id)?;
+        if !has_no_saved_key(&home) {
+            ProfileVault::open(id)
+                .and_then(|vault| vault.remove())
+                .map_err(|_| CommandError::ProviderCredentialStoreUnavailable)?;
+            note_no_saved_key(&home);
+        }
+        self.connections.memory.remove(id);
         self.connections.device_flows.remove(id);
         if self
             .connections
@@ -1105,19 +1162,21 @@ impl Workspace {
         {
             self.connections.device = None;
         }
-        if self.connections.memory.remove(id).is_none() {
-            let current = self
-                .list_profiles()?
-                .profiles
-                .into_iter()
-                .find(|p| p.id == id);
-            if current.is_some_and(|p| p.connection_state == "connected") {
-                ProfileVault::open(id)
-                    .and_then(|vault| vault.remove())
-                    .map_err(|_| CommandError::StorageUnavailable)?;
-            }
-        }
         self.monitoring.forget_manual_start(id);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    pub(super) fn forget_all_credentials(&mut self) -> Result<(), CommandError> {
+        let profiles = self
+            .storage
+            .as_ref()
+            .ok_or(CommandError::WorkspaceLocked)?
+            .list_profiles()
+            .map_err(profile_error)?;
+        for profile in profiles {
+            self.forget_credential(&profile.id, profile.provider)?;
+        }
         Ok(())
     }
 

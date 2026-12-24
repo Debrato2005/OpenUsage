@@ -321,6 +321,7 @@ impl Workspace {
             std::fs::TryLockError::WouldBlock => CommandError::WorkspaceInUse,
             _ => CommandError::StorageUnavailable,
         })?;
+        provider::remove_interrupted_downloads(&directory);
         Ok(Self {
             directory,
             _lock: lock,
@@ -718,6 +719,9 @@ impl Workspace {
             // Remove only this newly created empty home. Never remove existing files or homes.
             let _ = fs::remove_dir(&home);
             return Err(error);
+        }
+        if connections::keeps_own_secret(provider) {
+            connections::note_no_saved_key(&home);
         }
         self.restore_preview.clear();
         if matches!(provider, P::Antigravity | P::Kiro | P::GithubCopilot) {

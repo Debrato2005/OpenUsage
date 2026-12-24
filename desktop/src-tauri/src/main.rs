@@ -1443,14 +1443,15 @@ async fn prepare_provider_connection(
     let provider = service.2.clone();
     let workspace = Arc::clone(&service.0);
     tauri::async_runtime::spawn_blocking(move || {
-        let profiles = {
+        let (profiles, _lease) = {
             let state = workspace
                 .lock()
                 .map_err(|_| CommandError::ProviderUnavailable)?;
-            state
+            let profiles = state
                 .as_ref()
                 .ok_or(CommandError::WorkspaceLocked)?
-                .provider_discovery_profiles()?
+                .provider_discovery_profiles()?;
+            (profiles, provider.connection_lease())
         };
         provider.prepare_connection(&companion, &profiles)
     })

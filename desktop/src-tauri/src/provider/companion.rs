@@ -13,6 +13,9 @@ const GITHUB_RELEASE_HOSTS: &[&str] = &[
 ];
 const OFFICIAL_CODEX_SOURCE_URL: &str = "https://github.com/openai/codex/releases/download/rust-v0.163.0/codex-x86_64-unknown-linux-musl.tar.gz";
 const OFFICIAL_CODEX_MEMBER: &str = "codex-x86_64-unknown-linux-musl";
+pub(crate) const COMPANIONS_DIRECTORY: &str = "companions";
+const ARCHIVE_TEMP: &str = ".openusage-codex-";
+const EXECUTABLE_TEMP: &str = ".codex-x86_64-unknown-linux-musl.";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -126,6 +129,50 @@ pub(super) fn native_test_reviewed_source(digest: &str) -> Option<SourceProof> {
     None
 }
 
+#[cfg(unix)]
+fn temp_name(prefix: &str) -> Result<String, CommandError> {
+    Ok(format!("{prefix}{}.tmp", new_id()?))
+}
+
+fn is_temp_name(name: &str, prefix: &str) -> bool {
+    name.strip_prefix(prefix)
+        .and_then(|rest| rest.strip_suffix(".tmp"))
+        .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok_and(|value| value.to_string() == id))
+}
+
+#[cfg(unix)]
+pub(crate) fn is_archive_temp(name: &str) -> bool {
+    is_temp_name(name, ARCHIVE_TEMP)
+}
+
+/// Removes what a download left when its process ended (OU-DIST-003). The caller holds the
+/// instance lock and has not opened the workspace yet, so no download can be running.
+pub(crate) fn remove_interrupted_downloads(workspace: &Path) {
+    let real_directory =
+        |path: &Path| fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir());
+    let remove = |directory: &Path, prefix: &str| {
+        let Ok(entries) = fs::read_dir(directory) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            if entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| is_temp_name(name, prefix))
+                && entry.file_type().is_ok_and(|kind| kind.is_file())
+            {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    };
+    remove(workspace, ARCHIVE_TEMP);
+    let companions = workspace.join(COMPANIONS_DIRECTORY);
+    let codex = companions.join("codex");
+    if real_directory(&companions) && real_directory(&codex) {
+        remove(&codex, EXECUTABLE_TEMP);
+    }
+}
+
 struct RemoveOnDrop(Option<PathBuf>);
 
 impl RemoveOnDrop {
@@ -180,7 +227,7 @@ fn installed_companion_path(managed_profiles: &Path) -> Option<PathBuf> {
     let data_dir = managed_profiles.parent()?;
     let base = fs::canonicalize(data_dir).unwrap_or_else(|_| data_dir.to_path_buf());
     Some(
-        base.join("companions")
+        base.join(COMPANIONS_DIRECTORY)
             .join("codex")
             .join(OFFICIAL_CODEX_MEMBER),
     )
@@ -427,7 +474,7 @@ fn download_and_install_companion(
         fs::canonicalize(data_dir).map_err(|_| CommandError::ProviderSetupUnavailable)?;
     require_local_filesystem(&data_dir).map_err(|_| CommandError::ProviderSetupUnavailable)?;
 
-    let archive_tmp_path = data_dir.join(format!(".openusage-codex-{}.tmp", new_id()?));
+    let archive_tmp_path = data_dir.join(temp_name(ARCHIVE_TEMP)?);
     let _archive_guard = RemoveOnDrop::new(archive_tmp_path.clone());
     let archive_file = create_private_temp_file(&archive_tmp_path, 0o600)?;
     let mut archive_writer = HashingWriter::new(archive_file);
@@ -445,7 +492,7 @@ fn download_and_install_companion(
         return Err(CommandError::ProviderSetupUnavailable);
     }
 
-    let companions_dir = data_dir.join("companions");
+    let companions_dir = data_dir.join(COMPANIONS_DIRECTORY);
     let codex_dir = companions_dir.join("codex");
     let created_companions = ensure_private_dir(&companions_dir)?;
     let created_codex = match ensure_private_dir(&codex_dir) {
@@ -467,7 +514,7 @@ fn download_and_install_companion(
         }
     };
 
-    let exe_tmp_path = codex_dir.join(format!(".{}.{}.tmp", pin.member_name, new_id()?));
+    let exe_tmp_path = codex_dir.join(temp_name(EXECUTABLE_TEMP)?);
     let mut exe_guard = RemoveOnDrop::new(exe_tmp_path.clone());
     let temp_exe = match create_private_temp_file(&exe_tmp_path, 0o700) {
         Ok(file) => file,
@@ -521,6 +568,19 @@ fn download_and_install_companion(
 }
 
 impl ProviderCoordinator {
+    /// Taken under the workspace lock and held until the preparation ends, so a local deletion
+    /// never runs beside a download.
+    pub fn connection_lease(&self) -> Arc<()> {
+        let state = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        Arc::clone(&state.preparing)
+    }
+
+    #[cfg(unix)]
+    pub fn is_preparing_connection(&self) -> bool {
+        let state = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        Arc::strong_count(&state.preparing) > 1
+    }
+
     pub fn prepare_connection(
         &self,
         companion: &Path,
