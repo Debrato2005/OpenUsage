@@ -4,6 +4,58 @@ Updated December 25, 2026. Native startup, encrypted persistence, backups, resto
 
 > **Settled archive:** Older settled slices (`0–5`, `6a`, `7a`, CI/refresh/baseline repairs, `SRS 3.5 case map`, `Coordinated build matrix`, settled `Evidence log` rows, and `Workbench acceptance proposal`) live verbatim in [archive/acceptance-traceability-settled.md](archive/acceptance-traceability-settled.md). Append new slice entries at the top below. Search any ID across active + archive with `python3 scripts/srs-lookup.py <ID>`.
 
+## December 25 · Slice 10a-3 tests, Accounts, Rank and Settings
+
+Written by Claude Opus 5.6 from the SRS, [SC-061](srs-clarifications.md#sc-061-slice-10a-3-what-the-tests-fix) and the files of Prototype 4. Linux x86_64, synthetic data, no network and no native run. The product code is that of `main` at `ffe8af88`. No product file changed.
+
+Run them with `bash tests/acceptance.sh slice10a3`.
+
+Four files hold 97 cases, run in Chromium and WebKit. On `main` 58 fail and 39 pass. On the accepted 10a-2 build (`fb8d4acc`), which merges first, 56 fail and 41 pass. The same cases fail in both browsers.
+
+| Requirement | File | Fail on `main` | Why they fail today |
+|---|---|---|---|
+| Offline accounts: AT-44, OU-DATA-024 (finding B4) | [accounts](../tests/renderer/machine-accounts.spec.ts) | 4 of 4 | An Offline account asks for a sign-in and does not say "Stale" |
+| Narrow and wide windows: OU-UI-012, OU-UI-013, OU-ACC-001 | accounts | 3 of 14 | The focus on a selected row is lost when the window gets narrow (`profiles.tsx:177-183`), and on a phone Escape then does nothing |
+| Limits and resets: OU-STATE-002 | accounts | 0 of 4 | Guards |
+| Details of one account, Prototype 4 | accounts | 4 of 4 | No group with Over time, Plan, Coverage and Credits, and no "Limits" column |
+| Sign-in: OU-UI-012, OU-UI-015 | accounts | 4 of 4 | No "Copy code" or "Get a new code", and Escape does not close Add account |
+| Archived accounts | accounts | 0 of 1 | Guard |
+| Look, words and motion: SC-061, AT-85, OU-DES-003, OU-UI-033 | accounts | 3 of 5 | The empty page explains itself, the limits do not use the shared dials or light bars, and the lost focus above |
+| Public profile: OU-BOARD-011, OU-SEC-023 | [rank](../tests/renderer/machine-rank.spec.ts) | 6 of 7 | The page has no public profile |
+| Rank page: SC-061, AT-85, OU-UI-012, OU-UI-033 | rank | 2 of 8 | The Membership dialog has a list with wrong markup (axe), and Leagues has a helper sentence |
+| Sharing list, Stop all sharing, Weather switch: OU-SEC-023, OU-LEAGUE-004, OU-INS-005, AT-133 | [settings](../tests/renderer/machine-settings.spec.ts) | 8 of 8 | Settings has no Sharing section |
+| MCP access: OU-PORT-002, AT-148 | settings | 6 of 6 | No controls |
+| Usage export: OU-UI-011, OU-CRYPT-014, AT-31 | settings | 8 of 8 | No controls |
+| Backup and restore: OU-DES-003, OU-DES-008 | settings | 3 of 5 | A damaged file is reported as a wrong password, a stale preview does not say that nothing was restored, and the forms explain themselves |
+| Each section at 1280 and 360, with and without data, and search: AT-85, OU-DES-003, OU-UI-033 | settings | 4 of 13 | No Sharing section, wrong list markup in Your website (axe), helper sentences at rest, and search does not find sharing, export and MCP |
+| Missing values and small estimates: OU-STATE-002, AT-14 | [missing](../tests/renderer/machine-missing.spec.ts) | 3 of 6 | A model without a count gets the rank "8 of 8", a planner limit without a reserve gets a margin, and an estimate of $0.0042 shows as "$0.00". The first two pass on the 10a-2 build |
+
+**Can a build pass?** The cases ran against a throwaway copy of the 10a-2 build with simple versions of the missing parts. That copy was never committed. All 97 cases passed there in Chromium and WebKit: 96 in one full run, and the helper-text sweep of Settings after its correction. That run showed that the sweep refused the warnings beside removal buttons, which OU-DES-008 keeps.
+
+**Already covered, not repeated.** The `ccusage` credit, its version and the modified mark (OU-DIST-010) are in `diagnostics.spec.ts`. The first run and the shared parts are in `machine-foundation.spec.ts`. `activity-history.spec.ts:264` met the resize fault before, but not every time: it passed in both browsers here. The new cases fail on it every time.
+
+**Older cases, with the new helpers.** Every other renderer spec except `machine-overview` ran on `main`: 481 of 482 cases pass in each browser. The one failure in both is `stage.spec.ts:143`, the year strip, which the 10a-2 tests already list as failing until that build merges. On the 10a-2 build, `machine-foundation` and `machine-overview` pass 104 of 104 in Chromium.
+
+**Corrections after the review, 25 December.** The review of `21865194` by `gemini-4-neon` (`high`) found four faults, R1 to R4. No product file changed.
+
+- **R1, an older frozen test (SC-048).** `workspace-design.spec.ts:253` listed ten Settings sections, but OU-SEC-023 needs an eleventh. The list now has "Sharing" before "Privacy and data". This case also fails on `main` until the build adds the section, in addition to the 58 above.
+- **R2, the fixture.** An export preview must send `confirmed: false`, may not ask to overwrite and may not hold an unknown key, as in `local_usage_export.rs`. The three invented error codes are now `storage_unavailable` and `remote_unavailable`.
+- **R3, lights without a reading.** The case counts every light that is on in the dials, light bars and step bars. It needs some with a reading and none without one.
+- **R4, Weather (OU-INS-005).** Off and on must each reach every account once.
+
+**Checks, Linux x86_64, synthetic data, Chromium and WebKit.** The three changed cases and a check of the preview rules passed against a throwaway copy of the 10a-2 build with simple versions of the missing parts. With lights left on without a reading, and with Weather sent to one account only, the R3 and R4 cases failed at the new lines. The other cases did not run again.
+
+OU-UI-035 (AT-136) moves to Slice 9: the build does not yet carry the commit.
+
+**Not verified:** real Rust commands behind the new controls (the fixture answers in their shapes), a real browser sign-in, Windows, macOS, WebKitGTK and a real phone. The owner judges the look.
+
+**For the implementer.**
+
+- The names and rules are in [SC-061, Slice 10a-3](srs-clarifications.md#sc-061-slice-10a-3-what-the-tests-fix). The fixture for the new commands is [pages-fixture.ts](../tests/renderer/pages-fixture.ts).
+- OU-UI-035 asks for the commit and the schema version in Settings (AT-136). I did not see them there, and no case here tests them.
+- No test covers the removal of `recharts` when nothing uses it.
+- `stage.spec.ts:66` asks for more than 100 lit keys and Prototype 4 draws 54. That conflict needs its own reviewed correction.
+
 ## December 25 · Slice 9 non-UI release qualification tests
 
 Written by the test owner on `slice9-qualification-tests` (from `4a9e5c59`; review findings `R1`–`R6` and `N1`–`N2` closed after `0e57e055`). Test-only additions under `tests/` and `crates/openusage-cli/tests/slice9_qualification.rs` with synthetic data in private temporary directories; zero product, packaging, workflow, or SRS edits.

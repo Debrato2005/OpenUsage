@@ -147,8 +147,12 @@ No existing file tests a feature that baseline 3.5 retires, so T0 proposes no re
 | [tests/renderer/local-logs.spec.ts](../tests/renderer/local-logs.spec.ts) | 15 | 5a | Keep |  | css |
 | [tests/renderer/local-usage.spec.ts](../tests/renderer/local-usage.spec.ts) | 17 | 5a | Keep |  | css |
 | [tests/renderer/login-race.spec.ts](../tests/renderer/login-race.spec.ts) | 15 | 2c | Merge | into a bounded check of stale-reply fencing | css |
+| [tests/renderer/machine-accounts.spec.ts](../tests/renderer/machine-accounts.spec.ts) | 36 | 10 | Keep | Slice 10a-3, SC-061, AT-44, OU-UI-013. Helper: `pages-fixture.ts` | css |
 | [tests/renderer/machine-foundation.spec.ts](../tests/renderer/machine-foundation.spec.ts) | 47 | 10 | Keep | Slice 10a-1, SC-061, AT-85 | css |
+| [tests/renderer/machine-missing.spec.ts](../tests/renderer/machine-missing.spec.ts) | 6 | 10 | Keep | Slice 10a-3, OU-STATE-002, AT-14 | css |
 | [tests/renderer/machine-overview.spec.ts](../tests/renderer/machine-overview.spec.ts) | 57 | 10 | Keep | Slice 10a-2, SC-061, AT-44, AT-85. Helpers: `board-watch.ts`, `machine-checks.ts`, `workbench-fixture.ts` | css |
+| [tests/renderer/machine-rank.spec.ts](../tests/renderer/machine-rank.spec.ts) | 15 | 10 | Keep | Slice 10a-3, OU-BOARD-011, OU-SEC-023 | css |
+| [tests/renderer/machine-settings.spec.ts](../tests/renderer/machine-settings.spec.ts) | 40 | 10 | Keep | Slice 10a-3, OU-SEC-023, AT-133, AT-148, AT-31, AT-85 | css |
 | [tests/renderer/multi-provider-accounts.spec.ts](../tests/renderer/multi-provider-accounts.spec.ts) | 7 | 2a | Keep | CP-01 now requires eleven. Historical refusal at a2a4285. AT-118 cases for 2c | css |
 | [tests/renderer/overview-value.spec.ts](../tests/renderer/overview-value.spec.ts) | 5 | 5b | Keep |  | css |
 | [tests/renderer/overview.spec.ts](../tests/renderer/overview.spec.ts) | 26 | 4 | Keep |  | css |

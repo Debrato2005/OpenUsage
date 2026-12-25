@@ -154,6 +154,44 @@ Archived sub-anchors: <a id="answers-23-december"></a>[Answers 23 Dec](archive/s
 
 **Speed.** The build of Slice 10a-2 must reach the limit of half the time for the first Overview, because it replaces the first picture and Slice 10a-3 does not. After three failed attempts, report the measured share and what takes the time. The limit then stays due at the end of Slice 10a.
 
+### SC-061, Slice 10a-3: what the tests fix
+
+**Test-owner reading, 25 December 2026.** The [Slice 10a-3 tests](acceptance-traceability.md#december-25--slice-10a-3-tests-accounts-rank-and-settings) need names and a few rules that Prototype 4 or the SRS leaves open. The owner did not choose them, and each can change later. The look itself has no test. Every name of an earlier frozen test stays.
+
+**Where each part lives.**
+
+- **Sharing is a section of Settings** (`[data-settings-pane="sharing"]`), because OU-SEC-023 says so. Rank keeps joining, membership and the public profile.
+- **MCP access** is a region in the Connection section. Prototype 4 has no screen for it, so it uses the shared parts.
+- **Export usage** is a button and a dialog in Backups and exports.
+
+**Accounts.**
+
+- An Offline row and its details keep the reading and say "Offline" and "Stale". The details offer "Try again". Neither offers "Sign in" or "Reconnect". A signed-out account still does.
+- A window that gets narrow or wide never drops the focus and never leaves it in a part that is closed. A row that had the focus may keep it, or the details may open and take it. Details that open on a phone take the focus, and Escape gives it back to the row. A name that is being typed stays.
+- A reset time that passed says "Reset due" and keeps the saved percentages.
+- The details have the group "Account view" with Over time, Plan, Coverage and Credits. The third column is "Limits".
+- The sign-in code has "Copy code". A code that ran out says "The code expired" and offers "Get a new code".
+- Escape closes Add account and gives the focus back to its key.
+
+**Rank.** A person who joined has the key "Public profile". Its dialog has a switch, the preview (login, tokens, estimated value, active days), the list "Never shown" and "Copy link". Nothing is sent before the switch. The link is closed while the profile is off. A refused change keeps the saved state.
+
+**Sharing.**
+
+- One row for each service, `[data-sharing="rank|public_profile|private_sync|leagues|weather"]`, named Rank, Public profile, Your website, Leagues and Weather. Each row has one word for its state, the host it sends to and "Last sent" with the time, or "Not yet".
+- A state that Rust does not know is "Not available", never "Off", and "Stop all sharing" stays open for it. The key in the list of sections counts "3 of 5 on".
+- "Stop all sharing" asks once, names what stops, and sends one request. When a service could not be stopped, an alert names it and its row stays "On". "Nothing is shared" shows only when that is known.
+- Weather has a switch in its row. It sends the choice for each account.
+
+**MCP access.** It is off, with nothing chosen, until "Allow access". That needs an account with a handle and at least one field: Status, Limits, Reading times, Source states or Budget warnings. A handle never starts as an email address or an account ID. "Stop access" takes everything back at once, without a question. The region shows the command `openusage mcp`.
+
+**Export usage.** The dialog shows the days, the columns, the number of rows, what is left out, the folder and file name, and that the file is not encrypted. It uses the saved preview of Rust. Save writes the previewed file name. A file that is already there, or that appears later, needs "Replace file".
+
+**Backup and restore.** A damaged file and a wrong password are two errors. When the records changed after the preview, the error says that nothing was restored, and the old comparison goes away.
+
+**Words (OU-DES-003, OU-DES-008).** A sentence that explains a screen fails. Errors, live results, questions and facts for consent stay: what a backup, an upload or a linked website holds, what a restore ends, what a removal deletes and keeps, and where the key is.
+
+**Small estimates.** An estimate above zero and below half a cent shows as "<$0.01", and the details keep every digit. A measured zero stays "$0.00".
+
 ## SC-052. Which reads start the manual cooldown
 
 OU-MON-002 applies OU-MON-005 to Refresh Now and provider updates. It explicitly restarts the scheduled interval after any read. OU-MON-005 calls the separate 30-second limit a per-profile manual-refresh cooldown without naming its starting event.

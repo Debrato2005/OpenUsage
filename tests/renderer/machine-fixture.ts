@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { mockIpc } from './explore-fixture';
 import { FIXED_NOW, fixClock } from './fixed-inputs';
+import { board, downloads, exportColumns, lastSent, pagesIpc, profileUrl, services, site, type PagesScenario } from './pages-fixture';
 import { workbenchIpc } from './workbench-fixture';
 
 // Synthetic IPC for the shared parts of the new design (SC-061). It answers on top of the Explore fixture.
@@ -29,6 +30,8 @@ export type Scenario = {
   hold?: string[];
   /** Replaces the bootstrap reply. */
   startup?: 'unreadable' | 'locked' | 'recovery_required';
+  /** Sharing, public profile, MCP, exports and backups. */
+  pages?: PagesScenario;
   width?: number;
   height?: number;
   motion?: 'reduce' | 'no-preference';
@@ -97,6 +100,7 @@ export async function openMachine(page: Page, scenario: Scenario = {}) {
   await page.addInitScript(mockIpc, { theme: scenario.theme ?? 'dark' });
   await page.addInitScript(machineIpc, { ids: accountIds, scenario });
   if (scenario.workbench) await page.addInitScript(workbenchIpc, { now: FIXED_NOW, reserved: !scenario.gaps });
+  if (scenario.pages) await page.addInitScript(pagesIpc, { pages: scenario.pages, services, board, site, profileUrl, lastSent, exportColumns, downloads });
   await page.goto('/');
 }
 export const commands = (page: Page) => page.evaluate(() => (window as unknown as MachineWindow).machine.calls.map(call => call.command));
