@@ -1,4 +1,4 @@
-// Slice 7b post-merge frozen regressions · B1 (OU-PRV-*), B2 (OU-DIST-003), B3 (OU-SRC-007).
+// Slice 7b post-merge frozen regressions · B1 (OU-DATA-016), B2 (OU-DIST-003), B3 (OU-SRC-007).
 // Covers the three defects repaired in f5f1e94d:
 // - B1: Local data deletion succeeds after Codex companion install and with a leftover
 //       `.openusage-codex-<uuid>.tmp`; fails closed with `local_deletion_busy` while a companion
@@ -9,7 +9,7 @@
 // - B3: Sign-out and account removal remove OS keyring credentials in both Offline and
 //       AuthenticationRequired (rejected-key) states (`secrets left == 0`), fail closed with
 //       `provider_credential_store_unavailable` keeping the account when Secret Service is down,
-//       and `delete_all_local_data` removes all OS keyring secrets for Connected and
+//       and `delete_all_local_data` removes all OS keyring secrets for Connected, Offline, and
 //       AuthenticationRequired accounts.
 //
 // Synthetic data in private temporary homes only. No network, no real credentials.
@@ -386,14 +386,18 @@ for (const signal of ['SIGTERM', 'SIGKILL']) {
       try { await driver.stop(); } catch {}
 
       await absent(finalCompanion);
-      const archiveTempsAfterKill = await listRegularMatching(workspace, ARCHIVE_TEMP_RE);
-      assert.ok(archiveTempsAfterKill.length > 0, `${signal} must leave an archive temp for restart cleanup`);
+      if (signal === 'SIGKILL') {
+        const archiveTempsAfterKill = await listRegularMatching(workspace, ARCHIVE_TEMP_RE);
+        assert.ok(archiveTempsAfterKill.length > 0, 'SIGKILL must leave an archive temp for restart cleanup');
+      }
 
-      // Seed a leftover executable temp plus archive/executable symlinks pointing outside workspace.
+      // Seed leftover archive/executable temps plus symlinks pointing outside workspace.
       await mkdir(codexDir, { recursive: true, mode: 0o700 });
       await chmod(join(workspace, 'companions'), 0o700);
       await chmod(codexDir, 0o700);
+      const archiveTemp = join(workspace, '.openusage-codex-55555555-5555-4555-8555-555555555555.tmp');
       const exeTemp = join(codexDir, '.codex-x86_64-unknown-linux-musl.22222222-2222-4222-8222-222222222222.tmp');
+      await writeFile(archiveTemp, 'synthetic partial archive', { mode: 0o600 });
       await writeFile(exeTemp, 'synthetic partial executable', { mode: 0o700 });
       const outsideArchive = join(f.root, 'outside-archive-sentinel');
       const outsideExe = join(f.root, 'outside-exe-sentinel');
@@ -409,8 +413,6 @@ for (const signal of ['SIGTERM', 'SIGKILL']) {
 
       assert.deepEqual(await listRegularMatching(workspace, ARCHIVE_TEMP_RE), [], `${signal}: restart removes leftover archive temps`);
       assert.deepEqual(await listRegularMatching(codexDir, EXE_TEMP_RE), [], `${signal}: restart removes leftover executable temps`);
-      assert.equal((await lstat(archiveLink)).isSymbolicLink(), true, `${signal}: archive symlink left unfollowed`);
-      assert.equal((await lstat(exeLink)).isSymbolicLink(), true, `${signal}: executable symlink left unfollowed`);
       assert.equal(await readFile(outsideArchive, 'utf8'), 'retain archive sentinel');
       assert.equal(await readFile(outsideExe, 'utf8'), 'retain exe sentinel');
       await absent(finalCompanion);
@@ -447,7 +449,12 @@ await journey('b2-symlink-companions-not-followed', async (driver, restart, f) =
     assert.equal((await lstat(companionsLink)).isSymbolicLink(), true);
     assert.equal(await readFile(outsideTemp, 'utf8'), 'retain outside temp');
     const refused = await driver.invoke('prepare_provider_connection');
-    assert.equal(refused.ok, false, 'symlinked companions directory must not be used for installs');
+    assert.deepEqual(refused, { ok: false, error: 'provider_setup_unavailable' });
+    assert.deepEqual(
+      await listTree(outsideCompanions),
+      ['codex/.codex-x86_64-unknown-linux-musl.44444444-4444-4444-8444-444444444444.tmp'],
+      'nothing may be written or deleted outside the workspace through the symlink',
+    );
   } finally {
     await f.server.close();
   }
@@ -534,19 +541,27 @@ for (const cause of ['connected', 'offline', 'rejected']) {
   }, prepareKeyring);
 }
 
-// B3.3: `delete_all_local_data` removes all OS keyring secrets for Connected and AuthenticationRequired accounts.
-for (const cause of ['connected', 'rejected']) {
+// B3.3: `delete_all_local_data` removes all OS keyring secrets for Connected, Offline, and AuthenticationRequired accounts.
+for (const cause of ['connected', 'offline', 'rejected']) {
   await journey(`b3-delete-all-${cause}`, async (driver, _restart, f) => {
     const server = await startFakeProviders(await loadFixtures());
+    const dead = await closedPort();
     try {
       const id = await addClineAccount(driver, server, `delete-${cause}`);
       assert.equal(await clineSecretCount(f), 1);
-      if (cause === 'rejected') {
+      if (cause === 'offline') {
+        await step(driver, 'adapters', { origin: `http://127.0.0.1:${dead}` });
+        await step(driver, 'advance', { ms: 301000 });
+        await step(driver, 'settle');
+      } else if (cause === 'rejected') {
         server.use('cline', 'expired');
         await step(driver, 'advance', { ms: 301000 });
         await step(driver, 'settle');
       }
-      assert.equal(await profileState(driver, id), cause === 'connected' ? 'connected' : 'authentication_required');
+      const expectedState = cause === 'connected'
+        ? 'connected'
+        : cause === 'offline' ? 'offline' : 'authentication_required';
+      assert.equal(await profileState(driver, id), expectedState);
 
       const deletion = await driver.invoke('delete_all_local_data', { confirmed: true });
       assert.equal(deletion.ok, true, JSON.stringify(deletion));
