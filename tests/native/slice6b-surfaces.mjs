@@ -109,10 +109,11 @@ try {
   fixture.environment.HOME = join(fixture.root, 'home');
   fixture.environment.OPENUSAGE_NATIVE_LOG_HOME = join(fixture.root, 'logs');
   await mkdir(fixture.environment.HOME, { mode: 0o700 });
-  const projDir = join(fixture.root, 'logs/.claude/projects', `-home-synthetic-${projectCanary}`);
+  const projectPath = join(fixture.environment.OPENUSAGE_NATIVE_LOG_HOME, projectCanary);
+  const projDir = join(fixture.root, 'logs/.claude/projects', projectPath.replace(/[^A-Za-z0-9]/g, '-'));
   await mkdir(projDir, { recursive: true, mode: 0o700 });
   await writeFile(join(projDir, 's1.jsonl'), JSON.stringify({
-    type: 'assistant', timestamp: '2026-12-20T06:00:00.000Z', cwd: `/home/synthetic/${projectCanary}`,
+    type: 'assistant', timestamp: '2026-12-20T06:00:00.000Z', cwd: projectPath,
     sessionId: 's1', requestId: 'r1', version: '2.0.0',
     message: { role: 'assistant', id: 'm1', model: 'claude-sonnet-4-5-20250929', usage: { input_tokens: 800, output_tokens: 200, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } },
   }) + '\n', { mode: 0o600 });
@@ -245,7 +246,7 @@ try {
   await writeFile(marker, JSON.stringify({ purpose: 'openusage-native-tray-v1', profileId: profile.id }), { mode: 0o600, flag: 'wx' });
   execFileSync(seeder, [fixture.root, profile.id], {
     input: JSON.stringify({ observedAt: new Date(now).toISOString(), primaryResetUnix: Math.floor(now / 1000) + 7200, secondaryResetUnix: Math.floor(now / 1000) + 3 * 86400, startDate: iso(now - 29 * day), renewalDate: iso(now + day) }),
-    encoding: 'utf8', timeout: 30000, env: { PATH: '/usr/bin:/bin' },
+    encoding: 'utf8', timeout: 30000, env: { PATH: '/usr/bin:/bin', ...(process.env.OPENUSAGE_NATIVE_FIXTURE_ROOT ? { OPENUSAGE_NATIVE_FIXTURE_ROOT: process.env.OPENUSAGE_NATIVE_FIXTURE_ROOT } : {}) },
   });
   await rm(marker);
 

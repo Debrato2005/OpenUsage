@@ -92,7 +92,7 @@ try {
   await writeFile(marker, JSON.stringify({ purpose: 'openusage-native-tray-v1', profileId: profile.id }), { mode: 0o600, flag: 'wx' });
   const seeded = JSON.parse(execFileSync(seeder, [fixture.root, profile.id], {
     input: JSON.stringify({ observedAt: new Date(now).toISOString(), primaryResetUnix: Math.floor(now / 1000) + 2 * 3600 + 600, secondaryResetUnix: Math.floor(now / 1000) + 3 * 86400 + 1800, startDate: iso(now - 29 * day), renewalDate: iso(now + day) }),
-    encoding: 'utf8', timeout: 30000, env: { PATH: '/usr/bin:/bin' },
+    encoding: 'utf8', timeout: 30000, env: { PATH: '/usr/bin:/bin', ...(process.env.OPENUSAGE_NATIVE_FIXTURE_ROOT ? { OPENUSAGE_NATIVE_FIXTURE_ROOT: process.env.OPENUSAGE_NATIVE_FIXTURE_ROOT } : {}) },
   }));
   await rm(marker);
   assert.equal(seeded.synthetic, true);
