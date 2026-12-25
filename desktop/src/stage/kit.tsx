@@ -3,7 +3,7 @@ import { localLogToolNames, localLogToolTints, type LocalLogTool } from '../loca
 import { apportion } from '../report/groups';
 import { TipRow, TipTitle, inked } from '../viz';
 import type { Line, Place, Target } from './field';
-import { keysFor, larger, level, levels, px, rack, side, tickFor, unitFor } from './keys';
+import { fitted, keysFor, larger, level, levels, px, rack, side, tickFor, unitFor } from './keys';
 import type { Unit } from './measure';
 import { na, none, noUsage, oneKey, phone, sum, tint, toolRows, type Hit, type Label, type Layout, type Part, type Scope } from './scenes';
 
@@ -38,13 +38,12 @@ type Column = { every?: number; average?: string; peak: (bar: Bar) => () => void
 /** Columns of keys on one scale. */
 export function columns(s: Scope, u: Unit, bars: Bar[], { every, average, peak, usual, hole, left, right: own }: Column): Pick<Layout, 'targets' | 'bed' | 'lines' | 'labels' | 'hits' | 'unit'> {
   const { w, h } = s, n = bars.length, ph = phone(w), l = left ?? (ph ? 40 : 54), right = own ?? (ph ? 10 : 16), top = ph ? 24 : 32, bottom = 26, W = w - l - right, H = h - top - bottom, all = sum(bars.map(b => b.total)), most = s.hold('columns', biggest([...bars.map(b => b.total), ...usual ?? []]) || 1n), dw = W / n;
-  let unit = s.hold('columns:unit', unitFor(all || most, ph ? 1248 : 1400)), best = { m: 1, pitch: 1 };
-  for (let turn = 0; turn < 40; turn++, unit = larger(unit)) {
-    best = { m: 1, pitch: 0 };
+  const { m, pitch, unit } = fitted(s.hold('columns:unit', unitFor(all || most, ph ? 1248 : 1400)), most, ph ? 4.5 : 7, unit => {
+    let best = { m: 1, pitch: 0 };
     for (let m = 1; m <= 14; m++) { const pitch = px(Math.min(dw / (m + (n > 1 ? .45 : 0)), H / Math.ceil(ratio(most, unit) / m || 1), 30)); if (pitch > best.pitch) best = { m, pitch }; }
-    if (best.pitch >= (ph ? 4.5 : 7)) break;
-  }
-  const { m, pitch } = best, size = side(pitch), rows = Math.max(1, Math.floor(H / pitch)), base = h - bottom, y = (v: number) => base - v / (Number(unit) * m) * pitch;
+    return best;
+  });
+  const size = side(pitch), rows = Math.max(1, Math.floor(H / pitch)), base = h - bottom, y = (v: number) => base - v / (Number(unit) * m) * pitch;
   const targets: Target[] = [], bed: NonNullable<Layout['bed']> = [], lines: Line[] = [], labels: Label[] = [], hits: Hit[] = [], step = tickFor(most / BigInt(Math.max(2, Math.floor(H / 70))) || 1n), high = peakOf(bars);
   for (let v = 0n; y(Number(v)) > top - 6; v += step) { labels.push({ id: `y${v}`, x: l - 9, y: y(Number(v)), ax: 1, ay: .5, look: 'axis', node: v ? u.compact(v) : '0' }); if (v) lines.push({ kind: 'line', a: [l - 5, y(Number(v))], b: [l - 1, y(Number(v))], ink: 'tick' }); }
   let mark: { x: number; y: number; half: number } | null = null;

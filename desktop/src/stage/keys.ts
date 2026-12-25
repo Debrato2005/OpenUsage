@@ -17,7 +17,13 @@ const steps: bigint[] = [];
 for (let power = 1n; power < 10n ** 18n; power *= 10n) for (const step of [10n, 20n, 25n, 50n]) if (step * power % 10n === 0n) steps.push(step * power / 10n);
 /** The smallest amount that shows a total with at most this many keys. */
 export const unitFor = (total: bigint, most: number) => steps.find(unit => total <= unit * BigInt(most)) ?? steps.at(-1)!;
-export const larger = (unit: bigint) => steps[steps.indexOf(unit) + 1] ?? unit * 2n;
+export const larger = (unit: bigint) => steps.find(step => step > unit) ?? unit * 2n;
+/** The layout for the smallest unit, from `unit` on, whose keys reach the `least` pitch. Many bars in a narrow room never reach it,
+ * so the goal is then the pitch at which the largest amount is one key. No larger unit gives wider keys, so the search always ends. */
+export function fitted<T extends { pitch: number }>(unit: bigint, most: bigint, least: number, fit: (unit: bigint) => T): T & { unit: bigint } {
+  const goal = Math.min(least, fit(most > unit ? most : unit).pitch);
+  for (let own = unit;; own = larger(own)) { const best = fit(own); if (best.pitch >= goal) return { ...best, pitch: Math.max(best.pitch, px(1)), unit: own }; }
+}
 /** Whole keys for an amount. An amount above zero has at least one key. */
 export const keysFor = (amount: bigint, unit: bigint) => amount <= 0n ? 0 : Math.max(1, Number((amount + unit / 2n) / unit));
 /** Round values for an axis with at least this step. */

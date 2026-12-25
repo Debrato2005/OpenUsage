@@ -11,7 +11,7 @@ import { TipRow, TipTitle, percentText } from '../viz';
 import { addDays, at, span, toolOf, weekdayOf, type Facts } from './facts';
 import type { Line, Place, Target } from './field';
 import { around, biggest, columns, dayName, exact, hourName, inZone, laneText, leader, monthName, nameOf, peakOf, plainInk, rampOf, ratio, short, type Bar } from './kit';
-import { keysFor, larger, level, px, rack, side, unitFor } from './keys';
+import { fitted, keysFor, larger, level, px, rack, side, unitFor } from './keys';
 import type { Unit } from './measure';
 import { amountsOf, lastDay, na, none, noUsage, oneKey, partsOf, phone, range, source, sum, tint, toolRows, unitOf, type Hit, type Label, type Layout, type Part, type Scope } from './scenes';
 import { shared } from './side';
@@ -40,13 +40,12 @@ type Lane = { id: string; key: string; name: string; tokens: bigint; parts: Part
 /** Lanes of keys on one scale. The white line shows the days before. */
 function lanes(s: Scope, u: Unit, name: string, list: Lane[], caption: ReactNode, summary: string): Layout {
   const { w, h } = s, ph = phone(w), n = list.length, l = ph ? 126 : 152, right = 16, W = w - l - right, H = h - 32, all = sum(list.map(g => g.tokens)), most = s.hold(`lanes:${name}`, biggest(list.flatMap(g => [g.tokens, g.prior ?? 0n])) || 1n);
-  let unit = s.hold(`lanes:${name}:unit`, unitFor(name === 'race' ? most : all || 1n, ph ? 520 : 580)), best = { deep: 1, pitch: 0 };
-  for (let round = 0; round < 40; round++, unit = larger(unit)) {
-    best = { deep: 1, pitch: 0 };
+  const { deep, pitch, unit } = fitted(s.hold(`lanes:${name}:unit`, unitFor(name === 'race' ? most : all || 1n, ph ? 520 : 580)), most, ph ? 6 : 8, unit => {
+    let best = { deep: 1, pitch: 0 };
     for (let deep = 1; deep <= 12; deep++) { const pitch = px(Math.min(H / (n * deep + (n - 1) * Math.min(1.8, .5 + deep * .3)), W / Math.ceil(ratio(most, unit) / deep || 1), 36)); if (pitch > best.pitch) best = { deep, pitch }; }
-    if (best.pitch >= (ph ? 6 : 8)) break;
-  }
-  const { deep, pitch } = best, size = side(pitch), across = Math.max(1, Math.floor(W / pitch)), high = deep * pitch, gap = n > 1 ? Math.min((H - n * high) / (n - 1), high * .9 + 14) : 0, y0 = 16 + (H - n * high - (n - 1) * gap) / 2;
+    return best;
+  });
+  const size = side(pitch), across = Math.max(1, Math.floor(W / pitch)), high = deep * pitch, gap = n > 1 ? Math.min((H - n * high) / (n - 1), high * .9 + 14) : 0, y0 = 16 + (H - n * high - (n - 1) * gap) / 2;
   const targets: Target[] = [], bed: Place[] = [], lines: Line[] = [], labels: Label[] = [], hits: Hit[] = [], days = span(s.view.startDate, s.view.endDate);
   list.forEach((g, k) => {
     const y = y0 + k * (high + gap), own = apportion(g.parts.map(p => p.tokens), keysFor(g.tokens, unit)), run = pinnable(g) ? () => s.toggle(g.key) : undefined; let i = 0;
@@ -134,13 +133,12 @@ export function map(s: Scope, row: MapRow): Layout {
   const ph = phone(w), l = ph ? 126 : 152, top = 16, foot = ph ? 28 : 44, W = w - l - 16, H = h - top - foot, room = Math.max(2, Math.floor(H / (ph ? 26 : 30))), listed = order.length > room ? order.slice(0, room - 1) : order, rest = order.slice(listed.length), rows = listed.length + (rest.length ? 1 : 0);
   const merged = (list: string[]) => { const out = new Map<string, bigint>(); for (const key of list) for (const [k, v] of cells.get(key) ?? []) out.set(k, (out.get(k) ?? 0n) + v); return out; }, table = Array.from({ length: rows }, (_, i) => merged(i < listed.length ? [listed[i]!] : rest));
   const all = sum(table.flatMap(line => [...line.values()])), most = s.hold(`map:${row}:most`, biggest(table.flatMap(line => [...line.values()])) || 1n), cw = W / keys.length, ch = H / rows, gx = Math.min(16, cw * .16), gy = Math.min(16, ch * .16);
-  let unit = s.hold(`map:${row}:unit`, unitFor(all || most, ph ? 520 : 1180)), best = { wide: 1, deep: 1, pitch: 0 };
-  for (let round = 0; round < 40; round++, unit = larger(unit)) {
-    const need = keysFor(most, unit); best = { wide: 1, deep: 1, pitch: 0 };
+  const { pitch, unit, ...least } = fitted(s.hold(`map:${row}:unit`, unitFor(all || most, ph ? 520 : 1180)), most, ph ? 5 : 7.5, unit => {
+    const need = keysFor(most, unit); let best = { wide: 1, deep: 1, pitch: 0 };
     for (let wide = 1; wide <= 30; wide++) { const deep = Math.ceil(need / wide), pitch = px(Math.min((cw - gx) / wide, (ch - gy) / deep, 34)); if (pitch > best.pitch) best = { wide, deep, pitch }; }
-    if (best.pitch >= (ph ? 5 : 7.5)) break;
-  }
-  const { pitch } = best, size = side(pitch), wide = Math.max(best.wide, Math.floor((cw - gx) / pitch)), deep = Math.max(best.deep, Math.floor((ch - gy) / pitch)), absent = row === 'model' ? 'Model not available' : 'Project not available', cut = row === 'project' ? shared([...names].filter(([key]) => !key.startsWith('unit:')).map(([, n]) => n.name)) : 0;
+    return best;
+  });
+  const size = side(pitch), wide = Math.max(least.wide, Math.floor((cw - gx) / pitch)), deep = Math.max(least.deep, Math.floor((ch - gy) / pitch)), absent = row === 'model' ? 'Model not available' : 'Project not available', cut = row === 'project' ? shared([...names].filter(([key]) => !key.startsWith('unit:')).map(([, n]) => n.name)) : 0;
   const cellName = (k: string) => column === 'weekday' ? short[Number(k)]! : column === 'month' ? new Date(at(`${k}-01`)).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC', ...(keys.length > 12 ? { year: '2-digit' } : {}) }) : monthDay(new Date(Math.max(at(view.startDate), end - Number(k) * week - 6 * 86_400_000)).toISOString().slice(0, 10));
   const targets: Target[] = [], bed: Place[] = [], labels: Label[] = [], hits: Hit[] = [];
   table.forEach((line, i) => {
