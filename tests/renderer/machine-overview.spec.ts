@@ -491,6 +491,7 @@ test.describe('The year and its replay', () => {
     await expect(page.locator('[data-scene="days"]')).toHaveAttribute('aria-pressed', 'true');
     await page.keyboard.press('Escape');
     await visit(page, 'table');
+    await overview(page).getByRole('group', { name: 'Table', exact: true }).getByRole('button', { name: 'Days', exact: true }).press('Enter');
     const dates = await openDates(page);
     await dates.to.fill('2026-12-10');
     await dates.from.fill('2026-12-10');

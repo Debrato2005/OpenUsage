@@ -101,6 +101,53 @@ Each blocking finding below fails on a correct build, passes on a likely wrong b
 
 **Note for the builder (Step 4).** Existing frozen `tests/renderer/overview.spec.ts:691-711`, `tests/native/navigation.mjs:48-55`, and `tests/renderer/repository-star.spec.ts:9,23` remain active: the sidebar sits beside `<main>` at `768 px`, Star on GitHub stays visible in `header.workspace-header` at `760 px`, and at `360 px` `main.top >= header.bottom` with all four `[data-workspace-nav]` links on one row and ≥ 44×44 px. Keep the phone breakpoint `< 760 px` (not Prototype 4's `1140 px`), keep `.workspace-header` as the top phone header bar, and fix `<nav aria-label="Main">` at the bottom. Keep `Field` in `desktop/src/stage/field.ts` as an exported class with `show(picture, ...)` on its prototype so `board-watch.ts` hooks it cleanly.
 
+## December 25 · Slice 10a-2 test fixes, R1 to R11 closed
+
+Claude Opus 5.6 (`high`) checked each finding of the [review](#slice-10a-2-test-review) against the code and Prototype 4. All eleven hold and are closed. The branch tip that holds this section is the freeze commit. There is no second review (rule 13). The product code is unchanged.
+
+| # | Change |
+|---|---|
+| R1 | The paint case opens Parts, Models first, and accepts a native range input as the day slider |
+| R2 | "Color by" on Clock is Tools and Tokens, because the saved hours name no model. The case waits for the facts and the new picture of each view before it compares colours |
+| R3 | The four predictions are counted without the leading window, which repeats one |
+| R4 | Replay counts its requests only after the facts of each day are loaded |
+| R5 | Only Left gives way to Days. Table stays, and its Days rows add up to the exact total of the chosen range |
+| R6 | Compare is checked on the Offline account's own row, with the filter "Sign-in needed" at 0. An account that must sign in may not fill the leading window |
+| R7 | Star on GitHub may be a button or a link, under either name |
+| R8 | (a) `data-stage-squares` counts the lit keys. Calendar and Now count their 365 and 400 places through the new `places` in `board-watch.ts`. (b) Subscription Coverage moves to Plans. (c) Review opens on the week that holds the last shown day. All three are in [SC-061](srs-clarifications.md#sc-061-slice-10a-2-what-the-tests-fix) |
+| R9 | The fixture keeps work blocks for each account and ends the block that is named. The native Dates helper also finds a dialog named by its heading |
+| R10 | Positive paint checks count drawing without clearing. Only the labels of the board may end in an ellipsis. The fixture now records its commands, and nothing may ask for Weather or save a choice before consent |
+| R11 | The speed check starts each change on a frame, waits for a calm page between passes for at most five seconds, warms up with the views, allows one slow frame of noise and measures the lit canvas |
+
+**Smaller remarks, also done:** Tools on Map, the short price and date, and the missing Week columns on 1 year are in SC-061. History is sampled twice as often. The focus case starts after a real Tab and reads `aria-labelledby`. A lit key must match its dark place in size and turn. The comment about the year is corrected.
+
+**Two more old cases changed because of R8:** `report-summary.spec.ts` and `interactive-dashboard.spec.ts` asked for the same number of squares in every grouping of Parts. Each part is rounded to whole keys, so they now allow a difference of one for each part. The exact totals are checked as before.
+
+**Red list.** 53 of the 57 cases in [machine-overview.spec.ts](../tests/renderer/machine-overview.spec.ts) fail in both browsers, as before the fixes:
+
+- **The key board (9 of 9):** every key on its own dark place at 1280 by 800, 768 by 1024, 390 by 844 and 360 by 640; keys add up to the total; words on the board; dark keys painted again; a view change moves the keys; a press pushes the keys.
+- **The ten views (7 of 8):** pictures and keyboard; colours; the measure stays closed; Week Review; One day; Agents; a work block. *Passes: table heads stay in view.*
+- **What is left (6 of 6):** Forecast; History; Weather; Plans; dials; a missing reading.
+- **Racks and numbers (3 of 4):** no reserve and no count; racks and numbers on every view; one screen. *Passes: a press on a row filters.*
+- **The year and its replay (10 of 10):** two sliders; the pointer; three records; a chosen range; Replay with and without motion; Escape, P and the key; another page; Replay on Left; Dates.
+- **Phone (4 of 5):** pages at the bottom; the head; reading order; two short keys. *Passes: the chosen view is in sight.*
+- **States (6 of 7):** Offline; sign in again; the error at 1280 and at 390; first run; loading. *Passes: no "New screens".*
+- **Screen rules (8 of 8):** audit at 1280 and 390; fit at 360, 360 with 200% text, 768 and 1280 with 200% text; focus and names; named paint.
+
+`stage.spec.ts:143` (the year strip) also fails in both browsers until Escape brings the period back. The known defect in `activity-history.spec.ts:264` belongs to 10a-3.
+
+**Checks, Linux x86_64, synthetic data, one hold of the heavy lock.**
+
+- `machine-overview`, `machine-foundation`, `stage`, `workbench`, `report-summary` and `interactive-dashboard` in Chromium and WebKit: only the red list fails. The other renderer specs were not repeated. Neither they nor their helpers changed.
+- A temporary probe ran the new checks on today's app where it already has the part: the range on Table, the Compare row, the leading window, recorded commands, work blocks of two accounts, 400 places, and the waits of R2. All four probe cases pass in both browsers. The first run found one mistake: Table opens with sessions, whose tokens are not the total of the day. The case now chooses Days, and that spec ran again.
+- `first-open.mjs --views` passes: ratio 0.641 (426 ms against 665 ms), 16.8 ms at the 95th percentile in both builds, 2 slow frames against 3, longest task 83 ms against 79 ms. The limit of 0.5 is still out of reach for today's app, so the build must reach it.
+- Native `token-rate`, `cache-cost` and `projects` pass with the changed Dates helper (`20261225T024101Z-6c0a48cc96bd`). After that commit only one line of `machine-overview.spec.ts` and these records changed.
+- `tsc`, the hygiene test (4 of 4), `node --check` and `git merge-tree --write-tree main HEAD` pass.
+
+**Not verified:** the checks after the first failure in a red case have not run against a finished Prototype 4 build. Windows, macOS and a real phone are open.
+
+**Branch history.** A plain rebase onto `main` brings back conflicts that earlier merges had settled, and would replace the commits that the review names. `main` (`aab7c482`) was merged into the branch instead.
+
 ## December 25 · Slice 10a-2 tests, key board and Overview
 
 Written by Claude Opus 5.6 (`high`) from [SC-061](srs-clarifications.md#sc-061-slice-10a-2-what-the-tests-fix), the SRS and the files of Prototype 4. Linux x86_64, synthetic data, private temporary homes, no network. The product code is that of `main` at `4a9e5c59`.
@@ -132,12 +179,12 @@ Run them with `bash tests/acceptance.sh slice10a2 native=token-rate,cache-cost,p
 - `ledger.spec.ts` "a long list" waits for the year, and takes the number of sessions from the same reads as the page. Before, it could read the first 100.
 - `stage.spec.ts`: the strip case ends with Escape in place of the range chip, and fails until the build adds that. The other cases use the new names. A case that said the racks leave on Left is gone.
 - `navigation.ts` knows the old and the new name of each picture, so `art`, `ledger`, `local-usage`, `overview-value`, `workbench` and the native journeys run on both.
-- `audit`, `outside` and `unnamed` moved from `machine-foundation.spec.ts` to `machine-checks.ts`. `outside` now accepts an ellipsis on the board.
+- `audit`, `outside` and `unnamed` moved from `machine-foundation.spec.ts` to `machine-checks.ts`. `outside` now accepts an ellipsis in the labels of the board.
 - The synthetic limits of `workbench.spec.ts` moved to `workbench-fixture.ts`.
 
 **All renderer cases on this branch:** 969 of 1,078 pass. Of the 109 failures, 106 are the red list, two are the strip case above, and one is `activity-history.spec.ts:264`. That one is a known product defect at `profiles.tsx:177-183`, planned for 10a-3.
 
-**Native journeys changed:** `token-rate`, `cache-cost`, `projects` and `agent-activity` open dates and pictures under the old and the new names. All four pass on today's app (`20261225T020253Z-392ee3461554`). They have not met the new names yet.
+**Native journeys changed:** `token-rate`, `cache-cost`, `projects` and `agent-activity` open dates and pictures under the old and the new names. All four pass on today's app (`20261225T020253Z-392ee3461554`). They have not met the new names yet. The [fixes](#december-25--slice-10a-2-test-fixes-r1-to-r11-closed) hold the newer results.
 
 **Not verified:** no build has passed the red cases, so checks after the first failure in a case are untested. WebKitGTK timing, Windows, macOS and a real phone are open. The owner judges the look.
 
