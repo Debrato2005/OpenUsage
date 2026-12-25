@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { chmod, copyFile, mkdir, readFile, readdir, readlink, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CODEX_SENTINEL, createFixture, stopGroup } from './private-fixture.mjs';
@@ -59,7 +60,7 @@ async function createProfile(label) {
 }
 function seed(mode) {
   assert.equal(driver, undefined, 'Seeding requires the exact owned app and driver to be closed.');
-  return JSON.parse(execFileSync(seeder, [fixture.root, selected.id, mode], { input: JSON.stringify({}), encoding: 'utf8', timeout: 30000, maxBuffer: 1024 * 1024, env: { PATH: '/usr/bin:/bin' } }));
+  return JSON.parse(execFileSync(seeder, [fixture.root, selected.id, mode], { input: JSON.stringify({}), encoding: 'utf8', timeout: 30000, maxBuffer: 1024 * 1024, env: { PATH: '/usr/bin:/bin', OPENUSAGE_NATIVE_FIXTURE_ROOT: dirname(fixture.root) } }));
 }
 async function history(label) {
   const before = await liveHashes();
@@ -95,7 +96,7 @@ process.once('exit', () => { driver?.kill('SIGKILL'); stopGroup(fixture?.bus, 'S
 try {
   evidence.application = { path: application, sha256: await hash(application) }; evidence.seeder = { path: seeder, sha256: await hash(seeder) }; evidence.verifier = { path: verifier, sha256: await hash(verifier) };
   evidence.sourceCommit = sourceCommit(repository);
-  fixture = await createFixture('alert-history'); workspace = dirname(fixture.database);
+  fixture = await createFixture('alert-history', tmpdir()); workspace = dirname(fixture.database);
   fixture.environment.HOME = join(fixture.root, 'synthetic-home'); await mkdir(fixture.environment.HOME, { mode: 0o700 });
   await open(true);
   assert.deepEqual(await call('load_alert_history'), { events: [], truncated: false });

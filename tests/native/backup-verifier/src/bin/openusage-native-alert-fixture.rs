@@ -267,21 +267,21 @@ fn main() {
         "Supply the private fixture root, selected profile UUID and seed/followup mode."
     );
     let root = PathBuf::from(&args[1]);
-    let repository = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../..")
+    let temporary = env::var_os("OPENUSAGE_NATIVE_FIXTURE_ROOT")
+        .map_or_else(env::temp_dir, PathBuf::from)
         .canonicalize()
         .unwrap();
     assert!(
         root.is_absolute()
             && root.canonicalize().unwrap() == root
-            && root.parent() == Some(repository.join(".recovery/tmp").as_path())
+            && root.parent() == Some(temporary.as_path())
             && root
                 .file_name()
                 .unwrap()
                 .to_str()
                 .unwrap()
                 .starts_with("n-"),
-        "Only a repository-private native fixture is permitted."
+        "Only a private native fixture is permitted."
     );
     directory(&root);
     let profile = args[2].to_str().unwrap();

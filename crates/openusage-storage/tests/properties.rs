@@ -1528,3 +1528,180 @@ fn at150_bounded_exhaustive_reset_confirmation_and_deadline_mutation_check() {
         Err(openusage_storage::LocalLogError::NotConsented)
     );
 }
+
+#[test]
+fn history_warning_clears_even_a_present_projection() {
+    use openusage_storage::pace::WindowPace;
+    let pace = WindowPace {
+        state: PaceState::OnPace,
+        even_pace_bp: Some(5000),
+        rate_bp_per_hour: Some(800),
+        projected_used_bp: Some(8000),
+        actual_used_bp: Some(4000),
+    };
+    assert_eq!(
+        pace.warned_by_history(),
+        WindowPace {
+            state: PaceState::FastBurn,
+            projected_used_bp: None,
+            ..pace
+        }
+    );
+}
+
+#[test]
+fn at149_scan_replay_missing_input_and_withdrawal() {
+    let dir = private_dir();
+    let mut db = Storage::create(&dir.path().join("scan.db"), &KEY).unwrap();
+    let now = "2026-11-20T12:00:00.000Z";
+    let folder = "/srv/synthetic/logs";
+    let source = db
+        .set_log_source("claude", folder, LogConsent::Granted, now)
+        .unwrap();
+    let row = LocalUsageRow {
+        local_date: "2026-11-19".into(),
+        tool: "claude".into(),
+        model: "synthetic".into(),
+        input_tokens: 17,
+        output_tokens: 3,
+        cache_read_tokens: 0,
+        cache_write_tokens: 0,
+        total_tokens: 20,
+        estimated_value_usd_micros: None,
+    };
+    let mut scan = LocalUsageScan {
+        log_source_ids: &[source.id],
+        scanner_version: "20.0.48",
+        time_zone: "UTC",
+        since: None,
+        scanned_at_utc: now,
+        rows: &[row],
+    };
+    assert_eq!(db.save_local_usage_scan(&scan).unwrap().inserted, 1);
+    scan.scanned_at_utc = "2026-11-20T12:01:00.000Z";
+    assert_eq!(db.save_local_usage_scan(&scan).unwrap().unchanged, 1);
+    let days = db.local_usage_days("2026-11-18", "2026-11-20").unwrap();
+    assert_eq!(days.len(), 1);
+    assert_eq!(days[0].counts.total_tokens, 20, "duplicate usage");
+    let mut obs = make_obs(
+        "claude",
+        "synthetic",
+        "2026-11-19",
+        None,
+        None,
+        Some(2),
+        None,
+        Some(3),
+        None,
+        20,
+        None,
+        None,
+        None,
+        None,
+    );
+    obs.anomaly = Some("missing_input".into());
+    assert_eq!(
+        normalize_observation(&obs).uncached_input,
+        None,
+        "missing input became zero"
+    );
+    db.set_log_source(
+        "claude",
+        folder,
+        LogConsent::Withdrawn,
+        "2026-11-20T12:02:00.000Z",
+    )
+    .unwrap();
+    scan.scanned_at_utc = "2026-11-20T12:03:00.000Z";
+    assert_eq!(
+        db.save_local_usage_scan(&scan),
+        Err(openusage_storage::LocalLogError::NotConsented),
+        "revoked consent"
+    );
+}
+
+#[test]
+fn at149_quota_stays_with_its_account_and_rejects_forged_reset_history() {
+    use openusage_storage::{BackupValidationError, validate_backup_snapshot};
+    let dir = private_dir();
+    let path = dir.path().join("quota.db");
+    let mut db = Storage::create(&path, &KEY).unwrap();
+    let deadline = 1_700_001_000;
+    for profile in [10, 20] {
+        db.create_profile(
+            &uuid_for(profile),
+            &format!("Synthetic {profile}"),
+            &uuid_for(profile + 1),
+        )
+        .unwrap();
+        for step in 0..2 {
+            let reading = make_quota_reading(
+                profile + 3 + step,
+                profile,
+                profile + 1,
+                profile + 2,
+                "0.163.0",
+                ActivitySourceKind::TestFixture,
+                deadline - 2 + i64::from(step),
+                "codex",
+                false,
+                QuotaWindow {
+                    used_percent: if step == 0 { 80 } else { 20 },
+                    window_duration_mins: Some(300),
+                    resets_at_unix: Some(deadline + i64::from(step) * 18000),
+                },
+            );
+            db.accept_quota(
+                reading.clone(),
+                (step == 0).then(|| binding_input(&reading, None)),
+            )
+            .unwrap();
+        }
+    }
+    for profile in [10, 20] {
+        let current = db.current_quota(&uuid_for(profile)).unwrap().unwrap();
+        assert_eq!(
+            current.binding.profile_id,
+            uuid_for(profile),
+            "wrong account"
+        );
+        let assessment = &current.reset_assessments[0];
+        assert_eq!(
+            assessment.state,
+            QuotaResetState::NotConfirmed,
+            "false reset before deadline"
+        );
+        assert_eq!(assessment.pending_reset_at_unix, Some(deadline));
+        assert_eq!(format!("{assessment:?}"), "QuotaResetAssessment { .. }");
+    }
+    let snapshot = db.backup_snapshot().unwrap();
+    validate_backup_snapshot(&snapshot.bytes, snapshot.schema_version).unwrap();
+    let copy = dir.path().join("forged.db");
+    std::fs::write(&copy, &snapshot.bytes).unwrap();
+    let conn = rusqlite::Connection::open(&copy).unwrap();
+    assert_eq!(conn.execute("UPDATE quota_reset_assessments SET pending_reset_at_utc=NULL WHERE collection_run_id=?1", [uuid_for(14)]).unwrap(),1);
+    drop(conn);
+    assert_eq!(
+        validate_backup_snapshot(&std::fs::read(copy).unwrap(), snapshot.schema_version),
+        Err(BackupValidationError::InvalidDatabase)
+    );
+    drop(db);
+    let original = std::fs::read(&path).unwrap();
+    let truncated = &original[..512];
+    std::fs::write(&path, truncated).unwrap();
+    assert!(Storage::open_read_only(&path, &KEY).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), truncated);
+    assert!(Storage::open(&path, &KEY).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), truncated);
+    std::fs::write(&path, original).unwrap();
+    let restored = Storage::open(&path, &KEY).unwrap();
+    assert_eq!(
+        restored
+            .current_quota(&uuid_for(10))
+            .unwrap()
+            .unwrap()
+            .commit
+            .collection_run_id,
+        uuid_for(14)
+    );
+}

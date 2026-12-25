@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { chmod, lstat, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { waitFor } from './webdriver.mjs';
@@ -15,17 +15,21 @@ export function stopGroup(child, signal = 'SIGTERM') {
   try { process.kill(-child.pid, signal); } catch (error) { if (error.code !== 'ESRCH') throw error; }
 }
 
-export async function createFixture(name) {
+export async function createFixture(name, fallbackRoot) {
   const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
   // The trusted runner gives a short root, because a long checkout path breaks the D-Bus socket limit.
   const short = process.env.OPENUSAGE_NATIVE_FIXTURE_ROOT;
-  const temporary = short ? resolve(short) : join(repository, '.recovery', 'tmp');
-  for (const path of short ? [temporary] : [join(repository, '.recovery'), temporary]) {
-    try { await mkdir(path, { mode: 0o700 }); } catch (error) { if (error.code !== 'EEXIST') throw error; }
-    const metadata = await lstat(path);
-    assert.ok(metadata.isDirectory() && !metadata.isSymbolicLink(), 'Native temporary storage must be a real repository directory.');
+  let temporary = join(repository, '.recovery', 'tmp');
+  if (short) temporary = resolve(short);
+  else if (fallbackRoot) temporary = await realpath(fallbackRoot);
+  if (short || !fallbackRoot) {
+    for (const path of short ? [temporary] : [join(repository, '.recovery'), temporary]) {
+      try { await mkdir(path, { mode: 0o700 }); } catch (error) { if (error.code !== 'EEXIST') throw error; }
+      const metadata = await lstat(path);
+      assert.ok(metadata.isDirectory() && !metadata.isSymbolicLink(), 'Native temporary storage must be a real directory.');
+    }
+    await chmod(temporary, 0o700);
   }
-  await chmod(temporary, 0o700);
   // A short owned name keeps the private D-Bus Unix socket below its path limit.
   const root = await mkdtemp(join(temporary, 'n-'));
   let bus;

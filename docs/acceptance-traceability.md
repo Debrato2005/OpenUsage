@@ -1,8 +1,24 @@
 # Acceptance traceability
 
-Updated December 25, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
+Updated December 26, 2026. Native startup, encrypted persistence, backups, restore and undo, profile activity, saved quota, overdue expectations, and conservative reset confirmation passed within their recorded Linux scopes. Since November 7, local logs, the CLI, share images and the Linux packages also passed within their recorded Linux scopes. The full mandatory acceptance suite remains incomplete. Rows record their original artifact scopes. Newer rows supersede earlier pending states.
 
 > **Settled archive:** Older settled slices (`0–5`, `6a`, `7a`, CI/refresh/baseline repairs, `SRS 3.5 case map`, `Coordinated build matrix`, settled `Evidence log` rows, and `Workbench acceptance proposal`) live verbatim in [archive/acceptance-traceability-settled.md](archive/acceptance-traceability-settled.md). Append new slice entries at the top below. Search any ID across active + archive with `python3 scripts/srs-lookup.py <ID>`.
+
+## December 26 · Slice 9 pre-qualification path table
+
+Step 1 against `5796d100` on Linux x86_64 with private temporary homes and synthetic data. These results supersede the corresponding December 25 gaps only.
+
+| Requirement | Route and frozen check | Baseline |
+|---|---|---|
+| V4 · OU-DES-011 | [Release gates](../tests/tools/test_release_qualification.py) compare literal arrays and Rust alternatives with the IDs from [tools.json](../crates/openusage-locallogs/sources/tools.json). | **Red** in [worker](../website/leaderboard/src/worker.mjs#L10), [board protocol](../crates/openusage-board/src/protocol.rs#L176) and [storage validation](../crates/openusage-storage/src/leaderboard.rs#L122). |
+| R4 · AT-126 · OU-DIST-013 and SC-049 | Same gates read the npm README and parse the desktop Cargo package. | **Red** for missing Node.js 18+ and missing `publish = false`. Five existing gates pass. |
+| R5 · AT-126 · OU-REL-007 | [Live upgrade](../tests/tools/test_package_npm.py) uses offline global npm installs under a private prefix. A synthetic background process serves its open executable and workspace bytes before and after replacement. The new version must take the same socket on restart. | **Green** 6/6 package tests. No packaged GUI or interrupted installer exercised. |
+| R5 · AT-126 · OU-REL-011 | [Scan API](../crates/openusage-locallogs/tests/scan_lifetime.rs) and [Linux supervisor](../crates/openusage-locallogs/tests/scan_lifetime.py) kill the parent after scanner readiness and require exit, lock and port release within five seconds. | **Red** scanner survives SIGKILL of the parent. The harness adopts, kills and reaps it. |
+| AT-149 · OU-ENG-013–014 | [Trusted runner](../tests/harness/trusted-runner.test.mjs) rejects harness edits. [Fault driver](../tests/harness/slice9_faults.py) runs two green [storage controls](../crates/openusage-storage/tests/properties.rs) and changes one candidate at a time. | **Green** all five detected at their assertions (duplicate usage, missing input as zero, withdrawn consent, wrong profile, early reset). Truncated SQLCipher bytes survive both failed opens, and the intact copy reopens. |
+| AT-150 · OU-ENG-015 and mutation follow-up | [Pricing](../crates/openusage-locallogs/tests/properties.rs) checks fallback and revision. [Storage](../crates/openusage-storage/tests/properties.rs) checks history projection, redacted Debug, valid and forged backup assessments. [Multi-window case](../crates/openusage-storage/tests/kani_proofs.rs#L1029) separates roles and limits. | **Green** 28 property and proof-mirror tests. Scoped cargo-mutants caught 10/10 including all nine prior misses and pace state deletion. No new Kani proof run. |
+| 6b fixture roots | [Private fixture](../tests/native/private-fixture.mjs), [idle](../tests/native/idle-budget.mjs), [alerts](../tests/native/alert-history.mjs), [notifications](../tests/native/reset-notifications.mjs) pass the selected parent to the tray and [alert](../tests/native/backup-verifier/src/bin/openusage-native-alert-fixture.rs) seeders. | **Green** private D-Bus startup under system and runner roots, both seeder root guards and build. Full GUI journeys and idle soak remain open. |
+
+Run `python3 tests/tools/test_release_qualification.py`, `python3 tests/tools/test_package_npm.py` and `node --test tests/tools/test-hygiene.test.mjs tests/harness/trusted-runner.test.mjs`. Under the shared lock run `cargo test -q --locked --offline -p openusage-locallogs -p openusage-storage --test properties --test kani_proofs`, `cargo test -q --locked --offline -p openusage-locallogs --test scan_lifetime` and `python3 tests/harness/slice9_faults.py`.
 
 ## December 26 · Post-10b repair path table
 

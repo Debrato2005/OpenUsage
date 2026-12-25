@@ -566,3 +566,19 @@ fn date_and_hour_parsers_cover_calendar_boundaries_and_reject_impossible_dates()
         );
     }
 }
+
+#[test]
+fn tiered_fallback_is_estimated_and_has_a_distinct_tool_revision() {
+    use openusage_locallogs::pricing::tool_table_revision;
+    let estimate = |model| estimate_micros("antigravity", model, 1_000_000, 0, 0, 0).unwrap();
+    let base = estimate("gemini-4-hydrogen");
+    let fallback = estimate("gemini-4-hydrogen-tiered-high");
+    assert!(!base.estimated);
+    assert!(fallback.estimated);
+    assert_eq!(fallback.micros, base.micros);
+    assert_eq!(fallback.micros, 1_500_000);
+    assert_ne!(
+        tool_table_revision("antigravity"),
+        tool_table_revision("codex")
+    );
+}

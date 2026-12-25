@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { chmod, copyFile, mkdir, readFile, readlink, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -75,7 +76,7 @@ async function seedThreshold(profile, mode, retainedReset) {
       priorResetUnix: retainedReset?.priorResetUnix ?? Math.floor(now / 1000) - 60,
       nextResetUnix: retainedReset?.nextResetUnix ?? Math.floor(now / 1000) + 18000,
     };
-    const result = JSON.parse(execFileSync(seeder, [fixture.root, profile.id, mode], { input: JSON.stringify({ notificationTimes: times }), encoding: 'utf8', timeout: 30000, env: { PATH: '/usr/bin:/bin' } }));
+    const result = JSON.parse(execFileSync(seeder, [fixture.root, profile.id, mode], { input: JSON.stringify({ notificationTimes: times }), encoding: 'utf8', timeout: 30000, env: { PATH: '/usr/bin:/bin', OPENUSAGE_NATIVE_FIXTURE_ROOT: dirname(fixture.root) } }));
     assert.equal(result.synthetic, true); assert.equal(result.explicitNativeTestLiveContext, true); assert.equal(result.schemaVersion, EXPECTED_SCHEMA_VERSION);
     return { result, priorResetUnix: times.priorResetUnix, nextResetUnix: times.nextResetUnix };
   } finally { await rm(marker); }
@@ -84,7 +85,7 @@ await mkdir(output, { recursive: true, mode: 0o700 });
 process.once('exit', () => { driver?.kill('SIGKILL'); stopGroup(service, 'SIGKILL'); stopGroup(fixture?.bus, 'SIGKILL'); });
 try {
   evidence.application = { path: application, sha256: await hash(application) }; evidence.seederSha256 = await hash(seeder);
-  fixture = await createFixture('reset-notifications'); fixture.environment.HOME = join(fixture.root, 'synthetic-home'); await mkdir(fixture.environment.HOME, { mode: 0o700 });
+  fixture = await createFixture('reset-notifications', tmpdir()); fixture.environment.HOME = join(fixture.root, 'synthetic-home'); await mkdir(fixture.environment.HOME, { mode: 0o700 });
   service = spawn('/usr/bin/python3', [join(repository, 'tests/native/notification-service.py'), fixture.root], { env: fixture.environment, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let ready = '', serviceFailure = ''; service.stdout.on('data', chunk => { ready += chunk; }); service.stderr.on('data', chunk => { serviceFailure += chunk; });
   service.once('error', error => { serviceFailure += error.message; });
