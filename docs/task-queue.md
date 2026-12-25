@@ -143,6 +143,18 @@ New first-release requirements from the [requirements research](requirements/res
 | R15 | OU-BOARD-009, OU-BOARD-011, OU-BOARD-015, OU-BOARD-016 | AT-132, AT-130 | Stable device ID; upload rate limit and daily cap; follow GitHub user ID; public profile preview card |
 | R16 | OU-WEB-010 | AT-130 | No third-party scripts, fonts, or trackers; content security policy |
 | R17 | OU-PLAT-007, Section 16.1 | Release review | Tray setup docs for GNOME, KDE, and Hyprland; Arch-based Hyprland in the test matrix |
+
+## Verified 25 Dec audit allocations
+
+These verified bugs and 10× perf/cost wins (from `.recovery/audits-20261225/`: `slop-audit.md`, `perf-cost-audit.md`, `ci-tooling-wins.md`) enforce existing SRS rules (`OU-DAT-*`, `OU-SEC-*`, `OU-REL-*`, `OU-DES-011`, `OU-NFR-017/018`, `SC-048`) and do **not** require SRS edits. Fold each into its owning slice's frozen tests/build (and never touch `docs/SRS.md`):
+
+| Target slice | SRS / rule | Exact items (`file:line`) |
+|---|---|---|
+| **Repair · Pre-launch** (Lane 1) | `OU-SEC-*`, `OU-DAT-*`, `OU-REL-*`, `OU-NFR-017/018` | `widget.rs:60-69` (unbounded `fs::read` before 16 KiB cap + symlink check); `workspace.rs:498-503` (remove symlink-following `fs::write` fallback); `report.rs:82-104` (missing-as-zero `.unwrap_or(0)`/`$0.00`); `connections.rs:775-915` (swallowed DB writes); `workspace/local_logs.rs:490-519` (`validate_sources` Mutex + SQLCipher + `canonicalize` per JSONL line); `local_periods.rs:321-376` (`1+3N` N+1 + `tray_summary.rs:155` 60s amplification); `multi_provider.rs:165-166` (unused 5s `agent_activity()`); `local_logs.rs:1751` (unchanged `openusage:scanned(true)`). |
+| **Slice 8 backend & web** (Lane 1/2) | `OU-NFR-017/018`, `OU-DES-011`, `OU-REL-*`, Cloudflare Free-tier math | `worker.mjs:290-308` (`no-store` overwriting `PUBLIC_CACHE` + double `rankingQuery` D1 scan); `foldMonthlyDays` `substr(d.date,1,7)` full-table cron scan; `wrangler.toml:12-15` (`run_worker_first = true` billing static assets/404s); `snapshots.mjs:42-93` (DO cold-wake DDL/PRAGMA write tx) & `worker.mjs:485-504`; `private_sync.rs:754-815,865,900-926` (60s idle poll, 5-min Rank HTTP/keyring loop with 0 browsers, swallowed `defer_private_sync`); provider-list drift in `weather.rs:4`, `snapshot.ts:24`, `views.tsx:162`. |
+| **Slice 10a-2 / 10a-3** (Lane 2, Opus UI) | `OU-DAT-*`, `OU-NFR-017`, `SC-061` | Missing-as-zero in `planner.tsx:56`, `review.tsx:89` (`reserve ?? 0`), `entity.tsx:52` (`totalTokens: null` ranked as `0n`); drop `recharts` 3.10.1 (9.3 MiB used only for `account-donut.tsx:1-13`). |
+| **Build & CI speed pass** (after `Repair` & `Slice 8` freeze) | `SC-048` (100% gates preserved) | Enable `/usr/bin/ld.lld` + `[profile.{dev,test}.package."*"] debug = 0` (`Cargo.toml`, `backup-verifier/Cargo.toml` + `libsqlite3-sys opt-level = 3`); CI build-once-test-many native artifact sharing, path-gate 4-OS `scanner-build`, add `rust-cache` to `cli-preview`/`scanner-build`/`release.yml`. |
+
 ## Open owner decisions
 
 For the launch target, the owner's part is due before the work that needs it:

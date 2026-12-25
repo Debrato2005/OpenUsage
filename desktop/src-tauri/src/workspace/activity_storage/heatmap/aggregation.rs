@@ -82,9 +82,7 @@ impl Workspace {
                 .ok_or(CommandError::ProfileNotFound)?;
             let reason = if profile.archived {
                 Some("archived")
-            } else if view != "individual"
-                && profile.connection_state != ProfileConnectionState::Connected
-            {
+            } else if view != "individual" && !profile.connection_state.is_signed_in() {
                 Some("not_connected")
             } else {
                 None

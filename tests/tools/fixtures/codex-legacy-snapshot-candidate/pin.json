@@ -11,11 +11,11 @@
   "sourceManifestAlgorithm": "SHA256 of compact JSON array of explicit path/sha256 records",
   "baseCandidatePin": {
     "path": "tests/tools/fixtures/codex-legacy-identity-candidate/pin.json",
-    "sha256": "925e8c684de13b65f07d4c52dd5dc535266b6feb71facaa6a97f2c6e227c9c89"
+    "sha256": "68b88dbba1841acb9e69c1cf7db92db63f9c3b6d15d63121f99941b5122ffea2"
   },
   "compatibilityParentPin": {
     "path": "tests/tools/fixtures/claude-capture-candidate/pin.json",
-    "sha256": "3d02bc0d4a20a8975e13ae0dbed84ead39b9559b3235179ef670acab73e568e4"
+    "sha256": "327dbf4b982ed759aa5ad914f612379f396f44f0e1cd4f5bb82938aa6bccd08f"
   },
   "patches": [
     {
@@ -92,7 +92,7 @@
   "build": {
     "workingDirectory": ".tools/upstream/ccusage-8995f3b7-codex-legacy-snapshot",
     "command": [
-      "/home/debrato/Projects/OpenUsage/.tools/rust/install/bin/cargo",
+      "/home/synthetic/Projects/OpenUsage/.tools/rust/install/bin/cargo",
       "build",
       "--release",
       "--manifest-path",
@@ -103,19 +103,19 @@
       "ccusage"
     ],
     "environment": {
-      "PATH": "/home/debrato/Projects/OpenUsage/.tools/rust/install/bin:/usr/bin:/bin",
+      "PATH": "/home/synthetic/Projects/OpenUsage/.tools/rust/install/bin:/usr/bin:/bin",
       "HOME": "private temporary directory",
       "CODEX_HOME": "private temporary directory",
       "XDG_CONFIG_HOME": "private temporary directory",
       "XDG_DATA_HOME": "private temporary directory",
       "XDG_CACHE_HOME": "private temporary directory",
-      "CARGO_HOME": "/home/debrato/Projects/OpenUsage/.tools/cargo-home",
-      "CARGO_TARGET_DIR": "/home/debrato/Projects/OpenUsage/.tools/build-target",
+      "CARGO_HOME": "/home/synthetic/Projects/OpenUsage/.tools/cargo-home",
+      "CARGO_TARGET_DIR": "/home/synthetic/Projects/OpenUsage/.tools/build-target",
       "CARGO_INCREMENTAL": "0",
       "CARGO_BUILD_JOBS": "1",
-      "RUSTC": "/home/debrato/Projects/OpenUsage/.tools/rust/install/bin/rustc",
+      "RUSTC": "/home/synthetic/Projects/OpenUsage/.tools/rust/install/bin/rustc",
       "CCUSAGE_VERSION": "20.0.48-openusage.6",
-      "CCUSAGE_PRICING_JSON_PATH": "/home/debrato/Projects/OpenUsage/.tools/upstream/ccusage-8995f3b7/upstream-inputs/litellm-1046716b.json"
+      "CCUSAGE_PRICING_JSON_PATH": "/home/synthetic/Projects/OpenUsage/.tools/upstream/ccusage-8995f3b7/upstream-inputs/litellm-1046716b.json"
     },
     "rustcVerbose": "rustc 1.99.1 (58cf8f9c3 2026-10-13)\nbinary: rustc\ncommit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67\ncommit-date: 2026-10-13\nhost: x86_64-unknown-linux-gnu\nrelease: 1.99.1\nLLVM version: 23.1.1",
     "rustcSha256": "b53b780f77f952062f8ca8a3b70aef2390b1e45ad91939be94afdc9543026853",
@@ -207,7 +207,7 @@
       "executedForThisCandidate": false,
       "baseCandidatePin": {
         "path": "tests/tools/fixtures/claude-capture-candidate/pin.json",
-        "sha256": "3d02bc0d4a20a8975e13ae0dbed84ead39b9559b3235179ef670acab73e568e4"
+        "sha256": "327dbf4b982ed759aa5ad914f612379f396f44f0e1cd4f5bb82938aa6bccd08f"
       }
     }
   },

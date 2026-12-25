@@ -121,10 +121,10 @@ fn error(value: SubscriptionError) -> CommandError {
         _ => CommandError::SubscriptionUnavailable,
     }
 }
-fn now() -> Result<String, CommandError> {
-    restore::timestamp(std::time::SystemTime::now()).ok_or(CommandError::SubscriptionUnavailable)
-}
 impl Workspace {
+    fn subscription_now(&self) -> Result<String, CommandError> {
+        restore::timestamp(self.wall_time()).ok_or(CommandError::SubscriptionUnavailable)
+    }
     pub fn list_subscriptions(
         &mut self,
         profile: &str,
@@ -152,6 +152,7 @@ impl Workspace {
         input: SubscriptionInput,
     ) -> Result<SavedSubscription, CommandError> {
         let input = input.into_storage()?;
+        let now = self.subscription_now()?;
         let record = self
             .storage
             .as_mut()
@@ -161,7 +162,7 @@ impl Workspace {
                 &provider::new_id()?,
                 &provider::new_id()?,
                 input,
-                &now()?,
+                &now,
             )
             .map_err(error)?;
         self.restore_preview.clear();
@@ -175,11 +176,12 @@ impl Workspace {
         input: SubscriptionInput,
     ) -> Result<SavedSubscription, CommandError> {
         let input = input.into_storage()?;
+        let now = self.subscription_now()?;
         let record = self
             .storage
             .as_mut()
             .ok_or(CommandError::WorkspaceLocked)?
-            .update_subscription(profile, id, revision, &provider::new_id()?, input, &now()?)
+            .update_subscription(profile, id, revision, &provider::new_id()?, input, &now)
             .map_err(error)?;
         self.restore_preview.clear();
         Ok(record.into())
@@ -191,18 +193,12 @@ impl Workspace {
         revision: &str,
         archived: bool,
     ) -> Result<SavedSubscription, CommandError> {
+        let now = self.subscription_now()?;
         let record = self
             .storage
             .as_mut()
             .ok_or(CommandError::WorkspaceLocked)?
-            .set_subscription_archived(
-                profile,
-                id,
-                revision,
-                &provider::new_id()?,
-                archived,
-                &now()?,
-            )
+            .set_subscription_archived(profile, id, revision, &provider::new_id()?, archived, &now)
             .map_err(error)?;
         self.restore_preview.clear();
         Ok(record.into())

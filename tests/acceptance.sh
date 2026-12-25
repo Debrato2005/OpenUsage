@@ -88,10 +88,20 @@ mkdir -p "$evidence"
 chmod 700 "$evidence"
 
 export OPENUSAGE_ACCEPTANCE_COMMIT=$candidate
-export TZ=UTC LC_ALL=C.UTF-8 CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-1}
+export TZ=UTC LC_ALL=C.UTF-8 CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}
+export CARGO_TERM_PROGRESS_WHEN=${CARGO_TERM_PROGRESS_WHEN:-never}
+if [[ $(uname -s) == Linux ]] && command -v ld.lld >/dev/null 2>&1 && [[ ${RUSTFLAGS:-} != *-fuse-ld=* && -z ${CARGO_ENCODED_RUSTFLAGS:-} ]]; then
+  export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C link-arg=-fuse-ld=lld"
+fi
 export CARGO_HOME=$trusted/.tools/cargo-home
 # Never share the main target: one crate name from two trees overwrites the other.
 export CARGO_TARGET_DIR=${OPENUSAGE_CANDIDATE_TARGET:-$trusted/.tools/build-target-candidate}
+# New file times on vendor/ rebuild GTK and Tauri. While its tree is the one this target last built, it
+# keeps the time of that record. Any other tree gets a new record, so Cargo rebuilds it.
+vendor=$(git -C "$trusted" rev-parse "$candidate:vendor") record=$CARGO_TARGET_DIR/.vendor-tree
+mkdir -p "$CARGO_TARGET_DIR"
+if [[ $(cat "$record" 2>/dev/null) != "$vendor" ]]; then echo "$vendor" > "$record"; fi
+find "$cand/vendor" -type f -exec touch -r "$record" {} +
 export OPENUSAGE_NATIVE_FIXTURE_ROOT=$root/n
 mkdir -m 700 "$OPENUSAGE_NATIVE_FIXTURE_ROOT"
 if [[ -d $trusted/.tools/playwright-runtime/browsers ]]; then
@@ -106,9 +116,16 @@ check() {
   local name=$1; shift
   printf '\nRunning %s: %s\n' "$name" "$*"
   local rc=0
-  timeout -k 10s "${OPENUSAGE_GROUP_TIMEOUT:-300}s" "$@" > "$evidence/$name.log" 2>&1 || rc=$?
-  tail -n 5 "$evidence/$name.log"
-  if (( rc == 0 )); then echo PASS; else echo "FAIL (exit $rc)"; status=1; fi
+  timeout -k 10s "${OPENUSAGE_GROUP_TIMEOUT:-${limit:-300}}s" "$@" > "$evidence/$name.log" 2>&1 || rc=$?
+  if (( rc == 0 )); then
+    tail -n 5 "$evidence/$name.log"
+    echo PASS
+  else
+    tail -n 40 "$evidence/$name.log"
+    echo "Log: $evidence/$name.log"
+    echo "FAIL (exit $rc)"
+    status=1
+  fi
   results+=("$name=$rc")
 }
 has() { local g; for g in "${groups[@]}"; do [[ $g == "$1" ]] && return 0; done; return 1; }
@@ -176,7 +193,47 @@ if has web; then
   check web bun run test:web disclosures.spec.mjs --workers=1 --output="$evidence/web-results"
 fi
 if [[ -n $journeys ]]; then
-  check native-build bash -c 'bun run build && cargo build --offline --locked -p openusage-desktop --features native-test && cargo build --offline --locked --manifest-path tests/native/backup-verifier/Cargo.toml --features native-test'
+  IFS=, read -r -a list <<<"$journeys"
+  native_jobs=${OPENUSAGE_NATIVE_JOBS:-1}
+  [[ $native_jobs =~ ^[1-9][0-9]*$ ]] || die 'OPENUSAGE_NATIVE_JOBS must be a positive integer'
+  verifier_all=0
+  verifier_bins=()
+  declare -A verifier_seen=()
+  add_verifier_bins() {
+    local b
+    for b in "$@"; do
+      if [[ -z ${verifier_seen[$b]:-} ]]; then
+        verifier_seen[$b]=1
+        verifier_bins+=("$b")
+      fi
+    done
+  }
+  for journey in "${list[@]}"; do
+    [[ $journey =~ ^[a-z0-9-]+$ && -f tests/native/$journey.mjs ]] || continue
+    case $journey in
+      activity-dashboard|adapters|agent-activity|bars|board-cli|board-vault|browser-login|cache-cost|capabilities|cli-status|clipboard|codex-download|codex-refresh|companion-onboarding|daily-chart|deletion-key-store-recovery|device-login-timeout|direct-spacing|first-account-read|heatmap-window|leaderboard|leagues|linux-env|local-data-deletion|local-log-performance|navigation|official-provider|onboarding-discovery|overview-workspace|persistence|profile-options|profiles|provider-backoff|provider-discovery|provider-keyring|provider-lifecycle|provider-source-gate|quota-chart|reference-visual|refresh-cooldown|reliability|reset-countdown|roster|secret-service|share-images|single-instance|slice8a|smoke|summary-details|theme-select|token-rate|viewport|visual|weather-board|weather-votes) ;;
+      activity-history-export|activity-history|application-export) add_verifier_bins openusage-native-activity-history-fixture openusage-native-activity-verifier ;;
+      account-signout|activity-persistence|codex-qualification|collection|device-login|local-log-consent|log-parity|monitoring|operational-alerts|owned-shutdown|pi-qualification|quota-read|subscriptions) add_verifier_bins openusage-native-activity-verifier ;;
+      alert-history|reset-notifications) add_verifier_bins openusage-native-activity-verifier openusage-native-alert-fixture ;;
+      projects) add_verifier_bins openusage-native-activity-verifier openusage-native-projects-fixture ;;
+      backup-inspection) add_verifier_bins openusage-native-backup-fixtures ;;
+      restore-preview) add_verifier_bins openusage-native-backup-fixtures openusage-native-checkpoint-verifier ;;
+      restore-apply|restore-checkpoint) add_verifier_bins openusage-native-backup-fixtures openusage-native-checkpoint-verifier openusage-native-live-verifier ;;
+      connections) add_verifier_bins openusage-native-backup-scan ;;
+      backup) add_verifier_bins openusage-native-backup-verifier ;;
+      background|limit-insights) add_verifier_bins openusage-native-insights-fixture ;;
+      quota-history) add_verifier_bins openusage-native-quota-history-fixture ;;
+      idle-budget|tray-journey) add_verifier_bins openusage-native-tray-fixture ;;
+      *) verifier_all=1 ;;
+    esac
+  done
+  verifier_args=()
+  if (( verifier_all )); then
+    verifier_args=(--bins)
+  else
+    for b in "${verifier_bins[@]}"; do verifier_args+=(--bin "$b"); done
+  fi
+  check native-build bash -c 'bun run build && cargo build --offline --locked -p openusage-desktop --features native-test && if (( $# > 0 )); then cargo build --offline --locked --manifest-path tests/native/backup-verifier/Cargo.toml --features native-test "$@"; fi' _ "${verifier_args[@]}"
   bin=$CARGO_TARGET_DIR/debug
   # The pinned scanner is an untracked build output. Journeys check its digest against packaging/ccusage-build.json.
   scanner=$trusted/desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu
@@ -202,14 +259,75 @@ if [[ -n $journeys ]]; then
   run=$trusted/.tools/native-tools/bin/openusage-native-run
   [[ -x $run ]] || run=""
   display=${OPENUSAGE_DISPLAY_BASE:-300}
-  IFS=, read -r -a list <<<"$journeys"
-  for journey in "${list[@]}"; do
-    [[ $journey =~ ^[a-z0-9-]+$ && -f tests/native/$journey.mjs ]] || { echo "Unknown journey $journey"; status=1; results+=("native:$journey=2"); continue; }
-    display=$((display + 1))
-    mkdir -m 700 "$evidence/native-$journey"
-    export OPENUSAGE_NATIVE_DISPLAY=$display OPENUSAGE_NATIVE_EVIDENCE=$evidence/native-$journey
-    check "native-$journey" ${run:+"$run"} node "tests/native/$journey.mjs"
-  done
+  if (( native_jobs == 1 )); then
+    for journey in "${list[@]}"; do
+      [[ $journey =~ ^[a-z0-9-]+$ && -f tests/native/$journey.mjs ]] || { echo "Unknown journey $journey"; status=1; results+=("native:$journey=2"); continue; }
+      display=$((display + 1))
+      mkdir -m 700 "$evidence/native-$journey"
+      export OPENUSAGE_NATIVE_DISPLAY=$display OPENUSAGE_NATIVE_EVIDENCE=$evidence/native-$journey
+      # These two wait for real five-minute reads.
+      case $journey in monitoring|background) limit=1200 ;; *) limit=300 ;; esac
+      check "native-$journey" ${run:+"$run"} node "tests/native/$journey.mjs"
+    done
+  else
+    active_pids=()
+    declare -A pid_journey=()
+    serial_journeys=()
+    reap_one() {
+      local done_pid="" rc=0
+      if (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) )); then
+        wait -n -p done_pid "${active_pids[@]}" || rc=$?
+      else
+        done_pid=${active_pids[0]}
+        wait "$done_pid" || rc=$?
+      fi
+      local finished=${pid_journey[$done_pid]} next_pids=() p
+      for p in "${active_pids[@]}"; do [[ $p == "$done_pid" ]] || next_pids+=("$p"); done
+      active_pids=("${next_pids[@]}")
+      unset 'pid_journey[$done_pid]'
+      local name="native-$finished"
+      printf '\nFinished %s\n' "$name"
+      if (( rc == 0 )); then
+        tail -n 5 "$evidence/$name.log"
+        echo PASS
+      else
+        tail -n 40 "$evidence/$name.log"
+        echo "Log: $evidence/$name.log"
+        echo "FAIL (exit $rc)"
+        status=1
+      fi
+      results+=("$name=$rc")
+    }
+    for journey in "${list[@]}"; do
+      [[ $journey =~ ^[a-z0-9-]+$ && -f tests/native/$journey.mjs ]] || { echo "Unknown journey $journey"; status=1; results+=("native:$journey=2"); continue; }
+      if [[ $journey == idle-budget ]]; then
+        serial_journeys+=("$journey")
+        continue
+      fi
+      while (( ${#active_pids[@]} >= native_jobs )); do reap_one; done
+      display=$((display + 1))
+      mkdir -m 700 "$evidence/native-$journey"
+      case $journey in monitoring|background) limit=1200 ;; *) limit=300 ;; esac
+      printf '\nRunning native-%s: %s\n' "$journey" "${run:+$run }node tests/native/$journey.mjs"
+      (
+        OPENUSAGE_NATIVE_DISPLAY=$display OPENUSAGE_NATIVE_EVIDENCE=$evidence/native-$journey \
+          timeout -k 10s "${OPENUSAGE_GROUP_TIMEOUT:-${limit:-300}}s" \
+          ${run:+"$run"} node "tests/native/$journey.mjs" > "$evidence/native-$journey.log" 2>&1
+      ) &
+      pid=$!
+      active_pids+=("$pid")
+      pid_journey[$pid]=$journey
+    done
+    while (( ${#active_pids[@]} > 0 )); do reap_one; done
+    # idle-budget always runs alone because another WebView lowers its shared-page memory reading.
+    for journey in "${serial_journeys[@]}"; do
+      display=$((display + 1))
+      mkdir -m 700 "$evidence/native-$journey"
+      export OPENUSAGE_NATIVE_DISPLAY=$display OPENUSAGE_NATIVE_EVIDENCE=$evidence/native-$journey
+      limit=300
+      check "native-$journey" ${run:+"$run"} node "tests/native/$journey.mjs"
+    done
+  fi
 fi
 
 python3 -I - "$evidence/summary.json" "$freeze" "$candidate" "$(git -C "$trusted" rev-parse "$freeze^{tree}")" "$(uname -sm)" "$status" "${results[@]}" <<'PYTHON'

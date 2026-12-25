@@ -82,7 +82,7 @@ Run the optional tests from the project root:
 ```sh
 OPENUSAGE_OPENCODE_RUNTIME_SOURCE="$PWD/.tools/upstream/opencode-v1.19.5" \
 OPENUSAGE_OPENCODE_RUNTIME_DEPENDENCIES="$PWD/.tools/upstream/opencode-runtime-deps" \
-OPENUSAGE_OPENCODE_RUNTIME_BUN=/home/debrato/.local/bin/bun \
+OPENUSAGE_OPENCODE_RUNTIME_BUN=/home/synthetic/.local/bin/bun \
 OPENUSAGE_CCUSAGE_OPENCODE_WAL_REUSE_CANDIDATE="$PWD/.tools/build-target/release/ccusage" \
 timeout 120 python3 -m unittest discover -s tests/tools -p test_ccusage_opencode_runtime.py -v
 ```

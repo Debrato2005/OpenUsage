@@ -7,7 +7,7 @@
   "sourceCommit": "8995f3b7fd7110b8f37564f7d0468acc7a7d6b20",
   "parentCandidatePin": {
     "path": "tests/tools/fixtures/codex-legacy-snapshot-candidate/pin.json",
-    "sha256": "e25eb7876bbf21fe00bb09964df1f00207221e76d8dcd61def29221b6e50b536"
+    "sha256": "07e8291723e3fa5a6b26ed4fb4685bd9aec00230a727698a52afcfb8ab2eb2f4"
   },
   "parentBuildSha256": "dbc4ccf900983e2d50d9a30ed0249375bcf5345d4ac3821edf2e8c7f94c01400",
   "patches": [

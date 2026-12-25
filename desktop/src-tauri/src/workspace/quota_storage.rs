@@ -1,6 +1,6 @@
 //! Saved quota readings and their provisional profile association remain Rust-controlled.
 use super::activity_storage::{
-    ActivityFreshness, CachedAssociationReview, ReadKind, freshness_for,
+    ActivityFreshness, CachedAssociationReview, ReadKind, freshness_for_connection,
 };
 use super::*;
 use openusage_codex::session::QuotaProbe;
@@ -113,11 +113,12 @@ impl Workspace {
             .get(id)
             .filter(|(run, _)| run == &saved.commit.collection_run_id);
         let now = self.wall_time();
-        let freshness = freshness_for(
+        let freshness = freshness_for_connection(
             session,
             &saved.commit.observed_at_utc,
             now,
             Duration::from_secs(600),
+            profile.connection_state == ProfileConnectionState::Offline,
         );
         let fresh = freshness == ActivityFreshness::Fresh;
         let complete = view.audit.reading_status().is_some();

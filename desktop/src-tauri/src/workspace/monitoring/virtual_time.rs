@@ -645,6 +645,8 @@ impl Workspace {
         }
         let mut delta = 0;
         let is_settle = input["op"].as_str() == Some("settle");
+        let is_wake =
+            input["op"].as_str() == Some("event") && input["kind"].as_str() == Some("wake");
         match input["op"].as_str() {
             Some("setup") => self.reset_scenario(&input)?,
             Some("advance") => delta = number(&input, "ms")?,
@@ -717,6 +719,9 @@ impl Workspace {
             .checked_add(Duration::from_millis(delta))
             .ok_or(CommandError::InvalidArguments)?;
         self.advance(target)?;
+        if is_settle || is_wake {
+            self.drain_notifications();
+        }
         let clock = self.clock();
         let pending: Vec<_> = self
             .monitoring

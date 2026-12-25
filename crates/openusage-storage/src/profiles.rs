@@ -18,6 +18,12 @@ pub enum ProfileConnectionState {
     Unsupported,
     Error,
 }
+impl ProfileConnectionState {
+    /// Offline keeps the sign-in and the saved readings. Only the provider was out of reach.
+    pub fn is_signed_in(self) -> bool {
+        matches!(self, Self::Connected | Self::Offline)
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ProfileProvider {

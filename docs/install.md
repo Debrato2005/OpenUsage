@@ -53,7 +53,7 @@ The desktop creates a workspace and scans detected Claude Code and Codex logs. T
 
 OpenUsage puts a meter in the system tray. Its menu opens a compact panel with each limit and its reset. Choose the limits, their order, what the icon shows and how often it updates in **Settings → Tray and startup**. Closing the window keeps OpenUsage and its alerts running in the tray. **Quit OpenUsage** in the tray menu stops everything.
 
-The tray needs no extra package. KDE Plasma, Xfce, Cinnamon and Waybar's tray show it. GNOME shows it only with the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/). Without a tray, closing the window quits OpenUsage.
+The tray needs no extra package. KDE Plasma, Xfce, Cinnamon and Waybar's tray show it. GNOME shows it only with the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/). On Hyprland / Wayland, run a StatusNotifierItem host such as Waybar with its `tray` module (or use `openusage widget --waybar` directly). On Wayland with NVIDIA GPUs, OpenUsage sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` automatically if unset (`OU-PLAT-011`). Without a tray, closing the window quits OpenUsage.
 
 To open the panel with a key, bind `openusage-desktop --panel` in your desktop's keyboard settings. It works on X11 and Wayland.
 

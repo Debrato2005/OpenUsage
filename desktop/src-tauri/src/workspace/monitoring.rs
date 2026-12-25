@@ -692,7 +692,7 @@ impl Workspace {
         require_enabled: bool,
     ) -> bool {
         if archived
-            || connection_state != "connected"
+            || !matches!(connection_state, "connected" | "offline")
             || provider == openusage_storage::ProfileProvider::Codex.as_str()
         {
             return false;

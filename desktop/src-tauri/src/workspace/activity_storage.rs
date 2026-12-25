@@ -270,14 +270,12 @@ impl Workspace {
     ) -> Result<Option<SavedProfileActivity>, CommandError> {
         validate_profile_id(id)?;
         let storage = self.storage.as_ref().ok_or(CommandError::WorkspaceLocked)?;
-        if !storage
+        let profile = storage
             .list_profiles()
             .map_err(profile_error)?
-            .iter()
-            .any(|p| p.id == id)
-        {
-            return Err(CommandError::ProfileNotFound);
-        }
+            .into_iter()
+            .find(|p| p.id == id)
+            .ok_or(CommandError::ProfileNotFound)?;
         let Some(view) = storage.current_activity_view(id).map_err(load_error)? else {
             return Ok(None);
         };
@@ -286,9 +284,14 @@ impl Workspace {
             .activity_sessions
             .get(id)
             .filter(|(run, _)| run == &current.commit.collection_run_id);
-        let now = SystemTime::now();
+        let now = self.wall_time();
+        let offline = profile.connection_state == ProfileConnectionState::Offline;
         let observed_at_utc = current.commit.observed_at_utc;
-        let summary_freshness = freshness(session, &observed_at_utc, now);
+        let summary_freshness = if offline {
+            freshness_offline(&observed_at_utc, now)
+        } else {
+            freshness(session, &observed_at_utc, now)
+        };
         let daily_usage_buckets: Vec<_> = view
             .days
             .into_iter()
@@ -296,7 +299,11 @@ impl Workspace {
                 values: ChartDay {
                     date: day.day.provider_date,
                     tokens: day.day.tokens,
-                    freshness: freshness(session, &day.context.observed_at_utc, now),
+                    freshness: if offline {
+                        freshness_offline(&day.context.observed_at_utc, now)
+                    } else {
+                        freshness(session, &day.context.observed_at_utc, now)
+                    },
                     observed_at_utc: day.context.observed_at_utc,
                 },
                 binding_id: day.context.binding_id,
@@ -583,6 +590,33 @@ fn freshness(
     now: SystemTime,
 ) -> ActivityFreshness {
     freshness_for(session, observed, now, FRESH_FOR)
+}
+
+fn freshness_offline(observed: &str, now: SystemTime) -> ActivityFreshness {
+    let (Ok(obs_ts), Ok(now_ts)) = (
+        observed.parse::<jiff::Timestamp>(),
+        jiff::Timestamp::try_from(now),
+    ) else {
+        return ActivityFreshness::Unknown;
+    };
+    if obs_ts > now_ts {
+        ActivityFreshness::Unknown
+    } else {
+        ActivityFreshness::Stale
+    }
+}
+
+pub(super) fn freshness_for_connection(
+    session: Option<&(String, Option<Instant>)>,
+    observed: &str,
+    now: SystemTime,
+    fresh_for: Duration,
+    offline: bool,
+) -> ActivityFreshness {
+    if offline {
+        return freshness_offline(observed, now);
+    }
+    freshness_for(session, observed, now, fresh_for)
 }
 
 pub(super) fn freshness_for(
