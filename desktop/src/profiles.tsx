@@ -1,4 +1,5 @@
 import { isProfileView, isSavedProfileQuota } from './contracts';
+import { present, subscribePresentation } from './presentation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AccountActionRequest } from './account-actions';
 import {
@@ -204,9 +205,10 @@ export function ProfileManager({
   useEffect(() => {
     const unlisten = window.__TAURI__?.event?.listen<unknown>('openusage:profiles-created', ({ payload }) => {
       if (!isProfileView(payload)) return;
-      setView(payload);
-      reportCount.current(payload.activeProfiles);
-      reportProfiles.current?.(payload.profiles);
+      const next = present('list_profiles', payload);
+      setView(next);
+      reportCount.current(next.activeProfiles);
+      reportProfiles.current?.(next.profiles);
     });
     return () => { if (unlisten) void unlisten.then(stop => stop()); };
   }, []);
@@ -214,10 +216,11 @@ export function ProfileManager({
   useEffect(() => {
     const unlisten = window.__TAURI__?.event?.listen<{ view: unknown; readings: unknown[]; routes: boolean }>('openusage:monitoring', ({ payload }) => {
       if (!isProfileView(payload.view)) return;
+      const next = present('list_profiles', payload.view);
       setRoutes(payload.routes === true);
-      setView(payload.view);
-      reportCount.current(payload.view.activeProfiles);
-      reportProfiles.current?.(payload.view.profiles);
+      setView(next);
+      reportCount.current(next.activeProfiles);
+      reportProfiles.current?.(next.profiles);
       if (payload.readings.length) {
         const seq = ++pushSeq.current;
         const snapshots: Record<string, QuotaSnapshot> = {};
@@ -234,6 +237,17 @@ export function ProfileManager({
     });
     return () => { if (unlisten) void unlisten.then(stop => stop()); };
   }, []);
+
+  // The names change with presentation mode. A sign-in that runs here goes on.
+  useEffect(() => subscribePresentation(() => {
+    setEditing(null);
+    setView(view => view && present('list_profiles', view));
+    void invoke('list_profiles').then(value => {
+      if (!mounted.current) return;
+      setView(value);
+      reportProfiles.current?.(value.profiles);
+    }, () => { if (mounted.current) setAttempt(value => value + 1); });
+  }), []);
 
   useEffect(() => {
     if (!active || !routes) return;

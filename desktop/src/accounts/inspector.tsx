@@ -24,6 +24,8 @@ import { ProfileProviderCheck } from '../provider';
 import { SavedProfileQuota as SavedQuotaView } from '../quota';
 import { QuotaHistory } from '../quota-history';
 import { providerNames } from '../local-tools';
+import { presentation } from '../presentation';
+import { accountAlias } from '../surface-contract';
 import { Mark } from '../detail-panel';
 import { DisplayTime } from '../time-display';
 import { connectionLabel, InspectorFacts, isOffline, needsSignIn as signInNeeded, profileProvider } from './accounts';
@@ -123,7 +125,7 @@ function InspectorManagementActions(props: {
     </Field>;
   }
   return <div className="profile-actions">
-    <Button variant="outline" type="button" data-profile-action="rename" aria-label="Rename profile" aria-describedby={nameId} disabled={busy || loading}
+    <Button variant="outline" type="button" data-profile-action="rename" aria-label="Rename profile" aria-describedby={nameId} disabled={busy || loading || presentation() === true && profile.label === accountAlias(profile.id)}
       onClick={() => { onManagedChange(true); setEditing({ id: profile.id, label: profile.label }); onClearFailure(); onSetFocusTarget('rename'); }}>Rename</Button>
     {profile.archived && <Button variant="outline" type="button" data-profile-action="restore" aria-label="Restore profile" aria-describedby={nameId} disabled={busy || loading}
       onClick={() => onRestoreProfile(profile)}>Restore</Button>}

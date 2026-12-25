@@ -70,9 +70,21 @@ mod linux {
         turn.serve(run.clone());
         {
             let service = service.clone();
+            // After a closed window an empty home stays empty, because the person may have just
+            // deleted their data there.
+            let operation = if login {
+                Operation::Start
+            } else {
+                Operation::Bootstrap
+            };
             std::thread::spawn(move || {
-                let _ = service.run(&data_folder(), Operation::Bootstrap, |_| {});
+                let _ = service.run(&data_folder(), operation, |_| {});
             });
+        }
+        if login {
+            for id in tray.login_widgets() {
+                turn.accept(Action::Widget(id), &run);
+            }
         }
         if login || !start.continued {
             let (tray, turn) = (tray.clone(), turn.clone());
@@ -85,7 +97,6 @@ mod linux {
         }
         while let Ok(action) = accepted.recv() {
             match action {
-                Action::Refresh => service.refresh_now(),
                 Action::Quit => {
                     tray.request_stop();
                     let clean = service.quit();
@@ -95,7 +106,7 @@ mod linux {
                     }
                     handover::end(i32::from(!clean));
                 }
-                Action::Dashboard | Action::Panel => {
+                Action::Dashboard | Action::Panel | Action::Widget(_) => {
                     open_window(action, &accepted, &turn, &service, &tray)
                 }
             }

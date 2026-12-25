@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Category": "System Information",
+        "Description": "What is left across your AI coding tools",
+        "Icon": "utilities-system-monitor",
+        "Id": "app.openusage.widget",
+        "License": "Apache-2.0",
+        "Name": "OpenUsage",
+        "Version": "0.1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

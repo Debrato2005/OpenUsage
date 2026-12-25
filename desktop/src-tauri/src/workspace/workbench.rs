@@ -183,13 +183,16 @@ impl Workspace {
         }
         Ok((session, block, out))
     }
-    pub(super) fn dispatch_workbench(&mut self, now: &str, sink: &NotificationSink) -> bool {
-        let live: Vec<_> = self
-            .quota_sessions
+    pub(super) fn live_quota_ids(&self) -> Vec<String> {
+        self.quota_sessions
             .keys()
             .filter(|id| self.live_quota(id))
             .cloned()
-            .collect();
+            .collect()
+    }
+
+    pub(super) fn dispatch_workbench(&mut self, now: &str, sink: &NotificationSink) -> bool {
+        let live = self.live_quota_ids();
         let Some(storage) = self.storage.as_mut() else {
             return false;
         };

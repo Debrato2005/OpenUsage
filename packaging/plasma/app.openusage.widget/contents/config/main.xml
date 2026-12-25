@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+  <group name="General">
+    <!-- An empty scope shows everything. -->
+    <entry name="profile" type="String"><default></default></entry>
+    <entry name="provider" type="String"><default></default></entry>
+    <entry name="limit" type="String"><default></default></entry>
+    <entry name="direction" type="String"><default>remaining</default></entry>
+    <entry name="showPercent" type="Bool"><default>true</default></entry>
+    <entry name="showReset" type="Bool"><default>true</default></entry>
+    <entry name="showAge" type="Bool"><default>true</default></entry>
+    <entry name="paceState" type="Bool"><default>true</default></entry>
+    <entry name="paceMark" type="Bool"><default>true</default></entry>
+    <entry name="paceProjection" type="Bool"><default>true</default></entry>
+    <entry name="density" type="String"><default>comfortable</default></entry>
+    <entry name="columns" type="Int"><default>1</default><min>1</min><max>2</max></entry>
+    <entry name="pageSize" type="Int"><default>8</default><min>1</min><max>16</max></entry>
+    <entry name="cycleEnabled" type="Bool"><default>false</default></entry>
+    <entry name="cycleSeconds" type="Int"><default>15</default><min>5</min><max>300</max></entry>
+    <entry name="refreshSeconds" type="Int"><default>60</default><min>30</min><max>900</max></entry>
+    <entry name="presentationMode" type="Bool"><default>false</default></entry>
+  </group>
+</kcfg>

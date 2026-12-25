@@ -7,10 +7,9 @@ use tauri::{
     tray::{TrayIcon, TrayIconBuilder},
 };
 
-const ACTIONS: [(&str, Action); 4] = [
+const ACTIONS: [(&str, Action); 3] = [
     ("panel", Action::Panel),
     ("dashboard", Action::Dashboard),
-    ("refresh", Action::Refresh),
     ("quit", Action::Quit),
 ];
 
@@ -39,7 +38,7 @@ impl NativeTray {
             .on_menu_event(move |app, event| {
                 if let Some((_, action)) = ACTIONS.iter().find(|(id, _)| *id == event.id().as_ref())
                 {
-                    act(app, *action);
+                    act(app, action.clone());
                 }
             })
             .build(app)?;

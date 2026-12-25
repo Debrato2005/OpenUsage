@@ -7,6 +7,7 @@ import { dollars, monthDay } from '../local-usage';
 import { localLogToolNames, type LocalLogTool } from '../local-tools';
 import { SortTable, Tokens, Tool, largest, big } from '../report/usage-tables';
 import { addDays, span } from '../stage/facts';
+import { presentation } from '../presentation';
 import { Modal } from './modal';
 import { projectsChanged, useProjectsRevision } from './store';
 
@@ -108,7 +109,7 @@ function ProjectDialog({ id, name, range, onClose }: { id: string; name: string;
   if (!detail && !failed) return null;
   return <Modal title={row?.alias ?? name} size="medium" close busy={saving} onClose={onClose}>
     {failed ? <p className="operation-error" role="alert">OpenUsage could not read this project. Try again.</p> : detail && row && <div className="project-detail">
-      {alias === null ? <div><Button variant="outline" disabled={saving} onClick={() => setAlias(row.alias)}>Rename</Button></div>
+      {alias === null ? <div><Button variant="outline" disabled={saving || presentation() === true} onClick={() => setAlias(row.alias)}>Rename</Button></div>
         : <form className="project-rename" onSubmit={rename}>
           <label htmlFor="project-name">Project name</label>
           <Input nativeInput id="project-name" autoFocus required maxLength={120} value={alias} disabled={saving} onChange={event => setAlias(event.target.value)} />

@@ -1,0 +1,54 @@
+[[permission]]
+identifier = "allow-load-surfaces"
+description = "Read the settings and the saved readings of the compact surfaces."
+commands.allow = ["load_surfaces"]
+
+[[permission]]
+identifier = "allow-load-surface-preview"
+description = "Read invented sample readings."
+commands.allow = ["load_surface_preview"]
+
+[[permission]]
+identifier = "allow-save-surface-preferences"
+description = "Save the settings of one compact surface."
+commands.allow = ["save_surface_preferences"]
+
+[[permission]]
+identifier = "allow-remove-surface-instance"
+description = "Remove one floating widget."
+commands.allow = ["remove_surface_instance"]
+
+[[permission]]
+identifier = "allow-reset-surface-preferences"
+description = "Reset the settings of one compact surface."
+commands.allow = ["reset_surface_preferences"]
+
+[[permission]]
+identifier = "allow-set-presentation-mode"
+description = "Hide or show private names and amounts."
+commands.allow = ["set_presentation_mode"]
+
+[[permission]]
+identifier = "allow-load-overview-layout"
+description = "Read the order and the hidden cards of the Overview."
+commands.allow = ["load_overview_layout"]
+
+[[permission]]
+identifier = "allow-save-overview-layout"
+description = "Save the order and the hidden cards of the Overview."
+commands.allow = ["save_overview_layout"]
+
+[[permission]]
+identifier = "allow-load-notification-snooze"
+description = "Read when the pause of the notifications ends."
+commands.allow = ["load_notification_snooze"]
+
+[[permission]]
+identifier = "allow-set-notification-snooze"
+description = "Pause the notifications or end the pause."
+commands.allow = ["set_notification_snooze"]
+
+[[permission]]
+identifier = "allow-send-test-notification"
+description = "Send one test notification."
+commands.allow = ["send_test_notification"]

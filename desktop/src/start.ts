@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { invoke, replies, type Bootstrap, type LocalUsageRange, type LocalUsageView, type ProfileRecord } from './contracts';
+import { invoke, replies, type Bootstrap, type LocalUsageRange, type LocalUsageView, type OverviewLayout, type ProfileRecord } from './contracts';
 
-// The first Overview needs three reads. They start with the script and not after an empty screen, so a quick reply gives one picture and no loading state before it.
+// The first Overview needs four reads. They start with the script and not after an empty screen, so a quick reply gives one picture and no loading state before it.
 type Read<T> = { reply: Promise<T>; value?: T };
 const reads = new Map<string, Read<unknown>>();
 const begin = <T,>(name: string, reply: Promise<T>) => { const own: Read<T> = { reply }; reads.set(name, own); return reply.then(value => { own.value = value; return value; }); };
@@ -18,6 +18,9 @@ const askUsage = (range: LocalUsageRange) => invoke('load_local_usage', { ...ran
 export const startupNow = () => peek<Bootstrap>('startup'), readStartup = (again: boolean) => again ? invoke('bootstrap') : take('startup', () => invoke('bootstrap'));
 export const profilesNow = () => peek<{ profiles: ProfileRecord[] }>('profiles')?.profiles, readProfiles = () => take('profiles', () => invoke('list_profiles'));
 export const usageNow = (range: LocalUsageRange) => peek<LocalUsageView>(usage(range)), readUsage = (range: LocalUsageRange) => take(usage(range), () => askUsage(range));
+// A missing layout is the usual one, so this read never fails the others.
+const askLayout = () => invoke('load_overview_layout').catch(() => null);
+export const layoutNow = () => peek<OverviewLayout | null>('layout'), readLayout = () => take('layout', askLayout);
 
 let show = () => {};
 const shown = new Promise<void>(done => { show = done; });
@@ -34,7 +37,7 @@ export function usePictureShown() {
 export function firstReads() {
   const all = begin('startup', invoke('bootstrap')).then(async data => {
     if (data.storage !== 'ready') return;
-    const own = [begin(usage(first), askUsage(first)), begin('profiles', invoke('list_profiles'))];
+    const own = [begin(usage(first), askUsage(first)), begin('profiles', invoke('list_profiles')), begin('layout', askLayout())];
     // The other reads run meanwhile, and their replies fill the page after the picture. Half a second is enough for a page that draws none.
     replies.wait = shown; void shown.then(() => { replies.wait = null; }); setTimeout(show, 500);
     await Promise.all(own);

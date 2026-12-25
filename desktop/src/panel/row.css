@@ -1,0 +1,16 @@
+/* One limit of a compact surface, also in the preview in Settings. */
+.panel-row { display: grid; gap: .375rem; min-width: 0; padding: .625rem .75rem; border-radius: .5625rem; background: var(--plate); box-shadow: var(--plate-shadow); --fill: var(--led-mark); }
+.panel-row[data-accent='amber'] { --fill: var(--accent); }
+.panel-row[data-density='comfortable'] { padding: .875rem; gap: .5rem; } .panel-row[data-view='compact'] { gap: .25rem; padding-block: .4375rem; } .panel-row[data-view='compact'][data-density='comfortable'] { padding-block: .625rem; }
+.panel-row-head { display: flex; align-items: baseline; gap: .375rem; min-width: 0; }
+.panel-account { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-strong); font-weight: 500; }
+.panel-window, .panel-direction { color: var(--muted); font-size: .75rem; }
+.panel-left { color: var(--text-strong); }
+.panel-meter { position: relative; height: .5rem; border-radius: 2px; background: repeating-linear-gradient(90deg, var(--led-off) 0 3px, transparent 3px 5px), var(--led); box-shadow: var(--led-shadow); }
+.panel-meter span { display: block; height: 100%; width: calc(var(--w, 0) * 100%); border-radius: inherit; background: repeating-linear-gradient(90deg, var(--fill) 0 3px, transparent 3px 5px); }
+.panel-meter i { position: absolute; top: -2px; bottom: -2px; left: calc(var(--even) * (100% - 2px)); width: 2px; background: var(--text-strong); box-shadow: 0 0 0 1px var(--led); }
+.panel-meter[data-level='low'] span { --fill: var(--warning); } .panel-meter[data-level='critical'] span { --fill: var(--error); } .panel-meter[data-level='marked'] span { --fill: var(--control-border); }
+.panel-row[data-view='compact'] .panel-meter { height: .3125rem; }
+.panel-detail { display: flex; flex-wrap: wrap; gap: 0 .625rem; margin: 0; color: var(--muted); font-size: .75rem; line-height: 1.4; }
+.panel-detail b { color: var(--text); font-weight: 500; } .panel-detail b[data-mark], .panel-detail b[data-pace='fast_burn'] { color: var(--warning); }
+@media (forced-colors: active) { .panel-meter { border: 1px solid CanvasText; } .panel-meter span, .panel-meter i { background: Highlight; forced-color-adjust: none; } }

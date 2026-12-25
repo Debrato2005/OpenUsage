@@ -18,7 +18,8 @@ pub mod mcp_settings;
 // Only native tests count the checks, through `alert_checks`.
 #[allow(dead_code)]
 pub mod monitoring;
-mod notifications;
+pub mod notifications;
+mod private_file;
 pub mod private_sync;
 pub mod projects;
 pub mod provider;
@@ -30,9 +31,11 @@ pub mod runtime;
 pub mod service;
 pub mod share;
 pub mod sharing;
+pub mod snooze;
 #[cfg(target_os = "linux")]
 pub mod status_icon;
 pub mod subscriptions;
+pub mod surfaces;
 // The unit tests of these modules write their synthetic programs with it.
 #[cfg(all(test, unix))]
 #[path = "../../../crates/openusage-codex/src/test_executable.rs"]

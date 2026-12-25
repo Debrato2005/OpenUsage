@@ -79,7 +79,7 @@ pub fn start() -> Option<Start> {
         });
     }
     let request = Request::from_args(std::env::args().skip(1));
-    let instance = match claim(&data_folder(), request) {
+    let instance = match claim(&data_folder(), request.clone()) {
         Ok(instance) => instance?,
         Err(error) if error.kind() == io::ErrorKind::TimedOut => {
             eprintln!("OpenUsage already runs but does not answer.");
@@ -180,6 +180,7 @@ impl Turn {
         self.instance.serve(move |request| match request {
             Request::Dashboard => turn.accept(Action::Dashboard, &run),
             Request::Panel => turn.accept(Action::Panel, &run),
+            Request::Widget(id) => turn.accept(Action::Widget(id), &run),
             Request::Background => !turn.phase().quits,
         });
     }
@@ -216,7 +217,7 @@ impl Turn {
         let error = replace(next, &self.instance, &state);
         eprintln!("OpenUsage could not start {}: {error}", next.display());
         if own == BACKGROUND_PROGRAM {
-            state.actions.retain(|action| *action == Action::Refresh);
+            state.actions.clear();
         }
         // The workers have ended, so only a new start of this program can keep the tray.
         if let Some(own) = program(own) {

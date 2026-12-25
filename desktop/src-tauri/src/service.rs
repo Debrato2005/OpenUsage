@@ -44,7 +44,6 @@ pub struct WorkspaceService(
 struct Waiting {
     /// From the last program of this process.
     session: Option<workspace::Session>,
-    refresh: bool,
 }
 
 /// What the workers know only in memory. It goes to the next program of this process.
@@ -91,7 +90,6 @@ impl WorkspaceService {
             Arc::new(weather),
             Arc::new(Mutex::new(Waiting {
                 session: memory.workspace,
-                refresh: false,
             })),
         )
     }
@@ -166,6 +164,9 @@ impl WorkspaceService {
 
 pub enum Operation {
     Bootstrap,
+    /// Bootstrap, which also sets up a new home. A start without the page of the dashboard uses
+    /// it, because only that page asks for `Setup` (AT-151).
+    Start,
     Setup,
     SetTheme(Theme),
 }
@@ -207,6 +208,16 @@ impl WorkspaceService {
         let was_open = workspace.is_open();
         let result = match operation {
             Operation::Bootstrap => Ok(workspace.bootstrap_with_key(|| OsVault::new()?.load())),
+            Operation::Start => {
+                let vault = OsVault::new();
+                let opened =
+                    workspace.bootstrap_with_key(|| vault.as_ref().map_err(|error| *error)?.load());
+                if opened.storage == StorageState::SetupRequired {
+                    workspace.setup(vault.as_ref().map_err(|error| *error))
+                } else {
+                    Ok(opened)
+                }
+            }
             Operation::Setup => {
                 let vault = OsVault::new();
                 workspace.setup(vault.as_ref().map_err(|error| *error))
@@ -220,11 +231,6 @@ impl WorkspaceService {
                 let mut waiting = self.8.lock().unwrap_or_else(|p| p.into_inner());
                 if let Some(session) = waiting.session.take() {
                     workspace.keep_session(session);
-                }
-                if std::mem::take(&mut waiting.refresh) {
-                    workspace.request_refresh_now();
-                    self.3.wake();
-                    self.4.wake();
                 }
                 self.resume_codex();
             }
@@ -260,23 +266,6 @@ impl WorkspaceService {
             service.3.wake();
             tray::changed();
         });
-    }
-
-    pub fn refresh_now(&self) {
-        if let Ok(mut state) = self.0.lock() {
-            match state.as_mut().filter(|workspace| workspace.is_open()) {
-                Some(workspace) => {
-                    workspace.request_refresh_now();
-                }
-                None => {
-                    let mut waiting = self.8.lock().unwrap_or_else(|p| p.into_inner());
-                    waiting.refresh = true;
-                }
-            }
-        }
-        self.3.wake();
-        self.4.wake();
-        tray::changed();
     }
 }
 

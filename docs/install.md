@@ -60,7 +60,7 @@ To open the panel with a key, bind `openusage-desktop --panel` in your desktop's
 For bars and terminals, every surface reads saved data only through a read-only database connection. None of these commands prompt, make network calls, spawn provider or scanner processes, or alter the database or its WAL. They work while OpenUsage runs and after it closes:
 
 - **Waybar**: add `"custom/openusage": { "exec": "openusage widget --waybar", "return-type": "json", "interval": 60 }` and style the classes `plenty`, `low`, `critical`, `marked`, `unavailable`, and `empty`.
-- **KDE Plasma**: add the Command Output widget with the command `openusage widget`.
+- **KDE Plasma 6**: install the [OpenUsage widget](#kde-plasma-6-widget), or add the Command Output widget with the command `openusage widget`.
 - **GNOME**: with the Executor extension, run `openusage widget` every 60 seconds.
 - **tmux**: add `#(openusage statusline)` to `status-right` for a one-line status segment.
 - **Custom bar widgets**: read `openusage status --json` (`schemaVersion: 2`) for provider provenance, `resetState`, exact basis-point `pace`, and local log scopes.
@@ -76,6 +76,30 @@ Without scope flags, `openusage widget` follows `tray.v1.json` (`order`, `hidden
 Invalid options exit with code `2` (`usage`). Missing quotas stay `Not available` (`—`, `class: "unavailable"`, no `percentage`). Passed reset deadlines show `Reset time passed` (`resetState: "due"`), stale readings show `Stale`, future observations show `Freshness unknown`, and missing reading evidence shows `No reading record` (each `class: "marked"`). Locked or missing workspaces exit `7` or `8` with `OpenUsage locked` / `OpenUsage no data` on `statusline` and `widget`, while `openusage widget --waybar` exits `0` with `class: "unavailable"`.
 
 **Start at login** in the same settings starts OpenUsage in the tray when you sign in. It is off by default.
+
+### Floating widgets
+
+**Settings → Tray and startup → Add widget** opens a floating widget. Each widget keeps its own accounts, limits, layout and monitor, and it never stays above other windows. Bind `openusage-desktop --widget` to open the first one, or `openusage-desktop --widget --instance <id>` for another. **Remove widget** removes only that widget.
+
+On Wayland, a program cannot read or set the position of its window, so the desktop decides where a widget opens.
+
+### KDE Plasma 6 widget
+
+The widget for the desktop and the panel is in `packaging/plasma/app.openusage.widget` of this repository. It runs `openusage status --json`, so `openusage` must be on the `PATH` of your Plasma session.
+
+```sh
+kpackagetool6 --type Plasma/Applet --install packaging/plasma/app.openusage.widget
+```
+
+Then right-click the desktop or the panel, choose **Add Widgets**, and add **OpenUsage**. Each copy has its own settings. **Hide names** in those settings is separate from the switch in the app.
+
+To install a newer version over it, use `--upgrade` in place of `--install`. To remove it:
+
+```sh
+kpackagetool6 --type Plasma/Applet --remove app.openusage.widget
+```
+
+This removes only the OpenUsage widget. Your other widgets, your Plasma settings and your OpenUsage data stay.
 
 ## Local export and conditional read-only stdio MCP
 

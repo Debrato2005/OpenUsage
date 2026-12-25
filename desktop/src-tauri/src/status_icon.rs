@@ -37,10 +37,9 @@ const RECONNECT: Duration = Duration::from_secs(60);
 const LAST_CLICKS: Duration = Duration::from_secs(1);
 const LABEL_GUIDE: &str = "100%?";
 /// Menu IDs. An action keeps its ID when the number of lines changes under an open menu.
-const ACTIONS: [(i32, Action); 4] = [
+const ACTIONS: [(i32, Action); 3] = [
     (1, Action::Panel),
     (2, Action::Dashboard),
-    (3, Action::Refresh),
     (4, Action::Quit),
 ];
 /// The calls of a host that can ask for an action.
@@ -371,7 +370,7 @@ impl Menu {
                 };
                 let id = ACTIONS
                     .iter()
-                    .find(|(_, action)| Some(*action) == entry.action)
+                    .find(|(_, action)| Some(action.clone()) == entry.action)
                     .map_or(line, |(id, _)| *id);
                 // One underscore marks an access key in this protocol.
                 let label = Value::from(entry.label.replace('_', "__"));
@@ -388,7 +387,7 @@ impl Menu {
         if event == "clicked"
             && let Some((_, action)) = ACTIONS.iter().find(|(known, _)| *known == id)
         {
-            (self.0.act)(*action);
+            (self.0.act)(action.clone());
         }
     }
 }

@@ -7,6 +7,7 @@ function Icon({ children, ...props }: SVGProps<SVGSVGElement> & { children: Reac
 
 export const PlusIcon = () => <Icon><path d="M12 5v14M5 12h14" /></Icon>;
 export const SearchIcon = () => <Icon><circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.4-4.4" /></Icon>;
+export const CardsIcon = () => <Icon><path d="M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z" /></Icon>;
 export const CloseIcon = () => <Icon><path d="M6 6l12 12M18 6 6 18" /></Icon>;
 export const ArrowIcon = () => <Icon><path d="M7 17 17 7M9 7h8v8" /></Icon>;
 export const ShareIcon = () => <Icon><path d="M12 14V4M8 8l4-4 4 4M5 13v6h14v-6" /></Icon>;

@@ -1,21 +1,27 @@
 //! Tray meter and tray menu (SC-041). Rust renders the tray from saved readings only. Closing
 //! every window keeps OpenUsage in the tray only while a tray host shows the icon, so it never
 //! runs where nobody can see or quit it (OU-MON-016).
-use crate::WorkspaceService;
-use crate::workspace::{CommandError, TraySummary, prepare_directory};
+use crate::{
+    WorkspaceService,
+    notifications::{account_alias, private_label},
+    private_file, snooze,
+    surfaces::{Bounds, PANEL, Settings, Surface, SurfaceSummary, SurfacesState, valid_widget},
+    workspace::{CommandError, TraySummary},
+};
 use serde::{Deserialize, Serialize};
 use std::{
-    fs::{self, OpenOptions},
-    io::{Read, Write},
     path::{Path, PathBuf},
     sync::{
-        Arc, Condvar, Mutex,
+        Arc, Condvar, Mutex, MutexGuard,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
-pub(crate) const FILE_NAME: &str = "tray.v1.json";
+const FILE_NAME: &str = "tray.v1.json";
+const MAX_FILE: u64 = 16 * 1024;
 const REFRESH_SECONDS: &[u32] = &[30, 60, 300, 900];
+/// How long the first menu waits for the workspace.
+const OPENING: Duration = Duration::from_secs(5);
 /// The fastest refresh while no window is open (SC-063).
 const CLOSED_REFRESH_SECONDS: u32 = 60;
 const MAX_KEYS: usize = 64;
@@ -53,7 +59,7 @@ impl Default for TrayPreferences {
     }
 }
 
-fn valid_key(key: &str) -> bool {
+pub(crate) fn valid_key(key: &str) -> bool {
     let mut parts = key.split('/');
     let (Some(profile), Some(limit), Some(role), None) =
         (parts.next(), parts.next(), parts.next(), parts.next())
@@ -202,7 +208,6 @@ impl Rendered {
         menu.extend([
             None,
             entry("Open dashboard", Some(Action::Dashboard)),
-            entry("Refresh now", Some(Action::Refresh)),
             entry(&self.monitoring, None),
             None,
             entry("Quit OpenUsage", Some(Action::Quit)),
@@ -211,11 +216,12 @@ impl Rendered {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Action {
     Panel,
     Dashboard,
-    Refresh,
+    /// The floating widget with this ID.
+    Widget(String),
     Quit,
 }
 
@@ -330,6 +336,9 @@ struct Inner {
     directory: PathBuf,
     icon: Option<Box<dyn Icon>>,
     preferences: Mutex<TrayPreferences>,
+    surfaces: Mutex<Settings>,
+    /// A widget moved since the last save.
+    moved: AtomicBool,
     shown: Mutex<Option<Rendered>>,
     /// No window is open in this program.
     closed: bool,
@@ -366,65 +375,26 @@ pub struct TrayState {
     /// None where this build cannot register a login item.
     pub start_at_login: Option<bool>,
     /// None while the workspace is locked.
-    summary: Option<TraySummary>,
+    summary: Option<SurfaceSummary>,
 }
 
 fn read_preferences(directory: &Path) -> TrayPreferences {
-    (|| {
-        let path = directory.join(FILE_NAME);
-        let metadata = fs::symlink_metadata(&path).ok()?;
-        if !metadata.is_file() || metadata.len() > 16 * 1024 {
-            return None;
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            // geteuid reads the current process identity without pointer arguments.
-            if metadata.uid() != unsafe { libc::geteuid() } || metadata.mode() & 0o077 != 0 {
-                return None;
-            }
-        }
-        let mut options = OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags(libc::O_NOFOLLOW);
-        }
-        let mut text = String::new();
-        options
-            .open(path)
-            .ok()?
-            .take(16 * 1024)
-            .read_to_string(&mut text)
-            .ok()?;
-        let preferences: TrayPreferences = serde_json::from_str(&text).ok()?;
-        preferences.validate().ok()?;
-        Some(preferences)
-    })()
     // An unreadable file falls back to defaults. The next save replaces it.
-    .unwrap_or_default()
+    private_file::read(directory, FILE_NAME, MAX_FILE)
+        .and_then(|text| serde_json::from_str::<TrayPreferences>(&text).ok())
+        .filter(|preferences| preferences.validate().is_ok())
+        .unwrap_or_default()
 }
 
-fn write_preferences(directory: &Path, value: &TrayPreferences) -> Result<(), CommandError> {
-    let failed = |_| CommandError::StorageUnavailable;
-    prepare_directory(directory)?;
-    let temporary = directory.join(format!("{FILE_NAME}.tmp"));
-    let _ = fs::remove_file(&temporary);
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+/// Presentation mode hides the private names and the amounts (SC-067). The readings stay.
+fn mask(summary: &mut TraySummary) {
+    for limit in &mut summary.limits {
+        if private_label(&limit.profile_label) {
+            limit.profile_label = account_alias(&limit.profile_id);
+        }
+        limit.limit_name = None;
     }
-    let mut file = options.open(&temporary).map_err(failed)?;
-    file.write_all(
-        &serde_json::to_vec_pretty(value).map_err(|_| CommandError::StorageUnavailable)?,
-    )
-    .and_then(|_| file.sync_all())
-    .map_err(failed)?;
-    fs::rename(&temporary, directory.join(FILE_NAME)).map_err(failed)
+    summary.tools.clear();
 }
 
 impl TrayService {
@@ -437,8 +407,11 @@ impl TrayService {
         last: Option<Rendered>,
         closed: bool,
     ) -> Self {
+        snooze::start(&directory);
         let tray = Self(Arc::new(Inner {
             preferences: Mutex::new(read_preferences(&directory)),
+            surfaces: Mutex::new(Settings::read(&directory)),
+            moved: AtomicBool::new(false),
             service,
             directory,
             icon,
@@ -459,21 +432,33 @@ impl TrayService {
         let show = |content: &Rendered| self.0.icon.as_ref().is_some_and(|icon| icon.show(content));
         let last = self.shown();
         let mut kept = last.as_ref().is_some_and(show);
+        // The workspace opens beside this thread. Until then a menu would wrongly say it is locked.
+        let mut opening = (!kept).then(|| Instant::now() + OPENING);
         while !self.0.stop.load(Ordering::Acquire) {
-            if !std::mem::take(&mut kept) {
-                let next = render(self.summary().as_ref(), &self.preferences());
+            let summary = self.summary();
+            let left = opening
+                .filter(|_| summary.is_none())
+                .map(|end| end.saturating_duration_since(Instant::now()))
+                .filter(|left| !left.is_zero());
+            if left.is_none() {
+                opening = None;
+            }
+            if !std::mem::take(&mut kept) && left.is_none() {
+                let next = render(summary.as_ref(), &self.preferences());
                 if self.shown().as_ref() != Some(&next) && show(&next) {
                     *self.0.shown.lock().unwrap_or_else(|p| p.into_inner()) = Some(next);
                 }
             }
+            self.keep_places();
             let mut seconds = self.preferences().refresh_seconds;
             if self.0.closed {
                 seconds = seconds.max(CLOSED_REFRESH_SECONDS);
             }
+            let wait = left.unwrap_or(Duration::from_secs(u64::from(seconds)));
             let (lock, signal) = &self.0.wake;
             let guard = lock.lock().unwrap_or_else(|p| p.into_inner());
             let (mut woken, _) = signal
-                .wait_timeout_while(guard, Duration::from_secs(u64::from(seconds)), |woken| {
+                .wait_timeout_while(guard, wait, |woken| {
                     !*woken && !self.0.stop.load(Ordering::Acquire)
                 })
                 .unwrap_or_else(|p| p.into_inner());
@@ -497,6 +482,7 @@ impl TrayService {
     }
 
     pub fn request_stop(&self) {
+        self.keep_places();
         self.0.stop.store(true, Ordering::Release);
         self.wake();
     }
@@ -526,12 +512,34 @@ impl TrayService {
             .clone()
     }
 
+    fn surfaces(&self) -> MutexGuard<'_, Settings> {
+        self.0.surfaces.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
     fn summary(&self) -> Option<TraySummary> {
-        let state = self.0.service.0.lock().ok()?;
-        let ws = state.as_ref()?;
-        let now =
-            jiff::Timestamp::try_from(ws.wall_time()).unwrap_or_else(|_| jiff::Timestamp::now());
-        ws.tray_summary(now).ok()
+        let mut summary = {
+            let state = self.0.service.0.lock().ok()?;
+            let ws = state.as_ref()?;
+            ws.tray_summary(time(ws)).ok()?
+        };
+        if self.surfaces().presentation_mode {
+            mask(&mut summary);
+        }
+        Some(summary)
+    }
+
+    /// The summary with the provider and the pace of each limit, for the pages.
+    fn surface_summary(&self) -> Option<SurfaceSummary> {
+        let (mut summary, readings, sign_in) = {
+            let state = self.0.service.0.lock().ok()?;
+            let ws = state.as_ref()?;
+            let (summary, readings) = ws.surface_summary(time(ws)).ok()?;
+            (summary, readings, ws.sign_in_active())
+        };
+        if self.surfaces().presentation_mode {
+            mask(&mut summary);
+        }
+        Some(SurfaceSummary::new(summary, readings, sign_in))
     }
 
     pub fn state(&self, start_at_login: Option<bool>) -> TrayState {
@@ -539,17 +547,183 @@ impl TrayService {
             available: self.hosted(),
             preferences: self.preferences(),
             start_at_login,
-            summary: self.summary(),
+            summary: self.surface_summary(),
         }
     }
 
     pub fn save(&self, preferences: TrayPreferences) -> Result<(), CommandError> {
         preferences.validate()?;
-        write_preferences(&self.0.directory, &preferences)?;
-        *self.0.preferences.lock().unwrap_or_else(|p| p.into_inner()) = preferences;
+        let mut saved = self.0.preferences.lock().unwrap_or_else(|p| p.into_inner());
+        private_file::write(&self.0.directory, FILE_NAME, MAX_FILE, &preferences)?;
+        *saved = preferences;
+        drop(saved);
         self.wake();
         Ok(())
     }
+
+    /// The panel shows what `tray.v1.json` holds for it.
+    fn panel(&self, settings: &Settings) -> Surface {
+        let preferences = self.preferences();
+        let mut panel = settings
+            .get(PANEL)
+            .cloned()
+            .unwrap_or_else(|| Surface::new(PANEL));
+        panel.enabled = preferences.enabled;
+        panel.metrics.show_tools = preferences.tools;
+        panel.order = preferences.order;
+        panel.hidden = preferences.hidden;
+        panel
+    }
+
+    pub fn surfaces_state(&self) -> SurfacesState {
+        let (presentation_mode, surfaces) = {
+            let settings = self.surfaces();
+            let widgets = settings.surfaces.iter().filter(|s| s.id != PANEL).cloned();
+            let surfaces = std::iter::once(self.panel(&settings)).chain(widgets);
+            (settings.presentation_mode, surfaces.collect())
+        };
+        SurfacesState {
+            presentation_mode,
+            surfaces,
+            summary: self.surface_summary(),
+        }
+    }
+
+    fn change<T>(
+        &self,
+        change: impl FnOnce(&mut Settings) -> Result<T, CommandError>,
+    ) -> Result<T, CommandError> {
+        let mut saved = self.surfaces();
+        let mut next = saved.clone();
+        let result = change(&mut next)?;
+        if next != *saved || self.0.moved.load(Ordering::Acquire) {
+            next.write(&self.0.directory)?;
+            *saved = next;
+            self.0.moved.store(false, Ordering::Release);
+        }
+        drop(saved);
+        self.wake();
+        Ok(result)
+    }
+
+    /// `open` is true while the window of this widget exists. Its own place then stays, unless
+    /// the person chose another monitor.
+    pub fn save_surface(&self, mut surface: Surface, open: bool) -> Result<(), CommandError> {
+        surface.validate()?;
+        if surface.id == PANEL {
+            let mut preferences = self.preferences();
+            preferences.order = surface.order.clone();
+            preferences.hidden = surface.hidden.clone();
+            preferences.tools = surface.metrics.show_tools;
+            self.save(preferences)?;
+        }
+        self.change(|settings| {
+            if open
+                && let Some(saved) = settings.get(&surface.id)
+                && saved.monitor == surface.monitor
+            {
+                surface.bounds = saved.bounds;
+            }
+            settings.put(surface);
+            Ok(())
+        })
+    }
+
+    /// The accounts, their history and the other surfaces stay.
+    pub fn remove_surface(&self, id: &str) -> Result<(), CommandError> {
+        self.change(|settings| {
+            if id == PANEL || settings.get(id).is_none() {
+                return Err(CommandError::InvalidArguments);
+            }
+            settings.surfaces.retain(|s| s.id != id);
+            Ok(())
+        })
+    }
+
+    pub fn reset_surface(&self, id: &str) -> Result<(), CommandError> {
+        if id == PANEL {
+            let mut preferences = self.preferences();
+            preferences.order.clear();
+            preferences.hidden.clear();
+            self.save(preferences)?;
+        }
+        self.change(|settings| {
+            let fresh = Surface::new(id);
+            if let Some(saved) = settings.get(id) {
+                let fresh = Surface {
+                    name: saved.name.clone(),
+                    enabled: saved.enabled,
+                    ..fresh
+                };
+                settings.put(fresh);
+            } else if id != PANEL {
+                return Err(CommandError::InvalidArguments);
+            }
+            Ok(())
+        })
+    }
+
+    pub fn set_presentation_mode(&self, enabled: bool) -> Result<(), CommandError> {
+        self.change(|settings| {
+            settings.presentation_mode = enabled;
+            Ok(())
+        })
+    }
+
+    /// The widget with this ID. A new ID gets the default settings.
+    pub fn widget(&self, id: &str) -> Result<Surface, CommandError> {
+        if !valid_widget(id) {
+            return Err(CommandError::InvalidArguments);
+        }
+        self.change(|settings| {
+            if settings.get(id).is_none() {
+                settings.put(Surface::new(id));
+            }
+            settings
+                .get(id)
+                .cloned()
+                .ok_or(CommandError::InvalidArguments)
+        })
+    }
+
+    /// The widgets that open with a start at login.
+    pub fn login_widgets(&self) -> Vec<String> {
+        self.surfaces()
+            .surfaces
+            .iter()
+            .filter(|s| s.id != PANEL && s.enabled)
+            .map(|s| s.id.clone())
+            .collect()
+    }
+
+    pub fn place(&self, id: &str) -> Option<Bounds> {
+        self.surfaces().get(id)?.bounds
+    }
+
+    /// Where the person put this widget. `keep_places` saves it later.
+    pub fn moved(&self, id: &str, bounds: Bounds) {
+        let mut settings = self.surfaces();
+        if let Some(widget) = settings.surfaces.iter_mut().find(|s| s.id == id)
+            && widget.bounds != Some(bounds)
+        {
+            widget.bounds = Some(bounds);
+            self.0.moved.store(true, Ordering::Release);
+        }
+    }
+
+    pub fn keep_places(&self) {
+        if self.0.moved.swap(false, Ordering::AcqRel) {
+            let _ = self.surfaces().write(&self.0.directory);
+        }
+    }
+
+    pub fn directory(&self) -> &Path {
+        &self.0.directory
+    }
+}
+
+fn time(workspace: &crate::workspace::Workspace) -> jiff::Timestamp {
+    jiff::Timestamp::try_from(workspace.wall_time()).unwrap_or_else(|_| jiff::Timestamp::now())
 }
 
 #[cfg(test)]

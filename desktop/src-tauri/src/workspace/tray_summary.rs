@@ -1,6 +1,9 @@
 //! Saved readings for the tray, the compact panel and bar widgets. Reads only; never starts a read.
-use super::*;
-use openusage_storage::QuotaWindow;
+use super::{
+    quota_storage::{PaceEvidence, reset_due},
+    *,
+};
+use openusage_storage::{QuotaWindow, QuotaWindowRole, pace::WindowPace};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Quota readings stay Current for 10 minutes after observation (OU-STATE-005, OU-STATE-007).
@@ -41,14 +44,123 @@ pub(crate) struct TraySummary {
     pub tools: Vec<TrayTool>,
 }
 
+/// The pace of one limit, exact in basis points. Every number stays None when it is not known.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PaceReading {
+    pub state: &'static str,
+    pub even_pace_bp: Option<i64>,
+    pub rate_bp_per_hour: Option<i64>,
+    pub projected_used_bp: Option<i64>,
+}
+
+impl Default for PaceReading {
+    fn default() -> Self {
+        Self {
+            state: "not_available",
+            even_pace_bp: None,
+            rate_bp_per_hour: None,
+            projected_used_bp: None,
+        }
+    }
+}
+
+impl From<WindowPace> for PaceReading {
+    fn from(pace: WindowPace) -> Self {
+        Self {
+            state: pace.state.as_str(),
+            even_pace_bp: pace.even_pace_bp,
+            rate_bp_per_hour: pace.rate_bp_per_hour,
+            projected_used_bp: pace.projected_used_bp,
+        }
+    }
+}
+
+/// What the pages show beside a `TrayLimit`.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WindowReading {
+    pub provider: &'static str,
+    pub connection_state: &'static str,
+    pub pace: PaceReading,
+}
+
 fn utc(unix: i64) -> Option<String> {
     jiff::Timestamp::from_second(unix)
         .ok()
         .map(|t| t.strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
 }
 
+/// One saved window and what is known about its reading.
+struct LimitWindow<'a> {
+    saved: &'a openusage_storage::StoredQuota,
+    limit_id: &'a str,
+    role: QuotaWindowRole,
+    window: &'a QuotaWindow,
+    fresh: bool,
+    complete: bool,
+}
+
 impl Workspace {
+    /// A sign-in runs, so a surface must not move under the person (OU-FLEET-003).
+    pub(crate) fn sign_in_active(&self) -> bool {
+        self.provider.sign_in_active() || !self.connections.device_flows.is_empty()
+    }
+
     pub(crate) fn tray_summary(&self, now: jiff::Timestamp) -> Result<TraySummary, CommandError> {
+        self.saved_limits(now, |_, _| Ok(()))
+    }
+
+    /// The tray summary with one reading for each of its limits, in the same order.
+    pub(crate) fn surface_summary(
+        &self,
+        now: jiff::Timestamp,
+    ) -> Result<(TraySummary, Vec<WindowReading>), CommandError> {
+        let mut readings = Vec::new();
+        let summary = self.saved_limits(now, |profile, window| {
+            readings.push(WindowReading {
+                provider: profile.provider.as_str(),
+                connection_state: connection_state(profile.connection_state),
+                pace: match window {
+                    Some(window) => self.limit_pace(profile, window, now)?.into(),
+                    None => PaceReading::default(),
+                },
+            });
+            Ok(())
+        })?;
+        Ok((summary, readings))
+    }
+
+    fn limit_pace(
+        &self,
+        profile: &openusage_storage::ProfileSummary,
+        limit: LimitWindow<'_>,
+        now: jiff::Timestamp,
+    ) -> Result<WindowPace, CommandError> {
+        let storage = self.storage.as_ref().ok_or(CommandError::WorkspaceLocked)?;
+        self.saved_window_pace(
+            storage,
+            limit.saved,
+            limit.limit_id,
+            limit.role,
+            limit.window,
+            PaceEvidence {
+                fresh: limit.fresh && !reset_due(limit.window.resets_at_unix, now.into()),
+                complete: limit.complete,
+                live: self.live_quota_for_profile(profile),
+            },
+        )
+    }
+
+    /// Calls `each` once for each limit of the summary, in the same order.
+    fn saved_limits(
+        &self,
+        now: jiff::Timestamp,
+        mut each: impl FnMut(
+            &openusage_storage::ProfileSummary,
+            Option<LimitWindow<'_>>,
+        ) -> Result<(), CommandError>,
+    ) -> Result<TraySummary, CommandError> {
         let storage = self.storage.as_ref().ok_or(CommandError::WorkspaceLocked)?;
         let failed = |_| CommandError::StorageUnavailable;
         let mut limits = Vec::new();
@@ -62,6 +174,7 @@ impl Workspace {
                 .current_quota_view(&profile.id)
                 .map_err(|_| CommandError::ProviderQuotaLoadFailed)?
             else {
+                each(&profile, None)?;
                 limits.push(TrayLimit {
                     key: format!("{}//", profile.id),
                     profile_id: profile.id.clone(),
@@ -96,19 +209,32 @@ impl Workspace {
                 .is_none()
                 .then_some("no_evidence");
             for limit in &reading.limits {
-                for (role, window) in [("primary", &limit.primary), ("secondary", &limit.secondary)]
-                {
-                    let Some(&QuotaWindow {
+                for (role, window) in [
+                    (QuotaWindowRole::Primary, &limit.primary),
+                    (QuotaWindowRole::Secondary, &limit.secondary),
+                ] {
+                    let Some(window) = window.as_ref() else {
+                        continue;
+                    };
+                    let QuotaWindow {
                         used_percent,
                         window_duration_mins,
                         resets_at_unix,
-                    }) = window.as_ref()
-                    else {
-                        continue;
-                    };
+                    } = *window;
+                    each(
+                        &profile,
+                        Some(LimitWindow {
+                            saved: &reading,
+                            limit_id: &limit.limit_id,
+                            role,
+                            window,
+                            fresh: freshness.is_none(),
+                            complete: status.is_none(),
+                        }),
+                    )?;
                     let passed = resets_at_unix.is_some_and(|at| at <= now.as_second());
                     limits.push(TrayLimit {
-                        key: format!("{}/{}/{role}", profile.id, limit.limit_id),
+                        key: format!("{}/{}/{}", profile.id, limit.limit_id, role.as_str()),
                         profile_id: profile.id.clone(),
                         profile_label: profile.label.clone(),
                         limit_name: limit.limit_name.clone(),

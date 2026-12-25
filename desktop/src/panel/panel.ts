@@ -1,89 +1,115 @@
-// The compact tray panel: no framework, so the web view stays small while it is open.
-import { localLogToolNames, type LocalLogTool } from '../local-tools';
-import { arrange, isTrayState, markText, resetText, windowName, type TrayLimit, type TrayState } from '../tray-contract';
+// The compact surfaces: the tray panel and each floating widget. No framework, so the web view stays small while it is open.
+import { localLogToolNames, providerNames, type LocalLogTool } from '../local-tools';
+import { isSurfacesState, surfaceLimits, type Surface, type SurfaceLimit, type SurfacesState } from '../surface-contract';
+import { element, limitRow } from './row';
 import './panel.css';
 
 type Core = { invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> };
 const core = (window as unknown as { __TAURI__?: { core: Core } }).__TAURI__?.core;
 const root = document.getElementById('panel')!;
 const tokens = new Intl.NumberFormat('en-US');
+const query = new URLSearchParams(location.search);
+const id = query.get('surface') === 'widget' ? query.get('instance') ?? 'default' : 'panel';
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+/** After the last use of the surface, its pages wait this long before they move again. */
+const REST = 60_000;
 
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { data?: Record<string, string> } = {}, ...children: (Node | string)[]) {
-  const { data, ...rest } = props;
-  const node = Object.assign(document.createElement(tag), rest);
-  for (const [key, value] of Object.entries(data ?? {})) node.dataset[key] = value;
-  node.append(...children);
-  return node;
+let state: SurfacesState | null = null;
+let page = 0;
+let touched = -Infinity;
+let timer: { seconds: number; id: ReturnType<typeof setTimeout> } | null = null;
+
+const providerName = (provider: string) => (providerNames as Record<string, string>)[provider] ?? provider;
+
+function groups(limits: SurfaceLimit[], surface: Surface, now: number, presentation: boolean) {
+  return [...new Set(limits.map(limit => limit.provider))].map(provider => {
+    const rows = limits.filter(limit => limit.provider === provider).map(limit => {
+      const row = limitRow(limit, surface, now, presentation);
+      const item = element('li', { data: { limit: limit.key, surfaceRow: '' } });
+      item.append(row);
+      return item;
+    });
+    return element('section', { className: 'panel-group', ariaLabel: providerName(provider), data: { surfaceProvider: provider } },
+      element('h2', {}, providerName(provider)), element('ul', { className: 'panel-limits' }, ...rows));
+  });
 }
 
-function level(limit: TrayLimit) {
-  const left = limit.remainingPercent;
-  return limit.mark || left === null ? 'marked' : left >= 50 ? 'plenty' : left >= 20 ? 'low' : 'critical';
+function key(name: string, label: string, path: string, by: -1 | 1) {
+  const button = element('button', { type: 'button', className: 'panel-button', ariaLabel: label, data: { action: name, [name]: '' } });
+  button.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="${path}" /></svg>`;
+  button.addEventListener('click', () => { touched = Date.now(); page += by; render(); });
+  return button;
 }
 
-function row(limit: TrayLimit, now: number) {
-  const left = limit.remainingPercent;
-  const meter = element('div', { className: 'panel-meter', data: { level: level(limit) } }, element('span'));
-  if (left !== null) {
-    meter.setAttribute('role', 'meter');
-    meter.setAttribute('aria-valuemin', '0'); meter.setAttribute('aria-valuemax', '100'); meter.setAttribute('aria-valuenow', String(left));
-    meter.setAttribute('aria-label', `${limit.profileLabel} ${windowName(limit)} left`);
-    (meter.firstChild as HTMLElement).style.width = `${left}%`;
-  }
-  const detail = limit.mark ? markText[limit.mark] : resetText(limit.resetsAtUtc, now);
-  return element('li', { className: 'panel-row', data: { limit: limit.key } },
-    element('div', { className: 'panel-row-head' },
-      element('span', { className: 'panel-account' }, limit.profileLabel),
-      element('span', { className: 'panel-window' }, limit.remainingPercent === null ? '' : windowName(limit)),
-      element('strong', { className: 'panel-left' }, left === null ? 'Not available' : `${left}%`)),
-    meter,
-    element('p', { className: 'panel-detail', data: limit.mark ? { mark: limit.mark } : {} }, detail));
-}
-
-function render(state: TrayState) {
-  const now = Date.now();
-  root.replaceChildren();
-  root.setAttribute('aria-busy', 'false');
-  const summary = state.summary;
+function render() {
+  if (!state) return;
+  const now = Date.now(), { summary, presentationMode } = state, surface = state.surfaces.find(s => s.id === id);
+  const focused = document.activeElement instanceof HTMLElement && root.contains(document.activeElement) ? document.activeElement.dataset.action : undefined;
   const monitoring = summary ? { running: 'Monitoring active', paused: 'Monitoring paused', stopped: 'Monitoring stopped' }[summary.monitoring] : 'Workspace locked';
-  root.append(element('header', { className: 'panel-header' },
+  const limits = summary && surface ? surfaceLimits(summary, surface) : [];
+  const size = surface?.pageSize ?? 1, pages = Math.max(1, Math.ceil(limits.length / size));
+  page = (page % pages + pages) % pages;
+
+  const content: Node[] = [element('header', { className: 'panel-header' },
     element('h1', { id: 'panel-heading' }, 'OpenUsage'),
-    element('span', { className: 'panel-status', data: { monitoring: summary?.monitoring ?? 'locked' } }, monitoring)));
-  if (!summary) {
-    root.append(element('p', { className: 'panel-empty' }, 'Open the dashboard to unlock your workspace.'));
-  } else {
-    const limits = arrange(summary, state.preferences);
-    root.append(limits.length
-      ? element('ul', { className: 'panel-limits', ariaLabel: 'Limits' }, ...limits.map(limit => row(limit, now)))
-      : element('p', { className: 'panel-empty' }, summary.limits.length ? 'All limits are hidden.' : 'No accounts yet.'));
-    if (state.preferences.tools && summary.tools.length) {
-      root.append(element('section', { className: 'panel-tools', ariaLabel: 'Tokens today' },
-        element('h2', {}, 'Today'),
-        element('ul', {}, ...summary.tools.map(tool => element('li', { data: { tool: tool.tool } },
-          element('span', {}, localLogToolNames[tool.tool as LocalLogTool] ?? tool.tool),
-          element('strong', {}, tokens.format(BigInt(tool.tokens))))))));
-    }
+    element('span', { className: 'panel-status', data: { monitoring: summary?.monitoring ?? 'locked' } }, monitoring))];
+  const empty = (words: string) => content.push(element('p', { className: 'panel-empty' }, words));
+  if (!surface) empty('This widget was removed.');
+  else if (!summary) empty('Open the dashboard to unlock your workspace.');
+  else {
+    root.dataset.columns = String(surface.columns);
+    root.dataset.density = surface.density;
+    root.dataset.accent = surface.accent;
+    if (!limits.length) empty(summary.limits.length ? 'All limits are hidden.' : 'No accounts yet');
+    content.push(...groups(limits.slice(page * size, (page + 1) * size), surface, now, presentationMode));
+    if (summary.limits.length) content.push(element('nav', { className: 'panel-pages', ariaLabel: 'Limits' },
+      element('span', { data: { surfaceCount: '' } }, `${limits.length} of ${summary.limits.length} limits`),
+      ...pages > 1 ? [key('pagePrev', 'Previous page', 'M10 3 5 8l5 5', -1), element('span', {}, `${page + 1}/${pages}`), key('pageNext', 'Next page', 'm6 3 5 5-5 5', 1)] : []));
+    // Amounts are private in presentation mode (WB-04).
+    if (surface.metrics.showTools && !presentationMode && summary.tools.length) content.push(element('section', { className: 'panel-tools', ariaLabel: 'Tokens today' },
+      element('h2', {}, 'Today'),
+      element('ul', {}, ...summary.tools.map(tool => element('li', { data: { tool: tool.tool } },
+        element('span', {}, localLogToolNames[tool.tool as LocalLogTool] ?? tool.tool),
+        element('strong', {}, tokens.format(BigInt(tool.tokens))))))));
   }
-  const refresh = element('button', { type: 'button', className: 'panel-button', data: { action: 'refresh' } }, 'Refresh now');
   const dashboard = element('button', { type: 'button', className: 'panel-button primary', data: { action: 'dashboard' } }, 'Open dashboard');
-  refresh.addEventListener('click', () => { refresh.disabled = true; void act('refresh').finally(() => setTimeout(load, 1500)); });
-  dashboard.addEventListener('click', () => { void act('dashboard'); });
-  root.append(element('footer', { className: 'panel-actions' }, refresh, dashboard));
+  dashboard.addEventListener('click', () => { void core?.invoke('tray_action', { action: 'dashboard' }); });
+  content.push(element('footer', { className: 'panel-actions' }, dashboard));
+
+  root.replaceChildren(...content);
+  root.setAttribute('aria-busy', 'false');
+  if (focused) root.querySelector<HTMLElement>(`[data-action="${focused}"]`)?.focus({ preventScroll: true });
+  turnPages(surface && surface.cycleEnabled && pages > 1 ? surface.cycleSeconds : null);
 }
 
-async function act(action: 'refresh' | 'dashboard') { await core?.invoke('tray_action', { action }); }
+/** The next page comes by itself while nobody uses the surface (OU-FLEET-003). */
+function turnPages(seconds: number | null) {
+  if (timer?.seconds === seconds) return;
+  if (timer) clearTimeout(timer.id);
+  timer = seconds === null ? null : { seconds, id: setTimeout(() => {
+    timer = null;
+    const used = root.contains(document.activeElement) || Date.now() - touched < REST;
+    if (used || document.hidden || document.visibilityState === 'hidden' || still.matches || state?.summary?.signInActive) turnPages(seconds);
+    else { page += 1; render(); }
+  }, seconds * 1000) };
+}
 
 async function load() {
   if (!core) { root.replaceChildren(element('p', { className: 'panel-empty' }, 'Open the installed OpenUsage desktop application.')); return; }
   try {
-    const state = await core.invoke<unknown>('load_tray', {});
-    if (!isTrayState(state)) throw new Error('invalid');
-    render(state);
+    const next = await core.invoke<unknown>('load_surfaces', {});
+    if (!isSurfacesState(next)) throw new Error('invalid');
+    state = next;
+    render();
   } catch {
     root.replaceChildren(element('p', { className: 'panel-empty', role: 'alert' }, 'OpenUsage could not read the saved readings.'));
   }
 }
 
+for (const used of ['pointermove', 'pointerdown', 'keydown', 'wheel'] as const) window.addEventListener(used, () => { touched = Date.now(); }, { passive: true });
+// Rust sends this after a change of the settings.
+window.addEventListener('openusage:surfaces', () => { void load(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) void load(); });
 void load();
-// Countdowns move while the panel is open. Closing the panel destroys this page and its timer.
-setInterval(load, 30_000);
+// Countdowns move while the surface is open. Closing it destroys this page and its timers.
+setInterval(() => { if (!document.hidden) void load(); }, 30_000);

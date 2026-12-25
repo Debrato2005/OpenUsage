@@ -79,6 +79,13 @@ impl ResetNotification {
             body: format!("{detail}\nEvidence: {evidence_at_utc}\nOpen OpenUsage to view usage."),
         })
     }
+    /// What the person asked for to see whether the desktop takes notifications.
+    pub(crate) fn test() -> Self {
+        Self {
+            title: "OpenUsage test notification".into(),
+            body: "Notifications from OpenUsage look like this.".into(),
+        }
+    }
     pub(crate) fn workbench(
         event: &openusage_storage::workbench::Delivery,
     ) -> Result<Self, NotificationInputError> {
@@ -175,16 +182,35 @@ fn notification_label(
     }
     // A custom profile name may itself be an email or credential-shaped value.
     // Use an opaque local alias rather than disclose it on the lock screen.
-    Ok(
-        if profile_label.contains(['@', '/', '\\'])
-            || profile_label.starts_with("sk-")
-            || profile_label.starts_with("Bearer ")
-        {
-            format!("Account {}", &profile_id[..8])
-        } else {
-            profile_label.trim().to_owned()
-        },
-    )
+    Ok(if private_label(profile_label) {
+        account_alias(profile_id)
+    } else {
+        profile_label.trim().to_owned()
+    })
+}
+
+/// An email address, a path or a credential in place of a name.
+pub(crate) fn private_label(label: &str) -> bool {
+    label.contains(['@', '/', '\\'])
+        || label.trim_start().starts_with("sk-")
+        || label.trim_start().starts_with("Bearer ")
+}
+
+pub(crate) fn account_alias(profile_id: &str) -> String {
+    format!("Account {}", profile_id.get(..8).unwrap_or_default())
+}
+
+/// Sends the test at once, without the snooze and the quiet hours. The answer is that of the
+/// desktop and never means that the person saw it.
+pub fn send_test() -> &'static str {
+    static SINK: std::sync::LazyLock<NotificationSink> =
+        std::sync::LazyLock::new(NotificationSink::default);
+    match SINK.submit(&ResetNotification::test()) {
+        DeliveryOutcome::Accepted => "accepted",
+        DeliveryOutcome::Unavailable => "unavailable",
+        DeliveryOutcome::Rejected => "rejected",
+        DeliveryOutcome::Uncertain => "uncertain",
+    }
 }
 
 #[derive(Default)]

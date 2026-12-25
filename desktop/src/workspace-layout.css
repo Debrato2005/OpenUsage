@@ -126,6 +126,9 @@ main:has(> [data-workspace-view]:not([hidden], dialog)) > .page-heading { positi
   .workspace-appearance { position: absolute; top: 2.125rem; left: 3.625rem; max-width: max(7rem, 100vw - 16rem); margin: 0; pointer-events: none; } .workspace-tools:empty + .workspace-appearance { max-width: calc(100vw - 4.5rem); }
   .workspace-header .status-pill { display: block; overflow: hidden; min-height: 0; padding: 0; border: 0; border-radius: 0; font-size: .65625rem; line-height: 1.3; text-overflow: ellipsis; } .status-pill .status-dot { display: inline-block; width: .375rem; height: .375rem; margin-right: .25rem; vertical-align: .0625rem; }
   .workspace-header:has(.status-pill) ~ .workspace > main > .page-heading { height: 2.875rem; }
+  .workspace-appearance > [data-names-hidden] { flex: none; background: none; pointer-events: auto; }
+  /* Beside the page's own keys there is room for one state, and the masked names already show the other. */
+  .workspace-tools:not(:empty) + .workspace-appearance > .status-pill ~ [data-names-hidden] { display: none; }
 }
 
 /* Errors that stay: one bar above every page. */

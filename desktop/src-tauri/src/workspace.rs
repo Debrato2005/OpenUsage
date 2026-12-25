@@ -55,7 +55,7 @@ pub use quota_storage::SavedProfileQuota;
 pub use reading_evidence::ProfileReadingEvidence;
 pub use reset_notifications::{NotificationPreferences, ResetNotificationPreferences};
 pub use roster::RosterLayout;
-pub(crate) use tray_summary::{TrayLimit, TraySummary};
+pub(crate) use tray_summary::{PaceReading, TrayLimit, TraySummary, TrayTool, WindowReading};
 
 const DATABASE_FILE: &str = "openusage.db";
 const TIME_ZONE_CHOICE_FILE: &str = "time-zone-choice.v1";
@@ -293,6 +293,17 @@ fn export_error(error: openusage_storage::ExportError) -> CommandError {
         openusage_storage::ExportError::InvalidSelection => CommandError::InvalidExportSelection,
         openusage_storage::ExportError::TooLarge => CommandError::ExportTooLarge,
         openusage_storage::ExportError::ReadFailed => CommandError::ExportUnavailable,
+    }
+}
+
+fn connection_state(state: ProfileConnectionState) -> &'static str {
+    match state {
+        ProfileConnectionState::Connected => "connected",
+        ProfileConnectionState::AuthenticationRequired => "authentication_required",
+        ProfileConnectionState::Unauthorized => "unauthorized",
+        ProfileConnectionState::Offline => "offline",
+        ProfileConnectionState::Unsupported => "unsupported",
+        ProfileConnectionState::Error => "error",
     }
 }
 
@@ -658,16 +669,7 @@ impl Workspace {
                             ProfileEnvironment::Native => "native",
                             ProfileEnvironment::Wsl => "wsl",
                         },
-                        connection_state: match profile.connection_state {
-                            ProfileConnectionState::Connected => "connected",
-                            ProfileConnectionState::AuthenticationRequired => {
-                                "authentication_required"
-                            }
-                            ProfileConnectionState::Unauthorized => "unauthorized",
-                            ProfileConnectionState::Offline => "offline",
-                            ProfileConnectionState::Unsupported => "unsupported",
-                            ProfileConnectionState::Error => "error",
-                        },
+                        connection_state: connection_state(profile.connection_state),
                         archived: profile.archived,
                         provider: profile.provider.as_str(),
                         auth_mode: profile.auth_mode.as_str(),
