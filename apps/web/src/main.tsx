@@ -257,7 +257,7 @@ function Privacy() {
     <p>Rank shows your GitHub login, token totals, estimated value, active days and last active day. A profile shows the same amounts by day and tool, and stays off until you turn it on.</p>
     <ul>
       <li>The service stores your GitHub user ID and login, a random ID and a credential hash for each device, and daily token counts and estimates by tool and model. It never receives messages, file paths, project names, account emails or provider credentials.</li>
-      <li>Daily rows are kept for 400 days. Older days become monthly totals by tool and model.</li>
+      <li>Daily rows are kept for 400 days. Older days become monthly totals without the tool or model.</li>
       <li>An account without an upload for 12 months is deleted.</li>
     </ul>
     <h2>Leagues</h2>

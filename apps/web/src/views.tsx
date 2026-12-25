@@ -67,21 +67,32 @@ const buckets = ({ grouped, legacy }: Tool): Bucket[] => {
 const ink = (tool: LocalLogTool) => String(localLogToolTints[tool]);
 
 export function Overview({ snapshot, now }: { snapshot: Snapshot; now: number }) {
-  const [hidden, setHidden] = useState<string[]>([]);
-  const [view, setView] = useState<View>('total');
-  const [period, setPeriod] = useState<Period>('all');
-  const [cut, select] = useState<{ from: string; to: string } | null>(null);
   const usage = snapshot.usage;
   const tools = useMemo((): Tool[] => usage ? [
     ...usage.grouped.map(row => ({ key: row.tool, name: localLogToolNames[row.tool], grouped: row, legacy: null })),
     ...usage.legacy.map((row, index) => ({ key: row.id, name: `${localLogToolNames[row.tool]} · Source ${index + 1}`, grouped: null, legacy: row })),
   ] : [], [usage]);
-  const zones = [...new Set(tools.map(tool => (tool.grouped ?? tool.legacy)!.zone))];
-  const dates = zones.map(zone => dateIn(zone, now));
+  return usage && tools.length ? <Sources usage={usage} tools={tools} zone={snapshot.zone} now={now} />
+    : <><header className="page-head"><h1>Overview</h1></header><p className="panel-state">No synced usage sources</p></>;
+}
+
+/** `tools` is never empty. */
+function Sources({ usage, tools, zone, now }: { usage: Usage; tools: Tool[]; zone: string; now: number }) {
+  const [hidden, setHidden] = useState<string[]>([]);
+  const [view, setView] = useState<View>('total');
+  const [period, setPeriod] = useState<Period>('all');
+  const [cut, select] = useState<{ from: string; to: string } | null>(null);
   // Every tool counts by default. A person can leave tools out; one left in shows that tool alone.
-  const picked = tools.filter(tool => !hidden.includes(tool.key));
-  const toggle = (key: string) => { select(null); setHidden(hidden.includes(key) ? hidden.filter(k => k !== key) : picked.length > 1 ? [...hidden, key] : hidden); };
-  const own = hidden.join() + dates.join();
+  // A new revision can drop the last tool that was shown. The rest then show again.
+  const left = tools.filter(tool => !hidden.includes(tool.key)), picked = left.length ? left : tools;
+  const toggle = (key: string) => {
+    select(null);
+    if (!picked.some(tool => tool.key === key)) setHidden(hidden.filter(k => k !== key));
+    else if (picked.length > 1) setHidden([...(left.length ? hidden : []), key]);
+  };
+  const zones = [...new Set(picked.map(tool => (tool.grouped ?? tool.legacy)!.zone))];
+  const dates = zones.map(zone => dateIn(zone, now));
+  const own = `${picked.map(tool => tool.key).join()} ${dates.join()}`;
   // Compare chooses its own days, so the period of the other views does not cut it.
   const span: Period = view === 'Compare' ? 'all' : period;
   const parts = useMemo(() => during(picked, span, new Map(zones.map((zone, index) => [zone, dates[index]!]))), [tools, own, span]);
@@ -90,11 +101,11 @@ export function Overview({ snapshot, now }: { snapshot: Snapshot; now: number })
   const only = parts.length === 1 ? parts[0]! : null;
   const group = useMemo(() => only?.grouped ?? combined({
     grouped: parts.flatMap(tool => tool.grouped ?? []), legacy: parts.flatMap(tool => tool.legacy ?? []),
-  }, only?.legacy?.zone ?? snapshot.zone), [parts, snapshot.zone]);
-  const last = dates.reduce((a, b) => a > b ? a : b, ''), first = dates.reduce((a, b) => a < b ? a : b, last);
-  const to = span === 'all' ? usage?.to ?? '' : last;
-  const from = span === 'all' ? usage?.from ?? '' : shiftDay(first, span === 'today' ? 0 : 1 - Number(span));
-  const days = useMemo(() => usage ? calendar(from > shiftDay(to, -365) ? from : shiftDay(to, -365), to, rows) : [], [from, to, rows]);
+  }, only?.legacy?.zone ?? zone), [parts, zone]);
+  const last = dates.reduce((a, b) => a > b ? a : b), first = dates.reduce((a, b) => a < b ? a : b);
+  const to = span === 'all' ? usage.to : last;
+  const from = span === 'all' ? usage.from : shiftDay(first, span === 'today' ? 0 : 1 - Number(span));
+  const days = useMemo(() => calendar(from > shiftDay(to, -365) ? from : shiftDay(to, -365), to, rows), [from, to, rows]);
   const shares = useMemo(() => {
     const byTool = new Map<LocalLogTool, bigint>();
     for (const row of rows) byTool.set(row.tool, (byTool.get(row.tool) ?? 0n) + BigInt(row.totalTokens));
@@ -122,7 +133,6 @@ export function Overview({ snapshot, now }: { snapshot: Snapshot; now: number })
   const range = from === to ? monthDay(to) : `${monthDay(from)} to ${monthDay(to)}`;
   const legend = <Lamps tools={shares.map(row => row.tool)} />;
   const empty = !rows.length;
-  if (!usage || !tools.length) return <><header className="page-head"><h1>Overview</h1></header><p className="panel-state">No synced usage sources</p></>;
   return <>
     <header className="page-head">
       <h1>Overview</h1>
@@ -132,7 +142,7 @@ export function Overview({ snapshot, now }: { snapshot: Snapshot; now: number })
         options={[['total', 'Total'], ['days', 'Days'], ['Fingerprint', 'Fingerprint'], ['Records', 'Records'], ['Compare', 'Compare']]} />
     </header>
     {tools.length > 1 && <div className="tool-keys" role="group" aria-label="Tools">
-      {tools.map(tool => <button key={tool.key} type="button" className="key" aria-pressed={!hidden.includes(tool.key)} onClick={() => toggle(tool.key)}
+      {tools.map(tool => <button key={tool.key} type="button" className="key" aria-pressed={picked.includes(tool)} onClick={() => toggle(tool.key)}
         data-tint={localLogToolTints[(tool.grouped ?? tool.legacy)!.tool]}><i className="lamp" aria-hidden="true" />{tool.name}</button>)}
     </div>}
     {view !== 'Compare' && <dl className="displays plate">
