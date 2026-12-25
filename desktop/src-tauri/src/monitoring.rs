@@ -86,16 +86,20 @@ impl MonitoringWorker {
                 if now >= next_notification_check {
                     let limit = if woke { MAX_NOTIFICATIONS_PER_WAKE } else { 1 };
                     for _ in 0..limit {
-                        let claimed = workspace
-                            .lock()
-                            .ok()
-                            .and_then(|mut state| {
-                                state
-                                    .as_mut()
-                                    .map(|ws| ws.dispatch_next_reset_notification(&notifications))
-                            })
-                            .unwrap_or(false);
-                        if !claimed || signal.0.load(Ordering::Acquire) {
+                        let claimed = workspace.lock().ok().and_then(|mut state| {
+                            state.as_mut().and_then(Workspace::claim_next_notification)
+                        });
+                        let Some(claimed) = claimed else {
+                            break;
+                        };
+                        // Deliver outside the workspace mutex so a stalled OS/D-Bus service cannot stall IPC.
+                        let outcome = claimed.deliver(&notifications);
+                        if let Ok(mut state) = workspace.lock()
+                            && let Some(ws) = state.as_mut()
+                        {
+                            ws.finish_claimed_notification(claimed, outcome);
+                        }
+                        if signal.0.load(Ordering::Acquire) {
                             break;
                         }
                     }

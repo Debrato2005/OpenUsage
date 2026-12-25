@@ -1,9 +1,6 @@
 //! Read-only history and explicit, local planning commands. No provider starts.
 use super::{CommandError, Workspace};
-use crate::{
-    Request, WorkspaceService, arguments,
-    notifications::{DeliveryOutcome, NotificationSink, ResetNotification},
-};
+use crate::{Request, WorkspaceService, arguments, notifications::ResetNotification};
 use openusage_storage::{
     ActivityError,
     workbench::{Action, Coverage, Query, Report},
@@ -191,25 +188,20 @@ impl Workspace {
             .collect()
     }
 
-    pub(super) fn dispatch_workbench(&mut self, now: &str, sink: &NotificationSink) -> bool {
+    pub(super) fn claim_workbench_event(
+        &mut self,
+        now: &str,
+        not_before: Option<&str>,
+    ) -> Option<super::reset_notifications::ClaimedNotification> {
         let live = self.live_quota_ids();
-        let Some(storage) = self.storage.as_mut() else {
-            return false;
-        };
-        let Ok(Some(event)) = storage.claim_workbench(now, &live) else {
-            return false;
-        };
-        let outcome = ResetNotification::workbench(&event)
-            .map_or(DeliveryOutcome::Rejected, |notification| {
-                sink.submit(&notification)
-            });
-        match outcome {
-            DeliveryOutcome::Uncertain => (),
-            _ => {
-                let _ = storage
-                    .finish_workbench(&event.id, matches!(outcome, DeliveryOutcome::Accepted));
-            }
-        }
-        true
+        let storage = self.storage.as_mut()?;
+        let event = storage
+            .claim_workbench_since(now, &live, not_before)
+            .ok()??;
+        let notification = ResetNotification::workbench(&event).ok();
+        Some(super::reset_notifications::ClaimedNotification::Workbench {
+            event_id: event.id,
+            notification,
+        })
     }
 }

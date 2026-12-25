@@ -354,7 +354,14 @@ async function staticAsset(request, url, env) {
   return new Response(upstream.body, { status: upstream.status, headers });
 }
 
-async function publicBoard(url, env, fetchUpstream) {
+async function readLimit(request, env, prefix = 'read:') {
+  if (!env.READ_LIMITER) return;
+  const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
+  if (!(await env.READ_LIMITER.limit({ key: `${prefix}${ip}` })).success) refuse(429, 'rate_limited');
+}
+
+async function publicBoard(request, url, env, fetchUpstream) {
+  await readLimit(request, env, 'read:board:');
   const origin = URL.parse(env.BOARD_ORIGIN ?? '');
   if (origin?.protocol !== 'https:' || origin.origin !== env.BOARD_ORIGIN) refuse(503, 'unavailable');
   const { searchParams } = url;
@@ -383,7 +390,8 @@ async function publicBoard(url, env, fetchUpstream) {
   });
 }
 
-async function publicWeather(url, env, fetchUpstream) {
+async function publicWeather(request, url, env, fetchUpstream, now, ctx) {
+  await readLimit(request, env, 'read:weather:');
   const origin = URL.parse(env.BOARD_ORIGIN ?? '');
   if (origin?.protocol !== 'https:' || origin.origin !== env.BOARD_ORIGIN) refuse(503, 'unavailable');
   const { searchParams } = url;
@@ -401,6 +409,20 @@ async function publicWeather(url, env, fetchUpstream) {
   }
   const minutes = Number(minutesRaw);
   if (!Number.isSafeInteger(minutes) || minutes < 1 || minutes > 44_640) refuse(400, 'invalid_request');
+  const cache = globalThis.caches?.default;
+  const bucket = Math.floor(now / 60_000);
+  const cacheKey = cache
+    ? new Request(new URL(`/__cache/public/weather?b=${bucket}&provider=${encodeURIComponent(provider)}&plan=${encodeURIComponent(plan)}&minutes=${minutesRaw}`, request.url))
+    : null;
+  if (cache && cacheKey) {
+    const cached = await cache.match(cacheKey);
+    if (cached) {
+      return new Response(await cached.arrayBuffer(), {
+        status: 200,
+        headers: { ...RESPONSE_HEADERS, 'content-type': 'application/json' },
+      });
+    }
+  }
   const target = new URL('/v1/weather', origin);
   target.search = new URLSearchParams({ provider, plan, minutes: minutesRaw });
   const send = env.BOARD ? (input, init) => env.BOARD.fetch(input, init) : fetchUpstream;
@@ -409,6 +431,19 @@ async function publicWeather(url, env, fetchUpstream) {
   });
   if (!upstream.ok || upstream.headers.get('content-type')?.split(';')[0] !== 'application/json') refuse(503, 'unavailable');
   const bytes = await readBody(upstream.body, MAX_BOARD_BYTES);
+  if (cache && cacheKey) {
+    const stored = cache.put(cacheKey, new Response(bytes, {
+      status: 200,
+      headers: {
+        'cache-control': 'public, max-age=60',
+        'referrer-policy': 'no-referrer',
+        'x-content-type-options': 'nosniff',
+        'content-type': 'application/json',
+      },
+    }));
+    if (ctx?.waitUntil) ctx.waitUntil(stored);
+    else await stored;
+  }
   return new Response(bytes, { headers: { ...RESPONSE_HEADERS, 'content-type': 'application/json' } });
 }
 
@@ -423,15 +458,15 @@ async function browserUpdates(request, env) {
   }));
 }
 
-export async function handle(request, env, fetchUpstream = fetch, now = Date.now()) {
+export async function handle(request, env, fetchUpstream = fetch, now = Date.now(), ctx = null) {
   try {
     const url = new URL(request.url);
     const { pathname, search, origin } = url;
     if (!pathname.startsWith('/api/')) return await staticAsset(request, url, env);
-    if (request.method === 'GET' && pathname === '/api/public/leaderboard') return await publicBoard(url, env, fetchUpstream);
+    if (request.method === 'GET' && pathname === '/api/public/leaderboard') return await publicBoard(request, url, env, fetchUpstream);
     if (pathname === '/api/public/weather') {
       if (request.method !== 'GET') refuse(405, 'method_not_allowed');
-      return await publicWeather(url, env, fetchUpstream);
+      return await publicWeather(request, url, env, fetchUpstream, now, ctx);
     }
     if (search) refuse(404, 'not_found');
     const configured = URL.parse(env.WEB_ORIGIN ?? '');

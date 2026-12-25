@@ -4,7 +4,7 @@ The OpenUsage leaderboard ranks totals that people report from their own local l
 
 ## What maintainers review
 
-- **Flagged days.** A user day above 2 billion tokens leaves the ranks at once. A maintainer looks at it and clears the flag only when the total looks possible.
+- **Flagged days.** A user day above 2 billion tokens or $10,000 in estimated value (10 billion micros) leaves the ranks at once. A maintainer looks at it and clears the flag only when the total looks possible.
 - **Reports.** Anyone can report an entry. Open an issue in the OpenUsage repository with the GitHub login and the reason. Never paste a token, a log or a screenshot of a credential.
 
 ## What maintainers can do

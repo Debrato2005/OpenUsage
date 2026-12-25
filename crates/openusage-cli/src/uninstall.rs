@@ -2,7 +2,7 @@
 use crate::{CliError, Env};
 use openusage_storage::agent_activity::{ActivityStore, needs_restore, restore_settings};
 use serde_json::{Map, Value};
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -96,15 +96,7 @@ fn read_regular_capped(path: &Path, max_bytes: usize) -> Result<Vec<u8>, ()> {
     if !before.is_file() || before.file_type().is_symlink() || before.len() > max_bytes as u64 {
         return Err(());
     }
-    let mut options = OpenOptions::new();
-    options.read(true);
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        // O_NOFOLLOW | O_NONBLOCK on Linux x86_64.
-        options.custom_flags(0o400000 | 0o4000);
-    }
-    let mut file = options.open(path).map_err(|_| ())?;
+    let mut file = openusage_storage::open_no_follow(path, false).map_err(|_| ())?;
     let after = file.metadata().map_err(|_| ())?;
     if !after.is_file() || after.len() > max_bytes as u64 {
         return Err(());
@@ -291,21 +283,7 @@ fn remove_stale_instance_socket(data_dir: &Path) -> Option<PathBuf> {
             if lock_meta.file_type().is_symlink() || !lock_meta.is_file() {
                 return None;
             }
-            let mut options = OpenOptions::new();
-            options.write(true);
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                // O_NOFOLLOW | O_NONBLOCK on Linux x86_64.
-                options.custom_flags(0o400000 | 0o4000);
-            }
-            #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                // O_NOFOLLOW | O_NONBLOCK on Linux aarch64.
-                options.custom_flags(0o100000 | 0o4000);
-            }
-            let file = options.open(&lock_path).ok()?;
+            let file = openusage_storage::open_no_follow(&lock_path, true).ok()?;
             match file.try_lock() {
                 Ok(()) => Some(file),
                 Err(_) => return None,

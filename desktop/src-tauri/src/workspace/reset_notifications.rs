@@ -234,41 +234,64 @@ impl Workspace {
     }
 }
 
-impl Workspace {
-    /// The caller holds the workspace lock across the bounded OS request. Restore
-    /// and preference changes cannot overtake a claimed notification.
-    /// Returns true when a notification was claimed, regardless of delivery outcome.
-    pub(crate) fn dispatch_next_reset_notification(
-        &mut self,
+pub(crate) enum ClaimedNotification {
+    Quota {
+        event_id: String,
+        attempt_id: String,
+        notification: Option<crate::notifications::ResetNotification>,
+    },
+    Workbench {
+        event_id: String,
+        notification: Option<crate::notifications::ResetNotification>,
+    },
+}
+
+impl ClaimedNotification {
+    pub(crate) fn deliver(
+        &self,
         sink: &crate::notifications::NotificationSink,
-    ) -> bool {
-        let Some(now) = crate::restore::timestamp(self.wall_time()) else {
-            return false;
-        };
-        let live = self.live_quota_ids();
-        let Some(storage) = self.storage.as_mut() else {
-            return false;
-        };
-        if let Some(until) = crate::snooze::until() {
-            let recorded = storage
-                .suppress_snoozed(
-                    &now,
-                    &until.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string(),
-                    &live,
-                )
-                .is_ok();
-            let snoozed = now.parse::<jiff::Timestamp>().is_ok_and(|now| now < until);
-            if snoozed || !recorded {
-                return false;
+    ) -> crate::notifications::DeliveryOutcome {
+        let notification = match self {
+            Self::Quota { notification, .. } | Self::Workbench { notification, .. } => {
+                notification.as_ref()
             }
-            crate::snooze::finish(until);
+        };
+        match notification {
+            Some(notification) => sink.submit(notification),
+            None => crate::notifications::DeliveryOutcome::Rejected,
         }
-        let event = match storage.claim_notification(&now) {
+    }
+}
+
+impl Workspace {
+    /// Atomically claims one eligible notification under the workspace lock so delivery
+    /// runs outside the mutex (B4) and failed post-expiry snooze suppression never wedges
+    /// fresh reminders or replays snoozed ones (B12).
+    pub(crate) fn claim_next_notification(&mut self) -> Option<ClaimedNotification> {
+        let now = crate::restore::timestamp(self.wall_time())?;
+        let live = self.live_quota_ids();
+        let storage = self.storage.as_mut()?;
+        let mut not_before = None;
+        if let Some(until) = crate::snooze::until() {
+            let until_str = until.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
+            let recorded = storage.suppress_snoozed(&now, &until_str, &live).is_ok();
+            let snoozed = now.parse::<jiff::Timestamp>().is_ok_and(|now| now < until);
+            if snoozed {
+                return None;
+            }
+            if recorded {
+                crate::snooze::finish(until);
+            } else {
+                // Retry suppression on later ticks while delivering only post-snooze events.
+                not_before = Some(until_str);
+            }
+        }
+        let event = match storage.claim_notification_since(&now, not_before.as_deref()) {
             Ok(Some(event)) => event,
             Ok(None) => {
-                return self.dispatch_workbench(&now, sink);
+                return self.claim_workbench_event(&now, not_before.as_deref());
             }
-            Err(_) => return false,
+            Err(_) => return None,
         };
         let (event_id, attempt_id, notification) = match event {
             openusage_storage::PendingNotification::Quota(event) => {
@@ -279,29 +302,69 @@ impl Workspace {
                     event.window_duration_mins,
                     &event.evidence_at_utc,
                     event.threshold_percent,
-                );
+                )
+                .ok();
                 (event.event_id, event.attempt_id, notification)
             }
             openusage_storage::PendingNotification::Operational(event) => {
-                let notification = crate::notifications::ResetNotification::operational(&event);
+                let notification =
+                    crate::notifications::ResetNotification::operational(&event).ok();
                 (event.event_id, event.attempt_id, notification)
             }
         };
+        Some(ClaimedNotification::Quota {
+            event_id,
+            attempt_id,
+            notification,
+        })
+    }
+
+    pub(crate) fn finish_claimed_notification(
+        &mut self,
+        claimed: ClaimedNotification,
+        outcome: crate::notifications::DeliveryOutcome,
+    ) {
         use crate::notifications::DeliveryOutcome;
-        let outcome = match notification {
-            Ok(notification) => sink.submit(&notification),
-            Err(_) => DeliveryOutcome::Rejected,
+        // A request can reach the OS before its acknowledgement is lost.
+        // Its durable uncertain receipt prevents automatic replay.
+        if outcome == DeliveryOutcome::Uncertain {
+            return;
+        }
+        let Some(storage) = self.storage.as_mut() else {
+            return;
         };
-        let completion = match outcome {
-            DeliveryOutcome::Accepted => openusage_storage::NotificationOutcome::Submitted,
-            DeliveryOutcome::Unavailable | DeliveryOutcome::Rejected => {
-                openusage_storage::NotificationOutcome::Failed
+        match claimed {
+            ClaimedNotification::Quota {
+                event_id,
+                attempt_id,
+                ..
+            } => {
+                let completion = match outcome {
+                    DeliveryOutcome::Accepted => openusage_storage::NotificationOutcome::Submitted,
+                    DeliveryOutcome::Unavailable | DeliveryOutcome::Rejected => {
+                        openusage_storage::NotificationOutcome::Failed
+                    }
+                    DeliveryOutcome::Uncertain => return,
+                };
+                let _ = storage.complete_notification(&event_id, &attempt_id, completion);
             }
-            // A request can reach the OS before its acknowledgement is lost.
-            // Its durable uncertain receipt prevents automatic replay.
-            DeliveryOutcome::Uncertain => return true,
+            ClaimedNotification::Workbench { event_id, .. } => {
+                let _ = storage
+                    .finish_workbench(&event_id, matches!(outcome, DeliveryOutcome::Accepted));
+            }
+        }
+    }
+
+    /// Returns true when a notification was claimed, regardless of delivery outcome.
+    pub(crate) fn dispatch_next_reset_notification(
+        &mut self,
+        sink: &crate::notifications::NotificationSink,
+    ) -> bool {
+        let Some(claimed) = self.claim_next_notification() else {
+            return false;
         };
-        let _ = storage.complete_notification(&event_id, &attempt_id, completion);
+        let outcome = claimed.deliver(sink);
+        self.finish_claimed_notification(claimed, outcome);
         true
     }
 

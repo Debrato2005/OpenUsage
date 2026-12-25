@@ -200,6 +200,8 @@ struct Control {
     retry_at_ms: Option<u64>,
     /// Live open-socket count reported by services supporting `open-browsers`, or `None` for legacy peers.
     open_browsers: Option<u32>,
+    /// True after Stop all sharing failed to revoke remotely; blocks all outbound polls until resolved.
+    stop_pending: bool,
 }
 
 impl Control {
@@ -295,10 +297,17 @@ fn clock_now_ms(workspace: &SharedWorkspace) -> u64 {
         .max(1)
 }
 
-fn driven_by_clock(workspace: &SharedWorkspace) -> bool {
+fn workspace_mode(workspace: &SharedWorkspace) -> (bool, bool) {
     workspace
         .lock()
-        .is_ok_and(|guard| guard.as_ref().is_some_and(Workspace::driven_by_clock))
+        .ok()
+        .and_then(|guard| guard.as_ref().map(|ws| (true, ws.driven_by_clock())))
+        .unwrap_or((false, false))
+}
+
+fn ready_for_background(workspace: &SharedWorkspace) -> bool {
+    let (open, clock_driven) = workspace_mode(workspace);
+    open && !clock_driven
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -322,6 +331,22 @@ fn credential(workspace: &SharedWorkspace) -> Result<(DesktopCredential, u64, bo
         DesktopCredential::restore(state.origin(), id, Zeroizing::new(state.token().to_owned()))
             .map_err(|_| Issue::InvalidData)?;
     Ok((credential, epoch, state.enabled))
+}
+
+fn stop_pending(workspace: &SharedWorkspace) -> bool {
+    workspace
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(Workspace::private_sync_stop_pending))
+        .unwrap_or(true)
+}
+
+fn rank_leave_pending(workspace: &SharedWorkspace) -> bool {
+    workspace
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(Workspace::rank_leave_pending))
+        .unwrap_or(true)
 }
 
 fn with_storage<T>(
@@ -453,11 +478,15 @@ impl Worker {
             let mut next_refresh_poll = Instant::now();
             loop {
                 *lock(&owned.next_upload) = next_upload;
-                let clock_driven = driven_by_clock(&workspace);
+                let (workspace_open, clock_driven) = workspace_mode(&workspace);
+                let background_ready = workspace_open && !clock_driven;
                 let (link, forced) = {
                     let control = lock(&owned.control);
                     let wait = if clock_driven {
                         Duration::from_millis(50)
+                    } else if !workspace_open {
+                        // Avoid waking every 50 ms when workspace setup fails for the session (S2).
+                        refresh_poll
                     } else {
                         let due = next_upload.min(next_refresh_poll);
                         due.saturating_duration_since(Instant::now())
@@ -467,14 +496,14 @@ impl Worker {
                         .wait_timeout_while(control, wait, |state| {
                             !state.stopping
                                 && !state.link_requested
-                                && (clock_driven || !state.sync_requested)
+                                && (!background_ready || !state.sync_requested)
                         })
                         .unwrap_or_else(|p| p.into_inner());
                     if control.stopping {
                         break;
                     }
                     let link = std::mem::take(&mut control.link_requested);
-                    let forced = if clock_driven {
+                    let forced = if !background_ready {
                         false
                     } else {
                         std::mem::take(&mut control.sync_requested)
@@ -496,13 +525,13 @@ impl Worker {
                     control.challenge = None;
                     control.cancel = false;
                     control.issue = result.err();
-                    if control.issue.is_none() && !driven_by_clock(&workspace) {
+                    if control.issue.is_none() && ready_for_background(&workspace) {
                         next_upload = Instant::now();
                     }
                     owned.signal.notify_all();
                     continue;
                 }
-                if driven_by_clock(&workspace) {
+                if !ready_for_background(&workspace) {
                     continue;
                 }
                 let now = Instant::now();
@@ -752,7 +781,13 @@ fn run_link(shared: &Shared, workspace: &SharedWorkspace) -> Result<(), Issue> {
         let _ = client.revoke_desktop(&enrollment.credential, enrollment.credential.device_id());
         return Err(issue);
     }
+    if let Ok(mut guard) = workspace.lock()
+        && let Some(ws) = guard.as_mut()
+    {
+        let _ = ws.clear_private_sync_stop_pending();
+    }
     let mut control = lock(&shared.control);
+    control.stop_pending = false;
     control.browsers = Some(Vec::new());
     control.open_browsers = Some(0);
     control.last_content_digest = None;
@@ -812,6 +847,9 @@ fn run_upload(shared: &Shared, workspace: &SharedWorkspace, forced: bool) -> Dur
         None => return UPLOAD_INTERVAL,
     };
     let _network = lock(&shared.network);
+    if lock(&shared.control).stop_pending || stop_pending(workspace) {
+        return UPLOAD_INTERVAL;
+    }
     let (credential, epoch, enabled) = match credential(workspace) {
         Ok(found) => found,
         Err(_) => return UPLOAD_INTERVAL,
@@ -859,19 +897,20 @@ fn run_upload(shared: &Shared, workspace: &SharedWorkspace, forced: bool) -> Dur
     .unwrap_or(false);
     // On idle ticks with no open browsers, reuse the last accepted league standings instead of
     // hitting Board HTTP or the keyring, while still checking whether local usage changed.
-    let (leagues, fetched_leagues) = if share_leagues && !has_pending {
-        if idle_no_browsers
-            && !forced
-            && !past_keepalive
-            && let Some(cached) = cached_leagues
-        {
-            (cached, false)
+    let (leagues, fetched_leagues) =
+        if share_leagues && !has_pending && !rank_leave_pending(workspace) {
+            if idle_no_browsers
+                && !forced
+                && !past_keepalive
+                && let Some(cached) = cached_leagues
+            {
+                (cached, false)
+            } else {
+                (fetch_snapshot_leagues(), true)
+            }
         } else {
-            (fetch_snapshot_leagues(), true)
-        }
-    } else {
-        (None, false)
-    };
+            (None, false)
+        };
     let built = with_storage(workspace, |storage| {
         let zone = storage.time_zone().unwrap_or_else(|_| "UTC".into());
         let today = now
@@ -1024,6 +1063,9 @@ fn poll_refresh(
         return false;
     };
     let _network = lock(&shared.network);
+    if lock(&shared.control).stop_pending || stop_pending(workspace) {
+        return false;
+    }
     let Ok((credential, epoch, enabled)) = credential(workspace) else {
         return false;
     };
@@ -1106,9 +1148,36 @@ pub(crate) fn stop_sharing(service: &WorkspaceService) -> Result<(), Issue> {
     let _network = lock(&worker.shared.network);
     let (credential, _, _) = match credential(&workspace) {
         Ok(found) => found,
-        Err(Issue::NotLinked) => return Ok(()),
-        Err(issue) => return Err(issue),
+        Err(Issue::NotLinked) => {
+            if let Ok(mut guard) = workspace.lock()
+                && let Some(ws) = guard.as_mut()
+            {
+                let _ = ws.clear_private_sync_stop_pending();
+            }
+            drop(_network);
+            lock(&worker.shared.control).stop_pending = false;
+            return Ok(());
+        }
+        Err(issue) => {
+            if let Ok(mut guard) = workspace.lock()
+                && let Some(ws) = guard.as_mut()
+            {
+                let _ = ws.mark_private_sync_stop_pending();
+            }
+            drop(_network);
+            lock(&worker.shared.control).stop_pending = true;
+            return Err(issue);
+        }
     };
+    // Persist stop-pending BEFORE remote revocation so crashes or errors fail closed (R2c).
+    let marked = if let Ok(mut guard) = workspace.lock()
+        && let Some(ws) = guard.as_mut()
+    {
+        ws.mark_private_sync_stop_pending()
+    } else {
+        Err(crate::workspace::CommandError::StorageUnavailable)
+    };
+    lock(&worker.shared.control).stop_pending = true;
     let remote = match worker.shared.client.as_ref() {
         Some(client) => client.revoke_desktop(&credential, credential.device_id()),
         None => Err(SyncError::InvalidOrigin),
@@ -1120,8 +1189,14 @@ pub(crate) fn stop_sharing(service: &WorkspaceService) -> Result<(), Issue> {
                     .forget_private_sync(credential.device_id())
                     .map_err(local_issue)
             })?;
+            if let Ok(mut guard) = workspace.lock()
+                && let Some(ws) = guard.as_mut()
+            {
+                let _ = ws.clear_private_sync_stop_pending();
+            }
             drop(_network);
             let mut control = lock(&worker.shared.control);
+            control.stop_pending = false;
             control.browsers = None;
             control.open_browsers = None;
             control.issue = None;
@@ -1143,11 +1218,12 @@ pub(crate) fn stop_sharing(service: &WorkspaceService) -> Result<(), Issue> {
                     .map_err(local_issue)
             });
             drop(_network);
-            let issue = match saved {
-                Ok(()) => remote_issue(error),
-                Err(_) => Issue::SaveFailed,
+            let issue = match (saved, marked) {
+                (Ok(()), Ok(())) => remote_issue(error),
+                _ => Issue::SaveFailed,
             };
             let mut control = lock(&worker.shared.control);
+            control.stop_pending = true;
             control.last_leagues = None;
             control.issue = Some(issue);
             control.retry_at_ms = None;
@@ -1270,6 +1346,9 @@ pub fn open_private_sync_login_page(
 pub fn sync_private_now(request: Request<'_>, service: &WorkspaceService) -> Result<View, Issue> {
     let _: NoArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
     let (worker, workspace) = parts(service);
+    if lock(&worker.shared.control).stop_pending || stop_pending(&workspace) {
+        return Err(Issue::Stopped);
+    }
     credential(&workspace)?;
     worker.request_sync();
     worker.view(&workspace)
@@ -1301,9 +1380,18 @@ pub fn set_private_sync_paused(
             .set_private_sync_enabled(credential.device_id(), !args.paused)
             .map_err(local_issue)
     })?;
+    if !args.paused
+        && let Ok(mut guard) = workspace.lock()
+        && let Some(ws) = guard.as_mut()
+    {
+        let _ = ws.clear_private_sync_stop_pending();
+    }
     drop(_network);
     {
         let mut control = lock(&worker.shared.control);
+        if !args.paused {
+            control.stop_pending = false;
+        }
         control.last_content_digest = None;
         control.last_uploaded_at_ms = None;
         control.last_leagues = None;
@@ -1350,6 +1438,10 @@ pub fn load_private_sync_browsers(
     let _: NoArgs = arguments(&request).map_err(|_| Issue::InvalidArguments)?;
     let (worker, workspace) = parts(service);
     let _network = lock(&worker.shared.network);
+    if lock(&worker.shared.control).stop_pending || stop_pending(&workspace) {
+        drop(_network);
+        return worker.view(&workspace);
+    }
     let (credential, epoch, _) = credential(&workspace)?;
     follow_epoch(&worker.shared, &workspace, &credential, epoch)
         .map_err(|issue| network_issue_after(&worker.shared, issue))?;
@@ -1369,6 +1461,9 @@ pub fn revoke_private_sync_browser(
     let (worker, workspace) = parts(service);
     let client = worker.shared.client.as_ref().ok_or(Issue::Unconfigured)?;
     let _network = lock(&worker.shared.network);
+    if lock(&worker.shared.control).stop_pending || stop_pending(&workspace) {
+        return Err(Issue::Stopped);
+    }
     let (credential, epoch, _) = credential(&workspace)?;
     client
         .revoke_browser(&credential, browser)
@@ -1403,8 +1498,14 @@ pub fn unlink_private_sync(
             .forget_private_sync(credential.device_id())
             .map_err(local_issue)
     })?;
+    if let Ok(mut guard) = workspace.lock()
+        && let Some(ws) = guard.as_mut()
+    {
+        let _ = ws.clear_private_sync_stop_pending();
+    }
     drop(_network);
     let mut control = lock(&worker.shared.control);
+    control.stop_pending = false;
     control.browsers = None;
     control.open_browsers = None;
     control.issue = None;

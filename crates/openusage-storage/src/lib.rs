@@ -626,6 +626,21 @@ impl Storage {
     }
 }
 
+/// Opens an existing file without following symlinks or blocking on FIFOs on every Unix target.
+#[cfg(unix)]
+pub fn open_no_follow(path: &Path, write: bool) -> std::io::Result<fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut options = fs::OpenOptions::new();
+    options.read(!write).write(write);
+    options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    options.open(path)
+}
+
+#[cfg(not(unix))]
+pub fn open_no_follow(path: &Path, write: bool) -> std::io::Result<fs::File> {
+    fs::OpenOptions::new().read(!write).write(write).open(path)
+}
+
 /// Starts SQLCipher once, before the first database of the process opens. SQLite lets a second thread
 /// open a database while SQLCipher still starts, and that database then refuses its key.
 /// The log level stops one warning for each allocation when the system refuses to lock memory.

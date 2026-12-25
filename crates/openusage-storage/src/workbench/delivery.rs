@@ -145,6 +145,14 @@ fn recovered(db: &Connection, id: &str, now: &str) -> Result<bool> {
 impl Storage {
     /// Durable claim before the OS call. A lost receipt stays uncertain.
     pub fn claim_workbench(&mut self, now: &str, live: &[String]) -> Result<Option<Delivery>> {
+        self.claim_workbench_since(now, live, None)
+    }
+    pub fn claim_workbench_since(
+        &mut self,
+        now: &str,
+        live: &[String],
+        not_before: Option<&str>,
+    ) -> Result<Option<Delivery>> {
         threshold_alerts::validate_now(now)?;
         if !self.connection.query_row("SELECT EXISTS(SELECT 1 FROM workbench_preferences WHERE renewal=1)
             OR EXISTS(SELECT 1 FROM recovery_watches) OR EXISTS(SELECT 1 FROM workbench_events WHERE state='queued')",
@@ -204,6 +212,9 @@ impl Storage {
                 reserve: r.get(5).map_err(read_error)?,
                 deadline: r.get(6).map_err(read_error)?,
             };
+            if not_before.is_some_and(|until| event.observed_at.as_str() < until) {
+                continue;
+            }
             if event.kind != "renewal" && !live.contains(&event.profile_id) {
                 continue;
             }

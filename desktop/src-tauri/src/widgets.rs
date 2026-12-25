@@ -56,14 +56,14 @@ fn area(monitor: &Monitor) -> Area {
 }
 
 /// The saved place, moved and shrunk until all of it is inside `area`.
-fn inside(area: Area, bounds: Bounds) -> Bounds {
+fn inside(area: Area, bounds: Bounds) -> Option<Bounds> {
+    if area.width == 0 || area.height <= FRAME {
+        return None;
+    }
     let width = bounds.width.max(SMALLEST.0).min(area.width);
-    let height = bounds
-        .height
-        .max(SMALLEST.1)
-        .min(area.height.saturating_sub(FRAME));
+    let height = bounds.height.max(SMALLEST.1).min(area.height - FRAME);
     let fit = |at: i32, start: i32, room: u32| at.clamp(start, start.saturating_add_unsigned(room));
-    Bounds {
+    Some(Bounds {
         x: fit(bounds.x, area.x, area.width - width),
         y: fit(
             bounds.y,
@@ -72,7 +72,7 @@ fn inside(area: Area, bounds: Bounds) -> Bounds {
         ),
         width,
         height,
-    }
+    })
 }
 
 fn overlap(area: Area, bounds: Bounds) -> i64 {
@@ -104,7 +104,7 @@ fn place(app: &AppHandle, surface: &Surface, chosen: bool) -> Option<Bounds> {
         let middle = |start: i32, room: u32, size: u32| {
             start.saturating_add_unsigned(room.saturating_sub(size) / 2)
         };
-        return Some(inside(
+        return inside(
             area,
             Bounds {
                 x: middle(area.x, area.width, width),
@@ -112,7 +112,7 @@ fn place(app: &AppHandle, surface: &Surface, chosen: bool) -> Option<Bounds> {
                 width,
                 height,
             },
-        ));
+        );
     }
     let bounds = surface.bounds?;
     let nearest = monitors
@@ -122,7 +122,7 @@ fn place(app: &AppHandle, surface: &Surface, chosen: bool) -> Option<Bounds> {
         .filter(|area| overlap(*area, bounds) > 0)
         .or_else(|| primary.as_ref().map(area))
         .or_else(|| monitors.first().map(area))?;
-    Some(inside(nearest, bounds))
+    inside(nearest, bounds)
 }
 
 fn put(window: &WebviewWindow, bounds: Bounds) {

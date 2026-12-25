@@ -142,6 +142,9 @@ pub(crate) fn run(
     };
     stopped()?;
     ready(workspace)?;
+    if crate::leaderboard::leave_pending(workspace) {
+        return Err(Issue::Unavailable);
+    }
     let context = ClientContext::from_current_build().map_err(remote_issue)?;
     let session = context.open_session().map_err(session_issue)?;
     ready(workspace)?;

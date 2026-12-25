@@ -995,6 +995,9 @@ fn read_rank(
     };
     stopped()?;
     ready(workspace)?;
+    if leave_pending(workspace) {
+        return Err(Issue::Unavailable);
+    }
     let context = ClientContext::from_current_build().map_err(remote_issue)?;
     let session = context.open_session().map_err(session_issue)?;
     ready(workspace)?;
@@ -1076,6 +1079,7 @@ fn run_action(
             set_credential_unknown(shared);
             return Err(Failure::before(Issue::CredentialUnavailable));
         }
+        clear_leave_pending(workspace);
         set_absent(shared);
         return Ok(Outcome::Forgotten);
     }
@@ -1111,6 +1115,7 @@ fn run_action(
         };
         match receipt.credential_state {
             LocalCredentialState::Removed | LocalCredentialState::NotPresent => {
+                clear_leave_pending(workspace);
                 crate::weather::invalidate();
                 set_absent(shared);
             }
@@ -1148,6 +1153,7 @@ fn run_action(
             let saved = session.finish_join(joined);
             update_status(shared, &session);
             saved.map_err(|_| Failure::Issue(Issue::SaveFailed, RemoteEffect::Confirmed))?;
+            clear_leave_pending(workspace);
             let login = session
                 .enrollment()
                 .map_err(|e| Failure::Issue(session_issue(e), RemoteEffect::Confirmed))?
@@ -1220,6 +1226,7 @@ fn run_action(
                     RemoteEffect::Confirmed,
                 ));
             }
+            clear_leave_pending(workspace);
             crate::weather::invalidate();
             update_status(shared, &session);
             Ok(Outcome::Left {
@@ -1228,6 +1235,22 @@ fn run_action(
             })
         }
         Kind::RecoverLeave | Kind::Forget => unreachable!(),
+    }
+}
+
+pub(crate) fn leave_pending(workspace: &Arc<Mutex<Option<Workspace>>>) -> bool {
+    workspace
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(Workspace::rank_leave_pending))
+        .unwrap_or(true)
+}
+
+pub(crate) fn clear_leave_pending(workspace: &Arc<Mutex<Option<Workspace>>>) {
+    if let Ok(mut guard) = workspace.lock()
+        && let Some(ws) = guard.as_mut()
+    {
+        let _ = ws.clear_rank_leave_pending();
     }
 }
 

@@ -87,6 +87,7 @@ pub(crate) struct DeviceStart {
     pub user_code: String,
     pub verification_uri: String,
     pub interval_seconds: u64,
+    pub expires_in_seconds: u64,
 }
 
 pub(crate) enum DevicePoll {
@@ -399,11 +400,13 @@ pub(crate) fn start_copilot_device(
         .filter(|s| s.starts_with("https://github.com/"))
         .ok_or(CommandError::ProviderProtocolFailed)?;
     let interval_seconds = json["interval"].as_u64().unwrap_or(5).clamp(1, 60);
+    let expires_in_seconds = json["expires_in"].as_u64().unwrap_or(900).clamp(60, 3600);
     Ok(DeviceStart {
         device_code: Zeroizing::new(device_code.to_owned()),
         user_code: user_code.to_owned(),
         verification_uri: verification_uri.to_owned(),
         interval_seconds,
+        expires_in_seconds,
     })
 }
 
@@ -423,11 +426,14 @@ pub(crate) fn poll_copilot_device(
         Some(body.as_bytes()),
     )
     .map_err(SendError::into_command_error)?;
+    if response.status == 429 || (500..600).contains(&response.status) {
+        return Err(CommandError::ProviderUnavailable);
+    }
     if !(200..300).contains(&response.status) {
         return Ok(DevicePoll::Failed);
     }
     let json: Value =
-        serde_json::from_slice(&response.body).map_err(|_| CommandError::ProviderProtocolFailed)?;
+        serde_json::from_slice(&response.body).map_err(|_| CommandError::ProviderUnavailable)?;
     if let Some(token) = json["access_token"].as_str().filter(|s| !s.is_empty()) {
         // Existing authorizations can include profile access. Reject broader grants.
         if !matches!(json["scope"].as_str(), Some("" | "read:user")) {
@@ -1195,33 +1201,123 @@ fn fetch_cline(origin: Option<SocketAddrV4>, key: &str, observed_at_utc: String)
 // Provider CLI adapters: Antigravity (manual only, SC-049) and Kiro (interval)
 // ---------------------------------------------------------------------------
 
+const CLI_TIMEOUT: Duration = Duration::from_secs(15);
+
 fn find_on_path(name: &str) -> Option<std::path::PathBuf> {
     let path = std::env::var_os("PATH")?;
     for dir in std::env::split_paths(&path) {
+        if !dir.is_absolute() {
+            continue;
+        }
         let candidate = dir.join(name);
-        if candidate.is_file() {
+        if multi::is_executable_file(&candidate) {
             return Some(candidate);
         }
     }
     None
 }
 
-fn run_cli_capture(mut cmd: Command) -> Result<(i32, Vec<u8>), CommandError> {
-    cmd.stdin(Stdio::null())
+fn run_cli_capture(mut cmd: Command) -> Result<(i32, Vec<u8>, Vec<u8>), CommandError> {
+    use std::sync::mpsc;
+    use std::thread;
+    use std::time::Instant;
+
+    multi::configure_process_group(&mut cmd);
+    let mut child = cmd
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let output = cmd
-        .output()
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|_| CommandError::ProviderUnavailable)?;
-    let code = output.status.code().unwrap_or(1);
-    let mut bytes = output.stdout;
-    if bytes.is_empty() && !output.stderr.is_empty() {
-        bytes = output.stderr;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or(CommandError::ProviderUnavailable)?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or(CommandError::ProviderUnavailable)?;
+    let (send, receive) = mpsc::sync_channel::<(bool, std::io::Result<Vec<u8>>)>(2);
+    let spawn_reader =
+        |is_stderr: bool,
+         pipe: Box<dyn Read + Send>,
+         tx: mpsc::SyncSender<(bool, std::io::Result<Vec<u8>>)>| {
+            thread::Builder::new().spawn(move || {
+                let mut bytes = Vec::new();
+                let result = pipe.take(MAX_HTTP_BYTES as u64 + 1).read_to_end(&mut bytes);
+                drop(tx.send((is_stderr, result.map(|_| bytes))));
+            })
+        };
+    let result = (|| {
+        spawn_reader(false, Box::new(stdout), send.clone())
+            .map_err(|_| CommandError::ProviderUnavailable)?;
+        spawn_reader(true, Box::new(stderr), send)
+            .map_err(|_| CommandError::ProviderUnavailable)?;
+        let deadline = Instant::now() + CLI_TIMEOUT;
+        let mut out = None;
+        let mut err = None;
+        while out.is_none() || err.is_none() {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(CommandError::ProviderQuotaTimedOut);
+            }
+            let (is_stderr, bytes_res) = receive
+                .recv_timeout(remaining)
+                .map_err(|_| CommandError::ProviderQuotaTimedOut)?;
+            let bytes = bytes_res.map_err(|_| CommandError::ProviderUnavailable)?;
+            if bytes.len() > MAX_HTTP_BYTES {
+                return Err(CommandError::ProviderUnavailable);
+            }
+            if is_stderr {
+                err = Some(bytes);
+            } else {
+                out = Some(bytes);
+            }
+        }
+        loop {
+            if let Some(status) = child
+                .try_wait()
+                .map_err(|_| CommandError::ProviderUnavailable)?
+            {
+                return Ok((
+                    status.code().unwrap_or(1),
+                    out.unwrap_or_default(),
+                    err.unwrap_or_default(),
+                ));
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(CommandError::ProviderQuotaTimedOut);
+            }
+            thread::sleep(remaining.min(Duration::from_millis(20)));
+        }
+    })();
+    if result.is_err() {
+        let _ = multi::stop_and_reap(child, None, false);
     }
-    if bytes.len() > MAX_HTTP_BYTES {
-        bytes.truncate(MAX_HTTP_BYTES);
-    }
-    Ok((code, bytes))
+    result
+}
+
+fn looks_like_auth_error(stdout: &[u8], stderr: &[u8]) -> bool {
+    const INDICATORS: &[&str] = &[
+        "unauthenticated",
+        "unauthorized",
+        "not authenticated",
+        "not logged in",
+        "please log in",
+        "please sign in",
+        "login required",
+        "sign in required",
+        "auth_required",
+        "authentication required",
+        "invalid api key",
+        "invalid token",
+        "token expired",
+    ];
+    [stdout, stderr].into_iter().any(|bytes| {
+        let lower = String::from_utf8_lossy(bytes).to_ascii_lowercase();
+        INDICATORS.iter().any(|needle| lower.contains(needle))
+    })
 }
 
 pub(crate) fn fetch_antigravity_outcome(home: &Path, observed_at_utc: String) -> AdapterOutcome {
@@ -1232,19 +1328,42 @@ pub(crate) fn fetch_antigravity_outcome(home: &Path, observed_at_utc: String) ->
     cmd.args(["-p", "/usage", "--output-format", "json"])
         .env("HOME", home)
         .env("ANTIGRAVITY_DATA_DIR", home);
-    let Ok((code, bytes)) = run_cli_capture(cmd) else {
+    let Ok((code, stdout, stderr)) = run_cli_capture(cmd) else {
         return AdapterOutcome::Transient;
     };
     if code != 0 {
-        return AdapterOutcome::AuthRequired { changes: vec![] };
+        return if looks_like_auth_error(&stdout, &stderr) {
+            AdapterOutcome::AuthRequired { changes: vec![] }
+        } else {
+            AdapterOutcome::Transient
+        };
     }
-    let Ok(Value::Object(root)) = serde_json::from_slice(&bytes) else {
+    let bytes = if !stdout.is_empty() { &stdout } else { &stderr };
+    let Ok(Value::Object(root)) = serde_json::from_slice(bytes) else {
         return AdapterOutcome::SourceChanged {
             fields: vec!["stdout".into()],
         };
     };
-    if root.get("status").and_then(Value::as_str) != Some("SUCCESS") {
-        return AdapterOutcome::AuthRequired { changes: vec![] };
+    match root.get("status").and_then(Value::as_str) {
+        Some("SUCCESS") => {}
+        Some(
+            "UNAUTHENTICATED" | "UNAUTHORIZED" | "AUTH_REQUIRED" | "LOGIN_REQUIRED"
+            | "NOT_LOGGED_IN",
+        ) => {
+            return AdapterOutcome::AuthRequired { changes: vec![] };
+        }
+        Some("RATE_LIMITED" | "RESOURCE_EXHAUSTED") => {
+            return AdapterOutcome::RateLimited {
+                retry_after_seconds: 60,
+            };
+        }
+        _ => {
+            return if looks_like_auth_error(&stdout, &stderr) {
+                AdapterOutcome::AuthRequired { changes: vec![] }
+            } else {
+                AdapterOutcome::Transient
+            };
+        }
     }
     let mut added = BTreeSet::new();
     unknown_keys(
@@ -1284,7 +1403,7 @@ pub(crate) fn fetch_antigravity_outcome(home: &Path, observed_at_utc: String) ->
             }
         }
     }
-    match multi::parse_agy_usage_json(&bytes, observed_at_utc) {
+    match multi::parse_agy_usage_json(bytes, observed_at_utc) {
         Ok(quota) => AdapterOutcome::Reading {
             quota: Some(quota),
             balance: None,
@@ -1307,17 +1426,27 @@ pub(crate) fn fetch_kiro_outcome(home: &Path, observed_at_utc: String) -> Adapte
     let mut cmd = Command::new(exe);
     cmd.args(["chat", "--no-interactive", "/usage", "--v2"])
         .env("HOME", home);
-    let Ok((code, bytes)) = run_cli_capture(cmd) else {
+    let Ok((code, stdout, stderr)) = run_cli_capture(cmd) else {
         return AdapterOutcome::Transient;
     };
-    let text = String::from_utf8_lossy(&bytes);
+    let bytes = if !stdout.is_empty() { &stdout } else { &stderr };
+    let text = String::from_utf8_lossy(bytes);
     if code != 0 {
-        if text.contains("unexpected argument '--v2'") || text.contains("unknown argument '--v2'") {
+        let stderr_text = String::from_utf8_lossy(&stderr);
+        if text.contains("unexpected argument '--v2'")
+            || text.contains("unknown argument '--v2'")
+            || stderr_text.contains("unexpected argument '--v2'")
+            || stderr_text.contains("unknown argument '--v2'")
+        {
             return AdapterOutcome::MissingMethod {
                 field: "--v2".into(),
             };
         }
-        return AdapterOutcome::AuthRequired { changes: vec![] };
+        return if looks_like_auth_error(&stdout, &stderr) {
+            AdapterOutcome::AuthRequired { changes: vec![] }
+        } else {
+            AdapterOutcome::Transient
+        };
     }
     let mut has_header = false;
     let mut has_managed = false;

@@ -2,12 +2,12 @@
 //! It shows the same limit as the tray icon and follows the tray's chosen order, hidden limits
 //! and icon. It reads saved data only, like `status`.
 use crate::status::{
-    Status, SurfaceOptions, Window, display_percent, open, pace_details, pace_state_label,
-    parse_surface_options, snapshot,
+    Status, SurfaceOptions, Window, apply_presentation_mode, display_percent, open, pace_details,
+    pace_state_label, parse_surface_options, snapshot,
 };
 use crate::{CliError, Env};
 use serde::{Deserialize, Serialize};
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::{ErrorKind, Read};
 
 const MAX_TRAY_BYTES: usize = 16 * 1024;
@@ -102,21 +102,7 @@ fn choices(env: &Env, waybar: bool) -> Result<TrayChoices, CliError> {
             return Err(fail());
         }
     }
-    let mut options = OpenOptions::new();
-    options.read(true);
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        // O_NOFOLLOW | O_NONBLOCK on Linux x86_64.
-        options.custom_flags(0o400000 | 0o4000);
-    }
-    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        // O_NOFOLLOW | O_NONBLOCK on Linux aarch64.
-        options.custom_flags(0o100000 | 0o4000);
-    }
-    let mut file = options.open(path).map_err(|_| fail())?;
+    let mut file = openusage_storage::open_no_follow(path, false).map_err(|_| fail())?;
     let after = file.metadata().map_err(|_| fail())?;
     if !after.is_file() || after.len() > MAX_TRAY_BYTES as u64 {
         return Err(fail());
@@ -254,7 +240,7 @@ pub fn command(args: &[String], env: &Env) -> Result<String, CliError> {
     }
     let options = parse_surface_options(args, false, true)?;
     let now = env.now.unwrap_or_else(jiff::Timestamp::now);
-    let status = match open(env).and_then(|storage| snapshot(&storage, now, &options)) {
+    let mut status = match open(env).and_then(|storage| snapshot(&storage, now, &options)) {
         Ok(status) => status,
         // A bar keeps one short state and stays visible.
         Err(error) if options.waybar => {
@@ -288,6 +274,7 @@ pub fn command(args: &[String], env: &Env) -> Result<String, CliError> {
         }
         Err(error) => return Err(error),
     };
+    apply_presentation_mode(&mut status, env);
     let scoped = options.has_scope();
     let choices = if scoped {
         TrayChoices::default()

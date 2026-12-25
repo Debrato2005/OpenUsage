@@ -312,8 +312,104 @@ pub(crate) struct Status {
     pub(crate) schema_version: u32,
     pub(crate) command: &'static str,
     pub(crate) observed_at_utc: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) presentation_mode: bool,
     pub(crate) profiles: Vec<Profile>,
     pub(crate) local: local_status::Local,
+}
+
+const SURFACES_FILE: &str = "surfaces.v1.json";
+const MAX_SURFACES_BYTES: usize = 64 * 1024;
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SurfacesPresentation {
+    #[serde(default)]
+    presentation_mode: bool,
+}
+
+fn private_label(label: &str) -> bool {
+    label.contains(['@', '/', '\\'])
+        || label.trim_start().starts_with("sk-")
+        || label.trim_start().starts_with("Bearer ")
+}
+
+fn account_alias(profile_id: &str) -> String {
+    format!("Account {}", profile_id.get(..8).unwrap_or_default())
+}
+
+fn presentation_mode(env: &Env) -> bool {
+    use std::io::Read;
+    let Some(path) = env
+        .tray
+        .as_deref()
+        .and_then(std::path::Path::parent)
+        .map(|dir| dir.join(SURFACES_FILE))
+    else {
+        return false;
+    };
+    let Ok(before) = std::fs::symlink_metadata(&path) else {
+        return false;
+    };
+    if !before.is_file()
+        || before.file_type().is_symlink()
+        || before.len() > MAX_SURFACES_BYTES as u64
+    {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if before.mode() & 0o077 != 0 || before.nlink() != 1 {
+            return false;
+        }
+    }
+    let Ok(file) = openusage_storage::open_no_follow(&path, false) else {
+        return false;
+    };
+    let Ok(after) = file.metadata() else {
+        return false;
+    };
+    if !after.is_file() || after.len() > MAX_SURFACES_BYTES as u64 {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if after.dev() != before.dev()
+            || after.ino() != before.ino()
+            || after.mode() & 0o077 != 0
+            || after.nlink() != 1
+        {
+            return false;
+        }
+    }
+    let mut bytes = Vec::new();
+    if file
+        .take((MAX_SURFACES_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .is_err()
+        || bytes.len() > MAX_SURFACES_BYTES
+    {
+        return false;
+    }
+    serde_json::from_slice::<SurfacesPresentation>(&bytes)
+        .is_ok_and(|settings| settings.presentation_mode)
+}
+
+pub(crate) fn apply_presentation_mode(status: &mut Status, env: &Env) {
+    if !presentation_mode(env) {
+        return;
+    }
+    status.presentation_mode = true;
+    for profile in &mut status.profiles {
+        if private_label(&profile.label) {
+            profile.label = account_alias(&profile.id);
+        }
+        for window in &mut profile.quota.windows {
+            window.limit_name = None;
+        }
+    }
 }
 
 fn locked(message: &str) -> CliError {
@@ -615,6 +711,7 @@ pub(crate) fn snapshot(
         schema_version: SCHEMA_VERSION,
         command: "status",
         observed_at_utc: now.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string(),
+        presentation_mode: false,
         profiles,
         local,
     })
@@ -846,7 +943,8 @@ pub fn status(args: &[String], env: &Env) -> Result<String, CliError> {
     }
     let options = parse_surface_options(args, true, false)?;
     let now = env.now.unwrap_or_else(jiff::Timestamp::now);
-    let status = snapshot(&open(env)?, now, &options)?;
+    let mut status = snapshot(&open(env)?, now, &options)?;
+    apply_presentation_mode(&mut status, env);
     Ok(if options.json {
         format!(
             "{}\n",
@@ -864,7 +962,11 @@ pub fn statusline(args: &[String], env: &Env) -> Result<String, CliError> {
     let options = parse_surface_options(args, false, false)?;
     let now = env.now.unwrap_or_else(jiff::Timestamp::now);
     match open(env) {
-        Ok(storage) => Ok(line(&snapshot(&storage, now, &options)?, &options)),
+        Ok(storage) => {
+            let mut status = snapshot(&storage, now, &options)?;
+            apply_presentation_mode(&mut status, env);
+            Ok(line(&status, &options))
+        }
         // A prompt line stays one short line for each state.
         Err(error) if error.code == "locked" => Err(CliError {
             message: "OpenUsage locked".into(),
