@@ -7,10 +7,10 @@
 .overview-error { margin: 0; color: var(--error); font-size: .8125rem; }
 .overview-dim { color: var(--muted); }
 
-/* Welcome */
-.overview-welcome { display: grid; justify-items: center; text-align: center; align-content: center; gap: 1rem; min-height: 60%; padding: clamp(2rem, 9vh, 5rem) clamp(1rem, 4cqi, 2.5rem); }
-.overview-welcome h2 { margin: 0; color: var(--text-strong); font-family: var(--font-display); font-size: 1.5rem; font-weight: 600; letter-spacing: -.03em; }
-.overview-welcome .coss-button { height: 2.125rem; min-height: 2.125rem; padding-inline: .875rem; }
+/* First run: the one card in front of the dark board */
+.overview-welcome { display: grid; flex: 1 1 100%; justify-items: end; gap: .75rem; min-width: 0; }
+.overview-welcome h2 { justify-self: start; margin: 0; color: var(--text-strong); font-size: 1.0625rem; font-weight: 600; letter-spacing: 0; line-height: 1.3; } .overview-welcome p { justify-self: stretch; margin: 0; }
+.found-tools { display: grid; justify-self: stretch; margin: 0; padding: 0; list-style: none; } .found-tools li { display: flex; align-items: center; gap: .5625rem; padding: .4375rem 0; border-top: 1px solid var(--line); box-shadow: inset var(--groove); } .found-tools b { color: var(--text); font-weight: 600; } .found-tools span { margin-left: auto; color: var(--muted); }
 
 /* Header: the scope for the full page. */
 .overview-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem; min-width: 0; }
@@ -109,10 +109,8 @@
 .overview-panel-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: nowrap; gap: .5rem; margin-bottom: .75rem; }
 .overview-panel h2 { margin: 0; font-size: 1rem; line-height: 1.4; font-weight: 600; letter-spacing: -.012em; }
 .overview-donut { margin: .875rem 0 .625rem; text-align: center; }
-.overview-donut-plot { position: relative; width: 190px; height: 190px; max-width: 100%; margin-inline: auto; }
-.overview-donut-plot .recharts-wrapper { max-width: 100%; }
-.overview-donut-plot .recharts-surface { max-width: 100%; height: auto; }
-.overview-donut-center { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; pointer-events: none; }
+.overview-donut-plot { position: relative; width: 148px; max-width: 100%; margin-inline: auto; padding-bottom: 1.25rem; } .overview-donut-plot .dial { --dial-size: 116px; margin-inline: auto; }
+.overview-donut-center { display: flex; align-items: baseline; justify-content: center; gap: .375rem; margin-top: .25rem; }
 .overview-donut-center strong { color: var(--text-strong); font-size: 1.625rem; font-weight: 600; letter-spacing: -.03em; line-height: 1.2; }
 .overview-donut-center span, .overview-donut figcaption span { display: block; color: var(--muted); font-size: .8125rem; }
 .overview-donut figcaption { color: var(--text); font-size: .875rem; line-height: 1.5; overflow-wrap: anywhere; margin-top: .5rem; }
@@ -120,8 +118,8 @@
 .overview-donut-values > div { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
 .overview-donut-values dt { display: flex; align-items: center; gap: .5rem; color: var(--muted); }
 .overview-donut-values dd { margin: 0; font-weight: 500; }
-.overview-donut-values i { width: .625rem; height: .625rem; border-radius: 50%; background: var(--accent); }
-.overview-donut-values > div + div i { background: var(--line); }
+.overview-donut-values i { width: .625rem; height: .625rem; border-radius: 2px; background: var(--lamp, var(--accent)); }
+.overview-donut-values > div + div i { background: var(--led); box-shadow: var(--led-shadow); }
 
 @container (max-width: 880px) {
   .overview-glance { grid-template-columns: repeat(2, minmax(0, 1fr)); }

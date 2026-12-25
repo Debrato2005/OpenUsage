@@ -3,11 +3,12 @@ import type { SceneId } from './scenes';
 
 // One screen fits in a window of this size. A smaller window scrolls as a page.
 export const oneScreen = '(min-width: 560px) and (min-height: 700px)';
-const typing = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || !!target.closest('input, select, textarea, [role="listbox"], [role="slider"]'));
+const typing = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || !!target.closest('input:not([type="range"]), select, textarea, [role="listbox"]'));
+const sliding = (target: EventTarget | null) => target instanceof HTMLElement && !!target.closest('[role="slider"], input[type="range"]');
 const dialogOpen = () => !!document.querySelector('dialog[open]') || [...document.querySelectorAll('[role="dialog"]')].some(node => node.getClientRects().length > 0);
 
-/** The view tabs. One line slides to the current view. Arrow keys, J, K and the digits change it. */
-export function SceneBar({ scenes, scene, active, onScene, onReset, children }: { scenes: { id: SceneId; name: string }[]; scene: SceneId | null; active: boolean; onScene: (id: SceneId) => void; onReset: () => boolean; children: ReactNode }) {
+/** The view tabs. One light slides to the current view. Arrow keys, J, K and the digits change it, P replays and Escape goes back. */
+export function SceneBar({ scenes, scene, active, onScene, onReset, onReplay, children }: { scenes: { id: SceneId; name: string }[]; scene: SceneId | null; active: boolean; onScene: (id: SceneId) => void; onReset: () => boolean; onReplay: () => void; children: ReactNode }) {
   const list = useRef<HTMLDivElement>(null), line = useRef<HTMLElement>(null), ids = scenes.map(s => s.id).join();
   useLayoutEffect(() => {
     const node = list.current, mark = line.current;
@@ -18,19 +19,22 @@ export function SceneBar({ scenes, scene, active, onScene, onReset, children }: 
       mark.style.width = `${on.offsetWidth}px`;
       mark.style.transform = `translate(${on.offsetLeft}px, ${on.offsetTop + on.offsetHeight - mark.offsetHeight}px)`;
     };
-    place();
-    const observer = new ResizeObserver(place);
+    // The first call comes after the layout and before the paint, so nothing asks for a layout of its own. On a phone the tabs scroll, and the chosen one comes to the middle.
+    let first = true;
+    const observer = new ResizeObserver(() => { place(); if (first && node.scrollWidth > node.clientWidth) node.scrollTo({ left: on.offsetLeft - (node.clientWidth - on.offsetWidth) / 2, behavior: 'instant' }); first = false; });
     observer.observe(node);
     observer.observe(on);
     return () => observer.disconnect();
   }, [scene, ids]);
-  const latest = useRef({ scenes, scene, onScene, onReset }); latest.current = { scenes, scene, onScene, onReset };
+  const latest = useRef({ scenes, scene, onScene, onReset, onReplay }); latest.current = { scenes, scene, onScene, onReset, onReplay };
   useEffect(() => {
     if (!active) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typing(event.target) || dialogOpen()) return;
-      const { scenes, scene, onScene, onReset } = latest.current, key = event.key.toLowerCase(), at = scenes.findIndex(s => s.id === scene);
+      const { scenes, scene, onScene, onReset, onReplay } = latest.current, key = event.key.toLowerCase(), at = scenes.findIndex(s => s.id === scene);
       if (key === 'escape') { if (onReset()) event.preventDefault(); return; }
+      if (key === 'p') { event.preventDefault(); onReplay(); return; }
+      if (sliding(event.target) && !/^\d$/.test(key)) return;
       const next = key === 'arrowright' || key === 'j' ? scenes[at + 1] : key === 'arrowleft' || key === 'k' ? scenes[at - 1] : /^\d$/.test(key) ? scenes[key === '0' ? 9 : Number(key) - 1] : undefined;
       if (!next) return;
       event.preventDefault();
@@ -53,8 +57,8 @@ export function useWheel(node: HTMLElement | null, step: (by: number) => void) {
     if (!node) return;
     let last = 0, peak = 0, until = 0;
     const onWheel = (event: WheelEvent) => {
-      const now = performance.now(), delta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX, size = Math.abs(delta), panel = event.target instanceof Element ? event.target.closest<HTMLElement>('.stage-panel') : null;
-      if (event.ctrlKey || panel || size < 8 || !matchMedia(oneScreen).matches) return;
+      const now = performance.now(), delta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX, size = Math.abs(delta), target = event.target instanceof Element ? event.target : null, scroll = target?.closest<HTMLElement>('.stage-scroll');
+      if (event.ctrlKey || target?.closest('.stage-panel, .stage-side') || scroll && scroll.scrollHeight > scroll.clientHeight + 1 || size < 8 || !matchMedia(oneScreen).matches) return;
       event.preventDefault();
       if (now - last > 160) peak = 0;
       last = now; peak = Math.max(peak, size);

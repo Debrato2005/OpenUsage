@@ -56,37 +56,37 @@ function Comparison({ first, second, end, replay }: PairProps) {
   </section>;
 }
 
-export function Review({ state, report, profiles, now, replay }: {
-  state: Capacity; report: Report; profiles: ProfileRecord[]; now: number; replay: PairProps['replay'];
-}) {
-  const stamp = useDateFormat().format;
-  const [left, choose] = useState('');
-  const [right, compare] = useState('');
+/** The terms of a saved plan, and two plans side by side. */
+export function Plans({ state, profiles, now, replay }: { state: Capacity; profiles: ProfileRecord[]; now: number; replay: PairProps['replay'] }) {
+  const [left, choose] = useState(''), [right, compare] = useState('');
   const plans = profiles.flatMap(profile => state.data[profile.id]?.subscriptions?.map(terms => ({ account: profile.label, terms })) ?? []);
-  const own = plans.filter(p => p.terms.profileId === report.profileId);
-  const others = plans.filter(p => p.terms.profileId !== report.profileId);
-  const first = own.find(p => p.terms.id === left) ?? own[0];
-  const second = others.find(p => p.terms.id === right);
+  const first = plans.find(p => p.terms.id === left) ?? plans[0], others = plans.filter(p => p.terms.profileId !== first?.terms.profileId), second = others.find(p => p.terms.id === right);
+  if (!first) return null;
+  const report = state.reports[first.terms.profileId];
+  const choice = (label: string, value: string, items: Plan[], change: (id: string) => void) => <select aria-label={label} value={value} onChange={e => change(e.target.value)}>
+    {label === 'Compare plan' && <option value="">Compare plan</option>}
+    {items.map(p => <option key={p.terms.id} value={p.terms.id}>{title(p)}</option>)}
+  </select>;
+  return <section className="workbench review" data-workbench="plans">
+    <h2 className="sr-only">Plans</h2>
+    <div className="work-row">
+      {choice('Plan', first.terms.id, plans, choose)}
+      {others.length > 0 && choice('Compare plan', second?.terms.id ?? '', others, compare)}
+      {report && <label><input type="checkbox" checked={report.renewal} disabled={state.pending}
+        onChange={e => void state.change(report.profileId, { kind: 'renewal', enabled: e.target.checked })} /> Renewal reminder</label>}
+      {state.error && <span role="alert">{state.error}</span>}
+    </div>
+    <div className="work-grid"><Terms plan={first} />{second && <Terms plan={second} />}</div>
+    {second && <Comparison key={first.terms.id + second.terms.id} first={first} second={second} end={now} replay={replay} />}
+  </section>;
+}
+
+export function Review({ state, report, now, replay }: { state: Capacity; report: Report; now: number; replay: PairProps['replay'] }) {
+  const stamp = useDateFormat().format;
   return <div className="review">
-    <div className="work-row"><h2>Plans & Weekly Review</h2>
-      <label><input type="checkbox" checked={report.renewal} disabled={state.pending}
-        onChange={e => void state.change(report.profileId, { kind: 'renewal', enabled: e.target.checked })} /> Renewal reminder</label></div>
-    {first ? <>
-      <div className="work-row">
-        <select aria-label="Plan" value={first.terms.id} onChange={e => choose(e.target.value)}>
-          {own.map(p => <option key={p.terms.id} value={p.terms.id}>{title(p)}</option>)}
-        </select>
-        {others.length > 0 && <select aria-label="Compare plan" value={second?.terms.id ?? ''} onChange={e => compare(e.target.value)}>
-          <option value="">Compare plan</option>
-          {others.map(p => <option key={p.terms.id} value={p.terms.id}>{title(p)}</option>)}
-        </select>}
-      </div>
-      <div className="work-grid"><Terms plan={first} />{second && <Terms plan={second} />}</div>
-      {second && <Comparison key={first.terms.id + second.terms.id} first={first} second={second} end={now} replay={replay} />}
-    </> : <p>{state.data[report.profileId]?.subscriptions === null ? na : 'No saved plan'}</p>}
     <div className="work-row"><h3>Last 7 days</h3><button type="button" onClick={() => replay(now - 7 * day, now + 1)}>Replay week</button></div>
     {report.windows.map(w => <section key={keyOf(w)} className="weekly">
-      <h4>{labelOf(w)} · {w.reserve ?? 0}%</h4>
+      <h4>{labelOf(w)} · {w.reserve === null ? 'No reserve' : `Reserve ${w.reserve}%`}</h4>
       <dl className="review-stats">{Object.entries(w.weekly).map(([label, n]) => <div key={label}><dt>{label}</dt><dd>{n}</dd></div>)}</dl>
     </section>)}
     <h3>Alert history</h3>

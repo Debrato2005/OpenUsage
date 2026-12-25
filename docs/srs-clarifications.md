@@ -154,6 +154,21 @@ Archived sub-anchors: <a id="answers-23-december"></a>[Answers 23 Dec](archive/s
 
 **Speed.** The build of Slice 10a-2 must reach the limit of half the time for the first Overview, because it replaces the first picture and Slice 10a-3 does not. After three failed attempts, report the measured share and what takes the time. The limit then stays due at the end of Slice 10a.
 
+### SC-061, Slice 10a-2: what the build decided
+
+**Builder reading, 25 December 2026.** Reversible. These points are not in the prototype or the tests.
+
+- **Shared hardware** lives only in `desktop/src/machine/` and the board in `desktop/src/stage/field.ts`. Slices 10a-3, 6b and 8 reuse them.
+- **Phone head.** Share stays as a key beside Scan logs and Menu, because an earlier frozen test opens it from there.
+- **Keys in flight** are one plain colour with a shadow and get their shading at rest. The board draws at most two pixels for each screen pixel. Both keep a view change as smooth as in the build before Slice 10a.
+- **First picture first.** The first Overview waits only for local usage and accounts. Limits, records and the daily bars of the projects follow right after the first picture. Until then a project shows a plain bar.
+- **Usual level of Ghost Mode** is an outline in pale blue, so it never looks like an amount that is left.
+- **Fingerprint** has one arm of equal width for each day, also for days without usage.
+- **A pointer that rests** does not light a row that the page moves under it.
+- **Charts.** The app no longer imports `recharts`. Its entry in `package.json` is a protected file and goes in a separate change.
+
+**Conflict to settle by the test owner.** `tests/renderer/stage.spec.ts:66` expects more than 100 lit keys on Total too. The rule above says that `data-stage-squares` counts the lit keys and that Total writes its short total with them. In the Prototype 4 figures, "6.9B" has 54.
+
 ## SC-052. Which reads start the manual cooldown
 
 OU-MON-002 applies OU-MON-005 to Refresh Now and provider updates. It explicitly restarts the scheduled interval after any read. OU-MON-005 calls the separate 30-second limit a per-profile manual-refresh cooldown without naming its starting event.

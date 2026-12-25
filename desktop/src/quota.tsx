@@ -265,7 +265,7 @@ export function ProfileQuotaRead({ profileId, approval, busy, onActivity, onStar
       {approval.sourceKind === 'test_fixture' && <p className="quota-fixture-label" data-provider-fixture>Synthetic test data</p>}
       <p>{outcome.message}</p>
       {outcome.reassociationAvailable && <Collapsible open={reassociationOpen} onOpenChange={open => { if (open) void reviewAssociation(); else closeReview(); }}>
-        <CollapsibleTrigger ref={reassociationTrigger} render={<Button variant="ghost" className="text-button h-auto max-w-full whitespace-normal" />} type="button" data-quota-reassociate={profileId} disabled={busy || working || retryAfterSeconds > 0}>Use current sign-in</CollapsibleTrigger>
+        <CollapsibleTrigger ref={reassociationTrigger} render={<Button variant="ghost" size="wrap" className="text-button" />} type="button" data-quota-reassociate={profileId} disabled={busy || working || retryAfterSeconds > 0}>Use current sign-in</CollapsibleTrigger>
         <CollapsiblePanel><AssociationReview profileId={profileId} purpose="quota" review={associationReview} reviewing={reviewing} error={reviewError} approved={reassociationApproved} busy={busy || working} consentRef={reassociationConsent} onApproved={setReassociationApproved} onRetry={() => { void reviewAssociation(); }} onConfirm={() => { void read(true); }} onKeep={() => { closeReview(); reassociationTrigger.current?.focus(); }} /></CollapsiblePanel>
       </Collapsible>}
     </div>}

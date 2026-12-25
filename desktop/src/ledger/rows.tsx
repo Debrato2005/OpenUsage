@@ -7,7 +7,8 @@ import { compactCount } from '../overview-charts';
 import { SortTable, Tokens, Tool, big, largest, share, sumOf, toolColumn, type Column } from '../report/usage-tables';
 import { duration, minutesOf } from '../report/session-field';
 import { at, iso, type Facts } from '../stage/facts';
-import { inZone } from '../stage/scenes';
+import { Steps } from '../machine/parts';
+import { inZone, ratio } from '../stage/kit';
 import { matches, useHighlight } from '../viz';
 
 const exact = new Intl.NumberFormat('en-US');
@@ -43,7 +44,10 @@ export function PeriodRows({ view, period, facts }: { view: LocalUsageView; peri
   const rows = view.buckets.map((b): Period => { const id = `${b.startDate}:${b.tool}`, fact = known.get(id), same = fact !== undefined && fact.tokens === BigInt(b.totalTokens); return { key: id, mark: `tool:${b.tool}`, tool: b.tool, start: b.startDate, tokens: b.totalTokens, types: same ? fact.types : null, value: same ? fact.value : null, complete: same && fact.complete }; });
   const max = largest(rows.map(r => r.tokens)), detailed = rows.some(r => r.types !== null), name = { day: 'Day', week: 'Week of', month: 'Month' }[period];
   const text = (date: string) => inZone('UTC', period === 'month' ? { month: 'long', year: 'numeric' } : { weekday: period === 'day' ? 'short' : undefined, month: 'short', day: 'numeric', year: 'numeric' }).format(at(date));
-  const columns: Column<Period>[] = [{ id: 'start', name, header: true, sort: r => r.start, cell: r => <time dateTime={r.start}>{text(r.start)}</time> }, toolColumn(), { id: 'tokens', name: 'Tokens', numeric: true, sort: r => BigInt(r.tokens), cell: r => <Tokens tokens={r.tokens} max={max} tool={r.tool} /> },
+  // One lamp for each hour of the day. A tool that reports no hours has no lamps, because a dark lamp says that nothing was used.
+  const hours = new Map<string, bigint[]>(); if (period === 'day' && facts.hoursReady) for (const h of facts.hours) { const id = `${h.date}:${h.tool}`, own = hours.get(id) ?? new Array<bigint>(24).fill(0n); own[h.hour]! += h.tokens; hours.set(id, own); }
+  const peak = [...hours.values()].flat().reduce((m, v) => v > m ? v : m, 1n), lamps: Column<Period>[] = hours.size ? [{ id: 'hours', name: 'Hours', sort: r => { const own = hours.get(r.key)?.findIndex(v => v > 0n) ?? -1; return own < 0 ? null : BigInt(own); }, cell: r => { const own = hours.get(r.key); return own ? <span className="ledger-hours" data-tint={localLogToolTints[r.tool]}><Steps values={own.map(v => ratio(v, peak))} /></span> : null; } }] : [];
+  const columns: Column<Period>[] = [{ id: 'start', name, header: true, sort: r => r.start, cell: r => <time dateTime={r.start}>{text(r.start)}</time> }, toolColumn(), ...lamps, { id: 'tokens', name: 'Tokens', numeric: true, sort: r => BigInt(r.tokens), cell: r => <Tokens tokens={r.tokens} max={max} tool={r.tool} /> },
     ...(detailed ? [...typeNames.map((n, i): Column<Period> => ({ id: n, name: n, numeric: true, sort: r => r.types?.[i] ?? null, cell: r => count(r.types?.[i] ?? null) })), { id: 'value', name: 'Estimated value', numeric: true, sort: r => r.value, cell: r => <>{money(r.value)}{r.value !== null && !r.complete && <Mark>Incomplete</Mark>}</> } as Column<Period>] : [])];
   return <SortTable caption={{ day: 'Days', week: 'Weeks', month: 'Months' }[period]} rows={rows} initial={['start', -1]} columns={columns} />;
 }

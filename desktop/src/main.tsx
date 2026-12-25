@@ -1,13 +1,14 @@
+import { createRoot } from './root';
 import './page-styles';
 import { DetailProvider } from './detail-panel';
 import { TimeDisplay } from './time-display';
 import { Button } from './components/ui/button';
 import { Wordmark } from './icons';
 import { StrictMode, Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { createRoot } from 'react-dom/client';
 import { DesktopUnavailable, invoke, type Bootstrap, type ProviderExecutableApproval, type ProfileRecord } from './contracts';
 import { LocalLogConsentDialog, ScanLogsButton, orderedTools, useLocalLogs, useLogScan } from './local-logs';
 import { projectsChanged, readProjectSwitches } from './projects/store';
+import { firstReads, pictureDrawn, profilesNow, readProfiles, readStartup, startupNow } from './start';
 import { Overview } from './overview';
 import { Faults, accountFaults, scanFault, useFailedScan } from './faults';
 import type { AccountAction, AccountActionRequest } from './account-actions';
@@ -32,7 +33,7 @@ type Startup = { kind: 'loading' } | { kind: 'desktop'; data: Bootstrap }
   | { kind: 'unavailable' } | { kind: 'failed' };
 
 function App() {
-  const [startup, setStartup] = useState<Startup>({ kind: 'loading' });
+  const [startup, setStartup] = useState<Startup>(() => { const data = startupNow(); return data ? { kind: 'desktop', data } : { kind: 'loading' }; });
   const actionSequence = useRef(0);
   const [accountAction, setAccountAction] = useState<AccountActionRequest | null>(null);
   const handledAccountAction = useCallback((sequence: number) => setAccountAction(current => current?.sequence === sequence ? null : current), []);
@@ -48,18 +49,19 @@ function App() {
   const reportAccountOperation = useCallback((event: { profileId: string; outcome: 'saved' | 'failed' }) => {
     if (manualRefreshes.current.delete(event.profileId)) setAccountMessage(event);
   }, []);
-  const [profiles, setProfiles] = useState<ProfileRecord[]>([]);
+  const [profiles, setProfiles] = useState<ProfileRecord[]>(() => profilesNow() ?? []);
   const [readingRevision, setReadingRevision] = useState(0);
   // Accounts reports every change once it has loaded. Until then the shell reads the accounts for the first Overview.
   const accountsReported = useRef(false);
   const [accountsFailed, setAccountsFailed] = useState(false);
-  const updateProfiles = useCallback((value: ProfileRecord[]) => { setAccountsFailed(false); setProfiles(current => JSON.stringify(current) === JSON.stringify(value) ? current : value); }, []);
+  const updateProfiles = useCallback((value: ProfileRecord[]) => { setAccountsFailed(false); setProfiles(current => current === value || JSON.stringify(current) === JSON.stringify(value) ? current : value); }, []);
   const reportProfiles = useCallback((value: ProfileRecord[]) => { accountsReported.current = true; updateProfiles(value); }, [updateProfiles]);
   const [signedOutHere, setSignedOutHere] = useState<ReadonlySet<string>>(new Set());
   const markSignedOut = useCallback((id: string) => setSignedOutHere(current => new Set(current).add(id)), []);
   const [pages, setPages] = useState<Pages | null>(null);
   // The hidden pages wait until the first picture is on the screen and has moved into place.
   const firstPicture = useCallback(() => {
+    pictureDrawn();
     const open = () => { void loadPages().then(setPages); };
     if ('requestIdleCallback' in window) window.requestIdleCallback(open, { timeout: 1500 });
     else setTimeout(open, 800);
@@ -122,8 +124,9 @@ function App() {
   }, []);
 
   useEffect(() => {
+    if (attempt === 0 && startup.kind === 'desktop') return;
     let cancelled = false;
-    void invoke('bootstrap').then(data => {
+    void readStartup(attempt > 0).then(data => {
       if (!cancelled) setStartup({ kind: 'desktop', data });
     }).catch((error: unknown) => {
       if (!cancelled) setStartup({ kind: error instanceof DesktopUnavailable ? 'unavailable' : 'failed' });
@@ -138,7 +141,7 @@ function App() {
   useEffect(() => {
     if (!ready || accountsReported.current) return;
     let current = true;
-    void invoke('list_profiles').then(value => { if (current && !accountsReported.current) updateProfiles(value.profiles); }, () => { if (current) setAccountsFailed(true); });
+    void readProfiles().then(value => { if (current && !accountsReported.current) updateProfiles(value.profiles); }, () => { if (current) setAccountsFailed(true); });
     return () => { current = false; };
   }, [ready, updateProfiles]);
   const recovery = data?.storage === 'recovery_required';
@@ -260,7 +263,7 @@ function App() {
     </header>
     <div className="workspace">
       {!ready && <header className="onboarding-header"><a className="brand" href="#main" aria-label="OpenUsage"><Wordmark /></a></header>}
-      <Faults faults={faults} />
+      {view !== 'overview' && <Faults faults={faults} />}
       <main id="main" tabIndex={-1}>
         {ready && <div className="page-heading"><h1>{titles[view]}</h1></div>}
         {!generalOpen && scaleAlert}
@@ -280,7 +283,7 @@ function App() {
         {ready && readyLogs?.consentRequired && consentFailed && <LocalLogConsentDialog view={readyLogs} busy={busy} onSaved={setReadyLogs} />}
         {deletionPending && <Suspense fallback={null}><LocalDataDeletion pending busy={busy} setBusy={setBusy} onChanged={applyLocalDataState} /></Suspense>}
         {!ready && <PrivacyDetails ready={false} />}
-        {ready && <section data-workspace-view="overview" hidden={view !== 'overview'} inert={view !== 'overview'} aria-label="Overview"><Overview scanButton={<ScanLogsButton scan={logScan} disabled={busy} />} key={profileRevision} notices={overviewNotices} active={view === 'overview'} profiles={profiles} revision={readingRevision} monitoring={monitoring.status} onAccounts={() => { setSelectedAccount(null); navigate('accounts'); }} onOpenAccount={profileId => { setSelectedAccount(profileId); navigate('accounts'); }} onAccountAction={requestAccountAction} connections={readyLogs?.connections ?? []} busy={busy} expectedProfiles={data?.activeProfiles ?? 0} accountsFailed={accountsFailed} onFirstPicture={firstPicture} /></section>}
+        {ready && <section data-workspace-view="overview" hidden={view !== 'overview'} inert={view !== 'overview'} aria-label="Overview"><Overview scanButton={<ScanLogsButton scan={logScan} disabled={busy} name="Scan logs" />} key={profileRevision} notices={<>{view === 'overview' && <Faults faults={faults} />}{overviewNotices}</>} tools={readyLogs?.tools} active={view === 'overview'} profiles={profiles} revision={readingRevision} monitoring={monitoring.status} onAccounts={() => { setSelectedAccount(null); navigate('accounts'); }} onOpenAccount={profileId => { setSelectedAccount(profileId); navigate('accounts'); }} onAccountAction={requestAccountAction} connections={readyLogs?.connections ?? []} busy={busy} expectedProfiles={data?.activeProfiles ?? 0} accountsFailed={accountsFailed} onFirstPicture={firstPicture} /></section>}
         {ready && <section data-workspace-view="accounts" hidden={view !== 'accounts'} inert={view !== 'accounts'} aria-label="Accounts">
           {pages && <pages.ProfileManager key={profileRevision} active={view === 'accounts'} readingRevision={readingRevision} localLogs={readyLogs} selectedProfileId={selectedAccount} onSelectProfile={setSelectedAccount} onAccountOperation={reportAccountOperation} busy={busy} setBusy={setBusy} onCount={updateProfileCount} requestedAction={accountAction} onActionHandled={handledAccountAction} providerApproval={providerApproval} onProfilesChange={reportProfiles} onSignedOut={markSignedOut} onReadingsChanged={readingsChanged} monitoring={monitoring.status} monitoringUnavailable={monitoring.unavailable} onMonitoringAction={monitoring.action} onConnectAccount={() => setConnectionRequest(value => value + 1)} connectionPreparing={connectionPreparing} connectionError={connectionError} onRetryConnection={() => setConnectionRequest(value => value + 1)} onOpenSettings={pane => { setSettingsPane(pane); navigate('settings'); }} />}
         </section>}
@@ -309,4 +312,4 @@ function NavIcon({ view }: { view: WorkspaceView }) {
   return <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[view]}</svg>;
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+void firstReads().then(() => createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>));

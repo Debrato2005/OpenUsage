@@ -53,6 +53,16 @@ export function Subscriptions({ profiles, revision, busy, setBusy }: Props) {
   </section>;
 }
 
+/** The records of one account at a time, for a dialog. */
+export function SubscriptionEditor({ profiles, first, busy, setBusy }: Omit<Props, 'revision'> & { /** The account that opens. */ first: string | null }) {
+  const [selected, setSelected] = useState(first ?? ''), profile = profiles.find(item => item.id === selected) ?? profiles[0];
+  if (!profile) return null;
+  return <div className="subscriptions-panel" data-subscriptions>
+    {profiles.length > 1 && <Choice label="Account" name="account" value={profile.id} items={Object.fromEntries(profiles.map(item => [item.id, item.label]))} disabled={busy} onChange={setSelected} />}
+    <AccountSubscriptions key={profile.id} profile={profile} busy={busy} setBusy={setBusy} />
+  </div>;
+}
+
 function AccountSubscriptions({ profile, busy, setBusy }: Pick<Props, 'busy' | 'setBusy'> & { profile: ProfileRecord }) {
   const id = useId();
   const [view, setView] = useState<SubscriptionsView | null>(null);

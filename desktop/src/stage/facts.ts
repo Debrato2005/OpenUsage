@@ -113,3 +113,24 @@ export function narrow(view: LocalUsageView, facts: Facts, key: string | null): 
     projects: kind === 'project' && total > 0n ? [{ tool, project: named(key), sessions: counted, totalTokens: String(total) }] : [],
     buckets: days.flatMap((d, i) => own[i]! > 0n ? [{ startDate: d.date, tool, totalTokens: String(own[i]) }] : []), activeDays: dates.length, longestStreakDays: longest, busiestDay: total > 0n ? { date: days[busy]!.date, totalTokens: String(own[busy]) } : null };
 }
+
+/** The facts up to one day. */
+export const upTo = (facts: Facts, date: string): Facts => ({ ...facts, days: new Map([...facts.days].filter(([d]) => d <= date)), hours: facts.hours.filter(h => h.date <= date) });
+const whole = (values: (bigint | null)[]) => values.some(v => v === null) ? null : values.reduce<bigint>((s, v) => s + v!, 0n), known = (values: (bigint | null)[]) => values.some(v => v !== null) ? values.reduce<bigint>((s, v) => s + (v ?? 0n), 0n) : null, text = (v: bigint | null) => v === null ? null : String(v);
+/** The same period with the usage of its first days only, from the exact day facts. A replay shows one of these for each step. */
+export function until(view: LocalUsageView, facts: Facts, date: string): LocalUsageView {
+  const days = [...facts.days.values()].filter(d => d.date >= view.startDate && d.date <= date).sort((a, b) => a.date < b.date ? -1 : 1), shown = new Set(view.tools.map(t => t.tool));
+  const tools = view.tools.flatMap((t): LocalToolTotals[] => {
+    const own = days.flatMap(d => d.tools.filter(x => x.tool === t.tool)); if (!own.length) return [];
+    const [input, output, write, read, reasoning] = [0, 1, 2, 3, 4].map(i => text(whole(own.map(x => x.types[i] ?? null)))) as [string | null, string | null, string | null, string | null, string | null];
+    return [{ ...t, inputTokens: input, outputTokens: output, cacheWriteTokens: write, cacheReadTokens: read, reasoningTokens: reasoning, totalTokens: String(own.reduce((s, x) => s + x.tokens, 0n)), estimatedValueUsdMicros: text(known(own.map(x => x.value))), estimateComplete: own.every(x => x.complete) }];
+  });
+  const group = <T extends { key: string; tool: LocalLogTool }>(list: T[]) => { const out = new Map<string, T[]>(); for (const x of list) if (shown.has(x.tool)) out.set(x.key, [...out.get(x.key) ?? [], x]); return [...out]; }, size = (list: { tokens: bigint }[]) => list.reduce((s, x) => s + x.tokens, 0n);
+  const buckets = view.buckets.filter(b => b.startDate <= date), perDay = new Map<string, bigint>(); for (const b of buckets) perDay.set(b.startDate, (perDay.get(b.startDate) ?? 0n) + BigInt(b.totalTokens));
+  const active = [...perDay].filter(([, v]) => v > 0n).sort((a, b) => a[0] < b[0] ? -1 : 1); let run = 0, longest = 0; active.forEach(([d], i) => { run = i && addDays(active[i - 1]![0], 1) === d ? run + 1 : 1; longest = Math.max(longest, run); });
+  const busiest = active.reduce<[string, bigint] | null>((top, d) => !top || d[1] > top[1] ? d : top, null);
+  return { ...view, tools, buckets, differences: [], activeDays: active.length, longestStreakDays: longest, busiestDay: busiest && { date: busiest[0], totalTokens: String(busiest[1]) },
+    models: group(days.flatMap(d => d.models)).map(([key, list]) => ({ tool: list[0]!.tool, model: named(key), totalTokens: String(size(list)), estimatedValueUsdMicros: text(known(list.map(m => m.value))) })),
+    projects: group(days.flatMap(d => d.projects)).map(([key, list]) => ({ tool: list[0]!.tool, project: named(key), sessions: list.reduce((n, p) => n + p.sessions, 0), totalTokens: String(size(list)) })),
+    sessions: [...new Map(days.flatMap(d => d.sessions).filter(x => shown.has(x.tool)).map(x => [`${x.tool}:${x.key}`, x])).values()].reverse() };
+}

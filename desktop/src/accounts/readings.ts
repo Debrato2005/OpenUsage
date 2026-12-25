@@ -10,6 +10,14 @@ let sharedReadings: Record<string, Reading> = {};
 let sharedPlans: Record<string, { bindingId: string; plan: string | null }> = {};
 let sharedFetched: { ids: string; revision: number; refresh: number; at: number } | null = null;
 
+// Two readers of the same state share one read, so a failure that one of them saw is not lost.
+const asked = new Map<string, Promise<unknown>>();
+function once<T>(key: string, ask: () => Promise<T>) {
+  const own = asked.get(key) as Promise<T> | undefined ?? ask().finally(() => asked.delete(key));
+  asked.set(key, own);
+  return own;
+}
+
 // Saved readings for every active account. A failed reload keeps the last reading with unknown freshness,
 // and a reading whose activity and quota come from different bindings is dropped.
 export function useAccountReadings(ids: string, revision: number, refresh: number, active: boolean, focus: string | null) {
@@ -33,7 +41,7 @@ export function useAccountReadings(ids: string, revision: number, refresh: numbe
         if (value && value.profileId !== profileId) throw new Error('Incompatible saved activity profile.');
         return value;
       });
-      const quota = invoke('load_profile_quota', { profileId }).then(value => {
+      const quota = once(`${revision}:${refresh}:${profileId}`, () => invoke('load_profile_quota', { profileId })).then(value => {
         if (value && value.profileId !== profileId) throw new Error('Incompatible saved quota profile.');
         return value;
       });

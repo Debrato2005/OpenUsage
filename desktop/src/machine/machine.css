@@ -1,0 +1,55 @@
+/* The hardware of the machine. Every colour, texture and shadow is a name of theme.css. */
+.lcd { min-width: 0; border-radius: .25rem; background: var(--field); color: var(--field-ink); box-shadow: var(--field-shadow); }
+.lamp { flex: none; width: .5rem; height: .5rem; border-radius: 50%; background: var(--lamp-shine), var(--lamp, var(--lit-other)); box-shadow: 0 0 3px color-mix(in srgb, var(--lamp, var(--lit-other)) 55%, transparent), var(--lamp-ring); } .lamp[data-off] { background: var(--led-off); box-shadow: var(--lamp-ring); }
+
+/* The frame of a board */
+.frame-mount { position: relative; display: flex; flex-direction: column; min-width: 0; }
+.frame-case { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 15px 15px 0; border-radius: 12px; background: var(--brushed) 0 0 / 256px 128px, var(--frame); background-blend-mode: soft-light, normal, normal; box-shadow: var(--frame-shadow); }
+.frame-well { position: relative; flex: 1; min-width: 0; min-height: 0; container: board / inline-size; border-radius: 7px; background: var(--well); box-shadow: var(--well-shadow); }
+.frame-rim { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 1rem; min-height: 34px; padding: 0 8px 0 2px; color: var(--rim-ink); font-size: .78125rem; text-shadow: var(--rim-text-shadow); }
+.frame-screws i { position: absolute; width: 9px; height: 9px; border-radius: 50%; background: var(--screw); box-shadow: var(--screw-shadow); }
+.frame-screws i:nth-child(odd) { left: 5px; } .frame-screws i:nth-child(even) { right: 5px; }
+.frame-screws i:nth-child(-n + 2) { top: 5px; } .frame-screws i:nth-child(n + 3) { bottom: 5px; }
+.frame-trim, .frame-flank { position: absolute; pointer-events: none; }
+.frame-trim { left: 0; right: 0; height: 12px; } .frame-trim[data-side='t'] { top: -11px; } .frame-trim[data-side='b'] { bottom: -11px; transform: scaleY(-1); }
+.frame-trim i { position: absolute; top: 0; left: 42px; width: 30px; height: 12px; background: var(--brass); clip-path: polygon(16% 0, 84% 0, 100% 100%, 0 100%); } .frame-trim i:nth-child(2) { right: 42px; left: auto; }
+.frame-trim u { position: absolute; top: 0; left: 80px; width: 78px; height: 8px; background: var(--vent); opacity: .9; } .frame-trim u:nth-child(4) { right: 80px; left: auto; }
+.frame-trim s { position: absolute; top: -1px; left: 50%; width: 200px; height: 8px; margin-left: -100px; background: var(--rule-far); opacity: .5; } .frame-trim s::after { content: ''; position: absolute; inset: auto 0 0; height: 4px; background: var(--rule-near); }
+.frame-flank { top: 0; bottom: 0; width: 8px; } .frame-flank[data-side='l'] { left: -7px; } .frame-flank[data-side='r'] { right: -7px; transform: scaleX(-1); }
+.frame-flank i { position: absolute; top: 12%; left: 0; width: 8px; height: 42px; border-radius: 3px 0 0 3px; background: var(--brass-side); } .frame-flank i:nth-child(2) { top: auto; bottom: 16%; }
+.frame-flank s { position: absolute; top: 34%; left: -6px; width: 7px; height: 32%; background: var(--rule-far-side); opacity: .5; } .frame-flank s::after { content: ''; position: absolute; inset: 0 0 0 auto; width: 4px; background: var(--rule-near-side); }
+
+/* A panel with two studs in its upper corners */
+.rack { position: relative; min-width: 0; } .rack::before, .rack::after { content: ''; position: absolute; top: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--stud); box-shadow: var(--stud-shadow); pointer-events: none; } .rack::before { left: 5px; } .rack::after { right: 5px; }
+
+/* Bars of lights */
+.leds, .led-steps { position: relative; display: block; border-radius: 2px; background: var(--led); box-shadow: var(--led-shadow); }
+.leds { height: 7px; overflow: hidden; }
+.leds::before, .leds i { content: ''; position: absolute; inset: 1.5px 0 1.5px 1px; background: repeating-linear-gradient(90deg, var(--led-off) 0 3px, transparent 3px 5px); }
+.leds i { right: auto; width: round(up, calc(var(--w) * (100% - 3px)), 5px); background: repeating-linear-gradient(90deg, var(--lamp) 0 3px, transparent 3px 5px); transition: width 450ms var(--stage-ease); }
+.leds u { position: absolute; top: 1.5px; bottom: 1.5px; left: calc(1px + round(down, calc(var(--p) * (100% - 6px)), 5px)); width: 3px; background: var(--led-mark); transition: left 450ms var(--stage-ease); }
+.led-steps { display: flex; gap: 1.5px; padding: 1.5px; }
+.led-steps i { position: relative; flex: 1; min-width: 0; height: 8px; border-radius: 1px; background: var(--led-off); } .led-steps i::after { content: ''; position: absolute; inset: 0; border-radius: 1px; background: var(--lamp); opacity: var(--b); transition: opacity 250ms ease; }
+
+/* A dial */
+.dial { position: relative; display: block; flex: none; width: var(--dial-size, 50px); height: var(--dial-size, 50px); }
+.dial svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.dial :is(path, circle) { fill: none; stroke-linecap: round; } .dial-tick { stroke: var(--dial-tick); stroke-width: 1.7; } .dial-tick[data-lit] { stroke: var(--lamp, var(--lit-other)); }
+.dial-track { stroke: var(--led); stroke-width: 3.2; } .dial-arc { stroke: var(--lamp, var(--lit-other)); stroke-width: 3.2; transition: stroke-dasharray 500ms ease; }
+.dial-even-edge { stroke: var(--led); stroke-width: 4.6; } .dial-even { stroke: var(--dial-even); stroke-width: 2; }
+.dial > i { position: absolute; inset: 25%; border-radius: 50%; background: var(--knob-face); box-shadow: var(--dial-shadow); }
+.dial > i::after { content: ''; position: absolute; top: 8%; left: 50%; width: 2px; height: 36%; margin-left: -1px; border-radius: 1px; background: var(--dial-hand); transform: rotate(var(--a)); transform-origin: 50% 117%; transition: transform 500ms var(--stage-ease); }
+
+/* The step keys on both sides of a time */
+.stepper { align-items: center; } .stepper .coss-button { padding: 0 .4375rem; } .stepper svg { width: .875rem; height: .875rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; } .stepper > span { padding: 0 .625rem; color: var(--field-ink); font-size: .75rem; font-weight: 500; white-space: nowrap; }
+
+/* The play key */
+.play-key.coss-button { width: 32px; min-width: 32px; height: 35px; min-height: 35px; padding: 0; } .play-key svg { width: 20px; height: 20px; fill: currentColor; }
+
+@media (max-width: 760px) {
+  .frame-case { padding: 10px 10px 0; border-radius: 10px; } .frame-rim { min-height: 46px; padding: 0 4px; font-size: .75rem; line-height: 1.3; flex-wrap: wrap; gap: 0 .375rem; }
+  .frame-screws i { width: 7px; height: 7px; } .frame-screws i:nth-child(odd) { left: 3px; } .frame-screws i:nth-child(even) { right: 3px; } .frame-screws i:nth-child(-n + 2) { top: 3px; } .frame-screws i:nth-child(n + 3) { bottom: 3px; }
+  .frame-trim :is(u, s), .frame-flank :is(s, i:first-child) { display: none; }
+  .leds { height: 11px; } .play-key.coss-button { width: 40px; min-width: 40px; height: 42px; min-height: 42px; }
+}
+@media (forced-colors: active) { .frame-case, .frame-well, .lcd, .leds, .led-steps { border: 1px solid CanvasText; } .leds i, .led-steps i::after, .lamp { background: Highlight; forced-color-adjust: none; } }

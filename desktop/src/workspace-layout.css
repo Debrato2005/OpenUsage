@@ -40,18 +40,7 @@
   .workspace-header { padding-inline: 20px; }
   .workspace > main { padding: 20px; }
 }
-@media (max-width: 760px) {
-  .workspace-header { padding: 10px 16px; }
-  .workspace-nav a { flex-wrap: wrap; gap: 6px; padding: 8px; }
-  .workspace > main { padding: 20px 16px 32px; }
-}
-@media (max-width: 540px) {
-  .workspace-appearance { gap: 8px; }
-  .workspace-header .brand-wordmark { width: 112px; height: 28px; }
-  .workspace-nav { order: 3; flex-basis: 100%; gap: 4px; }
-  .workspace-nav a { flex: 1 1 4rem; min-width: min-content; padding-inline: 4px; }
-  .workspace-nav .nav-icon { display: none; }
-}
+@media (max-width: 760px) { .workspace > main { padding: 20px 16px 32px; } }
 
 /* Setup has one task. The account workspace appears after unlock. */
 .onboarding-shell { display: flex; flex-direction: column; min-height: 100dvh; }
@@ -161,25 +150,26 @@
   .workspace-appearance { margin: 0; padding: 0; } .workspace-tools:empty + .workspace-appearance { margin-top: auto; }
   .workspace-header .status-pill { flex-direction: column; justify-content: center; gap: .25rem; min-width: 0; padding: .25rem; border: 0; border-radius: 0; background: none; font-size: .625rem; line-height: 1.2; text-align: center; white-space: normal; }
 }
-@media (max-width: 760px) { .workspace-appearance { min-width: 0; max-width: 100%; } .workspace-appearance .repository-star { max-width: 100%; min-width: 0; white-space: normal; } .workspace-tools { flex-wrap: wrap; } :is(.workspace-tools, .workspace-tools > .leaderboard-actions) > .coss-button { flex-shrink: 1; max-width: 100%; height: auto; min-height: 2rem; padding-inline: .625rem; font-size: .8125rem; white-space: normal; } :is(.workspace-tools, .workspace-tools > .leaderboard-actions) > .coss-button > .ui-icon { display: none; } }
-@media (min-width: 541px) and (max-width: 760px) {
-  .workspace-header { flex-wrap: nowrap; gap: .5rem; padding: .25rem .75rem; } .workspace-header .brand-wordmark b { display: none; }
-  .workspace-nav { flex-wrap: nowrap; } .workspace-nav .nav-icon { display: none; } .workspace-header .status-pill { gap: 0; padding: 0 .5rem; border: 0; background: none; font-size: 0; } .workspace-appearance .repository-star { gap: 0; padding: 0 .5rem; font-size: 0; } .workspace-tools { flex-wrap: nowrap; }
-}
-/* The Overview starts with its data. Its heading stays for assistive technology. */
-main:has(> [data-workspace-view]:not([hidden], dialog)) > .page-heading { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* A page starts with its data. Its name stands in the head of a phone, and stays for assistive technology elsewhere. */
+main:has(> [data-workspace-view]:not([hidden], dialog)) > .page-heading { position: absolute; margin: 0; white-space: nowrap; }
+@media (min-width: 761px) { main:has(> [data-workspace-view]:not([hidden], dialog)) > .page-heading { width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+@media (max-width: 760px) { main:has(> [data-workspace-view]:not([hidden], dialog)) > .page-heading { top: 0; left: 3.625rem; height: 3.75rem; pointer-events: none; } .page-heading h1 { font-size: 1.1875rem; font-weight: 600; letter-spacing: 0; } }
 .workspace > main:has(> [data-workspace-view]:not([hidden], dialog)) { padding: 0; }
-@media (max-width: 380px) {
-  .workspace-nav a { font-size: .8125rem; padding-inline: 1px; }
-}
 @media (min-width: 761px) {
   .workspace-appearance .repository-star { flex-direction: column; justify-content: center; gap: .125rem; width: 100%; min-height: 2.75rem; padding: .3125rem .125rem .25rem; font-size: .625rem; line-height: 1.08; text-align: center; white-space: normal; }
   .workspace-appearance .repository-star svg { width: 18px; height: 18px; }
 }
-@media (max-width: 380px) {
-  .workspace-tools, .workspace-appearance { min-width: 0; flex-wrap: wrap; }
-  .workspace-header .status-pill, .workspace-appearance .repository-star { white-space: normal; overflow-wrap: anywhere; }
+/* A phone has its page keys at the bottom, and one head with the mark, the name of the page and its tools. */
+@media (max-width: 760px) {
+  .app-shell:not(.onboarding-shell) { --keys: calc(4.5rem + env(safe-area-inset-bottom)); padding-bottom: var(--keys); }
+  .workspace-header { gap: .5rem; min-height: 3.75rem; padding: .5rem .75rem; }
+  .workspace-header .brand { width: 8.75rem; } .workspace-header .brand-wordmark b { display: none; }
+  .workspace-nav { position: fixed; inset: auto 0 0; z-index: 30; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; height: var(--keys); padding: .5rem .75rem calc(.5rem + env(safe-area-inset-bottom)); background: var(--dock); box-shadow: var(--dock-shadow); }
+  .workspace-nav a { flex-direction: column; gap: .125rem; min-width: 0; min-height: 2.75rem; padding: .1875rem .125rem; font-size: min(.75rem, 4vw); line-height: 1.1; text-align: center; } .workspace-nav .nav-icon { flex: none; width: 1.25rem; height: 1.25rem; }
+  .workspace-tools { flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin-left: auto; } :is(.workspace-tools, .workspace-tools > .leaderboard-actions) > .coss-button { height: auto; min-height: 2.25rem; padding-inline: .75rem; font-size: .8125rem; } .workspace-tools > .coss-button:is(.menu-key, [data-share-open]) { gap: 0; width: 2.5rem; padding: 0; font-size: 0; } .menu-key svg { width: 1.125rem; height: 1.125rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+  .workspace-appearance { margin-left: 0; } .workspace-tools:empty + .workspace-appearance { margin-left: auto; } .workspace-appearance .repository-star { min-height: 2.25rem; }
 }
+@media (max-width: 759px) { .workspace-appearance:not(:has(.status-pill)) { display: none; } .workspace-appearance .repository-star { display: none; } }
 
 /* Errors that stay: one bar above every page. */
 .workspace:has(> .faults) { display: flex; flex-direction: column; }
@@ -192,7 +182,8 @@ main:has(> [data-workspace-view]:not([hidden], dialog)) > .page-heading { positi
 .faults .coss-button, .fault-list .coss-button { flex: none; min-height: 1.75rem; height: auto; }
 .faults-more { flex: none; min-height: 1.75rem; padding: .25rem .375rem; border: 0; border-radius: .3125rem; background: none; color: var(--fault-more); font: inherit; white-space: nowrap; cursor: pointer; }
 .faults-more:hover { color: var(--text-strong); }
-.lamp { flex: none; width: .5rem; height: .5rem; border-radius: 50%; background: var(--lamp-shine), var(--lamp-bad); box-shadow: var(--lamp-shadow); }
+:is(.faults, .fault-list) .lamp { --lamp: var(--lamp-bad); box-shadow: var(--lamp-shadow); }
+.fault-act { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
 .fault-list { display: grid; margin: 0; padding: 0; list-style: none; }
 .fault-list li { display: flex; align-items: center; gap: .75rem; min-width: 0; padding: .75rem 0; }
 .fault-list li + li { border-top: 1px solid var(--line); box-shadow: inset var(--groove); }

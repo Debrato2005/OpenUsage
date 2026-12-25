@@ -1088,6 +1088,9 @@ declare global {
 
 export class DesktopUnavailable extends Error {}
 
+/** Replies wait for this, so that they do not delay the first picture. */
+export const replies: { wait: Promise<void> | null } = { wait: null };
+
 export async function invoke<K extends keyof Commands>(
   command: K,
   ...args: Commands[K]['args'] extends undefined ? [] : [Commands[K]['args']]
@@ -1095,7 +1098,9 @@ export async function invoke<K extends keyof Commands>(
   const core = window.__TAURI__?.core;
   if (!core) throw new DesktopUnavailable('Open the installed OpenUsage desktop application.');
   const requestedAt = command === 'load_profile_quota' ? Date.now() : undefined;
-  const response = await core.invoke<unknown>(command, args[0]);
+  const { wait } = replies, reply = core.invoke<unknown>(command, args[0]);
+  if (wait) await Promise.allSettled([reply, wait]);
+  const response = await reply;
   const selected = args[0] as { profileId?: string; runId?: string; method?: EvidenceMethod; subscriptionId?: string; history?: ProfileHistoryChoice; kind?: LeaderboardKind; operationId?: string; period?: LeaderboardPeriod; metric?: LeaderboardMetric } | undefined;
   const valid = command === 'load_tray' || command === 'save_tray_preferences' || command === 'set_start_at_login' ? isTrayState(response)
     : command === 'tray_action' ? response === null

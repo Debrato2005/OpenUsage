@@ -20,11 +20,11 @@ const glyphs: Record<string, string[]> = {
 
 type Pixel = { x: number; y: number; on: boolean };
 // Lays the text out in pixel columns with one blank column between glyphs.
-export function pixels(text: string) {
+export function pixels(text: string, more: Record<string, string[]> = {}) {
   const out: Pixel[] = [];
   let x = 0;
   for (const char of text) {
-    const glyph = glyphs[char];
+    const glyph = glyphs[char] ?? more[char];
     if (!glyph) continue;
     if (x > 0) x++;
     glyph.forEach((row, y) => [...row].forEach((cell, dx) => out.push({ x: x + dx, y, on: cell === '#' })));

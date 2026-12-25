@@ -10,7 +10,7 @@ export function Mark({ children }: { children: ReactNode }) {
 
 type Props = { open: boolean; title: ReactNode; label: string; onClose: () => void; children: ReactNode };
 
-type Detail = { title: ReactNode; label: string; content: ReactNode };
+export type Detail = { title: ReactNode; label: string; content: ReactNode };
 const OpenDetail = createContext<(detail: Detail) => void>(() => {});
 const InsideDetail = createContext(false);
 
