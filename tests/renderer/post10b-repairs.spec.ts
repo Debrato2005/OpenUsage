@@ -1,15 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
 import { lastKeys, paints, watchBoard } from './board-watch';
-import { openMachine } from './machine-fixture';
+import { accountIds, openMachine } from './machine-fixture';
 import { navigate, openAccount, openScene } from './navigation';
-import { accountIds } from './machine-fixture';
 
 // Repairs after Slice 10b: models without a price, presentation mode after a failed read, and long ranges in a narrow Days.
 // Synthetic IPC only.
 type Invoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
 type Tauri = { __TAURI__: { core: { invoke: Invoke } } };
 type Model = { tool: string; model: string; totalTokens: string; estimatedValueUsdMicros: string | null };
-type Usage = { models: Model[]; tools: { estimatedValueUsdMicros: string | null; totalTokens: string }[]; buckets: { startDate: string; totalTokens: string }[]; startDate: string; endDate: string };
+type Usage = { models: Model[]; tools: { estimatedValueUsdMicros: string | null; totalTokens: string }[]; startDate: string };
 const read = (page: Page, args: Record<string, unknown>) => page.evaluate(args => (window as unknown as Tauri).__TAURI__.core.invoke('load_local_usage', args), args) as Promise<Usage>;
 const exact = (text: string) => /^[\d,]+$/.test(text) ? BigInt(text.replaceAll(',', '')) : 0n;
 test.use({ actionTimeout: 5000 });
@@ -55,12 +54,18 @@ test.describe('A model without a price in Models over time (OU-STATE-002, OU-COS
       await expect(ranked(page, 'claude-opus-5-5').locator('b'), mode).toHaveText(/^\$[\d,.]*[1-9]/);
     }
     await expect(river(page).getByRole('heading')).toContainText('Incomplete');
-    // Every saved day of the model says so in the table, and no day of it is a zero.
+    // Every day that used the model says so in the table, and none of them is a zero.
     const heads = await river(page).locator('table thead th').allTextContents();
     const cells = await river(page).locator(`table tbody tr td:nth-child(${heads.indexOf(luna) + 1})`).allTextContents();
-    const used = (await read(page, { days: 30, period: 'day' })).buckets;
-    expect(used.length).toBeGreaterThan(20);
-    expect(cells.filter(cell => cell === 'Not available').length).toBeGreaterThan(10);
+    const { startDate } = await read(page, { days: 30, period: 'day' });
+    expect(cells).toHaveLength(30);
+    const used: string[] = [];
+    for (const [i, cell] of cells.entries()) {
+      const date = new Date(Date.parse(startDate + 'T00:00:00Z') + i * 86_400_000).toISOString().slice(0, 10);
+      if ((await read(page, { since: date, until: date, period: 'day' })).models.some(m => m.model === luna)) used.push(cell);
+    }
+    expect(used.length).toBeGreaterThan(10);
+    expect(new Set(used)).toEqual(new Set(['Not available']));
     await page.getByRole('group', { name: 'Measure', exact: true }).getByRole('button', { name: 'Tokens', exact: true }).click();
     await expect(ranked(page, luna).locator('b')).toHaveText(/^[\d.,]*[1-9][\d.,]*[KMB]?$/);
     await expect(river(page).getByRole('heading')).not.toContainText('Incomplete');
@@ -203,10 +208,11 @@ test.describe('Days with many bars in a narrow window (OU-ACC-007, SC-061)', () 
       const usage = await read(page, { days, period: 'day' }), total = usage.tools.reduce((sum, tool) => sum + BigInt(tool.totalTokens), 0n);
       await expect(tokens).toHaveAttribute('data-exact-value', String(total));
       await expect(page.locator('[data-overview]')).toHaveAttribute('data-facts', 'ready');
-      for (const picture of ['Columns', 'Ring', 'Fingerprint', 'Columns']) {
+      for (const [index, picture] of ['Columns', 'Ring', 'Fingerprint', 'Columns'].entries()) {
         const before = (await paints(page)).shown;
         await openScene(page, 'days', picture);
-        if (picture !== 'Columns') await expect.poll(async () => (await paints(page)).shown, picture).toBeGreaterThan(before);
+        // Columns is open at first. Every later choice, also the way back, draws a new picture.
+        if (index) await expect.poll(async () => (await paints(page)).shown, picture).toBeGreaterThan(before);
         expect((await lastKeys(page)).filter(Boolean).length, picture).toBeGreaterThan(0);
       }
       const table = await page.locator('[data-stage] table tbody td').allTextContents();

@@ -175,6 +175,15 @@ async function fixture(page, publicService) {
         });
         expect(result.status).toBe(204);
       },
+      /** A new link after a revocation. The desktop then has the next epoch and another key. */
+      async relink(epoch, key) {
+        const offer = await request('/api/links', {
+          method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${desktop.token}` },
+          body: JSON.stringify({ desktopId: desktop.desktopId, keyEpoch: epoch }),
+        });
+        expect(offer.status).toBe(201);
+        return `${web}/link#ou1.${desktop.desktopId}.${epoch}.${key.toString('base64url')}.${(await offer.json()).code}`;
+      },
       async claim() {
         const result = await request(`/api/desktops/${desktop.desktopId}/refresh/claim`, {
           method: 'POST', headers: { authorization: `Bearer ${desktop.token}` },
@@ -367,6 +376,27 @@ test('AT-108 OU-SYNC-018 each Refresh carries a new proof from the browser key, 
   }));
   expect(saved.length).toBeGreaterThan(0);
   expect(saved.every(Boolean)).toBe(true);
+});
+
+test('OU-SYNC-018 OU-SYNC-020 a browser that links again after a revocation proves with the new key and epoch', async ({ page }) => {
+  const { web, enroll } = await fixture(page);
+  const desktop = await enroll();
+  const desktopId = desktop.url.split('.').find(part => /^[0-9a-f-]{36}$/.test(part));
+  await page.goto(desktop.url);
+  await expect(page.getByText('Waiting for the desktop to sync')).toBeVisible();
+  await desktop.revoke();
+  await expect(page.getByRole('heading', { name: 'Link website' })).toBeVisible();
+
+  // This browser still has the key of epoch 1 beside the new one.
+  const key = Buffer.alloc(32, 9);
+  await page.goto(await desktop.relink('2', key));
+  await expect(page).toHaveURL(web + '/');
+  await expect(page.getByText('Waiting for the desktop to sync')).toBeVisible();
+  const asked = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith(`/api/desktops/${desktopId}/refresh`));
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  const { proof } = JSON.parse((await asked).postData() ?? '{}');
+  expect(typeof proof).toBe('string');
+  expect(Math.abs(Date.now() - openRefresh(proof, { desktopId, epoch: 2, key }).atMs)).toBeLessThan(60_000);
 });
 
 test('renders the public Field and Board at the viewport width with keyboard access', async ({ page }, testInfo) => {

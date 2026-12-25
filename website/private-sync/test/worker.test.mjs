@@ -376,7 +376,10 @@ test('AT-108 OU-SYNC-018 the service takes a refresh only with a proof, relays i
   const first = proofFor(desktop), second = proofFor(desktop, NOW + 60_000);
 
   const refused = [];
-  for (const json of [undefined, {}, { proof: null }, { proof: 1 }, { proof: '' }, { proof: first.slice(1) }, { proof: first + 'A' },
+  const type = { 'content-type': 'application/json' };
+  assert.equal((await ask()).status, 415, 'a body without its type is refused as on every other JSON route');
+  assert.equal((await ask({ headers: type })).status, 400, 'an empty body');
+  for (const json of [{}, { proof: null }, { proof: 1 }, { proof: '' }, { proof: first.slice(1) }, { proof: first + 'A' },
     { proof: '+' + first.slice(1) }, { proof: first, requestedAtMs: NOW }]) {
     const { status } = await ask({ json });
     if (status !== 400) refused.push([json, status]);

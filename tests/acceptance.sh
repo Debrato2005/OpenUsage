@@ -220,7 +220,8 @@ if has slice10b-versions; then
 fi
 if has post10b; then
   check post10b-build bun run build
-  check post10b-workers node --test website/private-sync/test/worker.test.mjs
+  check post10b-web-build bun run build:web
+  check post10b-workers node --test website/private-sync/test/worker.test.mjs website/private-sync/test/slice8-multipart.test.mjs
   check post10b-sync cargo test --offline --locked -p openusage-sync
   check post10b-desktop cargo test --offline --locked -p openusage-desktop --features native-test --test refresh_proof
   check post10b bun run test:renderer tests/renderer/post10b-repairs.spec.ts --workers=2 --output="$evidence/post10b"

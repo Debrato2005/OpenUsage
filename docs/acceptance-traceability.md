@@ -10,8 +10,8 @@ Step 1 on `2706c08f`, under [SC-070](srs-clarifications.md#sc-070-refresh-proof-
 
 | Route or entry point | Requirement | Covering test |
 |---|---|---|
-| Website → Refresh → `requestRefresh`, first use and after a reload | OU-SYNC-017/018/019, AT-108 | [Workspace](../apps/web/test/workspace.spec.mjs) “each Refresh carries a new proof”: exact body, key, desktop, epoch, time, fresh nonce, no key in any request, key not extractable |
-| `POST /api/desktops/:id/refresh` → `requestRefresh` | OU-SYNC-018, AT-108 | [Worker](../website/private-sync/test/worker.test.mjs) “takes a refresh only with a proof”: nine refused bodies, allowance, rate limit, replacement, storage without the key |
+| Website → Refresh → `requestRefresh`, first use, after a reload, and after a revocation and a new link | OU-SYNC-017/018/019, AT-108 | [Workspace](../apps/web/test/workspace.spec.mjs) “each Refresh carries a new proof”: exact body, key, desktop, epoch, time, fresh nonce, no key in any request, key not extractable. “a browser that links again” proves with epoch 2 and the new key |
+| `POST /api/desktops/:id/refresh` → `requestRefresh` | OU-SYNC-018, AT-108 | [Worker](../website/private-sync/test/worker.test.mjs) “takes a refresh only with a proof”: ten refused bodies, allowance, rate limit, replacement, storage without the key |
 | `POST …/refresh/claim` → `claimRefresh` | OU-SYNC-018 | Same case and “a linked browser asks its desktop”: unchanged proof, once. [Multipart](../website/private-sync/test/slice8-multipart.test.mjs) beside a partial upload |
 | Service storage from before this change | OU-SYNC-018 | Worker “storage from before the proof”: new requests work and an old one without a proof is never handed over |
 | `openusage-sync` claim client | OU-SYNC-017/018 | [actual_worker_accepts_native_tls…](../crates/openusage-sync/src/tests.rs) reads a claim that has a proof |
@@ -30,10 +30,10 @@ Step 1 on `2706c08f`, under [SC-070](srs-clarifications.md#sc-070-refresh-proof-
 
 **Step 1 evidence.** Linux x86_64, synthetic data, 26 December 2026. RED on `2706c08f`, each at the named fault:
 
-- Service 4 of 32 and website 4 of 68 (one case in four browser projects). The desktop refreshes on a claim without a proof, in `refresh_proof` and in the installed app.
+- Service 4 of 32 and website 8 of 72 (two cases in four browser projects). The desktop refreshes on a claim without a proof, in `refresh_proof` and in the installed app.
 - Renderer 6 of 12 in Chromium and the same 6 in WebKit: four for prices and two for names. The five Days cases and the mode-off case are GREEN.
 
-Trial fixes in a temporary copy turned every case GREEN: service 32, website 68, `openusage-sync` 3, `refresh_proof` 1 and both `slice8-sync` journeys. The 12 renderer cases passed in Chromium only. Without `b210e171` all five Days cases fail. A trial desktop that forgets proofs at a restart fails `refresh_proof`. The trial fixes are not in the repository. Hosted service, macOS, Windows and a real phone are not checked.
+Trial fixes in a temporary copy turned every case GREEN: service 32, website 72, `openusage-sync` 3, `refresh_proof` 1 and both `slice8-sync` journeys. The 12 renderer cases passed in Chromium and in WebKit. A trial website that picks the oldest saved key fails “a browser that links again”. Without `b210e171` all five Days cases fail. A trial desktop that forgets proofs at a restart fails `refresh_proof`. The trial fixes are not in the repository. Hosted service, macOS, Windows and a real phone are not checked.
 
 ## December 25 · Slice 10b path table
 
