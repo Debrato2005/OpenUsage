@@ -2707,9 +2707,6 @@ mod tests {
             }
             body
         };
-        std::fs::write(sessions.join("s1.jsonl"), make_lines(500)).unwrap();
-        std::fs::write(sessions.join("s2.jsonl"), make_lines(500)).unwrap();
-
         let mut meta_body = String::new();
         for _ in 0..59 {
             meta_body.push_str("{\"type\":\"turn_context\",\"payload\":{\"model\":\"gpt-5\"}}\n");
@@ -2718,6 +2715,28 @@ mod tests {
             "{\"type\":\"session_meta\",\"payload\":{\"id\":\"sess-meta\",\"creator_account_id\":\"acct-synthetic-1\"}}\n",
         );
         std::fs::write(sessions.join("meta.jsonl"), meta_body).unwrap();
+
+        let mut evidence_checks_one = 0usize;
+        let evidence_one = inspect_codex_usage_evidence(dir.path(), "UTC", &mut || {
+            evidence_checks_one += 1;
+            true
+        })
+        .expect("single-file evidence read succeeds");
+        assert!(evidence_one.complete);
+
+        let mut account_checks_one = 0usize;
+        let accounts_one = read_codex_session_accounts(dir.path(), || {
+            account_checks_one += 1;
+            true
+        })
+        .expect("single-file account read succeeds");
+        assert_eq!(
+            accounts_one.get("meta").map(String::as_str),
+            Some("acct-synthetic-1")
+        );
+
+        std::fs::write(sessions.join("s1.jsonl"), make_lines(500)).unwrap();
+        std::fs::write(sessions.join("s2.jsonl"), make_lines(500)).unwrap();
 
         let mut evidence_checks = 0usize;
         let evidence = inspect_codex_usage_evidence(dir.path(), "UTC", &mut || {
@@ -2729,6 +2748,10 @@ mod tests {
         assert!(
             evidence_checks <= 32,
             "OU-NFR-017/018: inspect_codex_usage_evidence called consent check {evidence_checks} times across 3 files / 1,060 lines (must not recheck per JSONL line)"
+        );
+        assert!(
+            evidence_checks >= evidence_checks_one + 2,
+            "OU-NFR-017/018: inspect_codex_usage_evidence must check consent per file (1 file={evidence_checks_one}, 3 files={evidence_checks})"
         );
 
         let mut account_checks = 0usize;
@@ -2744,6 +2767,10 @@ mod tests {
         assert!(
             account_checks <= 32,
             "OU-NFR-017/018: read_codex_session_accounts called consent check {account_checks} times across 3 files (must not recheck per JSONL line)"
+        );
+        assert!(
+            account_checks >= account_checks_one + 2,
+            "OU-NFR-017/018: read_codex_session_accounts must check consent per file (1 file={account_checks_one}, 3 files={account_checks})"
         );
 
         let mut evidence_withdraw_checks = 0usize;

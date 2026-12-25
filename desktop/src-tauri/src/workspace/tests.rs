@@ -731,6 +731,14 @@ fn apply_adapter_outcome_propagates_storage_write_failures() {
                 .map(|entry| (entry.state, entry.issue))
         ));
     }
+    // Prior O::AuthRequired case leaves connection_state='authentication_required', so reset to
+    // Connected first to ensure record_profile_connection attempts the UPDATE and hits the trigger.
+    ws.commit_cli_connection_state(
+        &id,
+        &home_ref,
+        openusage_storage::ProfileConnectionState::Connected,
+    )
+    .expect("reset profile to connected before fail_auth_state trigger");
     run_case(
         "O::AuthRequired commit_cli_connection_state",
         &mut ws,
@@ -740,6 +748,17 @@ fn apply_adapter_outcome_propagates_storage_write_failures() {
         "DROP TRIGGER fail_auth_state;",
         O::AuthRequired { changes: vec![] },
         &mut failures,
+    );
+    let state_after_abort: String = fault
+        .query_row(
+            "SELECT connection_state FROM profiles WHERE id=?1",
+            [&id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        state_after_abort, "connected",
+        "OU-REL-004: profile must remain connected after fail_auth_state aborted UPDATE"
     );
     // Seed an accepted collection_run/binding at current wall time so record_operational_failure
     // passes freshness and authorization checks and reaches INSERT INTO operational_alert_outcomes.

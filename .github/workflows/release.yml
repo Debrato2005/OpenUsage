@@ -68,8 +68,8 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2; official ref verified
         with:
           key: linux-release
-      - name: Stage pinned sidecars
-        run: python scripts/provision-ccusage.py && python scripts/provision-companion.py
+      - name: Stage pinned ccusage
+        run: python scripts/provision-ccusage.py
       - name: Build renderer and web assets
         run: bun run typecheck && bun run build
       - name: Build CLI binary
