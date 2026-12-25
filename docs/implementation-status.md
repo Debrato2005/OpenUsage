@@ -4,6 +4,22 @@ December 25, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the pro
 
 > **History:** Settled slice prose (`Slice 5d` down to December 17) lives verbatim in [implementation-history.md#archived-from-implementation-statusmd-2026-12-25](implementation-history.md#archived-from-implementation-statusmd-2026-12-25).
 
+## December 25 · Slice 7b accepted locally
+
+Gemini Neon (`high`, `antigravity_3`) reviewed repair 1 (`f967a14f` by Claude Opus 5.6 `medium`, over `a3bfe013`, freeze `7ef82cea`) with the Rule 14 anti-slop/anti-sabotage audit, wrote none of the tests or product code, and merged `f967a14f` into local `main` as `f5f1e94d`. Not pushed yet: remote push for completed Slice 7 stays coordinated by Planning 2.
+
+Codex onboarding now uses a qualified installed `codex` on PATH first, then a verified previously downloaded companion in `XDG_DATA_HOME`, and on explicit user connect atomically downloads and SHA-256 verifies the pinned archive and executable (`OU-DIST-003`, `OU-PROTO-004`, `OU-PROTO-005`). Interrupted download temps (`.openusage-codex-*.tmp` and executable temps) are cleaned on startup under the instance lock (B2), `workspace/companions` and archive temps are managed safely by local deletion while active downloads return `local_deletion_busy` (B1), sign-out/removal/local deletion erase saved OS keyring entries regardless of `Offline` or rejected-key state with fail-closed `NO_SAVED_KEY` tracking (`OU-SRC-007`, B3), Offline accounts stay signed in for scheduled monitoring and Rust activity heatmaps while marking saved readings Stale across desktop, tray and CLI (`OU-DATA-024`, `AT-44`, B4 Rust part), wake/auth-required alerts dispatch cleanly, and Linux Wayland disables WebKitGTK DMABUF automatically on NVIDIA or unreadable render nodes (`OU-PLAT-011`).
+
+| Check on `f967a14f` and merge `f5f1e94d`, Linux x86_64, synthetic data | Result |
+|---|---|
+| `check-frozen.sh 7ef82cea` on `f967a14f`, plus full diff read `7ef82cea..f967a14f` (21 Rust product files) | Pass; zero inline test edits, bypasses or slop |
+| Trusted run `20261225T010615Z-f967a14f6dcd`: `slice7b` (`slice7b-build`, `slice7b-prod` 2/2, `slice7b-desktop` 1/1, `slice7b-cli-unit` 1/1, `slice7b-cli-bars` 1/1), `native=codex-download` (3/3), `native=reliability` (3/3) | Pass |
+| Trusted runs `20261225T011312Z-f967a14f6dcd` & `20261225T011520Z-f967a14f6dcd`: `native=local-data-deletion`, `native=deletion-key-store-recovery`, `native=linux-env` (10-account switch p95 81.0 ms, statusline p95 14.88 ms) | Pass |
+| Independent B1–B4 reproducer (`run.sh`) and repair-1 edge probes (`probe.sh`) against `f967a14f` binary | Pass (`b1-control`, `b1-installed`, `b1-leftover-temp`, `b2-sigterm`, `b2-sigkill`, `b3-offline-{disconnect,remove}`, `b3-rejected-{disconnect,remove}`, `p1-busy`, `p2-{connected,rejected}`, `p3-{connected,rejected}`, `p4-heatmap`) |
+| Format (`cargo fmt --check`), whitespace (`git diff --check`), post-merge Clippy (`-D warnings` default + `native-test`) and `slice7b` Rust tests on `f5f1e94d` | Pass |
+
+Follow-ups: test owner adds frozen regression cases for B1, B2 and B3 post-merge; Lane 2 (`10a-2` Overview, `10a-3` Accounts) covers the UI page part of B4 Offline display. Not verified: Windows, macOS, real hardware suspend/resume, live provider accounts.
+
 ## December 25 · Slice 10a-1 accepted locally
 
 Claude Opus 5.5 (`medium`) reviewed the build as the rule 14 stand-in for `gemini-4-neon` on `antigravity_3`, which was at its usage limit until about 06:36 IST. It wrote none of the tests or product code. Claude Opus 5.6 wrote the tests (freeze `8896ed20`) and the build (`ed4da70a`, `3df96f0b`), merged into local `main`. Not pushed: Slice 10a is not complete.
