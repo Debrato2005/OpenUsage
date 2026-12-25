@@ -126,7 +126,9 @@ fn icon_only_meter_stays_legible_and_distinct_without_color() {
         );
     }
     let fg = plenty
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .find(|px| px[3] == 255)
         .expect("opaque foreground pixel");
     assert_eq!(fg[0], fg[1], "icon stays neutral grayscale");
