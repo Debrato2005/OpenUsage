@@ -76,7 +76,7 @@ export async function openReadingDetails(page: Page) {
   return panel;
 }
 
-type Pane = 'general' | 'time' | 'accounts' | 'tools' | 'notifications' | 'data' | 'connection' | 'privacy';
+type Pane = 'general' | 'time' | 'accounts' | 'tools' | 'notifications' | 'data' | 'connection' | 'sharing' | 'website' | 'tray' | 'privacy';
 // Opens one section of Settings from the list.
 export async function openPane(page: Page, pane: Pane) {
   const section = page.locator(`[data-settings-pane="${pane}"]`);

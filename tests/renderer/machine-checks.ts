@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { atRest } from './navigation';
 
 // Checks that every part of the new design shares (SC-061).
@@ -64,3 +64,48 @@ export const unnamed = (page: Page, selectors: string[]) => page.evaluate(async 
     return kept.map(c => `${name} ${property} ${c}`);
   }));
 }, selectors);
+
+/** Where the focus is: 'shown' when a person can see and use the control, or what is wrong with it. */
+export const focusState = (page: Page) => page.evaluate(() => {
+  const node = document.activeElement as HTMLElement | null;
+  if (!node || node === document.body) return 'lost';
+  if (node.closest('[inert], [hidden], [aria-hidden=true]')) return `closed: ${node.outerHTML.slice(0, 80)}`;
+  const box = node.getBoundingClientRect();
+  const shown = node.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && box.width > 0 && box.right > 0 && box.left < innerWidth;
+  return shown ? 'shown' : `out of view: ${node.outerHTML.slice(0, 80)}`;
+});
+
+/** True when a control that gets the focus from the keyboard has a line or a glow that it does not have at rest. */
+export async function focusRing(control: Locator) {
+  const paint = () => control.evaluate(async node => {
+    await Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => null)));
+    // A field can carry the line for the control inside it.
+    return [node, node.parentElement!].map(part => { const s = getComputedStyle(part); return s.outlineStyle === 'none' || s.outlineWidth === '0px' ? s.boxShadow : `${s.outlineStyle} ${s.outlineWidth} ${s.outlineColor} ${s.boxShadow}`; }).join('|');
+  });
+  await control.evaluate((node: HTMLElement) => node.blur());
+  const rest = await paint();
+  // Tab away and back, because WebKit draws the line only for a focus that a key moved.
+  await control.focus();
+  await control.page().keyboard.press('Tab');
+  await control.page().keyboard.press('Shift+Tab');
+  await expect(control).toBeFocused();
+  return await paint() !== rest;
+}
+
+/** What still moves. With reduced motion the list is empty. */
+export const moving = (page: Page) => page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running' && Number(a.effect?.getComputedTiming().activeDuration) > 1).map(a => ((a.effect as KeyframeEffect).target as HTMLElement | null)?.className ?? ''));
+
+/** Full sentences that explain a screen (OU-DES-003). Errors, live results, questions and facts about consent are not helper text (OU-DES-008), so `allowed` names the facts of a page. */
+export const helperText = (page: Page, root: string, allowed: RegExp[] = []) => page.evaluate(([root, allowed]) => {
+  const facts = allowed.map(source => new RegExp(source));
+  const found = new Set<string>();
+  for (const node of document.querySelectorAll<HTMLElement>(`${root} :is(p, small, li, dd, dt, span, figcaption)`)) {
+    if (!node.checkVisibility({ visibilityProperty: true }) || node.closest('[role=alert], [role=status], [role=alertdialog], button, .sr-only, [data-fate]')) continue;
+    const own = [...node.childNodes].filter(child => child.nodeType === Node.TEXT_NODE).map(child => child.textContent).join(' ').replace(/\s+/g, ' ').trim();
+    for (const sentence of own.match(/[^.]+\.(?=\s|$)/g) ?? []) {
+      const words = sentence.trim();
+      if (words.split(' ').length >= 4 && !facts.some(fact => fact.test(words))) found.add(words);
+    }
+  }
+  return [...found];
+}, [root, allowed.map(fact => fact.source)] as const);
