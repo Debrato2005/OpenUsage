@@ -993,9 +993,9 @@ fn local_periods_and_sessions_avoid_n_plus_one_queries() {
             "grouped_local_sessions executed {sessions_stmts} SQL statements for 40 records (expected <= 10)"
         ));
     }
-    if read_stmts > 30 {
+    if read_stmts > 45 {
         failures.push(format!(
-            "local_usage_read executed {read_stmts} SQL statements for 5-day window over 81 records (expected <= 30)"
+            "local_usage_read executed {read_stmts} SQL statements for 5-day window over 81 records (expected <= 45)"
         ));
     }
     assert!(

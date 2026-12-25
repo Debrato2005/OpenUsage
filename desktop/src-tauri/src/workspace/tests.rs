@@ -717,6 +717,20 @@ fn apply_adapter_outcome_propagates_storage_write_failures() {
         },
         &mut failures,
     );
+    if !matches!(
+        ws.monitoring.entries.get(&id),
+        Some(entry)
+            if entry.state == monitoring::MonitoringState::Paused
+                && entry.issue == Some(MonitoringIssue::SignInRequired)
+    ) {
+        failures.push(format!(
+            "O::AuthRequired record_adapter_change failed to pause monitoring with SignInRequired (entry={:?})",
+            ws.monitoring
+                .entries
+                .get(&id)
+                .map(|entry| (entry.state, entry.issue))
+        ));
+    }
     run_case(
         "O::AuthRequired commit_cli_connection_state",
         &mut ws,
@@ -727,6 +741,69 @@ fn apply_adapter_outcome_propagates_storage_write_failures() {
         O::AuthRequired { changes: vec![] },
         &mut failures,
     );
+    // Seed an accepted collection_run/binding at current wall time so record_operational_failure
+    // passes freshness and authorization checks and reaches INSERT INTO operational_alert_outcomes.
+    let live_observed = restore::timestamp(ws.wall_time()).unwrap();
+    ws.commit_cli_quota(
+        &id,
+        P::DeepSeek,
+        &home_ref,
+        crate::provider::multi::ParsedQuota {
+            limits: vec![openusage_storage::QuotaLimit {
+                limit_id: "deepseek".into(),
+                limit_name: Some("DeepSeek".into()),
+                primary: Some(openusage_storage::QuotaWindow {
+                    used_percent: 10,
+                    window_duration_mins: Some(300),
+                    resets_at_unix: None,
+                }),
+                secondary: None,
+                reached_type: None,
+                monthly_credit_limit: None,
+                spend_control_reached: None,
+            }],
+            provider_version: "deepseek-api".into(),
+            observed_at_utc: live_observed.clone(),
+            redacted_payload: b"{}".to_vec(),
+            format_tag: "deepseek-test",
+        },
+        None,
+    )
+    .expect("seed accepted quota run for operational failure trigger");
+    let accepted_runs: i64 = fault
+        .query_row(
+            "SELECT count(*) FROM collection_runs WHERE profile_id=?1 AND outcome='accepted'",
+            [&id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(
+        accepted_runs >= 1,
+        "expected an accepted collection run before operational_alert_outcomes fault test"
+    );
+    fault
+        .execute_batch(
+            "CREATE TRIGGER fail_auth_outcomes BEFORE INSERT ON operational_alert_outcomes \
+             BEGIN SELECT RAISE(ABORT, 'forced write failure'); END;",
+        )
+        .unwrap();
+    let outcome_result = ws.apply_adapter_outcome(
+        &id,
+        P::DeepSeek,
+        &home_ref,
+        &live_observed,
+        O::AuthRequired { changes: vec![] },
+        true,
+    );
+    fault
+        .execute_batch("DROP TRIGGER fail_auth_outcomes;")
+        .unwrap();
+    if let Ok(saved) = outcome_result {
+        failures.push(format!(
+            "O::AuthRequired record_operational_failure swallowed SQLite write failure and returned Ok(status={:?})",
+            saved.status
+        ));
+    }
     run_case(
         "O::MissingMethod record_adapter_change",
         &mut ws,
@@ -747,10 +824,20 @@ fn apply_adapter_outcome_propagates_storage_write_failures() {
         },
         &mut failures,
     );
+    run_case(
+        "O::Offline commit_cli_connection_state",
+        &mut ws,
+        "CREATE TRIGGER fail_offline_state BEFORE UPDATE ON profiles \
+         WHEN NEW.connection_state = 'offline' \
+         BEGIN SELECT RAISE(ABORT, 'forced write failure'); END;",
+        "DROP TRIGGER fail_offline_state;",
+        O::Offline,
+        &mut failures,
+    );
 
     assert!(
         failures.is_empty(),
-        "OU-REL: apply_adapter_outcome swallowed persistence errors:\n- {}",
+        "OU-REL-004: apply_adapter_outcome swallowed persistence errors:\n- {}",
         failures.join("\n- ")
     );
 }

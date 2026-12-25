@@ -635,40 +635,45 @@ mod tests {
                 .find(|line| line.starts_with(label))
                 .expect("tool line present")
         };
-        let missing_line = line_for("MissingTool");
+        let split_columns = |label: &str| {
+            let line = line_for(label);
+            let rest = line
+                .strip_prefix(label)
+                .expect("label prefix present")
+                .trim();
+            rest.split_once("  ")
+                .map(|(tokens, estimate)| (tokens.trim(), estimate.trim()))
+                .expect("row must have separate token and estimate columns")
+        };
+        let is_unavailable = |part: &str| {
+            let lower = part.to_ascii_lowercase();
+            lower.contains("not available") || lower.contains("unavailable") || part.contains('—')
+        };
+
+        let (missing_tokens, missing_estimate) = split_columns("MissingTool");
         assert!(
-            !missing_line.contains("0 tokens"),
-            "OU-DAT: missing total_tokens coerced to 0: {missing_line}"
+            !missing_tokens.contains("0 tokens") && is_unavailable(missing_tokens),
+            "OU-STATE-003: missing total_tokens must render unavailable (never 0 or blank): {missing_tokens:?}"
         );
-        let missing_lower = missing_line.to_ascii_lowercase();
         assert!(
-            missing_lower.contains("not available")
-                || missing_lower.contains("unavailable")
-                || missing_line.contains('—'),
-            "OU-DAT: missing total_tokens must render unavailable marker: {missing_line}"
+            !missing_estimate.contains("$0.00") && is_unavailable(missing_estimate),
+            "OU-STATE-003: missing estimated_value_usd_micros must render unavailable: {missing_estimate:?}"
         );
 
-        let bad_line = line_for("BadTool");
+        let (bad_tokens, bad_estimate) = split_columns("BadTool");
         assert!(
-            !bad_line.contains("0 tokens"),
-            "OU-DAT: unparseable total_tokens coerced to 0: {bad_line}"
+            !bad_tokens.contains("0 tokens") && is_unavailable(bad_tokens),
+            "OU-STATE-003: unparseable total_tokens must render unavailable (never 0 or blank): {bad_tokens:?}"
         );
         assert!(
-            !bad_line.contains("$0.00"),
-            "OU-DAT: unparseable estimated_value_usd_micros coerced to $0.00: {bad_line}"
-        );
-        let bad_lower = bad_line.to_ascii_lowercase();
-        assert!(
-            bad_lower.contains("not available")
-                || bad_lower.contains("unavailable")
-                || bad_line.contains('—'),
-            "OU-DAT: unparseable values must render unavailable marker: {bad_line}"
+            !bad_estimate.contains("$0.00") && is_unavailable(bad_estimate),
+            "OU-STATE-003: unparseable estimated_value_usd_micros must render unavailable (never $0.00 or blank): {bad_estimate:?}"
         );
 
-        let valid_line = line_for("ValidTool");
+        let (valid_tokens, valid_estimate) = split_columns("ValidTool");
         assert!(
-            valid_line.contains("42 tokens") && valid_line.contains("$1.50"),
-            "valid tool row must stay exact: {valid_line}"
+            valid_tokens.contains("42 tokens") && valid_estimate.contains("$1.50"),
+            "valid tool row must stay exact: tokens={valid_tokens:?} estimate={valid_estimate:?}"
         );
     }
 }

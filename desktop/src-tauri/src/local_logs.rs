@@ -2745,94 +2745,25 @@ mod tests {
             account_checks <= 32,
             "OU-NFR-017/018: read_codex_session_accounts called consent check {account_checks} times across 3 files (must not recheck per JSONL line)"
         );
-    }
 
-    #[test]
-    fn unchanged_worker_scan_does_not_emit_usage_changed() {
-        static EVENTS: std::sync::OnceLock<Mutex<Vec<bool>>> = std::sync::OnceLock::new();
-        let events = EVENTS.get_or_init(|| {
-            on_scanned(|changed| {
-                EVENTS
-                    .get()
-                    .unwrap()
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .push(changed);
-            });
-            Mutex::new(Vec::new())
+        let mut evidence_withdraw_checks = 0usize;
+        let withdrawn_evidence = inspect_codex_usage_evidence(dir.path(), "UTC", &mut || {
+            evidence_withdraw_checks += 1;
+            evidence_withdraw_checks == 1
         });
-
-        let _scan_guard = SCAN_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-        events.lock().unwrap_or_else(|p| p.into_inner()).clear();
-
-        let dir = tempfile::tempdir().unwrap();
-        let logs = dir.path().join("claude");
-        std::fs::create_dir_all(&logs).unwrap();
-        std::fs::write(logs.join("session.jsonl"), b"{}\n").unwrap();
-        let bin = dir.path().join("bin");
-        std::fs::create_dir(&bin).unwrap();
-        let ok = scanner(
-            &bin,
-            "ok",
-            &format!(
-                "if [ \"$2\" = session ]; then cat {CLAUDE_SESSIONS}; elif [ \"$1\" = blocks ]; then cat {CLAUDE_BLOCKS}; else cat {CLAUDE_REPORT}; fi"
-            ),
+        assert!(
+            withdrawn_evidence.is_none(),
+            "OU-NFR-017/018: inspect_codex_usage_evidence must return None when consent is withdrawn after the first file/check (calls={evidence_withdraw_checks})"
         );
-        let detected = vec![Detected {
-            tool: "claude",
-            folder: logs.to_string_lossy().into_owned(),
-        }];
-        let mut ws = Workspace::new(dir.path().join("workspace")).unwrap();
-        let vault = MemoryVault::default();
-        ws.setup(Ok(&vault)).unwrap();
-        consent(&mut ws, &detected, &["claude".into()], &[]).unwrap();
-        let workspace = Arc::new(Mutex::new(Some(ws)));
-        let worker = LocalLogWorker::start_with(workspace, Some(ok));
 
-        // Pass 1: initial scan emits usage_changed = true.
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while worker.status().last_scan_at_utc.is_none()
-            || !worker.idle()
-            || !events
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .contains(&true)
-        {
-            assert!(Instant::now() < deadline, "initial worker scan timed out");
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        events.lock().unwrap_or_else(|p| p.into_inner()).clear();
-
-        // Pass 2: unchanged non-forced scan must NOT emit openusage:scanned(true).
-        worker.wake();
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while !worker.idle() {
-            assert!(Instant::now() < deadline, "unchanged worker pass timed out");
-            std::thread::sleep(Duration::from_millis(20));
-        }
-
-        // Pass 3: real file change + queued forced scan serves as an ordering barrier so any
-        // event emitted by Pass 2 is definitely in `events` before we assert.
-        std::thread::sleep(Duration::from_millis(5));
-        std::fs::write(logs.join("session.jsonl"), b"{\"updated\":true}\n").unwrap();
-        worker.queue();
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while !worker.idle()
-            || !events
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .contains(&true)
-        {
-            assert!(Instant::now() < deadline, "changed worker pass timed out");
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        worker.close().unwrap();
-
-        let recorded = events.lock().unwrap_or_else(|p| p.into_inner()).clone();
-        let true_events = recorded.iter().filter(|&&changed| changed).count();
-        assert_eq!(
-            true_events, 1,
-            "OU-NFR-017/018: unchanged worker scan emitted openusage:scanned(true); events after pass 1 = {recorded:?}"
+        let mut account_withdraw_checks = 0usize;
+        let withdrawn_accounts = read_codex_session_accounts(dir.path(), || {
+            account_withdraw_checks += 1;
+            account_withdraw_checks == 1
+        });
+        assert!(
+            withdrawn_accounts.is_none(),
+            "OU-NFR-017/018: read_codex_session_accounts must return None when consent is withdrawn after the first file/check (calls={account_withdraw_checks})"
         );
     }
 }

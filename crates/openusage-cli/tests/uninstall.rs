@@ -167,3 +167,58 @@ fn uninstall_integrations_never_follows_socket_symlink() {
         "uninstall must never follow or delete the target of a symlink at control.sock"
     );
 }
+
+#[test]
+fn uninstall_integrations_keeps_live_instance_socket_when_lock_held() {
+    use std::fs::OpenOptions;
+    use std::os::unix::net::UnixStream;
+
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let data = home.join("data");
+    let app_data = data.join(APP_DIR);
+    let runtime = home.join("runtime");
+    for dir in [&app_data, &runtime] {
+        make_private_dir(dir);
+    }
+
+    let lock_path = app_data.join("instance.lock");
+    let lock_file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&lock_path)
+        .unwrap();
+    lock_file
+        .try_lock()
+        .expect("hold instance.lock like a running desktop app");
+
+    let instance_socket = app_data.join(INSTANCE_SOCKET);
+    let live_listener = UnixListener::bind(&instance_socket).unwrap();
+
+    let (code, out, err) = run_uninstall(home, &["uninstall", "--integrations", "--json"]);
+    assert_eq!((code, err.as_str()), (0, ""), "out={out:?} err={err:?}");
+    let body: Value = serde_json::from_str(&out).unwrap();
+    let removed: Vec<&str> = body["removed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+
+    assert!(
+        fs::symlink_metadata(&instance_socket).is_ok(),
+        "OU-DIST-012: live instance socket must NOT be deleted while instance.lock is held; removed={removed:?}"
+    );
+    assert!(
+        !removed.contains(&instance_socket.to_string_lossy().as_ref()),
+        "live instance socket must not be reported removed: {removed:?}"
+    );
+    assert!(
+        UnixStream::connect(&instance_socket).is_ok(),
+        "live listener socket must stay reachable"
+    );
+
+    drop(live_listener);
+    drop(lock_file);
+}

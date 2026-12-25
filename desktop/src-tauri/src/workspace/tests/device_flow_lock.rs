@@ -259,12 +259,11 @@ fn ou_rel_002_copilot_device_poll_does_not_hold_workspace_lock() {
         .join()
         .expect("concurrent workspace reader thread panicked");
     assert_eq!(count, 1);
-    // Stop the worker and drop the active CliLoginLease held by device_flows before closing the
-    // coordinator, because ProviderCoordinator::close waits for live login leases to be released.
+    // Stop the worker and drop the workspace (releasing any active CliLoginLease held by
+    // device_flows and leaving no workspace for a late worker tick) before closing the coordinator,
+    // because ProviderCoordinator::close waits for live login leases to be released.
     worker.request_stop();
-    if let Some(ws) = shared.lock().unwrap().as_mut() {
-        ws.connections.device_flows.clear();
-    }
+    drop(shared.lock().unwrap().take());
     worker.close().unwrap();
 
     assert!(
