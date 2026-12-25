@@ -84,7 +84,8 @@ export function TraySettings({ active, onState }: { active: boolean; onState: (s
     const again = () => { if (waiting.current === 0) void load(); };
     // A widget can move, open or close while another window has the focus.
     window.addEventListener('focus', again);
-    const stop = subscribePresentation(again);
+    // The switch below saves while its own reply changes the mode, so this load never waits.
+    const stop = subscribePresentation(() => { void load(); });
     return () => { window.removeEventListener('focus', again); stop(); };
   }, [active, load]);
 

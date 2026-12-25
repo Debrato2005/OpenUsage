@@ -164,6 +164,9 @@ impl WorkspaceService {
 
 pub enum Operation {
     Bootstrap,
+    /// Bootstrap, which also sets up a new home. A start without the page of the dashboard uses
+    /// it, because only that page asks for `Setup` (AT-151).
+    Start,
     Setup,
     SetTheme(Theme),
 }
@@ -205,6 +208,16 @@ impl WorkspaceService {
         let was_open = workspace.is_open();
         let result = match operation {
             Operation::Bootstrap => Ok(workspace.bootstrap_with_key(|| OsVault::new()?.load())),
+            Operation::Start => {
+                let vault = OsVault::new();
+                let opened =
+                    workspace.bootstrap_with_key(|| vault.as_ref().map_err(|error| *error)?.load());
+                if opened.storage == StorageState::SetupRequired {
+                    workspace.setup(vault.as_ref().map_err(|error| *error))
+                } else {
+                    Ok(opened)
+                }
+            }
             Operation::Setup => {
                 let vault = OsVault::new();
                 workspace.setup(vault.as_ref().map_err(|error| *error))

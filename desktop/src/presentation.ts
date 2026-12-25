@@ -21,7 +21,7 @@ const account = (id: string, label: string) => privateLabel(label) ? accountAlia
 const profiles = (view: ProfileView): ProfileView => ({ ...view, profiles: view.profiles.map(p => ({ ...p, label: account(p.id, p.label) })) });
 const row = (r: ProjectsReport['projects'][number]) => r.id === null ? r : { ...r, alias: project(r.alias) };
 const linked = <T extends { alias: string }>(list: T[]) => list.map(p => ({ ...p, alias: project(p.alias) }));
-const summary = <T extends TrayState | SurfacesState>(state: T): T => state.summary ? { ...state, summary: { ...state.summary, limits: state.summary.limits.map(l => ({ ...l, profileLabel: account(l.profileId, l.profileLabel) })) } } : state;
+const summary = <T extends TrayState | SurfacesState>(state: T): T => state.summary ? { ...state, summary: { ...state.summary, limits: state.summary.limits.map(l => ({ ...l, profileLabel: account(l.profileId, l.profileLabel), limitName: null })) } } : state;
 const association = (v: ProfileActivityAssociationReview) => ({ ...v, previous: { ...v.previous, email: 'Hidden' }, current: { ...v.current, email: 'Hidden' } });
 const sync = (v: PrivateSyncView): PrivateSyncView => v.sharing ? { ...v, sharing: { ...v.sharing, accounts: v.sharing.accounts.map(a => ({ ...a, label: account(a.id, a.label) })) } } : v;
 

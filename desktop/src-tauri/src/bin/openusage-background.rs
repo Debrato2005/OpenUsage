@@ -70,8 +70,15 @@ mod linux {
         turn.serve(run.clone());
         {
             let service = service.clone();
+            // After a closed window an empty home stays empty, because the person may have just
+            // deleted their data there.
+            let operation = if login {
+                Operation::Start
+            } else {
+                Operation::Bootstrap
+            };
             std::thread::spawn(move || {
-                let _ = service.run(&data_folder(), Operation::Bootstrap, |_| {});
+                let _ = service.run(&data_folder(), operation, |_| {});
             });
         }
         if login {

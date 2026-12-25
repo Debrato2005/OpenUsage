@@ -2996,6 +2996,7 @@ fn save_tray_preferences(
 ) -> Result<tray::TrayState, CommandError> {
     let args: TrayPreferencesArgs = arguments(&request)?;
     app.state::<tray::TrayService>().save(args.preferences)?;
+    widgets::changed(&app);
     Ok(tray_state(&app))
 }
 
@@ -3352,17 +3353,13 @@ fn main() {
             // The page of the dashboard opens the workspace. The tray and the alerts need it
             // without a page, and after a change of the program it opens at once.
             if request != Request::Dashboard || continued {
-                let page = request == Request::Dashboard;
+                let operation = match request {
+                    Request::Dashboard => Operation::Bootstrap,
+                    _ => Operation::Start,
+                };
                 let opening = handle.clone();
                 tauri::async_runtime::spawn(async move {
-                    let opened = run_workspace(opening.clone(), Operation::Bootstrap).await;
-                    // The page of the dashboard sets up a new home. A widget or the tray starts
-                    // without that page (AT-151).
-                    if !page
-                        && opened.is_ok_and(|b| b.storage == workspace::StorageState::SetupRequired)
-                    {
-                        let _ = run_workspace(opening.clone(), Operation::Setup).await;
-                    }
+                    let _ = run_workspace(opening.clone(), operation).await;
                     widgets::changed(&opening);
                 });
             }

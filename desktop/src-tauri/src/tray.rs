@@ -392,6 +392,7 @@ fn mask(summary: &mut TraySummary) {
         if private_label(&limit.profile_label) {
             limit.profile_label = account_alias(&limit.profile_id);
         }
+        limit.limit_name = None;
     }
     summary.tools.clear();
 }
