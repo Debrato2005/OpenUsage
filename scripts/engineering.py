@@ -59,6 +59,13 @@ def environment(root):
                CARGO_INCREMENTAL='0')
     # One compiler job can need over 1 GB, so the default stays far below the processor count.
     env.setdefault('CARGO_BUILD_JOBS', str(min(4, os.cpu_count() or 1)))
+    env.setdefault('CARGO_TERM_PROGRESS_WHEN', 'never')
+    rustflags = env.get('RUSTFLAGS', '').strip()
+    if (sys.platform.startswith('linux')
+            and shutil.which('ld.lld', path=env.get('PATH'))
+            and '-fuse-ld=' not in rustflags
+            and not env.get('CARGO_ENCODED_RUSTFLAGS')):
+        env['RUSTFLAGS'] = f'{rustflags} -C link-arg=-fuse-ld=lld'.strip()
     browsers = root / '.tools/playwright-runtime/browsers'
     if browsers.is_dir() and 'PLAYWRIGHT_BROWSERS_PATH' not in env:
         if storage.linked(browsers.parent) or storage.linked(browsers):
