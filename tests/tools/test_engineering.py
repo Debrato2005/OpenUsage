@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
@@ -478,6 +479,135 @@ class EngineeringTests(unittest.TestCase):
         self.assertIn('tail -n 5 "$evidence/$name.log"', content)
         self.assertIn('tail -n 40 "$evidence/$name.log"', content)
         self.assertIn('Log: $evidence/$name.log', content)
+        self.assertIn('CARGO_TERM_PROGRESS_WHEN=${CARGO_TERM_PROGRESS_WHEN:-never}', content)
+        self.assertIn('-C link-arg=-fuse-ld=lld', content)
+        self.assertIn('OPENUSAGE_NATIVE_JOBS:-1', content)
+        self.assertIn('if [[ $journey == idle-budget ]]; then', content)
+        self.assertIn('verifier_args=(--bins)', content)
+
+    def test_environment_sets_quiet_progress_and_lld_safely(self):
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('CARGO_TERM_PROGRESS_WHEN', None)
+            os.environ.pop('RUSTFLAGS', None)
+            os.environ.pop('CARGO_ENCODED_RUSTFLAGS', None)
+            with patch.object(engineering.sys, 'platform', 'linux'), patch.object(engineering.shutil, 'which', return_value='/usr/bin/ld.lld'):
+                env = engineering.environment(self.root)
+                self.assertEqual(env['CARGO_TERM_PROGRESS_WHEN'], 'never')
+                self.assertEqual(env['RUSTFLAGS'], '-C link-arg=-fuse-ld=lld')
+            os.environ['CARGO_TERM_PROGRESS_WHEN'] = 'always'
+            os.environ['RUSTFLAGS'] = '-C target-cpu=native'
+            with patch.object(engineering.sys, 'platform', 'linux'), patch.object(engineering.shutil, 'which', return_value='/usr/bin/ld.lld'):
+                env = engineering.environment(self.root)
+                self.assertEqual(env['CARGO_TERM_PROGRESS_WHEN'], 'always')
+                self.assertEqual(env['RUSTFLAGS'], '-C target-cpu=native -C link-arg=-fuse-ld=lld')
+            os.environ['RUSTFLAGS'] = '-C link-arg=-fuse-ld=mold'
+            with patch.object(engineering.sys, 'platform', 'linux'), patch.object(engineering.shutil, 'which', return_value='/usr/bin/ld.lld'):
+                self.assertEqual(engineering.environment(self.root)['RUSTFLAGS'], '-C link-arg=-fuse-ld=mold')
+            os.environ['RUSTFLAGS'] = ''
+            os.environ['CARGO_ENCODED_RUSTFLAGS'] = '-Cdebuginfo=1'
+            with patch.object(engineering.sys, 'platform', 'linux'), patch.object(engineering.shutil, 'which', return_value='/usr/bin/ld.lld'):
+                self.assertEqual(engineering.environment(self.root)['RUSTFLAGS'], '')
+            os.environ.pop('CARGO_ENCODED_RUSTFLAGS', None)
+            with patch.object(engineering.sys, 'platform', 'linux'), patch.object(engineering.shutil, 'which', return_value=None):
+                self.assertEqual(engineering.environment(self.root)['RUSTFLAGS'], '')
+            with patch.object(engineering.sys, 'platform', 'darwin'), patch.object(engineering.shutil, 'which', return_value='/usr/bin/ld.lld'):
+                self.assertEqual(engineering.environment(self.root)['RUSTFLAGS'], '')
+
+    def test_cargo_profiles_strip_dependency_debuginfo_and_optimize_sqlite(self):
+        root = SCRIPTS.parent
+        for rel in ('Cargo.toml', 'tests/native/backup-verifier/Cargo.toml'):
+            with self.subTest(manifest=rel):
+                data = tomllib.loads((root / rel).read_text(encoding='utf-8'))
+                for profile in ('dev', 'test'):
+                    self.assertEqual(data['profile'][profile]['debug'], 1)
+                    self.assertIs(data['profile'][profile]['incremental'], False)
+                    self.assertEqual(data['profile'][profile]['package']['*']['debug'], 0)
+                    self.assertEqual(data['profile'][profile]['package']['sha2']['opt-level'], 3)
+                    self.assertEqual(data['profile'][profile]['package']['libsqlite3-sys']['opt-level'], 3)
+        root_data = tomllib.loads((root / 'Cargo.toml').read_text(encoding='utf-8'))
+        self.assertEqual(root_data['profile']['test']['package']['glib']['opt-level'], 2)
+
+    def test_acceptance_verifier_map_covers_every_native_journey(self):
+        root = SCRIPTS.parent
+        script = (root / 'tests/acceptance.sh').read_text(encoding='utf-8')
+        case_match = re.search(r'case \$journey in\n(.*?)      \*\) verifier_all=1 ;;', script, re.DOTALL)
+        self.assertIsNotNone(case_match)
+        mapped = {}
+        for line in case_match.group(1).splitlines():
+            line = line.strip()
+            if not line or line.startswith('#'):
+                continue
+            head, _, tail = line.partition(')')
+            bins = set(re.findall(r'openusage-native-[a-z-]+', tail))
+            for journey in head.split('|'):
+                mapped[journey] = bins
+        env_to_bin = {
+            'OPENUSAGE_BACKUP_VERIFIER': 'openusage-native-backup-verifier',
+            'OPENUSAGE_BACKUP_SCANNER': 'openusage-native-backup-scan',
+            'OPENUSAGE_ACTIVITY_VERIFIER': 'openusage-native-activity-verifier',
+            'OPENUSAGE_LOGIN_VERIFIER': 'openusage-native-activity-verifier',
+            'OPENUSAGE_LIVE_VERIFIER': 'openusage-native-live-verifier',
+            'OPENUSAGE_CHECKPOINT_VERIFIER': 'openusage-native-checkpoint-verifier',
+            'OPENUSAGE_NATIVE_ACTIVITY_HISTORY_FIXTURE': 'openusage-native-activity-history-fixture',
+            'OPENUSAGE_NATIVE_HISTORY_FIXTURE': 'openusage-native-quota-history-fixture',
+            'OPENUSAGE_NATIVE_ALERT_FIXTURE': 'openusage-native-alert-fixture',
+            'OPENUSAGE_NATIVE_PROJECTS_FIXTURE': 'openusage-native-projects-fixture',
+            'OPENUSAGE_NATIVE_INSIGHTS_FIXTURE': 'openusage-native-insights-fixture',
+            'OPENUSAGE_BACKUP_FIXTURE_GENERATOR': 'openusage-native-backup-fixtures',
+            'OPENUSAGE_NATIVE_TRAY_FIXTURE': 'openusage-native-tray-fixture',
+        }
+        native = root / 'tests/native'
+        files = {p.name: p.read_text(encoding='utf-8') for p in sorted(native.glob('*.mjs'))}
+        imports = {name: re.findall(r"from\s+['\"]\./([^'\"]+\.mjs)['\"]", text) for name, text in files.items()}
+        for name, text in files.items():
+            seen, stack = set(), [name]
+            while stack:
+                cur = stack.pop()
+                if cur in seen or cur not in files:
+                    continue
+                seen.add(cur)
+                stack.extend(imports.get(cur, []))
+            expected = {b for d in seen for k, b in env_to_bin.items() if k in files[d]}
+            stem = name[:-4]
+            if stem in mapped:
+                with self.subTest(journey=stem):
+                    self.assertTrue(expected.issubset(mapped[stem]),
+                                    f'{stem} requires {sorted(expected)} but maps to {sorted(mapped[stem])}')
+
+    def test_release_workflow_yaml_cache_and_no_duplicate_build(self):
+        root = SCRIPTS.parent
+        ci_text = (root / '.github/workflows/ci.yml').read_text(encoding='utf-8')
+        release_text = (root / '.github/workflows/release.yml').read_text(encoding='utf-8')
+        self.assertNotIn('\t', release_text)
+        ci_pin = re.search(r'uses:\s*(Swatinem/rust-cache@[0-9a-f]{40})', ci_text)
+        self.assertIsNotNone(ci_pin)
+        release_pins = re.findall(r'uses:\s*(Swatinem/rust-cache@[^\s]+)', release_text)
+        self.assertEqual(release_pins, [ci_pin.group(1)])
+        self.assertIn('key: linux-release', release_text)
+        self.assertIn('--config \'{"build":{"beforeBuildCommand":""}}\'', release_text)
+        try:
+            import yaml
+        except ImportError:
+            return
+        ci = yaml.safe_load(ci_text)
+        release = yaml.safe_load(release_text)
+        ci_cache_uses = next(s['uses'] for s in ci['jobs']['linux']['steps']
+                             if s.get('uses', '').startswith('Swatinem/rust-cache@'))
+        steps = release['jobs']['linux-release']['steps']
+        cache_steps = [s for s in steps if s.get('uses', '').startswith('Swatinem/rust-cache@')]
+        self.assertEqual(len(cache_steps), 1)
+        self.assertEqual(cache_steps[0]['uses'], ci_cache_uses)
+        self.assertEqual(cache_steps[0]['with']['key'], 'linux-release')
+        tauri_step = next(s for s in steps if 'tauri build' in s.get('run', ''))
+        self.assertIn('--config \'{"build":{"beforeBuildCommand":""}}\'', tauri_step['run'])
+
+    def test_local_log_consent_syntax_and_bounded_error_dump(self):
+        script = SCRIPTS.parent / 'tests/native/local-log-consent.mjs'
+        result = subprocess.run(['node', '--check', str(script)], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        content = script.read_text(encoding='utf-8')
+        self.assertIn('const bound = (value, limit = 512) =>', content)
+        self.assertIn('tools=${bound(view.tools)} scan=${bound(view.scan)} page=${bound(page)}', content)
 
 
 if __name__ == '__main__':

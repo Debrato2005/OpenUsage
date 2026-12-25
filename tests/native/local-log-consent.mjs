@@ -257,10 +257,14 @@ try {
   try {
     await waitFor(async () => (await call('load_local_logs')).connections?.map(hint => hint.connection).join() === 'claude', 'withdrawn Codex suggestion');
   } catch (error) {
-    // Say what the app holds when the saved choice never shows, so a CI failure explains itself.
+    // Say what the app holds when the saved choice never shows, so a CI failure explains itself without dumping huge payloads.
+    const bound = (value, limit = 512) => {
+      const text = JSON.stringify(value) ?? String(value);
+      return text.length <= limit ? text : `${text.slice(0, limit)}…(+${text.length - limit} chars)`;
+    };
     const view = await call('load_local_logs');
     const page = await driver.execute('const s=document.querySelector(".local-log-settings");return {status:s?.querySelector("[role=status]")?.textContent??null,alert:s?.querySelector("[role=alert]")?.textContent??null,codex:s?.querySelector("#local-log-codex")?.getAttribute("aria-checked")??null,save:s?.querySelector("button:not([role=checkbox])")?.textContent??null};');
-    throw new Error(`${error.message}. tools=${JSON.stringify(view.tools)} scan=${JSON.stringify(view.scan)} page=${JSON.stringify(page)}`);
+    throw new Error(`${error.message}. tools=${bound(view.tools)} scan=${bound(view.scan)} page=${bound(page)}`);
   }
   await driver.navigate('overview');
   assert.deepEqual(await driver.execute('return [...document.querySelectorAll("[data-connection-suggestion]")].map(n=>n.dataset.connectionSuggestion);'), ['claude']);
