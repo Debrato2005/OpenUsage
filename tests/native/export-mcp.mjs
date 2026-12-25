@@ -247,6 +247,7 @@ class McpSession {
 }
 
 async function prepareWithLogsAndKeyring(f) {
+  f.environment.OPENUSAGE_PRIVATE_KEYRING_FIXTURE = dirname(f.root);
   await startSecretService(f);
   f.environment.OPENUSAGE_NATIVE_LOG_HOME = join(f.root, 'logs');
   const dir = join(f.root, 'logs/.claude/projects/-home-synth-secret-proj');
