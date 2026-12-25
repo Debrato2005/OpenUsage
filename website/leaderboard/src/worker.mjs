@@ -75,7 +75,10 @@ async function authLimit(request, env, prefix = '') {
 
 async function readLimit(request, env, prefix = 'read:') {
   if (!env.READ_LIMITER) return;
-  const ip = request.headers.get('cf-connecting-ip') ?? '';
+  const ip = request.headers.get('cf-connecting-ip');
+  // Internal service-binding subrequests omit cf-connecting-ip; the Website Worker limits
+  // those routes by visitor IP so visitors never share one Board bucket (R1 / SEC-04).
+  if (!ip) return;
   if (!(await env.READ_LIMITER.limit({ key: `${prefix}${ip}` })).success) refuse(429, 'rate_limited');
 }
 

@@ -92,7 +92,7 @@ The edge limiter gives joins and GitHub departures separate keys, each with thre
 Each GitHub account can join three times, sync thirty times, and request GitHub departure three times per UTC hour. Separate counters track these operations. Sync counters use the stable GitHub ID under `sync-github:`, so internal user ID reuse cannot transfer an allowance. Departure preserves the hourly counters and cannot restore the join allowance.
 
 - A user can have at most 5 devices.
-- A user day above 2 billion tokens is flagged and left out of the ranks until a maintainer clears it.
+- A user day above 2 billion tokens or $10,000 in estimated value (10 billion micros) is flagged and left out of the ranks until a maintainer clears it.
 
 Each hourly counter uses one conditional SQL update. Concurrent requests cannot spend the same remaining allowance.
 The device limit and token write use one conditional SQL statement within the account transaction. A known device can rejoin at the cap and rotate its token.

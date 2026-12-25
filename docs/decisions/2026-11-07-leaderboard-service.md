@@ -35,7 +35,7 @@ Requests are limited to 64 KiB and 1,000 rows (raised from the original 400-row 
 - **No free text.** Public pages show the GitHub login, ranks, token totals and estimated value. They never show model names or other uploaded strings, so the service cannot be used to publish messages.
 - **Replacement, not accumulation.** Rows are keyed by user, device, date, tool and model, and a repeated sync replaces them (OU-BOARD-009). Replaying a request cannot inflate a total.
 - **Rate limits.** At most 3 joins per IP address per hour, and 30 syncs per user per hour, enforced at the edge. More than 5 devices per user are refused.
-- **Plausibility flags.** A day above a fixed ceiling, set initially at 2 billion tokens for one user, is flagged and left out of rankings until a maintainer reviews it. The title says Self-reported (OU-BOARD-007), because no total can be proven.
+- **Plausibility flags.** A day above a fixed ceiling, set initially at 2 billion tokens or $10,000 in estimated value (10 billion micros) for one user, is flagged and left out of rankings until a maintainer reviews it. The title says Self-reported (OU-BOARD-007), because no total can be proven.
 - **No admin endpoint.** Maintainers hide or remove entries with the D1 command line under their Cloudflare login. No web endpoint can be attacked to gain moderation powers.
 - **Output safety.** The API returns JSON only. The public page escapes every value and sends a strict Content Security Policy.
 - **No telemetry.** The service keeps no request logs of its own. Cloudflare's rate limiting sees IP addresses transiently; the database never stores them.

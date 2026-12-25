@@ -180,6 +180,7 @@ pub(super) struct DeviceFlowState {
     pub(super) device_code: Zeroizing<String>,
     pub(super) next_poll: Instant,
     pub(super) interval: Duration,
+    pub(super) expires_at: Instant,
     pub(super) generation: u64,
     pub(super) in_flight: bool,
     pub(super) _lease: provider::multi::CliLoginLease,
@@ -658,7 +659,9 @@ impl Workspace {
         }
         let StartedCopilotDeviceFlow { start, lease } = started;
         let interval = Duration::from_secs(start.interval_seconds);
-        let next_poll = self.monitoring.now() + interval;
+        let now = self.monitoring.now();
+        let next_poll = now + interval;
+        let expires_at = now + Duration::from_secs(start.expires_in_seconds);
         self.connections.next_device_flow_generation =
             self.connections.next_device_flow_generation.wrapping_add(1);
         let generation = self.connections.next_device_flow_generation;
@@ -668,6 +671,7 @@ impl Workspace {
                 device_code: start.device_code,
                 next_poll,
                 interval,
+                expires_at,
                 generation,
                 in_flight: false,
                 _lease: lease,
@@ -692,6 +696,17 @@ impl Workspace {
     }
 
     pub(crate) fn claim_due_device_flows(&mut self, now: Instant) -> Vec<DueDeviceFlow> {
+        let expired: Vec<String> = self
+            .connections
+            .device_flows
+            .iter()
+            .filter(|(_, state)| !state.in_flight && now >= state.expires_at)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in expired {
+            self.connections.device_flows.remove(&id);
+            self.revoke_monitoring_profile(&id, MonitoringIssue::SignInRequired);
+        }
         let mut claimed = Vec::new();
         for (id, state) in &mut self.connections.device_flows {
             if !state.in_flight && state.next_poll <= now {
@@ -726,13 +741,37 @@ impl Workspace {
         }
         match outcome {
             Ok(provider::adapters::DevicePoll::Pending) => {
-                if let Some(state) = self.connections.device_flows.get_mut(&flow.profile_id) {
+                let expired = self
+                    .connections
+                    .device_flows
+                    .get(&flow.profile_id)
+                    .is_some_and(|state| now >= state.expires_at);
+                if expired {
+                    self.connections.device_flows.remove(&flow.profile_id);
+                    self.revoke_monitoring_profile(
+                        &flow.profile_id,
+                        MonitoringIssue::SignInRequired,
+                    );
+                } else if let Some(state) = self.connections.device_flows.get_mut(&flow.profile_id)
+                {
                     state.in_flight = false;
                     state.next_poll = now + flow.interval;
                 }
             }
             Ok(provider::adapters::DevicePoll::SlowDown) => {
-                if let Some(state) = self.connections.device_flows.get_mut(&flow.profile_id) {
+                let expired = self
+                    .connections
+                    .device_flows
+                    .get(&flow.profile_id)
+                    .is_some_and(|state| now >= state.expires_at);
+                if expired {
+                    self.connections.device_flows.remove(&flow.profile_id);
+                    self.revoke_monitoring_profile(
+                        &flow.profile_id,
+                        MonitoringIssue::SignInRequired,
+                    );
+                } else if let Some(state) = self.connections.device_flows.get_mut(&flow.profile_id)
+                {
                     state.in_flight = false;
                     state.interval += Duration::from_secs(5);
                     state.next_poll = now + state.interval;
@@ -769,8 +808,20 @@ impl Workspace {
                     entry.due = None;
                 }
             }
-            Err(CommandError::ProviderUnavailable) => {
-                if let Some(state) = self.connections.device_flows.get_mut(&flow.profile_id) {
+            Err(CommandError::ProviderUnavailable | CommandError::ProviderProtocolFailed) => {
+                let expired = self
+                    .connections
+                    .device_flows
+                    .get(&flow.profile_id)
+                    .is_some_and(|state| now >= state.expires_at);
+                if expired {
+                    self.connections.device_flows.remove(&flow.profile_id);
+                    self.revoke_monitoring_profile(
+                        &flow.profile_id,
+                        MonitoringIssue::SignInRequired,
+                    );
+                } else if let Some(state) = self.connections.device_flows.get_mut(&flow.profile_id)
+                {
                     state.in_flight = false;
                     state.next_poll = now + state.interval;
                 }
@@ -1071,6 +1122,7 @@ impl Workspace {
             O::RateLimited {
                 retry_after_seconds,
             } => {
+                self.clear_initial_auth_required(id, home_ref)?;
                 self.monitoring.entries.entry(id.into()).or_default().group =
                     provider.as_str().into();
                 Ok(multi_provider::ProviderRefreshResult {
@@ -1093,6 +1145,7 @@ impl Workspace {
                         .record_adapter_change(id, observed_at_utc, "missing_method", &[field])
                         .map_err(|_| CommandError::StorageUnavailable)?;
                 }
+                self.clear_initial_auth_required(id, home_ref)?;
                 Ok(multi_provider::ProviderRefreshResult {
                     profile_id: id.into(),
                     provider: provider.as_str(),
@@ -1111,6 +1164,7 @@ impl Workspace {
                         .record_adapter_change(id, observed_at_utc, "changed_field", &fields)
                         .map_err(|_| CommandError::StorageUnavailable)?;
                 }
+                self.clear_initial_auth_required(id, home_ref)?;
                 Ok(multi_provider::ProviderRefreshResult {
                     profile_id: id.into(),
                     provider: provider.as_str(),
@@ -1147,26 +1201,7 @@ impl Workspace {
                 })
             }
             O::Transient => {
-                let sign_in_confirmed = self
-                    .monitoring
-                    .entries
-                    .get(id)
-                    .is_some_and(|e| e.issue == Some(MonitoringIssue::SignInRequired));
-                let was_auth_required = !sign_in_confirmed
-                    && self
-                        .storage
-                        .as_ref()
-                        .and_then(|s| s.list_profiles().ok())
-                        .is_some_and(|profiles| {
-                            profiles.iter().any(|p| {
-                                p.id == id
-                                    && p.connection_state
-                                        == ProfileConnectionState::AuthenticationRequired
-                            })
-                        });
-                if was_auth_required {
-                    self.commit_cli_connection_state(id, home_ref, ProfileConnectionState::Error)?;
-                }
+                self.clear_initial_auth_required(id, home_ref)?;
                 self.monitoring.entries.entry(id.into()).or_default().group =
                     provider.as_str().into();
                 Ok(multi_provider::ProviderRefreshResult {
@@ -1178,6 +1213,33 @@ impl Workspace {
                 })
             }
         }
+    }
+
+    fn clear_initial_auth_required(
+        &mut self,
+        id: &str,
+        home_ref: &str,
+    ) -> Result<(), CommandError> {
+        let sign_in_confirmed = self
+            .monitoring
+            .entries
+            .get(id)
+            .is_some_and(|e| e.issue == Some(MonitoringIssue::SignInRequired));
+        let was_auth_required = !sign_in_confirmed
+            && self
+                .storage
+                .as_ref()
+                .and_then(|s| s.list_profiles().ok())
+                .is_some_and(|profiles| {
+                    profiles.iter().any(|p| {
+                        p.id == id
+                            && p.connection_state == ProfileConnectionState::AuthenticationRequired
+                    })
+                });
+        if was_auth_required {
+            self.commit_cli_connection_state(id, home_ref, ProfileConnectionState::Error)?;
+        }
+        Ok(())
     }
 
     pub(super) fn configure_routes(

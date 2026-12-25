@@ -87,6 +87,7 @@ pub(crate) struct DeviceStart {
     pub user_code: String,
     pub verification_uri: String,
     pub interval_seconds: u64,
+    pub expires_in_seconds: u64,
 }
 
 pub(crate) enum DevicePoll {
@@ -399,11 +400,13 @@ pub(crate) fn start_copilot_device(
         .filter(|s| s.starts_with("https://github.com/"))
         .ok_or(CommandError::ProviderProtocolFailed)?;
     let interval_seconds = json["interval"].as_u64().unwrap_or(5).clamp(1, 60);
+    let expires_in_seconds = json["expires_in"].as_u64().unwrap_or(900).clamp(60, 3600);
     Ok(DeviceStart {
         device_code: Zeroizing::new(device_code.to_owned()),
         user_code: user_code.to_owned(),
         verification_uri: verification_uri.to_owned(),
         interval_seconds,
+        expires_in_seconds,
     })
 }
 
@@ -423,11 +426,14 @@ pub(crate) fn poll_copilot_device(
         Some(body.as_bytes()),
     )
     .map_err(SendError::into_command_error)?;
+    if response.status == 429 || (500..600).contains(&response.status) {
+        return Err(CommandError::ProviderUnavailable);
+    }
     if !(200..300).contains(&response.status) {
         return Ok(DevicePoll::Failed);
     }
     let json: Value =
-        serde_json::from_slice(&response.body).map_err(|_| CommandError::ProviderProtocolFailed)?;
+        serde_json::from_slice(&response.body).map_err(|_| CommandError::ProviderUnavailable)?;
     if let Some(token) = json["access_token"].as_str().filter(|s| !s.is_empty()) {
         // Existing authorizations can include profile access. Reject broader grants.
         if !matches!(json["scope"].as_str(), Some("" | "read:user")) {
@@ -1332,8 +1338,8 @@ pub(crate) fn fetch_antigravity_outcome(home: &Path, observed_at_utc: String) ->
             AdapterOutcome::Transient
         };
     }
-    let bytes = if !stdout.is_empty() { stdout } else { stderr };
-    let Ok(Value::Object(root)) = serde_json::from_slice(&bytes) else {
+    let bytes = if !stdout.is_empty() { &stdout } else { &stderr };
+    let Ok(Value::Object(root)) = serde_json::from_slice(bytes) else {
         return AdapterOutcome::SourceChanged {
             fields: vec!["stdout".into()],
         };
@@ -1352,7 +1358,11 @@ pub(crate) fn fetch_antigravity_outcome(home: &Path, observed_at_utc: String) ->
             };
         }
         _ => {
-            return AdapterOutcome::Transient;
+            return if looks_like_auth_error(&stdout, &stderr) {
+                AdapterOutcome::AuthRequired { changes: vec![] }
+            } else {
+                AdapterOutcome::Transient
+            };
         }
     }
     let mut added = BTreeSet::new();
@@ -1393,7 +1403,7 @@ pub(crate) fn fetch_antigravity_outcome(home: &Path, observed_at_utc: String) ->
             }
         }
     }
-    match multi::parse_agy_usage_json(&bytes, observed_at_utc) {
+    match multi::parse_agy_usage_json(bytes, observed_at_utc) {
         Ok(quota) => AdapterOutcome::Reading {
             quota: Some(quota),
             balance: None,

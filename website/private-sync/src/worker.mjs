@@ -354,7 +354,14 @@ async function staticAsset(request, url, env) {
   return new Response(upstream.body, { status: upstream.status, headers });
 }
 
-async function publicBoard(url, env, fetchUpstream) {
+async function readLimit(request, env, prefix = 'read:') {
+  if (!env.READ_LIMITER) return;
+  const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
+  if (!(await env.READ_LIMITER.limit({ key: `${prefix}${ip}` })).success) refuse(429, 'rate_limited');
+}
+
+async function publicBoard(request, url, env, fetchUpstream) {
+  await readLimit(request, env, 'read:board:');
   const origin = URL.parse(env.BOARD_ORIGIN ?? '');
   if (origin?.protocol !== 'https:' || origin.origin !== env.BOARD_ORIGIN) refuse(503, 'unavailable');
   const { searchParams } = url;
@@ -383,14 +390,8 @@ async function publicBoard(url, env, fetchUpstream) {
   });
 }
 
-async function readLimit(request, env) {
-  if (!env.READ_LIMITER) return;
-  const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
-  if (!(await env.READ_LIMITER.limit({ key: `read:${ip}` })).success) refuse(429, 'rate_limited');
-}
-
 async function publicWeather(request, url, env, fetchUpstream, now, ctx) {
-  await readLimit(request, env);
+  await readLimit(request, env, 'read:weather:');
   const origin = URL.parse(env.BOARD_ORIGIN ?? '');
   if (origin?.protocol !== 'https:' || origin.origin !== env.BOARD_ORIGIN) refuse(503, 'unavailable');
   const { searchParams } = url;
@@ -462,7 +463,7 @@ export async function handle(request, env, fetchUpstream = fetch, now = Date.now
     const url = new URL(request.url);
     const { pathname, search, origin } = url;
     if (!pathname.startsWith('/api/')) return await staticAsset(request, url, env);
-    if (request.method === 'GET' && pathname === '/api/public/leaderboard') return await publicBoard(url, env, fetchUpstream);
+    if (request.method === 'GET' && pathname === '/api/public/leaderboard') return await publicBoard(request, url, env, fetchUpstream);
     if (pathname === '/api/public/weather') {
       if (request.method !== 'GET') refuse(405, 'method_not_allowed');
       return await publicWeather(request, url, env, fetchUpstream, now, ctx);

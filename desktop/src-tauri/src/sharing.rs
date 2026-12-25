@@ -247,44 +247,58 @@ pub fn stop_all_sharing(
     weather::invalidate();
 
     // 2. Leave Rank (also cascades Leagues, Public Profile, and Weather votes on the server).
-    match ClientContext::from_current_build() {
-        Ok(ctx) if ctx.client().service_origin().is_none() => {}
-        Ok(ctx) => match ctx.open_session() {
-            Ok(mut session) => match session.enrollment() {
-                Ok(enrollment) => {
-                    let remote = ctx.client().leave(enrollment.token());
-                    match remote {
-                        Ok(()) | Err(openusage_board::Error::NotJoined) => {
-                            if session.clear_after_leave().is_err() {
+    let ctx_res = ClientContext::from_current_build();
+    if let Ok(ref ctx) = ctx_res
+        && ctx.client().service_origin().is_none()
+    {
+        // Unconfigured build has no Rank service to leave.
+    } else {
+        // Persist pending-leave BEFORE probing keyring/session/network so locked
+        // keyrings or crashes fail closed across unlocks and restarts (R2c / SEC-02).
+        if let Ok(mut guard) = service.0.lock()
+            && let Some(ws) = guard.as_mut()
+        {
+            if ws.mark_rank_leave_pending().is_err() {
+                all_ok = false;
+            }
+        } else {
+            all_ok = false;
+        }
+        match ctx_res {
+            Ok(ctx) => match ctx.open_session() {
+                Ok(mut session) => match session.enrollment() {
+                    Ok(enrollment) => {
+                        let remote = ctx.client().leave(enrollment.token());
+                        match remote {
+                            Ok(()) | Err(openusage_board::Error::NotJoined) => {
+                                if session.clear_after_leave().is_err() {
+                                    all_ok = false;
+                                } else if let Ok(mut guard) = service.0.lock()
+                                    && let Some(ws) = guard.as_mut()
+                                {
+                                    let _ = ws.clear_rank_leave_pending();
+                                    ws.clear_sharing_receipt("rank");
+                                } else {
+                                    all_ok = false;
+                                }
+                                service.5.mark_not_joined();
+                            }
+                            Err(_) => {
                                 all_ok = false;
                             }
-                            if let Ok(mut guard) = service.0.lock()
-                                && let Some(ws) = guard.as_mut()
-                            {
-                                let _ = ws.clear_rank_leave_pending();
-                                ws.clear_sharing_receipt("rank");
-                            } else {
-                                all_ok = false;
-                            }
-                            service.5.mark_not_joined();
-                        }
-                        Err(_) => {
-                            if let Ok(mut guard) = service.0.lock()
-                                && let Some(ws) = guard.as_mut()
-                            {
-                                let _ = ws.mark_rank_leave_pending();
-                            }
-                            all_ok = false;
                         }
                     }
-                }
-                Err(openusage_board::SessionError::NotJoined) => {
-                    if let Ok(mut guard) = service.0.lock()
-                        && let Some(ws) = guard.as_mut()
-                    {
-                        let _ = ws.clear_rank_leave_pending();
+                    Err(openusage_board::SessionError::NotJoined) => {
+                        if let Ok(mut guard) = service.0.lock()
+                            && let Some(ws) = guard.as_mut()
+                        {
+                            let _ = ws.clear_rank_leave_pending();
+                        }
                     }
-                }
+                    Err(_) => {
+                        all_ok = false;
+                    }
+                },
                 Err(_) => {
                     all_ok = false;
                 }
@@ -292,9 +306,6 @@ pub fn stop_all_sharing(
             Err(_) => {
                 all_ok = false;
             }
-        },
-        Err(_) => {
-            all_ok = false;
         }
     }
 
