@@ -2,32 +2,37 @@
 export type TrayMark = 'stale' | 'unknown' | 'not_available' | 'reset_passed' | 'no_evidence';
 export type TrayLimit = {
   key: string; profileId: string; profileLabel: string; limitName: string | null; durationMins: number | null;
-  remainingPercent: number | null; resetsAtUtc: string | null; observedAtUtc: string | null; mark: TrayMark | null;
+  remainingPercent: number | null; resetsAtUtc: string | null; observedAtUtc: string | null; mark: TrayMark | null; pace?: LimitPace;
 };
+// Exact basis points of the used quota. A number that is not known stays null.
+export type LimitPace = { state: 'fast_burn' | 'on_pace' | 'idle' | 'not_available'; evenPaceBp: number | null; rateBpPerHour: number | null; projectedUsedBp: number | null };
 export type TrayTool = { tool: string; date: string; timeZone: string; tokens: string };
 export type TraySummary = { monitoring: 'running' | 'paused' | 'stopped'; limits: TrayLimit[]; tools: TrayTool[] };
 export type TrayPreferences = { enabled: boolean; order: string[]; hidden: string[]; icon: string; label: boolean; tools: boolean; refreshSeconds: 30 | 60 | 300 | 900 };
 export type TrayState = { available: boolean; preferences: TrayPreferences; startAtLogin: boolean | null; summary: TraySummary | null };
 
 const marks = ['stale', 'unknown', 'not_available', 'reset_passed', 'no_evidence'];
-const object = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const text = (v: unknown) => typeof v === 'string' && v.length < 512;
-const nullable = (v: unknown, check: (v: unknown) => boolean) => v === null || check(v);
+export const object = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const text = (v: unknown) => typeof v === 'string' && v.length < 512;
+export const nullable = (v: unknown, check: (v: unknown) => boolean) => v === null || check(v);
 const percent = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 100;
-const strings = (v: unknown) => Array.isArray(v) && v.length <= 64 && v.every(text);
+export const strings = (v: unknown) => Array.isArray(v) && v.length <= 64 && v.every(text);
 
-function isLimit(v: unknown): v is TrayLimit {
+const basisPoints = (v: unknown) => Number.isSafeInteger(v);
+const isPace = (v: unknown): v is LimitPace => object(v) && ['fast_burn', 'on_pace', 'idle', 'not_available'].includes(v.state as string)
+  && nullable(v.evenPaceBp, basisPoints) && nullable(v.rateBpPerHour, basisPoints) && nullable(v.projectedUsedBp, basisPoints);
+export function isTrayLimit(v: unknown): v is TrayLimit {
   return object(v) && text(v.key) && text(v.profileId) && text(v.profileLabel) && nullable(v.limitName, text)
     && nullable(v.durationMins, n => Number.isSafeInteger(n) && (n as number) > 0) && nullable(v.remainingPercent, percent)
-    && nullable(v.resetsAtUtc, text) && nullable(v.observedAtUtc, text) && nullable(v.mark, m => marks.includes(m as string));
+    && nullable(v.resetsAtUtc, text) && nullable(v.observedAtUtc, text) && nullable(v.mark, m => marks.includes(m as string)) && (v.pace === undefined || isPace(v.pace));
 }
-const isTool = (v: unknown): v is TrayTool => object(v) && text(v.tool) && text(v.date) && text(v.timeZone) && typeof v.tokens === 'string' && /^\d{1,40}$/.test(v.tokens);
+export const isTrayTool = (v: unknown): v is TrayTool => object(v) && text(v.tool) && text(v.date) && text(v.timeZone) && typeof v.tokens === 'string' && /^\d{1,40}$/.test(v.tokens);
 export const isTrayPreferences = (v: unknown): v is TrayPreferences => object(v) && typeof v.enabled === 'boolean' && strings(v.order) && strings(v.hidden)
   && text(v.icon) && typeof v.label === 'boolean' && typeof v.tools === 'boolean' && [30, 60, 300, 900].includes(v.refreshSeconds as number);
 export function isTrayState(v: unknown): v is TrayState {
   return object(v) && typeof v.available === 'boolean' && isTrayPreferences(v.preferences) && nullable(v.startAtLogin, b => typeof b === 'boolean')
     && nullable(v.summary, s => object(s) && ['running', 'paused', 'stopped'].includes(s.monitoring as string)
-      && Array.isArray(s.limits) && s.limits.every(isLimit) && Array.isArray(s.tools) && s.tools.every(isTool));
+      && Array.isArray(s.limits) && s.limits.every(isTrayLimit) && Array.isArray(s.tools) && s.tools.every(isTrayTool));
 }
 
 /** Visible limits in the chosen order; the same rule as the Rust tray. */

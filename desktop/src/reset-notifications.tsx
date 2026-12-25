@@ -5,7 +5,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from './components/
 import { Field, FieldLabel } from './components/ui/field';
 import { Input } from './components/ui/input';
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from './components/ui/select';
-import { invoke, type ProfileRecord, type NotificationPreferences } from './contracts';
+import { invoke, type NotificationPreferences, type ProfileRecord, type SnoozeDuration, type TestOutcome } from './contracts';
 import './reset-notifications.css';
 
 type Props = { profiles: ProfileRecord[]; revision: string; busy: boolean; setBusy: (busy: boolean) => void; onLoaded?: (preferences: NotificationPreferences | null) => void };
@@ -55,6 +55,46 @@ function saveFailure(error: unknown) {
   if (error === 'invalid_arguments' || error === 'invalid_notification_preferences') return 'Check the time zone, quiet hours and account selections, then try again.';
   if (error === 'workspace_locked') return 'Unlock your workspace before you save notification preferences.';
   return 'Notification preferences could not be saved. Try again.';
+}
+
+const snoozes: readonly (readonly [SnoozeDuration, string])[] = [['30m', '30 min'], ['1h', '1 hour'], ['2h', '2 hours'], ['4h', '4 hours'], ['morning', 'Until morning'], ['off', 'Off']];
+const outcomes: Record<TestOutcome, string> = {
+  accepted: 'Accepted by the system', unavailable: 'Desktop notifications are unavailable', rejected: 'Rejected by the system', uncertain: 'Delivery could not be confirmed',
+};
+function clock(at: string, timeZone: string) {
+  const options = { weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } as const;
+  try { return new Intl.DateTimeFormat('en-GB', { ...options, timeZone }).format(new Date(at)); }
+  catch { return new Intl.DateTimeFormat('en-GB', options).format(new Date(at)); }
+}
+
+/** Quiet for a while, and one notification to check that they arrive (OU-ALERT-010, OU-ALERT-021). */
+function SnoozeAndTest({ timeZone }: { timeZone: string }) {
+  const [until, setUntil] = useState<string | null>(null), [message, setMessage] = useState<{ text: string; failed: boolean } | null>(null), [sending, setSending] = useState(false);
+  const asked = useRef(0);
+  const read = () => { const own = ++asked.current; void invoke('load_notification_snooze').then(value => { if (own === asked.current) setUntil(value.snoozeUntilUtc); }, () => {}); };
+  useEffect(() => { read(); return () => { asked.current += 1; }; }, []);
+  useEffect(() => {
+    if (until === null) return;
+    const timer = window.setTimeout(read, Math.min(Math.max(0, Date.parse(until) - Date.now()) + 1000, 86_400_000));
+    return () => window.clearTimeout(timer);
+  }, [until]);
+  const snooze = (duration: SnoozeDuration) => {
+    const own = ++asked.current; setMessage(null);
+    void invoke('set_notification_snooze', { duration }).then(value => { if (own === asked.current) setUntil(value.snoozeUntilUtc); },
+      () => { if (own === asked.current) setMessage({ text: 'Snooze could not be saved. Try again.', failed: true }); });
+  };
+  const test = async () => {
+    setSending(true); setMessage(null);
+    try { const { outcome } = await invoke('send_test_notification'); setMessage({ text: outcomes[outcome], failed: outcome !== 'accepted' }); }
+    catch { setMessage({ text: outcomes.uncertain, failed: true }); }
+    finally { setSending(false); }
+  };
+  return <div className="alert-quick">
+    <div className="alert-quick-line"><span id="snooze-name">Snooze</span><span aria-live="polite" data-snooze-status>{until && Date.parse(until) > Date.now() && `Until ${clock(until, timeZone)}`}</span>
+      <div className="viz-segmented" role="group" aria-labelledby="snooze-name">{snoozes.map(([id, label]) => <Button key={id} type="button" variant="ghost" data-snooze={id} onClick={() => snooze(id)}>{label}</Button>)}</div></div>
+    <div className="alert-quick-line"><span>Test notification</span>{message && <span role={message.failed ? 'alert' : 'status'} data-test-outcome>{message.text}</span>}
+      <Button type="button" variant="outline" data-send-test-notification aria-disabled={sending || undefined} onClick={() => { if (!sending) void test(); }}>Send</Button></div>
+  </div>;
 }
 
 export function ResetNotifications({ profiles, revision, busy, setBusy, onLoaded }: Props) {
@@ -190,6 +230,7 @@ export function ResetNotifications({ profiles, revision, busy, setBusy, onLoaded
         </form>
         <QuietHours value={preferences.reset} onEdit={() => { setQuietOpen(true); quietTrigger.current?.focus(); }} />
       </div>}
+      {preferences && <SnoozeAndTest timeZone={(current?.original ?? preferences).reset.timeZone} />}
     </CollapsiblePanel>
   </Collapsible>;
 }

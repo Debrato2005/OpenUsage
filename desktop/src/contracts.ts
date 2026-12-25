@@ -1,4 +1,6 @@
 import { isTrayState, type TrayPreferences, type TrayState } from './tray-contract.ts';
+import { isSurfacePreview, isSurfacesState, type PreviewState, type Surface, type SurfacePreview, type SurfacesState } from './surface-contract.ts';
+import { modeFor, present } from './presentation.ts';
 import { isCoverage, isReport, isWeatherView, type Report, type Coverage, type Change, type WeatherView } from './workbench/contract.ts';
 import { allTools, providerConnectionFor, type LocalLogTool, type ProviderConnection } from './local-tools.ts';
 export type { LocalLogTool } from './local-tools.ts';
@@ -1098,8 +1100,28 @@ interface Commands {
   load_tray: { args: undefined; result: TrayState };
   save_tray_preferences: { args: { preferences: TrayPreferences }; result: TrayState };
   set_start_at_login: { args: { enabled: boolean }; result: TrayState };
-  tray_action: { args: { action: 'dashboard' | 'panel' | 'refresh' }; result: null };
+  tray_action: { args: { action: 'dashboard' | 'panel' } | { action: 'widget'; instance: string }; result: null };
+  load_surfaces: { args: undefined; result: SurfacesState };
+  save_surface_preferences: { args: { surface: Surface }; result: SurfacesState };
+  remove_surface_instance: { args: { id: string }; result: SurfacesState };
+  reset_surface_preferences: { args: { id: string }; result: SurfacesState };
+  load_surface_preview: { args: { state: PreviewState }; result: SurfacePreview };
+  set_presentation_mode: { args: { enabled: boolean }; result: SurfacesState };
+  load_overview_layout: { args: undefined; result: OverviewLayout | null };
+  save_overview_layout: { args: { layout: OverviewLayout | null }; result: OverviewLayout | null };
+  load_notification_snooze: { args: undefined; result: NotificationSnooze };
+  set_notification_snooze: { args: { duration: SnoozeDuration }; result: NotificationSnooze };
+  send_test_notification: { args: undefined; result: { outcome: TestOutcome } };
 }
+
+export type SnoozeDuration = '30m' | '1h' | '2h' | '4h' | 'morning' | 'off';
+export type NotificationSnooze = { snoozeUntilUtc: string | null };
+const testOutcomes = ['accepted', 'unavailable', 'rejected', 'uncertain'] as const;
+export type TestOutcome = typeof testOutcomes[number];
+/** The order and the hidden cards of the Overview. A card that `order` does not name comes after the others (OU-UI-026). */
+export type OverviewLayout = { order: string[]; hidden: string[] };
+const cardList = (value: unknown) => Array.isArray(value) && value.length <= 64 && value.every(id => typeof id === 'string' && id.length <= 64);
+const isOverviewLayout = (value: unknown): value is OverviewLayout => exactKeys(value, ['order', 'hidden']) && cardList(value.order) && cardList(value.hidden);
 
 declare global {
   interface Window {
@@ -1122,12 +1144,17 @@ export async function invoke<K extends keyof Commands>(
   const core = window.__TAURI__?.core;
   if (!core) throw new DesktopUnavailable('Open the installed OpenUsage desktop application.');
   const requestedAt = command === 'load_profile_quota' ? Date.now() : undefined;
-  const { wait } = replies, reply = core.invoke<unknown>(command, args[0]);
-  if (wait) await Promise.allSettled([reply, wait]);
+  const { wait } = replies, mode = modeFor(command, () => core.invoke('load_surfaces')), reply = core.invoke<unknown>(command, args[0]);
+  if (wait || mode) await Promise.allSettled([reply, wait, mode]);
   const response = await reply;
   const selected = args[0] as { profileId?: string; runId?: string; method?: EvidenceMethod; subscriptionId?: string; history?: ProfileHistoryChoice; kind?: LeaderboardKind; operationId?: string; period?: LeaderboardPeriod; metric?: LeaderboardMetric } | undefined;
   const valid = command === 'load_tray' || command === 'save_tray_preferences' || command === 'set_start_at_login' ? isTrayState(response)
     : command === 'tray_action' ? response === null
+    : ['load_surfaces', 'save_surface_preferences', 'remove_surface_instance', 'reset_surface_preferences', 'set_presentation_mode'].includes(command) ? isSurfacesState(response)
+    : command === 'load_surface_preview' ? isSurfacePreview(response)
+    : command === 'load_overview_layout' || command === 'save_overview_layout' ? response === null || isOverviewLayout(response)
+    : command === 'load_notification_snooze' || command === 'set_notification_snooze' ? exactKeys(response, ['snoozeUntilUtc']) && (response.snoozeUntilUtc === null || isUtcTimestamp(response.snoozeUntilUtc))
+    : command === 'send_test_notification' ? exactKeys(response, ['outcome']) && testOutcomes.includes(response.outcome as TestOutcome)
     : command === 'load_leaderboard' || command === 'refresh_leaderboard' || command === 'begin_leaderboard' || command === 'cancel_leaderboard' || command === 'confirm_leaderboard_sync' ? isLeaderboardView(response)
       && (command !== 'begin_leaderboard' || response.operation?.kind === selected?.kind)
       && (command !== 'cancel_leaderboard' && command !== 'confirm_leaderboard_sync' || response.operation?.id === selected?.operationId)
@@ -1250,7 +1277,7 @@ export async function invoke<K extends keyof Commands>(
       }
     }
   }
-  return response as Commands[K]['result'];
+  return present(command, response) as Commands[K]['result'];
 }
 
 function isLeaderboardPreview(body: unknown): body is string {

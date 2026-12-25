@@ -58,10 +58,10 @@ function Limit({ profile, window, id, says, now, onOpen }: { profile: ProfileRec
 
 type Props = {
   /** Null while there is no saved usage to rank. */ view: LocalUsageView | null; /** The period before, of the same length. */ previous: LocalUsageView | null; facts: Facts; /** The last day that a replay has reached. */ cut: string | null;
-  profiles: ProfileRecord[]; quotas: Record<string, SavedProfileQuota | null | undefined>; ink: (key: string) => string; active: boolean; loading: boolean; accounts: 'loading' | 'failed' | 'ready'; onWindow: (key: string) => void; /** The way to add an account. */ connect: ReactNode;
+  profiles: ProfileRecord[]; quotas: Record<string, SavedProfileQuota | null | undefined>; ink: (key: string) => string; active: boolean; loading: boolean; accounts: 'loading' | 'failed' | 'ready'; onWindow: (key: string) => void; /** The way to add an account. */ connect: ReactNode; /** The shown lists in their order. */ cards: string[];
 };
 /** What is always on screen beside the board: the ranked models and projects, and what is left. */
-export function Side({ view, previous, facts, cut, profiles, quotas, ink, active, loading, accounts, onWindow, connect }: Props) {
+export function Side({ view, previous, facts, cut, profiles, quotas, ink, active, loading, accounts, onWindow, connect, cards }: Props) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => { if (!active) return; setNow(Date.now()); const timer = window.setInterval(() => setNow(Date.now()), minute); return () => window.clearInterval(timer); }, [active]);
   const total = view?.tools.reduce((s, t) => s + BigInt(t.totalTokens), 0n) ?? 0n, count = (v: string | null) => v === null ? null : BigInt(v);
@@ -70,18 +70,19 @@ export function Side({ view, previous, facts, cut, profiles, quotas, ink, active
   const top = [...models.map(m => m.tokens), ...models.map(m => before?.get(m.key) ?? null)].reduce<bigint>((m, v) => v !== null && v > m ? v : m, 1n), share = (v: bigint) => Number(v * 1000n / top) / 1000;
   const ready = usePictureShown(), steps = useMemo(() => view && ready && stepsOf(view, facts, cut) || null, [view, ready, facts, cut]);
   const saved = profiles.some(p => windowsOf(quotas[p.id]).length > 0);
-  return <aside className="side" aria-label="Ranked" data-side-panel>
-    <Ranked title="Models" rows={loading ? [] : models} total={total} most={7} ink={ink} bar={r => <Leds share={r.tokens === null ? 0 : share(r.tokens)} before={before && r.tokens !== null ? share(before.get(r.key) ?? 0n) : undefined} />} />
-    <Ranked title="Projects" rows={loading ? [] : projects} total={total} most={5} bar={r => { const own = steps?.get(r.key); return own ? <Steps values={own} /> : <Leds share={total > 0n && r.tokens ? Number(r.tokens * 1000n / total) / 1000 : 0} />; }} />
-    <section className="rack side-list side-left" aria-label="Left" data-side="left"><h2>Left</h2>
+  const lists: Record<string, ReactNode> = {
+    'side:models': <Ranked key="models" title="Models" rows={loading ? [] : models} total={total} most={7} ink={ink} bar={r => <Leds share={r.tokens === null ? 0 : share(r.tokens)} before={before && r.tokens !== null ? share(before.get(r.key) ?? 0n) : undefined} />} />,
+    'side:projects': <Ranked key="projects" title="Projects" rows={loading ? [] : projects} total={total} most={5} bar={r => { const own = steps?.get(r.key); return own ? <Steps values={own} /> : <Leds share={total > 0n && r.tokens ? Number(r.tokens * 1000n / total) / 1000 : 0} />; }} />,
+    'side:left': <section key="left" className="rack side-list side-left" aria-label="Left" data-side="left"><h2>Left</h2>
       {profiles.length > 0 && (saved || accounts === 'ready') ? profiles.map(profile => {
         const tool = accountTool(profile), windows = windowsOf(quotas[profile.id]), says = states(profile, quotas[profile.id]);
         return <div key={profile.id} className="side-account" data-tint={tool ? localLogToolTints[tool] : undefined}><h3><i className="lamp" aria-hidden="true" /><bdi>{profile.label}</bdi><small>{says[0] ?? providerNames[profile.provider ?? 'codex']}</small></h3>
           {windows.length ? <div className="side-dials">{windows.map(w => <Limit key={`${w.limit}:${w.window.label}`} profile={profile} window={w.window} id={windowKey(profile, w.limit, w.window.label)} says={says} now={now} onOpen={onWindow} />)}</div> : <p className="side-empty">Not available</p>}</div>;
       }) : <p className="side-empty">{accounts === 'loading' ? 'Loading' : accounts === 'failed' || profiles.length ? 'Not available' : 'No accounts'}</p>}
       {connect}
-    </section>
-  </aside>;
+    </section>,
+  };
+  return cards.length > 0 && <aside className="side" aria-label="Ranked" data-side-panel>{cards.map(id => lists[id])}</aside>;
 }
 
 /** The use of each project over the period, in at most 30 parts of its days. A project without an exact day for all of its usage has no steps. */

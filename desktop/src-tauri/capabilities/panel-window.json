@@ -1,13 +1,15 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "panel-window",
-  "description": "The compact tray panel reads saved readings and can open the dashboard or request a refresh.",
+  "description": "The tray panel and the floating widgets read saved readings and can open the dashboard.",
   "windows": [
-    "panel"
+    "panel",
+    "widget-*"
   ],
   "local": true,
   "permissions": [
     "allow-load-tray",
+    "allow-load-surfaces",
     "allow-tray-action"
   ]
 }

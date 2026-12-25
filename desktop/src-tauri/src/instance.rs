@@ -1,6 +1,6 @@
 //! One OpenUsage process per user. A second launch passes its request to the running process and
-//! exits: `--panel` opens the compact panel, `--background` opens nothing and anything else opens
-//! the dashboard. Desktop shortcuts can run `openusage-desktop --panel` (WB-02) on X11 and Wayland
+//! exits: `--panel` opens the compact panel, `--widget` opens a floating widget, `--background`
+//! opens nothing and anything else opens the dashboard. Desktop shortcuts can run `openusage-desktop --panel` (WB-02) on X11 and Wayland
 //! alike.
 //!
 //! The lock and the socket live in the data folder that both programs use, so a launch finds the
@@ -8,10 +8,14 @@
 //! after a crash. The process keeps both while it changes its program, and a launch at that moment
 //! waits in the socket (OU-UI-034).
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+use crate::surfaces::{DEFAULT_WIDGET, valid_widget};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Request {
     Dashboard,
     Panel,
+    /// The floating widget with this ID, which is always valid.
+    Widget(String),
     Background,
 }
 
@@ -21,14 +25,21 @@ pub const BACKGROUND: &str = "--background";
 impl Request {
     pub fn from_args(args: impl Iterator<Item = String>) -> Self {
         let mut request = Self::Dashboard;
-        for arg in args {
+        let mut instance = None;
+        let mut args = args.peekable();
+        while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--panel" => request = Self::Panel,
+                "--widget" => request = Self::Widget(DEFAULT_WIDGET.into()),
+                "--instance" => instance = args.next_if(|id| valid_widget(id)),
                 BACKGROUND if request == Self::Dashboard => request = Self::Background,
                 _ => {}
             }
         }
-        request
+        match (request, instance) {
+            (Self::Widget(_), Some(id)) => Self::Widget(id),
+            (request, _) => request,
+        }
     }
 }
 
@@ -37,7 +48,7 @@ pub use linux::{Instance, claim};
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use super::Request;
+    use super::{Request, valid_widget};
     use std::{
         fs::{DirBuilder, File, OpenOptions},
         io::{self, Read, Write},
@@ -104,15 +115,37 @@ mod linux {
         }
     }
 
-    fn forward(folder: &File, request: Request, wait: Duration) -> io::Result<()> {
+    /// One letter. A widget adds the length of its ID and the ID.
+    fn encode(request: &Request) -> Vec<u8> {
+        match request {
+            Request::Dashboard => b"d".into(),
+            Request::Panel => b"p".into(),
+            Request::Background => b"b".into(),
+            Request::Widget(id) => [b"w", &[id.len() as u8], id.as_bytes()].concat(),
+        }
+    }
+
+    fn decode(stream: &mut impl Read) -> Option<Request> {
+        let mut byte = [0u8; 1];
+        stream.read_exact(&mut byte).ok()?;
+        Some(match byte[0] {
+            b'p' => Request::Panel,
+            b'd' => Request::Dashboard,
+            b'w' => {
+                stream.read_exact(&mut byte).ok()?;
+                let mut id = vec![0u8; byte[0].into()];
+                stream.read_exact(&mut id).ok()?;
+                Request::Widget(String::from_utf8(id).ok().filter(|id| valid_widget(id))?)
+            }
+            _ => Request::Background,
+        })
+    }
+
+    fn forward(folder: &File, request: &Request, wait: Duration) -> io::Result<()> {
         let mut stream = UnixStream::connect(address(folder))?;
         stream.set_write_timeout(Some(wait))?;
         stream.set_read_timeout(Some(wait))?;
-        stream.write_all(match request {
-            Request::Dashboard => b"d",
-            Request::Panel => b"p",
-            Request::Background => b"b",
-        })?;
+        stream.write_all(&encode(request))?;
         stream.read_exact(&mut [0])
     }
 
@@ -136,7 +169,7 @@ mod linux {
             if left.is_zero() {
                 return Err(io::ErrorKind::TimedOut.into());
             }
-            if forward(&folder, request, left).is_ok() {
+            if forward(&folder, &request, left).is_ok() {
                 return Ok(None);
             }
             std::thread::sleep(RETRY.min(left));
@@ -169,16 +202,13 @@ mod linux {
                 for stream in listener.incoming() {
                     let Ok(mut stream) = stream else { continue };
                     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-                    let mut request = [0u8; 1];
-                    if stream.read_exact(&mut request).is_err() || refusing.load(Ordering::Acquire)
-                    {
+                    let Some(request) = decode(&mut stream) else {
+                        continue;
+                    };
+                    if refusing.load(Ordering::Acquire) {
                         continue;
                     }
-                    if take(match request[0] {
-                        b'p' => Request::Panel,
-                        b'd' => Request::Dashboard,
-                        _ => Request::Background,
-                    }) {
+                    if take(request) {
                         let _ = stream.write_all(TAKEN);
                     }
                 }

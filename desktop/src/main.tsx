@@ -13,6 +13,7 @@ import { Overview } from './overview';
 import { Faults, accountFaults, scanFault, useFailedScan } from './faults';
 import type { AccountAction, AccountActionRequest } from './account-actions';
 import { useMonitoring } from './monitoring';
+import { present, presentation, subscribePresentation } from './presentation';
 import { providerFailure } from './provider-errors';
 import type { SettingsPaneId } from './settings/board';
 import { PrivacyDetails } from './settings/privacy-details';
@@ -109,6 +110,19 @@ function App() {
     setReadingRevision(value => value + 1);
     projectsChanged({ hide: true });
     await readProjectSwitches();
+  }, []);
+
+  const [namesHidden, setNamesHidden] = useState(() => presentation() === true);
+  useEffect(() => {
+    let known = presentation();
+    setNamesHidden(known === true);
+    return subscribePresentation(() => {
+      const changed = known !== null;
+      known = presentation(); setNamesHidden(known === true);
+      if (!changed) return;
+      setProfiles(profiles => present('list_profiles', { profiles, activeProfiles: 0 }).profiles); setAccountMessage(null); setReadingRevision(value => value + 1);
+      projectsChanged({ hide: true });
+    });
   }, []);
 
   const applyLocalDataState = useCallback((updated: Bootstrap) => {
@@ -259,7 +273,7 @@ function App() {
       <a className="brand" href="#main" onClick={() => navigate('overview')} aria-label="OpenUsage dashboard"><Wordmark /></a>
       <nav className="workspace-nav" aria-label="Main">{(Object.keys(titles) as WorkspaceView[]).map(name => <a key={name} href={`#${name}`} data-workspace-nav={name} aria-current={view === name ? 'page' : undefined} onClick={event => { event.preventDefault(); if (name === 'settings') setSettingsPane(null); navigate(name); }}><NavIcon view={name} /><span>{titles[name]}</span></a>)}</nav>
       <div id="workspace-tools" className="workspace-tools" />
-      {ready && <div className="workspace-appearance"><button type="button" className="repository-star" aria-label="Star OpenUsage on GitHub" onClick={() => { void invoke('open_repository_page').catch(() => undefined); }}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9Z" /></svg>Star on GitHub</button><span className={monitoringQuiet ? 'sr-only' : 'status-pill'} data-global-monitoring={!monitoring.unavailable ? monitoring.status?.state : undefined}><span className="status-dot" aria-hidden="true" />{monitoring.unavailable ? 'Monitoring status unavailable' : monitoring.status ? `Monitoring ${monitoring.status.state}` : 'Loading monitoring status…'}</span></div>}
+      {ready && <div className="workspace-appearance"><button type="button" className="repository-star" aria-label="Star OpenUsage on GitHub" onClick={() => { void invoke('open_repository_page').catch(() => undefined); }}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9Z" /></svg>Star on GitHub</button><span className={monitoringQuiet ? 'sr-only' : 'status-pill'} data-global-monitoring={!monitoring.unavailable ? monitoring.status?.state : undefined}><span className="status-dot" aria-hidden="true" />{monitoring.unavailable ? 'Monitoring status unavailable' : monitoring.status ? `Monitoring ${monitoring.status.state}` : 'Loading monitoring status…'}</span>{namesHidden && <button type="button" className="status-pill" data-names-hidden onClick={() => { setSettingsPane('tray'); navigate('settings'); }}>Names hidden</button>}</div>}
     </header>
     <div className="workspace">
       {!ready && <header className="onboarding-header"><a className="brand" href="#main" aria-label="OpenUsage"><Wordmark /></a></header>}
@@ -283,7 +297,7 @@ function App() {
         {ready && readyLogs?.consentRequired && consentFailed && <LocalLogConsentDialog view={readyLogs} busy={busy} onSaved={setReadyLogs} />}
         {deletionPending && <Suspense fallback={null}><LocalDataDeletion pending busy={busy} setBusy={setBusy} onChanged={applyLocalDataState} /></Suspense>}
         {!ready && <PrivacyDetails ready={false} />}
-        {ready && <section data-workspace-view="overview" hidden={view !== 'overview'} inert={view !== 'overview'} aria-label="Overview"><Overview scanButton={<ScanLogsButton scan={logScan} disabled={busy} name="Scan logs" />} key={profileRevision} notices={<>{view === 'overview' && <Faults faults={faults} />}{overviewNotices}</>} tools={readyLogs?.tools} active={view === 'overview'} profiles={profiles} revision={readingRevision} monitoring={monitoring.status} onAccounts={() => { setSelectedAccount(null); navigate('accounts'); }} onOpenAccount={profileId => { setSelectedAccount(profileId); navigate('accounts'); }} onAccountAction={requestAccountAction} connections={readyLogs?.connections ?? []} busy={busy} expectedProfiles={data?.activeProfiles ?? 0} accountsFailed={accountsFailed} onFirstPicture={firstPicture} /></section>}
+        {ready && <section data-workspace-view="overview" hidden={view !== 'overview'} inert={view !== 'overview'} aria-label="Overview"><Overview scanButton={<ScanLogsButton scan={logScan} disabled={busy} name="Scan logs" />} key={`${profileRevision}:${namesHidden}`} notices={<>{view === 'overview' && <Faults faults={faults} />}{overviewNotices}</>} tools={readyLogs?.tools} active={view === 'overview'} profiles={profiles} revision={readingRevision} monitoring={monitoring.status} onAccounts={() => { setSelectedAccount(null); navigate('accounts'); }} onOpenAccount={profileId => { setSelectedAccount(profileId); navigate('accounts'); }} onAccountAction={requestAccountAction} connections={readyLogs?.connections ?? []} busy={busy} expectedProfiles={data?.activeProfiles ?? 0} accountsFailed={accountsFailed} onFirstPicture={firstPicture} /></section>}
         {ready && <section data-workspace-view="accounts" hidden={view !== 'accounts'} inert={view !== 'accounts'} aria-label="Accounts">
           {pages && <pages.ProfileManager key={profileRevision} active={view === 'accounts'} readingRevision={readingRevision} selectedProfileId={selectedAccount} onSelectProfile={setSelectedAccount} onAccountOperation={reportAccountOperation} busy={busy} setBusy={setBusy} onCount={updateProfileCount} requestedAction={accountAction} onActionHandled={handledAccountAction} providerApproval={providerApproval} onProfilesChange={reportProfiles} onSignedOut={markSignedOut} onReadingsChanged={readingsChanged} monitoring={monitoring.status} monitoringUnavailable={monitoring.unavailable} onMonitoringAction={monitoring.action} onConnectAccount={() => setConnectionRequest(value => value + 1)} connectionPreparing={connectionPreparing} connectionError={connectionError} onRetryConnection={() => setConnectionRequest(value => value + 1)} onOpenSettings={pane => { setSettingsPane(pane); navigate('settings'); }} />}
         </section>}

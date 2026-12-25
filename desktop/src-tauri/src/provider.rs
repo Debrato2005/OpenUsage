@@ -833,6 +833,11 @@ impl ProviderCoordinator {
         cli_result
     }
 
+    pub(crate) fn sign_in_active(&self) -> bool {
+        let state = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        state.has_active_login()
+    }
+
     /// No sign-in, check or read runs.
     pub fn idle(&self) -> bool {
         let state = self.0.lock().unwrap_or_else(|p| p.into_inner());

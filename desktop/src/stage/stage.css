@@ -143,16 +143,21 @@ button.stage-label:is(:hover, [aria-pressed='true']) > b { text-decoration: unde
 .side-dial > span:last-child { display: grid; min-width: 0; } .side-dial > span:last-child > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .side-dial b { font-size: 1.1875rem; font-weight: 600; letter-spacing: -.01em; line-height: 1.15; } .side-dial small { color: var(--muted); font-size: .71875rem; } .side-dial [data-tone='low'] { color: var(--lit-low); } .side-dial [data-tone='warn'] { color: var(--mark); }
 .side-left > .coss-button { align-self: start; margin: .375rem 3px .25rem; }
 
-/* The eight numbers */
+/* The user can hide a list. The others take its place. */
+.side:not(:has(> .rack:not(.side-left) ~ .rack:not(.side-left))) > .rack { grid-column: 1 / -1; }
+@media (min-width: 740px) and (max-width: 999px) { .side:not(:has(> .rack:nth-child(3))) { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); } .side:not(:has(> .rack:nth-child(3))) > .rack { grid-column: auto; } }
+@media (min-width: 1000px) { .deck.overview-dashboard:not(:has(> .side)) { grid-template-columns: minmax(0, 1fr) 0; } }
+
+/* The numbers */
 .deck-stats .overview-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); border: 0; }
 .deck-stats .overview-strip-cell { position: relative; border: 0 !important; box-shadow: var(--cell-shadow); } .deck-stats .overview-strip-cell::before, .deck-stats .overview-strip-cell::after { content: ''; position: absolute; top: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--stud); box-shadow: var(--stud-shadow); pointer-events: none; } .deck-stats .overview-strip-cell::before { left: 4px; } .deck-stats .overview-strip-cell::after { right: 4px; }
-.deck-stats .overview-strip[data-cells='8'] .overview-strip-cell > button { justify-content: center; gap: 4px; min-height: 5.375rem; padding: 8px 12px 7px; } .deck-stats .overview-strip-cell > button:hover { background: none; } .deck-stats .overview-strip-cell > button:hover .overview-strip-value { filter: brightness(1.14); }
+.deck-stats .overview-strip[data-cells] .overview-strip-cell > button { justify-content: center; gap: 4px; min-height: 5.375rem; padding: 8px 12px 7px; } .deck-stats .overview-strip-cell > button:hover { background: none; } .deck-stats .overview-strip-cell > button:hover .overview-strip-value { filter: brightness(1.14); }
 .deck-stats .overview-strip-name { width: 100%; color: var(--dialog-text); font-size: .75rem; line-height: 1.25; }
 .deck-stats .overview-strip-value { width: 100%; height: 1.6875rem; padding-inline: .4375rem; overflow: hidden; border-radius: .25rem; background: var(--field); color: var(--field-ink); box-shadow: var(--field-shadow); font-family: var(--font-ui); font-size: 1.1875rem; line-height: 1.6875rem; letter-spacing: -.005em; white-space: nowrap; }
 .deck-stats .overview-strip-text { overflow: hidden; font-size: .8125rem; line-height: 1.6875rem; letter-spacing: -.005em; text-overflow: ellipsis; white-space: nowrap; } .deck-stats .overview-strip-value > bdi:only-child:not([title]) { color: var(--field-none); font-size: .8125rem; line-height: 1.6875rem; }
 .deck-stats .overview-strip-context :is(.mark, .overview-strip-low) { margin-right: .25rem; padding-inline: .25rem; } .deck-stats .overview-strip-context { display: block; width: 100%; overflow: hidden; font-size: .6875rem; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
 @container (min-width: 300px) { .deck-stats .overview-strip { grid-template-columns: repeat(auto-fit, minmax(max(4.75rem, 25% - 8px), 1fr)); } }
-@container (min-width: 1000px) { .deck-stats .overview-strip { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
+@container (min-width: 1000px) { .deck-stats .overview-strip { grid-template-columns: repeat(var(--cells, 8), minmax(0, 1fr)); } }
 
 /* A digit is a column of ten that moves to its value. Only CSS draws it, so the text of the number stays plain. */
 .roll { display: inline-flex; --row-height: 1.3em; line-height: var(--row-height); white-space: pre; vertical-align: bottom; } .roll i { font-style: normal; }
@@ -216,7 +221,7 @@ button.stage-label:is(:hover, [aria-pressed='true']) > b { text-decoration: unde
   .year-strip { grid-template-columns: 40px minmax(0, 1fr); margin: .5rem 12px .625rem; padding: 14px 14px 8px; border-radius: 9px; box-shadow: var(--card-shadow); } .year-slot { height: 42px; }
   .side { order: 1; } .side > .rack { padding: 12px 16px 10px; border-radius: 9px; box-shadow: var(--card-shadow); }
   .side-rows { gap: .375rem; } .side-row { padding-block: 4px 6px; row-gap: 6px; font-size: .875rem; }
-  .deck-stats .overview-strip { gap: 8px; margin: 0 12px; } .deck-stats .overview-strip-cell { border-radius: 7px; box-shadow: var(--card-shadow); } .deck-stats .overview-strip[data-cells='8'] .overview-strip-cell > button { justify-content: flex-start; padding: 12px 8px 8px; }
+  .deck-stats .overview-strip { gap: 8px; margin: 0 12px; } .deck-stats .overview-strip-cell { border-radius: 7px; box-shadow: var(--card-shadow); } .deck-stats .overview-strip[data-cells] .overview-strip-cell > button { justify-content: flex-start; padding: 12px 8px 8px; }
   .deck-stats .overview-strip-value { height: auto; padding: 0; background: none; box-shadow: none; font-size: .875rem; line-height: 1.3; } .deck-stats .overview-strip-text { font-size: .8125rem; line-height: 1.2; white-space: normal; } .deck-stats .overview-strip-value > bdi:only-child:not([title]) { font-size: .75rem; line-height: 1.3; white-space: normal; } .deck-stats .overview-strip-context { font-size: .6875rem; white-space: normal; }
 }
 @media (max-width: 559px) {

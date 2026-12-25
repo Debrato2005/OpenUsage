@@ -6,6 +6,8 @@ mod display_scale;
 #[cfg(not(target_os = "linux"))]
 mod native_tray;
 mod shutdown;
+mod surface_commands;
+mod widgets;
 mod window_chrome;
 #[cfg(target_os = "linux")]
 mod window_program;
@@ -3017,6 +3019,9 @@ fn set_start_at_login(
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct TrayActionArgs {
     action: TrayActionKind,
+    /// The widget to open.
+    #[serde(default)]
+    instance: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -3024,7 +3029,7 @@ struct TrayActionArgs {
 enum TrayActionKind {
     Dashboard,
     Panel,
-    Refresh,
+    Widget,
 }
 
 #[tauri::command(async)]
@@ -3035,7 +3040,9 @@ fn tray_action(request: tauri::ipc::Request<'_>, app: AppHandle) -> Result<(), C
         match args.action {
             TrayActionKind::Dashboard => tray::Action::Dashboard,
             TrayActionKind::Panel => tray::Action::Panel,
-            TrayActionKind::Refresh => tray::Action::Refresh,
+            TrayActionKind::Widget => {
+                tray::Action::Widget(args.instance.ok_or(CommandError::InvalidArguments)?)
+            }
         },
     );
     Ok(())
@@ -3046,7 +3053,7 @@ fn act(app: &AppHandle, action: tray::Action) {
     match action {
         tray::Action::Panel => windows::open_panel(app),
         tray::Action::Dashboard => windows::open_dashboard(app),
-        tray::Action::Refresh => app.state::<WorkspaceService>().refresh_now(),
+        tray::Action::Widget(id) => windows::open_widget(app, &id),
         tray::Action::Quit => app.exit(0),
     }
 }
@@ -3163,6 +3170,17 @@ fn main() {
             save_tray_preferences,
             set_start_at_login,
             tray_action,
+            surface_commands::load_surfaces,
+            surface_commands::save_surface_preferences,
+            surface_commands::remove_surface_instance,
+            surface_commands::reset_surface_preferences,
+            surface_commands::load_surface_preview,
+            surface_commands::set_presentation_mode,
+            surface_commands::load_overview_layout,
+            surface_commands::save_overview_layout,
+            surface_commands::load_notification_snooze,
+            surface_commands::set_notification_snooze,
+            surface_commands::send_test_notification,
             open_repository_page,
             notification_dispatch_passes,
             commands::load_leaderboard,
@@ -3320,15 +3338,33 @@ fn main() {
                 last_tray,
                 false,
             ));
-            match request {
+            match &request {
                 Request::Dashboard => windows::open_dashboard(&handle),
                 Request::Panel => windows::open_panel(&handle),
-                Request::Background => {}
+                Request::Widget(id) => windows::open_widget(&handle, id),
+                Request::Background if continued => {}
+                Request::Background => {
+                    for id in app.state::<tray::TrayService>().login_widgets() {
+                        windows::open_widget(&handle, &id);
+                    }
+                }
             }
             // The page of the dashboard opens the workspace. The tray and the alerts need it
             // without a page, and after a change of the program it opens at once.
             if request != Request::Dashboard || continued {
-                tauri::async_runtime::spawn(run_workspace(handle.clone(), Operation::Bootstrap));
+                let page = request == Request::Dashboard;
+                let opening = handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    let opened = run_workspace(opening.clone(), Operation::Bootstrap).await;
+                    // The page of the dashboard sets up a new home. A widget or the tray starts
+                    // without that page (AT-151).
+                    if !page
+                        && opened.is_ok_and(|b| b.storage == workspace::StorageState::SetupRequired)
+                    {
+                        let _ = run_workspace(opening.clone(), Operation::Setup).await;
+                    }
+                    widgets::changed(&opening);
+                });
             }
             if request == Request::Background && !continued {
                 std::thread::spawn(move || {

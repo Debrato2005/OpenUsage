@@ -7,7 +7,7 @@ import { localLogToolNames } from './local-tools';
 import { Sheet } from './machine/parts';
 import { Segmented } from './viz';
 
-export type Dialog = 'dates' | 'period' | 'menu' | 'plan' | null;
+export type Dialog = 'dates' | 'period' | 'menu' | 'plan' | 'cards' | null;
 type Range = { since: string; until: string };
 
 /** True where the tools of the page move into its Menu. */
@@ -41,7 +41,7 @@ export function ToolSheets({ open, onOpen, periods, period, onPeriod, dates, onR
       <Segmented label="Period" value={period} options={periods} onChange={days => { onPeriod(days); close(); }} />{pickDates}
     </div></Sheet>
     <Sheet title="Menu" open={open === 'menu'} onClose={close}><div className="sheet-keys">
-      <Button variant="outline" onClick={() => then(onFind)}><SearchIcon />Find</Button>{share}{pickDates}
+      <Button variant="outline" onClick={() => then(onFind)}><SearchIcon />Find</Button>{share}{pickDates}<Button variant="outline" data-overview-layout-open onClick={() => then(() => onOpen('cards'))}>Cards</Button>
       <Button variant="outline" onClick={() => { void invoke('open_repository_page').catch(() => undefined); }}>Star on GitHub</Button>
     </div></Sheet>
     <Sheet title="Dates" open={open === 'dates'} onClose={close}>{dates && <DatesForm shown={dates} last={dates.last} onRange={range => { onRange(range); close(); }} />}</Sheet>

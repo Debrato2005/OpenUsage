@@ -44,7 +44,6 @@ pub struct WorkspaceService(
 struct Waiting {
     /// From the last program of this process.
     session: Option<workspace::Session>,
-    refresh: bool,
 }
 
 /// What the workers know only in memory. It goes to the next program of this process.
@@ -91,7 +90,6 @@ impl WorkspaceService {
             Arc::new(weather),
             Arc::new(Mutex::new(Waiting {
                 session: memory.workspace,
-                refresh: false,
             })),
         )
     }
@@ -221,11 +219,6 @@ impl WorkspaceService {
                 if let Some(session) = waiting.session.take() {
                     workspace.keep_session(session);
                 }
-                if std::mem::take(&mut waiting.refresh) {
-                    workspace.request_refresh_now();
-                    self.3.wake();
-                    self.4.wake();
-                }
                 self.resume_codex();
             }
             tray::changed();
@@ -260,23 +253,6 @@ impl WorkspaceService {
             service.3.wake();
             tray::changed();
         });
-    }
-
-    pub fn refresh_now(&self) {
-        if let Ok(mut state) = self.0.lock() {
-            match state.as_mut().filter(|workspace| workspace.is_open()) {
-                Some(workspace) => {
-                    workspace.request_refresh_now();
-                }
-                None => {
-                    let mut waiting = self.8.lock().unwrap_or_else(|p| p.into_inner());
-                    waiting.refresh = true;
-                }
-            }
-        }
-        self.3.wake();
-        self.4.wake();
-        tray::changed();
     }
 }
 

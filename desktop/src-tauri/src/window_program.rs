@@ -22,11 +22,12 @@ pub(crate) fn start() -> Option<Start> {
     if start.continued {
         collect_inherited_children();
         let actions = &mut start.state.actions;
-        let window = |action: &Action| matches!(action, Action::Dashboard | Action::Panel);
+        let window = |action: &Action| *action != Action::Quit;
         if let Some(first) = actions.iter().position(window) {
             start.request = match actions.remove(first) {
                 Action::Panel => Request::Panel,
-                _ => Request::Dashboard,
+                Action::Widget(id) => Request::Widget(id),
+                Action::Dashboard | Action::Quit => Request::Dashboard,
             };
         }
     } else if start.request == Request::Background

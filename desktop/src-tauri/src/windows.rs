@@ -1,4 +1,4 @@
-//! The windows: the dashboard and the compact panel. Each is built on demand and destroyed on
+//! The windows: the dashboard, the compact panel and the widgets. Each is built on demand and destroyed on
 //! close, so no web view stays behind.
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tauri::{
@@ -72,6 +72,11 @@ pub(crate) fn open_dashboard(app: &AppHandle) {
     });
 }
 
+pub(crate) fn open_widget(app: &AppHandle, id: &str) {
+    let _opening = Opening::begin();
+    crate::widgets::open(app, id);
+}
+
 pub(crate) fn open_panel(app: &AppHandle) {
     if let Some(panel) = app.get_webview_window(PANEL) {
         let _ = panel.show();
@@ -86,7 +91,6 @@ pub(crate) fn open_panel(app: &AppHandle) {
         // as a small popup instead of tiling it across the screen.
         .resizable(false)
         .maximizable(false)
-        .always_on_top(true)
         .skip_taskbar(true)
         .focused(true)
         .on_navigation(crate::is_bundled_url)
@@ -106,7 +110,7 @@ pub(crate) fn open_panel(app: &AppHandle) {
 /// Terminates the backing WebKitWebProcess and trims glibc arenas when a WebKitGTK web view
 /// is destroyed so closing windows to the tray does not leave ~200 MiB idling.
 #[cfg(target_os = "linux")]
-fn terminate_webview_on_destroy(window: &WebviewWindow) {
+pub(crate) fn terminate_webview_on_destroy(window: &WebviewWindow) {
     let _ = window.with_webview(|webview| {
         use gtk::prelude::{ObjectType, WidgetExt};
         webview.inner().connect_destroy(|view| {

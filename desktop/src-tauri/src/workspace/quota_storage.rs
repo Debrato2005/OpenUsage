@@ -6,7 +6,7 @@ use super::*;
 use openusage_codex::session::QuotaProbe;
 use openusage_storage::{
     ActivityError, ActivitySourceKind, ProfileBindingInput, ProfileIdentityEvidence,
-    QuotaResetAssessment, QuotaResetState, QuotaWindowRole, ReadingAudit,
+    QuotaResetAssessment, QuotaResetState, QuotaWindowRole, ReadingAudit, pace,
 };
 use std::time::{Duration, Instant, SystemTime};
 
@@ -39,6 +39,14 @@ struct SavedCreditDetail {
     status: &'static str,
     granted_at_unix: i64,
     expires_at_unix: Option<i64>,
+}
+
+/// What the caller already knows about the reading of a window.
+pub(super) struct PaceEvidence {
+    pub fresh: bool,
+    pub complete: bool,
+    /// Past windows warn only for a live account (SC-058).
+    pub live: bool,
 }
 
 /// For each profile, a run and the limits that past windows warn about.
@@ -79,6 +87,62 @@ impl Workspace {
             .borrow_mut()
             .insert(id.clone(), (run.clone(), warnings));
         Ok(warn)
+    }
+
+    /// The one pace of a saved window, for every page and compact surface.
+    pub(super) fn saved_window_pace(
+        &self,
+        storage: &openusage_storage::Storage,
+        saved: &openusage_storage::StoredQuota,
+        limit_id: &str,
+        role: QuotaWindowRole,
+        window: &openusage_storage::QuotaWindow,
+        evidence: PaceEvidence,
+    ) -> Result<pace::WindowPace, CommandError> {
+        let minutes = window
+            .window_duration_mins
+            .and_then(|minutes| i64::try_from(minutes).ok());
+        let end = window.resets_at_unix.and_then(|at| at.checked_mul(1_000));
+        let start = minutes
+            .filter(|minutes| *minutes > 0)
+            .and_then(|minutes| end?.checked_sub(minutes.checked_mul(60_000)?));
+        let bounds = match (start, end) {
+            (Some(start_ms), Some(end_ms)) if end_ms > start_ms => {
+                pace::Bounds::Fixed { start_ms, end_ms }
+            }
+            _ => pace::Bounds::Unknown,
+        };
+        let points = storage
+            .window_pace_points(
+                saved,
+                limit_id,
+                role,
+                window.window_duration_mins,
+                window.resets_at_unix,
+            )
+            .map_err(|_| CommandError::ProviderQuotaLoadFailed)?;
+        let measured = pace::window_pace(&pace::PaceInput {
+            bounds,
+            points,
+            fresh: evidence.fresh,
+            complete: evidence.complete,
+        });
+        if evidence.live
+            && measured.state == pace::PaceState::OnPace
+            && let Some(minutes) = minutes
+            && self.past_windows_warn(
+                storage,
+                saved,
+                openusage_storage::workbench::Window {
+                    limit_id: limit_id.into(),
+                    role: role.as_str().into(),
+                    minutes,
+                },
+            )?
+        {
+            return Ok(measured.warned_by_history());
+        }
+        Ok(measured)
     }
 
     pub fn load_profile_quota(&self, id: &str) -> Result<Option<SavedProfileQuota>, CommandError> {
@@ -137,57 +201,18 @@ impl Workspace {
                                 .iter()
                                 .find(|a| a.limit_id == limit.limit_id && a.window_role == role)
                                 .ok_or(CommandError::ProviderQuotaLoadFailed)?;
-                            let bounds = match (w.resets_at_unix, w.window_duration_mins) {
-                                (Some(reset_sec), Some(mins)) if mins > 0 => {
-                                    let end_ms = reset_sec.checked_mul(1_000);
-                                    let span_ms = i64::try_from(mins)
-                                        .ok()
-                                        .and_then(|m| m.checked_mul(60_000));
-                                    match (end_ms, span_ms.and_then(|s| end_ms?.checked_sub(s))) {
-                                        (Some(end_ms), Some(start_ms)) if end_ms > start_ms => {
-                                            openusage_storage::pace::Bounds::Fixed {
-                                                start_ms,
-                                                end_ms,
-                                            }
-                                        }
-                                        _ => openusage_storage::pace::Bounds::Unknown,
-                                    }
-                                }
-                                _ => openusage_storage::pace::Bounds::Unknown,
-                            };
-                            let points = storage
-                                .window_pace_points(
-                                    &saved,
-                                    &limit.limit_id,
-                                    role,
-                                    w.window_duration_mins,
-                                    w.resets_at_unix,
-                                )
-                                .map_err(|_| CommandError::ProviderQuotaLoadFailed)?;
-                            let mut pace = openusage_storage::pace::window_pace(
-                                &openusage_storage::pace::PaceInput {
-                                    bounds,
-                                    points,
+                            let pace = self.saved_window_pace(
+                                storage,
+                                &saved,
+                                &limit.limit_id,
+                                role,
+                                w,
+                                PaceEvidence {
                                     fresh: fresh && !reset_due(w.resets_at_unix, now),
                                     complete,
+                                    live,
                                 },
-                            );
-                            if live
-                                && pace.state == openusage_storage::pace::PaceState::OnPace
-                                && let Some(minutes) =
-                                    w.window_duration_mins.and_then(|m| i64::try_from(m).ok())
-                                && self.past_windows_warn(
-                                    storage,
-                                    &saved,
-                                    openusage_storage::workbench::Window {
-                                        limit_id: limit.limit_id.clone(),
-                                        role: role.as_str().into(),
-                                        minutes,
-                                    },
-                                )?
-                            {
-                                pace = pace.warned_by_history();
-                            }
+                            )?;
                             Ok::<_, CommandError>(window_view(
                                 w.clone(),
                                 fallback,

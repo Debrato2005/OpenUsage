@@ -10,6 +10,10 @@
 .reset-notifications-account-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr)); gap: .625rem; } .reset-notifications-account-options [data-slot='select-trigger'] { width: 100%; min-width: 0; min-height: 2rem; padding: 0 .5rem; font-size: .8125rem; }
 .reset-notifications-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; padding-top: .875rem; border-top: 1px solid var(--row-line); box-shadow: inset var(--groove); } .reset-notifications-actions p { flex: 1 1 12rem; margin: 0; } .settings-pane .reset-notifications-actions p:not(.operation-error) { color: var(--muted); font-size: .75rem; }
 
+.alert-quick { margin-top: .875rem; }
+.alert-quick-line { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem .75rem; min-height: 3.125rem; padding-block: .5rem; border-top: 1px solid var(--row-line); box-shadow: inset var(--groove); font-size: .84375rem; }
+.alert-quick-line > span:first-child { font-weight: 500; } .alert-quick-line > span + span { min-width: 0; color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; } .alert-quick-line > span[role='alert'] { color: var(--error); } .alert-quick-line > :last-child { margin-left: auto; color: inherit; font-size: inherit; }
+
 /* The dial of the quiet hours */
 .quiet-preview { position: relative; display: grid; justify-items: center; gap: .5rem; width: 100%; margin: 0; padding: .75rem; border: 0; border-radius: 7px; background: var(--screen); box-shadow: var(--screen-shadow); color: var(--muted); font: 400 .75rem/1.35 var(--font-ui); cursor: pointer; } .quiet-preview:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
 .quiet-preview span { max-width: 100%; overflow-wrap: anywhere; } .quiet-preview svg { display: block; width: 100%; height: auto; } .quiet-preview circle { fill: none; stroke-width: 12; } .quiet-track { stroke: var(--led-off); } .quiet-arc { stroke: var(--lit-2); transition: stroke-dasharray 220ms; }

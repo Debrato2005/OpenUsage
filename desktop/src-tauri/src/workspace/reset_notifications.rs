@@ -192,6 +192,22 @@ impl Workspace {
         self.load_notification_preferences()
     }
 
+    /// The time zone and the minute of the day when a pause until the morning ends.
+    pub(crate) fn morning(&self) -> Result<(String, u16), CommandError> {
+        let saved = self
+            .storage
+            .as_ref()
+            .ok_or(CommandError::WorkspaceLocked)?
+            .load_reset_alert_preferences()
+            .map_err(|_| CommandError::StorageUnavailable)?;
+        let minute = if saved.quiet_enabled {
+            saved.quiet_hours.end_minute
+        } else {
+            8 * 60
+        };
+        Ok((saved.quiet_hours.time_zone, minute))
+    }
+
     pub fn load_reset_notification_preferences(
         &self,
     ) -> Result<ResetNotificationPreferences, CommandError> {
@@ -229,9 +245,24 @@ impl Workspace {
         let Some(now) = crate::restore::timestamp(self.wall_time()) else {
             return false;
         };
+        let live = self.live_quota_ids();
         let Some(storage) = self.storage.as_mut() else {
             return false;
         };
+        if let Some(until) = crate::snooze::until() {
+            let recorded = storage
+                .suppress_snoozed(
+                    &now,
+                    &until.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string(),
+                    &live,
+                )
+                .is_ok();
+            let snoozed = now.parse::<jiff::Timestamp>().is_ok_and(|now| now < until);
+            if snoozed || !recorded {
+                return false;
+            }
+            crate::snooze::finish(until);
+        }
         let event = match storage.claim_notification(&now) {
             Ok(Some(event)) => event,
             Ok(None) => {

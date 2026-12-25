@@ -7,11 +7,12 @@ import './overview.css';
 import { AgentActivity, useAgentActivity } from './agent-activity';
 import { useOpenDetail } from './detail-panel';
 import { useDateFormat } from './time-display';
-import { ArrowIcon, PlusIcon, SearchIcon } from './icons';
+import { ArrowIcon, CardsIcon, PlusIcon, SearchIcon } from './icons';
 import { HistoryScope, ScopeChoice, LocalUsed, monthDay } from './local-usage';
 import { allTools, localLogToolNames, localLogToolTints, providerConnectionNames, type LocalLogTool } from './local-tools';
 import { ShareButton } from './share';
 import { StatStrip } from './overview-strip';
+import { LayoutSheet, shownCards, useOverviewLayout } from './overview-layout';
 import { FoundTools, ToolSheets, usePhone, type Dialog } from './overview-tools';
 import { useUsage } from './overview-usage';
 import { useProjectsRevision } from './projects/store';
@@ -267,9 +268,10 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onOpenAccount, 
   // A view change leaves these parts as they are, so only the stage renders again.
   const openWindow = useRef((_key: string) => {}); openWindow.current = key => withGallery(all => limitsAt(all, Date.now()).find(row => row.key === key)?.inspect());
   const accounts = accountsFailed ? 'failed' as const : accountsWaiting || pending ? 'loading' as const : 'ready' as const, connects = scene !== null && !waiting && (!!suggestion || !hasAccounts && !accountsWaiting);
-  const side = useMemo(() => <Side view={showReport ? played : null} previous={cutDay || deep ? null : usage.previous} facts={cutFacts} cut={cutDay} profiles={activeProfiles} quotas={quotas} ink={ink} active={active} loading={waiting} accounts={accounts} onWindow={key => openWindow.current(key)} connect={connects && connect} />,
-    [showReport, played, cutDay, deep, usage.previous, cutFacts, profileKey, quotas, ink, active, waiting, accounts, connects, busy, suggestion?.connection]);
-  const stats = useMemo(() => <div className="deck-stats"><StatStrip view={showReport ? shownView : null} previous={cutDay || deep ? null : usage.previous} periodName={custom ? `${length} ${length === 1 ? 'day' : 'days'}` : usage.days === 365 ? 'year' : `${usage.days} days`} profiles={activeProfiles} quotas={quotas} loading={waiting} accounts={accounts} /></div>, [showReport, shownView, cutDay, deep, usage.previous, custom, length, usage.days, profileKey, quotas, waiting, accounts]);
+  const layout = useOverviewLayout(), cards = useMemo(() => shownCards(layout.layout), [layout.layout]);
+  const side = useMemo(() => <Side view={showReport ? played : null} previous={cutDay || deep ? null : usage.previous} facts={cutFacts} cut={cutDay} profiles={activeProfiles} quotas={quotas} ink={ink} active={active} loading={waiting} accounts={accounts} onWindow={key => openWindow.current(key)} connect={connects && connect} cards={cards.side} />,
+    [cards, showReport, played, cutDay, deep, usage.previous, cutFacts, profileKey, quotas, ink, active, waiting, accounts, connects, busy, suggestion?.connection]);
+  const stats = useMemo(() => cards.summary.length > 0 && <div className="deck-stats"><StatStrip cells={cards.summary} view={showReport ? shownView : null} previous={cutDay || deep ? null : usage.previous} periodName={custom ? `${length} ${length === 1 ? 'day' : 'days'}` : usage.days === 365 ? 'year' : `${usage.days} days`} profiles={activeProfiles} quotas={quotas} loading={waiting} accounts={accounts} /></div>, [cards, showReport, shownView, cutDay, deep, usage.previous, custom, length, usage.days, profileKey, quotas, waiting, accounts]);
   const strip = <YearStrip year={showReport && yearView?.dated ? yearView : null} tool={tool} from={from ?? ''} to={to ?? ''} cut={cutDay} playing={playing} onRange={select} onDrag={usage.setDragging} onReplay={replay} />;
   const extra = <>
     {canRestore && <Button className="stage-key" variant="outline" onClick={restore}>Back to {returnTo.mode === 'fingerprint' ? 'Fingerprint' : 'Records'}</Button>}
@@ -296,9 +298,10 @@ function Dashboard({ scanButton, profiles, revision, onAccounts, onOpenAccount, 
   </>;
   const loaded = !hold && (chart || ledger);
   return <HistoryScope.Provider value={usage.history}><section className="overview-dashboard deck" aria-label="Usage overview" data-overview data-overview-scene={scene ?? undefined} data-facts={facts.daysReady ? 'ready' : undefined} aria-busy={pending || waiting}>
-    {slot && active && createPortal(phone ? <>{scanButton}{share}<Button variant="outline" className="menu-key" aria-label="Menu" aria-haspopup="dialog" onClick={() => setDialog('menu')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg></Button></> : <>{find}{share}</>, slot)}
+    {slot && active && createPortal(phone ? <>{scanButton}{share}<Button variant="outline" className="menu-key" aria-label="Menu" aria-haspopup="dialog" onClick={() => setDialog('menu')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg></Button></> : <>{find}<Button variant="outline" aria-haspopup="dialog" data-overview-layout-open onClick={() => setDialog('cards')}><CardsIcon />Cards</Button>{share}</>, slot)}
     <Find world={world} sections={tabs} active={active} shown={finding} onShown={setFinding} onSection={id => goTo(id as View)} onEntity={found => found === 'Account' ? onAccounts() : goTo(found === 'Window' ? 'left' : found === 'Session' ? 'sessions' : found === 'Weekday' || found === 'Token type' ? 'parts' : 'map', found === 'Weekday' ? 'weekday' : found === 'Token type' ? 'type' : found === 'Project' ? 'project' : found === 'Model' ? 'model' : undefined)} />
     <ToolSheets open={dialog} onOpen={setDialog} periods={periods} period={custom ? 0 : usage.days} onPeriod={setPeriod} dates={from && to && lastDay ? { since: from, until: to, last: lastDay } : null} onRange={next => select(next.since, next.until)} onFind={() => setFinding(true)} share={share} />
+    <LayoutSheet open={dialog === 'cards'} onClose={() => setDialog(null)} layout={layout.layout} onChange={layout.change} failed={layout.failed} />
     <Sheet title="Plans" size="medium" open={dialog === 'plan'} onClose={() => { setDialog(null); setPlanRevision(n => n + 1); }}><PlanSheet profiles={activeProfiles} first={planFor} /></Sheet>
     <SceneBar scenes={tabs} scene={scene} active={active} onScene={id => goTo(id as View)} onReset={reset} onReplay={replay}>{deck}</SceneBar>
     <div className="deck-notices">{notices}{!waiting && !scenes.includes('sessions') && <AgentActivity view={agents} />}</div>

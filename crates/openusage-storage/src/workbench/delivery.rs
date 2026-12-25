@@ -232,6 +232,49 @@ impl Storage {
         tx.commit().map_err(write_error)?;
         Ok(claim)
     }
+    /// Records each alert from before `until` as suppressed, so it is never sent (SC-067). While
+    /// the snooze lasts, reminders and recoveries become due as usual and are suppressed too.
+    pub fn suppress_snoozed(&mut self, now: &str, until: &str, live: &[String]) -> Result<()> {
+        threshold_alerts::validate_now(now)?;
+        threshold_alerts::validate_now(until)?;
+        let instant = now
+            .parse::<Timestamp>()
+            .map_err(|_| ActivityError::InvalidInput)?;
+        let zone = TimeZone::get(&self.time_zone().map_err(|_| ActivityError::ReadFailed)?)
+            .map_err(|_| ActivityError::InvalidInput)?;
+        let today = instant.to_zoned(zone).date();
+        let tomorrow = today.tomorrow().map_err(|_| ActivityError::InvalidInput)?;
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(write_error)?;
+        if now < until {
+            renewal(&tx, now, &today.to_string(), &tomorrow.to_string())?;
+        }
+        for id in live {
+            recovered(&tx, id, now)?;
+        }
+        // A sent recovery ends its watch, so a suppressed one ends it too.
+        tx.execute(
+            "DELETE FROM recovery_watches WHERE watch_id IN(SELECT reference FROM workbench_events
+              WHERE kind='recovered' AND state='queued' AND observed_at<?1)",
+            [until],
+        )
+        .map_err(write_error)?;
+        tx.execute(
+            "UPDATE workbench_events SET state='suppressed' WHERE state='queued' AND observed_at<?1",
+            [until],
+        )
+        .map_err(write_error)?;
+        tx.execute(
+            "UPDATE reset_notification_outbox SET state='suppressed' WHERE state='queued' AND event_id IN(
+              SELECT id FROM alert_events WHERE evidence_at_utc<?1
+              UNION ALL SELECT id FROM operational_alert_events WHERE evidence_at_utc<?1)",
+            [until],
+        )
+        .map_err(write_error)?;
+        tx.commit().map_err(write_error)
+    }
     pub fn finish_workbench(&mut self, id: &str, submitted: bool) -> Result<()> {
         require(
             self.connection
