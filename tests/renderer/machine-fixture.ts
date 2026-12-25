@@ -21,6 +21,8 @@ export type Scenario = {
   readings?: boolean;
   /** Ranges, reserves, predictions, plans, work blocks and Weather. */
   workbench?: boolean;
+  /** No limit has a reserve, and one more model has no token count. */
+  gaps?: boolean;
   /** Claude Code activity: off, or on with one working session and one that waits. */
   agents?: 'off' | 'on';
   /** Commands that never answer. */
@@ -34,7 +36,7 @@ export type Scenario = {
 export type MachineWindow = Window & { machine: { calls: { command: string; args: Record<string, unknown> }[]; issues: Issue[]; scanFailed: boolean } };
 
 function machineIpc({ ids, scenario }: { ids: readonly string[]; scenario: Scenario }) {
-  const { theme = 'dark', accounts = 'two', logs = 'year', issues = [], scanFailed = false, stale = false, connections = [], readings = true, agents = 'off', hold = [], startup } = scenario;
+  const { theme = 'dark', accounts = 'two', logs = 'year', issues = [], scanFailed = false, stale = false, connections = [], readings = true, gaps = false, agents = 'off', hold = [], startup } = scenario;
   const state = { calls: [] as { command: string; args: Record<string, unknown> }[], issues, scanFailed };
   Object.assign(window, { machine: state });
   type Invoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
@@ -71,6 +73,7 @@ function machineIpc({ ids, scenario }: { ids: readonly string[]; scenario: Scena
         scan: state.scanFailed ? { state: 'failed', lastScanAtUtc: '2026-12-20T06:00:00.000Z', failedTools: ['codex'] } : { state: 'idle', lastScanAtUtc: '2026-12-20T06:00:00.000Z' } };
       case 'load_local_usage': {
         const view = await original(command, args) as Record<string, unknown>;
+        if (gaps) return { ...view, models: [...view.models as unknown[], { tool: 'claude', model: 'unmeasured-model', totalTokens: null, estimatedValueUsdMicros: null }] };
         return logs === 'year' ? view : { ...view, available: true, dated: true, tools: [], models: [], buckets: [], differences: [], sessions: [], projects: [], hours: [], activeDays: 0, longestStreakDays: 0, busiestDay: null };
       }
       case 'inspect_provider_executable': return { ...metadata, candidateId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' };
@@ -93,7 +96,7 @@ export async function openMachine(page: Page, scenario: Scenario = {}) {
   await fixClock(page);
   await page.addInitScript(mockIpc, { theme: scenario.theme ?? 'dark' });
   await page.addInitScript(machineIpc, { ids: accountIds, scenario });
-  if (scenario.workbench) await page.addInitScript(workbenchIpc, FIXED_NOW);
+  if (scenario.workbench) await page.addInitScript(workbenchIpc, { now: FIXED_NOW, reserved: !scenario.gaps });
   await page.goto('/');
 }
 export const commands = (page: Page) => page.evaluate(() => (window as unknown as MachineWindow).machine.calls.map(call => call.command));

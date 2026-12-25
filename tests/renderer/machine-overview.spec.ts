@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { boardFaults, lastPicture, paints, watchBoard } from './board-watch';
+import { boardFaults, labelFaults, lastKeys, paints, watchBoard } from './board-watch';
 import { audit, outside, unnamed } from './machine-checks';
 import { commands, openMachine, type Scenario } from './machine-fixture';
 import { atRest, navigate, openDates, openScene, pictures, shownDays } from './navigation';
@@ -50,8 +50,9 @@ const unitOf = async (page: Page) => {
 test.use({ actionTimeout: 5000 });
 
 test.describe('The key board', () => {
-  const counted = [['total'], ...prototype.parts.map(option => ['parts', option]), ['days', 'Columns'], ['days', 'Ring'], ['map', 'Models'], ['map', 'Projects']] as [string, string?][];
-  const placed = [...counted, ['clock'], ['week', 'Hours'], ['year', 'Calendar'], ['sessions', 'Days'], ['left', 'Now'], ['left', 'History']] as [string, string?][];
+  // Total writes its number with keys, and Race compares two periods, so their keys do not add up to one total.
+  const counted = [...prototype.parts.filter(option => option !== 'Race').map(option => ['parts', option]), ['days', 'Columns'], ['days', 'Ring'], ['map', 'Models'], ['map', 'Projects']] as [string, string?][];
+  const placed = [...counted, ['parts', 'Race'], ['total'], ['clock'], ['week', 'Hours'], ['year', 'Calendar'], ['sessions', 'Days'], ['left', 'Now'], ['left', 'History']] as [string, string?][];
   for (const [width, height] of [[1280, 800], [768, 1024], [390, 844], [360, 640]] as const) {
     test(`every key lies on its own dark place inside the board at ${width} by ${height}`, async ({ page }) => {
       await open(page, { width, height, workbench: true });
@@ -59,7 +60,7 @@ test.describe('The key board', () => {
         const where = `${scene} ${option ?? ''}`;
         const before = (await paints(page)).shown;
         await visit(page, scene, option);
-        if (scene !== 'total') await expect.poll(async () => (await paints(page)).shown, where).toBeGreaterThan(before);
+        await expect.poll(async () => (await paints(page)).shown, where).toBeGreaterThan(before);
         await expect.poll(async () => { const { faults, lit, bed } = await boardFaults(page); return { faults, lit: lit > 0, dark: bed >= lit }; }, where).toEqual({ faults: [], lit: true, dark: true });
       }
     });
@@ -68,6 +69,9 @@ test.describe('The key board', () => {
   test('the keys of a picture add up to the exact total, and the caption names one key', async ({ page }) => {
     await open(page);
     const all = total(await thirty(page));
+    await expect.poll(async () => sum(await cells(page))).toBe(all);
+    await expect(caption(page)).toContainText(all.toLocaleString('en-US'));
+    await expect(caption(page)).not.toContainText('One key');
     for (const [scene, option] of counted) {
       const where = `${scene} ${option ?? ''}`;
       await visit(page, scene, option);
@@ -87,18 +91,7 @@ test.describe('The key board', () => {
       await page.setViewportSize({ width, height });
       for (const [scene, option] of [...placed, ['left', 'Forecast'], ['left', 'Weather'], ['left', 'Plans']] as [string, string?][]) {
         await visit(page, scene, option);
-        await expect.poll(() => stage(page).evaluate(node => {
-          const box = node.getBoundingClientRect(), wrong: string[] = [];
-          const labels = [...node.querySelectorAll<HTMLElement>('[data-stage-label]:not([data-look=cover])')].filter(label => label.innerText.trim() && label.checkVisibility()).map(label => {
-            const range = document.createRange(); range.selectNodeContents(label);
-            return { text: label.innerText.trim().slice(0, 30), box: range.getBoundingClientRect() };
-          });
-          labels.forEach((a, i) => {
-            if (a.box.left < box.left - 1 || a.box.right > box.right + 1 || a.box.top < box.top - 1 || a.box.bottom > box.bottom + 1) wrong.push(`"${a.text}" leaves the board`);
-            for (const b of labels.slice(i + 1)) if (Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left) > 1.5 && Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top) > 3) wrong.push(`"${a.text}" covers "${b.text}"`);
-          });
-          return wrong.slice(0, 4);
-        }), `${scene} ${option ?? ''} at ${width}`).toEqual([]);
+        await expect.poll(() => labelFaults(page), `${scene} ${option ?? ''} at ${width}`).toEqual([]);
       }
     }
   });
@@ -146,7 +139,7 @@ test.describe('The key board', () => {
       await open(page, { motion });
       await visit(page, 'days', 'Columns');
       await page.clock.runFor(3000);
-      const key = (await lastPicture(page))!.targets.find(target => target && target.ink !== 'empty')!, box = (await board(page).boundingBox())!;
+      const key = (await lastKeys(page)).find(target => target && target.ink !== 'empty')!, box = (await board(page).boundingBox())!;
       await page.mouse.move(box.x + key.x, box.y + key.y);
       await page.clock.runFor(1500);
       const pointed = await paints(page);
@@ -207,7 +200,7 @@ test.describe('The ten views', () => {
         const choice = colours(page).getByRole('button', { name, exact: true });
         await choice.press('Enter');
         await expect(choice).toHaveAttribute('aria-pressed', 'true');
-        looks.push({ values: await stage(page).locator('table tbody td').allTextContents(), inks: JSON.stringify((await lastPicture(page))!.targets.map(key => key && [key.ink, key.a])) });
+        looks.push({ values: await stage(page).locator('table tbody td').allTextContents(), inks: JSON.stringify((await lastKeys(page)).map(key => key && [key.ink, key.a])) });
       }
       expect(looks[1]!.values, scene).toEqual(looks[0]!.values);
       expect(looks[1]!.inks, scene).not.toBe(looks[0]!.inks);
@@ -363,6 +356,25 @@ test.describe('What is left', () => {
 });
 
 test.describe('Racks and numbers', () => {
+  test('a limit without a reserve and a model without a count are never shown as zero', async ({ page }) => {
+    await open(page, { workbench: true, gaps: true });
+    const row = rack(page, 'Models').getByRole('button', { name: /unmeasured-model/ });
+    if (await row.count()) await expect(row).toContainText('Not available');
+    await page.keyboard.press('Control+k');
+    await page.locator('[data-find][open]').getByRole('combobox').fill('model unmeasured');
+    await page.keyboard.press('Enter');
+    const dock = page.locator('[data-entity-dock]');
+    await expect(dock).toContainText('unmeasured-model');
+    await expect(dock.locator('dt', { hasText: /^Rank$/ }).locator('xpath=following-sibling::dd[1]')).toHaveText('Not available');
+    await page.keyboard.press('Escape');
+    await visit(page, 'left');
+    for (const option of await pictures(page).getByRole('button').allTextContents()) {
+      await visit(page, 'left', option);
+      const words = await overview(page).locator('[data-stage], [data-stage-panel]').filter({ visible: true }).evaluateAll(nodes => nodes.map(node => { const copy = node.cloneNode(true) as HTMLElement; copy.querySelectorAll('[data-look=axis], svg').forEach(part => part.remove()); return copy.textContent; }).join(' '));
+      expect(words, option).not.toMatch(zero);
+    }
+  });
+
   test('models, projects, limits and the eight numbers stay on every view', async ({ page }) => {
     await open(page, { workbench: true });
     const exact = await tokens(page).getAttribute('data-exact-value');

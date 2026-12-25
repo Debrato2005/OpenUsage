@@ -24,7 +24,8 @@ export async function watchBoard(page: Page) {
 }
 /** How many paint calls the board and the page have made. */
 export const paints = (page: Page) => page.evaluate(() => { const { lit, dark, any, shown } = (window as unknown as Watched).board; return { lit, dark, any, shown }; });
-export const lastPicture = (page: Page) => page.evaluate(() => (window as unknown as Watched).board.last);
+/** Where the keys of the last picture rest. A picture also holds page parts that cannot leave the browser. */
+export const lastKeys = (page: Page) => page.evaluate(() => ((window as unknown as Watched).board.last?.targets ?? []).map(key => key && { x: key.x, y: key.y, s: key.s, ink: key.ink, a: key.a, hit: key.hit, hollow: key.hollow }));
 
 /** What a person sees at rest: every key inside the board, no key on another key, every lit key on a dark place. */
 export const boardFaults = (page: Page) => page.evaluate(() => {
@@ -59,4 +60,28 @@ export const boardFaults = (page: Page) => page.evaluate(() => {
   inspect(drawn, 'lit'); inspect(bed, 'dark');
   if (bed.length) for (const key of lit) if (!bed.some(place => Math.hypot(place.x - key.x, place.y - key.y) < Math.max(1, place.s * .25))) wrong.push(`the lit key at ${Math.round(key.x)},${Math.round(key.y)} has no dark place`);
   return { faults: wrong.slice(0, 5), lit: lit.length, bed: bed.length };
+});
+
+/** Words that leave the board or cover other words. A part that hides its overflow counts only for what it shows. */
+export const labelFaults = (page: Page) => page.locator('[data-stage]').evaluate(stage => {
+  const board = stage.getBoundingClientRect(), wrong: string[] = [];
+  const labels = [...stage.querySelectorAll<HTMLElement>('[data-stage-label]:not([data-look=cover])')].filter(label => label.innerText.trim() && label.checkVisibility()).map(label => {
+    const seen = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity }, texts = document.createTreeWalker(label, NodeFilter.SHOW_TEXT), range = document.createRange();
+    for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+      if (!text.textContent!.trim()) continue;
+      range.selectNodeContents(text);
+      let { left, top, right, bottom } = range.getBoundingClientRect();
+      for (let part = text.parentElement; part && label.contains(part); part = part.parentElement) if (getComputedStyle(part).overflowX !== 'visible') {
+        const box = part.getBoundingClientRect();
+        left = Math.max(left, box.left); top = Math.max(top, box.top); right = Math.min(right, box.right); bottom = Math.min(bottom, box.bottom);
+      }
+      if (right > left && bottom > top) Object.assign(seen, { left: Math.min(seen.left, left), top: Math.min(seen.top, top), right: Math.max(seen.right, right), bottom: Math.max(seen.bottom, bottom) });
+    }
+    return { name: label.innerText.trim().replace(/\s+/g, ' ').slice(0, 30), ...seen };
+  });
+  labels.forEach((a, i) => {
+    if (a.left < board.left - 1 || a.right > board.right + 1 || a.top < board.top - 1 || a.bottom > board.bottom + 1) wrong.push(`"${a.name}" leaves the board`);
+    for (const b of labels.slice(i + 1)) if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 3) wrong.push(`"${a.name}" covers "${b.name}"`);
+  });
+  return wrong.slice(0, 4);
 });

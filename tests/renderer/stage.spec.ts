@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { localLogToolTints } from '../../desktop/src/local-tools';
 import { mockIpc } from './explore-fixture';
-import { lastPicture, watchBoard } from './board-watch';
+import { lastKeys, watchBoard } from './board-watch';
 import { choiceOf, openScene, shownDays } from './navigation';
 import { fixClock } from './fixed-inputs';
 
@@ -165,7 +165,7 @@ test('a click on a day of the year selects it, and Escape goes back', async ({ p
   await watchBoard(page);
   await openScene(page, 'year');
   // The top day of the last column.
-  const days = (await lastPicture(page))!.targets.filter(day => !!day && day.hit !== undefined && !day.hollow) as { x: number; y: number }[];
+  const days = (await lastKeys(page)).filter(day => !!day).filter(day => day.hit !== undefined && !day.hollow);
   const right = Math.max(...days.map(day => day.x)), day = days.filter(item => item.x > right - 1).sort((a, b) => a.y - b.y)[0]!, canvas = (await page.locator('[data-stage] canvas[role=img]').boundingBox())!;
   const point = { x: canvas.x + day.x, y: canvas.y + day.y };
   await page.mouse.move(point.x, point.y);

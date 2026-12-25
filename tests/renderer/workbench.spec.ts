@@ -12,7 +12,7 @@ async function open(page: Page, theme: string, width: number) {
   await page.addInitScript(mockIpc, { theme });
   await page.goto('/');
   await expect(page.locator('[data-side-window]').first()).toBeVisible();
-  await page.evaluate(workbenchIpc, FIXED_NOW);
+  await page.evaluate(workbenchIpc, { now: FIXED_NOW });
 }
 /** SC-056 item 3: turning Weather on first explains what is shared. */
 async function turnOnWeather(page: Page) {

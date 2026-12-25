@@ -1,11 +1,11 @@
 // Synthetic limits work for the two Explore accounts: usual range, reserves, predictions, plans and Weather. It wraps the IPC that is already on the page.
-export function workbenchIpc(now: number) {
+export function workbenchIpc({ now, reserved = true }: { now: number; reserved?: boolean }) {
   const core = (window as unknown as { __TAURI__: { core: { invoke: (command: string, args: Record<string, unknown>) => Promise<unknown> } } }).__TAURI__.core;
   const invoke = core.invoke;
   const id = (n: number) => String(n).padStart(8, '0') + '-4444-4444-8444-444444444444';
   const when = now - 120000;
   const iso = new Date(when).toISOString();
-  const reserves = [20, 10];
+  const reserves: (number | null)[] = reserved ? [20, 10] : [null, null];
   let watch = false, ghost = true, weather = false;
   const seen = new Set<string>(), blocks: { id: string; start: number; end: number | null }[] = [];
   core.invoke = async (command, args) => {
@@ -27,7 +27,7 @@ export function workbenchIpc(now: number) {
     if (command === 'subscription_coverage') return { both: 4, onlyA: 2, onlyB: 1, neither: 2, unknown: 1,
       checks: ['both','both','both','both','a','a','b','neither','neither','unknown'].map((s, i) => [when - (10 - i) * 300000, s]) };
     if (command === 'change_workbench') {
-      const a = args.action as { kind: string; reserve: number; enabled: boolean; window: { role: string } };
+      const a = args.action as { kind: string; reserve: number | null; enabled: boolean; window: { role: string } };
       if (a.kind === 'start') blocks.unshift({ id: id(50 + blocks.length), start: Date.now(), end: null });
       if (a.kind === 'end' && blocks[0]) blocks[0].end = Date.now();
       if (a.kind === 'watch' || a.kind === 'cancel_watch') watch = a.kind === 'watch';
@@ -43,7 +43,7 @@ export function workbenchIpc(now: number) {
       const current = sample(2, when, remaining);
       const changes = Array.from({ length: 24 }, (_, j) => ({ ...sample(100 + j, when - (24 - j) * 300000, Math.min(100, remaining + 24 - j)), eligible: j !== 15, confirmedReset: j === 6 }));
       return { window: { limitId: 'codex', role: i ? 'secondary' : 'primary', minutes }, current,
-        available: true, reserve: reserves[i], margin: remaining - reserves[i]!, alerts: true, watched: watch,
+        available: true, reserve: reserves[i], margin: reserves[i] === null ? null : remaining - reserves[i]!, alerts: true, watched: watch,
         ghost: !ghost || i ? null : { usualTwice: 118, differenceTwice: (remaining - 59) * 2,
           matches: [46, 49, 53, 56, 59, 59, 62, 64, 69, 72].map((v, j) => sample(20 + j, when - (j + 1) * 18000000, v)), unstable: 0, noSample: 2,
           unusual: remaining < 46 ? 'below' : null },

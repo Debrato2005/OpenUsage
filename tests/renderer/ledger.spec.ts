@@ -220,9 +220,11 @@ test('a long list draws 200 rows and adds more on request', async ({ page }) => 
   await open(page, { many: true });
   await page.getByRole('group', { name: 'Period', exact: true }).getByRole('button', { name: '1 year', exact: true }).click();
   const count = async () => Number((await ledger(page).locator('[data-ledger-where] b').textContent())!.split(' ')[0]!.replaceAll(',', ''));
-  // The year replaces the period first, and then the day reads add the sessions beyond the first 100.
   await expect(shownDays(page)).toHaveAttribute('data-year-strip', /^2025-/);
-  await expect.poll(count).toBe(480);
+  const year = await read(page, { days: 365, period: 'day' }), sessions = new Set(year.sessions.map(session => session.tool + session.key));
+  for (const date of new Set(year.buckets.map(bucket => bucket.startDate))) for (const session of (await read(page, { since: date, until: date, period: 'day' })).sessions) sessions.add(session.tool + session.key);
+  expect(sessions.size).toBeGreaterThan(400);
+  await expect.poll(count).toBe(sessions.size);
   await expect(ledger(page).locator('[data-local-session]')).toHaveCount(200);
   await ledger(page).locator('[data-report-more]').click();
   await expect(ledger(page).locator('[data-local-session]')).toHaveCount(400);
