@@ -362,10 +362,26 @@ fn readings_export_includes_multi_provider_balances_suppresses_sentinel_emails_a
         .collect();
     assert!(!claude_rows.is_empty());
     assert!(
-        claude_rows
-            .iter()
-            .all(|r| r["email"].is_none() && r["source_method"].as_deref() == Some("statusLine")),
+        claude_rows.iter().all(|r| r["email"].is_none()),
         "internal @local.invalid sentinel must never leak into exported email column: {claude_rows:#?}"
+    );
+    let claude_quota_rows: Vec<_> = claude_rows
+        .iter()
+        .filter(|r| {
+            r["record_kind"]
+                .as_deref()
+                .is_some_and(|k| k.starts_with("quota"))
+        })
+        .collect();
+    assert!(
+        !claude_quota_rows.is_empty(),
+        "expected at least one Claude quota row: {claude_rows:#?}"
+    );
+    assert!(
+        claude_quota_rows
+            .iter()
+            .all(|r| r["source_method"].as_deref() == Some("statusLine")),
+        "Claude quota rows must report statusLine source_method: {claude_quota_rows:#?}"
     );
     for row in &identified_rows {
         for value in row.values().flatten() {

@@ -2310,7 +2310,7 @@ mod fixed_clock {
                 "{label} leaked profileId"
             );
             assert!(
-                !bad_text.contains("SecretProjectCanary"),
+                !bad_text.contains("SecretMcpProject"),
                 "{label} leaked project name"
             );
         }
