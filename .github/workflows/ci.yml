@@ -48,7 +48,7 @@ jobs:
       CARGO_TERM_COLOR: never
     steps:
       - name: Check out source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6; official ref verified
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6; official ref verified
         with:
           persist-credentials: false
           fetch-depth: 2
@@ -166,7 +166,7 @@ jobs:
       BUN_BINARY_SHA256: 9fd36f87e4b90b07632b987a2e4ec81ca15a62c81bf983190cea6d715be2ad74
     steps:
       - name: Check out source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6; official ref verified
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6; official ref verified
         with:
           persist-credentials: false
       - name: Install pinned Node
@@ -245,7 +245,7 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - name: Check out source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6; official ref verified
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6; official ref verified
         with:
           persist-credentials: false
       - name: Install pinned Rust
@@ -392,7 +392,7 @@ jobs:
       OPENUSAGE_NATIVE_EVIDENCE_ROOT: ${{ github.workspace }}/target/launch-evidence
     steps:
       - name: Check out source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6; official ref verified
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6; official ref verified
         with:
           persist-credentials: false
       - name: Install pinned Node
@@ -512,7 +512,7 @@ jobs:
       OPENUSAGE_NATIVE_EVIDENCE_ROOT: ${{ github.workspace }}/target/background-thirty-days-evidence
     steps:
       - name: Check out source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6; official ref verified
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6; official ref verified
         with:
           persist-credentials: false
       - name: Install pinned Node
@@ -598,7 +598,7 @@ jobs:
       OPENUSAGE_NATIVE_EVIDENCE_ROOT: ${{ github.workspace }}/target/launch-slices-evidence
     steps:
       - name: Check out source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6; official ref verified
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6; official ref verified
         with:
           persist-credentials: false
       - name: Install pinned Node
@@ -723,7 +723,7 @@ jobs:
       CARGO_TERM_COLOR: never
     steps:
       - name: Check out source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6; official ref verified
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6; official ref verified
         with:
           persist-credentials: false
       - name: Set up Python
@@ -779,7 +779,7 @@ jobs:
       scanner: ${{ steps.filter.outputs.scanner }}
     steps:
       - name: Check out source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6; official ref verified
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6; official ref verified
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -823,7 +823,7 @@ jobs:
       CARGO_TERM_COLOR: never
     steps:
       - name: Check out source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6; official ref verified
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6; official ref verified
         with:
           persist-credentials: false
       - name: Set up Python
