@@ -135,6 +135,13 @@ impl Workspace {
             .and_then(|s| s.sharing_last_sent(service).ok().flatten())
     }
 
+    pub(crate) fn clear_sharing_receipt(&mut self, service: &str) {
+        if let Some(storage) = self.storage.as_mut() {
+            let _ = storage.clear_sharing_receipt(service);
+        }
+    }
+
+    #[allow(dead_code)]
     pub(crate) fn clear_sharing_receipts(&mut self) {
         if let Some(storage) = self.storage.as_mut() {
             let _ = storage.clear_sharing_receipts();

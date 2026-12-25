@@ -30,7 +30,7 @@ struct ProfileToggleArgs {
 #[serde(rename_all = "camelCase")]
 pub struct SharingServiceView {
     pub id: &'static str,
-    pub enabled: bool,
+    pub enabled: Option<bool>,
     pub destination: String,
     pub last_sent_at_ms: Option<u64>,
 }
@@ -94,23 +94,31 @@ fn build_overview(service: &WorkspaceService) -> Result<SharingOverviewView, Com
     let b_origin = board_origin();
     let s_origin = sync_origin(service);
 
-    let (joined, listed, profile_public, login) = match ClientContext::from_current_build() {
-        Ok(ctx) => match ctx.open_session() {
-            Ok(session) => match session.enrollment() {
-                Ok(enrollment) => {
-                    let login = enrollment.login().to_owned();
-                    let (listed, profile_public) = ctx
-                        .client()
-                        .listing_status(enrollment.token())
-                        .unwrap_or((true, false));
-                    (true, listed, profile_public, Some(login))
-                }
-                Err(_) => (false, false, false, None),
+    let (rank_enabled, profile_enabled, leagues_enabled, login) =
+        match ClientContext::from_current_build() {
+            Ok(ctx) if ctx.client().service_origin().is_none() => {
+                (Some(false), Some(false), Some(false), None)
+            }
+            Ok(ctx) => match ctx.open_session() {
+                Ok(session) => match session.enrollment() {
+                    Ok(enrollment) => {
+                        let login = enrollment.login().to_owned();
+                        match ctx.client().listing_status(enrollment.token()) {
+                            Ok((listed, profile_public)) => {
+                                (Some(listed), Some(profile_public), Some(true), Some(login))
+                            }
+                            Err(_) => (None, None, Some(true), Some(login)),
+                        }
+                    }
+                    Err(openusage_board::SessionError::NotJoined) => {
+                        (Some(false), Some(false), Some(false), None)
+                    }
+                    Err(_) => (None, None, None, None),
+                },
+                Err(_) => (None, None, None, None),
             },
-            Err(_) => (false, false, false, None),
-        },
-        Err(_) => (false, false, false, None),
-    };
+            Err(_) => (None, None, None, None),
+        };
 
     let (rank_last, weather_last, sync_enabled, sync_last, weather_enabled) = {
         let guard = service
@@ -120,13 +128,15 @@ fn build_overview(service: &WorkspaceService) -> Result<SharingOverviewView, Com
         let ws = guard.as_ref().ok_or(CommandError::WorkspaceLocked)?;
         let rank_last = ws.sharing_last_sent("rank");
         let weather_last = ws.sharing_last_sent("weather");
-        let (sync_enabled, sync_last) = ws
-            .private_sync_storage()
-            .and_then(|s| s.private_sync_enrollment().ok().flatten())
-            .map_or((false, None), |state| {
-                (state.enabled, state.last_sync_at_ms)
-            });
-        let weather_enabled = ws.weather_wanted();
+        let (sync_enabled, sync_last) = match ws.private_sync_storage() {
+            Some(s) => match s.private_sync_enrollment() {
+                Ok(Some(state)) => (Some(state.enabled), state.last_sync_at_ms),
+                Ok(None) => (Some(false), None),
+                Err(_) => (None, None),
+            },
+            None => (None, None),
+        };
+        let weather_enabled = Some(ws.weather_wanted());
         (
             rank_last,
             weather_last,
@@ -145,13 +155,13 @@ fn build_overview(service: &WorkspaceService) -> Result<SharingOverviewView, Com
         services: vec![
             SharingServiceView {
                 id: "rank",
-                enabled: joined && listed,
+                enabled: rank_enabled,
                 destination: b_origin.clone(),
                 last_sent_at_ms: rank_last,
             },
             SharingServiceView {
                 id: "public_profile",
-                enabled: joined && profile_public,
+                enabled: profile_enabled,
                 destination: profile_dest,
                 last_sent_at_ms: rank_last,
             },
@@ -163,7 +173,7 @@ fn build_overview(service: &WorkspaceService) -> Result<SharingOverviewView, Com
             },
             SharingServiceView {
                 id: "leagues",
-                enabled: joined,
+                enabled: leagues_enabled,
                 destination: b_origin.clone(),
                 last_sent_at_ms: rank_last,
             },
@@ -202,8 +212,9 @@ pub fn stop_all_sharing(
     {
         if ws.disable_all_weather().is_err() {
             all_ok = false;
+        } else {
+            ws.clear_sharing_receipt("weather");
         }
-        ws.clear_sharing_receipts();
     } else {
         all_ok = false;
     }
@@ -219,6 +230,11 @@ pub fn stop_all_sharing(
                         Ok(()) | Err(openusage_board::Error::NotJoined) => {
                             if session.clear_after_leave().is_err() {
                                 all_ok = false;
+                            }
+                            if let Ok(mut guard) = service.0.lock()
+                                && let Some(ws) = guard.as_mut()
+                            {
+                                ws.clear_sharing_receipt("rank");
                             }
                             service.5.mark_not_joined();
                         }

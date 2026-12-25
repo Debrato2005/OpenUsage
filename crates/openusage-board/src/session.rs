@@ -46,13 +46,14 @@ fn load_or_create_device_id() -> Result<DeviceId, SessionError> {
                 Err(_) => return Err(SessionError::StoreUnavailable),
             }
         }
+        let mut replace_existing = false;
         match fs::symlink_metadata(&path) {
             Ok(meta) if meta.file_type().is_file() => {
                 let text = fs::read_to_string(&path).map_err(|_| SessionError::StoreUnavailable)?;
                 if let Ok(id) = DeviceId::parse(text.trim()) {
                     return Ok(id);
                 }
-                return Err(SessionError::InvalidCredential);
+                replace_existing = true;
             }
             Ok(_) => return Err(SessionError::UnsafePath),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -60,6 +61,9 @@ fn load_or_create_device_id() -> Result<DeviceId, SessionError> {
         }
         let id = DeviceId::parse(&uuid::Uuid::new_v4().to_string())
             .map_err(|_| SessionError::Configuration)?;
+        if replace_existing {
+            return replace_device_id(&path, id);
+        }
         let mut opts = fs::OpenOptions::new();
         opts.write(true).create_new(true);
         #[cfg(unix)]
@@ -72,13 +76,63 @@ fn load_or_create_device_id() -> Result<DeviceId, SessionError> {
                 return Ok(id);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let meta =
+                    fs::symlink_metadata(&path).map_err(|_| SessionError::StoreUnavailable)?;
+                if !meta.file_type().is_file() {
+                    return Err(SessionError::UnsafePath);
+                }
                 let text = fs::read_to_string(&path).map_err(|_| SessionError::StoreUnavailable)?;
-                return DeviceId::parse(text.trim()).map_err(|_| SessionError::InvalidCredential);
+                if let Ok(existing) = DeviceId::parse(text.trim()) {
+                    return Ok(existing);
+                }
+                return replace_device_id(&path, id);
             }
             Err(_) => return Err(SessionError::StoreUnavailable),
         }
     }
     DeviceId::parse(&uuid::Uuid::new_v4().to_string()).map_err(|_| SessionError::Configuration)
+}
+
+fn replace_device_id(path: &std::path::Path, id: DeviceId) -> Result<DeviceId, SessionError> {
+    let parent = path.parent().ok_or(SessionError::UnsafePath)?;
+    let meta = fs::symlink_metadata(path).map_err(|_| SessionError::StoreUnavailable)?;
+    if !meta.file_type().is_file() {
+        return Err(SessionError::UnsafePath);
+    }
+    let tmp = parent.join(format!(".{DEVICE_ID_FILE}.{}", uuid::Uuid::new_v4()));
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    opts.mode(0o600);
+    let mut file = opts
+        .open(&tmp)
+        .map_err(|_| SessionError::StoreUnavailable)?;
+    if file
+        .write_all(id.as_str().as_bytes())
+        .and_then(|()| file.sync_all())
+        .is_err()
+    {
+        let _ = fs::remove_file(&tmp);
+        return Err(SessionError::StoreUnavailable);
+    }
+    drop(file);
+    if fs::symlink_metadata(path)
+        .map_err(|_| {
+            let _ = fs::remove_file(&tmp);
+            SessionError::StoreUnavailable
+        })?
+        .file_type()
+        .is_file()
+    {
+        fs::rename(&tmp, path).map_err(|_| {
+            let _ = fs::remove_file(&tmp);
+            SessionError::StoreUnavailable
+        })?;
+        Ok(id)
+    } else {
+        let _ = fs::remove_file(&tmp);
+        Err(SessionError::UnsafePath)
+    }
 }
 
 /// Removes the persisted stable leaderboard device ID during complete local deletion.

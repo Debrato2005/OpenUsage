@@ -191,6 +191,9 @@ struct Control {
     backoff_ms: u64,
     last_content_digest: Option<[u8; 32]>,
     last_uploaded_at_ms: Option<u64>,
+    /// Cached weekly league standings from the last accepted upload (`Some(None)` if unavailable).
+    /// `None` means no value has been cached in this process yet.
+    last_leagues: Option<Option<Vec<SnapshotLeague>>>,
     link_expires_at_ms: Option<u64>,
     next_browsers_check_ms: Option<u64>,
     idle_poll_ms: u64,
@@ -376,6 +379,7 @@ fn follow_epoch(
         let mut control = lock(&shared.control);
         control.last_content_digest = None;
         control.last_uploaded_at_ms = None;
+        control.last_leagues = None;
         control.link_expires_at_ms = None;
         control.next_browsers_check_ms = None;
         control.idle_poll_ms = 0;
@@ -753,6 +757,7 @@ fn run_link(shared: &Shared, workspace: &SharedWorkspace) -> Result<(), Issue> {
     control.open_browsers = Some(0);
     control.last_content_digest = None;
     control.last_uploaded_at_ms = None;
+    control.last_leagues = None;
     control.link_expires_at_ms = None;
     control.next_browsers_check_ms = None;
     control.idle_poll_ms = 0;
@@ -826,7 +831,7 @@ fn run_upload(shared: &Shared, workspace: &SharedWorkspace, forced: bool) -> Dur
     .unwrap_or(false);
     let now = clock_now_timestamp(workspace);
     let now_ms = u64::try_from(now.as_millisecond()).unwrap_or(1).max(1);
-    let (idle_no_browsers, past_keepalive, memory_retry, previous_digest) = {
+    let (idle_no_browsers, past_keepalive, memory_retry, previous_digest, cached_leagues) = {
         let control = lock(&shared.control);
         let idle = control.open_browsers == Some(0) || control.browsers.as_deref() == Some(&[]);
         let keepalive = control
@@ -837,7 +842,13 @@ fn run_upload(shared: &Shared, workspace: &SharedWorkspace, forced: bool) -> Dur
         } else {
             None
         };
-        (idle, keepalive, control.retry_at_ms, prev)
+        (
+            idle,
+            keepalive,
+            control.retry_at_ms,
+            prev,
+            control.last_leagues.clone(),
+        )
     };
     if let Some(retry) = memory_retry.filter(|retry| !forced && *retry > now_ms) {
         return Duration::from_millis(retry - now_ms).min(UPLOAD_INTERVAL);
@@ -846,14 +857,20 @@ fn run_upload(shared: &Shared, workspace: &SharedWorkspace, forced: bool) -> Dur
         Ok(storage.pending_private_sync().ok().flatten().is_some())
     })
     .unwrap_or(false);
-    // Avoid keyring reads and Rank HTTP polls on periodic idle ticks with no open browsers.
-    if share_leagues && idle_no_browsers && !forced && !past_keepalive && !has_pending {
-        return UPLOAD_INTERVAL;
-    }
-    let leagues = if share_leagues && !has_pending {
-        fetch_snapshot_leagues()
+    // On idle ticks with no open browsers, reuse the last accepted league standings instead of
+    // hitting Board HTTP or the keyring, while still checking whether local usage changed.
+    let (leagues, fetched_leagues) = if share_leagues && !has_pending {
+        if idle_no_browsers
+            && !forced
+            && !past_keepalive
+            && let Some(cached) = cached_leagues
+        {
+            (cached, false)
+        } else {
+            (fetch_snapshot_leagues(), true)
+        }
     } else {
-        None
+        (None, false)
     };
     let built = with_storage(workspace, |storage| {
         let zone = storage.time_zone().unwrap_or_else(|_| "UTC".into());
@@ -885,7 +902,12 @@ fn run_upload(shared: &Shared, workspace: &SharedWorkspace, forced: bool) -> Dur
     });
     let (pending, queued_digest) = match built {
         Ok((Some(pending), queued_digest)) => (pending, queued_digest),
-        Ok((None, _)) => return UPLOAD_INTERVAL,
+        Ok((None, _)) => {
+            if fetched_leagues {
+                lock(&shared.control).last_leagues = Some(leagues);
+            }
+            return UPLOAD_INTERVAL;
+        }
         Err(issue) => {
             lock(&shared.control).issue = Some(issue);
             return UPLOAD_INTERVAL;
@@ -930,7 +952,10 @@ fn run_upload(shared: &Shared, workspace: &SharedWorkspace, forced: bool) -> Dur
         }
         Duration::from_millis(backoff).min(UPLOAD_INTERVAL)
     };
-    let accept_uploaded = |accepted_revision: u64, received_at_ms: u64| -> Duration {
+    let accept_uploaded = |accepted_revision: u64,
+                           received_at_ms: u64,
+                           accepted_leagues: Option<Option<Vec<SnapshotLeague>>>|
+     -> Duration {
         let saved = with_storage(workspace, |storage| {
             storage
                 .accept_private_sync(credential.device_id(), accepted_revision, received_at_ms)
@@ -942,18 +967,23 @@ fn run_upload(shared: &Shared, workspace: &SharedWorkspace, forced: bool) -> Dur
         if saved.is_ok() {
             control.last_content_digest = queued_digest;
             control.last_uploaded_at_ms = Some(now_ms);
+            if let Some(leagues) = accepted_leagues {
+                control.last_leagues = Some(leagues);
+            }
         }
         control.issue = saved.err();
         UPLOAD_INTERVAL
     };
+    let leagues_to_cache = (fetched_leagues && queued_digest.is_some()).then_some(leagues);
     if let Some(parts) = pending.packet.parts() {
         let part_count = parts.len() as u16;
         for (index, part_bytes) in parts.iter().enumerate() {
             match client.upload_part(&credential, revision, index as u16, part_count, part_bytes) {
                 Ok(receipt) => {
-                    if index + 1 == parts.len() || receipt.status == "committed" {
-                        let received = receipt.received_at_ms.unwrap_or(now_ms);
-                        return accept_uploaded(receipt.revision.get(), received);
+                    if receipt.status == "committed"
+                        && let Some(received) = receipt.received_at_ms
+                    {
+                        return accept_uploaded(receipt.revision.get(), received, leagues_to_cache);
                     }
                 }
                 Err(SyncError::WrongEpoch) => {
@@ -964,10 +994,14 @@ fn run_upload(shared: &Shared, workspace: &SharedWorkspace, forced: bool) -> Dur
                 Err(error) => return record_failure(error),
             }
         }
-        return UPLOAD_INTERVAL;
+        return record_failure(SyncError::UnexpectedResponse);
     }
     match client.upload(&credential, &pending.packet) {
-        Ok(receipt) => accept_uploaded(receipt.revision.get(), receipt.received_at_ms),
+        Ok(receipt) => accept_uploaded(
+            receipt.revision.get(),
+            receipt.received_at_ms,
+            leagues_to_cache,
+        ),
         Err(SyncError::WrongEpoch) => {
             // A browser was revoked. The pending packet uses the old key and is discarded.
             let result = follow_epoch(shared, workspace, &credential, epoch);
@@ -1094,6 +1128,7 @@ pub(crate) fn stop_sharing(service: &WorkspaceService) -> Result<(), Issue> {
             control.last_refresh = None;
             control.last_content_digest = None;
             control.last_uploaded_at_ms = None;
+            control.last_leagues = None;
             control.link_expires_at_ms = None;
             control.next_browsers_check_ms = None;
             control.idle_poll_ms = 0;
@@ -1102,14 +1137,18 @@ pub(crate) fn stop_sharing(service: &WorkspaceService) -> Result<(), Issue> {
         }
         Err(error) => {
             // Stop all local outbound uploads immediately even when remote revocation returns 503.
-            let _ = with_storage(&workspace, |storage| {
+            let saved = with_storage(&workspace, |storage| {
                 storage
                     .set_private_sync_enabled(credential.device_id(), false)
                     .map_err(local_issue)
             });
             drop(_network);
-            let issue = remote_issue(error);
+            let issue = match saved {
+                Ok(()) => remote_issue(error),
+                Err(_) => Issue::SaveFailed,
+            };
             let mut control = lock(&worker.shared.control);
+            control.last_leagues = None;
             control.issue = Some(issue);
             control.retry_at_ms = None;
             Err(issue)
@@ -1267,6 +1306,7 @@ pub fn set_private_sync_paused(
         let mut control = lock(&worker.shared.control);
         control.last_content_digest = None;
         control.last_uploaded_at_ms = None;
+        control.last_leagues = None;
         control.retry_at_ms = None;
     }
     if !args.paused {
@@ -1295,6 +1335,7 @@ pub fn set_private_sync_sharing(
         let mut control = lock(&worker.shared.control);
         control.last_content_digest = None;
         control.last_uploaded_at_ms = None;
+        control.last_leagues = None;
     }
     if enabled {
         worker.request_sync();
@@ -1370,6 +1411,7 @@ pub fn unlink_private_sync(
     control.last_refresh = None;
     control.last_content_digest = None;
     control.last_uploaded_at_ms = None;
+    control.last_leagues = None;
     control.link_expires_at_ms = None;
     control.next_browsers_check_ms = None;
     control.idle_poll_ms = 0;

@@ -560,6 +560,17 @@ impl Storage {
         Ok(())
     }
 
+    /// Clears one persisted sharing send receipt (`"rank"` or `"weather"`).
+    pub fn clear_sharing_receipt(&mut self, service: &str) -> Result<(), StorageError> {
+        if !matches!(service, "rank" | "weather") {
+            return Err(StorageError::WriteFailed);
+        }
+        self.connection
+            .execute("DELETE FROM sharing_receipts WHERE service = ?1", [service])
+            .map_err(|_| StorageError::WriteFailed)?;
+        Ok(())
+    }
+
     /// Clears persisted sharing send receipts (used on Stop all sharing).
     pub fn clear_sharing_receipts(&mut self) -> Result<(), StorageError> {
         self.connection
