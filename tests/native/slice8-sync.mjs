@@ -196,8 +196,12 @@ await journey('fresh-link-silent-and-change-only-keepalive', async (driver, _res
 
     // 4. P9 / OU-SYNC-006 / OU-PROJ-003 / AT-99 / AT-142: Strict privacy allowlist & zero canary leaks.
     assert.equal(snap1.profiles.length, 1, 'hidden account must be excluded from private snapshot');
-    assert.equal(snap1.localUsage.grouped.length, 1, 'hidden tool (codex) must be excluded');
-    assert.equal(snap1.localUsage.grouped[0].tool, 'claude');
+    const groupedClaude = snap1.localUsage.grouped.filter(g => g.tool === 'claude');
+    const legacyClaude = snap1.localUsage.legacy.filter(l => l.tool === 'claude');
+    const allSnapTools = [...snap1.localUsage.grouped, ...snap1.localUsage.legacy].map(entry => entry.tool);
+    assert.equal(allSnapTools.includes('codex'), false, 'hidden tool (codex) must be excluded from both grouped and legacy');
+    assert.ok(groupedClaude.length + legacyClaude.length >= 1, 'shared tool (claude) must be present in grouped or legacy');
+    assert.deepEqual([...new Set(allSnapTools)], ['claude'], 'only shared tool (claude) may appear in private snapshot');
     assert.equal('leagues' in snap1, false, 'hidden leagues must be omitted');
     const rawSnap1 = JSON.stringify(snap1);
     for (const canary of [
@@ -229,22 +233,26 @@ await journey('fresh-link-silent-and-change-only-keepalive', async (driver, _res
     assert.notEqual(claudeToday.totalTokens, claudeWeek.totalTokens, 'fixture keeps today distinct from this week');
     assert.notEqual(claudeWeek.totalTokens, claudeDesktop.totalTokens, 'fixture keeps this week distinct from 365-day total');
 
-    assert.equal(snap1.localUsage.grouped[0].datedTotal.totalTokens, claudeDesktop.totalTokens);
-    assert.equal(snap1.localUsage.grouped[0].datedTotal.estimatedValueMicros, claudeDesktop.estimatedValueUsdMicros);
-    const snapToday = snap1.localUsage.grouped[0].dated.find(d => d.date === today);
-    assert.ok(snapToday, 'AT-134: snapshot must contain today row');
-    assert.equal(snapToday.totalTokens, claudeToday.totalTokens, 'AT-134: snapshot today tokens must match desktop');
-    assert.equal(snapToday.estimatedValueMicros, claudeToday.estimatedValueUsdMicros, 'AT-134: snapshot today estimate must match desktop');
-    const snapWeekRows = snap1.localUsage.grouped[0].dated.filter(d => d.date >= weekStart && d.date <= today);
-    assert.equal(
-      snapWeekRows.reduce((sum, d) => sum + BigInt(d.totalTokens), 0n).toString(),
-      claudeWeek.totalTokens,
-      'AT-134: snapshot this-week tokens must match desktop',
-    );
-    const snapWeekEstimate = snapWeekRows.every(d => d.estimatedValueMicros !== null)
-      ? snapWeekRows.reduce((sum, d) => sum + BigInt(d.estimatedValueMicros), 0n).toString()
-      : null;
-    assert.equal(snapWeekEstimate, claudeWeek.estimatedValueUsdMicros, 'AT-134: snapshot this-week estimate must match desktop');
+    const sumTokens = rows => rows.reduce((sum, d) => sum + BigInt(d.totalTokens), 0n).toString();
+    const sumEstimate = rows => (rows.length > 0 && rows.every(d => d.estimatedValueMicros !== null)
+      ? rows.reduce((sum, d) => sum + BigInt(d.estimatedValueMicros), 0n).toString()
+      : null);
+    const snapClaudeRows = [...groupedClaude.flatMap(g => g.dated), ...legacyClaude.flatMap(l => l.days)];
+    if (groupedClaude.length === 1 && legacyClaude.length === 0) {
+      assert.equal(groupedClaude[0].datedTotal.totalTokens, claudeDesktop.totalTokens);
+      assert.equal(groupedClaude[0].datedTotal.estimatedValueMicros, claudeDesktop.estimatedValueUsdMicros);
+    } else {
+      assert.equal(sumTokens(snapClaudeRows), claudeDesktop.totalTokens, 'AT-134: snapshot 365-day tokens must match desktop');
+      assert.equal(sumEstimate(snapClaudeRows), claudeDesktop.estimatedValueUsdMicros, 'AT-134: snapshot 365-day estimate must match desktop');
+    }
+    const snapTodayRows = snapClaudeRows.filter(d => d.date === today);
+    assert.ok(snapTodayRows.length > 0, 'AT-134: snapshot must contain today row');
+    assert.equal(sumTokens(snapTodayRows), claudeToday.totalTokens, 'AT-134: snapshot today tokens must match desktop');
+    assert.equal(sumEstimate(snapTodayRows), claudeToday.estimatedValueUsdMicros, 'AT-134: snapshot today estimate must match desktop');
+    const snapWeekRows = snapClaudeRows.filter(d => d.date >= weekStart && d.date <= today);
+    assert.ok(snapWeekRows.length > 0, 'AT-134: snapshot must contain this-week rows');
+    assert.equal(sumTokens(snapWeekRows), claudeWeek.totalTokens, 'AT-134: snapshot this-week tokens must match desktop');
+    assert.equal(sumEstimate(snapWeekRows), claudeWeek.estimatedValueUsdMicros, 'AT-134: snapshot this-week estimate must match desktop');
 
     const quotaDesktop = await read(driver, 'load_profile_quota', { profileId: PROFILE_SHARED });
     const quotaHidden = await read(driver, 'load_profile_quota', { profileId: PROFILE_HIDDEN });
@@ -526,6 +534,9 @@ await journey('multipart-upload-drop-retry-and-incompatibility', async (driver, 
       }
       return null;
     });
+    // Advance past MIN_UPLOAD_INTERVAL_MS (20 s) so rev 2 multipart does not hit legitimate 429 rate limiting.
+    servers2.at(servers2.now() + 30_000);
+    await step(driver, 'advance', { ms: 30_000 });
     await step(driver, 'syncTick');
     assert.equal(droppedPart1, true, 'multipart upload must attempt PUT .../snapshot/parts/1');
     const part0Staged = servers2.sync.requests().some(r => r.method === 'PUT' && r.path.endsWith('/snapshot/parts/0') && r.status === 202);
