@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -796,5 +796,116 @@ test.describe('Slice 8 web', () => {
     for (const query of reads) expect(query.map(([key]) => key)).toEqual(['minutes', 'plan', 'provider']);
     expect(violations).toEqual([]);
     await fits(page);
+  });
+});
+
+test.describe('Audit Wave 2 website', () => {
+  test.use({ timezoneId: 'UTC', reducedMotion: 'reduce', serviceWorkers: 'block' });
+  /** A linked browser with one synced snapshot. It does not wait for the picture, because a broken page never answers. */
+  async function synced(page, edit) {
+    const desktop = await (await fixture(page)).enroll();
+    await page.goto(desktop.url);
+    await expect(page.getByText('Waiting for the desktop to sync')).toBeVisible();
+    await desktop.upload(1, exact, false, edit);
+    return desktop;
+  }
+
+  test('F-01 OU-WEB-005 the Link website picture stays finite in every small room', async () => {
+    // The loop runs in its own process with a limit, so a failure cannot fill the memory of this runner.
+    const run = spawnSync('bun', ['-e', `
+      globalThis.window = { devicePixelRatio: Number(process.argv[1]) };
+      const push = Array.prototype.push;
+      Array.prototype.push = function (...items) { if (this.length > 200000) throw new Error('more than 200000 keys'); return push.apply(this, items); };
+      const { linkBoard } = await import(process.argv[2]);
+      const bad = [], sizes = [1, 2, 8, 15, 16, 17, 24, 36, 37, 38, 48, 61, 62, 63, 80, 120, 208, 400];
+      for (const w of sizes) for (const h of sizes) {
+        try {
+          const { bed, targets } = linkBoard(w, h);
+          if (![...bed, ...targets].every(key => [key.x, key.y, key.s].every(Number.isFinite) && key.s > 0)) bad.push(w + 'x' + h + ' not a place');
+        } catch (error) { bad.push(w + 'x' + h + ' ' + error.message); }
+      }
+      const { bed, targets } = linkBoard(300, 208);
+      console.log(JSON.stringify({ bad, normal: targets.length > 100 && bed.length >= targets.length && targets.every(key => key.x > 0 && key.x < 300 && key.y > 0 && key.y < 208) }));
+    `, String(test.info().project.name.endsWith('phone') ? 3 : 1), join(import.meta.dirname, '../src/boards.ts')], { encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL' });
+    expect(run.error?.message ?? run.signal, 'the script ends within 5 seconds').toBeNull();
+    expect(run.status, run.stderr).toBe(0);
+    expect(JSON.parse(run.stdout)).toEqual({ bad: [], normal: true });
+  });
+
+  test('F-01 OU-WEB-005 the Link website page stays when its picture has a very small room', async ({ page }) => {
+    const { web } = await fixture(page);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript(() => {
+      const push = Array.prototype.push;
+      Array.prototype.push = function (...items) { if (this.length > 200_000) throw new Error('more than 200000 keys'); return push.apply(this, items); };
+    });
+    for (const path of ['/', '/link']) {
+      await page.goto(web + path);
+      const heading = page.getByRole('heading', { name: 'Link website' }), board = page.locator('.stage-board');
+      await expect(heading).toBeVisible();
+      // The page is never narrower than 320 px, so the test makes the room of the picture small itself.
+      for (const [width, height] of [[60, 208], [40, 208], [16, 16], [272, 30], [272, 208]]) {
+        await board.evaluate((node, [width, height]) => Object.assign(node.style, { width: `${width}px`, height: `${height}px` }), [width, height]);
+        await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+        expect.soft(errors, `${path} at ${width} by ${height}`).toEqual([]);
+        errors.length = 0;
+        await expect(heading).toBeVisible();
+      }
+    }
+  });
+
+  test('F-02 a synced day 9999-12-31 does not stop the workspace', async ({ page }) => {
+    await synced(page, snapshot => {
+      const usage = snapshot.localUsage;
+      Object.assign(usage, { fromDate: '9999-12-25', toDate: '9999-12-31' });
+      usage.grouped[0].dated[0].date = '9999-12-31';
+    });
+    /** The poll ends at its limit also when the page never answers. The runner then ends the process of that page. */
+    const shows = (selector, wanted, what) => expect.poll(() => page.evaluate(selector => document.querySelector(selector)?.innerText ?? '', selector), { message: what, timeout: 5000 }).toMatch(wanted);
+    await shows('[aria-label="Token total"]', /9,007,199,254,740,993/, 'Usage');
+    for (const view of ['Fingerprint', 'Records', 'Compare']) {
+      await page.getByRole('button', { name: view, exact: true }).click({ noWaitAfter: true });
+      await shows('main', /\S/, view);
+    }
+  });
+
+  const quota = snapshot => Object.assign(snapshot.profiles[0].quota.limits[0].primary, {
+    usedPercent: 60, windowDurationMins: '240', resetsAtUtc: new Date(now + 120_000).toISOString(),
+    pace: { state: 'fast_burn', evenPaceBp: 5000, rateBpPerHour: 2500, projectedUsedBp: 11000 },
+  });
+
+  test('INV-10 OU-QUOTA-015 OU-DES-006 a reading whose reset has passed says Reset due', async ({ page }) => {
+    await page.clock.setFixedTime(new Date(now));
+    await synced(page, quota);
+    await page.getByRole('link', { name: 'Accounts' }).click();
+    const reading = page.locator('.quota-reading');
+    await expect(reading).toContainText('40%');
+    await expect(reading).toContainText(/Resets/);
+    await expect(reading).not.toContainText(/Reset due|Stale/i);
+    // The desktop read this three minutes ago, so the reading is not old. Only its window has ended.
+    await page.clock.setFixedTime(new Date(now + 180_000));
+    await page.reload();
+    await expect(reading).toContainText('Reset due');
+    await expect(reading).not.toContainText(/Stale|Scheduled reset|Resets/);
+    await expect(reading.getByText('40%', { exact: true })).toBeVisible();
+    await expect(reading).not.toContainText(/Fast burn|even 50%|projected/i);
+    await fits(page);
+  });
+
+  test('INV-10 OU-QUOTA-015 Reset due stays on an old reading and goes with a new one', async ({ page }) => {
+    await page.clock.setFixedTime(new Date(now));
+    const desktop = await synced(page, quota);
+    await page.getByRole('link', { name: 'Accounts' }).click();
+    await page.clock.setFixedTime(new Date(now + 3_600_000));
+    await page.reload();
+    const reading = page.locator('.quota-reading');
+    await expect(reading.getByText('40%', { exact: true })).toBeVisible();
+    await expect(reading).toContainText('Reset due');
+    await page.clock.setFixedTime(new Date(now));
+    await desktop.upload(2, exact, false, snapshot => Object.assign(snapshot.profiles[0].quota.limits[0].primary, { usedPercent: 3, windowDurationMins: '240', resetsAtUtc: new Date(now + 14_400_000).toISOString() }));
+    await page.reload();
+    await expect(reading).toContainText('97%');
+    await expect(reading).not.toContainText('Reset due');
   });
 });
