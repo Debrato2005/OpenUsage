@@ -6,7 +6,7 @@ use crate::{CliError, Env, SCHEMA_VERSION, grouped};
 use openusage_keys::{VaultError, load_file_key};
 use openusage_storage::{
     ProfileConnectionState, ProfileProvider, QuotaResetState, QuotaWindow, QuotaWindowRole,
-    ReadingAudit, Storage, StorageError, pace, workbench::Window as WorkbenchWindow,
+    ReadOnlyOpenError, ReadingAudit, Storage, pace, workbench::Window as WorkbenchWindow,
 };
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -374,13 +374,13 @@ pub(crate) fn open(env: &Env) -> Result<Storage, CliError> {
             }
         },
     };
-    Storage::open_read_only(&database, &key).map_err(|error| match error {
-        StorageError::UnsupportedSchema => CliError {
+    Storage::open_read_only_checked(&database, &key).map_err(|error| match error {
+        ReadOnlyOpenError::OlderSchema | ReadOnlyOpenError::NewerSchema => CliError {
             code: "unsupported_schema",
             exit: 9,
-            message: "Open the desktop app once to update the saved data, or update OpenUsage if it came from a newer version.".into(),
+            message: error.to_string(),
         },
-        _ => locked("OpenUsage could not open the saved data."),
+        ReadOnlyOpenError::Storage(_) => locked("OpenUsage could not open the saved data."),
     })
 }
 

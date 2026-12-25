@@ -252,6 +252,27 @@ impl fmt::Display for StorageError {
 
 impl std::error::Error for StorageError {}
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReadOnlyOpenError {
+    OlderSchema,
+    NewerSchema,
+    Storage(StorageError),
+}
+
+impl fmt::Display for ReadOnlyOpenError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::OlderSchema => f.write_str("Open the desktop app once to update the saved data."),
+            Self::NewerSchema => {
+                f.write_str("This database requires a newer version of OpenUsage.")
+            }
+            Self::Storage(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for ReadOnlyOpenError {}
+
 pub struct Storage {
     connection: Connection,
     revision_scope: Arc<()>,
@@ -287,12 +308,27 @@ impl Storage {
     /// Opens an existing database for reading only: no migration and no write (OU-CLI-002).
     /// A database at another schema version is refused, so only the desktop app migrates it.
     pub fn open_read_only(path: &Path, key: &[u8; 32]) -> Result<Self, StorageError> {
-        validate_path(path)?;
-        let metadata = fs::symlink_metadata(path).map_err(|_| StorageError::OpenFailed)?;
+        Self::open_read_only_checked(path, key).map_err(|error| match error {
+            ReadOnlyOpenError::OlderSchema | ReadOnlyOpenError::NewerSchema => {
+                StorageError::UnsupportedSchema
+            }
+            ReadOnlyOpenError::Storage(error) => error,
+        })
+    }
+
+    /// Opens an existing database for reading only, distinguishing older and newer schemas.
+    /// Neither mismatch migrates or modifies the database (OU-CLI-002, OU-REL-009).
+    pub fn open_read_only_checked(path: &Path, key: &[u8; 32]) -> Result<Self, ReadOnlyOpenError> {
+        use std::cmp::Ordering;
+        validate_path(path).map_err(ReadOnlyOpenError::Storage)?;
+        let metadata = fs::symlink_metadata(path)
+            .map_err(|_| ReadOnlyOpenError::Storage(StorageError::OpenFailed))?;
         if !metadata.is_file() || metadata.len() == 0 {
-            return Err(StorageError::OpenFailed);
+            return Err(ReadOnlyOpenError::Storage(StorageError::OpenFailed));
         }
-        let text = path.to_str().ok_or(StorageError::InvalidPath)?;
+        let text = path
+            .to_str()
+            .ok_or(ReadOnlyOpenError::Storage(StorageError::InvalidPath))?;
         let mut uri = String::from("file:");
         for byte in text.bytes() {
             if byte.is_ascii_alphanumeric() || b"/._-~".contains(&byte) {
@@ -312,16 +348,21 @@ impl Storage {
             | OpenFlags::SQLITE_OPEN_NOFOLLOW
             | OpenFlags::SQLITE_OPEN_URI;
         start_sqlcipher();
-        let connection =
-            Connection::open_with_flags(&uri, flags).map_err(|_| StorageError::OpenFailed)?;
-        if unlock(&connection, key)? as usize != MIGRATIONS.len() {
-            return Err(StorageError::UnsupportedSchema);
+        let connection = Connection::open_with_flags(&uri, flags)
+            .map_err(|_| ReadOnlyOpenError::Storage(StorageError::OpenFailed))?;
+        match unlock(&connection, key)
+            .map_err(ReadOnlyOpenError::Storage)?
+            .cmp(&CURRENT_SCHEMA_VERSION)
+        {
+            Ordering::Less => return Err(ReadOnlyOpenError::OlderSchema),
+            Ordering::Greater => return Err(ReadOnlyOpenError::NewerSchema),
+            Ordering::Equal => {}
         }
         connection
             .busy_timeout(Duration::from_millis(5000))
             .and_then(|()| connection.pragma_update(None, "query_only", true))
             .and_then(|()| connection.pragma_update(None, "temp_store", "MEMORY"))
-            .map_err(|_| StorageError::ConfigurationFailed)?;
+            .map_err(|_| ReadOnlyOpenError::Storage(StorageError::ConfigurationFailed))?;
         Ok(Self {
             connection,
             revision_scope: Arc::new(()),
