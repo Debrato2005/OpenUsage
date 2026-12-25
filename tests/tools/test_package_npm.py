@@ -40,8 +40,8 @@ class PackageNpmTests(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
-    def run_script(self, out: Path, pins: Path | None = None, extra: tuple[str, ...] = ()):
-        command = [sys.executable, str(SCRIPT), "--version", "0.0.0-test", "--cli", str(self.cli), "--desktop", str(self.desktop),
+    def run_script(self, out: Path, pins: Path | None = None, extra: tuple[str, ...] = (), version: str = "0.0.0-test"):
+        command = [sys.executable, str(SCRIPT), "--version", version, "--cli", str(self.cli), "--desktop", str(self.desktop),
                    "--ccusage", str(self.ccusage), "--codex", str(self.codex), "--out", str(out), "--pins", str(pins or self.pins), *extra]
         return subprocess.run(command, capture_output=True, text=True, timeout=600, check=False)
 
@@ -133,8 +133,8 @@ class PackageNpmTests(unittest.TestCase):
                 f"openusage: Node.js 18 or newer is required (found {expected}). Upgrade Node.js and retry.\n",
             )
 
-    def test_upgrade_replaces_binaries_without_scripts_and_preserves_synthetic_data(self):
-        """OU-REL-007 (package level): upgrading over an older npm install keeps user data untouched."""
+    def test_package_replacement_replaces_binaries_without_scripts_and_preserves_synthetic_data(self):
+        """Offline package-replacement layout check (not a live running-app upgrade)."""
         import shutil
 
         home = self.dir / "home"
@@ -151,13 +151,15 @@ class PackageNpmTests(unittest.TestCase):
         modules = self.dir / "upgrade" / "node_modules"
         env = {"PATH": os.environ["PATH"], "HOME": str(home), "XDG_DATA_HOME": str(data_dir),
                "XDG_CONFIG_HOME": str(config_dir), "TZ": "UTC"}
-        for version, marker in (("0.0.0-old", "old"), ("0.0.0-new", "new")):
+        for version, marker in (("0.1.0-test", "old"), ("0.2.0-test", "new")):
             self.cli.write_text(f'#!/bin/sh\necho "synthetic {marker} $*"\nexit 0\n')
             self.cli.chmod(0o755)
             out = self.dir / f"out-{marker}"
-            result = self.run_script(out)
+            result = self.run_script(out, version=version)
             self.assertEqual(result.returncode, 0, result.stderr)
             summary = json.loads(result.stdout)
+            self.assertEqual(summary["version"], version)
+            self.assertEqual(summary["tarballs"], [f"openusage-linux-x64-{version}.tgz", f"openusage-{version}.tgz"])
             if modules.exists():
                 shutil.rmtree(modules)
             for tarball, folder in (
@@ -166,6 +168,7 @@ class PackageNpmTests(unittest.TestCase):
             ):
                 with tarfile.open(tarball) as archive:
                     manifest = json.load(archive.extractfile("package/package.json"))
+                    self.assertEqual(manifest["version"], version)
                     self.assertNotIn("scripts", manifest)
                     self.assertEqual(manifest.get("engines", {"node": ">=18"})["node"], ">=18")
                     folder.mkdir(parents=True)

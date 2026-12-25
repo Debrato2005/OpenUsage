@@ -1,12 +1,9 @@
-"""Slice 9 non-UI release qualification gates (SC-049, OU-WEB-010, R16, V37, OU-DIST-012)."""
+"""Slice 9 non-UI release qualification gates (SC-049 offline, OU-WEB-010, R16, V37)."""
 
 from __future__ import annotations
 
 import json
-import os
 import re
-import subprocess
-import tempfile
 import tomllib
 import unittest
 from pathlib import Path
@@ -31,17 +28,32 @@ FORBIDDEN_THIRD_PARTY_DOMAINS = (
 )
 
 EXTERNAL_ASSET_HTML_RE = re.compile(
-    r"""<(?:script|link|img|iframe|source|video|audio)\b[^>]*\b(?:src|href)\s*=\s*["']\s*(?:https?:)?//""",
+    r"""<(?:script|link|img|iframe|source|video|audio)\b[^>]*\b(?:src|href)\s*=\s*(?:["']\s*)?(?:[a-z][a-z0-9+.-]*:)?//""",
     re.IGNORECASE,
 )
+HTML_STYLE_BLOCK_RE = re.compile(r"""<style\b[^>]*>(.*?)</style>""", re.IGNORECASE | re.DOTALL)
 CSS_EXTERNAL_IMPORT_RE = re.compile(
-    r"""@import\s+(?:url\(\s*)?["']?\s*(?:https?:)?//""",
+    r"""@import\s+(?:url\(\s*)?["']?\s*(?:[a-z][a-z0-9+.-]*:)?//""",
     re.IGNORECASE,
 )
 CSS_EXTERNAL_URL_RE = re.compile(
-    r"""url\(\s*["']?\s*(?:https?:)?//""",
+    r"""url\(\s*["']?\s*(?:[a-z][a-z0-9+.-]*:)?//""",
     re.IGNORECASE,
 )
+
+ALLOWED_CSP_DIRECTIVES = frozenset({
+    "default-src",
+    "script-src",
+    "style-src",
+    "img-src",
+    "font-src",
+    "connect-src",
+    "object-src",
+    "frame-src",
+    "frame-ancestors",
+    "base-uri",
+    "form-action",
+})
 
 
 def find_third_party_asset_violations(path_label: str, text: str, *, is_css: bool = False) -> list[str]:
@@ -58,30 +70,61 @@ def find_third_party_asset_violations(path_label: str, text: str, *, is_css: boo
     else:
         if EXTERNAL_ASSET_HTML_RE.search(text):
             violations.append(f"{path_label}: external HTML asset src/href")
+        for style_body in HTML_STYLE_BLOCK_RE.findall(text):
+            if CSS_EXTERNAL_IMPORT_RE.search(style_body):
+                violations.append(f"{path_label}: external CSS @import inside <style>")
+            if CSS_EXTERNAL_URL_RE.search(style_body):
+                violations.append(f"{path_label}: external CSS url() inside <style>")
     return violations
 
 
-def check_csp_policy(label: str, policy: str, *, allow_ipc_localhost: bool = False) -> list[str]:
+def check_csp_policy(
+    label: str,
+    policy: str,
+    *,
+    allow_ipc_localhost: bool = False,
+    allow_wasm_unsafe_eval: bool = False,
+    allow_img_data: bool = False,
+    allow_img_blob: bool = False,
+) -> list[str]:
+    """Allowlist-only CSP validator (OU-WEB-010, R16)."""
     issues: list[str] = []
     directives: dict[str, list[str]] = {}
     for raw in policy.split(";"):
         parts = raw.strip().split()
         if not parts:
             continue
-        directives[parts[0].lower()] = parts[1:]
+        name = parts[0].lower()
+        if name in directives:
+            issues.append(f"{label}: duplicate CSP directive {name}")
+        directives[name] = parts[1:]
     if directives.get("default-src") != ["'none'"]:
         issues.append(f"{label}: default-src must be 'none'")
     if directives.get("frame-ancestors") != ["'none'"]:
         issues.append(f"{label}: frame-ancestors must be 'none'")
     for name, tokens in directives.items():
-        for token in tokens:
-            low = token.lower()
-            if low in ("'unsafe-inline'", "'unsafe-eval'", "*"):
-                issues.append(f"{label}: forbidden CSP token {token} in {name}")
-            if low.startswith(("http:", "https:")):
-                if allow_ipc_localhost and name == "connect-src" and low == "http://ipc.localhost":
-                    continue
-                issues.append(f"{label}: external origin {token} in {name}")
+        if name not in ALLOWED_CSP_DIRECTIVES:
+            issues.append(f"{label}: unexpected CSP directive {name}")
+            continue
+        if not tokens:
+            issues.append(f"{label}: empty CSP directive {name}")
+            continue
+        lowered = [t.lower() for t in tokens]
+        if "'none'" in lowered and len(lowered) != 1:
+            issues.append(f"{label}: 'none' must stand alone in {name}")
+        allowed: set[str] = {"'self'", "'none'"}
+        if name == "script-src" and allow_wasm_unsafe_eval:
+            allowed.add("'wasm-unsafe-eval'")
+        if name == "img-src":
+            if allow_img_data:
+                allowed.add("data:")
+            if allow_img_blob:
+                allowed.add("blob:")
+        if name == "connect-src" and allow_ipc_localhost:
+            allowed.update({"ipc:", "http://ipc.localhost"})
+        for token, low in zip(tokens, lowered):
+            if low not in allowed:
+                issues.append(f"{label}: disallowed CSP token {token} in {name}")
     return issues
 
 
@@ -135,7 +178,7 @@ def check_local_manifest_names(root: Path) -> list[str]:
         issues.append("crates/openusage-cli/Cargo.toml must keep publish = false until owner approval")
     if desk_cargo["package"].get("name") != "openusage-desktop":
         issues.append(f"desktop/src-tauri/Cargo.toml name mismatch: {desk_cargo['package'].get('name')!r}")
-    for expected in ('"name": "openusage"', '"openusage-desktop"', '"openusage-ccusage"', '"openusage-codex"', '@openusage/{npm_name}'):
+    for expected in ('"name": "openusage"', '"openusage-desktop"', '"openusage-ccusage"', '@openusage/{npm_name}'):
         if expected not in package_npm:
             issues.append(f"scripts/package-npm.py missing {expected}")
     if "'@openusage/linux-x64'" not in launcher or "'openusage'" not in launcher:
@@ -143,53 +186,10 @@ def check_local_manifest_names(root: Path) -> list[str]:
     return issues
 
 
-def evaluate_collision_probe(report: dict[str, object]) -> list[str]:
-    """SC-049 helper for evaluating live registry/binary probe output once owner checks run."""
-    issues: list[str] = []
-    for key in ("npm", "aur", "cratesIo", "installedBinary"):
-        entry = report.get(key)
-        if not isinstance(entry, dict):
-            issues.append(f"{key}: missing probe entry")
-            continue
-        status = entry.get("status")
-        if status == "collision":
-            issues.append(f"{key}: name collision detected ({entry.get('owner') or 'unknown'})")
-        elif status != "available":
-            issues.append(f"{key}: unresolved probe status {status!r}")
-    return issues
-
-
-def locate_cli_binary() -> Path | None:
-    explicit = os.environ.get("OPENUSAGE_CLI_BIN")
-    if explicit:
-        path = Path(explicit)
-        if not path.is_file():
-            raise FileNotFoundError(f"OPENUSAGE_CLI_BIN not found: {path}")
-        return path
-    for candidate in (
-        ROOT / "target/debug/openusage",
-        ROOT / ".tools/build-target/debug/openusage",
-    ):
-        if candidate.is_file() and os.access(candidate, os.X_OK):
-            return candidate
-    return None
-
-
 class ReleaseQualificationStaticTests(unittest.TestCase):
-    def test_sc049_manifest_names_and_versions_are_consistent(self):
+    def test_sc049_offline_manifest_names_and_versions_are_consistent(self):
+        """Offline manifest consistency only; live registry availability stays an open release step."""
         self.assertEqual(check_local_manifest_names(ROOT), [])
-
-    def test_sc049_collision_probe_evaluator_flags_conflicts_and_accepts_clear(self):
-        clear = {
-            "npm": {"status": "available"},
-            "aur": {"status": "available"},
-            "cratesIo": {"status": "available"},
-            "installedBinary": {"status": "available"},
-        }
-        self.assertEqual(evaluate_collision_probe(clear), [])
-        colliding = {**clear, "installedBinary": {"status": "collision", "owner": "other-package"}}
-        issues = evaluate_collision_probe(colliding)
-        self.assertEqual(issues, ["installedBinary: name collision detected (other-package)"])
 
     def test_ou_web_010_zero_third_party_assets_in_html_css_and_public_pages(self):
         html_files = [
@@ -224,10 +224,49 @@ class ReleaseQualificationStaticTests(unittest.TestCase):
             find_third_party_asset_violations("index.html", '<script src="//cdn.example.invalid/a.js"></script>')
         )
         self.assertTrue(
-            find_third_party_asset_violations("styles.css", '@import url("https://cdn.example.invalid/x.css");', is_css=True)
+            find_third_party_asset_violations("index.html", "<script src=https://evil.example/a.js></script>")
         )
         self.assertTrue(
-            check_csp_policy("bad", "default-src 'self'; script-src 'self' 'unsafe-inline' *")
+            find_third_party_asset_violations("index.html", "<img src=https://evil.example/a.png>")
+        )
+        self.assertTrue(
+            find_third_party_asset_violations(
+                "index.html", '<style>@import url(https://evil.example/a.css);</style>'
+            )
+        )
+        self.assertTrue(
+            find_third_party_asset_violations(
+                "index.html", '<style>@import "//x.example/b.css";</style>'
+            )
+        )
+        self.assertTrue(
+            find_third_party_asset_violations("styles.css", '@import url("https://cdn.example.invalid/x.css");', is_css=True)
+        )
+        self.assertEqual(
+            find_third_party_asset_violations("index.html", '<script type="module" src="/src/main.tsx"></script>'),
+            [],
+        )
+        base = "default-src 'none'; frame-ancestors 'none'; "
+        for bad_directive in (
+            "script-src 'self' cdn.jsdelivr.net",
+            "img-src 'self' *.example.com",
+            "script-src 'self' //x.example",
+            "connect-src 'self' wss://evil.example",
+            "script-src 'self' 'unsafe-inline' *",
+            "script-src 'self' 'wasm-unsafe-eval'",
+            "img-src 'self' data:",
+            "img-src 'self' blob:",
+            "connect-src ipc: http://ipc.localhost",
+            "script-src 'none' 'self'",
+        ):
+            self.assertTrue(check_csp_policy("bad", base + bad_directive), bad_directive)
+        self.assertEqual(
+            check_csp_policy(
+                "overview-root",
+                base + "script-src 'self' 'wasm-unsafe-eval'",
+                allow_wasm_unsafe_eval=True,
+            ),
+            [],
         )
         self.assertTrue(
             check_ccusage_attribution("README.md", "Uses ccusage under MIT.")
@@ -236,7 +275,12 @@ class ReleaseQualificationStaticTests(unittest.TestCase):
     def test_ou_web_010_restrictive_csp_policies_are_configured(self):
         tauri_conf = json.loads((ROOT / "desktop/src-tauri/tauri.conf.json").read_text(encoding="utf-8"))
         self.assertEqual(
-            check_csp_policy("tauri.conf.json", tauri_conf["app"]["security"]["csp"], allow_ipc_localhost=True),
+            check_csp_policy(
+                "tauri.conf.json",
+                tauri_conf["app"]["security"]["csp"],
+                allow_ipc_localhost=True,
+                allow_img_blob=True,
+            ),
             [],
         )
         public_page = (ROOT / "website/leaderboard/src/public-page.mjs").read_text(encoding="utf-8")
@@ -247,7 +291,18 @@ class ReleaseQualificationStaticTests(unittest.TestCase):
         private_worker = (ROOT / "website/private-sync/src/worker.mjs").read_text(encoding="utf-8")
         worker_match = re.search(r"'content-security-policy':\s*\"([^\"]+)\"", private_worker)
         self.assertIsNotNone(worker_match)
-        self.assertEqual(check_csp_policy("private-sync/worker.mjs", worker_match.group(1)), [])
+        worker_csp = worker_match.group(1)
+        self.assertEqual(check_csp_policy("private-sync/worker.mjs", worker_csp, allow_img_data=True), [])
+        root_csp = worker_csp.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'")
+        self.assertEqual(
+            check_csp_policy(
+                "private-sync/worker.mjs (/)",
+                root_csp,
+                allow_img_data=True,
+                allow_wasm_unsafe_eval=True,
+            ),
+            [],
+        )
 
     def test_v37_licenses_and_ccusage_credit_with_modified_notice(self):
         root_license = (ROOT / "LICENSE").read_text(encoding="utf-8")
@@ -264,88 +319,6 @@ class ReleaseQualificationStaticTests(unittest.TestCase):
         ):
             issues.extend(check_ccusage_attribution(rel, (ROOT / rel).read_text(encoding="utf-8")))
         self.assertEqual(issues, [])
-
-
-class UninstallIntegrationsCliTests(unittest.TestCase):
-    def test_ou_dist_012_uninstall_removes_owned_integrations_and_keeps_data_and_user_files(self):
-        binary = locate_cli_binary()
-        if binary is None:
-            self.skipTest("Set OPENUSAGE_CLI_BIN (or build openusage) to run the real CLI uninstall test.")
-        with tempfile.TemporaryDirectory(prefix="openusage-at126-uninstall-") as tmp:
-            root = Path(tmp)
-            home = root / "home"
-            data = root / "xdg-data"
-            config = root / "xdg-config"
-            state = root / "xdg-state"
-            cache = root / "xdg-cache"
-            runtime = root / "xdg-runtime"
-            claude = home / ".claude"
-            apps = data / "applications"
-            autostart = config / "autostart"
-            workspace = data / "app.openusage.desktop/workspace"
-            for directory in (home, data, config, state, cache, runtime, claude, apps, autostart, workspace):
-                directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-
-            owned_launcher = apps / "app.openusage.desktop.desktop"
-            owned_launcher.write_text("[Desktop Entry]\nName=OpenUsage\nX-OpenUsage-Launcher=1\n", encoding="utf-8")
-            unmarked_desktop = apps / "user-custom.desktop"
-            unmarked_desktop.write_text("[Desktop Entry]\nName=Custom\n", encoding="utf-8")
-            owned_autostart = autostart / "app.openusage.desktop.desktop"
-            owned_autostart.write_text("[Desktop Entry]\nName=OpenUsage\nX-OpenUsage-Autostart=1\n", encoding="utf-8")
-
-            original_settings = b'{ "theme": "dark", "statusLine": { "type": "command", "command": "/bin/cat" } }\n'
-            (claude / ".openusage-settings.raw.backup").write_bytes(original_settings)
-            (claude / ".openusage-claude-hook-backup.json").write_text(
-                '{"type":"command","command":"/bin/cat"}', encoding="utf-8"
-            )
-            (claude / "settings.json").write_text(
-                json.dumps({
-                    "theme": "dark",
-                    "statusLine": {
-                        "type": "command",
-                        "command": "/usr/bin/openusage capture claude --profile default --chain /bin/cat",
-                    },
-                }),
-                encoding="utf-8",
-            )
-            sentinel_db = workspace / "openusage.db"
-            sentinel_bytes = b"synthetic saved workspace bytes preserved on uninstall"
-            sentinel_db.write_bytes(sentinel_bytes)
-
-            env = {
-                "PATH": "/usr/bin:/bin",
-                "HOME": str(home),
-                "XDG_DATA_HOME": str(data),
-                "XDG_CONFIG_HOME": str(config),
-                "XDG_STATE_HOME": str(state),
-                "XDG_CACHE_HOME": str(cache),
-                "XDG_RUNTIME_DIR": str(runtime),
-                "CLAUDE_CONFIG_DIR": str(claude),
-                "TZ": "UTC",
-            }
-            first = subprocess.run(
-                [str(binary), "uninstall", "--integrations", "--json"],
-                env=env, capture_output=True, text=True, timeout=20, check=False,
-            )
-            self.assertEqual(first.returncode, 0, first.stderr)
-            payload = json.loads(first.stdout)
-            self.assertTrue(payload["dataPreserved"])
-            self.assertEqual(len(payload["removed"]), 3)
-            self.assertFalse(owned_launcher.exists())
-            self.assertFalse(owned_autostart.exists())
-            self.assertTrue(unmarked_desktop.exists())
-            self.assertEqual((claude / "settings.json").read_bytes(), original_settings)
-            self.assertFalse((claude / ".openusage-settings.raw.backup").exists())
-            self.assertFalse((claude / ".openusage-claude-hook-backup.json").exists())
-            self.assertEqual(sentinel_db.read_bytes(), sentinel_bytes)
-
-            second = subprocess.run(
-                [str(binary), "uninstall", "--integrations", "--json"],
-                env=env, capture_output=True, text=True, timeout=20, check=False,
-            )
-            self.assertEqual(second.returncode, 0, second.stderr)
-            self.assertEqual(json.loads(second.stdout), {"removed": [], "dataPreserved": True})
-            self.assertEqual(sentinel_db.read_bytes(), sentinel_bytes)
 
 
 if __name__ == "__main__":

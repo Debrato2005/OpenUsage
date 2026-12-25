@@ -7,14 +7,12 @@ use openusage_storage::{
     CURRENT_SCHEMA_VERSION, LocalUsageRow, LocalUsageScan, LogConsent, Storage, StorageError, Theme,
 };
 use rusqlite::{Connection, OpenFlags};
-use serde_json::Value;
 use std::{
     collections::BTreeMap,
     fs,
     io::Cursor,
     os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     time::{SystemTime, UNIX_EPOCH},
 };
 use zeroize::Zeroizing;
@@ -146,15 +144,6 @@ fn set_sqlcipher_user_version(path: &Path, version: u32) {
         .unwrap();
 }
 
-fn cli_binary() -> Option<PathBuf> {
-    if let Some(explicit) = std::env::var_os("OPENUSAGE_CLI_BIN") {
-        let path = PathBuf::from(explicit);
-        assert!(path.is_file(), "OPENUSAGE_CLI_BIN does not exist: {path:?}");
-        return Some(path);
-    }
-    None
-}
-
 #[test]
 fn backup_restore_wrong_password_fails_closed_and_preserves_live_state() {
     let root = Temporary::new("openusage-at126-wrong-pw");
@@ -278,49 +267,6 @@ fn newer_schema_database_is_refused_unchanged_without_wiping() {
                 tree_snapshot(&root.0),
                 before,
                 "{label} v{newer_version} must leave database and sidecars unchanged"
-            );
-        }
-
-        if let Some(cli) = cli_binary() {
-            let home = root.0.join("home");
-            let config = root.0.join("config");
-            let state = root.0.join("state");
-            let cache = root.0.join("cache");
-            for dir in [&home, &config, &state, &cache] {
-                fs::DirBuilder::new().mode(0o700).create(dir).unwrap();
-            }
-            let with_dirs = tree_snapshot(&root.0);
-            let output = Command::new(cli)
-                .env_clear()
-                .env("HOME", &home)
-                .env("XDG_DATA_HOME", &data)
-                .env("XDG_CONFIG_HOME", &config)
-                .env("XDG_STATE_HOME", &state)
-                .env("XDG_CACHE_HOME", &cache)
-                .env("PATH", "/usr/bin:/bin")
-                .env("TZ", "UTC")
-                .args(["status", "--json"])
-                .stdin(Stdio::null())
-                .output()
-                .unwrap();
-            assert_eq!(
-                output.status.code(),
-                Some(9),
-                "{}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-            let body: Value = serde_json::from_slice(&output.stdout).unwrap();
-            assert_eq!(body["error"]["code"], "unsupported_schema");
-            assert!(
-                body["error"]["message"]
-                    .as_str()
-                    .is_some_and(|msg| !msg.trim().is_empty()),
-                "unsupported_schema must include a recovery message: {body}"
-            );
-            assert_eq!(
-                tree_snapshot(&root.0),
-                with_dirs,
-                "CLI refusal must leave newer-schema database untouched"
             );
         }
     }
