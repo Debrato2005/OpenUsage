@@ -395,3 +395,54 @@ fn readings_export_includes_multi_provider_balances_suppresses_sentinel_emails_a
     drop(ro);
     assert_eq!(fs::read(&db).unwrap(), before_db);
 }
+
+#[test]
+fn readings_csv_numeric_exemption_accepts_negative_balances_and_rejects_formulas() {
+    let make_row = |kind: &str, value: &str, unit: &str| {
+        let mut row = vec![None; openusage_storage::READINGS_COLUMNS.len()];
+        row[4] = Some(kind.into());
+        row[6] = Some(value.into());
+        row[7] = Some(unit.into());
+        row
+    };
+
+    for valid in ["0", "12.50", "0.00", "-12.50", "-0.01", "-100", "-0.0001"] {
+        let row = make_row("balance", valid, "USD");
+        assert!(
+            openusage_storage::is_readings_csv_numeric_value(&row, 6, valid),
+            "valid balance decimal must be exempt: {valid}"
+        );
+        assert!(
+            !openusage_storage::is_readings_csv_numeric_value(&row, 5, valid),
+            "wrong column index must never be exempt: {valid}"
+        );
+    }
+
+    for invalid in [
+        "", "-", "-12.", "-.5", "--1", "+1.0", "=1", "-1+1", " -1.0", "-1.0 ", "-1e3", "@SUM(A1)",
+    ] {
+        let row = make_row("balance", invalid, "USD");
+        assert!(
+            !openusage_storage::is_readings_csv_numeric_value(&row, 6, invalid),
+            "malformed balance value must be rejected: {invalid:?}"
+        );
+    }
+
+    let non_balance = make_row("quota_summary", "-12.50", "percent");
+    assert!(!openusage_storage::is_readings_csv_numeric_value(
+        &non_balance,
+        6,
+        "-12.50"
+    ));
+
+    let timestamp = make_row("quota_window", "-1", "unix_seconds");
+    assert!(openusage_storage::is_readings_csv_numeric_value(
+        &timestamp, 6, "-1"
+    ));
+    let non_canonical_ts = make_row("quota_window", "-01", "unix_seconds");
+    assert!(!openusage_storage::is_readings_csv_numeric_value(
+        &non_canonical_ts,
+        6,
+        "-01"
+    ));
+}
