@@ -1324,3 +1324,38 @@ test('community weather accepts rounded published shares and refuses raw counts 
     await assert.rejects(invoke('exchange_weather'), /desktop response is incompatible/, JSON.stringify(bad));
   }
 });
+
+for (const command of ['load_public_profile', 'set_public_profile']) {
+  const request = () => command === 'load_public_profile' ? invoke(command) : invoke(command, { public: true });
+  const login = 'synthetic-user';
+  const view = { joined: true, public: true, login, url: 'https://board.example.test/u/synthetic-user' };
+  const summary = { login, totalTokens: '9007199254741000', estimatedValueMicros: null, activeDays: '2', lastActive: '2026-12-19' };
+  const first = { date: '2026-11-21', totalTokens: '9007199254740993' };
+  const last = { date: summary.lastActive, totalTokens: '7' };
+  const daily = { ...summary, windowEnd: '2026-12-20', days: [first, last] };
+
+  for (const [kind, preview] of Object.entries({ summary, daily })) {
+    test(`${command} accepts the ${kind} preview`, async () => {
+      desktopResponse({ ...view, preview });
+      assert.deepEqual(await request(), { ...view, preview });
+    });
+  }
+
+  test(`${command} rejects private, malformed and inconsistent profile data`, async () => {
+    for (const preview of [
+      { ...summary, days: daily.days }, { ...summary, windowEnd: daily.windowEnd },
+      { ...daily, windowEnd: '2026-12-32' }, { ...daily, days: null },
+      { ...daily, email: 'private@example.invalid' }, { ...daily, totalTokens: '9007199254740999' },
+      { ...daily, activeDays: '3' }, { ...daily, lastActive: '2026-12-20' },
+      { ...daily, days: [last, first] },
+      { ...daily, days: [last, last], totalTokens: '14' },
+      { ...daily, days: [first, { ...last, date: '2026-12-21' }], lastActive: '2026-12-21' },
+      ...[{ date: '2026-11-20' }, { date: '2026-11-31' }, { totalTokens: '-1' },
+        { project: 'synthetic-private' }].map(change => ({ ...daily, days: [{ ...first, ...change }, last] })),
+      { ...daily, days: [first, { ...last, totalTokens: 7 }] },
+    ]) {
+      desktopResponse({ ...view, preview });
+      await assert.rejects(request(), /desktop response is incompatible/, JSON.stringify(preview));
+    }
+  });
+}

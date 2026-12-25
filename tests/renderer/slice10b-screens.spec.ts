@@ -148,11 +148,12 @@ test('Profile without a daily breakdown never draws invented days', async ({ pag
   await navigate(page, 'rank');
   await page.getByRole('button', { name: 'Public profile', exact: true }).click();
   await expect(preview(page).locator('dd')).toHaveText(['46.2M', 'Not available', '12']);
-  await expect(preview(page).locator('canvas, table tbody tr')).toHaveCount(0);
+  await expect(preview(page).locator('canvas, img, svg:not([aria-hidden=true]), [role=img], table tbody tr')).toHaveCount(0);
 });
 
 test('SC-061 profile shows the 30-day picture with exact daily values, gaps and a measured zero', async ({ page }) => {
   await openMachine(page, { width: 360, pages: {} });
+  await page.clock.setSystemTime(new Date('2026-12-21T01:00:00Z'));
   await navigate(page, 'rank');
   const days = [
     { date: '2026-11-21', totalTokens: '0' },
@@ -166,7 +167,7 @@ test('SC-061 profile shows the 30-day picture with exact daily values, gaps and 
       const reply = await invoke(command, args);
       if (command !== 'load_public_profile') return reply;
       const view = reply as { preview: object };
-      return { ...view, preview: { ...view.preview, totalTokens: '9007199254741000', activeDays: '3', days } };
+      return { ...view, preview: { ...view.preview, totalTokens: '9007199254741000', activeDays: '3', windowEnd: '2026-12-20', days } };
     };
   }, days);
   await page.getByRole('button', { name: 'Public profile', exact: true }).click();

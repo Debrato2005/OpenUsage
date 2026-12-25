@@ -211,6 +211,7 @@ if has slice10a3; then
   check slice10a3 bun run test:renderer tests/renderer/machine-accounts.spec.ts tests/renderer/machine-rank.spec.ts tests/renderer/machine-settings.spec.ts tests/renderer/machine-missing.spec.ts tests/renderer/machine-foundation.spec.ts tests/renderer/activity-history.spec.ts --workers=2 --output="$evidence/10a3"
 fi
 if has slice10b; then
+  check slice10b-contract bun run test:contract
   check slice10b bun run test:renderer tests/renderer/slice10b-screens.spec.ts tests/renderer/diagnostics.spec.ts --workers=2 --output="$evidence/10b"
   check slice10b-speed node tests/tools/first-open.mjs --views --max-ratio 0.5
 fi
