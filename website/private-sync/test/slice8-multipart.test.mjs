@@ -254,6 +254,12 @@ test('OU-SCALE-002 OU-SYNC-008 SRS §17 AT-138: multipart upload commits atomica
   assert.deepEqual(fx.wsEvents, ['changed']);
   fx.wsEvents.length = 0;
 
+  // Record a completed refresh acknowledgement on v1 rev 1 so we prove partial uploads never alter it (OU-SYNC-008).
+  assert.equal((await fx.request(`${base}/refresh`, { method: 'POST', cookie: browser.cookie, origin: ORIGIN, now: NOW })).status, 202);
+  assert.deepEqual(await (await fx.request(`${base}/refresh/claim`, { method: 'POST', token: desktop.token, now: NOW + 1_000 })).json(), { requested: true });
+  assert.equal((await fx.request(`${base}/refresh/result`, { method: 'POST', token: desktop.token, json: { ran: true }, now: NOW + 1_000 })).status, 204);
+  const expectedRefreshAck = { requestedAtMs: NOW, claimedAtMs: NOW + 1_000, result: 'ran' };
+
   // 2. Build a 3-part v2 revision 2.
   const v2Payload = { schemaVersion: 1, deviceId: desktop.desktopId, revision: '2', days: 365, marker: 'complete-multipart-rev2' };
   const rev2Time = NOW + 30_000;
@@ -278,6 +284,10 @@ test('OU-SCALE-002 OU-SYNC-008 SRS §17 AT-138: multipart upload commits atomica
   const midSnap = await fx.request(`${base}/snapshot`, { cookie: browser.cookie, now: rev2Time });
   assert.equal(midSnap.status, 200);
   assert.deepEqual(Buffer.from(await midSnap.arrayBuffer()), v1Bytes, 'v1 must remain readable while v2 is partial');
+  const midSession = await (await fx.request('/api/browsers/session', { cookie: browser.cookie, now: rev2Time })).json();
+  assert.equal(midSession.desktops[0].revision, '1');
+  assert.equal(midSession.desktops[0].receivedAtMs, NOW, 'partial upload must not alter last complete snapshot receive time');
+  assert.deepEqual(midSession.desktops[0].refresh, expectedRefreshAck, 'OU-SYNC-008: partial upload must not alter refresh acknowledgement');
 
   // 4. Out-of-order Part 2 -> 202 staged; identical retry of Part 0 -> idempotent 200 staged.
   const p2 = await fx.request(`${base}/snapshot/parts/2`, { method: 'PUT', token: desktop.token, packet: parts[2], now: rev2Time + 100 });

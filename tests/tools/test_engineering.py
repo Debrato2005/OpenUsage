@@ -171,8 +171,8 @@ class EngineeringTests(unittest.TestCase):
             with self.subTest(changed=changed):
                 result = engineering.plan([f'website/private-sync/{changed}'])
                 self.assertEqual([c['id'] for c in result['commands']],
-                                 ['whitespace', 'web_service_tests', 'web_build', 'web_browser'])
-                self.assertEqual(result['commands'][1]['argv'], ['node', '--test', 'website/private-sync/test/*.test.mjs'])
+                                 ['whitespace', 'web_build', 'web_service_tests', 'web_browser'])
+                self.assertEqual(result['commands'][2]['argv'], ['node', '--test', 'website/private-sync/test/*.test.mjs'])
                 self.assertTrue(any('hosted' in gate.lower() for gate in result['manualGates']))
                 self.assertNotIn('Unclassified changes require an explicit verification decision', result['manualGates'])
 

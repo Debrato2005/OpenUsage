@@ -405,6 +405,7 @@ await journey('fresh-link-silent-and-change-only-keepalive', async (driver, _res
     await secretMonitor1.flush();
     const leaguesIdleStart = leagueCount();
     const secretsIdleStart = secretMonitor1.count();
+    assert.ok(secretsIdleStart > 0, 'dbus-monitor must observe real Secret Service reads before asserting idle silence');
     for (let i = 0; i < 2; i++) {
       elapsed += 5 * MIN;
       servers1.at(Date.parse(START) + elapsed);
