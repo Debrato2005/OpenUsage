@@ -11,7 +11,7 @@
   "sourceManifestAlgorithm": "SHA256 of compact JSON array of explicit path/sha256 records",
   "baseCandidatePin": {
     "path": "tests/tools/fixtures/codex-snapshot-candidate/pin.json",
-    "sha256": "f7639d197d1527268b6b2b92b445979122eb7d271dad3f8f881c133c71a2729b"
+    "sha256": "eca1d434bc847271900c8573161f015cd96653e7a2aca01bfa7b3f2b3c969ecd"
   },
   "patches": [
     {
@@ -60,7 +60,7 @@
   "build": {
     "workingDirectory": ".tools/upstream/ccusage-8995f3b7-claude-json",
     "command": [
-      "/home/debrato/Projects/OpenUsage/.tools/rust/install/bin/cargo",
+      "/home/synthetic/Projects/OpenUsage/.tools/rust/install/bin/cargo",
       "build",
       "--release",
       "--manifest-path",
