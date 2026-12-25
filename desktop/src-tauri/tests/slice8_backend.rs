@@ -473,3 +473,276 @@ fn desktop_usage_and_share_card_backend_agree_exactly_at134() {
 
     service.quit();
 }
+
+/// Community Weather 12-provider allowlist (crates/openusage-board/src/weather.rs:4):
+/// accepts codex, claude, gemini, antigravity, and all 8 Slice 3b providers while rejecting
+/// unknown IDs, invalid plans, and out-of-range minutes.
+#[test]
+fn weather_group_accepts_all_twelve_providers_and_rejects_invalid() {
+    const PROVIDERS: [&str; 12] = [
+        "codex",
+        "claude",
+        "gemini",
+        "antigravity",
+        "github-copilot",
+        "kiro",
+        "openrouter",
+        "glm",
+        "deepseek",
+        "kimi",
+        "minimax",
+        "cline",
+    ];
+    for provider in PROVIDERS {
+        let group = openusage_board::WeatherGroup::new(provider, "pro", 300)
+            .unwrap_or_else(|| panic!("WeatherGroup::new must accept provider `{provider}`"));
+        assert_eq!(group.provider, provider);
+        assert_eq!(group.plan, "pro");
+        assert_eq!(group.minutes, 300);
+        let trimmed =
+            openusage_board::WeatherGroup::new(provider, " Pro ", 300).unwrap_or_else(|| {
+                panic!("WeatherGroup::new must trim/lowercase plan for `{provider}`")
+            });
+        assert_eq!(trimmed.plan, "pro");
+    }
+
+    for bad_provider in ["other", "unknown", "", "CODEX", "openai"] {
+        assert!(
+            openusage_board::WeatherGroup::new(bad_provider, "pro", 300).is_none(),
+            "WeatherGroup::new must reject provider `{bad_provider}`"
+        );
+    }
+    let long_plan = "a".repeat(33);
+    for bad_plan in ["", "   ", "plus/team", "-plus", long_plan.as_str()] {
+        assert!(
+            openusage_board::WeatherGroup::new("codex", bad_plan, 300).is_none(),
+            "WeatherGroup::new must reject plan `{bad_plan}`"
+        );
+    }
+    for bad_minutes in [0, 44_641, u32::MAX] {
+        assert!(
+            openusage_board::WeatherGroup::new("codex", "pro", bad_minutes).is_none(),
+            "WeatherGroup::new must reject minutes `{bad_minutes}`"
+        );
+    }
+}
+
+/// `private_sync.rs:865`: SQLite errors returned by `defer_private_sync` must NOT be swallowed.
+/// When saving retry backoff fails after a 503 response, surface `Issue::SaveFailed` (or retain
+/// a visible backoff floor in `retryAtMs`) so retries cannot tight-loop silently.
+#[cfg(feature = "native-test")]
+#[test]
+fn defer_private_sync_error_is_not_swallowed() {
+    use openusage_desktop::private_sync::{load_private_sync, sync_private_now};
+    use openusage_storage::private_sync::LocalSyncError;
+    use std::io::{BufRead, BufReader};
+    use std::process::{Child, Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    struct ChildGuard(Child);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    if std::env::var_os("OPENUSAGE_SLICE8_DEFER_CHILD").is_some() {
+        let root = PathBuf::from(std::env::var_os("OPENUSAGE_SLICE8_DEFER_DIR").unwrap());
+        let origin = std::env::var("OPENUSAGE_NATIVE_WEB_ORIGIN").unwrap();
+        let hits_file = root.join("hits.txt");
+        let ws_dir = root.join("workspace");
+        make_private_dir(&ws_dir);
+        let db_path = ws_dir.join("openusage.db");
+
+        let vault = MemoryVault::new();
+        let mut ws = open_workspace(ws_dir.clone());
+        assert_eq!(ws.setup(Ok(&vault)).unwrap().storage, StorageState::Ready);
+        let defer_key = vault.key();
+        drop(ws);
+
+        let sync_id = Uuid::parse_str(SYNC_DEVICE).unwrap();
+        {
+            let mut storage = Storage::open(&db_path, &defer_key).unwrap();
+            storage
+                .enroll_private_sync(&origin, sync_id, SYNC_TOKEN, 1)
+                .unwrap();
+            storage
+                .set_private_sync_sharing(sync_id, &BTreeSet::new())
+                .unwrap();
+            storage
+                .queue_private_sync_snapshot(NOW_UTC, "UTC", TODAY)
+                .unwrap();
+        }
+
+        // Inject a deterministic SQLite failure whenever defer_private_sync writes retry_at_ms.
+        {
+            let mut hex_key = Zeroizing::new(String::with_capacity(67));
+            hex_key.push_str("x'");
+            for byte in defer_key {
+                use std::fmt::Write;
+                write!(&mut *hex_key, "{byte:02x}").unwrap();
+            }
+            hex_key.push('\'');
+            let conn = rusqlite::Connection::open(&db_path).unwrap();
+            conn.pragma_update(None, "key", hex_key.as_str()).unwrap();
+            conn.execute_batch(
+                "CREATE TRIGGER fail_defer_private_sync \
+                 BEFORE UPDATE OF retry_at_ms ON private_sync_state \
+                 WHEN NEW.retry_at_ms IS NOT NULL \
+                 BEGIN \
+                   SELECT RAISE(ABORT, 'synthetic defer failure'); \
+                 END;",
+            )
+            .unwrap();
+        }
+
+        // Confirm the trigger forces defer_private_sync to return LocalSyncError::Unavailable.
+        {
+            let mut storage = Storage::open(&db_path, &defer_key).unwrap();
+            assert_eq!(
+                storage.defer_private_sync(sync_id, 1, 9_999_999_999_999),
+                Err(LocalSyncError::Unavailable),
+                "fault trigger must fail defer_private_sync"
+            );
+        }
+
+        let service = WorkspaceService::start(Memory::default(), false);
+        {
+            let mut guard = service.0.lock().unwrap();
+            let mut unlocked = open_workspace(ws_dir);
+            assert_eq!(unlocked.bootstrap(Ok(&vault)).storage, StorageState::Ready);
+            *guard = Some(unlocked);
+        }
+
+        let empty = json!({});
+        let _ = sync_private_now(Some(&empty), &service);
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut hits = 0usize;
+        let mut view = json!({});
+        while Instant::now() < deadline {
+            hits = fs::read_to_string(&hits_file)
+                .ok()
+                .and_then(|s| s.trim().parse().ok())
+                .unwrap_or(0);
+            view =
+                serde_json::to_value(load_private_sync(Some(&empty), &service).unwrap()).unwrap();
+            if hits >= 1 && service.idle() && view["issue"].is_string() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        service.quit();
+        assert!(
+            hits >= 1,
+            "expected PUT to loopback 503 server (got {hits} hits); native-test OPENUSAGE_NATIVE_WEB_ORIGIN must be wired to exercise private_sync.rs:865"
+        );
+        assert!(
+            view["issue"] == "save_failed" || view["retryAtMs"].is_number(),
+            "private_sync.rs:865 swallowed defer_private_sync error: view={view}"
+        );
+        return;
+    }
+
+    let dir = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
+    let cert = dir.path().join("board-ca.pem");
+    let key = dir.path().join("board-key.pem");
+    let status = std::process::Command::new("openssl")
+        .args([
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-sha256",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=127.0.0.1",
+            "-addext",
+            "subjectAltName=IP:127.0.0.1",
+            "-addext",
+            "basicConstraints=critical,CA:TRUE",
+            "-keyout",
+        ])
+        .arg(&key)
+        .arg("-out")
+        .arg(&cert)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .expect("run openssl for loopback cert");
+    assert!(status.success(), "openssl cert generation failed");
+
+    let hits_file = dir.path().join("hits.txt");
+    fs::write(&hits_file, "0").unwrap();
+    let script = r#"
+const fs = require('node:fs');
+const https = require('node:https');
+const [, certPath, keyPath, hitsPath] = process.argv;
+let hits = 0;
+const server = https.createServer(
+  { cert: fs.readFileSync(certPath), key: fs.readFileSync(keyPath) },
+  (req, res) => {
+    req.resume();
+    req.on('end', () => {
+      if (req.method === 'PUT' && /\/snapshot$/.test(req.url || '')) {
+        hits += 1;
+        fs.writeFileSync(hitsPath, String(hits));
+      }
+      const body = JSON.stringify({ error: 'unavailable' });
+      res.writeHead(503, { 'content-type': 'application/json', 'content-length': body.length });
+      res.end(body);
+    });
+  },
+);
+server.listen(0, '127.0.0.1', () => {
+  process.stdout.write(`https://127.0.0.1:${server.address().port}/\n`);
+});
+"#;
+    let mut node = Command::new("node")
+        .args(["-e", script])
+        .arg(&cert)
+        .arg(&key)
+        .arg(&hits_file)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("start loopback HTTPS 503 server");
+    let mut origin = String::new();
+    BufReader::new(node.stdout.take().unwrap())
+        .read_line(&mut origin)
+        .expect("read loopback server origin");
+    let _guard = ChildGuard(node);
+    let origin = origin.trim();
+    assert!(
+        origin.starts_with("https://127.0.0.1:"),
+        "bad origin: {origin}"
+    );
+
+    let exe = std::env::current_exe().expect("current test binary path");
+    let output = Command::new(exe)
+        .args([
+            "--exact",
+            "defer_private_sync_error_is_not_swallowed",
+            "--nocapture",
+        ])
+        .env("OPENUSAGE_SLICE8_DEFER_CHILD", "1")
+        .env("OPENUSAGE_SLICE8_DEFER_DIR", dir.path())
+        .env("OPENUSAGE_NATIVE_WEB_ORIGIN", origin)
+        .env("OPENUSAGE_PRIVATE_KEYRING_FIXTURE", dir.path())
+        .output()
+        .expect("spawn child process");
+    assert!(
+        output.status.success(),
+        "child failed ({:?}):\nstdout: {}\nstderr: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

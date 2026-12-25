@@ -15,13 +15,110 @@ import { d1 } from './d1.mjs';
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 const BASE = Date.UTC(2025, 9, 15, 12, 0, 0); // 2025-10-15T12:00:00Z
+const WEATHER_PROVIDERS = [
+  'codex',
+  'claude',
+  'gemini',
+  'antigravity',
+  'github-copilot',
+  'kiro',
+  'openrouter',
+  'glm',
+  'deepseek',
+  'kimi',
+  'minimax',
+  'cline',
+];
+
+function spyDb(db) {
+  const log = [];
+  const explain = (sql, params) => {
+    try {
+      return db.raw.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params).map(row => row.detail);
+    } catch {
+      return [];
+    }
+  };
+  const wrapStmt = (sql, params, inner) => ({
+    bind: (...values) => wrapStmt(sql, values, inner.bind(...values)),
+    first: async () => {
+      const out = await inner.first();
+      log.push({ sql, params, plan: explain(sql, params), changes: 0 });
+      return out;
+    },
+    all: async () => {
+      const out = await inner.all();
+      log.push({ sql, params, plan: explain(sql, params), changes: out?.meta?.changes ?? 0 });
+      return out;
+    },
+    run: async () => {
+      const out = await inner.run();
+      log.push({ sql, params, plan: explain(sql, params), changes: out?.meta?.changes ?? 0 });
+      return out;
+    },
+    beforeRun: async () => inner.beforeRun(),
+    runSync: () => {
+      const out = inner.runSync();
+      log.push({ sql, params, plan: explain(sql, params), changes: out?.meta?.changes ?? 0 });
+      return out;
+    },
+  });
+  return {
+    raw: db.raw,
+    log,
+    clear: () => { log.length = 0; },
+    prepare: sql => wrapStmt(sql, [], db.prepare(sql)),
+    batch: statements => db.batch(statements),
+  };
+}
+
+function mockCaches(t) {
+  const previous = globalThis.caches;
+  const entries = new Map();
+  const pending = [];
+  const keyOf = req => new URL(req instanceof Request ? req.url : String(req)).href;
+  const cache = {
+    async match(req) {
+      const saved = entries.get(keyOf(req));
+      return saved ? new Response(saved.body.slice(0), { status: saved.status, headers: saved.headers }) : undefined;
+    },
+    put(req, res) {
+      const key = keyOf(req);
+      const clone = res.clone();
+      const job = clone.arrayBuffer().then(buf => {
+        entries.set(key, { status: clone.status, headers: [...clone.headers], body: new Uint8Array(buf) });
+      });
+      pending.push(job);
+      return job;
+    },
+    async delete(req) {
+      return entries.delete(keyOf(req));
+    },
+  };
+  Object.defineProperty(globalThis, 'caches', {
+    configurable: true,
+    writable: true,
+    value: { default: cache },
+  });
+  t.after(() => {
+    if (previous === undefined) delete globalThis.caches;
+    else Object.defineProperty(globalThis, 'caches', { configurable: true, writable: true, value: previous });
+  });
+  return {
+    entries,
+    drain: async () => {
+      await Promise.all(pending.splice(0));
+    },
+  };
+}
 
 function makeDevice(n) {
   return `${String(n).padStart(8, '0')}-8888-4888-8888-888888888888`;
 }
 
 function makeService(t, initialAccounts = {}) {
-  const env = { DB: d1(), JOIN_LIMITER: { limit: async () => ({ success: true }) } };
+  const db = spyDb(d1());
+  const env = { DB: db, JOIN_LIMITER: { limit: async () => ({ success: true }) } };
   t.after(() => env.DB.raw.close());
   const accounts = new Map(Object.entries(initialAccounts));
   const deps = { fetchGitHubUser: async token => accounts.get(token) ?? null };
@@ -261,9 +358,9 @@ test('OU-BOARD-017 AT-124 V23: 400-day folding preserves exact all-time totals, 
   assert.equal((await svc.sync(n1, devNull, [validRow('2026-10-01', 100, { estimatedValueMicros: 200 })], { now: tKeep })).status, 200);
   assert.equal((await svc.sync(z1, devZero, [validRow('2026-10-01', 50, { estimatedValueMicros: 0 })], { now: tKeep })).status, 200);
 
-  // Snapshot all-time standings BEFORE 400-day folding (2026-11-15: 2025-10 is 396 days old, NOT yet folded;
-  // idle user is already >12 months idle since 2025-10-20, so first sweep deletes idle user only).
-  const tAfter12m = new Date('2026-11-15T12:00:00Z');
+  // Snapshot all-time standings BEFORE 400-day folding (2026-11-15T00:00Z: 2025-10 is not yet folded;
+  // idle user is already >12 months idle since 2025-10-20, so first daily sweep deletes idle user only).
+  const tAfter12m = new Date('2026-11-15T00:00:00Z');
   await svc.sweep(tAfter12m.getTime());
 
   // Idle user must be completely deleted (users, devices, days, monthly_days, league_members, weather_votes, /u/).
@@ -274,7 +371,7 @@ test('OU-BOARD-017 AT-124 V23: 400-day folding preserves exact all-time totals, 
   assert.deepEqual(standingsAfterIdle.members.map(m => [m.alias, m.organizer]), [['ActiveMem', true]]);
 
   // Capture exact all-time token & value standings + own rank + field BEFORE 400-day folding.
-  const tFold = new Date('2026-12-20T12:00:00Z'); // firstDay(401) is 2025-11-15 -> cutoffMonth = 2025-11 -> 2025-10 folds!
+  const tFold = new Date('2026-12-20T00:00:00Z'); // firstDay(401) is 2025-11-14 -> cutoffMonth = 2025-11 -> 2025-10 folds!
   const beforeTokens = await (await svc.req('GET', '/v1/leaderboard?period=all&metric=tokens', { now: tFold })).json();
   const beforeValue = await (await svc.req('GET', '/v1/leaderboard?period=all&metric=value', { now: tFold })).json();
   const beforeOwnA = await (await svc.req('GET', '/v1/me/rank?period=all&metric=tokens', { token: a1, now: tFold })).json();
@@ -287,14 +384,40 @@ test('OU-BOARD-017 AT-124 V23: 400-day folding preserves exact all-time totals, 
     ['ret-zero', 250, 0, 2, '2026-10-01'],
   ]);
 
-  // Run scheduled cron TWICE to verify idempotent folding.
+  // Run daily 00:xx UTC scheduled cron TWICE to verify idempotent folding and query plans.
+  svc.env.DB.clear();
   await svc.sweep(tFold.getTime());
-  await svc.sweep(tFold.getTime() + HOUR_MS);
+  const foldLogs = [...svc.env.DB.log];
+  await svc.sweep(tFold.getTime() + 30 * 60_000);
 
   // Raw 2025-10 days and 2025-10 flags must be gone; monthly_days must hold the 3 folded users.
   assert.equal(svc.env.DB.raw.prepare("SELECT count(*) AS n FROM days WHERE date < '2025-11-01'").get().n, 0);
   assert.equal(svc.env.DB.raw.prepare("SELECT count(*) AS n FROM flags WHERE date < '2025-11-01'").get().n, 0);
   assert.equal(svc.count('monthly_days'), 3);
+
+  // OU-NFR-017/018: foldMonthlyDays must use indexed date-range queries (no substr(date,1,7) in WHERE),
+  // and pruneLeagues / pruneLimits must use indexes without full table scans.
+  for (const entry of foldLogs) {
+    assert.equal(
+      /WHERE[\s\S]*\bsubstr\s*\(\s*(?:d\.)?date\s*,\s*1\s*,\s*7\s*\)/i.test(entry.sql),
+      false,
+      `query must not use substr(date, 1, 7) in WHERE (defeats days_by_date index):\n${entry.sql}`,
+    );
+    const planText = entry.plan.join('\n');
+    if (/\bFROM\s+days\b|\bDELETE\s+FROM\s+days\b/i.test(entry.sql)) {
+      assert.equal(/\bSCAN\s+(?:days|d)\b/i.test(planText), false, `days query must not full-scan:\n${entry.sql}\n${planText}`);
+      assert.match(planText, /\bdays_by_date\b/i, `days query must use days_by_date index:\n${entry.sql}\n${planText}`);
+    }
+    if (/\bDELETE\s+FROM\s+league_invites\b/i.test(entry.sql)) {
+      assert.equal(/\bSCAN\s+league_invites\b/i.test(planText), false, `pruneLeagues league_invites must use index:\n${planText}`);
+    }
+    if (/\bDELETE\s+FROM\s+league_reports\b/i.test(entry.sql)) {
+      assert.equal(/\bSCAN\s+league_reports\b/i.test(planText), false, `pruneLeagues league_reports must use index:\n${planText}`);
+    }
+    if (/\bDELETE\s+FROM\s+limits\b/i.test(entry.sql)) {
+      assert.equal(/\bSCAN\s+limits\b/i.test(planText), false, `pruneLimits limits must use index:\n${planText}`);
+    }
+  }
 
   // Every single all-time metric, estimate, null/zero distinction, activeDays, lastActive, and field bin must match!
   const afterTokens = await (await svc.req('GET', '/v1/leaderboard?period=all&metric=tokens', { now: tFold })).json();
@@ -402,4 +525,172 @@ test('OU-LEAGUE-004 OU-INS-005 OU-INS-006 AT-122 AT-123 R14: leaving removes lea
   assert.equal(svc.count('weather_votes'), 0);
   assert.equal(svc.count('weather_blocks'), 0);
   assert.equal(TITLE, 'Self-reported');
+});
+
+test('OU-NFR-017/018 OU-BOARD-010: leaderboard and ownRank avoid double rankingQuery scan, cache public standings/CSS, and drop left/unlisted users immediately', async t => {
+  const caches = mockCaches(t);
+  const tokA = 'gho_synthetic_perf_alpha_001';
+  const tokB = 'gho_synthetic_perf_beta_0002';
+  const devA = makeDevice(201);
+  const devB = makeDevice(202);
+  const now = new Date('2026-12-20T12:00:00Z');
+  const svc = makeService(t, {
+    [tokA]: { id: 8101, login: 'perf-alpha' },
+    [tokB]: { id: 8102, login: 'perf-beta' },
+  });
+  const a = (await svc.join(tokA, devA, { now })).body.token;
+  const b = (await svc.join(tokB, devB, { now })).body.token;
+  assert.equal((await svc.sync(a, devA, [validRow('2026-12-20', 4000), validRow('2026-12-19', 1000)], { now })).status, 200);
+  assert.equal((await svc.sync(b, devB, [validRow('2026-12-20', 2500)], { now })).status, 200);
+  // Seed monthly_days rows as well so the query planner sees both raw and folded tables populated.
+  svc.env.DB.raw.prepare(
+    `INSERT INTO monthly_days (user_id, month, total_tokens, estimated_value_micros, row_count, valued_count, active_days, last_active)
+     SELECT id, '2025-09', 900, 1800, 1, 1, 1, '2025-09-20' FROM users`,
+  ).run();
+
+  // (a) GET /v1/leaderboard executes rankingQuery / days scan at most ONCE per request and sets PUBLIC_CACHE.
+  svc.env.DB.clear();
+  const res1 = await svc.req('GET', '/v1/leaderboard?period=30d&metric=tokens', { now });
+  assert.equal(res1.status, 200);
+  assert.equal(res1.headers.get('cache-control'), 'public, max-age=60, s-maxage=300');
+  const body1 = await res1.json();
+  assert.deepEqual(body1.entries.map(e => [e.login, e.totalTokens]), [['perf-alpha', 5000], ['perf-beta', 2500]]);
+  const boardDayScans = svc.env.DB.log.filter(e => /\bWITH\s+aggregates\b|\bFROM\s+days\b/i.test(e.sql));
+  assert.ok(
+    boardDayScans.length <= 1,
+    `GET /v1/leaderboard must not execute rankingQuery / days scan twice per request (got ${boardDayScans.length})`,
+  );
+  for (const entry of boardDayScans) {
+    assert.match(entry.plan.join('\n'), /\bdays_by_date\b/i, `bounded 30d leaderboard scan should use days_by_date:\n${entry.plan.join('\n')}`);
+  }
+
+  // (b) Repeat identical GET /v1/leaderboard serves from cache without hitting D1 again.
+  await caches.drain();
+  svc.env.DB.clear();
+  const res2 = await svc.req('GET', '/v1/leaderboard?period=30d&metric=tokens', { now });
+  assert.equal(res2.status, 200);
+  assert.equal(res2.headers.get('cache-control'), 'public, max-age=60, s-maxage=300');
+  assert.deepEqual(await res2.json(), body1);
+  assert.equal(
+    svc.env.DB.log.length,
+    0,
+    `repeat GET /v1/leaderboard must be served via cache without querying D1 (got ${svc.env.DB.log.length} statements)`,
+  );
+
+  // GET /v1/me/rank also avoids double rankingQuery / days scan.
+  svc.env.DB.clear();
+  const ownRes = await svc.req('GET', '/v1/me/rank?period=30d&metric=tokens', { token: a, now });
+  assert.equal(ownRes.status, 200);
+  const ownDayScans = svc.env.DB.log.filter(e => /\bWITH\s+aggregates\b|\bFROM\s+days\b/i.test(e.sql));
+  assert.ok(
+    ownDayScans.length <= 1,
+    `GET /v1/me/rank must not execute rankingQuery / days scan twice per request (got ${ownDayScans.length})`,
+  );
+
+  // (c) Static CSS assets carry public, max-age=... cache-control headers.
+  for (const cssPath of ['/leaderboard.css', '/u/profile.css']) {
+    const cssRes = await svc.req('GET', cssPath, { now });
+    assert.equal(cssRes.status, 200);
+    assert.match(
+      cssRes.headers.get('cache-control') ?? '',
+      /^public,\s*max-age=[1-9]\d*/,
+      `${cssPath} must return public, max-age=... cache-control`,
+    );
+  }
+
+  // OU-BOARD-010: Unlisting or leaving removes the user immediately even with warm cache.
+  assert.equal((await svc.req('POST', '/v1/listing', { token: b, body: { listed: false }, now })).status, 200);
+  await caches.drain();
+  const afterUnlist = await (await svc.req('GET', '/v1/leaderboard?period=30d&metric=tokens', { now })).json();
+  assert.deepEqual(afterUnlist.entries.map(e => e.login), ['perf-alpha'], 'unlisted user must disappear immediately');
+
+  assert.equal((await svc.req('POST', '/v1/leave', { token: a, body: {}, now })).status, 200);
+  await caches.drain();
+  const afterLeave = await (await svc.req('GET', '/v1/leaderboard?period=30d&metric=tokens', { now })).json();
+  assert.deepEqual(afterLeave.entries, [], 'left user must disappear immediately (OU-BOARD-010)');
+});
+
+test('OU-NFR-017/018: scheduled gates daily tasks to 00:xx UTC and identical POST /v1/sync performs zero row writes', async t => {
+  const tok = 'gho_synthetic_cron_00001';
+  const dev = makeDevice(211);
+  const now = new Date('2026-12-20T13:00:00Z');
+  const svc = makeService(t, { [tok]: { id: 8201, login: 'cron-user' } });
+  const token = (await svc.join(tok, dev, { now })).body.token;
+  const rows = [validRow('2026-12-19', 1200), validRow('2026-12-20', 800)];
+
+  // First sync writes rows; identical repeat sync at the same timestamp must perform 0 row writes (outside limits).
+  assert.equal((await svc.sync(token, dev, rows, { now })).status, 200);
+  svc.env.DB.clear();
+  assert.equal((await svc.sync(token, dev, rows, { now })).status, 200);
+  const nonLimitChanges = svc.env.DB.log
+    .filter(e => !/\bINTO\s+limits\b/i.test(e.sql))
+    .reduce((sum, e) => sum + e.changes, 0);
+  assert.equal(
+    nonLimitChanges,
+    0,
+    `identical repeat POST /v1/sync must perform 0 row writes on days/flags/users (got ${nonLimitChanges})`,
+  );
+
+  // Outside 00:xx UTC (13:00Z): scheduled skips foldMonthlyDays and deleteIdleAccounts, keeps foldWeather and pruneLimits.
+  svc.env.DB.clear();
+  await svc.sweep(now.getTime());
+  const hourlyLogs = [...svc.env.DB.log];
+  assert.equal(hourlyLogs.some(e => /\bDELETE\s+FROM\s+limits\b/i.test(e.sql)), true, 'hourly sweep keeps pruneLimits');
+  assert.equal(hourlyLogs.some(e => /\bweather_blocks\b|\bweather_votes\b/i.test(e.sql)), true, 'hourly sweep keeps foldWeather');
+  assert.equal(
+    hourlyLogs.some(e => /\bmonthly_days\b|\bDELETE\s+FROM\s+days\b/i.test(e.sql)),
+    false,
+    'scheduled outside 00:xx UTC must skip foldMonthlyDays',
+  );
+  assert.equal(
+    hourlyLogs.some(e => /\bDELETE\s+FROM\s+users\b|\bSET\s+idle_since\b/i.test(e.sql)),
+    false,
+    'scheduled outside 00:xx UTC must skip deleteIdleAccounts',
+  );
+
+  // Inside 00:xx UTC (00:05Z): scheduled runs foldMonthlyDays and deleteIdleAccounts.
+  svc.env.DB.clear();
+  await svc.sweep(Date.UTC(2026, 11, 20, 0, 5, 0));
+  const dailyLogs = [...svc.env.DB.log];
+  assert.equal(dailyLogs.some(e => /\bmonthly_days\b/i.test(e.sql)), true, '00:xx UTC sweep runs foldMonthlyDays');
+  assert.equal(dailyLogs.some(e => /\bDELETE\s+FROM\s+users\b/i.test(e.sql)), true, '00:xx UTC sweep runs deleteIdleAccounts');
+});
+
+test('OU-INS-005 OU-INS-006: Community Weather accepts all 12 canonical providers and rejects unknown providers', async t => {
+  // Note: website/leaderboard/src/worker.mjs:369 and crates/openusage-board/src/weather.rs:4 must share this allowlist.
+  const now = new Date('2026-12-20T12:00:00Z');
+  const init = {};
+  for (let i = 0; i < 25; i++) {
+    init[`gho_synthetic_wp_${String(i).padStart(5, '0')}`] = { id: 9000 + i, login: `wpuser${i}` };
+  }
+  const svc = makeService(t, init);
+  const tokens = [];
+  for (let i = 0; i < 25; i++) {
+    const joined = await svc.join(`gho_synthetic_wp_${String(i).padStart(5, '0')}`, makeDevice(300 + i), { now });
+    assert.equal(joined.status, 200);
+    tokens.push(joined.body.token);
+  }
+
+  for (let i = 0; i < 25; i++) {
+    const votes = WEATHER_PROVIDERS.map(provider => ({ provider, plan: 'pro', minutes: 300, unusual: i < 5 }));
+    const res = await svc.req('POST', '/v1/weather', { token: tokens[i], body: { votes }, now });
+    assert.equal(res.status, 200, `voter ${i} must accept all 12 providers`);
+  }
+
+  for (const provider of WEATHER_PROVIDERS) {
+    const res = await svc.req('GET', `/v1/weather?provider=${provider}&plan=pro&minutes=300`, { now });
+    assert.equal(res.status, 200, `GET /v1/weather must accept provider ${provider}`);
+    assert.deepEqual(await res.json(), {
+      provider, plan: 'pro', minutes: 300, status: 'reported', blockStart: '2026-12-20T12:00:00.000Z', sharePercent: 20, unusual: null,
+    });
+  }
+
+  for (const badProvider of ['other', 'CODEX', 'unknown']) {
+    const voteRes = await svc.req('POST', '/v1/weather', {
+      token: tokens[0], body: { votes: [{ provider: badProvider, plan: 'pro', minutes: 300, unusual: true }] }, now,
+    });
+    assert.equal(voteRes.status, 400, `POST /v1/weather must reject provider=${badProvider}`);
+    const readRes = await svc.req('GET', `/v1/weather?provider=${badProvider}&plan=pro&minutes=300`, { now });
+    assert.equal(readRes.status, 400, `GET /v1/weather must reject provider=${badProvider}`);
+  }
 });

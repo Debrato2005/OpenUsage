@@ -29,6 +29,7 @@ import {
   decryptV2Parts,
   parseBrowserLink,
   readClipboard,
+  runBoardOp,
   startSlice8Servers,
   waitScanIdle,
   writeSyntheticClaudeLogs,
@@ -268,22 +269,32 @@ await journey('fresh-link-silent-and-change-only-keepalive', async (driver, _res
     await step(driver, 'syncTick');
     assert.equal(countPuts(), beforeSilence + 2, 'V24 / OU-SYNC-021: real data change must upload immediately');
 
-    // 7. V24 / OU-SYNC-021: Refresh polling ONLY while a linked browser socket is open.
+    // 7. V24 / OU-SYNC-021 / OU-NFR-017/018: Refresh polling, /state backoff (>60s), and 0-browser Rank/league HTTP silence.
     const claimCount = () => servers1.sync.requests().filter(r => r.path.endsWith('/refresh/claim')).length;
     const resultCount = () => servers1.sync.requests().filter(r => r.path.endsWith('/refresh/result')).length;
+    const stateCount = () => servers1.sync.requests()
+      .filter(r => r.method === 'GET' && /^\/api\/desktops\/[^/]+\/state$/.test(r.path)).length;
+    const leagueCount = () => servers1.board.requests().filter(r => r.path.startsWith('/v1/leagues')).length;
     // Sync desktop's browser presence (1 linked browser, 0 open sockets).
     await read(driver, 'load_private_sync_browsers');
     const claimsZero = claimCount();
-    for (let i = 0; i < 2; i++) {
-      elapsed += 2 * MIN;
+    const stateZero = stateCount();
+    // (a) With openBrowsers == 0, /state polling must back off strictly >60s (<=3 calls across 6 x 65s = 390s, vs 6 at fixed 60s).
+    for (let i = 0; i < 6; i++) {
+      elapsed += 65_000;
       servers1.at(Date.parse(START) + elapsed);
-      await step(driver, 'advance', { ms: 2 * MIN });
+      await step(driver, 'advance', { ms: 65_000 });
       await step(driver, 'syncTick');
     }
     assert.equal(claimCount(), claimsZero, 'OU-SYNC-021: 0 refresh/claim polls while 0 browser sockets are open');
+    assert.ok(
+      stateCount() - stateZero <= 3,
+      `OU-NFR-017/018: /state poll must back off strictly >60s when openBrowsers == 0 (got ${stateCount() - stateZero} calls in 390s)`,
+    );
 
-    // Open a browser WebSocket (openBrowsers = 1) and submit POST /refresh.
+    // Open a browser WebSocket (openBrowsers = 1), refresh presence, and submit POST /refresh.
     const sock = servers1.sync.attachBrowserSocket(ALPHA_GITHUB_ID, browserCookie);
+    await read(driver, 'load_private_sync_browsers');
     assert.equal((await servers1.sync.call(`/api/desktops/${link.desktopId}/refresh`, {
       method: 'POST',
       headers: { origin: servers1.sync.origin, cookie: browserCookie },
@@ -296,20 +307,75 @@ await journey('fresh-link-silent-and-change-only-keepalive', async (driver, _res
     assert.ok(resultCount() >= 1, 'desktop must report refresh result');
     assert.equal((await read(driver, 'load_private_sync')).lastRefresh?.result, 'ran');
 
-    // Close browser WebSocket (openBrowsers = 0) -> one tick observes openBrowsers: 0, then 0 further claims!
+    // Close browser WebSocket (openBrowsers = 0) -> one tick observes openBrowsers: 0, then 0 further claims and backed-off /state polls.
     servers1.sync.detachBrowserSocket(ALPHA_GITHUB_ID, sock);
     elapsed += 65_000;
     servers1.at(Date.parse(START) + elapsed);
     await step(driver, 'advance', { ms: 65_000 });
     await step(driver, 'syncTick');
     const claimsAfterClose = claimCount();
-    for (let i = 0; i < 2; i++) {
-      elapsed += 2 * MIN;
+    const stateAfterClose = stateCount();
+    for (let i = 0; i < 4; i++) {
+      elapsed += 65_000;
       servers1.at(Date.parse(START) + elapsed);
-      await step(driver, 'advance', { ms: 2 * MIN });
+      await step(driver, 'advance', { ms: 65_000 });
       await step(driver, 'syncTick');
     }
     assert.equal(claimCount(), claimsAfterClose, 'OU-SYNC-021: refresh/claim polling must stop after last browser closes');
+    assert.ok(
+      stateCount() - stateAfterClose <= 2,
+      `OU-NFR-017/018: /state poll must back off strictly >60s after last browser closes (got ${stateCount() - stateAfterClose} calls in 260s)`,
+    );
+
+    // (b) With openBrowsers == 0 or browsers == [] and unchanged local data, periodic 5-min upload ticks
+    // must send 0 Board /v1/leagues* HTTP requests (and resume immediately once forced).
+    const joinedRank = await runBoardOp(driver, 'join');
+    assert.equal(joinedRank.operation.outcome.state, 'joined');
+    await read(driver, 'set_private_sync_sharing', {
+      hiddenAccounts: [PROFILE_HIDDEN],
+      hiddenTools: ['codex'],
+      hideLeagues: false,
+    });
+    const prevSyncAt = (await read(driver, 'load_private_sync')).lastSyncAtMs;
+    await step(driver, 'syncTick');
+    await waitFor(async () => (await read(driver, 'load_private_sync')).lastSyncAtMs !== prevSyncAt, 'leagues-enabled upload finished', 30000);
+    const leaguesIdleStart = leagueCount();
+    for (let i = 0; i < 2; i++) {
+      elapsed += 5 * MIN;
+      servers1.at(Date.parse(START) + elapsed);
+      await step(driver, 'advance', { ms: 5 * MIN });
+      await step(driver, 'syncTick');
+    }
+    assert.equal(
+      leagueCount(),
+      leaguesIdleStart,
+      'OU-NFR-017/018: periodic 5-min ticks must send 0 Board /v1/leagues* requests when openBrowsers == 0 and local data is unchanged',
+    );
+
+    // Revoke the sole browser (browsers == []), let the post-revoke forced sync finish, then verify 5-min idle silence.
+    const linkedBrowserId = (await read(driver, 'load_private_sync_browsers')).browsers[0];
+    assert.ok(linkedBrowserId, 'expected linked browser before revoke check');
+    await read(driver, 'revoke_private_sync_browser', { browserId: linkedBrowserId });
+    await step(driver, 'syncTick');
+    const leaguesAfterRevoke = leagueCount();
+    elapsed += 5 * MIN;
+    servers1.at(Date.parse(START) + elapsed);
+    await step(driver, 'advance', { ms: 5 * MIN });
+    await step(driver, 'syncTick');
+    assert.equal(
+      leagueCount(),
+      leaguesAfterRevoke,
+      'OU-NFR-017/018: periodic 5-min tick must send 0 Board /v1/leagues* requests when browsers == []',
+    );
+
+    // Forced upload resumes Board /v1/leagues* immediately.
+    await read(driver, 'sync_private_now');
+    await step(driver, 'syncTick');
+    assert.ok(
+      leagueCount() > leaguesAfterRevoke,
+      'Board /v1/leagues* requests must resume immediately on forced sync_private_now',
+    );
+
     assert.equal(servers1.board.error(), null);
     assert.equal(servers1.sync.error(), null);
   } finally {

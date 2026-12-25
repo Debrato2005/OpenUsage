@@ -10,10 +10,28 @@
 // Synthetic data only, fixed clocks, local SQLite DO stand-in, no external network, no sleeps.
 import assert from 'node:assert/strict';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import test from 'node:test';
 import { handle, Workspace } from '../src/worker.mjs';
 import { sqliteFixture } from './support/sqlite.mjs';
+
+const WEATHER_PROVIDERS = [
+  'codex',
+  'claude',
+  'gemini',
+  'antigravity',
+  'github-copilot',
+  'kiro',
+  'openrouter',
+  'glm',
+  'deepseek',
+  'kimi',
+  'minimax',
+  'cline',
+];
+
+const EXPECTED_WEB_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 const ORIGIN = 'https://workspace.invalid';
 const BOARD_ORIGIN = 'https://board.invalid';
@@ -412,23 +430,29 @@ test('SC-056 item 6 OU-INS-005/006 OU-WEB-006: /api/public/weather proxies aggre
   });
   assert.equal(upstreamCalls, 1);
 
-  // Service binding env.BOARD takes precedence over public fetch.
-  const bound = await handle(
-    new Request(`${ORIGIN}/api/public/weather?provider=claude&plan=pro&minutes=10080`, { headers: privateHeaders }),
-    {
-      ...env,
-      BOARD: {
-        fetch: async url => {
-          assert.equal(String(url), `${BOARD_ORIGIN}/v1/weather?provider=claude&plan=pro&minutes=10080`);
-          return Response.json({ provider: 'claude', plan: 'pro', minutes: 10080, status: 'not_enough' });
+  // Service binding env.BOARD takes precedence over public fetch, and all 12 canonical providers
+  // (codex, claude, gemini, antigravity, and the 8 Slice 3b providers) must be accepted.
+  // Note: website/leaderboard/src/worker.mjs:369 and the Weather proxy validator must share one allowlist.
+  for (const provider of WEATHER_PROVIDERS) {
+    const bound = await handle(
+      new Request(`${ORIGIN}/api/public/weather?provider=${provider}&plan=pro&minutes=10080`, { headers: privateHeaders }),
+      {
+        ...env,
+        BOARD: {
+          fetch: async (url, init) => {
+            assert.equal(String(url), `${BOARD_ORIGIN}/v1/weather?provider=${provider}&plan=pro&minutes=10080`);
+            assert.deepEqual(init.headers, { accept: 'application/json' });
+            assert.equal(init.redirect, 'error');
+            return Response.json({ provider, plan: 'pro', minutes: 10080, status: 'not_enough' });
+          },
         },
       },
-    },
-    async () => assert.fail('public fetch must not run when BOARD service binding is present'),
-    NOW,
-  );
-  assert.equal(bound.status, 200);
-  assert.deepEqual(await bound.json(), { provider: 'claude', plan: 'pro', minutes: 10080, status: 'not_enough' });
+      async () => assert.fail('public fetch must not run when BOARD service binding is present'),
+      NOW,
+    );
+    assert.equal(bound.status, 200, `provider ${provider} must be accepted by /api/public/weather`);
+    assert.deepEqual(await bound.json(), { provider, plan: 'pro', minutes: 10080, status: 'not_enough' });
+  }
 
   // Invalid / extra / duplicate query params fail closed (400) BEFORE contacting upstream.
   const beforeInvalid = upstreamCalls;
@@ -436,6 +460,7 @@ test('SC-056 item 6 OU-INS-005/006 OU-WEB-006: /api/public/weather proxies aggre
     '',
     '?provider=codex&plan=plus',
     '?provider=other&plan=plus&minutes=300',
+    '?provider=CODEX&plan=plus&minutes=300',
     '?provider=codex&plan=Plus&minutes=300',
     '?provider=codex&plan=plus&minutes=0',
     '?provider=codex&plan=plus&minutes=99999',
@@ -452,4 +477,333 @@ test('SC-056 item 6 OU-INS-005/006 OU-WEB-006: /api/public/weather proxies aggre
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ votes: [] }),
   }), env, fetchUpstream, NOW);
   assert.ok(postRes.status === 404 || postRes.status === 405, `POST /api/public/weather must be refused (got ${postRes.status})`);
+});
+
+test('OU-NFR-017/018 OU-DES-011: /api/public/leaderboard preserves PUBLIC_CACHE while keeping nosniff/no-referrer and stripping credentials', async t => {
+  const { env } = makeFixture(t);
+  const publicCache = 'public, max-age=60, s-maxage=300';
+  const payload = { title: 'Self-reported', period: '30d', metric: 'tokens', entries: [], field: [] };
+  const privateHeaders = {
+    cookie: '__Host-ou_browser=ou1.701.' + 'x'.repeat(43),
+    authorization: 'Bearer secret-desktop-token',
+  };
+  let calls = 0;
+  const res = await handle(
+    new Request(`${ORIGIN}/api/public/leaderboard?period=30d&metric=tokens`, { headers: privateHeaders }),
+    {
+      ...env,
+      BOARD: {
+        fetch: async (url, init) => {
+          calls++;
+          assert.equal(String(url), `${BOARD_ORIGIN}/v1/leaderboard?period=30d&metric=tokens`);
+          assert.deepEqual(init.headers, { accept: 'application/json' });
+          assert.equal(init.redirect, 'error');
+          return Response.json(payload, {
+            headers: {
+              'cache-control': publicCache,
+              'set-cookie': 'board-cookie=never-forward',
+            },
+          });
+        },
+      },
+    },
+    async () => assert.fail('public fetch must not run when BOARD service binding is present'),
+    NOW,
+  );
+  assert.equal(calls, 1);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('set-cookie'), null, 'upstream cookies must never pass through');
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(
+    res.headers.get('cache-control'),
+    publicCache,
+    'publicBoard proxy must preserve upstream PUBLIC_CACHE instead of overwriting with no-store',
+  );
+  assert.deepEqual(await res.json(), payload);
+});
+
+function parseCloudflareHeaders(text) {
+  const rules = [];
+  let current = null;
+  for (const rawLine of text.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    if (!/^\s/.test(rawLine)) {
+      current = { pattern: trimmed, ops: [] };
+      rules.push(current);
+      continue;
+    }
+    assert.ok(current, `orphaned header line in _headers: ${rawLine}`);
+    if (trimmed.startsWith('!')) {
+      current.ops.push({ detach: trimmed.slice(1).trim().toLowerCase() });
+    } else {
+      const colon = trimmed.indexOf(':');
+      assert.ok(colon > 0, `invalid header line in _headers: ${rawLine}`);
+      current.ops.push({
+        name: trimmed.slice(0, colon).trim().toLowerCase(),
+        value: trimmed.slice(colon + 1).trim(),
+      });
+    }
+  }
+  return rules;
+}
+
+function matchHeaderPattern(pattern, pathname) {
+  const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*');
+  return new RegExp(`^${escaped}$`).test(pathname);
+}
+
+function resolveHeadersForPath(rules, pathname) {
+  const map = new Map();
+  for (const rule of rules) {
+    if (!matchHeaderPattern(rule.pattern, pathname)) continue;
+    for (const op of rule.ops) {
+      if ('detach' in op) {
+        map.delete(op.detach);
+      } else {
+        const prev = map.get(op.name);
+        map.set(op.name, prev ? `${prev}, ${op.value}` : op.value);
+      }
+    }
+  }
+  return Object.fromEntries(map);
+}
+
+test('OU-NFR-017/018: wrangler.toml narrows run_worker_first to API routes and _headers matches WEB_HEADERS CSP parity', () => {
+  // SPA not_found_handling status behavior (200 shell vs 404) stays verified separately via wrangler dev before deploy.
+  // Also note: apps/web/vite.config.ts must enable copying public/_headers into dist/ (not publicDir: false).
+  const wranglerPath = new URL('../wrangler.toml', import.meta.url);
+  const wrangler = readFileSync(wranglerPath, 'utf8');
+  const activeLines = wrangler
+    .split(/\r?\n/)
+    .map(line => line.replace(/#.*$/, '').trim())
+    .filter(Boolean);
+  const rwfLine = activeLines.find(line => /^run_worker_first\s*=/.test(line));
+  assert.ok(rwfLine, 'wrangler.toml must declare run_worker_first explicitly');
+  const rwfValue = rwfLine.replace(/^run_worker_first\s*=\s*/, '');
+  assert.notEqual(
+    rwfValue,
+    'true',
+    'run_worker_first must NOT be true (would bill static asset fetches and bot 404s as Worker invocations)',
+  );
+  const arrayMatch = /^\[(.*)\]$/.exec(rwfValue);
+  assert.ok(arrayMatch, `run_worker_first must be an array of API route patterns, got: ${rwfValue}`);
+  const patterns = arrayMatch[1]
+    .split(',')
+    .map(item => item.trim())
+    .filter(Boolean)
+    .map(item => {
+      const m = /^["']([^"']+)["']$/.exec(item);
+      assert.ok(m, `invalid run_worker_first entry: ${item}`);
+      return m[1];
+    });
+  assert.ok(patterns.includes('/api/*'), `run_worker_first must include "/api/*", got: ${JSON.stringify(patterns)}`);
+  for (const pat of patterns) {
+    assert.ok(pat.startsWith('/api/'), `run_worker_first must stay narrowed to API routes, got: ${pat}`);
+  }
+
+  const headersPath = new URL('../../../apps/web/public/_headers', import.meta.url);
+  assert.equal(existsSync(headersPath), true, 'apps/web/public/_headers must exist for static-asset CSP parity');
+  const rules = parseCloudflareHeaders(readFileSync(headersPath, 'utf8'));
+
+  const overview = resolveHeadersForPath(rules, '/');
+  assert.equal(overview['x-content-type-options'], 'nosniff');
+  assert.equal(overview['referrer-policy'], 'no-referrer');
+  assert.equal(overview['cache-control'], 'no-store');
+  assert.equal(
+    overview['content-security-policy'],
+    EXPECTED_WEB_CSP.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'"),
+  );
+
+  for (const route of ['/accounts', '/link', '/rank', '/privacy', '/terms']) {
+    const h = resolveHeadersForPath(rules, route);
+    assert.equal(h['x-content-type-options'], 'nosniff', `${route} nosniff`);
+    assert.equal(h['referrer-policy'], 'no-referrer', `${route} referrer-policy`);
+    assert.equal(h['cache-control'], 'no-store', `${route} cache-control`);
+    assert.equal(h['content-security-policy'], EXPECTED_WEB_CSP, `${route} must match WEB_HEADERS without wasm-unsafe-eval`);
+    assert.equal(h['content-security-policy'].includes('wasm-unsafe-eval'), false, `${route} must block wasm-unsafe-eval`);
+  }
+
+  const asset = resolveHeadersForPath(rules, '/assets/app-12345678.js');
+  assert.equal(asset['cache-control'], 'public, max-age=31536000, immutable');
+  assert.equal(asset['x-content-type-options'], 'nosniff');
+  assert.equal(asset['referrer-policy'], 'no-referrer');
+  assert.equal((asset['content-security-policy'] ?? '').includes('wasm-unsafe-eval'), false);
+});
+
+test('OU-NFR-017/018: DO cold wake skips DDL/PRAGMA write tx and #openBrowserCount runs O(1) SQL across 14 open sockets', async t => {
+  const { state } = sqliteFixture(t);
+  const sockets = new Set();
+  const sqlLog = [];
+  let txCount = 0;
+  let alarmAt;
+
+  const rawExec = state.storage.sql.exec;
+  state.storage.sql.exec = (statement, ...bindings) => {
+    sqlLog.push(String(statement));
+    return rawExec(statement, ...bindings);
+  };
+  const rawTx = state.storage.transactionSync;
+  state.storage.transactionSync = callback => {
+    txCount++;
+    return rawTx(callback);
+  };
+  state.getWebSockets = () => [...sockets];
+  state.acceptWebSocket = socket => sockets.add(socket);
+  state.storage.setAlarm = async at => { alarmAt = Number(at); };
+  state.storage.getAlarm = async () => alarmAt ?? null;
+
+  let activeWorkspace = new Workspace(state);
+  const env = {
+    WEB_ORIGIN: ORIGIN,
+    BOARD_ORIGIN,
+    PRIVATE_LINK_LIMIT: { limit: async () => ({ success: true }) },
+    PRIVATE_WORKSPACES: { getByName: () => activeWorkspace },
+  };
+  const fetchGitHub = async (_url, init) => {
+    const auth = new Headers(init.headers).get('authorization');
+    if (auth === `Bearer ${GITHUB}`) return Response.json({ id: 701, login: 'cold-wake-user' });
+    return new Response(null, { status: 401 });
+  };
+  const send = (path, { method = 'GET', json, token, origin, headers = {}, now = NOW } = {}) => {
+    const h = new Headers(headers);
+    if (token) h.set('authorization', `Bearer ${token}`);
+    if (origin) h.set('origin', origin);
+    if (json !== undefined) h.set('content-type', 'application/json');
+    return handle(new Request(ORIGIN + path, {
+      method,
+      headers: h,
+      body: json === undefined ? undefined : JSON.stringify(json),
+    }), env, fetchGitHub, now);
+  };
+
+  const d1 = await (await send('/api/desktops', { method: 'POST', json: { githubToken: GITHUB } })).json();
+  const d2 = await (await send('/api/desktops', { method: 'POST', json: { githubToken: GITHUB } })).json();
+
+  const attachSocket = cookie => {
+    const hash = createHash('sha256').update(cookie.split('=')[1]).digest('hex');
+    const socket = {
+      readyState: 1,
+      serializeAttachment: () => {},
+      deserializeAttachment: () => hash,
+      send: () => {},
+      close: () => { socket.readyState = 3; sockets.delete(socket); },
+    };
+    sockets.add(socket);
+    return socket;
+  };
+
+  // Link 8 browsers to desktop 1 (4 with 2 tabs = 12 sockets) + 1 browser only to desktop 2 (2 tabs = 2 sockets).
+  // Total = 14 open WebSockets (<= MAX_BROWSER_SOCKETS = 16) and 9 browsers (<= MAX_BROWSERS = 10).
+  const d1Browsers = [];
+  for (let i = 0; i < 8; i++) {
+    const offer = await (await send('/api/links', {
+      method: 'POST', token: d1.token, json: { desktopId: d1.desktopId, keyEpoch: '1' },
+    })).json();
+    const res = await send('/api/browsers', { method: 'POST', origin: ORIGIN, json: { code: offer.code } });
+    assert.equal(res.status, 201);
+    const cookie = res.headers.get('set-cookie').split(';')[0];
+    const body = await res.json();
+    d1Browsers.push({ ...body, cookie });
+    attachSocket(cookie);
+    if (i < 4) attachSocket(cookie);
+  }
+  const d2Offer = await (await send('/api/links', {
+    method: 'POST', token: d2.token, json: { desktopId: d2.desktopId, keyEpoch: '1' },
+  })).json();
+  const d2BrowserRes = await send('/api/browsers', { method: 'POST', origin: ORIGIN, json: { code: d2Offer.code } });
+  assert.equal(d2BrowserRes.status, 201);
+  const d2Cookie = d2BrowserRes.headers.get('set-cookie').split(';')[0];
+  attachSocket(d2Cookie);
+  attachSocket(d2Cookie);
+  assert.equal(sockets.size, 14);
+
+  // Simulate hibernation wake: fresh Workspace instance over the exact same SQLite backing store.
+  sqlLog.length = 0;
+  txCount = 0;
+  activeWorkspace = new Workspace(state);
+
+  const wakeRes = await send(`/api/desktops/${d1.desktopId}/state`, {
+    token: d1.token,
+    headers: { 'x-openusage-sync-caps': 'open-browsers' },
+  });
+  assert.equal(wakeRes.status, 200);
+  const wakeBody = await wakeRes.json();
+  assert.equal(wakeBody.openBrowsers, 8);
+  assert.equal(wakeBody.browsers.length, 8);
+
+  assert.equal(
+    sqlLog.some(s => /\bCREATE\s+TABLE\b/i.test(s)),
+    false,
+    `cold wake must not run CREATE TABLE DDL once schema matches; got:\n${sqlLog.join('\n')}`,
+  );
+  assert.equal(
+    sqlLog.some(s => /\bPRAGMA\s+table_info\b/i.test(s)),
+    false,
+    `cold wake must not run PRAGMA table_info once schema matches; got:\n${sqlLog.join('\n')}`,
+  );
+  assert.equal(
+    sqlLog.some(s => /\bUPDATE\s+desktops\b/i.test(s)),
+    false,
+    `read-only cold wake must not run UPDATE desktops; got:\n${sqlLog.join('\n')}`,
+  );
+  assert.equal(txCount, 0, `read-only cold wake must not open a write transaction (got ${txCount})`);
+  assert.equal(
+    sqlLog.some(s => /\bLEFT\s+JOIN\s+(snapshots|refresh_requests)\b/i.test(s)),
+    false,
+    `#openBrowserCount must not execute 4-table browserState JOINs per socket; got:\n${sqlLog.join('\n')}`,
+  );
+  assert.ok(
+    sqlLog.length <= 6,
+    `cold wake + #openBrowserCount across 14 sockets must run O(1) SQL (<= 6 statements, got ${sqlLog.length}):\n${sqlLog.join('\n')}`,
+  );
+
+  // Desktop 2 sees only its 1 linked browser (not desktop 1's 12 sockets).
+  const d2State = await (await send(`/api/desktops/${d2.desktopId}/state`, {
+    token: d2.token,
+    headers: { 'x-openusage-sync-caps': 'open-browsers' },
+  })).json();
+  assert.equal(d2State.openBrowsers, 1);
+
+  // claimRefresh with 14 open sockets also uses O(1) SQL without per-socket 4-table JOINs.
+  sqlLog.length = 0;
+  const claimRes = await send(`/api/desktops/${d1.desktopId}/refresh/claim`, {
+    method: 'POST',
+    token: d1.token,
+    headers: { 'x-openusage-sync-caps': 'open-browsers' },
+  });
+  assert.equal(claimRes.status, 200);
+  assert.equal((await claimRes.json()).openBrowsers, 8);
+  assert.equal(
+    sqlLog.some(s => /\bLEFT\s+JOIN\s+(snapshots|refresh_requests)\b/i.test(s)),
+    false,
+    `claimRefresh #openBrowserCount must not run 4-table JOINs per socket`,
+  );
+  assert.ok(
+    sqlLog.length <= 6,
+    `claimRefresh #openBrowserCount across 14 sockets must run O(1) SQL (<= 6 statements, got ${sqlLog.length})`,
+  );
+
+  // Revoke one dual-socket browser from desktop 1 -> openBrowsers drops immediately from 8 to 7.
+  assert.equal((await send(`/api/desktops/${d1.desktopId}/browsers/${d1Browsers[0].browserId}`, {
+    method: 'DELETE', token: d1.token,
+  })).status, 204);
+  const afterRevokeBrowser = await (await send(`/api/desktops/${d1.desktopId}/state`, {
+    token: d1.token,
+    headers: { 'x-openusage-sync-caps': 'open-browsers' },
+  })).json();
+  assert.equal(afterRevokeBrowser.openBrowsers, 7);
+
+  // Revoke desktop 2 -> desktop 2 refused and desktop 1 openBrowsers stays 7.
+  assert.equal((await send(`/api/desktops/${d2.desktopId}`, { method: 'DELETE', token: d2.token })).status, 204);
+  assert.equal((await send(`/api/desktops/${d2.desktopId}/state`, {
+    token: d2.token,
+    headers: { 'x-openusage-sync-caps': 'open-browsers' },
+  })).status, 401);
+  const afterRevokeDesktop = await (await send(`/api/desktops/${d1.desktopId}/state`, {
+    token: d1.token,
+    headers: { 'x-openusage-sync-caps': 'open-browsers' },
+  })).json();
+  assert.equal(afterRevokeDesktop.openBrowsers, 7);
 });
