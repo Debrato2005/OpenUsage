@@ -21,10 +21,13 @@ for (const [file, name] of [
     let opener = body;
     if (!body.includes('OpenOptions::new')) {
       assert.doesNotMatch(body, /File::open\(|fs::read\(/);
-      const dir = 'crates/openusage-cli/src/';
-      const helpers = readdirSync(new URL('../../' + dir, import.meta.url))
-        .filter(path => path.endsWith('.rs'))
-        .flatMap(path => [...read(dir + path).matchAll(/fn (\w+)\([^]*?\n}/g)])
+      const helpers = ['cli', 'storage', 'keys'].flatMap(crate => {
+        const dir = `crates/openusage-${crate}/src/`;
+        return readdirSync(new URL('../../' + dir, import.meta.url), { recursive: true })
+          .filter(path => path.endsWith('.rs') && !path.includes('tests'))
+          .map(path => dir + path);
+      })
+        .flatMap(path => [...read(path).matchAll(/fn (\w+)\([^]*?\n}/g)])
         .filter(([code, helper]) => body.includes(helper + '(') && code.includes('custom_flags'));
       assert.ok(helpers.length, 'must reach a protected file opener');
       opener = helpers.map(([code]) => code).join('\n').replaceAll(/\/\/[^\n]*/g, '');
@@ -64,20 +67,22 @@ test('B14: placement and recovery never request zero-sized windows on a transien
     fn area(m: &Area) -> Area { *m }
     ${between('fn inside(', 'fn put(')}
     fn main() {
-        for height in [800, 41, 40, 1, 0] {
-            let app = AppHandle(Area { x: 0, y: 0, width: 1024, height });
+        let mut invalid = Vec::new();
+        for (width, height) in [(1024, 800), (0, 800), (1024, 41), (1024, 40), (1024, 1), (1024, 0)] {
+            let app = AppHandle(Area { x: 0, y: 0, width, height });
             for chosen in [false, true] {
                 let surface = Surface {
                     monitor: chosen.then(|| "primary".into()),
                     bounds: Some(Bounds { x: 2000, y: 1000, width: 420, height: 520 }),
                 };
                 let result = place(&app, &surface, chosen);
-                if height == 800 { assert_eq!(result.unwrap().height, 520); }
+                if width == 1024 && height == 800 { assert_eq!(result.unwrap().height, 520); }
                 if let Some(b) = result {
-                    assert!(b.width > 0 && b.height > 0, "height={height} chosen={chosen}: {b:?}");
+                    if b.width == 0 || b.height == 0 { invalid.push((width, height, chosen, b)); }
                 }
             }
         }
+        assert!(invalid.is_empty(), "invalid placements: {invalid:?}");
     }
   `;
   execFileSync('rustc', ['--edition=2024', '-o', exe, '-'], { input, timeout: 15000 });

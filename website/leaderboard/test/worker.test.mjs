@@ -1,6 +1,7 @@
 // Runs the Worker against SQLite through a small D1 stand-in. No network: GitHub is a stub.
 // Run with: node --test website/leaderboard/test/
 import assert from 'node:assert/strict';
+import { checkReadBinding, edgeCache } from '../../../tests/support/edge-cache.mjs';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
@@ -1450,7 +1451,7 @@ for (const path of ['/', '/leaderboard', '/u/alpha', '/v1/weather?provider=codex
   test(`SEC-04: exhausted edge budget stops ${path} before D1`, async () => {
     let reads = 0;
     const e = env({ beforeRead: () => reads++, beforeRun: () => reads++ });
-    e.READ_LIMITER = e.JOIN_LIMITER = { limit: async () => ({ success: false }) };
+    e.READ_LIMITER = { limit: async () => ({ success: false }) };
     const request = new Request('https://board.example' + path, { headers: { 'cf-connecting-ip': '203.0.113.9' } });
     const response = await handle(request, e, deps, NOW);
     assert.deepEqual([response.status, reads], [429, 0]);
@@ -1480,3 +1481,39 @@ test('SEC-05: a full upload and its replay each fit the 50-statement D1 budget',
   assert.equal((await board(e, '?period=all')).body.entries[0].totalTokens, 100000);
   assert.ok(costs.every(n => n <= 50), `upload/replay used ${costs.join('/')} statements`);
 });
+
+test('SEC-04: Board deploys the public read limiter', () => checkReadBinding(import.meta.url));
+
+for (const path of ['/', '/leaderboard', '/v1/weather?provider=codex&plan=plus&minutes=300']) {
+  test(`SEC-04: ${path} reuses a warm edge response without repeating D1 aggregation`, async t => {
+    const hits = edgeCache(t);
+    let reads = 0;
+    const e = env({ beforeRead(sql) {
+      // The cheap cache-version lookup remains necessary to honor departures.
+      if (!/\bFROM\s+board_meta\b/i.test(sql)) reads++;
+    } });
+    e.READ_LIMITER = { limit: async () => ({ success: true }) };
+    const token = (await join(e, 'gho_synthetic_token_alpha_0001')).body.token;
+    assert.equal((await sync(e, token, [row('2026-11-08', 100)])).status, 200);
+    const read = async () => {
+      const pending = [];
+      const request = new Request('https://board.example' + path, { headers: { 'cf-connecting-ip': '203.0.113.9' } });
+      const response = await handle(request, e, deps, NOW, { waitUntil: work => pending.push(work) });
+      assert.equal(response.status, 200);
+      await Promise.all(pending);
+      return response.text();
+    };
+    reads = 0;
+    const cold = await read();
+    assert.ok(reads > 0);
+    reads = 0;
+    assert.equal(await read(), cold);
+    const warm = [hits() > 0, reads];
+    if (!path.startsWith('/v1/weather')) {
+      assert.match(cold, /\balpha\b/);
+      assert.equal((await handle(post('/v1/leave', {}, token), e, deps, NOW)).status, 200);
+      assert.doesNotMatch(await read(), /\balpha\b/);
+    }
+    assert.deepEqual(warm, [true, 0]);
+  });
+}

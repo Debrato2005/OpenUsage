@@ -344,6 +344,17 @@ signal.pause()
     #[test]
     fn copilot_disconnect() {
         isolated("copilot_disconnect", |_, mut ws, _| {
+            // A stuck in-flight poll can prevent the virtual clock from advancing.
+            let (done, guard) = std::sync::mpsc::channel::<()>();
+            std::thread::spawn(move || {
+                if matches!(
+                    guard.recv_timeout(std::time::Duration::from_secs(10)),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                ) {
+                    eprintln!("Copilot polling stalled the virtual clock");
+                    std::process::exit(1);
+                }
+            });
             let server = TcpListener::bind("127.0.0.1:0").unwrap();
             let origin = format!("http://{}", server.local_addr().unwrap());
             ws.native_step(json!({"op":"adapters", "origin":origin}))
@@ -354,37 +365,73 @@ signal.pause()
                 .profiles
                 .remove(0)
                 .id;
-            let start = std::thread::spawn(move || {
-                let (mut stream, _) = server.accept().unwrap();
-                drop(server);
-                use std::io::{BufRead, BufReader};
-                stream
-                    .set_read_timeout(Some(std::time::Duration::from_secs(5)))
-                    .unwrap();
-                let mut reader = BufReader::new(&stream);
-                let mut length = None;
-                for line in reader.by_ref().lines() {
-                    let line = line.unwrap();
-                    if line.is_empty() {
-                        break;
+            let (tx, polls) = std::sync::mpsc::channel();
+            let address = server.local_addr().unwrap();
+            let server_thread = std::thread::spawn(move || {
+                for index in 0..3 {
+                    let (mut stream, _) = server.accept().unwrap();
+                    use std::io::{BufRead, BufReader};
+                    stream
+                        .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                        .unwrap();
+                    if stream.peek(&mut [0]).unwrap() == 0 {
+                        return;
                     }
-                    if let Some(n) = line.strip_prefix("Content-Length: ") {
-                        length = Some(n.parse::<usize>().unwrap());
+                    if index == 1 {
+                        // Unread request bytes force a transport reset, not a malformed HTTP response.
+                        drop(stream);
+                        continue;
                     }
+                    let mut reader = BufReader::new(&stream);
+                    let mut length = None;
+                    for line in reader.by_ref().lines() {
+                        let line = line.unwrap();
+                        if line.is_empty() {
+                            break;
+                        }
+                        if let Some(n) = line.strip_prefix("Content-Length: ") {
+                            length = Some(n.parse::<usize>().unwrap());
+                        }
+                    }
+                    let mut payload = vec![0; length.unwrap()];
+                    reader.read_exact(&mut payload).unwrap();
+                    assert!(payload.starts_with(b"client_id="));
+                    let body = if index == 2 {
+                        assert!(
+                            String::from_utf8_lossy(&payload).contains("device_code=synthetic")
+                        );
+                        tx.send(()).unwrap();
+                        r#"{"error":"authorization_pending"}"#
+                    } else {
+                        r#"{"device_code":"synthetic","user_code":"TEST","verification_uri":"https://github.com/login/device","interval":5,"expires_in":900}"#
+                    };
+                    write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+                    drop(stream);
                 }
-                let mut payload = vec![0; length.unwrap()];
-                reader.read_exact(&mut payload).unwrap();
-                assert!(payload.starts_with(b"client_id="));
-                let body = r#"{"device_code":"synthetic","user_code":"TEST","verification_uri":"https://github.com/login/device","interval":5,"expires_in":900}"#;
-                write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
-                drop(stream);
             });
             ws.start_adapter_device_flow(&id).unwrap();
             assert!(ws.prepare_adapter_device_flow(&id).is_err());
             ws.native_step(json!({"op":"advance","ms":5000})).unwrap();
-            start.join().unwrap();
+            let reserved = ws.prepare_adapter_device_flow(&id).is_err();
+            ws.native_step(json!({"op":"advance","ms":4999})).unwrap();
             assert!(
-                ws.prepare_adapter_device_flow(&id).is_err(),
+                polls.try_recv().is_err(),
+                "retried before the provider interval"
+            );
+            ws.native_step(json!({"op":"advance","ms":1})).unwrap();
+            let retried = polls.try_recv().is_ok();
+            // Release accept on the broken path where no retry arrived.
+            if !retried {
+                drop(std::net::TcpStream::connect(address));
+            }
+            server_thread.join().unwrap();
+            drop(done);
+            assert!(
+                retried,
+                "no second poll of the same code after the transport failure"
+            );
+            assert!(
+                reserved && ws.prepare_adapter_device_flow(&id).is_err(),
                 "transport failure discarded a live device code"
             );
         });
@@ -409,9 +456,21 @@ signal.pause()
     }
 
     #[cfg(target_os = "linux")]
+    fn reopen(root: &std::path::Path, vault: &MemoryVault) -> openusage_desktop::WorkspaceService {
+        let mut ws = open_workspace(root.join("workspace"));
+        assert_eq!(
+            ws.bootstrap(Ok(vault)).storage,
+            openusage_desktop::workspace::StorageState::Ready
+        );
+        let service = openusage_desktop::WorkspaceService::start(Default::default(), false);
+        *service.0.lock().unwrap() = Some(ws);
+        service
+    }
+
+    #[cfg(target_os = "linux")]
     #[test]
     fn stop_sync() {
-        isolated("stop_sync", |root, ws, _| {
+        isolated("stop_sync", |root, ws, vault| {
             let service = openusage_desktop::WorkspaceService::start(Default::default(), false);
             *service.0.lock().unwrap() = Some(ws);
             let result = openusage_desktop::sharing::stop_all_sharing(
@@ -424,10 +483,15 @@ signal.pause()
             let before = requests();
             assert!(before.starts_with("DELETE "));
             openusage_desktop::private_sync::native_sync_tick(&service);
-            service.quit();
+            assert!(service.quit());
+            drop(service);
+            let live = requests();
+            let restarted = reopen(&root, &vault);
+            openusage_desktop::private_sync::native_sync_tick(&restarted);
+            assert!(restarted.quit());
             assert_eq!(
-                requests(),
-                before,
+                (live.as_str(), requests().as_str()),
+                (before.as_str(), before.as_str()),
                 "a stopped desktop must not poll after failed revocation"
             );
         });
@@ -577,7 +641,7 @@ signal.pause()
     #[cfg(target_os = "linux")]
     #[test]
     fn failed_leave() {
-        isolated("failed_leave", |root, ws, _| {
+        isolated("failed_leave", |root, ws, vault| {
             use openusage_keys::{BoardCredential, BoardVault};
             use std::{
                 io::{BufRead, BufReader},
@@ -655,11 +719,16 @@ signal.pause()
             .unwrap();
             assert!(!result.stopped);
             let _ = openusage_desktop::sharing::load_sharing_overview(Some(&json!({})), &service);
-            service.quit();
+            assert!(service.quit());
+            drop(service);
+            let live = fs::read_to_string(root.join("requests")).unwrap();
+            let restarted = reopen(&root, &vault);
+            let _ = openusage_desktop::sharing::load_sharing_overview(Some(&json!({})), &restarted);
+            assert!(restarted.quit());
             let calls = fs::read_to_string(root.join("requests")).unwrap();
             assert_eq!(
-                calls.lines().collect::<Vec<_>>(),
-                ["POST /v1/leave"],
+                (live.as_str(), calls.as_str()),
+                ("POST /v1/leave\n", "POST /v1/leave\n"),
                 "a failed leave must block subsequent Rank reads"
             );
         });
