@@ -829,3 +829,178 @@ fn partial_details_cannot_contradict_known_totals_or_reasoning_bounds() {
         .unwrap();
     assert_eq!(storage.local_periods("pi").unwrap()[0].period, partial);
 }
+
+#[test]
+fn local_periods_and_sessions_avoid_n_plus_one_queries() {
+    use rusqlite::ffi;
+    use std::ffi::{c_int, c_uint, c_void};
+    use std::ptr;
+    use std::sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    static TRACE_LOCK: Mutex<()> = Mutex::new(());
+    static STMT_COUNT: AtomicUsize = AtomicUsize::new(0);
+    unsafe extern "C" fn on_trace(
+        evt: c_uint,
+        _ctx: *mut c_void,
+        _p: *mut c_void,
+        _x: *mut c_void,
+    ) -> c_int {
+        if evt == ffi::SQLITE_TRACE_STMT {
+            STMT_COUNT.fetch_add(1, Ordering::Relaxed);
+        }
+        ffi::SQLITE_OK
+    }
+    struct TraceGuard<'a>(&'a Connection);
+    impl Drop for TraceGuard<'_> {
+        fn drop(&mut self) {
+            // SAFETY: `self.0` is valid for the lifetime of this guard and clearing removes the callback.
+            unsafe {
+                ffi::sqlite3_trace_v2(self.0.handle(), 0, None, ptr::null_mut());
+            }
+        }
+    }
+
+    let (_dir, mut storage, sources) = setup("amp");
+    let mut periods = Vec::with_capacity(41);
+    let mut sessions = Vec::with_capacity(40);
+    let mut expected_period_sum = 0u64;
+    let mut expected_session_sum = 0u64;
+    for day in 1u32..=40 {
+        let month = if day <= 31 { 10 } else { 11 };
+        let dom = if day <= 31 { day } else { day - 31 };
+        let date = format!("2026-{month:02}-{dom:02}");
+        let tokens = 100 + u64::from(day);
+        expected_period_sum += tokens;
+        periods.push(AgentPeriod {
+            period: UsagePeriod::Day(date),
+            total_tokens: tokens,
+            details: TokenDetails::default(),
+            estimated_value_micros: Some(tokens * 10),
+            models: vec![ModelDetail {
+                model: "model-a".into(),
+                total_tokens: Some(tokens),
+                details: TokenDetails::default(),
+                estimated_value_micros: Some(tokens * 10),
+            }],
+        });
+        let session_tokens = 200 + u64::from(day);
+        expected_session_sum += session_tokens;
+        sessions.push(AgentSession {
+            session_key: format!("session-{day:02}"),
+            project: None,
+            first_activity_utc: Some(format!("2026-{month:02}-{dom:02}T01:00:00.000Z")),
+            last_activity_utc: Some(format!("2026-{month:02}-{dom:02}T02:00:00.000Z")),
+            total_tokens: session_tokens,
+            details: TokenDetails::default(),
+            estimated_value_micros: Some(session_tokens * 10),
+            models: vec![ModelDetail {
+                model: "model-a".into(),
+                total_tokens: Some(session_tokens),
+                details: TokenDetails::default(),
+                estimated_value_micros: Some(session_tokens * 10),
+            }],
+        });
+    }
+    periods.push(AgentPeriod {
+        period: UsagePeriod::Unplaced,
+        total_tokens: 55,
+        details: TokenDetails::default(),
+        estimated_value_micros: None,
+        models: vec![],
+    });
+    expected_period_sum += 55;
+    storage
+        .save_grouped_local_scan(&scan("amp", &sources, &periods, Some(&sessions)))
+        .unwrap();
+
+    let _lock = TRACE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    // SAFETY: `on_trace` only increments an atomic counter and is cleared by `_guard` before `storage` drops.
+    let rc = unsafe {
+        ffi::sqlite3_trace_v2(
+            storage.connection.handle(),
+            ffi::SQLITE_TRACE_STMT,
+            Some(on_trace),
+            ptr::null_mut(),
+        )
+    };
+    assert_eq!(rc, ffi::SQLITE_OK);
+    let _guard = TraceGuard(&storage.connection);
+
+    STMT_COUNT.store(0, Ordering::Relaxed);
+    let saved_periods = storage.local_periods("amp").unwrap();
+    let periods_stmts = STMT_COUNT.load(Ordering::Relaxed);
+    assert_eq!(saved_periods.len(), 41);
+    assert_eq!(
+        saved_periods
+            .iter()
+            .map(|p| p.period.total_tokens)
+            .sum::<u64>(),
+        expected_period_sum
+    );
+
+    STMT_COUNT.store(0, Ordering::Relaxed);
+    let dated_periods = storage
+        .local_dated_periods("amp", "2026-11-01", "2026-11-05")
+        .unwrap();
+    let dated_stmts = STMT_COUNT.load(Ordering::Relaxed);
+    assert_eq!(dated_periods.len(), 5);
+    assert_eq!(
+        dated_periods,
+        saved_periods
+            .iter()
+            .filter(|p| matches!(&p.period.period, UsagePeriod::Day(d) if d.as_str() >= "2026-11-01" && d.as_str() <= "2026-11-05"))
+            .cloned()
+            .collect::<Vec<_>>()
+    );
+
+    STMT_COUNT.store(0, Ordering::Relaxed);
+    let saved_sessions = storage.grouped_local_sessions("amp").unwrap();
+    let sessions_stmts = STMT_COUNT.load(Ordering::Relaxed);
+    assert_eq!(saved_sessions.len(), 40);
+    assert_eq!(
+        saved_sessions
+            .iter()
+            .map(|s| s.session.total_tokens)
+            .sum::<u64>(),
+        expected_session_sum
+    );
+
+    STMT_COUNT.store(0, Ordering::Relaxed);
+    let read = storage
+        .local_usage_read("2026-11-01", "2026-11-05")
+        .unwrap();
+    let read_stmts = STMT_COUNT.load(Ordering::Relaxed);
+    let amp = read.grouped.iter().find(|g| g.scope.tool == "amp").unwrap();
+    assert_eq!(amp.dated.len(), 5);
+    assert!(amp.unplaced.is_some());
+
+    let mut failures = Vec::new();
+    if periods_stmts > 10 {
+        failures.push(format!(
+            "local_periods executed {periods_stmts} SQL statements for 41 records (expected <= 10)"
+        ));
+    }
+    if dated_stmts > 10 {
+        failures.push(format!(
+            "local_dated_periods executed {dated_stmts} SQL statements for 5/41 records (expected <= 10)"
+        ));
+    }
+    if sessions_stmts > 10 {
+        failures.push(format!(
+            "grouped_local_sessions executed {sessions_stmts} SQL statements for 40 records (expected <= 10)"
+        ));
+    }
+    if read_stmts > 30 {
+        failures.push(format!(
+            "local_usage_read executed {read_stmts} SQL statements for 5-day window over 81 records (expected <= 30)"
+        ));
+    }
+    assert!(
+        failures.is_empty(),
+        "OU-NFR-017/018: local_periods N+1 query storm:\n- {}",
+        failures.join("\n- ")
+    );
+}

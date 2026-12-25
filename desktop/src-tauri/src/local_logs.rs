@@ -2690,4 +2690,149 @@ mod tests {
         std::fs::write(conversations.join("b.pb"), b"more").unwrap();
         assert_ne!(group_fingerprint(&refs).unwrap(), before);
     }
+
+    #[test]
+    fn codex_evidence_and_account_reads_do_not_recheck_consent_per_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = dir.path().join("sessions");
+        std::fs::create_dir_all(&sessions).unwrap();
+
+        let make_lines = |count: usize| {
+            let mut body = String::from(
+                "{\"type\":\"session_meta\",\"payload\":{\"id\":\"sess-bulk\"}}\n\
+                 {\"type\":\"turn_context\",\"payload\":{\"model\":\"gpt-5\"}}\n",
+            );
+            for _ in 2..count {
+                body.push_str("{\"type\":\"turn_context\",\"payload\":{\"model\":\"gpt-5\"}}\n");
+            }
+            body
+        };
+        std::fs::write(sessions.join("s1.jsonl"), make_lines(500)).unwrap();
+        std::fs::write(sessions.join("s2.jsonl"), make_lines(500)).unwrap();
+
+        let mut meta_body = String::new();
+        for _ in 0..59 {
+            meta_body.push_str("{\"type\":\"turn_context\",\"payload\":{\"model\":\"gpt-5\"}}\n");
+        }
+        meta_body.push_str(
+            "{\"type\":\"session_meta\",\"payload\":{\"id\":\"sess-meta\",\"creator_account_id\":\"acct-synthetic-1\"}}\n",
+        );
+        std::fs::write(sessions.join("meta.jsonl"), meta_body).unwrap();
+
+        let mut evidence_checks = 0usize;
+        let evidence = inspect_codex_usage_evidence(dir.path(), "UTC", &mut || {
+            evidence_checks += 1;
+            true
+        })
+        .expect("evidence read succeeds");
+        assert!(evidence.complete);
+        assert!(
+            evidence_checks <= 32,
+            "OU-NFR-017/018: inspect_codex_usage_evidence called consent check {evidence_checks} times across 3 files / 1,060 lines (must not recheck per JSONL line)"
+        );
+
+        let mut account_checks = 0usize;
+        let accounts = read_codex_session_accounts(dir.path(), || {
+            account_checks += 1;
+            true
+        })
+        .expect("account read succeeds");
+        assert_eq!(
+            accounts.get("meta").map(String::as_str),
+            Some("acct-synthetic-1")
+        );
+        assert!(
+            account_checks <= 32,
+            "OU-NFR-017/018: read_codex_session_accounts called consent check {account_checks} times across 3 files (must not recheck per JSONL line)"
+        );
+    }
+
+    #[test]
+    fn unchanged_worker_scan_does_not_emit_usage_changed() {
+        static EVENTS: std::sync::OnceLock<Mutex<Vec<bool>>> = std::sync::OnceLock::new();
+        let events = EVENTS.get_or_init(|| {
+            on_scanned(|changed| {
+                EVENTS
+                    .get()
+                    .unwrap()
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .push(changed);
+            });
+            Mutex::new(Vec::new())
+        });
+
+        let _scan_guard = SCAN_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        events.lock().unwrap_or_else(|p| p.into_inner()).clear();
+
+        let dir = tempfile::tempdir().unwrap();
+        let logs = dir.path().join("claude");
+        std::fs::create_dir_all(&logs).unwrap();
+        std::fs::write(logs.join("session.jsonl"), b"{}\n").unwrap();
+        let bin = dir.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        let ok = scanner(
+            &bin,
+            "ok",
+            &format!(
+                "if [ \"$2\" = session ]; then cat {CLAUDE_SESSIONS}; elif [ \"$1\" = blocks ]; then cat {CLAUDE_BLOCKS}; else cat {CLAUDE_REPORT}; fi"
+            ),
+        );
+        let detected = vec![Detected {
+            tool: "claude",
+            folder: logs.to_string_lossy().into_owned(),
+        }];
+        let mut ws = Workspace::new(dir.path().join("workspace")).unwrap();
+        let vault = MemoryVault::default();
+        ws.setup(Ok(&vault)).unwrap();
+        consent(&mut ws, &detected, &["claude".into()], &[]).unwrap();
+        let workspace = Arc::new(Mutex::new(Some(ws)));
+        let worker = LocalLogWorker::start_with(workspace, Some(ok));
+
+        // Pass 1: initial scan emits usage_changed = true.
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while worker.status().last_scan_at_utc.is_none()
+            || !worker.idle()
+            || !events
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .contains(&true)
+        {
+            assert!(Instant::now() < deadline, "initial worker scan timed out");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        events.lock().unwrap_or_else(|p| p.into_inner()).clear();
+
+        // Pass 2: unchanged non-forced scan must NOT emit openusage:scanned(true).
+        worker.wake();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !worker.idle() {
+            assert!(Instant::now() < deadline, "unchanged worker pass timed out");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+
+        // Pass 3: real file change + queued forced scan serves as an ordering barrier so any
+        // event emitted by Pass 2 is definitely in `events` before we assert.
+        std::thread::sleep(Duration::from_millis(5));
+        std::fs::write(logs.join("session.jsonl"), b"{\"updated\":true}\n").unwrap();
+        worker.queue();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !worker.idle()
+            || !events
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .contains(&true)
+        {
+            assert!(Instant::now() < deadline, "changed worker pass timed out");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        worker.close().unwrap();
+
+        let recorded = events.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let true_events = recorded.iter().filter(|&&changed| changed).count();
+        assert_eq!(
+            true_events, 1,
+            "OU-NFR-017/018: unchanged worker scan emitted openusage:scanned(true); events after pass 1 = {recorded:?}"
+        );
+    }
 }

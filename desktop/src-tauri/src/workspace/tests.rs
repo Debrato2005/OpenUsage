@@ -619,3 +619,137 @@ fn time_zone_follows_system_until_user_picks_one_explicitly() {
     ws.bootstrap(Ok(&vault));
     assert_eq!(ws.time_zone(None).unwrap(), "America/New_York");
 }
+
+#[test]
+fn apply_adapter_outcome_propagates_storage_write_failures() {
+    use crate::provider::adapters::{AdapterOutcome as O, ChangeRecord};
+    use openusage_storage::{ProfileAuthMode, ProfileProvider as P};
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().unwrap();
+    let ws_dir = dir.path().join("workspace");
+    let vault = FakeVault::new(&ws_dir, true);
+    let mut ws = Workspace::new(ws_dir.clone()).unwrap();
+    ws.setup(Ok(&vault)).unwrap();
+    let created = ws
+        .create_profile_for("DeepSeek Synthetic", P::DeepSeek, ProfileAuthMode::ApiKey)
+        .unwrap();
+    let id = created.profiles[0].id.clone();
+    let (_, _, _, home_ref) = ws.cli_profile_context(&id).unwrap();
+    let observed = "2026-12-25T00:00:00.000Z";
+
+    // Open a second handle to inject persistent SQLite write failures via triggers.
+    let raw_key = vault.key.borrow().as_ref().unwrap().clone();
+    let mut encoded = Zeroizing::new(String::with_capacity(67));
+    encoded.push_str("x'");
+    for byte in raw_key.iter() {
+        use std::fmt::Write;
+        write!(&mut *encoded, "{byte:02x}").unwrap();
+    }
+    encoded.push('\'');
+    let fault = rusqlite::Connection::open(ws_dir.join(DATABASE_FILE)).unwrap();
+    fault.pragma_update(None, "key", encoded.as_str()).unwrap();
+    fault.busy_timeout(Duration::from_millis(5000)).unwrap();
+
+    let mut failures = Vec::new();
+    let run_case = |label: &str,
+                    ws: &mut Workspace,
+                    trigger: &str,
+                    drop_sql: &str,
+                    outcome: O,
+                    failures: &mut Vec<String>| {
+        fault.execute_batch(trigger).unwrap();
+        let result = ws.apply_adapter_outcome(&id, P::DeepSeek, &home_ref, observed, outcome, true);
+        fault.execute_batch(drop_sql).unwrap();
+        if let Ok(saved) = result {
+            failures.push(format!(
+                "{label} swallowed SQLite write failure and returned Ok(status={:?})",
+                saved.status
+            ));
+        }
+    };
+
+    let fail_changes = "CREATE TRIGGER fail_adapter_changes BEFORE INSERT ON adapter_changes \
+                        BEGIN SELECT RAISE(ABORT, 'forced write failure'); END;";
+    let drop_changes = "DROP TRIGGER fail_adapter_changes;";
+
+    run_case(
+        "O::Reading record_adapter_change",
+        &mut ws,
+        fail_changes,
+        drop_changes,
+        O::Reading {
+            quota: None,
+            balance: None,
+            changes: vec![ChangeRecord {
+                kind: "added_field",
+                fields: vec!["extra_field".into()],
+            }],
+            account_id: None,
+        },
+        &mut failures,
+    );
+    run_case(
+        "O::Reading set_provider_account_id",
+        &mut ws,
+        "CREATE TRIGGER fail_account_id BEFORE INSERT ON provider_account_ids \
+         BEGIN SELECT RAISE(ABORT, 'forced write failure'); END;",
+        "DROP TRIGGER fail_account_id;",
+        O::Reading {
+            quota: None,
+            balance: None,
+            changes: vec![],
+            account_id: Some("acct-synthetic-1".into()),
+        },
+        &mut failures,
+    );
+    run_case(
+        "O::AuthRequired record_adapter_change",
+        &mut ws,
+        fail_changes,
+        drop_changes,
+        O::AuthRequired {
+            changes: vec![ChangeRecord {
+                kind: "changed_field",
+                fields: vec!["balance".into()],
+            }],
+        },
+        &mut failures,
+    );
+    run_case(
+        "O::AuthRequired commit_cli_connection_state",
+        &mut ws,
+        "CREATE TRIGGER fail_auth_state BEFORE UPDATE ON profiles \
+         WHEN NEW.connection_state = 'authentication_required' \
+         BEGIN SELECT RAISE(ABORT, 'forced write failure'); END;",
+        "DROP TRIGGER fail_auth_state;",
+        O::AuthRequired { changes: vec![] },
+        &mut failures,
+    );
+    run_case(
+        "O::MissingMethod record_adapter_change",
+        &mut ws,
+        fail_changes,
+        drop_changes,
+        O::MissingMethod {
+            field: "quota".into(),
+        },
+        &mut failures,
+    );
+    run_case(
+        "O::SourceChanged record_adapter_change",
+        &mut ws,
+        fail_changes,
+        drop_changes,
+        O::SourceChanged {
+            fields: vec!["quota".into()],
+        },
+        &mut failures,
+    );
+
+    assert!(
+        failures.is_empty(),
+        "OU-REL: apply_adapter_outcome swallowed persistence errors:\n- {}",
+        failures.join("\n- ")
+    );
+}

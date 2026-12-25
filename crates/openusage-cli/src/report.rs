@@ -581,4 +581,94 @@ mod tests {
             .contains("--days N")
         );
     }
+
+    #[test]
+    fn missing_and_unparseable_values_are_never_zero() {
+        use crate::metrics::Metric;
+        let metric = |value: Option<&str>| Metric {
+            value: value.map(str::to_owned),
+            state: if value.is_some() {
+                "current"
+            } else {
+                "not_available"
+            },
+            status: None,
+            source: Some("ccusage synthetic".into()),
+            observed_at_utc: Some("2026-12-25T00:00:00.000Z".into()),
+        };
+        let tool = |id: &'static str,
+                    name: &'static str,
+                    total: Option<&str>,
+                    estimate: Option<&str>| ToolReport {
+            tool: id,
+            name,
+            metrics: Metrics {
+                total_tokens: metric(total),
+                input_tokens: metric(None),
+                output_tokens: metric(None),
+                cache_write_tokens: metric(None),
+                cache_read_tokens: metric(None),
+                reasoning_tokens: metric(None),
+                estimated_value_usd_micros: metric(estimate),
+            },
+        };
+        let report = Report {
+            schema_version: SCHEMA_VERSION,
+            command: "report",
+            start_date: "2026-12-01".into(),
+            end_date: "2026-12-25".into(),
+            time_zone: "UTC".into(),
+            observed_at_utc: "2026-12-25T00:00:00.000Z".into(),
+            source: "ccusage synthetic".into(),
+            source_level: "local_log",
+            tools: vec![
+                tool("missing", "MissingTool", None, None),
+                tool("bad", "BadTool", Some("not-a-number"), Some("not-a-number")),
+                tool("valid", "ValidTool", Some("42"), Some("1500000")),
+            ],
+        };
+        let rendered = report.text(true);
+        let lines: Vec<&str> = rendered.lines().collect();
+        let line_for = |label: &str| {
+            *lines
+                .iter()
+                .find(|line| line.starts_with(label))
+                .expect("tool line present")
+        };
+        let missing_line = line_for("MissingTool");
+        assert!(
+            !missing_line.contains("0 tokens"),
+            "OU-DAT: missing total_tokens coerced to 0: {missing_line}"
+        );
+        let missing_lower = missing_line.to_ascii_lowercase();
+        assert!(
+            missing_lower.contains("not available")
+                || missing_lower.contains("unavailable")
+                || missing_line.contains('—'),
+            "OU-DAT: missing total_tokens must render unavailable marker: {missing_line}"
+        );
+
+        let bad_line = line_for("BadTool");
+        assert!(
+            !bad_line.contains("0 tokens"),
+            "OU-DAT: unparseable total_tokens coerced to 0: {bad_line}"
+        );
+        assert!(
+            !bad_line.contains("$0.00"),
+            "OU-DAT: unparseable estimated_value_usd_micros coerced to $0.00: {bad_line}"
+        );
+        let bad_lower = bad_line.to_ascii_lowercase();
+        assert!(
+            bad_lower.contains("not available")
+                || bad_lower.contains("unavailable")
+                || bad_line.contains('—'),
+            "OU-DAT: unparseable values must render unavailable marker: {bad_line}"
+        );
+
+        let valid_line = line_for("ValidTool");
+        assert!(
+            valid_line.contains("42 tokens") && valid_line.contains("$1.50"),
+            "valid tool row must stay exact: {valid_line}"
+        );
+    }
 }
