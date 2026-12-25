@@ -26,6 +26,9 @@ use std::{
 pub(crate) mod adapters;
 mod collection;
 mod companion;
+pub(crate) use companion::remove_interrupted_downloads;
+#[cfg(unix)]
+pub(crate) use companion::{COMPANIONS_DIRECTORY, is_archive_temp};
 pub(crate) mod credentials;
 pub use collection::*;
 mod activity;
@@ -104,6 +107,9 @@ fn reviewed_source(digest: &[u8; 32]) -> SourceProof {
             kind: ExecutableSourceKind::TestFixture,
             url: None,
         };
+    }
+    if let Some(proof) = companion::native_test_reviewed_source(&digest) {
+        return proof;
     }
     SourceProof {
         kind: ExecutableSourceKind::Unverified,
@@ -231,6 +237,7 @@ struct ProviderState {
     activities: std::collections::HashMap<String, activity::Entry>,
     collections: std::collections::HashMap<String, collection::Entry>,
     adapter_reads: std::collections::HashSet<String>,
+    preparing: Arc<()>,
 }
 impl Drop for ProviderState {
     fn drop(&mut self) {
@@ -276,6 +283,7 @@ impl Default for ProviderState {
             activities: std::collections::HashMap::new(),
             collections: std::collections::HashMap::new(),
             adapter_reads: std::collections::HashSet::new(),
+            preparing: Arc::default(),
         }
     }
 }

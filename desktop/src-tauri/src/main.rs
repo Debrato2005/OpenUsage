@@ -1439,13 +1439,16 @@ async fn prepare_provider_connection(
     let provider = service.2.clone();
     let workspace = Arc::clone(&service.0);
     tauri::async_runtime::spawn_blocking(move || {
-        let state = workspace
-            .lock()
-            .map_err(|_| CommandError::ProviderUnavailable)?;
-        let profiles = state
-            .as_ref()
-            .ok_or(CommandError::WorkspaceLocked)?
-            .provider_discovery_profiles()?;
+        let (profiles, _lease) = {
+            let state = workspace
+                .lock()
+                .map_err(|_| CommandError::ProviderUnavailable)?;
+            let profiles = state
+                .as_ref()
+                .ok_or(CommandError::WorkspaceLocked)?
+                .provider_discovery_profiles()?;
+            (profiles, provider.connection_lease())
+        };
         provider.prepare_connection(&companion, &profiles)
     })
     .await
@@ -3050,14 +3053,57 @@ mod monitoring {
     pub(crate) use openusage_desktop::monitoring::alert_checks as dispatch_passes;
 }
 
+#[cfg(target_os = "linux")]
+fn gpu_probe_root() -> std::path::PathBuf {
+    if cfg!(feature = "native-test")
+        && let Some(root) = std::env::var_os("OPENUSAGE_NATIVE_GPU_ROOT")
+    {
+        let path = std::path::PathBuf::from(root);
+        if path.is_absolute() {
+            return path;
+        }
+    }
+    std::path::PathBuf::from("/")
+}
+
+#[cfg(target_os = "linux")]
+fn should_disable_webkit_dmabuf(root: &std::path::Path) -> bool {
+    if root.join("dev/nvidia0").exists() || root.join("sys/module/nvidia").exists() {
+        return true;
+    }
+    if let Ok(entries) = std::fs::read_dir(root.join("sys/class/drm")) {
+        for entry in entries.flatten() {
+            let vendor = entry.path().join("device/vendor");
+            if let Ok(text) = std::fs::read_to_string(vendor)
+                && text.trim().eq_ignore_ascii_case("0x10de")
+            {
+                return true;
+            }
+        }
+    }
+    let has_readable_render_node =
+        std::fs::read_dir(root.join("dev/dri"))
+            .ok()
+            .is_some_and(|entries| {
+                entries.flatten().any(|entry| {
+                    entry
+                        .file_name()
+                        .to_str()
+                        .is_some_and(|name| name.starts_with("renderD"))
+                        && std::fs::File::open(entry.path()).is_ok()
+                })
+            });
+    !has_readable_render_node
+}
+
 fn main() {
-    // OU-PLAT-011: on Wayland with NVIDIA, disable WebKitGTK DMABUF automatically unless the user
-    // already configured the variable. Runs before any thread or GTK initialization.
+    // OU-PLAT-011: on Wayland with NVIDIA or a missing/broken DMA-BUF render node, disable
+    // WebKitGTK DMABUF automatically unless the user already configured the variable.
+    // Runs before any thread or GTK initialization.
     #[cfg(target_os = "linux")]
     if std::env::var_os("WAYLAND_DISPLAY").is_some()
         && std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none()
-        && (std::path::Path::new("/dev/nvidia0").exists()
-            || std::path::Path::new("/sys/module/nvidia").exists())
+        && should_disable_webkit_dmabuf(&gpu_probe_root())
     {
         // SAFETY: called at process start before any threads or GTK initialize.
         unsafe {

@@ -15,6 +15,12 @@ incremental = false
 debug = 1
 incremental = false
 
+[profile.dev.package."*"]
+debug = 0
+
+[profile.test.package."*"]
+debug = 0
+
 [dependencies]
 openusage-import = { path = "../../../crates/openusage-import" }
 openusage-storage = { path = "../../../crates/openusage-storage" }
@@ -34,4 +40,11 @@ native-test = ["openusage-storage/native-test"]
 opt-level = 3
 
 [profile.test.package.sha2]
+opt-level = 3
+
+# Match the root workspace so SQLCipher stays optimized during verifier builds and tests.
+[profile.dev.package.libsqlite3-sys]
+opt-level = 3
+
+[profile.test.package.libsqlite3-sys]
 opt-level = 3

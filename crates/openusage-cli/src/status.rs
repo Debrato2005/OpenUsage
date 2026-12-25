@@ -448,8 +448,10 @@ pub(crate) fn snapshot(
             },
             Some(view) => {
                 let saved = view.reading;
+                let offline = profile.connection_state == ProfileConnectionState::Offline;
                 let state = match saved.commit.observed_at_utc.parse::<jiff::Timestamp>() {
                     Ok(observed) if observed > now => "unknown",
+                    Ok(_) if offline => "stale",
                     Ok(observed)
                         if now.duration_since(observed)
                             < jiff::SignedDuration::from_secs(QUOTA_FRESH_SECONDS) =>

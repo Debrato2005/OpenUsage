@@ -27,6 +27,8 @@ One fact has one home. Change it there, and link to it from anywhere else.
 | Which existing tests stay, merge or move? | [Test inventory](test-inventory.md) |
 | What does it cost in time and memory? | [Performance report](performance-report.md) |
 | Why was a requirement read this way? | [SRS clarifications](srs-clarifications.md) |
+| Where are settled slices, SC decisions, and handoff history archived? | [Archive](archive/) ([traceability](archive/acceptance-traceability-settled.md), [clarifications](archive/srs-clarifications-settled.md), [handoff](archive/session-handoff-archive.md), [status history](implementation-history.md)) |
+| How do I look up an SRS, AT, or SC ID without reading monolith docs? | `python3 scripts/srs-lookup.py <ID ...>` (`--list-sections`, `--search <regex>`) |
 | Why was a service built this way? | [Decisions](decisions/) |
 | How should it look? | [Design foundations](design/desktop-foundations.md) |
 | What does each chart mean, and how does it respond? | [Interactive dashboard](design/interactive-dashboard.md) |
@@ -56,7 +58,7 @@ One fact has one home. Change it there, and link to it from anywhere else.
 Read only what the task needs.
 
 1. [Implementation status](implementation-status.md).
-2. The SRS requirements that the task names. Search by ID, such as `OU-LOG-011`, instead of reading the whole file.
+2. The SRS requirements that the task names. Run `python3 scripts/srs-lookup.py <ID ...>` (searches SRS, clarifications + archive, and traceability + archive) instead of reading whole files.
 3. The [architecture](architecture.md) row for the code you will change.
 
 ## What to update

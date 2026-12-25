@@ -10,9 +10,10 @@ const MARKER: &str = ".local-deletion.v1";
 #[cfg(unix)]
 const LIMIT: u64 = 600;
 #[cfg(unix)]
-const MANAGED_DIRS: [&str; 6] = [
+const MANAGED_DIRS: [&str; 7] = [
     "profiles",
     "captured",
+    crate::provider::COMPANIONS_DIRECTORY,
     openusage_storage::agent_activity::ACTIVITY_DIRECTORY,
     "backup-inspection",
     "restore-staging",
@@ -126,6 +127,9 @@ impl Workspace {
         if !resuming && self.storage.is_none() {
             return Err(CommandError::WorkspaceLocked);
         }
+        if self.provider.is_preparing_connection() {
+            return Err(CommandError::LocalDeletionBusy);
+        }
         inspect_root(&root)?;
         let database = optional_held(&self.directory.join(DATABASE_FILE), false)?;
         let key_file = optional_held(&self.directory.join(KEY_FILE), false)?;
@@ -172,6 +176,11 @@ impl Workspace {
         lease.check()?;
         inspect_root(&root)?;
         check_original_paths(&self.directory, &intent)?;
+        // The list of accounts closes with the storage, so their keys go first.
+        if !resuming {
+            self.forget_all_credentials()
+                .map_err(|_| CommandError::KeyStoreUnavailable)?;
+        }
         let marker_result = match existing_marker {
             Some(marker) => Ok(marker),
             None => write_intent(&root, &intent),
@@ -218,7 +227,11 @@ impl Workspace {
                 .remove(&key)
                 .map_err(|_| CommandError::KeyStoreUnavailable)?;
         }
-        for name in MANAGED_FILES {
+        let archives = archive_temps(&root)?;
+        for name in MANAGED_FILES
+            .into_iter()
+            .chain(archives.iter().map(String::as_str))
+        {
             if let Some(file) = optional_held(&self.directory.join(name), false)? {
                 check_original_paths(&self.directory, &intent)?;
                 file.check()?;
@@ -431,6 +444,19 @@ fn optional_held(path: &Path, directory: bool) -> Result<Option<Held>, CommandEr
 }
 
 #[cfg(unix)]
+fn archive_temps(root: &Held) -> Result<Vec<String>, CommandError> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir(&root.path).map_err(failed)? {
+        if let Ok(name) = entry.map_err(failed)?.file_name().into_string()
+            && crate::provider::is_archive_temp(&name)
+        {
+            names.push(name);
+        }
+    }
+    Ok(names)
+}
+
+#[cfg(unix)]
 fn inspect_root(root: &Held) -> Result<(), CommandError> {
     root.check()?;
     for entry in fs::read_dir(&root.path).map_err(failed)? {
@@ -440,7 +466,11 @@ fn inspect_root(root: &Held) -> Result<(), CommandError> {
         if MANAGED_DIRS.contains(&name) {
             let directory = Held::open(&entry.path(), true)?;
             inspect_tree(&directory, root, name == "profiles", 0)?;
-        } else if MANAGED_FILES.contains(&name) || name == MARKER || name == ".instance.lock" {
+        } else if MANAGED_FILES.contains(&name)
+            || name == MARKER
+            || name == ".instance.lock"
+            || crate::provider::is_archive_temp(name)
+        {
             let file = Held::open(&entry.path(), false)?;
             same_filesystem(&file, root)?;
         } else {

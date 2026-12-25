@@ -200,6 +200,45 @@ pub fn is_user_key_provider(provider: P) -> bool {
     )
 }
 
+pub(super) fn keeps_own_secret(provider: P) -> bool {
+    is_user_key_provider(provider)
+        || matches!(
+            provider,
+            P::FixtureApi | P::FixtureDevice | P::GithubCopilot
+        )
+}
+
+/// A file in the managed home that proves the OS key store holds no key for the account. Without
+/// it a key may exist, so an account keeps its place until the store confirms the removal.
+const NO_SAVED_KEY: &str = ".openusage-no-saved-key-v1";
+
+pub(super) fn note_no_saved_key(home: &Path) {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
+    let _ = options.open(home.join(NO_SAVED_KEY));
+}
+
+fn has_no_saved_key(home: &Path) -> bool {
+    existing_private_directory(home).unwrap_or(false)
+        && fs::symlink_metadata(home.join(NO_SAVED_KEY)).is_ok_and(|metadata| metadata.is_file())
+}
+
+/// The removal reaches the disk before the key reaches the store.
+fn expect_saved_key(home: &Path) -> std::io::Result<()> {
+    match fs::remove_file(home.join(NO_SAVED_KEY)) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        other => other?,
+    }
+    #[cfg(unix)]
+    File::open(home)?.sync_all()?;
+    Ok(())
+}
+
 pub fn is_live_adapter_provider(provider: P) -> bool {
     matches!(
         provider,
@@ -373,7 +412,7 @@ impl Workspace {
                     && entry.state == MonitoringState::Paused
                     && entry.issue.is_none()
                     && !paused.contains(&profile.id)
-                    && profile.connection_state == "connected"
+                    && matches!(profile.connection_state, "connected" | "offline")
                     && (target_provider != P::Codex.as_str() || entry.has_grant())
                 {
                     entry.run_from(now);
@@ -433,7 +472,7 @@ impl Workspace {
             return;
         };
         for profile in profiles {
-            if profile.archived || profile.connection_state != ProfileConnectionState::Connected {
+            if profile.archived || !profile.connection_state.is_signed_in() {
                 continue;
             }
             let is_paused = paused.contains(&profile.id);
@@ -746,14 +785,14 @@ impl Workspace {
             return;
         };
         entry.failures = match outcome {
-            O::Transient => entry.failures.saturating_add(1).min(8),
+            O::Transient | O::Offline => entry.failures.saturating_add(1).min(8),
             _ => 0,
         };
         let wait = match outcome {
             O::RateLimited {
                 retry_after_seconds,
             } => Duration::from_secs(*retry_after_seconds),
-            O::Transient => provider::transient_delay(entry.failures),
+            O::Transient | O::Offline => provider::transient_delay(entry.failures),
             _ => return,
         };
         entry.retry = entry.retry.max(Some(now + wait));
@@ -806,13 +845,13 @@ impl Workspace {
                         .ok_or(CommandError::WorkspaceLocked)?
                         .save_profile_balance(id, observed_at_utc, &bal.entries, bal.replace)
                         .map_err(|_| CommandError::StorageUnavailable)?;
+                }
+                if saved_quota.is_some() || balance_saved {
                     self.commit_cli_connection_state(
                         id,
                         home_ref,
                         ProfileConnectionState::Connected,
                     )?;
-                }
-                if saved_quota.is_some() || balance_saved {
                     // OU-ID-013: unofficial adapter account IDs never become verified identity keys.
                     let (provider_group, source_label, source_level) =
                         super::identity::provider_adapter_identity(provider);
@@ -847,8 +886,43 @@ impl Workspace {
                 })
             }
             O::AuthRequired { changes } => {
+                let source_kind =
+                    if self.driven_by_clock() && !matches!(provider, P::Claude | P::Gemini) {
+                        openusage_storage::ActivitySourceKind::TestFixture
+                    } else {
+                        openusage_storage::ActivitySourceKind::OfficialArtifact
+                    };
+                let now_utc = restore::timestamp(self.wall_time());
                 if let Some(storage) = self.storage.as_mut() {
                     record_changes(storage, &changes);
+                    if let (Ok(request_id), Some(now_utc)) =
+                        (provider::new_id(), now_utc.as_deref())
+                    {
+                        let expected_binding_id = storage
+                            .profile_binding(id)
+                            .ok()
+                            .flatten()
+                            .map(|b| b.binding_id);
+                        let provider_version = storage
+                            .current_quota(id)
+                            .ok()
+                            .flatten()
+                            .map(|q| q.provider_version)
+                            .unwrap_or_else(|| provider.as_str().into());
+                        let _ = storage.record_operational_failure(
+                            &openusage_storage::OperationalFailure {
+                                request_id,
+                                profile_id: id.into(),
+                                expected_home_reference: home_ref.into(),
+                                expected_binding_id,
+                                provider_version,
+                                source_kind,
+                                observed_at_utc: observed_at_utc.into(),
+                                kind: openusage_storage::OperationalFailureKind::AuthenticationRequired,
+                            },
+                            now_utc,
+                        );
+                    }
                 }
                 let _ = self.commit_cli_connection_state(
                     id,
@@ -861,6 +935,9 @@ impl Workspace {
                 entry.due = None;
                 entry.retry = None;
                 entry.issue = Some(MonitoringIssue::SignInRequired);
+                if self.driven_by_clock() {
+                    self.drain_notifications();
+                }
                 Ok(multi_provider::ProviderRefreshResult {
                     profile_id: id.into(),
                     provider: provider.as_str(),
@@ -941,6 +1018,19 @@ impl Workspace {
                     quota: None,
                 })
             }
+            O::Offline => {
+                let _ =
+                    self.commit_cli_connection_state(id, home_ref, ProfileConnectionState::Offline);
+                self.monitoring.entries.entry(id.into()).or_default().group =
+                    provider.as_str().into();
+                Ok(multi_provider::ProviderRefreshResult {
+                    profile_id: id.into(),
+                    provider: provider.as_str(),
+                    status: "error",
+                    message: "Provider could not be reached.".into(),
+                    quota: None,
+                })
+            }
             O::Transient => {
                 self.monitoring.entries.entry(id.into()).or_default().group =
                     provider.as_str().into();
@@ -1006,8 +1096,24 @@ impl Workspace {
         if value.is_empty() || value.len() > 8192 || !value.iter().all(u8::is_ascii_graphic) {
             return Err(CommandError::InvalidArguments);
         }
-        match ProfileVault::open(id).and_then(|v| v.save(&value)) {
-            Ok(()) => (),
+        let home = self.managed_home(id)?;
+        let saved = ProfileVault::open(id).and_then(|v| {
+            if matches!(v.load(), Err(VaultError::Unavailable)) {
+                return Err(VaultError::Unavailable);
+            }
+            expect_saved_key(&home).map_err(|_| VaultError::Unavailable)?;
+            match v.save(&value) {
+                Err(VaultError::InvalidKey) => {
+                    v.remove()?;
+                    v.save(&value)
+                }
+                other => other,
+            }
+        });
+        match saved {
+            Ok(()) => {
+                self.connections.memory.remove(id);
+            }
             Err(VaultError::Unavailable) => {
                 self.connections.memory.insert(id.into(), value);
             }
@@ -1016,21 +1122,37 @@ impl Workspace {
         Ok(())
     }
 
+    fn managed_home(&mut self, id: &str) -> Result<PathBuf, CommandError> {
+        let storage = self.storage.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+        let revision = storage
+            .restore_state()
+            .map_err(|_| CommandError::ProfileUnavailable)?
+            .revision;
+        let reference = storage
+            .restore_home_mappings(&revision)
+            .map_err(|_| CommandError::ProfileUnavailable)?
+            .into_iter()
+            .find(|home| home.profile_id == id)
+            .ok_or(CommandError::ProfileUnavailable)?
+            .managed_home_reference;
+        validate_profile_id(&reference)?;
+        Ok(self.directory.join("profiles").join(reference))
+    }
+
+    /// Removes the saved key whatever the connection state is (OU-SRC-007). An error means that a
+    /// key may still be in the store.
     pub(super) fn forget_credential(&mut self, id: &str, provider: P) -> Result<(), CommandError> {
-        if !matches!(
-            provider,
-            P::FixtureApi
-                | P::FixtureDevice
-                | P::GithubCopilot
-                | P::OpenRouter
-                | P::Glm
-                | P::DeepSeek
-                | P::Kimi
-                | P::MiniMax
-                | P::Cline
-        ) {
+        if !keeps_own_secret(provider) {
             return Ok(());
         }
+        let home = self.managed_home(id)?;
+        if !has_no_saved_key(&home) {
+            ProfileVault::open(id)
+                .and_then(|vault| vault.remove())
+                .map_err(|_| CommandError::ProviderCredentialStoreUnavailable)?;
+            note_no_saved_key(&home);
+        }
+        self.connections.memory.remove(id);
         self.connections.device_flows.remove(id);
         if self
             .connections
@@ -1040,19 +1162,21 @@ impl Workspace {
         {
             self.connections.device = None;
         }
-        if self.connections.memory.remove(id).is_none() {
-            let current = self
-                .list_profiles()?
-                .profiles
-                .into_iter()
-                .find(|p| p.id == id);
-            if current.is_some_and(|p| p.connection_state == "connected") {
-                ProfileVault::open(id)
-                    .and_then(|vault| vault.remove())
-                    .map_err(|_| CommandError::StorageUnavailable)?;
-            }
-        }
         self.monitoring.forget_manual_start(id);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    pub(super) fn forget_all_credentials(&mut self) -> Result<(), CommandError> {
+        let profiles = self
+            .storage
+            .as_ref()
+            .ok_or(CommandError::WorkspaceLocked)?
+            .list_profiles()
+            .map_err(profile_error)?;
+        for profile in profiles {
+            self.forget_credential(&profile.id, profile.provider)?;
+        }
         Ok(())
     }
 

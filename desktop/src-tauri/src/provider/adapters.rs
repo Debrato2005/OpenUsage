@@ -7,7 +7,9 @@
 
 use super::multi::{self, ParsedQuota};
 use crate::workspace::CommandError;
-use openusage_board::adapter_http::{self, AdapterHttpResponse, USER_AGENT, parse_retry_after};
+use openusage_board::adapter_http::{
+    self, AdapterHttpError, AdapterHttpResponse, USER_AGENT, parse_retry_after,
+};
 use openusage_storage::{
     BalanceEntryInput, ProfileProvider as P, QuotaLimit, QuotaWindow, valid_decimal_string,
 };
@@ -55,7 +57,29 @@ pub(crate) enum AdapterOutcome {
         fields: Vec<String>,
     },
     AccountChanged,
+    Offline,
     Transient,
+}
+
+enum SendError {
+    Transport,
+    Other,
+}
+
+impl SendError {
+    fn into_command_error(self) -> CommandError {
+        match self {
+            Self::Transport => CommandError::ProviderUnavailable,
+            Self::Other => CommandError::ProviderProtocolFailed,
+        }
+    }
+}
+
+fn outcome_for_send_error(error: SendError) -> AdapterOutcome {
+    match error {
+        SendError::Transport => AdapterOutcome::Offline,
+        SendError::Other => AdapterOutcome::Transient,
+    }
 }
 
 pub(crate) struct DeviceStart {
@@ -79,8 +103,8 @@ fn send_loopback(
     path: &str,
     headers: &[(&str, &str)],
     body: Option<&[u8]>,
-) -> Result<AdapterHttpResponse, CommandError> {
-    let failed = |_| CommandError::ProviderUnavailable;
+) -> Result<AdapterHttpResponse, SendError> {
+    let failed = |_| SendError::Transport;
     let mut stream = TcpStream::connect_timeout(&endpoint.into(), HTTP_TIMEOUT).map_err(failed)?;
     stream
         .set_read_timeout(Some(HTTP_TIMEOUT))
@@ -97,10 +121,10 @@ fn send_loopback(
             || name.eq_ignore_ascii_case("user-agent")
             || name.eq_ignore_ascii_case("editor-version")
         {
-            return Err(CommandError::InvalidArguments);
+            return Err(SendError::Other);
         }
         if value.contains(['\r', '\n']) {
-            return Err(CommandError::InvalidArguments);
+            return Err(SendError::Other);
         }
         head.push_str(name);
         head.push_str(": ");
@@ -123,16 +147,15 @@ fn send_loopback(
     let split = raw
         .windows(4)
         .position(|w| w == b"\r\n\r\n")
-        .ok_or(CommandError::ProviderProtocolFailed)?;
-    let header_text =
-        std::str::from_utf8(&raw[..split]).map_err(|_| CommandError::ProviderProtocolFailed)?;
+        .ok_or(SendError::Other)?;
+    let header_text = std::str::from_utf8(&raw[..split]).map_err(|_| SendError::Other)?;
     let mut lines = header_text.split("\r\n");
-    let status_line = lines.next().ok_or(CommandError::ProviderProtocolFailed)?;
+    let status_line = lines.next().ok_or(SendError::Other)?;
     let status = status_line
         .split_whitespace()
         .nth(1)
         .and_then(|s| s.parse::<u16>().ok())
-        .ok_or(CommandError::ProviderProtocolFailed)?;
+        .ok_or(SendError::Other)?;
     let mut retry_after_seconds = None;
     let mut chunked = false;
     for line in lines {
@@ -149,12 +172,12 @@ fn send_loopback(
     }
     let rest = &raw[split + 4..];
     let body = if chunked {
-        decode_chunked(rest)?
+        decode_chunked(rest).map_err(|_| SendError::Other)?
     } else {
         rest.to_vec()
     };
     if body.len() > MAX_HTTP_BYTES {
-        return Err(CommandError::ProviderProtocolFailed);
+        return Err(SendError::Other);
     }
     Ok(AdapterHttpResponse {
         status,
@@ -193,12 +216,14 @@ fn send_declared(
     path: &str,
     headers: &[(&str, &str)],
     body: Option<&[u8]>,
-) -> Result<AdapterHttpResponse, CommandError> {
+) -> Result<AdapterHttpResponse, SendError> {
     if let Some(endpoint) = origin {
         send_loopback(endpoint, method, host, path, headers, body)
     } else {
-        adapter_http::send(method, host, path, headers, body)
-            .map_err(|_| CommandError::ProviderUnavailable)
+        adapter_http::send(method, host, path, headers, body).map_err(|err| match err {
+            AdapterHttpError::Transport => SendError::Transport,
+            AdapterHttpError::InvalidTarget | AdapterHttpError::TooLarge => SendError::Other,
+        })
     }
 }
 
@@ -354,7 +379,8 @@ pub(crate) fn start_copilot_device(
         "/login/device/code",
         &[("Content-Type", "application/x-www-form-urlencoded")],
         Some(body.as_bytes()),
-    )?;
+    )
+    .map_err(SendError::into_command_error)?;
     if !(200..300).contains(&response.status) {
         return Err(CommandError::ProviderUnavailable);
     }
@@ -395,7 +421,8 @@ pub(crate) fn poll_copilot_device(
         "/login/oauth/access_token",
         &[("Content-Type", "application/x-www-form-urlencoded")],
         Some(body.as_bytes()),
-    )?;
+    )
+    .map_err(SendError::into_command_error)?;
     if !(200..300).contains(&response.status) {
         return Ok(DevicePoll::Failed);
     }
@@ -460,7 +487,7 @@ fn fetch_copilot(
         None,
     ) {
         Ok(r) => r,
-        Err(_) => return AdapterOutcome::Transient,
+        Err(err) => return outcome_for_send_error(err),
     };
     if let Some(outcome) = check_http_status(&user_resp, "/user") {
         return outcome;
@@ -492,7 +519,7 @@ fn fetch_copilot(
         None,
     ) {
         Ok(r) => r,
-        Err(_) => return AdapterOutcome::Transient,
+        Err(err) => return outcome_for_send_error(err),
     };
     if let Some(outcome) = check_http_status(&quota_resp, "/copilot_internal/user") {
         return outcome;
@@ -593,7 +620,7 @@ fn fetch_openrouter(
         None,
     ) {
         Ok(r) => r,
-        Err(_) => return AdapterOutcome::Transient,
+        Err(err) => return outcome_for_send_error(err),
     };
     if let Some(outcome) = check_http_status(&resp, "/api/v1/credits") {
         return outcome;
@@ -677,7 +704,7 @@ fn fetch_glm(origin: Option<SocketAddrV4>, key: &str, observed_at_utc: String) -
         None,
     ) {
         Ok(r) => r,
-        Err(_) => return AdapterOutcome::Transient,
+        Err(err) => return outcome_for_send_error(err),
     };
     if let Some(outcome) = check_http_status(&resp, "/api/monitor/usage/quota/limit") {
         return outcome;
@@ -781,7 +808,7 @@ fn fetch_deepseek(
         None,
     ) {
         Ok(r) => r,
-        Err(_) => return AdapterOutcome::Transient,
+        Err(err) => return outcome_for_send_error(err),
     };
     if let Some(outcome) = check_http_status(&resp, "/user/balance") {
         return outcome;
@@ -862,7 +889,7 @@ fn fetch_kimi(origin: Option<SocketAddrV4>, key: &str, _observed_at_utc: String)
         None,
     ) {
         Ok(r) => r,
-        Err(_) => return AdapterOutcome::Transient,
+        Err(err) => return outcome_for_send_error(err),
     };
     if let Some(outcome) = check_http_status(&resp, "/v1/users/me/balance") {
         return outcome;
@@ -937,7 +964,7 @@ fn fetch_minimax(
         None,
     ) {
         Ok(r) => r,
-        Err(_) => return AdapterOutcome::Transient,
+        Err(err) => return outcome_for_send_error(err),
     };
     if let Some(outcome) = check_http_status(&resp, "/v1/token_plan/remains") {
         return outcome;
@@ -1084,7 +1111,7 @@ fn fetch_cline(origin: Option<SocketAddrV4>, key: &str, observed_at_utc: String)
         None,
     ) {
         Ok(r) => r,
-        Err(_) => return AdapterOutcome::Transient,
+        Err(err) => return outcome_for_send_error(err),
     };
     if let Some(outcome) = check_http_status(&resp, "/api/v1/users/me/plan/usage-limits") {
         return outcome;
