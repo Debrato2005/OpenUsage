@@ -32,7 +32,8 @@ export function useZone() { const { zone, pending, failed } = useContext(TimeCon
 export function useDateFormat(options: Intl.DateTimeFormatOptions = {}) {
   const { zone } = useContext(TimeContext);
   const key = JSON.stringify(options);
-  return useMemo(() => new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short', ...options, timeZone: zone }), [zone, key]);
+  // The first use makes the format, because a page without a time needs none.
+  return useMemo(() => { let own: Intl.DateTimeFormat | undefined; return { format: (time: Date | number) => (own ??= new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short', ...options, timeZone: zone })).format(time) }; }, [zone, key]);
 }
 export function DisplayTime({ value, ...props }: { value: string } & ComponentProps<'time'>) {
   const dates = useDateFormat();

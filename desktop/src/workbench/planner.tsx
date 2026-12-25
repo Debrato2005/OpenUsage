@@ -53,7 +53,7 @@ function Rule({ report, state, row, quota, inside }: Omit<Props, 'now'> & { row:
       <button disabled={!changed || state.pending || (!row.available && !!draft)} type="submit">{draft || row.reserve === null ? 'Save' : 'Remove'}</button>
     </form>
     <div className="capacity-pair rule-history">
-      <span>Past {lengthText(state.minutes)} blocks above {row.reserve ?? 0}%</span>
+      <span>Past {lengthText(state.minutes)} blocks above {row.reserve === null ? 'the reserve' : `${row.reserve}%`}</span>
       <b>{!ready ? 'Updating…' : row.history.above === null ? na : row.history.above + ' of ' + row.history.eligible}
         {ready && row.history.excluded > 0 && ' · ' + row.history.excluded + ' excluded'}</b>
     </div>

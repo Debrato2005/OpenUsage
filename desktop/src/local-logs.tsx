@@ -70,11 +70,11 @@ export function useLogScan(onSaved: (view: LocalLogsView) => void) {
   };
 }
 
-export function ScanLogsButton({ scan, disabled }: { scan: ReturnType<typeof useLogScan>; disabled: boolean }) {
-  return <Button type="button" variant="outline" data-scan-logs aria-label="Scan local logs"
+export function ScanLogsButton({ scan, disabled, name = 'Scan local logs' }: { scan: ReturnType<typeof useLogScan>; disabled: boolean; name?: string }) {
+  return <Button type="button" variant="outline" data-scan-logs aria-label={name}
     title="Scan local logs with ccusage" aria-disabled={disabled || scan.running}
     onClick={() => { if (!disabled && !scan.running) scan.start(); }}>
-    <span aria-live="polite">{scan.running ? 'Scanning…' : scan.result || 'Scan local logs'}</span>
+    <span aria-live="polite">{scan.running ? 'Scanning…' : scan.result || name}</span>
   </Button>;
 }
 

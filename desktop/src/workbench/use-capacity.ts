@@ -17,11 +17,11 @@ export function useLimitTimes() {
   const date = useDateFormat({ hour: undefined, minute: undefined, timeZoneName: undefined });
   const sameDay = (a: number, b: number) => date.format(a) === date.format(b);
   const when = (t: number, origin: number) => sameDay(t, origin) ? clock.format(t) : calendar.format(t);
-  return { clock, weekday, calendar, sameDay, when };
+  return useMemo(() => ({ clock, weekday, calendar, sameDay, when }), [clock, weekday, calendar, date]);
 }
 
 export type Range = { from: number; to: number };
-type Data = { minutes: number; from: number; to: number; report: Report; subscriptions: SubscriptionRecord[] | null };
+type Data = { minutes: number; from: number; to: number; report: Report; /** Undefined when nobody asked for them, and null after a failed read. */ subscriptions: SubscriptionRecord[] | null | undefined };
 export type Capacity = ReturnType<typeof useCapacity>;
 
 async function plans(profileId: string) {
@@ -59,7 +59,7 @@ export function useCapacity(active: boolean, profiles: ProfileRecord[], quotas: 
     let cancelled = false;
     const load = async (profileId: string) => {
       const report = await invoke('load_workbench', { profileId, ...range, minutes: length });
-      const subscriptions = review ? await plans(profileId).catch(() => null) : null;
+      const subscriptions = review ? await plans(profileId).catch(() => null) : undefined;
       return { report, ...range, subscriptions, minutes: length };
     };
     const bucket = Math.floor(to / 60_000);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { invoke, type LocalSession, type LocalToolTotals, type LocalUsageView } from '../contracts';
 import type { LocalLogTool } from '../local-tools';
 import { useProjectsRevision } from '../projects/store';
@@ -62,7 +62,7 @@ export function useFacts(active: boolean, range: LocalUsageView | null, year: Lo
     return { days, weeks: weeks.reverse() };
   }, [range, year, names]);
   const signature = `${need.days ? plan.days.map(d => d.key).join() : ''}#${need.hours ? plan.weeks.map(w => w.key).join() : ''}`;
-  const [attempt, setAttempt] = useState(0);
+  const [attempt, setAttempt] = useState(0), last = useRef(range);
   useEffect(() => { if (!failed || !active) return; const timer = window.setTimeout(() => setAttempt(n => n + 1), 30_000); return () => window.clearTimeout(timer); }, [failed, active, attempt]);
   useEffect(() => {
     if (!active || !range) return;
@@ -73,7 +73,9 @@ export function useFacts(active: boolean, range: LocalUsageView | null, year: Lo
       if (raf || !current) return;
       raf = window.requestAnimationFrame(() => { raf = 0; if (current) setVersion(v => v + 1); });
     };
-    // A drag changes the range for each frame, so the reads start when the hand rests. The newest day comes first.
+    // A drag changes the range for each frame, so the reads start when the hand rests. Another picture reads at once. The newest day comes first.
+    const rest = last.current === range ? 0 : 120;
+    last.current = range;
     const timer = window.setTimeout(() => {
       const days = need.days ? plan.days.filter(d => !dayCache.has(d.key)) : [], weeks = need.hours ? plan.weeks.filter(w => !hourCache.has(w.key)) : [];
       if (!days.length && !weeks.length) { setFailed(false); return; }
@@ -82,7 +84,7 @@ export function useFacts(active: boolean, range: LocalUsageView | null, year: Lo
       const readHours = async () => { for (let w = weeks.shift(); w && current; w = weeks.shift()) { const read = await invoke('load_local_usage', { ...source, since: w.since, until: w.until, period: 'hour' });
         hourCache.set(w.key, read.hours.map(h => { const p = Object.fromEntries(parts.formatToParts(new Date(h.startUtc)).map(x => [x.type, x.value])), date = `${p.year}-${p.month}-${p.day}`; return { date, weekday: weekdayOf(date), hour: Number(p.hour) % 24, tool: h.tool, tokens: BigInt(h.totalTokens) }; })); flush(); } };
       void Promise.all([readDays(), readDays(), readDays(), readHours(), readHours()]).then(() => { if (current) setFailed(false); }).catch(() => { if (current) setFailed(true); }).finally(() => { if (raf) { window.cancelAnimationFrame(raf); raf = 0; } if (current) setVersion(v => v + 1); });
-    }, 120);
+    }, rest);
     return () => { current = false; window.clearTimeout(timer); if (raf) window.cancelAnimationFrame(raf); };
   }, [active, signature, attempt]);
   return useMemo(() => {
@@ -112,4 +114,25 @@ export function narrow(view: LocalUsageView, facts: Facts, key: string | null): 
   return { ...view, tools, differences: [], hours: [], hourTools: [], sessions: [...sessions].reverse(), models: kind === 'model' && total > 0n ? [{ tool, model: named(key), totalTokens: String(total), estimatedValueUsdMicros: value === null ? null : String(value) }] : [],
     projects: kind === 'project' && total > 0n ? [{ tool, project: named(key), sessions: counted, totalTokens: String(total) }] : [],
     buckets: days.flatMap((d, i) => own[i]! > 0n ? [{ startDate: d.date, tool, totalTokens: String(own[i]) }] : []), activeDays: dates.length, longestStreakDays: longest, busiestDay: total > 0n ? { date: days[busy]!.date, totalTokens: String(own[busy]) } : null };
+}
+
+/** The facts up to one day. */
+export const upTo = (facts: Facts, date: string): Facts => ({ ...facts, days: new Map([...facts.days].filter(([d]) => d <= date)), hours: facts.hours.filter(h => h.date <= date) });
+const whole = (values: (bigint | null)[]) => values.some(v => v === null) ? null : values.reduce<bigint>((s, v) => s + v!, 0n), known = (values: (bigint | null)[]) => values.some(v => v !== null) ? values.reduce<bigint>((s, v) => s + (v ?? 0n), 0n) : null, text = (v: bigint | null) => v === null ? null : String(v);
+/** The same period with the usage of its first days only, from the exact day facts. A replay shows one of these for each step. */
+export function until(view: LocalUsageView, facts: Facts, date: string): LocalUsageView {
+  const days = [...facts.days.values()].filter(d => d.date >= view.startDate && d.date <= date).sort((a, b) => a.date < b.date ? -1 : 1), shown = new Set(view.tools.map(t => t.tool));
+  const tools = view.tools.flatMap((t): LocalToolTotals[] => {
+    const own = days.flatMap(d => d.tools.filter(x => x.tool === t.tool)); if (!own.length) return [];
+    const [input, output, write, read, reasoning] = [0, 1, 2, 3, 4].map(i => text(whole(own.map(x => x.types[i] ?? null)))) as [string | null, string | null, string | null, string | null, string | null];
+    return [{ ...t, inputTokens: input, outputTokens: output, cacheWriteTokens: write, cacheReadTokens: read, reasoningTokens: reasoning, totalTokens: String(own.reduce((s, x) => s + x.tokens, 0n)), estimatedValueUsdMicros: text(known(own.map(x => x.value))), estimateComplete: own.every(x => x.complete) }];
+  });
+  const group = <T extends { key: string; tool: LocalLogTool }>(list: T[]) => { const out = new Map<string, T[]>(); for (const x of list) if (shown.has(x.tool)) out.set(x.key, [...out.get(x.key) ?? [], x]); return [...out]; }, size = (list: { tokens: bigint }[]) => list.reduce((s, x) => s + x.tokens, 0n);
+  const buckets = view.buckets.filter(b => b.startDate <= date), perDay = new Map<string, bigint>(); for (const b of buckets) perDay.set(b.startDate, (perDay.get(b.startDate) ?? 0n) + BigInt(b.totalTokens));
+  const active = [...perDay].filter(([, v]) => v > 0n).sort((a, b) => a[0] < b[0] ? -1 : 1); let run = 0, longest = 0; active.forEach(([d], i) => { run = i && addDays(active[i - 1]![0], 1) === d ? run + 1 : 1; longest = Math.max(longest, run); });
+  const busiest = active.reduce<[string, bigint] | null>((top, d) => !top || d[1] > top[1] ? d : top, null);
+  return { ...view, tools, buckets, differences: [], activeDays: active.length, longestStreakDays: longest, busiestDay: busiest && { date: busiest[0], totalTokens: String(busiest[1]) },
+    models: group(days.flatMap(d => d.models)).map(([key, list]) => ({ tool: list[0]!.tool, model: named(key), totalTokens: String(size(list)), estimatedValueUsdMicros: text(known(list.map(m => m.value))) })),
+    projects: group(days.flatMap(d => d.projects)).map(([key, list]) => ({ tool: list[0]!.tool, project: named(key), sessions: list.reduce((n, p) => n + p.sessions, 0), totalTokens: String(size(list)) })),
+    sessions: [...new Map(days.flatMap(d => d.sessions).filter(x => shown.has(x.tool)).map(x => [`${x.tool}:${x.key}`, x])).values()].reverse() };
 }

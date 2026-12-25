@@ -4,6 +4,7 @@ import { DetailPanel, Mark } from './detail-panel';
 import { BigNumber } from './overview-charts';
 import { ResetCountdown } from './reset-countdown';
 import { useDateFormat } from './time-display';
+import { exact } from './usage-format';
 import { ReadingEvidenceDetails } from './reading-evidence';
 
 type Props = {
@@ -12,7 +13,6 @@ type Props = {
 };
 type Entry = { profile: ProfileRecord; quota: SavedProfileQuota; window: SavedQuotaWindow; limitId: string };
 const freshness = { fresh: 'Current', stale: 'Stale', unknown: 'Freshness unknown' };
-const exact = new Intl.NumberFormat('en-US');
 const attention = (remaining: number) => remaining <= 10 ? 'low' : remaining <= 25 ? 'warn' : undefined;
 
 export function age(observedAtUtc: string) {

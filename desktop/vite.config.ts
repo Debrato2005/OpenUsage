@@ -11,5 +11,5 @@ export default defineConfig({
   clearScreen: false,
   server: { host: '127.0.0.1', port: 1420, strictPort: true, watch: { ignored: ['**/src-tauri/**'] } },
   preview: { host: '127.0.0.1', port: 1420, strictPort: true },
-  build: { target: 'es2022', sourcemap: false, rollupOptions: { input: { main: page('index.html'), panel: page('panel.html') } } },
+  build: { target: 'es2022', sourcemap: false, rollupOptions: { input: { main: page('index.html'), panel: page('panel.html') }, output: { codeSplitting: { groups: [{ name: 'react-dom', test: /[\\/](react-dom[\\/]|desktop[\\/]src[\\/]root\.ts$)/ }] } } } },
 });

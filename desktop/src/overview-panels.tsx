@@ -14,7 +14,9 @@ export { ModelRiver } from './report/model-river';
 export { Rhythm } from './report/rhythm';
 export { Sunburst } from './report/session-field';
 export { TokenTypes } from './report/token-types';
+export { SubscriptionEditor } from './subscriptions';
 export { Workbench } from './workbench/panel';
+export { Plans } from './workbench/review';
 
 export function YearAndMonths({ active, tool, priced }: { active: boolean; tool: LocalLogTool | null; priced?: LocalUsageView | null | undefined }) {
   const tall = useContext(Tall);

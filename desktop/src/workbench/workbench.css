@@ -6,7 +6,8 @@
 .workbench h3 { font-size: 1rem; margin-right: auto; }
 .workbench h4 { font-weight: 550; }
 .workbench :is(button, select, input:not([type=range],[type=checkbox])), .ghost-detail button { min-height: 2.2rem; padding: .32rem .64rem; font-family: inherit; min-width: 0; max-width: 100%; }
-.workbench select { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 14px) 52%, calc(100% - 9px) 52%; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; padding-inline-end: 1.875rem; }
+.workbench select { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 14px) 52%, calc(100% - 9px) 52%; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
+.workbench select:not([multiple]) { padding-inline-end: 1.875rem; }
 .workbench :is(button, select), .workbench input:is([type=range],[type=checkbox]), .ghost-detail button { cursor: pointer; }
 .workbench :disabled { opacity: .6; cursor: default; }
 .workbench :is(input,select,button,summary):focus-visible, .ghost-detail button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -36,7 +37,7 @@
 .quota-rule > :is(form,.capacity-meter,.capacity-pair) { grid-column: 1 / -1; }
 .capacity-meter { display: flex; height: 1.5rem; gap: 1px; }
 .capacity-meter i { flex: 1; min-width: 0; background: var(--stage-empty); }
-.capacity-meter i[data-on] { background: var(--text-strong); }
+.capacity-meter i[data-on] { background: var(--lamp, var(--text-strong)); }
 .capacity-meter i[data-reserve] { position: relative; }
 .capacity-meter i[data-reserve]::before { position: absolute; inset: -4px auto -4px -1px; width: 2px; content: ''; background: var(--warning-chart); outline: 1px solid var(--bg); }
 .quota-rule form { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; }
@@ -63,26 +64,6 @@
 .coverage-ribbon [data-check=b] { background: var(--series-1); }
 .coverage-ribbon [data-check=unknown] { background: var(--stage-empty); }
 .coverage-ribbon[data-hidden=a] :not([data-check=a]), .coverage-ribbon[data-hidden=b] :not([data-check=b]) { opacity: .23; }
-.stage-label .ghost-caption { color: var(--text); border-bottom: 1px dotted currentColor; font-size: .75rem; }
-.ghost-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .625rem 1.25rem; padding: .625rem 1rem; border-top: 1px solid var(--line); background: var(--surface); font-size: .8125rem; }
-.ghost-toggle { position: relative; display: inline-flex; align-items: center; gap: .5rem; color: var(--text); font: inherit; background: none; border: 0; cursor: pointer; }
-.limits-reference .ghost-toggle { display: flex; }
-.ghost-toggle::before { content: ''; width: 1rem; height: 1rem; border: 1px solid var(--control-border); border-radius: 4px; }
-.ghost-toggle[aria-pressed=true]::before {
-  content: ''; background: var(--focus); border-color: var(--focus);
-}
-.ghost-toggle[aria-pressed=true]::after {
-  content: ''; position: absolute; width: .42rem; height: .7rem; margin-left: .29rem;
-  border: solid var(--bg); border-width: 0 .14rem .14rem 0; transform: translateY(-.07rem) rotate(45deg);
-}
-.ghost-toggle:disabled { opacity: .48; cursor: default; }
-.ghost-help { border: 0; padding: .25rem .4rem; background: transparent; color: var(--muted); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-.ghost-help:hover { color: var(--text-strong); }
-.ghost-key { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .375rem .875rem; color: var(--muted); list-style: none; margin: 0; padding: 0; }
-.ghost-key li { display: inline-flex; align-items: center; gap: .375rem; }
-.ghost-swatch { display: inline-flex; align-items: center; justify-content: center; width: 11px; height: 11px; flex: none; }
-.ghost-swatch-solid { background: var(--text-strong); }
-.ghost-swatch-edge { border: 1.5px solid var(--focus); }
 .weather-consent-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }
 @container (max-width: 43rem) {
   .workbench { padding-inline: 0; }

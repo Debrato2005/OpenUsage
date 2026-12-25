@@ -1,17 +1,14 @@
 import { createContext, useContext } from 'react';
 import type { LocalSession, LocalUsageView } from '../contracts';
-import { dollars } from '../local-usage';
-import { compactCount } from '../overview-charts';
+import { compactCount, dollars, exact } from '../usage-format';
 import type { LocalLogTool } from '../local-tools';
 import type { DayFact, Facts } from './facts';
 
 /** How a count reads on screen. Estimated value keeps exact micros and shows dollars. */
 export type Unit = { value: boolean; /** A part in view has tokens and no estimate. */ missing?: boolean; /** The days that have tokens and no estimate. */ gaps?: Set<string>; compact: (v: bigint) => string; exact: (v: bigint) => string; word: string; Word: string };
-const grouped = new Intl.NumberFormat('en-US');
-const big = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
 /** Dollars from micros. Short where the room is short. */
-export const compactDollars = (micros: bigint) => micros < 100_000_000n ? dollars(micros) : `$${big.format(Number(micros / 1_000_000n))}`;
-export const tokenUnit: Unit = { value: false, compact: compactCount, exact: v => grouped.format(v), word: 'tokens', Word: 'Tokens' };
+export const compactDollars = (micros: bigint) => micros < 100_000_000n ? dollars(micros) : `$${compactCount(micros / 1_000_000n)}`;
+export const tokenUnit: Unit = { value: false, compact: compactCount, exact: exact.format, word: 'tokens', Word: 'Tokens' };
 export const valueUnit: Unit = { value: true, compact: compactDollars, exact: v => dollars(v), word: 'estimated value', Word: 'Estimated value' };
 export const UnitContext = createContext<Unit>(tokenUnit);
 export const useUnit = () => useContext(UnitContext);

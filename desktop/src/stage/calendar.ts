@@ -1,4 +1,4 @@
-import { allTools, type LocalLogTool } from '../local-tools';
+import { allTools, localLogToolNames, type LocalLogTool } from '../local-tools';
 
 export type Bucket = { startDate: string; tool: LocalLogTool; totalTokens: string; retained?: boolean };
 export type Day = { date: string; total: bigint | null; tools: Map<LocalLogTool, bigint>; retained: boolean };
@@ -55,6 +55,7 @@ export function fingerprint(days: Day[]): Mark[] {
 }
 
 export type Milestone = { name: string; date: string; from: string; count: number; ties: string[] };
+export const recordName = (m: Milestone) => Object.hasOwn(localLogToolNames, m.name) ? `First ${localLogToolNames[m.name as LocalLogTool]}` : m.name;
 export function milestones(days: Day[]): Milestone[] {
   const seen = new Set<LocalLogTool>();
   const records: Milestone[] = [];

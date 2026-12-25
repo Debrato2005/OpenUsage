@@ -33,7 +33,7 @@ export const tokensOf = (group: Group) => [...group.parts.values()].reduce((sum,
 const byTokens = <T extends { tokens: bigint; name: string }>(a: T, b: T) => a.tokens === b.tokens ? a.name.localeCompare(b.name) : a.tokens > b.tokens ? -1 : 1;
 
 // The groups of one grouping. Each tool's tokens are fully placed, so every square of the tool has a group.
-export function groupsOf(view: LocalUsageView, mode: Mode): Group[] {
+export function groupsOf(view: LocalUsageView, mode: Mode, most = 6): Group[] {
   const tools = view.tools.map(t => ({ tool: t.tool, total: BigInt(t.totalTokens) }));
   if (mode === 'all') return [{ key: 'unit:all', name: 'All tools', tool: null, parts: new Map(tools.map(t => [t.tool, t.total])), members: [] }];
   if (mode === 'tool') return tools.map(t => ({ key: `tool:${t.tool}`, name: localLogToolNames[t.tool], tool: t.tool, parts: new Map([[t.tool, t.total]]), members: [] }));
@@ -55,7 +55,7 @@ export function groupsOf(view: LocalUsageView, mode: Mode): Group[] {
     : view.projects.filter(p => BigInt(p.totalTokens) > 0n).map(p => ({ key: `project:${p.tool}:${p.project}`, name: p.project, tool: p.tool, tokens: BigInt(p.totalTokens) }));
   named.sort(byTokens);
   named.forEach((entry, index) => {
-    if (index < 6) groups.push({ key: entry.key, name: entry.name, tool: entry.tool, parts: new Map([[entry.tool, entry.tokens]]), members: [] });
+    if (index < most) groups.push({ key: entry.key, name: entry.name, tool: entry.tool, parts: new Map([[entry.tool, entry.tokens]]), members: [] });
     else { add(other.parts, entry.tool, entry.tokens); other.members.push({ name: entry.name, tokens: entry.tokens }); }
   });
   for (const t of tools) {

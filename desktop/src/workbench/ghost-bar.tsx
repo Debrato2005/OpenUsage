@@ -17,20 +17,14 @@ export function ghostControls({ profiles, work, openDetail }: {
     onClick={() => void work.change(reports.map(r => r.profileId), { kind: 'ghost', enabled: !ghostOn })}>
     Ghost Mode
   </button>;
-  const legend = <div className="ghost-bar" data-ghost-bar>
-    <ul className="ghost-key" aria-label="Ghost Mode key">
-      <li><i className="ghost-swatch ghost-swatch-solid" aria-hidden="true" />Left now</li>
-      {ghostOn && <li><i className="ghost-swatch ghost-swatch-edge" aria-hidden="true" />Blue edge = difference from usual</li>}
-    </ul>
-    <button type="button" className="ghost-help" aria-haspopup="dialog" onClick={() => openDetail({
-      label: 'About Ghost Mode',
-      title: 'Ghost Mode',
-      content: <dl className="detail-rows">
-        <dt>What it compares</dt><dd>Each live quota window against your own past readings at the same point in a reset cycle.</dd>
-        <dt>Blue edges</dt><dd>A filled square with a blue edge is above usual. An empty one with a blue edge is below usual.</dd>
-        <dt>When it hides</dt><dd>Hides whenever readings are stale, already due to reset, or fewer than 5 matching cycles exist.</dd>
-      </dl>,
-    })}>How Ghost Mode works</button>
-  </div>;
-  return { toggle, legend };
+  const help = <button type="button" className="ghost-help" aria-label="How Ghost Mode works" aria-haspopup="dialog" onClick={() => openDetail({
+    label: 'About Ghost Mode',
+    title: 'Ghost Mode',
+    content: <dl className="detail-rows">
+      <dt>What it compares</dt><dd>Each live quota window against your own past readings at the same point in a reset cycle.</dd>
+      <dt>Blue edges</dt><dd>A filled square with a blue edge is above usual. An empty one with a blue edge is below usual.</dd>
+      <dt>When it hides</dt><dd>Hides whenever readings are stale, already due to reset, or fewer than 5 matching cycles exist.</dd>
+    </dl>,
+  })}>?</button>;
+  return { toggle, help };
 }

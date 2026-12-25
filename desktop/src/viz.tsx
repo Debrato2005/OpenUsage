@@ -34,9 +34,11 @@ export function TooltipProvider({ children }: { children: ReactNode }) {
 }
 export function useTooltip() { return useContext(TooltipContext); }
 
+/** The attributes that give an element the colour of an ink: a tint slot with a step, or `other`. */
+export const inked = (ink: string) => { const [slot, step] = ink.split(':'); return ink === 'other' ? { 'data-tint': 0, 'data-other': '' } : { 'data-tint': slot, ...(step && step !== '0' ? { 'data-step': step } : {}) }; };
 /** One tooltip row: a tool swatch, a name and an exact value. */
-export function TipRow({ tint, name, value, strong = false }: { tint?: number | undefined; name: ReactNode; value: ReactNode; strong?: boolean }) {
-  return <div className="viz-tip-row" data-strong={strong || undefined}>{tint === undefined ? <span className="viz-tip-gap" /> : <i data-tint={tint} />}<span>{name}</span><b>{value}</b></div>;
+export function TipRow({ tint, ink, name, value, strong = false }: { tint?: number | undefined; ink?: string | undefined; name: ReactNode; value: ReactNode; strong?: boolean }) {
+  return <div className="viz-tip-row" data-strong={strong || undefined}>{ink !== undefined ? <i {...inked(ink)} /> : tint === undefined ? <span className="viz-tip-gap" /> : <i data-tint={tint} />}<span>{name}</span><b>{value}</b></div>;
 }
 export function TipTitle({ children }: { children: ReactNode }) { return <div className="viz-tip-title">{children}</div>; }
 

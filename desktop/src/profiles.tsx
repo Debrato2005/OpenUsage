@@ -176,9 +176,13 @@ export function ProfileManager({
   useEffect(() => {
     const media = window.matchMedia('(max-width: 1180px)');
     const sync = () => setNarrowLayout(media.matches);
+    const change = () => {
+      if (media.matches && section.current?.querySelector('[data-account-inspector]')?.contains(document.activeElement)) setNarrowInspectorOpen(true);
+      sync();
+    };
     sync();
-    media.addEventListener('change', sync);
-    return () => media.removeEventListener('change', sync);
+    media.addEventListener('change', change);
+    return () => media.removeEventListener('change', change);
   }, []);
 
   const reportCount = useRef(onCount);
@@ -434,18 +438,9 @@ export function ProfileManager({
     if (!providerApproval) onConnectAccount?.();
   }
 
-  const previousNarrow = useRef(narrowLayout);
   useEffect(() => {
-    const becameNarrow = !previousNarrow.current && narrowLayout;
-    previousNarrow.current = narrowLayout;
-    if (!active) {
-      setNarrowInspectorOpen(false);
-      return;
-    }
-    if (becameNarrow && section.current?.querySelector('[data-account-inspector]')?.contains(document.activeElement)) {
-      setNarrowInspectorOpen(true);
-    }
-  }, [active, narrowLayout]);
+    if (!active) setNarrowInspectorOpen(false);
+  }, [active]);
 
   useEffect(() => {
     if (!requestedAction || handledAction.current === requestedAction.sequence || busy || loading || !view) return;

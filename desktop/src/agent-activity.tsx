@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { invoke, type AgentActivity as Activity, type AgentSettingsChange, type AgentState } from './contracts';
 import { Button } from './components/ui/button';
 import './agent-activity.css';
 
-const states: Record<AgentState, string> = { working: 'Working', awaiting_approval: 'Awaiting approval', idle: 'Idle', finished: 'Finished', unknown: 'Unknown' };
+export const agentStates: Record<AgentState, string> = { working: 'Working', awaiting_approval: 'Awaiting approval', idle: 'Idle', finished: 'Finished', unknown: 'Unknown' };
 const counted = (count: number, noun: string) => `${count.toLocaleString('en-US')} ${noun}${count === 1 ? '' : 's'}`;
+export const sessionName = (id: string) => `Session ${id.slice(0, 4)}`;
 const POLL_MS = 2_000;
 
-/** What each session does now, as its own hooks report it. Hidden while every tool is off. */
-export function AgentActivity({ active }: { active: boolean }) {
-  const [view, setView] = useState<Activity | null>(null);
+/** What each session does now, as its own hooks report it. Undefined until the first read, and null after a failed one. */
+export function useAgentActivity(active: boolean) {
+  const [view, setView] = useState<Activity | null | undefined>(undefined);
+  const enabled = view?.enabled;
   useEffect(() => {
     if (!active) return;
     let current = true;
@@ -22,14 +24,19 @@ export function AgentActivity({ active }: { active: boolean }) {
     }, () => { if (current) setView(null); });
     load();
     return () => { current = false; window.clearTimeout(timer); };
-  }, [active]);
+  }, [active, enabled]);
+  return [view, setView] as const;
+}
+
+/** The sessions with their states and counts. Hidden while every tool is off. */
+export function AgentActivity({ view }: { view: Activity | null | undefined }) {
   if (!view?.enabled) return null;
   return <section className="agent-activity" aria-labelledby="agent-activity-heading">
     <h2 id="agent-activity-heading">Agent activity</h2>
     {view.sessions.length === 0 ? <p>No sessions</p> : <ul tabIndex={0} aria-labelledby="agent-activity-heading">{view.sessions.map(session => <li key={session.id}>
-      <Row name="Claude Code" state={session.state} counts={[counted(session.requests, 'request'), counted(session.toolCalls, 'tool call'), counted(session.failures, 'failure')]} />
-      {session.agents.length > 0 && <ul aria-label="Subagents">{session.agents.map(agent => <li key={agent.id}>
-        <Row name="Subagent" state={agent.state} counts={[counted(agent.toolCalls, 'tool call'), counted(agent.failures, 'failure')]} />
+      <Row name={`Claude Code, ${sessionName(session.id)}`} state={session.state} counts={[counted(session.requests, 'request'), counted(session.toolCalls, 'tool call'), counted(session.failures, 'failure')]} />
+      {session.agents.length > 0 && <ul aria-label="Subagents">{session.agents.map((agent, i) => <li key={agent.id}>
+        <Row name={`Subagent ${i + 1}`} state={agent.state} counts={[counted(agent.toolCalls, 'tool call'), counted(agent.failures, 'failure')]} />
       </li>)}</ul>}
     </li>)}</ul>}
   </section>;
@@ -38,7 +45,7 @@ export function AgentActivity({ active }: { active: boolean }) {
 function Row({ name, state, counts }: { name: string; state: AgentState; counts: string[] }) {
   return <div className="agent-activity-row">
     <span>{name}</span>
-    <strong data-agent-state={state}>{states[state]}</strong>
+    <strong data-agent-state={state}>{agentStates[state]}</strong>
     <span className="agent-activity-counts">{counts.join(' · ')}</span>
   </div>;
 }
@@ -50,28 +57,21 @@ const problems: Record<string, string> = {
 };
 const problem = (error: unknown) => typeof error === 'string' && problems[error] || 'OpenUsage could not change Claude Code activity. Try again.';
 
-/** The switch in Settings. Turning on shows the exact settings change first (OU-SRC-012). */
-export function AgentActivitySwitch() {
-  const [enabled, setEnabled] = useState<boolean | null>(null);
+/** Turning on shows the exact settings change first (OU-SRC-012). */
+function useAgentSwitch(onChange: (view: Activity) => void, control: RefObject<HTMLElement | null>) {
   const [change, setChange] = useState<AgentSettingsChange | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const control = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    void invoke('load_agent_activity').then(view => { if (alive.current) setEnabled(view.enabled); }, () => {});
-    return () => { alive.current = false; };
-  }, []);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => {
     const node = dialog.current;
     if (!node) return;
     if (change && !node.open) { node.showModal(); cancel.current?.focus(); }
     else if (!change && node.open) { node.close(); control.current?.focus({ preventScroll: true }); }
   }, [change]);
-  if (enabled === null) return null;
 
   async function run(step: () => Promise<void>) {
     setSaving(true); setError(null);
@@ -80,19 +80,14 @@ export function AgentActivitySwitch() {
   }
   const save = (next: boolean) => run(async () => {
     const view = await invoke('set_agent_activity', { enabled: next, confirmed: true });
-    if (alive.current) { setEnabled(view.enabled); setChange(null); }
+    if (alive.current) { setChange(null); onChange(view); }
+  });
+  const ask = () => run(async () => {
+    const next = await invoke('preview_agent_activity');
+    if (alive.current) setChange(next);
   });
   const dismiss = () => { if (!saving) setChange(null); };
-
-  return <section className="agent-activity-setting" aria-label="Agent activity">
-    <label className="capability-switch">
-      <input ref={control} type="checkbox" role="switch" aria-label="Claude Code activity" aria-checked={enabled} checked={enabled} disabled={saving}
-        onChange={() => { void (enabled ? save(false) : run(async () => {
-          const next = await invoke('preview_agent_activity');
-          if (alive.current) setChange(next);
-        })); }} />
-      <span>Claude Code activity</span>
-    </label>
+  const parts = <>
     {error && <p className="operation-error" role="alert">{error}</p>}
     <dialog ref={dialog} className="app-dialog" data-dialog-size="medium" aria-modal="true" aria-labelledby="agent-activity-title"
       onCancel={event => { event.preventDefault(); event.stopPropagation(); dismiss(); }} onClose={event => { event.stopPropagation(); dismiss(); }}>
@@ -112,5 +107,32 @@ export function AgentActivitySwitch() {
         </div></div>
       </>}
     </dialog>
+  </>;
+  return { ask, off: () => save(false), saving, parts };
+}
+
+/** The card on the board while activity is off. */
+export function AgentGate({ onChange }: { onChange: (view: Activity) => void }) {
+  const control = useRef<HTMLButtonElement>(null), { ask, saving, parts } = useAgentSwitch(onChange, control);
+  return <><h2>Activity is off</h2><p>Shows which Claude Code sessions work, wait for you or are finished.</p><Button ref={control} disabled={saving} onClick={() => { void ask(); }}>Turn on</Button>{parts}</>;
+}
+
+/** The switch in Settings. */
+export function AgentActivitySwitch() {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const control = useRef<HTMLInputElement>(null);
+  const { ask, off, saving, parts } = useAgentSwitch(view => setEnabled(view.enabled), control);
+  useEffect(() => {
+    let current = true;
+    void invoke('load_agent_activity').then(view => { if (current) setEnabled(view.enabled); }, () => {});
+    return () => { current = false; };
+  }, []);
+  if (enabled === null) return null;
+  return <section className="agent-activity-setting" aria-label="Agent activity">
+    <label className="capability-switch">
+      <input ref={control} type="checkbox" role="switch" aria-label="Claude Code activity" aria-checked={enabled} checked={enabled} disabled={saving} onChange={() => { void (enabled ? off() : ask()); }} />
+      <span>Claude Code activity</span>
+    </label>
+    {parts}
   </section>;
 }

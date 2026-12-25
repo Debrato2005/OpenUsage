@@ -1,5 +1,6 @@
 // Pages load when they open. Their styles load at the start in this one order, so the order of opening changes nothing.
 import './theme.css';
+import './machine/machine.css';
 import './detail-panel.css';
 import './components/ui/select.css';
 import './components/ui/selection.css';

@@ -8,16 +8,13 @@ import { localLogToolNames } from './local-logs';
 import './local-usage.css';
 import { localLogToolTints as toolTint, providerConnectionFor, providerConnectionNames, type LocalLogTool } from './local-tools';
 import { useUnit } from './stage/measure';
-import { dollars } from './usage-format';
+import { dayName, dollars, exact, monthDay, monthYear } from './usage-format';
 import { ChartPatterns, Segmented, TipRow, TipTitle, hatch, matches, percentText, svgId, useHighlight, usePin, useTall, useTooltip } from './viz';
 
-const exact = new Intl.NumberFormat('en-US');
 const count = (value: string | null) => value === null ? 'Not available' : exact.format(BigInt(value));
-export { dollars } from './usage-format';
+export { dollars, monthDay } from './usage-format';
 const day = (date: string) => new Date(`${date}T00:00:00Z`);
 const iso = (value: Date) => value.toISOString().slice(0, 10);
-export const monthDay = (date: string) => day(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-const monthName = (date: string) => day(date).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 export const HistoryScope = createContext('combined');
 
@@ -200,7 +197,7 @@ export function LocalBars({ view, period, legend = true }: { view: LocalUsageVie
   const dayOf = (utc: string) => new Date(utc).toLocaleDateString('en-CA', { timeZone: view.timeZone });
   const dayLabels = hourly && columns.length > 48;
   const labelled = (index: number) => dayLabels ? index === 0 || dayOf(columns[index]!.start) !== dayOf(columns[index - 1]!.start) : index % labelEvery === 0;
-  const label = (start: string) => hourly ? dayLabels ? local(start, { month: 'short', day: 'numeric' }) : local(start, { hour: 'numeric', minute: '2-digit' }) : period === 'month' ? monthName(start) : monthDay(start);
+  const label = (start: string) => hourly ? dayLabels ? local(start, { month: 'short', day: 'numeric' }) : local(start, { hour: 'numeric', minute: '2-digit' }) : period === 'month' ? monthYear(start) : monthDay(start);
   const name = hourly ? 'hour' : period === 'day' ? 'day' : period === 'week' ? 'week' : 'month';
   // Today is not complete, so its column is hatched.
   const today = period === 'day' && view.endDate === new Date().toLocaleDateString('en-CA', { timeZone: view.timeZone }) ? view.endDate : null;
@@ -208,8 +205,8 @@ export function LocalBars({ view, period, legend = true }: { view: LocalUsageVie
   const average = saved.length ? saved.reduce((sum, c) => sum + c.total, 0n) / BigInt(saved.length) : null;
   const peak = columns.reduce<number | null>((best, c, index) => c.total > 0n && (best === null || c.total > columns[best]!.total) ? index : best, null);
   const long = (start: string) => hourly ? local(start, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
-    : period === 'day' ? day(start).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
-    : period === 'week' ? `Week of ${monthDay(start)}` : monthName(start);
+    : period === 'day' ? dayName(start)
+    : period === 'week' ? `Week of ${monthDay(start)}` : monthYear(start);
   const value = (tokens: bigint | null, whole: bigint) => tokens === null ? 'Not available' : share ? `${u.exact(tokens)} · ${percentText(tokens, whole)}` : u.exact(tokens);
   const tipFor = (column: (typeof columns)[number]) => <>
     <TipTitle>{long(column.start)}{column.start === today && ', so far'}</TipTitle>

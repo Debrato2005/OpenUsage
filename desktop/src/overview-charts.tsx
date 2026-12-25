@@ -1,17 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { ActivityDashboard, ProfileRecord } from './contracts';
 import { DetailLink, Mark } from './detail-panel';
-import { compactCount } from './usage-format';
+import { compactCount, exact, monthDay } from './usage-format';
 
 export { compactCount } from './usage-format';
 
-const exact = new Intl.NumberFormat('en-US');
 const big = (value: string | null | undefined) => value === null || value === undefined ? null : BigInt(value);
 // Geometry only: a 0–1 share of the scale, from exact integers.
 const ratio = (value: bigint, max: bigint) => max > 0n ? Number(value * 100_000n / max) / 100_000 : 0;
 const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const weekday = (date: string) => (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7;
-const monthDay = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
 // A round scale top and four gridlines for an axis of token counts.
 function scale(max: bigint) {

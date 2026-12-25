@@ -15,7 +15,9 @@ import { useProjectSwitches } from '../projects/store';
 import { ShareButton } from '../share';
 import { at, type Facts } from '../stage/facts';
 import type { Field } from '../stage/field';
-import { inZone, type Scope, type SceneId } from '../stage/scenes';
+import { inZone } from '../stage/kit';
+import { points, timeline } from '../stage/pictures';
+import type { Layout, Scope } from '../stage/scenes';
 import { shared } from '../stage/side';
 import { Stage } from '../stage/stage';
 import { HourRows, PeriodRows, SessionRows, ToolKey, ToolRows } from './rows';
@@ -64,8 +66,12 @@ export function Ledger({ active, mode, picture, range, view: saved, failed: brok
   const slots = useRef(new Map<string, number>()), engine = useRef<Field | null>(null), host = useRef<HTMLDivElement>(null);
   const names = useMemo(() => { const cut = shared([...new Set(all.flatMap(s => s.project === null ? [] : [s.project]))]); return (key: string) => key.split(':').slice(2).join(':').slice(cut); }, [all]);
   const acts = useRef({ toggle, openDetail, dates }); acts.current = { toggle, openDetail, dates };
-  const stage = useMemo<Omit<Scope, 'w' | 'h'> | null>(() => view?.available && view.dated ? { view, year: null, facts: noFacts, pin: null, tool: null, by: 'model', side: 'model', measure: picture === 'duration' ? picture : value ? 'value' : 'tokens', today: null, ink: () => 'other', profiles: [], quotas: {}, gate: null, now: 0,
-    when: time => acts.current.dates.format(time), toggle: key => acts.current.toggle(key), select: () => {}, open: detail => acts.current.openDetail(detail), records: { list, from, to, slots: slots.current, pool: POOL, names } } : null, [view, list, from, to, picture, value, names]);
+  const make = useMemo<((w: number, h: number) => Layout) | null>(() => {
+    if (!view?.available || !view.dated) return null;
+    const scope: Omit<Scope, 'w' | 'h'> = { view, previous: null, year: null, facts: noFacts, pin: null, tool: null, measure: picture === 'duration' ? picture : value ? 'value' : 'tokens', today: null, colour: 'tools', column: 'weekday', day: null, ink: () => 'other', hold: (_, own) => own, go: () => {},
+      when: time => acts.current.dates.format(time), toggle: key => acts.current.toggle(key), select: () => {}, open: detail => acts.current.openDetail(detail), records: { list, from, to, slots: slots.current, pool: POOL, names } };
+    return (w, h) => (picture === 'timeline' ? timeline : points)({ ...scope, w, h });
+  }, [view, list, from, to, picture, value, names]);
   const inset = () => (host.current?.clientWidth ?? 0) < 700 ? 104 : 150, plot = () => Math.max(1, (host.current?.clientWidth ?? 1) - inset() - 24);
   const move = (a: number, b: number) => { const width = Math.max(3 * HOUR, Math.min(edge[1] - edge[0], b - a)); let start = a; if (start + width > edge[1]) start = edge[1] - width; if (start < edge[0]) start = edge[0]; setSeen(width >= edge[1] - edge[0] - 1000 ? null : [start, start + width]); return start; };
   const zoom = (factor: number, middle = .5) => { const width = Math.max(3 * HOUR, Math.min(edge[1] - edge[0], (to - from) * factor)), centre = from + (to - from) * middle; move(centre - width * middle, centre - width * middle + width); };
@@ -78,7 +84,7 @@ export function Ledger({ active, mode, picture, range, view: saved, failed: brok
     const onWheel = (event: WheelEvent) => { event.preventDefault(); setMoving(true); window.clearTimeout(rest); rest = window.setTimeout(() => setMoving(false), 160); const box = node.getBoundingClientRect(); if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) latest.current.pan(event.deltaX); else latest.current.zoom(Math.exp(Math.max(-240, Math.min(240, event.deltaY)) * .0016), Math.max(0, Math.min(1, (event.clientX - box.left - inset()) / plot()))); };
     node.addEventListener('wheel', onWheel, { passive: false });
     return () => { node.removeEventListener('wheel', onWheel); window.clearTimeout(rest); };
-  }, [picture, mode, stage === null]);
+  }, [picture, mode, make === null]);
   const drag = useRef<{ x: number; moved: number } | null>(null);
   const keys = (event: React.KeyboardEvent) => { if (picture !== 'timeline' || event.target !== event.currentTarget) return; const act = { '+': () => zoom(.6), '=': () => zoom(.6), '-': () => zoom(1 / .6), '0': () => setSeen(null), ...(seen && pin === null ? { Escape: () => setSeen(null) } : {}), ArrowLeft: () => pan(-plot() * .15), ArrowRight: () => pan(plot() * .15) }[event.key]; if (act) { event.preventDefault(); act(); } };
 
@@ -105,7 +111,7 @@ export function Ledger({ active, mode, picture, range, view: saved, failed: brok
         onPointerDown={event => { if (picture !== 'timeline' || event.button !== 0 || (event.target as Element).closest('button, input, label')) return; drag.current = { x: event.clientX, moved: 0 }; }}
         onPointerMove={event => { const d = drag.current; if (!d) return; const dx = event.clientX - d.x; d.x = event.clientX; d.moved += Math.abs(dx); if (d.moved > 4) { if (!moving) { setMoving(true); event.currentTarget.setPointerCapture(event.pointerId); } pan(-dx); } }}
         onPointerUp={() => { drag.current = null; setMoving(false); }} onPointerCancel={() => { drag.current = null; setMoving(false); }}>
-        <Stage id={(picture === 'timeline' ? 'timeline' : 'sessions') as Exclude<SceneId, 'accounts' | 'table'>} scope={stage} hidden={false} drag={moving} option={picture} options={[]} onOption={() => {}} pool={POOL} handle={engine}>
+        <Stage bare id={picture === 'timeline' ? 'timeline' : 'sessions'} make={make} hidden={false} flow={moving} option={picture} handle={engine}>
           <div className="ledger-tools">{summary}{choose}{search}<label>At least<input type="range" min={0} max={95} value={floor} aria-label="Smallest session" aria-valuetext={floor === 0 ? 'All sessions' : `${compactCount(limit)} tokens`} onChange={event => setFloor(Number(event.target.value))} /><output>{floor === 0 ? 'All' : compactCount(limit)}</output></label>
             {picture === 'timeline' && <div className="viz-segmented" role="group" aria-label="Zoom"><Button variant="ghost" aria-label="Zoom out" disabled={!seen} onClick={() => zoom(1 / .6)}>−</Button><Button variant="ghost" aria-label="Zoom in" onClick={() => zoom(.6)}>+</Button>{seen && <Button variant="ghost" data-ledger-fit onClick={() => setSeen(null)}>Fit</Button>}</div>}</div>
         </Stage>

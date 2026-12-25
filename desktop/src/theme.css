@@ -78,6 +78,52 @@
   --row-line: #1b1b1a;
   --fault: #2a1d1a; --fault-ink: #cfc4bf; --fault-more: #ffb0a2; --fault-shadow: inset 0 -1px 0 #131211, inset 0 1px 0 rgb(255 122 99 / .22);
 
+  /* The keys of the board: dark ones, and one light for each tool with three steps for its models */
+  --unlit-high: #454544; --unlit-low: #2f2f2e; --unlit-gap: #080808; --shine: #fffaf0; --tick: #8d8a84;
+  --lit-0: #e3bd72; --lit-0-high: #f7dfa9; --lit-0-low: #94702d; --lit-0-mid: #d7a44b;
+  --lit-1: #66a8ee; --lit-1-high: #a9d0fd; --lit-1-low: #3066b8; --lit-1-mid: #5a9cee;
+  --lit-2: #f3a469; --lit-2-high: #ffc692; --lit-2-low: #ad582e; --lit-2-mid: #ee8545;
+  --lit-3: #a99cf0; --lit-3-high: #d3cbff; --lit-3-low: #5f50b4; --lit-3-mid: #9384e6;
+  --lit-4: #c9cb6c; --lit-4-high: #e6e7a6; --lit-4-low: #77792a; --lit-4-mid: #b5b84c;
+  --lit-5: #ef93bb; --lit-5-high: #ffc6dd; --lit-5-low: #9e4570; --lit-5-mid: #e472a5;
+  --lit-6: #7be3a1; --lit-6-high: #b9f8cf; --lit-6-low: #2b8a50; --lit-6-mid: #53cb80;
+  --lit-7: #7fe9d8; --lit-7-high: #b9f8ee; --lit-7-low: #2f9487; --lit-7-mid: #5ad4c0;
+  --lit-8: #f2cf5b; --lit-8-high: #fde79c; --lit-8-low: #96781c; --lit-8-mid: #e6bb35;
+  --lit-9: #8fb0ff; --lit-9-high: #c5d5ff; --lit-9-low: #4461b8; --lit-9-mid: #7396f5;
+  --lit-other: #e9e2d3; --lit-usual: #cfe3ff; --lit-peak: #ffffff; --lit-low: #ff7a63; --lit-warn: #ffbd4f;
+
+  /* The frame of a board */
+  --frame: linear-gradient(100deg, transparent 12%, rgb(0 0 0 / .3) 58%, rgb(0 0 0 / .42)), linear-gradient(180deg, #d2d3ce, #bbbcb7 16%, #9d9e99 40%, #7e7e7c 60%, #666664 80%, #585856);
+  --frame-shadow: 0 0 0 1px #1a1a19, 0 6px 14px rgb(0 0 0 / .42), inset 0 1px 0 rgb(255 255 255 / .55), inset 1px 0 0 rgb(255 255 255 / .28), inset -1px -1px 0 rgb(0 0 0 / .3);
+  --well: linear-gradient(100deg, transparent 30%, rgb(0 0 0 / .24)), linear-gradient(180deg, #414140, #2b2b2a);
+  --well-shadow: 0 0 0 1px rgb(20 20 19 / .85), 1px 1.5px 0 1px rgb(255 255 255 / .3), inset 1px 3px 5px rgb(0 0 0 / .6), inset 0 0 3px rgb(0 0 0 / .5);
+  --screw: radial-gradient(circle, #3b3b39 0 24%, #8d8d89 30% 46%, #4d4d4b 60%, #70706d 78%); --screw-shadow: 0 0 0 1px #262625, .5px 1px 0 1px rgb(255 255 255 / .22);
+  --stud: radial-gradient(circle, #2d2d2c 0 26%, #7d7b75 34% 52%, #454442 70%); --stud-shadow: 0 0 0 1px #171716;
+  --brass: radial-gradient(circle at 50% 46%, #2b251a 0 2px, #9c8c69 2.5px 4px, transparent 4.5px), linear-gradient(180deg, #a89a76, #75694b); --brass-side: linear-gradient(90deg, #82744f, #574c35);
+  --vent: repeating-linear-gradient(90deg, #0d0d0c 0 3px, transparent 3px 5px);
+  --rule-far: repeating-linear-gradient(90deg, #c9c5bb 0 1px, transparent 1px 40px); --rule-near: repeating-linear-gradient(90deg, #c9c5bb 0 1px, transparent 1px 8px);
+  --rule-far-side: repeating-linear-gradient(180deg, #c9c5bb 0 1px, transparent 1px 36px); --rule-near-side: repeating-linear-gradient(180deg, #c9c5bb 0 1px, transparent 1px 9px);
+  --rim-ink: #f1eee8; --rim-strong: #ffffff; --rim-text-shadow: 0 1px 1px rgb(0 0 0 / .6);
+  --board-ink: #b9b6b0; --board-ink-shadow: 0 1px 1px rgb(0 0 0 / .8); --board-tag: rgb(38 38 37 / .85); --key-sample: linear-gradient(#d8d4cb, #a29e95);
+  --panel-lit: #1f1b18; --panel-lit-ring: inset 0 0 0 1px rgb(240 170 110 / .34); --panel-hover: rgb(255 255 255 / .045); --panel-shade: rgb(0 0 0 / .16); --table-head: #373736;
+  --sheet: linear-gradient(180deg, #444443, #333332); --sheet-shadow: 0 0 0 1px #0e0e0d, 0 14px 34px rgb(0 0 0 / .55), inset 0 1px 0 rgb(255 255 255 / .18);
+
+  /* Bars of lights, dials and the year slot */
+  --led: #0e0e0d; --led-off: #2b2b2a; --led-shadow: 0 0 0 1px #070706, 0 1px 0 1.5px rgb(255 255 255 / .08); --led-mark: #e9e5dc; --cube-shine: linear-gradient(135deg, rgb(255 255 255 / .4), transparent 55%); --cube-edge: 0 0 0 1px #141413;
+  --knob-face: radial-gradient(circle, rgb(20 20 20 / .12) 40%, rgb(0 0 0 / .5) 72%), conic-gradient(from 20deg, #555555, #b9b8b5 9%, #5f5f5e 20%, #8e8e8c 31%, #4a4a49 45%, #a9a8a5 58%, #575756 70%, #8a8a88 82%, #555555);
+  --dial-shadow: 0 0 0 1.5px #0b0b0a, 0 0 0 2.5px #3b3b3a, 0 4px 6px rgb(0 0 0 / .75), inset 0 1px 1px rgb(255 255 255 / .55); --dial-hand: #ffffff; --dial-tick: #4b4b49; --dial-even: #ffffff;
+  --hub: radial-gradient(circle, transparent 62%, rgb(0 0 0 / .38) 71%), conic-gradient(from 20deg, #5a5a59, #c9c8c4 9%, #686867 20%, #a3a2a0 31%, #515150 45%, #bbbab6 58%, #5f5f5e 70%, #9c9b99 82%, #5a5a59);
+  --hub-shadow: 0 0 0 2px #0c0c0b, 0 0 0 3.5px #454544, 0 8px 14px rgb(0 0 0 / .7), inset 0 1px 1px rgb(255 255 255 / .6);
+  --hub-face: radial-gradient(circle at 50% 35%, #211b17, #120f0d); --hub-face-shadow: 0 0 0 1.5px #0a0a09, 0 0 0 3px rgb(255 255 255 / .2), inset 0 2px 6px #000000;
+  --slot: linear-gradient(180deg, #0f0f0e, #1a1a19); --slot-shadow: 0 0 0 1px #090908, 0 1px 0 2px rgb(255 255 255 / .1), inset 0 3px 7px #000000;
+  --slot-window: rgb(255 190 120 / .07); --slot-window-shadow: inset 0 0 0 1px rgb(255 190 120 / .16); --slot-head: #ffffff; --slot-flag: #f1ece2;
+  --fader: linear-gradient(90deg, transparent 47%, #f4f2ec 47% 53%, transparent 53%), repeating-linear-gradient(90deg, transparent 0 3px, rgb(0 0 0 / .28) 3px 4px), linear-gradient(90deg, #6e6e6d, #c9c8c4 22%, #8f908e 48%, #c2c1bd 76%, #5c5c5b);
+  --fader-end: linear-gradient(90deg, #787877, #c9c8c4 45%, #666666); --fader-shadow: 0 0 0 1px #111110, 0 2px 4px rgb(0 0 0 / .5), inset 0 1px 0 rgb(255 255 255 / .6), inset 0 -1px 0 rgb(0 0 0 / .4);
+  --rack-shadow: inset 0 1px 0 rgb(255 255 255 / .1), inset 0 -1px 0 #111111, inset 1px 0 0 rgb(255 255 255 / .06); --rack-edge: -1px 0 0 #141413;
+  --card-shadow: 0 0 0 1px #131312, 0 0 0 2px rgb(255 255 255 / .06), inset 0 1px 0 rgb(255 255 255 / .12);
+  --cell-shadow: inset 0 1px 0 rgb(255 255 255 / .08), inset 1px 0 0 rgb(255 255 255 / .045), inset -1px 0 0 #181817, 0 -1px 0 #181817;
+  --dock: linear-gradient(180deg, #3b3b3a, #2a2a29); --dock-shadow: 0 -1px 0 #0e0e0d, inset 0 1px 0 rgb(255 255 255 / .17), 0 -8px 18px rgb(0 0 0 / .45);
+
   /* Account and tool colours, in a checked categorical order. */
   --series-0: #b8893f; --series-1: #4d86c4; --series-2: #cc6a3a; --series-3: #8478d0; --series-4: #9a9a3a;
   --series-5: #b0688a; --series-6: #53bd87; --series-7: #38b2c4; --series-8: #d4a644; --series-9: #6d9cf5;
@@ -95,14 +141,15 @@
   --paper: #ffffff;
 }
 
-[data-tint='0'] { --tint: var(--series-0); --pastel: var(--card-0); --tint-1: var(--series-0-high); --tint-2: var(--series-0-low); }
-[data-tint='1'] { --tint: var(--series-1); --pastel: var(--card-1); --tint-1: var(--series-1-high); --tint-2: var(--series-1-low); }
-[data-tint='2'] { --tint: var(--series-2); --pastel: var(--card-2); --tint-1: var(--series-2-high); --tint-2: var(--series-2-low); }
-[data-tint='3'] { --tint: var(--series-3); --pastel: var(--card-3); --tint-1: var(--series-3-high); --tint-2: var(--series-3-low); }
-[data-tint='4'] { --tint: var(--series-4); --pastel: var(--card-4); --tint-1: var(--series-4-high); --tint-2: var(--series-4-low); }
-[data-tint='5'] { --tint: var(--series-5); --pastel: var(--card-5); --tint-1: var(--series-5-high); --tint-2: var(--series-5-low); }
-[data-tint='6'] { --tint: var(--series-6); --pastel: var(--card-6); }
-[data-tint='7'] { --tint: var(--series-7); --pastel: var(--card-7); }
-[data-tint='8'] { --tint: var(--series-8); --pastel: var(--card-8); }
-[data-tint='9'] { --tint: var(--series-9); --pastel: var(--card-9); }
+[data-tint='0'] { --lamp: var(--lit-0); --lamp-1: var(--lit-0-high); --lamp-2: var(--lit-0-low); --lamp-3: var(--lit-0-mid); --tint: var(--series-0); --pastel: var(--card-0); --tint-1: var(--series-0-high); --tint-2: var(--series-0-low); }
+[data-tint='1'] { --lamp: var(--lit-1); --lamp-1: var(--lit-1-high); --lamp-2: var(--lit-1-low); --lamp-3: var(--lit-1-mid); --tint: var(--series-1); --pastel: var(--card-1); --tint-1: var(--series-1-high); --tint-2: var(--series-1-low); }
+[data-tint='2'] { --lamp: var(--lit-2); --lamp-1: var(--lit-2-high); --lamp-2: var(--lit-2-low); --lamp-3: var(--lit-2-mid); --tint: var(--series-2); --pastel: var(--card-2); --tint-1: var(--series-2-high); --tint-2: var(--series-2-low); }
+[data-tint='3'] { --lamp: var(--lit-3); --lamp-1: var(--lit-3-high); --lamp-2: var(--lit-3-low); --lamp-3: var(--lit-3-mid); --tint: var(--series-3); --pastel: var(--card-3); --tint-1: var(--series-3-high); --tint-2: var(--series-3-low); }
+[data-tint='4'] { --lamp: var(--lit-4); --lamp-1: var(--lit-4-high); --lamp-2: var(--lit-4-low); --lamp-3: var(--lit-4-mid); --tint: var(--series-4); --pastel: var(--card-4); --tint-1: var(--series-4-high); --tint-2: var(--series-4-low); }
+[data-tint='5'] { --lamp: var(--lit-5); --lamp-1: var(--lit-5-high); --lamp-2: var(--lit-5-low); --lamp-3: var(--lit-5-mid); --tint: var(--series-5); --pastel: var(--card-5); --tint-1: var(--series-5-high); --tint-2: var(--series-5-low); }
+[data-tint='6'] { --lamp: var(--lit-6); --lamp-1: var(--lit-6-high); --lamp-2: var(--lit-6-low); --lamp-3: var(--lit-6-mid); --tint: var(--series-6); --pastel: var(--card-6); }
+[data-tint='7'] { --lamp: var(--lit-7); --lamp-1: var(--lit-7-high); --lamp-2: var(--lit-7-low); --lamp-3: var(--lit-7-mid); --tint: var(--series-7); --pastel: var(--card-7); }
+[data-tint='8'] { --lamp: var(--lit-8); --lamp-1: var(--lit-8-high); --lamp-2: var(--lit-8-low); --lamp-3: var(--lit-8-mid); --tint: var(--series-8); --pastel: var(--card-8); }
+[data-tint='9'] { --lamp: var(--lit-9); --lamp-1: var(--lit-9-high); --lamp-2: var(--lit-9-low); --lamp-3: var(--lit-9-mid); --tint: var(--series-9); --pastel: var(--card-9); }
+[data-tint][data-step='1'] { --lamp: var(--lamp-1); } [data-tint][data-step='2'] { --lamp: var(--lamp-2); } [data-tint][data-step='3'] { --lamp: var(--lamp-3); } [data-tint][data-other] { --lamp: var(--lit-other); }
 .overview-dashboard, .detail-panel, .local-usage { --ink: var(--card-ink); --ink-2: var(--card-ink-2); --ink-3: var(--card-ink-3); --low-ink: var(--card-low); --warn-ink: var(--card-warn); --on-tint: var(--on-series); }

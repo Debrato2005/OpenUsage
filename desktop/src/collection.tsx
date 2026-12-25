@@ -133,7 +133,7 @@ export function ProfileCollectionRead({ actionContainerId, connected = false, au
       {approval.sourceKind === 'test_fixture' && <p className="provider-fixture-note" data-provider-fixture>Synthetic test data</p>}
       <p>{outcome.message}</p>
       {outcome.reassociationAvailable && <Collapsible open={reviewOpen} onOpenChange={open => { if (open) void reviewAssociation(); else { closeReview(); onActivity(false); } }}>
-        <CollapsibleTrigger ref={reviewTrigger} render={<Button variant="ghost" className="text-button h-auto max-w-full whitespace-normal" />} type="button" data-collection-reassociate={profileId} disabled={busy || working || reviewing || retryAfterSeconds > 0}>Use current sign-in</CollapsibleTrigger>
+        <CollapsibleTrigger ref={reviewTrigger} render={<Button variant="ghost" size="wrap" className="text-button" />} type="button" data-collection-reassociate={profileId} disabled={busy || working || reviewing || retryAfterSeconds > 0}>Use current sign-in</CollapsibleTrigger>
         <CollapsiblePanel><AssociationReview profileId={profileId} purpose="collection" review={review} reviewing={reviewing} error={reviewError} approved={approved} busy={busy || working || reviewing} consentRef={consent} onApproved={setApproved} onRetry={() => { void reviewAssociation(); }} onConfirm={() => { void read(true); }} onKeep={() => { closeReview(); onActivity(false); focusVisible(reviewTrigger.current); }} /></CollapsiblePanel>
       </Collapsible>}
     </div>}

@@ -2,7 +2,7 @@ import { type ReactNode } from 'react';
 import type { LocalUsageView, ProfileRecord, SavedProfileQuota, SavedQuotaWindow } from './contracts';
 import { Mark, useOpenDetail } from './detail-panel';
 import { localLogToolNames } from './local-logs';
-import { dollars, monthDay } from './local-usage';
+import { dollars, exact, monthDay } from './usage-format';
 import { compactCount } from './overview-charts';
 import { ReadingDetails } from './overview-glance';
 import { ResetCountdown } from './reset-countdown';
@@ -11,7 +11,6 @@ import { Roll } from './stage/roll';
 import { percentText } from './viz';
 import './overview-strip.css';
 
-const exact = new Intl.NumberFormat('en-US');
 type Entry = { profile: ProfileRecord; quota: SavedProfileQuota; window: SavedQuotaWindow; limitId: string };
 type Props = { view: LocalUsageView | null; previous: LocalUsageView | null; periodName: string; profiles: ProfileRecord[]; quotas: Record<string, SavedProfileQuota | null | undefined>; loading?: boolean; accounts?: 'loading' | 'failed' | 'ready' };
 
@@ -37,8 +36,8 @@ export function StatStrip({ view, previous, periodName, profiles, quotas, loadin
     <dt>Source</dt><dd>Local logs on this device, read by ccusage {used.scannerVersions.join(', ') || 'Not available'}</dd></>;
   const missing = <><dt>Reason</dt><dd>{loading ? 'Saved usage is loading' : 'No saved local usage for these dates'}</dd></>;
 
-  // The lowest window across connected accounts. A signed-out account keeps a saved reading that must not lead.
-  const entries: Entry[] = profiles.filter(p => p.connectionState === 'connected').flatMap(profile => quotas[profile.id] ? [{ profile, quota: quotas[profile.id]! }] : [])
+  // The lowest window of every account that is signed in, also while its provider is out of reach. A signed-out account keeps a saved reading that must not lead.
+  const entries: Entry[] = profiles.filter(p => p.connectionState === 'connected' || p.connectionState === 'offline').flatMap(profile => quotas[profile.id] ? [{ profile, quota: quotas[profile.id]! }] : [])
     .flatMap(({ profile, quota }) => quota.limits.flatMap(limit => [limit.primary, limit.secondary].flatMap(window => window ? [{ profile, quota, window, limitId: limit.limitId }] : [])));
   const lowest = entries.reduce<Entry | null>((best, entry) => !best || entry.window.derivedRemainingPercent < best.window.derivedRemainingPercent ? entry : best, null);
   const reading = !lowest && accounts === 'loading', stale = lowest?.quota.freshness === 'stale';
@@ -64,10 +63,10 @@ export function StatStrip({ view, previous, periodName, profiles, quotas, loadin
   const range = used ? daysIn(used.startDate, used.endDate) : null;
   return <div className="overview-strip" role="group" aria-label="Summary" data-overview-strip-group data-cells="8">
     {cell('tokens', 'Tokens used', roll(tokens === null ? null : compactCount(tokens)),
-      change !== null && <span data-direction={change > 0n ? 'up' : change < 0n ? 'down' : 'flat'}>{change > 0n ? '↑' : change < 0n ? '↓' : '→'} {String(change < 0n ? -change : change)}% against the {periodName} before</span>,
+      change !== null && <span data-direction={change > 0n ? 'up' : change < 0n ? 'down' : 'flat'}>{change > 0n ? '↑' : change < 0n ? '↓' : '→'} {String(change < 0n ? -change : change)}% on prior {periodName}</span>,
       used ? <><dt>Exact value</dt><dd>{exact.format(tokens!)}</dd><dt>Period before</dt><dd>{before === null ? 'Not available' : exact.format(before)}</dd>{source}</> : missing,
       { exactValue: tokens === null ? undefined : String(tokens) })}
-    {cell('value', 'Estimated value', roll(value === null ? null : dollars(value)), value !== null && 'At public API prices',
+    {cell('value', 'Estimated value', roll(value === null ? null : dollars(value)), value !== null && (incomplete ? 'API prices' : 'At public API prices'),
       used ? <><dt>Exact value</dt><dd>{value === null ? 'Not available' : `${dollars(value)}, not money paid`}</dd>
         {used.tools.map(t => <span className="detail-row-pair" key={t.tool}><dt>{localLogToolNames[t.tool]}</dt><dd>{t.estimatedValueUsdMicros === null ? 'Not available' : dollars(t.estimatedValueUsdMicros)}{t.estimatedValueUsdMicros !== null && !t.estimateComplete && '. Some models have no price.'}</dd></span>)}{source}</> : missing,
       { mark: value !== null && incomplete && <Mark>Incomplete</Mark>, exactValue: value === null ? undefined : String(value) })}
@@ -81,13 +80,13 @@ export function StatStrip({ view, previous, periodName, profiles, quotas, loadin
     {cell('days', 'Active days', roll(used?.activeDays == null ? null : `${used.activeDays} ${used.activeDays === 1 ? 'day' : 'days'}`),
       used?.activeDays != null && range !== null && `Of ${range} ${range === 1 ? 'day' : 'days'}`,
       used ? <><dt>Active days</dt><dd>{used.activeDays ?? 'Not available'}, the days with saved usage</dd><dt>Days in range</dt><dd>{range}</dd><dt>Longest streak</dt><dd>{used.longestStreakDays === null ? 'Not available' : `${used.longestStreakDays} days in a row`}</dd>{source}</> : missing)}
-    {cell('streak', 'Longest streak', roll(used?.longestStreakDays == null ? null : `${used.longestStreakDays} ${used.longestStreakDays === 1 ? 'day' : 'days'}`), null,
+    {cell('streak', 'Longest streak', roll(used?.longestStreakDays == null ? null : `${used.longestStreakDays} ${used.longestStreakDays === 1 ? 'day' : 'days'}`), used?.longestStreakDays != null && 'In this period',
       used ? <><dt>Longest streak</dt><dd>{used.longestStreakDays === null ? 'Not available' : `${used.longestStreakDays} days in a row`}</dd><dt>Active days</dt><dd>{used.activeDays ?? 'Not available'}</dd>{source}</> : missing)}
     {cell('busiest', 'Busiest day', roll(busiest ? monthDay(busiest.date) : null), busiest && `${compactCount(BigInt(busiest.totalTokens))} tokens`,
       used ? <><dt>Busiest day</dt><dd>{busiest ? `${busiest.date}, ${exact.format(BigInt(busiest.totalTokens))} tokens` : 'Not available'}</dd>{source}</> : missing,
       { exactValue: busiest?.totalTokens })}
     {cell('cache', 'Cache reads', roll(tenths === null ? null : tenths === 0n && reads! > 0n ? '<0.1%' : `${tenths / 10n}.${tenths % 10n}%`),
-      reads !== null && `${compactCount(reads)} tokens from cache`,
+      reads !== null && `${compactCount(reads)} from cache`,
       used ? <><dt>Cache reads</dt><dd>{reads === null ? 'Not available' : exact.format(reads)}</dd><dt>All tokens</dt><dd>{exact.format(tokens!)}</dd>
         <dt>Share</dt><dd>{reads === null ? 'Not available' : percentText(reads, tokens!)}</dd>
         {used.tools.map(t => <span className="detail-row-pair" key={t.tool}><dt>{localLogToolNames[t.tool]}</dt><dd>{t.cacheReadTokens === null ? 'Not available, not reported by this tool' : exact.format(BigInt(t.cacheReadTokens))}</dd></span>)}{source}</> : missing,

@@ -3,7 +3,7 @@ import { Button } from './components/ui/button';
 import type { LocalUsageView, ProfileRecord, SavedProfileQuota } from './contracts';
 import { useOpenDetail } from './detail-panel';
 import { ArrowIcon, CloseIcon, SearchIcon } from './icons';
-import { dollars, monthDay } from './local-usage';
+import { dollars, exact, monthDay } from './usage-format';
 import { localLogToolNames, localLogToolTints, type LocalLogTool } from './local-tools';
 import { compactCount } from './overview-charts';
 import { accountKey, accountTool, typeGroups, windowKey, windowsOf } from './report/flow-map';
@@ -13,7 +13,6 @@ import { groupsOf, tokensOf } from './report/groups';
 import { percentText, useHighlight } from './viz';
 import './entity.css';
 
-const exact = new Intl.NumberFormat('en-US');
 const na = 'Not available';
 type Link = { key: string; name: string; note: string; tool: LocalLogTool | null };
 /** One thing in the ontology: what it is, where it sits, what it measures and what it touches. */
@@ -25,7 +24,8 @@ const days = (view: LocalUsageView, tool: LocalLogTool) => {
   for (let t = Date.parse(`${view.startDate}T00:00:00Z`), end = Date.parse(`${view.endDate}T00:00:00Z`); t <= end && result.length < 400; t += 86_400_000) { const date = new Date(t).toISOString().slice(0, 10); result.push({ date, tokens: saved.get(date) ?? null }); }
   return result;
 };
-const bySize = <T extends { totalTokens: string | null }>(rows: T[]) => [...rows].sort((a, b) => BigInt(b.totalTokens ?? 0) > BigInt(a.totalTokens ?? 0) ? 1 : -1);
+/** The largest first. A part without a count has no place among them, so it stands after them. */
+const bySize = <T extends { totalTokens: string | null }>(rows: T[]) => [...rows].sort((a, b) => a.totalTokens === null || b.totalTokens === null ? Number(a.totalTokens === null) - Number(b.totalTokens === null) : BigInt(b.totalTokens) > BigInt(a.totalTokens) ? 1 : BigInt(b.totalTokens) < BigInt(a.totalTokens) ? -1 : 0);
 
 /** Every entity of the world in tree order. The dock, Find and the step keys read this one list. */
 export function entitiesOf({ view, profiles, quotas }: World): Entity[] {
@@ -49,7 +49,7 @@ export function entitiesOf({ view, profiles, quotas }: World): Entity[] {
       for (const m of models) {
         const amount = m.totalTokens === null ? null : BigInt(m.totalTokens), micros = m.estimatedValueUsdMicros === null ? null : BigInt(m.estimatedValueUsdMicros);
         list.push({ key: `model:${t.tool}:${m.model}`, kind: 'Model', name: m.model, tool: t.tool, path: [used, toolLink(t.tool)], value: m.totalTokens ?? '', unit: 'tokens', share: amount === null ? null : [amount, total], spark: [], left: null,
-          facts: [['Estimated value', micros === null ? na : dollars(micros)], ['Per million tokens', micros === null || !amount ? na : dollars(micros * 1_000_000n / amount)], ['Rank', `${[...view.models].filter(x => BigInt(x.totalTokens ?? 0) > (amount ?? 0n)).length + 1} of ${view.models.length}`]],
+          facts: [['Estimated value', micros === null ? na : dollars(micros)], ['Per million tokens', micros === null || !amount ? na : dollars(micros * 1_000_000n / amount)], ['Rank', amount === null ? na : `${view.models.filter(x => x.totalTokens !== null && BigInt(x.totalTokens) > amount).length + 1} of ${view.models.filter(x => x.totalTokens !== null).length}`]],
           related: [{ name: 'Tool', links: [toolLink(t.tool)] }, { name: 'Other models', links: models.filter(x => x.model !== m.model).map(modelLink) }] });
       }
       for (const p of projects) {
@@ -130,8 +130,7 @@ export function EntityDock({ world, active }: { world: World; active: boolean })
 
 type Found = { id: string; kind: string; name: string; note: string; tool: LocalLogTool | null; run: () => void };
 /** Find: every entity and every view, one list, arrow keys and Enter. */
-export function Find({ world, sections, active, onSection, onEntity }: { world: World; sections: { id: string; name: string }[]; active: boolean; onSection: (id: string) => void; onEntity: (kind: string) => void }) {
-  const [shown, setShown] = useState(false);
+export function Find({ world, sections, active, shown, onShown: setShown, onSection, onEntity }: { world: World; sections: { id: string; name: string }[]; active: boolean; shown: boolean; onShown: (shown: boolean) => void; onSection: (id: string) => void; onEntity: (kind: string) => void }) {
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -159,10 +158,9 @@ export function Find({ world, sections, active, onSection, onEntity }: { world: 
   const now = Math.min(index, Math.max(0, found.length - 1));
   useEffect(() => { options.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [now]);
   const run = (item: Found | undefined) => { if (!item) return; close(); item.run(); };
-  return <><Button variant="outline" onClick={() => setShown(true)} aria-keyshortcuts="Control+K" data-find-open><SearchIcon />Find</Button>
-    <dialog ref={dialog} className="find" aria-label="Find" data-find onCancel={event => { event.preventDefault(); close(); }} onClick={event => { if (event.target === event.currentTarget) close(); }}>{shown && <>
+  return <dialog ref={dialog} className="find" aria-label="Find" data-find onCancel={event => { event.preventDefault(); close(); }} onClick={event => { if (event.target === event.currentTarget) close(); }}>{shown && <>
       <label className="find-input"><SearchIcon /><span className="sr-only">Find</span><input autoFocus type="text" role="combobox" aria-expanded="true" aria-controls="find-options" aria-activedescendant={found[now] ? `find-${now}` : undefined} autoComplete="off" spellCheck={false} placeholder="Tool, model, project, session, account" value={query}
         onChange={event => { setQuery(event.target.value); setIndex(0); }} onKeyDown={event => { if (event.key === 'ArrowDown') setIndex(Math.min(found.length - 1, now + 1)); else if (event.key === 'ArrowUp') setIndex(Math.max(0, now - 1)); else if (event.key === 'Enter') run(found[now]); else return; event.preventDefault(); }} /></label>
       <ul id="find-options" ref={options} role="listbox" aria-label="Results">{found.map((item, i) => <li key={item.id} id={`find-${i}`} role="option" aria-selected={i === now} data-tint={item.tool ? localLogToolTints[item.tool] : undefined} data-find-option={item.id} onMouseMove={() => setIndex(i)} onClick={() => run(item)}><span>{item.kind}</span><i aria-hidden="true" data-none={item.tool ? undefined : ''} /><bdi>{item.name}</bdi><small>{item.note}</small>{i === now && <ArrowIcon />}</li>)}</ul>
-      {found.length === 0 && <p role="status">No match</p>}</>}</dialog></>;
+      {found.length === 0 && <p role="status">No match</p>}</>}</dialog>;
 }

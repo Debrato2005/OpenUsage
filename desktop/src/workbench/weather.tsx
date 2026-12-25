@@ -37,7 +37,8 @@ export function weatherLine(group: WeatherGroupView | null, unavailable = false)
   return { text: `Weather: ${r.sharePercent}% of ${group.plan} users see unusual drain`, unusual: r.unusual === true };
 }
 
-function WeatherToggle({ profiles, work }: { profiles: ProfileRecord[]; work: Capacity }) {
+/** Turns community Weather on or off for every reported account. It asks before the first exchange. */
+export function WeatherSwitch({ profiles, work, look }: { profiles: ProfileRecord[]; work: Capacity; /** A toggle beside the headline, or the key of the picture itself. */ look: 'toggle' | 'key' }) {
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -58,13 +59,10 @@ function WeatherToggle({ profiles, work }: { profiles: ProfileRecord[]; work: Ca
     setOpen(false);
     void work.change(reports.map(r => r.profileId), { kind: 'weather', enabled: true });
   };
+  const press = { ref: trigger, disabled: !reports.length || work.pending, onClick: () => on ? void work.change(reports.map(r => r.profileId), { kind: 'weather', enabled: false }) : setOpen(true), 'aria-haspopup': on ? undefined : 'dialog' as const };
   return <>
-    <button ref={trigger} type="button" className="ghost-toggle weather-toggle" disabled={!reports.length || work.pending}
-      aria-label={on ? 'Community Weather: On' : 'Community Weather: Off'} aria-pressed={on}
-      aria-haspopup={on ? undefined : 'dialog'}
-      onClick={() => on ? void work.change(reports.map(r => r.profileId), { kind: 'weather', enabled: false }) : setOpen(true)}>
-      Weather
-    </button>
+    {look === 'key' ? <Button variant={on ? 'outline' : 'default'} {...press}>{on ? 'Turn off' : 'Turn on'}</Button>
+      : <button type="button" className="ghost-toggle weather-toggle" {...press} aria-label={on ? 'Community Weather: On' : 'Community Weather: Off'} aria-pressed={on}>Weather</button>}
     {open && <dialog ref={dialog} className="detail-panel" aria-label="Community Weather"
       onCancel={event => { event.preventDefault(); close(); }}
       onClick={event => { if (event.target === event.currentTarget) close(); }}>
@@ -88,9 +86,4 @@ function WeatherToggle({ profiles, work }: { profiles: ProfileRecord[]; work: Ca
       </div>
     </dialog>}
   </>;
-}
-
-/** Turns community Weather on or off for every reported account. */
-export function weatherToggle(profiles: ProfileRecord[], work: Capacity) {
-  return <WeatherToggle profiles={profiles} work={work} />;
 }
