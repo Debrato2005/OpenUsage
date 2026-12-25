@@ -4,8 +4,8 @@ import test from 'node:test';
 import worker, { handle } from '../src/worker.mjs';
 import { d1 } from './d1.mjs';
 
-const start = Date.UTC(2025, 10, 8, 12);
-const anniversary = Date.UTC(2026, 10, 8, 12);
+const start = Date.UTC(2025, 10, 8, 0, 5);
+const anniversary = Date.UTC(2026, 10, 8, 0, 5);
 const day = 86_400_000;
 
 function rank(t) {

@@ -34,7 +34,7 @@ function service(t) {
       const result = await (await request('/v1/leaderboard?period=all')).json();
       return result.entries.map(row => [row.login, row.totalTokens, row.estimatedValueMicros]);
     },
-    setDate(day) { now = new Date(day + 'T12:00:00Z'); },
+    setDate(day) { now = new Date(day + 'T00:05:00Z'); },
     sweep: () => worker.scheduled({ scheduledTime: now.getTime() }, env),
     count: table => env.DB.raw.prepare('SELECT count(*) AS n FROM ' + table).get().n,
   };
