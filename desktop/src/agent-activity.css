@@ -8,8 +8,7 @@
 .agent-activity-counts { grid-column: 1 / -1; color: var(--muted); font-size: .71875rem; font-variant-numeric: tabular-nums; }
 /* The list scrolls in its own space, so many sessions never push the usage away. */
 .deck-notices > .agent-activity { padding: .75rem 1rem; border-bottom: 1px solid var(--line); } .deck-notices > .agent-activity > ul { max-height: 9rem; overflow-y: auto; }
-.agent-activity-setting { grid-column: 1 / -1; display: grid; gap: .5rem; padding: 1rem 1.5rem; border-top: 1px solid var(--line); background: var(--bg); font-size: .8125rem; }
-.agent-activity-setting .capability-switch { display: inline-flex; align-items: center; justify-self: start; gap: .375rem; }
+.agent-activity-setting .toggle-line { border-top: 0; box-shadow: none; }
 .agent-activity-change { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: .75rem 1rem; margin: 1rem 0 0; font-size: .8125rem; }
 .agent-activity-change dt { color: var(--muted); }
 .agent-activity-change dd { margin: 0; color: var(--text-strong); }

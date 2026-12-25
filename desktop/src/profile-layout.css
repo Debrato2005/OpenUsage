@@ -61,7 +61,6 @@
 .accounts-section[data-embedded] .profile-row-summary { align-items: center; gap: .25rem .625rem; margin-bottom: .75rem; }
 .accounts-section[data-embedded] .profile-details { flex: 0 1 auto; }
 .accounts-section[data-embedded] .profile-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.accounts-section[data-embedded] .profile-meta { margin: 0; font-size: var(--text-sm); }
 .accounts-section[data-embedded] .profile-connection-state { padding: .125rem .5rem; border-radius: 0; background: var(--surface-2); font-size: .75rem; font-weight: 500; }
 .accounts-section[data-embedded] .profile-management-root { display: grid; gap: .75rem; }
 .accounts-section[data-embedded] .row-disclosure.coss-button { min-height: 2.75rem; padding-inline: .875rem; border: 1px solid var(--line); border-radius: var(--radius-control); font-size: var(--text-sm); }

@@ -45,7 +45,7 @@ export function AlertHistory({ revision = '', onViewUsage, onViewAccount }: { re
     reveal.current = false;
     panel.current?.scrollIntoView({ block: 'nearest' });
   }, [open, current]);
-  return <Collapsible ref={panel} className="alert-history" data-alert-history open={open} onOpenChange={next => { reveal.current = next; setResult(null); setOpen(next); }}>
+  return <Collapsible ref={panel} className="alert-history plate rack" data-alert-history open={open} onOpenChange={next => { reveal.current = next; setResult(null); setOpen(next); }}>
     <CollapsibleTrigger render={<Button variant="outline" className="row-disclosure" />} aria-expanded={open}>Alert history</CollapsibleTrigger>
     <CollapsiblePanel>
       <div className="alert-history-heading"><Button variant="outline" disabled={loading} onClick={() => setAttempt(value => value + 1)}>Refresh list</Button></div>

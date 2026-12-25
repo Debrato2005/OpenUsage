@@ -14,9 +14,16 @@ export function compactCount(value: bigint) {
 }
 
 // Rounds millionths of a dollar to cents for display. The stored value keeps every digit.
+/** A positive value that would round to $0.00 says so, because a measured zero is not the same. */
 export function dollars(micros: string | bigint) {
   const cents = (BigInt(micros) + 5_000n) / 10_000n;
+  if (cents === 0n && BigInt(micros) > 0n) return '<$0.01';
   return `$${grouped(cents / 100n)}.${String(cents % 100n).padStart(2, '0')}`;
+}
+/** Every stored digit of an estimate, and always its cents. */
+export function exactDollars(micros: string | bigint) {
+  const digits = String(micros).padStart(7, '0');
+  return `$${grouped(BigInt(digits.slice(0, -6)))}.${digits.slice(-6).replace(/0{1,4}$/, '')}`;
 }
 
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

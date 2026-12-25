@@ -935,6 +935,23 @@ const isAgentSettingsChange = (value: unknown): value is AgentSettingsChange => 
   && Array.isArray(value.hooks) && value.hooks.length > 0
   && value.hooks.every(h => exactKeys(h, ['event', 'matcher']) && typeof h.event === 'string' && (h.matcher === null || typeof h.matcher === 'string'));
 
+export const sharingServices = ['rank', 'public_profile', 'private_sync', 'leagues', 'weather'] as const;
+export type SharingId = typeof sharingServices[number];
+/** `enabled` is null when Rust could not read the state. */
+export type SharingService = { id: SharingId; enabled: boolean | null; destination: string; lastSentAtMs: number | null };
+export type SharingOverview = { services: SharingService[] };
+export type PublicProfile = { joined: boolean; public: boolean; login: string | null; url: string | null;
+  preview: { login: string; totalTokens: string; estimatedValueMicros: string | null; activeDays: string; lastActive: string } | null };
+export const mcpFields = ['status', 'quota_windows', 'observation_times', 'source_states', 'budget_thresholds'] as const;
+export type McpField = typeof mcpFields[number];
+export type McpAccount = { profileId: string; handle: string; budgetWarnPercent: number | null };
+export type McpSettings = { enabled: boolean; accounts: McpAccount[]; fields: McpField[] };
+export type UsageExportFormat = 'csv' | 'json';
+export type UsageExportPreview = { preview: true; fileName: string; directory: string; format: UsageExportFormat; period: { since: string | null; until: string | null }; fields: string[]; fileExists: boolean; rowCount: number;
+  redactions: { projectNamesIncluded: false; pathsIncluded: false; secretsIncluded: false }; unencryptedWarning: true };
+export type UsageExportReceipt = { fileName: string; directory: string; format: UsageExportFormat; rowCount: number; exportedAt: string };
+type UsageExportChoice = { format: UsageExportFormat; since: string; until: string };
+
 interface Commands {
   load_agent_activity: { args: undefined; result: AgentActivity };
   preview_agent_activity: { args: undefined; result: AgentSettingsChange };
@@ -972,6 +989,13 @@ interface Commands {
   unlink_private_sync: { args: { confirmed: true }; result: PrivateSyncView };
   show_private_sync_qr: { args: undefined; result: PrivateSyncLink };
   copy_private_sync_link: { args: undefined; result: PrivateSyncLink };
+  load_sharing_overview: { args: undefined; result: SharingOverview };
+  stop_all_sharing: { args: { confirmed: true }; result: SharingOverview & { stopped: boolean } };
+  load_public_profile: { args: undefined; result: PublicProfile };
+  set_public_profile: { args: { public: boolean }; result: PublicProfile };
+  load_mcp_settings: { args: undefined; result: McpSettings };
+  save_mcp_settings: { args: McpSettings & { confirmed: true }; result: McpSettings };
+  export_local_usage: { args: UsageExportChoice & ({ previewOnly: true; confirmed: false } | { fileName: string; overwrite?: true; confirmed: true }); result: UsageExportPreview | UsageExportReceipt };
   list_subscriptions: { args: { profileId: string; afterId: string | null }; result: SubscriptionsView };
   create_subscription: { args: { profileId: string; input: SubscriptionInput }; result: SubscriptionRecord };
   update_subscription: { args: { profileId: string; subscriptionId: string; expectedRevision: string; input: SubscriptionInput }; result: SubscriptionRecord };
@@ -1113,6 +1137,11 @@ export async function invoke<K extends keyof Commands>(
     : command === 'league_request' ? isLeagueReply(response, args[0] as LeagueArgs)
     : ['load_private_sync', 'begin_private_sync_link', 'cancel_private_sync_link', 'sync_private_now', 'set_private_sync_paused', 'set_private_sync_sharing', 'load_private_sync_browsers', 'revoke_private_sync_browser', 'unlink_private_sync'].includes(command) ? isPrivateSyncView(response)
     : command === 'open_private_sync_login_page' || command === 'open_repository_page' ? response === null
+    : command === 'load_sharing_overview' ? exactKeys(response, ['services']) && isSharingServices(response.services)
+    : command === 'stop_all_sharing' ? exactKeys(response, ['stopped', 'services']) && typeof response.stopped === 'boolean' && isSharingServices(response.services)
+    : command === 'load_public_profile' || command === 'set_public_profile' ? isPublicProfile(response)
+    : command === 'load_mcp_settings' || command === 'save_mcp_settings' ? isMcpSettings(response)
+    : command === 'export_local_usage' ? (args[0] as { previewOnly?: boolean }).previewOnly ? isUsageExportPreview(response) : isUsageExportReceipt(response)
     : command === 'show_private_sync_qr' || command === 'copy_private_sync_link' ? isPrivateSyncLink(response, command === 'show_private_sync_qr')
     : command === 'prepare_profile_removal' ? isProfileRemovalPreview(response) && response.profileId === selected?.profileId && response.history === selected?.history
     : command === 'apply_profile_removal' ? isProfileView(response) && (selected?.history === 'archive'
@@ -1306,6 +1335,39 @@ function isSyncChoices(value: unknown): value is PrivateSyncChoice[] {
 function isPrivateSyncLink(value: unknown, qr: boolean): value is PrivateSyncLink {
   return exactKeys(value, ['expiresAtMs', 'qrSvg']) && safeMillis(value.expiresAtMs)
     && (qr ? typeof value.qrSvg === 'string' && value.qrSvg.includes('<svg') && value.qrSvg.length < 400_000 : value.qrSvg === null);
+}
+function isSharingServices(value: unknown): value is SharingService[] {
+  return Array.isArray(value) && value.length === sharingServices.length && value.every((service, index) => exactKeys(service, ['id', 'enabled', 'destination', 'lastSentAtMs'])
+    && service.id === sharingServices[index] && (service.enabled === null || typeof service.enabled === 'boolean')
+    && typeof service.destination === 'string' && service.destination.length <= 2048 && (service.lastSentAtMs === null || safeMillis(service.lastSentAtMs)));
+}
+function isPublicProfile(value: unknown): value is PublicProfile {
+  if (!exactKeys(value, ['joined', 'public', 'login', 'url', 'preview']) || typeof value.joined !== 'boolean' || typeof value.public !== 'boolean') return false;
+  const { preview } = value;
+  if (!value.joined) return !value.public && value.login === null && value.url === null && preview === null;
+  return isGithubLogin(value.login) && typeof value.url === 'string' && /^https?:\/\/[^\s]+$/.test(value.url) && value.url.length <= 2048
+    && (preview === null || exactKeys(preview, ['login', 'totalTokens', 'estimatedValueMicros', 'activeDays', 'lastActive']) && preview.login === value.login
+      && isWideCount(preview.totalTokens) && (preview.estimatedValueMicros === null || isWideCount(preview.estimatedValueMicros)) && isWideCount(preview.activeDays) && isProviderDate(preview.lastActive));
+}
+function isMcpSettings(value: unknown): value is McpSettings {
+  return exactKeys(value, ['enabled', 'accounts', 'fields']) && typeof value.enabled === 'boolean'
+    && Array.isArray(value.accounts) && value.accounts.every(account => exactKeys(account, ['profileId', 'handle', 'budgetWarnPercent']) && isUuid(account.profileId) && typeof account.handle === 'string'
+      && (account.budgetWarnPercent === null || Number.isInteger(account.budgetWarnPercent) && Number(account.budgetWarnPercent) >= 1 && Number(account.budgetWarnPercent) <= 100))
+    && Array.isArray(value.fields) && new Set(value.fields).size === value.fields.length && value.fields.every(field => (mcpFields as readonly unknown[]).includes(field));
+}
+const isUsageExportFile = (value: Record<string, unknown>) => (value.format === 'csv' || value.format === 'json')
+  && typeof value.fileName === 'string' && value.fileName.length <= 255 && value.fileName.endsWith(`.${value.format}`) && !/[/\\\u0000-\u001f\u007f]/.test(value.fileName)
+  && typeof value.directory === 'string' && value.directory.length > 0 && value.directory.length <= 32768 && !/[\u0000-\u001f\u007f]/.test(value.directory)
+  && Number.isSafeInteger(value.rowCount) && Number(value.rowCount) >= 0;
+function isUsageExportPreview(value: unknown): value is UsageExportPreview {
+  return exactKeys(value, ['preview', 'fileName', 'directory', 'format', 'period', 'fields', 'fileExists', 'rowCount', 'redactions', 'unencryptedWarning']) && isUsageExportFile(value)
+    && value.preview === true && value.unencryptedWarning === true && typeof value.fileExists === 'boolean'
+    && exactKeys(value.period, ['since', 'until']) && [value.period.since, value.period.until].every(day => day === null || isProviderDate(day))
+    && Array.isArray(value.fields) && value.fields.length > 0 && value.fields.every(field => typeof field === 'string' && /^[a-z0-9_]{1,64}$/.test(field))
+    && exactKeys(value.redactions, ['projectNamesIncluded', 'pathsIncluded', 'secretsIncluded']) && Object.values(value.redactions).every(included => included === false);
+}
+function isUsageExportReceipt(value: unknown): value is UsageExportReceipt {
+  return exactKeys(value, ['fileName', 'directory', 'format', 'rowCount', 'exportedAt']) && isUsageExportFile(value) && isUtcTimestamp(value.exportedAt);
 }
 function isLeaderboardView(value: unknown): value is LeaderboardView {
   const commonKeys = ['configured', 'enrollment', 'login', 'busy', 'operation'];

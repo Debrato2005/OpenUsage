@@ -147,24 +147,24 @@ export function ProviderSettings({ busy, setBusy, approval, onApproved, onOpenAc
     </form>}
   </div>;
 
-  return <section className="provider-panel" aria-labelledby="provider-heading">
+  return <section className="provider-panel plate rack" aria-labelledby="provider-heading">
     {/* Keep the pane open. Only source details and manual setup are disclosures. */}
     <details open>
       <summary className="settings-summary" data-provider-settings tabIndex={-1} onClick={event => event.preventDefault()}>
-        <h2 id="provider-heading">OpenAI sign-in and usage</h2>
+        <h3 id="provider-heading">OpenAI sign-in and usage</h3>
       </summary>
       {!reviewing && <div className="companion-status">
         <div>
-          <h3>Codex companion</h3>
-          <p>Not approved for this session</p>
+          <h4>Codex companion</h4>
+          <small>Not approved for this session</small>
         </div>
         {findButton}
       </div>}
       {approval && !candidate && <div ref={approvalPanel} className="provider-approval-result" role="status" tabIndex={-1}>
         <div className="companion-status">
           <div>
-            <h3>Ready to sign in</h3>
-            <p>Codex companion approved</p>
+            <h4>Ready to sign in</h4>
+            <small>Codex companion approved</small>
           </div>
           <Button type="button" className="primary-button" onClick={onOpenAccounts}>Open Accounts</Button>
         </div>
@@ -173,13 +173,13 @@ export function ProviderSettings({ busy, setBusy, approval, onApproved, onOpenAc
       </div>}
       {candidate && <div ref={reviewPanel} className="provider-executable-review" tabIndex={-1} role="region" aria-labelledby="provider-review-heading">
         <div className="companion-review">
-          <h3 id="provider-review-heading">{candidate.sourceVerified ? 'Review Codex access' : 'Unverified installation'}</h3>
+          <h4 id="provider-review-heading">{candidate.sourceVerified ? 'Review Codex access' : 'Unverified installation'}</h4>
           {candidate.sourceKind === 'test_fixture' && <p className="provider-fixture-note" data-provider-fixture>Synthetic test data</p>}
           <p id="provider-trust-help" className="provider-help">{candidate.sourceVerified
             ? 'Source verified. Account sign-in is separate.'
             : 'Choose a supported installation below.'}</p>
           <form className="provider-approval-form" onSubmit={event => { event.preventDefault(); void approve(); }}>
-            <Field disabled={busy || !candidate.sourceVerified}><FieldLabel className="backup-selection"><Checkbox nativeButton render={<button type="button" />} id="provider-executable-approved" required disabled={busy || !candidate.sourceVerified} checked={confirmed} aria-describedby="provider-trust-help" onCheckedChange={checked => setConfirmed(checked === true)} />Allow Codex to sign in and read usage.</FieldLabel></Field>
+            <Field disabled={busy || !candidate.sourceVerified}><FieldLabel className="toggle-line"><Checkbox nativeButton render={<button type="button" />} id="provider-executable-approved" required disabled={busy || !candidate.sourceVerified} checked={confirmed} aria-describedby="provider-trust-help" onCheckedChange={checked => setConfirmed(checked === true)} />Allow Codex to sign in and read usage.</FieldLabel></Field>
             <Button className="primary-button" type="submit" disabled={busy || !confirmed || !candidate.sourceVerified}>{operation === 'approve' ? 'Checking Codex…' : 'Continue'}</Button>
           </form>
         </div>
@@ -201,7 +201,7 @@ export function ProviderSettings({ busy, setBusy, approval, onApproved, onOpenAc
   </section>;
 }
 
-export function ProfileProviderCheck({ profileId, profileLabel, approval, busy, managementActions, managementTrigger, renderInspectorControls, onConnectionChanged, reconnectRequested = false, onReconnectRequested, onRefreshState, loginContainerId = '', connected = false, loginActionLabel = 'Sign in', onActivitySaved, onActivityFailed, onQuotaSaved, onQuotaFailed, onCollectionSaved, onCollectionFailed, monitoring, monitoringRevision, monitoringUnavailable, onMonitoringAction }: { profileId: string; profileLabel: string; approval: ProviderExecutableApproval; busy: boolean; managementActions: ReactNode; managementTrigger: ReactNode; renderInspectorControls?: (parts: { collectionAction: ReactNode; cancelActions: ReactNode; quotaAction: ReactNode; activityAction: ReactNode; checkAction: ReactNode; monitoringControls: ReactNode }) => ReactNode; onConnectionChanged: () => Promise<void>; reconnectRequested?: boolean; onReconnectRequested?: () => void; onRefreshState?: (working: boolean, waitSeconds: number) => void; loginContainerId?: string; connected?: boolean; loginActionLabel?: string; onActivitySaved: (value: ProfileReadingReference) => Promise<void>; onActivityFailed: () => Promise<void>; onQuotaSaved: (value: ProfileReadingReference) => Promise<void>; onQuotaFailed: () => Promise<void>; onCollectionSaved: (value: ProfileCollectionOutcome) => Promise<void>; onCollectionFailed: () => Promise<void>; monitoring: ProfileMonitoringStatus | null; monitoringRevision?: string | undefined; monitoringUnavailable: boolean; onMonitoringAction: MonitoringAction }) {
+export function ProfileProviderCheck({ profileId, profileLabel, approval, busy, managementActions, managementTrigger, renderInspectorControls, onConnectionChanged, reconnectRequested = false, onReconnectRequested, onRefreshState, loginContainerId = '', connected = false, offline = false, loginActionLabel = 'Sign in', onActivitySaved, onActivityFailed, onQuotaSaved, onQuotaFailed, onCollectionSaved, onCollectionFailed, monitoring, monitoringRevision, monitoringUnavailable, onMonitoringAction }: { profileId: string; profileLabel: string; approval: ProviderExecutableApproval; busy: boolean; managementActions: ReactNode; managementTrigger: ReactNode; renderInspectorControls?: (parts: { collectionAction: ReactNode; cancelActions: ReactNode; quotaAction: ReactNode; activityAction: ReactNode; checkAction: ReactNode; monitoringControls: ReactNode }) => ReactNode; onConnectionChanged: () => Promise<void>; reconnectRequested?: boolean; onReconnectRequested?: () => void; onRefreshState?: (working: boolean, waitSeconds: number) => void; loginContainerId?: string; connected?: boolean; /** Offline is not signed out, so no key asks for a sign-in. */ offline?: boolean; loginActionLabel?: string; onActivitySaved: (value: ProfileReadingReference) => Promise<void>; onActivityFailed: () => Promise<void>; onQuotaSaved: (value: ProfileReadingReference) => Promise<void>; onQuotaFailed: () => Promise<void>; onCollectionSaved: (value: ProfileCollectionOutcome) => Promise<void>; onCollectionFailed: () => Promise<void>; monitoring: ProfileMonitoringStatus | null; monitoringRevision?: string | undefined; monitoringUnavailable: boolean; onMonitoringAction: MonitoringAction }) {
   const [checking, setChecking] = useState(false);
   const [loggingIn, setLoggingIn] = useState(false);
   const [readingQuota, setReadingQuota] = useState(false);
@@ -296,17 +296,17 @@ export function ProfileProviderCheck({ profileId, profileLabel, approval, busy, 
   }
 
   // Without a Codex program at launch, a connected profile needs a sign-in in this session, so it keeps Sign in.
-  const sessionSignIn = connected && !!monitoring && !monitoring.eligible && (!monitoring.issue || monitoring.issue === 'sign_in_required');
+  const sessionSignIn = connected && !offline && !!monitoring && !monitoring.eligible && (!monitoring.issue || monitoring.issue === 'sign_in_required');
   const title = diagnostic?.authentication === 'authentication_required' ? 'Sign-in required'
     : diagnostic?.authentication === 'chatgpt' ? 'Account response received' : 'Account type not supported';
   return <div className="profile-provider-check">
-    {checking && <div className="profile-actions"><span role="status">Checking connection…</span><Button className="text-button" variant="ghost" type="button" data-provider-cancel={profileId} aria-describedby={`profile-name-${profileId}`} disabled={cancelling} onClick={() => { void cancel(); }}>{cancelling ? 'Cancelling…' : 'Cancel check'}</Button></div>}
+    {checking && <div className="profile-actions"><span role="status">Checking connection…</span><Button variant="outline" type="button" data-provider-cancel={profileId} aria-describedby={`profile-name-${profileId}`} disabled={cancelling} onClick={() => { void cancel(); }}>{cancelling ? 'Cancelling…' : 'Cancel check'}</Button></div>}
     <ProfileDeviceLogin actionContainerId={loginContainerId} connected={connected && !sessionSignIn} actionLabel={loginActionLabel} onAuthenticated={() => {
       setAutomaticRequest(++automaticSequence.current);
     }} onConnectionChanged={onConnectionChanged} key={`login:${loginGeneration}`} profileId={profileId} profileLabel={profileLabel} approval={approval} busy={busy || checking || readingQuota || readingCollection || activity.working} onActivity={setLoggingIn} onStarted={() => { setAutomaticRequest(null); activity.clear(); checkGeneration.current += 1; setDiagnostic(null); setError(null); setQuotaGeneration(value => value + 1); }} />
     <ProfileCollectionRead actionContainerId={renderInspectorControls ? undefined : loginContainerId} connected={connected} automaticRequest={automaticRequest} profileId={profileId} approval={approval} busy={busy || checking || loggingIn || readingQuota || activity.working} retryAfterSeconds={refreshWait} onActivity={setReadingCollection} onSaved={async value => { await onCollectionSaved(value); await refreshReadingConnection(); }} onFailed={async () => { await onCollectionFailed(); await refreshReadingConnection(); }} onStarted={() => { activity.clear(); checkGeneration.current += 1; setDiagnostic(null); setError(null); setQuotaGeneration(value => value + 1); setLoginGeneration(value => value + 1); }}>
       {(collectionAction, collectionCancel) => <ProfileQuotaRead retryAfterSeconds={refreshWait} onSaved={onQuotaSaved} onFailed={onQuotaFailed} key={`quota:${quotaGeneration}`} profileId={profileId} profileLabel={profileLabel} approval={approval} busy={busy || checking || loggingIn || readingCollection || activity.working} onActivity={setReadingQuota} onStarted={() => { activity.clear(); checkGeneration.current += 1; setDiagnostic(null); setError(null); setLoginGeneration(value => value + 1); }} renderActions={(quotaAction, quotaCancel) => {
-        const checkAction = <Button className="text-button" variant="ghost" type="button" data-provider-check={profileId} aria-describedby={`profile-name-${profileId}`} disabled={busy || checking || loggingIn || readingQuota || readingCollection || activity.working} onClick={() => { void check(); }}>Check connection</Button>;
+        const checkAction = <Button variant="outline" type="button" data-provider-check={profileId} aria-describedby={`profile-name-${profileId}`} disabled={busy || checking || loggingIn || readingQuota || readingCollection || activity.working} onClick={() => { void check(); }}>Check connection</Button>;
         const monitoringControls = <ProfileMonitoringControls profileId={profileId} status={monitoring} unavailable={monitoringUnavailable} approval={approval} busy={busy || checking || loggingIn || readingQuota || readingCollection || activity.working} onAction={onMonitoringAction} />;
         if (renderInspectorControls) return renderInspectorControls({ collectionAction, cancelActions: <>{collectionCancel}{quotaCancel}</>, quotaAction, activityAction: activity.action, checkAction, monitoringControls });
         return <>

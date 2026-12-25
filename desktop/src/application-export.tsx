@@ -67,26 +67,26 @@ export function ApplicationExport({ busy, setBusy }: Props) {
     }
   }
 
-  return <section className="backup-panel" aria-label="Export all application data" data-application-export style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+  return <section className="export-panel" aria-label="Export all application data" data-application-export>
     <Collapsible ref={choices} onOpenChange={open => {
       setConfirmed(false);
       if (open) requestAnimationFrame(() => choices.current?.scrollIntoView({ block: 'nearest' }));
     }}>
-      <h2>
+      <h4>
         <CollapsibleTrigger render={<Button variant="outline" className="row-disclosure" />} type="button" disabled={busy}
           data-application-export-toggle aria-label="Export all application data" aria-description="Unencrypted JSON, including names, email addresses and history.">
           <span>Export all application data<small>Includes names, email addresses and history</small></span>
           <b aria-hidden="true">JSON</b>
         </CollapsibleTrigger>
-      </h2>
+      </h4>
       <CollapsiblePanel keepMounted>
         <form className="unlock-form" aria-label="Application data export" aria-busy={saving} onSubmit={event => { event.preventDefault(); void save(); }}>
           <p>Save all application records as JSON, including archived accounts, names, email addresses, saved readings and history, settings, alerts and local references.</p>
           <p id="application-export-privacy">This file is not encrypted. Credentials, encryption keys and provider home files are excluded. Use an encrypted backup to recover your workspace.</p>
-          <Field disabled={busy}><FieldLabel className="backup-selection"><Checkbox nativeButton render={<button type="button" />} id="application-export-consent" data-application-export-consent checked={confirmed} disabled={busy} aria-describedby="application-export-privacy" onCheckedChange={checked => setConfirmed(checked === true)} />I understand this file contains unencrypted account and activity data.</FieldLabel></Field>
-          {offered && <Field disabled={busy}><FieldLabel className="backup-selection"><Checkbox nativeButton render={<button type="button" />} id="application-export-names" checked={names} disabled={busy} onCheckedChange={checked => setNames(checked === true)} />Include project names</FieldLabel></Field>}
-          <Button className="primary-button" type="submit" disabled={busy || !confirmed} data-application-export-save style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{saving ? 'Saving application data…' : 'Save application data'}</Button>
-          <p>Save one JSON file in Downloads/OpenUsage.</p>
+          <Field disabled={busy}><FieldLabel className="toggle-line"><Checkbox nativeButton render={<button type="button" />} id="application-export-consent" data-application-export-consent checked={confirmed} disabled={busy} aria-describedby="application-export-privacy" onCheckedChange={checked => setConfirmed(checked === true)} />I understand this file contains unencrypted account and activity data.</FieldLabel></Field>
+          {offered && <Field disabled={busy}><FieldLabel className="toggle-line"><Checkbox nativeButton render={<button type="button" />} id="application-export-names" checked={names} disabled={busy} onCheckedChange={checked => setNames(checked === true)} />Include project names</FieldLabel></Field>}
+          <Button className="primary-button" type="submit" disabled={busy || !confirmed} data-application-export-save>{saving ? 'Saving application data…' : 'Save application data'}</Button>
+          <small>Downloads/OpenUsage</small>
         </form>
       </CollapsiblePanel>
     </Collapsible>

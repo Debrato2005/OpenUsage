@@ -13,7 +13,7 @@ export function Duel({ first, second, initial }: { first: Player; second: Player
   const share = total !== null && total > 0n && a !== null ? Number(a * 10000n / total) / 100 : null;
   const leader = a !== null && b !== null && a > b ? first : second;
   const gap = a === null || b === null ? null : a > b ? a - b : b - a;
-  const format = (n: bigint) => metric === 'tokens' ? compactCount(n) : n > 0n && n < 5000n ? '<$0.01' : dollars(n);
+  const format = (n: bigint) => metric === 'tokens' ? compactCount(n) : dollars(n);
   return <section className="duel" aria-label="Head to head">
     <div role="group" aria-label="Compare by">
       <button type="button" aria-pressed={metric === 'tokens'} onClick={() => setMetric('tokens')}>Tokens</button>

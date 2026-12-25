@@ -54,7 +54,7 @@ export function Question({ open, title, goes, stays, confirm, onConfirm, onCance
         <div className="question-fates">{fate('goes', goes)}{fate('stays', stays)}</div>
       </div>
       <div className="app-dialog-foot">
-        {consent && <Field disabled={consent.disabled}><FieldLabel className="question-consent"><Checkbox nativeButton render={<button type="button" />} checked={consent.checked} disabled={consent.disabled} {...hooks.consent} onCheckedChange={checked => consent.onChange(checked === true)} />{consent.label}</FieldLabel></Field>}
+        {consent && <Field disabled={consent.disabled}><FieldLabel className="question-consent toggle-line"><Checkbox nativeButton render={<button type="button" />} checked={consent.checked} disabled={consent.disabled} {...hooks.consent} onCheckedChange={checked => consent.onChange(checked === true)} />{consent.label}</FieldLabel></Field>}
         {open && error && <><p ref={failure} className="operation-error" role="alert" tabIndex={-1} {...hooks.error}>{error}</p>{recovery && <div className="profile-actions">{recovery}</div>}</>}
         <div className="profile-actions">
           <Button ref={cancel} variant="outline" disabled={busy} {...hooks.cancel} onClick={dismiss}>Cancel</Button>

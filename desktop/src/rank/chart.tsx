@@ -71,11 +71,11 @@ export function FieldChart({ bins, metric, mark, joined, tint, listed, onPick, r
       })}
     </div>
     <div className="rank-axis" aria-hidden="true">{bins.map((bin, i) => <span key={bin.low}>{labels[i] ? edge(bin.low) : null}</span>)}</div>
-    <p className="rank-legend">{per === 1n ? <>One square, <b>one person</b></> : <>One square, <b>{!range && 'up to '}{whole(String(per))} people</b></>}</p>
+    <p className="rank-legend">{per === 1n ? <>{range ? 'One square' : 'One key'}, <b>one person</b></> : <>{range ? 'One square' : 'One key'}, <b>{!range && 'up to '}{whole(String(per))} people</b></>}</p>
     {range ? shown && <div className="rank-tip" role="tooltip" data-end={active > bins.length / 2 || undefined} style={{ left: `${(active + .5) / bins.length * 100}%` }}>{people(BigInt(shown.count))}, {rangeText(shown)}</div>
       : <div className="rank-probe" role={shown ? 'tooltip' : undefined}>
         {shown ? <><b>{people(BigInt(shown.count))}</b> · {edge(shown.low)} to &lt;{edge(shown.high)}{metric === 'tokens' && ' tokens'} · {active === own ? 'Show your row' : hits[active] ? 'Show on Board' : 'No listed people'}</>
-          : <>Explore a range to see who’s in it</>}
+          : null}
       </div>}
   </div>;
 }

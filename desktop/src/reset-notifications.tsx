@@ -127,7 +127,7 @@ export function ResetNotifications({ profiles, revision, busy, setBusy, onLoaded
     }
   }
 
-  return <Collapsible className="reset-notifications" data-reset-notifications open={open} onOpenChange={next => {
+  return <Collapsible className="reset-notifications plate rack" data-reset-notifications open={open} onOpenChange={next => {
     if (!next && !changed) setLoaded(null);
     setQuietOpen(false); setOpen(next);
   }}>
@@ -141,7 +141,7 @@ export function ResetNotifications({ profiles, revision, busy, setBusy, onLoaded
       {preferences && <div className="alert-editor">
         <form className="reset-notifications-form" onSubmit={event => { event.preventDefault(); void save(); }} aria-busy={saving}>
           {rules.map(({ kind, id, label }) => <Field key={kind} disabled={busy}>
-            <FieldLabel className="reset-notifications-check">
+            <FieldLabel className="reset-notifications-check toggle-line">
               <Checkbox nativeButton render={<button type="button" />} id={`${id}-notifications-enabled`} checked={preferences[kind].enabled}
                 disabled={busy} onCheckedChange={checked => edit({ [kind]: { ...preferences[kind], enabled: checked === true } })} />
               {label}
@@ -152,7 +152,7 @@ export function ResetNotifications({ profiles, revision, busy, setBusy, onLoaded
               Quiet hours<span className="alert-summary">{quietRange(preferences.reset)}</span>
             </CollapsibleTrigger>
             <CollapsiblePanel>
-              <Field disabled={busy}><FieldLabel className="reset-notifications-check"><Checkbox nativeButton render={<button type="button" />} id="reset-notifications-quiet" checked={preferences.reset.quietEnabled} disabled={busy} onCheckedChange={checked => edit({ reset: { ...preferences.reset, quietEnabled: checked === true } })} />Use quiet hours</FieldLabel></Field>
+              <Field disabled={busy}><FieldLabel className="reset-notifications-check toggle-line"><Checkbox nativeButton render={<button type="button" />} id="reset-notifications-quiet" checked={preferences.reset.quietEnabled} disabled={busy} onCheckedChange={checked => edit({ reset: { ...preferences.reset, quietEnabled: checked === true } })} />Use quiet hours</FieldLabel></Field>
               <div className="reset-notifications-times">
                 <Field disabled={busy || !preferences.reset.quietEnabled}><FieldLabel htmlFor="reset-notifications-start">Start time</FieldLabel><Input nativeInput id="reset-notifications-start" type="time" required step={60} value={preferences.reset.quietStart} disabled={busy || !preferences.reset.quietEnabled} onChange={event => edit({ reset: { ...preferences.reset, quietStart: event.target.value } })} /></Field>
                 <Field disabled={busy || !preferences.reset.quietEnabled}><FieldLabel htmlFor="reset-notifications-end">End time</FieldLabel><Input nativeInput id="reset-notifications-end" type="time" required step={60} value={preferences.reset.quietEnd} disabled={busy || !preferences.reset.quietEnabled} onChange={event => edit({ reset: { ...preferences.reset, quietEnd: event.target.value } })} /></Field>

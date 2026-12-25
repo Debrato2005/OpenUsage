@@ -56,7 +56,7 @@ function ToolActivity({ tools, usage, active, onPoint }: {
     return { tool, tokens, start, end: boundary };
   });
   const highlight = bands.some(b => b.tool === active && b.end > b.start);
-  return <figure className="tool-activity" aria-labelledby="tool-activity-title" onPointerLeave={() => onPoint(null)}>
+  return <figure className="tool-activity plate rack" aria-labelledby="tool-activity-title" onPointerLeave={() => onPoint(null)}>
     <svg viewBox="0 0 100 100" aria-hidden="true">
       {bands.map(({ tool, start, end }) => <g key={tool} data-tint={localLogToolTints[tool]} data-dim={highlight && active !== tool || undefined}
         onPointerEnter={() => onPoint(tool)}>
@@ -92,12 +92,12 @@ export function LocalLogSettings({ busy, setBusy, onSaved, scan, view, usage }: 
     return () => { activeReq = false; };
   }, [view?.scan.state, view?.scan.lastScanAtUtc]);
   const active = pointed ?? focused;
-  if (!view) return <section className="local-log-settings" aria-label="Local logs"><p>Local logs unavailable</p></section>;
+  if (!view) return <section className="local-log-settings" aria-label="Local logs"><p className="plate rack">Local logs unavailable</p></section>;
   const choice = orderedTools(view.tools.filter(t => edits[t.tool] ?? t.granted).map(t => t.tool));
   const changed = choice.join() !== granted.join();
   const recent = usedTools(view, usage);
   return <section className="local-log-settings" aria-label="Local logs">
-    <div className="tool-access">
+    <div className="tool-access plate rack">
       {view.tools.length === 0 ? <p>No tool logs on this device</p> : <>
         <fieldset className="tool-sources" disabled={busy}>
           <legend>Read token counts from local logs</legend>
@@ -111,11 +111,11 @@ export function LocalLogSettings({ busy, setBusy, onSaved, scan, view, usage }: 
               const count = usage instanceof Map ? usage.get(tool) : undefined;
               const value = replacement || !detected || !allowed ? null : count !== undefined ? compactCount(count)
                 : usage === 'loading' ? 'Loading…' : usage === 'unavailable' ? 'Unavailable' : 'No saved count';
-              return <div key={tool}><label className="tool-source" data-missing={!enabled || undefined} data-active={tool === active || undefined}
+              return <div key={tool}><label className="tool-source toggle-line" data-missing={!enabled || undefined} data-active={tool === active || undefined}
                 onPointerEnter={() => setPointed(tool)} onPointerLeave={() => setPointed(null)}
                 onFocus={() => setFocused(tool)} onBlur={() => setFocused(null)}>
-                <span>
-                  <b>{localLogToolNames[tool]}</b>
+                <span className="tool-name">
+                  <b><i className="lamp" data-tint={localLogToolTints[tool]} data-off={!choice.includes(tool) || undefined} aria-hidden="true" />{localLogToolNames[tool]}</b>
                   <span id={`source-${tool}`}>{replacement ? 'Folder changed' : scanFailed ? 'Scan failed' : detected ? 'Logs found' : 'Logs not found'}{incomplete ? ' · Incomplete' : ''}{!replacement && lastScanAtUtc ? <> · <DisplayTime value={lastScanAtUtc} /></> : null}</span>
                   {value !== null && <span id={`usage-${tool}`} className={recent?.includes(tool) ? 'sr-only' : undefined}>
                     <span aria-hidden="true"> · </span><span className="sr-only">Tokens in 30 days: </span>{value}{count === 0n && <span aria-hidden="true"> tokens</span>}
@@ -156,7 +156,6 @@ export function LocalLogSettings({ busy, setBusy, onSaved, scan, view, usage }: 
         </div>
         {failed && <p className="operation-error" role="alert">OpenUsage could not save this choice. Try again.</p>}
       </>}
-      <ProjectSwitches busy={busy} setBusy={setBusy} onStarted={scan.follow} />
       <div className="tool-actions tool-scan">
         <span>{view.scan.state === 'unavailable' ? 'Scanner unavailable' : view.scan.lastScanAtUtc
           ? <>Last scan<DisplayTime value={view.scan.lastScanAtUtc} /></> : 'No saved scan'}</span>
@@ -167,5 +166,6 @@ export function LocalLogSettings({ busy, setBusy, onSaved, scan, view, usage }: 
         : 'Some local logs could not be read. Previously saved totals are still available.'}</p>}
     </div>
     {recent && recent.length > 0 && usage instanceof Map && <ToolActivity tools={recent} usage={usage} active={active} onPoint={setPointed} />}
+    <ProjectSwitches busy={busy} setBusy={setBusy} onStarted={scan.follow} />
   </section>;
 }

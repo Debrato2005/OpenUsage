@@ -125,8 +125,8 @@ export function ProfileCollectionRead({ actionContainerId, connected = false, au
       if (current(operation) && pending.current && activeRequest.current === requestId) { cancellationFailure.current = failure; setOutcome({ kind: 'error', message: providerFailure(failure) }); }
     } finally { if (alive.current && (generation.current === operation || generation.current === operation + 1)) setStopping(false); }
   }
-  const action = <Button type="button" className="primary-button" data-profile-connect={profileId} data-collection-read={profileId} aria-describedby={`profile-name-${profileId}`} disabled={busy || working || reviewing || retryAfterSeconds > 0} onClick={() => { void read(); }}>{working ? 'Refreshing readings…' : 'Refresh readings'}</Button>;
-  const cancelAction = working && requestId ? <Button ref={cancelButton} type="button" variant="ghost" data-collection-cancel={profileId} disabled={stopping} onClick={() => { void cancel(); }}>{stopping ? 'Stopping refresh…' : 'Cancel refresh'}</Button> : null;
+  const action = <Button type="button" variant="outline" data-profile-connect={profileId} data-collection-read={profileId} aria-describedby={`profile-name-${profileId}`} disabled={busy || working || reviewing || retryAfterSeconds > 0} onClick={() => { void read(); }}>{working ? 'Refreshing readings…' : 'Refresh readings'}</Button>;
+  const cancelAction = working && requestId ? <Button ref={cancelButton} type="button" variant="outline" data-collection-cancel={profileId} disabled={stopping} onClick={() => { void cancel(); }}>{stopping ? 'Stopping refresh…' : 'Cancel refresh'}</Button> : null;
   const status = <>
     {working && <div className="profile-actions"><span role="status">Refreshing quota and activity readings…</span></div>}
     {outcome && <div ref={result} className="quota-result" data-collection-profile={profileId} role={outcome.kind === 'error' ? 'alert' : 'status'} tabIndex={-1}>

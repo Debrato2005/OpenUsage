@@ -2,20 +2,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { Frame, Lcd } from '../machine/parts';
 import { Segmented, Tall, useHighlight, usePin, useTooltip } from '../viz';
 import { oneScreen } from './bar';
-import { Field, type Area, type Rgb } from './field';
+import { Field, type Area } from './field';
+import { resolver } from './inks';
 import { lit, type Hit, type Label, type Layout } from './scenes';
 
-const names: Record<string, string> = { 'unlit-high': '--unlit-high', 'unlit-low': '--unlit-low', gap: '--unlit-gap', shine: '--shine', tick: '--tick', other: '--lit-other', usual: '--lit-usual', peak: '--lit-peak', low: '--lit-low', warn: '--lit-warn', strong: '--text-strong', line: '--line', edge: '--control-border' };
-const steps = ['', '-high', '-low', '-mid'];
-/** The canvas takes its colours from the names of the theme, so the theme has one home. */
-function resolver() {
-  const style = getComputedStyle(document.documentElement);
-  return (ink: string): Rgb => {
-    const [slot, step] = ink.split(':'), hex = style.getPropertyValue(names[ink] ?? `--lit-${slot}${steps[Number(step ?? 0)] ?? ''}`).trim();
-    const value = parseInt(hex.slice(1), 16);
-    return Number.isNaN(value) ? [233, 226, 211] : [value >> 16 & 255, value >> 8 & 255, value & 255];
-  };
-}
 const inside = (area: Area, x: number, y: number) => {
   if (!('cx' in area)) return x >= area.x && x < area.x + area.w && y >= area.y && y < area.y + area.h;
   const r = Math.hypot(x - area.cx, y - area.cy);

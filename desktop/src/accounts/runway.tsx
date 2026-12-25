@@ -1,24 +1,22 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { ProfileRecord, QuotaHistoryEntry, SavedProfileQuota, SavedQuotaWindow } from '../contracts';
 import { useOpenDetail } from '../detail-panel';
 import { useWidth } from '../local-usage';
 import { useDateFormat } from '../time-display';
-import { Segmented, TipRow, TipTitle, useTooltip } from '../viz';
+import { TipRow, TipTitle, useTooltip } from '../viz';
 
 const HOUR = 3600;
-const PAST_SHARE = 0.42;
+/** Evenly spaced moments of the reset axis, in hours from now. */
+export const RESET_TICKS = [[0, 'Now'], [1, '1h'], [5, '5h'], [24, '1d'], [72, '3d'], [168, '7d']] as const;
 
-/** Axis fraction for hours relative to now: linear over [-24, 0], logarithmic over (0, 168]. */
-export function timelineX(hours: number): number {
-  if (hours <= 0) return Math.max(0, PAST_SHARE * (1 + hours / 24));
-  return PAST_SHARE + (1 - PAST_SHARE) * (Math.log10(1 + hours * 2) / Math.log10(1 + 168 * 2)) * 0.93;
+/** The place of a reset on the axis, from 0 to 1. */
+export function resetShare(hours: number): number {
+  const at = RESET_TICKS.findIndex(([tick]) => hours <= tick);
+  if (at === 0) return 0;
+  if (at < 0) return 1;
+  const from = RESET_TICKS[at - 1]![0], to = RESET_TICKS[at]![0];
+  return (at - 1 + (hours - from) / (to - from)) / (RESET_TICKS.length - 1);
 }
-
-export const AXIS_TICKS = [
-  [-24, '24h ago'], [0, 'Now'], [1, '1h'], [5, '5h'], [24, '1d'], [72, '3d'], [168, '7d'],
-] as const;
-
-export const FUTURE_LINES = [0, 1, 5, 24, 72] as const;
 
 export function quotaLimitWindows(quota: SavedProfileQuota | null | undefined): {
   primary: SavedQuotaWindow | null;
@@ -166,78 +164,67 @@ function medianSilenceMs(points: HistorySeriesPoint[]): number {
   return Math.max(30 * 60_000, (gaps[Math.floor(gaps.length / 2)] ?? 0) * 4);
 }
 
-/** 24-hour saved quota history + future reset timeline track inside one account row. */
-export function RunwayTrack({
-  quota,
-  history,
-  connected,
-  nowSec,
-  tintSlot,
-}: {
-  quota: SavedProfileQuota | null | undefined;
-  history: QuotaHistoryEntry[] | undefined;
-  connected: boolean;
-  nowSec: number;
-  tintSlot: number;
-}) {
-  const nowMs = nowSec * 1000;
-  const fromMs = nowMs - 24 * 3600_000;
-  const { points } = history ? extractSeries(history) : { points: [] };
-  const recent = points.filter(point => point.timeMs >= fromMs && point.timeMs <= nowMs);
-  const silenceMs = medianSilenceMs(recent);
-  const width = 1000;
-  const xAt = (timeMs: number) => timelineX((timeMs - nowMs) / 3600_000) * width;
-  const yAt = (pct: number) => 6 + (100 - pct) * 0.72;
-  const primarySteps = recent.length >= 2 ? stepPath(recent, p => p.primary, xAt, yAt, silenceMs) : { line: '', fills: [] };
-  const secondarySteps = recent.length >= 2 ? stepPath(recent, p => p.secondary, xAt, yAt, silenceMs) : { line: '', fills: [] };
-  const { primary, secondary } = quotaLimitWindows(quota);
-
-  return <div className="accounts-runway" data-tint={tintSlot}>
-    <svg viewBox={`0 0 ${width} 84`} preserveAspectRatio="none" aria-hidden="true">
-      {FUTURE_LINES.map(h => {
-        const x = timelineX(h) * width;
-        return <line key={h} className={h === 0 ? 'accounts-runway-now' : 'accounts-runway-grid'} x1={x} x2={x} y1={0} y2={84} vectorEffect="non-scaling-stroke" />;
-      })}
-      {primarySteps.fills.map((d, index) => <path key={index} className="accounts-runway-fill" d={d} />)}
-      {secondarySteps.line && <path className="accounts-runway-secondary" d={secondarySteps.line} vectorEffect="non-scaling-stroke" />}
-      {primarySteps.line && <path className="accounts-runway-primary" d={primarySteps.line} vectorEffect="non-scaling-stroke" />}
-    </svg>
-    {connected && primary && primary.resetsAtUnix !== null && <ResetMarker window={primary} role="primary" nowSec={nowSec} />}
-    {connected && secondary && secondary.resetsAtUnix !== null && <ResetMarker window={secondary} role="secondary" nowSec={nowSec} />}
-  </div>;
+/** The saved readings of the last 24 hours. */
+export function Trace({ history, nowSec }: { history: QuotaHistoryEntry[] | undefined; nowSec: number }) {
+  const nowMs = nowSec * 1000, fromMs = nowMs - 24 * 3600_000;
+  const recent = (history ? extractSeries(history).points : []).filter(point => point.timeMs >= fromMs && point.timeMs <= nowMs);
+  if (recent.length < 2) return <span className="account-row-trace screen" aria-hidden="true" />;
+  const xAt = (timeMs: number) => (timeMs - fromMs) / 86_400_000 * 1000, yAt = (percent: number) => 100 - percent, silenceMs = medianSilenceMs(recent), last = recent.at(-1)!;
+  const primary = stepPath(recent, p => p.primary, xAt, yAt, silenceMs), secondary = stepPath(recent, p => p.secondary, xAt, yAt, silenceMs);
+  const end = (value: number | null, second = false) => value === null ? null : <i data-second={second || undefined} style={{ left: `${xAt(last.timeMs) / 10}%`, top: `${yAt(value)}%` }} />;
+  return <span className="account-row-trace screen" aria-hidden="true"><span>
+    <svg viewBox="0 0 1000 100" preserveAspectRatio="none">
+      <rect className="trace-low" x="0" y="90" width="1000" height="10" />
+      {[250, 500, 750].map(x => <line key={x} className="trace-line" x1={x} x2={x} y1="0" y2="100" vectorEffect="non-scaling-stroke" />)}
+      {[25, 50, 75].map(y => <line key={y} className="trace-line" x1="0" x2="1000" y1={y} y2={y} vectorEffect="non-scaling-stroke" />)}
+      {primary.fills.map((d, index) => <path key={index} className="trace-fill" d={d} />)}
+      {secondary.line && <path className="trace-second" d={secondary.line} vectorEffect="non-scaling-stroke" />}
+      {primary.line && <path className="trace-first" d={primary.line} vectorEffect="non-scaling-stroke" />}
+    </svg>{end(last.secondary, true)}{end(last.primary)}
+  </span></span>;
 }
 
-function ResetMarker({ window, role, nowSec }: { window: SavedQuotaWindow; role: 'primary' | 'secondary'; nowSec: number }) {
-  if (window.resetsAtUnix === null) return null;
-  const hoursAhead = Math.max(0, Math.min(168, (window.resetsAtUnix - nowSec) / HOUR));
-  const frac = timelineX(hoursAhead);
-  const flip = frac > 0.72;
-  return <span
-    className={`accounts-reset-pin${role === 'secondary' ? ' secondary' : ''}${flip ? ' flip' : ''}`}
-    style={{ left: `${frac * 100}%`, top: role === 'primary' ? '26px' : '58px' }}
-  >
-    <b>{formatDurationShort(window.resetsAtUnix - nowSec)}</b>
-    <span className="accounts-reset-pin-label">{window.label}</span>
+/** When each limit expects its next reset. A time that passed says so and confirms nothing. */
+export function ResetAxis({ quota, nowSec }: { quota: SavedProfileQuota | null | undefined; nowSec: number }) {
+  const { primary, secondary } = quotaLimitWindows(quota);
+  return <span className="reset-axis">
+    {[primary, secondary].map((window, row) => {
+      if (window?.resetsAtUnix == null) return null;
+      const ahead = window.resetsAtUnix - nowSec, share = resetShare(Math.max(0, ahead / HOUR));
+      return <span key={row} className="reset-mark" data-flip={share > .55 || undefined} style={{ left: `${share * 100}%`, top: row ? '68%' : '30%' }}>
+        <i aria-hidden="true" /><span>{window.label} <small>{formatDurationShort(ahead)}</small></span>
+      </span>;
+    })}
   </span>;
 }
 
-type SpanMode = 'day' | 'week' | 'saved';
+export type HistorySpan = 'day' | 'week' | 'saved';
+
+/** The saved readings of the chosen range. Without a choice it is the shortest range that has two readings. */
+export function historyRange(entries: QuotaHistoryEntry[] | undefined, chosen: HistorySpan | null) {
+  const { points, primaryLabel, secondaryLabel } = entries ? extractSeries(entries) : { points: [], primaryLabel: 'Primary', secondaryLabel: 'Secondary' };
+  const nowMs = Date.now(), since = (days: number) => points.filter(point => point.timeMs >= nowMs - days * 24 * 3600_000 && point.timeMs <= nowMs);
+  const day = since(1), week = since(7);
+  const span: HistorySpan = chosen ?? (day.length >= 2 ? 'day' : week.length >= 2 ? 'week' : 'saved');
+  const older = points.some(p => p.timeMs < nowMs - 7 * 24 * 3600_000) || points.length >= 2 && day.length < 2 && week.length < 2;
+  const options: (readonly [HistorySpan, string])[] = [['day', 'Day'], ['week', 'Week'], ...(older ? [['saved', 'Saved'] as const] : [])];
+  return { span, options, nowMs, primaryLabel, secondaryLabel, shown: span === 'day' ? day : span === 'week' ? week : points };
+}
 
 /** Interactive "Left over time" step-chart rendered from real saved quota history for the selected account. */
 export function LeftOverTimeChart({
   profile,
   entries,
-  tintSlot,
+  range,
   loading,
   error,
 }: {
   profile: ProfileRecord;
   entries: QuotaHistoryEntry[] | undefined;
-  tintSlot: number;
+  range: ReturnType<typeof historyRange>;
   loading: boolean;
   error: boolean;
 }) {
-  const [chosenSpan, setChosenSpan] = useState<SpanMode | null>(null);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const [frameRef, measured] = useWidth<HTMLDivElement>(340);
   const tip = useTooltip();
@@ -245,20 +232,15 @@ export function LeftOverTimeChart({
   const dates = useDateFormat();
   const shortDate = (ms: number) => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
-  const { points, primaryLabel, secondaryLabel } = entries ? extractSeries(entries) : { points: [], primaryLabel: 'Primary', secondaryLabel: 'Secondary' };
-  const nowMs = Date.now();
-  const dayPoints = points.filter(point => point.timeMs >= nowMs - 24 * 3600_000 && point.timeMs <= nowMs);
-  const weekPoints = points.filter(point => point.timeMs >= nowMs - 7 * 24 * 3600_000 && point.timeMs <= nowMs);
-  const autoSpan: SpanMode = dayPoints.length >= 2 ? 'day' : weekPoints.length >= 2 ? 'week' : 'saved';
-  const span = chosenSpan ?? autoSpan;
-  const shown = span === 'day' ? dayPoints : span === 'week' ? weekPoints : points;
+  const { span, shown, nowMs, primaryLabel, secondaryLabel } = range;
+  useEffect(() => { tip.hide(); setHoverIndex(null); }, [span]);
   const fromMs = span === 'day' ? nowMs - 24 * 3600_000 : span === 'week' ? nowMs - 7 * 24 * 3600_000 : (shown[0]?.timeMs ?? nowMs - 24 * 3600_000);
   const toMs = span === 'saved' ? Math.max(fromMs + 60_000, shown.at(-1)?.timeMs ?? nowMs) : Math.max(fromMs + 60_000, nowMs);
   const domainMs = Math.max(60_000, toMs - fromMs);
 
   const width = Math.max(240, measured);
-  const height = 148;
-  const left = 26, right = 6, top = 8, bottom = 24;
+  const height = 208;
+  const left = 34, right = 10, top = 12, bottom = 24;
   const xAt = (timeMs: number) => left + ((timeMs - fromMs) / domainMs) * (width - left - right);
   const yAt = (pct: number) => top + ((100 - pct) / 100) * (height - top - bottom);
 
@@ -267,11 +249,7 @@ export function LeftOverTimeChart({
   const secondarySteps = shown.length >= 2 ? stepPath(shown, p => p.secondary, xAt, yAt, silenceMs) : { line: '', fills: [] };
 
   const leftAxisLabel = span === 'day' ? '24h ago' : shortDate(fromMs);
-  const rightAxisLabel = span === 'saved' && shown.length > 0 ? shortDate(toMs) : profile.connectionState === 'connected' ? 'Now' : (formatRelativeObserved(entries?.[0]?.observedAtUtc, nowMs) ?? 'Not connected');
-
-  const spanOptions: readonly (readonly [SpanMode, string])[] = points.some(p => p.timeMs < nowMs - 7 * 24 * 3600_000) || (points.length >= 2 && dayPoints.length < 2 && weekPoints.length < 2)
-    ? [['day', 'Day'], ['week', 'Week'], ['saved', 'Saved']]
-    : [['day', 'Day'], ['week', 'Week']];
+  const rightAxisLabel = span === 'saved' ? shortDate(toMs) : 'Now';
 
   const renderTooltip = (index: number): ReactNode => {
     const point = shown[index];
@@ -302,55 +280,57 @@ export function LeftOverTimeChart({
     return shown.reduce((best, item, index) => Math.abs(item.timeMs - targetMs) < Math.abs(shown[best]!.timeMs - targetMs) ? index : best, 0);
   };
 
-  return <section className="inspector-section inspector-history-chart" data-tint={tintSlot}>
-    <div className="inspector-section-head">
-      <h3>Left over time</h3>
-      <Segmented label="History range" value={span} options={spanOptions} onChange={next => { tip.hide(); setHoverIndex(null); setChosenSpan(next); }} />
-    </div>
-    {loading && !entries ? <p className="accounts-muted" role="status">Loading saved readings…</p>
-      : error && !entries ? <p className="accounts-muted">Not available</p>
-      : shown.length < 2 ? <p className="accounts-muted">{entries && entries.length > 0 ? 'Need at least two readings in this range.' : 'No saved quota history yet.'}</p>
-      : <div
-        ref={frameRef}
-        className="inspector-chart-frame"
-        onMouseMove={event => {
-          const rect = event.currentTarget.getBoundingClientRect();
-          const index = nearestIndex(event.clientX, rect);
-          setHoverIndex(index);
-          const content = renderTooltip(index);
-          if (content) tip.show(content, { x: event.clientX, y: event.clientY });
+  if (shown.length < 2) return <div className="inspector-chart-none screen">
+    {error && !entries ? <span>Not available</span>
+      : <span role="status">{loading && !entries ? 'Loading saved readings…' : entries && entries.length > 0 ? 'Not enough readings for this range' : 'No saved quota history yet.'}</span>}
+  </div>;
+  const hover = hoverIndex === null ? undefined : shown[hoverIndex], last = shown.at(-1)!, second = shown.some(point => point.secondary !== null);
+  return <>
+    <div
+      ref={frameRef}
+      className="inspector-chart-frame screen"
+      onMouseMove={event => {
+        const rect = event.currentTarget.getBoundingClientRect();
+        const index = nearestIndex(event.clientX, rect);
+        setHoverIndex(index);
+        const content = renderTooltip(index);
+        if (content) tip.show(content, { x: event.clientX, y: event.clientY });
+      }}
+      onMouseLeave={() => { setHoverIndex(null); tip.hide(); }}
+    >
+      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${profile.label} quota left over time`}>
+        <rect className="trace-low" x={left} y={yAt(10)} width={width - left - right} height={yAt(0) - yAt(10)} />
+        {[0, 50, 100].map(v => <g key={v}>
+          <line x1={left} x2={width - right} y1={yAt(v)} y2={yAt(v)} className="trace-line" />
+          <text x={left - 6} y={yAt(v) + 4} textAnchor="end" className="inspector-chart-axis">{v}%</text>
+        </g>)}
+        {[.25, .5, .75].map(share => { const x = left + share * (width - left - right); return <line key={share} x1={x} x2={x} y1={top} y2={yAt(0)} className="trace-line" />; })}
+        {primarySteps.fills.map((d, index) => <path key={index} d={d} className="trace-fill" />)}
+        {secondarySteps.line && <path d={secondarySteps.line} className="trace-second" />}
+        {primarySteps.line && <path d={primarySteps.line} className="trace-first" />}
+        {last.secondary !== null && <circle cx={xAt(last.timeMs)} cy={yAt(last.secondary)} r={3.5} className="trace-end" data-second />}
+        {last.primary !== null && <circle cx={xAt(last.timeMs)} cy={yAt(last.primary)} r={3.5} className="trace-end" />}
+        {hover && <>
+          <line x1={xAt(hover.timeMs)} x2={xAt(hover.timeMs)} y1={top} y2={height - bottom} className="inspector-chart-crosshair" />
+          {hover.primary !== null && <circle cx={xAt(hover.timeMs)} cy={yAt(hover.primary)} r={3.5} className="inspector-chart-dot" />}
+        </>}
+        <text x={left} y={height - 7} className="inspector-chart-axis">{leftAxisLabel}</text>
+        <text x={width - right} y={height - 7} textAnchor="end" className="inspector-chart-axis">{rightAxisLabel}</text>
+      </svg>
+      <button
+        type="button"
+        className="inspector-chart-hit"
+        aria-label={`Inspect ${primaryLabel}${secondaryLabel ? ` and ${secondaryLabel}` : ''} reading for ${profile.label}`}
+        onFocus={event => {
+          const last = shown.length - 1;
+          setHoverIndex(last);
+          const content = renderTooltip(last);
+          if (content) tip.show(content, event.currentTarget.getBoundingClientRect());
         }}
-        onMouseLeave={() => { setHoverIndex(null); tip.hide(); }}
-      >
-        <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${profile.label} quota left over time`}>
-          {[0, 50, 100].map(v => <g key={v}>
-            <line x1={left} x2={width - right} y1={yAt(v)} y2={yAt(v)} className="inspector-chart-grid" />
-            <text x={left - 6} y={yAt(v) + 4} textAnchor="end" className="inspector-chart-axis">{v}</text>
-          </g>)}
-          <line x1={left} x2={width - right} y1={yAt(10)} y2={yAt(10)} className="inspector-chart-low" />
-          {primarySteps.fills.map((d, index) => <path key={index} d={d} className="inspector-chart-fill" />)}
-          {secondarySteps.line && <path d={secondarySteps.line} className="inspector-chart-secondary" />}
-          {primarySteps.line && <path d={primarySteps.line} className="inspector-chart-primary" />}
-          {hoverIndex !== null && shown[hoverIndex] && <>
-            <line x1={xAt(shown[hoverIndex]!.timeMs)} x2={xAt(shown[hoverIndex]!.timeMs)} y1={top} y2={height - bottom} className="inspector-chart-crosshair" />
-            {shown[hoverIndex]!.primary !== null && <circle cx={xAt(shown[hoverIndex]!.timeMs)} cy={yAt(shown[hoverIndex]!.primary!)} r={3.5} className="inspector-chart-dot" />}
-          </>}
-          <text x={left} y={height - 5} className="inspector-chart-axis">{leftAxisLabel}</text>
-          <text x={width - right} y={height - 5} textAnchor="end" className="inspector-chart-axis">{rightAxisLabel}</text>
-        </svg>
-        <button
-          type="button"
-          className="inspector-chart-hit"
-          aria-label={`Inspect ${primaryLabel}${secondaryLabel ? ` and ${secondaryLabel}` : ''} reading for ${profile.label}`}
-          onFocus={event => {
-            const last = shown.length - 1;
-            setHoverIndex(last);
-            const content = renderTooltip(last);
-            if (content) tip.show(content, event.currentTarget.getBoundingClientRect());
-          }}
-          onBlur={() => { setHoverIndex(null); tip.hide(); }}
-          onClick={() => inspectPoint(hoverIndex ?? shown.length - 1)}
-        />
-      </div>}
-  </section>;
+        onBlur={() => { setHoverIndex(null); tip.hide(); }}
+        onClick={() => inspectPoint(hoverIndex ?? shown.length - 1)}
+      />
+    </div>
+    <p className="inspector-legend"><span><i className="lamp" aria-hidden="true" />{primaryLabel}</span>{second && <span data-other data-tint="0"><i className="lamp" aria-hidden="true" />{secondaryLabel}</span>}</p>
+  </>;
 }

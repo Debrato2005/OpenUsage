@@ -3,6 +3,7 @@ import { Button } from '../components/ui/button';
 import { Checkbox } from '../components/ui/checkbox';
 import { Field, FieldLabel } from '../components/ui/field';
 import { invoke } from '../contracts';
+import { Lcd, Line } from '../machine/parts';
 import { arrange, windowName, type TrayLimit, type TrayPreferences, type TrayState } from '../tray-contract';
 import type { TileState } from './board';
 import './tray.css';
@@ -52,34 +53,35 @@ export function TraySettings({ active, onState }: { active: boolean; onState: (s
     void save({ order: keys });
   };
   return <div className="tray-settings" data-tray-settings aria-busy={busy}>
-    <p className="tray-host" data-tray-available={state.available}>{state.available
-      ? 'The tray icon is showing. Closing the window keeps OpenUsage and its alerts running there.'
-      : 'No tray host was found, so closing the window quits OpenUsage. On GNOME, install the AppIndicator extension.'}</p>
-    <Field disabled={busy}><FieldLabel className="tray-check"><Checkbox nativeButton render={<button type="button" />} id="tray-enabled" checked={preferences.enabled} disabled={busy}
+    <section className="plate rack"><h3>Background</h3>
+    {!state.available && <p className="tray-host">No tray found: closing the window quits OpenUsage<small>GNOME needs the AppIndicator extension</small></p>}
+    <Field disabled={busy}><FieldLabel className="tray-check toggle-line"><Checkbox nativeButton render={<button type="button" />} id="tray-enabled" checked={preferences.enabled} disabled={busy}
       onCheckedChange={checked => void save({ enabled: checked === true })} />Keep running in the tray when the window closes</FieldLabel></Field>
-    <Field disabled={busy || state.startAtLogin === null}><FieldLabel className="tray-check"><Checkbox nativeButton render={<button type="button" />} id="tray-start-at-login" checked={state.startAtLogin === true} disabled={busy || state.startAtLogin === null}
+    <Field disabled={busy || state.startAtLogin === null}><FieldLabel className="tray-check toggle-line"><Checkbox nativeButton render={<button type="button" />} id="tray-start-at-login" checked={state.startAtLogin === true} disabled={busy || state.startAtLogin === null}
       onCheckedChange={checked => void apply(() => invoke('set_start_at_login', { enabled: checked === true }))} />Start at login, in the tray</FieldLabel></Field>
-    <div className="tray-row">
-      <label htmlFor="tray-icon">Icon shows</label>
+    </section>
+    <section className="plate rack"><h3>Tray icon</h3>
+    <Line name={<label htmlFor="tray-icon">Icon shows</label>}>
       <select id="tray-icon" value={preferences.icon} disabled={busy} onChange={event => void save({ icon: event.target.value })}>
         <option value="tightest">Lowest remaining limit</option>
         {limits.filter(l => l.remainingPercent !== null || l.key === preferences.icon).map(l => <option key={l.key} value={l.key}>{name(l)}</option>)}
       </select>
-    </div>
-    <Field disabled={busy}><FieldLabel className="tray-check"><Checkbox nativeButton render={<button type="button" />} id="tray-label" checked={preferences.label} disabled={busy}
+    </Line>
+    <Field disabled={busy}><FieldLabel className="tray-check toggle-line"><Checkbox nativeButton render={<button type="button" />} id="tray-label" checked={preferences.label} disabled={busy}
       onCheckedChange={checked => void save({ label: checked === true })} />Show the percentage beside the icon</FieldLabel></Field>
-    <Field disabled={busy}><FieldLabel className="tray-check"><Checkbox nativeButton render={<button type="button" />} id="tray-tools" checked={preferences.tools} disabled={busy}
-      onCheckedChange={checked => void save({ tools: checked === true })} />Show today's tokens for each tool in the panel</FieldLabel></Field>
-    <div className="tray-row">
-      <label htmlFor="tray-refresh">Update the tray</label>
+    <Line name={<label htmlFor="tray-refresh">Update the tray</label>}>
       <select id="tray-refresh" value={preferences.refreshSeconds} disabled={busy} onChange={event => void save({ refreshSeconds: Number(event.target.value) as TrayPreferences['refreshSeconds'] })}>
         {Object.entries(refreshLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>
-    </div>
-    <h3 className="tray-heading">Limits in the panel</h3>
-    {ordered.length === 0 ? <p className="tray-empty">No accounts yet.</p> : <ol className="tray-limits" aria-label="Limits in the panel">
+    </Line>
+    </section>
+    <section className="plate rack"><h3>Panel</h3>
+    <Field disabled={busy}><FieldLabel className="tray-check toggle-line"><Checkbox nativeButton render={<button type="button" />} id="tray-tools" checked={preferences.tools} disabled={busy}
+      onCheckedChange={checked => void save({ tools: checked === true })} />Show today's tokens for each tool in the panel</FieldLabel></Field>
+    <h4 className="tray-heading">Limits in the panel</h4>
+    {ordered.length === 0 ? <p className="tray-empty">No accounts</p> : <ol className="tray-limits" aria-label="Limits in the panel">
       {ordered.map((limit, index) => <li key={limit.key} data-tray-limit={limit.key}>
-        <Field disabled={busy}><FieldLabel className="tray-check"><Checkbox nativeButton render={<button type="button" />} checked={!preferences.hidden.includes(limit.key)} disabled={busy}
+        <Field disabled={busy}><FieldLabel className="tray-check toggle-line"><Checkbox nativeButton render={<button type="button" />} checked={!preferences.hidden.includes(limit.key)} disabled={busy}
           aria-label={`Show ${name(limit)}`}
           onCheckedChange={checked => void save({ hidden: checked === true ? preferences.hidden.filter(k => k !== limit.key) : [...preferences.hidden, limit.key] })} />{name(limit)}</FieldLabel></Field>
         <span className="tray-move">
@@ -88,10 +90,14 @@ export function TraySettings({ active, onState }: { active: boolean; onState: (s
         </span>
       </li>)}
     </ol>}
-    <div className="tray-actions">
+    <div className="plate-keys">
       <Button variant="outline" className="secondary-button" disabled={busy} data-open-panel onClick={() => void invoke('tray_action', { action: 'panel' })}>Open panel</Button>
     </div>
-    <p className="tray-hint">Shortcut: bind <code>openusage-desktop --panel</code> to a key in your desktop's keyboard settings. Bar widgets: see <code>openusage widget --help</code>.</p>
+    </section>
+    <section className="plate rack"><h3>Commands</h3>
+      <Line name="Panel shortcut"><Lcd><code>openusage-desktop --panel</code></Lcd></Line>
+      <Line name="Bar widgets"><Lcd><code>openusage widget --help</code></Lcd></Line>
+    </section>
     {error && <p className="operation-error" role="alert">{error}</p>}
   </div>;
 }

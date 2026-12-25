@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useActivityDashboard } from '../activity-dashboard';
+import { Button } from '../components/ui/button';
 import { type NotificationPreferences, type ProfileRecord } from '../contracts';
 import { localLogToolNames, localLogToolTints, type LocalLogTool } from '../local-tools';
 import { pixels } from '../stage/glyphs';
@@ -8,7 +9,15 @@ import { AgentActivitySwitch } from '../agent-activity';
 import { ProviderCapabilities } from './capabilities';
 import './settings.css';
 
-export const settingsPanes = { general: 'General', time: 'Date and time', accounts: 'Accounts and plans', tools: 'Tools', notifications: 'Alerts', tray: 'Tray and startup', data: 'Backups and exports', connection: 'Connection', website: 'Website', privacy: 'Privacy and data' } as const;
+// One line drawing for each section key.
+const icons: Record<SettingsPaneId, string> = {
+  general: 'M4 7h9m5 0h2M4 17h2m5 0h9M13 4.5v5h5v-5ZM6 14.5v5h5v-5Z', time: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17ZM12 7.5V12l3 2', accounts: 'M3.5 6h17v12h-17ZM3.5 10h17',
+  tools: 'M3.5 5h17v14h-17ZM7 9.5l2.5 2.5L7 14.5M12 14.5h4', notifications: 'M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15ZM10 20.5h4', tray: 'M3.5 5h17v14h-17ZM3.5 15h17M15 17h3',
+  data: 'M3.5 5h17v4h-17ZM5 9v10h14V9M10 13h4', connection: 'M9 3.5V8m6-4.5V8M6.5 8h11v3a5.5 5.5 0 0 1-11 0ZM12 16.5v4', website: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17ZM3.5 12h17M12 3.5c-5 5-5 12 0 17 5-5 5-12 0-17Z',
+  sharing: 'M12 14V4M8 8l4-4 4 4M5 13v6.5h14V13', privacy: 'M5.5 11h13v9h-13ZM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
+};
+
+export const settingsPanes = { general: 'General', time: 'Date and time', accounts: 'Accounts and plans', tools: 'Tools', notifications: 'Alerts', tray: 'Tray and startup', data: 'Backups and exports', connection: 'Connection', website: 'Website', sharing: 'Sharing', privacy: 'Privacy and data' } as const;
 export type SettingsPaneId = keyof typeof settingsPanes;
 const ids = Object.keys(settingsPanes) as SettingsPaneId[];
 
@@ -84,9 +93,10 @@ const keywords: Record<SettingsPaneId, string> = {
   tools: 'local logs scan',
   notifications: 'notifications quiet hours reset usage authentication history',
   tray: 'tray panel widget menu bar waybar startup login autostart icon',
-  data: 'create encrypted backup inspect restore recover export readings',
-  connection: 'companion provider approval path',
+  data: 'create encrypted backup inspect restore recover export readings usage csv json',
+  connection: 'companion provider approval path mcp access programs handle',
   website: 'website browser phone link sync qr github refresh',
+  sharing: 'stop all rank public profile leagues weather website sent',
   privacy: 'storage encryption delete local data key file telemetry prompts',
 };
 
@@ -119,6 +129,8 @@ export function SettingsBoard({ open, onOpen, active, states, children }: { open
     if (!active || open) setQuery('');
     if (active && !open && restore.current) focusTile(restore.current);
     restore.current = null;
+    // On a phone the keys are one row that scrolls. The key of the open section stays in view.
+    if (active && open) list.current?.querySelector(`[data-settings-tile="${open}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center' });
   }, [active, open]);
   const onKey = (event: KeyboardEvent<HTMLElement>) => {
     if (open) {
@@ -145,7 +157,10 @@ export function SettingsBoard({ open, onOpen, active, states, children }: { open
     if (next) focusTile(next);
   };
   return <div className="deck settings-board" data-settings-open={open ?? 'all'}>
-    {!open && <div className="settings-find">
+    {open ? <div className="deck-bar settings-bar">
+      <h2>{settingsPanes[open]}</h2>
+      <Button variant="outline" className="settings-back" onClick={() => { restore.current = open; onOpen(null); }}>All settings</Button>
+    </div> : <div className="deck-bar settings-bar settings-find">
       <h2>Settings</h2>
       <span role="status">{term && (results.length ? <>
         {results.length === 1 ? '1 match' : `${results.length} matches`}
@@ -161,17 +176,13 @@ export function SettingsBoard({ open, onOpen, active, states, children }: { open
     <nav className="settings-tiles" aria-label="Settings sections" ref={list} onKeyDown={onKey}>
       {ids.map(id => <button key={id} type="button" data-settings-tile={id} aria-description={all[id].description}
         data-match={term && !open ? results.includes(id) : undefined} aria-current={open === id ? 'true' : undefined} aria-controls={`settings-${id}`} onClick={() => onOpen(id)}>
-        <Picture cells={all[id].cells} />
-        <span><b>{settingsPanes[id]}</b><small>{all[id].text || (!open && id === 'data' ? 'Create or restore a backup' : '')}</small></span>
+        {open && <svg className="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d={icons[id]} /></svg>}
+        <span className="lcd settings-picture"><Picture cells={all[id].cells} /></span>
+        <span><b>{settingsPanes[id]}</b><small className={open ? 'sr-only' : undefined}>{all[id].text || (!open && id === 'data' ? 'Create or restore a backup' : '')}</small></span>
       </button>)}
     </nav>
-    {!open && <AgentActivitySwitch />}
-    {!open && <ProviderCapabilities />}
+    {!open && <div className="settings-more"><AgentActivitySwitch /><ProviderCapabilities /></div>}
     <div className="settings-pane" hidden={!open}>
-      {open && <div className="settings-pane-head">
-        <h2>{settingsPanes[open]}</h2>
-        <button type="button" className="settings-back" onClick={() => { restore.current = open; onOpen(null); }}>All settings</button>
-      </div>}
       <div className="settings-groups">{children}</div>
     </div>
   </div>;

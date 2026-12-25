@@ -65,7 +65,7 @@ export function AccountSignout({ profile, approval, busy, setBusy, onStarted, on
   }
 
   return <>
-    <Button ref={trigger} variant="ghost" className="text-button" disabled={busy} data-account-signout-open={profile.id} onClick={() => { setError(null); setOpen(true); }}>{action}</Button>
+    <Button ref={trigger} variant="outline" disabled={busy} data-account-signout-open={profile.id} onClick={() => { setError(null); setOpen(true); }}>{action}</Button>
     <Question open={open} title={`${approval ? 'Sign out of' : action} ${profile.label}?`} returnTo={() => trigger.current} onCancel={dismiss} onConfirm={() => { void signOut(); }}
       lead={approval && 'OpenAI may revoke this app session. Saved readings and history will remain on this device.'}
       goes={{ name: 'Stops', items: ['Monitoring and new readings', 'Alerts for this account'] }}

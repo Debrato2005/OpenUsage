@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import type { LeaderboardFieldBin, LeaderboardMetric, LeaderboardRow, LocalUsageView } from '../contracts';
 import { allTools, type LocalLogTool } from '../local-tools';
 import { compactCount, dollars } from '../usage-format';
@@ -11,11 +12,9 @@ export const money = (micros: string | null) => { if (micros === null) return 'N
 export const score = (row: LeaderboardRow, metric: LeaderboardMetric) => metric === 'tokens' ? BigInt(row.totalTokens) : row.estimatedValueMicros === null ? null : BigInt(row.estimatedValueMicros);
 /** The upper edge belongs to the next range, and a missing estimate belongs to none. */
 export const includesScore = (bin: LeaderboardFieldBin, value: bigint | null) => value !== null && value >= BigInt(bin.low) && value < BigInt(bin.high);
-export const brief = (value: bigint | null, metric: LeaderboardMetric) => value === null ? 'Not available' : metric === 'tokens' ? compactCount(value) : `$${exact.format((value + 500_000n) / 1_000_000n)}`;
-/** Keep measured zero distinct from sub-cent estimates. Exact figures stay in the detail panel. */
+export const brief = (value: bigint | null, metric: LeaderboardMetric) => value === null ? 'Not available' : metric === 'tokens' ? compactCount(value) : value < 1_000_000n ? dollars(value) : `$${exact.format((value + 500_000n) / 1_000_000n)}`;
 export function displayScore(value: bigint | null, metric: LeaderboardMetric) {
   if (metric === 'tokens' || value === null) return brief(value, metric);
-  if (value > 0n && value < 10_000n) return '<$0.01';
   if (value < 1_000_000_000n && value % 1_000_000n !== 0n) return dollars(value);
   return unitText(value, metric);
 }
@@ -50,4 +49,10 @@ export function Face({ login }: { login: string }) {
   const h = hash(login), cells: number[][] = [];
   for (let y = 0; y < 5; y++) for (let x = 0; x < 3; x++) if ((h >>> (y * 3 + x)) & 1) for (const c of x < 2 ? [x, 4 - x] : [2]) cells.push([c + 1, y + 1]);
   return <svg viewBox="0 0 7 7" shapeRendering="crispEdges" aria-hidden="true" style={{ opacity: .55 + ((h >>> 15) & 3) * .15 }}>{cells.map(([x, y]) => <rect key={`${x}.${y}`} x={x} y={y} width="1" height="1" />)}</svg>;
+}
+
+/** The keys that an amount lights, two for each column. Any amount above zero lights one. */
+export const keysOf = (value: bigint, one: bigint) => value === 0n ? 0 : Math.max(1, Number((value + one - 1n) / one));
+export function KeyRun({ n }: { n: number }) {
+  return <span className="rank-run" data-squares={n}><i style={{ '--c': Math.floor(n / 2) } as CSSProperties} />{n % 2 === 1 && <i style={{ '--c': 1, '--r': 1 } as CSSProperties} />}</span>;
 }

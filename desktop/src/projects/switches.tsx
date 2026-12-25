@@ -23,10 +23,10 @@ export function ProjectSwitches({ busy, setBusy, onStarted }: { busy: boolean; s
   const turnOn = (saved?: 'keep' | 'delete') => ask && run(() => invoke('save_project_switch', { tool: ask.choice.tool, on: true, ...(saved && { saved }) }), false, onStarted);
   const name = ask ? localLogToolNames[ask.choice.tool] : '';
 
-  return <fieldset className="project-switches">
+  return <fieldset className="project-switches plate rack">
     <legend>Projects</legend>
     <ul>{shown.map(choice => { const tool = localLogToolNames[choice.tool]; return <li key={choice.tool}>
-      {choice.available || choice.on ? <label className="project-switch">
+      {choice.available || choice.on ? <label className="project-switch toggle-line">
         <input type="checkbox" role="switch" aria-label={`${tool} projects`} aria-checked={choice.on} checked={choice.on} disabled={busy}
           onChange={() => choice.on ? run(() => invoke('save_project_switch', { tool: choice.tool, on: false }), true) : setAsk({ kind: 'on', choice })} />
         <span>{tool} projects</span>

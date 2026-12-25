@@ -47,6 +47,26 @@ export function Dial({ value, even = null, ...rest }: { value: number | null; ev
 /** A recessed display. */
 export function Lcd({ children, className = '' }: { children: ReactNode; className?: string }) { return <span className={`lcd ${className}`}>{children}</span>; }
 
+/** A toggle. Its name says what is on while the lamp shows. */
+export function Toggle({ label, on, disabled = false, onChange, ...rest }: { label: string; on: boolean; disabled?: boolean; onChange: (on: boolean) => void } & Record<`data-${string}`, string | undefined>) {
+  return <button type="button" role="switch" className="toggle" aria-label={label} aria-checked={on} disabled={disabled} onClick={() => onChange(!on)} {...rest} />;
+}
+
+/** One line of a panel: what it is, one short line under it, and its control or value. */
+export function Line({ name, small, children, ...rest }: { name: ReactNode; small?: ReactNode; children?: ReactNode } & Record<`data-${string}`, string | undefined>) {
+  return <div className="panel-line" {...rest}><span>{name}{small && <small>{small}</small>}</span>{children}</div>;
+}
+
+/** A plate of its own: a name, and the lines under it. */
+export function Plate({ title, region = false, heading, children, ...rest }: { title: string; /** Lets assistive technology jump to the plate by its name. */ region?: boolean; heading?: Ref<HTMLHeadingElement>; children: ReactNode } & Record<`data-${string}`, string | undefined>) {
+  return <section className="plate rack" aria-label={region ? title : undefined} {...rest}><h3 ref={heading} tabIndex={heading ? -1 : undefined}>{title}</h3>{children}</section>;
+}
+
+/** Names with a small key before each. A lit key is what happens, and a dark one is what never does. */
+export function Marks({ label, items, off = false, hidden = false }: { label: string; items: readonly string[]; off?: boolean; /** Keeps the label for assistive technology only. */ hidden?: boolean }) {
+  return <div className="marks" data-off={off || undefined}><h3 className={hidden ? 'sr-only' : undefined}>{label}</h3><ul aria-label={label}>{items.map(item => <li key={item}>{item}</li>)}</ul></div>;
+}
+
 /** The key that plays and stops. */
 export function PlayKey({ on, label, stop, onClick }: { on: boolean; label: string; stop: string; onClick: () => void }) {
   return <Button variant="outline" className="play-key" aria-label={on ? stop : label} aria-pressed={on} onClick={onClick}><svg viewBox="0 0 24 24" aria-hidden="true">{on ? <rect x="7" y="7" width="10" height="10" rx="1" /> : <path d="M8.5 6.2v11.6l9.4-5.8z" />}</svg></Button>;

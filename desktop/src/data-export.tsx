@@ -27,7 +27,7 @@ export function DataExport({ profiles, busy, setBusy, quotaHistory = false, acti
   const active = history ? profiles.slice(0, 1) : profiles.filter(profile => !profile.archived);
   const prefix = activityHistory ? 'activity-history-export' : quotaHistory ? 'quota-history-export' : 'reading-export';
   const title = activityHistory ? 'Export activity history' : quotaHistory ? 'Export quota history' : 'Export saved readings';
-  const Heading = history ? 'h4' : 'h2';
+  const Heading = 'h4';
   const profileKey = active.map(profile => profile.id).join(',');
   const [excluded, setExcluded] = useState<string[]>([]);
   const selected = active.filter(profile => !excluded.includes(profile.id));
@@ -101,7 +101,7 @@ export function DataExport({ profiles, busy, setBusy, quotaHistory = false, acti
     }
   }
 
-  return <section className="backup-panel" aria-label={title} data-reading-export>
+  return <section className={history ? 'backup-panel' : 'export-panel'} aria-label={title} data-reading-export>
     <Collapsible ref={choices} onOpenChange={open => {
       if (open && !history) requestAnimationFrame(() => choices.current?.scrollIntoView({ block: 'nearest' }));
     }}>
@@ -120,7 +120,7 @@ export function DataExport({ profiles, busy, setBusy, quotaHistory = false, acti
           {!history && <fieldset disabled={busy || active.length === 0}>
             <legend>Profiles to export</legend>
             {active.map(profile => <Field key={profile.id} disabled={busy}>
-              <FieldLabel className="backup-selection">
+              <FieldLabel className="toggle-line">
                 <Checkbox nativeButton render={<button type="button" />} data-export-profile={profile.id} checked={!excluded.includes(profile.id)} disabled={busy} onCheckedChange={checked => {
                   setExcluded(current => checked === true ? current.filter(id => id !== profile.id) : [...current, profile.id]);
                   changeSelection();
@@ -138,17 +138,17 @@ export function DataExport({ profiles, busy, setBusy, quotaHistory = false, acti
             </Select>
           </Field>
           <Field disabled={busy || active.length === 0}>
-            <FieldLabel className="backup-selection">
+            <FieldLabel className="toggle-line">
               <Checkbox nativeButton render={<button type="button" />} id={`${prefix}-identifiers`} checked={identifiers} disabled={busy || active.length === 0} aria-describedby={`${prefix}-privacy`} onCheckedChange={checked => { setIdentifiers(checked === true); changeSelection(); }} />{history ? 'Include profile name and local references' : 'Include profile names and email addresses'}
             </FieldLabel>
           </Field>
           <Field disabled={busy || selected.length === 0}>
-            <FieldLabel className="backup-selection">
+            <FieldLabel className="toggle-line">
               <Checkbox nativeButton render={<button type="button" />} id={`${prefix}-consent`} checked={confirmed} disabled={busy || selected.length === 0} aria-describedby={`${prefix}-privacy`} onCheckedChange={checked => setConfirmed(checked === true)} />I understand this file contains unencrypted activity.
             </FieldLabel>
           </Field>
           <Button className="primary-button" type="submit" data-export-save disabled={busy || !confirmed || selected.length === 0}>{saving ? 'Saving readings…' : 'Save readings'}</Button>
-          <p>Save one file in Downloads/OpenUsage.</p>
+          <small>Downloads/OpenUsage</small>
         </form>
       </CollapsiblePanel>
     </Collapsible>

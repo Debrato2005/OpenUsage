@@ -102,8 +102,8 @@ export function ProfileMonitoringControls({ profileId, status, unavailable, appr
   return <div className="profile-monitoring" data-monitoring-profile={profileId} data-monitoring-state={unavailable ? undefined : status?.state}>
     <div className="profile-monitoring-row">
       <p className="provider-help">{unavailable ? 'Monitoring status unavailable' : !status ? 'Loading monitoring status…' : `Monitoring ${status.state}`}{!unavailable && status?.state === 'running' && nextRead !== null ? ` · Next read in ${nextRead}s` : ''}{!unavailable && status?.readingActive ? ' · Reading in progress' : ''}</p>
-      {status?.state === 'running' ? <Button type="button" variant="ghost" data-monitoring-pause={profileId} aria-disabled={pending} onClick={() => { void change('pause'); }}>{pending ? 'Pausing…' : 'Pause'}</Button>
-        : <Button type="button" variant="ghost" data-monitoring-start={profileId} aria-disabled={pending} disabled={busy || unavailable || !status?.eligible || status.readingActive} onClick={() => { void change('start'); }}>{pending ? 'Starting…' : 'Start monitoring'}</Button>}
+      {status?.state === 'running' ? <Button type="button" variant="outline" data-monitoring-pause={profileId} aria-disabled={pending} onClick={() => { void change('pause'); }}>{pending ? 'Pausing…' : 'Pause'}</Button>
+        : <Button type="button" variant="outline" data-monitoring-start={profileId} aria-disabled={pending} disabled={busy || unavailable || !status?.eligible || status.readingActive} onClick={() => { void change('start'); }}>{pending ? 'Starting…' : 'Start monitoring'}</Button>}
     </div>
     {guidance && <p className="provider-help">{guidance}</p>}
     {error && <p role="alert" className="operation-error">{error}</p>}

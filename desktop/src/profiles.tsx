@@ -4,7 +4,6 @@ import type { AccountActionRequest } from './account-actions';
 import {
   AccountRow,
   AccountsBar,
-  AccountsFooter,
   AccountsTableHead,
   ProviderBadge,
   groupAccountsByProvider,
@@ -19,7 +18,6 @@ import { ProfileRuntime, type ActivitySnapshot, type QuotaSnapshot } from './acc
 import { Button } from './components/ui/button';
 import {
   invoke,
-  type LocalLogsView,
   type MonitoringStatus,
   type ProfileHistoryChoice,
   type ProfileProvider,
@@ -38,7 +36,6 @@ import './accounts/accounts.css';
 type Props = {
   active: boolean;
   readingRevision: number;
-  localLogs: LocalLogsView | null;
   busy: boolean;
   setBusy: (busy: boolean) => void;
   onCount: (count: number) => void;
@@ -94,7 +91,6 @@ function errorMessage(error: unknown): string {
 export function ProfileManager({
   active,
   readingRevision,
-  localLogs,
   busy,
   setBusy,
   onCount,
@@ -175,15 +171,21 @@ export function ProfileManager({
 
   useEffect(() => {
     const media = window.matchMedia('(max-width: 1180px)');
-    const sync = () => setNarrowLayout(media.matches);
+    // Only the part that holds the focus stays open when the window becomes narrow, so the focus never sits in a closed part.
     const change = () => {
-      if (media.matches && section.current?.querySelector('[data-account-inspector]')?.contains(document.activeElement)) setNarrowInspectorOpen(true);
-      sync();
+      if (media.matches) setNarrowInspectorOpen(!!section.current?.querySelector('[data-account-inspector]')?.contains(document.activeElement));
+      setNarrowLayout(media.matches);
     };
-    sync();
     media.addEventListener('change', change);
     return () => media.removeEventListener('change', change);
   }, []);
+
+  const openedByRow = useRef(false);
+  useEffect(() => {
+    if (!openedByRow.current) return;
+    openedByRow.current = false;
+    if (narrowLayout && narrowInspectorOpen) section.current?.querySelector<HTMLElement>('[data-profile-id]:not([hidden]) [data-inspector-close]')?.focus();
+  });
 
   const reportCount = useRef(onCount);
   const reportProfiles = useRef(onProfilesChange);
@@ -389,10 +391,15 @@ export function ProfileManager({
     });
   }
 
+  function closeCreate() {
+    setCreateOpen(false);
+    createToggle.current?.focus();
+  }
+
   function addAccount() {
-    setCreateOpen(open => !open);
-    if (!createOpen) setFocusTarget('create');
-    else createToggle.current?.focus();
+    if (createOpen) { closeCreate(); return; }
+    setCreateOpen(true);
+    setFocusTarget('create');
   }
 
   function reconnect(profile: ProfileRecord) {
@@ -582,6 +589,7 @@ export function ProfileManager({
   }, []);
 
   const selectAccount = (profileId: string) => {
+    openedByRow.current = narrowLayout;
     reportSelection.current?.(profileId);
     setNarrowInspectorOpen(true);
   };
@@ -642,7 +650,11 @@ export function ProfileManager({
     aria-labelledby="accounts-heading"
     aria-busy={busy || loading}
     onKeyDown={event => {
-      if (event.key === 'Escape' && narrowLayout && narrowInspectorOpen && !editing && !document.querySelector('dialog[open]')) {
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return;
+      if (createOpen && event.target instanceof Node && section.current?.querySelector('#profile-add-panel')?.contains(event.target)) {
+        event.preventDefault();
+        closeCreate();
+      } else if (narrowLayout && narrowInspectorOpen && !editing) {
         event.preventDefault();
         closeNarrowInspector();
       }
@@ -660,11 +672,7 @@ export function ProfileManager({
       refreshingAny={refreshingAny}
       onRefreshAll={refreshAll}
       createOpen={createOpen}
-      onToggleCreate={() => {
-        setCreateOpen(open => !open);
-        if (!createOpen) setFocusTarget('create');
-        else createToggle.current?.focus();
-      }}
+      onToggleCreate={addAccount}
       onAddAccount={addAccount}
       createToggleRef={createToggle}
       routes={routes}
@@ -700,10 +708,10 @@ export function ProfileManager({
     />}
     <div className="accounts-workspace" hidden={pageView === 'activity'} inert={pageView === 'activity'}>
       <div className="accounts-main" inert={narrowLayout && narrowInspectorOpen} aria-hidden={narrowLayout && narrowInspectorOpen || undefined}>
-        <AccountsTableHead />
         <div className="accounts-scroll">
+          {activeProfiles.length > 0 && <AccountsTableHead />}
           {view && providerGroups.map(group => <section key={group.provider} data-accounts-provider-group={group.provider} aria-label={`${group.provider} accounts`}>
-            <div className="accounts-provider-head"><ProviderBadge provider={group.provider} /></div>
+            {providerGroups.length > 1 && <div className="accounts-provider-head"><ProviderBadge provider={group.provider} /><span>{group.profiles.length}</span></div>}
             <ul className="accounts-rows" aria-label={`${group.provider} accounts`}>
               {group.profiles.map((profile, index) => <AccountRow
                 key={profile.id}
@@ -723,7 +731,6 @@ export function ProfileManager({
           </section>)}
           {view && activeProfiles.length === 0 && <div className="accounts-empty">
             <h2>{archivedProfiles.length > 0 ? 'No active accounts' : 'No accounts'}</h2>
-            <p className="accounts-muted">{archivedProfiles.length > 0 ? 'Restore an archived account or add an account.' : 'Add an account to track quotas and saved readings.'}</p>
             <Button type="button" className="primary-button" disabled={busy || loading} onClick={addAccount}>Add account</Button>
           </div>}
           {view && archivedProfiles.length > 0 && <details
@@ -752,10 +759,6 @@ export function ProfileManager({
             </ul>
           </details>}
         </div>
-        <AccountsFooter
-          activeCount={activeCount}
-          localLogs={localLogs}
-        />
       </div>
 
       <aside
@@ -769,6 +772,8 @@ export function ProfileManager({
           {view.profiles.map(profile => <ProfileRuntime
             key={profile.id}
             profile={profile}
+            activeProfiles={activeProfiles}
+            nowSec={nowSec}
             selected={selectedId === profile.id}
             active={active}
             readingRevision={readingRevision}
@@ -840,7 +845,7 @@ export function ProfileManager({
               {onOpenSettings && <Button type="button" variant="ghost" onClick={() => onOpenSettings('connection')}>Connection details</Button>}
             </div>
           </div>}
-          {!connectionPreparing && !connectionError && <p>No account selected.</p>}
+          {!connectionPreparing && !connectionError && <p>No account selected</p>}
         </div>}
       </aside>
     </div>

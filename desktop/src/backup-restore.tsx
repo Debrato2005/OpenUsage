@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from './components/ui/button';
 import { Input } from './components/ui/input';
 import { Checkbox } from './components/ui/checkbox';
-import { Field, FieldLabel, FieldDescription } from './components/ui/field';
+import { Field, FieldLabel } from './components/ui/field';
 import { invoke, type CheckpointRestorePreview, type RestorePreview, type RestoreReceipt } from './contracts';
 
 type Props = { fileName: string; busy: boolean; setBusy: (busy: boolean) => void; onRestored: () => Promise<void> };
@@ -17,13 +17,13 @@ function failureFor(error: unknown, applying = false): Failure {
     workspace_locked: 'Unlock your workspace before you prepare a preview.',
     backup_not_found: 'That backup is no longer available. Refresh the backup list.',
     checkpoint_not_found: 'That saved copy is no longer available. Refresh the saved copy list.',
-    backup_authentication_failed: 'OpenUsage could not authenticate this archive. Check the password and file.',
-    invalid_backup: 'OpenUsage could not read this archive. Keep the backup file and inspect it again.',
+    backup_authentication_failed: 'The backup did not open with this password. Enter the password from when it was made.',
+    invalid_backup: 'This file is damaged and could not be read. Keep it, and try another backup.',
     invalid_backup_contents: 'The database checks failed. Keep the backup file and inspect it again.',
     unsupported_backup_contents: 'This version cannot prepare a restore preview for these records.',
     insufficient_space: 'There is not enough free space to prepare this restore. Free space on the local drive, then try again.',
     restore_checkpoint_failed: 'OpenUsage could not verify a saved copy of your current records. Keep your workspace files and prepare a new preview.',
-    stale_restore_preview: 'Your workspace changed while the preview was prepared. Prepare a new preview.',
+    stale_restore_preview: 'Your records changed after this preview, so nothing was restored. Prepare a new preview.',
     restore_failed: 'OpenUsage could not restore these records. Prepare a new preview before you try again.',
     restore_home_unavailable: 'OpenUsage could not prepare private profile homes. Keep your workspace files, then prepare a new preview.',
   };
@@ -195,8 +195,7 @@ function RestoreRecordsPreview({ source, busy, setBusy, onRestored }: Omit<Props
       <form className="unlock-form restore-preview-form" noValidate onSubmit={event => { event.preventDefault(); void prepare(); }}>
         {source.kind === 'archive' && <Field className="w-full" disabled={busy} invalid={!!failure?.password}>
           <FieldLabel htmlFor="restore-preview-password">Backup password</FieldLabel>
-          <Input ref={passwordInput} id="restore-preview-password" name="restore-preview-password" type="password" autoComplete="current-password" required maxLength={1024} value={password} disabled={busy} aria-invalid={!!failure?.password} aria-describedby={`restore-preview-password-help${failure?.password ? ' restore-preview-error' : ''}`} onChange={event => { setPassword(event.target.value); if (failure?.password) setFailure(null); }} />
-          <FieldDescription id="restore-preview-password-help">Enter the password used when this backup was created.</FieldDescription>
+          <Input ref={passwordInput} id="restore-preview-password" name="restore-preview-password" type="password" autoComplete="current-password" required maxLength={1024} value={password} disabled={busy} aria-invalid={!!failure?.password} aria-describedby={failure?.password ? 'restore-preview-error' : undefined} onChange={event => { setPassword(event.target.value); if (failure?.password) setFailure(null); }} />
         </Field>}
         <div className="restore-actions"><Button className="primary-button" type="submit" disabled={busy}>{preparing ? 'Preparing preview…' : 'Prepare preview'}</Button><Button variant="ghost" className="text-button" type="button" disabled={busy} onClick={() => { void close(); }}>Cancel</Button></div>
       </form>
@@ -209,14 +208,14 @@ function RestoreRecordsPreview({ source, busy, setBusy, onRestored }: Omit<Props
           ['Active profiles', preview.current.activeProfiles, preview.incoming.activeProfiles],
           ['Archived profiles', preview.current.archivedProfiles, preview.incoming.archivedProfiles],
           ['Accounts', preview.current.accounts, preview.incoming.accounts],
-        ].map(([label, current, incoming]) => <tr key={label} role="row"><th scope="row" role="rowheader">{label}</th><td role="cell"><span className="comparison-label" aria-hidden="true">Current</span><span data-restore-count>{current}</span></td><td role="cell"><span className="comparison-label" aria-hidden="true">{source.kind === 'archive' ? 'Backup' : 'Saved copy'}</span><span data-restore-count>{incoming}</span></td></tr>)}
+        ].map(([label, current, incoming]) => <tr key={label} role="row"><th scope="row" role="rowheader">{label}</th><td role="cell"><span className="comparison-label" aria-hidden="true">Current</span><span data-restore-count>{current}</span></td><td role="cell"><span className="comparison-label" aria-hidden="true">{source.kind === 'archive' ? 'Backup' : 'Saved copy'}</span><span data-restore-count data-changed={incoming !== current || undefined}>{incoming}</span></td></tr>)}
       </tbody></table>
       {preview.projectNames && <p>This {source.kind === 'archive' ? 'backup' : 'saved copy'} holds project names. Restoring brings them back, with every project switch off.</p>}
       <p>An encrypted copy of your previous records is saved on this device with your workspace key.</p>
       <p id="restore-replacement-help" className="restore-help">Restoring replaces your current application records and saved appearance. Restoring will stop monitoring. Restored profiles will need sign-in. OpenUsage will keep existing profile homes.</p>
       <form className="restore-confirmation-form" onSubmit={event => { event.preventDefault(); void apply(); }}>
         <Field disabled={busy}>
-          <FieldLabel className="backup-selection"><Checkbox id="restore-confirmed" name="restore-confirmed" nativeButton render={<button type="button" />} required checked={confirmed} disabled={busy} aria-describedby="restore-replacement-help" onCheckedChange={next => setConfirmed(next)} />I approve replacing my current application records.</FieldLabel>
+          <FieldLabel className="toggle-line"><Checkbox id="restore-confirmed" name="restore-confirmed" nativeButton render={<button type="button" />} required checked={confirmed} disabled={busy} aria-describedby="restore-replacement-help" onCheckedChange={next => setConfirmed(next)} />I approve replacing my current application records.</FieldLabel>
         </Field>
         <div className="restore-actions"><Button className="primary-button" type="submit" disabled={busy || !confirmed}>{restoring ? 'Restoring records…' : 'Restore records'}</Button><Button variant="ghost" className="text-button" type="button" disabled={busy} onClick={() => { void close(); }}>Close preview</Button></div>
       </form>

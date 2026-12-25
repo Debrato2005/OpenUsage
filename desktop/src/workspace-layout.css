@@ -18,7 +18,6 @@
 .workspace-header .status-pill { display: inline-flex; align-items: center; gap: 7px; padding: 0 10px; min-height: 30px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: .75rem; font-weight: 500; white-space: nowrap; }
 .status-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .status-pill[data-global-monitoring='running'] { color: var(--text-strong); background: var(--hover); }
-.display-scale-control [data-slot='select-trigger'] { min-width: 82px; }
 .workspace > main { max-width: none; padding: 22px 28px 40px; }
 .page-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem; margin-bottom: 1.25rem; }
 .page-heading h1 { margin: 0; font-size: 1.875rem; font-weight: 700; line-height: 1.2; letter-spacing: -.025em; color: var(--text-strong); }
@@ -70,64 +69,16 @@
 .account-refresh-feedback[role='alert'] { border-color: color-mix(in srgb, var(--error) 35%, var(--line)); background: var(--error-soft); }
 .account-refresh-feedback p { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
 
-/* Settings groups read as one list per topic, with a section index beside them. */
-.settings-layout { display: grid; grid-template-columns: 11.5rem minmax(0, 1fr); gap: 2rem; align-items: start; max-width: 66rem; }
-.settings-nav { position: sticky; top: 84px; display: grid; gap: 2px; }
-.settings-nav a { display: block; padding: .4375rem .75rem; border-radius: var(--radius-control); color: var(--muted); font-size: var(--text-sm); font-weight: 500; }
-.settings-nav a:hover { background: var(--hover); color: var(--text); transition: background-color var(--ease-ui); }
-.settings-groups { display: grid; gap: 1.75rem; min-width: 0; }
-.settings-group { min-width: 0; outline: none; }
-.settings-group-title { margin: 0 0 .5rem .125rem; color: var(--muted); font-size: .8125rem; font-weight: 600; letter-spacing: 0; }
-.settings-card { min-width: 0; overflow: hidden; overflow-wrap: anywhere; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-panel); box-shadow: var(--elevation-panel); }
-.settings-card > * { min-width: 0; margin: 0; padding: .875rem 1.125rem; border: 0; border-radius: 0; background: transparent; }
-.settings-card > * + * { border-top: 1px solid var(--line); }
-.settings-card > [hidden] + * { border-top: 0; }
-.settings-card h2 { font-size: .9375rem; font-weight: 600; letter-spacing: 0; }
-.settings-card > .provider-panel { padding: 0; }
-.settings-card > .theme-control, .settings-card > .display-scale-control { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
-.settings-card > .theme-control label, .settings-card > .display-scale-control label { color: var(--text-strong); font-size: .9375rem; font-weight: 600; }
-.settings-card > .theme-control [data-slot='select-trigger'], .settings-card > .display-scale-control [data-slot='select-trigger'] { width: auto; min-width: 8rem; }
 .usage-activity { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: .75rem; align-items: stretch; min-width: 0; }
 .usage-activity > .usage-card { min-width: 0; }
 /* After the base rule, so narrow windows stack the heatmap above the quota chart. */
 @media (max-width: 1000px) { .usage-activity { grid-template-columns: minmax(0, 1fr); } }
-.settings-card [data-slot='select-trigger'] { min-height: var(--control-height); height: auto; font-size: var(--text-sm); }
-.time-settings-controls label { color: var(--muted); }
-.provider-panel > details > :not(summary) { margin-inline: 1.125rem; font-size: var(--text-sm); }
-.settings-card .unlock-form { font-size: var(--text-sm); }
-.settings-card .unlock-form > .coss-button { align-self: flex-start; }
-.provider-panel > details[open] { padding-bottom: 1rem; }
-.settings-card .section-heading { gap: .75rem; }
 
-/* Disclosure rows span their card, so each collapsed topic reads as one list item. */
-.settings-card > :has(> [data-slot='collapsible'] .row-disclosure), .settings-card > [data-slot='collapsible']:has(> .row-disclosure) { padding: 0; }
-/* Rows sit flush with their card; the dialog variant keeps its own outline. */
 .row-disclosure.coss-button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 3.25rem; padding: .625rem 1.125rem; border: 0; border-radius: 0; background: transparent; color: var(--text-strong); font-size: .9375rem; font-weight: 600; text-align: start; }
 .row-disclosure.coss-button:hover:not(:disabled) { background: var(--hover); }
-.row-disclosure.coss-button::after, .provider-panel .settings-summary::after { content: ''; flex: 0 0 auto; width: .5rem; height: .5rem; margin-inline: .75rem .25rem; border-right: 1.6px solid var(--muted); border-bottom: 1.6px solid var(--muted); transform: rotate(45deg) translate(-2px, -2px); transition: transform var(--ease-ui); }
-.row-disclosure.coss-button[aria-expanded='true']::after, .provider-panel details[open] > .settings-summary::after { transform: rotate(225deg) translate(-2px, -2px); }
+.row-disclosure.coss-button::after { content: ''; flex: 0 0 auto; width: .5rem; height: .5rem; margin-inline: .75rem .25rem; border-right: 1.6px solid var(--muted); border-bottom: 1.6px solid var(--muted); transform: rotate(45deg) translate(-2px, -2px); transition: transform var(--ease-ui); }
+.row-disclosure.coss-button[aria-expanded='true']::after { transform: rotate(225deg) translate(-2px, -2px); }
 .row-disclosure:focus-visible { outline-offset: -2px; }
-.settings-card [data-slot='collapsible-panel'] { padding-inline: 1.125rem; }
-.settings-card [data-slot='collapsible-panel'] [data-slot='collapsible-panel'] { padding-inline: 0; }
-.settings-card [data-slot='collapsible-panel']:not([hidden]) { padding-bottom: 1rem; }
-.provider-panel .settings-summary { display: flex; width: auto; align-items: center; justify-content: space-between; min-height: 3.25rem; padding: .625rem 1.125rem; cursor: pointer; font-weight: 600; list-style: none; }
-.provider-panel .settings-summary::-webkit-details-marker { display: none; }
-.provider-panel .settings-summary:hover { background: var(--hover); }
-.provider-panel .settings-summary:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.provider-panel .settings-summary h2 { display: block; margin: 0; font-size: .9375rem; font-weight: 600; }
-.account-settings, .time-settings { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .625rem 1.5rem; }
-.settings-privacy.coss-button { display: flex; justify-content: space-between; width: 100%; min-height: 3.25rem; padding-inline: 1.125rem; border-radius: 0; font-size: .9375rem; font-weight: 600; color: var(--text-strong); }
-.settings-privacy-row { padding: 0; }
-.settings-privacy-row .privacy-details { margin: 0; padding: 0 1.125rem 1rem; border: 0; border-radius: 0; background: transparent; font-size: var(--text-sm); }
-.settings-privacy-row .privacy-details h2 { font-size: .875rem; }
-@media (max-width: 860px) {
-  .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
-  .settings-nav { position: static; display: flex; flex-wrap: wrap; gap: .25rem; }
-  .settings-nav a { padding: .375rem .625rem; font-size: var(--text-xs); }
-}
-
-/* Settings sub-panels stack cleanly inside their cards. */
-.settings-card .activity-saved { margin: 0; padding-top: 1rem; }
 
 .leaderboard-actions { display: flex; align-items: end; flex-wrap: wrap; gap: .75rem; margin-block: 1rem; }
 .leaderboard-actions input[type='number'] { width: 7rem; }
