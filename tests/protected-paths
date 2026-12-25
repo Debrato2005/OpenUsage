@@ -23,6 +23,7 @@ Cargo.lock
 :(glob)**/Cargo.toml
 build.rs
 :(glob)crates/*/build.rs
+:(glob)vendor/*/build.rs
 desktop/src-tauri/build.rs
 AGENTS.md
 CLAUDE.md
