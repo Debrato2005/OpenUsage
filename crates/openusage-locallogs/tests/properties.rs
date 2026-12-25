@@ -58,7 +58,10 @@ struct GenAgent {
     models: Vec<GenModel>,
 }
 
-fn build_daily_json(day_period: &str, agents: &[GenAgent]) -> (Vec<u8>, BTreeMap<(&'static str, String), GenModel>) {
+fn build_daily_json(
+    day_period: &str,
+    agents: &[GenAgent],
+) -> (Vec<u8>, BTreeMap<(&'static str, String), GenModel>) {
     let mut expected = BTreeMap::new();
     let mut agent_values = Vec::new();
     let mut day_input = 0u64;
@@ -171,15 +174,17 @@ fn gen_model_strategy(max_count: u64) -> impl Strategy<Value = Vec<GenModel>> {
         items
             .into_iter()
             .enumerate()
-            .map(|(i, (input, output, write, read, cost_micros, missing_pricing))| GenModel {
-                name: synthetic_model(i),
-                input,
-                output,
-                write,
-                read,
-                cost_micros,
-                missing_pricing,
-            })
+            .map(
+                |(i, (input, output, write, read, cost_micros, missing_pricing))| GenModel {
+                    name: synthetic_model(i),
+                    input,
+                    output,
+                    write,
+                    read,
+                    cost_micros,
+                    missing_pricing,
+                },
+            )
             .collect()
     })
 }
@@ -443,5 +448,121 @@ proptest! {
         let _ = parse_sessions("codex", &bytes);
         let _ = parse_codex_snapshot(&bytes);
         let _ = parse_agent_sessions("pi", &bytes);
+    }
+}
+
+#[test]
+fn date_and_hour_parsers_cover_calendar_boundaries_and_reject_impossible_dates() {
+    let model = |name: &str| GenModel {
+        name: name.into(),
+        input: 100,
+        output: 50,
+        write: 10,
+        read: 25,
+        cost_micros: 12_345,
+        missing_pricing: false,
+    };
+
+    // Valid month-end, year-end, and leap-day dates must parse with exact values.
+    for date in [
+        "2024-02-29",
+        "2000-02-29",
+        "2026-01-31",
+        "2026-04-30",
+        "2026-11-30",
+        "2026-12-31",
+        "2027-01-01",
+    ] {
+        let (bytes, _) = build_daily_json(
+            date,
+            &[GenAgent {
+                agent: "claude",
+                models: vec![model("synthetic-model-0")],
+            }],
+        );
+        let rows = parse_daily_by_agent(&bytes).unwrap_or_else(|e| panic!("{date}: {e:?}"));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].date, date);
+        assert_eq!(rows[0].total_tokens, 185);
+    }
+
+    // Impossible calendar dates must be rejected strictly.
+    for bad_date in [
+        "2025-02-29",
+        "2026-04-31",
+        "2100-02-29",
+        "2024-02-30",
+        "2026-13-01",
+    ] {
+        let (bytes, _) = build_daily_json(
+            bad_date,
+            &[GenAgent {
+                agent: "claude",
+                models: vec![model("synthetic-model-0")],
+            }],
+        );
+        let err = parse_daily_by_agent(&bytes).unwrap_err();
+        assert!(
+            matches!(err, ReportError::Shape(_)),
+            "expected Shape rejection for {bad_date}, got {err:?}"
+        );
+    }
+
+    let hour_block = |start: &str, end: &str, input: u64| {
+        json!({
+            "actualEndTime": start,
+            "burnRate": null,
+            "costUSD": 0.01,
+            "endTime": end,
+            "entries": 1,
+            "id": start,
+            "isActive": false,
+            "isGap": false,
+            "models": ["synthetic-model"],
+            "projection": null,
+            "startTime": start,
+            "tokenCounts": {
+                "cacheCreationInputTokens": 0,
+                "cacheReadInputTokens": 0,
+                "inputTokens": input,
+                "outputTokens": 0
+            },
+            "totalTokens": input
+        })
+    };
+
+    // Valid UTC hour transitions across month-end, leap-day, and year-end.
+    let valid_hours = json!({
+        "blocks": [
+            hour_block("2024-02-28T23:00:00.000Z", "2024-02-29T00:00:00.000Z", 10),
+            hour_block("2024-02-29T00:00:00.000Z", "2024-02-29T01:00:00.000Z", 20),
+            hour_block("2024-02-29T23:00:00.000Z", "2024-03-01T00:00:00.000Z", 30),
+            hour_block("2026-01-31T23:00:00.000Z", "2026-02-01T00:00:00.000Z", 40),
+            hour_block("2026-12-31T23:00:00.000Z", "2027-01-01T00:00:00.000Z", 50),
+        ]
+    });
+    let rows = parse_hours(&serde_json::to_vec(&valid_hours).unwrap()).unwrap();
+    assert_eq!(rows.len(), 5);
+    assert_eq!(rows[0].start_utc, "2024-02-28T23:00:00.000Z");
+    assert_eq!(rows[1].start_utc, "2024-02-29T00:00:00.000Z");
+    assert_eq!(rows[2].start_utc, "2024-02-29T23:00:00.000Z");
+    assert_eq!(rows[3].start_utc, "2026-01-31T23:00:00.000Z");
+    assert_eq!(rows[4].start_utc, "2026-12-31T23:00:00.000Z");
+
+    // Non-UTC offsets and impossible dates are rejected by the strict UTC hour parser.
+    for (bad_start, bad_end) in [
+        ("2025-02-29T00:00:00.000Z", "2025-02-29T01:00:00.000Z"),
+        ("2026-04-31T00:00:00.000Z", "2026-04-31T01:00:00.000Z"),
+        ("2026-01-31T23:00:00+05:30", "2026-02-01T00:00:00+05:30"),
+        ("2024-02-29T00:00:00-08:00", "2024-02-29T01:00:00-08:00"),
+    ] {
+        let payload = serde_json::to_vec(&json!({
+            "blocks": [hour_block(bad_start, bad_end, 10)]
+        }))
+        .unwrap();
+        assert!(
+            parse_hours(&payload).is_err(),
+            "expected rejection for hour block {bad_start}..{bad_end}"
+        );
     }
 }

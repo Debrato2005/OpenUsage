@@ -90,6 +90,7 @@ fn expected_cache_hit_bp(r: u128, denom: u128) -> u64 {
     scaled as u64
 }
 
+#[allow(clippy::too_many_arguments)]
 fn make_obs(
     tool: &str,
     model: &str,
@@ -127,6 +128,7 @@ fn make_obs(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn make_quota_reading(
     run_id: u32,
     profile_id: u32,
@@ -493,6 +495,206 @@ proptest! {
     }
 }
 
+#[test]
+fn utc_to_unix_ms_and_local_usage_handle_calendar_zones_and_reject_impossible_dates() {
+    use openusage_locallogs::{AgentPeriod, TokenDetails, UsagePeriod};
+    use openusage_storage::GroupedLocalScan;
+
+    // 1. Month-end, year-end, and leap-day millisecond boundaries.
+    for (before, after) in [
+        ("2024-02-28T23:59:59.999Z", "2024-02-29T00:00:00.000Z"),
+        ("2024-02-29T23:59:59.999Z", "2024-03-01T00:00:00.000Z"),
+        ("2026-01-31T23:59:59.999Z", "2026-02-01T00:00:00.000Z"),
+        ("2026-04-30T23:59:59.999Z", "2026-05-01T00:00:00.000Z"),
+        ("2026-12-31T23:59:59.999Z", "2027-01-01T00:00:00.000Z"),
+    ] {
+        let t1 = utc_to_unix_ms(before).unwrap();
+        let t2 = utc_to_unix_ms(after).unwrap();
+        assert_eq!(t2 - t1, 1, "{before} -> {after}");
+    }
+    for bad in [
+        "2025-02-29T00:00:00.000Z",
+        "2026-04-31T00:00:00.000Z",
+        "2100-02-29T00:00:00.000Z",
+        "2024-02-30T00:00:00.000Z",
+        "2026-13-01T00:00:00.000Z",
+    ] {
+        assert!(utc_to_unix_ms(bad).is_err(), "must reject {bad}");
+    }
+
+    // 2. Non-UTC local-log day scans (Asia/Kolkata, America/Los_Angeles) accept leap-day,
+    //    month-end, and year-end dates, pin the zone, and reject impossible calendar dates.
+    let boundary_dates = [
+        "2024-02-29",
+        "2026-01-31",
+        "2026-02-01",
+        "2026-04-30",
+        "2026-12-31",
+        "2027-01-01",
+    ];
+    for (zone, other_zone) in [
+        ("Asia/Kolkata", "America/Los_Angeles"),
+        ("America/Los_Angeles", "Asia/Kolkata"),
+    ] {
+        let dir = private_dir();
+        let mut db = Storage::create(&dir.path().join("zones.db"), &KEY).unwrap();
+        let src = db
+            .set_log_source(
+                "claude",
+                "/srv/synthetic/claude",
+                LogConsent::Granted,
+                "2027-01-02T00:00:00.000Z",
+            )
+            .unwrap()
+            .id;
+        let rows: Vec<LocalUsageRow> = boundary_dates
+            .iter()
+            .map(|date| LocalUsageRow {
+                local_date: (*date).into(),
+                tool: "claude".into(),
+                model: "synthetic-model".into(),
+                input_tokens: 100,
+                output_tokens: 20,
+                cache_write_tokens: 0,
+                cache_read_tokens: 0,
+                total_tokens: 120,
+                estimated_value_usd_micros: Some(500),
+            })
+            .collect();
+        let saved = db
+            .save_local_usage_scan(&LocalUsageScan {
+                log_source_ids: std::slice::from_ref(&src),
+                scanner_version: "20.0.48",
+                time_zone: zone,
+                since: None,
+                scanned_at_utc: "2027-01-02T00:05:00.000Z",
+                rows: &rows,
+            })
+            .unwrap();
+        assert_eq!(saved.inserted, boundary_dates.len());
+        let got_dates: Vec<String> = db
+            .local_usage_days("2024-01-01", "2027-12-31")
+            .unwrap()
+            .into_iter()
+            .map(|d| d.counts.local_date)
+            .collect();
+        assert_eq!(got_dates, boundary_dates);
+        assert_eq!(
+            db.save_local_usage_scan(&LocalUsageScan {
+                log_source_ids: std::slice::from_ref(&src),
+                scanner_version: "20.0.48",
+                time_zone: other_zone,
+                since: None,
+                scanned_at_utc: "2027-01-02T00:06:00.000Z",
+                rows: &[],
+            }),
+            Err(openusage_storage::LocalLogError::TimeZoneMismatch)
+        );
+        for bad_date in ["2025-02-29", "2026-04-31", "2100-02-29"] {
+            let bad_row = LocalUsageRow {
+                local_date: bad_date.into(),
+                tool: "claude".into(),
+                model: "synthetic-model".into(),
+                input_tokens: 1,
+                output_tokens: 0,
+                cache_write_tokens: 0,
+                cache_read_tokens: 0,
+                total_tokens: 1,
+                estimated_value_usd_micros: None,
+            };
+            assert_eq!(
+                db.save_local_usage_scan(&LocalUsageScan {
+                    log_source_ids: std::slice::from_ref(&src),
+                    scanner_version: "20.0.48",
+                    time_zone: zone,
+                    since: None,
+                    scanned_at_utc: "2027-01-02T00:07:00.000Z",
+                    rows: &[bad_row],
+                }),
+                Err(openusage_storage::LocalLogError::InvalidInput),
+                "must reject impossible date {bad_date} in {zone}"
+            );
+        }
+    }
+
+    // 3. Exact non-UTC UTC window conversion in `local_usage_read` across leap-day, DST, and year-end.
+    for (zone, day, exp_start, exp_end) in [
+        (
+            "Asia/Kolkata",
+            "2024-02-29",
+            "2024-02-28T18:30:00.000Z",
+            "2024-02-29T18:30:00.000Z",
+        ),
+        (
+            "Asia/Kolkata",
+            "2026-12-31",
+            "2026-12-30T18:30:00.000Z",
+            "2026-12-31T18:30:00.000Z",
+        ),
+        (
+            "America/Los_Angeles",
+            "2024-02-29",
+            "2024-02-29T08:00:00.000Z",
+            "2024-03-01T08:00:00.000Z",
+        ),
+        // US DST spring-forward (23-hour day) and fall-back (25-hour day).
+        (
+            "America/Los_Angeles",
+            "2024-03-10",
+            "2024-03-10T08:00:00.000Z",
+            "2024-03-11T07:00:00.000Z",
+        ),
+        (
+            "America/Los_Angeles",
+            "2024-11-03",
+            "2024-11-03T07:00:00.000Z",
+            "2024-11-04T08:00:00.000Z",
+        ),
+        (
+            "America/Los_Angeles",
+            "2026-12-31",
+            "2026-12-31T08:00:00.000Z",
+            "2027-01-01T08:00:00.000Z",
+        ),
+    ] {
+        let dir = private_dir();
+        let mut db = Storage::create(&dir.path().join("grouped.db"), &KEY).unwrap();
+        let src = db
+            .set_log_source(
+                "pi",
+                "/srv/synthetic/pi",
+                LogConsent::Granted,
+                "2027-01-02T00:00:00.000Z",
+            )
+            .unwrap()
+            .id;
+        let period = AgentPeriod {
+            period: UsagePeriod::Day(day.into()),
+            total_tokens: 42,
+            details: TokenDetails::default(),
+            estimated_value_micros: None,
+            models: vec![],
+        };
+        db.save_grouped_local_scan(&GroupedLocalScan {
+            tool: "pi",
+            source_ids: &[src],
+            time_zone: Some(zone),
+            scanner_version: "20.0.48",
+            observed_at_utc: "2027-01-02T00:05:00.000Z",
+            periods: &[period],
+            sessions: None,
+        })
+        .unwrap();
+        let read = db.local_usage_read(day, day).unwrap();
+        let g = read.grouped.iter().find(|g| g.scope.tool == "pi").unwrap();
+        let w = g.window.as_ref().unwrap();
+        assert_eq!(w.start_utc, exp_start, "{zone} {day} start");
+        assert_eq!(w.end_utc, exp_end, "{zone} {day} end");
+        assert_eq!(g.dated.len(), 1);
+        assert_eq!(g.dated_total.as_ref().unwrap().total_tokens, 42);
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(8))]
 
@@ -677,32 +879,107 @@ fn usage_evidence_summary_is_order_independent_and_keeps_currencies_separate() {
     let mut runner = proptest::test_runner::TestRunner::new(ProptestConfig::with_cases(64));
     runner
         .run(&strategy, |(items, perm_seed)| {
+            struct ToolExp {
+                input: u128,
+                reads: u128,
+                writes: u128,
+                output: u128,
+                total: u128,
+                usd_micros: Option<u128>,
+                complete: bool,
+            }
+            struct ChExp {
+                usd_num: u128,
+                has_priced_comp: bool,
+                priced: u128,
+                unpriced: u128,
+                savings_num: u128,
+                has_reads: bool,
+            }
+            let mut exp_tools: BTreeMap<&'static str, ToolExp> = BTreeMap::new();
+            let mut exp_channels: BTreeMap<&'static str, ChExp> = BTreeMap::new();
+            let mut exp_est_by_currency: BTreeMap<String, u128> = BTreeMap::new();
+            let mut exp_grand_input = 0u128;
+            let mut exp_grand_reads = 0u128;
+            let mut exp_grand_writes = 0u128;
+            let mut exp_grand_output = 0u128;
+            let mut exp_grand_total = 0u128;
+
             let observations: Vec<RawUsageObservation> = items
                 .into_iter()
                 .enumerate()
                 .map(|(i, (tool_idx, ch_idx, u, r, w, o, priced))| {
                     let tool = if tool_idx == 0 { "claude" } else { "codex" };
                     let channel = match ch_idx {
-                        0 => Some("direct"),
-                        1 => Some("subscription"),
-                        _ => Some("bedrock"),
+                        0 => "direct",
+                        1 => "subscription",
+                        _ => "bedrock",
                     };
                     let currency = if i % 2 == 0 { "USD" } else { "EUR" };
+                    let micros_val = (i as u128 + 1) * 100;
                     let est = priced.then(|| MoneyAmount {
                         currency: currency.into(),
-                        micros: ((i as u128 + 1) * 100).to_string(),
+                        micros: micros_val.to_string(),
                     });
+                    let row_total = u + r + w + o;
+                    exp_grand_input += u;
+                    exp_grand_reads += r;
+                    exp_grand_writes += w;
+                    exp_grand_output += o;
+                    exp_grand_total += row_total;
+
+                    let t = exp_tools.entry(tool).or_insert(ToolExp {
+                        input: 0,
+                        reads: 0,
+                        writes: 0,
+                        output: 0,
+                        total: 0,
+                        usd_micros: None,
+                        complete: true,
+                    });
+                    t.input += u;
+                    t.reads += r;
+                    t.writes += w;
+                    t.output += o;
+                    t.total += row_total;
+                    if priced && currency == "USD" {
+                        *t.usd_micros.get_or_insert(0) += micros_val;
+                    } else {
+                        t.complete = false;
+                    }
+
+                    if priced {
+                        *exp_est_by_currency.entry(currency.into()).or_default() += micros_val;
+                    }
+
+                    let c = exp_channels.entry(channel).or_insert(ChExp {
+                        usd_num: 0,
+                        has_priced_comp: false,
+                        priced: 0,
+                        unpriced: 0,
+                        savings_num: 0,
+                        has_reads: false,
+                    });
+                    c.usd_num += u * 1_000_000 + r * 100_000;
+                    c.has_priced_comp |= u > 0 || r > 0;
+                    c.priced += u + r;
+                    c.unpriced += w + o;
+                    if r > 0 {
+                        c.has_reads = true;
+                        c.savings_num += r * 900_000;
+                    }
+
                     make_obs(
                         tool,
                         "synthetic-model",
                         "2026-11-04",
-                        channel,
+                        Some(channel),
                         Some(u),
                         Some(r),
                         Some(w),
                         Some(o),
                         Some(0),
-                        u + r + w + o,
+                        row_total,
                         Some(false),
                         Some(false),
                         Some(true),
@@ -746,18 +1023,100 @@ fn usage_evidence_summary_is_order_independent_and_keeps_currencies_separate() {
                 .usage_evidence_summary("2026-11-01", "2026-11-30")
                 .unwrap();
             prop_assert_eq!(&sum_a.tools, &sum_b.tools);
+
+            // Exact per-tool assertions and combined Σ tools totals.
+            prop_assert_eq!(sum_a.tools.len(), exp_tools.len());
+            let mut sum_input = 0u128;
+            let mut sum_reads = 0u128;
+            let mut sum_writes = 0u128;
+            let mut sum_output = 0u128;
+            let mut sum_total = 0u128;
+            for tool in &sum_a.tools {
+                let exp = &exp_tools[tool.tool.as_str()];
+                prop_assert_eq!(tool.input_tokens, Some(exp.input));
+                prop_assert_eq!(tool.cache_read_tokens, Some(exp.reads));
+                prop_assert_eq!(tool.cache_write_tokens, Some(exp.writes));
+                prop_assert_eq!(tool.output_tokens, Some(exp.output));
+                prop_assert_eq!(tool.reasoning_tokens, Some(0));
+                prop_assert_eq!(tool.total_tokens, exp.total);
+                prop_assert_eq!(tool.day_totals.get("2026-11-04").copied(), Some(exp.total));
+                prop_assert_eq!(tool.estimated_value_usd_micros, exp.usd_micros);
+                prop_assert_eq!(tool.estimate_complete, exp.complete);
+                let denom = exp.input + exp.reads + exp.writes;
+                if denom == 0 {
+                    prop_assert_eq!(tool.input_cache_hit_percent.as_deref(), None);
+                    prop_assert_eq!(tool.cache_hit_reason.as_deref(), Some("No input tokens"));
+                } else {
+                    prop_assert_eq!(
+                        parse_percent_bp(tool.input_cache_hit_percent.as_deref().unwrap()),
+                        expected_cache_hit_bp(exp.reads, denom)
+                    );
+                    prop_assert_eq!(tool.cache_hit_reason.as_deref(), None);
+                }
+                sum_input += tool.input_tokens.unwrap();
+                sum_reads += tool.cache_read_tokens.unwrap();
+                sum_writes += tool.cache_write_tokens.unwrap();
+                sum_output += tool.output_tokens.unwrap();
+                sum_total += tool.total_tokens;
+            }
+            prop_assert_eq!(sum_input, exp_grand_input);
+            prop_assert_eq!(sum_reads, exp_grand_reads);
+            prop_assert_eq!(sum_writes, exp_grand_writes);
+            prop_assert_eq!(sum_output, exp_grand_output);
+            prop_assert_eq!(sum_total, exp_grand_total);
+
             let cost_a = sum_a.cost.unwrap();
             let cost_b = sum_b.cost.unwrap();
             prop_assert_eq!(cost_a.combined_micros, None);
             prop_assert_eq!(cost_b.combined_micros, None);
-            prop_assert_eq!(cost_a.channels, cost_b.channels);
+            prop_assert_eq!(&cost_a.channels, &cost_b.channels);
+
+            // Exact per-channel priced/unpriced tokens, equivalent API cost, and cache savings.
+            let round_half_up =
+                |num: u128| num / 1_000_000 + u128::from(num % 1_000_000 >= 500_000);
+            let channel_rank = |c: Option<&str>| match c {
+                Some("direct") => 0u8,
+                Some("subscription") => 1,
+                Some("bedrock") => 2,
+                _ => 3,
+            };
+            let mut expected_channel_keys: Vec<&'static str> =
+                exp_channels.keys().copied().collect();
+            expected_channel_keys.sort_by_key(|k| channel_rank(Some(*k)));
+            prop_assert_eq!(cost_a.channels.len(), expected_channel_keys.len());
+            for (actual, key) in cost_a.channels.iter().zip(expected_channel_keys) {
+                let exp = &exp_channels[key];
+                prop_assert_eq!(actual.channel.as_deref(), Some(key));
+                prop_assert_eq!(&actual.priced_tokens, &exp.priced.to_string());
+                prop_assert_eq!(&actual.unpriced_tokens, &exp.unpriced.to_string());
+                let exp_eq = if exp.has_priced_comp {
+                    vec![MoneyAmount {
+                        currency: "USD".into(),
+                        micros: round_half_up(exp.usd_num).to_string(),
+                    }]
+                } else {
+                    vec![]
+                };
+                prop_assert_eq!(&actual.equivalent_api, &exp_eq);
+                let exp_savings = exp.has_reads.then(|| MoneyAmount {
+                    currency: "USD".into(),
+                    micros: round_half_up(exp.savings_num).to_string(),
+                });
+                prop_assert_eq!(&actual.estimated_cache_savings, &exp_savings);
+            }
+
+            // Exact per-currency scanner estimate totals, kept separate (no cross-currency sum).
             let map_est = |v: Vec<MoneyAmount>| -> BTreeMap<String, String> {
                 v.into_iter().map(|m| (m.currency, m.micros)).collect()
             };
-            prop_assert_eq!(
-                map_est(cost_a.scanner_estimates),
-                map_est(cost_b.scanner_estimates)
-            );
+            let est_a = map_est(cost_a.scanner_estimates);
+            let est_b = map_est(cost_b.scanner_estimates);
+            prop_assert_eq!(&est_a, &est_b);
+            let exp_est_strings: BTreeMap<String, String> = exp_est_by_currency
+                .into_iter()
+                .map(|(k, v)| (k, v.to_string()))
+                .collect();
+            prop_assert_eq!(est_a, exp_est_strings);
             Ok(())
         })
         .unwrap();
@@ -767,18 +1126,28 @@ fn usage_evidence_summary_is_order_independent_and_keeps_currencies_separate() {
 fn combined_accounts_dedups_verified_ids_only_and_is_order_independent() {
     let dir_fwd = private_dir();
     let dir_rev = private_dir();
-    let db_fwd = std::cell::RefCell::new(Storage::create(&dir_fwd.path().join("fwd.db"), &KEY).unwrap());
-    let db_rev = std::cell::RefCell::new(Storage::create(&dir_rev.path().join("rev.db"), &KEY).unwrap());
+    let db_fwd =
+        std::cell::RefCell::new(Storage::create(&dir_fwd.path().join("fwd.db"), &KEY).unwrap());
+    let db_rev =
+        std::cell::RefCell::new(Storage::create(&dir_rev.path().join("rev.db"), &KEY).unwrap());
     for id in [1u32, 2u32, 3u32] {
         db_fwd
             .borrow_mut()
-            .create_profile(&uuid_for(id), &format!("Synthetic {id}"), &uuid_for(100 + id))
+            .create_profile(
+                &uuid_for(id),
+                &format!("Synthetic {id}"),
+                &uuid_for(100 + id),
+            )
             .unwrap();
     }
     for id in [3u32, 2u32, 1u32] {
         db_rev
             .borrow_mut()
-            .create_profile(&uuid_for(id), &format!("Synthetic {id}"), &uuid_for(100 + id))
+            .create_profile(
+                &uuid_for(id),
+                &format!("Synthetic {id}"),
+                &uuid_for(100 + id),
+            )
             .unwrap();
     }
     let strategy = (
@@ -882,18 +1251,30 @@ fn oracle_should_confirm(c: ResetCase, include_deadline_check: bool) -> bool {
         }
 }
 
-fn run_reset_case(db: &mut Storage, seq: &mut u32, case: ResetCase) -> (QuotaResetState, Option<String>, Option<String>) {
+fn run_reset_case(
+    db: &mut Storage,
+    seq: &mut u32,
+    case: ResetCase,
+) -> (QuotaResetState, Option<String>, Option<String>) {
     *seq += 10;
     let profile_id = *seq;
     let home_id = *seq + 1;
     let binding_a = *seq + 2;
-    let binding_b = if case.same_binding { binding_a } else { *seq + 3 };
+    let binding_b = if case.same_binding {
+        binding_a
+    } else {
+        *seq + 3
+    };
     let run_a = *seq + 4;
     let run_b = *seq + 5;
     let run_c = *seq + 6;
 
-    db.create_profile(&uuid_for(profile_id), &format!("Reset {profile_id}"), &uuid_for(home_id))
-        .unwrap();
+    db.create_profile(
+        &uuid_for(profile_id),
+        &format!("Reset {profile_id}"),
+        &uuid_for(home_id),
+    )
+    .unwrap();
 
     if case.has_prior {
         let prior = make_quota_reading(
@@ -957,7 +1338,11 @@ fn run_reset_case(db: &mut Storage, seq: &mut u32, case: ResetCase) -> (QuotaRes
     let generation = assessment.generation_run_id.clone();
 
     if state == QuotaResetState::Confirmed {
-        assert_eq!(generation.as_deref(), Some(uuid_for(run_b).as_str()), "new generation must match run_b");
+        assert_eq!(
+            generation.as_deref(),
+            Some(uuid_for(run_b).as_str()),
+            "new generation must match run_b"
+        );
         // Replay exact same run_id must be rejected without adding a generation.
         assert_eq!(
             db.accept_quota(next.clone(), None),
@@ -1026,12 +1411,45 @@ fn at150_bounded_exhaustive_reset_confirmation_and_deadline_mutation_check() {
 
     // 2. Every compatibility/absence condition flipped across deadline and next-reset boundaries.
     for (has_prior, same_binding, same_limit_id, same_role, prior_dur, next_dur, prior_reset) in [
-        (false, true, true, true, Some(300), Some(300), Some(DEADLINE)),
-        (true, false, true, true, Some(300), Some(300), Some(DEADLINE)),
-        (true, true, false, true, Some(300), Some(300), Some(DEADLINE)),
-        (true, true, true, false, Some(300), Some(300), Some(DEADLINE)),
+        (
+            false,
+            true,
+            true,
+            true,
+            Some(300),
+            Some(300),
+            Some(DEADLINE),
+        ),
+        (
+            true,
+            false,
+            true,
+            true,
+            Some(300),
+            Some(300),
+            Some(DEADLINE),
+        ),
+        (
+            true,
+            true,
+            false,
+            true,
+            Some(300),
+            Some(300),
+            Some(DEADLINE),
+        ),
+        (
+            true,
+            true,
+            true,
+            false,
+            Some(300),
+            Some(300),
+            Some(DEADLINE),
+        ),
         (true, true, true, true, None, Some(300), Some(DEADLINE)),
         (true, true, true, true, Some(300), None, Some(DEADLINE)),
+        (true, true, true, true, None, None, Some(DEADLINE)),
         (true, true, true, true, Some(300), Some(301), Some(DEADLINE)),
         (true, true, true, true, Some(300), Some(300), None),
     ] {
@@ -1058,10 +1476,11 @@ fn at150_bounded_exhaustive_reset_confirmation_and_deadline_mutation_check() {
         }
     }
 
+    assert_eq!(cases.len(), 468);
     let mut confirmed_count = 0usize;
     let mut mutated_oracle_mismatches = 0usize;
     for case in &cases {
-        let (actual_state, _, _) = run_reset_case(&mut db, &mut seq, *case);
+        let (actual_state, actual_generation, _) = run_reset_case(&mut db, &mut seq, *case);
         let expected_confirm = oracle_should_confirm(*case, true);
         assert_eq!(
             actual_state == QuotaResetState::Confirmed,
@@ -1070,6 +1489,11 @@ fn at150_bounded_exhaustive_reset_confirmation_and_deadline_mutation_check() {
         );
         if expected_confirm {
             confirmed_count += 1;
+        } else {
+            assert_eq!(
+                actual_generation, None,
+                "unconfirmed case must have generation == None for {case:?}"
+            );
         }
         // Check against the deliberately mutated oracle (deadline condition removed).
         if (actual_state == QuotaResetState::Confirmed) != oracle_should_confirm(*case, false) {
@@ -1084,7 +1508,12 @@ fn at150_bounded_exhaustive_reset_confirmation_and_deadline_mutation_check() {
 
     // Confirm revoked local-log consent refuses scans cleanly.
     let withdrawn = db
-        .set_log_source("claude", "/srv/synthetic/revoked", LogConsent::Withdrawn, "2026-11-20T12:00:00.000Z")
+        .set_log_source(
+            "claude",
+            "/srv/synthetic/revoked",
+            LogConsent::Withdrawn,
+            "2026-11-20T12:00:00.000Z",
+        )
         .unwrap()
         .id;
     assert_eq!(

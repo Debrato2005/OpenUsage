@@ -16,8 +16,28 @@ mod kani_proofs {
         let cache_write: u64 = kani::any();
         let cache_read: u64 = kani::any();
         kani::assume(cache_write > 0);
-        assert!(estimate_micros("antigravity", "gemini-4-hydrogen", input, output, cache_write, cache_read).is_none());
-        assert!(estimate_micros("antigravity", "gemini-4-helium", input, output, cache_write, cache_read).is_none());
+        assert!(
+            estimate_micros(
+                "antigravity",
+                "gemini-4-hydrogen",
+                input,
+                output,
+                cache_write,
+                cache_read
+            )
+            .is_none()
+        );
+        assert!(
+            estimate_micros(
+                "antigravity",
+                "gemini-4-helium",
+                input,
+                output,
+                cache_write,
+                cache_read
+            )
+            .is_none()
+        );
         assert!(
             estimate_micros(
                 "antigravity",
@@ -36,15 +56,30 @@ mod kani_proofs {
         let input: u64 = kani::any();
         let output: u64 = kani::any();
         let cache_read: u64 = kani::any();
-        assert!(estimate_micros("antigravity", "unpriced-model", input, output, 0, cache_read).is_none());
-        assert!(estimate_micros("codex", "gemini-4-hydrogen", input, output, 0, cache_read).is_none());
+        assert!(
+            estimate_micros(
+                "antigravity",
+                "unpriced-model",
+                input,
+                output,
+                0,
+                cache_read
+            )
+            .is_none()
+        );
+        assert!(
+            estimate_micros("codex", "gemini-4-hydrogen", input, output, 0, cache_read).is_none()
+        );
     }
 
     #[kani::proof]
     fn pricing_estimate_micros_exact_and_overflow_free() {
-        let input: u32 = kani::any();
-        let output: u32 = kani::any();
-        let cache_read: u32 = kani::any();
+        // Bounded domain: all three token buckets in `0..=255` (u8) so CBMC verifies live
+        // `estimate_micros` exact half-up rounding deterministically without 128-bit division
+        // bit-blasting. Wider ranges (`0..=10^13`) are checked by proptest in `tests/properties.rs`.
+        let input: u8 = kani::any();
+        let output: u8 = kani::any();
+        let cache_read: u8 = kani::any();
         let rate = override_rate("antigravity", "gemini-4-hydrogen").unwrap();
         let num = u128::from(input) * u128::from(rate.input_micros_per_m)
             + u128::from(output) * u128::from(rate.output_micros_per_m)
@@ -66,12 +101,42 @@ mod kani_proofs {
     }
 
     #[kani::proof]
+    fn pricing_estimate_micros_exact_input_u16() {
+        // Bounded domain: input bucket in `0..=65_535` (u16), output and cache_read at 0,
+        // checking exact half-up rounding on live `estimate_micros`. Wider ranges are covered
+        // by proptest in `tests/properties.rs`.
+        let input: u16 = kani::any();
+        let rate = override_rate("antigravity", "gemini-4-hydrogen").unwrap();
+        let num = u128::from(input) * u128::from(rate.input_micros_per_m);
+        let est = estimate_micros(
+            "antigravity",
+            "gemini-4-hydrogen",
+            u64::from(input),
+            0,
+            0,
+            0,
+        )
+        .unwrap();
+        let q = u128::from(est.micros);
+        let shifted = num + 500_000;
+        assert!(q * 1_000_000 <= shifted && shifted < (q + 1) * 1_000_000);
+        assert!(!est.estimated);
+    }
+
+    #[kani::proof]
     fn pricing_estimate_micros_total_without_panic_over_full_u64() {
         let input: u64 = kani::any();
         let output: u64 = kani::any();
         let cache_write: u64 = kani::any();
         let cache_read: u64 = kani::any();
-        let result = estimate_micros("antigravity", "gemini-4-hydrogen", input, output, cache_write, cache_read);
+        let result = estimate_micros(
+            "antigravity",
+            "gemini-4-hydrogen",
+            input,
+            output,
+            cache_write,
+            cache_read,
+        );
         if input == 0 && output == 0 && cache_write == 0 && cache_read == 0 {
             assert_eq!(result.map(|e| e.micros), Some(0));
         }
@@ -81,36 +146,68 @@ mod kani_proofs {
     }
 
     #[kani::proof]
-    fn pricing_estimate_micros_monotonic_in_tokens() {
-        let input: u32 = kani::any();
-        let output: u32 = kani::any();
-        let cache_read: u32 = kani::any();
-        let di: u32 = kani::any();
-        let do_: u32 = kani::any();
-        let dr: u32 = kani::any();
-        kani::assume(input <= 1_000_000 && output <= 1_000_000 && cache_read <= 1_000_000);
-        kani::assume(di <= 1_000_000 && do_ <= 1_000_000 && dr <= 1_000_000);
-        // Verify exact monotonicity of the live pricing formula; rounding monotonicity follows
-        // because `num_a <= num_b ==> floor((num_a + 500_000) / 1e6) <= floor((num_b + 500_000) / 1e6)`.
-        let rate = override_rate("antigravity", "gemini-4-helium").unwrap();
-        let num_a = u128::from(input) * u128::from(rate.input_micros_per_m)
-            + u128::from(output) * u128::from(rate.output_micros_per_m)
-            + u128::from(cache_read) * u128::from(rate.cache_read_micros_per_m);
-        let num_b = u128::from(input + di) * u128::from(rate.input_micros_per_m)
-            + u128::from(output + do_) * u128::from(rate.output_micros_per_m)
-            + u128::from(cache_read + dr) * u128::from(rate.cache_read_micros_per_m);
-        assert!(num_b >= num_a);
+    fn pricing_estimate_micros_monotonic_in_input() {
+        // Bounded domain: input and delta in `0..=255` (u8), comparing two live calls.
+        // Wider multi-bucket monotonicity (`0..=10^12`) is checked by proptest in `tests/properties.rs`.
+        let input: u8 = kani::any();
+        let di: u8 = kani::any();
+        let a =
+            estimate_micros("antigravity", "gemini-4-helium", u64::from(input), 0, 0, 0).unwrap();
+        let b = estimate_micros(
+            "antigravity",
+            "gemini-4-helium",
+            u64::from(input) + u64::from(di),
+            0,
+            0,
+            0,
+        )
+        .unwrap();
+        assert!(b.micros >= a.micros);
+    }
+
+    #[kani::proof]
+    fn pricing_estimate_micros_monotonic_in_output() {
+        // Bounded domain: output and delta in `0..=255` (u8), comparing two live calls.
+        let output: u8 = kani::any();
+        let d_out: u8 = kani::any();
+        let a =
+            estimate_micros("antigravity", "gemini-4-helium", 0, u64::from(output), 0, 0).unwrap();
+        let b = estimate_micros(
+            "antigravity",
+            "gemini-4-helium",
+            0,
+            u64::from(output) + u64::from(d_out),
+            0,
+            0,
+        )
+        .unwrap();
+        assert!(b.micros >= a.micros);
+    }
+
+    #[kani::proof]
+    fn pricing_estimate_micros_monotonic_in_cache_read() {
+        // Bounded domain: cache_read and delta in `0..=255` (u8), comparing two live calls.
+        let cache_read: u8 = kani::any();
+        let d_read: u8 = kani::any();
         let a = estimate_micros(
             "antigravity",
             "gemini-4-helium",
-            u64::from(input),
-            u64::from(output),
+            0,
+            0,
             0,
             u64::from(cache_read),
         )
         .unwrap();
-        let q = u128::from(a.micros);
-        assert!(q * 1_000_000 <= num_a + 500_000 && num_a + 500_000 < (q + 1) * 1_000_000);
+        let b = estimate_micros(
+            "antigravity",
+            "gemini-4-helium",
+            0,
+            0,
+            0,
+            u64::from(cache_read) + u64::from(d_read),
+        )
+        .unwrap();
+        assert!(b.micros >= a.micros);
     }
 }
 
@@ -118,7 +215,11 @@ mod kani_proofs {
 #[test]
 fn bounded_pricing_invariants_match_kani_obligations() {
     let edges = [0u64, 1, 999_999, 1_000_000, 1_000_001, 10_000_000, u64::MAX];
-    for model in ["gemini-4-hydrogen", "gemini-4-helium", "gemini-4-hydrogen-tiered-high"] {
+    for model in [
+        "gemini-4-hydrogen",
+        "gemini-4-helium",
+        "gemini-4-hydrogen-tiered-high",
+    ] {
         let rate = override_rate("antigravity", model).unwrap();
         for &input in &edges {
             for &output in &edges {

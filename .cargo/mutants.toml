@@ -9,7 +9,11 @@
 
 examine_globs = [
     "crates/openusage-storage/src/pace.rs",
+    "crates/openusage-storage/src/quota.rs",
     "crates/openusage-storage/src/quota_resets.rs",
+    "crates/openusage-storage/src/collection.rs",
+    "crates/openusage-storage/src/profile_removal.rs",
+    "crates/openusage-storage/src/threshold_alerts.rs",
     "crates/openusage-storage/src/usage_evidence.rs",
     "crates/openusage-storage/src/identity.rs",
     "crates/openusage-storage/src/local_logs.rs",
@@ -18,6 +22,8 @@ examine_globs = [
     "crates/openusage-locallogs/src/pricing.rs",
     "crates/openusage-locallogs/src/report.rs",
     "crates/openusage-locallogs/src/agent_report.rs",
+    "crates/openusage-locallogs/src/agent_period.rs",
+    "crates/openusage-locallogs/src/session.rs",
     "crates/openusage-locallogs/src/hours.rs",
     "crates/openusage-locallogs/src/codex_snapshot.rs",
 ]
@@ -40,5 +46,4 @@ exclude_re = [
 skip_calls_defaults = true
 test_tool = "cargo"
 additional_cargo_args = ["--locked"]
-additional_cargo_test_args = ["--locked"]
 minimum_test_timeout = 60
