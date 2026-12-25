@@ -319,7 +319,7 @@ await journey('fresh-link-silent-and-change-only-keepalive', async (driver, _res
     assert.equal(countPuts(), beforeSilence + 1, 'V24 / OU-SYNC-021: keepalive upload must fire once past 7 days');
 
     // Resume Account 1 and advance 5 minutes for a real reading change -> immediate upload (revision 3).
-    await read(driver, 'resume_profile_monitoring', { profileId: PROFILE_SHARED });
+    await step(driver, 'event', { kind: 'reconnect', id: PROFILE_SHARED });
     elapsed += 5 * MIN + 2000;
     servers1.at(Date.parse(START) + elapsed);
     await step(driver, 'advance', { ms: 5 * MIN + 2000 });
