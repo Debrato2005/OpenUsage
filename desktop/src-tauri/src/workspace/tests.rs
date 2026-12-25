@@ -4,6 +4,7 @@ use std::cell::RefCell;
 
 #[cfg(unix)]
 mod adapter_dispatch;
+mod device_flow_lock;
 
 struct FakeVault {
     key: RefCell<Option<DatabaseKey>>,
