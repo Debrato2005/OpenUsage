@@ -4,6 +4,7 @@ import { gzipSync } from 'node:zlib';
 import test from 'node:test';
 import { handle, Workspace } from '../src/worker.mjs';
 import { sqliteFixture } from './support/sqlite.mjs';
+import { sealRefresh } from '../../../tests/support/refresh-proof.mjs';
 
 const ORIGIN = 'https://workspace.invalid';
 const NOW = Date.UTC(2026, 10, 26);
@@ -11,6 +12,7 @@ const GITHUB = 'gho_' + 'a'.repeat(36);
 const SECOND = 'gho_' + 'b'.repeat(36);
 const DENIED = 'gho_' + 'c'.repeat(36);
 const SYNTHETIC_ROOT = Buffer.alloc(32, 7);
+const proofFor = (desktop, atMs = NOW) => sealRefresh({ desktopId: desktop.desktopId, epoch: 1, key: SYNTHETIC_ROOT, atMs });
 
 function fixture(t, githubHeaders) {
   const accounts = new Map();
@@ -336,13 +338,14 @@ test('a linked browser asks its desktop to refresh, and the desktop claims it on
   const desktop = await enroll(), stranger = await enroll(SECOND);
   const browser = await link(desktop);
   const route = path(desktop) + '/refresh';
-  const ask = (opts = {}) => request(route, { method: 'POST', cookie: browser.cookie, origin: ORIGIN, ...opts });
+  const proof = proofFor(desktop);
+  const ask = (opts = {}) => request(route, { method: 'POST', cookie: browser.cookie, origin: ORIGIN, json: { proof }, ...opts });
 
   assert.equal((await request(route + '/claim', { method: 'POST', token: desktop.token })).status, 200);
   assert.deepEqual(await (await request(route + '/claim', { method: 'POST', token: desktop.token })).json(), { requested: false });
   assert.equal((await ask({ origin: 'https://else.invalid' })).status, 403);
-  assert.equal((await request(route, { method: 'POST', origin: ORIGIN })).status, 401);
-  assert.equal((await request(path(stranger) + '/refresh', { method: 'POST', cookie: browser.cookie, origin: ORIGIN })).status, 401);
+  assert.equal((await ask({ cookie: undefined })).status, 401);
+  assert.equal((await request(path(stranger) + '/refresh', { method: 'POST', cookie: browser.cookie, origin: ORIGIN, json: { proof: proofFor(stranger) } })).status, 401);
 
   const asked = await ask();
   assert.equal(asked.status, 202);
@@ -353,7 +356,7 @@ test('a linked browser asks its desktop to refresh, and the desktop claims it on
 
   assert.equal((await request(route + '/claim', { method: 'POST', token: stranger.token })).status, 401);
   const claim = await request(route + '/claim', { method: 'POST', token: desktop.token, now: NOW + 1_000 });
-  assert.deepEqual(await claim.json(), { requested: true });
+  assert.deepEqual(await claim.json(), { requested: true, proof });
   assert.deepEqual(await (await request(route + '/claim', { method: 'POST', token: desktop.token })).json(), { requested: false });
   assert.equal((await request(route + '/result', { method: 'POST', token: desktop.token, json: { ran: 'yes' } })).status, 400);
   assert.equal((await request(route + '/result', { method: 'POST', token: desktop.token, json: { ran: true } })).status, 204);

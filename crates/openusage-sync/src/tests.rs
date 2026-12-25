@@ -249,6 +249,8 @@ fn actual_worker_accepts_native_tls_link_upload_retry_and_revocation() {
         .post(format!("{}/api/desktops/{id}/refresh", fixture.origin))
         .header(header::ORIGIN, &fixture.origin)
         .header(header::COOKIE, &cookie)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(serde_json::json!({"proof": "A".repeat(48)}).to_string())
         .send()
         .unwrap();
     assert_eq!(asked.status(), StatusCode::ACCEPTED);

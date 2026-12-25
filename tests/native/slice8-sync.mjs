@@ -21,6 +21,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { sealRefresh } from '../support/refresh-proof.mjs';
 import { startSecretService } from './secret-service.mjs';
 import { journey, read, step } from './slice-fixture.mjs';
 import {
@@ -358,7 +359,8 @@ await journey('fresh-link-silent-and-change-only-keepalive', async (driver, _res
     const sock = servers1.sync.attachBrowserSocket(ALPHA_GITHUB_ID, browserCookie);
     assert.equal((await servers1.sync.call(`/api/desktops/${link.desktopId}/refresh`, {
       method: 'POST',
-      headers: { origin: servers1.sync.origin, cookie: browserCookie },
+      headers: { origin: servers1.sync.origin, cookie: browserCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ proof: sealRefresh({ desktopId: link.desktopId, epoch: link.epoch, key: link.key, atMs: servers1.now() }) }),
     })).status, 202);
     for (let i = 0; i < 6; i++) {
       elapsed += 65_000;
