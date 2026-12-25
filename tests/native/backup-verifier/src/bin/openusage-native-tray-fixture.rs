@@ -55,14 +55,17 @@ fn main() {
         "Supply the private fixture root and the synthetic profile UUID."
     );
     let root = PathBuf::from(&args[1]);
-    let repository = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../..")
-        .canonicalize()
-        .unwrap();
+    // Native fixtures live in the repository's private temporary folder, or in the short root
+    // that the trusted runner supplies (tests/native/private-fixture.mjs).
+    let temporary = env::var_os("OPENUSAGE_NATIVE_FIXTURE_ROOT").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.recovery/tmp"),
+        Into::into,
+    );
+    let temporary = temporary.canonicalize().unwrap();
     assert!(
         root.is_absolute()
             && root.canonicalize().unwrap() == root
-            && root.parent() == Some(repository.join(".recovery/tmp").as_path())
+            && root.parent() == Some(temporary.as_path())
             && root
                 .file_name()
                 .unwrap()

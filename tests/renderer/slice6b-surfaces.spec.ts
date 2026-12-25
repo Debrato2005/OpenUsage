@@ -456,11 +456,13 @@ function installSlice6bIpc(options: FixtureOptions & { fixedNowMs: number }) {
           const base = await existing(command, args) as Record<string, unknown>;
           return {
             ...base,
-            tools: [{ tool: 'claude', totalTokens: '1000', estimatedValueUsdMicros: '5000', estimateComplete: true, cacheReadTokens: null }],
+            tools: [{ tool: 'claude', inputTokens: null, outputTokens: null, cacheWriteTokens: null, cacheReadTokens: null, reasoningTokens: null, totalTokens: '1000', estimatedValueUsdMicros: '5000', estimateComplete: true, logsGone: false }],
+            models: (base.models as { tool: string }[]).filter(m => m.tool === 'claude'),
+            buckets: (base.buckets as { tool: string }[]).filter(b => b.tool === 'claude'),
             projects: [
-              { tool: 'claude', project: 'alpha-secret-client', totalTokens: '600' },
-              { tool: 'claude', project: 'Hidden Repo', totalTokens: '250' },
-              { tool: 'claude', project: '/home/synthetic/private-project', totalTokens: '150' },
+              { tool: 'claude', project: 'alpha-secret-client', sessions: 2, totalTokens: '600' },
+              { tool: 'claude', project: 'Hidden Repo', sessions: 1, totalTokens: '250' },
+              { tool: 'claude', project: '/home/synthetic/private-project', sessions: 1, totalTokens: '150' },
             ],
           };
         }
@@ -468,17 +470,21 @@ function installSlice6bIpc(options: FixtureOptions & { fixedNowMs: number }) {
           const base = await existing(command, args) as Record<string, unknown>;
           return {
             ...base,
-            tools: [{ tool: 'claude', totalTokens: '1000', estimatedValueUsdMicros: '5000', estimateComplete: false, cacheReadTokens: null }],
+            tools: [{ tool: 'claude', inputTokens: null, outputTokens: null, cacheWriteTokens: null, cacheReadTokens: null, reasoningTokens: null, totalTokens: '1000', estimatedValueUsdMicros: '5000', estimateComplete: false, logsGone: false }],
+            models: [],
+            buckets: (base.buckets as { tool: string }[]).filter(b => b.tool === 'claude'),
           };
         }
         return existing ? existing(command, args) : null;
       case 'load_projects':
         return {
-          totalTokens: '1000',
+          startDate: typeof args.since === 'string' ? args.since : '2026-11-21',
+          endDate: typeof args.until === 'string' ? args.until : '2026-12-20',
+          timeZone: 'Asia/Kolkata',
           projects: [
-            { id: 'proj-1', alias: 'alpha-secret-client', tools: ['claude'], sessions: 2, tokens: '600', sharePercent: '60', estimatedValueUsdMicros: '3000', estimateComplete: true, changeTokens: null, changePercent: null },
-            { id: 'proj-2', alias: 'Hidden Repo', tools: ['claude'], sessions: 1, tokens: '250', sharePercent: '25', estimatedValueUsdMicros: '2000', estimateComplete: true, changeTokens: null, changePercent: null },
-            { id: null, alias: 'Unknown project', tools: [], sessions: null, tokens: '150', sharePercent: '15', estimatedValueUsdMicros: null, estimateComplete: true, changeTokens: null, changePercent: null },
+            { id: '1'.repeat(64), alias: 'alpha-secret-client', tools: ['claude'], sessions: 2, tokens: '600', sharePercent: '60.0', estimatedValueUsdMicros: '3000', estimateComplete: true, changeTokens: null, changePercent: null },
+            { id: '2'.repeat(64), alias: 'Hidden Repo', tools: ['claude'], sessions: 1, tokens: '250', sharePercent: '25.0', estimatedValueUsdMicros: '2000', estimateComplete: true, changeTokens: null, changePercent: null },
+            { id: null, alias: 'Unknown project', tools: [], sessions: null, tokens: '150', sharePercent: '15.0', estimatedValueUsdMicros: null, estimateComplete: true, changeTokens: null, changePercent: null },
           ],
         };
       case 'load_project_switches':

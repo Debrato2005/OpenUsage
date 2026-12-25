@@ -265,9 +265,9 @@ if [[ -n $journeys ]]; then
   scanner=$trusted/desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu
   if [[ -x $scanner ]]; then export OPENUSAGE_NATIVE_CCUSAGE=$scanner; fi
   if [[ ,$journeys, == *,connections,* || ,$journeys, == *,capabilities,* || ,$journeys, == *,adapters,* || ,$journeys, == *,agent-activity,* || ,$journeys, == *,projects,* || ,$journeys, == *,background,* || ,$journeys, == *,single-instance,* ]]; then check capture-build cargo build --offline --locked -p openusage-cli --bin openusage; fi
-  if [[ ,$journeys, == *,bars,* || ,$journeys, == *,export-mcp,* || ,$journeys, == *,reliability,* || ,$journeys, == *,linux-env,* || ,$journeys, == *,slice6b-surfaces,* ]]; then check cli-native-build cargo build --offline --locked -p openusage-cli --features native-test --bin openusage; fi
+  if [[ ,$journeys, == *,bars,* || ,$journeys, == *,export-mcp,* || ,$journeys, == *,reliability,* || ,$journeys, == *,linux-env,* || ,$journeys, == *,slice6b-surfaces,* || ,$journeys, == *,tray-journey,* ]]; then check cli-native-build cargo build --offline --locked -p openusage-cli --features native-test --bin openusage; fi
   # The verifiers come from frozen sources in this tree, so their digests are pinned here per run.
-  export OPENUSAGE_NATIVE_BINARY=$bin/openusage-desktop OPENUSAGE_NATIVE_CLI=$bin/openusage OPENUSAGE_NATIVE_SOURCE_ROOT=$cand \
+  export OPENUSAGE_NATIVE_BINARY=$bin/openusage-desktop OPENUSAGE_NATIVE_CLI=$bin/openusage OPENUSAGE_CLI_BINARY=$bin/openusage OPENUSAGE_NATIVE_SOURCE_ROOT=$cand \
     OPENUSAGE_BACKUP_VERIFIER=$bin/openusage-native-backup-verifier OPENUSAGE_BACKUP_SCANNER=$bin/openusage-native-backup-scan \
     OPENUSAGE_ACTIVITY_VERIFIER=$bin/openusage-native-activity-verifier \
     OPENUSAGE_LOGIN_VERIFIER=$bin/openusage-native-activity-verifier OPENUSAGE_LIVE_VERIFIER=$bin/openusage-native-live-verifier \
