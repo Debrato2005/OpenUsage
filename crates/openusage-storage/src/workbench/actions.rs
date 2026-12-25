@@ -215,6 +215,17 @@ impl Storage {
         tx.commit().map_err(write_error)
     }
 
+    /// Turns off Community Weather opt-in on every local profile without deleting local data.
+    pub fn disable_all_weather(&mut self) -> Result<()> {
+        self.connection
+            .execute(
+                "UPDATE workbench_preferences SET weather=0 WHERE weather!=0",
+                [],
+            )
+            .map_err(write_error)?;
+        Ok(())
+    }
+
     /// Coverage requires two explicitly selected, distinct user-confirmed records.
     /// Never merge profiles or infer their relationship from provider labels.
     pub fn subscription_coverage(

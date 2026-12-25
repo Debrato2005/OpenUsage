@@ -203,6 +203,7 @@ impl Workspace {
         let marker = marker_result?;
         // A failure keeps the durable intent and blocks normal workspace access.
         enrollment.erase()?;
+        openusage_board::remove_saved_device_id().map_err(|_| CommandError::StorageUnavailable)?;
         root.check()?;
         lease.check()?;
         check_original_paths(&self.directory, &intent)?;

@@ -24,16 +24,23 @@ use zeroize::Zeroizing;
 
 const MAGIC: &[u8; 4] = b"OUSN";
 const FORMAT: u8 = 1;
+const V2_FORMAT: u8 = 2;
 const VERSION: u8 = 1;
 const HEADER_LENGTH: usize = 4 + 1 + 8 + 8 + 1;
+const V2_HEADER_LENGTH: usize = 4 + 1 + 8 + 8 + 1 + 2 + 2 + 32;
 const NONCE_LENGTH: usize = 12;
 const TAG_LENGTH: usize = 16;
 const PADDING_BYTES: usize = 4096;
 const MAX_PACKET_BYTES: usize = 1024 * 1024;
-const MAX_PLAINTEXT: usize = 4 * 1024 * 1024;
+const MAX_PLAINTEXT: usize = 16 * 1024 * 1024;
+const MIN_PARTS: usize = 2;
+const MAX_PARTS: usize = 16;
 const PACKET_OVERHEAD: usize = HEADER_LENGTH + NONCE_LENGTH + TAG_LENGTH;
+const V2_PACKET_OVERHEAD: usize = V2_HEADER_LENGTH + NONCE_LENGTH + TAG_LENGTH;
 const MAX_PADDED_BYTES: usize =
     (MAX_PACKET_BYTES - PACKET_OVERHEAD) / PADDING_BYTES * PADDING_BYTES;
+const MAX_V2_PADDED_PER_PART: usize =
+    (MAX_PACKET_BYTES - V2_PACKET_OVERHEAD) / PADDING_BYTES * PADDING_BYTES;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SnapshotError {
@@ -68,15 +75,102 @@ impl PrivateSnapshot {
         revision: u64,
         input: SnapshotInput<'_>,
     ) -> Result<Self, SnapshotError> {
+        Self::project_with_paces(device_id, revision, input, &[])
+    }
+
+    /// Projects a snapshot and attaches Rust-computed `pace` objects to quota windows.
+    /// `pace` is excluded from `content_digest` so time-based staleness never triggers
+    /// spurious change-only uploads when underlying readings are unchanged.
+    pub(crate) fn project_with_paces(
+        device_id: Uuid,
+        revision: u64,
+        input: SnapshotInput<'_>,
+        paces: &[std::collections::BTreeMap<(usize, &'static str), crate::pace::WindowPace>],
+    ) -> Result<Self, SnapshotError> {
         if !sync_id(device_id) || revision == 0 {
             return Err(SnapshotError::InvalidInput);
         }
         let mut value = projection::snapshot(device_id, revision, input)?;
+        if let Some(profiles) = value
+            .get_mut("profiles")
+            .and_then(serde_json::Value::as_array_mut)
+        {
+            for (profile_index, profile_val) in profiles.iter_mut().enumerate() {
+                let Some(profile_paces) = paces.get(profile_index) else {
+                    continue;
+                };
+                if let Some(limits) = profile_val
+                    .get_mut("quota")
+                    .and_then(|q| q.get_mut("limits"))
+                    .and_then(serde_json::Value::as_array_mut)
+                {
+                    for (limit_index, limit_val) in limits.iter_mut().enumerate() {
+                        for field in ["primary", "secondary"] {
+                            if let Some(pace) = profile_paces.get(&(limit_index, field))
+                                && let Some(window_obj) = limit_val
+                                    .get_mut(field)
+                                    .and_then(serde_json::Value::as_object_mut)
+                            {
+                                window_obj.insert(
+                                    "pace".to_owned(),
+                                    serde_json::json!({
+                                        "state": pace.state.as_str(),
+                                        "evenPaceBp": pace.even_pace_bp,
+                                        "rateBpPerHour": pace.rate_bp_per_hour,
+                                        "projectedUsedBp": pace.projected_used_bp,
+                                    }),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
         let mut output = SnapshotBytes::with_limit(MAX_PLAINTEXT);
         serde_json::to_writer(&mut output, &value).map_err(|_| SnapshotError::TooLarge)?;
         if let Some(object) = value.as_object_mut() {
             object.remove("capturedAtUtc");
             object.remove("revision");
+            if let Some(local_usage) = object
+                .get_mut("localUsage")
+                .and_then(serde_json::Value::as_object_mut)
+            {
+                local_usage.remove("fromDate");
+                local_usage.remove("toDate");
+                if let Some(grouped) = local_usage
+                    .get_mut("grouped")
+                    .and_then(serde_json::Value::as_array_mut)
+                {
+                    for group in grouped {
+                        if let Some(group_obj) = group.as_object_mut() {
+                            group_obj.remove("window");
+                        }
+                    }
+                }
+            }
+            if let Some(profiles) = object
+                .get_mut("profiles")
+                .and_then(serde_json::Value::as_array_mut)
+            {
+                for profile_val in profiles {
+                    if let Some(limits) = profile_val
+                        .get_mut("quota")
+                        .and_then(|q| q.get_mut("limits"))
+                        .and_then(serde_json::Value::as_array_mut)
+                    {
+                        for limit_val in limits {
+                            for field in ["primary", "secondary"] {
+                                if let Some(window_obj) = limit_val
+                                    .get_mut(field)
+                                    .and_then(serde_json::Value::as_object_mut)
+                                {
+                                    window_obj.remove("pace");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
         let mut digest_bytes = Zeroizing::new(Vec::new());
         serde_json::to_writer(&mut *digest_bytes, &value)
@@ -136,12 +230,15 @@ pub struct DeviceSnapshotKey {
     key: Zeroizing<[u8; 32]>,
 }
 
-/// A packet created by the native sealer for exactly one desktop and revision.
+/// A packet (v1 single or v2 multipart) created by the native sealer for one desktop and revision.
 pub struct SealedSnapshot {
     device_id: Uuid,
     epoch: u64,
     revision: u64,
+    /// For v1 this is the whole packet; for v2 this holds part 0 (format byte `2`).
     bytes: Vec<u8>,
+    parts: Option<Vec<Vec<u8>>>,
+    snapshot_id: Option<[u8; 32]>,
 }
 
 impl SealedSnapshot {
@@ -155,6 +252,18 @@ impl SealedSnapshot {
 
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
+    }
+
+    pub fn is_multipart(&self) -> bool {
+        self.parts.is_some()
+    }
+
+    pub fn parts(&self) -> Option<&[Vec<u8>]> {
+        self.parts.as_deref()
+    }
+
+    pub fn snapshot_id(&self) -> Option<[u8; 32]> {
+        self.snapshot_id
     }
 }
 
@@ -183,11 +292,32 @@ impl DeviceSnapshotKey {
         &self,
         snapshot: &PrivateSnapshot,
     ) -> Result<SealedSnapshot, SnapshotError> {
+        if snapshot.device_id != self.device_id {
+            return Err(SnapshotError::InvalidInput);
+        }
+        let body =
+            compressed_body_with_limit(&snapshot.plaintext, MAX_PARTS * MAX_V2_PADDED_PER_PART)?;
+        if body.len() <= MAX_PADDED_BYTES {
+            let mut nonce = [0; NONCE_LENGTH];
+            getrandom::fill(&mut nonce).map_err(|_| SnapshotError::EncryptionFailed)?;
+            let bytes = self.seal_body(snapshot.revision, nonce, body)?;
+            return Ok(SealedSnapshot {
+                device_id: self.device_id,
+                epoch: self.epoch,
+                revision: snapshot.revision,
+                bytes,
+                parts: None,
+                snapshot_id: None,
+            });
+        }
+        let parts_and_id = self.seal_parts(snapshot.revision, body)?;
         Ok(SealedSnapshot {
             device_id: self.device_id,
             epoch: self.epoch,
             revision: snapshot.revision,
-            bytes: self.seal(snapshot)?,
+            bytes: parts_and_id.0[0].clone(),
+            parts: Some(parts_and_id.0),
+            snapshot_id: Some(parts_and_id.1),
         })
     }
 
@@ -203,6 +333,128 @@ impl DeviceSnapshotKey {
             nonce,
             compressed_body(&snapshot.plaintext)?,
         )
+    }
+
+    fn seal_parts(
+        &self,
+        revision: u64,
+        mut body: Zeroizing<Vec<u8>>,
+    ) -> Result<(Vec<Vec<u8>>, [u8; 32]), SnapshotError> {
+        let max_blocks_per_part = MAX_V2_PADDED_PER_PART / PADDING_BYTES;
+        let min_total = MIN_PARTS * PADDING_BYTES;
+        if body.len() < min_total {
+            body.resize(min_total, 0);
+        }
+        let total_blocks = body.len() / PADDING_BYTES;
+        let part_count = total_blocks.div_ceil(max_blocks_per_part).max(MIN_PARTS);
+        if part_count > MAX_PARTS {
+            return Err(SnapshotError::TooLarge);
+        }
+        let mut snapshot_id = [0u8; 32];
+        loop {
+            getrandom::fill(&mut snapshot_id).map_err(|_| SnapshotError::EncryptionFailed)?;
+            if snapshot_id.iter().any(|&b| b != 0) {
+                break;
+            }
+        }
+        let base_blocks = total_blocks / part_count;
+        let extra_blocks = total_blocks % part_count;
+        let cipher = Aes256Gcm::new((&*self.key).into());
+        let mut parts = Vec::with_capacity(part_count);
+        let mut offset = 0usize;
+        for index in 0..part_count {
+            let blocks = base_blocks + usize::from(index < extra_blocks);
+            let slice_len = blocks * PADDING_BYTES;
+            let header = self.v2_header(revision, index as u16, part_count as u16, &snapshot_id);
+            let mut nonce = [0u8; NONCE_LENGTH];
+            getrandom::fill(&mut nonce).map_err(|_| SnapshotError::EncryptionFailed)?;
+            let mut chunk = Zeroizing::new(body[offset..offset + slice_len].to_vec());
+            offset += slice_len;
+            let tag = cipher
+                .encrypt_inout_detached(
+                    &Nonce::from(nonce),
+                    &self.v2_aad(&header),
+                    chunk.as_mut_slice().into(),
+                )
+                .map_err(|_| SnapshotError::EncryptionFailed)?;
+            let mut packet = Vec::with_capacity(V2_PACKET_OVERHEAD + chunk.len());
+            packet.extend_from_slice(&header);
+            packet.extend_from_slice(&nonce);
+            packet.extend_from_slice(&chunk);
+            packet.extend_from_slice(&tag);
+            parts.push(packet);
+        }
+        Ok((parts, snapshot_id))
+    }
+
+    fn v2_header(
+        &self,
+        revision: u64,
+        part_index: u16,
+        part_count: u16,
+        snapshot_id: &[u8; 32],
+    ) -> [u8; V2_HEADER_LENGTH] {
+        let mut header = [0u8; V2_HEADER_LENGTH];
+        header[..4].copy_from_slice(MAGIC);
+        header[4] = V2_FORMAT;
+        header[5..13].copy_from_slice(&self.epoch.to_be_bytes());
+        header[13..21].copy_from_slice(&revision.to_be_bytes());
+        header[21] = VERSION;
+        header[22..24].copy_from_slice(&part_index.to_be_bytes());
+        header[24..26].copy_from_slice(&part_count.to_be_bytes());
+        header[26..58].copy_from_slice(snapshot_id);
+        header
+    }
+
+    fn v2_aad(&self, header: &[u8; V2_HEADER_LENGTH]) -> [u8; V2_HEADER_LENGTH + 16] {
+        let mut aad = [0u8; V2_HEADER_LENGTH + 16];
+        aad[..V2_HEADER_LENGTH].copy_from_slice(header);
+        aad[V2_HEADER_LENGTH..].copy_from_slice(self.device_id.as_bytes());
+        aad
+    }
+
+    fn authenticate_part(
+        &self,
+        packet: &[u8],
+        expected_revision: u64,
+        expected_index: u16,
+        expected_count: u16,
+        expected_snapshot_id: &[u8; 32],
+    ) -> Result<(), SnapshotError> {
+        if !(V2_PACKET_OVERHEAD + PADDING_BYTES..=MAX_PACKET_BYTES).contains(&packet.len())
+            || !(packet.len() - V2_PACKET_OVERHEAD).is_multiple_of(PADDING_BYTES)
+            || expected_revision == 0
+            || !(MIN_PARTS..=MAX_PARTS).contains(&(expected_count as usize))
+            || expected_index >= expected_count
+            || expected_snapshot_id.iter().all(|&b| b == 0)
+        {
+            return Err(SnapshotError::InvalidInput);
+        }
+        let header: &[u8; V2_HEADER_LENGTH] = packet[..V2_HEADER_LENGTH].try_into().unwrap();
+        if *header
+            != self.v2_header(
+                expected_revision,
+                expected_index,
+                expected_count,
+                expected_snapshot_id,
+            )
+        {
+            return Err(SnapshotError::InvalidInput);
+        }
+        let body_start = V2_HEADER_LENGTH + NONCE_LENGTH;
+        let tag_start = packet.len() - TAG_LENGTH;
+        let nonce: [u8; NONCE_LENGTH] = packet[V2_HEADER_LENGTH..body_start].try_into().unwrap();
+        let tag: [u8; TAG_LENGTH] = packet[tag_start..].try_into().unwrap();
+        let mut body = Zeroizing::new(packet[body_start..tag_start].to_vec());
+        Aes256Gcm::new((&*self.key).into())
+            .decrypt_inout_detached(
+                &Nonce::from(nonce),
+                &self.v2_aad(header),
+                body.as_mut_slice().into(),
+                &tag.into(),
+            )
+            .map_err(|_| SnapshotError::EncryptionFailed)?;
+        Ok(())
     }
 
     fn seal_body(
@@ -302,7 +554,14 @@ impl DeviceSnapshotKey {
 }
 
 fn compressed_body(plaintext: &[u8]) -> Result<Zeroizing<Vec<u8>>, SnapshotError> {
-    let mut buffer = SnapshotBytes::with_limit(MAX_PADDED_BYTES);
+    compressed_body_with_limit(plaintext, MAX_PADDED_BYTES)
+}
+
+fn compressed_body_with_limit(
+    plaintext: &[u8],
+    limit: usize,
+) -> Result<Zeroizing<Vec<u8>>, SnapshotError> {
+    let mut buffer = SnapshotBytes::with_limit(limit);
     buffer.bytes.extend_from_slice(&[0; 4]);
     let mut gzip = GzBuilder::new()
         .operating_system(255)
@@ -313,6 +572,9 @@ fn compressed_body(plaintext: &[u8]) -> Result<Zeroizing<Vec<u8>>, SnapshotError
     let gzip_length = (body.len() - 4) as u32;
     body[..4].copy_from_slice(&gzip_length.to_be_bytes());
     let padded_size = body.len().next_multiple_of(PADDING_BYTES);
+    if padded_size > limit {
+        return Err(SnapshotError::TooLarge);
+    }
     body.resize(padded_size, 0);
     Ok(body)
 }

@@ -711,6 +711,9 @@ impl Workspace {
                     restore::timestamp(self.wall_time()).ok_or(CommandError::InvalidArguments)?;
                 self.replace_usage_evidence(&batch, &recorded_at)?;
             }
+            Some("seedBulkLocalUsage") => {
+                return self.seed_bulk_local_usage(&input);
+            }
             _ => return Err(CommandError::InvalidArguments),
         }
         let target = self
@@ -750,5 +753,105 @@ impl Workspace {
             response["logAllocations"] = json!(identities.log_allocations);
         }
         Ok(response)
+    }
+
+    fn seed_bulk_local_usage(&mut self, input: &Value) -> Result<Value, CommandError> {
+        use openusage_locallogs::{AgentPeriod, ModelDetail, TokenDetails, UsagePeriod};
+        let tool = input["tool"]
+            .as_str()
+            .filter(|name| openusage_locallogs::tools::tool(name).is_some())
+            .ok_or(CommandError::InvalidArguments)?;
+        let days = number(input, "days")?;
+        let models_per_day = number(input, "modelsPerDay")?;
+        if !(1..=365).contains(&days) || !(1..=500).contains(&models_per_day) {
+            return Err(CommandError::InvalidArguments);
+        }
+        let now_ts =
+            restore::timestamp(self.wall_time()).ok_or(CommandError::StorageUnavailable)?;
+        let today = now_ts
+            .parse::<jiff::Timestamp>()
+            .map_err(|_| CommandError::StorageUnavailable)?
+            .in_tz("UTC")
+            .map_err(|_| CommandError::StorageUnavailable)?
+            .date();
+        let start_date = today
+            .checked_sub(jiff::Span::new().days((days - 1) as i64))
+            .map_err(|_| CommandError::InvalidArguments)?;
+        let log_dir = self.directory.join(format!("bulk-logs-{tool}"));
+        let storage = self.storage.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+        let source = storage
+            .set_log_source(
+                tool,
+                log_dir.to_str().ok_or(CommandError::InvalidArguments)?,
+                openusage_storage::LogConsent::Granted,
+                &now_ts,
+            )
+            .map_err(|_| CommandError::StorageUnavailable)?;
+        const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+        let mut seed: u64 = 0x9e37_79b9_7f4a_7c15 ^ models_per_day;
+        let mut periods = Vec::with_capacity(days as usize);
+        for offset in 0..days {
+            let day = start_date
+                .checked_add(jiff::Span::new().days(offset as i64))
+                .map_err(|_| CommandError::InvalidArguments)?
+                .to_string();
+            let mut models = Vec::with_capacity(models_per_day as usize);
+            let mut total = 0u64;
+            for _ in 0..models_per_day {
+                let mut name = String::with_capacity(116);
+                name.push_str("m-");
+                for _ in 0..114 {
+                    let mut x = seed;
+                    x ^= x << 13;
+                    x ^= x >> 7;
+                    x ^= x << 17;
+                    seed = x;
+                    name.push(ALPHABET[(x as usize) % ALPHABET.len()] as char);
+                }
+                let t = 100 + (seed % 900);
+                total += t;
+                models.push(ModelDetail {
+                    model: name,
+                    total_tokens: Some(t),
+                    details: TokenDetails {
+                        input_tokens: Some(t),
+                        output_tokens: Some(0),
+                        cache_write_tokens: Some(0),
+                        cache_read_tokens: Some(0),
+                        reasoning_tokens: None,
+                    },
+                    estimated_value_micros: Some(t * 2),
+                });
+            }
+            periods.push(AgentPeriod {
+                period: UsagePeriod::Day(day),
+                total_tokens: total,
+                details: TokenDetails {
+                    input_tokens: Some(total),
+                    output_tokens: Some(0),
+                    cache_write_tokens: Some(0),
+                    cache_read_tokens: Some(0),
+                    reasoning_tokens: None,
+                },
+                estimated_value_micros: Some(total * 2),
+                models,
+            });
+        }
+        storage
+            .save_grouped_local_scan(&openusage_storage::GroupedLocalScan {
+                tool,
+                source_ids: std::slice::from_ref(&source.id),
+                time_zone: Some("UTC"),
+                scanner_version: "20.0.48",
+                observed_at_utc: &now_ts,
+                periods: &periods,
+                sessions: None,
+            })
+            .map_err(|_| CommandError::StorageUnavailable)?;
+        Ok(json!({
+            "fromDate": start_date.to_string(),
+            "toDate": today.to_string(),
+            "days": days,
+        }))
     }
 }

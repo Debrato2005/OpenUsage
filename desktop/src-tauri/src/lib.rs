@@ -29,6 +29,7 @@ pub mod restore;
 pub mod runtime;
 pub mod service;
 pub mod share;
+pub mod sharing;
 #[cfg(target_os = "linux")]
 pub mod status_icon;
 pub mod subscriptions;

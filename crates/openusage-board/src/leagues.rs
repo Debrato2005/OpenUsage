@@ -529,17 +529,39 @@ impl BoardClient {
     }
     /// Whether the account appears on public Rank. Leagues never depend on it.
     pub fn listing(&self, token: &ServiceToken) -> Result<bool, Error> {
+        self.listing_status(token).map(|(listed, _)| listed)
+    }
+    /// Returns `(listed, profile_public)` from `GET /v1/listing`.
+    pub fn listing_status(&self, token: &ServiceToken) -> Result<(bool, bool), Error> {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields, rename_all = "camelCase")]
         struct Reply {
             listed: bool,
-            #[allow(dead_code)]
             profile_public: bool,
         }
         let reply: Reply = self
             .transport()?
             .league_json(Method::GET, "v1/listing", token, None)?;
-        Ok(reply.listed)
+        Ok((reply.listed, reply.profile_public))
+    }
+    /// Sets whether `/u/<login>` is publicly visible (`POST /v1/profile`).
+    pub fn set_profile(&self, token: &ServiceToken, public: bool) -> Result<bool, Error> {
+        #[derive(Serialize, Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Profile {
+            public: bool,
+        }
+        let reply: Profile = self.transport()?.league_json(
+            Method::POST,
+            "v1/profile",
+            token,
+            body(&Profile { public })?,
+        )?;
+        if reply.public == public {
+            Ok(public)
+        } else {
+            Err(Error::UnexpectedResponse)
+        }
     }
     pub fn set_listing(&self, token: &ServiceToken, listed: bool) -> Result<bool, Error> {
         #[derive(Serialize, Deserialize)]

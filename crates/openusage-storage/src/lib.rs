@@ -1,4 +1,4 @@
-use rusqlite::{Connection, OpenFlags, TransactionBehavior};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use std::{fmt, fs, path::Path, sync::Arc, time::Duration};
 use zeroize::Zeroizing;
 
@@ -159,6 +159,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("schema_v27.sql"),
     include_str!("schema_v28.sql"),
     include_str!("schema_v29.sql"),
+    include_str!("schema_v30.sql"),
 ];
 pub const CURRENT_SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 const MAX_BACKUP_SNAPSHOT_SIZE: u64 = 5 * 1024 * 1024 * 1024;
@@ -497,7 +498,7 @@ impl Storage {
                     _ => StorageError::SnapshotFailed,
                 })?;
             transaction
-                .execute_batch("PRAGMA openusage_backup.secure_delete=ON; DELETE FROM openusage_backup.private_sync_state;")
+                .execute_batch("PRAGMA openusage_backup.secure_delete=ON; DELETE FROM openusage_backup.private_sync_parts; DELETE FROM openusage_backup.private_sync_state; DELETE FROM openusage_backup.sharing_receipts;")
                 .and_then(|()| projects::strip_copy(&transaction, "openusage_backup", names))
                 .map_err(|_| StorageError::SnapshotFailed)?;
             // sqlcipher_export does not copy user_version, so preserve it explicitly.
@@ -531,6 +532,56 @@ impl Storage {
             .execute_batch("DETACH DATABASE openusage_backup;");
         detached.map_err(|_| StorageError::SnapshotFailed)?;
         result
+    }
+    /// Reads the last accepted send timestamp (ms) for a sharing service (`"rank"` or `"weather"`).
+    pub fn sharing_last_sent(&self, service: &str) -> Result<Option<u64>, StorageError> {
+        if !matches!(service, "rank" | "weather") {
+            return Err(StorageError::ReadFailed);
+        }
+        let value: Option<i64> = self
+            .connection
+            .query_row(
+                "SELECT last_sent_at_ms FROM sharing_receipts WHERE service = ?1",
+                [service],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|_| StorageError::ReadFailed)?;
+        Ok(value.map(|ms| ms as u64))
+    }
+
+    /// Persists the last accepted send timestamp (ms) for `"rank"` or `"weather"`.
+    pub fn record_sharing_sent(&mut self, service: &str, at_ms: u64) -> Result<(), StorageError> {
+        if !matches!(service, "rank" | "weather") || !(1..=9_007_199_254_740_991).contains(&at_ms) {
+            return Err(StorageError::WriteFailed);
+        }
+        self.connection
+            .execute(
+                "INSERT INTO sharing_receipts (service, last_sent_at_ms) VALUES (?1, ?2) \
+                 ON CONFLICT(service) DO UPDATE SET last_sent_at_ms = excluded.last_sent_at_ms",
+                rusqlite::params![service, at_ms as i64],
+            )
+            .map_err(|_| StorageError::WriteFailed)?;
+        Ok(())
+    }
+
+    /// Clears one persisted sharing send receipt (`"rank"` or `"weather"`).
+    pub fn clear_sharing_receipt(&mut self, service: &str) -> Result<(), StorageError> {
+        if !matches!(service, "rank" | "weather") {
+            return Err(StorageError::WriteFailed);
+        }
+        self.connection
+            .execute("DELETE FROM sharing_receipts WHERE service = ?1", [service])
+            .map_err(|_| StorageError::WriteFailed)?;
+        Ok(())
+    }
+
+    /// Clears persisted sharing send receipts (used on Stop all sharing).
+    pub fn clear_sharing_receipts(&mut self) -> Result<(), StorageError> {
+        self.connection
+            .execute("DELETE FROM sharing_receipts", [])
+            .map_err(|_| StorageError::WriteFailed)?;
+        Ok(())
     }
 }
 

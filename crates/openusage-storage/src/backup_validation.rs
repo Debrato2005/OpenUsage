@@ -192,14 +192,33 @@ pub(crate) fn supported_schema_version(version: u32) -> bool {
 }
 
 fn require_no_sync_state(connection: &Connection, schema: &str) -> Result<()> {
-    let found: bool = connection
-        .query_row(
-            &format!("SELECT EXISTS(SELECT 1 FROM {schema}.private_sync_state)"),
-            [],
-            |row| row.get(0),
-        )
-        .map_err(sql_error)?;
-    require(!found)
+    for table in [
+        "private_sync_state",
+        "private_sync_parts",
+        "sharing_receipts",
+    ] {
+        let exists: bool = connection
+            .query_row(
+                &format!(
+                    "SELECT EXISTS(SELECT 1 FROM {schema}.sqlite_schema WHERE type='table' AND name=?1)"
+                ),
+                [table],
+                |row| row.get(0),
+            )
+            .map_err(sql_error)?;
+        if !exists {
+            continue;
+        }
+        let found: bool = connection
+            .query_row(
+                &format!("SELECT EXISTS(SELECT 1 FROM {schema}.{table})"),
+                [],
+                |row| row.get(0),
+            )
+            .map_err(sql_error)?;
+        require(!found)?;
+    }
+    Ok(())
 }
 
 fn validate_size(size: u64) -> Result<()> {

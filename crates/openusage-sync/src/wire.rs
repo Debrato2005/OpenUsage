@@ -192,3 +192,17 @@ pub struct SnapshotReceipt {
     #[serde(deserialize_with = "millis")]
     pub received_at_ms: u64,
 }
+
+#[derive(Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PartReceipt {
+    pub status: String,
+    #[serde(deserialize_with = "counter")]
+    pub revision: NonZeroU64,
+    pub part_index: u16,
+    pub part_count: u16,
+    #[serde(default)]
+    pub received_parts: Option<u16>,
+    #[serde(default)]
+    pub received_at_ms: Option<u64>,
+}

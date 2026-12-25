@@ -23,7 +23,7 @@ pub use protocol::{
     ApprovedSyncBody, AuthenticatedDeparture, DeviceId, FieldBin, GithubToken, Joined, Metric,
     OwnRank, Period, RankEntry, ServiceToken, Standings,
 };
-pub use session::{EnrollmentSession, EnrollmentStatus, SessionError};
+pub use session::{EnrollmentSession, EnrollmentStatus, SessionError, remove_saved_device_id};
 
 use std::{fmt, time::Duration};
 
