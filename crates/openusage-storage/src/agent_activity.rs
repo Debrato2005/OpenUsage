@@ -345,9 +345,34 @@ impl ActivityStore {
         }
     }
 
+    /// Folds waiting journal events into saved state without building session views or reading
+    /// state when no journal file is waiting.
+    pub fn ingest_pending(&self, now_ms: i64) {
+        let journals = [OLD_JOURNAL, JOURNAL].map(|name| self.directory.join(name));
+        if !journals
+            .iter()
+            .any(|path| fs::symlink_metadata(path).is_ok())
+        {
+            return;
+        }
+        let _ = self.ingest_locked(now_ms);
+    }
+
     /// Takes in the waiting events and returns the sessions, newest first. None while activity is
     /// off, also when the person removed the hooks from the settings file.
     pub fn sessions(&self, now_ms: i64) -> Option<Vec<SessionActivity>> {
+        let saved = self.ingest_locked(now_ms)?;
+        Some(
+            saved
+                .sessions
+                .iter()
+                .rev()
+                .map(|s| s.view(now_ms))
+                .collect(),
+        )
+    }
+
+    fn ingest_locked(&self, now_ms: i64) -> Option<Saved> {
         let lock = self.lock(None)?;
         let mut saved = self.saved()?;
         if hook_free(&saved.settings) {
@@ -375,14 +400,7 @@ impl ActivityStore {
                 let _ = fs::remove_file(journal);
             }
         }
-        Some(
-            saved
-                .sessions
-                .iter()
-                .rev()
-                .map(|s| s.view(now_ms))
-                .collect(),
-        )
+        Some(saved)
     }
 
     /// Adds the hooks to `settings.json` in the tool's folder. Only the person's consent calls this.

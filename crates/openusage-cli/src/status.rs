@@ -378,7 +378,7 @@ pub(crate) fn open(env: &Env) -> Result<Storage, CliError> {
         StorageError::UnsupportedSchema => CliError {
             code: "unsupported_schema",
             exit: 9,
-            message: "Open the desktop app once to update the saved data.".into(),
+            message: "Open the desktop app once to update the saved data, or update OpenUsage if it came from a newer version.".into(),
         },
         _ => locked("OpenUsage could not open the saved data."),
     })
@@ -715,16 +715,20 @@ fn text(status: &Status, now: jiff::Timestamp, options: &SurfaceOptions) -> Stri
             _ => "",
         };
         for window in &profile.quota.windows {
+            let reset = if window.reset_state == "due" {
+                "the expected reset time passed".into()
+            } else {
+                reset_text(window.resets_at_utc.as_deref(), now)
+            };
             let pace = (window.reset_state != "due")
                 .then(|| pace_details(&window.pace, options))
                 .flatten()
                 .map(|details| format!(", {details}"))
                 .unwrap_or_default();
             out.push_str(&format!(
-                "  {:<10} {}% {direction_word}, {}{pace}{freshness}\n",
+                "  {:<10} {}% {direction_word}, {reset}{pace}{freshness}\n",
                 window_name(window.duration_mins),
                 display_percent(window, options.direction),
-                reset_text(window.resets_at_utc.as_deref(), now),
             ));
         }
     }
@@ -783,12 +787,13 @@ fn line(status: &Status, options: &SurfaceOptions) -> String {
                         short_name(w.duration_mins),
                         display_percent(w, options.direction)
                     );
-                    match (w.reset_state != "due")
-                        .then(|| pace_details(&w.pace, options))
-                        .flatten()
-                    {
-                        Some(details) => format!("{base} ({details})"),
-                        None => base,
+                    if w.reset_state == "due" {
+                        format!("{base} Reset time passed")
+                    } else {
+                        match pace_details(&w.pace, options) {
+                            Some(details) => format!("{base} ({details})"),
+                            None => base,
+                        }
                     }
                 })
                 .collect();

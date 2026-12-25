@@ -40,8 +40,8 @@ class PackageNpmTests(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
-    def run_script(self, out: Path, pins: Path | None = None, extra: tuple[str, ...] = ()):
-        command = [sys.executable, str(SCRIPT), "--version", "0.0.0-test", "--cli", str(self.cli), "--desktop", str(self.desktop),
+    def run_script(self, out: Path, pins: Path | None = None, extra: tuple[str, ...] = (), version: str = "0.0.0-test"):
+        command = [sys.executable, str(SCRIPT), "--version", version, "--cli", str(self.cli), "--desktop", str(self.desktop),
                    "--background", str(self.background), "--ccusage", str(self.ccusage), "--out", str(out), "--pins", str(pins or self.pins), *extra]
         return subprocess.run(command, capture_output=True, text=True, timeout=600, check=False)
 
@@ -106,6 +106,86 @@ class PackageNpmTests(unittest.TestCase):
         ran = subprocess.run(["node", str(lone / "openusage.js")], capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual(ran.returncode, 11)
         self.assertIn("Reinstall with: npm install -g openusage (install_incomplete)", ran.stderr)
+
+    def test_launcher_rejects_node_below_18_with_exact_message(self):
+        """OU-DIST-013: older Node exits 10 with the required version message, and docs match."""
+        # Copy outside the repository's "type": "module" root, matching the packed npm layout.
+        lone = self.dir / "node-version/openusage/bin"
+        lone.mkdir(parents=True)
+        launcher = lone / "openusage.js"
+        launcher.write_text((ROOT / "packaging/npm/openusage/bin/openusage.js").read_text(encoding="utf-8"), encoding="utf-8")
+        install_doc = (ROOT / "docs/install.md").read_text(encoding="utf-8")
+        self.assertIn("Node.js 18 or later", install_doc)
+        preload = self.dir / "old-node.cjs"
+        for fake_version in ("16.20.2", "17.9.1", ""):
+            expected = fake_version or "unknown"
+            preload.write_text(
+                "Object.defineProperty(process, 'versions', { value: { ...process.versions, node: "
+                f"{json.dumps(fake_version)} }}, configurable: true }});\n",
+                encoding="utf-8",
+            )
+            ran = subprocess.run(
+                ["node", "--require", str(preload), str(launcher), "status"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(ran.returncode, 10, fake_version)
+            self.assertEqual(ran.stdout, "")
+            self.assertEqual(
+                ran.stderr,
+                f"openusage: Node.js 18 or newer is required (found {expected}). Upgrade Node.js and retry.\n",
+            )
+
+    def test_package_replacement_replaces_binaries_without_scripts_and_preserves_synthetic_data(self):
+        """Offline package-replacement layout check (not a live running-app upgrade)."""
+        import shutil
+
+        home = self.dir / "home"
+        data_dir = self.dir / "xdg-data"
+        config_dir = self.dir / "xdg-config"
+        workspace = data_dir / "app.openusage.desktop/workspace"
+        workspace.mkdir(parents=True, mode=0o700)
+        home.mkdir(mode=0o700)
+        config_dir.mkdir(mode=0o700)
+        sentinel_db = workspace / "openusage.db"
+        sentinel_bytes = b"synthetic encrypted workspace sentinel bytes 2026"
+        sentinel_db.write_bytes(sentinel_bytes)
+
+        modules = self.dir / "upgrade" / "node_modules"
+        env = {"PATH": os.environ["PATH"], "HOME": str(home), "XDG_DATA_HOME": str(data_dir),
+               "XDG_CONFIG_HOME": str(config_dir), "TZ": "UTC"}
+        for version, marker in (("0.1.0-test", "old"), ("0.2.0-test", "new")):
+            self.cli.write_text(f'#!/bin/sh\necho "synthetic {marker} $*"\nexit 0\n')
+            self.cli.chmod(0o755)
+            out = self.dir / f"out-{marker}"
+            result = self.run_script(out, version=version)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            summary = json.loads(result.stdout)
+            self.assertEqual(summary["version"], version)
+            self.assertEqual(summary["tarballs"], [f"openusage-linux-x64-{version}.tgz", f"openusage-{version}.tgz"])
+            if modules.exists():
+                shutil.rmtree(modules)
+            for tarball, folder in (
+                (out / summary["tarballs"][0], modules / "@openusage/linux-x64"),
+                (out / summary["tarballs"][1], modules / "openusage"),
+            ):
+                with tarfile.open(tarball) as archive:
+                    manifest = json.load(archive.extractfile("package/package.json"))
+                    self.assertEqual(manifest["version"], version)
+                    self.assertNotIn("scripts", manifest)
+                    self.assertEqual(manifest.get("engines", {"node": ">=18"})["node"], ">=18")
+                    folder.mkdir(parents=True)
+                    for member in archive.getmembers():
+                        member.name = member.name.removeprefix("package/")
+                        archive.extract(member, folder, filter="data")
+            ran = subprocess.run(
+                ["node", str(modules / "openusage/bin/openusage.js"), "--version"],
+                env=env, capture_output=True, text=True, timeout=30, check=False,
+            )
+            self.assertEqual((ran.returncode, ran.stdout), (0, f"synthetic {marker} --version\n"))
+            self.assertEqual(sentinel_db.read_bytes(), sentinel_bytes)
 
 
 if __name__ == "__main__":
