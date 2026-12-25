@@ -1395,3 +1395,88 @@ test('the deployed entry exports only the handler', async () => {
   assert.equal(entry.default, worker);
   assert.match(readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8'), /^main = "src\/index\.mjs"$/m);
 });
+
+for (const count of [1, 9008]) {
+  test(`SEC-01: ${count} implausible value rows cannot displace or break honest standings`, async () => {
+    const e = env();
+    const honest = (await join(e, 'gho_synthetic_token_alpha_0001')).body.token;
+    const other = (await join(e, 'gho_synthetic_token_beta_00001', SECOND)).body.token;
+    assert.equal((await sync(e, honest, [row('2026-11-08', 100)])).status, 200);
+    for (let i = 0; i < count; i += 1000) {
+      const rows = Array.from({ length: Math.min(1000, count - i) }, (_, n) => ({
+        date: '2026-11-08', tool: 'claude', model: `m-${i + n}`,
+        totalTokens: 1, estimatedValueMicros: 1_000_000_000_000,
+      }));
+      const result = await sync(e, other, rows, SECOND);
+      assert.ok([200, 400, 422].includes(result.status), JSON.stringify(result));
+      if (result.status !== 200) break;
+    }
+    for (const metric of ['value', 'tokens']) {
+      const query = `?period=all&metric=${metric}`;
+      const publicRank = await board(e, query);
+      assert.equal(publicRank.status, 200);
+      assert.deepEqual(publicRank.body.entries.map(r => r.login), ['alpha']);
+      const mine = await ownRank(e, honest, query);
+      assert.equal(mine.status, 200);
+      assert.deepEqual(mine.body.entry, publicRank.body.entries[0]);
+    }
+  });
+}
+
+for (const [stage, trigger] of [
+  ['late row', "BEFORE INSERT ON days WHEN NEW.model = 'm-60'"],
+  ['cache version', 'BEFORE UPDATE ON board_meta'],
+]) {
+  test(`SEC-05: failed ${stage} rolls back the complete upload`, async () => {
+    const e = env();
+    const token = (await join(e, 'gho_synthetic_token_alpha_0001')).body.token;
+    const db = e.DB.raw;
+    const snapshot = () => ['days', 'flags', 'users', 'board_meta'].map(table =>
+      db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all());
+    const before = snapshot();
+    db.exec(`CREATE TRIGGER injected ${trigger} BEGIN SELECT RAISE(ABORT, 'injected'); END`);
+    const rows = Array.from({ length: 70 }, (_, i) => row('2026-11-08', 100, { model: `m-${i}` }));
+    assert.equal((await sync(e, token, rows)).status, 500);
+    const after = snapshot();
+    assert.deepEqual(after.map(rows => rows.length), before.map(rows => rows.length));
+    assert.deepEqual(after, before);
+    db.exec('DROP TRIGGER injected');
+    assert.equal((await sync(e, token, rows)).status, 200);
+    assert.equal((await board(e)).body.entries[0].totalTokens, 7000);
+  });
+}
+
+for (const path of ['/', '/leaderboard', '/u/alpha', '/v1/weather?provider=codex&plan=plus&minutes=300']) {
+  test(`SEC-04: exhausted edge budget stops ${path} before D1`, async () => {
+    let reads = 0;
+    const e = env({ beforeRead: () => reads++, beforeRun: () => reads++ });
+    e.READ_LIMITER = e.JOIN_LIMITER = { limit: async () => ({ success: false }) };
+    const request = new Request('https://board.example' + path, { headers: { 'cf-connecting-ip': '203.0.113.9' } });
+    const response = await handle(request, e, deps, NOW);
+    assert.deepEqual([response.status, reads], [429, 0]);
+  });
+}
+
+test('SEC-05: a full upload and its replay each fit the 50-statement D1 budget', async () => {
+  let statements = 0;
+  const e = env({ beforeRead: () => statements++, beforeRun: () => statements++ });
+  // D1 fixture batches invoke both hooks per statement. Count each statement once.
+  const batch = e.DB.batch.bind(e.DB);
+  e.DB.batch = async queries => {
+    statements -= queries.length;
+    return batch(queries);
+  };
+  const token = (await join(e, 'gho_synthetic_token_alpha_0001')).body.token;
+  const rows = Array.from({ length: 1000 }, (_, i) =>
+    row(new Date(NOW.getTime() - (i % 365) * 86400000).toISOString().slice(0, 10), 100, { model: `m-${i}` }));
+  const costs = [];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    statements = 0;
+    const reply = await sync(e, token, rows);
+    assert.equal(reply.status, 200);
+    assert.equal(reply.body.accepted, rows.length);
+    costs.push(statements);
+  }
+  assert.equal((await board(e, '?period=all')).body.entries[0].totalTokens, 100000);
+  assert.ok(costs.every(n => n <= 50), `upload/replay used ${costs.join('/')} statements`);
+});

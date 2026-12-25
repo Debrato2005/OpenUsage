@@ -843,3 +843,19 @@ test('OU-NFR-017/018: DO cold wake skips DDL/PRAGMA write tx and #openBrowserCou
   })).json();
   assert.equal(afterRevokeDesktop.openBrowsers, 7);
 });
+
+test('SEC-04: exhausted public Weather budget stops before the Board service', async t => {
+  const { env } = makeFixture(t);
+  let calls = 0;
+  env.READ_LIMITER = { limit: async () => ({ success: false }) };
+  const upstream = async () => {
+    calls++;
+    return Response.json({ status: 'unavailable' });
+  };
+  env.BOARD = { fetch: upstream };
+  const request = new Request(`${ORIGIN}/api/public/weather?provider=codex&plan=plus&minutes=300`, {
+    headers: { 'cf-connecting-ip': '203.0.113.9' },
+  });
+  const response = await handle(request, env, upstream, NOW);
+  assert.deepEqual([response.status, calls], [429, 0]);
+});
