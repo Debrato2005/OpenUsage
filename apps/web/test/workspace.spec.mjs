@@ -10,6 +10,7 @@ import { Readable } from 'node:stream';
 import { gzipSync } from 'node:zlib';
 import { handle, Workspace } from '../../../website/private-sync/src/worker.mjs';
 import { sqliteFixture } from '../../../website/private-sync/test/support/sqlite.mjs';
+import { openRefresh } from '../../../tests/support/refresh-proof.mjs';
 
 import { handle as publicWorker } from '../../../website/leaderboard/src/worker.mjs';
 import { d1 } from '../../../website/leaderboard/test/d1.mjs';
@@ -313,6 +314,59 @@ test('Refresh asks the linked desktop and shows whether it ran', async ({ page }
   await page.reload();
   await expect(page.getByText('Desktop refreshed')).toBeVisible();
   await expect(page.getByLabel('Token total')).toBeVisible();
+});
+
+test('AT-108 OU-SYNC-018 each Refresh carries a new proof from the browser key, also after a reload', async ({ page }) => {
+  const { enroll } = await fixture(page);
+  const desktop = await enroll();
+  const desktopId = desktop.url.split('.').find(part => /^[0-9a-f-]{36}$/.test(part));
+  const sent = [];
+  page.on('request', request => { sent.push({ path: new URL(request.url()).pathname, method: request.method(), text: request.url() + '\n' + (request.postData() ?? '') }); });
+  await page.goto(desktop.url);
+  await desktop.upload(1);
+  const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
+  await expect(page.getByLabel('Token total')).toBeVisible();
+
+  const before = Date.now();
+  await refresh.click();
+  await expect(page.getByText('Refresh requested')).toBeVisible();
+  // The key stays in this browser, so the page can still prove a request without a new link.
+  await page.reload();
+  await expect(page.getByLabel('Token total')).toBeVisible();
+  await refresh.click();
+  await expect(page.getByText('Asked less than a minute ago')).toBeVisible();
+  const after = Date.now();
+
+  const asked = sent.filter(({ path, method }) => method === 'POST' && path === `/api/desktops/${desktopId}/refresh`);
+  expect(asked).toHaveLength(2);
+  const opened = asked.map(({ text }) => {
+    const body = JSON.parse(text.slice(text.indexOf('\n') + 1) || '{}');
+    expect(Object.keys(body)).toEqual(['proof']);
+    return openRefresh(body.proof, { desktopId, epoch: 1, key: root });
+  });
+  for (const { atMs } of opened) {
+    expect(atMs).toBeGreaterThanOrEqual(before);
+    expect(atMs).toBeLessThanOrEqual(after);
+  }
+  expect(opened[0].atMs).toBeLessThan(opened[1].atMs);
+  expect(opened[0].nonce).not.toBe(opened[1].nonce);
+
+  // OU-SYNC-019: no request has the key, and no script can read it back from the browser.
+  const api = sent.filter(({ path }) => path.startsWith('/api/'));
+  expect(api.length).toBeGreaterThan(2);
+  for (const form of ['base64', 'base64url', 'hex']) expect(api.some(({ text }) => text.includes(root.toString(form)))).toBe(false);
+  const saved = await page.evaluate(() => new Promise((resolve, reject) => {
+    const open = indexedDB.open('openusage-browser');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const all = open.result.transaction('keys').objectStore('keys').getAll();
+      all.onerror = () => reject(all.error);
+      all.onsuccess = () => resolve(all.result.flatMap(entry => Object.values(entry)).filter(value => value && typeof value === 'object')
+        .map(value => value instanceof CryptoKey && !value.extractable));
+    };
+  }));
+  expect(saved.length).toBeGreaterThan(0);
+  expect(saved.every(Boolean)).toBe(true);
 });
 
 test('renders the public Field and Board at the viewport width with keyboard access', async ({ page }, testInfo) => {

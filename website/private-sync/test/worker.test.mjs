@@ -366,6 +366,68 @@ test('a linked browser asks its desktop to refresh, and the desktop claims it on
   assert.equal((await ask({ now: NOW + 60_000 })).status, 202);
 });
 
+test('AT-108 OU-SYNC-018 the service takes a refresh only with a proof, relays it unchanged and hands it over once', async t => {
+  const { accounts, request, enroll, link } = fixture(t);
+  const desktop = await enroll();
+  const browser = await link(desktop);
+  const route = path(desktop) + '/refresh';
+  const ask = (opts = {}) => request(route, { method: 'POST', cookie: browser.cookie, origin: ORIGIN, ...opts });
+  const claim = async now => (await request(route + '/claim', { method: 'POST', token: desktop.token, now })).json();
+  const first = proofFor(desktop), second = proofFor(desktop, NOW + 60_000);
+
+  const refused = [];
+  for (const json of [undefined, {}, { proof: null }, { proof: 1 }, { proof: '' }, { proof: first.slice(1) }, { proof: first + 'A' },
+    { proof: '+' + first.slice(1) }, { proof: first, requestedAtMs: NOW }]) {
+    const { status } = await ask({ json });
+    if (status !== 400) refused.push([json, status]);
+  }
+  assert.deepEqual(refused, [], 'every request without exactly one well-formed proof is refused with 400');
+  assert.deepEqual(await claim(NOW), { requested: false }, 'a refused request reaches no desktop');
+
+  // A refused request also leaves the allowance of the minute, and a rate-limited one leaves the waiting proof.
+  assert.equal((await ask({ json: { proof: first } })).status, 202);
+  assert.equal((await ask({ json: { proof: second }, now: NOW + 30_000 })).status, 429);
+  assert.deepEqual(await claim(NOW + 31_000), { requested: true, proof: first });
+  assert.deepEqual(await claim(NOW + 32_000), { requested: false });
+
+  // The newest request replaces one that no desktop took.
+  assert.equal((await ask({ json: { proof: first }, now: NOW + 60_000 })).status, 202);
+  assert.equal((await ask({ json: { proof: second }, now: NOW + 120_000 })).status, 202);
+  assert.deepEqual(await claim(NOW + 121_000), { requested: true, proof: second });
+
+  const { db } = accounts.get('101');
+  const stored = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all()
+    .map(({ name }) => JSON.stringify(db.prepare(`SELECT * FROM "${name}"`).all())).join('\n');
+  for (const form of ['hex', 'base64', 'base64url']) assert.equal(stored.includes(SYNTHETIC_ROOT.toString(form)), false);
+});
+
+test('OU-SYNC-018 storage from before the proof takes new requests and never hands over an old one without a proof', async t => {
+  const { request, enroll, link, env } = fixture(t);
+  const { db, state } = sqliteFixture(t);
+  let workspace = new Workspace(state);
+  env.PRIVATE_WORKSPACES.getByName = () => workspace;
+  const desktop = await enroll();
+  const browser = await link(desktop);
+  // The table and the version of 2706c08f, with one request that no desktop took.
+  db.exec(`DROP TABLE refresh_requests;
+    CREATE TABLE refresh_requests (
+      desktop_id TEXT PRIMARY KEY NOT NULL REFERENCES desktops(id) ON DELETE CASCADE,
+      requested_at_ms INTEGER NOT NULL,
+      claimed_at_ms INTEGER,
+      result TEXT CHECK (result IN ('ran', 'deferred'))
+    ) STRICT;
+    UPDATE schema_meta SET version = 2 WHERE id = 1;`);
+  db.prepare('INSERT INTO refresh_requests (desktop_id, requested_at_ms) VALUES (?, ?)').run(desktop.desktopId, NOW);
+  workspace = new Workspace(state);
+
+  const route = path(desktop) + '/refresh';
+  const claim = async now => (await request(route + '/claim', { method: 'POST', token: desktop.token, now })).json();
+  assert.deepEqual(await claim(NOW + 1_000), { requested: false });
+  const proof = proofFor(desktop, NOW + 61_000);
+  assert.equal((await request(route, { method: 'POST', cookie: browser.cookie, origin: ORIGIN, json: { proof }, now: NOW + 61_000 })).status, 202);
+  assert.deepEqual(await claim(NOW + 62_000), { requested: true, proof });
+});
+
 test('DO alarm accepts alarmInfo object, deletes 91-day-old snapshots, and schedules next alarm', async t => {
   const { accounts, request, enroll } = fixture(t);
   const desktop = await enroll();

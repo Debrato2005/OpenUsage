@@ -362,6 +362,10 @@ await journey('fresh-link-silent-and-change-only-keepalive', async (driver, _res
       headers: { origin: servers1.sync.origin, cookie: browserCookie, 'content-type': 'application/json' },
       body: JSON.stringify({ proof: sealRefresh({ desktopId: link.desktopId, epoch: link.epoch, key: link.key, atMs: servers1.now() }) }),
     })).status, 202);
+    // The scan time moves only when a log changed. Codex is hidden from sync, so these logs change no upload.
+    const newLog = date => writeSyntheticCodexLog(join(fixture.root, 'logs'), date, 700, 70);
+    await newLog('2026-12-16');
+    const scanBeforeRefresh = (await read(driver, 'load_local_logs')).scan.lastScanAtUtc;
     for (let i = 0; i < 6; i++) {
       elapsed += 65_000;
       servers1.at(Date.parse(START) + elapsed);
@@ -376,6 +380,39 @@ await journey('fresh-link-silent-and-change-only-keepalive', async (driver, _res
     assert.ok(claimCount() > claimsZero, 'OU-SYNC-021: desktop must claim refresh within 390s after browser opens');
     assert.ok(resultCount() >= 1, 'desktop must report refresh result');
     assert.equal((await read(driver, 'load_private_sync')).lastRefresh?.result, 'ran');
+    await waitScanIdle(driver, scanBeforeRefresh);
+
+    // OU-SYNC-018 / AT-108: the service itself claims that a browser asked. Without a proof nothing runs and nothing is scanned.
+    const ranBefore = (await read(driver, 'load_private_sync')).lastRefresh;
+    const scanBeforeForgery = (await read(driver, 'load_local_logs')).scan.lastScanAtUtc;
+    await newLog('2026-12-15');
+    const forgedReports = [];
+    let forgeries = 0;
+    servers1.sync.setFault((entry, body) => {
+      if (entry.path.endsWith('/refresh/claim') && forgeries === 0) {
+        forgeries += 1;
+        return { status: 200, body: { requested: true, openBrowsers: 1 } };
+      }
+      if (entry.path.endsWith('/refresh/result')) forgedReports.push(JSON.parse(body.toString('utf8')));
+      return null;
+    });
+    for (let i = 0; i < 2; i++) {
+      elapsed += 5_000;
+      servers1.at(Date.parse(START) + elapsed);
+      await step(driver, 'advance', { ms: 5_000 });
+      await step(driver, 'syncTick');
+    }
+    servers1.sync.setFault(null);
+    assert.equal(forgeries, 1, 'the desktop must take the forged claim');
+    assert.equal(forgedReports.some(report => report.ran), false, 'OU-SYNC-018: a claim without a proof must not run');
+    const afterForgery = (await read(driver, 'load_private_sync')).lastRefresh;
+    assert.equal(afterForgery?.result === 'ran' && afterForgery.atMs !== ranBefore.atMs, false, 'OU-SYNC-018: the desktop must not record a forged refresh as run');
+    // A scan starts on its own thread, so watch for a moment. The proved request above scanned a new log of the same size.
+    for (const until = Date.now() + 2_000; Date.now() < until;) {
+      const { scan } = await read(driver, 'load_local_logs');
+      assert.equal(scan.state, 'idle', 'OU-SYNC-018: a forged claim must not start a log scan');
+      assert.equal(scan.lastScanAtUtc, scanBeforeForgery, 'OU-SYNC-018: a forged claim must not read new logs');
+    }
 
     // Close browser WebSocket (openBrowsers = 0) -> one tick observes openBrowsers: 0, then 0 further claims and
     // 1..=3 backed-off /state polls across 390s (6 x 65s).
