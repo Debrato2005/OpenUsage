@@ -997,8 +997,11 @@ impl Workspace {
                 entry.due = None;
                 entry.retry = None;
                 entry.issue = Some(MonitoringIssue::SignInRequired);
+                let mut first_error = None;
                 if let Some(storage) = self.storage.as_mut() {
-                    record_changes(storage, &changes)?;
+                    if let Err(err) = record_changes(storage, &changes) {
+                        first_error = Some(err);
+                    }
                     if let (Ok(request_id), Some(now_utc)) =
                         (provider::new_id(), now_utc.as_deref())
                     {
@@ -1013,28 +1016,39 @@ impl Workspace {
                             .flatten()
                             .map(|q| q.provider_version)
                             .unwrap_or_else(|| provider.as_str().into());
-                        storage
-                            .record_operational_failure(
-                                &openusage_storage::OperationalFailure {
-                                    request_id,
-                                    profile_id: id.into(),
-                                    expected_home_reference: home_ref.into(),
-                                    expected_binding_id,
-                                    provider_version,
-                                    source_kind,
-                                    observed_at_utc: observed_at_utc.into(),
-                                    kind: openusage_storage::OperationalFailureKind::AuthenticationRequired,
-                                },
-                                now_utc,
-                            )
-                            .map_err(|_| CommandError::StorageUnavailable)?;
+                        let recorded = storage.record_operational_failure(
+                            &openusage_storage::OperationalFailure {
+                                request_id,
+                                profile_id: id.into(),
+                                expected_home_reference: home_ref.into(),
+                                expected_binding_id,
+                                provider_version,
+                                source_kind,
+                                observed_at_utc: observed_at_utc.into(),
+                                kind: openusage_storage::OperationalFailureKind::AuthenticationRequired,
+                            },
+                            now_utc,
+                        );
+                        // Missing or stale evidence simply has no alert to record (operational_alerts.rs).
+                        if let Err(error) = recorded
+                            && !matches!(error, StorageError::InvalidAlertEvidence)
+                            && first_error.is_none()
+                        {
+                            first_error = Some(CommandError::StorageUnavailable);
+                        }
                     }
                 }
-                self.commit_cli_connection_state(
+                if let Err(err) = self.commit_cli_connection_state(
                     id,
                     home_ref,
                     ProfileConnectionState::AuthenticationRequired,
-                )?;
+                ) && first_error.is_none()
+                {
+                    first_error = Some(err);
+                }
+                if let Some(err) = first_error {
+                    return Err(err);
+                }
                 if self.driven_by_clock() {
                     self.drain_notifications();
                 }
