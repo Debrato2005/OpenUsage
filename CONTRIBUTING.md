@@ -17,13 +17,12 @@ This Linux/LLD command limits linker workers as well as Cargo jobs. Cargo applie
 
 ### Linux companion build
 
-A provisioned build includes the pinned official Codex companion and its license notices. Rust checks the companion before execution. Account sign-in keeps its own consent. Manual paths remain in Settings for troubleshooting.
+A provisioned build includes the pinned `ccusage` scanner and its license notice. The official Codex binary is no longer bundled; OpenUsage downloads and verifies it only at first sign-in (OU-DIST-003, SC-066). Account sign-in keeps its own consent. Manual paths remain in Settings for troubleshooting.
 
-Prepare the reviewed archive, then enable the companion configuration:
+Prepare the pinned scanner, then enable the companion configuration:
 
 ```sh
 bun run build
-bun run prepare:companion --offline
 bun run prepare:ccusage --offline
 TAURI_CONFIG="$(cat desktop/src-tauri/tauri.companion.conf.json)" \
   CARGO_BUILD_JOBS=1 cargo rustc --locked --offline \
@@ -32,11 +31,11 @@ TAURI_CONFIG="$(cat desktop/src-tauri/tauri.companion.conf.json)" \
 
 The archive cache defaults to `.tools` in this checkout. Use `--cache-dir /absolute/cache` for a shared cache. Omit `--offline` only to download the exact pinned archive during build preparation. The script checks archive and executable hashes without launching the executable. It refuses unsupported targets.
 
-After preparation, use `bun run dev:native` to open the app or `bun run build:native` for a release build. On Linux x86_64 both use the Tauri companion configuration. It stages `openusage-codex`, `openusage-ccusage` and their licenses beside the application. Keep these files together. Plain Cargo without the override builds the application alone.
+After preparation, use `bun run dev:native` to open the app or `bun run build:native` for a release build. On Linux x86_64 both use the Tauri companion configuration. It stages `openusage-ccusage` and its license beside the application. Keep these files together. Plain Cargo without the override builds the application alone.
 
 ### Linux package
 
-After `bun run build`, `prepare:companion` and `prepare:ccusage`, build the Debian package from `desktop` with the pinned Tauri CLI:
+After `bun run build` and `prepare:ccusage`, build the Debian package from `desktop` with the pinned Tauri CLI:
 
 ```sh
 cd desktop
@@ -44,7 +43,7 @@ tauri build --bundles deb --config src-tauri/tauri.companion.conf.json \
   --config '{"build":{"beforeBuildCommand":""}}' -- --locked
 ```
 
-The package is `target/release/bundle/deb/OpenUsage_<version>_amd64.deb`. It puts `openusage-desktop`, `openusage-codex` and `openusage-ccusage` side by side in `/usr/bin`, and the notices in `/usr/lib/OpenUsage/licenses`. It depends on `libwebkit2gtk-4.1-0` and `libgtk-3-0` (OU-PLAT-002). The CLI comes with the npm package. After you assemble the npm packages, add the package to the same `SHA256SUMS`, so the release publishes one list of digests (OU-PLAT-005):
+The package is `target/release/bundle/deb/OpenUsage_<version>_amd64.deb`. It puts `openusage-desktop` and `openusage-ccusage` side by side in `/usr/bin`, and the `ccusage` notice in `/usr/lib/OpenUsage/licenses`. It depends on `libwebkit2gtk-4.1-0` and `libgtk-3-0` (OU-PLAT-002). The CLI comes with the npm package. After you assemble the npm packages, add the package to the same `SHA256SUMS`, so the release publishes one list of digests (OU-PLAT-005):
 
 ```sh
 (cd target/release/bundle/deb && sha256sum OpenUsage_<version>_amd64.deb) >> /absolute/empty/folder/SHA256SUMS
@@ -60,13 +59,13 @@ python3 scripts/sbom.py --out /absolute/openusage.cdx.json
 python3 scripts/package-npm.py --out /absolute/empty/folder \
   --sbom /absolute/openusage.cdx.json \
   --cli target/release/openusage --desktop target/release/openusage-desktop \
-  --ccusage desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu \
-  --codex desktop/src-tauri/binaries/openusage-codex-x86_64-unknown-linux-gnu
+  --background target/release/openusage-background \
+  --ccusage desktop/src-tauri/binaries/openusage-ccusage-x86_64-unknown-linux-gnu
 ```
 
-Use your shared Cargo target in place of `target` when you set one. The script checks both pinned binaries against their source records, then writes two packages: `openusage`, which holds only a launcher, and `@openusage/linux-x64`, which holds the CLI, the desktop app, `ccusage`, the Codex companion and their notices. Neither package has an install script, and nothing downloads at install time or at run time (OU-DIST-003). It packs both with `npm pack`, copies the SBOM beside them, and writes `SHA256SUMS`.
+Use your shared Cargo target in place of `target` when you set one. The script checks the pinned `ccusage` binary against its source record, then writes two packages: `openusage`, which holds only a launcher, and `@openusage/linux-x64`, which holds the CLI, the desktop app, `openusage-background`, `ccusage` and its notice. Codex is downloaded on first sign-in after verification rather than bundled. Neither package has an install script, and nothing downloads at install time (OU-DIST-003). It packs both with `npm pack`, copies the SBOM beside them, and writes `SHA256SUMS`.
 
-`scripts/sbom.py` writes a CycloneDX 1.5 SBOM of the Linux release. It lists the crates of the CLI and the desktop app, the npm packages in the renderer, and the pinned `ccusage` and Codex binaries. It reads only the lockfiles, the Cargo cache and `node_modules`, so run `bun install` first. Set `SOURCE_DATE_EPOCH` to fix its time. Otherwise it uses the time of the HEAD commit. It never publishes: publishing with npm provenance is an owner step.
+`scripts/sbom.py` writes a CycloneDX 1.5 SBOM of the Linux release. It lists the crates of the CLI and the desktop app, the npm packages in the renderer, and the pinned `ccusage` binary. (`openusage-background` is OpenUsage itself, and Codex is downloaded at first sign-in.) It reads only the lockfiles, the Cargo cache and `node_modules`, so run `bun install` first. Set `SOURCE_DATE_EPOCH` to fix its time. Otherwise it uses the time of the HEAD commit. It never publishes: publishing with npm provenance is an owner step.
 
 This path currently covers Linux x86_64 only. A native build does not prove an installer or another platform. See the [source review and architecture decision](docs/reviews/2026-10-21-onboarding-sources.md).
 

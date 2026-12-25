@@ -230,7 +230,7 @@ await journey('stop-all-sharing-and-leaving', async (driver, restart) => {
 
     // Remote Board Worker state: user deleted, league membership gone & Beta promoted, weather votes deleted, profile 404.
     assert.equal(servers1.board.db.prepare('SELECT count(*) AS n FROM users WHERE github_id = ?').get(ALPHA_GITHUB_ID).n, 0);
-    assert.equal(servers1.board.db.prepare('SELECT count(*) AS n FROM league_members WHERE league_id = ?').get(leagueId).n, 1);
+    assert.equal(servers1.board.db.prepare('SELECT count(*) AS n FROM league_members m JOIN leagues l ON l.id = m.league_id WHERE l.handle = ?').get(leagueId).n, 1);
     assert.deepEqual(servers1.board.savedWeatherVotes(ALPHA_GITHUB_ID), {});
     assert.equal((await servers1.board.call('GET', '/u/synthetic-user')).status, 404);
     assert.equal((await servers1.board.call('GET', '/v1/listing', { authorization: `Bearer ${boardToken}` })).status, 401);
@@ -367,7 +367,7 @@ await journey('stop-all-sharing-sync-503', async (driver, restart) => {
     // The OTHER services (Board: Rank, Public Profile, Leagues, Weather) must still stop cleanly.
     assert.equal((await read(driver, 'load_leaderboard')).enrollment, 'not_joined');
     assert.equal(servers4.board.db.prepare('SELECT count(*) AS n FROM users WHERE github_id = ?').get(ALPHA_GITHUB_ID).n, 0);
-    assert.equal(servers4.board.db.prepare('SELECT count(*) AS n FROM league_members WHERE league_id = ?').get(leagueId).n, 1);
+    assert.equal(servers4.board.db.prepare('SELECT count(*) AS n FROM league_members m JOIN leagues l ON l.id = m.league_id WHERE l.handle = ?').get(leagueId).n, 1);
     assert.deepEqual(servers4.board.savedWeatherVotes(ALPHA_GITHUB_ID), {});
     assert.equal((await servers4.board.call('GET', '/u/synthetic-user')).status, 404);
     assert.equal((await servers4.board.call('GET', '/v1/listing', { authorization: `Bearer ${boardToken}` })).status, 401);
