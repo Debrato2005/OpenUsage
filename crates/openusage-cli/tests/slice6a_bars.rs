@@ -690,9 +690,16 @@ mod fixed_clock {
             ProfileProvider::Codex,
             ProfileConnectionState::Connected,
         );
-        let offline = add_profile(
+        let errored = add_profile(
             &mut storage,
             11,
+            "Warned Error",
+            ProfileProvider::Codex,
+            ProfileConnectionState::Error,
+        );
+        let offline = add_profile(
+            &mut storage,
+            12,
             "Warned Offline",
             ProfileProvider::Codex,
             ProfileConnectionState::Offline,
@@ -773,7 +780,9 @@ mod fixed_clock {
         };
 
         let now = seed_history(&mut storage, &connected, "connected@example.invalid");
+        let now_errored = seed_history(&mut storage, &errored, "errored@example.invalid");
         let now_offline = seed_history(&mut storage, &offline, "offline@example.invalid");
+        assert_eq!(now, now_errored);
         assert_eq!(now, now_offline);
 
         // Confirm storage itself marks the connected window as warned by past windows (SC-058).
@@ -804,6 +813,10 @@ mod fixed_clock {
             .iter()
             .find(|p| p["id"] == connected.profile_id)
             .unwrap();
+        let p_err = profiles
+            .iter()
+            .find(|p| p["id"] == errored.profile_id)
+            .unwrap();
         let p_off = profiles
             .iter()
             .find(|p| p["id"] == offline.profile_id)
@@ -811,6 +824,7 @@ mod fixed_clock {
 
         // R2: window 11 follows confirmed resets, so resetState must come from reset_assessments.
         assert_eq!(p_conn["quota"]["windows"][0]["resetState"], "confirmed");
+        assert_eq!(p_err["quota"]["windows"][0]["resetState"], "confirmed");
         assert_eq!(p_off["quota"]["windows"][0]["resetState"], "confirmed");
 
         // SC-058: connected account warns as fast_burn with measured rate and null projection.
@@ -822,11 +836,24 @@ mod fixed_clock {
             Value::Null
         );
 
-        // Offline account is not live, so past windows do not add a warning.
-        assert_eq!(p_off["quota"]["windows"][0]["pace"]["state"], "on_pace");
+        // Non-live non-offline account keeps clock freshness without a past-window warning.
+        assert_eq!(p_err["quota"]["state"], "current");
+        assert_eq!(p_err["quota"]["windows"][0]["pace"]["state"], "on_pace");
+        assert_eq!(
+            p_err["quota"]["windows"][0]["pace"]["projectedUsedBp"],
+            9000
+        );
+
+        // OU-DATA-024, OU-STATE-009: offline overrides Current -> Stale regardless of age,
+        // suppressing live pace across every bar and terminal surface.
+        assert_eq!(p_off["quota"]["state"], "stale");
+        assert_eq!(
+            p_off["quota"]["windows"][0]["pace"]["state"],
+            "not_available"
+        );
         assert_eq!(
             p_off["quota"]["windows"][0]["pace"]["projectedUsedBp"],
-            9000
+            Value::Null
         );
 
         // Every bar/terminal surface shows Fast burn without a contradicting 90% projection.
@@ -857,30 +884,68 @@ mod fixed_clock {
         assert!(!tip.contains("projected"), "{tip}");
 
         // R3: connection label stays visible on widget and Waybar when a saved quota exists.
-        let offline_widget = assert_ok_text(
+        let err_widget = assert_ok_text(
             home.path(),
             &clock,
-            &["widget", "--profile", &offline.profile_id],
+            &["widget", "--profile", &errored.profile_id],
         );
-        assert_eq!(offline_widget.lines().count(), 1, "{offline_widget}");
+        assert_eq!(err_widget.lines().count(), 1, "{err_widget}");
         assert!(
-            offline_widget.contains("55%")
-                && offline_widget.contains("On pace")
-                && offline_widget.contains("90% projected")
-                && offline_widget.contains("Offline"),
-            "{offline_widget}"
+            err_widget.contains("55%")
+                && err_widget.contains("On pace")
+                && err_widget.contains("90% projected")
+                && err_widget.contains("Error"),
+            "{err_widget}"
         );
+        let err_waybar = assert_ok_json(
+            home.path(),
+            &clock,
+            &["widget", "--waybar", "--profile", &errored.profile_id],
+        );
+        assert_eq!(err_waybar["percentage"], 55);
+        let err_tip = err_waybar["tooltip"].as_str().unwrap();
+        assert!(
+            err_tip.contains("Error")
+                && err_tip.contains("On pace")
+                && err_tip.contains("90% projected"),
+            "{err_tip}"
+        );
+
+        // OU-DATA-024: offline shows Stale + Offline with no live pace on every CLI surface.
+        for args in [
+            &["status", "--profile", &offline.profile_id][..],
+            &["statusline", "--profile", &offline.profile_id][..],
+            &["widget", "--profile", &offline.profile_id][..],
+        ] {
+            let out = assert_ok_text(home.path(), &clock, args);
+            assert!(
+                out.contains("Stale") && out.contains("Offline"),
+                "{args:?}: {out}"
+            );
+            assert!(
+                !out.contains("On pace")
+                    && !out.contains("Fast burn")
+                    && !out.contains("projected"),
+                "{args:?}: {out}"
+            );
+        }
         let offline_waybar = assert_ok_json(
             home.path(),
             &clock,
             &["widget", "--waybar", "--profile", &offline.profile_id],
         );
         assert_eq!(offline_waybar["percentage"], 55);
+        assert_eq!(offline_waybar["text"], "55%");
+        assert_eq!(offline_waybar["class"], "marked");
         let off_tip = offline_waybar["tooltip"].as_str().unwrap();
         assert!(
-            off_tip.contains("Offline")
-                && off_tip.contains("On pace")
-                && off_tip.contains("90% projected"),
+            off_tip.contains("Stale") && off_tip.contains("Offline"),
+            "{off_tip}"
+        );
+        assert!(
+            !off_tip.contains("On pace")
+                && !off_tip.contains("Fast burn")
+                && !off_tip.contains("projected"),
             "{off_tip}"
         );
 

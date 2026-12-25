@@ -30,7 +30,7 @@ Before delegating, record the starting commit, use an isolated clean checkout an
 ## Working here
 
 - Usage limits are tight. Save tokens by cutting waste, never tests or quality. Each slice or repair uses three threads: tests, review and build ([steps](docs/session-handoff.md#steps-for-each-slice)). Start each from a short brief. No subagents, parallel sessions or polling unless asked. Launching or continuing the next step's thread is the standing exception.
-- Find code with `rg`, or `graphify explain <symbol>` and `graphify path <a> <b>` for callers and links. Free-text `graphify query` often misses. Run `graphify update .` after code changes.
+- Find code, callers and references with `rg`, then read the line ranges you need.
 - Use one Cargo command at a time on the shared target, with deadlines and no automatic retries.
 - Commit finished work locally without asking: on `main`, or on the build branch in a worktree. Stage exact paths, because other agents may edit this tree. Preserve secret checks, and never discard changes you didn't make.
 - Fix the cause at the point every affected path shares, not only the path the last review named. After three failed attempts at one defect, counted across threads and branches, stop and report.

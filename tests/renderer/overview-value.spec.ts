@@ -106,7 +106,7 @@ test('every picture with prices draws in dollars without an error', async ({ pag
     else await expect.poll(async () => Number(await page.locator('[data-stage]').first().getAttribute('data-stage-squares')), `${scene} ${option ?? ''}`).toBeGreaterThan(0);
   }
   // The size of a session follows the switch, and the separate Value choice is gone.
-  await openScene(page, 'sessions');
+  await openScene(page, 'sessions', 'Timeline');
   await expect(page.locator('.stage-options').getByRole('button', { name: 'Value', exact: true })).toHaveCount(1);
   await choose(page, 'Tokens');
   await expect(page.locator('.stage-options').getByRole('button', { name: 'Value', exact: true })).toHaveCount(0);

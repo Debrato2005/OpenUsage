@@ -1,6 +1,25 @@
 # Implementation status
 
-December 24, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
+December 25, 2026. **Unreleased.** [SRS 3.5](SRS.md). Baseline 3.5 makes the product observe-only, retires AT-140 and replaces the AT-125 memory limits ([SC-048](srs-clarifications.md#sc-048-observe-only-scope-provider-access-and-test-ownership)). Evidence covers synthetic Linux data unless noted. Older results apply only to their builds. Raw evidence stays private.
+
+## December 25 · Slice 10a-1 accepted locally
+
+Claude Opus 5.5 (`medium`) reviewed the build as the rule 14 stand-in for `gemini-4-neon` on `antigravity_3`, which was at its usage limit until about 06:36 IST. It wrote none of the tests or product code. Claude Opus 5.6 wrote the tests (freeze `8896ed20`) and the build (`ed4da70a`, `3df96f0b`), merged into local `main`. Not pushed: Slice 10a is not complete.
+
+The app is Dark only (SC-061 point 5): no Appearance choice, the saved choice stays as it is, and the window and tray panel are dark before the script loads. Colours, textures and shadows have names in `theme.css`. Buttons, tabs and segments are keys. Remove, sign out, unlink, leave and delete share one question that names what goes and what stays. Errors that stay share one bar and one list. Accounts, Rank and Settings load after the first Overview.
+
+| Check, Linux x86_64, synthetic data | Result |
+|---|---|
+| `check-frozen.sh 8896ed20 3df96f0b`, and a read of the whole product diff `beeb8371..3df96f0b` (78 files under `desktop/`) for inline tests and bypasses | Pass, none found |
+| Reviewer's trusted run `20261224T234638Z-3df96f0bf8ca`: `slice10a1` | 94 of 94 in Chromium and WebKit |
+| `slice10a1-first-open` in the same run | Pass. Start script 341,936 bytes gzip against 436,372. First Overview 436 ms against 682 ms (ratio 0.64). The 50% limit is due when 10a ends |
+| Builder's runs `20261224T225454Z` and `20261224T232840Z`: native `backup-inspection`, `theme-select`, `persistence`, `navigation`, `restore-apply`, `smoke`, `leagues`; CI-style launch journeys `local-log-consent`, `tray`, `limit-insights`, `weather-votes`, `single-instance`, `background-core` | Pass (not repeated by the reviewer) |
+| Builder: type check, IPC contracts (79), desktop and website builds, performance gate | Pass, on `ed4da70a`; type check again on `3df96f0b` |
+| Builder: full renderer suites on `ed4da70a` | 480 pass, 2 fail in each browser. The failures are the test defects below |
+
+**Test defects for the test owner** (none blocks this build): `workbench.spec.ts:373` expects square corners against SC-061 point 1. `activity-history.spec.ts:264` was already unstable in Chromium. `ledger.spec.ts:219` reads the session count before the year has loaded, and the same temporary 100 occurs on `beeb8371`.
+
+Not verified: `visual` (needs `OPENUSAGE_VISUAL_FONT`), Windows, macOS, a real phone. The owner judges the look. Still different from Prototype 4 and left for 10a-2 and 10a-3: the key board frame and screws, LED bars, dials, play strip, phone dock and header, the place of the error bar, the first-run tool list, the loading board, the failed-start picture and sticky table heads. `--muted` is lighter than in the prototype to keep 4.5:1 contrast.
 
 ## December 24 · Slice 8a accepted locally
 
@@ -183,7 +202,7 @@ Opus 5.6 at xhigh reviewed and accepted `787ae14b`, standing in for Astra in a t
 Linux x86_64, synthetic data, private homes, pinned Rust 1.99.1:
 
 - The frozen case fails on `523522cb` with `WriteFailed` and passes on `787ae14b`. The frozen guard, formatting, workspace Clippy, type check and contract tests pass. The Rust workspace gives 732 passes, no failure and three ignored cases (two child entries and the dispatch test). Both independent backup verifier tests pass.
-- The native restore-preview, restore-checkpoint, restore-apply, backup and backup-inspection journeys pass on the built app. They ran from the Git checkout, because the trusted runner cannot run them ([open](session-handoff.md#green-baseline)).
+- The native restore-preview, restore-checkpoint, restore-apply, backup and backup-inspection journeys pass on the built app. They ran from the Git checkout, because the trusted runner cannot run them ([open](reviews/2026-12-22-slice-evidence.md#green-baseline)).
 - A private probe filled all 60 exportable tables. After a restore from an empty or a version 1 source, only settings, notification receipts, operational alert state and the Compare layout keep rows. Restoring the checkpoint brings the other records back. The planned exceptions are the sign-in state, stopped monitoring, suppressed queued notices, paused reserves and removed recovery watches. A forced write failure during the restore left every table unchanged.
 - A source without these rows leaves them empty. That is a full replacement, like theme and time zone. Tools return to their default on or off state, monitoring stays stopped, and an empty price table falls back to the bundled prices.
 

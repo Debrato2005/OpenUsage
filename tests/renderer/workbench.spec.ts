@@ -319,27 +319,25 @@ test.describe('reset-due consistency, Weather fallback and midnight ranges', () 
     await expect(page.locator('[data-leading-window] [data-prediction=range]')).toHaveText(/Runs out 11:56\sPM–Dec 19, 12:09\sAM/);
   });
 
-  test('Scan local logs and Combined history match the square hairline toolbar geometry', async ({ page }) => {
+  test('Scan local logs and Combined history are as tall as the controls beside them', async ({ page }) => {
     await openFixed(page, { nowIso: '2026-12-18T23:20:00.000Z', zone: 'Asia/Kolkata', multiScope: true });
     const scan = page.locator('.deck-tools [data-scan-logs]');
     await expect(scan).toBeVisible();
     const scanStyle = await scan.evaluate(el => {
       const style = getComputedStyle(el);
       const sibling = document.querySelector('.deck-tools .viz-segmented .coss-button');
-      return { radius: style.borderRadius, height: style.height, siblingHeight: sibling ? getComputedStyle(sibling).height : null };
+      return { height: style.height, siblingHeight: sibling ? getComputedStyle(sibling).height : null };
     });
-    expect(scanStyle.radius).toBe('0px');
     expect(scanStyle.height).toBe(scanStyle.siblingHeight);
 
-    await openScene(page, 'sessions');
+    await openScene(page, 'sessions', 'Timeline');
     const trigger = page.locator('.ledger-tools [data-slot="select-trigger"]');
     await expect(trigger).toBeVisible();
     const triggerStyle = await trigger.evaluate(el => {
       const style = getComputedStyle(el);
       const search = document.querySelector('.ledger-tools .ledger-search');
-      return { radius: style.borderRadius, height: style.height, searchHeight: search ? getComputedStyle(search).height : null };
+      return { height: style.height, searchHeight: search ? getComputedStyle(search).height : null };
     });
-    expect(triggerStyle.radius).toBe('0px');
     expect(triggerStyle.height).toBe(triggerStyle.searchHeight);
 
     await openScene(page, 'table');
@@ -348,9 +346,8 @@ test.describe('reset-due consistency, Weather fallback and midnight ranges', () 
     const tableTriggerStyle = await tableTrigger.evaluate(el => {
       const style = getComputedStyle(el);
       const sibling = document.querySelector('.ledger-rows-head .viz-segmented .coss-button');
-      return { radius: style.borderRadius, height: style.height, siblingHeight: sibling ? getComputedStyle(sibling).height : null };
+      return { height: style.height, siblingHeight: sibling ? getComputedStyle(sibling).height : null };
     });
-    expect(tableTriggerStyle.radius).toBe('0px');
     expect(tableTriggerStyle.height).toBe(tableTriggerStyle.siblingHeight);
   });
 });

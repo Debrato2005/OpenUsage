@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { mockIpc } from './explore-fixture';
-import { atRest, openDates, openScene } from './navigation';
+import { atRest, openDates, openScene, shownDays } from './navigation';
 import { fixClock } from './fixed-inputs';
 
 // Synthetic renderer IPC only. The fixture answers every range from one set of daily model rows.
@@ -220,11 +220,12 @@ test('a long list draws 200 rows and adds more on request', async ({ page }) => 
   await open(page, { many: true });
   await page.getByRole('group', { name: 'Period', exact: true }).getByRole('button', { name: '1 year', exact: true }).click();
   const count = async () => Number((await ledger(page).locator('[data-ledger-where] b').textContent())!.split(' ')[0]!.replaceAll(',', ''));
-  await expect.poll(count).toBeGreaterThan(200);
-  const usage = await count();
+  // The year replaces the period first, and then the day reads add the sessions beyond the first 100.
+  await expect(shownDays(page)).toHaveAttribute('data-year-strip', /^2025-/);
+  await expect.poll(count).toBe(480);
   await expect(ledger(page).locator('[data-local-session]')).toHaveCount(200);
   await ledger(page).locator('[data-report-more]').click();
-  await expect(ledger(page).locator('[data-local-session]')).toHaveCount(Math.min(400, usage));
+  await expect(ledger(page).locator('[data-local-session]')).toHaveCount(400);
 });
 
 for (const [width, height] of [[1538, 938], [1100, 720], [620, 900]] as const) test(`the records fit one screen at ${width} by ${height}`, async ({ page }) => {
@@ -232,7 +233,7 @@ for (const [width, height] of [[1538, 938], [1100, 720], [620, 900]] as const) t
   await rows(page).first().getByRole('rowheader').click();
   await expect(page.locator('[data-overview] [data-entity-dock]')).toBeVisible();
   for (const [scene, part] of [['table', '.ledger-table'], ['sessions', '.ledger-stage']] as const) {
-    await openScene(page, scene);
+    await openScene(page, scene, scene === 'sessions' ? 'Timeline' : undefined);
     expect(await page.evaluate(() => [document.scrollingElement!.scrollHeight <= innerHeight, document.scrollingElement!.scrollWidth <= innerWidth])).toEqual([true, true]);
     const { top, bottom, size } = await page.evaluate(part => { const b = document.querySelector(`[data-ledger] ${part}`)!.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, size: b.height }; }, part);
     expect(top).toBeGreaterThanOrEqual(0); expect(bottom).toBeLessThanOrEqual(height); expect(size).toBeGreaterThan(40);
