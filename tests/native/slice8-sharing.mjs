@@ -67,115 +67,138 @@ async function prepareSlice8Fixture(fixture, { withWeather = false } = {}) {
   return servers;
 }
 
+const isSnapshotPut = req => req.method === 'PUT' && /^\/api\/desktops\/[^/]+\/snapshot(?:\/parts\/\d+)?$/.test(req.path);
+const isBoardUsagePost = req => req.method === 'POST' && (req.path === '/v1/sync' || req.path === '/v1/weather');
+
+async function enableAllFiveSharing(driver, servers) {
+  // 1. Seed local usage + a live Codex profile with 10 complete windows so Weather can vote.
+  await read(driver, 'save_local_log_consent', { tools: ['claude'], withdrawn: [] });
+  await waitScanIdle(driver);
+  const localBefore = await read(driver, 'load_local_usage', { days: 30, period: 'day' });
+  assert.equal(localBefore.tools.find(t => t.tool === 'claude')?.totalTokens, '12500');
+
+  await step(driver, 'setup', {
+    accounts: [{
+      id: PROFILE_ID,
+      label: 'Synthetic Codex Sharing',
+      provider: 'codex',
+      plan: 'Plus',
+      durationMs: 1000,
+      windowMins: 60,
+      resetAtMs: HOUR,
+      renews: true,
+      usedPercent: usual(0),
+      outcomes: Array.from({ length: 160 }, (_, k) => ({ usedPercent: usual(k) })),
+    }],
+  });
+  let elapsed = 0;
+  const advanceToReading = async k => {
+    const target = 5 * MIN * k + 3000;
+    while (elapsed < target) {
+      const ms = Math.min(5 * MIN, target - elapsed);
+      servers.at(Date.parse(START) + elapsed + ms);
+      await step(driver, 'advance', { ms });
+      elapsed += ms;
+    }
+  };
+  await advanceToReading(132);
+  const expectedSentAtMs = servers.now();
+
+  // 2. Enable all 5 sharing services: Rank, Leagues (multi-member), Public Profile, Weather, Private Sync.
+  const joined = await runBoardOp(driver, 'join');
+  assert.equal(joined.operation.outcome.state, 'joined');
+  const boardToken = servers.board.lastToken();
+  assert.ok(boardToken, 'Board join must issue a device token');
+
+  await syncRank(driver, 30);
+
+  // Create a multi-member League and have synthetic friend beta join and sync this week.
+  const created = await read(driver, 'league_request', { action: 'create', name: 'Slice8 Crew', alias: 'Alpha' });
+  const leagueId = created.league.id;
+  const invite = await read(driver, 'league_request', { action: 'invite', league: leagueId });
+  const betaDevice = '22222222-2222-4222-8222-222222222222';
+  const betaJoin = await servers.board.call('POST', '/v1/join', { 'content-type': 'application/json' }, JSON.stringify({
+    githubToken: BETA_GITHUB_TOKEN,
+    deviceId: betaDevice,
+    listed: false,
+  }));
+  assert.equal(betaJoin.status, 200);
+  const betaToken = (await betaJoin.json()).token;
+  const today = new Date(servers.now()).toISOString().slice(0, 10);
+  assert.equal((await servers.board.call('POST', '/v1/sync', {
+    authorization: `Bearer ${betaToken}`,
+    'content-type': 'application/json',
+  }, JSON.stringify({
+    deviceId: betaDevice,
+    rows: [{ date: today, tool: 'codex', model: 'synthetic-model', totalTokens: 5000, estimatedValueMicros: 10000 }],
+  }))).status, 200);
+  assert.equal((await servers.board.call('POST', '/v1/invites/accept', {
+    authorization: `Bearer ${betaToken}`,
+    'content-type': 'application/json',
+  }, JSON.stringify({ code: invite.code, alias: 'Beta' }))).status, 200);
+  const standingsBefore = await read(driver, 'league_request', { action: 'standings', league: leagueId });
+  assert.equal(standingsBefore.members.length, 2);
+
+  // Turn on Public Profile via desktop IPC.
+  const profileOn = await read(driver, 'set_public_profile', { public: true });
+  assert.equal(profileOn.public, true);
+  assert.equal((await servers.board.call('GET', '/u/synthetic-user')).status, 200);
+
+  // Opt into Community Weather and submit a vote in the active 3-hour block.
+  await read(driver, 'change_workbench', { profileId: PROFILE_ID, action: { kind: 'weather', enabled: true } });
+  const weatherView = await read(driver, 'exchange_weather');
+  assert.equal(weatherView.voted, true, 'Weather vote must be accepted before checking sharing overview');
+  assert.deepEqual(servers.board.savedWeatherVotes(ALPHA_GITHUB_ID), { 'codex|plus|60': false });
+
+  // Link Private Sync, explicitly Start sharing, trigger revision 1 synchronously, and link a browser.
+  await read(driver, 'begin_private_sync_link');
+  await waitFor(async () => (await read(driver, 'load_private_sync')).state === 'linked', 'private sync linked', 30000);
+  await read(driver, 'set_private_sync_sharing', { hiddenAccounts: [], hiddenTools: [], hideLeagues: false });
+  await step(driver, 'syncTick');
+  await waitFor(async () => (await read(driver, 'load_private_sync')).lastSyncAtMs !== null, 'private sync revision 1', 30000);
+  const { desktopId, token: syncDesktopToken } = servers.sync.lastDesktop();
+  assert.ok(desktopId && syncDesktopToken);
+  await read(driver, 'show_private_sync_qr');
+  const linkCode = servers.sync.issuedLinkCodes().at(-1);
+  assert.ok(linkCode, 'show_private_sync_qr must issue a link code');
+  const redeemed = await servers.sync.call('/api/browsers', {
+    method: 'POST',
+    headers: { origin: servers.sync.origin, 'content-type': 'application/json' },
+    body: JSON.stringify({ code: linkCode }),
+  });
+  assert.equal(redeemed.status, 201);
+  const browserCookie = redeemed.headers.get('set-cookie').split(';')[0];
+  assert.equal((await servers.sync.call(`/api/desktops/${desktopId}/snapshot`, { headers: { cookie: browserCookie } })).status, 200);
+
+  return { expectedSentAtMs, boardToken, betaToken, leagueId, desktopId, syncDesktopToken, browserCookie, linkCode };
+}
+
 let servers1;
 await journey('stop-all-sharing-and-leaving', async (driver, restart) => {
   try {
-    // 1. Seed local usage + a live Codex profile with 10 complete windows so Weather can vote.
-    await read(driver, 'save_local_log_consent', { tools: ['claude'], withdrawn: [] });
-    await waitScanIdle(driver);
-    const localBefore = await read(driver, 'load_local_usage', { days: 30, period: 'day' });
-    assert.equal(localBefore.tools.find(t => t.tool === 'claude')?.totalTokens, '12500');
+    const {
+      expectedSentAtMs,
+      boardToken,
+      betaToken,
+      leagueId,
+      desktopId,
+      syncDesktopToken,
+      browserCookie,
+      linkCode,
+    } = await enableAllFiveSharing(driver, servers1);
 
-    await step(driver, 'setup', {
-      accounts: [{
-        id: PROFILE_ID,
-        label: 'Synthetic Codex Sharing',
-        provider: 'codex',
-        plan: 'Plus',
-        durationMs: 1000,
-        windowMins: 60,
-        resetAtMs: HOUR,
-        renews: true,
-        usedPercent: usual(0),
-        outcomes: Array.from({ length: 160 }, (_, k) => ({ usedPercent: usual(k) })),
-      }],
-    });
-    let elapsed = 0;
-    const advanceToReading = async k => {
-      const target = 5 * MIN * k + 3000;
-      while (elapsed < target) {
-        const ms = Math.min(5 * MIN, target - elapsed);
-        servers1.at(Date.parse(START) + elapsed + ms);
-        await step(driver, 'advance', { ms });
-        elapsed += ms;
-      }
-    };
-    await advanceToReading(132);
-
-    // 2. Enable all 5 sharing services: Rank, Leagues (multi-member), Public Profile, Weather, Private Sync.
-    const joined = await runBoardOp(driver, 'join');
-    assert.equal(joined.operation.outcome.state, 'joined');
-    const boardToken = servers1.board.lastToken();
-    assert.ok(boardToken, 'Board join must issue a device token');
-
-    await syncRank(driver, 30);
-
-    // Create a multi-member League and have synthetic friend beta join and sync this week.
-    const created = await read(driver, 'league_request', { action: 'create', name: 'Slice8 Crew', alias: 'Alpha' });
-    const leagueId = created.league.id;
-    const invite = await read(driver, 'league_request', { action: 'invite', league: leagueId });
-    const betaDevice = '22222222-2222-4222-8222-222222222222';
-    const betaJoin = await servers1.board.call('POST', '/v1/join', { 'content-type': 'application/json' }, JSON.stringify({
-      githubToken: BETA_GITHUB_TOKEN,
-      deviceId: betaDevice,
-      listed: false,
-    }));
-    assert.equal(betaJoin.status, 200);
-    const betaToken = (await betaJoin.json()).token;
-    const today = new Date(servers1.now()).toISOString().slice(0, 10);
-    assert.equal((await servers1.board.call('POST', '/v1/sync', {
-      authorization: `Bearer ${betaToken}`,
-      'content-type': 'application/json',
-    }, JSON.stringify({
-      deviceId: betaDevice,
-      rows: [{ date: today, tool: 'codex', model: 'synthetic-model', totalTokens: 5000, estimatedValueMicros: 10000 }],
-    }))).status, 200);
-    assert.equal((await servers1.board.call('POST', '/v1/invites/accept', {
-      authorization: `Bearer ${betaToken}`,
-      'content-type': 'application/json',
-    }, JSON.stringify({ code: invite.code, alias: 'Beta' }))).status, 200);
-    const standingsBefore = await read(driver, 'league_request', { action: 'standings', league: leagueId });
-    assert.equal(standingsBefore.members.length, 2);
-
-    // Turn on Public Profile via desktop IPC.
-    const profileOn = await read(driver, 'set_public_profile', { public: true });
-    assert.equal(profileOn.public, true);
-    assert.equal((await servers1.board.call('GET', '/u/synthetic-user')).status, 200);
-
-    // Opt into Community Weather and submit a vote in the active 3-hour block.
-    await read(driver, 'change_workbench', { profileId: PROFILE_ID, action: { kind: 'weather', enabled: true } });
-    const weatherView = await read(driver, 'exchange_weather');
-    assert.equal(weatherView.voted, true, 'Weather vote must be accepted before checking sharing overview');
-    assert.deepEqual(servers1.board.savedWeatherVotes(ALPHA_GITHUB_ID), { 'codex|plus|60': false });
-
-    // Link Private Sync, explicitly Start sharing, wait for revision 1, and link a browser.
-    await read(driver, 'begin_private_sync_link');
-    await waitFor(async () => (await read(driver, 'load_private_sync')).state === 'linked', 'private sync linked', 30000);
-    await read(driver, 'set_private_sync_sharing', { hiddenAccounts: [], hiddenTools: [], hideLeagues: false });
-    await waitFor(async () => (await read(driver, 'load_private_sync')).lastSyncAtMs !== null, 'private sync revision 1', 30000);
-    const { desktopId, token: syncDesktopToken } = servers1.sync.lastDesktop();
-    assert.ok(desktopId && syncDesktopToken);
-    await read(driver, 'show_private_sync_qr');
-    const linkCode = servers1.sync.issuedLinkCodes().at(-1);
-    assert.ok(linkCode, 'show_private_sync_qr must issue a link code');
-    const redeemed = await servers1.sync.call('/api/browsers', {
-      method: 'POST',
-      headers: { origin: servers1.sync.origin, 'content-type': 'application/json' },
-      body: JSON.stringify({ code: linkCode }),
-    });
-    assert.equal(redeemed.status, 201);
-    const browserCookie = redeemed.headers.get('set-cookie').split(';')[0];
-    assert.equal((await servers1.sync.call(`/api/desktops/${desktopId}/snapshot`, { headers: { cookie: browserCookie } })).status, 200);
-
-    // 3. OU-SEC-023: Unified sharing overview lists all 5 services with destinations and last send times.
+    // 3. OU-SEC-023: Unified sharing overview lists all 5 services with destinations and exact fixture-clock send times.
     assert.deepEqual(await driver.invoke('load_sharing_overview', { extra: true }), { ok: false, error: 'invalid_arguments' });
     const overview = await read(driver, 'load_sharing_overview');
     const byId = Object.fromEntries(overview.services.map(item => [item.id, item]));
     assert.deepEqual(Object.keys(byId).sort(), ['leagues', 'private_sync', 'public_profile', 'rank', 'weather']);
     for (const id of ['rank', 'public_profile', 'private_sync', 'leagues', 'weather']) {
       assert.equal(byId[id].enabled, true, `${id} must be enabled in load_sharing_overview`);
-      assert.equal(typeof byId[id].lastSentAtMs, 'number', `${id} must record lastSentAtMs`);
-      assert.ok(byId[id].lastSentAtMs > 0, `${id} lastSentAtMs must be positive`);
+      assert.equal(
+        byId[id].lastSentAtMs,
+        expectedSentAtMs,
+        `${id} lastSentAtMs must match exact fixture clock ${expectedSentAtMs}`,
+      );
     }
     assert.equal(byId.rank.destination, servers1.board.origin);
     assert.equal(byId.leagues.destination, servers1.board.origin);
@@ -254,6 +277,134 @@ await journey('stop-all-sharing-and-leaving', async (driver, restart) => {
   }
 }, async fixture => {
   servers1 = await prepareSlice8Fixture(fixture, { withWeather: true });
+});
+
+let servers3;
+await journey('stop-all-sharing-board-503', async (driver, restart) => {
+  try {
+    const { desktopId, syncDesktopToken, browserCookie } = await enableAllFiveSharing(driver, servers3);
+    let sawLeave503 = false;
+    servers3.board.setFault(entry => {
+      if (entry.method === 'POST' && (entry.path === '/v1/leave' || entry.path === '/v1/leave/github')) {
+        sawLeave503 = true;
+        return { status: 503, body: { error: 'unavailable' } };
+      }
+      return null;
+    });
+
+    const result = await driver.invoke('stop_all_sharing', { confirmed: true });
+    assert.equal(sawLeave503, true, 'Board leave 503 fault must be hit during stop_all_sharing');
+    assert.equal(
+      result.ok === true && result.value?.stopped === true,
+      false,
+      'OU-SEC-023 / AT-133: stop_all_sharing must not claim full success when Board returns 503',
+    );
+
+    // The OTHER services (Private Sync and Weather opt-in) must still stop cleanly.
+    assert.equal((await read(driver, 'load_private_sync')).state, 'not_linked');
+    assert.equal((await servers3.sync.call(`/api/desktops/${desktopId}/state`, {
+      headers: { authorization: `Bearer ${syncDesktopToken}` },
+    })).status, 401);
+    assert.equal((await servers3.sync.call('/api/browsers/session', { headers: { cookie: browserCookie } })).status, 401);
+    const overviewAfter = Object.fromEntries((await read(driver, 'load_sharing_overview')).services.map(s => [s.id, s]));
+    assert.equal(overviewAfter.private_sync.enabled, false, 'Private Sync must stop even when Board returns 503');
+    assert.equal(overviewAfter.weather.enabled, false, 'Weather must stop even when Board returns 503');
+
+    // Clear fault and verify NO usage/vote leaves afterwards across clock advance and restart.
+    servers3.board.setFault(null);
+    const boardUsageBefore = servers3.board.requests().filter(isBoardUsagePost).length;
+    const syncPutsBefore = servers3.sync.requests().filter(isSnapshotPut).length;
+    servers3.at(servers3.now() + 4 * HOUR);
+    await step(driver, 'advance', { ms: 4 * HOUR });
+    await step(driver, 'syncTick');
+    await read(driver, 'exchange_weather');
+    driver = await restart();
+    await step(driver, 'syncTick');
+    await read(driver, 'exchange_weather');
+    assert.equal(
+      servers3.board.requests().filter(isBoardUsagePost).length,
+      boardUsageBefore,
+      'no Board usage or weather vote may leave after partial-failure stop_all_sharing',
+    );
+    assert.equal(
+      servers3.sync.requests().filter(isSnapshotPut).length,
+      syncPutsBefore,
+      'no Private Sync snapshot may leave after partial-failure stop_all_sharing',
+    );
+
+    const localAfter = await read(driver, 'load_local_usage', { days: 30, period: 'day' });
+    assert.equal(localAfter.tools.find(t => t.tool === 'claude')?.totalTokens, '12500', 'local usage stays intact');
+    assert.equal(servers3.board.error(), null);
+    assert.equal(servers3.sync.error(), null);
+  } finally {
+    await servers3?.close();
+  }
+}, async fixture => {
+  servers3 = await prepareSlice8Fixture(fixture, { withWeather: true });
+});
+
+let servers4;
+await journey('stop-all-sharing-sync-503', async (driver, restart) => {
+  try {
+    const { boardToken, betaToken, leagueId, desktopId } = await enableAllFiveSharing(driver, servers4);
+    let sawRevoke503 = false;
+    servers4.sync.setFault(entry => {
+      if (entry.method === 'DELETE' && entry.path === `/api/desktops/${desktopId}`) {
+        sawRevoke503 = true;
+        return { status: 503, body: { error: 'unavailable' } };
+      }
+      return null;
+    });
+
+    const result = await driver.invoke('stop_all_sharing', { confirmed: true });
+    assert.equal(sawRevoke503, true, 'Private Sync revoke 503 fault must be hit during stop_all_sharing');
+    assert.equal(
+      result.ok === true && result.value?.stopped === true,
+      false,
+      'OU-SEC-023 / AT-133: stop_all_sharing must not claim full success when Sync returns 503',
+    );
+
+    // The OTHER services (Board: Rank, Public Profile, Leagues, Weather) must still stop cleanly.
+    assert.equal((await read(driver, 'load_leaderboard')).enrollment, 'not_joined');
+    assert.equal(servers4.board.db.prepare('SELECT count(*) AS n FROM users WHERE github_id = ?').get(ALPHA_GITHUB_ID).n, 0);
+    assert.equal(servers4.board.db.prepare('SELECT count(*) AS n FROM league_members WHERE league_id = ?').get(leagueId).n, 1);
+    assert.deepEqual(servers4.board.savedWeatherVotes(ALPHA_GITHUB_ID), {});
+    assert.equal((await servers4.board.call('GET', '/u/synthetic-user')).status, 404);
+    assert.equal((await servers4.board.call('GET', '/v1/listing', { authorization: `Bearer ${boardToken}` })).status, 401);
+    const betaLeague = await (await servers4.board.call('GET', `/v1/leagues/${leagueId}`, { authorization: `Bearer ${betaToken}` })).json();
+    assert.equal(betaLeague.members[0].organizer, true, 'OU-LEAGUE-004: remaining member promoted despite Sync 503');
+    const overviewAfter = Object.fromEntries((await read(driver, 'load_sharing_overview')).services.map(s => [s.id, s]));
+    for (const id of ['rank', 'public_profile', 'leagues', 'weather']) {
+      assert.equal(overviewAfter[id].enabled, false, `${id} must stop even when Private Sync returns 503`);
+    }
+
+    // Clear fault and verify NO usage leaves afterwards across clock advance and restart.
+    servers4.sync.setFault(null);
+    const boardAfterStop = servers4.board.requests().length;
+    const syncPutsBefore = servers4.sync.requests().filter(isSnapshotPut).length;
+    servers4.at(servers4.now() + 4 * HOUR);
+    await step(driver, 'advance', { ms: 4 * HOUR });
+    await step(driver, 'syncTick');
+    await read(driver, 'exchange_weather');
+    driver = await restart();
+    await step(driver, 'syncTick');
+    await read(driver, 'exchange_weather');
+    assert.equal(servers4.board.requests().length, boardAfterStop, 'zero Board requests after partial-failure stop_all_sharing');
+    assert.equal(
+      servers4.sync.requests().filter(isSnapshotPut).length,
+      syncPutsBefore,
+      'no Private Sync snapshot may leave after partial-failure stop_all_sharing',
+    );
+
+    const localAfter = await read(driver, 'load_local_usage', { days: 30, period: 'day' });
+    assert.equal(localAfter.tools.find(t => t.tool === 'claude')?.totalTokens, '12500', 'local usage stays intact');
+    assert.equal(servers4.board.error(), null);
+    assert.equal(servers4.sync.error(), null);
+  } finally {
+    await servers4?.close();
+  }
+}, async fixture => {
+  servers4 = await prepareSlice8Fixture(fixture, { withWeather: true });
 });
 
 let servers2;

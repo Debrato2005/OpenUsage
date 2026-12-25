@@ -605,7 +605,26 @@ test('OU-NFR-017/018: wrangler.toml narrows run_worker_first to API routes and _
 
   const headersPath = new URL('../../../apps/web/public/_headers', import.meta.url);
   assert.equal(existsSync(headersPath), true, 'apps/web/public/_headers must exist for static-asset CSP parity');
-  const rules = parseCloudflareHeaders(readFileSync(headersPath, 'utf8'));
+  const viteConfigPath = new URL('../../../apps/web/vite.config.ts', import.meta.url);
+  const viteConfig = readFileSync(viteConfigPath, 'utf8');
+  assert.equal(
+    !/\bpublicDir\s*:\s*false\b/.test(viteConfig) || /_headers/.test(viteConfig),
+    true,
+    'apps/web/vite.config.ts must not keep publicDir: false without copying _headers into dist/',
+  );
+  const distHeadersPath = new URL('../../../apps/web/dist/_headers', import.meta.url);
+  assert.equal(
+    existsSync(distHeadersPath),
+    true,
+    'apps/web/dist/_headers must exist after build:web (Vite must copy public/_headers into dist/)',
+  );
+  const publicHeadersText = readFileSync(headersPath, 'utf8');
+  assert.equal(
+    readFileSync(distHeadersPath, 'utf8'),
+    publicHeadersText,
+    'apps/web/dist/_headers must match apps/web/public/_headers verbatim',
+  );
+  const rules = parseCloudflareHeaders(publicHeadersText);
 
   const overview = resolveHeadersForPath(rules, '/');
   assert.equal(overview['x-content-type-options'], 'nosniff');
@@ -616,7 +635,8 @@ test('OU-NFR-017/018: wrangler.toml narrows run_worker_first to API routes and _
     EXPECTED_WEB_CSP.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'"),
   );
 
-  for (const route of ['/accounts', '/link', '/rank', '/privacy', '/terms']) {
+  // Direct asset routing makes /index.html reachable as well as SPA routes; every one must carry strict CSP.
+  for (const route of ['/accounts', '/link', '/rank', '/privacy', '/terms', '/index.html']) {
     const h = resolveHeadersForPath(rules, route);
     assert.equal(h['x-content-type-options'], 'nosniff', `${route} nosniff`);
     assert.equal(h['referrer-policy'], 'no-referrer', `${route} referrer-policy`);
@@ -742,6 +762,11 @@ test('OU-NFR-017/018: DO cold wake skips DDL/PRAGMA write tx and #openBrowserCou
     sqlLog.some(s => /\bPRAGMA\s+table_info\b/i.test(s)),
     false,
     `cold wake must not run PRAGMA table_info once schema matches; got:\n${sqlLog.join('\n')}`,
+  );
+  assert.equal(
+    sqlLog.some(s => /\bPRAGMA\s+user_version\b/i.test(s)),
+    false,
+    `cold wake must not run PRAGMA user_version (unsupported in Cloudflare Durable Objects SQLite); got:\n${sqlLog.join('\n')}`,
   );
   assert.equal(
     sqlLog.some(s => /\bUPDATE\s+desktops\b/i.test(s)),

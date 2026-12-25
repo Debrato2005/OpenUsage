@@ -30,6 +30,7 @@ import {
   parseBrowserLink,
   readClipboard,
   runBoardOp,
+  startSecretReadMonitor,
   startSlice8Servers,
   waitScanIdle,
   writeSyntheticClaudeLogs,
@@ -60,8 +61,10 @@ async function prepareSyncFixture(fixture, { withLogs = true } = {}) {
   await mkdir(logs, { mode: 0o700 });
   if (withLogs) {
     await writeSyntheticClaudeLogs(logs, 'canary-secret-project-alpha', [
+      { date: '2026-12-01', input: 1000, output: 200 },
       { date: '2026-12-17', input: 5000, output: 1000, reads: 500, writes: 200 },
       { date: '2026-12-18', input: 7000, output: 2000, reads: 300, writes: 100 },
+      { date: '2026-12-19', time: '06:00:00', input: 1000, output: 200, reads: 50, writes: 25 },
     ]);
     await writeSyntheticCodexLog(logs, '2026-12-18', 3000, 600);
   }
@@ -76,12 +79,14 @@ async function prepareSyncFixture(fixture, { withLogs = true } = {}) {
     OPENUSAGE_NATIVE_WEB_ORIGIN: servers.sync.origin,
   });
   await startSecretService(fixture);
-  return servers;
+  const secretMonitor = await startSecretReadMonitor(fixture);
+  return { servers, secretMonitor };
 }
 
 const isSnapshotPut = req => req.method === 'PUT' && /^\/api\/desktops\/[^/]+\/snapshot(?:\/parts\/\d+)?$/.test(req.path);
 
 let servers1;
+let secretMonitor1;
 await journey('fresh-link-silent-and-change-only-keepalive', async (driver, _restart, fixture) => {
   try {
     // 1. Seed 2 accounts (one shared with 16 sequential pace readings, one hidden) + Claude & Codex logs + Slice 5d project.
@@ -209,15 +214,42 @@ await journey('fresh-link-silent-and-change-only-keepalive', async (driver, _res
       assert.equal(rawSnap1.includes(canary), false, `P9: decrypted private snapshot must never contain ${canary}`);
     }
 
-    // 5. AT-134 / OU-SYNC-010 / SC-049 / P4: Exact cross-surface backend parity including Rust-computed pace.
+    // 5. AT-134 / OU-SYNC-010 / SC-049 / P4: Exact cross-surface backend parity including today, this week, tray, and Rust-computed pace.
+    const today = '2026-12-19';
+    const weekStart = '2026-12-14'; // Monday of the week containing 2026-12-19 (Saturday)
     const desktopUsage = await read(driver, 'load_local_usage', { days: 365, period: 'day' });
     const claudeDesktop = desktopUsage.tools.find(t => t.tool === 'claude');
     assert.ok(claudeDesktop);
+    const todayUsage = await read(driver, 'load_local_usage', { since: today, until: today, period: 'day' });
+    const claudeToday = todayUsage.tools.find(t => t.tool === 'claude');
+    assert.ok(claudeToday, 'today usage must include synthetic claude entry on 2026-12-19');
+    const weekUsage = await read(driver, 'load_local_usage', { since: weekStart, until: today, period: 'day' });
+    const claudeWeek = weekUsage.tools.find(t => t.tool === 'claude');
+    assert.ok(claudeWeek, 'this-week usage must include claude entries');
+    assert.notEqual(claudeToday.totalTokens, claudeWeek.totalTokens, 'fixture keeps today distinct from this week');
+    assert.notEqual(claudeWeek.totalTokens, claudeDesktop.totalTokens, 'fixture keeps this week distinct from 365-day total');
+
     assert.equal(snap1.localUsage.grouped[0].datedTotal.totalTokens, claudeDesktop.totalTokens);
     assert.equal(snap1.localUsage.grouped[0].datedTotal.estimatedValueMicros, claudeDesktop.estimatedValueUsdMicros);
+    const snapToday = snap1.localUsage.grouped[0].dated.find(d => d.date === today);
+    assert.ok(snapToday, 'AT-134: snapshot must contain today row');
+    assert.equal(snapToday.totalTokens, claudeToday.totalTokens, 'AT-134: snapshot today tokens must match desktop');
+    assert.equal(snapToday.estimatedValueMicros, claudeToday.estimatedValueUsdMicros, 'AT-134: snapshot today estimate must match desktop');
+    const snapWeekRows = snap1.localUsage.grouped[0].dated.filter(d => d.date >= weekStart && d.date <= today);
+    assert.equal(
+      snapWeekRows.reduce((sum, d) => sum + BigInt(d.totalTokens), 0n).toString(),
+      claudeWeek.totalTokens,
+      'AT-134: snapshot this-week tokens must match desktop',
+    );
+    const snapWeekEstimate = snapWeekRows.every(d => d.estimatedValueMicros !== null)
+      ? snapWeekRows.reduce((sum, d) => sum + BigInt(d.estimatedValueMicros), 0n).toString()
+      : null;
+    assert.equal(snapWeekEstimate, claudeWeek.estimatedValueUsdMicros, 'AT-134: snapshot this-week estimate must match desktop');
 
     const quotaDesktop = await read(driver, 'load_profile_quota', { profileId: PROFILE_SHARED });
+    const quotaHidden = await read(driver, 'load_profile_quota', { profileId: PROFILE_HIDDEN });
     assert.ok(quotaDesktop);
+    assert.ok(quotaHidden);
     const snapPrimary = snap1.profiles[0].quota.limits[0].primary;
     const deskPrimary = quotaDesktop.limits[0].primary;
     assert.equal(snapPrimary.usedPercent, deskPrimary.usedPercent);
@@ -232,6 +264,24 @@ await journey('fresh-link-silent-and-change-only-keepalive', async (driver, _res
     );
     const trayState = await read(driver, 'load_tray');
     assert.ok(trayState && trayState.summary, 'tray backend must report summary');
+    const trayClaude = trayState.summary.tools.find(t => t.tool === 'claude');
+    assert.ok(trayClaude, 'AT-134: tray summary.tools must report today claude tokens');
+    assert.equal(trayClaude.date, today);
+    assert.equal(trayClaude.tokens, claudeToday.totalTokens, 'AT-134: tray summary.tools[].tokens must match desktop today');
+    const trayShared = trayState.summary.limits.find(l => l.profileId === PROFILE_SHARED && l.key.endsWith('/primary'));
+    assert.ok(trayShared, 'AT-134: tray summary.limits must include shared profile primary limit');
+    assert.equal(
+      trayShared.remainingPercent,
+      100 - Math.min(100, deskPrimary.usedPercent),
+      'AT-134: tray shared remainingPercent must match desktop quota',
+    );
+    const trayHidden = trayState.summary.limits.find(l => l.profileId === PROFILE_HIDDEN && l.key.endsWith('/primary'));
+    assert.ok(trayHidden, 'AT-134: tray summary.limits must include hidden profile primary limit');
+    assert.equal(
+      trayHidden.remainingPercent,
+      100 - Math.min(100, quotaHidden.limits[0].primary.usedPercent),
+      'AT-134: tray hidden remainingPercent must match desktop quota',
+    );
     const shareWrapped = await read(driver, 'load_share_image', { kind: 'wrapped', branding: true });
     assert.equal(
       BigInt(shareWrapped.details.totalTokens),
@@ -279,7 +329,8 @@ await journey('fresh-link-silent-and-change-only-keepalive', async (driver, _res
     await read(driver, 'load_private_sync_browsers');
     const claimsZero = claimCount();
     const stateZero = stateCount();
-    // (a) With openBrowsers == 0, /state polling must back off strictly >60s (<=3 calls across 6 x 65s = 390s, vs 6 at fixed 60s).
+    // (a) With openBrowsers == 0, /state polling must back off strictly >60s while STILL polling at least
+    // once within 390s (1..=3 calls across 6 x 65s, never 0 and never 6).
     for (let i = 0; i < 6; i++) {
       elapsed += 65_000;
       servers1.at(Date.parse(START) + elapsed);
@@ -287,27 +338,37 @@ await journey('fresh-link-silent-and-change-only-keepalive', async (driver, _res
       await step(driver, 'syncTick');
     }
     assert.equal(claimCount(), claimsZero, 'OU-SYNC-021: 0 refresh/claim polls while 0 browser sockets are open');
+    const statePollsZero = stateCount() - stateZero;
     assert.ok(
-      stateCount() - stateZero <= 3,
-      `OU-NFR-017/018: /state poll must back off strictly >60s when openBrowsers == 0 (got ${stateCount() - stateZero} calls in 390s)`,
+      statePollsZero >= 1 && statePollsZero <= 3,
+      `OU-SYNC-017/OU-NFR-017/018: /state poll must run 1..=3 times in 390s when openBrowsers == 0 (got ${statePollsZero})`,
     );
 
-    // Open a browser WebSocket (openBrowsers = 1), refresh presence, and submit POST /refresh.
+    // Open a browser WebSocket (openBrowsers = 1) WITHOUT calling load_private_sync_browsers, submit POST /refresh,
+    // and require the desktop to detect the open browser and claim the refresh on its own within 390s.
+    const stateBeforeOpen = stateCount();
     const sock = servers1.sync.attachBrowserSocket(ALPHA_GITHUB_ID, browserCookie);
-    await read(driver, 'load_private_sync_browsers');
     assert.equal((await servers1.sync.call(`/api/desktops/${link.desktopId}/refresh`, {
       method: 'POST',
       headers: { origin: servers1.sync.origin, cookie: browserCookie },
     })).status, 202);
-    elapsed += 65_000;
-    servers1.at(Date.parse(START) + elapsed);
-    await step(driver, 'advance', { ms: 65_000 });
-    await step(driver, 'syncTick');
-    assert.ok(claimCount() > claimsZero, 'OU-SYNC-021: desktop must claim refresh while browser socket is open');
+    for (let i = 0; i < 6; i++) {
+      elapsed += 65_000;
+      servers1.at(Date.parse(START) + elapsed);
+      await step(driver, 'advance', { ms: 65_000 });
+      await step(driver, 'syncTick');
+      if (claimCount() > claimsZero && resultCount() >= 1) break;
+    }
+    assert.ok(
+      stateCount() > stateBeforeOpen,
+      'OU-SYNC-017/021: desktop must detect the open browser via its own /state poll (no manual load_private_sync_browsers)',
+    );
+    assert.ok(claimCount() > claimsZero, 'OU-SYNC-021: desktop must claim refresh within 390s after browser opens');
     assert.ok(resultCount() >= 1, 'desktop must report refresh result');
     assert.equal((await read(driver, 'load_private_sync')).lastRefresh?.result, 'ran');
 
-    // Close browser WebSocket (openBrowsers = 0) -> one tick observes openBrowsers: 0, then 0 further claims and backed-off /state polls.
+    // Close browser WebSocket (openBrowsers = 0) -> one tick observes openBrowsers: 0, then 0 further claims and
+    // 1..=3 backed-off /state polls across 390s (6 x 65s).
     servers1.sync.detachBrowserSocket(ALPHA_GITHUB_ID, sock);
     elapsed += 65_000;
     servers1.at(Date.parse(START) + elapsed);
@@ -315,20 +376,22 @@ await journey('fresh-link-silent-and-change-only-keepalive', async (driver, _res
     await step(driver, 'syncTick');
     const claimsAfterClose = claimCount();
     const stateAfterClose = stateCount();
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 6; i++) {
       elapsed += 65_000;
       servers1.at(Date.parse(START) + elapsed);
       await step(driver, 'advance', { ms: 65_000 });
       await step(driver, 'syncTick');
     }
     assert.equal(claimCount(), claimsAfterClose, 'OU-SYNC-021: refresh/claim polling must stop after last browser closes');
+    const statePollsAfterClose = stateCount() - stateAfterClose;
     assert.ok(
-      stateCount() - stateAfterClose <= 2,
-      `OU-NFR-017/018: /state poll must back off strictly >60s after last browser closes (got ${stateCount() - stateAfterClose} calls in 260s)`,
+      statePollsAfterClose >= 1 && statePollsAfterClose <= 3,
+      `OU-SYNC-017/OU-NFR-017/018: /state poll must run 1..=3 times in 390s after last browser closes (got ${statePollsAfterClose})`,
     );
 
     // (b) With openBrowsers == 0 or browsers == [] and unchanged local data, periodic 5-min upload ticks
-    // must send 0 Board /v1/leagues* HTTP requests (and resume immediately once forced).
+    // must send 0 Board /v1/leagues* HTTP requests AND 0 Secret Service keyring reads, and must resume
+    // when a browser opens (without forced sync) as well as on forced sync_private_now.
     const joinedRank = await runBoardOp(driver, 'join');
     assert.equal(joinedRank.operation.outcome.state, 'joined');
     await read(driver, 'set_private_sync_sharing', {
@@ -339,33 +402,67 @@ await journey('fresh-link-silent-and-change-only-keepalive', async (driver, _res
     const prevSyncAt = (await read(driver, 'load_private_sync')).lastSyncAtMs;
     await step(driver, 'syncTick');
     await waitFor(async () => (await read(driver, 'load_private_sync')).lastSyncAtMs !== prevSyncAt, 'leagues-enabled upload finished', 30000);
+    await secretMonitor1.flush();
     const leaguesIdleStart = leagueCount();
+    const secretsIdleStart = secretMonitor1.count();
     for (let i = 0; i < 2; i++) {
       elapsed += 5 * MIN;
       servers1.at(Date.parse(START) + elapsed);
       await step(driver, 'advance', { ms: 5 * MIN });
       await step(driver, 'syncTick');
     }
+    await secretMonitor1.flush();
     assert.equal(
       leagueCount(),
       leaguesIdleStart,
       'OU-NFR-017/018: periodic 5-min ticks must send 0 Board /v1/leagues* requests when openBrowsers == 0 and local data is unchanged',
     );
+    assert.equal(
+      secretMonitor1.count(),
+      secretsIdleStart,
+      'OU-NFR-017/018: periodic 5-min ticks must perform 0 Secret Service keyring reads when openBrowsers == 0',
+    );
 
-    // Revoke the sole browser (browsers == []), let the post-revoke forced sync finish, then verify 5-min idle silence.
+    // Browser-open resume: attach a socket WITHOUT calling sync_private_now or load_private_sync_browsers;
+    // League reads must resume automatically within 2 periodic 5-min ticks (600s).
+    const leaguesBeforeOpen = leagueCount();
+    const sock2 = servers1.sync.attachBrowserSocket(ALPHA_GITHUB_ID, browserCookie);
+    for (let i = 0; i < 2; i++) {
+      elapsed += 5 * MIN;
+      servers1.at(Date.parse(START) + elapsed);
+      await step(driver, 'advance', { ms: 5 * MIN });
+      await step(driver, 'syncTick');
+      if (leagueCount() > leaguesBeforeOpen) break;
+    }
+    assert.ok(
+      leagueCount() > leaguesBeforeOpen,
+      'OU-SYNC-010: Board /v1/leagues* reads must resume automatically when a browser opens (without forced sync)',
+    );
+    servers1.sync.detachBrowserSocket(ALPHA_GITHUB_ID, sock2);
+
+    // Revoke the sole browser (browsers == []), let the post-revoke forced sync finish, then verify 5-min idle silence
+    // for both HTTP and Secret Service keyring reads.
     const linkedBrowserId = (await read(driver, 'load_private_sync_browsers')).browsers[0];
     assert.ok(linkedBrowserId, 'expected linked browser before revoke check');
     await read(driver, 'revoke_private_sync_browser', { browserId: linkedBrowserId });
     await step(driver, 'syncTick');
+    await secretMonitor1.flush();
     const leaguesAfterRevoke = leagueCount();
+    const secretsAfterRevoke = secretMonitor1.count();
     elapsed += 5 * MIN;
     servers1.at(Date.parse(START) + elapsed);
     await step(driver, 'advance', { ms: 5 * MIN });
     await step(driver, 'syncTick');
+    await secretMonitor1.flush();
     assert.equal(
       leagueCount(),
       leaguesAfterRevoke,
       'OU-NFR-017/018: periodic 5-min tick must send 0 Board /v1/leagues* requests when browsers == []',
+    );
+    assert.equal(
+      secretMonitor1.count(),
+      secretsAfterRevoke,
+      'OU-NFR-017/018: periodic 5-min tick must perform 0 Secret Service keyring reads when browsers == []',
     );
 
     // Forced upload resumes Board /v1/leagues* immediately.
@@ -379,13 +476,15 @@ await journey('fresh-link-silent-and-change-only-keepalive', async (driver, _res
     assert.equal(servers1.board.error(), null);
     assert.equal(servers1.sync.error(), null);
   } finally {
+    secretMonitor1?.stop();
     await servers1?.close();
   }
 }, async fixture => {
-  servers1 = await prepareSyncFixture(fixture, { withLogs: true });
+  ({ servers: servers1, secretMonitor: secretMonitor1 } = await prepareSyncFixture(fixture, { withLogs: true }));
 });
 
 let servers2;
+let secretMonitor2;
 await journey('multipart-upload-drop-retry-and-incompatibility', async (driver, restart, fixture) => {
   try {
     // 1. Start with a small v1 revision 1 cleanly uploaded and readable by a linked browser.
@@ -520,8 +619,9 @@ await journey('multipart-upload-drop-retry-and-incompatibility', async (driver, 
     assert.equal(servers2.board.error(), null);
     assert.equal(servers2.sync.error(), null);
   } finally {
+    secretMonitor2?.stop();
     await servers2?.close();
   }
 }, async fixture => {
-  servers2 = await prepareSyncFixture(fixture, { withLogs: true });
+  ({ servers: servers2, secretMonitor: secretMonitor2 } = await prepareSyncFixture(fixture, { withLogs: true }));
 });

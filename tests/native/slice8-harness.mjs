@@ -6,13 +6,16 @@
 // - Real AES-256-GCM v1 and v2 multipart snapshot decryption + private GTK clipboard reader
 // Zero external network, zero sleeps, zero real accounts or real credentials.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createDecipheriv, createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { promisify } from 'node:util';
 import { gunzipSync } from 'node:zlib';
+
+const execFileAsync = promisify(execFile);
 import { handle as handleBoard, weatherBlock } from '../../website/leaderboard/src/worker.mjs';
 import { d1 } from '../../website/leaderboard/test/d1.mjs';
 import { handle as handleSync, Workspace as SyncWorkspace } from '../../website/private-sync/src/worker.mjs';
@@ -127,6 +130,7 @@ export async function startSlice8Servers(root, startMs, { weatherShares = [] } =
   const joins = [];
   const boardUploads = [];
   let boardError = null;
+  let boardFault = null;
   let lastBoardToken = null;
 
   const boardServer = createServer(tls, async (request, response) => {
@@ -168,6 +172,16 @@ export async function startSlice8Servers(root, startMs, { weatherShares = [] } =
         boardUploads.push(JSON.parse(rawBody.toString('utf8')));
       }
       boardRequests.push(entry);
+      if (boardFault) {
+        const injected = boardFault(entry, rawBody);
+        if (injected) {
+          const bytes = Buffer.from(JSON.stringify(injected.body ?? { error: 'unavailable' }));
+          entry.status = injected.status;
+          response.writeHead(injected.status, { 'content-type': 'application/json', 'content-length': bytes.length });
+          response.end(bytes);
+          return;
+        }
+      }
       const forwardHeaders = {};
       for (const name of ['authorization', 'content-type']) {
         if (request.headers[name]) forwardHeaders[name] = request.headers[name];
@@ -321,6 +335,7 @@ export async function startSlice8Servers(root, startMs, { weatherShares = [] } =
       uploads: () => structuredClone(boardUploads),
       lastToken: () => lastBoardToken,
       error: () => boardError,
+      setFault(fn) { boardFault = fn; },
       call: callBoard,
       savedWeatherVotes: (githubId = ALPHA_GITHUB_ID) => Object.fromEntries(
         boardEnv.DB.raw.prepare(
@@ -491,9 +506,9 @@ export async function writeSyntheticClaudeLogs(logHome, projectName, entries) {
   const dir = join(logHome, '.claude/projects', encoded);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const sessionId = '44444441-dddd-4ddd-8ddd-444444444444';
-  const lines = entries.map(({ date, input, output = 0, reads = 0, writes = 0, model = 'claude-sonnet-4-5-20250929' }, index) => JSON.stringify({
+  const lines = entries.map(({ date, time, input, output = 0, reads = 0, writes = 0, model = 'claude-sonnet-4-5-20250929' }, index) => JSON.stringify({
     type: 'assistant',
-    timestamp: `${date}T10:00:0${index}.000Z`,
+    timestamp: `${date}T${time ?? `10:00:0${index}`}.000Z`,
     cwd,
     sessionId,
     requestId: `req_slice8_${date}_${index}`,
@@ -536,4 +551,54 @@ export async function writeSyntheticCodexLog(logHome, date, input, output) {
     records.map(r => JSON.stringify(r)).join('\n') + '\n',
     { mode: 0o600 },
   );
+}
+
+export async function startSecretReadMonitor(fixture) {
+  const monitor = spawn('dbus-monitor', [
+    '--monitor',
+    "type='method_call',interface='org.freedesktop.Secret.Service'",
+    "type='method_call',interface='org.freedesktop.Secret.Item'",
+    "type='method_call',interface='org.freedesktop.Secret.Collection'",
+    "type='method_call',interface='org.freedesktop.DBus.Peer'",
+  ], { env: fixture.environment, stdio: ['ignore', 'pipe', 'pipe'] });
+  let buffer = '';
+  let reads = 0;
+  let seenPings = 0;
+  let sentPings = 0;
+  let monitorError = null;
+  const readPattern = /method call .*interface=org\.freedesktop\.Secret\.(?:Service|Item|Collection); member=(?:ReadAlias|OpenSession|SearchItems|GetSecrets|GetSecret)\b/;
+  const pingPattern = /method call .*interface=org\.freedesktop\.DBus\.Peer; member=Ping\b/;
+  monitor.stdout.on('data', chunk => {
+    buffer += chunk.toString('utf8');
+    let newline;
+    while ((newline = buffer.indexOf('\n')) !== -1) {
+      const line = buffer.slice(0, newline);
+      buffer = buffer.slice(newline + 1);
+      if (readPattern.test(line)) reads++;
+      if (pingPattern.test(line)) seenPings++;
+    }
+  });
+  monitor.once('error', error => { monitorError = error; });
+  const flush = async () => {
+    if (monitorError) throw monitorError;
+    sentPings++;
+    await execFileAsync('gdbus', [
+      'call', '--session',
+      '--dest', 'org.freedesktop.DBus',
+      '--object-path', '/org/freedesktop/DBus',
+      '--method', 'org.freedesktop.DBus.Peer.Ping',
+    ], { env: fixture.environment, timeout: 5000 });
+    await waitFor(() => {
+      if (monitorError) throw monitorError;
+      return seenPings >= sentPings;
+    }, 'dbus-monitor secret read fence', 5000);
+  };
+  await flush();
+  return {
+    count: () => reads,
+    flush,
+    stop: () => {
+      if (monitor.exitCode === null && monitor.signalCode === null) monitor.kill('SIGTERM');
+    },
+  };
 }

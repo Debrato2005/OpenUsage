@@ -74,38 +74,48 @@ function spyDb(db) {
 
 function mockCaches(t) {
   const previous = globalThis.caches;
-  const entries = new Map();
   const pending = [];
   const keyOf = req => new URL(req instanceof Request ? req.url : String(req)).href;
-  const cache = {
-    async match(req) {
-      const saved = entries.get(keyOf(req));
-      return saved ? new Response(saved.body.slice(0), { status: saved.status, headers: saved.headers }) : undefined;
-    },
-    put(req, res) {
-      const key = keyOf(req);
-      const clone = res.clone();
-      const job = clone.arrayBuffer().then(buf => {
-        entries.set(key, { status: clone.status, headers: [...clone.headers], body: new Uint8Array(buf) });
-      });
-      pending.push(job);
-      return job;
-    },
-    async delete(req) {
-      return entries.delete(keyOf(req));
-    },
+  const makeDc = () => {
+    const entries = new Map();
+    return {
+      entries,
+      cache: {
+        async match(req) {
+          const saved = entries.get(keyOf(req));
+          return saved ? new Response(saved.body.slice(0), { status: saved.status, headers: saved.headers }) : undefined;
+        },
+        put(req, res) {
+          const key = keyOf(req);
+          const clone = res.clone();
+          const job = clone.arrayBuffer().then(buf => {
+            entries.set(key, { status: clone.status, headers: [...clone.headers], body: new Uint8Array(buf) });
+          });
+          pending.push(job);
+          return job;
+        },
+        async delete(req) {
+          return entries.delete(keyOf(req));
+        },
+      },
+    };
   };
-  Object.defineProperty(globalThis, 'caches', {
-    configurable: true,
-    writable: true,
-    value: { default: cache },
-  });
+  const dcs = [makeDc(), makeDc()];
+  const useDc = index => {
+    Object.defineProperty(globalThis, 'caches', {
+      configurable: true,
+      writable: true,
+      value: { default: dcs[index].cache },
+    });
+  };
+  useDc(0);
   t.after(() => {
     if (previous === undefined) delete globalThis.caches;
     else Object.defineProperty(globalThis, 'caches', { configurable: true, writable: true, value: previous });
   });
   return {
-    entries,
+    dcs,
+    useDc,
     drain: async () => {
       await Promise.all(pending.splice(0));
     },
@@ -398,8 +408,10 @@ test('OU-BOARD-017 AT-124 V23: 400-day folding preserves exact all-time totals, 
   // OU-NFR-017/018: foldMonthlyDays must use indexed date-range queries (no substr(date,1,7) in WHERE),
   // and pruneLeagues / pruneLimits must use indexes without full table scans.
   for (const entry of foldLogs) {
+    const whereClauses = [...entry.sql.matchAll(/\bWHERE\b([\s\S]*?)(?=\b(?:GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|UNION|INTERSECT|EXCEPT|ON\s+CONFLICT)\b|;|$)/gi)]
+      .map(m => m[1]);
     assert.equal(
-      /WHERE[\s\S]*\bsubstr\s*\(\s*(?:d\.)?date\s*,\s*1\s*,\s*7\s*\)/i.test(entry.sql),
+      whereClauses.some(clause => /\bsubstr\s*\(\s*(?:[a-z_]\w*\.)?date\s*,\s*1\s*,\s*7\s*\)/i.test(clause)),
       false,
       `query must not use substr(date, 1, 7) in WHERE (defeats days_by_date index):\n${entry.sql}`,
     );
@@ -549,12 +561,22 @@ test('OU-NFR-017/018 OU-BOARD-010: leaderboard and ownRank avoid double rankingQ
   ).run();
 
   // (a) GET /v1/leaderboard executes rankingQuery / days scan at most ONCE per request and sets PUBLIC_CACHE.
+  const views = [
+    ['/v1/leaderboard?period=30d&metric=tokens', [['perf-alpha', 5000], ['perf-beta', 2500]]],
+    ['/v1/leaderboard?period=7d&metric=tokens', [['perf-alpha', 5000], ['perf-beta', 2500]]],
+    ['/v1/leaderboard?period=all&metric=tokens', [['perf-alpha', 5900], ['perf-beta', 3400]]],
+    ['/v1/leaderboard?period=30d&metric=value', [['perf-alpha', 1000], ['perf-beta', 500]]],
+    ['/v1/leaderboard?period=all&metric=value', [['perf-alpha', 2800], ['perf-beta', 2300]]],
+  ];
+  const metricOf = (entry, url) => (url.includes('metric=value') ? entry.estimatedValueMicros : entry.totalTokens);
+
+  caches.useDc(0);
   svc.env.DB.clear();
-  const res1 = await svc.req('GET', '/v1/leaderboard?period=30d&metric=tokens', { now });
+  const res1 = await svc.req('GET', views[0][0], { now });
   assert.equal(res1.status, 200);
   assert.equal(res1.headers.get('cache-control'), 'public, max-age=60, s-maxage=300');
   const body1 = await res1.json();
-  assert.deepEqual(body1.entries.map(e => [e.login, e.totalTokens]), [['perf-alpha', 5000], ['perf-beta', 2500]]);
+  assert.deepEqual(body1.entries.map(e => [e.login, e.totalTokens]), views[0][1]);
   const boardDayScans = svc.env.DB.log.filter(e => /\bWITH\s+aggregates\b|\bFROM\s+days\b/i.test(e.sql));
   assert.ok(
     boardDayScans.length <= 1,
@@ -564,18 +586,51 @@ test('OU-NFR-017/018 OU-BOARD-010: leaderboard and ownRank avoid double rankingQ
     assert.match(entry.plan.join('\n'), /\bdays_by_date\b/i, `bounded 30d leaderboard scan should use days_by_date:\n${entry.plan.join('\n')}`);
   }
 
-  // (b) Repeat identical GET /v1/leaderboard serves from cache without hitting D1 again.
+  // Warm 7d, all, and value views on DC 0 and every view on a SECOND data centre cache (DC 1).
+  for (const [url, expected] of views.slice(1)) {
+    const r = await svc.req('GET', url, { now });
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('cache-control'), 'public, max-age=60, s-maxage=300');
+    const b = await r.json();
+    assert.deepEqual(b.entries.map(e => [e.login, metricOf(e, url)]), expected, `DC 0 warm ${url}`);
+  }
   await caches.drain();
-  svc.env.DB.clear();
-  const res2 = await svc.req('GET', '/v1/leaderboard?period=30d&metric=tokens', { now });
-  assert.equal(res2.status, 200);
-  assert.equal(res2.headers.get('cache-control'), 'public, max-age=60, s-maxage=300');
-  assert.deepEqual(await res2.json(), body1);
-  assert.equal(
-    svc.env.DB.log.length,
-    0,
-    `repeat GET /v1/leaderboard must be served via cache without querying D1 (got ${svc.env.DB.log.length} statements)`,
-  );
+  caches.useDc(1);
+  for (const [url, expected] of views) {
+    const r = await svc.req('GET', url, { now });
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('cache-control'), 'public, max-age=60, s-maxage=300');
+    const b = await r.json();
+    assert.deepEqual(b.entries.map(e => [e.login, metricOf(e, url)]), expected, `DC 1 warm ${url}`);
+  }
+  await caches.drain();
+
+  // (b) Repeat identical GET /v1/leaderboard serves from cache with at most ONE small indexed version-check read
+  // (never any days, monthly_days, flags, or ranking query).
+  for (const dc of [0, 1]) {
+    caches.useDc(dc);
+    svc.env.DB.clear();
+    const res2 = await svc.req('GET', views[0][0], { now });
+    assert.equal(res2.status, 200);
+    assert.equal(res2.headers.get('cache-control'), 'public, max-age=60, s-maxage=300');
+    assert.deepEqual(await res2.json(), body1);
+    assert.ok(
+      svc.env.DB.log.length <= 1,
+      `repeat GET /v1/leaderboard on DC ${dc} may run at most 1 indexed version check (got ${svc.env.DB.log.length} statements)`,
+    );
+    for (const stmt of svc.env.DB.log) {
+      assert.equal(
+        /\b(?:days|monthly_days|flags|aggregates|ranked)\b/i.test(stmt.sql),
+        false,
+        `repeat GET /v1/leaderboard on DC ${dc} must never query days or rankings:\n${stmt.sql}`,
+      );
+      assert.equal(
+        /\bSCAN\b/i.test(stmt.plan.join('\n')),
+        false,
+        `version check on DC ${dc} must be indexed (no SCAN):\n${stmt.sql}\n${stmt.plan.join('\n')}`,
+      );
+    }
+  }
 
   // GET /v1/me/rank also avoids double rankingQuery / days scan.
   svc.env.DB.clear();
@@ -598,16 +653,34 @@ test('OU-NFR-017/018 OU-BOARD-010: leaderboard and ownRank avoid double rankingQ
     );
   }
 
-  // OU-BOARD-010: Unlisting or leaving removes the user immediately even with warm cache.
+  // OU-BOARD-010: Unlisting or leaving on DC 0 removes the user immediately on BOTH DC 0 and the
+  // second warm cache instance (DC 1, where cache.delete never runs) across 30d, 7d, all, and value views.
+  caches.useDc(0);
   assert.equal((await svc.req('POST', '/v1/listing', { token: b, body: { listed: false }, now })).status, 200);
   await caches.drain();
-  const afterUnlist = await (await svc.req('GET', '/v1/leaderboard?period=30d&metric=tokens', { now })).json();
-  assert.deepEqual(afterUnlist.entries.map(e => e.login), ['perf-alpha'], 'unlisted user must disappear immediately');
+  for (const dc of [1, 0]) {
+    caches.useDc(dc);
+    for (const [url] of views) {
+      const afterUnlist = await (await svc.req('GET', url, { now })).json();
+      assert.deepEqual(
+        afterUnlist.entries.map(e => e.login),
+        ['perf-alpha'],
+        `unlisted user must disappear immediately on DC ${dc} for ${url}`,
+      );
+    }
+  }
+  await caches.drain();
 
+  caches.useDc(0);
   assert.equal((await svc.req('POST', '/v1/leave', { token: a, body: {}, now })).status, 200);
   await caches.drain();
-  const afterLeave = await (await svc.req('GET', '/v1/leaderboard?period=30d&metric=tokens', { now })).json();
-  assert.deepEqual(afterLeave.entries, [], 'left user must disappear immediately (OU-BOARD-010)');
+  for (const dc of [1, 0]) {
+    caches.useDc(dc);
+    for (const [url] of views) {
+      const afterLeave = await (await svc.req('GET', url, { now })).json();
+      assert.deepEqual(afterLeave.entries, [], `left user must disappear immediately on DC ${dc} for ${url} (OU-BOARD-010)`);
+    }
+  }
 });
 
 test('OU-NFR-017/018: scheduled gates daily tasks to 00:xx UTC and identical POST /v1/sync performs zero row writes', async t => {
@@ -618,17 +691,27 @@ test('OU-NFR-017/018: scheduled gates daily tasks to 00:xx UTC and identical POS
   const token = (await svc.join(tok, dev, { now })).body.token;
   const rows = [validRow('2026-12-19', 1200), validRow('2026-12-20', 800)];
 
-  // First sync writes rows; identical repeat sync at the same timestamp must perform 0 row writes (outside limits).
+  // First sync writes rows; identical repeat sync at a later timestamp must perform 0 row writes
+  // to days/flags while STILL updating last_upload_at.
+  const readLastUpload = () => svc.env.DB.raw.prepare('SELECT last_upload_at FROM users WHERE github_id = 8201').get()?.last_upload_at ?? null;
   assert.equal((await svc.sync(token, dev, rows, { now })).status, 200);
+  assert.equal(readLastUpload(), now.toISOString());
+
+  const later = new Date(now.getTime() + HOUR_MS);
   svc.env.DB.clear();
-  assert.equal((await svc.sync(token, dev, rows, { now })).status, 200);
-  const nonLimitChanges = svc.env.DB.log
-    .filter(e => !/\bINTO\s+limits\b/i.test(e.sql))
+  assert.equal((await svc.sync(token, dev, rows, { now: later })).status, 200);
+  const dayFlagChanges = svc.env.DB.log
+    .filter(e => !/\bINTO\s+limits\b/i.test(e.sql) && !/\bUPDATE\s+users\b/i.test(e.sql))
     .reduce((sum, e) => sum + e.changes, 0);
   assert.equal(
-    nonLimitChanges,
+    dayFlagChanges,
     0,
-    `identical repeat POST /v1/sync must perform 0 row writes on days/flags/users (got ${nonLimitChanges})`,
+    `identical repeat POST /v1/sync must perform 0 row writes on days/flags (got ${dayFlagChanges})`,
+  );
+  assert.equal(
+    readLastUpload(),
+    later.toISOString(),
+    'identical repeat POST /v1/sync at a later timestamp must still refresh last_upload_at',
   );
 
   // Outside 00:xx UTC (13:00Z): scheduled skips foldMonthlyDays and deleteIdleAccounts, keeps foldWeather and pruneLimits.
@@ -654,6 +737,24 @@ test('OU-NFR-017/018: scheduled gates daily tasks to 00:xx UTC and identical POS
   const dailyLogs = [...svc.env.DB.log];
   assert.equal(dailyLogs.some(e => /\bmonthly_days\b/i.test(e.sql)), true, '00:xx UTC sweep runs foldMonthlyDays');
   assert.equal(dailyLogs.some(e => /\bDELETE\s+FROM\s+users\b/i.test(e.sql)), true, '00:xx UTC sweep runs deleteIdleAccounts');
+
+  // OU-BOARD-017: an account uploading identical rows every 30 days survives past 12 months (13 * 30 = 390 days;
+  // 2026-12-19 remains within validDate's 400-day window at day 390).
+  let tickMs = now.getTime();
+  for (let month = 1; month <= 13; month++) {
+    tickMs += 30 * DAY_MS;
+    const tickAt = new Date(tickMs);
+    svc.env.DB.clear();
+    assert.equal((await svc.sync(token, dev, rows, { now: tickAt })).status, 200, `30-day keepalive sync #${month}`);
+    const repeatChanges = svc.env.DB.log
+      .filter(e => !/\bINTO\s+limits\b/i.test(e.sql) && !/\bUPDATE\s+users\b/i.test(e.sql))
+      .reduce((sum, e) => sum + e.changes, 0);
+    assert.equal(repeatChanges, 0, `30-day identical sync #${month} must perform 0 row writes on days/flags`);
+    assert.equal(readLastUpload(), tickAt.toISOString(), `30-day identical sync #${month} must refresh last_upload_at`);
+    const nextMidnight = new Date(Date.UTC(tickAt.getUTCFullYear(), tickAt.getUTCMonth(), tickAt.getUTCDate() + 1, 0, 5, 0));
+    await svc.sweep(nextMidnight.getTime());
+    assert.equal(svc.count('users'), 1, `account must survive daily sweep after 30-day identical sync #${month}`);
+  }
 });
 
 test('OU-INS-005 OU-INS-006: Community Weather accepts all 12 canonical providers and rejects unknown providers', async t => {
