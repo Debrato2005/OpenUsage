@@ -5,9 +5,10 @@ import { METRICS, PERIODS, STANDINGS_CSS, standingsPage } from './standings.mjs'
 import { PROFILE_CSS, PROFILE_DAYS, profilePage } from './profile.mjs';
 import { leagueRoute, pruneLeagues, settleLeagues } from './leagues.mjs';
 import { MAX_SYNC_BODY, Refused, batchRows, body, changedOne, day, device, exactKeys, exactNumber, json, limited, newToken, pruneLimits, refuse, sha256, tokenHash } from './common.mjs';
+import tools from '../../../crates/openusage-locallogs/sources/tools.json' with { type: 'json' };
 
 export const TITLE = 'Self-reported';
-export const TOOLS = ['claude', 'codex', 'opencode', 'amp', 'droid', 'codebuff', 'hermes', 'pi', 'goose', 'kilo', 'copilot', 'gemini', 'antigravity', 'kimi', 'qwen', 'openclaw', 'grok', 'zcode'];
+export const TOOLS = Object.freeze(Object.keys(tools).sort((a, b) => tools[a].order - tools[b].order));
 const MAX_ROWS = 1000;
 const PUBLIC_CACHE = 'public, max-age=60, s-maxage=300';
 const MAX_COUNT = 1_000_000_000_000;

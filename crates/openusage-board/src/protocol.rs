@@ -1,7 +1,7 @@
 use crate::Error;
 use jiff::{Span, Timestamp, civil::Date, tz::TimeZone};
 use serde::{Deserialize, Deserializer, Serialize};
-use std::{collections::BTreeSet, fmt};
+use std::{collections::BTreeSet, fmt, sync::OnceLock};
 use zeroize::Zeroizing;
 
 pub(crate) const MAX_BODY: usize = 64 * 1024;
@@ -9,6 +9,16 @@ pub(crate) const MAX_BODY: usize = 64 * 1024;
 pub(crate) const MAX_SYNC_BODY: usize = 320 * 1024;
 const MAX_COUNT: u64 = 1_000_000_000_000;
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
+
+fn known_tools() -> &'static BTreeSet<String> {
+    static TOOLS: OnceLock<BTreeSet<String>> = OnceLock::new();
+    TOOLS.get_or_init(|| {
+        let catalog: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(include_str!("../../openusage-locallogs/sources/tools.json"))
+                .expect("The bundled tool catalog must be valid.");
+        catalog.into_iter().map(|(id, _)| id).collect()
+    })
+}
 
 pub(crate) struct SecretText(pub Zeroizing<String>);
 impl<'de> Deserialize<'de> for SecretText {
@@ -171,27 +181,7 @@ impl ApprovedSyncBody {
             if day.to_string() != row.date
                 || day < earliest
                 || day > today
-                || !matches!(
-                    row.tool.as_str(),
-                    "claude"
-                        | "codex"
-                        | "opencode"
-                        | "amp"
-                        | "droid"
-                        | "codebuff"
-                        | "hermes"
-                        | "pi"
-                        | "goose"
-                        | "kilo"
-                        | "copilot"
-                        | "gemini"
-                        | "antigravity"
-                        | "kimi"
-                        | "qwen"
-                        | "openclaw"
-                        | "grok"
-                        | "zcode"
-                )
+                || !known_tools().contains(row.tool.as_str())
                 || !(1..=64).contains(&row.model.len())
                 || !row
                     .model

@@ -2,6 +2,8 @@
 
 OpenUsage shows what you used and what you have left across your AI coding tools.
 
+Requires Node.js 18 or newer.
+
 ```sh
 npm install -g openusage
 openusage app
