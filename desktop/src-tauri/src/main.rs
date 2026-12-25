@@ -1912,8 +1912,9 @@ async fn start_provider_cli_login(
         return Err(CommandError::InvalidArguments);
     }
     let login_coordinator = service.2.clone();
+    let monitoring_worker = Arc::clone(&service.3);
     let service = Arc::clone(&service.0);
-    let provider = {
+    let (provider, copilot_start) = {
         let mut state = service
             .lock()
             .map_err(|_| CommandError::ProviderUnavailable)?;
@@ -1922,11 +1923,29 @@ async fn start_provider_cli_login(
         if provider == openusage_storage::ProfileProvider::FixtureDevice {
             return workspace.start_device(&args.profile_id);
         }
-        if provider == openusage_storage::ProfileProvider::GithubCopilot {
-            return workspace.start_adapter_device_flow(&args.profile_id);
-        }
-        provider
+        let copilot_start = if provider == openusage_storage::ProfileProvider::GithubCopilot {
+            Some(workspace.prepare_adapter_device_flow(&args.profile_id)?)
+        } else {
+            None
+        };
+        (provider, copilot_start)
     };
+    if let Some(pending) = copilot_start {
+        return tauri::async_runtime::spawn_blocking(move || {
+            let started = pending.start()?;
+            let result = {
+                let mut state = service
+                    .lock()
+                    .map_err(|_| CommandError::ProviderUnavailable)?;
+                let workspace = state.as_mut().ok_or(CommandError::WorkspaceLocked)?;
+                workspace.finish_adapter_device_flow(&args.profile_id, started)?
+            };
+            monitoring_worker.wake();
+            Ok(result)
+        })
+        .await
+        .map_err(|_| CommandError::ProviderUnavailable)?;
+    }
     tauri::async_runtime::spawn_blocking(move || {
         let Some(plan) = provider::multi::resolve_cli_login_plan(
             provider,

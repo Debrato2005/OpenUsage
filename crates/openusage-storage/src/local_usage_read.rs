@@ -5,7 +5,7 @@ use crate::{
 };
 use jiff::{Span, civil::Date, tz::TimeZone};
 use openusage_locallogs::{AgentPeriod, ModelDetail, TokenDetails, UsagePeriod, tools};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 type Result<T> = std::result::Result<T, LocalLogError>;
 
@@ -224,9 +224,11 @@ impl Storage {
             .connection
             .unchecked_transaction()
             .map_err(|_| LocalLogError::ReadFailed)?;
+        let mut provenance_cache = HashMap::new();
+        let mut scopes = self.local_tool_scopes_cached(&mut provenance_cache)?;
         let mut grouped = Vec::new();
         for definition in tools() {
-            let Some(scope) = self.local_tool_scope(&definition.id)? else {
+            let Some(scope) = scopes.remove(definition.id.as_str()) else {
                 continue;
             };
             let window = scope
@@ -236,7 +238,9 @@ impl Storage {
                 .transpose()?;
             let mut dated = Vec::new();
             let mut unplaced = None;
-            for saved in self.local_periods(&definition.id)? {
+            for saved in
+                self.local_periods_in_range_cached(&definition.id, from, to, &mut provenance_cache)?
+            {
                 match &saved.period.period {
                     UsagePeriod::Day(day) if day.as_str() >= from && day.as_str() <= to => {
                         dated.push(saved)
@@ -249,7 +253,14 @@ impl Storage {
             let unplaced_total = total(&unplaced.iter().map(|s| &s.period).collect::<Vec<_>>());
             let mut dated_sessions = Vec::new();
             let mut unplaced_sessions = Vec::new();
-            for saved in self.grouped_local_sessions(&definition.id)? {
+            let bounds = window
+                .as_ref()
+                .map(|w| (w.start_utc.as_str(), w.end_utc.as_str()));
+            for saved in self.grouped_local_sessions_in_window_cached(
+                &definition.id,
+                bounds,
+                &mut provenance_cache,
+            )? {
                 match (&window, &saved.session.last_activity_utc) {
                     (Some(window), Some(last))
                         if last >= &window.start_utc && last < &window.end_utc =>
@@ -276,7 +287,9 @@ impl Storage {
                 .iter()
                 .map(|s| &s.session.session_key)
                 .collect();
-            for difference in self.local_scan_differences(&definition.id)? {
+            for difference in
+                self.local_scan_differences_cached(&definition.id, &mut provenance_cache)?
+            {
                 match &difference.key {
                     LocalUsageKey::Day(day) if day.as_str() >= from && day.as_str() <= to => {
                         dated_differences.push(difference)
