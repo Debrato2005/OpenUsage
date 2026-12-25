@@ -58,6 +58,73 @@ for (const [first, late, expected, reversed] of [[null, 5000, null], [5000, null
   });
 }
 
+async function checkAllTime(user, clock, entry) {
+  for (const metric of ['tokens', 'value']) {
+    const query = '?period=all&metric=' + metric;
+    const board = await (await user.ok('/v1/leaderboard' + query, undefined, clock)).json();
+    const own = await (await user.ok('/v1/me/rank' + query, undefined, clock)).json();
+    assert.deepEqual(board.entries, entry ? [entry] : []);
+    assert.deepEqual(own.entry, entry);
+    assert.equal(own.totalParticipants, entry ? 1 : 0);
+  }
+}
+
+const boundary = '2025-10-31';
+for (const [scenario, first, late, expected] of [
+  ['identical replay', 3000, row(boundary, 3000, 5000), [3000, 5000, 1]],
+  ['replacement', 3000, row(boundary, 4000, 7000), [4000, 7000, 1]],
+  ['second tool', 3000, row(boundary, 100, 300, 'codex'), [3100, 5300, 2]],
+  ['combined daily cap', 1_500_000_000, row(boundary, 1_500_000_000, 300, 'codex'), null],
+]) {
+  test('CDR-01: same date across midnight fold, ' + scenario, async () => {
+    let interrupt;
+    const db = d1({ async beforeBatch() {
+      const hook = interrupt;
+      interrupt = undefined;
+      await hook?.();
+    } });
+    const user = await participant(db, new Date('2026-11-15T12:00:00Z'));
+    const month = () => db.raw.prepare("SELECT * FROM monthly_days WHERE month = '2025-10'").get();
+    await user.sync([row(boundary, first, 5000)]);
+    interrupt = async () => {
+      await foldMonthlyDays(db, new Date('2026-12-06T00:00:00Z'));
+      assert.equal(month().total_tokens, first);
+    };
+    await user.sync([late], new Date('2026-12-05T23:59:59Z'));
+    assert.equal(interrupt, undefined);
+    const entry = expected && { rank: 1, login, totalTokens: expected[0], estimatedValueMicros: expected[1],
+      activeDays: 1, lastActive: boundary };
+    if (!expected) {
+      assert.equal(db.raw.prepare('SELECT cleared FROM flags WHERE date = ?').get(boundary)?.cleared, 0);
+    }
+    await checkAllTime(user, new Date('2026-12-06T00:01:00Z'), entry);
+    const next = new Date('2026-12-07T00:00:00Z');
+    await foldMonthlyDays(db, next);
+    await checkAllTime(user, next, entry);
+    if (expected) {
+      const m = month();
+      assert.deepEqual([m.total_tokens, m.estimated_value_micros, m.row_count, m.valued_count, m.active_days, m.last_active],
+        [...expected, expected[2], 1, boundary]);
+    }
+  });
+}
+
+for (const positive of [false, true]) {
+  test('INV-08: legacy zero-only month ' + (positive ? 'beside a positive month' : 'alone'), async () => {
+    const db = d1();
+    const user = await participant(db);
+    db.raw.exec(`INSERT INTO monthly_days (user_id, month, total_tokens, estimated_value_micros, row_count, valued_count, active_days, last_active)
+      SELECT id, '2025-01', 0, 0, 1, 1, 1, '2025-01-08' FROM users`);
+    if (positive) {
+      await user.sync([row('2026-12-22', 12, 100)]);
+      await foldMonthlyDays(db, new Date('2028-03-01T00:00:00Z'));
+    }
+    await checkAllTime(user, new Date('2028-03-02T00:00:00Z'), positive
+      ? { rank: 1, login, totalTokens: 12, estimatedValueMicros: 100, activeDays: 1, lastActive: '2026-12-22' }
+      : null);
+  });
+}
+
 const mixed = [row('2026-12-21', 0), row('2026-12-22', 12), row('2026-12-22', 3, 0, 'codex')];
 for (const rows of [mixed.slice(0, 1), mixed]) {
   test(`INV-08: public and own Rank agree with league tiles for ${rows.length} rows`, async () => {
