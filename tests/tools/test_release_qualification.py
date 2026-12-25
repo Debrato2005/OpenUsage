@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import tomllib
 import unittest
@@ -187,6 +188,39 @@ def check_local_manifest_names(root: Path) -> list[str]:
 
 
 class ReleaseQualificationStaticTests(unittest.TestCase):
+    def test_sc049_desktop_is_private(self):
+        manifest = tomllib.loads((ROOT / "desktop/src-tauri/Cargo.toml").read_text())
+        self.assertIs(manifest["package"].get("publish"), False, "desktop must set publish = false")
+
+    def test_r4_npm_readme_states_minimum_node_version(self):
+        readme = (ROOT / "packaging/npm/openusage/README.md").read_text()
+        self.assertRegex(readme, r"(?i)\bnode(?:\.js)?\s+(?:>=\s*v?18\b|v?18(?:\+|\s+or\s+(?:newer|later|higher)))")
+
+    def test_v4_tool_allowlists_come_from_the_catalog(self):
+        catalog = ROOT / "crates/openusage-locallogs/sources/tools.json"
+        ids = set(json.loads(catalog.read_text()))
+        literal = r"""["'`]([a-z0-9_-]+)["'`]"""
+        sequence = re.compile(rf"{literal}(?:\s*[,|]\s*{literal})+")
+        copies = []
+        excluded = {"node_modules", "target", "dist", "test", "tests", "fixtures", "generated"}
+        for folder in ("crates", "desktop", "website", "apps", "packaging", "scripts"):
+            for directory, dirs, files in os.walk(ROOT / folder):
+                dirs[:] = [name for name in dirs if name not in excluded]
+                for name in files:
+                    path = Path(directory, name)
+                    if path == catalog or path.suffix not in {".rs", ".js", ".mjs", ".ts", ".tsx", ".json", ".py"}:
+                        continue
+                    source = path.read_text()
+                    if path.suffix == ".rs":
+                        source = source.partition("#[cfg(test)]\nmod tests")[0]
+                    for match in sequence.finditer(source):
+                        # A new catalog entry must not hide yesterday's list. Short provider groups are legitimate.
+                        found = set(re.findall(literal, match.group()))
+                        if len(ids & found) >= max(8, len(ids) // 2):
+                            line = source.count("\n", 0, match.start()) + 1
+                            copies.append(f"{path.relative_to(ROOT)}:{line}")
+        self.assertEqual(sorted(copies), [], "derive tool IDs from tools.json")
+
     def test_sc049_offline_manifest_names_and_versions_are_consistent(self):
         """Offline manifest consistency only; live registry availability stays an open release step."""
         self.assertEqual(check_local_manifest_names(ROOT), [])

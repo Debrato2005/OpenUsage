@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -33,7 +34,7 @@ const report = { cases: ['AT-52', 'AT-125'], preflight, result: 'failed', platfo
   scope: 'Stock release build, ten synthetic cached accounts, no swap, no collection.', targetsMiB: { tray: 30, open: 200 }, failures: [] };
 const check = (ok, text) => { console.log(ok ? 'ok -' : 'FAILED -', text); if (!ok) report.failures.push(text); };
 
-const fixture = await createFixture('idle-budget');
+const fixture = await createFixture('idle-budget', { fallbackRoot: tmpdir() });
 const unit = `openusage-idle-${process.pid}.scope`;
 let driver, app;
 
@@ -142,7 +143,7 @@ try {
   const marker = join(fixture.dirs.control, 'tray-fixture.json');
   for (const [index, { id }] of profiles.entries()) {
     await writeFile(marker, JSON.stringify({ purpose: 'openusage-native-tray-v1', profileId: id }), { mode: 0o600, flag: 'wx' });
-    execFileSync(seeder, [fixture.root, id], { timeout: 30000, env: { PATH: '/usr/bin:/bin' }, input: JSON.stringify({
+    execFileSync(seeder, [fixture.root, id], { timeout: 30000, env: { PATH: '/usr/bin:/bin', OPENUSAGE_NATIVE_FIXTURE_ROOT: dirname(fixture.root) }, input: JSON.stringify({
       idleSlot: index + 1, observedAt: new Date(now).toISOString(), primaryResetUnix: Math.floor(now / 1000) + 3 * 3600,
       secondaryResetUnix: Math.floor(now / 1000) + 3 * 86400, startDate: date(now - 5 * day), renewalDate: date(now + 25 * day) }) });
     await rm(marker);

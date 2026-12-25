@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import platform
+import select
 import subprocess
 import sys
 import tarfile
@@ -137,6 +138,80 @@ class PackageNpmTests(unittest.TestCase):
                 ran.stderr,
                 f"openusage: Node.js 18 or newer is required (found {expected}). Upgrade Node.js and retry.\n",
             )
+
+    def test_live_npm_upgrade_hands_off_the_socket_on_restart(self):
+        import socket
+
+        home = self.dir / "home"
+        home.mkdir(mode=0o700)
+        workspace = home / "data/app.openusage.desktop/workspace"
+        workspace.mkdir(parents=True)
+        db = workspace / "openusage.db"
+        original = b"synthetic workspace\x00" * 256
+        db.write_bytes(original)
+        prefix = self.dir / "install"
+        env = {"HOME": str(home), "PATH": os.environ["PATH"], "XDG_DATA_HOME": str(home / "data"),
+               "npm_config_cache": str(home / "cache")}
+        packages = []
+        for marker, version in (("old", "0.1.0-test"), ("new", "0.2.0-test")):
+            self.background.write_text(f"""#!/usr/bin/python3
+import socket, sys
+with open(__file__, 'rb') as binary, open(sys.argv[1], 'rb') as db, socket.socket() as server:
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.bind(('127.0.0.1', int(sys.argv[2])))
+    server.listen()
+    print(server.getsockname()[1], flush=True)
+    while True:
+        with server.accept()[0] as client:
+            if client.recv(1) == b'q':
+                break
+            binary.seek(0)
+            db.seek(0)
+            client.sendall(b'{marker}' + binary.read() + db.read())
+""")
+            out = self.dir / marker
+            result = self.run_script(out, version=version)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            packages.append(([out / name for name in json.loads(result.stdout)["tarballs"]],
+                             self.background.read_bytes()))
+
+        def install(index):
+            subprocess.run(["npm", "install", "--global", "--prefix", prefix, "--offline",
+                            "--no-audit", "--no-fund", *packages[index][0]], env=env, cwd=home,
+                           check=True, timeout=60, stdout=subprocess.DEVNULL)
+
+        installed = prefix / "lib/node_modules/@openusage/linux-x64/bin/openusage-background"
+        port = 0
+        install(0)
+        for index, marker in enumerate((b"old", b"new")):
+            with subprocess.Popen([installed, db, str(port)], env=env, cwd=home,
+                                  stdout=subprocess.PIPE) as process:
+                try:
+                    self.assertTrue(select.select([process.stdout], [], [], 5)[0], "startup timeout")
+                    bound = int(process.stdout.readline())
+                    if port:
+                        self.assertEqual(bound, port)
+                    port = bound
+
+                    def probe():
+                        with socket.create_connection(("127.0.0.1", port), timeout=5) as client:
+                            client.sendall(b'p')
+                            with client.makefile("rb") as response:
+                                self.assertEqual(response.read(), marker + packages[index][1] + original)
+                        self.assertEqual(db.read_bytes(), original)
+
+                    probe()
+                    if index == 0:
+                        install(1)
+                        self.assertEqual(installed.read_bytes(), packages[1][1])
+                        probe()
+                    with socket.create_connection(("127.0.0.1", port), timeout=5) as client:
+                        client.sendall(b'q')
+                    self.assertEqual(process.wait(timeout=5), 0)
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+            self.assertEqual(db.read_bytes(), original)
 
     def test_package_replacement_replaces_binaries_without_scripts_and_preserves_synthetic_data(self):
         """Offline package-replacement layout check (not a live running-app upgrade)."""

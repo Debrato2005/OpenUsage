@@ -1,5 +1,6 @@
 [package]
 name = "openusage-desktop"
+publish = false
 version = "0.1.0"
 description = "OpenUsage native desktop application"
 edition = "2024"
