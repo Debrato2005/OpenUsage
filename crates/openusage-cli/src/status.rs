@@ -48,7 +48,7 @@ Options:
 ";
 
 /// Quota readings stay Current for 10 minutes after observation (OU-STATE-005, OU-STATE-007).
-const QUOTA_FRESH_SECONDS: i64 = 600;
+pub(crate) const QUOTA_FRESH_SECONDS: i64 = 600;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum Direction {
@@ -94,7 +94,7 @@ impl SurfaceOptions {
     }
 }
 
-fn valid_uuid(value: &str) -> bool {
+pub(crate) fn valid_uuid(value: &str) -> bool {
     let bytes = value.as_bytes();
     bytes.len() == 36
         && bytes.iter().enumerate().all(|(index, &b)| {
@@ -122,7 +122,7 @@ fn valid_limit_key(value: &str) -> bool {
         && matches!(role, "primary" | "secondary")
 }
 
-fn parse_provider(value: &str) -> Option<(&'static str, &'static str)> {
+pub(crate) fn parse_provider(value: &str) -> Option<(&'static str, &'static str)> {
     match value {
         "codex" => Some(("codex", "codex")),
         "claude" | "claude-code" => Some(("claude", "claude")),
@@ -324,7 +324,7 @@ fn locked(message: &str) -> CliError {
     }
 }
 
-fn connection(state: ProfileConnectionState) -> &'static str {
+pub(crate) fn connection(state: ProfileConnectionState) -> &'static str {
     match state {
         ProfileConnectionState::Connected => "connected",
         ProfileConnectionState::AuthenticationRequired => "authentication_required",

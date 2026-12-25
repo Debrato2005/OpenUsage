@@ -1,0 +1,14 @@
+[[permission]]
+identifier = "allow-export-local-usage"
+description = "Preview and save local usage exports to Downloads/OpenUsage."
+commands.allow = ["export_local_usage"]
+
+[[permission]]
+identifier = "allow-load-mcp-settings"
+description = "Read desktop-only read-only stdio MCP grant settings."
+commands.allow = ["load_mcp_settings"]
+
+[[permission]]
+identifier = "allow-save-mcp-settings"
+description = "Save desktop-only read-only stdio MCP grant settings."
+commands.allow = ["save_mcp_settings"]

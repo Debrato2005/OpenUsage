@@ -17,6 +17,8 @@ The `openusage` command (SRS Section 11A). It has no webview dependency (OU-CLI-
 | `openusage board sync [--days N] [--yes] [--json]` | Exact saved local totals after consent |
 | `openusage board leave [--reauthorize] [--yes] [--json]` | Account-wide public departure through the saved token or fresh GitHub authorization |
 | `openusage board forget [--yes] [--json]` | Local enrollment erasure without a service request |
+| `openusage export --format <csv\|json> [--scope readings\|local\|all] [--output PATH] [--preview\|--yes] [--overwrite] [--include-identifiers] [--json]` | Read-only local CSV/JSON export of saved readings and/or 14-column local usage totals |
+| `openusage mcp` | Conditional read-only stdio MCP server (desktop-only grants, disabled by default, zero network listeners) |
 | `openusage doctor [--json]` | One line for each check of this machine, with the fix for each failed check |
 | `openusage doctor --audit-history [--json]` | Check evidence across saved provider quota and activity history |
 | `openusage app` | Opens the desktop app, or prints the fix when it cannot start |
@@ -183,6 +185,8 @@ Each failure prints one line to standard error: the message and its code. With `
 | 16 | `board_busy` | Another leaderboard command holds the credential guard |
 | 17 | `board_remote` | GitHub authorization or a service request failed |
 | 18 | `board_partial` | The service changed, but credential saving or cleanup failed |
+| 19 | `file_exists` | The export destination already exists (pass `--overwrite`) |
+| 20 | `export_unsafe_text` | CSV export refused text starting with a spreadsheet formula prefix |
 
 `statusline` prints its state on standard output, such as `OpenUsage locked`, so a prompt keeps one line.
 

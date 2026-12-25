@@ -20,13 +20,14 @@ const MANAGED_DIRS: [&str; 7] = [
     "restore-checkpoints",
 ];
 #[cfg(unix)]
-const MANAGED_FILES: [&str; 6] = [
+const MANAGED_FILES: [&str; 7] = [
     DATABASE_FILE,
     "openusage.db-wal",
     "openusage.db-shm",
     KEY_FILE,
     crate::local_logs::SCANNER_FILES[0],
     crate::local_logs::SCANNER_FILES[1],
+    openusage_storage::mcp_grants::MCP_GRANTS_FILE,
 ];
 
 pub(super) fn pending(directory: &Path) -> bool {
@@ -228,9 +229,11 @@ impl Workspace {
                 .map_err(|_| CommandError::KeyStoreUnavailable)?;
         }
         let archives = archive_temps(&root)?;
+        let grant_temps = mcp_grant_temps(&root)?;
         for name in MANAGED_FILES
             .into_iter()
             .chain(archives.iter().map(String::as_str))
+            .chain(grant_temps.iter().map(String::as_str))
         {
             if let Some(file) = optional_held(&self.directory.join(name), false)? {
                 check_original_paths(&self.directory, &intent)?;
@@ -457,6 +460,19 @@ fn archive_temps(root: &Held) -> Result<Vec<String>, CommandError> {
 }
 
 #[cfg(unix)]
+fn mcp_grant_temps(root: &Held) -> Result<Vec<String>, CommandError> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir(&root.path).map_err(failed)? {
+        if let Ok(name) = entry.map_err(failed)?.file_name().into_string()
+            && crate::mcp_settings::is_grants_temp(&name)
+        {
+            names.push(name);
+        }
+    }
+    Ok(names)
+}
+
+#[cfg(unix)]
 fn inspect_root(root: &Held) -> Result<(), CommandError> {
     root.check()?;
     for entry in fs::read_dir(&root.path).map_err(failed)? {
@@ -470,6 +486,7 @@ fn inspect_root(root: &Held) -> Result<(), CommandError> {
             || name == MARKER
             || name == ".instance.lock"
             || crate::provider::is_archive_temp(name)
+            || crate::mcp_settings::is_grants_temp(name)
         {
             let file = Held::open(&entry.path(), false)?;
             same_filesystem(&file, root)?;

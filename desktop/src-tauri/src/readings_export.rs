@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const MAX_EXPORT_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_EXPORT_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -24,7 +24,7 @@ pub enum ExportFormat {
     Json,
 }
 impl ExportFormat {
-    fn extension(self) -> &'static str {
+    pub(crate) fn extension(self) -> &'static str {
         match self {
             Self::Csv => "csv",
             Self::Json => "json",
@@ -57,7 +57,10 @@ struct Document<'a> {
     selection: Selection,
     records: Records<'a>,
 }
-struct Records<'a>(&'a ReadingsExport);
+pub(crate) struct Records<'a> {
+    pub(crate) columns: &'a [&'static str],
+    pub(crate) rows: &'a [Vec<Option<String>>],
+}
 struct Record<'a> {
     columns: &'a [&'static str],
     values: &'a [Option<String>],
@@ -73,10 +76,10 @@ impl Serialize for Record<'_> {
 }
 impl Serialize for Records<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut seq = serializer.serialize_seq(Some(self.0.rows.len()))?;
-        for values in self.0.rows.iter() {
+        let mut seq = serializer.serialize_seq(Some(self.rows.len()))?;
+        for values in self.rows {
             seq.serialize_element(&Record {
-                columns: self.0.columns,
+                columns: self.columns,
                 values,
             })?;
         }
@@ -110,7 +113,37 @@ impl Write for LimitedWriter<'_> {
     }
 }
 
-fn unsafe_spreadsheet_text(value: &str) -> bool {
+pub(crate) fn limited_write(
+    file: &mut fs::File,
+    limit: u64,
+    operation: impl FnOnce(&mut dyn Write) -> Result<(), CommandError>,
+) -> Result<u64, CommandError> {
+    let mut writer = LimitedWriter {
+        writer: file,
+        count: 0,
+        exceeded: false,
+        limit,
+        deadline: Instant::now() + Duration::from_secs(120),
+    };
+    let result = {
+        let mut buffered = io::BufWriter::with_capacity(64 * 1024, &mut writer);
+        let result = operation(&mut buffered);
+        match result {
+            Ok(()) => buffered.flush().map_err(io_error),
+            Err(error) => Err(error),
+        }
+    };
+    if writer.exceeded {
+        return Err(CommandError::ExportTooLarge);
+    }
+    result?;
+    writer
+        .flush()
+        .map_err(|_| CommandError::ExportUnavailable)?;
+    Ok(writer.count)
+}
+
+pub(crate) fn unsafe_spreadsheet_text(value: &str) -> bool {
     value.starts_with(['\t', '\r', '\n'])
         || value
             .trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
@@ -126,15 +159,19 @@ fn csv_cell(writer: &mut (impl Write + ?Sized), value: &str) -> io::Result<()> {
     }
     writer.write_all(b"\"")
 }
-fn csv(writer: &mut (impl Write + ?Sized), data: &ReadingsExport) -> io::Result<()> {
-    for (index, column) in data.columns.iter().enumerate() {
+pub(crate) fn csv_table(
+    writer: &mut (impl Write + ?Sized),
+    columns: &[&'static str],
+    rows: &[Vec<Option<String>>],
+) -> io::Result<()> {
+    for (index, column) in columns.iter().enumerate() {
         if index != 0 {
             writer.write_all(b",")?;
         }
         csv_cell(writer, column)?;
     }
     writer.write_all(b"\r\n")?;
-    for row in data.rows.iter() {
+    for row in rows {
         for (index, value) in row.iter().enumerate() {
             if index != 0 {
                 writer.write_all(b",")?;
@@ -144,6 +181,9 @@ fn csv(writer: &mut (impl Write + ?Sized), data: &ReadingsExport) -> io::Result<
         writer.write_all(b"\r\n")?;
     }
     Ok(())
+}
+fn csv(writer: &mut (impl Write + ?Sized), data: &ReadingsExport) -> io::Result<()> {
+    csv_table(writer, data.columns, &data.rows)
 }
 
 pub fn create(
@@ -165,12 +205,8 @@ pub fn create(
         && data.rows.iter().any(|row| {
             row.iter().enumerate().any(|(index, value)| {
                 value.as_ref().is_some_and(|value| {
-                    let numeric_time = index == 6
-                        && row.get(7).and_then(Option::as_deref) == Some("unix_seconds")
-                        && value
-                            .parse::<i64>()
-                            .is_ok_and(|number| number.to_string() == *value);
-                    !numeric_time && unsafe_spreadsheet_text(value)
+                    !openusage_storage::is_readings_csv_numeric_value(row, index, value)
+                        && unsafe_spreadsheet_text(value)
                 })
             })
         })
@@ -194,7 +230,10 @@ pub fn create(
                             profile_count: data.profile_count,
                             identifiers_included,
                         },
-                        records: Records(&data),
+                        records: Records {
+                            columns: data.columns,
+                            rows: &data.rows,
+                        },
                     },
                 )
                 .map_err(io::Error::other),
